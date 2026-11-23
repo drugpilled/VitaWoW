@@ -97,7 +97,13 @@ enum W3dTexFormat {
     W3D_TEX_ETC1A4   = 2,  // 8 bpp (4-bit alpha block + ETC1 block)
     W3D_TEX_RGBA4    = 3,  // 16 bpp
     W3D_TEX_RGBA5551 = 4,  // 16 bpp, 1-bit alpha
+    // WoWVita (Vita packs, w3dconv --format dxt): S3TC blocks as WoW's own BLPs keep them - rows of 4x4 blocks, top row
+    // first, no PICA tiling. The 3DS cannot sample these; the Vita's GPU does natively (no decoding at load).
+    W3D_TEX_DXT1     = 8,  // 4 bpp (W3D_TEXF_HAS_ALPHA: DXT1's 1-bit punch-through alpha is used)
+    W3D_TEX_DXT3     = 9,  // 8 bpp, 4-bit explicit alpha
+    W3D_TEX_DXT5     = 10, // 8 bpp, interpolated alpha
 };
+#define W3D_TEX_IS_DXT(f) ((f) >= W3D_TEX_DXT1 && (f) <= W3D_TEX_DXT5)
 
 #define W3D_TEXF_HAS_ALPHA 0x01u
 
@@ -777,6 +783,9 @@ static inline uint32_t w3d_fnv1a(const char* s) {
 static inline uint32_t w3d_tex_level_size(uint32_t w, uint32_t h, uint8_t fmt) {
     switch (fmt) {
         case W3D_TEX_ETC1:   return w * h / 2;
+        case W3D_TEX_DXT1:   return w * h / 2;
+        case W3D_TEX_DXT3:   return w * h;
+        case W3D_TEX_DXT5:   return w * h;
         case W3D_TEX_ETC1A4: return w * h;
         case 5:              return w * h;   // W3D_TEX_A8 (w3d_ui.h)
         default:             return w * h * 2;

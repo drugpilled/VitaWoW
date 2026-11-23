@@ -237,13 +237,16 @@ struct Image {
 // Returns a full TEX blob (header + data).
 // ETC1 encoder quality 0 low (default), 1 medium, 2 high; time spent on game textures.
 void setEtcQuality(int q);
-struct TexTiming { double readDecodeSec = 0, encodeSec = 0; size_t count = 0; };
+struct TexTiming { double readDecodeSec = 0, encodeSec = 0; size_t count = 0, dxtKept = 0; };   // (dxtKept: WoWVita DXT pass-through)
 TexTiming& textureTiming();
 // 5.35h: textures are encoded on a thread pool; this waits for all of them and adds them to their packs (PackWriter::write
 // and writeParts call it, and so does a PackWriter going away).
 void textureFlush();
 bool textureInPack(PackWriter& pack, uint32_t id);   // in it, or on its way (being encoded)
 std::vector<uint8_t> encodeTexture(const Image& src, int maxSize, uint8_t fmt, bool wantAlpha);
+// WoWVita: a DXT BLP's own blocks and mips as a W3D_TEX_DXT* blob (the size cap drops the larger levels); empty when it
+// cannot be taken as it is (texture.cpp)
+std::vector<uint8_t> passthroughDxt(const std::vector<uint8_t>& blp, int maxSize, bool alpha);
 // Box-filter downscale by integer factors / pad up: result is w x h.
 Image resizeImage(const Image& src, int w, int h);
 // Decode a BLP via WoWee's loader.

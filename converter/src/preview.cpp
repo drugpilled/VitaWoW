@@ -2,6 +2,7 @@
 // and renders a top-down shaded view of the terrain with placements, so the
 // converter output can be eyeballed without a 3DS.
 #include "w3d_format.h"
+#include "w3d_dxt.h"
 #include "w3d_anim.h"
 #include "w3d_character.h"
 #include "w3d_liquid.h"
@@ -28,6 +29,10 @@ static uint32_t morton8(uint32_t x, uint32_t y) {
 static std::vector<uint8_t> decodeLevel0(const W3dTexHeader& t, const uint8_t* d) {
     int w = t.width, h = t.height;
     std::vector<uint8_t> rgba((size_t)w * h * 4, 255);
+    if (W3D_TEX_IS_DXT(t.format)) {   // WoWVita
+        w3d_dxt_decode(d, w, h, t.format, rgba.data());
+        return rgba;
+    }
     if (t.format == W3D_TEX_ETC1 || t.format == W3D_TEX_ETC1A4) {
         bool a4 = t.format == W3D_TEX_ETC1A4;
         for (int ty = 0; ty < h; ty += 8)

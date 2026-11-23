@@ -25,6 +25,7 @@
 
 #include "gl_inc.h"
 #include "platform.h"
+#include "w3d_dxt.h"
 
 // ------------------------------------------------------------------ citro3d's uniform globals
 C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
@@ -36,6 +37,12 @@ bool C3D_BoolUnifsDirty[2];
 
 #ifndef GL_TEXTURE_MAX_LEVEL
 #define GL_TEXTURE_MAX_LEVEL 0x813D
+#endif
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
+#define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT 0x83F1
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT 0x83F2
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
 #endif
 #ifndef GL_ETC1_RGB8_OES
 #define GL_ETC1_RGB8_OES 0x8D64
@@ -187,7 +194,8 @@ int fmtBits(GPU_TEXCOLOR f) {
         case GPU_RGB8: return 24;
         case GPU_RGBA5551: case GPU_RGB565: case GPU_RGBA4: case GPU_LA8: case GPU_HILO8: return 16;
         case GPU_L8: case GPU_A8: case GPU_LA4: case GPU_ETC1A4: return 8;
-        case GPU_L4: case GPU_A4: case GPU_ETC1: return 4;
+        case GPU_L4: case GPU_A4: case GPU_ETC1: case GPU_DXT1: return 4;
+        case GPU_DXT3: case GPU_DXT5: return 8;
         default: return 32;
     }
 }
@@ -316,12 +324,14 @@ void applyParams(TexRec& r, u32 param) {
 }
 
 std::vector<u8> g_conv, g_conv2;
+int g_dxtMode = 0;   // WoWVita: DXT textures 0 none yet, 1 sampled natively, 2 decoded to RGBA8 (GL refused them)
 
 // Converts every level of the PICA data into GL. Called with the texture bound.
 void uploadTex(TexRec& r, const u8* data) {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     const bool etc = r.fmt == GPU_ETC1 || r.fmt == GPU_ETC1A4;
-    const bool compressed = r.fmt == GPU_ETC1;
+    const bool dxt = r.fmt == GPU_DXT1 || r.fmt == GPU_DXT3 || r.fmt == GPU_DXT5;
+    const bool compressed = r.fmt == GPU_ETC1 || dxt;
     int levels = r.maxLevel + 1;
     if (!compressed) levels = 1;   // the GPU makes the smaller levels (vitaGL ignores level data of plain formats)
     u32 off = 0;
@@ -330,6 +340,24 @@ void uploadTex(TexRec& r, const u8* data) {
         const u32 levelSize = (u32)w * h * fmtBits(r.fmt) / 8;
         const u8* src = data + off;
         off += levelSize;
+        if (dxt) {   // WoWVita: the pack's blocks go to the GPU as they are (vitaGL: native UBC formats)
+            const GLenum f = r.fmt == GPU_DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+                           : r.fmt == GPU_DXT5 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+                           : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;   // (punch-through texels: black, alpha 0 - as WoW draws them)
+            // natively; should the GL library refuse the format (or W3D_DXT_DECODE is set), decoded to RGBA8 here instead -
+            // from then on for every DXT texture (compatDxtMode tells the game's log which way they went)
+            if (g_dxtMode == 0 && getenv("W3D_DXT_DECODE")) g_dxtMode = 2;
+            if (g_dxtMode != 2) {
+                while (glGetError() != GL_NO_ERROR) {}
+                glCompressedTexImage2D(GL_TEXTURE_2D, l, f, w, h, 0, (GLsizei)levelSize, src);
+                if (glGetError() == GL_NO_ERROR) { g_dxtMode = 1; continue; }
+                g_dxtMode = 2;
+            }
+            g_conv.resize((size_t)w * h * 4);
+            w3d_dxt_decode(src, w, h, (uint8_t)(r.fmt == GPU_DXT1 ? 8 : r.fmt == GPU_DXT3 ? 9 : 10), g_conv.data());
+            glTexImage2D(GL_TEXTURE_2D, l, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_conv.data());
+            continue;
+        }
         if (compressed) {
             g_conv.resize((size_t)w * h / 2);
             etcLevel(src, w, h, false, g_conv.data(), nullptr);
@@ -1144,6 +1172,8 @@ void compose() {
 
 // ================================================================== public citro3d API
 extern "C" {
+
+int compatDxtMode(void) { return g_dxtMode; }   // WoWVita (game/source/main.cpp logs it)
 
 bool C3D_Init(size_t cmdBufSize) {
     (void)cmdBufSize;

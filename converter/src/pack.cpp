@@ -345,6 +345,9 @@ const char* typeName(uint32_t t) {
 }
 const char* fmtName(uint8_t f) {
     static const char* n[] = {"RGB565", "ETC1", "ETC1A4", "RGBA4", "RGBA5551", "A8"};
+    if (f == W3D_TEX_DXT1) return "DXT1";   // WoWVita
+    if (f == W3D_TEX_DXT3) return "DXT3";
+    if (f == W3D_TEX_DXT5) return "DXT5";
     return f < 6 ? n[f] : "?";
 }
 }  // namespace

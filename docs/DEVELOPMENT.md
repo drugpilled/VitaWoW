@@ -82,3 +82,19 @@ converter (`.github/workflows/converter.yml`, branch `builds-converter`).
 - L2 / R2 (`pad.txt` key `l2r2`): 0 the on-screen buttons over the bars, 1 the rear touchpad (left / right half, the top
   and bottom 12 % and a middle band ignored), 2 L / R (`compat::applyL2R2`).
 - `perf_events.txt` starts with the build number and the controls settings and logs every scene tap (`input:` lines).
+
+## Vita packs: DXT textures (WoWVita fork)
+
+`w3dconv --vita` (or `--format dxt`) writes packs only the Vita can use:
+
+- A BLP that already holds DXT1 / DXT3 / DXT5 blocks (most of WoW) goes into the pack as it is - Blizzard's own encoding
+  and mips, no second lossy pass. The size cap picks the first stored level that fits. DXT3/5 whose alpha is not used is
+  re-encoded as DXT1 (half the size). Other images (palettized BLPs, generated textures) are encoded with stb_dxt:
+  DXT1, or DXT5 with alpha. Far terrain, far objects and the UI keep their PICA formats.
+- `--vita` also raises the sizes (terrain 512, models 256, buildings 512, creatures 512, items 256) and the triangle
+  budgets (models 1200, creatures 2000, players 6000, items 600, building groups 6000). Later options override them.
+- Formats `W3D_TEX_DXT1/3/5` (8..10, `common/w3d_format.h`; blocks in rows, no PICA tiling) map to `GPU_DXT1/3/5`
+  (0x10..0x12; `C3D_Tex::fmt` and `C3D_TexInitParams::format` are 5 bits here) and are uploaded with
+  `glCompressedTexImage2D` (S3TC). If the GL library refuses them they are decoded to RGBA8 instead;
+  `perf_events.txt` says which (`textures: DXT ...`). `W3D_DXT_DECODE=1` forces the decoding (PC tests).
+- Test: `build-conv/dxt_test`.

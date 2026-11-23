@@ -13,6 +13,8 @@
 
 #include "pipeline/blp_loader.hpp"
 #include "rg_etc1.h"
+#define STB_DXT_IMPLEMENTATION
+#include "stb_dxt.h"
 
 #include <algorithm>
 #include <chrono>
@@ -182,10 +184,27 @@ static void preserveCoverage(Image& level, float target) {
         level.rgba[i * 4 + 3] = (uint8_t)std::min(255.0f, level.rgba[i * 4 + 3] * k + 0.5f);
 }
 
+// WoWVita: one level as S3TC blocks (rows of 4x4 blocks, top first): DXT5 with alpha, else DXT1 (stb_dxt, high quality).
+static void encodeDxt(const Image& im, bool alpha, std::vector<uint8_t>& out) {
+    uint8_t blk[64], dst[16];
+    for (int by = 0; by < im.h; by += 4)
+        for (int bx = 0; bx < im.w; bx += 4) {
+            for (int y = 0; y < 4; ++y)
+                for (int x = 0; x < 4; ++x) {
+                    const int sx = std::min(bx + x, im.w - 1), sy = std::min(by + y, im.h - 1);
+                    std::memcpy(blk + (y * 4 + x) * 4, &im.rgba[((size_t)sy * im.w + sx) * 4], 4);
+                }
+            stb_compress_dxt_block(dst, blk, alpha ? 1 : 0, STB_DXT_HIGHQUAL);
+            out.insert(out.end(), dst, dst + (alpha ? 16 : 8));
+        }
+}
+
 std::vector<uint8_t> encodeTexture(const Image& srcIn, int maxSize, uint8_t fmt, bool wantAlpha) {
     bool alpha = wantAlpha && srcIn.hasAlpha();
     // Formats that carry alpha only when the texture actually uses it.
-    if (alpha) {
+    if (W3D_TEX_IS_DXT(fmt)) {
+        fmt = alpha ? W3D_TEX_DXT5 : W3D_TEX_DXT1;
+    } else if (alpha) {
         if (fmt == W3D_TEX_ETC1) fmt = W3D_TEX_ETC1A4;
         else if (fmt == W3D_TEX_RGB565) fmt = W3D_TEX_RGBA4;
     } else {
@@ -202,6 +221,7 @@ std::vector<uint8_t> encodeTexture(const Image& srcIn, int maxSize, uint8_t fmt,
     int mips = 0;
     for (;;) {
         if (fmt == W3D_TEX_ETC1 || fmt == W3D_TEX_ETC1A4) encodeEtc1(level, fmt == W3D_TEX_ETC1A4, data);
+        else if (W3D_TEX_IS_DXT(fmt)) encodeDxt(level, fmt == W3D_TEX_DXT5, data);
         else encode16(level, fmt, data);
         ++mips;
         if (level.w <= 8 || level.h <= 8 || mips >= 8) break;
@@ -241,6 +261,47 @@ std::vector<uint8_t> encodeTextureLevel(const Image& im, uint8_t fmt) {
     th.format = fmt;
     th.mipCount = 1;
     th.flags = fmt == W3D_TEX_ETC1 || fmt == W3D_TEX_RGB565 ? 0 : W3D_TEXF_HAS_ALPHA;
+    th.dataSize = (uint32_t)data.size();
+    std::vector<uint8_t> blob(W3D_TEX_DATA_OFFSET, 0);
+    std::memcpy(blob.data(), &th, sizeof th);
+    blob.insert(blob.end(), data.begin(), data.end());
+    return blob;
+}
+
+// WoWVita: a BLP that already holds DXT blocks goes into the pack as they are - Blizzard's own encoding and mips, no
+// second lossy pass. The size cap picks the first stored level that fits (dropping the larger ones); levels go down to
+// 8 texels on the short side (the client's level arithmetic). Empty when the BLP cannot be taken as it is: not DXT, not a
+// power of two, mips missing, or DXT3/5 whose alpha is not wanted (then it is re-encoded as DXT1, half the size).
+std::vector<uint8_t> passthroughDxt(const std::vector<uint8_t>& blp, int maxSize, bool alpha) {
+    const auto img = wowee::pipeline::BLPLoader::load(blp, /*keepCompressed=*/true);
+    if (!img.isBlockCompressed()) return {};
+    using C = wowee::pipeline::BLPCompression;
+    uint8_t fmt = img.compression == C::DXT1 ? W3D_TEX_DXT1 : img.compression == C::DXT3 ? W3D_TEX_DXT3
+                : img.compression == C::DXT5 ? W3D_TEX_DXT5 : 0;
+    if (!fmt) return {};
+    if (fmt != W3D_TEX_DXT1 && !alpha) return {};
+    const int W = img.width, H = img.height;
+    if (W < 8 || H < 8 || (W & (W - 1)) || (H & (H - 1))) return {};
+    int first = 0;
+    while ((W >> first) > maxSize || (H >> first) > maxSize) ++first;
+    if ((W >> first) < 8 || (H >> first) < 8) return {};
+    std::vector<uint8_t> data;
+    int mips = 0;
+    for (int l = first; l < (int)img.mipmaps.size() && mips < 8; ++l) {
+        const int w = W >> l, h = H >> l;
+        if (w < 8 || h < 8) break;
+        const uint32_t need = w3d_tex_level_size((uint32_t)w, (uint32_t)h, fmt);
+        if (img.mipmaps[l].size() < need) break;
+        data.insert(data.end(), img.mipmaps[l].begin(), img.mipmaps[l].begin() + need);
+        ++mips;
+    }
+    if (!mips) return {};
+    W3dTexHeader th{};
+    th.width = (uint16_t)(W >> first);
+    th.height = (uint16_t)(H >> first);
+    th.format = fmt;
+    th.mipCount = (uint8_t)mips;
+    th.flags = alpha ? W3D_TEXF_HAS_ALPHA : 0;
     th.dataSize = (uint32_t)data.size();
     std::vector<uint8_t> blob(W3D_TEX_DATA_OFFSET, 0);
     std::memcpy(blob.data(), &th, sizeof th);
@@ -392,6 +453,14 @@ static uint32_t addTextureFromGameImpl(PackWriter& pack, const DataDir& data, co
         if (n) std::printf("  terrain texture %s %dx%d mean rgb %.0f %.0f %.0f alpha %.0f\n", gamePath.c_str(), img.w, img.h, r / n, g / n, b / n, aa / n);
     }
     ++g_timing.count;
+    if (W3D_TEX_IS_DXT(fmt)) {   // WoWVita: DXT BLPs as they are (cheap: a copy of blocks, on this thread)
+        std::vector<uint8_t> blob = passthroughDxt(bytes, maxSize, alphaCapable && img.hasAlpha());
+        if (!blob.empty()) {
+            ++g_timing.dxtKept;
+            pack.add(W3D_ENTRY_TEXTURE, id, std::move(blob));
+            return id;
+        }
+    }
     if (!async) {
         pack.add(W3D_ENTRY_TEXTURE, id, encodeTexture(img, maxSize, fmt, alphaCapable));
         g_timing.encodeSec += std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();

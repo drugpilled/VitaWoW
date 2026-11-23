@@ -32,7 +32,11 @@ static void usage() {
         "  --terrain-tex N       max terrain texture size (default 256; 3DS 64)\n"
         "  --model-tex N         max model texture size (default 128; 3DS 64)\n"
         "  --3ds-textures        the 3DS texture sizes (terrain 64, models 64, buildings 128, creatures 128): smaller, blurrier packs\n"
-        "  --format etc1|rgb565  texture format (default etc1; alpha -> etc1a4/rgba4)\n"
+        "  --format etc1|rgb565|dxt  texture format (default etc1; alpha -> etc1a4/rgba4). dxt: Vita only - WoW's DXT\n"
+        "                        textures kept as they are (no re-encoding), others DXT1 / DXT5\n"
+        "  --vita                Vita-only pack: --format dxt, textures terrain 512 / models 256 / buildings 512 /\n"
+        "                        creatures 512 / items 256, triangles models 1200 / creatures 2000 / players 6000 /\n"
+        "                        items 600 / building groups 6000 (later options override these)\n"
         "  --max-tris N          triangle budget per model (default 400)\n"
         "  --draw-error YD       how far a simplified model's floors may move from their exact shape (default 0.15; 0 = 2% of its size)\n"
         "  --wall-error YD       the same for its walls, roofs and the rest (default 0.5; 0 = as --draw-error)\n"
@@ -142,6 +146,11 @@ int main(int argc, char** argv) {
         else if (a == "-o") o.out = next();
         else if (a == "--grid") o.grid = std::atoi(next());
         else if (a == "--terrain-tex") o.terrainTex = std::atoi(next());
+        else if (a == "--vita") {   // WoWVita: packs for the Vita only - DXT textures at WoW's own sizes, finer meshes
+            o.texFormat = W3D_TEX_DXT1;
+            o.terrainTex = 512; o.modelTex = 256; o.wmoTex = 512; o.creatureTex = 512; o.itemTex = 256;
+            o.maxModelTris = 1200; o.creatureTris = 2000; o.playerTris = 6000; o.itemModelTris = 600; o.wmoGroupTris = 6000;
+        }
         else if (a == "--3ds-textures") { o.terrainTex = 64; o.modelTex = 64; o.wmoTex = 128; o.creatureTex = 128; }
         else if (a == "--model-tex") o.modelTex = std::atoi(next());
         else if (a == "--tex-quality") {
@@ -152,6 +161,7 @@ int main(int argc, char** argv) {
             std::string f = next();
             if (f == "etc1") o.texFormat = W3D_TEX_ETC1;
             else if (f == "rgb565") o.texFormat = W3D_TEX_RGB565;
+            else if (f == "dxt") o.texFormat = W3D_TEX_DXT1;   // WoWVita: DXT1 / DXT5 (alpha), DXT BLPs kept as they are
             else { usage(); return 1; }
         }
         else if (a == "--max-tris") o.maxModelTris = std::atoi(next());
@@ -546,6 +556,7 @@ int main(int argc, char** argv) {
         const TexTiming& tt = textureTiming();
         std::printf("  timing: %.0f s total; game textures %zu: read+decode %.1f s, encode %.1f s; creature models %.1f s\n",
                     secs, tt.count, tt.readDecodeSec, tt.encodeSec, st.creatureSec);
+        if (tt.dxtKept) std::printf("  DXT: %zu of %zu game textures kept as stored in their BLP\n", tt.dxtKept, tt.count);
     }
     std::printf("  WMO batches drawn untextured (material texture did not resolve): %zu\n", st.wmoBatchesUntextured);
     std::printf("  textures: %zu ok, %zu failed; %.1f KB in pack\n", st.texturesOk, st.texturesFailed,

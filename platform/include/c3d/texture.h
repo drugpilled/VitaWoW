@@ -14,8 +14,8 @@ typedef struct
 		C3D_TexCube* cube;
 	};
 
-	GPU_TEXCOLOR fmt : 4;
-	size_t size : 28;
+	GPU_TEXCOLOR fmt : 5;   // WoWVita: 5 bits (GPU_DXT* are 0x10..0x12; citro3d has 4)
+	size_t size : 27;
 
 	union
 	{
@@ -46,7 +46,7 @@ typedef struct CTR_ALIGN(8)
 	u16 width;
 	u16 height;
 	u8 maxLevel                 : 4;
-	GPU_TEXCOLOR format         : 4;
+	GPU_TEXCOLOR format         : 5;   // WoWVita: 5 bits (GPU_DXT*)
 	GPU_TEXTURE_MODE_PARAM type : 3;
 	bool onVram                 : 1;
 } C3D_TexInitParams;

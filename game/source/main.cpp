@@ -779,6 +779,7 @@ extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetInWorld(int inWorld);
+extern "C" int compatDxtMode(void);
 // Where a menu window opens in the WoW-style layout, like the original's: 0 left, 1 middle, 2 right
 static int menuAnchor(GameUi::Tab t) {
     switch (t) {
@@ -1402,6 +1403,14 @@ int main() {
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
         const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
         compatSetInWorld(g_login.online() ? 1 : 0);   // (the WoW-style layout keeps the preview outside the world)
+        {   // Vita packs: how the DXT textures reach the GPU (once, when the first one is uploaded)
+            static int dxtLogged = 0;
+            const int dm = compatDxtMode();
+            if (dm != dxtLogged) {
+                dxtLogged = dm;
+                perf::event("textures: DXT %s", dm == 1 ? "sampled natively" : "NOT supported by the GPU library - decoded to RGBA8 (4-8x memory)");
+            }
+        }
 #endif
 
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)

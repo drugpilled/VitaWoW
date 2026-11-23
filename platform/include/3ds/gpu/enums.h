@@ -76,6 +76,10 @@ typedef enum
 	GPU_A4       = 0xB, ///< 4-bit Alpha
 	GPU_ETC1     = 0xC, ///< ETC1 texture compression
 	GPU_ETC1A4   = 0xD, ///< ETC1 texture compression + 4-bit Alpha
+	// WoWVita (no PICA equivalent): S3TC blocks, rows of 4x4 blocks top first - sampled natively by the Vita's GPU
+	GPU_DXT1     = 0x10, ///< DXT1 (1-bit punch-through alpha)
+	GPU_DXT3     = 0x11, ///< DXT3
+	GPU_DXT5     = 0x12, ///< DXT5
 } GPU_TEXCOLOR;
 
 /// Texture faces.

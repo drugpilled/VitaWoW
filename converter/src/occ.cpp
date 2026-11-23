@@ -23,6 +23,7 @@
 //       groups, interior groups with portals) and large doodads, two levels, coloured from the textures (common/w3d_hlod.h).
 //       Writes map<ID>.hlod and map<ID>.hlod.txt.
 #include "w3d_format.h"
+#include "w3d_dxt.h"
 #include "w3d_pvs.h"
 #include "w3d_farobj.h"
 #include "w3d_ground.h"
@@ -1942,7 +1943,10 @@ bool decodeSmall(const std::vector<uint8_t>& b, SmallTex& out) {
     const uint8_t* d = b.data() + W3D_TEX_DATA_OFFSET;
     const size_t avail = b.size() - W3D_TEX_DATA_OFFSET;
     std::vector<uint8_t> rgba((size_t)w * h * 4, 255);
-    if (t.format == W3D_TEX_ETC1 || t.format == W3D_TEX_ETC1A4) {
+    if (W3D_TEX_IS_DXT(t.format)) {   // WoWVita
+        if (avail < w3d_tex_level_size((uint32_t)w, (uint32_t)h, t.format)) return false;
+        w3d_dxt_decode(d, w, h, t.format, rgba.data());
+    } else if (t.format == W3D_TEX_ETC1 || t.format == W3D_TEX_ETC1A4) {
         const bool a4 = t.format == W3D_TEX_ETC1A4;
         if (avail < (size_t)w * h / (a4 ? 1 : 2)) return false;
         for (int ty = 0; ty < h; ty += 8)

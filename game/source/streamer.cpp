@@ -1475,6 +1475,11 @@ bool tryUpload(GpuTex* t) {
         case W3D_TEX_ETC1A4: p.format = GPU_ETC1A4; break;
         case W3D_TEX_RGBA4: p.format = GPU_RGBA4; break;
         case W3D_TEX_RGBA5551: p.format = GPU_RGBA5551; break;
+#if defined(W3D_COMPAT)
+        case W3D_TEX_DXT1: p.format = GPU_DXT1; break;   // WoWVita: Vita packs (w3dconv --format dxt / --vita)
+        case W3D_TEX_DXT3: p.format = GPU_DXT3; break;
+        case W3D_TEX_DXT5: p.format = GPU_DXT5; break;
+#endif
         default: p.format = GPU_RGB565;
     }
     p.type = GPU_TEX_2D;

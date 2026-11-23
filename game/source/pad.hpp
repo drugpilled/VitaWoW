@@ -37,6 +37,7 @@ struct PadConfig {
     bool toggleModifiers = false;     // New 3DS "HUD Modifier, Press to Toggle": tap ZL/ZR instead of holding
     int l2r2 = 0;                     // WoWVita: L2 / R2 from 0 the touch buttons over the bars, 1 the rear touchpad, 2 L / R
                                       // (then targeting is by tapping the world)
+    float uiScale = 1.0f;             // WoWVita: size of the in-world HUD, 0.6..1.2 (Settings > Interface > UI scale)
     int layout = -1;                  // WoWVita: screen layout (platform layout.cpp): 0 side by side, 1 big world + small
                                       // touch screen, 2 one screen + preview, 3 WoW style; -1 = the platform's default
     bool invertY = false;

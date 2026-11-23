@@ -12,7 +12,7 @@
 void uiRenderInit();
 void uiRenderShutdown();
 // Draws the list on the current render target; width = 400 (top) or 320 (touch screen).
-void uiDraw(const HudList& list, int width);
+void uiDraw(const HudList& list, int width, int height = 240);
 // Call once per frame after C3D_FrameEnd: frees pages over the budget that were not drawn in the last frames.
 void uiEndFrame();
 // Drops every pack texture (after ui::assets() was reopened).

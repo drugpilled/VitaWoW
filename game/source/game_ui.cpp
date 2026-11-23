@@ -1344,6 +1344,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 80: case 81: case 82: case 83: in.cfg->crowd = arg - 80; out.graphicsChanged = true; break;
                 case 95: case 96: case 97: in.cfg->topMode = arg - 95; out.graphicsChanged = true; break;
                 case 230: case 231: case 232: in.cfg->l2r2 = arg - 230; break;     // WoWVita: L2 / R2 source
+                case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
+                case 182: in.cfg->showStats = !in.cfg->showStats; break;
+                case 250: in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
+                case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
                 case 240: case 241: case 242: case 243: in.cfg->layout = arg - 240; break;   // WoWVita: screen layout
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;

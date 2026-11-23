@@ -12,13 +12,22 @@
 #include "ui_assets.hpp"
 
 constexpr int kHudW = 400, kHudH = 240;
+// WoWVita: quad coordinates are stored in 1/kHudSub pixels (uiDraw scales its projection to match), so text can be drawn
+// at sizes between whole pixels (HudList::textScaled) and stays sharp with the HD fonts.
+constexpr int kHudSub = 4;
+// WoWVita UI scale: the in-world HUD is laid out on a canvas of hudW() x hudH() (400x240 / scale) and drawn over the whole
+// top screen - below 1 everything is smaller, anchored to its edge as before. Set once a frame from the settings.
+void hudSetScale(float s);
+float hudScale();
+int hudW();
+int hudH();
 constexpr int kTouchW = 320, kTouchH = 240;
 
 // mode: how the texture combines with the colour
 enum HudMode : uint8_t { kHudFlat = 0, kHudAlpha = 1, kHudImage = 2, kHudAdd = 3 };
 
 struct HudQuad {
-    int16_t x0, y0, x1, y1;       // pixels
+    int16_t x0, y0, x1, y1;       // 1/kHudSub pixels
     uint16_t u0, v0, u1, v1;      // texels of 'tex'
     uint32_t color;               // 0xAABBGGRR
     uint16_t tex;                 // ui::kTex* id (0 = none)
@@ -40,7 +49,7 @@ struct HudList {
     std::vector<HudQuad> q;
     // Everything added afterwards is clipped to this rectangle (pictures keep their texture mapping).
     void clip(int x, int y, int w, int h) { cx0 = x; cy0 = y; cx1 = x + w; cy1 = y + h; }
-    void noClip() { cx0 = cy0 = -32768; cx1 = cy1 = 32767; }
+    void noClip() { cx0 = cy0 = -8000; cx1 = cy1 = 8000; }   // (WoWVita: int16 quarter pixels hold +-8191)
     // Alpha of everything added afterwards is scaled by fade/255 (the top HUD dims out of combat).
     int fade = 255;
 
@@ -70,9 +79,14 @@ struct HudList {
                    uint32_t color = 0xFFFFFFFFu);
     void nine(int x, int y, int w, int h, const ui::Image& im, uint32_t color = 0xFFFFFFFFu, bool centre = true);
 
+    // WoWVita: text at k times the font's size (k < 1: smaller, placed to the sub-pixel); width and line height scale alike
+    int textScaled(int x, int y, const std::string& s, uint32_t color, float k, bool shadow = true, ui::Font f = ui::Font::Small);
+    static int widthScaled(const std::string& s, float k, ui::Font f = ui::Font::Small);
+
     // low level: one quad, clipped and faded
     void quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode);
+    void quadF(float x0, float y0, float x1, float y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode);
 
 private:
-    int cx0 = -32768, cy0 = -32768, cx1 = 32767, cy1 = 32767;
+    int cx0 = -8000, cy0 = -8000, cx1 = 8000, cy1 = 8000;
 };

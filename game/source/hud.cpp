@@ -1,6 +1,7 @@
 #include "hud.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 // A glyph and the texture it is in: the size's font, else the built-in font of the size (signs a converted pack may lack,
@@ -46,20 +47,73 @@ Gl glyphOf(const ui::FontView& f, ui::Font which, uint32_t cp) {
 }
 }  // namespace
 
+namespace {
+float g_hudScale = 1.0f;
+int g_hudW = kHudW, g_hudH = kHudH;
+}
+void hudSetScale(float s) {
+    s = std::clamp(s, 0.5f, 1.5f);
+    g_hudScale = s;
+    g_hudW = (int)(kHudW / s + 0.5f);
+    g_hudH = (int)(kHudH / s + 0.5f);
+}
+float hudScale() { return g_hudScale; }
+int hudW() { return g_hudW; }
+int hudH() { return g_hudH; }
+
 void HudList::quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
+    quadF((float)x0, (float)y0, (float)x1, (float)y1, u0, v0, u1, v1, color, tex, mode);
+}
+
+void HudList::quadF(float x0, float y0, float x1, float y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
     if (x1 <= x0 || y1 <= y0) return;
     if (x0 < cx0 || y0 < cy0 || x1 > cx1 || y1 > cy1) {   // clip, moving the texture coordinates along
         if (x1 <= cx0 || y1 <= cy0 || x0 >= cx1 || y0 >= cy1) return;
-        const float du = (float)(u1 - u0) / (float)(x1 - x0), dv = (float)(v1 - v0) / (float)(y1 - y0);
-        if (x0 < cx0) { u0 += (int)((cx0 - x0) * du + 0.5f); x0 = cx0; }
-        if (x1 > cx1) { u1 -= (int)((x1 - cx1) * du + 0.5f); x1 = cx1; }
-        if (y0 < cy0) { v0 += (int)((cy0 - y0) * dv + 0.5f); y0 = cy0; }
-        if (y1 > cy1) { v1 -= (int)((y1 - cy1) * dv + 0.5f); y1 = cy1; }
+        const float du = (float)(u1 - u0) / (x1 - x0), dv = (float)(v1 - v0) / (y1 - y0);
+        if (x0 < cx0) { u0 += (int)((cx0 - x0) * du + 0.5f); x0 = (float)cx0; }
+        if (x1 > cx1) { u1 -= (int)((x1 - cx1) * du + 0.5f); x1 = (float)cx1; }
+        if (y0 < cy0) { v0 += (int)((cy0 - y0) * dv + 0.5f); y0 = (float)cy0; }
+        if (y1 > cy1) { v1 -= (int)((y1 - cy1) * dv + 0.5f); y1 = (float)cy1; }
     }
     if (fade < 255) color = hudAlpha(color, (int)(color >> 24) * fade / 255);
     if ((color >> 24) == 0) return;
-    q.push_back({(int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1, (uint16_t)u0, (uint16_t)v0, (uint16_t)u1, (uint16_t)v1,
-                 color, tex, mode, 0});
+    auto sub = [](float v) { return (int16_t)std::lround(v * kHudSub); };
+    q.push_back({sub(x0), sub(y0), sub(x1), sub(y1), (uint16_t)u0, (uint16_t)v0, (uint16_t)u1, (uint16_t)v1, color, tex, mode, 0});
+}
+
+int HudList::widthScaled(const std::string& s, float k, ui::Font f) {
+    const ui::FontView& fv = ui::assets().font(f);
+    float w = 0;
+    for (size_t i = 0; i < s.size();) {
+        const W3dUiGlyph* g = glyphOf(fv, f, ui::nextCodepoint(s, i)).g;
+        if (g) w += g->advance * k;
+    }
+    return (int)std::ceil(w);
+}
+
+int HudList::textScaled(int x, int y, const std::string& s, uint32_t color, float k, bool shadow, ui::Font f) {
+    if (k > 0.99f && k < 1.01f) return text(x, y, s, color, shadow, f);
+    const ui::FontView& fv = ui::assets().font(f);
+    const uint32_t black = hudRgba(0, 0, 0, (int)(color >> 24) * 200 / 255);
+    float width = 0;
+    for (int pass = shadow ? 0 : 1; pass < 2; ++pass) {
+        const float off = pass == 0 ? std::max(0.5f, k) : 0.0f;
+        float pen = x + off;
+        const float py = y + off;
+        for (size_t i = 0; i < s.size();) {
+            const Gl gl = glyphOf(fv, f, ui::nextCodepoint(s, i));
+            const W3dUiGlyph* g = gl.g;
+            if (!g) continue;
+            if (g->w && g->h) {
+                const float gx = pen + g->xoff * k, gy = py + g->yoff * k;
+                quadF(gx, gy, gx + g->w * k / gl.scale, gy + g->h * k / gl.scale, g->x, g->y, g->x + g->w, g->y + g->h,
+                      pass == 0 ? black : color, gl.tex, kHudAlpha);
+            }
+            pen += g->advance * k;
+        }
+        width = pen - x - off;
+    }
+    return (int)std::ceil(width);
 }
 
 void HudList::rect(int x, int y, int w, int h, uint32_t color) {

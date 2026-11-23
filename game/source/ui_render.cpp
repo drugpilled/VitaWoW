@@ -405,7 +405,7 @@ void uiEndFrame() {
     }
 }
 
-void uiDraw(const HudList& list, int width) {
+void uiDraw(const HudList& list, int width, int height) {
     if (!g_v || list.q.empty()) return;
     // vertices for everything drawable, batches by (mode, texture)
     struct Batch { int first, count; uint8_t mode; Tex* tex; };
@@ -446,7 +446,8 @@ void uiDraw(const HudList& list, int width) {
     BufInfo_Init(buf);
     BufInfo_Add(buf, g_v, sizeof(UiVertex), 3, 0x210);
     C3D_Mtx proj;
-    Mtx_OrthoTilt(&proj, 0.0f, (float)width, 240.0f, 0.0f, 1.0f, -1.0f, true);
+    // (quads are in 1/kHudSub pixels; WoWVita: a canvas other than 240 high for the UI scale)
+    Mtx_OrthoTilt(&proj, 0.0f, (float)(width * kHudSub), (float)(height * kHudSub), 0.0f, 1.0f, -1.0f, true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_uProj, &proj);
     C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
     for (int i = 1; i < 6; ++i) C3D_TexEnvInit(C3D_GetTexEnv(i));

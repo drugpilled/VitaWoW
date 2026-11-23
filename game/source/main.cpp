@@ -1402,6 +1402,11 @@ int main() {
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
         const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
+        hudSetScale(padCfg.uiScale);   // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
+        if (worldTap) {   // the tap in the HUD's units (the canvas is 400x240 / scale; the 3D picks use the same projection)
+            worldTapX = worldTapX * hudW() / kHudW;
+            worldTapY = worldTapY * hudH() / kHudH;
+        }
         compatSetInWorld(g_login.online() ? 1 : 0);   // (the WoW-style layout keeps the preview outside the world)
         {   // Vita packs: how the DXT textures reach the GPU (once, when the first one is uploaded)
             static int dxtLogged = 0;
@@ -1496,8 +1501,9 @@ int main() {
                 const bool wowLayout = compatLayoutMode() == 3;
                 const int micro = wowLayout && worldTap ? hudMicroMenuHit(worldTapX, worldTapY) : -1;
                 const bool touchMods = padCfg.l2r2 == 0;
-                const bool onZL = touchMods && worldTap && worldTapX < 52 && worldTapY >= 136 && worldTapY < 180;
-                const bool onZR = touchMods && worldTap && worldTapX >= kHudW - 52 && worldTapY >= 136 && worldTapY < 180;
+                const int zy = hudH() - 89;   // (the buttons' row: hud_game.cpp)
+                const bool onZL = touchMods && worldTap && worldTapX < 52 && worldTapY >= zy - 15 && worldTapY < zy + 29;
+                const bool onZR = touchMods && worldTap && worldTapX >= hudW() - 52 && worldTapY >= zy - 15 && worldTapY < zy + 29;
                 if (worldTap)
                     perf::event("input: tap %d,%d layout %d panel %d micro %d", worldTapX, worldTapY, compatLayoutMode(),
                                 compatPanelIsOpen(), micro);
@@ -2864,7 +2870,7 @@ int main() {
         } else {
             hud.clear();
         }
-        portal.build(hud, kHudW, kHudH);
+        portal.build(hud, hudW(), hudH());
         perf::lap(perf::kHud);
         perf::mark("touch screen list");
 
@@ -3348,7 +3354,7 @@ int main() {
                         cineHud.textRight(kHudW - 6, kHudH - 16, "A / B: skip", hudRgba(255, 255, 255, 170), true);
                         uiDraw(cineHud, kHudW);
                     } else {
-                        uiDraw(hud, kHudW);
+                        uiDraw(hud, hudW(), hudH());
                     }
                 }
                 perf::lap(perf::kHudDraw);

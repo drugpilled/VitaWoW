@@ -15,6 +15,11 @@
 #include "text.hpp"
 #include "ui_style.hpp"
 
+// WoWVita UI scale: this file lays the HUD out on the scaled canvas (hud.hpp hudW / hudH) - every edge-anchored position
+// follows it; things at the bottom are placed from the bottom edge.
+#define kHudW (hudW())
+#define kHudH (hudH())
+
 namespace {
 
 using w3n::ObjType;
@@ -23,7 +28,9 @@ using w3n::WorldObject;
 constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGold = hudRgba(255, 209, 0), kGrey = hudRgba(160, 160, 160);
 constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 40, 255);
 // WoWVita micro menu: 8 buttons between the crossbars, over the experience bar
-constexpr int kMicroW = 20, kMicroH = 20, kMicroStep = 22, kMicroX = (kHudW - (8 * kMicroStep - 2)) / 2, kMicroY = 214;
+constexpr int kMicroW = 20, kMicroH = 20, kMicroStep = 22;
+#define kMicroX ((kHudW - (8 * kMicroStep - 2)) / 2)
+#define kMicroY (kHudH - 26)
 
 std::string ascii(const std::string& s) { return s; }   // UI stage 1: UTF-8 fonts
 
@@ -845,9 +852,15 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     // ---- quest tracker (stage 5.14, 6.63): the followed quests under the minimap like the original's quest watch (up to five,
     // each with the colour its area has on the map)
     if (in.questTracker && in.followed) {
+        // WoWVita: high on the right, just under our buffs (at the top when there are none), in smaller text (kQt of the small
+        // font, placed to the sub-pixel), down to the L2 / R2 buttons
+        constexpr float kQt = 0.82f;
+        const int lh = (int)std::ceil(HudList::lineHeight() * kQt) - 1;
         std::vector<w3n::QuestLogEntry> log = g.questLog();
-        const int x = kHudW - 142, yMax = 196;
-        int y = 132, shown = 0, slot = 0;
+        size_t buffs = 0;
+        if (me) buffs = std::min<size_t>(g.auras(*me, now).size(), 8);
+        const int x = kHudW - 128, yMax = kHudH - 92;
+        int y = buffs ? 4 + (int)((buffs + 1) / 2) * 31 : 4, slot = 0;
         for (uint32_t qid : *in.followed) {
             const w3n::QuestLogEntry* ep = nullptr;
             for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { ep = &e; break; }
@@ -855,28 +868,26 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             if (!ep) continue;
             const w3n::QuestLogEntry& e = *ep;
             std::vector<std::string> lines = g.questProgressKnown(e);
-            if (y + 10 * (1 + (int)std::min<size_t>(lines.size(), 3)) > yMax) break;
+            if (y + lh * (1 + (int)std::min<size_t>(lines.size(), 3)) > yMax) break;
             std::string t = ascii(g.questTitleKnown(e.id));
-            while (t.size() > 1 && HudList::width(t) > 130) t.pop_back();
-            l.rect(x - 2, y, HudList::width(t) + 14, 10, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
-            l.rect(x, y + 2, 6, 6, questSlotColor(mySlot));
-            l.text(x + 9, y, t, e.failed ? hudRgba(255, 70, 70) : e.complete ? hudRgba(80, 230, 80) : kGold);
-            y += 10;
+            while (t.size() > 1 && HudList::widthScaled(t, kQt) > 116) t.pop_back();
+            l.rect(x - 2, y, HudList::widthScaled(t, kQt) + 12, lh, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
+            l.rect(x, y + 2, 5, 5, questSlotColor(mySlot));
+            l.textScaled(x + 8, y, t, e.failed ? hudRgba(255, 70, 70) : e.complete ? hudRgba(80, 230, 80) : kGold, kQt);
+            y += lh;
             int k = 0;
             for (const std::string& line : lines) {
                 if (k++ >= 3 || line == "(complete)" || line == "(failed)") continue;
                 std::string tl = " - " + ascii(line);
-                while (tl.size() > 1 && HudList::width(tl) > 140) tl.pop_back();
+                while (tl.size() > 1 && HudList::widthScaled(tl, kQt) > 124) tl.pop_back();
                 size_t slash = line.rfind('/');
                 bool done = slash != std::string::npos && line.substr(line.rfind(' ') + 1, slash - line.rfind(' ') - 1) == line.substr(slash + 1);
-                l.rect(x - 2, y, HudList::width(tl) + 4, 10, hudRgba(0, 0, 0, 80));
-                l.text(x, y, tl, done ? hudRgba(150, 150, 150) : kWhite);
-                y += 10;
+                l.rect(x - 2, y, HudList::widthScaled(tl, kQt) + 4, lh, hudRgba(0, 0, 0, 80));
+                l.textScaled(x, y, tl, done ? hudRgba(150, 150, 150) : kWhite, kQt);
+                y += lh;
             }
-            y += 3;
-            ++shown;
+            y += 2;
         }
-        (void)shown;
     }
 
     // ---- death (stage 5.10): what to do, in the middle of the screen like the original's dialog
@@ -884,9 +895,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const w3n::Life life = g.life();
         const float here[3] = {mv.x, mv.y, mv.z};
         if (life == w3n::Life::Dead) {
-            panel(l, 110, 88, 180, 34);
-            l.textCentered(200, 92, "You have died.", hudRgba(255, 70, 70));
-            l.textCentered(200, 106, g.resurrectOffer.active ? "Resurrection offered (touch screen)" : btnText("{A}: Release Spirit"), kWhite);
+            panel(l, kHudW / 2 - 90, 88, 180, 34);
+            l.textCentered(kHudW / 2, 92, "You have died.", hudRgba(255, 70, 70));
+            l.textCentered(kHudW / 2, 106, g.resurrectOffer.active ? "Resurrection offered (touch screen)" : btnText("{A}: Release Spirit"), kWhite);
         } else if (life == w3n::Life::Ghost) {
             char b[64];
             float d = g.corpseDistance(here);
@@ -894,9 +905,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, "Ghost - resurrect in %u s", (unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000));
             else if (d >= 0) snprintf(b, sizeof b, "Ghost - your corpse: %.0f yd", d);
             else snprintf(b, sizeof b, "Ghost");
-            l.textCentered(200, 48, b, hudRgba(90, 230, 255));
+            l.textCentered(kHudW / 2, 48, b, hudRgba(90, 230, 255));
         }
-        if (g.spiritHealerConfirm) l.textCentered(200, 62, "Spirit healer: answer on the touch screen", kGold);
+        if (g.spiritHealerConfirm) l.textCentered(kHudW / 2, 62, "Spirit healer: answer on the touch screen", kGold);
     }
 
     // ---- breath / fatigue / feign death (stage 5.26): the original's bars at the top of the screen, under the frames
@@ -922,7 +933,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (g.cast.active && g.cast.durMs) {
         uint32_t el = now - g.cast.startMs;
         float f = std::min(1.0f, (float)el / (float)g.cast.durMs);
-        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? 197 : 208;   // the crossbars sit in the corners: the centre is free
+        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? kHudH - 43 : kHudH - 32;   // the crossbars sit in the corners: the centre is free
                                                                                     // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));
         l.outline(x - 1, y - 1, w + 2, 14, kBorder);
@@ -943,12 +954,12 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                                                        : "FRIEND: right stick aims, release {L}");
             const std::string t2 = btnText(pv.mode == 1 ? (in.old3ds ? "release {Y}: take target" : "{B} last  {A} assist  {Y} attack  {X} next")
                                                        : "{B} yourself  {A} assist  {X} next");
-            panel(l, 91, 172, 218, 30);
+            panel(l, kHudW / 2 - 109, kHudH - 68, 218, 30);
             ui::Image ti = ui::assets().sprite(pv.mode == 1 ? "cp_target_enemy" : "cp_target_friend");   // UI stage 11
-            const int tx0 = ti.ok() ? 121 : 95;
-            if (ti.ok()) l.image(94, 175, 24, 24, ti);
-            l.text(tx0, 175, t1, pv.mode == 1 ? hudRgba(255, 90, 90) : hudRgba(110, 255, 110));
-            l.text(tx0, 187, t2, kWhite);
+            const int tx0 = ti.ok() ? kHudW / 2 - 79 : kHudW / 2 - 105;
+            if (ti.ok()) l.image(kHudW / 2 - 106, kHudH - 65, 24, 24, ti);
+            l.text(tx0, kHudH - 65, t1, pv.mode == 1 ? hudRgba(255, 90, 90) : hudRgba(110, 255, 110));
+            l.text(tx0, kHudH - 53, t2, kWhite);
         } else {
             const bool old = in.old3ds;   // 7.21: the Old 3DS has no ZL/ZR and no C-Stick; its D-pad may be the camera
             // UI stage 2: crossbars in the bottom corners (the centre stays on the world) - D-pad diamond bottom left,
@@ -963,7 +974,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                                                "cp_btn_b", "cp_btn_y"};
             // On the Old 3DS the D-pad is always the hotbar (X changes the set).
             for (int b = 0; b < 8; ++b) {
-                int cx = b < 4 ? 37 : kHudW - 37, cy = 199;   // (UI stage 8: up 7 px - the experience bar is under them)
+                int cx = b < 4 ? 37 : kHudW - 37, cy = kHudH - 41;   // (UI stage 8: up 7 px - the experience bar is under them)
                 int x = cx + kDx[b % 4] - cs / 2, y = cy + kDy[b % 4] - cs / 2;
                 const HudBarCell& c = pv.cells[b];
                 if (ring.ok()) {
@@ -999,21 +1010,21 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 // 7.21: X cycles the four sets; there are no ZL/ZR modifiers. The D-pad is the hotbar (4 slots of the set).
                 char t[48];
                 snprintf(t, sizeof t, "%s %s %d", btnName(Btn::X), ui::tr("set", "набор"), pv.set + 1);
-                l.rect(kHudW - 70, 155, 66, 11, hudRgba(0, 0, 0, 120));
-                l.textCentered(kHudW - 37, 155, t, kGold, false);
-                l.text(4, 155, btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
+                l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
+                l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
+                l.text(4, kHudH - 85, btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
             } else {
                 for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on
                     bool on = (pv.set & (1 << k)) != 0;
                     // WoWVita: touch buttons (main.cpp kModBox): a tap switches the set on / off
-                    int x = k ? kHudW - 34 : 2, y = 151;   // above its cluster: ZL over the D-pad, ZR over the face buttons
+                    int x = k ? kHudW - 34 : 2, y = kHudH - 89;   // above its cluster: ZL over the D-pad, ZR over the face buttons
                     l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
                     l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
                     l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
                 }
                 char t[16];
                 snprintf(t, sizeof t, "p%d", pv.page + 1);
-                l.text(38, 154, t, kGrey);
+                l.text(38, kHudH - 86, t, kGrey);
             }
         }
     }
@@ -1102,8 +1113,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (g.following) {
             const std::string t = std::string(ui::tr("Following ", "Следование: ")) + g.followingName;
             const int w = HudList::width(t);
-            l.rect(kHudW / 2 - w / 2 - 3, 194, w + 6, HudList::lineHeight() + 1, hudRgba(0, 0, 0, 110));
-            l.textCentered(kHudW / 2, 194, t, hudRgba(255, 230, 120));
+            l.rect(kHudW / 2 - w / 2 - 3, kHudH - 46, w + 6, HudList::lineHeight() + 1, hudRgba(0, 0, 0, 110));
+            l.textCentered(kHudW / 2, kHudH - 46, t, hudRgba(255, 230, 120));
         }
     }
     // ---- UI stage 10: aiming a ground spell - its name and the buttons (the ring itself is drawn in the world)
@@ -1113,7 +1124,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const std::string t2 = in.old3ds
             ? btnText(ui::tr("Left stick: aim | {A}: cast", "Левый стик: прицел | {A}: каст"))
             : std::string(ui::tr("Right stick aim | again: cast | cancel", "Правый стик: прицел | ещё раз: каст | отмена"));
-        const int w = std::max(HudList::width(t1), HudList::width(t2)), lh = HudList::lineHeight(), y = 168;
+        const int w = std::max(HudList::width(t1), HudList::width(t2)), lh = HudList::lineHeight(), y = kHudH - 72;
         l.rect(kHudW / 2 - w / 2 - 4, y - 1, w + 8, 2 * lh + 2, hudRgba(0, 0, 0, 150));
         l.textCentered(kHudW / 2, y, t1, hudRgba(255, 210, 90));
         l.textCentered(kHudW / 2, y + lh, t2, kWhite);

@@ -1738,6 +1738,19 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
         y += 20;
+#if defined(W3D_COMPAT)
+        // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
+        label(tr("Quests / FPS", "Квесты / FPS"));
+        opt(120, 96, c.questTracker ? tr("Quests: on", "Квесты: вкл") : tr("Quests: off", "Квесты: выкл"), c.questTracker, 62);
+        opt(220, 96, c.showStats ? tr("FPS: on", "FPS: вкл") : tr("FPS: off", "FPS: выкл"), c.showStats, 182);   // 5.35e
+        y += 20;
+        label(tr("UI scale", "Масштаб UI"));
+        btn(120, y, 40, bh, "-", Act::Setting, 250, Style::Normal);
+        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.uiScale * 100));
+        list_.textCentered(190, y + 4, b, kText);
+        btn(220, y, 40, bh, "+", Act::Setting, 251, Style::Normal);
+        y += 20;
+#else
         label(tr("Quest on top", "Квест сверху"));
         opt(120, 96, tr("On", "Вкл"), c.questTracker, 60);
         opt(220, 96, tr("Off", "Выкл"), !c.questTracker, 61);
@@ -1746,6 +1759,7 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, tr("On", "Вкл"), c.showStats, 180);
         opt(220, 96, tr("Off", "Выкл"), !c.showStats, 181);
         y += 20;
+#endif
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
         label(tr("Log / Frame", "Лог / Кадр"));

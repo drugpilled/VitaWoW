@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
-            -DW3D_BUILD_NUM=${{ github.run_number }}
+            -DW3D_BUILD_NUM=6 -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g
           set -o pipefail
           cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log
           test -f build-vita/WoWVita.vpk
@@ -45,6 +45,15 @@ jobs:
           cmake -S netcheck -B build-net -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
           cmake --build build-net -j"$(nproc)"
           cp build-net/w3dlogin.vpk build-net/netcheck.vpk
+      - name: Debug ELF to the dbg-elf branch
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/elf && cp build-vita/wowvita /tmp/elf/wowvita-b6.elf
+          cd /tmp/elf && git init -q && git checkout -q -b dbg-elf && git add . \
+            && git -c user.name=ci -c user.email=ci@localhost commit -qm "debug ELF" \
+            && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" dbg-elf
       - name: Publish to the builds branch
         if: github.ref == 'refs/heads/main'
         shell: bash

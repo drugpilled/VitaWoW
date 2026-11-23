@@ -58,6 +58,9 @@ add_dependencies(${EXE} shaders)
 target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common)
 # faster world streaming: glued reads + a second IO worker sharing the descriptors (game/source/streamer.cpp)
 target_compile_definitions(${EXE} PRIVATE W3D_IO_FAST=1)
+# the CI run number (vita.yml passes it): in the VPK's name and the first lines of perf_events.txt
+set(W3D_BUILD_NUM "0" CACHE STRING "build number shown in the log")
+target_compile_definitions(${EXE} PRIVATE W3D_BUILD_NUM=${W3D_BUILD_NUM})
 
 # The 3DS build: -O3 -ffast-math -fno-finite-math-only, no RTTI / exceptions
 set(GAME_FLAGS -O2 -ffast-math -fno-finite-math-only -Wall -Wno-psabi -Wno-unused-function -Wno-unused-variable)

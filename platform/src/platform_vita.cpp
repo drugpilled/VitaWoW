@@ -50,6 +50,7 @@ bool g_touch = false;
 int g_tx = 0, g_ty = 0;
 int g_lx = 0, g_ly = 0, g_rx = 0, g_ry = 0;   // sticks in 3DS units (about -156..156, y up)
 int g_frontFingers = 0;
+bool g_multiLock = false;    // two fingers came down: no touch until all are up
 SceTouchPanelInfo g_front{}, g_rear{};
 u64 g_lastPowerTickUs = 0;
 
@@ -100,18 +101,39 @@ void readInput() {
     if (g_ry >= th) k |= KEY_CSTICK_UP;
     if (g_ry <= -th) k |= KEY_CSTICK_DOWN;
 
-    // (ZL / ZR: touch buttons over the hotbars, game/source/main.cpp - the rear panel is not used)
+    // L2 / R2 (the 3DS's ZL / ZR), by the setting (layout.cpp applyL2R2): the touch buttons over the bars
+    // (game/source/main.cpp), the rear touchpad's halves, or L / R themselves
+    bool rearL = false, rearR = false;
+    if (compat::l2r2Source() == 1) {
+        SceTouchData rear;
+        memset(&rear, 0, sizeof rear);
+        sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1);
+        const int rw = g_rear.maxAaX - g_rear.minAaX + 1, rh = g_rear.maxAaY - g_rear.minAaY + 1;
+        for (int i = 0; i < (int)rear.reportNum && rw > 0 && rh > 0; ++i) {
+            const float x = (float)(rear.report[i].x - g_rear.minAaX) / rw, y = (float)(rear.report[i].y - g_rear.minAaY) / rh;
+            if (y < 0.12f || y > 0.88f) continue;     // the top / bottom edges are where the fingers grip
+            if (x < 0.45f) rearL = true;              // a band in the middle counts for neither (a palm across it)
+            else if (x > 0.55f) rearR = true;
+        }
+    }
+    k = compat::applyL2R2(k, rearL, rearR);
 
-    // front panel: the touch screen; two fingers switch the layout
+    // front panel: the touch screen. One finger touches; a second finger cancels the touch (no tap, no layout switch -
+    // the layout is a setting now) and nothing counts until every finger is up again.
     SceTouchData front;
     memset(&front, 0, sizeof front);
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1);
     const int fingers = (int)front.reportNum;
-    if (fingers >= 2 && g_frontFingers < 2) compat::layoutNextMode();
+    if (fingers >= 2 && !g_multiLock) {
+        g_multiLock = true;
+        compat::layoutTouchCancel();
+    } else if (fingers == 0) {
+        g_multiLock = false;
+    }
     g_frontFingers = fingers;
+    const bool one = fingers == 1 && !g_multiLock;
     int tx = 0, ty = 0;
-    g_touch = compat::layoutTouch(fingers == 1, fingers == 1 ? frontX(front.report[0].x) : 0,
-                                  fingers == 1 ? frontY(front.report[0].y) : 0, &tx, &ty);
+    g_touch = compat::layoutTouch(one, one ? frontX(front.report[0].x) : 0, one ? frontY(front.report[0].y) : 0, &tx, &ty);
     if (g_touch) {
         g_tx = tx;
         g_ty = ty;
@@ -248,6 +270,7 @@ bool platformInitGL() {
     sceTouchGetPanelInfo(SCE_TOUCH_PORT_BACK, &g_rear);
     if (g_front.maxAaX <= g_front.minAaX) { g_front.minAaX = 0; g_front.maxAaX = 1919; g_front.minAaY = 0; g_front.maxAaY = 1087; }
     if (g_rear.maxAaX <= g_rear.minAaX) { g_rear.minAaX = 0; g_rear.maxAaX = 1919; }
+    if (g_rear.maxAaY <= g_rear.minAaY) { g_rear.minAaY = 108; g_rear.maxAaY = 889; }   // (the rear panel's usual range)
 
     // 16 MB of RAM for vitaGL's own use once CDRAM runs out
     if (!vglInitExtended(0, kW, kH, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE)) return false;

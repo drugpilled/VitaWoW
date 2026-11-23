@@ -1118,6 +1118,12 @@ void compose() {
     // the touch screen: the GPU's target once drawn, the console from consoleInit / consoleClear until then
     Target* bot = g_outputs[GFX_BOTTOM][GFX_LEFT];
     if (bot && bot->drawn) compat::consoleHide();
+    if (!compat::layoutBottomVisible()) {   // mode 3 with no menu open: the world alone
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        G = GlShadow();
+        return;
+    }
     if (compat::layoutMode() != 0) {   // a frame around the touch screen where it lies over the scene
         const compat::Rect b = compat::layoutBottom();
         const int H = compat::displayHeight(), f = compat::layoutPanelOpen() ? 3 : 2;

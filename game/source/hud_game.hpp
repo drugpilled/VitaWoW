@@ -64,7 +64,15 @@ struct HudInput {
     const char* zoneSmall = nullptr;
     int zoneAlpha = 0;                    // 0..255
     std::vector<HudCooldown> cooldowns;   // UI stage 12: running cooldowns of the actions not on the shown crossbars
+    // WoWVita, the WoW-style layout: the micro menu along the bottom centre (the touch screen's tabs as buttons).
+    // -1 hidden; else the lit button (0..7 in hudMicroMenuTab's order, 8 none). The cast bar moves up over it.
+    int microMenu = -1;
 };
+
+// WoWVita micro menu: the button under a top-screen point (0..7) or -1, and what each one opens (GameUi::Tab values,
+// in the touch screen's tab bar order: Fight, Map, Bags, Spells, Quests, Chat, Social, Setup).
+int hudMicroMenuHit(int x, int y);
+int hudMicroMenuTab(int i);
 
 // Fills 'out' (cleared first) for the current frame.
 void hudBuildGame(HudList& out, const HudInput& in);

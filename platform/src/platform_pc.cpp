@@ -6,7 +6,7 @@
 //   W3D_INPUT=f:KEYS;.. hold buttons from frame f (KEYS = A+B+DUP..., "-" releases all), e.g. "100:A;104:-"
 //   W3D_TOUCH=f:x,y;..  touch the touch screen at (x,y) from frame f ("f:-" lifts)
 //   W3D_DTOUCH=f:x,y;.. touch the 960x544 display at (x,y) from frame f, through layout.cpp like a finger on the Vita
-//   W3D_LAYOUT=0|1|2    screen layout (see layout.cpp)
+//   W3D_LAYOUT=0|1|2|3  screen layout (see layout.cpp)
 #include <3ds.h>
 
 #include <EGL/egl.h>
@@ -220,6 +220,7 @@ void hidScanInput(void) {
         g_ty = ty;
     }
     if (g_touch) g_held |= KEY_TOUCH; else g_held &= ~KEY_TOUCH;
+    g_held = compat::applyL2R2(g_held, false, false);   // WoWVita: L / R as L2 / R2 when set so (no rear touchpad here)
 }
 u32 hidKeysHeld(void) { return g_held; }
 u32 hidKeysDown(void) { return g_held & ~g_prevHeld; }

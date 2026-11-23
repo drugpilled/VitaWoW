@@ -62,6 +62,7 @@ public:
         // the way the camera looks) and the height of the ground / floor under a point (nullptr: keep the height)
         float stickX = 0, stickY = 0, camYaw = 0;
         bool (*groundAt)(float x, float y, float zRef, float* z) = nullptr;
+        int layoutNow = 0;            // WoWVita: the screen layout in use (Settings lights it)
     };
     struct Output {
         bool faceYaw = false;         // turn the character (and the camera) to 'yaw'
@@ -93,6 +94,8 @@ public:
     void reset();
 
     enum class Tab : uint8_t { Chat, Bags, Gear, Spells, Quests, Combat, Map, Social, Settings };
+    // WoWVita: the HUD's micro menu (WoW-style layout) opens a tab as a window
+    void openTab(Tab t) { setTab(t); }
     enum class Panel : uint8_t {
         Tabs, Death, Loot, Gossip, Menu, Context, Settings, Vendor, Quest, Trainer, Binder, ItemInfo, Buffs, Invite,
         SpellInfo, Confirm, Bank, Taxi, Mail, Auction, Trade, Keyboard,

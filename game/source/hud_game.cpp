@@ -22,6 +22,8 @@ using w3n::WorldObject;
 
 constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGold = hudRgba(255, 209, 0), kGrey = hudRgba(160, 160, 160);
 constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 40, 255);
+// WoWVita micro menu: 8 buttons between the crossbars, over the experience bar
+constexpr int kMicroW = 22, kMicroH = 16, kMicroStep = 24, kMicroX = (kHudW - (8 * kMicroStep - 2)) / 2, kMicroY = 217;
 
 std::string ascii(const std::string& s) { return s; }   // UI stage 1: UTF-8 fonts
 
@@ -429,6 +431,26 @@ bool hudProject(const HudInput& in, const float w[3], float* sx, float* sy) {
     return true;
 }
 
+// WoWVita: the micro menu (WoW-style layout) - the touch screen's tabs as a row of buttons, bottom centre between the
+// crossbars, like the original's micro menu; a tap opens that menu as a window (main.cpp)
+static void drawMicroMenu(HudList& l, const HudInput& in) {
+    if (in.microMenu < 0) return;
+    {
+        static const char* kIcon[8] = {"tab_combat", "tab_map", "tab_bags", "tab_spells", "tab_quests", "tab_chat", "tab_social", "tab_settings"};
+        static const char* kLetter[8] = {"F", "M", "B", "S", "Q", "C", "P", "O"};
+        l.fade = 255;
+        for (int i = 0; i < 8; ++i) {
+            const int x = kMicroX + i * kMicroStep, y = kMicroY;
+            const bool on = in.microMenu == i;
+            l.rect(x, y, kMicroW, kMicroH, on ? hudRgba(90, 66, 20, 230) : hudRgba(10, 10, 20, 190));
+            const ui::Image ic = ui::assets().namedIcon(kIcon[i]);
+            if (ic.ok()) l.image(x + (kMicroW - kMicroH + 2) / 2, y + 1, kMicroH - 2, kMicroH - 2, ic, on ? 0xFFFFFFFFu : hudRgba(200, 200, 200));
+            else l.textCentered(x + kMicroW / 2, y + 2, kLetter[i], on ? kGold : kWhite, false);
+            l.outline(x, y, kMicroW, kMicroH, on ? kGold : kBorder);
+        }
+    }
+}
+
 // UI stage 14: the character window, the top screen while the Equipment tab is open (like the original's character frame):
 // the figure drawn from the model, the average item level of the worn gear, the stats in two columns. The slots are on the
 // touch screen. (Replaces the HUD while it is shown.)
@@ -520,7 +542,7 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
 
 void hudBuildGame(HudList& l, const HudInput& in) {
     l.clear();
-    if (in.charSheet) { drawCharSheet(l, in); return; }   // UI stage 14: the character window instead of the HUD
+    if (in.charSheet) { drawCharSheet(l, in); drawMicroMenu(l, in); return; }   // UI stage 14: the character window instead of the HUD
     const w3n::GameSession& g = *in.game;
     const uint32_t now = in.nowMs;
     const WorldObject* me = g.objects.find(g.objects.self());
@@ -898,7 +920,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (g.cast.active && g.cast.durMs) {
         uint32_t el = now - g.cast.startMs;
         float f = std::min(1.0f, (float)el / (float)g.cast.durMs);
-        const int w = 180, x = (kHudW - w) / 2, y = 208;   // the crossbars sit in the corners: the centre is free
+        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? 199 : 208;   // the crossbars sit in the corners: the centre is free
+                                                                                    // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));
         l.outline(x - 1, y - 1, w + 2, 14, kBorder);
         l.textCentered(x + w / 2, y, ascii(g.spellNames.name(g.cast.spell)), kWhite);
@@ -992,6 +1015,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             }
         }
     }
+    drawMicroMenu(l, in);   // WoWVita
+
     // ---- UI stage 8: the experience bar along the bottom edge, like the original's above its action bar: purple, blue
     // while rested, the rested experience ahead of it lighter up to the tick, 20 segments (no numbers: the bar says enough)
     static uint32_t levelSeen = 0, levelUpMs = 0, levelUpTo = 0;
@@ -1138,4 +1163,16 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (fd[0]) l.text(x0 + fw + pw, y, fd, kGrey);
     }
 
+}
+
+// WoWVita micro menu hit test: a finger-sized box per button (from above the cast bar's row to the screen's edge)
+int hudMicroMenuHit(int x, int y) {
+    if (y < kMicroY - 12 || y >= kHudH || x < kMicroX - 1) return -1;
+    const int i = (x - (kMicroX - 1)) / kMicroStep;
+    return i >= 0 && i < 8 ? i : -1;
+}
+int hudMicroMenuTab(int i) {
+    // GameUi::Tab: Chat 0, Bags 1, Gear 2, Spells 3, Quests 4, Combat 5, Map 6, Social 7, Settings 8
+    static const int kTab[8] = {5, 6, 1, 3, 4, 0, 7, 8};
+    return i >= 0 && i < 8 ? kTab[i] : -1;
 }

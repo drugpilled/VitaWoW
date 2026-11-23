@@ -35,6 +35,10 @@ struct PadConfig {
     float backThreshold = 0.6f;       // New 3DS "Back Pedal Stick Threshold": pull back this far to backpedal
     bool faceMovement = true;         // out of combat the character faces the stick direction
     bool toggleModifiers = false;     // New 3DS "HUD Modifier, Press to Toggle": tap ZL/ZR instead of holding
+    int l2r2 = 0;                     // WoWVita: L2 / R2 from 0 the touch buttons over the bars, 1 the rear touchpad, 2 L / R
+                                      // (then targeting is by tapping the world)
+    int layout = -1;                  // WoWVita: screen layout (platform layout.cpp): 0 side by side, 1 big world + small
+                                      // touch screen, 2 one screen + preview, 3 WoW style; -1 = the platform's default
     bool invertY = false;
     float camSpeed = 1.8f;            // radians per second at full C-Stick
     bool questTracker = true;         // stage 5.14: the followed quests' objectives on the top screen (6.63: on)

@@ -34,12 +34,15 @@ most creature spells. The character saves every 20 s. How to make `offline.w3do`
 | Right stick | camera |
 | D-pad | action bar |
 | ✕ ○ □ △ | as shown on screen (□ talk / loot / attack, ○ jump); with L2 / R2 on: more action bar slots |
-| L / R (held) | target friends / enemies |
-| **Tap a creature or NPC** | select it, tap again to interact |
-| **L2 / R2** buttons above the bars | switch the action bar set |
-| Panel in the bottom right corner | menus: bags, spells, quests, map, chat, settings |
-| Two fingers on the screen | change the screen layout |
+| L / R (held) | target friends / enemies (not with *L2 / R2 from L / R*, see below) |
+| **Tap a creature or NPC** | select it, tap again to interact (counts when you lift the finger; a slide or a second finger cancels it) |
+| **L2 / R2** | switch the action bar set - from the on-screen buttons above the bars, the rear touchpad (left / right half) or L / R: **Settings → Controls → L2 / R2** |
+| Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings - each opens as a window like on the PC; tap beside it, tap its button again or press cancel to close it. Vendors, loot and quest windows open by themselves |
 | START | menu |
+
+**Screen layout** (Settings → Graphics → Layout): **WoW** (default: the world fills the screen, menus open as windows),
+**Panel** (the touch screen as a preview in the corner), **Split** (world and touch screen side by side), **Corner** (a
+small touch screen over the world). On the login and character screens the WoW layout shows the preview to tap.
 
 ## Credits
 

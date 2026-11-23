@@ -41,7 +41,7 @@ EGL_PLATFORM=surfaceless W3D_SDMC=run/sdmc W3D_FRAMES=500 W3D_SHOTS=250,500 W3D_
 ```
 
 Script variables: `W3D_FRAMES`, `W3D_SHOTS`, `W3D_INPUT` (`frame:A+B;frame:-`), `W3D_TOUCH` (`frame:x,y`),
-`W3D_LAYOUT` (0 side by side, 1 big world, 2 one screen), `W3D_DTOUCH` (`frame:x,y` on the 960x544 display, through the layout like a finger), `W3D_ECHO=1` (console text to stdout). See `platform/src/platform_pc.cpp`.
+`W3D_LAYOUT` (0 side by side, 1 big world, 2 one screen, 3 WoW style), `W3D_DTOUCH` (`frame:x,y` on the 960x544 display, through the layout like a finger), `W3D_ECHO=1` (console text to stdout). See `platform/src/platform_pc.cpp`.
 
 ### Converter
 
@@ -57,7 +57,12 @@ Usage is described in [`upstream/README.md`](upstream/README.md).
 
 The client was made for the 3DS's two screens: the world on the top screen, the touch menus on the bottom one.
 
-- **One screen** (default): the world fills the display (906x544); the touch screen waits as a preview in the bottom
+- **WoW style** (default): the world fills the display (906x544) and nothing else; a micro menu on the HUD
+  (`hud_game.cpp`, hit test `hudMicroMenuHit`) opens a tab of the touch screen as a 480x360 window - on the left, in the
+  middle or on the right like the original's windows (`menuAnchor` in `main.cpp`). NPC windows, the START menu and death
+  open it by themselves and close it when done. A tap beside the window, its button again or the pad's cancel closes it.
+  Outside the world (login, characters) this layout behaves like *One screen*.
+- **One screen**: the world fills the display (906x544); the touch screen waits as a preview in the bottom
   right corner. Tap the preview to open it as a large panel (x1.5), tap inside the panel to use it, tap outside to
   close it. A tap on a creature, NPC or player in the world selects it; a tap on the selected one interacts
   (talk, loot, attack) like □.
@@ -67,3 +72,13 @@ The client was made for the 3DS's two screens: the world on the top screen, the 
 
 Every push to `main` builds the VPKs on GitHub Actions (`.github/workflows/vita.yml`, branch `builds`) and the Windows
 converter (`.github/workflows/converter.yml`, branch `builds-converter`).
+
+
+## Controls notes (WoWVita fork)
+
+- Scene taps count on release and only if the finger stayed within ~28 px; a second finger cancels the touch until all
+  fingers are up (`layout.cpp`, `platform_vita.cpp`). The old two-finger layout switch is gone: the layout is a setting
+  (`pad.txt` key `layout`).
+- L2 / R2 (`pad.txt` key `l2r2`): 0 the on-screen buttons over the bars, 1 the rear touchpad (left / right half, the top
+  and bottom 12 % and a middle band ignored), 2 L / R (`compat::applyL2R2`).
+- `perf_events.txt` starts with the build number and the controls settings and logs every scene tap (`input:` lines).

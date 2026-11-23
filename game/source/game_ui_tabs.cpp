@@ -1650,9 +1650,20 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
             opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
             y += 21;
+#if defined(W3D_COMPAT)
+            // WoWVita: where L2 / R2 come from (the Vita has none): the touch buttons over the bars, the rear touchpad's
+            // halves, or L / R (then targeting is by tapping the world); and hold / toggle
+            label(btnText("{ZL} / {ZR}").c_str());
+            opt(120, 50, tr("Screen", "Экран"), c.l2r2 == 0, 230);
+            opt(172, 50, tr("Rear", "Сзади"), c.l2r2 == 1, 231);
+            opt(224, 44, "L / R", c.l2r2 == 2, 232);
+            opt(270, 48, c.toggleModifiers ? tr("Toggle", "Перекл.") : tr("Hold", "Держать"), c.toggleModifiers,
+                c.toggleModifiers ? 30 : 31);
+#else
             label(btnText("{ZL} / {ZR}").c_str());
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);
             opt(220, 96, tr("Toggle", "Переключать"), c.toggleModifiers, 31);
+#endif
             y += 21;
         }
         label(tr("Camera", "Камера"));
@@ -1685,10 +1696,20 @@ void GameUi::drawSettings(const Input& in) {
         const char* fxn[3] = {tr("Off", "Выкл"), tr("Low", "Мало"), tr("High", "Много")};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, fxn[i], c.effects == i, 170 + i);
         y += 20;
+#if defined(W3D_COMPAT)
+        // WoWVita: the screen layout (platform layout.cpp) instead of the 3DS's top screen modes
+        label(tr("Layout", "Экран"));
+        {
+            const char* ln[4] = {"WoW", tr("Panel", "Панель"), tr("Split", "Рядом"), tr("Corner", "Угол")};
+            const int lm[4] = {3, 2, 0, 1};
+            for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, ln[i], in.layoutNow == lm[i], 240 + lm[i]);
+        }
+#else
         label(tr("Top screen", "Верх. экран"));
         opt(120, 62, tr("Normal", "Обычный"), c.topMode == 0, 95);
         opt(184, 62, "800x240", c.topMode == 1, 96);
         opt(248, 62, "3D", c.topMode == 2, 97);
+#endif
         y += 20;
         const char* vn[3] = {tr("Music", "Музыка"), tr("Effects", "Эффекты"), tr("Ambience", "Окружение")};
         const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};

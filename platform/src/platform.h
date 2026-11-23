@@ -28,11 +28,17 @@ bool layoutToTouch(int dx, int dy, int* tx, int* ty);
 // A finger on the display this frame (down, at dx, dy) -> a touch-screen touch for the game (true, at tx, ty).
 // Opens / closes the touch-screen panel in mode 2; call once per frame, also with down = false.
 bool layoutTouch(bool down, int dx, int dy, int* tx, int* ty);
-int layoutMode();          // 0 = side by side, 1 = big top screen + small touch screen, 2 = one screen + touch panel
+int layoutMode();          // 0 = side by side, 1 = big top screen + small touch screen, 2 = one screen + touch panel,
+                           // 3 = WoW style (no touch screen until a menu opens it as a window)
 void layoutSetMode(int mode);
 void layoutNextMode();
-bool layoutPanelOpen();    // the touch screen is shown full size (always, except mode 2 with the panel closed)
-Rect layoutTopMax();       // the largest top-screen rectangle of all modes (the render target's size)
+bool layoutPanelOpen();    // the touch screen is shown full size (always, except modes 2 / 3 with the panel closed)
+bool layoutBottomVisible();// the touch screen is drawn at all (not in mode 3 with the panel closed)
+void layoutTouchCancel();  // the finger on the scene is not a tap (a second finger came down)
+Rect layoutTopMax();
+// WoWVita: L2 / R2 from the setting (layout.cpp): 0 touch buttons (the game's), 1 rear touchpad halves, 2 L / R
+int l2r2Source();
+uint32_t applyL2R2(uint32_t keys, bool rearL, bool rearR);       // the largest top-screen rectangle of all modes (the render target's size)
 
 // c3d_gl.cpp: linear / VRAM allocations (vertex and index data become GL buffers)
 void gpuMemAdded(void* p, size_t size);

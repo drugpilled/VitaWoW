@@ -238,6 +238,23 @@ int main() {
         for (int i = 0; i < 40; ++i) f.apply(30, 0, 1.0f / 60, ox, oy);   // 0.67 s: not yet
         CHECK(ox == 30, "not before a second (%d)", ox);
     }
+    {   // WoWVita: the L2 / R2 source and the screen layout survive a save and load; out of range is ignored
+        PadConfig c;
+        CHECK(c.l2r2 == 0 && c.layout == -1, "defaults: touch buttons, the platform's layout");
+        CHECK(c.text().find("layout") == std::string::npos, "an unset layout is not written");
+        c.l2r2 = 2;
+        c.layout = 3;
+        c.save("/tmp/w3d_pad_test3.txt");
+        PadConfig q;
+        q.load("/tmp/w3d_pad_test3.txt");
+        CHECK(q.l2r2 == 2 && q.layout == 3, "l2r2 %d layout %d", q.l2r2, q.layout);
+        FILE* f = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("l2r2 7\nlayout 9\n", f);
+        std::fclose(f);
+        PadConfig b;
+        b.load("/tmp/w3d_pad_test3.txt");
+        CHECK(b.l2r2 == 0 && b.layout == -1, "out of range ignored");
+    }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

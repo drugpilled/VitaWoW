@@ -33,10 +33,13 @@ jobs:
       - name: WoWVita.vpk
         shell: bash
         run: |
-          cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
+            -DW3D_BUILD_NUM=${{ github.run_number }}
           set -o pipefail
           cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log
           test -f build-vita/WoWVita.vpk
+          # the build number in the file name (also in perf_events.txt's first lines)
+          cp build-vita/WoWVita.vpk "build-vita/WoWVita-b${{ github.run_number }}.vpk"
       - name: netcheck.vpk
         run: |
           cmake -S netcheck -B build-net -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
@@ -49,16 +52,16 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
-          mkdir -p /tmp/out && cp build-vita/WoWVita.vpk build-net/netcheck.vpk /tmp/out/
+          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk build-net/netcheck.vpk /tmp/out/
           cd /tmp/out && git init -q && git checkout -q -b builds && git add . \
             && git -c user.name=ci -c user.email=ci@localhost commit -qm "VPKs of ${GITHUB_SHA}" \
             && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" builds
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: WoWVita-vpk
+          name: WoWVita-b${{ github.run_number }}
           path: |
-            build-vita/WoWVita.vpk
+            build-vita/WoWVita-b*.vpk
             build-net/netcheck.vpk
             build-vita.log
           if-no-files-found: warn

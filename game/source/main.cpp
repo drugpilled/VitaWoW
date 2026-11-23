@@ -770,6 +770,24 @@ static void fail(const char* msg) {
 #if defined(W3D_COMPAT)
 // WoWVita (platform/src/layout.cpp): a tap on the scene, in top-screen pixels (400x240); 1 once per tap
 extern "C" int compatWorldTap(int* x, int* y);
+#if defined(W3D_COMPAT)
+// WoWVita (platform layout.cpp): the screen layout, its menu window (mode 3 / 2) and where L2 / R2 come from
+extern "C" int compatLayoutMode(void);
+extern "C" void compatLayoutSet(int mode);
+extern "C" void compatPanelOpen(int anchor);
+extern "C" void compatPanelClose(void);
+extern "C" int compatPanelIsOpen(void);
+extern "C" void compatSetL2R2(int source);
+extern "C" void compatSetInWorld(int inWorld);
+// Where a menu window opens in the WoW-style layout, like the original's: 0 left, 1 middle, 2 right
+static int menuAnchor(GameUi::Tab t) {
+    switch (t) {
+        case GameUi::Tab::Bags: case GameUi::Tab::Gear: return 2;
+        case GameUi::Tab::Map: case GameUi::Tab::Settings: return 1;
+        default: return 0;
+    }
+}
+#endif
 
 // The unit drawn under top-screen pixel (x, y): its box from the feet to the head (by its scale), widened to a finger;
 // of several the nearest to the camera, else the one whose middle is nearest within 28 px. 0: none.
@@ -1073,11 +1091,20 @@ int main() {
     char padPath[96];
     snprintf(padPath, sizeof padPath, "%s/pad.txt", kOutDir);
     padCfg.load(padPath);
+#if defined(W3D_COMPAT)
+    compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
+    if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
+#endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
     rendererSetProjection(cam.drawDist);
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt
+#if defined(W3D_COMPAT)
+    perf::event("WoWVita build %d", (int)W3D_BUILD_NUM);
+    perf::event("controls: layout %d (saved %d), L2/R2 from %s", compatLayoutMode(), padCfg.layout,
+                padCfg.l2r2 == 1 ? "rear touchpad" : padCfg.l2r2 == 2 ? "L / R" : "touch buttons");
+#endif
     perf::event("PVS: %s", pvs::status());   // 6.54
     perf::event("horizon: %s", hlod::status());   // 6.57
     perf::event("streamer: %s", streamerIoStatus());   // WoWVita
@@ -1374,6 +1401,7 @@ int main() {
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
         const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
+        compatSetInWorld(g_login.online() ? 1 : 0);   // (the WoW-style layout keeps the preview outside the world)
 #endif
 
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)
@@ -1452,12 +1480,30 @@ int main() {
             // the button on, the next tap off - no rear touch, no finger held on the screen
             static bool latchZL = false, latchZR = false;
             const u32 latchedBefore = (latchZL ? KEY_ZL : 0) | (latchZR ? KEY_ZR : 0);
-            if (padCfg.scheme == PadScheme::Old3DS) latchZL = latchZR = false;   // (Classic has no sets on ZL / ZR)
+            // (Classic has no sets on ZL / ZR; with L2 / R2 on the rear touchpad or on L / R the buttons only show the set)
+            if (padCfg.scheme == PadScheme::Old3DS || padCfg.l2r2 != 0) latchZL = latchZR = false;
             {   // a tap on the world selects the unit under the finger; a tap on the selected one interacts
                 // (the buttons' boxes, generous for a finger: top-screen pixels around 2..34 / 366..398 x 151..166)
-                const bool onZL = worldTap && worldTapX < 52 && worldTapY >= 136 && worldTapY < 180;
-                const bool onZR = worldTap && worldTapX >= kHudW - 52 && worldTapY >= 136 && worldTapY < 180;
-                if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
+                const bool wowLayout = compatLayoutMode() == 3;
+                const int micro = wowLayout && worldTap ? hudMicroMenuHit(worldTapX, worldTapY) : -1;
+                const bool touchMods = padCfg.l2r2 == 0;
+                const bool onZL = touchMods && worldTap && worldTapX < 52 && worldTapY >= 136 && worldTapY < 180;
+                const bool onZR = touchMods && worldTap && worldTapX >= kHudW - 52 && worldTapY >= 136 && worldTapY < 180;
+                if (worldTap)
+                    perf::event("input: tap %d,%d layout %d panel %d micro %d", worldTapX, worldTapY, compatLayoutMode(),
+                                compatPanelIsOpen(), micro);
+                if (micro >= 0) {   // WoW-style layout: the micro menu opens its menu as a window (the same one again: closes)
+                    const GameUi::Tab t = (GameUi::Tab)hudMicroMenuTab(micro);
+                    const GameUi::Tab cur = gameUi.tab() == GameUi::Tab::Gear ? GameUi::Tab::Bags : gameUi.tab();
+                    const bool same = compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs && cur == t;
+                    if (same) compatPanelClose();
+                    else {
+                        gameUi.openTab(t);
+                        compatPanelOpen(menuAnchor(t));
+                    }
+                } else if (wowLayout && worldTap && compatPanelIsOpen()) {
+                    compatPanelClose();   // a tap beside the window closes it (and does nothing else)
+                } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
                     if (onZL) latchZL = !latchZL;
                     else latchZR = !latchZR;
                 } else if (worldTap) {
@@ -1482,11 +1528,22 @@ int main() {
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
             po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
+#if defined(W3D_COMPAT)
+            // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
+            if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
+                compatPanelClose();
+                po.cancel = false;
+                perf::event("input: cancel closed the menu window");
+            }
+#endif
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
             uiIn.touchUp = (hidKeysUp() & KEY_TOUCH) != 0;
             uiIn.mapId = g_login.mapId();
+#if defined(W3D_COMPAT)
+            uiIn.layoutNow = compatLayoutMode();
+#endif
             {   // 6.94: the zone we stand in: the top parent of the terrain's area (the map picks its picture by it)
                 uint32_t zone = audio::area();
                 if (zone == ~0u) zone = 0;
@@ -1513,6 +1570,26 @@ int main() {
                 uiIn.groundAt = [](float x, float y, float zRef, float* z) { return streamerFloorHeight(x, y, zRef, z); };
             }
             uiOut = gameUi.update(gs, uiIn, walk);
+#if defined(W3D_COMPAT)
+            {   // modes 2 / 3: an NPC window (vendor, loot, gossip ...), the START menu, death - the window opens by itself, on
+                // the left like the original's, and closes again when the game is done with it (unless it was open before)
+                static bool autoOpened = false;
+                static GameUi::Panel lastPanel = GameUi::Panel::Tabs;
+                const GameUi::Panel p = gameUi.panel(gs);
+                if (compatLayoutMode() >= 2) {
+                    if (p != GameUi::Panel::Tabs && lastPanel == GameUi::Panel::Tabs && !compatPanelIsOpen()) {
+                        compatPanelOpen(0);
+                        autoOpened = true;
+                        perf::event("input: window %d opened the menu window", (int)p);
+                    } else if (p == GameUi::Panel::Tabs && lastPanel != GameUi::Panel::Tabs && autoOpened) {
+                        compatPanelClose();
+                        autoOpened = false;
+                    }
+                    if (!compatPanelIsOpen()) autoOpened = false;
+                }
+                lastPanel = p;
+            }
+#endif
             if (uiOut.placing && padCfg.scheme == PadScheme::Old3DS) { po.dir = 0; po.turn = 0; }   // the Circle Pad aims, not walks
             for (const char* e : uiOut.sounds) audio::play(e);
             if (uiOut.soundChanged) audio::setVolumes(padCfg.musicVol, padCfg.sfxVol, padCfg.ambVol);
@@ -1528,6 +1605,16 @@ int main() {
             }
             if (uiOut.keyboardShown) lastTick = svcGetSystemTick();   // the keyboard took seconds: no huge dt
             if (uiOut.configChanged) { uiWriteFileAsync(padPath, padCfg.text()); perf::setEnabled(padCfg.perfLog); }   // (6.5: in the background)
+#if defined(W3D_COMPAT)
+            if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
+                compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
+                if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
+                    compatLayoutSet(padCfg.layout);
+                    if (padCfg.layout >= 2) compatPanelOpen(1);   // (stay in Settings, in the new layout's window)
+                }
+                perf::event("controls: layout %d, L2/R2 from %d", compatLayoutMode(), padCfg.l2r2);
+            }
+#endif
             if (uiOut.graphicsChanged) {   // the Settings tab: draw distance, world objects
                 distIdx = std::clamp(padCfg.drawDist, 0, 3);
                 cam.drawDist = kDrawDists[distIdx];
@@ -2731,6 +2818,14 @@ int main() {
             hi.old3ds = padCfg.scheme == PadScheme::Old3DS;   // 7.21: the control hints follow the scheme
             hi.interactKey = btnName(hi.old3ds ? Btn::A : Btn::Y);   // WoWVita: the Vita button names
             hi.questTracker = padCfg.questTracker;
+#if defined(W3D_COMPAT)
+            if (compatLayoutMode() == 3) {   // WoWVita: the micro menu, the open window's button lit
+                hi.microMenu = 8;
+                const GameUi::Tab cur = gameUi.tab() == GameUi::Tab::Gear ? GameUi::Tab::Bags : gameUi.tab();
+                for (int i = 0; i < 8 && compatPanelIsOpen(); ++i)
+                    if (hudMicroMenuTab(i) == (int)cur) hi.microMenu = i;
+            }
+#endif
             hi.followed = &gameUi.followedQuests();   // 6.63
             hi.dim = padCfg.dimHud;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
@@ -2750,6 +2845,9 @@ int main() {
             hi.zoneBig = g_zoneBanner.big().c_str();
             hi.zoneSmall = g_zoneBanner.small().c_str();
             hi.charSheet = gameUi.charSheetOpen(*game);   // UI stage 14: the Equipment tab = the character window up here
+#if defined(W3D_COMPAT)
+            if (compatLayoutMode() >= 2 && !compatPanelIsOpen()) hi.charSheet = false;   // (only while its window is shown)
+#endif
             if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());

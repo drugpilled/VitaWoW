@@ -4,32 +4,55 @@
 //         960 = 640 + 320, so both are fully visible and the touch screen is tapped directly.
 // Mode 1: the top screen as large as the display allows (906x544) with the touch screen shrunk (x0.8) into the
 //         bottom right corner over it, tapped directly.
-// Mode 2 (one screen, the Vita default): the top screen 906x544; the touch screen is a preview in the bottom right
+// Mode 2 (one screen + preview): the top screen 906x544; the touch screen is a preview in the bottom right
 //         corner. A tap on the preview opens it as a panel (x1.5, 480x360, finger-sized); taps inside the panel go to
-//         the game, a tap outside closes it. A tap on the scene selects the unit under it (game/source/main.cpp:
-//         unitAtScreen; a tap on the selected unit interacts). The tap that opens or closes the panel is not passed on.
+//         the game, a tap outside closes it.
+// Mode 3 (WoW style, the Vita default): the top screen 906x544 and nothing else - like the PC client, the menus are
+//         windows over the world. The game draws a row of menu buttons on the HUD (hud_game.cpp micro menu); a tap on
+//         one opens that menu as the panel (compatPanelOpen), on the left / in the middle / on the right like the
+//         original's windows. NPC windows (vendor, loot, gossip ...) open the panel by themselves (main.cpp). A tap
+//         outside the panel (on release), the same menu button again, or the pad's cancel button closes it.
+//
+// In every mode a tap on the scene selects the unit under it (game/source/main.cpp: unitAtScreen; a tap on the selected
+// unit interacts). Scene taps count on release, and only when the finger stayed put (a slide or a second finger
+// cancels them). The tap that opens or closes the panel is not passed on.
 #include "platform.h"
+
+#include <3ds.h>
+#include <stdlib.h>
 
 namespace compat {
 
 namespace {
 
 #if defined(__vita__)
-int g_mode = 2;
+int g_mode = 3;
 #else
 int g_mode = 0;   // the PC test's scripts are written for mode 0 (W3D_LAYOUT changes it)
 #endif
-bool g_panel = false;      // mode 2: the touch-screen panel is open
+bool g_panel = false;      // modes 2 / 3: the touch-screen panel is open
+int g_anchor = 2;          // mode 3: where the panel sits - 0 left, 1 middle, 2 right
 bool g_wasDown = false;
 bool g_gameTouch = false;  // the current touch started inside the touch screen: it goes to the game
 bool g_worldTap = false;   // a tap on the scene since the game last asked (compatWorldTap)
 int g_worldX = 0, g_worldY = 0;
+bool g_tapPending = false; // a touch on the scene is down: it becomes a tap on release unless it moved
+bool g_tapMoved = false;
+int g_tapX = 0, g_tapY = 0;
+bool g_inWorld = false;    // the game is in the world (compatSetInWorld): mode 3 outside it (login, characters) is mode 2
+
+// The mode in effect: the WoW-style layout has its menus only in the world; the login and character screens keep the
+// preview to open the touch screen (their text fields and lists live there)
+int eff() { return g_mode == 3 && !g_inWorld ? 2 : g_mode; }
 
 const int kPanelW = 480, kPanelH = 360, kThumbW = 128, kThumbH = 96, kMargin = 8;
+const int kTapSlop = 28;   // display pixels a finger may slide and still tap (about 3 mm on the Vita)
 
 Rect panelRect() {
     const int W = displayWidth(), H = displayHeight();
-    return {W - kPanelW - kMargin, (H - kPanelH) / 2, kPanelW, kPanelH};
+    const int a = eff() == 3 ? g_anchor : 2;
+    const int x = a == 0 ? kMargin : a == 1 ? (W - kPanelW) / 2 : W - kPanelW - kMargin;
+    return {x, (H - kPanelH) / 2, kPanelW, kPanelH};
 }
 
 bool inside(const Rect& r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
@@ -49,20 +72,29 @@ void worldTap(int dx, int dy) {
     g_worldTap = true;
 }
 
+void pendTap(int dx, int dy) {
+    g_tapPending = true;
+    g_tapMoved = false;
+    g_tapX = dx;
+    g_tapY = dy;
+}
+
 }  // namespace
 
-int layoutMode() { return g_mode; }
+int layoutMode() { return g_mode; }   // (the setting; eff() is what is in effect)
 void layoutSetMode(int mode) {
-    g_mode = mode < 0 || mode > 2 ? 0 : mode;
+    g_mode = mode < 0 || mode > 3 ? 0 : mode;
     g_panel = false;
     g_gameTouch = false;
+    g_tapPending = false;
 }
-void layoutNextMode() { layoutSetMode((g_mode + 1) % 3); }
-bool layoutPanelOpen() { return g_mode != 2 || g_panel; }
+void layoutNextMode() { layoutSetMode((g_mode + 1) % 4); }
+bool layoutPanelOpen() { return eff() < 2 || g_panel; }
+bool layoutBottomVisible() { return eff() != 3 || g_panel; }
 
 Rect layoutTop() {
     const int W = displayWidth(), H = displayHeight();
-    if (g_mode != 0) {
+    if (eff() != 0) {
         const int h = H, w = h * 400 / 240;
         return {(W - w) / 2, 0, w, h};
     }
@@ -79,42 +111,50 @@ Rect layoutTopMax() {
 
 Rect layoutBottom() {
     const int W = displayWidth(), H = displayHeight();
-    if (g_mode == 2) return g_panel ? panelRect() : Rect{W - kThumbW - kMargin, H - kThumbH - kMargin, kThumbW, kThumbH};
-    if (g_mode == 1) return {W - 256 - 8, H - 192 - 8, 256, 192};
+    if (eff() == 3) return g_panel ? panelRect() : Rect{0, 0, 0, 0};
+    if (eff() == 2) return g_panel ? panelRect() : Rect{W - kThumbW - kMargin, H - kThumbH - kMargin, kThumbW, kThumbH};
+    if (eff() == 1) return {W - 256 - 8, H - 192 - 8, 256, 192};
     return {W - 320, (H - 240) / 2, 320, 240};
 }
 
 bool layoutToTouch(int dx, int dy, int* tx, int* ty) {
-    if (g_mode == 2 && !g_panel) return false;
+    if (eff() >= 2 && !g_panel) return false;
     const Rect r = layoutBottom();
     if (!inside(r, dx, dy)) return false;
     toTouch(r, dx, dy, tx, ty);
     return true;
 }
 
+void layoutTouchCancel() { g_tapPending = false; }
+
 bool layoutTouch(bool down, int dx, int dy, int* tx, int* ty) {
-    const bool start = down && !g_wasDown;
+    const bool start = down && !g_wasDown, end = !down && g_wasDown;
     g_wasDown = down;
     if (!down) {
+        if (end && g_tapPending && !g_tapMoved) worldTap(g_tapX, g_tapY);   // the scene's tap: on release
+        g_tapPending = false;
         g_gameTouch = false;
         return false;
     }
     if (start) {
-        if (g_mode == 2 && !g_panel) {   // the preview opens the panel (this tap is only for that); the scene: nothing
+        g_tapPending = false;
+        if (eff() == 2 && !g_panel) {   // the preview opens the panel (this tap is only for that); the scene: a tap
             const int W = displayWidth(), H = displayHeight(), pad = 12;   // (a little around the preview counts)
             const Rect thumb{W - kThumbW - kMargin - pad, H - kThumbH - kMargin - pad, kThumbW + 2 * pad, kThumbH + 2 * pad};
             if (inside(thumb, dx, dy)) g_panel = true;
-            else worldTap(dx, dy);
+            else pendTap(dx, dy);
             g_gameTouch = false;
             return false;
         }
-        g_gameTouch = inside(layoutBottom(), dx, dy);
-        if (!g_gameTouch && g_mode == 2) {   // outside the open panel: close it
+        g_gameTouch = layoutBottomVisible() && inside(layoutBottom(), dx, dy);
+        if (!g_gameTouch && eff() == 2 && g_panel) {   // outside the open panel: close it (nothing else)
             g_panel = false;
             return false;
         }
-        if (!g_gameTouch) worldTap(dx, dy);   // modes 0 / 1: a tap on the top screen's picture
+        if (!g_gameTouch) pendTap(dx, dy);   // modes 0 / 1 / 3: a touch on the top screen's picture (mode 3: the game
+                                             // closes an open panel on that tap's release, or switches it - main.cpp)
     }
+    if (g_tapPending && (abs(dx - g_tapX) > kTapSlop || abs(dy - g_tapY) > kTapSlop)) g_tapMoved = true;
     if (!g_gameTouch) return false;
     // a drag that leaves the touch screen stays on its edge, as on the 3DS
     toTouch(layoutBottom(), dx, dy, tx, ty);
@@ -130,4 +170,50 @@ extern "C" int compatWorldTap(int* x, int* y) {
     *x = compat::g_worldX;
     *y = compat::g_worldY;
     return 1;
+}
+
+// game/source/main.cpp (WoWVita): the screen layout from the settings, and the mode 3 panel
+extern "C" int compatLayoutMode(void) { return compat::layoutMode(); }
+extern "C" void compatLayoutSet(int mode) {
+    if (mode != compat::layoutMode()) compat::layoutSetMode(mode);
+}
+extern "C" void compatPanelOpen(int anchor) {
+    if (compat::eff() < 2) return;
+    compat::g_anchor = anchor < 0 || anchor > 2 ? 2 : anchor;
+    compat::g_panel = true;
+    compat::g_gameTouch = false;   // (a finger already down stays the scene's until it lifts)
+}
+extern "C" void compatPanelClose(void) {
+    if (compat::eff() < 2) return;
+    compat::g_panel = false;
+    compat::g_gameTouch = false;
+}
+extern "C" int compatPanelIsOpen(void) { return compat::eff() >= 2 && compat::g_panel ? 1 : 0; }
+
+// ------------------------------------------------------------------ WoWVita: where L2 / R2 (the 3DS's ZL / ZR) come from
+// 0 on-screen touch buttons over the bars (main.cpp latches them), 1 the rear touchpad (left half L2, right half R2),
+// 2 the shoulder buttons (L / R become L2 / R2; targeting is then the touch screen's). Set by the game from its settings.
+namespace compat {
+namespace { int g_l2r2 = 0; }
+int l2r2Source() { return g_l2r2; }
+u32 applyL2R2(u32 keys, bool rearL, bool rearR) {
+    if (g_l2r2 == 2) {
+        const u32 l = (keys & KEY_L) ? KEY_ZL : 0, r = (keys & KEY_R) ? KEY_ZR : 0;
+        keys = (keys & ~(u32)(KEY_L | KEY_R)) | l | r;
+    } else if (g_l2r2 == 1) {
+        if (rearL) keys |= KEY_ZL;
+        if (rearR) keys |= KEY_ZR;
+    }
+    return keys;
+}
+}  // namespace compat
+extern "C" void compatSetL2R2(int source) { compat::g_l2r2 = source < 0 || source > 2 ? 0 : source; }
+// game/source/main.cpp: in the world or not (login, character list, loading); a change closes the menu window
+extern "C" void compatSetInWorld(int inWorld) {
+    const bool w = inWorld != 0;
+    if (w == compat::g_inWorld) return;
+    compat::g_inWorld = w;
+    compat::g_panel = false;
+    compat::g_gameTouch = false;
+    compat::g_tapPending = false;
 }

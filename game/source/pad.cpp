@@ -44,6 +44,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
+        else if (!strcmp(key, "touchscale") && v >= 0.79f && v <= 1.31f) touchScale = v;
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
@@ -96,7 +97,7 @@ std::string PadConfig::text() const {
             ambVol, topMode, fsr, effects, showStats ? 1 : 0, groundCast, perfLog ? 1 : 0, gpuKick ? 1 : 0, vsync ? 1 : 0, fadeIn ? 1 : 0, horizon,
             staticBatch ? 1 : 0, lodPixels, doodadRange, doodadWide, pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\n", l2r2, uiScale);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\n", l2r2, uiScale, touchScale);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

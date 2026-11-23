@@ -21,6 +21,13 @@ void hudSetScale(float s);
 float hudScale();
 int hudW();
 int hudH();
+// WoWVita: the touch buttons on the top screen (the micro menu, L2 / R2) have their own scale and canvas: they must stay
+// big enough to hit whatever the HUD's size. hudUseTouchCanvas(true) makes hudW / hudH the touch canvas until false.
+void hudSetTouchScale(float s);
+float hudTouchScale();
+int hudTouchW();
+int hudTouchH();
+void hudUseTouchCanvas(bool on);
 constexpr int kTouchW = 320, kTouchH = 240;
 
 // mode: how the texture combines with the colour

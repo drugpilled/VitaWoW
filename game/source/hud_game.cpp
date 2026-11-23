@@ -551,7 +551,7 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
 
 void hudBuildGame(HudList& l, const HudInput& in) {
     l.clear();
-    if (in.charSheet) { drawCharSheet(l, in); drawMicroMenu(l, in); return; }   // UI stage 14: the character window instead of the HUD
+    if (in.charSheet) { drawCharSheet(l, in); return; }   // UI stage 14: the character window instead of the HUD
     const w3n::GameSession& g = *in.game;
     const uint32_t now = in.nowMs;
     const WorldObject* me = g.objects.find(g.objects.self());
@@ -933,7 +933,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (g.cast.active && g.cast.durMs) {
         uint32_t el = now - g.cast.startMs;
         float f = std::min(1.0f, (float)el / (float)g.cast.durMs);
-        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? kHudH - 43 : kHudH - 32;   // the crossbars sit in the corners: the centre is free
+        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? (int)((float)(hudTouchH() - 26) * kHudH / hudTouchH()) - 17 : kHudH - 32;   // the crossbars sit in the corners: the centre is free
                                                                                     // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));
         l.outline(x - 1, y - 1, w + 2, 14, kBorder);
@@ -1013,22 +1013,10 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
                 l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
                 l.text(4, kHudH - 85, btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
-            } else {
-                for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on
-                    bool on = (pv.set & (1 << k)) != 0;
-                    // WoWVita: touch buttons (main.cpp kModBox): a tap switches the set on / off
-                    int x = k ? kHudW - 34 : 2, y = kHudH - 89;   // above its cluster: ZL over the D-pad, ZR over the face buttons
-                    l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
-                    l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
-                    l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
-                }
-                char t[16];
-                snprintf(t, sizeof t, "p%d", pv.page + 1);
-                l.text(38, kHudH - 86, t, kGrey);
             }
+            // (WoWVita: L2 / R2 and the page are touch buttons: hudBuildTouch)
         }
     }
-    drawMicroMenu(l, in);   // WoWVita
 
     // ---- UI stage 8: the experience bar along the bottom edge, like the original's above its action bar: purple, blue
     // while rested, the rested experience ahead of it lighter up to the tick, 20 segments (no numbers: the bar says enough)
@@ -1180,12 +1168,46 @@ void hudBuildGame(HudList& l, const HudInput& in) {
 
 // WoWVita micro menu hit test: a finger-sized box per button (from above the cast bar's row to the screen's edge)
 int hudMicroMenuHit(int x, int y) {
-    if (y < kMicroY - 6 || y >= kHudH || x < kMicroX - 1) return -1;
-    const int i = (x - (kMicroX - 1)) / kMicroStep;
-    return i >= 0 && i < 8 ? i : -1;
+    hudUseTouchCanvas(true);
+    int i = -1;
+    if (!(y < kMicroY - 6 || y >= kHudH || x < kMicroX - 1)) {
+        i = (x - (kMicroX - 1)) / kMicroStep;
+        if (i >= 8) i = -1;
+    }
+    hudUseTouchCanvas(false);
+    return i;
 }
 int hudMicroMenuTab(int i) {
     // GameUi::Tab: Chat 0, Bags 1, Gear 2, Spells 3, Quests 4, Combat 5, Map 6, Social 7, Settings 8
     static const int kTab[8] = {5, 6, 1, 3, 4, 0, 7, 8};
     return i >= 0 && i < 8 ? kTab[i] : -1;
+}
+
+// WoWVita: the L2 / R2 buttons' top in the touch canvas - just above the D-pad / face clusters of the HUD, whatever the two scales
+int hudTouchModY() {
+    const float clusterTop = 71.0f * hudScale() / hudTouchScale();   // the clusters' top above the bottom edge, in touch units
+    return hudTouchH() - (int)(clusterTop + 0.5f) - 17;
+}
+
+// WoWVita: the touch buttons of the top screen on their own canvas (hudSetTouchScale): L2 / R2 and the page over the bar
+// clusters (New 3DS scheme), the micro menu (WoW-style layout). Drawn after the HUD.
+void hudBuildTouch(HudList& l, const HudInput& in) {
+    l.clear();
+    hudUseTouchCanvas(true);
+    if (in.pad && in.pad->show && !in.pad->mode && !in.old3ds && !in.charSheet) {
+        const HudPadView& pv = *in.pad;
+        const int y = hudTouchModY();
+        for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on; a tap switches it (main.cpp)
+            const bool on = (pv.set & (1 << k)) != 0;
+            const int x = k ? kHudW - 34 : 2;   // above its cluster: ZL over the D-pad, ZR over the face buttons
+            l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
+            l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
+            l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
+        }
+        char t[16];
+        snprintf(t, sizeof t, "p%d", pv.page + 1);
+        l.text(38, y + 3, t, kGrey);
+    }
+    drawMicroMenu(l, in);
+    hudUseTouchCanvas(false);
 }

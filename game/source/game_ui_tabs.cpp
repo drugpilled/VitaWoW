@@ -1744,11 +1744,15 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, c.questTracker ? tr("Quests: on", "Квесты: вкл") : tr("Quests: off", "Квесты: выкл"), c.questTracker, 62);
         opt(220, 96, c.showStats ? tr("FPS: on", "FPS: вкл") : tr("FPS: off", "FPS: выкл"), c.showStats, 182);   // 5.35e
         y += 20;
-        label(tr("UI scale", "Масштаб UI"));
-        btn(120, y, 40, bh, "-", Act::Setting, 250, Style::Normal);
+        label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
+        btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
         snprintf(b, sizeof b, "%d%%", (int)lroundf(c.uiScale * 100));
-        list_.textCentered(190, y + 4, b, kText);
-        btn(220, y, 40, bh, "+", Act::Setting, 251, Style::Normal);
+        list_.textCentered(169, y + 4, b, kText);
+        btn(194, y, 24, bh, "+", Act::Setting, 251, Style::Normal);
+        btn(222, y, 24, bh, "-", Act::Setting, 252, Style::Normal);
+        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.touchScale * 100));
+        list_.textCentered(271, y + 4, b, kText);
+        btn(294, y, 24, bh, "+", Act::Setting, 253, Style::Normal);
         y += 20;
 #else
         label(tr("Quest on top", "Квест сверху"));

@@ -71,7 +71,9 @@ struct HudInput {
 
 // WoWVita micro menu: the button under a top-screen point (0..7) or -1, and what each one opens (GameUi::Tab values,
 // in the touch screen's tab bar order: Fight, Map, Bags, Spells, Quests, Chat, Social, Setup).
-int hudMicroMenuHit(int x, int y);
+int hudMicroMenuHit(int x, int y);   // (x, y in the touch canvas: hudTouchW x hudTouchH)
+void hudBuildTouch(HudList& out, const HudInput& in);   // WoWVita: L2 / R2 and the micro menu, on the touch canvas
+int hudTouchModY();                                     // WoWVita: the L2 / R2 buttons' top in the touch canvas
 int hudMicroMenuTab(int i);
 
 // Fills 'out' (cleared first) for the current frame.

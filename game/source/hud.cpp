@@ -58,8 +58,23 @@ void hudSetScale(float s) {
     g_hudH = (int)(kHudH / s + 0.5f);
 }
 float hudScale() { return g_hudScale; }
-int hudW() { return g_hudW; }
-int hudH() { return g_hudH; }
+namespace {
+float g_touchScale = 1.0f;
+int g_touchW = kHudW, g_touchH = kHudH;
+bool g_onTouch = false;
+}
+int hudW() { return g_onTouch ? g_touchW : g_hudW; }
+int hudH() { return g_onTouch ? g_touchH : g_hudH; }
+void hudSetTouchScale(float s) {
+    s = std::clamp(s, 0.5f, 1.5f);
+    g_touchScale = s;
+    g_touchW = (int)(kHudW / s + 0.5f);
+    g_touchH = (int)(kHudH / s + 0.5f);
+}
+float hudTouchScale() { return g_touchScale; }
+int hudTouchW() { return g_touchW; }
+int hudTouchH() { return g_touchH; }
+void hudUseTouchCanvas(bool on) { g_onTouch = on; }
 
 void HudList::quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
     quadF((float)x0, (float)y0, (float)x1, (float)y1, u0, v0, u1, v1, color, tex, mode);

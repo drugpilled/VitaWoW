@@ -1241,6 +1241,7 @@ int main() {
     float charYaw = 0;
     float portalHold = 0;   // seconds the portal has been closed without a new map
     HudList hud;   // top-screen game HUD (stage 5.9), rebuilt every frame while online
+    HudList hudTouch;   // WoWVita: the top screen's touch buttons (micro menu, L2 / R2) on their own scale
     // 7.04: intro cinematics (sound/cinematics.txt of w3dconv --sound): the camera flies the intro's path, the narration plays,
     // A or B skips; the server hears CMSG_COMPLETE_CINEMATIC when it ends. Without the file the intro is answered at once.
     cine::Table cineTable;
@@ -1402,8 +1403,12 @@ int main() {
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
         const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
-        hudSetScale(padCfg.uiScale);   // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
+        hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
+        hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
+        int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
         if (worldTap) {   // the tap in the HUD's units (the canvas is 400x240 / scale; the 3D picks use the same projection)
+            touchTapX = worldTapX * hudTouchW() / kHudW;
+            touchTapY = worldTapY * hudTouchH() / kHudH;
             worldTapX = worldTapX * hudW() / kHudW;
             worldTapY = worldTapY * hudH() / kHudH;
         }
@@ -1499,11 +1504,11 @@ int main() {
             {   // a tap on the world selects the unit under the finger; a tap on the selected one interacts
                 // (the buttons' boxes, generous for a finger: top-screen pixels around 2..34 / 366..398 x 151..166)
                 const bool wowLayout = compatLayoutMode() == 3;
-                const int micro = wowLayout && worldTap ? hudMicroMenuHit(worldTapX, worldTapY) : -1;
+                const int micro = wowLayout && worldTap ? hudMicroMenuHit(touchTapX, touchTapY) : -1;
                 const bool touchMods = padCfg.l2r2 == 0;
-                const int zy = hudH() - 89;   // (the buttons' row: hud_game.cpp)
-                const bool onZL = touchMods && worldTap && worldTapX < 52 && worldTapY >= zy - 15 && worldTapY < zy + 29;
-                const bool onZR = touchMods && worldTap && worldTapX >= hudW() - 52 && worldTapY >= zy - 15 && worldTapY < zy + 29;
+                const int zy = hudTouchModY();   // (the buttons' row in the touch canvas: hud_game.cpp)
+                const bool onZL = touchMods && worldTap && touchTapX < 52 && touchTapY >= zy - 15 && touchTapY < zy + 29;
+                const bool onZR = touchMods && worldTap && touchTapX >= hudTouchW() - 52 && touchTapY >= zy - 15 && touchTapY < zy + 29;
                 if (worldTap)
                     perf::event("input: tap %d,%d layout %d panel %d micro %d", worldTapX, worldTapY, compatLayoutMode(),
                                 compatPanelIsOpen(), micro);
@@ -2867,8 +2872,10 @@ int main() {
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hudBuildGame(hud, hi);
+            hudBuildTouch(hudTouch, hi);   // WoWVita: the touch buttons, on their own scale
         } else {
             hud.clear();
+            hudTouch.clear();
         }
         portal.build(hud, hudW(), hudH());
         perf::lap(perf::kHud);
@@ -3355,6 +3362,7 @@ int main() {
                         uiDraw(cineHud, kHudW);
                     } else {
                         uiDraw(hud, hudW(), hudH());
+                        uiDraw(hudTouch, hudTouchW(), hudTouchH());   // WoWVita
                     }
                 }
                 perf::lap(perf::kHudDraw);

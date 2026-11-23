@@ -101,7 +101,7 @@ bool makeTex(Tex& t, uint16_t id, const std::vector<uint8_t>& blob) {
     const uint32_t n = std::min<uint32_t>({th.dataSize, t.t.size, (uint32_t)(blob.size() - W3D_TEX_DATA_OFFSET)});
     memcpy(t.t.data, blob.data() + W3D_TEX_DATA_OFFSET, n);
     GSPGPU_FlushDataCache(t.t.data, n);
-    const bool font = kind == W3D_UITEX_FONT;
+    const bool font = kind == W3D_UITEX_FONT && !a.texIsHdFont(id);   // (WoWVita: HD fonts are drawn smaller: linear)
     C3D_TexSetFilter(&t.t, font ? GPU_NEAREST : GPU_LINEAR, font ? GPU_NEAREST : GPU_LINEAR);
     C3D_TexSetWrap(&t.t, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
     t.ok = true;

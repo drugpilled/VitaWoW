@@ -8,15 +8,16 @@ namespace {
 struct Gl {
     const W3dUiGlyph* g;
     uint16_t tex;
+    int scale = 1;   // WoWVita: atlas texels per layout pixel (HD fonts)
 };
 Gl glyphOf(const ui::FontView& f, ui::Font which, uint32_t cp) {
-    if (const W3dUiGlyph* g = f.find(cp)) return {g, f.tex};
-    if (cp == 0xA0) return {f.find(' '), f.tex};
-    if (cp == 0x401) return {f.find(0x415), f.tex};   // Yo without its dots rather than '?'
-    if (cp == 0x451) return {f.find(0x435), f.tex};
+    if (const W3dUiGlyph* g = f.find(cp)) return {g, f.tex, f.scale};
+    if (cp == 0xA0) return {f.find(' '), f.tex, f.scale};
+    if (cp == 0x401) return {f.find(0x415), f.tex, f.scale};   // Yo without its dots rather than '?'
+    if (cp == 0x451) return {f.find(0x435), f.tex, f.scale};
     const ui::FontView& b = ui::assets().builtinFont(which);
     if (b.glyphs != f.glyphs)
-        if (const W3dUiGlyph* g = b.find(cp)) return {g, b.tex};
+        if (const W3dUiGlyph* g = b.find(cp)) return {g, b.tex, 1};
     // 7.03: arrows the game's fonts lack (FRIZQT and its fallbacks have ▲ ▼ but no ◀ ▶: the pager showed '?'): the nearest one
     // the font has, an ASCII bracket at worst
     struct Alt { uint32_t cp, a, b; };
@@ -38,10 +39,10 @@ Gl glyphOf(const ui::FontView& f, ui::Font which, uint32_t cp) {
         {0x2190, 0x25C0, '<'}, {0x2192, 0x25B6, '>'}, {0x2191, 0x25B2, '^'}, {0x2193, 0x25BC, 'v'}};
     for (const Alt& a : kAlt)
         if (a.cp == cp) {
-            if (const W3dUiGlyph* g = f.find(a.a)) return {g, f.tex};
-            if (const W3dUiGlyph* g = f.find(a.b)) return {g, f.tex};
+            if (const W3dUiGlyph* g = f.find(a.a)) return {g, f.tex, f.scale};
+            if (const W3dUiGlyph* g = f.find(a.b)) return {g, f.tex, f.scale};
         }
-    return {f.find('?'), f.tex};
+    return {f.find('?'), f.tex, f.scale};
 }
 }  // namespace
 
@@ -111,7 +112,8 @@ int HudList::text(int x, int y, const std::string& s, uint32_t color, bool shado
             if (!g) continue;
             if (g->w && g->h) {
                 int gx = pen + g->xoff, gy = py + g->yoff;
-                quad(gx, gy, gx + g->w, gy + g->h, g->x, g->y, g->x + g->w, g->y + g->h, pass == 0 ? black : color, gl.tex, kHudAlpha);
+                quad(gx, gy, gx + g->w / gl.scale, gy + g->h / gl.scale, g->x, g->y, g->x + g->w, g->y + g->h, pass == 0 ? black : color,
+                     gl.tex, kHudAlpha);
             }
             pen += g->advance;
         }

@@ -42,6 +42,12 @@ uint32_t nextCodepoint(const std::string& s, size_t& i) {
     return cp;
 }
 
+bool Assets::texIsHdFont(uint16_t id) const {
+    for (const FontView& f : fonts_)
+        if (f.tex == id && f.scale > 1) return true;
+    return false;
+}
+
 const W3dUiGlyph* FontView::find(uint32_t cp) const {
     const W3dUiGlyph* b = glyphs;
     const W3dUiGlyph* e = glyphs + count;
@@ -79,6 +85,7 @@ void Assets::builtinFonts() {
         const W3dUiFont& f = kUiFontBuiltin[i];
         FontView& v = fonts_[i];
         v.tex = kTexBuiltinFont;
+        v.scale = 1;
         v.pixelSize = f.pixelSize;
         v.lineHeight = f.lineHeight;
         v.ascent = f.ascent;
@@ -153,6 +160,7 @@ bool Assets::open(const char* path, char* err, size_t errLen) {
         v.pixelSize = uf.pixelSize;
         v.lineHeight = uf.lineHeight;
         v.ascent = uf.ascent;
+        v.scale = W3D_UIFONT_SCALE(uf);
         v.glyphs = glyphs_.data() + uf.firstGlyph;
         v.count = uf.glyphCount;
     }

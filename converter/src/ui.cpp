@@ -664,16 +664,25 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
             int ah = 0;
             std::vector<BakedFont> baked;
             size_t missing = 0;
-            if (bakeFonts(ttfs, {uo.normalPx, uo.largePx}, uiCodepoints(), 512, atlas, &ah, baked, &missing)) {
+            // WoWVita: glyphs rendered fontScale times larger (HD text on the Vita's 960x544 screen); with it the small size
+            // comes from the same fonts too (the built-in 3DS bitmap font would stay blocky) unless --ui-font-small names one
+            const int maxPx = std::max({uo.normalPx, uo.largePx, uo.smallPx});
+            const int S = std::clamp(uo.fontScale, 1, std::max(1, 80 / std::max(1, maxPx)));
+            const bool hdSmall = S > 1 && uo.fontSmall.empty();
+            std::vector<int> sizes{uo.normalPx, uo.largePx};
+            if (hdSmall) sizes.insert(sizes.begin(), uo.smallPx);
+            const int atlasW = S > 1 ? 2048 : 512;
+            if (bakeFonts(ttfs, sizes, uiCodepoints(), atlasW, atlas, &ah, baked, &missing, S)) {
                 Image a;
-                a.w = 512;
+                a.w = atlasW;
                 a.h = ah;
                 a.rgba.assign((size_t)a.w * a.h * 4, 255);
                 for (size_t i = 0; i < atlas.size(); ++i) a.rgba[i * 4 + 3] = atlas[i];
                 uint16_t tex = addTex(a, W3D_TEX_A8, W3D_UITEX_FONT);
                 for (size_t k = 0; k < baked.size(); ++k) {
-                    W3dUiFont& f = fonts[k + 1];
+                    W3dUiFont& f = fonts[k + (hdSmall ? 0 : 1)];
                     f.tex = tex;
+                    f.pad[0] = (uint8_t)S;
                     f.pixelSize = (uint8_t)baked[k].pixelSize;
                     f.lineHeight = (uint8_t)baked[k].lineHeight;
                     f.ascent = (int8_t)baked[k].ascent;
@@ -684,8 +693,9 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
                                           (uint8_t)g.advance, {0, 0, 0}});
                 }
                 char b2[160];
-                std::snprintf(b2, sizeof b2, "%s %d/%d px, %zu fallback fonts%s", mainName.c_str(), uo.normalPx, uo.largePx,
-                              ttfs.size() - 1, missing ? " (some glyphs missing: the 3DS uses its own for them)" : "");
+                std::snprintf(b2, sizeof b2, "%s %d/%d px%s, rendered x%d into %dx%d, %zu fallback fonts%s", mainName.c_str(), uo.normalPx,
+                              uo.largePx, hdSmall ? " (+ small)" : "", S, atlasW, ah, ttfs.size() - 1,
+                              missing ? " (some glyphs missing: the 3DS uses its own for them)" : "");
                 fontNote = b2;
             }
         } else if (!uo.font.empty()) {

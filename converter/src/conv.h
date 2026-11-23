@@ -477,6 +477,7 @@ struct UiOptions {
     std::vector<std::string> fallbackFonts;   // for glyphs the font lacks (Cyrillic); system fonts tried after these
     int iconSize = 40;               // icon picture size in the atlas (cells are 2 px larger)
     int normalPx = 12, largePx = 16, smallPx = 9;
+    int fontScale = 3;               // WoWVita: glyphs rendered 3x (HD text; --ui-font-scale 1 = the 3DS fonts)
     bool maps = true, icons = true;
     int mapWidth = 384;              // map pictures: mapWidth x mapWidth*2/3
     // UI stage 11: the user's own copy of the ConsolePort addon (github.com/seblindfors/ConsolePort, Artistic License 2.0):
@@ -491,8 +492,10 @@ struct BakedGlyph { uint32_t cp; int x, y, w, h, xoff, yoff, advance; };
 struct BakedFont { int pixelSize = 0, lineHeight = 0, ascent = 0; std::vector<BakedGlyph> glyphs; };
 // Bakes every size into one 8-bit alpha atlas atlasW wide (height grows to a power of two). False when the main
 // font cannot be read.
+// WoWVita: scale > 1 renders every glyph 'scale' times larger (HD text on the Vita's screen); pixelSize, lineHeight, ascent,
+// xoff, yoff and advance stay layout pixels, x/y/w/h are atlas texels with w and h multiples of 'scale'.
 bool bakeFonts(const std::vector<std::vector<uint8_t>>& ttfs, const std::vector<int>& sizes, const std::vector<uint32_t>& cps,
-               int atlasW, std::vector<uint8_t>& atlas, int* atlasH, std::vector<BakedFont>& out, size_t* missing);
+               int atlasW, std::vector<uint8_t>& atlas, int* atlasH, std::vector<BakedFont>& out, size_t* missing, int scale = 1);
 std::vector<uint32_t> uiCodepoints();   // Latin, Cyrillic, the signs the UI draws
 
 // Item models (stage 5.19): a static MODL of an M2 from Item\\ObjectComponents, baked in the bind pose with texture

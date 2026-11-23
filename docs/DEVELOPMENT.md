@@ -98,3 +98,11 @@ converter (`.github/workflows/converter.yml`, branch `builds-converter`).
   `glCompressedTexImage2D` (S3TC). If the GL library refuses them they are decoded to RGBA8 instead;
   `perf_events.txt` says which (`textures: DXT ...`). `W3D_DXT_DECODE=1` forces the decoding (PC tests).
 - Test: `build-conv/dxt_test`.
+
+## HD text (WoWVita fork)
+
+The UI pack's fonts are rendered `--ui-font-scale` times larger (default 3; 1 = the 3DS fonts), the small size from
+the same fonts. `W3dUiFont::pad[0]` holds the scale: glyph x/y/w/h are atlas texels (w, h multiples of the scale), the
+metrics stay layout pixels, so the game lays text out exactly as before and draws each glyph at its layout size from
+the larger bitmap (`hud.cpp`), sampled with linear filtering (`ui_render.cpp`). The touch screen renders at 640x480
+(`c3d_gl.cpp`). Old ui.w3dp files (scale 0) still work; a new ui.w3dp needs build 3 or newer.

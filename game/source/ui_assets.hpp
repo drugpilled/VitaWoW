@@ -34,6 +34,7 @@ struct Image {
 struct FontView {
     uint16_t tex = kTexBuiltinFont;
     int pixelSize = 9, lineHeight = 12, ascent = 9;
+    int scale = 1;                                // WoWVita: atlas texels per layout pixel (HD fonts: 3)
     const W3dUiGlyph* glyphs = nullptr;
     uint32_t count = 0;
     const W3dUiGlyph* find(uint32_t cp) const;   // nullptr when missing
@@ -78,6 +79,8 @@ public:
 
     // Textures: size / format / kind of an id (built-in font included); the raw TEX blob of a pack texture.
     bool texInfo(uint16_t id, int* w, int* h, uint8_t* format, uint8_t* kind) const;
+    // WoWVita: a font texture drawn smaller than its texels (HD fonts) - sampled with linear filtering
+    bool texIsHdFont(uint16_t id) const;
     size_t packTextures() const { return tex_.size(); }
     bool readTexture(uint16_t id, std::vector<uint8_t>& blob) const;
     // The built-in font atlas as 8-bit alpha, row-major (w x h).

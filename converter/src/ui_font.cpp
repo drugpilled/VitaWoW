@@ -30,7 +30,9 @@ std::vector<uint32_t> uiCodepoints() {
 }
 
 bool bakeFonts(const std::vector<std::vector<uint8_t>>& ttfs, const std::vector<int>& sizes, const std::vector<uint32_t>& cps,
-               int atlasW, std::vector<uint8_t>& atlas, int* atlasH, std::vector<BakedFont>& out, size_t* missing) {
+               int atlasW, std::vector<uint8_t>& atlas, int* atlasH, std::vector<BakedFont>& out, size_t* missing, int scale) {
+    const int S = std::max(1, scale);
+    auto floorDiv = [](int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
     std::vector<stbtt_fontinfo> fonts;
     for (const std::vector<uint8_t>& t : ttfs) {
         stbtt_fontinfo f;
@@ -62,23 +64,31 @@ bool bakeFonts(const std::vector<std::vector<uint8_t>>& ttfs, const std::vector<
             }
             const stbtt_fontinfo& f = fonts[fi];
             const float s = stbtt_ScaleForMappingEmToPixels(&f, (float)px);
+            const float sS = stbtt_ScaleForMappingEmToPixels(&f, (float)(px * S));   // (the size the glyph is drawn at)
             int adv, lsb;
             stbtt_GetCodepointHMetrics(&f, (int)cp, &adv, &lsb);
             BakedGlyph g{cp, 0, 0, 0, 0, 0, 0, std::max(1, (int)std::lround(adv * s))};
             int x0, y0, x1, y1;
-            stbtt_GetCodepointBitmapBox(&f, (int)cp, s, s, &x0, &y0, &x1, &y1);
+            stbtt_GetCodepointBitmapBox(&f, (int)cp, sS, sS, &x0, &y0, &x1, &y1);
             if (cp != 32 && cp != 0xA0 && x1 > x0 && y1 > y0) {
+                // In layout pixels the glyph starts at floor(x0 / S); the bitmap is padded on the left / top by what that
+                // floor dropped and to whole layout pixels on the right / bottom, so a texel is exactly 1/S layout pixel.
+                const int yS = bf.ascent * S + y0;
+                const int lx = floorDiv(x0, S), ly = floorDiv(yS, S);
+                const int padL = x0 - lx * S, padT = yS - ly * S;
+                const int bw = x1 - x0, bh = y1 - y0;
                 Pending p;
-                p.w = x1 - x0;
-                p.h = y1 - y0;
+                p.w = (padL + bw + S - 1) / S * S;
+                p.h = (padT + bh + S - 1) / S * S;
                 p.px.assign((size_t)p.w * p.h, 0);
-                stbtt_MakeCodepointBitmap(&f, p.px.data(), p.w, p.h, p.w, s, s, (int)cp);
-                // a little more contrast: unhinted small glyphs come out grey
-                for (uint8_t& v : p.px) v = (uint8_t)std::min(255.0f, 255.0f * std::pow(v / 255.0f, 0.75f) + 0.5f);
+                stbtt_MakeCodepointBitmap(&f, p.px.data() + (size_t)padT * p.w + padL, bw, bh, p.w, sS, sS, (int)cp);
+                // a little more contrast: unhinted small glyphs come out grey (rendered larger they need no help)
+                if (S == 1)
+                    for (uint8_t& v : p.px) v = (uint8_t)std::min(255.0f, 255.0f * std::pow(v / 255.0f, 0.75f) + 0.5f);
                 g.w = p.w;
                 g.h = p.h;
-                g.xoff = x0;
-                g.yoff = bf.ascent + y0;
+                g.xoff = lx;
+                g.yoff = ly;
                 p.font = out.size();
                 p.glyph = bf.glyphs.size();
                 pend.push_back(std::move(p));
@@ -94,11 +104,12 @@ bool bakeFonts(const std::vector<std::vector<uint8_t>>& ttfs, const std::vector<
     int x = 0, y = 0, rowH = 0;
     for (size_t k : order) {
         Pending& p = pend[k];
-        if (x + p.w + 1 > atlasW) { x = 0; y += rowH + 1; rowH = 0; }
+        const int gap = S > 1 ? 2 : 1;   // (linear filtering of HD glyphs must not reach a neighbour)
+        if (x + p.w + gap > atlasW) { x = 0; y += rowH + gap; rowH = 0; }
         BakedGlyph& g = out[p.font].glyphs[p.glyph];
         g.x = x;
         g.y = y;
-        x += p.w + 1;
+        x += p.w + gap;
         rowH = std::max(rowH, p.h);
     }
     int h = 8;

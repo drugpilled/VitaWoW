@@ -23,7 +23,7 @@ using w3n::WorldObject;
 constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGold = hudRgba(255, 209, 0), kGrey = hudRgba(160, 160, 160);
 constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 40, 255);
 // WoWVita micro menu: 8 buttons between the crossbars, over the experience bar
-constexpr int kMicroW = 22, kMicroH = 16, kMicroStep = 24, kMicroX = (kHudW - (8 * kMicroStep - 2)) / 2, kMicroY = 217;
+constexpr int kMicroW = 20, kMicroH = 20, kMicroStep = 22, kMicroX = (kHudW - (8 * kMicroStep - 2)) / 2, kMicroY = 214;
 
 std::string ascii(const std::string& s) { return s; }   // UI stage 1: UTF-8 fonts
 
@@ -442,11 +442,13 @@ static void drawMicroMenu(HudList& l, const HudInput& in) {
         for (int i = 0; i < 8; ++i) {
             const int x = kMicroX + i * kMicroStep, y = kMicroY;
             const bool on = in.microMenu == i;
-            l.rect(x, y, kMicroW, kMicroH, on ? hudRgba(90, 66, 20, 230) : hudRgba(10, 10, 20, 190));
+            // square icon buttons like the original's micro menu: the tab's icon filling the button, lit when its window is open
+            l.rect(x, y, kMicroW, kMicroH, on ? hudRgba(90, 66, 20, 230) : hudRgba(10, 10, 20, 200));
             const ui::Image ic = ui::assets().namedIcon(kIcon[i]);
-            if (ic.ok()) l.image(x + (kMicroW - kMicroH + 2) / 2, y + 1, kMicroH - 2, kMicroH - 2, ic, on ? 0xFFFFFFFFu : hudRgba(200, 200, 200));
-            else l.textCentered(x + kMicroW / 2, y + 2, kLetter[i], on ? kGold : kWhite, false);
+            if (ic.ok()) l.image(x + 1, y + 1, kMicroW - 2, kMicroH - 2, ic, on ? 0xFFFFFFFFu : hudRgba(215, 215, 215));
+            else l.textCentered(x + kMicroW / 2, y + 4, kLetter[i], on ? kGold : kWhite, false, ui::Font::Normal);
             l.outline(x, y, kMicroW, kMicroH, on ? kGold : kBorder);
+            if (on) l.outline(x - 1, y - 1, kMicroW + 2, kMicroH + 2, hudAlpha(kGold, 120));
         }
     }
 }
@@ -920,7 +922,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (g.cast.active && g.cast.durMs) {
         uint32_t el = now - g.cast.startMs;
         float f = std::min(1.0f, (float)el / (float)g.cast.durMs);
-        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? 199 : 208;   // the crossbars sit in the corners: the centre is free
+        const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? 197 : 208;   // the crossbars sit in the corners: the centre is free
                                                                                     // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));
         l.outline(x - 1, y - 1, w + 2, 14, kBorder);
@@ -1167,7 +1169,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
 
 // WoWVita micro menu hit test: a finger-sized box per button (from above the cast bar's row to the screen's edge)
 int hudMicroMenuHit(int x, int y) {
-    if (y < kMicroY - 12 || y >= kHudH || x < kMicroX - 1) return -1;
+    if (y < kMicroY - 6 || y >= kHudH || x < kMicroX - 1) return -1;
     const int i = (x - (kMicroX - 1)) / kMicroStep;
     return i >= 0 && i < 8 ? i : -1;
 }

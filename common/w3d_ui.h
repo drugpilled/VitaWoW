@@ -54,9 +54,12 @@ typedef struct {
     uint16_t tex;                       // texture index (kind FONT)
     uint8_t pixelSize, lineHeight;      // em size, distance between lines
     int8_t ascent;                      // baseline below the line top
-    uint8_t pad[3];
+    uint8_t pad[3];                     // WoWVita: pad[0] = the atlas scale S (0 = 1). With S > 1 the glyphs are drawn
+                                        // S times larger than their layout size: a glyph's x, y, w, h are atlas texels
+                                        // (w, h multiples of S), xoff, yoff, advance and the fields above layout pixels
     uint32_t firstGlyph, glyphCount;
 } W3dUiFont;                            // 16 bytes
+#define W3D_UIFONT_SCALE(f) ((f).pad[0] ? (int)(f).pad[0] : 1)
 
 typedef struct {
     uint32_t cp;                        // Unicode code point

@@ -105,6 +105,7 @@ static void usage() {
         "  --ui-font-small F     TTF for the small text (default: the 3DS built-in font)\n"
         "  --ui-font-sizes S N L pixel sizes (default 9 12 16)\n"
         "  --ui-icon N           icon size in the atlas, 16..64 (default 40)\n"
+        "  --ui-font-scale N     render the fonts N times larger for sharp text on the Vita (default 3; 1 = 3DS fonts)\n"
         "  --ui-map-width N      map picture width (default 384)\n"
         "  --ui-no-maps / --ui-no-icons");
 }
@@ -270,6 +271,7 @@ int main(int argc, char** argv) {
         else if (a == "--ui-font-small") uo.fontSmall = next();
         else if (a == "--ui-font-sizes") { uo.smallPx = std::atoi(next()); uo.normalPx = std::atoi(next()); uo.largePx = std::atoi(next()); }
         else if (a == "--ui-icon") uo.iconSize = std::atoi(next());
+        else if (a == "--ui-font-scale") uo.fontScale = std::atoi(next());   // WoWVita: 1 = the 3DS fonts, 3 = HD (default)
         else if (a == "--ui-map-width") uo.mapWidth = std::atoi(next());
         else if (a == "--ui-no-maps") uo.maps = false;
         else if (a == "--ui-no-icons") uo.icons = false;

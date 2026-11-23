@@ -10,6 +10,9 @@
 // Coordinate conventions: projection matrices are made without the 3DS screen tilt (see maths/tilt.c); PICA samples
 // t=1 at the top of the image, GL at t=0, so the fragment shader flips t except for render-target textures.
 #include <citro3d.h>
+#if defined(__vita__)
+#include <psp2/gxm.h>   // sceGxmTransferFinish (WoWVita: uploadDxtNative)
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -346,6 +349,43 @@ bool uploadFits(const TexRec& r) {
     return gpuMemFree() > need * 2 + (6u << 20);   // (6 MB kept for render targets, vertex buffers and the frame)
 }
 
+// WoWVita: a DXT texture's levels straight to the GPU. vitaGL copies a compressed level into the texture with an
+// asynchronous GPU transfer and grows the texture's buffer (realloc) for each further level: a level that arrives while the
+// previous level's transfer is still running is moved under it - the GPU writes into freed memory (the build 8 crashes in
+// vgl_realloc / the garbage collector, the garbled sprites on the login screen). So: level 0, wait for its transfer, then
+// the smallest level (the one realloc to the whole chain's size), then the others into that buffer, which no longer moves.
+// False (nothing kept) when the GL library refuses the format.
+bool uploadDxtNative(TexRec& r, const u8* data, int levels) {
+    const GLenum f = r.fmt == GPU_DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+                   : r.fmt == GPU_DXT5 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+                   : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;   // (punch-through texels: black, alpha 0 - as WoW draws them)
+    u32 offs[16], sizes[16];
+    int ws[16], hs[16];
+    levels = std::min(levels, 16);
+    for (int l = 0, off = 0; l < levels; ++l) {
+        ws[l] = std::max(8, r.width >> l);
+        hs[l] = std::max(8, r.height >> l);
+        sizes[l] = (u32)ws[l] * hs[l] * fmtBits(r.fmt) / 8;
+        offs[l] = (u32)off;
+        off += (int)sizes[l];
+    }
+    int order[16], n = 0;
+    order[n++] = 0;
+    if (levels > 1) order[n++] = levels - 1;
+    for (int l = 1; l < levels - 1; ++l) order[n++] = l;
+    while (glGetError() != GL_NO_ERROR) {}
+    for (int k = 0; k < n; ++k) {
+        const int l = order[k];
+        glCompressedTexImage2D(GL_TEXTURE_2D, l, f, ws[l], hs[l], 0, (GLsizei)sizes[l], data + offs[l]);
+        if (glGetError() != GL_NO_ERROR) { g_dxtMode = 2; return false; }
+#if defined(__vita__)
+        if (k == 0 && n > 1) sceGxmTransferFinish();   // level 0's transfer done before the buffer is grown (moved)
+#endif
+    }
+    g_dxtMode = 1;
+    return true;
+}
+
 void uploadTex(TexRec& r, const u8* data) {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     const bool etc = r.fmt == GPU_ETC1 || r.fmt == GPU_ETC1A4;
@@ -353,6 +393,17 @@ void uploadTex(TexRec& r, const u8* data) {
     const bool compressed = r.fmt == GPU_ETC1 || dxt;
     int levels = r.maxLevel + 1;
     if (!compressed) levels = 1;   // the GPU makes the smaller levels (vitaGL ignores level data of plain formats)
+    if (dxt) {
+        if (g_dxtMode == 0 && getenv("W3D_DXT_DECODE")) g_dxtMode = 2;
+        if (g_dxtMode != 2 && uploadDxtNative(r, data, levels)) {
+#if !defined(__vita__)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, r.maxLevel);
+#endif
+            r.appliedParam = 0xFFFFFFFF;
+            return;
+        }
+        // (refused by the GL library: every DXT texture is decoded below from now on)
+    }
     u32 off = 0;
     for (int l = 0; l < levels; ++l) {
         const int w = std::max(8, r.width >> l), h = std::max(8, r.height >> l);
@@ -365,13 +416,7 @@ void uploadTex(TexRec& r, const u8* data) {
                            : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;   // (punch-through texels: black, alpha 0 - as WoW draws them)
             // natively; should the GL library refuse the format (or W3D_DXT_DECODE is set), decoded to RGBA8 here instead -
             // from then on for every DXT texture (compatDxtMode tells the game's log which way they went)
-            if (g_dxtMode == 0 && getenv("W3D_DXT_DECODE")) g_dxtMode = 2;
-            if (g_dxtMode != 2) {
-                while (glGetError() != GL_NO_ERROR) {}
-                glCompressedTexImage2D(GL_TEXTURE_2D, l, f, w, h, 0, (GLsizei)levelSize, src);
-                if (glGetError() == GL_NO_ERROR) { g_dxtMode = 1; continue; }
-                g_dxtMode = 2;
-            }
+            (void)f;
             g_conv.resize((size_t)w * h * 4);
             w3d_dxt_decode(src, w, h, (uint8_t)(r.fmt == GPU_DXT1 ? 8 : r.fmt == GPU_DXT3 ? 9 : 10), g_conv.data());
             glTexImage2D(GL_TEXTURE_2D, l, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_conv.data());

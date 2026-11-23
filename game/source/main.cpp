@@ -1521,6 +1521,9 @@ int main() {
                         gameUi.openTab(t);
                         compatPanelOpen(menuAnchor(t));
                     }
+                } else if (worldTap && padCfg.minimap && compatLayoutMode() >= 2 && hudMinimapHit(worldTapX, worldTapY)) {
+                    gameUi.openTab(GameUi::Tab::Map);   // WoWVita: a tap on the minimap opens the map
+                    compatPanelOpen(1);
                 } else if (wowLayout && worldTap && compatPanelIsOpen()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
@@ -2838,6 +2841,21 @@ int main() {
             hi.old3ds = padCfg.scheme == PadScheme::Old3DS;   // 7.21: the control hints follow the scheme
             hi.interactKey = btnName(hi.old3ds ? Btn::A : Btn::Y);   // WoWVita: the Vita button names
             hi.questTracker = padCfg.questTracker;
+            hi.minimap = padCfg.minimap;   // WoWVita
+            hi.mapId = g_login.mapId();
+            hi.selfYaw = charYaw;
+            {
+                uint32_t zone = audio::area();
+                if (zone == ~0u) zone = 0;
+                std::string sub = zone ? zoneNameOf(zone) : std::string();
+                for (int i = 0; zone && i < 3; ++i) {   // the zone (top parent) for the map; the name of where we stand
+                    const uint32_t p = zoneParentOf(zone);
+                    if (!p || p == zone) break;
+                    zone = p;
+                }
+                hi.zone = zone;
+                hi.zoneName = !sub.empty() ? sub : zone ? zoneNameOf(zone) : std::string();
+            }
 #if defined(W3D_COMPAT)
             if (compatLayoutMode() == 3) {   // WoWVita: the micro menu, the open window's button lit
                 hi.microMenu = 8;

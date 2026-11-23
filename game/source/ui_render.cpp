@@ -468,7 +468,7 @@ void uiDraw(const HudList& list, int width, int height) {
         if (b.tex && b.tex != bound) {
             C3D_TexBind(0, &b.tex->t);
             bound = b.tex;
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uScale, 1.0f / (float)b.tex->w, -1.0f / (float)b.tex->h, 0, 0);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uScale, 1.0f / (float)(b.tex->w * kHudSub), -1.0f / (float)(b.tex->h * kHudSub), 0, 0);   // (quarter texels)
             C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uOffset, 0, 1.0f, 0, 1.0f);
         }
         C3D_DrawArrays(GPU_TRIANGLES, b.first * 6, b.count * 6);

@@ -460,6 +460,109 @@ static void drawMicroMenu(HudList& l, const HudInput& in) {
     }
 }
 
+// ---- WoWVita: the minimap, top right like the original's: the zone map around us (north up), quest givers, party members,
+// our target, our corpse while dead, us as the arrow in the middle; the zone's name under it. A tap opens the Map (main.cpp).
+constexpr float kMiniR = 34.0f;        // radius on the HUD canvas
+constexpr float kMiniYards = 110.0f;   // yards from the middle to the edge
+static float miniCx() { return kHudW - 4 - kMiniR; }
+static float miniCy() { return 4 + kMiniR; }
+static int miniBottom(const HudInput& in) { return in.minimap ? (int)(4 + 2 * kMiniR) + (in.zoneName.empty() ? 4 : 14) : 0; }
+
+// a filled disc in half-pixel rows (smooth edge on the HD screen)
+static void discF(HudList& l, float cx, float cy, float r, uint32_t color) {
+    for (float y = cy - r; y < cy + r; y += 0.5f) {
+        const float yc = y + 0.25f - cy;
+        if (fabsf(yc) >= r) continue;
+        const float hw = sqrtf(r * r - yc * yc);
+        l.quadF(cx - hw, y, cx + hw, y + 0.5f, 0, 0, 0, 0, color, ui::kTexNone, kHudFlat);
+    }
+}
+
+static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
+    const w3n::GameSession& g = *in.game;
+    const float cx = miniCx(), cy = miniCy(), R = kMiniR;
+    l.fade = 255;
+    discF(l, cx, cy, R + 2.0f, hudRgba(150, 120, 50));   // the ring
+    discF(l, cx, cy, R + 0.75f, hudRgba(10, 10, 10));
+    discF(l, cx, cy, R, hudRgba(24, 30, 34));
+    ui::MapView mv = ui::assets().zoneAt(in.mapId, px, py, in.zone);
+    if (mv.ok() && mv.m->mapId == in.mapId && mv.m->left != mv.m->right && mv.m->top != mv.m->bottom) {
+        const float spanU = mv.m->left - mv.m->right, spanV = mv.m->top - mv.m->bottom;
+        const float u = (mv.m->left - py) / spanU, v = (mv.m->top - px) / spanV;
+        const float du = kMiniYards / spanU, dv = kMiniYards / spanV;   // u / v from the middle to the edge
+        const float xlo = cx + (0.0f - u) / du * R, xhi = cx + (1.0f - u) / du * R;   // where the picture ends
+        for (float y = cy - R; y < cy + R; y += 0.5f) {
+            const float yc = y + 0.25f - cy;
+            if (fabsf(yc) >= R) continue;
+            const float fv0 = v + (y - cy) / R * dv, fv1 = v + (y + 0.5f - cy) / R * dv;
+            if (fv0 < 0.0f || fv1 > 1.0f) continue;
+            const float hw = sqrtf(R * R - yc * yc);
+            const float x0 = std::max(cx - hw, xlo), x1 = std::min(cx + hw, xhi);
+            if (x1 <= x0) continue;
+            l.imagePartF(x0, y, x1 - x0, 0.5f, mv.image, u + (x0 - cx) / R * du, fv0, u + (x1 - cx) / R * du, fv1);
+        }
+    } else {   // no map of this place: a faint cross, north up
+        l.rect((int)(cx - R + 4), (int)cy, (int)(2 * R - 8), 1, hudRgba(60, 70, 76));
+        l.rect((int)cx, (int)(cy - R + 4), 1, (int)(2 * R - 8), hudRgba(60, 70, 76));
+    }
+    l.textCentered((int)cx, (int)(cy - R + 1), "N", hudRgba(255, 230, 150), true);
+    // world -> the minimap (north = +x up, west = +y left)
+    auto toMini = [&](float wx, float wy, float* sx, float* sy) {
+        *sx = cx + (py - wy) / kMiniYards * R;
+        *sy = cy + (px - wx) / kMiniYards * R;
+        const float dx = *sx - cx, dy = *sy - cy;
+        return dx * dx + dy * dy <= (R - 3) * (R - 3);
+    };
+    for (auto& [guid, o] : g.objects.all()) {
+        if (!o.hasPos || o.self || !o.isUnitLike()) continue;
+        float p[3];
+        o.positionAt(in.nowMs, p);
+        float sx, sy;
+        if (!toMini(p[0], p[1], &sx, &sy)) continue;
+        const uint32_t st = g.questGiverStatus(guid);
+        const char* mark = st && !o.dead() ? w3n::questMarkGlyph(st) : "";
+        if (mark[0] && !w3n::questMarkGrey(st)) {
+            ui::Image qi = ui::assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
+            if (qi.ok()) l.imagePartF(sx - 4, sy - 4, 8, 8, qi, 0, 0, 1, 1);
+            else l.textCentered((int)sx, (int)sy - 5, mark, kGold, true);
+        } else if (guid == g.target()) {
+            l.quadF(sx - 1.5f, sy - 1.5f, sx + 1.5f, sy + 1.5f, 0, 0, 0, 0, selectionColor(g, o), ui::kTexNone, kHudFlat);
+        }
+        if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGold);
+    }
+    for (const w3n::PartyMember& pm : g.party.members) {
+        float wx = 0, wy = 0;
+        const WorldObject* o = g.objects.find(pm.guid);
+        if (o && o->hasPos) { float p[3]; o->positionAt(in.nowMs, p); wx = p[0]; wy = p[1]; }
+        else if (pm.statsKnown && (pm.x || pm.y)) { wx = pm.x; wy = pm.y; }
+        else continue;
+        float sx, sy;
+        if (toMini(wx, wy, &sx, &sy)) {
+            l.quadF(sx - 2.5f, sy - 2.5f, sx + 2.5f, sy + 2.5f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+            l.quadF(sx - 1.75f, sy - 1.75f, sx + 1.75f, sy + 1.75f, 0, 0, 0, 0, hudRgba(80, 140, 255), ui::kTexNone, kHudFlat);
+        }
+    }
+    if ((g.life() == w3n::Life::Ghost || g.life() == w3n::Life::Dead) && g.corpse.known && g.corpse.map == in.mapId) {
+        float sx, sy;
+        if (toMini(g.corpse.x, g.corpse.y, &sx, &sy)) l.textCentered((int)sx, (int)sy - 5, "x", kWhite, true);
+    }
+    {   // us: the map's arrow turned to our facing, else a yellow dot with a nose
+        int k = (int)lroundf(in.selfYaw / 0.39269908f);
+        k = ((k % 16) + 16) % 16;
+        ui::Image ar = ui::assets().sprite(("arrow" + std::to_string(k)).c_str());
+        if (ar.ok()) l.imagePartF(cx - 6, cy - 6, 12, 12, ar, 0, 0, 1, 1);
+        else {
+            l.quadF(cx - 2, cy - 2, cx + 2, cy + 2, 0, 0, 0, 0, hudRgba(255, 230, 40), ui::kTexNone, kHudFlat);
+            const float nx = cx - sinf(in.selfYaw) * 5, ny = cy - cosf(in.selfYaw) * 5;
+            l.quadF(nx - 1, ny - 1, nx + 1, ny + 1, 0, 0, 0, 0, hudRgba(255, 230, 40), ui::kTexNone, kHudFlat);
+        }
+    }
+    if (!in.zoneName.empty()) {
+        const std::string z = HudList::fit(in.zoneName, (int)(2 * R + 30));
+        l.textScaled((int)cx - HudList::widthScaled(z, 0.85f) / 2, (int)(cy + R + 3), z, hudRgba(255, 209, 0), 0.85f);
+    }
+}
+
 // UI stage 14: the character window, the top screen while the Equipment tab is open (like the original's character frame):
 // the figure drawn from the model, the average item level of the worn gear, the stats in two columns. The slots are on the
 // touch screen. (Replaces the HUD while it is shown.)
@@ -784,7 +887,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
             const w3n::AuraView& a = av[i];
-            int x = kHudW - 56 + (int)(i % 2) * 27, y = 4 + (int)(i / 2) * 31;
+            int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 27, y = 4 + (int)(i / 2) * 31;   // (WoWVita: left of the minimap)
             ui::Image ic = ui::assets().spellIcon(a.spell);
             if (ic.ok()) l.image(x, y, 24, 24, ic);
             else {
@@ -849,6 +952,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         // (the target of the target is on the touch screen, Combat tab)
     }
 
+    if (in.minimap) drawMinimap(l, in, mv.x, mv.y);   // WoWVita
+
     // ---- quest tracker (stage 5.14, 6.63): the followed quests under the minimap like the original's quest watch (up to five,
     // each with the colour its area has on the map)
     if (in.questTracker && in.followed) {
@@ -860,7 +965,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         size_t buffs = 0;
         if (me) buffs = std::min<size_t>(g.auras(*me, now).size(), 8);
         const int x = kHudW - 128, yMax = kHudH - 92;
-        int y = buffs ? 4 + (int)((buffs + 1) / 2) * 31 : 4, slot = 0;
+        int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 31 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
         for (uint32_t qid : *in.followed) {
             const w3n::QuestLogEntry* ep = nullptr;
             for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { ep = &e; break; }
@@ -1210,4 +1315,9 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
     }
     drawMicroMenu(l, in);
     hudUseTouchCanvas(false);
+}
+
+bool hudMinimapHit(int x, int y) {
+    const float dx = x - miniCx(), dy = y - miniCy();
+    return dx * dx + dy * dy <= (kMiniR + 4) * (kMiniR + 4);
 }

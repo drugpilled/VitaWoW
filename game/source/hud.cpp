@@ -77,23 +77,29 @@ int hudTouchH() { return g_touchH; }
 void hudUseTouchCanvas(bool on) { g_onTouch = on; }
 
 void HudList::quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
-    quadF((float)x0, (float)y0, (float)x1, (float)y1, u0, v0, u1, v1, color, tex, mode);
+    quadF((float)x0, (float)y0, (float)x1, (float)y1, (float)u0, (float)v0, (float)u1, (float)v1, color, tex, mode);
 }
 
-void HudList::quadF(float x0, float y0, float x1, float y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
+void HudList::quadF(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color, uint16_t tex, uint8_t mode) {
     if (x1 <= x0 || y1 <= y0) return;
     if (x0 < cx0 || y0 < cy0 || x1 > cx1 || y1 > cy1) {   // clip, moving the texture coordinates along
         if (x1 <= cx0 || y1 <= cy0 || x0 >= cx1 || y0 >= cy1) return;
-        const float du = (float)(u1 - u0) / (x1 - x0), dv = (float)(v1 - v0) / (y1 - y0);
-        if (x0 < cx0) { u0 += (int)((cx0 - x0) * du + 0.5f); x0 = (float)cx0; }
-        if (x1 > cx1) { u1 -= (int)((x1 - cx1) * du + 0.5f); x1 = (float)cx1; }
-        if (y0 < cy0) { v0 += (int)((cy0 - y0) * dv + 0.5f); y0 = (float)cy0; }
-        if (y1 > cy1) { v1 -= (int)((y1 - cy1) * dv + 0.5f); y1 = (float)cy1; }
+        const float du = (u1 - u0) / (x1 - x0), dv = (v1 - v0) / (y1 - y0);
+        if (x0 < cx0) { u0 += (cx0 - x0) * du; x0 = (float)cx0; }
+        if (x1 > cx1) { u1 -= (x1 - cx1) * du; x1 = (float)cx1; }
+        if (y0 < cy0) { v0 += (cy0 - y0) * dv; y0 = (float)cy0; }
+        if (y1 > cy1) { v1 -= (y1 - cy1) * dv; y1 = (float)cy1; }
     }
     if (fade < 255) color = hudAlpha(color, (int)(color >> 24) * fade / 255);
     if ((color >> 24) == 0) return;
     auto sub = [](float v) { return (int16_t)std::lround(v * kHudSub); };
-    q.push_back({sub(x0), sub(y0), sub(x1), sub(y1), (uint16_t)u0, (uint16_t)v0, (uint16_t)u1, (uint16_t)v1, color, tex, mode, 0});
+    auto subU = [](float v) { return (uint16_t)std::max(0L, std::lround(v * kHudSub)); };
+    q.push_back({sub(x0), sub(y0), sub(x1), sub(y1), subU(u0), subU(v0), subU(u1), subU(v1), color, tex, mode, 0});
+}
+
+void HudList::imagePartF(float x, float y, float w, float h, const ui::Image& im, float fx0, float fy0, float fx1, float fy1, uint32_t color) {
+    if (!im.ok()) return;
+    quadF(x, y, x + w, y + h, im.x + im.w * fx0, im.y + im.h * fy0, im.x + im.w * fx1, im.y + im.h * fy1, color, im.tex, kHudImage);
 }
 
 int HudList::widthScaled(const std::string& s, float k, ui::Font f) {

@@ -1740,9 +1740,10 @@ void GameUi::drawSettings(const Input& in) {
         y += 20;
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
-        label(tr("Quests / FPS", "Квесты / FPS"));
-        opt(120, 96, c.questTracker ? tr("Quests: on", "Квесты: вкл") : tr("Quests: off", "Квесты: выкл"), c.questTracker, 62);
-        opt(220, 96, c.showStats ? tr("FPS: on", "FPS: вкл") : tr("FPS: off", "FPS: выкл"), c.showStats, 182);   // 5.35e
+        label(tr("Show", "Показывать"));   // each button toggles; lit = shown
+        opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
+        opt(186, 64, tr("Minimap", "Миникарта"), c.minimap, 254);
+        opt(252, 64, "FPS", c.showStats, 182);   // 5.35e
         y += 20;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);

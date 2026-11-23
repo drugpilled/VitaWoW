@@ -5,6 +5,7 @@
 // cast bar, the controller bars in the bottom corners and the experience bar along the bottom edge (rested part,
 // 20 segments). No chat frame (stage 5.11): chat and the combat log are on the touch screen; so are the bags and menus.
 #pragma once
+#include <string>
 #include "game.hpp"
 #include "hud.hpp"
 
@@ -67,6 +68,11 @@ struct HudInput {
     // WoWVita, the WoW-style layout: the micro menu along the bottom centre (the touch screen's tabs as buttons).
     // -1 hidden; else the lit button (0..7 in hudMicroMenuTab's order, 8 none). The cast bar moves up over it.
     int microMenu = -1;
+    // WoWVita minimap (top right): on / off, our map, zone (AreaTable top parent; 0 = unknown), facing, the zone's name
+    bool minimap = true;
+    uint32_t mapId = 0, zone = 0;
+    float selfYaw = 0;
+    std::string zoneName;
 };
 
 // WoWVita micro menu: the button under a top-screen point (0..7) or -1, and what each one opens (GameUi::Tab values,
@@ -74,6 +80,7 @@ struct HudInput {
 int hudMicroMenuHit(int x, int y);   // (x, y in the touch canvas: hudTouchW x hudTouchH)
 void hudBuildTouch(HudList& out, const HudInput& in);   // WoWVita: L2 / R2 and the micro menu, on the touch canvas
 int hudTouchModY();                                     // WoWVita: the L2 / R2 buttons' top in the touch canvas
+bool hudMinimapHit(int x, int y);                       // WoWVita: (x, y on the HUD canvas) is on the minimap
 int hudMicroMenuTab(int i);
 
 // Fills 'out' (cleared first) for the current frame.

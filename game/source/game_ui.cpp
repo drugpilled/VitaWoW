@@ -1346,6 +1346,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 230: case 231: case 232: in.cfg->l2r2 = arg - 230; break;     // WoWVita: L2 / R2 source
                 case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
+                case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 250: in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
                 case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
                 case 252: in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons

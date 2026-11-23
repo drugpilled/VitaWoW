@@ -35,7 +35,7 @@ enum HudMode : uint8_t { kHudFlat = 0, kHudAlpha = 1, kHudImage = 2, kHudAdd = 3
 
 struct HudQuad {
     int16_t x0, y0, x1, y1;       // 1/kHudSub pixels
-    uint16_t u0, v0, u1, v1;      // texels of 'tex'
+    uint16_t u0, v0, u1, v1;      // 1/kHudSub texels of 'tex' (WoWVita)
     uint32_t color;               // 0xAABBGGRR
     uint16_t tex;                 // ui::kTex* id (0 = none)
     uint8_t mode;                 // HudMode: flat colour, alpha of the texture x colour (fonts), texture x colour
@@ -92,7 +92,10 @@ struct HudList {
 
     // low level: one quad, clipped and faded
     void quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode);
-    void quadF(float x0, float y0, float x1, float y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode);
+    void quadF(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color, uint16_t tex, uint8_t mode);
+    // WoWVita: part of a picture at a sub-pixel place, sampled to the sub-texel (the minimap)
+    void imagePartF(float x, float y, float w, float h, const ui::Image& im, float fx0, float fy0, float fx1, float fy1,
+                    uint32_t color = 0xFFFFFFFFu);
 
 private:
     int cx0 = -8000, cy0 = -8000, cx1 = 8000, cy1 = 8000;

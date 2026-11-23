@@ -38,6 +38,7 @@ struct PadConfig {
     int l2r2 = 0;                     // WoWVita: L2 / R2 from 0 the touch buttons over the bars, 1 the rear touchpad, 2 L / R
                                       // (then targeting is by tapping the world)
     float uiScale = 1.0f;             // WoWVita: size of the in-world HUD, 0.6..1.2 (Settings > Interface > UI scale)
+    bool minimap = true;              // WoWVita: the minimap at the top right
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     int layout = -1;                  // WoWVita: screen layout (platform layout.cpp): 0 side by side, 1 big world + small
                                       // touch screen, 2 one screen + preview, 3 WoW style; -1 = the platform's default

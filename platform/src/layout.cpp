@@ -11,7 +11,8 @@
 //         windows over the world. The game draws a row of menu buttons on the HUD (hud_game.cpp micro menu); a tap on
 //         one opens that menu as the panel (compatPanelOpen), on the left / in the middle / on the right like the
 //         original's windows. NPC windows (vendor, loot, gossip ...) open the panel by themselves (main.cpp). A tap
-//         outside the panel (on release), the same menu button again, or the pad's cancel button closes it.
+//         outside the panel (on release), the same menu button again, or the pad's cancel button closes it. The login and
+//         character screens show no touch screen in this mode (D-pad and buttons only).
 //
 // In every mode a tap on the scene selects the unit under it (game/source/main.cpp: unitAtScreen; a tap on the selected
 // unit interacts). Scene taps count on release, and only when the finger stayed put (a slide or a second finger
@@ -41,9 +42,10 @@ bool g_tapMoved = false;
 int g_tapX = 0, g_tapY = 0;
 bool g_inWorld = false;    // the game is in the world (compatSetInWorld): mode 3 outside it (login, characters) is mode 2
 
-// The mode in effect: the WoW-style layout has its menus only in the world; the login and character screens keep the
-// preview to open the touch screen (their text fields and lists live there)
-int eff() { return g_mode == 3 && !g_inWorld ? 2 : g_mode; }
+// The mode in effect (kept as a function: the place to remap a mode by situation). The WoW-style layout shows no touch
+// screen on the login and character screens either: they are worked with the D-pad and buttons (fields open the system
+// keyboard with the confirm button), the screen is theirs alone.
+int eff() { return g_mode; }
 
 const int kPanelW = 480, kPanelH = 360, kThumbW = 128, kThumbH = 96, kMargin = 8;
 const int kTapSlop = 28;   // display pixels a finger may slide and still tap (about 3 mm on the Vita)

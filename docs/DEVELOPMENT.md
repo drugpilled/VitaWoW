@@ -61,7 +61,7 @@ The client was made for the 3DS's two screens: the world on the top screen, the 
   (`hud_game.cpp`, hit test `hudMicroMenuHit`) opens a tab of the touch screen as a 480x360 window - on the left, in the
   middle or on the right like the original's windows (`menuAnchor` in `main.cpp`). NPC windows, the START menu and death
   open it by themselves and close it when done. A tap beside the window, its button again or the pad's cancel closes it.
-  Outside the world (login, characters) this layout behaves like *One screen*.
+  The login and character screens show no touch screen in this layout: they are worked with the D-pad and buttons.
 - **One screen**: the world fills the display (906x544); the touch screen waits as a preview in the bottom
   right corner. Tap the preview to open it as a large panel (x1.5), tap inside the panel to use it, tap outside to
   close it. A tap on a creature, NPC or player in the world selects it; a tap on the selected one interacts

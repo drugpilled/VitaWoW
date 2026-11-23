@@ -17,7 +17,7 @@ No game files are included. Do not share your converted files.
 2. Unpack the converter on your PC and drag your WoW **`Data`** folder onto **`convert-test.cmd`** (Elwynn Forest and
    Northshire, tens of minutes) or **`convert-all.cmd`** (the whole world, hours).
 3. Copy everything from the `wowvita` folder it makes (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
-4. Start **WoWVita**, tap the small panel in the corner, enter the server, your account and password, tap **Login**.
+4. Start **WoWVita**; with the D-pad pick the server, account and password fields (✕ opens the keyboard), then **Login**.
 
 ## Offline (experimental)
 
@@ -42,7 +42,8 @@ most creature spells. The character saves every 20 s. How to make `offline.w3do`
 
 **Screen layout** (Settings → Graphics → Layout): **WoW** (default: the world fills the screen, menus open as windows),
 **Panel** (the touch screen as a preview in the corner), **Split** (world and touch screen side by side), **Corner** (a
-small touch screen over the world). On the login and character screens the WoW layout shows the preview to tap.
+small touch screen over the world). In the WoW layout the login and character screens are worked with the D-pad and
+buttons (✕ on a field opens the keyboard); the other layouts show their touch screen there too.
 
 ## Credits
 

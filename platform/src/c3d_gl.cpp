@@ -12,6 +12,7 @@
 #include <citro3d.h>
 #if defined(__vita__)
 #include <psp2/gxm.h>   // sceGxmTransferFinish (WoWVita: uploadDxtNative)
+#include <sys/stat.h>   // mkdir (the shader cache)
 #endif
 
 #include <algorithm>
@@ -544,11 +545,87 @@ struct Program {
 };
 std::unordered_map<std::string, Program> g_programs;
 
+// WoWVita: the shader cache. vitaGL compiles Cg source on the Vita itself (SceShaccCg), 100-500 ms a shader, and the
+// fragment shaders are made on the fly for every new TEV set-up (a new kind of material, effect or building coming into
+// view): that was the hitch when turning and on the first frames of every screen. A compiled shader is kept in
+// ux0:data/wowvita/shaders/ (key: a hash of its source, the shader type and the vitaGL library the build linked) and read
+// back the next time in about a millisecond. Delete the folder to start over.
+#ifndef W3D_VGL_TAG
+#define W3D_VGL_TAG "0"
+#endif
+uint32_t g_shCompiled = 0, g_shCached = 0, g_shSaved = 0, g_shFailedLoads = 0;
+double g_shCompileMs = 0, g_shCacheMs = 0, g_shWorstMs = 0;
+uint32_t g_upN = 0;
+double g_upMs = 0, g_upWorstMs = 0;
+double nowMs() { return (double)svcGetSystemTick() / CPU_TICKS_PER_MSEC; }
+
+#if defined(__vita__) && W3D_GL_CG
+const char* kShaderDir = "sdmc:/3ds/w3dproto/shaders";
+uint64_t shaderHash(GLenum type, const std::string& src) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const void* d, size_t n) {
+        const u8* b = (const u8*)d;
+        for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    };
+    const char* tag = "w3dsc1/" W3D_VGL_TAG;
+    mix(tag, strlen(tag));
+    mix(&type, sizeof type);
+    mix(src.data(), src.size());
+    return h;
+}
+struct ShHead { char magic[4]; u32 version, srcLen, binLen; };
+bool shaderFromCache(GLuint s, GLenum type, const std::string& src) {
+    char path[160];
+    snprintf(path, sizeof path, "%s/%016llx.gxp", kShaderDir, (unsigned long long)shaderHash(type, src));
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    ShHead h{};
+    std::vector<u8> bin;
+    bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "W3SC", 4) && h.version == 1 && h.srcLen == src.size() &&
+              h.binLen > 16 && h.binLen < (1u << 20);
+    if (ok) {
+        bin.resize(h.binLen);
+        ok = fread(bin.data(), 1, h.binLen, f) == h.binLen;
+    }
+    fclose(f);
+    if (!ok) { remove(path); ++g_shFailedLoads; return false; }
+    glShaderBinary(1, &s, 0, bin.data(), (GLsizei)bin.size());
+    return true;
+}
+void shaderToCache(GLuint s, GLenum type, const std::string& src) {
+    static std::vector<u8> buf;   // vglGetShaderBinary writes without a bound: a generous buffer (these shaders are a few KB)
+    if (buf.empty()) buf.resize(512 * 1024);
+    GLsizei len = 0;
+    vglGetShaderBinary(s, (GLsizei)buf.size(), &len, buf.data());
+    if (len <= 16 || len > (GLsizei)(buf.size())) return;
+    static bool dirMade = false;
+    if (!dirMade) { mkdir(kShaderDir, 0777); dirMade = true; }
+    char path[160], tmp[168];
+    snprintf(path, sizeof path, "%s/%016llx.gxp", kShaderDir, (unsigned long long)shaderHash(type, src));
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE* f = fopen(tmp, "wb");
+    if (!f) return;
+    ShHead h{{'W', '3', 'S', 'C'}, 1, (u32)src.size(), (u32)len};
+    const bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(buf.data(), 1, (size_t)len, f) == (size_t)len;
+    fclose(f);
+    if (ok) { remove(path); rename(tmp, path); ++g_shSaved; } else remove(tmp);
+}
+#endif
+
 GLuint compileShader(GLenum type, const std::string& src, const char* what) {
+    const double t0 = nowMs();
 #if W3D_GL_CG
     GLuint s = glCreateShader(type == GL_VERTEX_SHADER ? GL_CG_VERTEX_SHADER_EXT : GL_CG_FRAGMENT_SHADER_EXT);
 #else
     GLuint s = glCreateShader(type);
+#endif
+#if defined(__vita__) && W3D_GL_CG
+    if (!getenv("W3D_NO_SHADER_CACHE") && shaderFromCache(s, type, src)) {
+        const double dt = nowMs() - t0;
+        ++g_shCached;
+        g_shCacheMs += dt;
+        return s;
+    }
 #endif
     const char* p = src.c_str();
     GLint len = (GLint)src.size();
@@ -556,6 +633,15 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
     glCompileShader(s);
     GLint ok = 0;
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    {
+        const double dt = nowMs() - t0;
+        ++g_shCompiled;
+        g_shCompileMs += dt;
+        if (dt > g_shWorstMs) g_shWorstMs = dt;
+    }
+#if defined(__vita__) && W3D_GL_CG
+    if (ok) shaderToCache(s, type, src);
+#endif
     if (!ok) {
         char log[2048] = "";
         GLsizei n = 0;
@@ -994,7 +1080,12 @@ void bindTextures(Program& p, float flip[6]) {
             if (rec->dirty && !rec->target) {
                 if (uploadFits(*rec)) {
                     rec->dirty = false;
+                    const double t0 = nowMs();
                     uploadTex(*rec, (const u8*)data);
+                    const double dt = nowMs() - t0;
+                    ++g_upN;
+                    g_upMs += dt;
+                    if (dt > g_upWorstMs) g_upWorstMs = dt;
                 } else if (!rec->skipped) {   // (counted once per texture; tried again on every later draw)
                     rec->skipped = true;
                     ++g_texSkipped;
@@ -1250,6 +1341,18 @@ void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb
     *skippedKb = g_texSkippedBytes / 1024;
     const size_t f = gpuMemFree();
     *gpuFreeKb = f >= ((size_t)1 << 40) ? 0 : (uint32_t)(f / 1024);
+}
+
+// WoWVita: shader compiles and texture uploads since the last call (the game logs them: perf_events.txt)
+void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
+                   float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs) {
+    *compiled = g_shCompiled; *cached = g_shCached; *failedLoads = g_shFailedLoads;
+    *compileMs = (float)g_shCompileMs; *cacheMs = (float)g_shCacheMs; *worstCompileMs = (float)g_shWorstMs;
+    *uploads = g_upN; *uploadMs = (float)g_upMs; *worstUploadMs = (float)g_upWorstMs;
+    g_shCompiled = g_shCached = g_shFailedLoads = 0;
+    g_shCompileMs = g_shCacheMs = g_shWorstMs = 0;
+    g_upN = 0;
+    g_upMs = g_upWorstMs = 0;
 }
 
 bool C3D_Init(size_t cmdBufSize) {

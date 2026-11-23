@@ -268,6 +268,9 @@ void openFiles() {
     snprintf(pe, sizeof pe, "%s/perf_prev_events.txt", g_dir);
     static bool once = false;   // switched on again in the same session: go on in the same files
     if (!once) {
+        char st[128];   // WoWVita: perf_stall.txt per run (its lines are in perf_events.txt as well)
+        snprintf(st, sizeof st, "%s/perf_stall.txt", g_dir);
+        remove(st);
         remove(pc);
         remove(pe);
         rename(csv, pc);
@@ -909,6 +912,9 @@ void second(const Context& c) {
         // share is what portrait.cpp really holds. Textures released this frame still hold VRAM for two frames (deferred
         // frees) while the walk no longer counts them: that errs low, never high.
         const u32 booked = vFreeAtWalk + texVram + c.vramTargets + c.vramPortraits;
+#if defined(__vita__)
+        vramBroken = true;   // WoWVita: the Vita has no 6 MB VRAM; its "free" is the GPU library's - the check means nothing here
+#endif
         if (walked && !vramBroken && booked > kVramSize + (64u << 10)) {
             vramBroken = true;
             event("VRAM BOOKS BROKEN: %lu KB free + %lu KB textures + %lu KB targets + %lu KB portraits > %lu KB - memory corruption (main thread at \"%s\")",

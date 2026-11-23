@@ -781,6 +781,8 @@ extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
 extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
+extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
+                              float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs);
 // Where a menu window opens in the WoW-style layout, like the original's: 0 left, 1 middle, 2 right
 static int menuAnchor(GameUi::Tab t) {
     switch (t) {
@@ -1436,6 +1438,29 @@ int main() {
             if (freeKb && nowMs - lastMs >= 30000) {
                 perf::event("GPU memory: %u KB free in the GPU library, %u textures waiting for room", (unsigned)freeKb, (unsigned)sk);
                 lastMs = nowMs;
+            }
+        }
+        {   // WoWVita: shader compiles (100-500 ms each without the cache) and texture uploads, summed over a second
+            static uint32_t wComp = 0, wCached = 0, wBad = 0, wUp = 0, wStart = 0;
+            static float wCompMs = 0, wCacheMs = 0, wWorst = 0, wUpMs = 0, wUpWorst = 0;
+            uint32_t c, k, b, u;
+            float cm, km, wm, um, uw;
+            compatGpuWork(&c, &k, &b, &cm, &km, &wm, &u, &um, &uw);
+            wComp += c; wCached += k; wBad += b; wUp += u;
+            wCompMs += cm; wCacheMs += km; wUpMs += um;
+            if (wm > wWorst) wWorst = wm;
+            if (uw > wUpWorst) wUpWorst = uw;
+            const uint32_t nowMs = (uint32_t)(svcGetSystemTick() / CPU_TICKS_PER_MSEC);
+            if (!wStart) wStart = nowMs;
+            if (nowMs - wStart >= 1000) {
+                if (wComp || wCached || wBad)
+                    perf::event("shaders: %u compiled in %.0f ms (worst %.0f ms), %u read from the cache in %.0f ms%s", (unsigned)wComp,
+                                wCompMs, wWorst, (unsigned)wCached, wCacheMs, wBad ? " - some cache files were bad and removed" : "");
+                if (wUpMs >= 15.0f)
+                    perf::event("textures: %u uploaded to the GPU in %.0f ms (worst %.1f ms)", (unsigned)wUp, wUpMs, wUpWorst);
+                wComp = wCached = wBad = wUp = 0;
+                wCompMs = wCacheMs = wWorst = wUpMs = wUpWorst = 0;
+                wStart = nowMs;
             }
         }
 #endif

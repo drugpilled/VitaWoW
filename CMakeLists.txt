@@ -77,6 +77,14 @@ if(VITA)
     SceGxm_stub SceIme_stub SceNet_stub SceNetCtl_stub SceSysmodule_stub SceLibKernel_stub SceKernelThreadMgr_stub
     SceIofilemgr_stub ScePower_stub ScePgf_stub SceRtc_stub pthread m stdc++)
 
+  # the shader cache's key includes the vitaGL library the build links: a new vitaGL never reads an older one's shaders
+  find_file(W3D_VGL_LIB libvitaGL.a PATHS "$ENV{VITASDK}/arm-vita-eabi/lib" NO_DEFAULT_PATH)
+  if(W3D_VGL_LIB)
+    file(MD5 "${W3D_VGL_LIB}" W3D_VGL_MD5)
+    string(SUBSTRING "${W3D_VGL_MD5}" 0 12 W3D_VGL_MD5)
+    target_compile_definitions(${EXE} PRIVATE W3D_VGL_TAG="${W3D_VGL_MD5}")
+  endif()
+
   set(VITA_APP_NAME "WoWVita")
   set(VITA_TITLEID "WOWV00001")
   set(VITA_VERSION "01.00")

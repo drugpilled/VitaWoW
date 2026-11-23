@@ -34,9 +34,9 @@ static void usage() {
         "  --3ds-textures        the 3DS texture sizes (terrain 64, models 64, buildings 128, creatures 128): smaller, blurrier packs\n"
         "  --format etc1|rgb565|dxt  texture format (default etc1; alpha -> etc1a4/rgba4). dxt: Vita only - WoW's DXT\n"
         "                        textures kept as they are (no re-encoding), others DXT1 / DXT5\n"
-        "  --vita                Vita-only pack: --format dxt, textures terrain 512 / models 256 / buildings 512 /\n"
-        "                        creatures 512 / items 256, triangles models 1200 / creatures 2000 / players 6000 /\n"
-        "                        items 600 / building groups 6000 (later options override these)\n"
+        "  --vita                Vita-only pack: --format dxt (WoW's own textures, transparency kept), the usual texture\n"
+        "                        sizes, triangles models 800 / creatures 1500 / players 5000 / items 400 / building\n"
+        "                        groups 4500 (later options override these; bigger textures can fill the GPU memory)\n"
         "  --max-tris N          triangle budget per model (default 400)\n"
         "  --draw-error YD       how far a simplified model's floors may move from their exact shape (default 0.15; 0 = 2% of its size)\n"
         "  --wall-error YD       the same for its walls, roofs and the rest (default 0.5; 0 = as --draw-error)\n"
@@ -149,8 +149,10 @@ int main(int argc, char** argv) {
         else if (a == "--terrain-tex") o.terrainTex = std::atoi(next());
         else if (a == "--vita") {   // WoWVita: packs for the Vita only - DXT textures at WoW's own sizes, finer meshes
             o.texFormat = W3D_TEX_DXT1;
-            o.terrainTex = 512; o.modelTex = 256; o.wmoTex = 512; o.creatureTex = 512; o.itemTex = 256;
-            o.maxModelTris = 1200; o.creatureTris = 2000; o.playerTris = 6000; o.itemModelTris = 600; o.wmoGroupTris = 6000;
+            // (build 6 test: 512 textures filled vitaGL's memory - the sizes stay the ones the Vita has run with; DXT itself is
+            // no bigger than ETC1 and half or less of the decoded ETC1A4 / RGBA4 it replaces for transparent textures)
+            o.terrainTex = 256; o.modelTex = 128; o.wmoTex = 256; o.creatureTex = 256; o.itemTex = 128;
+            o.maxModelTris = 800; o.creatureTris = 1500; o.playerTris = 5000; o.itemModelTris = 400; o.wmoGroupTris = 4500;
         }
         else if (a == "--3ds-textures") { o.terrainTex = 64; o.modelTex = 64; o.wmoTex = 128; o.creatureTex = 128; }
         else if (a == "--model-tex") o.modelTex = std::atoi(next());

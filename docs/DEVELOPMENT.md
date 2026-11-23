@@ -91,8 +91,11 @@ converter (`.github/workflows/converter.yml`, branch `builds-converter`).
   and mips, no second lossy pass. The size cap picks the first stored level that fits. DXT3/5 whose alpha is not used is
   re-encoded as DXT1 (half the size). Other images (palettized BLPs, generated textures) are encoded with stb_dxt:
   DXT1, or DXT5 with alpha. Far terrain, far objects and the UI keep their PICA formats.
-- `--vita` also raises the sizes (terrain 512, models 256, buildings 512, creatures 512, items 256) and the triangle
-  budgets (models 1200, creatures 2000, players 6000, items 600, building groups 6000). Later options override them.
+- `--vita` keeps the usual texture sizes (512 filled vitaGL's memory in the build 6 test) and raises the triangle budgets
+  (models 800, creatures 1500, players 5000, items 400, building groups 4500). Later options override them.
+- The client never uploads a texture the GPU library has no room for (`uploadFits` in `c3d_gl.cpp`; vitaGL would write
+  through a failed allocation): it is drawn untextured and tried again later, and `perf_events.txt` says
+  `GPU MEMORY FULL`. A `GPU memory:` line every 30 s shows what vitaGL has free.
 - Formats `W3D_TEX_DXT1/3/5` (8..10, `common/w3d_format.h`; blocks in rows, no PICA tiling) map to `GPU_DXT1/3/5`
   (0x10..0x12; `C3D_Tex::fmt` and `C3D_TexInitParams::format` are 5 bits here) and are uploaded with
   `glCompressedTexImage2D` (S3TC). If the GL library refuses them they are decoded to RGBA8 instead;

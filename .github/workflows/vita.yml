@@ -34,7 +34,8 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
-            -DW3D_BUILD_NUM=${{ github.run_number }}
+            -DW3D_BUILD_NUM=${{ github.run_number }} \
+            -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g
           set -o pipefail
           cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log
           test -f build-vita/WoWVita.vpk
@@ -52,7 +53,9 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
-          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk build-net/netcheck.vpk /tmp/out/
+          # the program with its symbols, gzipped: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
+          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk build-net/netcheck.vpk /tmp/out/ \
+            && gzip -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.gz"
           cd /tmp/out && git init -q && git checkout -q -b builds && git add . \
             && git -c user.name=ci -c user.email=ci@localhost commit -qm "VPKs of ${GITHUB_SHA}" \
             && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" builds

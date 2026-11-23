@@ -780,6 +780,7 @@ extern "C" int compatPanelIsOpen(void);
 extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
+extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
 // Where a menu window opens in the WoW-style layout, like the original's: 0 left, 1 middle, 2 right
 static int menuAnchor(GameUi::Tab t) {
     switch (t) {
@@ -1419,6 +1420,22 @@ int main() {
             if (dm != dxtLogged) {
                 dxtLogged = dm;
                 perf::event("textures: DXT %s", dm == 1 ? "sampled natively" : "NOT supported by the GPU library - decoded to RGBA8 (4-8x memory)");
+            }
+        }
+        {   // WoWVita: GPU memory - a line when textures had to wait for room (the first, then every 25), and every 30 s
+            static uint32_t lastSkipped = 0, lastMs = 0;
+            uint32_t sk = 0, skKb = 0, freeKb = 0;
+            compatTexMemory(&sk, &skKb, &freeKb);
+            const uint32_t nowMs = (uint32_t)(svcGetSystemTick() / CPU_TICKS_PER_MSEC);
+            if ((sk && !lastSkipped) || sk >= lastSkipped + 25) {
+                perf::event("GPU MEMORY FULL: %u textures could not be uploaded so far (%u KB); GPU library free %u KB - "
+                            "drawn untextured until room frees up. Lower texture sizes (convert without --vita) if this repeats.",
+                            (unsigned)sk, (unsigned)skKb, (unsigned)freeKb);
+                lastSkipped = sk;
+            }
+            if (freeKb && nowMs - lastMs >= 30000) {
+                perf::event("GPU memory: %u KB free in the GPU library, %u textures waiting for room", (unsigned)freeKb, (unsigned)sk);
+                lastMs = nowMs;
             }
         }
 #endif
@@ -2890,7 +2907,10 @@ int main() {
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hudBuildGame(hud, hi);
-            hudBuildTouch(hudTouch, hi);   // WoWVita: the touch buttons, on their own scale
+            // WoWVita: the touch buttons, on their own scale - not while a loading screen / portal covers the world (they would
+            // be drawn over it: uiDraw(hudTouch) comes after the HUD list that holds the loading screen)
+            if (portal.active()) hudTouch.clear();
+            else hudBuildTouch(hudTouch, hi);
         } else {
             hud.clear();
             hudTouch.clear();

@@ -72,6 +72,7 @@ struct TexRec {
     int maxLevel = 0;
     u32 total = 0;            // bytes of data incl. mip levels
     u32 appliedParam = 0xFFFFFFFF;
+    bool skipped = false;     // WoWVita: an upload was put off for lack of GPU memory (uploadFits)
 };
 
 std::mutex g_texLock;                         // the streamer's threads flush their buffers too
@@ -327,6 +328,24 @@ std::vector<u8> g_conv, g_conv2;
 int g_dxtMode = 0;   // WoWVita: DXT textures 0 none yet, 1 sampled natively, 2 decoded to RGBA8 (GL refused them)
 
 // Converts every level of the PICA data into GL. Called with the texture bound.
+// WoWVita: the GPU library's own memory (vitaGL: textures, buffers). An upload it cannot hold must not be tried: vitaGL
+// reallocates a compressed texture level by level and copies into a failed allocation (a NULL write - the crash of
+// build 6 loading Vita packs). Such a texture stays as it is (drawn untextured) and is tried again when it is next drawn.
+uint32_t g_texSkipped = 0, g_texSkippedBytes = 0;
+size_t gpuMemFree() {
+#if defined(__vita__)
+    return vglMemFree(VGL_MEM_ALL);
+#else
+    return (size_t)1 << 40;
+#endif
+}
+bool uploadFits(const TexRec& r) {
+    const bool native = r.fmt == GPU_ETC1 || r.fmt == GPU_DXT1 || r.fmt == GPU_DXT3 || r.fmt == GPU_DXT5;
+    // what the GPU copy takes: the native blocks, else RGBA8 / 16-bit with its mipmaps; twice that while vitaGL reallocates
+    const size_t need = native ? r.total : (size_t)r.width * r.height * 4 * 4 / 3;
+    return gpuMemFree() > need * 2 + (6u << 20);   // (6 MB kept for render targets, vertex buffers and the frame)
+}
+
 void uploadTex(TexRec& r, const u8* data) {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     const bool etc = r.fmt == GPU_ETC1 || r.fmt == GPU_ETC1A4;
@@ -928,8 +947,14 @@ void bindTextures(Program& p, float flip[6]) {
             glBindTexture(GL_TEXTURE_2D, gl);
             G.boundTex[u] = gl;
             if (rec->dirty && !rec->target) {
-                rec->dirty = false;
-                uploadTex(*rec, (const u8*)data);
+                if (uploadFits(*rec)) {
+                    rec->dirty = false;
+                    uploadTex(*rec, (const u8*)data);
+                } else if (!rec->skipped) {   // (counted once per texture; tried again on every later draw)
+                    rec->skipped = true;
+                    ++g_texSkipped;
+                    g_texSkippedBytes += rec->total;
+                }
             }
             applyParams(*rec, S.texParam[u]);
             if (rec->target) { flip[u * 2] = 0.0f; flip[u * 2 + 1] = 1.0f; }
@@ -1174,6 +1199,13 @@ void compose() {
 extern "C" {
 
 int compatDxtMode(void) { return g_dxtMode; }   // WoWVita (game/source/main.cpp logs it)
+// WoWVita: textures put off for lack of GPU memory so far (count, bytes), and what the GPU library has free (KB)
+void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb) {
+    *skipped = g_texSkipped;
+    *skippedKb = g_texSkippedBytes / 1024;
+    const size_t f = gpuMemFree();
+    *gpuFreeKb = f >= ((size_t)1 << 40) ? 0 : (uint32_t)(f / 1024);
+}
 
 bool C3D_Init(size_t cmdBufSize) {
     (void)cmdBufSize;

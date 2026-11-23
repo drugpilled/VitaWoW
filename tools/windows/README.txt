@@ -2,6 +2,9 @@ WoWVita - game data converter for the PS Vita (Windows)
 
 convert-test.cmd   Elwynn Forest + Northshire, interface and sound (tens of minutes) - start with this
 convert-all.cmd    the whole game (hours, several GB)
+convert-test-vita.cmd / convert-all-vita.cmd
+                   the same, as Vita packs: WoW's own DXT textures at full size and finer models (sharper, bigger;
+                   needs WoWVita build 1 or newer)
 w3dgui.exe         the same with a window (tick what to convert, press Start)
 w3dconv.exe        the command-line converter
 w3dpreview.exe     PNG previews of converted packs

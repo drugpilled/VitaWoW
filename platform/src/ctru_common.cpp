@@ -136,10 +136,43 @@ struct Thread_tag {
     bool joined = false;
     std::atomic<bool> finished{false};
     int rc = 0;
+    int core = -1, prio = 0x30;   // as the game asked (3DS: core 0 the game's, 1 the system's, 2 the New 3DS's own)
 };
+
+#if defined(__vita__)
+// WoWVita: the Vita has three cores for the game. The main thread gets core 0 to itself; a thread the game put on the
+// New 3DS's core 2 at the main thread's priority (the animation poses, which the frame waits for) gets core 2; every other
+// thread (loading, logs, the watchdog) runs on cores 1-2 just below the main thread, so it never takes time from a frame.
+static int g_mainPrio = -1;
+static void vitaPlaceThread(int core, int prio) {
+    if (g_mainPrio < 0) return;
+    const SceUID self = sceKernelGetThreadId();
+    const bool poses = core == 2 && prio == 0x30;
+    sceKernelChangeThreadCpuAffinityMask(self, poses ? SCE_KERNEL_CPU_MASK_USER_2 : (SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2));
+    int d = prio - 0x30;   // 3DS: a larger number is a lower priority (the Vita too)
+    d = poses ? 0 : d < 1 ? 1 : d > 8 ? 8 : d;
+    sceKernelChangeThreadPriority(self, g_mainPrio + d);
+}
+#endif
+
+extern "C++" {
+namespace compat {
+void pinMainThread() {
+#if defined(__vita__)
+    if (g_mainPrio >= 0) return;
+    const SceUID self = sceKernelGetThreadId();
+    g_mainPrio = sceKernelGetThreadCurrentPriority();
+    sceKernelChangeThreadCpuAffinityMask(self, SCE_KERNEL_CPU_MASK_USER_0);
+#endif
+}
+}  // namespace compat
+}
 
 static void* threadTrampoline(void* p) {
     Thread_tag* t = (Thread_tag*)p;
+#if defined(__vita__)
+    vitaPlaceThread(t->core, t->prio);
+#endif
     t->entry(t->arg);
     t->finished = true;
     if (t->detached) delete t;
@@ -147,8 +180,12 @@ static void* threadTrampoline(void* p) {
 }
 
 Thread threadCreate(ThreadFunc entrypoint, void* arg, size_t stack_size, int prio, int core_id, bool detached) {
-    (void)prio; (void)core_id;
+#if defined(__vita__)
+    compat::pinMainThread();   // (the first thread is made from the main thread, before the GL set-up)
+#endif
     Thread_tag* t = new Thread_tag();
+    t->core = core_id;
+    t->prio = prio;
     t->entry = entrypoint;
     t->arg = arg;
     t->detached = detached;

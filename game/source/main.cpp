@@ -781,6 +781,8 @@ extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
 extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
+extern "C" int compatEagerUploads(float budgetMs);
+extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
                               float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs);
 // Where a menu window opens in the WoW-style layout, like the original's: 0 left, 1 middle, 2 right
@@ -1416,6 +1418,22 @@ int main() {
             worldTapY = worldTapY * hudH() / kHudH;
         }
         compatSetInWorld(g_login.online() ? 1 : 0);   // (the WoW-style layout keeps the preview outside the world)
+        {   // WoWVita: textures to the GPU ahead of their first draw, and the shaders of earlier runs built ahead - a few
+            // milliseconds a frame in the world, more on the login and loading screens (nobody sees those frames' rate)
+            const bool calm = !g_login.online() || portal.active();
+            compatEagerUploads(calm ? 12.0f : 3.0f);
+            static bool prewarmDone = false;
+            if (!prewarmDone) {
+                uint32_t built = 0;
+                const int left = compatPrewarmShaders(calm ? 12.0f : 2.0f, &built);
+                static uint32_t loggedBuilt = 0;
+                if (built && (left == 0 || built >= loggedBuilt + 50)) {
+                    perf::event("shaders: %u built ahead from earlier runs, %d still waiting for their screen", (unsigned)built, left);
+                    loggedBuilt = built;
+                }
+                if (left == 0 && built) prewarmDone = true;
+            }
+        }
         {   // Vita packs: how the DXT textures reach the GPU (once, when the first one is uploaded)
             static int dxtLogged = 0;
             const int dm = compatDxtMode();

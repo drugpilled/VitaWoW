@@ -12,7 +12,6 @@
 #include <citro3d.h>
 #if defined(__vita__)
 #include <psp2/gxm.h>   // sceGxmTransferFinish (WoWVita: uploadDxtNative)
-#include <sys/stat.h>   // mkdir (the shader cache)
 #endif
 
 #include <algorithm>
@@ -26,6 +25,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <sys/stat.h>   // mkdir (the shader cache)
 
 #include "gl_inc.h"
 #include "platform.h"
@@ -77,10 +77,12 @@ struct TexRec {
     u32 total = 0;            // bytes of data incl. mip levels
     u32 appliedParam = 0xFFFFFFFF;
     bool skipped = false;     // WoWVita: an upload was put off for lack of GPU memory (uploadFits)
+    bool flushed = false;     // WoWVita: the game has written (flushed) its data since it was made: ready to upload early
 };
 
 std::mutex g_texLock;                         // the streamer's threads flush their buffers too
 std::map<uintptr_t, TexRec> g_texByData;      // keyed by the start of tex->data
+std::vector<uintptr_t> g_eagerQ;              // WoWVita: textures flushed since, to upload ahead of their first draw
 std::vector<GLuint> g_glTexToDelete;          // GL work happens on the render thread only
 
 TexRec* findTexContaining(const void* p) {
@@ -133,7 +135,13 @@ void markDirtyRange(const void* p, u32 size) {
         auto it = g_texByData.upper_bound(a);
         if (it != g_texByData.begin()) --it;
         for (; it != g_texByData.end() && it->first < e; ++it)
-            if (it->first + it->second.total > a) it->second.dirty = true;
+            if (it->first + it->second.total > a) {
+                it->second.dirty = true;
+                if (!it->second.target) {
+                    if (!it->second.flushed || it->second.gl) g_eagerQ.push_back(it->first);
+                    it->second.flushed = true;
+                }
+            }
     }
     std::lock_guard<std::mutex> g(g_bufLock);
     auto it = g_bufs.upper_bound(a);
@@ -555,7 +563,7 @@ std::unordered_map<std::string, Program> g_programs;
 #endif
 uint32_t g_shCompiled = 0, g_shCached = 0, g_shSaved = 0, g_shFailedLoads = 0;
 double g_shCompileMs = 0, g_shCacheMs = 0, g_shWorstMs = 0;
-uint32_t g_upN = 0;
+uint32_t g_upN = 0, g_eagerN = 0;
 double g_upMs = 0, g_upWorstMs = 0;
 double nowMs() { return (double)svcGetSystemTick() / CPU_TICKS_PER_MSEC; }
 
@@ -883,12 +891,39 @@ std::string tevKeyString(u32 vsId) {
     return s;
 }
 
+// WoWVita: shader prewarm. Every program the game has needed is listed in shaders/programs.bin (its TEV key); on the
+// next run they are built ahead, a few milliseconds a frame on the login and loading screens (compatPrewarmShaders),
+// so a new kind of material coming into view finds its shader ready instead of compiling it mid-frame.
+const char* kProgListPath = "sdmc:/3ds/w3dproto/shaders/programs.bin";
+std::unordered_map<u32, DVLE_s*> g_dvleById;
+std::vector<std::string> g_prewarm;   // keys still to build (their vertex shader may not be registered yet)
+bool g_prewarmLoaded = false, g_prewarming = false;
+uint32_t g_prewarmBuilt = 0;
+Program* buildProgram(const std::string& key, DVLE_s* dv);
+void rememberProgram(const std::string& key) {
+    if (g_prewarming) return;
+    static bool dirMade = false;
+    if (!dirMade) { mkdir("sdmc:/3ds/w3dproto/shaders", 0777); dirMade = true; }
+    if (FILE* f = fopen(kProgListPath, "ab")) {
+        const u32 n = (u32)key.size();
+        fwrite(&n, 4, 1, f);
+        fwrite(key.data(), 1, key.size(), f);
+        fclose(f);
+    }
+}
+
 Program* currentProgram() {
     if (!S.program || !S.program->vertexShader || !S.program->vertexShader->dvle) return nullptr;
     DVLE_s* dv = S.program->vertexShader->dvle;
     const std::string key = tevKeyString(dv->id);
     auto it = g_programs.find(key);
     if (it != g_programs.end()) return it->second.failed ? nullptr : &it->second;
+    Program* p = buildProgram(key, dv);
+    if (p) rememberProgram(key);
+    return p;
+}
+
+Program* buildProgram(const std::string& key, DVLE_s* dv) {
     Program& p = g_programs[key];
     VsInfo& vs = g_vs[dv->id];
     if (!vs.shader && !vs.failed) {
@@ -1341,6 +1376,109 @@ void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb
     *skippedKb = g_texSkippedBytes / 1024;
     const size_t f = gpuMemFree();
     *gpuFreeKb = f >= ((size_t)1 << 40) ? 0 : (uint32_t)(f / 1024);
+}
+
+// WoWVita: upload textures the game has finished writing before their first draw, for at most budgetMs a frame (a
+// burst of new textures when turning or walking into a new area used to land in one frame). Returns how many wait.
+int compatEagerUploads(float budgetMs) {
+    const double t0 = nowMs();
+    bool any = false;
+    std::unique_lock<std::mutex> lk(g_texLock);
+    while (!g_eagerQ.empty()) {
+        if (nowMs() - t0 >= budgetMs) break;
+        const uintptr_t key = g_eagerQ.back();
+        g_eagerQ.pop_back();
+        auto it = g_texByData.find(key);
+        if (it == g_texByData.end()) continue;
+        TexRec& r = it->second;
+        if (!r.dirty || r.target || !r.flushed || !uploadFits(r)) continue;
+        if (!r.gl) glGenTextures(1, &r.gl);
+        if (!any) {
+            if (G.activeUnit != 0) { glActiveTexture(GL_TEXTURE0); G.activeUnit = 0; }
+            any = true;
+        }
+        glBindTexture(GL_TEXTURE_2D, r.gl);
+        r.dirty = false;
+        const double u0 = nowMs();
+        uploadTex(r, (const u8*)key);   // (the lock keeps it from being deleted meanwhile)
+        const double dt = nowMs() - u0;
+        ++g_upN;
+        g_upMs += dt;
+        if (dt > g_upWorstMs) g_upWorstMs = dt;
+        ++g_eagerN;
+    }
+    const int left = (int)g_eagerQ.size();
+    lk.unlock();
+    if (any) glBindTexture(GL_TEXTURE_2D, G.boundTex[0] == 0xFFFFFFFF ? 0 : G.boundTex[0]);
+    return left;
+}
+
+// WoWVita: build listed programs ahead (see rememberProgram), for at most budgetMs. Returns how many are still waiting.
+int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
+    if (!g_prewarmLoaded) {
+        g_prewarmLoaded = true;
+        if (FILE* f = fopen(kProgListPath, "rb")) {
+            std::unordered_map<std::string, bool> seen;
+            u32 n = 0;
+            while (fread(&n, 4, 1, f) == 1 && n == sizeof(TevKey) + 4) {
+                std::string k(n, '\0');
+                if (fread(&k[0], 1, n, f) != n) break;
+                if (!seen[k]) { seen[k] = true; g_prewarm.push_back(k); }
+            }
+            fclose(f);
+            // rewrite the list without duplicates (a run adds only what was new, but crashes can repeat lines)
+            if (FILE* o = fopen(kProgListPath, "wb")) {
+                for (const std::string& k : g_prewarm) { const u32 m = (u32)k.size(); fwrite(&m, 4, 1, o); fwrite(k.data(), 1, m, o); }
+                fclose(o);
+            }
+        }
+    }
+    if (builtTotal) *builtTotal = g_prewarmBuilt;
+    if (g_prewarm.empty()) return 0;
+    const double t0 = nowMs();
+    C3D_TexEnv envSave[6];
+    memcpy(envSave, S.env, sizeof envSave);
+    const bool atSave = S.alphaTest;
+    const GPU_TESTFUNC afSave = S.alphaFunc;
+    g_prewarming = true;
+    bool any = false;
+    for (size_t i = 0; i < g_prewarm.size();) {
+        if (nowMs() - t0 >= budgetMs) break;
+        const std::string& k = g_prewarm[i];
+        u32 vsId;
+        memcpy(&vsId, k.data() + sizeof(TevKey), 4);
+        auto dv = g_dvleById.find(vsId);
+        if (dv == g_dvleById.end()) { ++i; continue; }   // its vertex shader is not in use yet: later
+        if (!g_programs.count(k)) {
+            TevKey tk;
+            memcpy(&tk, k.data(), sizeof tk);
+            for (int e = 0; e < 6; ++e) {
+                S.env[e].srcRgb = tk.srcRgb[e];
+                S.env[e].srcAlpha = tk.srcAlpha[e];
+                S.env[e].funcRgb = tk.funcRgb[e];
+                S.env[e].funcAlpha = tk.funcAlpha[e];
+                S.env[e].scaleRgb = tk.scaleRgb[e];
+                S.env[e].scaleAlpha = tk.scaleAlpha[e];
+                S.env[e].opAll = tk.op[e];
+            }
+            S.alphaTest = tk.alphaFunc != (u8)GPU_ALWAYS;
+            S.alphaFunc = (GPU_TESTFUNC)tk.alphaFunc;
+            if (tevKeyString(vsId) == k) {   // (decoded back to the same key: build it under that key)
+                buildProgram(k, dv->second);
+                ++g_prewarmBuilt;
+                any = true;
+            }
+        }
+        g_prewarm[i] = g_prewarm.back();
+        g_prewarm.pop_back();
+    }
+    g_prewarming = false;
+    memcpy(S.env, envSave, sizeof envSave);
+    S.alphaTest = atSave;
+    S.alphaFunc = afSave;
+    if (any) G.program = 0;   // (buildProgram leaves its program bound)
+    if (builtTotal) *builtTotal = g_prewarmBuilt;
+    return (int)g_prewarm.size();
 }
 
 // WoWVita: shader compiles and texture uploads since the last call (the game logs them: perf_events.txt)
@@ -1895,6 +2033,7 @@ Result shaderProgramSetVsh(shaderProgram_s* sp, DVLE_s* dvle) {
     if (!sp || !dvle) return -1;
     if (!sp->vertexShader) sp->vertexShader = new shaderInstance_s();
     sp->vertexShader->dvle = dvle;
+    g_dvleById[dvle->id] = dvle;   // (the shader prewarm builds programs for it)
     return 0;
 }
 s8 shaderInstanceGetUniformLocation(shaderInstance_s* si, const char* name) {

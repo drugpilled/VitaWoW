@@ -19,6 +19,15 @@ No game files are included. Do not share your converted files.
 3. Copy everything from the `wowvita` folder it makes (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
 4. Start **WoWVita**; with the D-pad pick the server, account and password fields (✕ opens the keyboard), then **Login**.
 
+### Faster: the horizon and the city lists
+
+After a conversion, drag the `wowvita` folder onto **`make-horizon-and-pvs.cmd`**. It writes `map0.hlod` / `map1.hlod`
+(far buildings and big trees as one light mesh) and `map0.pvs` / `map1.pvs` (city buildings hidden behind others are not
+drawn). Copy them to `ux0:data/wowvita/` too, and make them again after every conversion.
+
+The game keeps the shaders it compiles in `ux0:data/wowvita/shaders/` (the first visit to a place compiles them, later
+visits read them back; delete the folder to start over).
+
 ## Offline (experimental)
 
 **Offline** in the main menu plays without a server. Without anything else it is a small Northshire sample; with

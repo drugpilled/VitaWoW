@@ -70,7 +70,8 @@ target_link_options(${EXE} PRIVATE -Wl,--wrap=fopen,--wrap=open,--wrap=mkdir,--w
   -Wl,--wrap=printf,--wrap=vprintf,--wrap=puts,--wrap=putchar)
 
 if(VITA)
-  target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon)
+  # WoWVita: -O3 on the Vita (the 3DS build's level; the game is CPU-bound there too)
+  target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon -O3)
   target_link_libraries(${EXE}
     vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub
     SceAppMgr_stub SceAppUtil_stub SceAudio_stub SceCtrl_stub SceTouch_stub SceCommonDialog_stub SceDisplay_stub

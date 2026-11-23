@@ -246,6 +246,7 @@ bool platformInitGL() {
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
+    pinMainThread();
 
     // common dialogs (the IME) want the app utility and its system language / enter button
     SceAppUtilInitParam init;

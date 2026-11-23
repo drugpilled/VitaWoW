@@ -7,6 +7,7 @@
 #include "gl_inc.h"
 
 namespace compat {
+void pinMainThread();   // WoWVita: the main thread on core 0 (ctru_common.cpp: where the other threads go)
 
 struct Rect { int x, y, w, h; };
 

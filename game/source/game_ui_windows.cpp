@@ -425,13 +425,50 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
     std::string rk = g.spellNames.rank(s);
     if (!rk.empty()) list_.text(52, kTop + 30, rk, kGrey, true, Font::Normal);
     int y = kTop + 50;
+    // WoWVita: a trainer lists the spell that teaches (no text, no cast time of its own): the facts come from the spell it
+    // teaches, which has the same name and rank
+    uint32_t facts = s;
+    if (g.spellDesc.text(s).empty())
+        for (uint32_t o : g.spellNames.sameNamed(s))
+            if (!g.spellDesc.text(o).empty()) { facts = o; break; }
+    {   // WoWVita: the tooltip's facts - cast time, range, cooldown (spells.txt @cast / @range / @cd)
+        std::string l1, l2;
+        char f[48];
+        if (!g.spellNames.passive(facts)) {
+            const uint32_t ms = g.spellNames.castMs(facts);
+            if (ms) { snprintf(f, sizeof f, tr("%.1f sec cast", "Применение: %.1f с"), ms / 1000.0); l1 = f; }
+            else if (g.spellNames.cooldownCount() || g.spellNames.castMsCount()) l1 = tr("Instant", "Мгновенно");
+        } else {
+            l1 = tr("Passive", "Пассивное");
+        }
+        if (const w3n::SpellNames::Range* r = g.spellNames.range(facts))
+            if (r->max > 5.5f) { snprintf(f, sizeof f, tr("%.0f yd range", "Дальность: %.0f м"), r->max); l1 += (l1.empty() ? "" : "   ") + std::string(f); }
+        if (const w3n::SpellNames::Cooldown* c = g.spellNames.cooldown(facts)) {
+            const uint32_t ms = std::max(c->rec, c->catRec);
+            if (ms >= 1500) {
+                if (ms >= 60000) snprintf(f, sizeof f, tr("%u min cooldown", "Восстановление: %u мин"), (unsigned)(ms / 60000));
+                else snprintf(f, sizeof f, tr("%u sec cooldown", "Восстановление: %u с"), (unsigned)(ms / 1000));
+                l2 = f;
+            }
+        }
+        if (!l1.empty()) { list_.text(12, y, l1, kText, false, Font::Small); y += HudList::lineHeight(Font::Small); }
+        if (!l2.empty()) { list_.text(12, y, l2, kText, false, Font::Small); y += HudList::lineHeight(Font::Small); }
+        if (!l1.empty() || !l2.empty()) y += 4;
+    }
     {   // 6.20: what the spell does (spelldesc.bin), as the original's tooltip says it
-        const std::string d = g.spellDesc.text(s);
+        const std::string d = g.spellDesc.text(facts);
         if (!d.empty()) {
             int lines = 0;
             for (const std::string& l : HudList::wrap(d, kTouchW - 28, Font::Small)) {
-                if (++lines > 7) break;
-                list_.text(12, y, l, kText, false, Font::Small);
+                if (++lines > 8) break;
+                list_.text(12, y, l, kGold, false, Font::Small);
+                y += HudList::lineHeight(Font::Small);
+            }
+            y += 6;
+        } else if (!g.spellDesc.loaded()) {   // the file is not on the memory card
+            for (const std::string& l : HudList::wrap(tr("No spell descriptions: copy spelldesc.bin from the converter's output to ux0:data/wowvita/.",
+                                                          "Нет описаний: скопируйте spelldesc.bin в ux0:data/wowvita/."), kTouchW - 28, Font::Small)) {
+                list_.text(12, y, l, kGrey, false, Font::Small);
                 y += HudList::lineHeight(Font::Small);
             }
             y += 6;

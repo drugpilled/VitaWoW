@@ -140,6 +140,9 @@ public:
     bool hidden(uint32_t id) const { return hidden_.count(id) != 0; }
     void addHidden(uint32_t id) { hidden_.insert(id); }
     size_t passiveCount() const { return passive_.size(); }
+    // WoWVita: the other spells of the same name and rank - a trainer's teaching spell has no text of its own, the spell it
+    // teaches (spells.txt names it after that one) does
+    std::vector<uint32_t> sameNamed(uint32_t id) const;
     SpellNames();
 private:
     std::unordered_set<uint32_t> passive_;

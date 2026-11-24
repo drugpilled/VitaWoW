@@ -1,3 +1,4 @@
+#include <algorithm>
 // game_spells.cpp — spell book, action bar, casting and cooldowns of GameSession (stage 5.8).
 //
 // Layouts from vMaNGOS / mangos-zero (1.12.1): Player::SendInitialSpells, Spell::SendSpellStart /
@@ -82,6 +83,16 @@ SpellNames::SpellNames() {
 void SpellNames::add(uint32_t id, const std::string& name, const std::string& rank) { names_[id] = {name, rank}; }
 
 bool SpellNames::known(uint32_t id) const { return names_.count(id) != 0; }
+
+std::vector<uint32_t> SpellNames::sameNamed(uint32_t id) const {
+    std::vector<uint32_t> out;
+    auto me = names_.find(id);
+    if (me == names_.end() || me->second.first.empty()) return out;
+    for (const auto& [k, v] : names_)   // (a tap on a spell: a walk over the table is fine)
+        if (k != id && v == me->second) out.push_back(k);
+    std::sort(out.begin(), out.end());
+    return out;
+}
 
 std::string SpellNames::name(uint32_t id) const {
     auto it = names_.find(id);

@@ -406,6 +406,9 @@ void LoginFlow::loadDataTables() {
     if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
     if (!game_.talents.loaded()) game_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
     if (!game_.spellDesc.loaded()) game_.spellDesc.load("sdmc:/3ds/w3dproto/spelldesc.bin");
+    perf::event("data: spells.txt %u spells (%u cast times, %u cooldowns), spelldesc.bin %u descriptions",   // WoWVita
+                (unsigned)game_.spellNames.size(), (unsigned)game_.spellNames.castMsCount(), (unsigned)game_.spellNames.cooldownCount(),
+                (unsigned)game_.spellDesc.size());
     if (!game_.skills.loaded()) game_.skills.load("sdmc:/3ds/w3dproto/skills.txt");
     if (!game_.recipes.loaded()) game_.recipes.load("sdmc:/3ds/w3dproto/recipes.txt");
     if (!game_.taxiTable.loaded()) game_.taxiTable.load("sdmc:/3ds/w3dproto/taxi.txt");

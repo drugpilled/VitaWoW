@@ -31,6 +31,7 @@ struct FrameInfo {
     uint16_t tiles = 0;     // tiles whose meshes are in memory
     uint16_t blocks = 0;    // blocks drawn as their mesh this frame
     uint16_t hidden = 0;    // far blocks the PVS says cannot be seen (neither mesh nor members drawn)
+    uint16_t nearByMember = 0;   // WoWVita: far blocks kept real because one of their members reaches near
     uint32_t tris = 0;      // triangles of the meshes drawn
     uint32_t bytes = 0;     // linear memory of the meshes
     bool read = false;      // a tile was asked for this frame

@@ -143,8 +143,14 @@ public:
     // WoWVita: the other spells of the same name and rank - a trainer's teaching spell has no text of its own, the spell it
     // teaches (spells.txt names it after that one) does
     std::vector<uint32_t> sameNamed(uint32_t id) const;
+    // WoWVita: the cost of a spell (spells.txt "@cost id power amount perLevel"; power 0 mana, 1 rage in tenths, 2 focus, 3 energy)
+    struct Cost { uint8_t power = 0; uint32_t amount = 0, perLevel = 0; };
+    const Cost* cost(uint32_t id) const { auto it = cost_.find(id); return it == cost_.end() ? nullptr : &it->second; }
+    void addCost(uint32_t id, const Cost& c) { cost_[id] = c; }
+    size_t costCount() const { return cost_.size(); }
     SpellNames();
 private:
+    std::unordered_map<uint32_t, Cost> cost_;   // WoWVita
     std::unordered_set<uint32_t> passive_;
     std::unordered_set<uint32_t> hidden_;
     std::unordered_map<uint32_t, Range> range_;

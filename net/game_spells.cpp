@@ -168,6 +168,11 @@ bool SpellNames::load(const char* path) {
             if (sscanf(line + 8, "%u %u", &id, &k) == 2 && id && k && k < 8) addCombat(id, (uint8_t)k);
             continue;
         }
+        if (!strncmp(line, "@cost\t", 6)) {   // WoWVita: "@cost id power amount perLevel"
+            unsigned id = 0, pw = 0, amt = 0, per = 0;
+            if (sscanf(line + 6, "%u %u %u %u", &id, &pw, &amt, &per) >= 3 && id && amt && pw <= 4) addCost(id, Cost{(uint8_t)pw, amt, per});
+            continue;
+        }
         if (!strncmp(line, "@cast\t", 6)) {   // 6.64: "@cast id ms"
             unsigned id = 0, ms = 0;
             if (sscanf(line + 6, "%u %u", &id, &ms) == 2 && id && ms && ms <= 60000) addCastMs(id, ms);

@@ -17,6 +17,7 @@ printf '@cd\t100\t15000\t0\t0\t0\n@cd\t439\t0\t4\t120000\t0\n@cd\t1784\t10000\t0
 diff <(grep "^@cd" "$OUT/sd/spells.txt") "$OUT/cd.expect" && echo "SPELL COOLDOWNS: PASS"
 printf '@cast\t133\t3500\n' > "$OUT/cast.expect"
 diff <(grep "^@cast" "$OUT/sd/spells.txt") "$OUT/cast.expect" && echo "SPELL CAST TIMES: PASS"
+[ "$(grep "^@cost" "$OUT/sd/spells.txt")" = "$(printf "@cost\t133\t0\t30\t0")" ] && echo "SPELL COSTS: PASS"   # WoWVita
 # 6.87: auto-attack kinds (1 melee ability starts it, 2 ranged weapon, 4 stops it)
 printf '@combat\t1752\t1\n@combat\t1776\t4\n@combat\t3044\t2\n@combat\t75\t2\n@combat\t6660\t2\n' > "$OUT/combat.expect"
 diff <(grep "^@combat" "$OUT/sd/spells.txt") "$OUT/combat.expect" && echo "AUTO-ATTACK SPELLS: PASS"

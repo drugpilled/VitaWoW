@@ -441,6 +441,13 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
         } else {
             l1 = tr("Passive", "Пассивное");
         }
+        if (const w3n::SpellNames::Cost* c = g.spellNames.cost(facts)) {   // WoWVita: "25 Mana" first, as the original's tooltip
+            static const char* kPw[5] = {"Mana", "Rage", "Focus", "Energy", "Happiness"};
+            uint32_t amt = c->amount;   // (ManaCostPerlevel: 0 for nearly every 1.12 spell - left out)
+            if (c->power == 1) amt /= 10;
+            snprintf(f, sizeof f, "%u %s", (unsigned)amt, kPw[c->power]);
+            l1 = std::string(f) + (l1.empty() ? "" : "   ") + l1;
+        }
         if (const w3n::SpellNames::Range* r = g.spellNames.range(facts))
             if (r->max > 5.5f) { snprintf(f, sizeof f, tr("%.0f yd range", "Дальность: %.0f м"), r->max); l1 += (l1.empty() ? "" : "   ") + std::string(f); }
         if (const w3n::SpellNames::Cooldown* c = g.spellNames.cooldown(facts)) {

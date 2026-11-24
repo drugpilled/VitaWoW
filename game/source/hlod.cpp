@@ -301,6 +301,24 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             const float d = sqrtf(gx * gx + gy * gy + gz * gz);
             if (d > reach) continue;
             if (t && d < switchDist) continue;   // near: the real buildings (a tile not loaded: its mesh even near - not a hole)
+            // WoWVita: a member reaching far out of its block (Lordaeron's walls and gate belong to the Undercity WMO, whose
+            // groups sit in blocks hundreds of yards away) keeps the whole block real while any of it is within the switch:
+            // its flat-coloured stand-in stood right in front of the gate
+            if (mapped) {
+                bool memberNear = false;
+                const uint32_t* mem = (const uint32_t*)(in.blob + B.memberOff);
+                for (uint32_t k = 0; k < B.memberCount && !memberNear; ++k) {
+                    const int32_t ii = mem[k] < t->plToInst.size() ? t->plToInst[mem[k]] : -1;
+                    if (ii < 0 || (size_t)ii >= t->instances.size()) continue;
+                    const Instance& x = t->instances[(size_t)ii];
+                    float r = x.radius;
+                    if (r <= 0 && x.model && x.model->h) r = x.model->h->radius * x.scale;
+                    if (r <= 0) continue;
+                    const float dx = x.pos[0] - cam[0], dy = x.pos[1] - cam[1], dz = x.pos[2] - cam[2];
+                    memberNear = sqrtf(dx * dx + dy * dy + dz * dz) - r < switchDist;
+                }
+                if (memberNear) { ++fi.nearByMember; continue; }
+            }
             const int bi = B.by * W3D_HLOD_BLOCKS + B.bx;
             if (mapped) t->hlodFar[bi] = stamp;
             // the PVS: a covered tile's block whose members cannot be seen from here is not drawn at all

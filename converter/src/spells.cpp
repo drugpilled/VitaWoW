@@ -380,6 +380,19 @@ bool exportSpellNames(const DataDir& data, const std::string& path, bool verbose
             std::fprintf(stderr, "spells: SpellCastTimes.dbc not found (no cast prediction)\n");
         }
     }
+    // WoWVita: costs, "@cost id power amount perLevel": Spell.dbc PowerType (name-89: 0 mana, 1 rage in tenths, 2 focus,
+    // 3 energy), ManaCost (name-88), ManaCostPerlevel (name-87) - the spell window shows "25 Mana"
+    size_t costs = 0;
+    if (nameCol >= 89) {
+        const uint32_t powCol = (uint32_t)nameCol - 89, costCol = (uint32_t)nameCol - 88, perCol = (uint32_t)nameCol - 87;
+        for (uint32_t r = 0; r < spell.records; ++r) {
+            const uint32_t id = spell.u32(r, 0), pw = spell.u32(r, powCol), cost = spell.u32(r, costCol), per = spell.u32(r, perCol);
+            if (!id || !cost || cost > 100000 || pw > 4 || per > 1000) continue;
+            out += "@cost\t" + std::to_string(id) + "\t" + std::to_string(pw) + "\t" + std::to_string(cost) + "\t" + std::to_string(per) + "\n";
+            ++costs;
+        }
+        std::printf("  spell costs: %zu\n", costs);
+    }
     // 6.87: auto-attack, "@combat id kind": 1 = a melee ability at an enemy (the original client turns auto-attack on with it),
     // 2 = fired with the ranged weapon (the shooting animation), 4 = SPELL_ATTR_STOP_ATTACK_TARGET (auto-attack ends).
     // 1.12 columns relative to the name (120): Attributes 6 (0x2 RANGED, 0x40 PASSIVE, 0x100000 STOP_ATTACK_TARGET),

@@ -1614,8 +1614,9 @@ void GameUi::drawSettings(const Input& in) {
     const char* names[4] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
                             tr("FSR", "FSR")};
 #if defined(W3D_COMPAT)
-    const int nTabs = 3;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution)
-    if (subSettings_ > 2) subSettings_ = 0;
+    const int nTabs = 4;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution): a World page instead
+    names[3] = tr("World", "Мир");
+    if (subSettings_ > 3) subSettings_ = 0;
 #else
     const int nTabs = 4;
 #endif
@@ -1779,14 +1780,27 @@ void GameUi::drawSettings(const Input& in) {
         opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), c.gpuKick, 203);
         opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);   // 6.71
 #endif
+#if !defined(W3D_COMPAT)   // (WoWVita: on the World page - this one ran past the tabs)
         y += 20;
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
-        y += 20;
-        label(tr("Speed-up files", "Ускорение"));   // WoWVita: map.pvs (hidden city buildings) and map.hlod (far meshes)
-        opt(120, 96, c.pvs ? tr("City lists", "Города") : tr("no city lists", "без городов"), c.pvs, 260);
-        opt(220, 96, c.hlod ? tr("Far meshes", "Дальние") : tr("no far meshes", "без дальних"), c.hlod != 0, 261);
+#endif
+#if defined(W3D_COMPAT)
+    } else if (subSettings_ == 3) {   // WoWVita: the World page - the far scenery and the speed-up files
+        label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
+        const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
+        for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
+        y += 24;
+        label(tr("City lists", "Города"));   // map.pvs: city buildings hidden behind others are not drawn
+        opt(120, 96, c.pvs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.pvs, 260);
+        y += 24;
+        label(tr("Far meshes", "Дальние"));  // map.hlod: far buildings and big trees as one light mesh each
+        opt(120, 96, c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"), c.hlod != 0, 261);
+        y += 28;
+        list_.textFit(6, y, tr("Speed-up files from make-horizon-and-pvs.cmd; off if something", "Файлы ускорения (make-horizon-and-pvs.cmd); выключите,"), 308, kGrey, false, Font::Small);
+        list_.textFit(6, y + 12, tr("looks wrong there (it is drawn the slow, exact way then).", "если что-то выглядит неверно."), 308, kGrey, false, Font::Small);
+#endif
     } else {
         y -= 4;
         label(tr("Internal width", "Внутр. ширина"));   // 7.27: 0 off, 1 sharp at 1:1, 2..4 lower and upscaled

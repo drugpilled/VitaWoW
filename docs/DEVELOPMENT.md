@@ -118,3 +118,5 @@ the larger bitmap (`hud.cpp`), sampled with linear filtering (`ui_render.cpp`). 
   draw-distance steps with too little hysteresis (things at the edge cross it back and forth), the doodad fade-in
   restarting at the edge, or a counter / timer drifting with session time. Next step: log Auto's distance changes per
   second and compare a fresh session with a long one.
+  Also seen with Auto **off**: subtle hitches while moving through the world, likely the same cause (things at the edge
+  of the view loading and unloading over and over).

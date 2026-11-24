@@ -102,6 +102,11 @@ uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer
     };
     mark(c);
     if (viewer) mark(containing(nodes, viewer));
+    // WoWVita: every group of the building whose box holds the camera or the character - Undercity's bridges sit in small
+    // groups inside the halls' boxes: seeded from the bridge alone, the walk never reached the hall around it (its walls went
+    // missing, the slime and the sky showed through)
+    for (uint32_t i = 0; i < nodes.size(); ++i)
+        if (nodes[i].comp == comp && (inside(nodes[i], cam, 0.5f) || (viewer && inside(nodes[i], viewer, 0.5f)))) mark(i);
     for (uint32_t i = 0; i < nodes.size(); ++i)
         if (nodes[i].comp == comp && !nodes[i].interior) mark(i);
     for (size_t q = 0; q < queue.size(); ++q) {

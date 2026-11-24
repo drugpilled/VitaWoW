@@ -1625,16 +1625,25 @@ int main() {
                 const uint32_t now = g_login.sessionMs();
                 const bool windowUp = compatLayoutMode() >= 2 && compatPanelIsOpen();
                 if (!windowUp || (held & KEY_TOUCH)) {   // the window closed, or a finger: off
-                    if (menuMode) { menuMode = false; gameUi.setFocus(false); }
-                    synth = 0;
+                    if (menuMode) {
+                        menuMode = false;
+                        gameUi.setFocus(false);
+                        perf::event("input: menu buttons off (%s)", windowUp ? "a finger" : "the window closed");
+                    }
+                    // a made-up press still down when its window closed (its own tap closed it) is let go, so the touch
+                    // screen does not stay pressed; a real finger starts its own press anyway
+                    synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
                 } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR))) {
                     menuMode = !menuMode;
                     gameUi.setFocus(menuMode);
-                    perf::event("input: menu buttons %s", menuMode ? "on" : "off");
+                    perf::event("input: menu buttons %s (%d buttons, frame at %d,%d)", menuMode ? "on" : "off",
+                                (int)gameUi.buttons().size(), gameUi.focusX(), gameUi.focusY());
                     down &= ~KEY_X;
                     held &= ~KEY_X;
                 }
                 if (menuMode) {
+                    if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
+                        perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
                     if (down & back) {   // Circle: leave menu buttons; the key goes on (closes the window as before)
                         menuMode = false;
@@ -1646,10 +1655,17 @@ int main() {
                         u32 step = down & dirs;
                         if (step) { repeatKey = step; repeatAt = now + 350; }
                         else if ((held & repeatKey) && now >= repeatAt) { step = repeatKey; repeatAt = now + 110; }
+                        const int fx0 = gameUi.focusX(), fy0 = gameUi.focusY();
                         if (step & KEY_DUP) gameUi.focusMove(0, -1);
                         else if (step & KEY_DDOWN) gameUi.focusMove(0, 1);
                         else if (step & KEY_DLEFT) gameUi.focusMove(-1, 0);
                         else if (step & KEY_DRIGHT) gameUi.focusMove(1, 0);
+                        if (step)   // (diagnostics: build 17 - the D-pad did nothing on a Vita)
+                            perf::event("input: menu buttons D-pad %s: %d,%d -> %d,%d (%d buttons)",
+                                        (step & KEY_DUP) ? "up" : (step & KEY_DDOWN) ? "down" : (step & KEY_DLEFT) ? "left" : "right",
+                                        fx0, fy0, gameUi.focusX(), gameUi.focusY(), (int)gameUi.buttons().size());
+                        if (synth == 0 && (down & (enter | KEY_Y)))
+                            perf::event("input: menu buttons %s at %d,%d", (down & KEY_Y) ? "hold" : "press", gameUi.focusX(), gameUi.focusY());
                         if (synth == 0 && (down & (enter | KEY_Y))) {
                             synth = 1;
                             synthUpAt = now + ((down & KEY_Y) ? 650 : 60);   // Square: held past the 0.5 s long press
@@ -1734,7 +1750,7 @@ int main() {
                 uiIn.groundAt = [](float x, float y, float zRef, float* z) { return streamerFloorHeight(x, y, zRef, z); };
             }
 #if !defined(__vita__)
-            if (getenv("W3D_TEST_BOOK") && !gs.book.open) {   // PC test: a two-page book as the server would send it
+            if (getenv("W3D_TEST_BOOK") && *getenv("W3D_TEST_BOOK") && !gs.book.open) {   // PC test: a two-page book as the server would send it
                 static int shown = 0;
                 if (shown++ == 600) {
                     auto page = [&](uint32_t id, const char* text, uint32_t next) {

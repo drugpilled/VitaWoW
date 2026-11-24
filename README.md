@@ -47,6 +47,7 @@ most creature spells. The character saves every 20 s. How to make `offline.w3do`
 | **Tap a creature or NPC** | select it, tap again to interact (counts when you lift the finger; a slide or a second finger cancels it) |
 | **L2 / R2** | switch the action bar set - from the on-screen buttons above the bars, the rear touchpad (left / right half) or L / R: **Settings → Controls → L2 / R2** |
 | Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings - each opens as a window like on the PC; tap beside it, tap its button again or press cancel to close it. Vendors, loot and quest windows open by themselves |
+| △ with a window open | **menu buttons**: a gold frame on a button - D-pad moves it, ✕ presses, □ holds (item / spell info), ○ or △ leaves |
 | START | menu |
 
 **Screen layout** (Settings → Graphics → Layout): **WoW** (default: the world fills the screen, menus open as windows),

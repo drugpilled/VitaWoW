@@ -1610,10 +1610,70 @@ int main() {
             held |= latched;
             down |= latched & ~latchedBefore;
 #endif
+            u32 upKeys = hidKeysUp();
+#if defined(W3D_COMPAT)
+            // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
+            // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
+            // Circle leaves (and goes on to close the window as usual), Triangle again leaves. The keys it uses do not
+            // reach the character meanwhile.
+            static bool menuMode = false;
+            static int synth = 0;               // a made-up touch: 1 down, 2 held, 3 up
+            static uint32_t synthUpAt = 0, repeatAt = 0;
+            static u32 repeatKey = 0;
+            int synthX = 0, synthY = 0, synthNow = 0;   // (synthNow: the state this frame's input shows)
+            {
+                const uint32_t now = g_login.sessionMs();
+                const bool windowUp = compatLayoutMode() >= 2 && compatPanelIsOpen();
+                if (!windowUp || (held & KEY_TOUCH)) {   // the window closed, or a finger: off
+                    if (menuMode) { menuMode = false; gameUi.setFocus(false); }
+                    synth = 0;
+                } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR))) {
+                    menuMode = !menuMode;
+                    gameUi.setFocus(menuMode);
+                    perf::event("input: menu buttons %s", menuMode ? "on" : "off");
+                    down &= ~KEY_X;
+                    held &= ~KEY_X;
+                }
+                if (menuMode) {
+                    const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
+                    if (down & back) {   // Circle: leave menu buttons; the key goes on (closes the window as before)
+                        menuMode = false;
+                        gameUi.setFocus(false);
+                        synth = 0;
+                    } else {
+                        gameUi.focusSnap();
+                        const u32 dirs = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
+                        u32 step = down & dirs;
+                        if (step) { repeatKey = step; repeatAt = now + 350; }
+                        else if ((held & repeatKey) && now >= repeatAt) { step = repeatKey; repeatAt = now + 110; }
+                        if (step & KEY_DUP) gameUi.focusMove(0, -1);
+                        else if (step & KEY_DDOWN) gameUi.focusMove(0, 1);
+                        else if (step & KEY_DLEFT) gameUi.focusMove(-1, 0);
+                        else if (step & KEY_DRIGHT) gameUi.focusMove(1, 0);
+                        if (synth == 0 && (down & (enter | KEY_Y))) {
+                            synth = 1;
+                            synthUpAt = now + ((down & KEY_Y) ? 650 : 60);   // Square: held past the 0.5 s long press
+                        }
+                        const u32 mine = dirs | enter | KEY_X | KEY_Y;
+                        down &= ~mine;
+                        held &= ~mine;
+                        upKeys &= ~mine;
+                    }
+                }
+                if (synth) {   // the made-up touch at the focused button's centre: down, held, up
+                    synthX = gameUi.focusX();
+                    synthY = gameUi.focusY();
+                    synthNow = synth;
+                    if (synth == 1) synth = 2;
+                    else if (synth == 2 && now >= synthUpAt) synth = 3;
+                    else if (synth == 3) synth = 0;
+                }
+            }
+#endif
             PadInput pi;
             pi.down = down;
             pi.held = held;
-            pi.up = hidKeysUp();
+            pi.up = upKeys;
 #if defined(W3D_COMPAT)
             pi.up |= latchedBefore & ~latched;
 #endif
@@ -1634,6 +1694,16 @@ int main() {
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
             uiIn.touchUp = (hidKeysUp() & KEY_TOUCH) != 0;
+#if defined(W3D_COMPAT)
+            if (synthNow) {   // WoWVita: menu buttons' made-up touch (see above)
+                uiIn.touchX = synthX;
+                uiIn.touchY = synthY;
+                uiIn.touched = synthNow == 1;
+                uiIn.touchHeld = synthNow <= 2;
+                uiIn.touchUp = synthNow == 3;
+                uiIn.down |= synthNow == 1 ? KEY_TOUCH : 0;
+            }
+#endif
             uiIn.mapId = g_login.mapId();
 #if defined(W3D_COMPAT)
             uiIn.layoutNow = compatLayoutMode();
@@ -1669,7 +1739,10 @@ int main() {
                 // the left like the original's, and closes again when the game is done with it (unless it was open before)
                 static bool autoOpened = false;
                 static GameUi::Panel lastPanel = GameUi::Panel::Tabs;
+                static GameUi::Tab lastTab = GameUi::Tab::Map;
                 const GameUi::Panel p = gameUi.panel(gs);
+                if (gameUi.tab() != lastTab) autoOpened = false;   // (a tab chosen in the window: it stays open)
+                lastTab = gameUi.tab();
                 if (compatLayoutMode() >= 2) {
                     if (p != GameUi::Panel::Tabs && lastPanel == GameUi::Panel::Tabs && !compatPanelIsOpen()) {
                         compatPanelOpen(0);

@@ -171,6 +171,14 @@ public:
         int cy() const { return y + h / 2; }
     };
     const std::vector<Button>& buttons() const { return buttons_; }   // tap regions of the last draw (PC test)
+    // WoWVita: menu buttons - a highlighted button the D-pad moves between (the tap regions of the last draw) and the
+    // face buttons press (main.cpp turns them into taps / long presses at focusX/focusY)
+    void setFocus(bool on);
+    bool focusOn() const { return focusOn_; }
+    void focusMove(int dx, int dy);   // to the nearest button that way
+    bool focusSnap();                 // keeps the focus on a button after a redraw; false: no button at all
+    int focusX() const { return focusX_; }
+    int focusY() const { return focusY_; }
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
@@ -327,6 +335,9 @@ private:
     std::vector<uint64_t> rows_;      // guid per nearby row (TargetUnit arg)
     std::vector<Button> buttons_;     // tap regions of the last draw
     bool gamePage_ = true, dirty_ = true;
+    bool focusOn_ = false;   // WoWVita: menu buttons
+    int focusX_ = 0, focusY_ = 0;
+    bool focusable(const Button& b) const;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;
     bool pinned_ = false;

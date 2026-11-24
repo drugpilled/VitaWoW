@@ -25,6 +25,7 @@ namespace {
 using w3n::ObjType;
 using w3n::WorldObject;
 
+extern "C" int compatEnterIsCircle(void);
 constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGold = hudRgba(255, 209, 0), kGrey = hudRgba(160, 160, 160);
 constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 40, 255);
 // WoWVita micro menu: 8 buttons between the crossbars, over the experience bar
@@ -1080,7 +1081,11 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // On the Old 3DS the D-pad is always the hotbar (X changes the set).
             for (int b = 0; b < 8; ++b) {
                 int cx = b < 4 ? 37 : kHudW - 37, cy = kHudH - 41;   // (UI stage 8: up 7 px - the experience bar is under them)
-                int x = cx + kDx[b % 4] - cs / 2, y = cy + kDy[b % 4] - cs / 2;
+                // WoWVita: the face buttons where they are on the Vita - A is the enter button: Cross, at the bottom (the
+                // 3DS's A is on the right), so with Cross as enter the A and B cells change places
+                int place = b % 4;
+                if (b >= 4 && !compatEnterIsCircle() && (place == 1 || place == 2)) place = 3 - place;
+                int x = cx + kDx[place] - cs / 2, y = cy + kDy[place] - cs / 2;
                 const HudBarCell& c = pv.cells[b];
                 if (ring.ok()) {
                     const float ccx = x + cs * 0.5f, ccy = y + cs * 0.5f, r = cs * 0.5f;

@@ -348,13 +348,17 @@ uint32_t g_texSkipped = 0, g_texSkippedBytes = 0;
 // the game has loaded, the slower (the likely cause of Undercity's frames slowing from 60 to 160 ms over ten minutes: it ran every frame and
 // for every texture). Now asked at most twice a second; meanwhile what this file uploads is taken off the answer.
 size_t g_memFreeCached = 0;
-double g_memFreeAt = -1e9;
+double g_memFreeAt = -1.0;
 float g_memAskMs = 0;
 double nowMs();
+// Build 19: the build 18 log showed the question itself growing from 4 to 38 ms over ten minutes (the heap walk), and asked
+// twice a second that was the slow build-up of hitches. Now it is asked once, then kept as an estimate - uploads taken off,
+// deleted textures given back - and asked again only when the estimate gets low (at most every 10 s), or every 5 minutes.
 size_t gpuMemFree() {
 #if defined(__vita__)
     const double t = nowMs();
-    if (t - g_memFreeAt >= 500.0) {
+    const bool low = g_memFreeCached < (48u << 20);
+    if (g_memFreeAt < 0 || (low && t - g_memFreeAt >= 10000.0) || t - g_memFreeAt >= 300000.0) {
         g_memFreeCached = vglMemFree(VGL_MEM_ALL);
         g_memFreeAt = nowMs();
         g_memAskMs = (float)(g_memFreeAt - t);   // (the perf log reports it: compatTexMemory)
@@ -365,6 +369,7 @@ size_t gpuMemFree() {
 #endif
 }
 void gpuMemUsed(size_t bytes) { g_memFreeCached = g_memFreeCached > bytes ? g_memFreeCached - bytes : 0; }
+void gpuMemGiven(size_t bytes) { g_memFreeCached += bytes; }
 bool uploadFits(const TexRec& r) {
     const bool native = r.fmt == GPU_ETC1 || r.fmt == GPU_DXT1 || r.fmt == GPU_DXT3 || r.fmt == GPU_DXT5;
     // what the GPU copy takes: the native blocks, else RGBA8 / 16-bit with its mipmaps; twice that while vitaGL reallocates
@@ -1761,7 +1766,10 @@ void C3D_TexDelete(C3D_Tex* tex) {
         std::lock_guard<std::mutex> g(g_texLock);
         auto it = g_texByData.find((uintptr_t)data);
         if (it != g_texByData.end()) {
-            if (it->second.gl) g_glTexToDelete.push_back(it->second.gl);
+            if (it->second.gl) {
+                g_glTexToDelete.push_back(it->second.gl);
+                gpuMemGiven(it->second.total);   // (the free-memory estimate: gpuMemFree)
+            }
             g_texByData.erase(it);
         }
     }

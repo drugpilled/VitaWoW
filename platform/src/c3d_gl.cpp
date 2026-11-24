@@ -344,13 +344,27 @@ int g_dxtMode = 0;   // WoWVita: DXT textures 0 none yet, 1 sampled natively, 2 
 // reallocates a compressed texture level by level and copies into a failed allocation (a NULL write - the crash of
 // build 6 loading Vita packs). Such a texture stays as it is (drawn untextured) and is tried again when it is next drawn.
 uint32_t g_texSkipped = 0, g_texSkippedBytes = 0;
+// WoWVita build 13: vglMemFree asks the C library's heap for its statistics, which walks every block in the heap - the more
+// the game has loaded, the slower (the likely cause of Undercity's frames slowing from 60 to 160 ms over ten minutes: it ran every frame and
+// for every texture). Now asked at most twice a second; meanwhile what this file uploads is taken off the answer.
+size_t g_memFreeCached = 0;
+double g_memFreeAt = -1e9;
+float g_memAskMs = 0;
+double nowMs();
 size_t gpuMemFree() {
 #if defined(__vita__)
-    return vglMemFree(VGL_MEM_ALL);
+    const double t = nowMs();
+    if (t - g_memFreeAt >= 500.0) {
+        g_memFreeCached = vglMemFree(VGL_MEM_ALL);
+        g_memFreeAt = nowMs();
+        g_memAskMs = (float)(g_memFreeAt - t);   // (the perf log reports it: compatTexMemory)
+    }
+    return g_memFreeCached;
 #else
-    return (size_t)1 << 40;
+    return (size_t)-1;   // (no limit: the PC)
 #endif
 }
+void gpuMemUsed(size_t bytes) { g_memFreeCached = g_memFreeCached > bytes ? g_memFreeCached - bytes : 0; }
 bool uploadFits(const TexRec& r) {
     const bool native = r.fmt == GPU_ETC1 || r.fmt == GPU_DXT1 || r.fmt == GPU_DXT3 || r.fmt == GPU_DXT5;
     // what the GPU copy takes: the native blocks, else RGBA8 / 16-bit with its mipmaps; twice that while vitaGL reallocates
@@ -1117,6 +1131,7 @@ void bindTextures(Program& p, float flip[6]) {
                     rec->dirty = false;
                     const double t0 = nowMs();
                     uploadTex(*rec, (const u8*)data);
+                    gpuMemUsed(rec->total);
                     const double dt = nowMs() - t0;
                     ++g_upN;
                     g_upMs += dt;
@@ -1371,11 +1386,13 @@ extern "C" {
 
 int compatDxtMode(void) { return g_dxtMode; }   // WoWVita (game/source/main.cpp logs it)
 // WoWVita: textures put off for lack of GPU memory so far (count, bytes), and what the GPU library has free (KB)
+float compatMemAskMs() { return g_memAskMs; }   // WoWVita: how long the last GPU-memory question took
+
 void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb) {
     *skipped = g_texSkipped;
     *skippedKb = g_texSkippedBytes / 1024;
     const size_t f = gpuMemFree();
-    *gpuFreeKb = f >= ((size_t)1 << 40) ? 0 : (uint32_t)(f / 1024);
+    *gpuFreeKb = f == (size_t)-1 ? 0 : (uint32_t)(f / 1024);   // (build 13: was 1 << 40 - 0 on the Vita's 32-bit size_t, never logged)
 }
 
 // WoWVita: upload textures the game has finished writing before their first draw, for at most budgetMs a frame (a
@@ -1401,6 +1418,7 @@ int compatEagerUploads(float budgetMs) {
         r.dirty = false;
         const double u0 = nowMs();
         uploadTex(r, (const u8*)key);   // (the lock keeps it from being deleted meanwhile)
+        gpuMemUsed(r.total);
         const double dt = nowMs() - u0;
         ++g_upN;
         g_upMs += dt;

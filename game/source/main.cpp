@@ -782,6 +782,7 @@ extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
 extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
 extern "C" int compatEagerUploads(float budgetMs);
+extern "C" float compatMemAskMs();
 extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
                               float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs);
@@ -1418,6 +1419,7 @@ int main() {
             worldTapY = worldTapY * hudH() / kHudH;
         }
         compatSetInWorld(g_login.online() ? 1 : 0);   // (the WoW-style layout keeps the preview outside the world)
+        const u64 gpuBlockT0 = svcGetSystemTick();   // WoWVita build 13: this block's own time (logged every 30 s)
         {   // WoWVita: textures to the GPU ahead of their first draw, and the shaders of earlier runs built ahead - a few
             // milliseconds a frame in the world, more on the login and loading screens (nobody sees those frames' rate)
             const bool calm = !g_login.online() || portal.active();
@@ -1453,9 +1455,18 @@ int main() {
                             (unsigned)sk, (unsigned)skKb, (unsigned)freeKb);
                 lastSkipped = sk;
             }
-            if (freeKb && nowMs - lastMs >= 30000) {
-                perf::event("GPU memory: %u KB free in the GPU library, %u textures waiting for room", (unsigned)freeKb, (unsigned)sk);
+            static float blkMax = 0, blkSum = 0;
+            static uint32_t blkN = 0;
+            const float blk = (float)ticksToMs(svcGetSystemTick() - gpuBlockT0);
+            blkSum += blk; ++blkN;
+            if (blk > blkMax) blkMax = blk;
+            if (nowMs - lastMs >= 30000) {
+                perf::event("GPU memory: %u KB free in the GPU library, %u textures waiting for room (asking took %.1f ms); "
+                            "uploads + memory check %.1f ms a frame on average, %.1f at most", (unsigned)freeKb, (unsigned)sk,
+                            compatMemAskMs(), blkN ? blkSum / blkN : 0.0f, blkMax);
                 lastMs = nowMs;
+                blkMax = blkSum = 0;
+                blkN = 0;
             }
         }
         {   // WoWVita: shader compiles (100-500 ms each without the cache) and texture uploads, summed over a second

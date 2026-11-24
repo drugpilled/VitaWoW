@@ -109,3 +109,12 @@ the same fonts. `W3dUiFont::pad[0]` holds the scale: glyph x/y/w/h are atlas tex
 metrics stay layout pixels, so the game lays text out exactly as before and draws each glyph at its layout size from
 the larger bitmap (`hud.cpp`), sampled with linear filtering (`ui_render.cpp`). The touch screen renders at 640x480
 (`c3d_gl.cpp`). Old ui.w3dp files (scale 0) still work; a new ui.w3dp needs build 3 or newer.
+
+## Known issues (WoWVita fork)
+
+- **Far scenery flickering with "Auto" draw distance (reported on build 14).** Trees and buildings in the distance pop in
+  and out from frame to frame (videos IMG_9282 / IMG_9283, Tirisfal Glades). Most visible with Auto on, maybe there with
+  it off too. It went away after restarting the game, so it may build up over a long session. Suspects: Auto's
+  draw-distance steps with too little hysteresis (things at the edge cross it back and forth), the doodad fade-in
+  restarting at the edge, or a counter / timer drifting with session time. Next step: log Auto's distance changes per
+  second and compare a fresh session with a long one.

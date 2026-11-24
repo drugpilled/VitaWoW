@@ -42,6 +42,7 @@ jobs:
           # the build number in the file name (also in perf_events.txt's first lines)
           cp build-vita/WoWVita.vpk "build-vita/WoWVita-b${{ github.run_number }}.vpk"
       - name: netcheck.vpk
+        continue-on-error: true   # (a test tool: vita-elf-create can trip over its small data segment - never block the game's VPK)
         run: |
           cmake -S netcheck -B build-net -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
           cmake --build build-net -j"$(nproc)"
@@ -54,7 +55,7 @@ jobs:
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
           # the program with its symbols, gzipped: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
-          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk build-net/netcheck.vpk /tmp/out/ \
+          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
             && gzip -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.gz"
           cd /tmp/out && git init -q && git checkout -q -b builds && git add . \
             && git -c user.name=ci -c user.email=ci@localhost commit -qm "VPKs of ${GITHUB_SHA}" \

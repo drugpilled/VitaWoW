@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdint.h>
 
 #include <algorithm>
 
@@ -545,7 +546,7 @@ void GameUi::focusMove(int dx, int dy) {
     if (!focusOn_) return;
     const Button* cur = hit(focusX_, focusY_);
     const Button* best = nullptr;
-    long bestScore = 1L << 40;
+    int64_t bestScore = INT64_MAX;   // (build 18: was 1L << 40 - 0 with the Vita's 32-bit long, so nothing ever won)
     for (const Button& b : buttons_) {
         if (&b == cur || !focusable(b)) continue;
         // how far that way (from the current button's edge, so a wide row's neighbours count) and how far off the line
@@ -559,7 +560,7 @@ void GameUi::focusMove(int dx, int dy) {
         }
         if (off < 0) off = -off;
         if (off > along) continue;   // (more to the side than that way is not "that way": the edge of a row stays put)
-        const long score = (long)along + (long)off * 3;
+        const int64_t score = (int64_t)along + (int64_t)off * 3;
         if (score < bestScore) { bestScore = score; best = &b; }
     }
     if (!best) return;

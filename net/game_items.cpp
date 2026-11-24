@@ -104,6 +104,7 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
     if (i.maxCount == 1) out.push_back("Unique");
     if (i.startQuest) out.push_back("This Item Begins a Quest");
     if (i.openable()) out.push_back(i.lockId ? "Locked" : "Right Click to Open");
+    if (i.readable() && !i.openable()) out.push_back("<Right Click to Read>");
     std::string slot = i.inventoryType ? inventoryTypeName(i.inventoryType) : "";
     std::string type = itemSubclassName(i.cls, i.subclass);
     if (i.containerSlots && i.inventoryType == 18) { slot = std::to_string(i.containerSlots) + " Slot Bag"; type.clear(); }
@@ -636,7 +637,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             i.bonding = r.u32();
             i.description = r.cstr();
-            r.u32(); r.u32(); r.u32();      // page text, language, page material
+            i.pageText = r.u32();           // WoWVita: the book's first page
+            r.u32(); r.u32();               // language, page material
             i.startQuest = r.u32();
             i.lockId = r.u32();
             for (int k = 0; k < 5; ++k) r.u32();    // material, sheath, random property, block, item set

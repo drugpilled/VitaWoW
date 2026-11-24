@@ -807,6 +807,9 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     } else if (sel && info && info->openable() && !info->lockId) {
         btn(x, by, 50, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 52;
     }
+    if (sel && info && info->readable() && !info->usable()) {   // WoWVita: books and letters
+        btn(x, by, 50, 22, tr("Read", "Читать"), Act::ReadItem, 0, Style::Primary, Font::Small); x += 52;
+    }
     if (sel && info && info->equippable()) { btn(x, by, 54, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 56; }
     if (sel) btn(x, by, 46, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
     if (pages > 1) pager(by, page_, pages);
@@ -1780,6 +1783,10 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
+        y += 20;
+        label(tr("Speed-up files", "Ускорение"));   // WoWVita: map.pvs (hidden city buildings) and map.hlod (far meshes)
+        opt(120, 96, c.pvs ? tr("City lists", "Города") : tr("no city lists", "без городов"), c.pvs, 260);
+        opt(220, 96, c.hlod ? tr("Far meshes", "Дальние") : tr("no far meshes", "без дальних"), c.hlod != 0, 261);
     } else {
         y -= 4;
         label(tr("Internal width", "Внутр. ширина"));   // 7.27: 0 off, 1 sharp at 1:1, 2..4 lower and upscaled

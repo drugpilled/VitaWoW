@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 
 #include <algorithm>
 
@@ -336,6 +337,7 @@ std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
         case Panel::Quest: return npcName(g.questDialog.npc, tr("Quest", "Задание"));
         case Panel::Trainer: return npcName(g.trainer.npc, tr("Trainer", "Учитель"));
         case Panel::Binder: return npcName(g.binderConfirm, tr("Innkeeper", "Хозяин таверны"));
+        case Panel::Book: return g.book.title.empty() ? std::string(tr("Reading", "Чтение")) : g.book.title;
         case Panel::Bank: return tr("Bank", "Банк");
         case Panel::Taxi: return tr("Flight master", "Распорядитель полётов");
         case Panel::Mail: return tr("Mailbox", "Почтовый ящик");
@@ -422,6 +424,7 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
             btn(36, kTop + 100, 116, 28, tr("Yes", "Да"), Act::BinderYes, 0, Style::Primary);
             btn(168, kTop + 100, 116, 28, tr("No", "Нет"), Act::BinderNo, 0, Style::Normal);
             break;
+        case Panel::Book: drawBook(g, in); break;   // WoWVita
         case Panel::Menu: drawMenu(g); break;
         case Panel::Context: drawContext(g); break;
         case Panel::Inspect: drawInspect(g); break;
@@ -527,7 +530,8 @@ bool GameUi::focusSnap() {
     int bestD = 1 << 30;
     for (const Button& b : buttons_) {
         if (!focusable(b)) continue;
-        const int dx = b.cx() - focusX_, dy = b.cy() - focusY_, d = dx * dx + dy * dy;
+        const int dx = b.cx() - focusX_, dy = b.cy() - focusY_;
+        const int d = dx * dx + dy * dy + (b.act == Act::Tab ? (1 << 24) : 0);   // (the window's own buttons before the tabs)
         if (d < bestD) { bestD = d; best = &b; }
     }
     if (!best) return false;
@@ -554,6 +558,7 @@ void GameUi::focusMove(int dx, int dy) {
             if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off = 0;
         }
         if (off < 0) off = -off;
+        if (off > along) continue;   // (more to the side than that way is not "that way": the edge of a row stays put)
         const long score = (long)along + (long)off * 3;
         if (score < bestScore) { bestScore = score; best = &b; }
     }
@@ -561,4 +566,65 @@ void GameUi::focusMove(int dx, int dy) {
     focusX_ = best->cx();
     focusY_ = best->cy();
     dirty_ = true;
+}
+
+// ------------------------------------------------------------------ WoWVita: reading a book, a letter, a plaque
+void GameUi::drawBook(w3n::GameSession& g, const Input& in) {
+    if (g.book.page != bookPage_) { bookPage_ = g.book.page; bookLine_ = 0; }
+    uint32_t next = 0;
+    const std::string* text = g.pageText(g.book.page, &next, in.nowMs);
+    window(4, kTop + 2, kTouchW - 8, kContentH - 4, true);
+    const int x0 = 12, y0 = kTop + 8, lineH = 12, maxW = kTouchW - 24;
+    const int rows = (kContentH - 44) / lineH;
+    if (!text) {
+        list_.textCentered(kTouchW / 2, kTop + 60, tr("Loading...", "Загрузка..."), kGrey, true, Font::Normal);
+    } else {
+        // the server's codes: $B a line break, $N our name; some books are HTML (<P>, <BR/>): tags out, breaks kept
+        std::string t;
+        for (size_t i = 0; i < text->size(); ++i) {
+            const char c = (*text)[i];
+            if (c == '$' && i + 1 < text->size()) {
+                const char k = (char)toupper((unsigned char)(*text)[i + 1]);
+                if (k == 'B') { t += '\n'; ++i; continue; }
+                if (k == 'N') { t += in.selfName ? in.selfName : ""; ++i; continue; }
+            }
+            if (c == '<') {
+                const size_t e = text->find('>', i);
+                if (e != std::string::npos) {
+                    std::string tag = text->substr(i + 1, e - i - 1);
+                    for (char& ch : tag) ch = (char)toupper((unsigned char)ch);
+                    if (tag.rfind("BR", 0) == 0 || tag == "/P" || tag.rfind("/H", 0) == 0) t += '\n';
+                    i = e;
+                    continue;
+                }
+            }
+            if (c == '\r') continue;
+            t += c;
+        }
+        std::vector<std::string> lines;
+        size_t s0 = 0;
+        while (s0 <= t.size()) {
+            const size_t e = t.find('\n', s0);
+            const std::string para = t.substr(s0, e == std::string::npos ? std::string::npos : e - s0);
+            if (para.empty()) lines.push_back("");
+            else for (const std::string& l : HudList::wrap(para, maxW, Font::Small)) lines.push_back(l);
+            if (e == std::string::npos) break;
+            s0 = e + 1;
+        }
+        if (bookLine_ > std::max(0, (int)lines.size() - rows)) bookLine_ = std::max(0, (int)lines.size() - rows);
+        for (int i = 0; i < rows && bookLine_ + i < (int)lines.size(); ++i)
+            list_.text(x0, y0 + i * lineH, lines[bookLine_ + i], kText, false, Font::Small);
+        const bool moreBelow = bookLine_ + rows < (int)lines.size();
+        // Previous / Next: through this page's lines first, then the pages
+        const int by = kTop + kContentH - 30;
+        const bool canBack = bookLine_ > 0 || !g.book.back.empty();
+        const bool canOn = moreBelow || next != 0;
+        btn(10, by, 80, 24, tr("< Back", "< Назад"), Act::BookPrev, bookLine_ > 0 ? rows - 1 : 0,
+            canBack ? Style::Normal : Style::Disabled, Font::Small);
+        btn(kTouchW / 2 - 40, by, 80, 24, tr("Close", "Закрыть"), Act::BookClose, 0, Style::Normal, Font::Small);
+        btn(kTouchW - 90, by, 80, 24, tr("Next >", "Далее >"), Act::BookNext, moreBelow ? rows - 1 : 0,
+            canOn ? Style::Primary : Style::Disabled, Font::Small);
+        return;
+    }
+    btn(kTouchW / 2 - 40, kTop + kContentH - 30, 80, 24, tr("Close", "Закрыть"), Act::BookClose, 0, Style::Normal, Font::Small);
 }

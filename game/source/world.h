@@ -664,6 +664,7 @@ void fxForgetModel(const void* model);   // fx.cpp: a model with effects is bein
 void rendererShutdown();
 void rendererSetProjection(float drawDist);   // also rebuilds the fog LUT
 void rendererSetHorizon(float yards);         // 6.34b: 0 = off; else the ground / far shells to this distance (then call rendererSetProjection)
+bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the camera inside a building (no horizon meshes then)
 void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen

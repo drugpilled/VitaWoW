@@ -16,3 +16,4 @@ const char* btnAscii(Btn b);  // the same in ASCII ("Cross", "Circle", ...): the
 std::string btnText(const char* text);
 // A pad slot's glyph (the hotbar cells): 0..3 the D-pad arrows, 4..7 the face buttons X A B Y.
 const char* btnSlotGlyph(int b);
+std::string padText(const char* text);   // WoWVita: btnText for the pad's actions ({A} / {B} by place)

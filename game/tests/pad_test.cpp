@@ -14,10 +14,10 @@ using namespace w3n;
 
 static PadOut press(Pad& p, const PadConfig& c, u32 held, u32 down, float lx = 0, float ly = 0, float rx = 0, float ry = 0,
                     bool combat = false, float camYaw = 0, u32 up = 0) {
-    PadInput in;
-    in.held = held | down;
-    in.down = down;
-    in.up = up;
+    PadInput in;   // (the checks name the 3DS's places; padPlaces turns them into the raw keys of a Cross-enter Vita)
+    in.held = padPlaces(held | down);
+    in.down = padPlaces(down);
+    in.up = padPlaces(up);
     in.lx = lx; in.ly = ly; in.rx = rx; in.ry = ry;
     return p.update(in, c, combat, camYaw, 1.0f / 30);
 }
@@ -29,7 +29,15 @@ int main() {
     CHECK(press(p, f, 0, KEY_B).jump, "B jumps");
     CHECK(press(p, f, 0, KEY_A).cancel, "A cancels");
     CHECK(press(p, f, 0, KEY_Y).interact, "Y interacts");
-    CHECK(press(p, f, 0, KEY_X).context, "X context");
+    CHECK(!press(p, f, 0, KEY_X).context && press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X).context, "X context on release");
+    {   // WoWVita: X held 2 s clears the target (and opens no menu)
+        Pad px;
+        press(px, f, 0, KEY_X);
+        bool cleared = false, menu = false;
+        for (int k = 0; k < 70; ++k) { PadOut o = press(px, f, KEY_X, 0); cleared = cleared || o.clearTarget; menu = menu || o.context; }
+        PadOut rel = press(px, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X);
+        CHECK(cleared && !menu && !rel.context, "X held 2 s: target cleared, no menu");
+    }
     CHECK(press(p, f, 0, KEY_B).slot < 0, "B is not a slot in set 0");
     // D-pad set 0, triggers select sets 1..3
     CHECK(press(p, f, 0, KEY_DUP).slot == 0, "D-up slot 0");

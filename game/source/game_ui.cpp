@@ -76,6 +76,7 @@ void GameUi::reset() {
 }
 
 GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
+    if (g.book.open && !kb_.on) return Panel::Book;   // WoWVita: what is being read, over the rest until closed
     // 6.82: the death page is the Combat tab's content; the other tabs work as always (it used to cover the whole screen)
     if (tab_ == Tab::Combat && (g.life() != w3n::Life::Alive || g.resurrectOffer.active || g.spiritHealerConfirm)) return Panel::Death;
     if (kb_.on) return Panel::Keyboard;
@@ -547,6 +548,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
     if (p == Panel::Auction) { g.closeAuction(); return; }
     if (p == Panel::Gossip) { g.closeGossip(); return; }
+    if (p == Panel::Book) { g.closeBook(); return; }   // WoWVita
     if (g.cast.active) { g.cancelCast(in.nowMs); return; }
     if (g.attackWanted()) { g.stopAttack(in.nowMs); return; }
     if (g.target()) g.setTarget(0, in.nowMs);
@@ -1341,6 +1343,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 70: case 71: case 72: case 73: in.cfg->drawDist = arg - 70; out.graphicsChanged = true; break;
                 case 75: in.cfg->autoDetail = !in.cfg->autoDetail; break;   // 6.72 (main.cpp reads it every frame)
                 case 210: case 211: case 212: in.cfg->horizon = arg - 210; out.graphicsChanged = true; break;   // 6.34b
+                case 260: in.cfg->pvs = !in.cfg->pvs; out.graphicsChanged = true; break;               // WoWVita
+                case 261: in.cfg->hlod = in.cfg->hlod ? 0 : 160; out.graphicsChanged = true; break;   // WoWVita
                 case 80: case 81: case 82: case 83: in.cfg->crowd = arg - 80; out.graphicsChanged = true; break;
                 case 95: case 96: case 97: in.cfg->topMode = arg - 95; out.graphicsChanged = true; break;
                 case 230: case 231: case 232: in.cfg->l2r2 = arg - 230; break;     // WoWVita: L2 / R2 source
@@ -1376,6 +1380,22 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (selected_ >= 0 && selected_ < (int)items.size()) g.openItem(items[selected_], now);
             break;
         }
+        case Act::ReadItem: {   // WoWVita
+            std::vector<w3n::InvItem> items = listed(g);
+            if (selected_ >= 0 && selected_ < (int)items.size()) g.readItem(items[selected_], now);
+            break;
+        }
+        case Act::BookNext: {
+            if (arg) bookLine_ += arg;   // (more of this page)
+            else { g.bookNext(now); bookLine_ = 0; }
+            break;
+        }
+        case Act::BookPrev: {
+            if (arg) bookLine_ = std::max(0, bookLine_ - arg);
+            else { g.bookPrev(); bookLine_ = 0; }
+            break;
+        }
+        case Act::BookClose: g.closeBook(); break;
         case Act::BindItem: case Act::Use: case Act::Equip: case Act::Unequip: case Act::Destroy: {
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ < 0 || selected_ >= (int)items.size()) break;

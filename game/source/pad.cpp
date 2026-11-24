@@ -9,6 +9,7 @@
 
 #include "movement.hpp"
 
+extern "C" int compatEnterIsCircle(void);
 namespace {
 constexpr u32 kDpad[4] = {KEY_DUP, KEY_DRIGHT, KEY_DDOWN, KEY_DLEFT};
 constexpr u32 kFace[4] = {KEY_X, KEY_A, KEY_B, KEY_Y};   // top, right, bottom, left
@@ -125,7 +126,20 @@ void Pad::selectKeys(const PadInput& in, PadOut& o) {
     o.freeCamera = false;
 }
 
-PadOut Pad::update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt) {
+// WoWVita: the game's A / B are places (3DS: A right, B bottom). The Vita maps its enter button to A - Cross, at the bottom -
+// so with Cross as enter the two are swapped back here: Circle (right) works as the 3DS's A (cancel), Cross (bottom) as its
+// B (jump). Menus outside the pad (login, windows) keep Cross as enter.
+u32 padPlaces(u32 k) {
+    if (compatEnterIsCircle()) return k;
+    const u32 a = k & KEY_A, b = k & KEY_B;
+    return (k & ~(u32)(KEY_A | KEY_B)) | (a ? KEY_B : 0) | (b ? KEY_A : 0);
+}
+
+PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, float camYaw, float dt) {
+    PadInput in = in0;
+    in.down = padPlaces(in.down);
+    in.held = padPlaces(in.held);
+    in.up = padPlaces(in.up);
     PadInput i = in;
     PadOut tabs;
     selectKeys(in, tabs);
@@ -181,8 +195,19 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
             o.ascend = (in.held & KEY_B) != 0;
             o.cancel = pressed(KEY_A);
             o.interact = pressed(KEY_Y);
-            o.context = pressed(KEY_X);
-        } else {
+            // WoWVita: Triangle - the target's menu when let go, the target cleared when held 2 s
+            if (pressed(KEY_X)) { xArmed_ = true; xHeldMs_ = 0; }
+        }
+        if (xArmed_) {
+            if (h & KEY_X) {
+                xHeldMs_ += (uint32_t)(dt * 1000.0f);
+                if (xHeldMs_ >= 2000) { o.clearTarget = true; xArmed_ = false; }
+            } else {
+                if (o.set == 0) o.context = true;
+                xArmed_ = false;
+            }
+        }
+        if (o.set != 0) {
             for (int b = 0; b < 4 && o.slot < 0; ++b)
                 if (pressed(kFace[b])) o.slot = o.set * kPadButtons + 4 + b;
         }

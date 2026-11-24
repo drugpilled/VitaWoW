@@ -193,6 +193,8 @@ struct ItemInfo {
     int32_t statType[10] = {0}, statValue[10] = {0};   // ItemModType (3 agility, 4 strength, 5 intellect, 6 spirit, 7 stamina)
     int32_t resist[6] = {0};            // holy, fire, nature, frost, shadow, arcane
     uint32_t requiredSkill = 0, requiredSkillRank = 0, maxCount = 0, startQuest = 0, lockId = 0;
+    uint32_t pageText = 0;              // WoWVita: the first page of a book / letter (0: nothing to read)
+    bool readable() const { return pageText != 0; }
     bool openable() const { return (flags & 0x4) != 0 || lockId != 0; }   // ITEM_FLAG_LOOTABLE / locked: "Right click to open"
     bool missing = false;               // the server does not know the entry
     bool usable() const;                // has an on-use spell (food, potions, hearthstone ...)
@@ -1049,6 +1051,21 @@ public:
     MailWindow mail;
     void openMailbox(uint64_t box, uint32_t nowMs);      // CMSG_GET_MAIL_LIST
     const std::string* mailText(uint32_t textId, uint32_t mailId, uint32_t nowMs);   // CMSG_ITEM_TEXT_QUERY (cached)
+    // WoWVita: reading - a book, a letter, a plaque. CMSG_READ_ITEM for an item (SMSG_READ_ITEM_OK opens it), a text object's
+    // use answers SMSG_GAMEOBJECT_PAGETEXT; the pages come from CMSG_PAGE_TEXT_QUERY (cached), each naming the next
+    struct BookWindow {
+        bool open = false;
+        std::string title;
+        uint32_t page = 0;                   // the page shown
+        std::vector<uint32_t> back;          // the pages before it (Previous)
+    };
+    BookWindow book;
+    void readItem(const InvItem& it, uint32_t nowMs);
+    void openBook(const std::string& title, uint32_t firstPage, uint32_t nowMs);
+    const std::string* pageText(uint32_t pageId, uint32_t* next, uint32_t nowMs);   // nullptr: asked, not here yet
+    void bookNext(uint32_t nowMs);
+    void bookPrev() { if (!book.back.empty()) { book.page = book.back.back(); book.back.pop_back(); } }
+    void closeBook() { book = BookWindow(); }
     void takeMailMoney(uint32_t mailId, uint32_t nowMs);
     void takeMailItem(uint32_t mailId, uint32_t nowMs);
     void deleteMail(uint32_t mailId, uint32_t nowMs);
@@ -1139,6 +1156,10 @@ private:
     bool handleWater(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     std::unordered_map<uint32_t, std::string> mailTexts_;
     std::unordered_set<uint32_t> mailTextAsked_;
+    struct Page { std::string text; uint32_t next = 0; };
+    std::unordered_map<uint32_t, Page> pages_;     // WoWVita: page texts
+    std::unordered_set<uint32_t> pagesAsked_;
+    uint32_t readingEntry_ = 0;                    // the item CMSG_READ_ITEM went out for
     void updateServices(uint32_t nowMs);                 // windows of NPCs / objects we walked away from close
     bool handleFactions(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleVendor(uint16_t opcode, const Bytes& data, uint32_t nowMs);

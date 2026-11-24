@@ -133,12 +133,14 @@ struct PadOut {
     int tabDelta = 0;                 // SELECT + D-pad left / right: the previous / next tab of the touch screen
 };
 
+u32 padPlaces(u32 keys);   // WoWVita: raw keys -> the game's A / B by place (pad.cpp); its own inverse
+
 class Pad {
 public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
@@ -149,6 +151,7 @@ private:
     bool yDown_ = false;              // Old 3DS: Y was held last frame (a real tap, not a stale key-up after a pause)
     uint32_t xHeldMs_ = 0;            // Old 3DS: how long X has been held (tap = next set, hold = target menu)
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set
+    bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X went down - its menu on release, a 2 s hold clears the target
     bool selectCombo_ = false;        // SELECT was used with the D-pad while held (no free camera on release)
     void selectKeys(const PadInput& in, PadOut& o);
     PadOut::Mode lastMode_ = PadOut::None;

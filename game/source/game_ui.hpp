@@ -103,6 +103,7 @@ public:
         Pet,       // UI stage 13: the pet's bar, mood, auto-cast, rename, feeding
         Stable,    // UI stage 13: the stable master (hunters)
         Roll,      // 6.88: a group loot roll (Need / Greed / Pass)
+        Book,      // WoWVita: a book, letter or plaque being read
     };
     Panel panel(const w3n::GameSession& g) const;   // what the centre area shows now
     Tab tab() const { return tab_; }
@@ -157,6 +158,7 @@ public:
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
+        ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -338,6 +340,9 @@ private:
     bool focusOn_ = false;   // WoWVita: menu buttons
     int focusX_ = 0, focusY_ = 0;
     bool focusable(const Button& b) const;
+    void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
+    int bookLine_ = 0;                                     // the first line shown of the page
+    uint32_t bookPage_ = 0;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;
     bool pinned_ = false;

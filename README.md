@@ -42,7 +42,7 @@ most creature spells. The character saves every 20 s. How to make `offline.w3do`
 | Left stick | move |
 | Right stick | camera |
 | D-pad | action bar |
-| ✕ ○ □ △ | as shown on screen (□ talk / loot / attack, ○ jump); with L2 / R2 on: more action bar slots |
+| ✕ ○ □ △ | as shown on screen (✕ jump, ○ cancel, □ talk / loot / attack, △ target menu - **hold △ 2 s: clear the target**); with L2 / R2 on: more action bar slots |
 | L / R (held) | target friends / enemies (not with *L2 / R2 from L / R*, see below) |
 | **Tap a creature or NPC** | select it, tap again to interact (counts when you lift the finger; a slide or a second finger cancels it) |
 | **L2 / R2** | switch the action bar set - from the on-screen buttons above the bars, the rear touchpad (left / right half) or L / R: **Settings → Controls → L2 / R2** |

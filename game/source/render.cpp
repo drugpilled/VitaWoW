@@ -852,6 +852,7 @@ static bool g_fadeOn = true;
 // tables (older converters) always keep the old rule.
 static constexpr float kPortalDist = 70.0f;
 static uint32_t g_portalFrame = 0;
+static bool g_camInside = false, g_camInsideNext = false;   // WoWVita: the portal walk found the camera inside a building
 static bool g_haveViewer = false;
 static float g_viewer[3] = {0, 0, 0};
 static bool portalSphere(void* ctx, const float c[3], float r) { return ((const Frustum*)ctx)->sphere(c, r); }
@@ -894,6 +895,7 @@ static bool portalsReady(Tile* t, const Frustum& fr) {
     if (t->pframe != g_portalFrame) {
         t->pframe = g_portalFrame;
         t->pcomp = wmoportal::reach(t->pnodes, fr.cam, g_haveViewer ? g_viewer : nullptr, portalSphere, (void*)&fr, g_portalFrame);
+        if (t->pcomp != wmoportal::kNone) g_camInsideNext = true;
         // 6.56: the other buildings from outside - their interior groups seen through an opening (Stormwind's canal walls and halls
         // are "interior" groups: drawn only within radius + 25 before, holes in the town at a distance)
         wmoportal::reachOutside(t->pnodes, fr.cam, t->pcomp, fr.maxDist, portalSphere, (void*)&fr, g_portalFrame);
@@ -1191,6 +1193,8 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
 
 void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     ++g_portalFrame;
+    g_camInside = g_camInsideNext;   // (the last frame's answer: main.cpp asks before this frame's walk)
+    g_camInsideNext = false;
     g_activeBatches.clear();   // 6.44
     g_batchesSorted = false;
     g_staticBuildsLeft = 1;
@@ -2457,6 +2461,8 @@ void rendererSetProjection(float drawDist) {
 }
 
 void rendererSetHorizon(float yards) { g_horizonWant = yards; }
+bool rendererCameraInside() { return g_camInside; }   // WoWVita: (world.h)
+
 void rendererSetViewer(const float* p) {   // 6.42: the character's position for the portal walk
     g_haveViewer = p != nullptr;
     if (p) memcpy(g_viewer, p, sizeof g_viewer);

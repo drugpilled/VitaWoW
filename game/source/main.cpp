@@ -1602,7 +1602,7 @@ int main() {
                     else latchZR = !latchZR;
                 } else if (worldTap) {
                     const uint64_t hit = unitAtScreen(gs, cam, worldTapX, worldTapY, g_login.sessionMs());
-                    if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? KEY_A : KEY_Y;
+                    if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
                     else if (hit) gs.setTarget(hit, g_login.sessionMs());
                 }
             }
@@ -1733,6 +1733,24 @@ int main() {
                 uiIn.camYaw = cam.yaw;
                 uiIn.groundAt = [](float x, float y, float zRef, float* z) { return streamerFloorHeight(x, y, zRef, z); };
             }
+#if !defined(__vita__)
+            if (getenv("W3D_TEST_BOOK") && !gs.book.open) {   // PC test: a two-page book as the server would send it
+                static int shown = 0;
+                if (shown++ == 600) {
+                    auto page = [&](uint32_t id, const char* text, uint32_t next) {
+                        w3n::Bytes b;
+                        for (int k = 0; k < 4; ++k) b.push_back((uint8_t)(id >> (8 * k)));
+                        for (const char* c = text; *c; ++c) b.push_back((uint8_t)*c);
+                        b.push_back(0);
+                        for (int k = 0; k < 4; ++k) b.push_back((uint8_t)(next >> (8 * k)));
+                        gs.handle(0x05B, b, g_login.sessionMs());
+                    };
+                    page(7001, "Dear $N,$B$BThe Dark Lady watches over us all. This letter is long enough to need wrapping across several lines of the window, so the reader can check that words break where they should and nothing runs off the edge.$B$BOne more paragraph to fill the page, and another, and another, so that the page itself needs the Next button before the second page is reached at all. Lorem ipsum dolor sit amet, consectetur adipiscing elit.$B$B- Varimathras", 7002);
+                    page(7002, "<HTML><BODY><P>Page two, written in HTML.</P><P>The end.</P></BODY></HTML>", 0);
+                    gs.openBook("A Letter", 7001, g_login.sessionMs());
+                }
+            }
+#endif
             uiOut = gameUi.update(gs, uiIn, walk);
 #if defined(W3D_COMPAT)
             {   // modes 2 / 3: an NPC window (vendor, loot, gossip ...), the START menu, death - the window opens by itself, on
@@ -3384,7 +3402,12 @@ int main() {
         }
         {   // 6.57: the horizon (pad.txt 'hlod': the switch distance; the GPU test's "horizon meshes off" phase) - after the PVS (its stamps)
             const float reach = std::max(cam.drawDist, kHorizons[std::clamp(padCfg.horizon, 0, 2)]);
-            const float sw = (loginUi || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
+            // WoWVita: not inside a building - Undercity is one huge building under the ruins: the horizon meshes stood in for its
+            // far halls (and the ruins above showed through as flat green and blue)
+            static bool hlodInside = false;
+            const bool inside = rendererCameraInside();
+            if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
+            const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
         }

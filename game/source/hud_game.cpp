@@ -1003,11 +1003,11 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (life == w3n::Life::Dead) {
             panel(l, kHudW / 2 - 90, 88, 180, 34);
             l.textCentered(kHudW / 2, 92, "You have died.", hudRgba(255, 70, 70));
-            l.textCentered(kHudW / 2, 106, g.resurrectOffer.active ? "Resurrection offered (touch screen)" : btnText("{A}: Release Spirit"), kWhite);
+            l.textCentered(kHudW / 2, 106, g.resurrectOffer.active ? "Resurrection offered (touch screen)" : padText(in.old3ds ? "{A}: Release Spirit" : "{Y}: Release Spirit"), kWhite);
         } else if (life == w3n::Life::Ghost) {
             char b[64];
             float d = g.corpseDistance(here);
-            if (g.canReclaim(here, now)) snprintf(b, sizeof b, "%s", btnText("Ghost - {A}: Resurrect").c_str());
+            if (g.canReclaim(here, now)) snprintf(b, sizeof b, "%s", padText(in.old3ds ? "Ghost - {A}: Resurrect" : "Ghost - {Y}: Resurrect").c_str());
             else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, "Ghost - resurrect in %u s", (unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000));
             else if (d >= 0) snprintf(b, sizeof b, "Ghost - your corpse: %.0f yd", d);
             else snprintf(b, sizeof b, "Ghost");
@@ -1058,7 +1058,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // 7.26: the Old 3DS has no C-Stick; L + Y aims with the Circle Pad and releasing Y (or L) takes the unit.
             const std::string t1 = btnText(pv.mode == 1 ? (in.old3ds ? "ENEMY: left stick aims" : "ENEMY: right stick aims, release {R}")
                                                        : "FRIEND: right stick aims, release {L}");
-            const std::string t2 = btnText(pv.mode == 1 ? (in.old3ds ? "release {Y}: take target" : "{B} last  {A} assist  {Y} attack  {X} next")
+            const std::string t2 = padText(pv.mode == 1 ? (in.old3ds ? "release {Y}: take target" : "{B} last  {A} assist  {Y} attack  {X} next")
                                                        : "{B} yourself  {A} assist  {X} next");
             panel(l, kHudW / 2 - 109, kHudH - 68, 218, 30);
             ui::Image ti = ui::assets().sprite(pv.mode == 1 ? "cp_target_enemy" : "cp_target_friend");   // UI stage 11
@@ -1081,11 +1081,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // On the Old 3DS the D-pad is always the hotbar (X changes the set).
             for (int b = 0; b < 8; ++b) {
                 int cx = b < 4 ? 37 : kHudW - 37, cy = kHudH - 41;   // (UI stage 8: up 7 px - the experience bar is under them)
-                // WoWVita: the face buttons where they are on the Vita - A is the enter button: Cross, at the bottom (the
-                // 3DS's A is on the right), so with Cross as enter the A and B cells change places
-                int place = b % 4;
-                if (b >= 4 && !compatEnterIsCircle() && (place == 1 || place == 2)) place = 3 - place;
-                int x = cx + kDx[place] - cs / 2, y = cy + kDy[place] - cs / 2;
+                int x = cx + kDx[b % 4] - cs / 2, y = cy + kDy[b % 4] - cs / 2;   // (the signs by place: btnSlotGlyph)
                 const HudBarCell& c = pv.cells[b];
                 if (ring.ok()) {
                     const float ccx = x + cs * 0.5f, ccy = y + cs * 0.5f, r = cs * 0.5f;
@@ -1220,7 +1216,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.fade = 255;
         const std::string t1 = HudList::fit(in.placeHint, 230);
         const std::string t2 = in.old3ds
-            ? btnText(ui::tr("Left stick: aim | {A}: cast", "Левый стик: прицел | {A}: каст"))
+            ? padText(ui::tr("Left stick: aim | {A}: cast", "Левый стик: прицел | {A}: каст"))
             : std::string(ui::tr("Right stick aim | again: cast | cancel", "Правый стик: прицел | ещё раз: каст | отмена"));
         const int w = std::max(HudList::width(t1), HudList::width(t2)), lh = HudList::lineHeight(), y = kHudH - 72;
         l.rect(kHudW / 2 - w / 2 - 4, y - 1, w + 8, 2 * lh + 2, hudRgba(0, 0, 0, 150));

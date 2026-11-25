@@ -427,6 +427,14 @@ static const w3n::DeckInfo* transportDeck(w3n::GameSession& g, const w3n::WorldO
     return nullptr;
 }
 
+// WoWVita: the camera is in a building - the portal walk found it inside one last frame, or it is well under the terrain (Undercity's
+// canals and sewers: some of their groups are outdoor ones to the walk). No horizon meshes and no city list then.
+static bool cameraIndoors(const float* camPos) {
+    if (rendererCameraInside()) return true;
+    float ground;
+    return streamerGroundHeight(camPos[0], camPos[1], &ground) && camPos[2] < ground - 6.0f;
+}
+
 struct StaticDeck { float pos[3]; float yaw, scale; const w3n::DeckInfo* deck; };
 static void collectStaticDecks(w3n::GameSession& g, const float pl[3], std::vector<StaticDeck>& out) {
     out.clear();
@@ -3434,8 +3442,13 @@ int main() {
         rs.wide = topModeNow == 1;
         rs.nowMs = streamerNowMs();
         {   // 6.54: the PVS of the camera's cell (pad.txt 'pvs'; the GPU test's "PVS off" phase)
+            // WoWVita: not inside a building - there the portal walk decides what is seen (Undercity is all halls: its city list
+            // hid walls and floors of the canals and sewers, whose collision stayed: invisible walls, liquid seen through gaps)
+            static bool pvsInside = false;
+            const bool inBldg = cameraIndoors(cam.pos);
+            if (inBldg != pvsInside) { pvsInside = inBldg; perf::event("PVS: %s", inBldg ? "off (inside a building)" : "on"); }
             const pvs::FrameInfo pf = pvs::frame(cam.pos, cam.drawDist, streamerReadyTiles(),
-                                                 padCfg.pvs && !(rs.gpuTestOff & kGtPvsOff) && !loginUi, rs);
+                                                 padCfg.pvs && !(rs.gpuTestOff & kGtPvsOff) && !loginUi && !inBldg, rs);
             fc.pvsOn = pf.on ? 1 : 0;
             fc.pvsRead = pf.read ? 1 : 0;   // (pvsBldg / pvsFar: counted by the renderer)
         }
@@ -3444,7 +3457,7 @@ int main() {
             // WoWVita: not inside a building - Undercity is one huge building under the ruins: the horizon meshes stood in for its
             // far halls (and the ruins above showed through as flat green and blue)
             static bool hlodInside = false;
-            const bool inside = rendererCameraInside();
+            const bool inside = cameraIndoors(cam.pos);
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);

@@ -57,7 +57,9 @@ strikes, heals, auras, energize, leech, mana burn, dispel, interrupt, charge, co
 (damage / heal / energize / leech / trigger over time, stats, resistances, attack power, damage and healing done / taken,
 haste, speed, stun / root / fear / silence, absorbs, mana shield, shapeshift forms and warrior stances, stealth), persistent
 areas (Blizzard, Consecration). The player's stats come from the level tables (`PSTA`: player_levelstats /
-player_classlevelstats / player_xp_for_level) and the worn gear's stats (`ITM2`); equip spells are passive auras. The swing
+player_classlevelstats / player_xp_for_level), crit and dodge from the per-level agility rates (`AGIR`: vMaNGOS
+player_crit_per_agility / player_dodge_per_agility, shipped as tools/offline_data/vmangos_agility_rates.sql) and the
+worn gear's stats (`ITM2`); equip spells are passive auras. The swing
 uses the attack table (miss, dodge, parry, glancing, crit), next-swing abilities (Heroic Strike), rage from damage, energy
 and spirit regeneration with the five-second rule. New characters start with playercreateinfo's spells, gear, action bar
 and place (`PCRE`). Trainers (`TRNR`: npc_trainer + npc_trainer_template) teach for money, by level and previous rank.

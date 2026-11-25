@@ -464,6 +464,32 @@ bool readPlayerStats(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// AGIR: two tables of (class, level, rate); the levels between two known ones are interpolated as vMaNGOS does
+bool readAgilityRates(Bin& b, WorldData& w) {
+    for (int t = 0; t < 2; ++t) {
+        float (&tab)[12][61] = t == 0 ? w.critPerAgility : w.dodgePerAgility;
+        const uint32_t n = b.u32();
+        if (b.bad || n > 10000) return false;
+        for (uint32_t i = 0; i < n && !b.bad; ++i) {
+            const uint8_t cls = b.u8(), lvl = b.u8();
+            const float rate = b.f32();
+            if (cls < 12 && lvl >= 1 && lvl <= 60 && rate > 0) tab[cls][lvl] = rate;
+        }
+        for (int c = 1; c < 12; ++c) {
+            int last = 0;
+            for (int l = 1; l <= 60; ++l) {
+                if (!tab[c][l]) continue;
+                if (last && l - last > 1)
+                    for (int k = last + 1; k < l; ++k)
+                        tab[c][k] = tab[c][last] + (tab[c][l] - tab[c][last]) * (float)(k - last) / (float)(l - last);
+                last = l;
+            }
+            for (int l = last + 1; last && l <= 60; ++l) tab[c][l] = tab[c][last];   // past the last known level
+        }
+    }
+    return !b.bad;
+}
+
 bool readCreateInfo(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -773,6 +799,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("TRNR"): ok = readTrainers(b, out); break;
             case fourcc("PSTA"): ok = readPlayerStats(b, out); break;
             case fourcc("PCRE"): ok = readCreateInfo(b, out); break;
+            case fourcc("AGIR"): ok = readAgilityRates(b, out); break;
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;

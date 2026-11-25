@@ -400,28 +400,34 @@ void World::recalcStats(Entity& e) {
     e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus) * st.dmgDoneMult[0]);
     e.armor = (uint32_t)std::max(0, st.resist[0]);
     (void)rMin; (void)rMax; (void)rDelay;
-    // crit / dodge / parry / block (agility per percent at 60, scaled to the level like the original's tables)
-    float agiPerCrit = 20.0f, agiPerDodge = 20.0f, intPerSpellCrit = 60.0f, baseCrit = 0.0f, baseDodge = 0.0f, baseSpellCrit = 0;
+    // crit / dodge / parry / block / spell crit: vMaNGOS Player::UpdateAllCritPercentages / UpdateDodgePercentage /
+    // UpdateParryPercentage / UpdateBlockPercentage and Unit::GetSpellCritFromIntellect, with the per-level agility
+    // rates of the pack (AGIR). Weapon and defense skills are at their maximum (their +-0.04% per point is 0).
+    float classBase = 0.0f;   // the same class base for melee crit and dodge ("Nostalrius: base dodge per class")
     switch (cls) {
-        case 1: agiPerCrit = 20.0f; agiPerDodge = 20.0f; baseDodge = 0.75f; break;
-        case 2: agiPerCrit = 20.0f; agiPerDodge = 20.0f; baseDodge = 0.65f; intPerSpellCrit = 54.0f; baseSpellCrit = 3.7f; break;
-        case 3: agiPerCrit = 53.0f; agiPerDodge = 26.5f; intPerSpellCrit = 60.0f; break;
-        case 4: agiPerCrit = 29.0f; agiPerDodge = 14.5f; break;
-        case 5: agiPerCrit = 20.0f; agiPerDodge = 20.0f; intPerSpellCrit = 59.2f; baseSpellCrit = 0.8f; baseDodge = 3.0f; break;
-        case 7: agiPerCrit = 20.0f; agiPerDodge = 20.0f; intPerSpellCrit = 59.2f; baseSpellCrit = 2.3f; baseDodge = 1.75f; break;
-        case 8: agiPerCrit = 20.0f; agiPerDodge = 20.0f; intPerSpellCrit = 59.5f; baseSpellCrit = 0.2f; baseDodge = 3.25f; break;
-        case 9: agiPerCrit = 20.0f; agiPerDodge = 20.0f; intPerSpellCrit = 60.6f; baseSpellCrit = 1.7f; baseDodge = 2.0f; break;
-        case 11: agiPerCrit = 20.0f; agiPerDodge = 20.0f; intPerSpellCrit = 60.0f; baseSpellCrit = 1.8f; baseDodge = 0.75f; break;
+        case 11: classBase = 0.9f; break;
+        case 8: classBase = 3.2f; break;
+        case 2: classBase = 0.7f; break;
+        case 5: classBase = 3.0f; break;
+        case 7: classBase = 1.7f; break;
+        case 9: classBase = 2.0f; break;
         default: break;
     }
-    const float levelScale = std::max(0.2f, (float)lvl / 60.0f);   // the ratios grow with the level
-    const float critScale = std::max(0.5f, levelScale);
-    st.crit = baseCrit + agi / (agiPerCrit * critScale) + critMod;
-    st.rangedCrit = agi / (agiPerCrit * critScale) + critMod;
-    st.dodge = baseDodge + agi / (agiPerDodge * levelScale) + dodgeMod;
-    st.parry = (cls == 1 || cls == 2 || cls == 3 || cls == 4 || cls == 7) ? 5.0f + parryMod : parryMod;
-    st.block = 0.0f + blockMod;
-    st.spellCrit = baseSpellCrit + intel / (intPerSpellCrit * levelScale) + spellCritMod;
+    const uint32_t L60 = std::min<uint32_t>(lvl, 60);
+    const float critRate = cls < 12 && data_->critPerAgility[cls][L60] > 0 ? data_->critPerAgility[cls][L60] : 20.0f;
+    const float dodgeRate = cls < 12 && data_->dodgePerAgility[cls][L60] > 0 ? data_->dodgePerAgility[cls][L60] : 20.0f;
+    st.crit = std::max(0.0f, classBase + agi / critRate + critMod);
+    st.rangedCrit = st.crit;
+    st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod);
+    st.parry = knowsWholeSpell(3127) ? std::max(0.0f, 5.0f + parryMod) : 0.0f;   // the Parry passive (CanParry)
+    bool shield = false;
+    if (const ItemTemplate* oh = pr ? data_->item(pr->equipment[16]) : nullptr) shield = oh->inventoryType == 14;
+    st.block = knowsWholeSpell(107) && shield ? std::max(0.0f, 5.0f + blockMod) : 0.0f;   // Block + a shield (CanBlock)
+    static const float kSpellCrit[12][3] = {   // base, rate0, rate1: crit = base + int / (rate0 + rate1 * level)
+        {0, 0, 10}, {0, 0, 10}, {3.70f, 14.77f, 0.65f}, {0, 0, 10}, {0, 0, 10}, {2.97f, 10.03f, 0.82f}, {0, 0, 10},
+        {3.54f, 11.51f, 0.80f}, {3.70f, 14.77f, 0.65f}, {3.18f, 11.30f, 0.82f}, {0, 0, 10}, {3.33f, 12.41f, 0.79f}};
+    const float* sc = kSpellCrit[cls < 12 ? cls : 0];
+    st.spellCrit = std::max(0.0f, sc[0] + intel / (sc[1] + sc[2] * lvl) + spellCritMod);
     st.hit = hitMod;
     st.spellHit = spellHitMod;
     st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
@@ -518,7 +524,7 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
 }
 
 float World::meleeCritChance(const Entity& a) const {
-    if (const UnitSpellState* st = spellStateIf(a)) return std::max(0.0f, st->crit + 5.0f);
+    if (const UnitSpellState* st = spellStateIf(a)) return std::max(0.0f, st->crit);
     return 5.0f;
 }
 

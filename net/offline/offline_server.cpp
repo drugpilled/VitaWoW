@@ -1943,8 +1943,8 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         f.set(SF::MINDAMAGE, fbits((float)p->dmgMin));
         f.set(SF::MAXDAMAGE, fbits((float)p->dmgMax));
         f.set(126, p->attackMs);   // UNIT_FIELD_BASEATTACKTIME
-        f.set(SF::CRIT, fbits(std::max(0.0f, st.crit + 5.0f)));
-        f.set(SF::RANGED_CRIT, fbits(std::max(0.0f, st.rangedCrit + 5.0f)));
+        f.set(SF::CRIT, fbits(std::max(0.0f, st.crit)));
+        f.set(SF::RANGED_CRIT, fbits(std::max(0.0f, st.rangedCrit)));
         f.set(SF::DODGE, fbits(std::max(0.0f, st.dodge)));
         f.set(SF::PARRY, fbits(std::max(0.0f, st.parry)));
         f.set(SF::BLOCK, fbits(std::max(0.0f, st.block)));

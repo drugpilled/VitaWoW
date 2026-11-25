@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -39,7 +39,8 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 2 (vMaNGOS): spells, ranks, trainers, character stats and start data, factions
           "spell_template", "spell_chain", "npc_trainer", "npc_trainer_template", "player_levelstats",
           "player_classlevelstats", "player_xp_for_level", "playercreateinfo", "playercreateinfo_spell",
-          "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template"}
+          "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
+          "player_crit_per_agility", "player_dodge_per_agility"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -972,6 +973,16 @@ def build(tables, factions, map_id, report, player_faction=1):
     sec["SCHN"] = sec_schn
     sec["TRNR"] = sec_trnr
     sec["PSTA"] = sec_psta
+    # crit / dodge per point of agility, per class and level (vMaNGOS player_crit_per_agility / player_dodge_per_agility)
+    ab = Bin()
+    agir_counts = {}
+    for tname in ("player_crit_per_agility", "player_dodge_per_agility"):
+        rows = tables.get(tname, [])
+        ab.u32(len(rows))
+        for r in rows:
+            ab.u8(I(g(r, "class"))); ab.u8(I(g(r, "level"))); ab.f32(F(g(r, "rate")))
+        agir_counts[tname.replace("player_", "").replace("_per_agility", "_rates")] = len(rows)
+    sec["AGIR"] = ab.b
     sec["PCRE"] = sec_pcre
     sec["ITM2"] = ib.b
     ql = Bin()
@@ -986,6 +997,7 @@ def build(tables, factions, map_id, report, player_faction=1):
                             vendor_items=sum(len(gl) for _, gl in vlist), quests=len(kept), quest_drops=len(qlot),
                             objects=len(go_templates), object_spawns=len(go_spawns), object_pools=len(pools_used),
                             player_spells=len(spell_ids), trainers=len(trainers), spell_ranks=len(chains))
+    report["counts"].update(agir_counts)
     return sec
 
 
@@ -1001,7 +1013,9 @@ def main():
 
     report = {"errors": [], "warn": []}
     print("reading the dump ...", flush=True)
-    tables = load_dump(args.sql)
+    # the per-level agility rates (crit / dodge) are newer vMaNGOS tables than most dumps: they ship next to this script
+    rates = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vmangos_agility_rates.sql")
+    tables = load_dump(list(args.sql) + ([rates] if os.path.exists(rates) else []))
     print("  " + ", ".join(f"{k}: {len(v)}" for k, v in sorted(tables.items())), flush=True)
     for required in ("creature_template", "creature", "item_template"):
         if not tables.get(required):

@@ -327,6 +327,8 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<CreateItem>> createItems;
     std::unordered_map<uint32_t, std::vector<CreateAction>> createActions;
     std::unordered_map<uint32_t, ItemStats> itemStats;
+    // crit / dodge per point of agility, [class][level] (vMaNGOS player_crit_per_agility / _dodge_; gaps interpolated)
+    float critPerAgility[12][61] = {}, dodgePerAgility[12][61] = {};
     const SpellInfo* spellInfo(uint32_t id) const;
     const ItemStats* itemStat(uint32_t entry) const;
     // spell values with the index tables (fallbacks when spellidx.txt is missing)

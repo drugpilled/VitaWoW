@@ -66,13 +66,42 @@ const SpellDef* readySpell(const World& w, const Entity& bot, SpellKind kind, co
         const uint32_t id = bot.spells[i];
         if (id == skip) continue;
         const SpellDef* s = defOf(w, id);
-        if (!s || s->kind != kind) continue;
+        if (!s || s->kind != kind || s->radius > 0.0f) continue;   // (area spells: areaSpell)
         if (canUse(w, bot, *s, target, nowMs)) return s;
     }
     return nullptr;
 }
 
+// WoWVita: Microbot's companions use their area spells on packs (".z toggle aoe" turns that off, ".z aoe" asks for it now)
+int engagedAround(const World& w, const Entity& bot, float cx, float cy, float r) {
+    int n = 0;
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = w.byIndex(i);
+        if (!e || !e->used || e->objType != 3 || !e->alive() || e->guid == w.ccGuid) continue;
+        if (!e->victim && !w.hostileTowards(bot, *e)) continue;
+        if (!w.canAttack(bot, *e)) continue;
+        if (dist2d(cx, cy, e->x, e->y) <= r) ++n;
+    }
+    return n;
+}
+
+const SpellDef* areaSpell(const World& w, const Entity& bot, const Entity* target, uint32_t nowMs) {
+    if (!w.companionAoe || !target) return nullptr;
+    const bool asked = nowMs < w.aoeNowUntilMs;
+    for (uint8_t i = 0; i < bot.spellCount; ++i) {
+        const SpellDef* s = defOf(w, bot.spells[i]);
+        if (!s || s->radius <= 0.0f || s->kind != SpellKind::Damage) continue;
+        const bool selfCentred = s->maxRange <= 6.0f;
+        const Entity& c = selfCentred ? bot : *target;
+        if (!asked && engagedAround(w, bot, c.x, c.y, s->radius) < 3) continue;
+        if (canUse(w, bot, *s, target, nowMs)) return s;   // (a melee-range one: the target is next to it)
+    }
+    return nullptr;
+}
+
 const SpellDef* mainAbility(const World& w, const Entity& bot, const Entity* target, uint32_t nowMs) {
+    if (bot.botRole != (uint8_t)Role::Healer || bot.power * 100 >= (int)bot.maxPower * 55)
+        if (const SpellDef* a = areaSpell(w, bot, target, nowMs)) return a;
     const SpellDef* s = readySpell(w, bot, SpellKind::Melee, target, nowMs);
     if (s) return s;
     s = readySpell(w, bot, SpellKind::Damage, target, nowMs);
@@ -379,7 +408,8 @@ void executeAction(World& w, Entity& bot, TacticalAction action, uint32_t nowMs)
                 orderMoveToTarget(w, bot, target, nowMs);
                 bot.lastAction = (uint8_t)action;
             } else {
-                const SpellDef* s = readySpell(w, bot, SpellKind::Damage, target, nowMs);
+                const SpellDef* s = bot.botRole == (uint8_t)Role::Healer ? nullptr : areaSpell(w, bot, target, nowMs);
+                if (!s) s = readySpell(w, bot, SpellKind::Damage, target, nowMs);
                 if (!castAt(w, bot, s, target, nowMs)) {
                     // No damage spell: step in and swing (a healer out of mana still defends itself).
                     if (!bot.victim) w.startAttack(bot, target->guid, nowMs);

@@ -257,6 +257,25 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
+struct Basic { uint16_t level; const char* title; const char* text; const char* goal; uint8_t kills, party; uint32_t money, xp; };
+const Basic kBasics[4] = {
+    {1, "The Basics I",
+     "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you, fight beside you and heal you. "
+     "Talk to me and choose a class and a role (or Social > Allies > Hire near an innkeeper). The first costs next to nothing.",
+     "Hire a companion.", 0, 0, 50, 100},
+    {5, "The Basics II",
+     "A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then win a few "
+     "fights together. Do that and I will trust you with a second one.",
+     "Give your companions an order, then defeat 5 enemies with one at your side.", 5, 1, 200, 400},
+    {10, "The Basics III",
+     "With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - "
+     "and they kill it first. Mark one, then show me you can lead two.",
+     "Mark an enemy (Focus it), then defeat 8 enemies with two companions at your side.", 8, 2, 500, 900},
+    {14, "The Basics IV",
+     "One last lesson: a full party. Lead three companions through twelve fights and the fourth seat is yours.",
+     "Defeat 12 enemies with three companions at your side.", 12, 3, 1000, 1500},
+};
+
 }  // namespace
 
 // ---------------------------------------------------------------- setup
@@ -658,11 +677,14 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         Reader q(data);
         const uint32_t id = q.u32();
         if (q.bad) return;
+        std::string quest;
+        if (id >= kInnText + 3 && id < kInnText + 7) quest = std::string(kBasics[id - kInnText - 3].text) + "$B$B" + kBasics[id - kInnText - 3].goal;
+        if (id >= kInnText + 8 && id < kInnText + 12) quest = std::string("Well done, $N. ") + kBasics[id - kInnText - 8].title + " is behind you.";
         Writer w;
         w.u32(id);
         for (int i = 0; i < 8; ++i) {
             w.f32(i == 0 ? 1.0f : 0.0f);
-            const char* t = i ? "" : id == kInnText + 1 ? "Who would you like to take with you?"
+            const char* t = i ? "" : !quest.empty() ? quest.c_str() : id == kInnText + 1 ? "Who would you like to take with you?"
                                    : id == kInnText + 2 ? "Fine. Which of them goes?"
                                    : "Looking for company on the road, $N? There are always adventurers here looking for work. "
                                      "Hire up to four; they follow you, fight at your side and answer to .z commands.";
@@ -699,6 +721,9 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (opt == 1) { close(); sendListInventory(npc); return; }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
+            if (opt == 5 || opt == 6) { sendInnkeeperMenu(npc, opt); return; }
+            if (opt == 7) { close(); basicsAccept(nowMs); return; }
+            if (opt == 8) { close(); basicsTurnIn(nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
             if (opt >= 1000 && opt < 1200) {
                 close();
@@ -783,6 +808,126 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
     }
 }
 
+// ---------------------------------------------------------------- WoWVita: The Basics (Microbot's companion quests)
+// Microbot: "The Basics I-IV" from the companion NPCs in city inns; you lead up to four companions at level 14 once they are
+// done. Single player: any innkeeper gives and takes them. State in the player's profile: skinLook[1] = quests done (low 3
+// bits) | 0x08 the next one taken | 0x10 its first step done (an order / a mark); skinLook[2] = its kill count.
+
+std::string OfflineSession::money(uint32_t c) {
+    std::string out;
+    if (c >= 10000) out += std::to_string(c / 10000) + "g";
+    if (c % 10000 >= 100) out += (out.empty() ? "" : " ") + std::to_string(c % 10000 / 100) + "s";
+    if (c % 100 || out.empty()) out += (out.empty() ? "" : " ") + std::to_string(c % 100) + "c";
+    return out;
+}
+
+bool OfflineSession::playerHorde() const {
+    const uint8_t r = world_.playerProfile().race;
+    return r == 2 || r == 5 || r == 6 || r == 8;
+}
+
+bool OfflineSession::nearInnkeeper() const {
+    const Entity* p = world_.player();
+    if (!p) return false;
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = world_.byIndex(i);
+        if (e && e->used && e->alive() && isInnkeeper(*e) && std::hypot(e->x - p->x, e->y - p->y) < 15.0f) return true;
+    }
+    return false;
+}
+
+int OfflineSession::basicsDone() const { return world_.playerProfile().skinLook[1] & 7; }
+
+int OfflineSession::companionCap() const {
+    if (partyEnabled_) return kMaxParty;   // "Start with 4" on: the old single-player party, no Basics limit
+    return std::max(1, std::min(kMaxParty, basicsDone()));
+}
+
+std::string OfflineSession::companionStatus() const {
+    const int done = basicsDone();
+    const uint8_t st = world_.playerProfile().skinLook[1];
+    const Entity* p = world_.player();
+    std::string out = "Party: " + std::to_string(world_.botCount()) + " of " + std::to_string(companionCap());
+    if (world_.botCount() < kMaxParty)
+        out += "; next hire " + money(companionHireCost(world_.botCount(), p ? p->level : 1));
+    if (done >= 4) return out + ". The Basics: all done.";
+    const Basic& b = kBasics[done];
+    if (!(st & 0x08)) {
+        out += ". Next: " + std::string(b.title);
+        out += p && p->level < b.level ? " at level " + std::to_string(b.level) : " from an innkeeper";
+        return out + ".";
+    }
+    out += ". " + std::string(b.title) + ": ";
+    if (basicsReady()) return out + "done - return to an innkeeper.";
+    out += b.goal;
+    if (b.kills) out += " (" + std::to_string(world_.playerProfile().skinLook[2]) + "/" + std::to_string(b.kills) + ")";
+    return out;
+}
+
+bool OfflineSession::basicsReady() const {
+    const int done = basicsDone();
+    if (done >= 4) return false;
+    const uint8_t st = world_.playerProfile().skinLook[1];
+    if (!(st & 0x08)) return false;
+    const Basic& b = kBasics[done];
+    if (!b.kills) return (st & 0x10) != 0;
+    return world_.playerProfile().skinLook[2] >= b.kills;
+}
+
+// what: 1 hired, 2 an order, 3 a focus mark, 4 a kill by the party
+void OfflineSession::basicsEvent(int what, uint32_t nowMs) {
+    (void)nowMs;
+    const int done = basicsDone();
+    CharacterProfile& pr = world_.playerProfile();
+    if (done >= 4 || !(pr.skinLook[1] & 0x08) || basicsReady()) return;
+    const Basic& b = kBasics[done];
+    const bool step = (pr.skinLook[1] & 0x10) != 0;
+    if (done == 0 && what == 1) pr.skinLook[1] |= 0x10;
+    else if (done == 1 && what == 2 && !step) { pr.skinLook[1] |= 0x10; sendChat(0x0A, 0, std::string(b.title) + ": order given."); }
+    else if (done == 2 && what == 3 && !step) { pr.skinLook[1] |= 0x10; sendChat(0x0A, 0, std::string(b.title) + ": enemy marked."); }
+    else if (what == 4 && b.kills && (step || done == 3) && world_.botCount() >= b.party) {
+        ++pr.skinLook[2];
+        sendChat(0x0A, 0, std::string(b.title) + ": " + std::to_string(pr.skinLook[2]) + "/" + std::to_string(b.kills) + " enemies.");
+    } else {
+        return;
+    }
+    saveSoon_ = true;
+    if (basicsReady()) sendChat(0x0A, 0, std::string(b.title) + " complete: return to an innkeeper.");
+    if (trace) trace("companion basics: " + companionStatus());
+}
+
+void OfflineSession::basicsAccept(uint32_t nowMs) {
+    CharacterProfile& pr = world_.playerProfile();
+    const int done = basicsDone();
+    if (done >= 4 || (pr.skinLook[1] & 0x08)) return;
+    const Entity* p = world_.player();
+    if (p && p->level < kBasics[done].level) return;
+    pr.skinLook[1] = (uint8_t)(done | 0x08);
+    pr.skinLook[2] = 0;
+    sendChat(0x0A, 0, std::string("Quest accepted: ") + kBasics[done].title + ". " + kBasics[done].goal);
+    if (done == 0 && world_.botCount()) basicsEvent(1, nowMs);   // (already has one)
+    saveSoon_ = true;
+    if (trace) trace("companion basics: " + companionStatus());
+}
+
+void OfflineSession::basicsTurnIn(uint32_t nowMs) {
+    if (!basicsReady()) return;
+    CharacterProfile& pr = world_.playerProfile();
+    const int done = basicsDone();
+    const Basic& b = kBasics[done];
+    pr.skinLook[1] = (uint8_t)(done + 1);
+    pr.skinLook[2] = 0;
+    if (Entity* p = world_.player()) {
+        p->money += b.money;
+        world_.addXp(*p, b.xp, nowMs);
+    }
+    sendSelfFields();
+    sendChat(0x0A, 0, std::string(b.title) + " completed: " + money(b.money) + ", " + std::to_string(b.xp) + " experience. You can lead " +
+                          std::to_string(std::max(1, done + 1)) + (done + 1 == 1 ? " companion." : " companions."));
+    saveSoon_ = true;
+    if (trace) trace("companion basics: " + companionStatus());
+}
+
 // WoWVita: an innkeeper hires out companions (as on Microbot WoW). Pages: 0 the greeting, 2 the classes,
 // 100 + class that class's roles, 3 dismiss. Options: 1 goods, 2 hire, 3 dismiss, 4 who, 100 + class, 1000 + class * 10 + role,
 // 2000 + slot; 0 = back to the greeting.
@@ -799,16 +944,29 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
     if (page == 0) {
+        {   // The Basics: the next one to take, or the one to hand in
+            const int done = basicsDone();
+            const Entity* me = world_.player();
+            if (basicsReady()) opts.push_back({6, 2, std::string(kBasics[done].title) + " (complete)"});
+            else if (done < 4 && !(world_.playerProfile().skinLook[1] & 0x08) && me && me->level >= kBasics[done].level)
+                opts.push_back({5, 2, std::string(kBasics[done].title)});
+        }
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
         if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
         if (world_.botCount()) {
             opts.push_back({3, 0, "I want to dismiss a companion."});
             opts.push_back({4, 0, "Who travels with me?"});
         }
+    } else if (page == 5 || page == 6) {   // a Basics quest: its text, then take it / hand it in
+        const int done = std::min(3, basicsDone());
+        text = kInnText + (page == 5 ? 3u : 8u) + (uint32_t)done;
+        opts.push_back({page == 5 ? 7u : 8u, 2, page == 5 ? "I will do it." : "Here I am."});
+        opts.push_back({0, 0, "< Back"});
     } else if (page == 2) {
         text = kInnText + 1;
         static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
         for (uint8_t c : kOrder) {
+            if (!companionClassForFaction(c, playerHorde())) continue;
             std::string n = companionClassName(c);
             n[0] = (char)(n[0] - 'a' + 'A');
             opts.push_back({100u + c, 0, "A " + n + "."});
@@ -820,8 +978,10 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         static const struct { Role r; const char* t; } kRoles[4] = {{Role::Tank, "To protect us (tank)."},
             {Role::Healer, "To heal us (healer)."}, {Role::Dps, "To fight up close (melee damage)."},
             {Role::Caster, "To fight from range (ranged damage)."}};
+        const Entity* me = world_.player();
+        const std::string fee = " - " + money(companionHireCost(world_.botCount(), me ? me->level : 1));
         for (const auto& r : kRoles)
-            if (companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t});
+            if (companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t + fee});
         opts.push_back({2, 0, "< Back"});
     } else if (page == 3) {
         text = kInnText + 2;
@@ -1369,24 +1529,44 @@ std::string OfflineSession::companionLine(int i) const {
     if (!b) return std::string();
     const CharacterProfile& p = world_.botProfile(i);
     char line[160];
-    snprintf(line, sizeof line, "%s - level %u %s, %s: %s, %d%% health", p.name.c_str(), (unsigned)b->level,
-             companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
+    const char* spec = p.skinLook[0] == 1 ? companionSpecName(p.cls, p.skinLook[1]) : "";
+    snprintf(line, sizeof line, "%s - level %u %s%s%s, %s: %s, %d%% health", p.name.c_str(), (unsigned)b->level, spec,
+             *spec ? " " : "", companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
              b->maxHp ? (int)(100 * std::max<int32_t>(0, b->hp) / (int32_t)b->maxHp) : 0);
     return line;
 }
 
-bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs) {
+bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) {
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
     if (!cls || !std::strcmp(companionClassName(cls), "?")) { say("Companions: no such class."); return false; }
+    const bool horde = playerHorde();
+    if (!companionClassForFaction(cls, horde)) {
+        say(std::string("Companions: ") + (cls == 2 ? "paladins are Alliance only." : "shamans are Horde only."));
+        return false;
+    }
+    if (!nearInnkeeper()) { say("Companions: hire them at an innkeeper (stand next to one)."); return false; }
     int slot = -1;
     for (int i = 0; i < kMaxParty && slot < 0; ++i)
         if (!world_.bot(i)) slot = i;
     if (slot < 0) { say("Companions: your party is full (four companions). Dismiss one first: target it, .z remove."); return false; }
-    const Role r = role >= 0 ? (Role)role : companionDefaultRole(cls);
+    const int cap = companionCap();
+    if (world_.botCount() >= cap) {
+        say("Companions: you can lead " + std::to_string(cap) + " for now. The Basics quests (innkeepers) let you lead more.");
+        return false;
+    }
+    Role r = role >= 0 ? (Role)role : spec >= 0 ? companionSpecRole(cls, spec) : companionDefaultRole(cls);
     if (!companionCanFill(cls, r)) {
         say(std::string("Companions: a ") + companionClassName(cls) + " cannot be a " + roleWord((uint8_t)r) + ".");
         return false;
     }
+    if (spec >= 0 && companionPickSpec(cls, r, spec) != spec) {
+        say(std::string("Companions: a ") + companionSpecName(cls, spec) + " " + companionClassName(cls) + " is not a " +
+            roleWord((uint8_t)r) + ".");
+        return false;
+    }
+    const Entity* me = world_.player();
+    const uint32_t cost = companionHireCost(world_.botCount(), me ? me->level : 1);
+    if (!me || me->money < cost) { say("Companions: the hiring fee is " + money(cost) + "; you do not have enough."); return false; }
     // a name nobody in the party has
     static const char* kMale[] = {"Brom", "Rik", "Taldor", "Garen", "Hask", "Dorn", "Varric", "Osric", "Tobin", "Kael"};
     static const char* kFemale[] = {"Elara", "Mira", "Lyss", "Sena", "Kira", "Tavi", "Wren", "Isolde", "Nessa", "Brina"};
@@ -1399,20 +1579,23 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         if (!taken) name = n;
     }
     if (name.empty()) name = "Companion";
-    const Entity* pl = world_.player();
     CharacterProfile p;
-    if (!data_ || !companionProfile(*data_, cls, r, race, g, pl ? pl->level : 1, name, p)) {
+    if (!data_ || !companionProfile(*data_, cls, r, race, g, me->level, name, p, spec, horde)) {
         say("Companions: cannot make that companion.");
         return false;
     }
     if (!world_.hireBot(slot, p, nowMs)) { say("Companions: no room in the world for another one."); return false; }
+    world_.player()->money -= cost;
+    sendSelfFields();
     const Entity* b = world_.bot(slot);
     UpdateBuilder u;
     addBotCreate(u, *b, world_.botProfile(slot));
     sendUpdateObject(u.finish());
     sendPartyList();
     sendPartyStats();
-    say("Companions: " + name + " the " + companionClassName(cls) + " (" + roleWord((uint8_t)r) + ") joins you.");
+    say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
+        roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
+    basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
     return true;
@@ -1446,21 +1629,31 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     // ---- hiring
     if (c == "add" || c == "hire") {
         uint8_t cls = 0, race = 0;
-        int role = -1, gender = -1;
+        int role = -1, gender = -1, spec = -1;
+        std::string specWord;
         for (size_t i = 1; i < w.size(); ++i) {
             if (!cls && classByName(w[i])) cls = classByName(w[i]);
             else if (roleByName(w[i]) >= 0) role = roleByName(w[i]);
+            else if (w[i] == "dps") role = -3;
             else if (raceByName(w[i])) race = raceByName(w[i]);
             else if (w[i] == "male") gender = 0;
             else if (w[i] == "female") gender = 1;
-            // (a spec is accepted and not needed: the role decides the kit)
+            else specWord = w[i];
         }
+        if (cls && !specWord.empty()) {
+            spec = companionSpecByName(cls, specWord);
+            if (spec < 0) { say("Companions: '" + specWord + "' is not a " + companionClassName(cls) + " spec."); return; }
+        }
+        if (cls && role == -3) role = companionCanFill(cls, Role::Caster) && !companionCanFill(cls, Role::Dps) ? (int)Role::Caster
+                                    : (int)Role::Dps;
         if (!cls && role >= 0) {   // ".z add <role>": a class that does it (Microbot picks one too)
+            const bool horde = playerHorde();
             static const uint8_t kFor[4] = {1, 5, 4, 8};
             cls = kFor[role & 3];
+            if (role == (int)Role::Healer && !horde) cls = 5;
         }
-        if (!cls) { say("Companions: .z add <class> [tank|healer|mdps|rdps] [race] [male|female]"); return; }
-        hireCompanion(cls, role, race, gender, nowMs);
+        if (!cls) { say("Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [race] [male|female]"); return; }
+        hireCompanion(cls, role < 0 ? -1 : role, race, gender, nowMs, spec);
         return;
     }
     if (c == "remove" || c == "dismiss") {
@@ -1469,11 +1662,12 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         return;
     }
     if (c == "who") {
-        if (!world_.botCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); return; }
+        if (!world_.botCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); say(companionStatus()); return; }
         for (int i = 0; i < kMaxParty; ++i)
             if (world_.bot(i)) say(companionLine(i));
         if (const Entity* f = world_.entity(world_.focusGuid)) say("Focus: " + std::string(f->alive() ? "" : "(dead) ") + creatureName(*f));
         if (const Entity* x = world_.entity(world_.ccGuid)) say("Crowd control: " + creatureName(*x));
+        say(companionStatus());
         return;
     }
     if (c == "help") {
@@ -1499,7 +1693,9 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             return;
         }
         CharacterProfile np;
-        if (p.skinLook[0] == 1 && data_ && companionProfile(*data_, p.cls, want, p.race, p.gender, p.level, p.name, np)) {
+        if (p.skinLook[0] == 1 && data_ &&
+            companionProfile(*data_, p.cls, want, p.race, p.gender, p.level, p.name, np, p.skinLook[1], playerHorde())) {
+            p.skinLook[1] = np.skinLook[1];
             // a hired one changes its kit with the role (a healer's heals first, a tank's taunt)
             p.spellCount = np.spellCount;
             p.spells = np.spells;
@@ -1517,6 +1713,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         if (c == "focusmark") { world_.focusGuid = tgt->guid; if (world_.ccGuid == tgt->guid) world_.ccGuid = 0; }
         else { world_.ccGuid = tgt->guid; if (world_.focusGuid == tgt->guid) world_.focusGuid = 0; }
         say(std::string(c == "focusmark" ? "Companions: focusing " : "Companions: leaving alone ") + creatureName(*tgt) + ".");
+        if (c == "focusmark") basicsEvent(3, nowMs);   // The Basics III: a mark
         return;
     }
     if (c == "clear") {
@@ -1532,7 +1729,11 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         say(world_.companionAoe ? "Companions: area spells on." : "Companions: area spells off.");
         return;
     }
-    if (c == "aoe") { say("Companions: single player companions have no area spells yet."); return; }
+    if (c == "aoe") {
+        world_.aoeNowUntilMs = nowMs + 6000;
+        say(world_.companionAoe ? "Companions: area spells now." : "Companions: area spells are off (.z toggle aoe).");
+        return;
+    }
     if (c == "use") { say("Companions: there is nothing for them to use here."); return; }
     // ---- orders, with an optional role / class (and "not")
     size_t from = 1;
@@ -1605,6 +1806,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         return;
     }
     if (!n) say("Companions: none of them is that role / class.");
+    else basicsEvent(2, nowMs);   // The Basics II: an order
 }
 
 void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -1758,6 +1960,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     sendChat(0x0A, 0, "You have died. Release your spirit, then reclaim your corpse.");
                 }
                 if (a->objType == 3) ++stats.kills;
+                if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;
@@ -1805,6 +2008,17 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::LevelUp: {
                 saveSoon_ = true;
+                if (a && a->bot) {   // WoWVita: a companion levelled with you: its frame and nameplate get the new numbers
+                    FieldSet f;
+                    f.set(UF::UNIT_LEVEL, a->level);
+                    f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, a->hp));
+                    f.set(UF::UNIT_MAXHEALTH, a->maxHp);
+                    f.set(UF::UNIT_MAXPOWER1 + a->powerType, a->maxPower);
+                    UpdateBuilder u;
+                    addValues(u, a->guid, f);
+                    sendUpdateObject(u.finish());
+                    break;
+                }
                 if (a) sendChat(0x0A, 0, "You have reached level " + std::to_string((int)e.value) + "!");
                 sendSelfFields();
                 break;

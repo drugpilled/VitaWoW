@@ -1406,14 +1406,38 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::CompPage: compPage_ = std::max(0, std::min(2, arg)); break;
         case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
-        case Act::CompClass: compClass_ = std::max(0, std::min(8, arg)); break;
+        case Act::CompClass: {   // a class: its first spec's role (so Hire is never "a rogue cannot tank" by default)
+            static const int kDefRole[9] = {0, 0, 3, 2, 1, 2, 3, 3, 0};
+            if (compClass_ != arg) { compSpec_ = -1; compRole_ = kDefRole[std::max(0, std::min(8, arg))]; }
+            compClass_ = std::max(0, std::min(8, arg));
+            break;
+        }
+        case Act::CompSpec: {   // a spec: its role, unless the chosen one fits it too
+            static const int kSpecRoles[9][3] = {{1 << 0, 1 << 2, 1 << 2}, {(1 << 0) | (1 << 2), 1 << 1, 0}, {1 << 3, 1 << 3, 0},
+                {1 << 2, 0, 0}, {1 << 1, 1 << 3, 0}, {(1 << 2) | (1 << 0), 1 << 3, 1 << 1}, {1 << 3, 1 << 3, 1 << 3}, {1 << 3, 0, 0},
+                {(1 << 0) | (1 << 2), 1 << 3, 1 << 1}};
+            compSpec_ = std::max(-1, std::min(2, arg));
+            if (compSpec_ >= 0) {
+                const int m = kSpecRoles[compClass_ % 9][compSpec_];
+                if (m && !(m & (1 << compRole_)))
+                    for (int r = 0; r < 4; ++r)
+                        if (m & (1 << r)) { compRole_ = r; break; }
+            }
+            break;
+        }
         case Act::CompRole: compRole_ = std::max(0, std::min(3, arg)); break;
         case Act::CompHire:
         case Act::CompSetRole: {
             static const char* kClass[9] = {"warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"};
             static const char* kRole[4] = {"tank", "healer", "mdps", "rdps"};
-            const std::string cmd = act == Act::CompHire ? std::string(".z add ") + kClass[compClass_ % 9] + " " + kRole[compRole_ % 4]
-                                                         : std::string(".z set ") + kRole[compRole_ % 4];
+            static const char* kSpec[9][3] = {{"protection", "arms", "fury"}, {"might", "magic", nullptr},
+                {"marksmanship", "beastmastery", nullptr}, {"combat", nullptr, nullptr}, {"holy", "shadow", nullptr},
+                {"enhancement", "elemental", "restoration"}, {"fire", "frost", "arcane"}, {"destruction", nullptr, nullptr},
+                {"feral", "balance", "restoration"}};
+            std::string cmd = act == Act::CompHire ? std::string(".z add ") + kClass[compClass_ % 9] + " " + kRole[compRole_ % 4]
+                                                   : std::string(".z set ") + kRole[compRole_ % 4];
+            if (act == Act::CompHire && compSpec_ >= 0 && compSpec_ < 3 && kSpec[compClass_ % 9][compSpec_])
+                cmd += std::string(" ") + kSpec[compClass_ % 9][compSpec_];
             g.sendChat(0, cmd, "", now);
             companionSent_ = cmd;
             break;

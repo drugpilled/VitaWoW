@@ -57,6 +57,7 @@ public:
         bool touchUp = false;         // the finger left the screen this frame (touchX/Y unused)
         uint32_t mapId = 0;           // the map we are on (Map tab)
         bool offline = false;         // WoWVita: the single-player world (the Companions page: its own commands)
+        std::string compStatus;       // WoWVita: single player's party size / next fee / The Basics (the Allies page)
         uint32_t zone = 0;            // 6.94: the zone we stand in (AreaTable top parent of the terrain's area; 0 = not known)
         // 7.04: the zone (AreaTable top parent) of the terrain at a world point of a map, from the terrain's own area grid
         // (areas_<map>.bin) - the continent map picks and lights a zone by its real shape; nullptr / 0: not known
@@ -164,7 +165,7 @@ public:
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile,                 // WoWVita: the Companions page (Social): a command; single-player on / off
-        CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark,   // WoWVita: Microbot's control panel
+        CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,   // WoWVita: Microbot's control panel
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -349,7 +350,7 @@ private:
     bool focusable(const Button& b) const;
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
-    int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0;   // WoWVita: the Allies page's choices
+    int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;   // WoWVita: the Allies page's choices
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);                                     // the first line shown of the page
     uint32_t bookPage_ = 0;

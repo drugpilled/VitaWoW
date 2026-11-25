@@ -1753,6 +1753,13 @@ int main() {
 #endif
             uiIn.mapId = g_login.mapId();
             uiIn.offline = g_login.offlineWorld();   // WoWVita: the Companions page
+            {
+                static int statusAge = 0;
+                static std::string status;
+                if (!uiIn.offline) status.clear();
+                else if (statusAge++ % 20 == 0) status = g_login.offlineCompanionStatus();
+                uiIn.compStatus = status;
+            }
 #if defined(W3D_COMPAT)
             uiIn.layoutNow = compatLayoutMode();
 #endif

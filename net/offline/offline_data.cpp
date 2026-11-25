@@ -2,6 +2,7 @@
 #include "offline_data.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -705,80 +706,194 @@ void addCompanionKits(WorldData& w) {
     add(6795, "Growl", SpellKind::Taunt, 0, 0, 10000, 5, 0, 0, 0, 0, 0, 0, false, false, 200);
     // shaman
     add(403, "Lightning Bolt", SpellKind::Damage, 3, 1500, 0, 30, 0, 20, 13, 17, 0, 0, false, false);
-    add(8042, "Earth Shock", SpellKind::Damage, 3, 0, 6000, 20, 0, 30, 19, 22, 0, 0, false, false, 30);
+    add(8042, "Earth Shock", SpellKind::Damage, 3, 0, 6000, 20, 0, 30, 19, 22, 0, 0, false, false, 60);
     add(331, "Healing Wave", SpellKind::Heal, 3, 1500, 0, 40, 0, 25, 34, 44, 0, 0, true, false);
+    // the specs' own (Microbot's talents page: prot / arms / fury, holy / shadow, fire / frost / arcane, feral / balance /
+    // resto, enhancement / elemental / resto ...)
+    add(772, "Rend", SpellKind::Dot, 0, 0, 0, 5, 1, 10, 5, 5, 9000, 3000, false, false);
+    add(6807, "Maul", SpellKind::Melee, 0, 0, 0, 5, 1, 15, 10, 14, 0, 0, false, true, 30);
+    add(1082, "Claw", SpellKind::Melee, 0, 0, 0, 5, 3, 45, 10, 14, 0, 0, false, true);
+    add(1079, "Rip", SpellKind::Dot, 0, 0, 0, 5, 3, 30, 6, 6, 12000, 2000, false, false);
+    add(19434, "Aimed Shot", SpellKind::Damage, 0, 3000, 6000, 35, 0, 35, 30, 40, 0, 0, false, false);
+    add(8092, "Mind Blast", SpellKind::Damage, 5, 1500, 8000, 30, 0, 50, 30, 36, 0, 0, false, false);
+    add(15407, "Mind Flay", SpellKind::Damage, 5, 3000, 0, 20, 0, 45, 30, 36, 0, 0, false, false);
+    add(5143, "Arcane Missiles", SpellKind::Damage, 6, 3000, 0, 30, 0, 85, 30, 36, 0, 0, false, false);
+    add(348, "Immolate", SpellKind::Damage, 2, 2000, 0, 30, 0, 25, 14, 18, 0, 0, false, false);
+    add(8050, "Flame Shock", SpellKind::Dot, 2, 0, 6000, 20, 0, 30, 6, 6, 12000, 3000, false, false);
+    add(774, "Rejuvenation", SpellKind::Heal, 3, 0, 0, 40, 0, 25, 30, 36, 0, 0, true, false);
+    add(1064, "Chain Heal", SpellKind::Heal, 3, 2500, 0, 40, 0, 60, 50, 60, 0, 0, true, false);
+    // area spells (SpellDef::radius > 0: everything around the target - or the caster, when it is a melee-range one - is hit)
+    auto area = [&](uint32_t id, const char* name, uint8_t school, uint32_t castMs, uint32_t cd, float maxR, uint8_t pt,
+                    uint32_t cost, int32_t lo, int32_t hi, float radius, int32_t threat = 0) {
+        if (w.spell(id)) return;
+        add(id, name, SpellKind::Damage, school, castMs, cd, maxR, pt, cost, lo, hi, 0, 0, false, false, threat);
+        for (SpellDef& d : w.spells)
+            if (d.id == id) d.radius = radius;
+    };
+    area(6343, "Thunder Clap", 0, 0, 4000, 5, 1, 20, 10, 14, 8, 40);
+    area(845, "Cleave", 0, 0, 0, 5, 1, 20, 9, 12, 5, 10);
+    area(26573, "Consecration", 1, 0, 8000, 5, 0, 60, 12, 16, 8, 60);
+    area(2643, "Multi-Shot", 0, 0, 10000, 35, 0, 50, 14, 18, 6);
+    area(15237, "Holy Nova", 1, 0, 0, 5, 0, 70, 10, 14, 10);
+    area(2120, "Flamestrike", 2, 3000, 0, 30, 0, 90, 24, 30, 8);
+    area(10, "Blizzard", 4, 2000, 0, 30, 0, 80, 18, 24, 8);
+    area(1449, "Arcane Explosion", 6, 0, 0, 5, 0, 70, 14, 18, 10);
+    area(5740, "Rain of Fire", 2, 2000, 0, 30, 0, 90, 18, 24, 8);
+    area(779, "Swipe", 0, 0, 0, 5, 1, 20, 10, 14, 5, 40);
+    area(16914, "Hurricane", 3, 2000, 0, 30, 0, 90, 18, 24, 10);
+    area(421, "Chain Lightning", 3, 1500, 6000, 30, 0, 80, 22, 28, 8);
+    area(1535, "Fire Nova Totem", 2, 0, 15000, 5, 0, 60, 16, 22, 10);
 }
 
 namespace {
-struct Kit { uint8_t cls; const char* name; uint8_t race, powerType; uint32_t any[5], tank[2], heal[2]; };   // 0 = none
+// Microbot's specs (its .z commands page and talents page). Each spec: the roles it fills (first = its default) and its spells.
+struct Spec { const char* name; Role roles[2]; uint8_t nroles; uint32_t spells[7]; };
+struct Kit { uint8_t cls; const char* name; uint8_t raceA, raceH, powerType; Spec specs[3]; uint8_t nspecs; };
 const Kit* kitOf(uint8_t cls) {
     static const Kit kKits[] = {
-        {1, "warrior", 1, 1, {6603, 78, 6673}, {355}, {}},
-        {2, "paladin", 3, 0, {6603, 20271, 19740}, {}, {639}},
-        {3, "hunter", 3, 0, {75, 3044, 1978}, {}, {}},
-        {4, "rogue", 1, 3, {6603, 1752, 2098, 1766}, {}, {}},
-        {5, "priest", 1, 0, {585, 589, 1243}, {}, {2050, 2061}},
-        {7, "shaman", 8, 0, {6603, 403, 8042}, {}, {331}},
-        {8, "mage", 7, 0, {133, 116, 2136}, {}, {}},
-        {9, "warlock", 7, 0, {686, 172}, {}, {}},
-        {11, "druid", 4, 0, {5176, 8921, 1126}, {6603, 6795}, {5185}},
+        {1, "warrior", 1, 2, 1, {{"protection", {Role::Tank}, 1, {6603, 355, 78, 6343, 6673}},
+                                 {"arms", {Role::Dps}, 1, {6603, 78, 772, 6343, 6673}},
+                                 {"fury", {Role::Dps}, 1, {6603, 78, 845, 6673}}}, 3},
+        {2, "paladin", 3, 0, 0, {{"might", {Role::Tank, Role::Dps}, 2, {6603, 20271, 26573, 19740}},
+                                 {"magic", {Role::Healer}, 1, {639, 20271, 26573, 19740, 6603}}}, 2},
+        {3, "hunter", 3, 8, 0, {{"marksmanship", {Role::Caster}, 1, {75, 19434, 3044, 2643, 1978}},
+                                {"beastmastery", {Role::Caster}, 1, {75, 3044, 1978, 2643}}}, 2},
+        {4, "rogue", 1, 5, 3, {{"combat", {Role::Dps}, 1, {6603, 1752, 2098, 1766}}}, 1},
+        {5, "priest", 1, 5, 0, {{"holy", {Role::Healer}, 1, {2061, 2050, 15237, 1243, 585}},
+                                {"shadow", {Role::Caster}, 1, {8092, 589, 15407, 15237, 1243}}}, 2},
+        {7, "shaman", 0, 8, 0, {{"enhancement", {Role::Dps, Role::Tank}, 2, {6603, 8042, 8050, 1535}},
+                                {"elemental", {Role::Caster}, 1, {403, 421, 8050, 8042}},
+                                {"restoration", {Role::Healer}, 1, {1064, 331, 403}}}, 3},
+        {8, "mage", 7, 8, 0, {{"fire", {Role::Caster}, 1, {133, 2136, 2120}},
+                              {"frost", {Role::Caster}, 1, {116, 10, 2136}},
+                              {"arcane", {Role::Caster}, 1, {5143, 1449, 2136}}}, 3},
+        {9, "warlock", 7, 5, 0, {{"destruction", {Role::Caster}, 1, {686, 348, 172, 5740}}}, 1},
+        {11, "druid", 4, 6, 0, {{"feral", {Role::Tank, Role::Dps}, 2, {6603, 6795, 6807, 779, 1082, 1079}},
+                                {"balance", {Role::Caster}, 1, {5176, 8921, 16914, 1126}},
+                                {"restoration", {Role::Healer}, 1, {5185, 774, 1126, 5176}}}, 3},
     };
     for (const Kit& k : kKits)
         if (k.cls == cls) return &k;
     return nullptr;
+}
+bool specFills(const Spec& s, Role r) {
+    for (uint8_t i = 0; i < s.nroles; ++i)
+        if (s.roles[i] == r) return true;
+    return false;
 }
 }  // namespace
 
 const char* companionClassName(uint8_t cls) { const Kit* k = kitOf(cls); return k ? k->name : "?"; }
 
 bool companionCanFill(uint8_t cls, Role role) {
-    switch (role) {
-        case Role::Tank: return cls == 1 || cls == 2 || cls == 11;
-        case Role::Healer: return cls == 2 || cls == 5 || cls == 7 || cls == 11;
-        case Role::Dps: return cls == 1 || cls == 2 || cls == 4 || cls == 7 || cls == 11;   // melee
-        case Role::Caster: return cls == 3 || cls == 5 || cls == 7 || cls == 8 || cls == 9 || cls == 11;   // ranged
-    }
+    const Kit* k = kitOf(cls);
+    if (!k) return false;
+    for (uint8_t i = 0; i < k->nspecs; ++i)
+        if (specFills(k->specs[i], role)) return true;
     return false;
 }
 
 Role companionDefaultRole(uint8_t cls) {
-    switch (cls) {
-        case 1: return Role::Tank;
-        case 2: case 5: return Role::Healer;
-        case 4: return Role::Dps;
-        default: return Role::Caster;
-    }
+    const Kit* k = kitOf(cls);
+    return k ? k->specs[0].roles[0] : Role::Dps;
+}
+
+int companionSpecByName(uint8_t cls, const std::string& name) {
+    const Kit* k = kitOf(cls);
+    if (!k || name.empty()) return -1;
+    static const struct { const char* alias; const char* spec; } kAlias[] = {
+        {"prot", "protection"}, {"tank", ""}, {"ret", "might"}, {"retribution", "might"}, {"holy", "holy"},
+        {"mm", "marksmanship"}, {"marks", "marksmanship"}, {"bm", "beastmastery"}, {"beast", "beastmastery"},
+        {"destro", "destruction"}, {"enh", "enhancement"}, {"ele", "elemental"}, {"resto", "restoration"},
+        {"cat", "feral"}, {"bear", "feral"}, {"boomkin", "balance"}, {"moonkin", "balance"}};
+    std::string n = name;
+    for (const auto& a : kAlias)
+        if (n == a.alias && a.spec[0]) n = a.spec;
+    if (cls == 2 && (n == "holy" || n == "shockadin")) n = "magic";
+    if (cls == 2 && n == "protection") n = "might";
+    for (uint8_t i = 0; i < k->nspecs; ++i)
+        if (n == k->specs[i].name || (n.size() >= 4 && std::string(k->specs[i].name).rfind(n, 0) == 0)) return i;
+    return -1;
+}
+
+const char* companionSpecName(uint8_t cls, int spec) {
+    const Kit* k = kitOf(cls);
+    return k && spec >= 0 && spec < k->nspecs ? k->specs[spec].name : "";
+}
+
+int companionSpecCount(uint8_t cls) { const Kit* k = kitOf(cls); return k ? k->nspecs : 0; }
+
+int companionPickSpec(uint8_t cls, Role role, int spec) {
+    const Kit* k = kitOf(cls);
+    if (!k) return -1;
+    if (spec >= 0 && spec < k->nspecs && specFills(k->specs[spec], role)) return spec;
+    for (uint8_t i = 0; i < k->nspecs; ++i)
+        if (specFills(k->specs[i], role)) return i;
+    return -1;
+}
+
+Role companionSpecRole(uint8_t cls, int spec) {
+    const Kit* k = kitOf(cls);
+    return k && spec >= 0 && spec < k->nspecs ? k->specs[spec].roles[0] : companionDefaultRole(cls);
+}
+
+bool companionClassForFaction(uint8_t cls, bool horde) {
+    const Kit* k = kitOf(cls);
+    return k && (horde ? k->raceH : k->raceA) != 0;
+}
+
+bool companionRaceFits(uint8_t race, uint8_t cls, bool horde) {
+    static const uint16_t kClasses[9] = {   // classes each race can be (bit = class id), 1.12
+        0,
+        (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 8) | (1 << 9),           // human
+        (1 << 1) | (1 << 3) | (1 << 4) | (1 << 7) | (1 << 9),                      // orc
+        (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),                      // dwarf
+        (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 11),                     // night elf
+        (1 << 1) | (1 << 4) | (1 << 5) | (1 << 8) | (1 << 9),                      // undead
+        (1 << 1) | (1 << 3) | (1 << 7) | (1 << 11),                                // tauren
+        (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9),                                 // gnome
+        (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 8),           // troll
+    };
+    if (race < 1 || race > 8) return false;
+    const bool raceHorde = race == 2 || race == 5 || race == 6 || race == 8;
+    return raceHorde == horde && (kClasses[race] & (1 << cls)) != 0;
+}
+
+void companionStats(uint8_t cls, Role role, uint16_t level, uint32_t* maxHp, uint32_t* maxPower) {
+    const Kit* k = kitOf(cls);
+    const uint8_t pt = k ? k->powerType : 0;
+    const uint32_t per = role == Role::Tank ? 30u : role == Role::Healer ? 22u : role == Role::Caster ? 20u : 24u;
+    if (maxHp) *maxHp = 40u + per * level;
+    if (maxPower) *maxPower = pt == 0 ? 60u + 24u * level : 100u;
 }
 
 bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
-                      const std::string& name, CharacterProfile& out) {
+                      const std::string& name, CharacterProfile& out, int spec, bool horde) {
     const Kit* k = kitOf(cls);
     if (!k) return false;
     if (!companionCanFill(cls, role)) role = companionDefaultRole(cls);
+    spec = companionPickSpec(cls, role, spec);
+    if (spec < 0) return false;
     CharacterProfile p;
     p.used = true;
     p.isBot = true;
     p.skinLook[0] = 1;   // a hired companion: its class / role / spells are its own (not the pack's template)
+    p.skinLook[1] = (uint8_t)spec;
     p.name = name;
-    p.race = race ? race : k->race;
+    const uint8_t defRace = horde ? k->raceH : k->raceA;
+    p.race = race && companionRaceFits(race, cls, horde) ? race : (defRace ? defRace : (horde ? 2 : 1));
     p.cls = cls;
     p.gender = gender;
     p.role = (uint8_t)role;
     p.level = level ? level : 1;
-    const uint32_t per = role == Role::Tank ? 30u : role == Role::Healer ? 22u : role == Role::Caster ? 20u : 24u;
-    p.maxHp = 40u + per * p.level;
+    companionStats(cls, role, p.level, &p.maxHp, &p.maxPower);
     p.hp = (int32_t)p.maxHp;
     p.powerType = k->powerType;
-    p.maxPower = k->powerType == 0 ? 60u + 24u * p.level : 100u;
     p.power = k->powerType == 1 ? 0 : (int32_t)p.maxPower;
     p.spellCount = 0;
-    auto put = [&](uint32_t id) {
-        if (p.spellCount < p.spells.size() && w.spell(id)) p.spells[p.spellCount++] = id;
-    };
-    if (role == Role::Tank) for (uint32_t id : k->tank) if (id) put(id);
-    for (uint32_t id : k->any) if (id) put(id);
-    if (role == Role::Healer || cls == 2 || cls == 7) for (uint32_t id : k->heal) if (id) put(id);
-    if (role == Role::Healer) {   // a healer's heals come first (its AI looks them up in order)
+    for (uint32_t id : k->specs[spec].spells)
+        if (id && p.spellCount < p.spells.size() && w.spell(id)) p.spells[p.spellCount++] = id;
+    if (role == Role::Healer) {   // a healer's heals first (its AI looks them up in order)
         std::stable_partition(p.spells.begin(), p.spells.begin() + p.spellCount, [&](uint32_t id) {
             const SpellDef* s = w.spell(id);
             return s && s->kind == SpellKind::Heal;
@@ -788,6 +903,16 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
     p.equipment[3] = w.item(38) ? 38 : 0;    // a shirt
     out = p;
     return true;
+}
+
+// Microbot's hiring fee: 1 copper at level 1, at 60 1g / 1g 50s / 2g 50s / 5g for the 1st..4th companion (its wiki);
+// between them a curve through those two points (the wiki gives no other levels).
+uint32_t companionHireCost(int nth, uint16_t level) {
+    static const uint32_t kAt60[4] = {10000, 15000, 25000, 50000};
+    const uint32_t base = kAt60[std::max(0, std::min(3, nth))];
+    const double f = std::pow(std::min<double>(60, std::max<double>(1, level)) / 60.0, 2.25);
+    const uint32_t c = (uint32_t)(base * f + 0.5);
+    return std::max<uint32_t>(1u, c);
 }
 
 }  // namespace offline

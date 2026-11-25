@@ -373,8 +373,18 @@ void addCompanionKits(WorldData& w);
 const char* companionClassName(uint8_t cls);           // "warrior", ... ("?" for a class without a kit)
 bool companionCanFill(uint8_t cls, Role role);
 Role companionDefaultRole(uint8_t cls);
+int companionSpecByName(uint8_t cls, const std::string& name);   // -1 = not one of the class's specs
+const char* companionSpecName(uint8_t cls, int spec);
+int companionSpecCount(uint8_t cls);
+int companionPickSpec(uint8_t cls, Role role, int spec);          // the spec (asked for if it fits the role), -1 = none fits
+Role companionSpecRole(uint8_t cls, int spec);
+bool companionClassForFaction(uint8_t cls, bool horde);           // paladins Alliance only, shamans Horde only
+bool companionRaceFits(uint8_t race, uint8_t cls, bool horde);
+void companionStats(uint8_t cls, Role role, uint16_t level, uint32_t* maxHp, uint32_t* maxPower);
+// profile.skinLook[0] = 1 (hired), skinLook[1] = its spec
 bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
-                      const std::string& name, CharacterProfile& out);
+                      const std::string& name, CharacterProfile& out, int spec = -1, bool horde = false);
+uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
 
 // ---------------------------------------------------------------- the world
 class World {
@@ -467,6 +477,9 @@ public:
     // ".z focusmark" / ".z ccmark": the unit the companions go for first / leave alone (single player: the player's target)
     uint64_t focusGuid = 0, ccGuid = 0;
     bool companionAoe = true;
+    uint32_t aoeNowUntilMs = 0;   // ".z aoe": area spells first for a few seconds
+    // a companion's spells and swings grow with its level (level 10 = the kits' numbers); others: 1
+    static float companionPower(const Entity& e) { return e.bot ? 0.5f + 0.05f * (float)e.level : 1.0f; }
     // profiles_[0] = the player, profiles_[1..4] = the four companions.
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }
@@ -531,6 +544,7 @@ private:
     int eventCount_ = 0;
     bool botsEnabled_ = true;
     uint32_t hires_ = 0;
+    uint32_t meleeBase_[kMaxParty][2] = {};
     Rng rng_;
     uint32_t seed_ = 1;
     uint32_t now_ = 0, lastStepMs_ = 0;

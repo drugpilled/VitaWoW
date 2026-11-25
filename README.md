@@ -36,10 +36,13 @@ yellow ones only fight back, 473 vendors (buy, sell, wear what you buy). Not the
 most creature spells. The character saves every 20 s. How to make `offline.w3do`: [`docs/OFFLINE_WORLD.md`](docs/OFFLINE_WORLD.md).
 
 **Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
-stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class + role; dismiss or set the role of
-your target) and Marks. Offline you also hire at any innkeeper (talk to one), up to four, any class and role, and they
-stay hired between sessions; the same `.z` chat commands work (`.z help`). Offline marks use your target: *Focus it* =
-they kill it first, *Leave it* = crowd control, they keep off it.
+stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of
+your target) and Marks. Single player follows Microbot's rules: hire at an innkeeper (talk to one, or Hire next to one),
+your own faction's classes only, a fee that grows with your level (1c at level 1; 1g-5g at 60), companions level with you
+and keep their spec between sessions. **The Basics I-IV** (from any innkeeper; II at 5, III at 10, IV at 14) raise how
+many you can lead, up to four. Companions use their area spells on packs (*AoE on/off*, *AoE now*). Offline marks use
+your target: *Focus it* = they kill it first, *Leave it* = crowd control. *Start with 4* (Marks page) brings back the old
+fixed party of four with no Basics limit. `.z help` lists the chat commands.
 
 ## Controls
 

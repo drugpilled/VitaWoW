@@ -2012,6 +2012,12 @@ const char* const kCompFilterLabel[5] = {"All", "Tank", "Healer", "Melee", "Rang
 const char* const kCompMarkShort[8] = {"Star", "Circ", "Diam", "Tri", "Moon", "Sq", "X", "Skull"};
 }  // namespace
 
+// WoWVita: each class's specs as Microbot names them (its talents page; paladin might / magic from its .z page)
+const char* const kCompSpecs[9][3] = {
+    {"Prot", "Arms", "Fury"}, {"Might", "Magic", nullptr}, {"Marks", "Beast", nullptr}, {"Combat", nullptr, nullptr},
+    {"Holy", "Shadow", nullptr}, {"Enh", "Ele", "Resto"}, {"Fire", "Frost", "Arcane"}, {"Destro", nullptr, nullptr},
+    {"Feral", "Balance", "Resto"}};
+
 void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     int y = kTop + 24;
     const int x0 = 50;
@@ -2036,6 +2042,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 25;
     };
     std::vector<std::string> help;
+    bool showStart4 = false;
     if (compPage_ == 0) {
         label(tr("Who", "Кто"));
         {
@@ -2048,8 +2055,9 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         rowOf(tr("Fight", "Бой"), kCompFight, 4);
         rowOf(tr("Move", "Движ."), kCompMove, 4);
         rowOf(tr("Hold", "Пауза"), kCompHold, 4);
-        help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target.",
-                          "Кто: приказы только для них. Атака / пулл: ваша цель."));
+        if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
+        else help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.",
+                               "Кто: приказы только для них. Атака / пулл: ваша цель. Наём у трактирщика."));
     } else if (compPage_ == 1) {
         label(tr("Class", "Класс"));
         const int w = (kTouchW - x0 - 2) / 5;
@@ -2068,22 +2076,19 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
                     compRole_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
             y += 25;
         }
+        label(tr("Spec", "Спек"));
+        {
+            const int sw = (kTouchW - x0 - 2) / 4;
+            btn(x0, y, sw - 2, 22, tr("Any", "Любой"), Act::CompSpec, -1, compSpec_ < 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
+            for (int i = 0; i < 3; ++i)
+                if (const char* sp = kCompSpecs[compClass_ % 9][i])
+                    btn(x0 + (i + 1) * sw, y, sw - 2, 22, sp, Act::CompSpec, i, compSpec_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+            y += 25;
+        }
         btn(2, y, 90, 22, tr("Hire", "Нанять"), Act::CompHire, 0, Style::Primary, Font::Small);
         btn(94, y, 110, 22, tr("Dismiss target", "Уволить цель"), Act::Companion, 14, Style::Danger, Font::Small);
         btn(206, y, 112, 22, tr("Target: set role", "Цели: роль"), Act::CompSetRole, 0, Style::Normal, Font::Small);
         y += 25;
-        if (in.offline) {
-            const bool on = companionsFileOn();
-            btn(2, y, 150, 20, on ? tr("Start with 4: on", "Начинать с 4: вкл") : tr("Start with 4: off", "Начинать с 4: выкл"),
-                Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
-            list_.textFit(156, y + 4, tr("(next time in the world)", "(со следующего входа)"), kTouchW - 160, kGrey, false, Font::Small);
-            y += 22;
-            help.push_back(tr("Single player: hire here or at an innkeeper (talk to one). Up to four.",
-                              "Одиночная игра: наём здесь или у трактирщика. До четырёх."));
-        } else {
-            help.push_back(tr("Microbot WoW: hire at an innkeeper (talk to one), or here when one is near. Up to four.",
-                              "Microbot WoW: наём у трактирщика. До четырёх."));
-        }
     } else {
         if (in.offline) {
             label(tr("Target", "Цель"));
@@ -2093,6 +2098,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             y += 25;
             help.push_back(tr("Single player marks your current target: Focus = they kill it first, CC = they leave it alone.",
                               "Одиночная игра: метка на вашу цель. Фокус - её первой, CC - не трогать."));
+            showStart4 = true;
         } else {
             const int w = (kTouchW - x0 - 2) / 8;
             label(tr("Focus", "Фокус"));
@@ -2112,6 +2118,13 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         btn(x0 + 88, y, 86, 22, tr("AoE now", "АоЕ сейчас"), Act::Companion, 20, Style::Normal, Font::Small);
         btn(x0 + 176, y, 92, 22, tr("Use target", "Исп. цель"), Act::Companion, 15, Style::Normal, Font::Small);
         y += 25;
+        if (showStart4) {   // single player: the old party of four (sandbox: no Basics limit) - from the next time in the world
+            const bool on = companionsFileOn();
+            btn(2, y, 150, 20, on ? tr("Start with 4: on", "Начинать с 4: вкл") : tr("Start with 4: off", "Начинать с 4: выкл"),
+                Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
+            list_.textFit(156, y + 4, tr("(next time in the world)", "(со следующего входа)"), kTouchW - 160, kGrey, false, Font::Small);
+            y += 23;
+        }
     }
     if (!companionSent_.empty()) help.push_back(std::string(tr("Sent: ", "Отправлено: ")) + companionSent_);
     for (const std::string& h : help)

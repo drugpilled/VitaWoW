@@ -437,6 +437,17 @@ int main(int argc, char** argv) {
         c.run(500);
         CHECK(w.botCount() == 4 && c.gs.party.members.size() == 4, "four companions at the start (%d, party %d)", w.botCount(),
               (int)c.gs.party.members.size());
+        w.player()->money = 100000;
+        // an innkeeper next to us (any creature with UNIT_NPC_FLAG_INNKEEPER): hiring happens at one
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) {
+            Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->alive()) inn = e;
+        }
+        CHECK(inn != nullptr, "a creature to be the innkeeper");
+        if (!inn) return 1;
+        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z; };
+        keepInn();
         c.gs.sendChat(0, ".z add mage rdps", "", c.now);
         c.run(300);
         CHECK(w.botCount() == 4, "a full party cannot hire a fifth");
@@ -446,17 +457,27 @@ int main(int argc, char** argv) {
         c.run(300);
         CHECK(w.botCount() == 3 && c.gs.party.members.size() == 3, "remove: the targeted companion leaves (%d, party %d)",
               w.botCount(), (int)c.gs.party.members.size());
+        c.gs.sendChat(0, ".z add shaman", "", c.now);
+        c.run(200);
+        CHECK(w.botCount() == 3, "an Alliance player cannot hire a shaman");
+        inn->npcFlags = 0;
+        c.gs.sendChat(0, ".z add paladin healer female", "", c.now);
+        c.run(200);
+        CHECK(w.botCount() == 3, "no innkeeper near: no hiring");
+        keepInn();
+        const uint32_t before = w.player()->money;
         c.gs.sendChat(0, ".z add paladin healer female", "", c.now);
         c.run(300);
         const Entity* pal = w.bot(3);
         CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
               "add paladin healer: hired into the free slot");
+        CHECK(w.player()->money == before - companionHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,
+              w.player()->money);
+        CHECK(std::string(companionSpecName(2, w.botProfile(3).skinLook[1])) == "magic", "a paladin healer is the magic spec");
         CHECK(c.gs.party.members.size() == 4, "the party list has the new one (%d)", (int)c.gs.party.members.size());
         bool heals = false;
         if (pal) for (uint8_t k = 0; k < pal->spellCount; ++k) heals = heals || pal->spells[k] == 639;
         CHECK(heals, "the paladin healer knows Holy Light");
-        c.gs.sendChat(0, ".z add warlock tank", "", c.now);
-        c.run(200);
         c.gs.sendChat(0, ".z stay healer", "", c.now);
         c.run(200);
         int stayHealers = 0, others = 0;
@@ -481,53 +502,120 @@ int main(int argc, char** argv) {
         c.gs.sendChat(0, ".z set tank", "", c.now);
         c.run(100);
         CHECK(w.bot(3) && w.bot(3)->botRole == (uint8_t)Role::Tank, "set tank: the paladin tanks now");
-        // the innkeeper hires (and dismisses) like on Microbot: any creature with UNIT_NPC_FLAG_INNKEEPER
-        c.gs.setTarget(w.bot(0)->guid, c.now);
+        CHECK(std::string(companionSpecName(2, w.botProfile(3).skinLook[1])) == "might", "... and is the might spec now");
+        // specs: a fire mage; an area spell hits a pack
+        c.gs.setTarget(w.bot(2)->guid, c.now);
         c.run(100);
         c.gs.sendChat(0, ".z remove", "", c.now);
-        c.run(300);
-        Entity* inn = nullptr;
-        for (int i = 0; i < kMaxEntities && !inn; ++i) {
-            Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3 && e->alive()) inn = e;
-        }
-        CHECK(inn != nullptr, "a creature to be the innkeeper");
-        if (inn) {
-            inn->npcFlags = 0x80;
-            inn->faction = 12;   // (friendly to the test player is not needed: the menu does not check it)
-            inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->victim = 0; inn->moving = false;
-            c.gs.talkTo(inn->guid, c.now);
-            c.run(200);
-            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() >= 2, "the innkeeper's menu opens (%d options)",
-                  (int)c.gs.gossip.options.size());
-            CHECK(!c.gs.gossip.text.empty(), "the innkeeper greets (NPC text)");
-            c.gs.selectGossip(0, c.now);   // "I'd like to hire a companion."
-            c.run(200);
-            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() == 10, "the classes (%d options)", (int)c.gs.gossip.options.size());
-            size_t druid = 0;
-            for (size_t k = 0; k < c.gs.gossip.options.size(); ++k)
-                if (c.gs.gossip.options[k].text.find("Druid") != std::string::npos) druid = k;
-            c.gs.selectGossip(druid, c.now);
-            c.run(200);
-            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() == 5, "a druid's four roles and back (%d)", (int)c.gs.gossip.options.size());
-            c.gs.selectGossip(0, c.now);   // tank
-            c.run(300);
-            CHECK(!c.gs.gossip.open, "the menu closes after hiring");
-            CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
-            inn->npcFlags = 0;
+        c.run(200);
+        keepInn();
+        c.gs.sendChat(0, ".z add mage frost", "", c.now);
+        c.run(200);
+        CHECK(w.bot(2) && std::string(companionSpecName(8, w.botProfile(2).skinLook[1])) == "frost", "add mage frost: the frost spec");
+        bool blizzard = false;
+        if (w.bot(2)) for (uint8_t k = 0; k < w.bot(2)->spellCount; ++k) blizzard = blizzard || w.bot(2)->spells[k] == 10;
+        CHECK(blizzard, "a frost mage knows Blizzard");
+        c.gs.sendChat(0, ".z add warrior fury tank", "", c.now);
+        c.run(100);
+        {   // three creatures together: Blizzard (radius 8) hits all of them
+            std::vector<Entity*> pack;
+            for (int i = 0; i < kMaxEntities && pack.size() < 3; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->alive() && e != inn) pack.push_back(e);
+            }
+            CHECK(pack.size() == 3, "three creatures for the area test");
+            Entity* mage = w.bot(2);
+            if (pack.size() == 3 && mage) {
+                for (size_t k = 0; k < 3; ++k) {
+                    pack[k]->x = mage->x + 20.0f + (float)k; pack[k]->y = mage->y; pack[k]->z = mage->z;
+                    pack[k]->hp = (int32_t)pack[k]->maxHp; pack[k]->moving = false;
+                }
+                const int32_t hp1 = pack[1]->hp, hp2 = pack[2]->hp;
+                mage->power = (int32_t)mage->maxPower;
+                mage->castSpell = 0; mage->gcdEndMs = 0;
+                CHECK(w.tryCast(*mage, 10, pack[0]->guid, c.now), "the mage casts Blizzard");
+                c.run(2500);
+                CHECK(pack[1]->hp < hp1 && pack[2]->hp < hp2, "Blizzard hits the ones next to its target (%d->%d, %d->%d)", hp1,
+                      pack[1]->hp, hp2, pack[2]->hp);
+            }
         }
         c.session.save();
         c.session.leaveWorld();
         Harness d;
         CHECK(d.start(data, "offline_comp.w3d", e3), "companion reload: %s", e3.c_str());
         d.run(300);
-        CHECK(d.session.world().bot(0) && d.session.world().botProfile(0).cls == 11, "the hired druid is back too");
         CHECK(d.session.world().bot(3) && d.session.world().botProfile(3).cls == 2 &&
                   d.session.world().bot(3)->botRole == (uint8_t)Role::Tank,
               "a hired companion comes back from the save as hired");
         d.session.leaveWorld();
         remove("offline_comp.w3d");
         remove("offline_comp.w3d.bak");
+    }
+
+    // ---------------------------------------------------------------- 11. WoWVita: The Basics (party size) and the innkeeper
+    {
+        Harness c;
+        std::string e4;
+        remove("offline_basics.w3d");
+        c.session.setParty(false);   // "Start with 4" off: Microbot's way, the Basics decide how many
+        CHECK(c.start(data, "offline_basics.w3d", e4), "basics session: %s", e4.c_str());
+        World& w = c.session.world();
+        c.run(300);
+        CHECK(w.botCount() == 0 && c.session.companionCap() == 1, "alone, and one companion allowed (%d, cap %d)", w.botCount(),
+              c.session.companionCap());
+        w.player()->money = 100000;
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) {
+            Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->alive()) inn = e;
+        }
+        if (!inn) return 1;
+        inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false;
+        inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z;
+        c.gs.talkTo(inn->guid, c.now);
+        c.run(200);
+        CHECK(c.gs.gossip.open && !c.gs.gossip.options.empty() && c.gs.gossip.options[0].text == "The Basics I",
+              "the innkeeper offers The Basics I");
+        c.gs.selectGossip(0, c.now);
+        c.run(200);
+        CHECK(c.gs.gossip.open && c.gs.gossip.text.find("Hire a companion") != std::string::npos, "its text says what to do");
+        c.gs.selectGossip(0, c.now);   // "I will do it."
+        c.run(200);
+        c.gs.talkTo(inn->guid, c.now);
+        c.run(200);
+        size_t hire = 99;
+        for (size_t k = 0; k < c.gs.gossip.options.size(); ++k)
+            if (c.gs.gossip.options[k].text.find("hire") != std::string::npos) hire = k;
+        CHECK(hire != 99, "the innkeeper's hire option");
+        c.gs.selectGossip(hire, c.now);
+        c.run(200);
+        size_t druid = 0;
+        for (size_t k = 0; k < c.gs.gossip.options.size(); ++k)
+            if (c.gs.gossip.options[k].text.find("Druid") != std::string::npos) druid = k;
+        bool noShaman = true;
+        for (const auto& o : c.gs.gossip.options) noShaman = noShaman && o.text.find("Shaman") == std::string::npos;
+        CHECK(noShaman && c.gs.gossip.options.size() == 9, "eight Alliance classes and back (%d)", (int)c.gs.gossip.options.size());
+        c.gs.selectGossip(druid, c.now);
+        c.run(200);
+        CHECK(c.gs.gossip.options.size() == 5 && c.gs.gossip.options[0].text.find(" - ") != std::string::npos,
+              "a druid's four roles with the fee, and back");
+        c.gs.selectGossip(0, c.now);   // tank
+        c.run(300);
+        CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
+        c.gs.sendChat(0, ".z add priest", "", c.now);
+        c.run(200);
+        CHECK(w.botCount() == 1, "the second needs The Basics");
+        c.gs.talkTo(inn->guid, c.now);
+        c.run(200);
+        CHECK(c.gs.gossip.options.size() && c.gs.gossip.options[0].text == "The Basics I (complete)", "The Basics I is done");
+        c.gs.selectGossip(0, c.now);
+        c.run(200);
+        c.gs.selectGossip(0, c.now);   // "Here I am."
+        c.run(300);
+        CHECK(c.session.basicsDoneForTest() == 1, "The Basics I handed in");
+        c.session.leaveWorld();
+        remove("offline_basics.w3d");
+        remove("offline_basics.w3d.bak");
     }
 
     h.session.leaveWorld();

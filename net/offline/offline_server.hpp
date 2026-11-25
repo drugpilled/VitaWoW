@@ -109,7 +109,20 @@ private:
     void sendListInventory(uint64_t npc);
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
-    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs);
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
+    static std::string money(uint32_t copper);
+    bool playerHorde() const;
+    bool nearInnkeeper() const;
+    int basicsDone() const;
+    bool basicsReady() const;
+    void basicsEvent(int what, uint32_t nowMs);
+    void basicsAccept(uint32_t nowMs);
+    void basicsTurnIn(uint32_t nowMs);
+public:
+    int companionCap() const;
+    int basicsDoneForTest() const { return basicsDone(); }
+    std::string companionStatus() const;   // WoWVita: party size / next fee / The Basics (the Allies page shows it)
+private:
     bool dismissCompanion(int slot, uint32_t nowMs);
     std::string companionLine(int i) const;
     std::string creatureName(const Entity& e) const;

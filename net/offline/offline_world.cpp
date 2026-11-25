@@ -588,14 +588,28 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
     switch (s->kind) {
         case SpellKind::Melee:
         case SpellKind::Damage: {
-            int32_t dmg = rng_.range(s->amountMin, s->amountMax);
+            const float scale = companionPower(e);
+            int32_t dmg = (int32_t)(rng_.range(s->amountMin, s->amountMax) * scale);
+            // WoWVita: an area spell hits everything that may be attacked around its target (around the caster when it is a
+            // melee-range one: Thunder Clap, Consecration, Arcane Explosion ...); the crowd-control mark is spared
+            if (s->radius > 0.0f) {
+                const Entity& c = s->maxRange <= 6.0f ? e : *t;
+                const float cx = c.x, cy = c.y;
+                for (Entity& o : pool_) {
+                    if (!o.used || &o == t || !o.alive() || o.objType != 3 || o.guid == ccGuid) continue;
+                    if (!canAttack(e, o) || dist2d(cx, cy, o.x, o.y) > s->radius + o.boundingRadius) continue;
+                    applyDamage(e, o, (int32_t)(rng_.range(s->amountMin, s->amountMax) * scale), spellId, s->school, now_);
+                    if (s->threatBonus) addThreat(o, e.guid, s->threatBonus);
+                }
+                if (t->guid == ccGuid || (&c == &e && dist2d(cx, cy, t->x, t->y) > s->radius + t->boundingRadius)) break;
+            }
             applyDamage(e, *t, dmg, spellId, s->school, now_);
             if (s->threatBonus) addThreat(*t, e.guid, s->threatBonus);
             if (s->startsAutoAttack) startAttack(e, t->guid, now_);
             break;
         }
         case SpellKind::Heal:
-            applyHeal(e, *t, rng_.range(s->amountMin, s->amountMax), spellId, now_);
+            applyHeal(e, *t, (int32_t)(rng_.range(s->amountMin, s->amountMax) * companionPower(e)), spellId, now_);
             break;
         case SpellKind::Dot: {
             Aura a;
@@ -603,7 +617,7 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
             a.caster = e.guid;
             a.kind = (uint8_t)SpellKind::Dot;
             a.school = s->school;
-            a.amount = rng_.range(s->amountMin, s->amountMax);
+            a.amount = (int32_t)(rng_.range(s->amountMin, s->amountMax) * companionPower(e));
             a.endMs = now_ + s->durationMs;
             a.nextTickMs = now_ + (s->tickMs ? s->tickMs : 2000);
             addAura(*t, a);
@@ -1299,6 +1313,8 @@ void World::spawnBot(int i, uint32_t nowMs) {
         if (it->delayMs >= 500) e.attackMs = it->delayMs;
         if (it->dmgMax > 0) { e.dmgMin = (uint32_t)it->dmgMin; e.dmgMax = (uint32_t)it->dmgMax; }
     }
+    meleeBase_[(size_t)i][0] = e.dmgMin; meleeBase_[(size_t)i][1] = e.dmgMax;
+    e.dmgMin = (uint32_t)(e.dmgMin * companionPower(e)); e.dmgMax = (uint32_t)(e.dmgMax * companionPower(e));
     // Form up behind/around the player at the start.
     const float a = (float)i * 1.5708f + 1.2f;
     e.x = player_->x + std::cos(a) * 3.5f;
@@ -1358,6 +1374,21 @@ int World::botCount() const {
 // ---------------------------------------------------------------- bots helpers used by the director
 void World::tickBot(Entity& e, uint32_t nowMs) {
     if (!botsEnabled_ || !e.bot) return;
+    // WoWVita: a hired companion levels with the one who hired it (Microbot)
+    if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {
+        CharacterProfile& p = profiles_[1 + e.botIndex];
+        const float hpF = e.maxHp ? (float)e.hp / (float)e.maxHp : 1.0f;
+        e.level = player_->level;
+        p.level = e.level;
+        uint32_t hp = 0, pw = 0;
+        companionStats(p.cls, (Role)e.botRole, e.level, &hp, &pw);
+        e.maxHp = p.maxHp = hp;
+        if (e.alive()) e.hp = std::max<int32_t>(1, (int32_t)(hpF * hp));
+        if (p.powerType == 0) e.maxPower = p.maxPower = pw;
+        e.dmgMin = (uint32_t)(meleeBase_[(size_t)e.botIndex][0] * companionPower(e));
+        e.dmgMax = (uint32_t)(meleeBase_[(size_t)e.botIndex][1] * companionPower(e));
+        emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
+    }
     if (e.pausedUntilMs) {   // WoWVita: ".z pause": nothing at all until the time is up (or ".z unpause")
         if (e.pausedUntilMs != 0xFFFFFFFFu && nowMs >= e.pausedUntilMs) e.pausedUntilMs = 0;
         else { e.moving = false; return; }

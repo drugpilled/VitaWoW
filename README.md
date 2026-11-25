@@ -39,6 +39,11 @@ most creature spells. The character saves every 20 s. How to make `offline.w3do`
 quest windows, the quest log, chains, rewards), with its world objects (chests, quest objects, wanted posters, doors,
 mailboxes; herbs and ore wait for the professions).
 
+**Spells and trainers** work offline for your character: whole spells from the vMaNGOS spell table (cast times, costs,
+cooldowns, stances and forms, auras and buffs, damage and heals over time, area spells), stats from the level tables and
+your gear, the real attack table, rage / energy / mana regeneration, class trainers. Re-run `update-texts-vita.cmd` once
+so the game has `spellidx.txt` (exact cast times and ranges).
+
 **Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
 stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of
 your target) and Marks. Single player follows Microbot's rules: hire at an innkeeper (talk to one, or Hire next to one),

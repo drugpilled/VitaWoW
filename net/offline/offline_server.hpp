@@ -134,6 +134,24 @@ private:
     void useObject(uint64_t guid, uint32_t nowMs);
     bool questObjectHello(uint64_t guid, const Entity& go);
     std::unordered_map<uint64_t, uint32_t> goDyn_;   // the dynamic flags the client has of each object
+    // WoWVita step 2: the spell engine on the wire (whole spells, stats, auras, trainers)
+    void engineFields(uint32_t nowMs);                                  // auras / stats / forms / roots of changed units
+    void sendEngineCastResult(uint32_t spell, uint8_t code);
+    void setupEngineCharacter(int active);                              // spell book + action bar of the character
+    void startingKit(CharacterProfile& p, std::vector<uint32_t>& book, std::vector<uint32_t>& bar) const;
+    const TrainerInfo* trainerFor(const Entity& v) const;
+    bool trainerCanTeach(const TrainerInfo& t) const;
+    void sendTrainerList(uint64_t npc, const Entity& v);
+    void trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs);
+    uint8_t trainerState(const TrainerLine& l, uint32_t* learned) const;
+    void sendSpellBook();
+    void sendActionBar();
+    std::vector<uint32_t> actionBar_;   // 120 buttons: action | type << 24
+    bool rootSent_ = false;
+    float speedSent_ = 7.0f;
+    uint32_t displaySent_ = 0;
+    uint8_t formSent_ = 0, powerTypeSent_ = 0xFF;
+    uint32_t moveCounter_ = 1;
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }

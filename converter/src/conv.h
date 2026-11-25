@@ -438,6 +438,7 @@ bool exportSkills(const DataDir& data, const std::string& path, bool verbose);
 bool exportRecipes(const DataDir& data, const std::string& path, bool verbose);
 bool exportEnchants(const DataDir& data, const std::string& path, bool verbose);   // 7.16: @enchant lines in spells.txt
 bool exportLocks(const DataDir& data, const std::string& path, bool verbose);
+bool exportSpellIndex(const DataDir& data, const std::string& path, bool verbose);   // WoWVita: spellidx.txt
 // areatriggers.txt (AreaTrigger.dbc, stage 5.28): the zones the client reports with CMSG_AREATRIGGER (dungeon doors, the tram).
 bool exportAreaTriggers(const DataDir& data, const std::string& path, bool verbose);
 bool exportEmotes(const DataDir& data, const std::string& path, bool verbose);

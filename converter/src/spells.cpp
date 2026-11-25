@@ -583,4 +583,48 @@ bool exportFactions(const DataDir& data, const std::string& path, bool verbose) 
     return true;
 }
 
+// WoWVita (single player, step 2): the four small tables Spell.dbc points into - cast times, durations, ranges and radii -
+// for the offline world's spells (its spell data comes from the vMaNGOS world database, which has Spell.dbc but not these).
+// spellidx.txt: "C id base perLevel minimum" (SpellCastTimes, ms), "D id base perLevel maximum" (SpellDuration, ms),
+// "R id min max" (SpellRange, yards), "A id radius perLevel maximum" (SpellRadius, yards).
+bool exportSpellIndex(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable ct, du, ra, rd;
+    std::string out = "# wowvita spell index tables (SpellCastTimes, SpellDuration, SpellRange, SpellRadius)\n";
+    size_t n = 0;
+    char line[160];
+    if (ct.load(data, "SpellCastTimes.dbc") && ct.fields >= 4)
+        for (uint32_t r = 0; r < ct.records; ++r) {
+            std::snprintf(line, sizeof line, "C\t%u\t%d\t%d\t%d\n", ct.u32(r, 0), (int32_t)ct.u32(r, 1), (int32_t)ct.u32(r, 2),
+                          (int32_t)ct.u32(r, 3));
+            out += line; ++n;
+        }
+    if (du.load(data, "SpellDuration.dbc") && du.fields >= 4)
+        for (uint32_t r = 0; r < du.records; ++r) {
+            std::snprintf(line, sizeof line, "D\t%u\t%d\t%d\t%d\n", du.u32(r, 0), (int32_t)du.u32(r, 1), (int32_t)du.u32(r, 2),
+                          (int32_t)du.u32(r, 3));
+            out += line; ++n;
+        }
+    if (ra.load(data, "SpellRange.dbc") && ra.fields >= 3)
+        for (uint32_t r = 0; r < ra.records; ++r) {
+            std::snprintf(line, sizeof line, "R\t%u\t%.3f\t%.3f\n", ra.u32(r, 0), ra.f32(r, 1), ra.f32(r, 2));
+            out += line; ++n;
+        }
+    if (rd.load(data, "SpellRadius.dbc") && rd.fields >= 4)
+        for (uint32_t r = 0; r < rd.records; ++r) {
+            std::snprintf(line, sizeof line, "A\t%u\t%.3f\t%.3f\t%.3f\n", rd.u32(r, 0), rd.f32(r, 1), rd.f32(r, 2), rd.f32(r, 3));
+            out += line; ++n;
+        }
+    if (!n) {
+        std::fprintf(stderr, "spellidx: the spell index tables were not found (no spellidx.txt)\n");
+        return false;
+    }
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    std::fwrite(out.data(), 1, out.size(), f);
+    std::fclose(f);
+    if (verbose) std::printf("spellidx: %zu rows -> %s\n", n, path.c_str());
+    return true;
+}
+
 }  // namespace w3d
+

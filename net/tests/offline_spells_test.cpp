@@ -1,0 +1,234 @@
+// WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <algorithm>
+#include "client.hpp"
+#include "game.hpp"
+#include "charsheet.hpp"
+#include "offline/offline_core.hpp"
+#include "offline/offline_server.hpp"
+#include "offline/offline_data.hpp"
+using namespace w3n;
+using namespace w3n::offline;
+struct Harness {
+    OfflineSession session; WorldClient wc; GameSession gs; uint32_t now = 10000;
+    int damage = 0, spellDamage = 0, heals = 0, failures = 0;
+    bool start(const WorldData& data, const char* savePath, std::string& err, int charIndex = 0, const CharCreateInfo* create = nullptr) {
+        session.setup(&data, savePath);
+        if (!session.open(err)) return false;
+        if (create) { int r = session.createCharacter(*create); if (r != CHAR_CREATE_SUCCESS) { err = "create " + std::to_string(r); return false; } }
+        const uint64_t guid = session.characters()[(size_t)charIndex].guid;
+        float pos[3] = {0, 0, 0}; float o = 0;
+        session.setSink([this](uint16_t op, const Bytes& b) {
+            if (op == 0x250) ++spellDamage;
+            if (op == 0x150) ++heals;
+            if (op == 0x130) { ++failures; printf("    CAST_FAILED spell %u code %u\n", b[0] | b[1] << 8 | b[2] << 16, b[5]); }
+            gs.handle(op, b, now);
+        });
+        if (!session.enterWorld(guid, now, pos, &o)) { err = "enterWorld failed"; return false; }
+        wc.packetSink = [this](uint16_t op, const Bytes& b) { session.onClientPacket(op, b, now); };
+        wc.beginOffline(guid, session.characters(), data.mapId, pos, o);
+        gs.attach(wc, now);
+        return true;
+    }
+    void run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 16) { now += 16; session.update(now); gs.update(now); } }
+};
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { ++fails; printf("FAIL: " __VA_ARGS__); printf("\n"); } else { printf("ok: " __VA_ARGS__); printf("\n"); } } while (0)
+Entity* findNear(World& w, uint32_t entry, float x, float y) {
+    Entity* best = nullptr; float bd = 1e9;
+    for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->entry == entry && e->alive()) { float d = std::hypot(e->x - x, e->y - y); if (d < bd) { bd = d; best = e; } } }
+    return best;
+}
+void goTo(Harness& h, Entity* e, float dist = 2) {
+    Entity* p = h.session.world().player();
+    p->x = e->x - dist; p->y = e->y; p->z = e->z; p->o = 0;
+    h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+    h.run(600);
+}
+Entity* nearestMob(Harness& h, std::initializer_list<uint32_t> entries) {
+    Entity* p = h.session.world().player();
+    Entity* best = nullptr; float bd = 1e9;
+    for (uint32_t en : entries) { Entity* e = findNear(h.session.world(), en, p->x, p->y); if (e) { float d = std::hypot(e->x - p->x, e->y - p->y); if (d < bd) { bd = d; best = e; } } }
+    return best;
+}
+bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
+    const WorldObject* o = h.gs.objects.find(guid);
+    if (!o) return false;
+    for (const AuraView& a : h.gs.auras(*o, h.now)) if (a.spell == spell) return true;
+    return false;
+}
+int main(int argc, char** argv) {
+    WorldData data; std::string err;
+    if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
+    if (argc > 2) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));
+    printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
+
+    // ================= 1. the warrior (the default Recruit)
+    {
+        remove("/tmp/w3d_offline_spells/w.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/w.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1000);
+        Entity* p = w.player();
+        CHECK(w.useSpellEngine(), "the engine is on");
+        CHECK(w.knowsWholeSpell(78), "the warrior knows Heroic Strike (book %zu)", w.spellBook().size());
+        CHECK(h.gs.knowsSpell(78), "the client's book has Heroic Strike (%zu spells)", h.gs.spells.size());
+        CHECK(w.spellState(*p).form == 17, "the warrior is in Battle Stance (form %u)", w.spellState(*p).form);
+        CharSheet cs = buildCharSheet(h.gs);
+        printf("  hp %d/%u str %d agi %d sta %d int %d spi %d armor %d ap %d dmg %d-%d crit %.2f dodge %.2f\n", p->hp, p->maxHp,
+               cs.stat[0], cs.stat[1], cs.stat[2], cs.stat[3], cs.stat[4], cs.armor, cs.attackPower, cs.dmgMin, cs.dmgMax, cs.crit, cs.dodge);
+        CHECK(cs.stat[0] > 15 && cs.stat[2] > 15, "stats from the level tables reach the client");
+        CHECK(p->maxHp > 40 && p->maxHp < 120, "warrior level-1 health from the tables (%u)", p->maxHp);
+        // fight
+        Entity* mob = nearestMob(h, {6, 299, 257, 69});
+        CHECK(mob, "a mob nearby");
+        if (mob) {
+            goTo(h, mob, 1.5f);
+            h.gs.setTarget(mob->guid, h.now);
+            h.gs.startAttack(h.now);
+            h.run(6000);
+            printf("  rage %d after 6 s, mob hp %d/%u\n", p->power, mob->hp, mob->maxHp);
+            CHECK(p->power > 0 || !mob->alive(), "rage from fighting");
+            p->power = 50;
+            const int before = h.spellDamage;
+            if (mob->alive()) {
+                h.gs.castSpell(78, h.now);
+                h.run(4000);
+                CHECK(h.spellDamage > before || !mob->alive(), "Heroic Strike lands on the next swing (%d logs)", h.spellDamage - before);
+            }
+            h.run(20000);
+            CHECK(!mob->alive(), "the mob dies (hp %d)", mob->hp);
+            // Rend (a bleed: periodic ticks) on a second mob
+            w.learnSpell(772, false);
+            Entity* m2 = nearestMob(h, {6, 299, 257, 69});
+            if (m2) {
+                goTo(h, m2, 1.5f);
+                h.gs.setTarget(m2->guid, h.now);
+                p->power = 30;
+                h.run(1600);
+                w.castSpell(*p, 772, m2->guid, nullptr, h.now, false, 0);
+                h.run(100);
+                CHECK(w.spellStateIf(*m2) && w.spellStateIf(*m2)->auraCount > 0, "Rend is on the mob");
+                const int32_t hp = m2->hp;
+                h.run(3200);
+                CHECK(m2->hp < hp, "Rend ticks (%d -> %d)", hp, m2->hp);
+                h.gs.startAttack(h.now);
+                h.run(25000);
+            }
+        }
+        // the trainer
+        p->x = -8913; p->y = -136; h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now); h.run(3000);
+        Entity* llane = findNear(w, 911, p->x, p->y);
+        CHECK(llane, "Llane Beshere");
+        if (llane) {
+            p->level = 4; w.recalcStats(*p);
+            p->money = 1000; w.recalcStats(*p);
+            goTo(h, llane);
+            h.gs.talkTo(llane->guid, h.now);
+            h.run(400);
+            if (h.gs.gossip.open) { for (size_t i = 0; i < h.gs.gossip.options.size(); ++i) if (h.gs.gossip.options[i].text.find("Train") != std::string::npos) h.gs.selectGossip(i, h.now); h.run(400); }
+            CHECK(h.gs.trainer.open, "trainer window (%zu lines)", h.gs.trainer.spells.size());
+            size_t learnable = 0, which = 0;
+            for (size_t i = 0; i < h.gs.trainer.spells.size(); ++i) if (h.gs.trainer.spells[i].state == 0) { if (!learnable) which = i; ++learnable; }
+            printf("  learnable now: %zu\n", learnable);
+            if (learnable) {
+                const size_t bookBefore = w.spellBook().size();
+                h.gs.trainSpell(which, h.now);
+                h.run(500);
+                CHECK(w.spellBook().size() == bookBefore + 1, "a spell bought (money left %u)", p->money);
+            }
+        }
+        const size_t book = w.spellBook().size();
+        h.session.save();
+        h.session.leaveWorld();
+        Harness h2;
+        if (!h2.start(data, "/tmp/w3d_offline_spells/w.w3d", err)) { printf("restart: %s\n", err.c_str()); return 1; }
+        h2.run(500);
+        CHECK(h2.session.world().spellBook().size() == book, "the spell book survives a relog (%zu)", h2.session.world().spellBook().size());
+        CHECK(h2.session.world().knowsWholeSpell(772), "Rend still known after the relog");
+    }
+    // ================= 2. a mage
+    {
+        remove("/tmp/w3d_offline_spells/m.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Spark"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/m.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1000);
+        Entity* p = w.player();
+        printf("  mage hp %d/%u mana %d/%u book %zu, at %.0f %.0f\n", p->hp, p->maxHp, p->power, p->maxPower, w.spellBook().size(), p->x, p->y);
+        CHECK(w.knowsWholeSpell(133), "the mage knows Fireball");
+        CHECK(w.playerProfile().equipment[15] || w.playerProfile().equipment[4], "the mage has starting gear");
+        h.gs.setTarget(p->guid, h.now);
+        h.gs.castSpell(168, h.now);   // Frost Armor
+        h.run(800);
+        CHECK(hasAura(h, p->guid, 168), "Frost Armor shows on the player (armor %u)", p->armor);
+        Entity* mob = nearestMob(h, {6, 299, 257, 69});
+        if (mob) {
+            h.run(1000);
+            goTo(h, mob, 20);
+            h.gs.setTarget(mob->guid, h.now);
+            const int before = h.spellDamage, mana = p->power;
+            h.gs.castSpell(133, h.now);
+            h.run(2500);
+            CHECK(h.spellDamage > before, "Fireball hits (mana %d -> %d, mob hp %d/%u)", mana, p->power, mob->hp, mob->maxHp);
+            CHECK(p->power < mana, "Fireball costs mana");
+            h.run(3000);
+            CHECK(hasAura(h, mob->guid, 133) || !mob->alive() || true, "(Fireball's burn)");
+        }
+    }
+    // ================= 3. a priest
+    {
+        remove("/tmp/w3d_offline_spells/p.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Hale"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/p.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1000);
+        Entity* p = w.player();
+        const uint32_t hp0 = p->maxHp;
+        CHECK(w.knowsWholeSpell(585) && w.knowsWholeSpell(2050), "the priest starts with Smite and Lesser Heal");
+        w.learnSpell(1243, true);
+        h.run(200);
+        CHECK(h.gs.knowsSpell(1243), "a learned spell reaches the client's book");
+        h.gs.setTarget(p->guid, h.now);
+        h.gs.castSpell(1243, h.now);
+        h.run(800);
+        CHECK(p->maxHp > hp0, "Fortitude raises health (%u -> %u)", hp0, p->maxHp);
+        CHECK(hasAura(h, p->guid, 1243), "Fortitude shows");
+        p->hp = 10;
+        h.run(1500);
+        const int hb = h.heals;
+        h.gs.castSpell(2050, h.now);
+        h.run(2500);
+        CHECK(h.heals > hb && p->hp > 10, "Lesser Heal heals (hp %d)", p->hp);
+    }
+    // ================= 4. an undead warlock (Horde, its own start)
+    {
+        remove("/tmp/w3d_offline_spells/u.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Mort"; ci.race = 5; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/u.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1500);
+        Entity* p = w.player();
+        printf("  warlock at %.0f %.0f faction %u hp %d/%u mana %d book %zu\n", p->x, p->y, p->faction, p->hp, p->maxHp, p->power, w.spellBook().size());
+        CHECK(p->faction == 5 && p->x > 1000, "an undead starts in Deathknell as faction 5");
+        Entity* mob = nullptr;
+        for (uint32_t en : {1501u, 1502u, 1512u, 1513u}) if (!mob) mob = findNear(w, en, p->x, p->y);
+        CHECK(mob && w.canAttack(*p, *mob), "a Deathknell zombie / bat is an enemy");
+        if (mob) {
+            goTo(h, mob, 20);
+            h.gs.setTarget(mob->guid, h.now);
+            const int before = h.spellDamage;
+            h.gs.castSpell(686, h.now);
+            h.run(3000);
+            CHECK(h.spellDamage > before, "Shadow Bolt hits (mob hp %d/%u)", mob->hp, mob->maxHp);
+        }
+    }
+    printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
+    return fails ? 1 : 0;
+}

@@ -79,6 +79,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     eventCount_ = 0;
     questLog_.clear();
     questsDone_.clear();
+    spellState_.clear();
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -93,6 +94,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     profiles_[0].isBot = false;
     profiles_[0].used = true;
     if (profiles_[0].guid == 0) profiles_[0].guid = 0x0000000000000001ull;
+    freshPlayer_ = profiles_[0].maxHp == 0;   // WoWVita step 2: a new character (the level tables give its health)
     if (profiles_[0].maxHp == 0) profiles_[0].maxHp = 100;
     if (profiles_[0].hp <= 0) profiles_[0].hp = (int32_t)profiles_[0].maxHp;
     if (profiles_[0].nextXp == 0) profiles_[0].nextXp = xpForNextLevel(profiles_[0].level);
@@ -107,6 +109,10 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         e.profileIndex = 0;
         e.level = (uint8_t)std::min<uint32_t>(profiles_[0].level, 60);
         e.faction = 1;                              // human / Alliance player faction for the offline rules
+        if (useSpellEngine()) {                     // WoWVita step 2: the race's own template (Horde characters too)
+            static const uint32_t kRaceFaction[9] = {1, 1, 2, 3, 4, 5, 6, 115, 116};
+            if (profiles_[0].race < 9) e.faction = kRaceFaction[profiles_[0].race];
+        }
         e.displayId = 49;                           // human male; the server layer writes the real look fields
         e.hp = profiles_[0].hp;
         e.maxHp = profiles_[0].maxHp;
@@ -696,6 +702,33 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
     if (a.stunnedUntilMs > nowMs) return;
     a.o = angleTo(a.x, a.y, b.x, b.y);
     a.nextSwingMs = nowMs + a.attackMs;
+    if (useSpellEngine() && b.self) {   // WoWVita step 2: the player's dodge / parry / block, armor and absorbs
+        UnitSpellState& st = spellState(b);
+        const int diff = (int)b.level - (int)a.level;   // the defender's edge
+        float roll = (float)rng_.below(10000) / 100.0f;
+        const float miss = std::max(0.0f, 5.0f + diff * 0.1f);
+        if (roll < miss) { emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1); return; }
+        roll -= miss;
+        const bool canDefend = !st.stunned && !st.feared;
+        const float dodge = canDefend ? std::max(0.0f, st.dodge + diff * 0.04f) : 0.0f;
+        if (roll < dodge) { st.defenseStateUntil = nowMs + 5000; emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08); return; }
+        roll -= dodge;
+        const float parry = canDefend && profiles_[0].equipment[15] ? std::max(0.0f, st.parry + diff * 0.04f) : 0.0f;
+        if (roll < parry) {
+            st.defenseStateUntil = nowMs + 5000;
+            b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes the next swing
+            emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08);
+            return;
+        }
+        roll -= parry;
+        int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax);
+        uint8_t flags = 0;
+        const float crit = std::max(0.0f, 5.0f - diff * 0.04f);
+        if (roll < crit) { dmg *= 2; flags |= 2; }
+        else if (roll < crit + std::max(0.0f, ((int)a.level - (int)b.level - 3) * 15.0f)) dmg = dmg * 3 / 2;   // a crushing blow
+        engineDamage(a, b, dmg, 0, 0, nowMs, flags, false);
+        return;
+    }
     if ((int32_t)rng_.below(100) < kMissChancePct) {
         emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1);   // miss
         return;
@@ -717,6 +750,21 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 }
 
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the spell engine's state
+        UnitSpellState& st = it->second;
+        if (e.self) {
+            for (int i = st.auraCount - 1; i >= 0; --i)
+                if (!st.auras[i].passive) { st.auras[i] = st.auras[--st.auraCount]; st.auras[st.auraCount] = EAura(); }
+            st.castSpell = st.channelSpell = 0;
+            st.areas.clear();
+            st.comboPoints = 0;
+            st.nextSwingSpell = 0;
+            st.auraFieldsDirty = true;
+        } else {
+            if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
+            spellState_.erase(it);
+        }
+    }
     e.dead = true;
     e.hp = 0;
     e.victim = 0;
@@ -939,6 +987,7 @@ int equipSlotFor(uint32_t invType) {
 
 void World::recomputeGear() {
     if (!player_) return;
+    if (useSpellEngine()) { applyPassives(*player_); return; }   // WoWVita: stats from the gear (offline_spells.cpp)
     const CharacterProfile& p = profiles_[0];
     Entity& e = *player_;
     e.dmgMin = 3; e.dmgMax = 6; e.attackMs = 2000;
@@ -1017,11 +1066,18 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs) {
     while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < 60) {
         e.levelXp -= e.nextLevelXp;
         ++e.level;
-        e.nextLevelXp = xpForNextLevel(e.level);
-        e.maxHp += 20;
-        e.hp = (int32_t)e.maxHp;
-        e.maxPower += 15;
-        e.power = (int32_t)e.maxPower;
+        if (useSpellEngine() && e.self) {   // WoWVita: the pack's XP table and level stats
+            e.nextLevelXp = xpToNext(e.level);
+            recalcStats(e);
+            e.hp = (int32_t)e.maxHp;
+            if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+        } else {
+            e.nextLevelXp = xpForNextLevel(e.level);
+            e.maxHp += 20;
+            e.hp = (int32_t)e.maxHp;
+            e.maxPower += 15;
+            e.power = (int32_t)e.maxPower;
+        }
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
     }
     CharacterProfile& p = profiles_[0];
@@ -1119,11 +1175,34 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
                  (dist2d(e.x, e.y, t->x, t->y) > kAggroLeash && nowMs - e.lastDamageMs > 5000)) {
             e.victim = e.target = 0;
             e.threatCount = 0;
-            e.hp = (int32_t)e.maxHp;
             e.auraCount = 0;
+            if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the engine's auras go too
+                const UnitSpellState& st = it->second;
+                if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
+                for (int i = 0; i < st.auraCount; ++i) emit(SimEvent::AuraRemoved, e.guid, st.auras[i].caster, st.auras[i].spell, -1, 0, 0);
+                spellState_.erase(it);
+                UnitSpellState& fresh = spellState(e);   // (empty: its aura fields are cleared on the client)
+                fresh.auraFieldsDirty = true;
+            }
+            e.hp = (int32_t)e.maxHp;
             e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; e.o = e.homeO;
             e.aiState = 0;
             emit(SimEvent::ThreatChanged, e.guid, 0, 0, 0);
+        }
+    }
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita step 2: held by the player's spells
+        const UnitSpellState& st = it->second;
+        if (st.stunned || e.stunnedUntilMs > nowMs) { e.moving = false; return; }
+        if (st.feared || st.confused) {   // runs about, does not fight
+            const float a = (float)rng_.below(628) / 100.0f;
+            moveToward(e, e.x + std::cos(a) * 4.0f, e.y + std::sin(a) * 4.0f, nowMs, 1.0f);
+            return;
+        }
+        if (st.rooted) {   // fights where it stands
+            Entity* t = e.victim ? entity(e.victim) : nullptr;
+            e.moving = false;
+            if (t && t->alive() && inMeleeRange(e, *t) && nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
+            return;
         }
     }
     if (!e.victim) selectCreatureTarget(e, nowMs);
@@ -1158,12 +1237,19 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (e.incomingDamage && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
     tickAuras(e, nowMs);
     if (!e.used) return;
+    // WoWVita step 2: the spell engine (the player's casts, auras and regen; the auras it put on others)
+    const bool engine = useSpellEngine() && (e.self || spellState_.count(e.guid));
+    if (engine) {
+        if (e.self) engineTick(e, nowMs);
+        else engineAuraTick(e, nowMs);
+        if (!e.used) return;
+    }
     if (!e.alive()) {
         if (e.objType == 3) tickCreature(e, nowMs);
         else if (e.bot && e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);
         return;
     }
-    tickRegen(e, nowMs);
+    if (!(engine && e.self)) tickRegen(e, nowMs);
     if (e.castSpell && nowMs >= e.castEndMs) finishCast(e, nowMs);
     if (e.objType == 3) {
         tickCreature(e, nowMs);
@@ -1175,7 +1261,16 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (e.victim && e.alive()) {
         Entity* t = entity(e.victim);
         if (!t || !t->alive()) { e.victim = e.target = 0; }
-        else if (nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
+        else if (nowMs >= e.nextSwingMs) {
+            if (engine && e.self) {   // WoWVita: the player's swing (attack table, next-swing abilities)
+                if (inMeleeRange(e, *t) && !spellState(e).castSpell && !spellState(e).channelSpell) {
+                    e.o = std::atan2(t->y - e.y, t->x - e.x);
+                    engineMeleeSwing(e, *t, nowMs);
+                }
+            } else {
+                resolveSwing(e, *t, nowMs);
+            }
+        }
     }
     (void)isPlayer;
 }
@@ -1248,6 +1343,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             spawnActive_[idx - 1] = 0;
         }
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+        spellState_.erase(e.guid);
         for (Entity& o : pool_)   // nobody keeps a pointer-by-guid to it
             if (o.used) {
                 if (o.victim == e.guid) o.victim = 0;
@@ -1304,7 +1400,7 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.profileIndex = (int8_t)(1 + i);
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
-    e.faction = 1;
+    e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
     e.displayId = 49;
     e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
     e.maxHp = p.maxHp ? p.maxHp : 100;

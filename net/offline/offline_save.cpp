@@ -118,6 +118,15 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u16((uint16_t)std::min<size_t>(done.size(), 16000));
         for (size_t i = 0; i < done.size() && i < 16000; ++i) payload.u32(done[i]);
     }
+    // version 3: each character's spell book and action bar
+    for (int c = 0; c < 4; ++c) {
+        const std::vector<uint32_t>& book = d.rosterBook[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(book.size(), 4000));
+        for (size_t i = 0; i < book.size() && i < 4000; ++i) payload.u32(book[i]);
+        const std::vector<uint32_t>& bar = d.rosterBar[(size_t)c];
+        payload.u8((uint8_t)std::min<size_t>(bar.size(), 120));
+        for (size_t i = 0; i < bar.size() && i < 120; ++i) payload.u32(bar[i]);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -225,6 +234,16 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         }
     } else {
         d.rosterQuests[d.active] = d.quests;   // version 1: the one log was the active character's
+    }
+    if (ver >= 3) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint16_t nb = p.u16();
+            if (nb > 4000) { err = "malformed spell book"; return false; }
+            for (uint16_t i = 0; i < nb && !p.bad; ++i) d.rosterBook[(size_t)c].push_back(p.u32());
+            const uint8_t na = p.u8();
+            if (na > 120) { err = "malformed action bar"; return false; }
+            for (uint8_t i = 0; i < na && !p.bad; ++i) d.rosterBar[(size_t)c].push_back(p.u32());
+        }
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);

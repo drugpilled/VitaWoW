@@ -196,6 +196,64 @@ constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "c
 struct WorldData;
 void addBasicsQuests(WorldData& w);
 
+// ---------------------------------------------------------------- WoWVita step 2: whole spells (Spell.dbc as vMaNGOS'
+// spell_template has it, the pack's SPL2 section), their ranks, trainers, character stats and start data, item stats
+struct SpellInfo {
+    uint32_t id = 0;
+    uint32_t school = 0, category = 0, dispel = 0, mechanic = 0;
+    uint32_t attributes = 0, attrEx = 0, attrEx2 = 0, attrEx3 = 0, attrEx4 = 0;
+    uint32_t stances = 0, stancesNot = 0, targets = 0, targetCreatureType = 0, requiresSpellFocus = 0;
+    uint32_t casterAuraState = 0, targetAuraState = 0, castingTimeIndex = 0, recoveryTime = 0, categoryRecoveryTime = 0;
+    uint32_t interruptFlags = 0, auraInterruptFlags = 0, channelInterruptFlags = 0;
+    uint32_t procFlags = 0, procChance = 0, procCharges = 0;
+    uint32_t maxLevel = 0, baseLevel = 0, spellLevel = 0, durationIndex = 0;
+    uint32_t powerType = 0, manaCost = 0, manaCostPerLevel = 0, manaPerSecond = 0, rangeIndex = 0, stackAmount = 0;
+    int32_t equippedItemClass = -1;
+    uint32_t equippedItemSubClassMask = 0, equippedItemInvTypeMask = 0;
+    uint32_t visual = 0, icon = 0, manaCostPct = 0, startRecoveryCategory = 0, startRecoveryTime = 0, maxTargetLevel = 0;
+    uint32_t family = 0, maxAffectedTargets = 0, dmgClass = 0, preventionType = 0, customFlags = 0;
+    uint64_t familyFlags = 0;
+    float speed = 0;
+    uint32_t reagent[8] = {}, reagentCount[8] = {};
+    uint32_t effect[3] = {}, dieSides[3] = {}, baseDice[3] = {};
+    int32_t basePoints[3] = {};
+    uint32_t effMechanic[3] = {}, targetA[3] = {}, targetB[3] = {}, radiusIndex[3] = {}, aura[3] = {}, amplitude[3] = {};
+    uint32_t chainTarget[3] = {}, itemType[3] = {};
+    int32_t miscValue[3] = {};
+    uint32_t triggerSpell[3] = {};
+    float dicePerLevel[3] = {}, realPointsPerLevel[3] = {}, bonusCoef[3] = {}, multipleValue[3] = {}, pointsPerCombo[3] = {};
+    float dmgMultiplier[3] = {};
+    std::string name, rank;
+};
+struct SpellCastTime { int32_t base = 0, perLevel = 0, minimum = 0; };
+struct SpellDurationRow { int32_t base = 0, perLevel = 0, maximum = 0; };
+struct SpellRangeRow { float minR = 0, maxR = 0; };
+struct SpellRadiusRow { float radius = 0, perLevel = 0, maximum = 0; };
+struct SpellChainRow { uint32_t prev = 0, first = 0, req = 0; uint8_t rank = 1; };
+struct TrainerLine { uint32_t spell = 0, cost = 0; uint16_t reqSkill = 0, reqSkillValue = 0; uint8_t reqLevel = 0; };
+struct TrainerInfo { uint8_t type = 0, cls = 0, race = 0; uint32_t spell = 0; std::vector<TrainerLine> lines; };
+struct LevelStats { uint16_t stat[5] = {}; };
+struct ClassLevelStats { uint16_t hp = 0, mana = 0; };
+struct CreateInfo { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0, o = 0; bool known = false; };
+struct CreateItem { uint32_t item = 0; uint8_t amount = 1; };
+struct CreateAction { uint8_t button = 0, type = 0; uint32_t action = 0; };
+struct ItemSpell { uint32_t spell = 0; uint8_t trigger = 0; int32_t charges = 0, cooldown = 0; uint32_t category = 0; int32_t categoryCooldown = 0; };
+struct ItemStats {
+    uint8_t statType[10] = {};
+    int32_t statValue[10] = {};
+    float dmgMin[5] = {}, dmgMax[5] = {};
+    uint8_t dmgType[5] = {};
+    int32_t resist[6] = {};            // holy, fire, nature, frost, shadow, arcane
+    uint32_t block = 0;
+    float rangeMod = 0;
+    uint8_t ammoType = 0;
+    ItemSpell spells[5];
+    uint32_t allowableClass = 0, allowableRace = 0;
+    uint16_t requiredSkill = 0, requiredSkillRank = 0;
+    uint8_t bonding = 0, sheath = 0, foodType = 0;
+    uint32_t setId = 0, maxDurability = 0, startQuest = 0, pageText = 0, lockId = 0, flags = 0, containerSlots = 0;
+};
+
 // WoWVita: world objects (the GOBJ section)
 struct GoTemplate {
     uint32_t entry = 0, type = 0, displayId = 0, faction = 0, flags = 0;
@@ -251,6 +309,32 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<LootItem>> goQuestLoot;
     std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGoGiver, questsByGoEnder;
     const GoTemplate* gameObject(uint32_t entry) const;
+    // WoWVita step 2
+    std::vector<SpellInfo> spellInfos;
+    std::unordered_map<uint32_t, uint32_t> spellInfoIndex;
+    std::unordered_map<uint32_t, SpellCastTime> castTimes;        // spellidx.txt (the game's own DBCs, sdmc)
+    std::unordered_map<uint32_t, SpellDurationRow> durations;
+    std::unordered_map<uint32_t, SpellRangeRow> ranges;
+    std::unordered_map<uint32_t, SpellRadiusRow> radii;
+    bool spellIndexLoaded = false;
+    std::unordered_map<uint32_t, SpellChainRow> spellChain;
+    std::unordered_map<uint32_t, TrainerInfo> trainers;          // creature entry
+    std::unordered_map<uint32_t, LevelStats> levelStats;          // (race << 16) | (class << 8) | level
+    std::unordered_map<uint32_t, ClassLevelStats> classStats;     // (class << 8) | level
+    std::vector<uint32_t> xpForLevel;                             // [level] -> xp to the next one
+    std::unordered_map<uint32_t, CreateInfo> createInfo;          // (race << 8) | class
+    std::unordered_map<uint32_t, std::vector<uint32_t>> createSpells;
+    std::unordered_map<uint32_t, std::vector<CreateItem>> createItems;
+    std::unordered_map<uint32_t, std::vector<CreateAction>> createActions;
+    std::unordered_map<uint32_t, ItemStats> itemStats;
+    const SpellInfo* spellInfo(uint32_t id) const;
+    const ItemStats* itemStat(uint32_t entry) const;
+    // spell values with the index tables (fallbacks when spellidx.txt is missing)
+    int32_t castTimeMs(const SpellInfo& s, uint32_t level) const;
+    int32_t durationMs(const SpellInfo& s, uint32_t level) const;
+    float rangeMax(const SpellInfo& s) const;
+    float rangeMin(const SpellInfo& s) const;
+    float radius(const SpellInfo& s, int effect) const;
     // WoWVita: quest lookups (indexQuests after loading)
     std::unordered_map<uint32_t, uint32_t> questIndex;                     // id -> index in quests
     std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGiver, questsByEnder;   // creature entry -> quest ids
@@ -376,6 +460,64 @@ struct Entity {
 
     bool alive() const { return !dead && hp > 0; }
     bool inCombat() const { return victim != 0; }
+};
+
+
+// ---------------------------------------------------------------- WoWVita step 2: the spell engine's state of a unit
+// (offline_spells.cpp). Units that use whole spells (the player now) keep it in World::spellState_, by guid.
+struct EAura {
+    uint32_t spell = 0;
+    uint64_t caster = 0;
+    uint8_t effMask = 0, stacks = 1, slot = 0xFF, casterLevel = 1;
+    bool positive = true, passive = false;
+    int16_t charges = 0;
+    uint32_t startMs = 0, endMs = 0, durationMs = 0;     // endMs 0 = until cancelled
+    uint16_t type[3] = {0, 0, 0};
+    int32_t amount[3] = {0, 0, 0}, misc[3] = {0, 0, 0};
+    uint32_t period[3] = {0, 0, 0}, nextTick[3] = {0, 0, 0};
+    uint32_t sourceItem = 0;
+};
+struct UnitSpellState {
+    static constexpr int kMaxAuras = 40;
+    EAura auras[kMaxAuras];
+    int auraCount = 0;
+    bool auraFieldsDirty = true, statsDirty = true;
+    // the totals the client shows (UNIT_FIELD_STAT0.. / RESISTANCES / ATTACK_POWER / PLAYER_*_PERCENTAGE)
+    int32_t baseStat[5] = {}, stat[5] = {}, posStat[5] = {}, negStat[5] = {};
+    int32_t resist[7] = {};                 // armor, holy, fire, nature, frost, shadow, arcane
+    int32_t attackPower = 0, apMods = 0, rangedAttackPower = 0, rapMods = 0;
+    int32_t dmgDone[7] = {}, healDone = 0;
+    float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
+    float crit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;
+    float speedMult = 1, meleeHasteMult = 1, castSpeedMult = 1, threatMult = 1;
+    uint32_t baseHp = 0, baseMana = 0;
+    int32_t regenMp5 = 0, regenHp5 = 0;
+    float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
+    uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
+    uint8_t comboPoints = 0;
+    uint64_t comboTarget = 0;
+    uint32_t stunned = 0, rooted = 0, feared = 0, silenced = 0, pacified = 0, confused = 0, stealthed = 0;
+    uint32_t auraStateBits = 0, defenseStateUntil = 0;   // CasterAuraState / TargetAuraState (1 dodged / parried / blocked)
+    uint32_t lastManaSpendMs = 0, nextRegenMs = 0;
+    uint32_t nextSwingSpell = 0;            // Heroic Strike / Maul / Cleave / Raptor Strike: the next swing is this
+    // the cast in progress (whole spells)
+    uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
+    uint64_t castTarget = 0;
+    float dest[3] = {0, 0, 0};
+    bool hasDest = false;
+    uint32_t castItem = 0;
+    // a channel
+    uint32_t channelSpell = 0, channelEndMs = 0;
+    uint64_t channelTarget = 0;
+    std::unordered_map<uint32_t, uint32_t> cooldownEnd, categoryEnd;
+    uint32_t gcdEnd = 0;
+    // persistent areas this unit placed (Blizzard, Consecration, Rain of Fire): spell, centre, radius, ticks
+    struct Area { uint32_t spell = 0; float x = 0, y = 0, z = 0, radius = 0; uint32_t endMs = 0, period = 0, nextTick = 0; int effect = 0; };
+    std::vector<Area> areas;
+    // a creature's / companion's own numbers before the engine's auras (they are not built from the level tables)
+    bool baseKnown = false;
+    uint32_t bMaxHp = 0, bArmor = 0, bMin = 0, bMax = 0, bAttackMs = 0;
+    float bSpeed = 0;
 };
 
 // ---------------------------------------------------------------- simulation events
@@ -580,6 +722,29 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    // ---- WoWVita step 2: the spell engine (offline_spells.cpp) - whole spells for the player
+    bool useSpellEngine() const { return data_ && !data_->spellInfos.empty(); }
+    UnitSpellState& spellState(const Entity& e) { return spellState_[e.guid]; }
+    std::unordered_map<uint64_t, UnitSpellState>& spellStates() { return spellState_; }
+    bool freshPlayer_ = false;   // reset() of a new character (full health / mana once the tables are applied)
+    const UnitSpellState* spellStateIf(const Entity& e) const {
+        auto it = spellState_.find(e.guid);
+        return it == spellState_.end() ? nullptr : &it->second;
+    }
+    // 0 = cast (or started), else SpellCastResult (1.12); dest: a ground target (Blizzard ...)
+    uint8_t castSpell(Entity& caster, uint32_t spellId, uint64_t target, const float* dest, uint32_t nowMs,
+                      bool triggered = false, uint32_t castItem = 0);
+    void cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs);
+    void recalcStats(Entity& e);                  // stats, health / power maxima, attack power, crit ... (player)
+    void applyPassives(Entity& e);                // the passive spells the player knows, the worn items' equip spells
+    bool removeSpellAura(Entity& e, uint32_t spell, uint64_t caster = 0);   // CMSG_CANCEL_AURA, dispels ...
+    std::vector<uint32_t>& spellBook() { return spellBook_; }
+    const std::vector<uint32_t>& spellBook() const { return spellBook_; }
+    bool learnSpell(uint32_t spell, bool announce = true);
+    bool knowsWholeSpell(uint32_t spell) const;
+    void setSpellBook(const std::vector<uint32_t>& b) { spellBook_ = b; }
+    uint32_t xpToNext(uint32_t level) const;
+    void initPlayerFromTables(Entity& p);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
                            GoNeedsQuest, GoTooFar, GoGone };
@@ -611,6 +776,27 @@ private:
     const WorldData* cellsFor_ = nullptr;
     size_t cellsSpawnCount_ = 0;
     uint32_t nextActivationMs_ = 0;
+    // WoWVita step 2: the spell engine
+    std::unordered_map<uint64_t, UnitSpellState> spellState_;
+    std::vector<uint32_t> spellBook_;             // the player's
+    void engineTick(Entity& e, uint32_t nowMs);   // casts, channels, auras, areas, regen (offline_spells.cpp)
+    void finishSpellCast(Entity& e, uint32_t nowMs);
+    void executeSpell(Entity& caster, const SpellInfo& s, uint64_t target, const float* dest, uint32_t nowMs,
+                      uint32_t castItem, bool triggered);
+    void applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, const float* dest, uint32_t nowMs,
+                     bool crit, int32_t value);
+    int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
+    void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs);
+    void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
+    void engineAuraTick(Entity& e, uint32_t nowMs);
+    bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)
+    void engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
+                      uint8_t flags, bool periodic);
+    void engineHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs, bool crit, bool periodic);
+    void engineRegen(Entity& e, uint32_t nowMs);
+    float meleeCritChance(const Entity& a) const;
+    float spellCritChance(const Entity& a, uint32_t school) const;
+    void rageFromDamage(Entity& e, int32_t damage, bool dealt);
     // WoWVita: world objects (offline_objects.cpp)
     Entity goPool_[kMaxGameObjects];
     std::unordered_map<int64_t, std::vector<uint32_t>> goCells_;
@@ -665,6 +851,12 @@ private:
     uint64_t tick_ = 0;
     bool (*groundFn_)(float, float, float, float*) = nullptr;
 };
+
+// The native player display id of a race / gender (the server's create blocks use it too).
+inline uint32_t nativeDisplayOf(uint8_t race, uint8_t gender) {
+    static const uint32_t kBase[9] = {49, 49, 51, 53, 55, 57, 59, 1563, 1478};
+    return (race < 9 ? kBase[race] : 49u) + gender;
+}
 
 // A tiny helper shared by the data loader, the server and the tests.
 inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 100u; }

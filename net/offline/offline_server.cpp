@@ -14,6 +14,7 @@
 
 #include "../game.hpp"
 #include "../movement.hpp"
+#include "../charsheet.hpp"   // WoWVita step 2: the stat fields (SF::)
 #include "offline_bots.hpp"
 #include "offline_data.hpp"
 
@@ -69,11 +70,18 @@ enum : uint16_t {
     CMSG_QUESTGIVER_CHOOSE_REWARD = 0x18E, SMSG_QUESTGIVER_QUEST_INVALID = 0x18F, CMSG_QUESTGIVER_CANCEL = 0x190,
     SMSG_QUESTGIVER_QUEST_COMPLETE = 0x191, CMSG_QUESTLOG_REMOVE_QUEST = 0x194, SMSG_QUESTLOG_FULL = 0x195,
     SMSG_QUESTUPDATE_COMPLETE = 0x198, SMSG_QUESTUPDATE_ADD_KILL = 0x199, SMSG_QUESTUPDATE_ADD_ITEM = 0x19A,
+    // WoWVita step 2: whole spells (layouts: net/game_spells.cpp, net/game_vendor.cpp)
+    CMSG_SET_ACTION_BUTTON = 0x128, SMSG_LEARNED_SPELL = 0x12B, CMSG_CANCEL_AURA = 0x136, MSG_CHANNEL_START = 0x139,
+    MSG_CHANNEL_UPDATE = 0x13A, SMSG_SPELLLOGMISS = 0x24B, SMSG_PERIODICAURALOG = 0x24E,
+    CMSG_TRAINER_LIST = 0x1B0, SMSG_TRAINER_LIST = 0x1B1, CMSG_TRAINER_BUY_SPELL = 0x1B2, SMSG_TRAINER_BUY_SUCCEEDED = 0x1B3,
+    SMSG_TRAINER_BUY_FAILED = 0x1B4, MSG_MOVE_TELEPORT_ACK = 0x0C7,
 };
 
 constexpr uint8_t kUpdateValues = 0, kUpdateMovement = 1, kUpdateCreate2 = 3;
 constexpr uint8_t kUfSelf = 0x01, kUfTransport = 0x02, kUfMelee = 0x04, kUfHighGuid = 0x08, kUfAll = 0x10,
                   kUfLiving = 0x20, kUfPosition = 0x40;
+
+constexpr uint32_t kGreetingText = 0x57E000 + 20;
 
 // ---------------------------------------------------------------- update-field builder
 struct FieldSet {
@@ -168,6 +176,8 @@ bool caseInsensitiveEqual(const std::string& a, const std::string& b) {
     return true;
 }
 
+uint32_t wireMaxPower(const Entity& e) { return e.powerType == 1 ? e.maxPower * 10 : e.maxPower; }
+
 uint32_t wirePower(const Entity& e) {
     // Rage is sent as tenths on the 1.12 wire (UNIT_FIELD_POWER1 / POWER2).
     return (uint32_t)std::max<int32_t>(0, e.powerType == 1 ? e.power * 10 : e.power);
@@ -229,7 +239,7 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
     f.set(UF::UNIT_FACTIONTEMPLATE, e->faction);
     f.set(UF::UNIT_BYTES_0, 0u | (1u << 8) | (0u << 16) | ((uint32_t)e->powerType << 24));
     f.set(UF::UNIT_POWER1 + e->powerType, wirePower(*e));
-    f.set(UF::UNIT_MAXPOWER1 + e->powerType, e->maxPower);
+    f.set(UF::UNIT_MAXPOWER1 + e->powerType, wireMaxPower(*e));
     f.set(UF::UNIT_DISPLAYID, (uint32_t)e->displayId);
     f.set(UF::UNIT_NATIVEDISPLAYID, (uint32_t)e->displayId);
     f.set(UF::UNIT_NPC_FLAGS, e->npcFlags);
@@ -249,11 +259,11 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, b.hp));
     f.set(UF::UNIT_MAXHEALTH, b.maxHp);
     f.set(UF::UNIT_LEVEL, b.level);
-    f.set(UF::UNIT_FACTIONTEMPLATE, 1);
+    f.set(UF::UNIT_FACTIONTEMPLATE, b.faction ? b.faction : 1);
     f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) |
                                   ((uint32_t)pr.powerType << 24));
     f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(b));
-    f.set(UF::UNIT_MAXPOWER1 + pr.powerType, b.maxPower);
+    f.set(UF::UNIT_MAXPOWER1 + pr.powerType, wireMaxPower(b));
     f.set(UF::UNIT_DISPLAYID, nativeDisplay(pr.race, pr.gender));
     f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
     f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
@@ -475,6 +485,17 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
     p.mapId = data_ ? data_->mapId : 0;
     p.zoneId = data_ ? data_->zoneId : 0;
     if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
+    save_.rosterBook[(size_t)save_.rosterCount].clear();
+    save_.rosterBar[(size_t)save_.rosterCount].clear();
+    if (data_ && !data_->spellInfos.empty()) {   // WoWVita step 2: playercreateinfo (spells, gear, bar, start)
+        startingKit(p, save_.rosterBook[(size_t)save_.rosterCount], save_.rosterBar[(size_t)save_.rosterCount]);
+        p.maxHp = 0;   // the level tables decide (World::initPlayerFromTables)
+        p.hp = 0;
+        p.nextXp = 0;
+        p.spellCount = 0;
+        for (uint32_t sid : save_.rosterBook[(size_t)save_.rosterCount])
+            if (p.spellCount < p.spells.size() && data_->spell(sid)) p.spells[p.spellCount++] = sid;
+    }
     save_.roster[(size_t)save_.rosterCount] = p;   // append: the roster never has gaps
     save_.rosterQuests[(size_t)save_.rosterCount].clear();   // WoWVita: a new character's quests
     save_.rosterDone[(size_t)save_.rosterCount].clear();
@@ -491,10 +512,14 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
             save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
             save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
+            save_.rosterBook[(size_t)k] = save_.rosterBook[(size_t)k + 1];
+            save_.rosterBar[(size_t)k] = save_.rosterBar[(size_t)k + 1];
         }
         save_.roster[(size_t)(save_.rosterCount - 1)] = CharacterProfile();
         save_.rosterQuests[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterDone[(size_t)(save_.rosterCount - 1)].clear();
+        save_.rosterBook[(size_t)(save_.rosterCount - 1)].clear();
+        save_.rosterBar[(size_t)(save_.rosterCount - 1)].clear();
         --save_.rosterCount;
         if (i < save_.active) --save_.active;
         if (save_.active >= save_.rosterCount) save_.active = 0;
@@ -516,8 +541,9 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         save_.player.x = data_->spawnX; save_.player.y = data_->spawnY; save_.player.z = data_->spawnZ;
         save_.player.o = data_->spawnO;
     }
-    if (save_.player.maxHp == 0) { save_.player.maxHp = 120; save_.player.hp = 120; }
-    if (save_.player.hp <= 0) save_.player.hp = (int32_t)save_.player.maxHp;
+    const bool engineChar = data_ && !data_->spellInfos.empty();
+    if (save_.player.maxHp == 0 && !engineChar) { save_.player.maxHp = 120; save_.player.hp = 120; }
+    if (save_.player.hp <= 0 && !engineChar) save_.player.hp = (int32_t)save_.player.maxHp;
     playerGuid_ = guid;
     playerName_ = save_.player.name;
     mapId_ = save_.player.mapId ? save_.player.mapId : data_->mapId;
@@ -529,6 +555,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     outgoing_.clear();
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
+    setupEngineCharacter(active);   // WoWVita step 2
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
     lastSave_ = nowMs;
@@ -551,6 +578,10 @@ void OfflineSession::syncProfiles() {
     if (save_.active < 4) {   // WoWVita: the character's own quests
         save_.rosterQuests[save_.active] = world_.questLog();
         save_.rosterDone[save_.active] = world_.questsDone();
+        if (world_.useSpellEngine()) {   // WoWVita step 2
+            save_.rosterBook[save_.active] = world_.spellBook();
+            if (actionBar_.size() == 120) save_.rosterBar[save_.active] = actionBar_;
+        }
     }
     save_.commands.tank = world_.bot(0) ? world_.bot(0)->tacticalMode : 1;
     save_.commands.healer = world_.bot(1) ? world_.bot(1)->tacticalMode : 1;
@@ -628,7 +659,7 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, p->hp));
     f.set(UF::UNIT_MAXHEALTH, p->maxHp);
     f.set(UF::UNIT_POWER1 + p->powerType, wirePower(*p));
-    f.set(UF::UNIT_MAXPOWER1 + p->powerType, p->maxPower);
+    f.set(UF::UNIT_MAXPOWER1 + p->powerType, wireMaxPower(*p));
     f.set(UF::UNIT_LEVEL, p->level);
     f.set(UF::PLAYER_XP, p->levelXp);
     f.set(UF::PLAYER_NEXT_LEVEL_XP, p->nextLevelXp);
@@ -766,6 +797,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (r.bad) return;
             if (!innkeeper) {
                 if (opt == 1 && vendorFlag && near) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendListInventory(npc); }
+                if (opt == 5 && v && near && trainerFor(*v)) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendTrainerList(npc, *v); }
                 return;
             }
             if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -795,7 +827,23 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (questHello(npc, *v, vendorFlag, nowMs)) return;
             }
-            if (!vendorFlag) {   // nothing else offline yet (trainers, flight masters ...): say so instead of silence
+            if (op != CMSG_LIST_INVENTORY && v->alive() && trainerFor(*v)) {   // WoWVita step 2: a trainer
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                if (vendorFlag) {   // a trainer that also sells (profession trainers' supplies): both in one menu
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(2);
+                    w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods.");
+                    w.u32(5); w.u8(3); w.u8(0); w.cstr("Train me.");
+                    w.u32(0);
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                    return;
+                }
+                sendTrainerList(npc, *v);
+                return;
+            }
+            if (!vendorFlag) {   // nothing else offline yet (flight masters, bankers ...): say so instead of silence
                 if (op != CMSG_LIST_INVENTORY && v->npcFlags) errorLine("This NPC has nothing to say offline yet.", nowMs);
                 return;
             }
@@ -997,7 +1045,6 @@ bool OfflineSession::questObjectHello(uint64_t guid, const Entity& go) {
 // ---------------------------------------------------------------- WoWVita: quests (packets: net/game_quests.cpp)
 namespace {
 constexpr uint16_t kQuestLogField = 198;   // PLAYER_QUEST_LOG_1_1 (+3 per slot: id, counters / state, timer)
-constexpr uint32_t kGreetingText = 0x57E000 + 20;
 }  // namespace
 
 const Entity* OfflineSession::questNpc(uint64_t npc, bool* innkeeper) const {
@@ -1071,12 +1118,14 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     const std::vector<uint32_t> ended = world_.questsEndedBy(v.entry, false);
     const std::vector<uint32_t> offered = world_.questsOfferedBy(v.entry, false);
     if (ended.empty() && offered.empty()) return false;
-    if (vendor) {   // its wares and its quests in one menu (the original's gossip)
+    const bool trainer = trainerFor(v) != nullptr;   // WoWVita step 2
+    if (vendor || trainer) {   // its wares / training and its quests in one menu (the original's gossip)
         Writer w;
         w.u64(npc);
         w.u32(kGreetingText);
-        w.u32(1);
-        w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods.");
+        w.u32((vendor ? 1u : 0u) + (trainer ? 1u : 0u));
+        if (vendor) { w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods."); }
+        if (trainer) { w.u32(5); w.u8(3); w.u8(0); w.cstr("Train me."); }
         writeGossipQuests(w, v, false);
         send(SMSG_GOSSIP_MESSAGE, w.b);
         return true;
@@ -1679,6 +1728,372 @@ void OfflineSession::sendCastFailed(const Entity& caster, uint32_t spell, uint8_
     send(SMSG_CAST_FAILED, w.b);
 }
 
+// ---------------------------------------------------------------- WoWVita step 2: the spell engine on the wire
+namespace {
+// equipment slot of an inventory type (vMaNGOS Player::FindEquipSlot, first free slot)
+int kitSlotFor(uint32_t inv) {
+    switch (inv) {
+        case 1: return 0; case 2: return 1; case 3: return 2; case 4: return 3; case 5: case 20: return 4;
+        case 6: return 5; case 7: return 6; case 8: return 7; case 9: return 8; case 10: return 9; case 11: return 10;
+        case 12: return 12; case 13: case 17: case 21: return 15; case 14: case 22: case 23: return 16;
+        case 15: case 25: case 26: return 17; case 16: return 14; case 19: return 18;
+        default: return -1;
+    }
+}
+uint32_t fbits(float v) { uint32_t b; std::memcpy(&b, &v, 4); return b; }
+}  // namespace
+
+// The new character's spells, gear and action bar from playercreateinfo (the pack's PCRE section).
+void OfflineSession::startingKit(CharacterProfile& p, std::vector<uint32_t>& book, std::vector<uint32_t>& bar) const {
+    book.clear();
+    bar.assign(120, 0);
+    if (!data_) return;
+    const uint32_t key = ((uint32_t)p.race << 8) | p.cls;
+    if (auto it = data_->createSpells.find(key); it != data_->createSpells.end())
+        for (uint32_t s : it->second)
+            if (data_->spellInfo(s) && std::find(book.begin(), book.end(), s) == book.end()) book.push_back(s);
+    if (auto it = data_->createActions.find(key); it != data_->createActions.end())
+        for (const CreateAction& a : it->second)
+            if (a.button < 120) bar[a.button] = a.action | ((uint32_t)a.type << 24);
+    if (auto it = data_->createItems.find(key); it != data_->createItems.end()) {
+        for (uint32_t& e : p.equipment) e = 0;
+        p.bagCount = 0;
+        for (const CreateItem& ci : it->second) {
+            const ItemTemplate* t = data_->item(ci.item);
+            if (!t) continue;
+            int slot = kitSlotFor(t->inventoryType);
+            if (slot == 10 && p.equipment[10]) slot = 11;   // the second ring / trinket slot
+            if (slot == 12 && p.equipment[12]) slot = 13;
+            if (slot >= 0 && !p.equipment[(size_t)slot]) { p.equipment[(size_t)slot] = ci.item; continue; }
+            if (p.bagCount < 16) {
+                p.bag[p.bagCount].entry = ci.item;
+                p.bag[p.bagCount].count = std::max<uint8_t>(1, ci.amount);
+                p.bag[p.bagCount].slot = p.bagCount;
+                ++p.bagCount;
+            }
+        }
+    }
+    if (auto it = data_->createInfo.find(key); it != data_->createInfo.end() && it->second.known && it->second.map == data_->mapId) {
+        p.x = it->second.x; p.y = it->second.y; p.z = it->second.z; p.o = it->second.o;
+        p.zoneId = it->second.zone;
+    }
+}
+
+void OfflineSession::setupEngineCharacter(int active) {
+    if (!world_.useSpellEngine() || active < 0 || active >= 4) return;
+    std::vector<uint32_t>& book = save_.rosterBook[(size_t)active];
+    std::vector<uint32_t>& bar = save_.rosterBar[(size_t)active];
+    if (book.empty()) {   // a character from before the engine: its class's starting spells (gear and place stay)
+        CharacterProfile tmp = save_.player;
+        std::vector<uint32_t> b2;
+        startingKit(tmp, book, b2);
+        if (bar.empty()) bar = b2;
+        for (uint8_t i = 0; i < save_.player.spellCount; ++i)   // keep what the old book had, when the pack knows it
+            if (data_->spellInfo(save_.player.spells[i]) && std::find(book.begin(), book.end(), save_.player.spells[i]) == book.end())
+                book.push_back(save_.player.spells[i]);
+    }
+    if (bar.size() != 120) bar.resize(120, 0);
+    actionBar_ = bar;
+    world_.setSpellBook(book);
+    if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
+    rootSent_ = false;
+    speedSent_ = 7.0f;
+    displaySent_ = 0;
+    formSent_ = 0;
+    powerTypeSent_ = 0xFF;
+}
+
+void OfflineSession::sendSpellBook() {
+    Writer w;
+    w.u8(0);
+    if (world_.useSpellEngine()) {
+        const std::vector<uint32_t>& book = world_.spellBook();
+        const uint16_t n = (uint16_t)std::min<size_t>(book.size(), 1000);
+        w.u16(n);
+        for (uint16_t i = 0; i < n; ++i) { w.u16((uint16_t)book[i]); w.u16(0); }
+        // the cooldowns still running (a relog keeps them)
+        const Entity* p = world_.player();
+        const UnitSpellState* st = p ? world_.spellStateIf(*p) : nullptr;
+        std::vector<std::pair<uint32_t, uint32_t>> cds;
+        if (st)
+            for (const auto& c : st->cooldownEnd)
+                if (c.second > world_.nowMs()) cds.push_back({c.first, c.second - world_.nowMs()});
+        w.u16((uint16_t)std::min<size_t>(cds.size(), 200));
+        for (size_t i = 0; i < cds.size() && i < 200; ++i) {
+            w.u16((uint16_t)cds[i].first);
+            w.u16(0);          // item
+            w.u16(0);          // category
+            w.u32(cds[i].second);
+            w.u32(0);
+        }
+    } else {
+        const CharacterProfile& pr = world_.playerProfile();
+        w.u16(pr.spellCount);
+        for (uint8_t i = 0; i < pr.spellCount; ++i) { w.u16((uint16_t)pr.spells[i]); w.u16(i); }
+        w.u16(0);
+    }
+    send(SMSG_INITIAL_SPELLS, w.b);
+}
+
+void OfflineSession::sendActionBar() {
+    Writer w;
+    if (world_.useSpellEngine() && actionBar_.size() == 120) {
+        for (uint32_t b : actionBar_) w.u32(b);
+    } else {
+        uint32_t bar[120] = {0};
+        bar[0] = 6603;
+        const CharacterProfile& pr = world_.playerProfile();
+        for (uint8_t i = 0; i < pr.spellCount && i + 1 < 120; ++i)
+            if (pr.spells[i] != 6603) bar[i + 1] = pr.spells[i];
+        for (int i = 0; i < 120; ++i) w.u32(bar[i]);
+    }
+    send(SMSG_ACTION_BUTTONS, w.b);
+}
+
+void OfflineSession::sendEngineCastResult(uint32_t spell, uint8_t code) {
+    if (code == 35) {   // interrupted
+        Writer f;
+        f.u64(playerGuid_);
+        f.u32(spell);
+        f.u8(35);
+        send(SMSG_SPELL_FAILURE, f.b);
+    }
+    Writer w;
+    w.u32(spell);
+    w.u8(2);
+    w.u8(code);
+    send(SMSG_CAST_FAILED, w.b);
+}
+
+// Every tick: the fields of units whose auras changed (UNIT_FIELD_AURA*, the time left of the player's own), the
+// player's stats (STAT0.., resistances, attack power, damage, crit / dodge / parry), its form, display and power type,
+// and roots / speed changes.
+void OfflineSession::engineFields(uint32_t nowMs) {
+    (void)nowMs;
+    if (!world_.useSpellEngine()) return;
+    Entity* p = world_.player();
+    for (auto& kv : world_.spellStates()) {
+        UnitSpellState& st = kv.second;
+        if (!st.auraFieldsDirty) continue;
+        st.auraFieldsDirty = false;
+        Entity* e = world_.entity(kv.first);
+        if (!e || !e->used) continue;
+        // slots: buffs 0..31, debuffs 32..47 (the passives and hidden ones take none)
+        uint32_t spellAt[48] = {}, flagsW[6] = {}, levelsW[12] = {}, appsW[12] = {};
+        bool used[48] = {};
+        for (int i = 0; i < st.auraCount; ++i) {
+            EAura& a = st.auras[i];
+            const SpellInfo* s = data_->spellInfo(a.spell);
+            const bool hidden = a.passive || !s || (s->attributes & 0x80);
+            if (hidden) { a.slot = 0xFF; continue; }
+            const int lo = a.positive ? 0 : 32, hi = a.positive ? 32 : 48;
+            if (a.slot >= lo && a.slot < hi && !used[a.slot]) { used[a.slot] = true; continue; }   // keeps its slot
+            a.slot = 0xFF;
+        }
+        for (int i = 0; i < st.auraCount; ++i) {
+            EAura& a = st.auras[i];
+            const SpellInfo* s = data_->spellInfo(a.spell);
+            if (a.passive || !s || (s->attributes & 0x80)) continue;
+            if (a.slot == 0xFF) {
+                const int lo = a.positive ? 0 : 32, hi = a.positive ? 32 : 48;
+                for (int k = lo; k < hi; ++k)
+                    if (!used[k]) { used[k] = true; a.slot = (uint8_t)k; break; }
+            }
+            if (a.slot == 0xFF) continue;
+            const int k = a.slot;
+            spellAt[k] = a.spell;
+            flagsW[k >> 3] |= (a.positive ? 0x9u : 0x0u) << ((k & 7) * 4);   // 1 cancelable, 8 = effects shown
+            levelsW[k / 4] |= (uint32_t)std::min<uint8_t>(a.casterLevel, 60) << ((k % 4) * 8);
+            appsW[k / 4] |= (uint32_t)(std::max<uint8_t>(1, a.stacks) - 1) << ((k % 4) * 8);
+        }
+        FieldSet f;
+        for (int k = 0; k < 48; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURA + k), spellAt[k]);
+        for (int k = 0; k < 6; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURAFLAGS + k), flagsW[k]);
+        for (int k = 0; k < 12; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURALEVELS + k), levelsW[k]);
+        for (int k = 0; k < 12; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURAAPPLICATIONS + k), appsW[k]);
+        UpdateBuilder u;
+        addValues(u, e->guid, f);
+        sendUpdateObject(u.finish());
+        if (e->self)
+            for (int i = 0; i < st.auraCount; ++i) {
+                const EAura& a = st.auras[i];
+                if (a.slot == 0xFF) continue;
+                Writer w;
+                w.u8(a.slot);
+                w.u32(a.endMs > world_.nowMs() ? a.endMs - world_.nowMs() : 0);
+                send(SMSG_UPDATE_AURA_DURATION, w.b);
+            }
+    }
+    if (!p) return;
+    UnitSpellState& st = world_.spellState(*p);
+    const CharacterProfile& pr = world_.playerProfile();
+    if (st.statsDirty) {
+        st.statsDirty = false;
+        FieldSet f;
+        for (int i = 0; i < 5; ++i) {
+            f.set((uint16_t)(SF::STAT0 + i), (uint32_t)st.stat[i]);
+            f.set((uint16_t)(SF::POSSTAT0 + i), (uint32_t)st.posStat[i]);
+            f.set((uint16_t)(SF::NEGSTAT0 + i), (uint32_t)st.negStat[i]);
+        }
+        for (int i = 0; i < 7; ++i) f.set((uint16_t)(SF::RESISTANCE0 + i), (uint32_t)std::max(0, st.resist[i]));
+        f.set(SF::ATTACK_POWER, (uint32_t)st.attackPower);
+        f.set(SF::ATTACK_POWER_MODS, (uint32_t)(uint16_t)std::max(0, st.apMods) | ((uint32_t)(uint16_t)std::max(0, -st.apMods) << 16));
+        f.set(SF::RANGED_ATTACK_POWER, (uint32_t)st.rangedAttackPower);
+        f.set(SF::RANGED_ATTACK_POWER_MODS, (uint32_t)(uint16_t)std::max(0, st.rapMods) | ((uint32_t)(uint16_t)std::max(0, -st.rapMods) << 16));
+        f.set(SF::MINDAMAGE, fbits((float)p->dmgMin));
+        f.set(SF::MAXDAMAGE, fbits((float)p->dmgMax));
+        f.set(126, p->attackMs);   // UNIT_FIELD_BASEATTACKTIME
+        f.set(SF::CRIT, fbits(std::max(0.0f, st.crit + 5.0f)));
+        f.set(SF::RANGED_CRIT, fbits(std::max(0.0f, st.rangedCrit + 5.0f)));
+        f.set(SF::DODGE, fbits(std::max(0.0f, st.dodge)));
+        f.set(SF::PARRY, fbits(std::max(0.0f, st.parry)));
+        f.set(SF::BLOCK, fbits(std::max(0.0f, st.block)));
+        for (int i = 0; i < 7; ++i) f.set((uint16_t)(SF::MOD_DAMAGE_DONE_POS + i), (uint32_t)std::max(0, st.dmgDone[i]));
+        f.set(162, st.baseMana);   // UNIT_FIELD_BASE_MANA
+        f.set(163, st.baseHp);     // UNIT_FIELD_BASE_HEALTH
+        f.set(UF::UNIT_MAXHEALTH, p->maxHp);
+        f.set(UF::UNIT_HEALTH, (uint32_t)std::max(0, p->hp));
+        f.set(UF::UNIT_LEVEL, p->level);
+        f.set(UF::PLAYER_FIELD_COINAGE, p->money);
+        if (p->powerType != powerTypeSent_) {
+            f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) | ((uint32_t)p->powerType << 24));
+            powerTypeSent_ = p->powerType;
+        }
+        f.set((uint16_t)(UF::UNIT_POWER1 + p->powerType), wirePower(*p));
+        f.set((uint16_t)(UF::UNIT_MAXPOWER1 + p->powerType), wireMaxPower(*p));
+        const uint32_t disp = p->displayId == nativeDisplayOf(pr.race, pr.gender) || !st.form ? nativeDisplay(pr.race, pr.gender) : p->displayId;
+        if (disp != displaySent_) { f.set(UF::UNIT_DISPLAYID, disp); displaySent_ = disp; }
+        if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, (uint32_t)st.form << 16); formSent_ = st.form; }
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        sendUpdateObject(u.finish());
+    }
+    // roots / stuns hold the player in place; speed auras change the run speed
+    const bool root = st.rooted || st.stunned;
+    if (root != rootSent_) {
+        Writer w;
+        w.packedGuid(p->guid);
+        w.u32(moveCounter_++);
+        send(root ? 0x0E8 : 0x0EA, w.b);   // SMSG_FORCE_MOVE_ROOT / _UNROOT
+        rootSent_ = root;
+    }
+    const float run = 7.0f * st.speedMult;
+    if (std::fabs(run - speedSent_) > 0.01f) {
+        Writer w;
+        w.packedGuid(p->guid);
+        w.u32(moveCounter_++);
+        w.f32(run);
+        send(0x0E2, w.b);   // SMSG_FORCE_RUN_SPEED_CHANGE
+        speedSent_ = run;
+    }
+}
+
+// ---- trainers (vMaNGOS WorldSession::SendTrainerList / HandleTrainerBuySpellOpcode)
+const TrainerInfo* OfflineSession::trainerFor(const Entity& v) const {
+    if (!data_ || !world_.useSpellEngine() || !(v.npcFlags & 0x10u)) return nullptr;
+    auto it = data_->trainers.find(v.entry);
+    return it == data_->trainers.end() || it->second.lines.empty() ? nullptr : &it->second;
+}
+
+bool OfflineSession::trainerCanTeach(const TrainerInfo& t) const {
+    const CharacterProfile& pr = world_.playerProfile();
+    if (t.type == 0 && t.cls && t.cls != pr.cls) return false;       // a class trainer of another class
+    if (t.type == 1 && t.race && t.race != pr.race) return false;    // a mount trainer of another race
+    if (t.type == 3 && pr.cls != 3) return false;                    // pet trainers: hunters
+    return true;
+}
+
+// 0 can learn, 1 not yet (level / previous rank / skill), 2 known
+uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut) const {
+    const SpellInfo* s = data_->spellInfo(l.spell);
+    uint32_t learned = l.spell;
+    if (s)
+        for (int k = 0; k < 3; ++k)
+            if (s->effect[k] == 36 && s->triggerSpell[k]) learned = s->triggerSpell[k];
+    if (learnedOut) *learnedOut = learned;
+    if (world_.knowsWholeSpell(learned)) return 2;
+    const Entity* p = world_.player();
+    const SpellInfo* ls = data_->spellInfo(learned);
+    uint32_t reqLevel = l.reqLevel ? l.reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0);
+    if (p && p->level < reqLevel) return 1;
+    auto ch = data_->spellChain.find(learned);
+    if (ch != data_->spellChain.end()) {
+        if (ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) return 1;
+        if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
+    }
+    return 0;
+}
+
+void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
+    const TrainerInfo* t = trainerFor(v);
+    if (!t) return;
+    if (!trainerCanTeach(*t)) {
+        errorLine("This trainer can't teach you anything.", 0);
+        return;
+    }
+    Writer w;
+    w.u64(npc);
+    w.u32(t->type);
+    std::vector<const TrainerLine*> lines;
+    for (const TrainerLine& l : t->lines)
+        if (data_->spellInfo(l.spell) && lines.size() < 400) lines.push_back(&l);
+    w.u32((uint32_t)lines.size());
+    for (const TrainerLine* l : lines) {
+        uint32_t learned = 0;
+        const uint8_t state = trainerState(*l, &learned);
+        auto ch = data_->spellChain.find(learned);
+        const SpellInfo* ls = data_->spellInfo(learned);
+        w.u32(l->spell);
+        w.u8(state);
+        w.u32(l->cost);
+        w.u32(0); w.u32(0);
+        w.u8((uint8_t)(l->reqLevel ? l->reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0)));
+        w.u32(l->reqSkill);
+        w.u32(l->reqSkillValue);
+        w.u32(ch != data_->spellChain.end() ? ch->second.prev : 0);
+        w.u32(ch != data_->spellChain.end() ? ch->second.req : 0);
+        w.u32(0);
+    }
+    w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
+    send(SMSG_TRAINER_LIST, w.b);
+}
+
+void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
+    Entity* p = world_.player();
+    const Entity* v = world_.entity(npc);
+    auto fail = [&](uint32_t why) {
+        Writer w;
+        w.u64(npc); w.u32(spell); w.u32(why);
+        send(SMSG_TRAINER_BUY_FAILED, w.b);
+    };
+    if (!p || !v || !v->alive() || std::hypot(v->x - p->x, v->y - p->y) > 15.0f) { fail(0); return; }
+    const TrainerInfo* t = trainerFor(*v);
+    if (!t || !trainerCanTeach(*t)) { fail(0); return; }
+    const TrainerLine* line = nullptr;
+    for (const TrainerLine& l : t->lines)
+        if (l.spell == spell) line = &l;
+    if (!line) { fail(0); return; }
+    uint32_t learned = 0;
+    if (trainerState(*line, &learned) != 0) { fail(0); return; }
+    if (p->money < line->cost) { fail(1); return; }
+    p->money -= line->cost;
+    world_.learnSpell(learned, false);
+    {
+        Writer w;
+        w.u64(npc); w.u32(spell);
+        send(SMSG_TRAINER_BUY_SUCCEEDED, w.b);
+    }
+    {
+        Writer w;
+        w.u32(learned);   // (the client reads a u16 id; the high half is 0)
+        send(SMSG_LEARNED_SPELL, w.b);
+    }
+    sendSelfFields();
+    saveSoon_ = true;
+    if (trace) trace("trainer: learned " + std::to_string(learned) + " for " + std::to_string(line->cost) + " copper");
+    (void)nowMs;
+}
+
 // ---------------------------------------------------------------- login
 void OfflineSession::loginPackets(uint32_t nowMs) {
     (void)nowMs;
@@ -1706,11 +2121,11 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
         f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, p->hp));
         f.set(UF::UNIT_MAXHEALTH, p->maxHp);
         f.set(UF::UNIT_LEVEL, p->level);
-        f.set(UF::UNIT_FACTIONTEMPLATE, 1);
+        f.set(UF::UNIT_FACTIONTEMPLATE, p->faction ? p->faction : 1);
         f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) |
                                       ((uint32_t)pr.powerType << 24));
-        f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(*p));
-        f.set(UF::UNIT_MAXPOWER1 + pr.powerType, p->maxPower);
+        f.set(UF::UNIT_POWER1 + p->powerType, wirePower(*p));
+        f.set(UF::UNIT_MAXPOWER1 + p->powerType, wireMaxPower(*p));
         f.set(UF::UNIT_DISPLAYID, nativeDisplay(pr.race, pr.gender));
         f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
         f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
@@ -1740,25 +2155,9 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
     sendObjectsAround();   // WoWVita: world objects
 
     // ---- spell book and action bar
-    {
-        const CharacterProfile& pr = world_.playerProfile();
-        Writer w;
-        w.u8(0);
-        w.u16(pr.spellCount);
-        for (uint8_t i = 0; i < pr.spellCount; ++i) { w.u16((uint16_t)pr.spells[i]); w.u16(i); }
-        w.u16(0);   // no cooldowns
-        send(SMSG_INITIAL_SPELLS, w.b);
-    }
-    {
-        Writer w;
-        uint32_t bar[120] = {0};
-        bar[0] = 6603;
-        const CharacterProfile& pr = world_.playerProfile();
-        for (uint8_t i = 0; i < pr.spellCount && i + 1 < 120; ++i)
-            if (pr.spells[i] != 6603) bar[i + 1] = pr.spells[i];
-        for (int i = 0; i < 120; ++i) w.u32(bar[i]);
-        send(SMSG_ACTION_BUTTONS, w.b);
-    }
+    sendSpellBook();
+    sendActionBar();
+    engineFields(nowMs);   // WoWVita step 2: stats, auras
 
     sendInventory();
     sendQuestLog();   // WoWVita
@@ -1823,6 +2222,21 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     if (!r.bad && (mask & 0x0002)) target = r.packedGuid();
     if (r.bad) return;
     if (spell == 6603) return;   // Attack is a toggle, never a cast (the client enforces this too)
+    if (world_.useSpellEngine() && data_->spellInfo(spell)) {   // WoWVita step 2: the whole spell
+        // the rest of SpellCastTargets (vMaNGOS SpellCastTargets::read): object, item, source, destination
+        if (mask & 0x0800) r.packedGuid();
+        if (mask & 0x1010) r.packedGuid();
+        float src[3] = {}, dst[3] = {};
+        if (mask & 0x0020) { src[0] = r.f32(); src[1] = r.f32(); src[2] = r.f32(); }
+        (void)src;
+        if (mask & 0x0040) { dst[0] = r.f32(); dst[1] = r.f32(); dst[2] = r.f32(); }
+        if (r.bad) return;
+        if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
+        const uint8_t code = world_.castSpell(*p, spell, target, (mask & 0x0040) ? dst : nullptr, nowMs, false, 0);
+        if (code) sendEngineCastResult(spell, code);
+        if (trace && code) trace("cast " + std::to_string(spell) + " failed: " + std::to_string(code));
+        return;
+    }
     // No unit target in the packet means: self / no explicit target. Ground-target spells are not
     // supported yet, so resolving to self is the correct, safe default.
     if (!target) target = p->guid;
@@ -2369,6 +2783,18 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.spell == 0) {
                     Writer w;
                     if (e.value <= 0) {
+                        if (e.flags & 0x28) {   // WoWVita step 2: dodged / parried / absorbed (victim state 2 / 3)
+                            w.u32(0);
+                            w.packedGuid(a->guid);
+                            w.packedGuid(b->guid);
+                            w.u32(0);
+                            w.u8(1);
+                            w.u32(0); w.f32(0); w.u32(0); w.u32(0); w.u32(0);
+                            w.u32((e.flags & 0x20) ? 1u : 2u);
+                            w.u32(0); w.u32(0); w.u32(0);
+                            send(SMSG_ATTACKERSTATEUPDATE, w.b);
+                            break;
+                        }
                         w.u32(0x10);   // miss
                         w.packedGuid(a->guid);
                         w.packedGuid(b->guid);
@@ -2392,6 +2818,27 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     w.u32(0);                       // attacker state
                     w.u32(0);                       // melee spell id
                     send(SMSG_ATTACKERSTATEUPDATE, w.b);
+                } else if (e.value <= 0 && (e.flags & 0x78)) {   // WoWVita step 2: a spell that missed / was dodged / resisted
+                    Writer w;
+                    w.u32(e.spell);
+                    w.u64(a->guid);
+                    w.u8(0);
+                    w.u32(1);
+                    w.u64(b->guid);
+                    w.u8((e.flags & 0x10) ? 1 : (e.flags & 0x08) ? 3 : (e.flags & 0x20) ? 8 : 2);   // miss / dodge / absorb / resist
+                    send(SMSG_SPELLLOGMISS, w.b);
+                    break;
+                } else if (e.flags & 4) {   // WoWVita step 2: a damage-over-time tick
+                    Writer w;
+                    w.packedGuid(b->guid);
+                    w.packedGuid(a->guid);
+                    w.u32(e.spell);
+                    w.u32(1);
+                    w.u32(3);
+                    w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                    w.u32(e.school);
+                    w.u32(0); w.u32(0);
+                    send(SMSG_PERIODICAURALOG, w.b);
                 } else {
                     Writer w;
                     w.packedGuid(b->guid);
@@ -2418,8 +2865,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.packedGuid(b->guid);
                 w.packedGuid(a->guid);
                 w.u32(e.spell);
-                w.u32((uint32_t)std::max<int32_t>(0, e.value));
-                send(SMSG_SPELLHEALLOG, w.b);
+                if (e.flags & 4) {   // WoWVita step 2: a heal-over-time tick
+                    w.u32(1); w.u32(8);
+                    w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                    send(SMSG_PERIODICAURALOG, w.b);
+                } else {
+                    w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                    w.u8((e.flags & 2) ? 1 : 0);
+                    send(SMSG_SPELLHEALLOG, w.b);
+                }
                 FieldSet f;
                 f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, b->hp));
                 UpdateBuilder u;
@@ -2500,7 +2954,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     f.set(UF::UNIT_LEVEL, a->level);
                     f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, a->hp));
                     f.set(UF::UNIT_MAXHEALTH, a->maxHp);
-                    f.set(UF::UNIT_MAXPOWER1 + a->powerType, a->maxPower);
+                    f.set(UF::UNIT_MAXPOWER1 + a->powerType, wireMaxPower(*a));
                     UpdateBuilder u;
                     addValues(u, a->guid, f);
                     sendUpdateObject(u.finish());
@@ -2529,6 +2983,22 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::CastStarted: {
                 if (!a) break;
+                if (e.flags & 1) {   // WoWVita step 2: a channel (after its SPELL_GO)
+                    FieldSet f;
+                    f.set(UF::UNIT_CHANNEL_SPELL, e.spell);
+                    f.set(UF::UNIT_FIELD_CHANNEL_OBJECT, (uint32_t)e.b);
+                    f.set((uint16_t)(UF::UNIT_FIELD_CHANNEL_OBJECT + 1), (uint32_t)(e.b >> 32));
+                    UpdateBuilder u;
+                    addValues(u, a->guid, f);
+                    sendUpdateObject(u.finish());
+                    if (a->self) {
+                        Writer w;
+                        w.u32(e.spell);
+                        w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                        send(MSG_CHANNEL_START, w.b);
+                    }
+                    break;
+                }
                 sendSpellStart(*a, e.spell, e.b, (uint32_t)std::max<int32_t>(0, e.value), e.school);
                 break;
             }
@@ -2539,6 +3009,21 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::CastFailed: {
                 if (!a) break;
+                if (e.flags) {   // WoWVita step 2: the engine's (a SpellCastResult code; 0xFF: a channel ended)
+                    const bool channelEnd = e.flags == 0xFF;
+                    if (channelEnd || e.flags == 35) {
+                        FieldSet f;
+                        f.set(UF::UNIT_CHANNEL_SPELL, 0);
+                        f.set(UF::UNIT_FIELD_CHANNEL_OBJECT, 0);
+                        f.set((uint16_t)(UF::UNIT_FIELD_CHANNEL_OBJECT + 1), 0);
+                        UpdateBuilder u;
+                        addValues(u, a->guid, f);
+                        sendUpdateObject(u.finish());
+                        if (a->self) { Writer w; w.u32(0); send(MSG_CHANNEL_UPDATE, w.b); }
+                    }
+                    if (!channelEnd && a->self && e.spell) sendEngineCastResult(e.spell, e.flags);
+                    break;
+                }
                 sendCastFailed(*a, e.spell, (uint8_t)e.value);
                 break;
             }
@@ -2630,6 +3115,24 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 break;
             case SimEvent::Message:
+                if (e.flags == 0xFE && e.spell) {   // WoWVita step 2: a spell learned (a spell's effect, a level)
+                    Writer w;
+                    w.u32(e.spell);
+                    send(SMSG_LEARNED_SPELL, w.b);
+                    saveSoon_ = true;
+                    break;
+                }
+                if (e.flags == 0xFD && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
+                    Writer w;
+                    w.packedGuid(a->guid);
+                    w.u32(moveCounter_++);
+                    w.u32(0);              // movement flags
+                    w.u32(nowMs);
+                    w.f32(a->x); w.f32(a->y); w.f32(a->z); w.f32(a->o);
+                    w.u32(0);              // fall time
+                    if (a->self) send(MSG_MOVE_TELEPORT_ACK, w.b);
+                    break;
+                }
                 if (e.text[0]) sendChat(0x0A, 0, std::string((const char*)e.text));
                 break;
             default:
@@ -2722,8 +3225,46 @@ void OfflineSession::update(uint32_t nowMs) {
                 break;
             case CMSG_CAST_SPELL: handleCast(p.second, nowMs); break;
             case CMSG_CANCEL_CAST:
-                if (Entity* pl = world_.player()) world_.stopCast(*pl, 35, nowMs);
+                if (Entity* pl = world_.player()) {
+                    world_.stopCast(*pl, 35, nowMs);
+                    if (world_.useSpellEngine()) world_.cancelSpellCast(*pl, 35, nowMs);
+                }
                 break;
+            case CMSG_CANCEL_AURA: {   // WoWVita step 2: right-click a buff off
+                Reader r(p.second);
+                const uint32_t sid = r.u32();
+                Entity* pl = world_.player();
+                const SpellInfo* si = data_ ? data_->spellInfo(sid) : nullptr;
+                if (!r.bad && pl && world_.useSpellEngine() && si && !(si->attributes & 0x80000000u))
+                    world_.removeSpellAura(*pl, sid, 0);
+                break;
+            }
+            case CMSG_SET_ACTION_BUTTON: {   // u8 button, u32 action | type << 24 (0 clears)
+                Reader r(p.second);
+                const uint8_t b = r.u8();
+                const uint32_t act = r.u32();
+                if (!r.bad && b < 120) {
+                    if (actionBar_.size() != 120) actionBar_.assign(120, 0);
+                    actionBar_[b] = act;
+                    saveSoon_ = true;
+                }
+                break;
+            }
+            case CMSG_TRAINER_LIST: {
+                Reader r(p.second);
+                const uint64_t npc = r.u64();
+                const Entity* v = world_.entity(npc);
+                Entity* pl = world_.player();
+                if (!r.bad && v && pl && v->alive() && std::hypot(v->x - pl->x, v->y - pl->y) < 15.0f) sendTrainerList(npc, *v);
+                break;
+            }
+            case CMSG_TRAINER_BUY_SPELL: {
+                Reader r(p.second);
+                const uint64_t npc = r.u64();
+                const uint32_t sid = r.u32();
+                if (!r.bad) trainerBuy(npc, sid, nowMs);
+                break;
+            }
             case CMSG_LOOT: case CMSG_LOOT_MONEY: case CMSG_AUTOSTORE_LOOT_ITEM: case CMSG_LOOT_RELEASE: case CMSG_GAMEOBJ_USE:
                 handleLoot(op, p.second, nowMs);
                 break;
@@ -2792,6 +3333,7 @@ void OfflineSession::update(uint32_t nowMs) {
     world_.setData(data_);
     world_.step(nowMs);    ++stats.steps;
     dispatchEvents(nowMs);
+    engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {
         lastPartyStats_ = nowMs;

@@ -370,6 +370,7 @@ int main(int argc, char** argv) {
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
         exportLocks(data, textDir() + "locks.txt", o.verbose);
+        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
@@ -390,6 +391,7 @@ int main(int argc, char** argv) {
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
         exportLocks(data, textDir() + "locks.txt", o.verbose);
+        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
@@ -474,6 +476,7 @@ int main(int argc, char** argv) {
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
         exportLocks(data, textDir() + "locks.txt", o.verbose);
+        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);

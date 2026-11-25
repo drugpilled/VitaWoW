@@ -362,6 +362,168 @@ bool readGameObjects(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+
+// ---------------------------------------------------------------- WoWVita step 2 sections
+bool readSpells2(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    const uint32_t nu = b.u32(), ne = b.u32(), nf = b.u32();
+    if (b.bad || n > 65536 || nu != 49 || ne != 14 || nf != 6) return false;   // the layout of export_world_sql.py
+    w.spellInfos.clear();
+    w.spellInfos.reserve(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        SpellInfo s;
+        s.id = b.u32();
+        uint32_t u[49];
+        for (uint32_t& v : u) v = b.u32();
+        s.school = u[0]; s.category = u[1]; s.dispel = u[2]; s.mechanic = u[3]; s.attributes = u[4]; s.attrEx = u[5];
+        s.attrEx2 = u[6]; s.attrEx3 = u[7]; s.attrEx4 = u[8]; s.stances = u[9]; s.stancesNot = u[10]; s.targets = u[11];
+        s.targetCreatureType = u[12]; s.requiresSpellFocus = u[13]; s.casterAuraState = u[14]; s.targetAuraState = u[15];
+        s.castingTimeIndex = u[16]; s.recoveryTime = u[17]; s.categoryRecoveryTime = u[18]; s.interruptFlags = u[19];
+        s.auraInterruptFlags = u[20]; s.channelInterruptFlags = u[21]; s.procFlags = u[22]; s.procChance = u[23];
+        s.procCharges = u[24]; s.maxLevel = u[25]; s.baseLevel = u[26]; s.spellLevel = u[27]; s.durationIndex = u[28];
+        s.powerType = u[29]; s.manaCost = u[30]; s.manaCostPerLevel = u[31]; s.manaPerSecond = u[32]; s.rangeIndex = u[33];
+        s.stackAmount = u[34]; s.equippedItemClass = (int32_t)u[35]; s.equippedItemSubClassMask = u[36];
+        s.equippedItemInvTypeMask = u[37]; s.visual = u[38]; s.icon = u[39]; s.manaCostPct = u[40];
+        s.startRecoveryCategory = u[41]; s.startRecoveryTime = u[42]; s.maxTargetLevel = u[43]; s.family = u[44];
+        s.maxAffectedTargets = u[45]; s.dmgClass = u[46]; s.preventionType = u[47]; s.customFlags = u[48];
+        const uint32_t lo = b.u32(), hi = b.u32();
+        s.familyFlags = ((uint64_t)hi << 32) | lo;
+        s.speed = b.f32();
+        for (uint32_t& v : s.reagent) v = b.u32();
+        for (uint32_t& v : s.reagentCount) v = b.u32();
+        uint32_t* eu[14] = {s.effect, s.dieSides, s.baseDice, (uint32_t*)s.basePoints, s.effMechanic, s.targetA, s.targetB,
+                            s.radiusIndex, s.aura, s.amplitude, s.chainTarget, s.itemType, (uint32_t*)s.miscValue, s.triggerSpell};
+        for (uint32_t* a : eu)
+            for (int k = 0; k < 3; ++k) a[k] = b.u32();
+        float* ef[6] = {s.dicePerLevel, s.realPointsPerLevel, s.bonusCoef, s.multipleValue, s.pointsPerCombo, s.dmgMultiplier};
+        for (float* a : ef)
+            for (int k = 0; k < 3; ++k) a[k] = b.f32();
+        s.name = b.str();
+        s.rank = b.str();
+        if (!b.bad) w.spellInfos.push_back(std::move(s));
+    }
+    w.spellInfoIndex.clear();
+    for (size_t i = 0; i < w.spellInfos.size(); ++i) w.spellInfoIndex[w.spellInfos[i].id] = (uint32_t)i;
+    return !b.bad;
+}
+
+bool readSpellChain(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 65536) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        SpellChainRow r;
+        r.prev = b.u32(); r.first = b.u32(); r.rank = b.u8(); r.req = b.u32();
+        if (!b.bad) w.spellChain[id] = r;
+    }
+    return !b.bad;
+}
+
+bool readTrainers(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 65536) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t entry = b.u32();
+        TrainerInfo t;
+        t.type = b.u8(); t.cls = b.u8(); t.race = b.u8(); t.spell = b.u32();
+        const uint16_t m = b.u16();
+        for (uint16_t k = 0; k < m && !b.bad; ++k) {
+            TrainerLine l;
+            l.spell = b.u32(); l.cost = b.u32(); l.reqSkill = b.u16(); l.reqSkillValue = b.u16(); l.reqLevel = b.u8();
+            t.lines.push_back(l);
+        }
+        if (!b.bad) w.trainers[entry] = std::move(t);
+    }
+    return !b.bad;
+}
+
+bool readPlayerStats(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t race = b.u8(), cls = b.u8(), lvl = b.u8();
+        LevelStats s;
+        for (uint16_t& v : s.stat) v = b.u16();
+        if (!b.bad) w.levelStats[((uint32_t)race << 16) | ((uint32_t)cls << 8) | lvl] = s;
+    }
+    n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t cls = b.u8(), lvl = b.u8();
+        ClassLevelStats c;
+        c.hp = b.u16(); c.mana = b.u16();
+        if (!b.bad) w.classStats[((uint32_t)cls << 8) | lvl] = c;
+    }
+    n = b.u32();
+    if (b.bad || n > 1000) return false;
+    w.xpForLevel.assign(256, 0);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t lvl = b.u8();
+        w.xpForLevel[lvl] = b.u32();
+    }
+    return !b.bad;
+}
+
+bool readCreateInfo(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 1000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t race = b.u8(), cls = b.u8();
+        CreateInfo c;
+        c.map = b.u32(); c.zone = b.u32(); c.x = b.f32(); c.y = b.f32(); c.z = b.f32(); c.o = b.f32();
+        c.known = true;
+        if (!b.bad) w.createInfo[((uint32_t)race << 8) | cls] = c;
+    }
+    n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t race = b.u8(), cls = b.u8();
+        const uint32_t sp = b.u32();
+        if (!b.bad) w.createSpells[((uint32_t)race << 8) | cls].push_back(sp);
+    }
+    n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t race = b.u8(), cls = b.u8();
+        CreateItem it;
+        it.item = b.u32(); it.amount = b.u8();
+        if (!b.bad) w.createItems[((uint32_t)race << 8) | cls].push_back(it);
+    }
+    n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t race = b.u8(), cls = b.u8();
+        CreateAction a;
+        a.button = b.u8(); a.action = b.u32(); a.type = b.u8();
+        if (!b.bad) w.createActions[((uint32_t)race << 8) | cls].push_back(a);
+    }
+    return !b.bad;
+}
+
+bool readItemStats(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t entry = b.u32();
+        ItemStats s;
+        for (int k = 0; k < 10; ++k) { s.statType[k] = b.u8(); s.statValue[k] = (int32_t)b.u32(); }
+        for (int k = 0; k < 5; ++k) { s.dmgMin[k] = b.f32(); s.dmgMax[k] = b.f32(); s.dmgType[k] = b.u8(); }
+        for (int32_t& v : s.resist) v = (int32_t)b.u32();
+        s.block = b.u32(); s.rangeMod = b.f32(); s.ammoType = b.u8();
+        for (ItemSpell& sp : s.spells) {
+            sp.spell = b.u32(); sp.trigger = b.u8(); sp.charges = (int32_t)b.u32(); sp.cooldown = (int32_t)b.u32();
+            sp.category = b.u32(); sp.categoryCooldown = (int32_t)b.u32();
+        }
+        s.allowableClass = b.u32(); s.allowableRace = b.u32();
+        s.requiredSkill = b.u16(); s.requiredSkillRank = b.u16(); s.bonding = b.u8();
+        s.setId = b.u32(); s.maxDurability = b.u32(); s.sheath = b.u8();
+        s.startQuest = b.u32(); s.pageText = b.u32(); s.lockId = b.u32();
+        s.foodType = b.u8(); s.flags = b.u32(); s.containerSlots = b.u32();
+        if (!b.bad) w.itemStats[entry] = s;
+    }
+    return !b.bad;
+}
+
 bool readQuestLoot(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 65536) return false;
@@ -606,6 +768,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("QST2"): ok = haveQuests2 || readQuests2(b, out); haveQuests2 = true; break;
             case fourcc("QST3"): ok = readQuests2(b, out, true); haveQuests2 = true; break;
             case fourcc("GOBJ"): ok = readGameObjects(b, out); break;
+            case fourcc("SPL2"): ok = readSpells2(b, out); break;
+            case fourcc("SCHN"): ok = readSpellChain(b, out); break;
+            case fourcc("TRNR"): ok = readTrainers(b, out); break;
+            case fourcc("PSTA"): ok = readPlayerStats(b, out); break;
+            case fourcc("PCRE"): ok = readCreateInfo(b, out); break;
+            case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
             case fourcc("HOST"): ok = readHostility(b, out); break;
@@ -829,6 +997,85 @@ void normalizeQuest(QuestDef& q) {
 const GoTemplate* WorldData::gameObject(uint32_t entry) const {
     auto it = goIndex.find(entry);
     return it == goIndex.end() ? nullptr : &goTemplates[it->second];
+}
+
+
+const SpellInfo* WorldData::spellInfo(uint32_t id) const {
+    auto it = spellInfoIndex.find(id);
+    return it == spellInfoIndex.end() ? nullptr : &spellInfos[it->second];
+}
+
+const ItemStats* WorldData::itemStat(uint32_t entry) const {
+    auto it = itemStats.find(entry);
+    return it == itemStats.end() ? nullptr : &it->second;
+}
+
+// Without spellidx.txt (the game's SpellCastTimes / SpellDuration / SpellRange / SpellRadius) these guesses keep spells
+// working: a cast time from the index's usual values, 30 s auras, 30 yd spells, 10 yd areas.
+int32_t WorldData::castTimeMs(const SpellInfo& s, uint32_t level) const {
+    auto it = castTimes.find(s.castingTimeIndex);
+    if (it == castTimes.end()) {
+        static const int32_t kGuess[] = {0, 0, 250, 500, 1000, 2000, 5000, 10000, 20000, 30000, 1000, 2000, 5000, 1500, 3000, 4000};
+        return s.castingTimeIndex < sizeof(kGuess) / sizeof(kGuess[0]) ? kGuess[s.castingTimeIndex] : 1500;
+    }
+    int32_t ms = it->second.base + it->second.perLevel * (int32_t)level;
+    return std::max(ms, it->second.minimum);
+}
+
+int32_t WorldData::durationMs(const SpellInfo& s, uint32_t level) const {
+    if (!s.durationIndex) return 0;
+    auto it = durations.find(s.durationIndex);
+    if (it == durations.end()) return 30000;
+    int32_t ms = it->second.base;
+    if (ms < 0) return -1;   // until cancelled
+    ms += it->second.perLevel * (int32_t)level;
+    if (it->second.maximum > 0) ms = std::min(ms, it->second.maximum);
+    return ms;
+}
+
+float WorldData::rangeMax(const SpellInfo& s) const {
+    auto it = ranges.find(s.rangeIndex);
+    if (it == ranges.end()) return s.rangeIndex == 1 ? 0.0f : s.rangeIndex == 2 ? 5.0f : 30.0f;
+    return it->second.maxR;
+}
+
+float WorldData::rangeMin(const SpellInfo& s) const {
+    auto it = ranges.find(s.rangeIndex);
+    return it == ranges.end() ? 0.0f : it->second.minR;
+}
+
+float WorldData::radius(const SpellInfo& s, int k) const {
+    if (!s.radiusIndex[k]) return 0.0f;
+    auto it = radii.find(s.radiusIndex[k]);
+    return it == radii.end() ? 10.0f : it->second.radius;
+}
+
+bool loadSpellIndex(const char* path, WorldData& w) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    char line[256];
+    size_t n = 0;
+    while (std::fgets(line, sizeof line, f)) {
+        char kind = line[0];
+        unsigned id = 0;
+        if (kind == 'C' || kind == 'D') {
+            int a = 0, b = 0, c = 0;
+            if (std::sscanf(line + 1, "%u %d %d %d", &id, &a, &b, &c) == 4) {
+                if (kind == 'C') w.castTimes[id] = SpellCastTime{a, b, c};
+                else w.durations[id] = SpellDurationRow{a, b, c};
+                ++n;
+            }
+        } else if (kind == 'R') {
+            float a = 0, b = 0;
+            if (std::sscanf(line + 1, "%u %f %f", &id, &a, &b) == 3) { w.ranges[id] = SpellRangeRow{a, b}; ++n; }
+        } else if (kind == 'A') {
+            float a = 0, b = 0, c = 0;
+            if (std::sscanf(line + 1, "%u %f %f %f", &id, &a, &b, &c) == 4) { w.radii[id] = SpellRadiusRow{a, b, c}; ++n; }
+        }
+    }
+    std::fclose(f);
+    w.spellIndexLoaded = n > 0;
+    return n > 0;
 }
 
 const QuestDef* WorldData::quest(uint32_t id) const {

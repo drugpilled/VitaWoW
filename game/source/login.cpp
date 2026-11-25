@@ -350,18 +350,23 @@ bool LoginFlow::startOffline() {
         if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
         const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
         if (me && game_.factions.templateCount() > 100) {
+            static const uint32_t kPlayerTemplates[8] = {1, 2, 3, 4, 5, 6, 115, 116};   // WoWVita step 2: every race's
             std::vector<uint32_t> used;
             for (const auto& c : offlineData_.creatures) used.push_back(c.faction);
             std::sort(used.begin(), used.end());
             used.erase(std::unique(used.begin(), used.end()), used.end());
             std::vector<w3n::offline::HostilePair> host;
             unsigned hostile = 0, neutral = 0, unknown = 0;
-            for (uint32_t f : used) {
-                if (!f || f == 1) continue;
-                const w3n::FactionTemplate* t = game_.factions.tmpl(f);
-                if (!t) { ++unknown; continue; }
-                if (t->hostileTo(*me) || me->hostileTo(*t)) { host.push_back({f, 1}); ++hostile; }
-                else if (!t->friendlyTo(*me) && !me->friendlyTo(*t)) { host.push_back({f | w3n::offline::WorldData::kNeutralFlag, 1}); ++neutral; }
+            for (uint32_t pf : kPlayerTemplates) {
+                const w3n::FactionTemplate* mine = game_.factions.tmpl(pf);
+                if (!mine) continue;
+                for (uint32_t f : used) {
+                    if (!f || f == pf) continue;
+                    const w3n::FactionTemplate* t = game_.factions.tmpl(f);
+                    if (!t) { unknown += pf == 1; continue; }
+                    if (t->hostileTo(*mine) || mine->hostileTo(*t)) { host.push_back({f, pf}); hostile += pf == 1; }
+                    else if (!t->friendlyTo(*mine) && !mine->friendlyTo(*t)) { host.push_back({f | w3n::offline::WorldData::kNeutralFlag, pf}); neutral += pf == 1; }
+                }
             }
             offlineData_.setHostility(std::move(host));
             perf::event("offline world: hostility from factions.txt: %u hostile, %u neutral, %u unknown factions", hostile, neutral, unknown);
@@ -371,6 +376,12 @@ bool LoginFlow::startOffline() {
     }
     offlineTrace("startOffline: pack=%d creatures=%u spawns=%u quests=%u err=%s", loaded ? 1 : 0,
                  (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
+    // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
+    if (!offlineData_.spellInfos.empty()) {
+        const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
+        perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
+                    (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
+    }
     perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
                 (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());
     if (!loaded) {

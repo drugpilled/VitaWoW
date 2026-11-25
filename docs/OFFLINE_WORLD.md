@@ -38,7 +38,7 @@ class masks, minimum level, source items, choice and fixed rewards, money and ma
 the original packets (quest giver marks, list / details / items wanted / reward, `SMSG_QUEST_QUERY_RESPONSE`,
 the quest log update fields, kill / item progress). Eastern Kingdoms: 985 quests. Left out (the report lists the
 counts): quests started by items or objects, objects as objectives or item sources (no gameobjects offline yet),
-exploration / escort / event quests, profession and reputation quests. The pack made from the CMaNGOS classic-db
+exploration / escort / event quests, profession and reputation quests. The pack made from the vMaNGOS world database
 ships in the VPK (`romfs:/offline_ek.w3do`); an `offline.w3do` of your own is used first when it has quests.
 
 World objects (WoWVita, the `GOBJ` section): doors, buttons, quest givers, chests, decorations, chairs, campfires and
@@ -48,7 +48,25 @@ while a quest wants them); quest objects count for "use" objectives and light up
 needs them; object quest givers have their quest windows. Herbs and ore say "Requires Herbalism / Mining" until the
 professions come. Eastern Kingdoms: 23 560 object spawns, 1 211 quests.
 
-Still missing (the offline core's own limits): traps, fishing, trainers, talents, creature spells beyond the
-documented subset, pathfinding, other maps. The start is Northshire Abbey.
+Spells (WoWVita step 2, `net/offline/offline_spells.cpp`): the player casts whole spells from the pack's `SPL2` section
+(vMaNGOS spell_template: 13 418 spells - every class spell, trainer spell, starting spell, item spell and creature spell,
+with their triggers). Checks (power, reagents, range, cooldowns and categories, the global cooldown, stances and forms,
+combo points, Overpower / Execute states, stun / silence / pacify), cast times, channels, the targets of each effect
+(chains, cones, areas around the caster / target / a point, the party), the effects (damage with spell power, weapon
+strikes, heals, auras, energize, leech, mana burn, dispel, interrupt, charge, combo points, triggers, learning), auras
+(damage / heal / energize / leech / trigger over time, stats, resistances, attack power, damage and healing done / taken,
+haste, speed, stun / root / fear / silence, absorbs, mana shield, shapeshift forms and warrior stances, stealth), persistent
+areas (Blizzard, Consecration). The player's stats come from the level tables (`PSTA`: player_levelstats /
+player_classlevelstats / player_xp_for_level) and the worn gear's stats (`ITM2`); equip spells are passive auras. The swing
+uses the attack table (miss, dodge, parry, glancing, crit), next-swing abilities (Heroic Strike), rage from damage, energy
+and spirit regeneration with the five-second rule. New characters start with playercreateinfo's spells, gear, action bar
+and place (`PCRE`). Trainers (`TRNR`: npc_trainer + npc_trainer_template) teach for money, by level and previous rank.
+Cast times, durations, ranges and radii come from the game's own Spell*.dbc: the converter writes `spellidx.txt`
+(update-texts-vita.cmd copies it); without it the engine guesses them and perf_events.txt says so. Companions and
+creatures still use the core's simpler spells; talents, professions and pets come later.
+
+Still missing (the offline core's own limits): traps, fishing, talents, professions, pets, pathfinding, other maps.
+The start is the race's own (Northshire, Coldridge Valley, Deathknell); Kalimdor's races start in Northshire until
+Kalimdor comes.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

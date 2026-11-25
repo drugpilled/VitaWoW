@@ -47,6 +47,11 @@ int main(int argc, char** argv) {
 
     World& w = session.world();
     Entity* p = w.player();
+    if (w.useSpellEngine() && p) {   // WoWVita step 2: a level-1 character has its real (small) health: tour the vendors at 60
+        p->level = 60;
+        w.recalcStats(*p);
+        p->hp = (int32_t)p->maxHp;
+    }
     CHECK(p != nullptr, "a player");
     CHECK(w.bot(0) == nullptr, "no companions (party off)");
     // the nearest vendor around the start
@@ -147,7 +152,10 @@ int main(int argc, char** argv) {
                 gs.equipItem(*inBag, now);
                 run(300);
                 CHECK(w.playerProfile().equipment[15] == wentry, "worn in the main hand (%u)", w.playerProfile().equipment[15]);
-                CHECK(p->dmgMax == (uint32_t)std::max(1.0f, wt->dmgMax), "its damage (%u)", p->dmgMax);
+                if (w.useSpellEngine())   // WoWVita step 2: the weapon + attack power
+                    CHECK(p->dmgMax >= (uint32_t)std::max(1.0f, wt->dmgMax) && p->dmgMax < (uint32_t)wt->dmgMax + 200, "its damage (%u, the weapon %.0f + attack power)", p->dmgMax, wt->dmgMax);
+                else
+                    CHECK(p->dmgMax == (uint32_t)std::max(1.0f, wt->dmgMax), "its damage (%u)", p->dmgMax);
                 bool clientSees = false, oldBack = !oldMain;
                 for (const InvItem& x : gs.inventory()) {
                     if (x.entry == wentry && x.equipped()) clientSees = true;

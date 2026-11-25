@@ -27,13 +27,19 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
           "quest_template", "creature_questrelation", "creature_involvedrelation",
           "gameobject", "gameobject_template", "gameobject_loot_template", "gameobject_questrelation",
-          "gameobject_involvedrelation", "pool_gameobject", "pool_template"}
+          "gameobject_involvedrelation", "pool_gameobject", "pool_template",
+          # vMaNGOS names of the same things
+          "creature_display_info_addon", "pool_gameobject_template",
+          # WoWVita step 2 (vMaNGOS): spells, ranks, trainers, character stats and start data, factions
+          "spell_template", "spell_chain", "npc_trainer", "npc_trainer_template", "player_levelstats",
+          "player_classlevelstats", "player_xp_for_level", "playercreateinfo", "playercreateinfo_spell",
+          "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -50,24 +56,64 @@ def long_s(b, text, limit=4000):
     b.u16(len(raw))
     b.b += raw
 
-CREATE_RE = re.compile(r"^CREATE TABLE `(\w+)`")
+CREATE_RE = re.compile(r"^CREATE TABLE (?:IF NOT EXISTS )?`(\w+)`")
 COL_RE = re.compile(r"^\s+`(\w+)`")
 INSERT_RE = re.compile(r"^INSERT INTO `(\w+)`\s*(\(([^)]*)\))?\s*VALUES\s*", re.I)
 
 
 def open_text(path):
     if path.endswith(".gz"):
-        return gzip.open(path, "rt", encoding="utf-8", errors="replace")
-    return open(path, "r", encoding="utf-8", errors="replace")
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace", newline="")
+    return open(path, "r", encoding="utf-8", errors="replace", newline="")
+
+
+def _statement_done(buf):
+    """True when buf (an INSERT ... VALUES ...) ends with ';' outside a string."""
+    t = buf.rstrip()
+    if not t.endswith(";"):
+        return False
+    in_str = False
+    i = 0
+    n = len(t)
+    while i < n:
+        c = t[i]
+        if in_str:
+            if c == "\\":
+                i += 2
+                continue
+            if c == "'":
+                if i + 1 < n and t[i + 1] == "'":
+                    i += 2
+                    continue
+                in_str = False
+        elif c == "'":
+            in_str = True
+        i += 1
+    return not in_str
 
 
 def load_dump(paths):
-    """{table: [row dict]} for the WANTED tables of one or more dumps (column names from CREATE TABLE)."""
+    """{table: [row dict]} for the WANTED tables of one or more dumps. Both mysqldump (one extended INSERT per line,
+    no column list, often .sql.gz) and HeidiSQL dumps (vMaNGOS world_full_*.sql: CREATE TABLE IF NOT EXISTS, column
+    lists, rows on their own lines, CRLF) are read."""
     cols, tables = {}, {}
     for path in paths:
         with open_text(path) as f:
             cur = None
+            pending = None   # (table, names, text) of an INSERT spread over several lines
             for line in f:
+                line = line.replace("\r\n", "\n").replace("\r", "")
+                if pending is not None:
+                    pending[2].append(line)
+                    if _statement_done(line):
+                        table, names, parts = pending
+                        pending = None
+                        body = "".join(parts).rstrip().rstrip(";")
+                        dst = tables.setdefault(table, [])
+                        for r in split_sql_values(body):
+                            if len(r) == len(names):
+                                dst.append(dict(zip(names, r)))
+                    continue
                 m = CREATE_RE.match(line)
                 if m:
                     cur = m.group(1).lower()
@@ -90,7 +136,11 @@ def load_dump(paths):
                 names = [c.strip().strip("`") for c in m.group(3).split(",")] if m.group(3) else cols.get(table)
                 if not names:
                     continue
-                body = line[m.end():].rstrip().rstrip(";")
+                rest = line[m.end():]
+                if not _statement_done(rest):
+                    pending = (table, names, [rest])
+                    continue
+                body = rest.rstrip().rstrip(";")
                 dst = tables.setdefault(table, [])
                 for r in split_sql_values(body):
                     if len(r) == len(names):
@@ -178,7 +228,8 @@ def build(tables, factions, map_id, report, player_faction=1):
     sample = build_sample()
     templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
     items_db = newest_patch(tables.get("item_template", []), ("entry",))
-    models = {int(num(g(r, "modelid", "display_id"))): r for r in tables.get("creature_model_info", [])}
+    models = {int(num(g(r, "modelid", "display_id"))): r
+              for r in tables.get("creature_model_info", []) + tables.get("creature_display_info_addon", [])}
 
     # ---- spawns of the map (vMaNGOS: patch_min/patch_max; only those of the last patch)
     spawn_rows = []
@@ -337,6 +388,7 @@ def build(tables, factions, map_id, report, player_faction=1):
     # (chests, herbs, ore) keep their pool: the core shows max_limit of each at a time.
     go_tmpl = newest_patch(tables.get("gameobject_template", []), ("entry",))
     pool_of = {int(num(g(r, "guid"))): int(num(g(r, "pool_entry"))) for r in tables.get("pool_gameobject", [])}
+    pool_of_entry = {int(num(g(r, "id"))): int(num(g(r, "pool_entry"))) for r in tables.get("pool_gameobject_template", [])}
     pool_max = {int(num(g(r, "entry"))): max(1, int(num(g(r, "max_limit", default=1)))) for r in tables.get("pool_template", [])}
     herb_locks, ore_locks = set(), set()
     for e, t in go_tmpl.items():
@@ -362,7 +414,8 @@ def build(tables, factions, map_id, report, player_faction=1):
         respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", default=300)))
         go_spawns.append(dict(entry=e, x=num(g(r, "position_x")), y=num(g(r, "position_y")), z=num(g(r, "position_z")),
                               o=num(g(r, "orientation")), rot=[num(g(r, f"rotation{i}")) for i in range(4)],
-                              respawn=max(5, abs(respawn)) * 1000, pool=pool_of.get(int(num(g(r, "guid"))), 0),
+                              respawn=max(5, abs(respawn)) * 1000,
+                              pool=pool_of.get(int(num(g(r, "guid"))), 0) or pool_of_entry.get(e, 0),
                               state=int(num(g(r, "state", default=1)))))
     go_used = sorted({s["entry"] for s in go_spawns})
     go_loot_rows = {}
@@ -533,6 +586,191 @@ def build(tables, factions, map_id, report, player_faction=1):
     item_needed.update(quest_items)
     report["quests_skipped"] = skipped
 
+    # ================================================================ WoWVita step 2: spells, trainers, characters
+    def I(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            try:
+                return int(float(v))
+            except (TypeError, ValueError):
+                return 0
+
+    def F(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def built(rows, build_key="build"):   # vMaNGOS: rows per client build: the newest up to 1.12.1 (5875)
+        best = {}
+        for r in rows:
+            b = I(g(r, build_key, default=0))
+            if b > 5875:
+                continue
+            k = I(g(r, "entry"))
+            if k and (k not in best or b >= I(g(best[k], build_key, default=0))):
+                best[k] = r
+        return best
+
+    def in_build(r):
+        bmin, bmax = I(g(r, "build_min", default=0)), I(g(r, "build_max", default=0))
+        return bmin <= 5875 and (bmax == 0 or bmax >= 5875)
+
+    spells_db = built(tables.get("spell_template", []))
+    # trainers
+    tmpl_trainer = {}
+    for r in tables.get("npc_trainer_template", []):
+        if in_build(r):
+            tmpl_trainer.setdefault(I(g(r, "entry")), []).append(r)
+    by_trainer = {}
+    for r in tables.get("npc_trainer", []):
+        if in_build(r):
+            by_trainer.setdefault(I(g(r, "entry")), []).append(r)
+    trainers = []
+    for t in crea:
+        row = templates[t["entry"]]
+        if not (t["npc"] & 0x10):
+            continue
+        rows = list(by_trainer.get(t["entry"], [])) + list(tmpl_trainer.get(I(g(row, "trainer_id")), []))
+        lines, seen = [], set()
+        for r in rows:
+            sid = I(g(r, "spell"))
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            lines.append((sid, I(g(r, "spellcost")), I(g(r, "reqskill")), I(g(r, "reqskillvalue")), I(g(r, "reqlevel"))))
+        trainers.append(dict(entry=t["entry"], type=I(g(row, "trainer_type")), cls=I(g(row, "trainer_class")),
+                             race=I(g(row, "trainer_race")), spell=I(g(row, "trainer_spell")), lines=lines[:255]))
+    # which spells the pack carries: what can be learned or cast by a player, an item or a creature, and what those trigger
+    want = set()
+    for r in tables.get("skill_line_ability", []):
+        if I(g(r, "build", default=0)) <= 5875:
+            want.add(I(g(r, "spell_id")))
+    for tr in trainers:
+        for line in tr["lines"]:
+            want.add(line[0])
+    for r in tables.get("playercreateinfo_spell", []):
+        if in_build(r):
+            want.add(I(g(r, "spell")))
+    for r in items_db.values():
+        for i in range(1, 6):
+            want.add(I(g(r, f"spellid_{i}")))
+    for r in tables.get("creature_spells", []):
+        for i in range(1, 9):
+            want.add(I(g(r, f"spellId_{i}")))
+    for sid, r in spells_db.items():
+        if I(g(r, "spellFamilyName")):
+            want.add(sid)
+    want.discard(0)
+    stack = list(want)
+    while stack:   # learned / triggered spells too
+        r = spells_db.get(stack.pop())
+        if not r:
+            continue
+        for k in (1, 2, 3):
+            ts = I(g(r, f"effectTriggerSpell{k}"))
+            if ts and ts not in want:
+                want.add(ts)
+                stack.append(ts)
+    spell_ids = sorted(x for x in want if x in spells_db)
+
+    U32 = ["school", "category", "dispel", "mechanic", "attributes", "attributesEx", "attributesEx2", "attributesEx3",
+           "attributesEx4", "stances", "stancesNot", "targets", "targetCreatureType", "requiresSpellFocus",
+           "casterAuraState", "targetAuraState", "castingTimeIndex", "recoveryTime", "categoryRecoveryTime",
+           "interruptFlags", "auraInterruptFlags", "channelInterruptFlags", "procFlags", "procChance", "procCharges",
+           "maxLevel", "baseLevel", "spellLevel", "durationIndex", "powerType", "manaCost", "manCostPerLevel",
+           "manaPerSecond", "rangeIndex", "stackAmount", "equippedItemClass", "equippedItemSubClassMask",
+           "equippedItemInventoryTypeMask", "spellVisual1", "spellIconId", "manaCostPercentage",
+           "startRecoveryCategory", "startRecoveryTime", "maxTargetLevel", "spellFamilyName", "maxAffectedTargets",
+           "dmgClass", "preventionType", "customFlags"]
+    E_U32 = ["effect", "effectDieSides", "effectBaseDice", "effectBasePoints", "effectMechanic", "effectImplicitTargetA",
+             "effectImplicitTargetB", "effectRadiusIndex", "effectApplyAuraName", "effectAmplitude", "effectChainTarget",
+             "effectItemType", "effectMiscValue", "effectTriggerSpell"]
+    E_F32 = ["effectDicePerLevel", "effectRealPointsPerLevel", "effectBonusCoefficient", "effectMultipleValue",
+             "effectPointsPerComboPoint", "dmgMultiplier"]
+    sb = Bin()
+    sb.u32(len(spell_ids))
+    sb.u32(len(U32)); sb.u32(len(E_U32)); sb.u32(len(E_F32))   # (the reader checks the layout)
+    for sid in spell_ids:
+        r = spells_db[sid]
+        sb.u32(sid)
+        for k in U32:
+            sb.u32(I(g(r, k)) & 0xFFFFFFFF)
+        fam = I(g(r, "spellFamilyFlags"))
+        sb.u32(fam & 0xFFFFFFFF); sb.u32((fam >> 32) & 0xFFFFFFFF)
+        sb.f32(F(g(r, "speed")))
+        for i in range(1, 9):
+            sb.u32(I(g(r, f"reagent{i}")))
+        for i in range(1, 9):
+            sb.u32(I(g(r, f"reagentCount{i}")))
+        for k in E_U32:
+            for i in (1, 2, 3):
+                sb.u32(I(g(r, f"{k}{i}")) & 0xFFFFFFFF)
+        for k in E_F32:
+            for i in (1, 2, 3):
+                sb.f32(F(g(r, f"{k}{i}")))
+        sb.s(str(g(r, "name", default="")))
+        sb.s(str(g(r, "nameSubtext", default="")))
+    sec_spl2 = sb.b
+    # ranks
+    chb = Bin()
+    chains = [r for r in tables.get("spell_chain", []) if in_build(r) and I(g(r, "spell_id")) in spells_db]
+    chb.u32(len(chains))
+    for r in chains:
+        chb.u32(I(g(r, "spell_id"))); chb.u32(I(g(r, "prev_spell"))); chb.u32(I(g(r, "first_spell")))
+        chb.u8(I(g(r, "rank"))); chb.u32(I(g(r, "req_spell")))
+    sec_schn = chb.b
+    # trainers
+    tb = Bin()
+    tb.u32(len(trainers))
+    for tr in trainers:
+        tb.u32(tr["entry"]); tb.u8(tr["type"]); tb.u8(tr["cls"]); tb.u8(tr["race"]); tb.u32(tr["spell"])
+        tb.u16(len(tr["lines"]))
+        for sid, cost, sk, skv, lvl in tr["lines"]:
+            tb.u32(sid); tb.u32(cost); tb.u16(sk); tb.u16(skv); tb.u8(min(255, lvl))
+    sec_trnr = tb.b
+    # character stats: per race / class / level the five stats, per class / level health and mana, the XP per level
+    pb = Bin()
+    ls = tables.get("player_levelstats", [])
+    pb.u32(len(ls))
+    for r in ls:
+        pb.u8(I(g(r, "race"))); pb.u8(I(g(r, "class"))); pb.u8(I(g(r, "level")))
+        for k in ("str", "agi", "sta", "inte", "spi"):
+            pb.u16(I(g(r, k)))
+    cl = tables.get("player_classlevelstats", [])
+    pb.u32(len(cl))
+    for r in cl:
+        pb.u8(I(g(r, "class"))); pb.u8(I(g(r, "level"))); pb.u16(I(g(r, "basehp"))); pb.u16(I(g(r, "basemana")))
+    xp = tables.get("player_xp_for_level", [])
+    pb.u32(len(xp))
+    for r in xp:
+        pb.u8(I(g(r, "lvl"))); pb.u32(I(g(r, "xp_for_next_level")))
+    sec_psta = pb.b
+    # where each race / class starts, with what spells, items and action bar
+    cb2 = Bin()
+    ci = tables.get("playercreateinfo", [])
+    cb2.u32(len(ci))
+    for r in ci:
+        cb2.u8(I(g(r, "race"))); cb2.u8(I(g(r, "class"))); cb2.u32(I(g(r, "map"))); cb2.u32(I(g(r, "zone")))
+        for k in ("position_x", "position_y", "position_z", "orientation"):
+            cb2.f32(F(g(r, k)))
+    cs = [r for r in tables.get("playercreateinfo_spell", []) if in_build(r)]
+    cb2.u32(len(cs))
+    for r in cs:
+        cb2.u8(I(g(r, "race"))); cb2.u8(I(g(r, "class"))); cb2.u32(I(g(r, "spell")))
+    citems = tables.get("playercreateinfo_item", [])
+    cb2.u32(len(citems))
+    for r in citems:
+        cb2.u8(I(g(r, "race"))); cb2.u8(I(g(r, "class"))); cb2.u32(I(g(r, "itemid"))); cb2.u8(I(g(r, "amount")))
+        item_needed.add(I(g(r, "itemid")))
+    ca = tables.get("playercreateinfo_action", [])
+    cb2.u32(len(ca))
+    for r in ca:
+        cb2.u8(I(g(r, "race"))); cb2.u8(I(g(r, "class"))); cb2.u8(I(g(r, "button"))); cb2.u32(I(g(r, "action")))
+        cb2.u8(I(g(r, "type")))
+    sec_pcre = cb2.b
+
     # ---- items: what the loot and the companions need (the sample's item ids are in the DB too)
     for e in (25, 38, 2589, 750):
         item_needed.add(e)
@@ -552,24 +790,60 @@ def build(tables, factions, map_id, report, player_faction=1):
             cls=int(num(g(r, "class"))), sub=int(num(g(r, "subclass"))),
             buycount=max(1, int(num(g(r, "BuyCount", "buy_count", default=1))))))
     known_items = {i["entry"] for i in items}
+    ib = Bin()   # WoWVita: what items do when worn / used (ITEM keeps the old fields)
+    ib.u32(len(items))
+    for it in items:
+        r = items_db[it["entry"]]
+        ib.u32(it["entry"])
+        for k in range(1, 11):
+            ib.u8(I(g(r, f"stat_type{k}"))); ib.i32(I(g(r, f"stat_value{k}")))
+        for k in range(1, 6):
+            ib.f32(F(g(r, f"dmg_min{k}"))); ib.f32(F(g(r, f"dmg_max{k}"))); ib.u8(I(g(r, f"dmg_type{k}")))
+        for k in ("holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res"):
+            ib.i32(I(g(r, k)))
+        ib.u32(I(g(r, "block"))); ib.f32(F(g(r, "range_mod"))); ib.u8(I(g(r, "ammo_type")))
+        for k in range(1, 6):
+            ib.u32(I(g(r, f"spellid_{k}"))); ib.u8(I(g(r, f"spelltrigger_{k}"))); ib.i32(I(g(r, f"spellcharges_{k}")))
+            ib.i32(I(g(r, f"spellcooldown_{k}"))); ib.u32(I(g(r, f"spellcategory_{k}"))); ib.i32(I(g(r, f"spellcategorycooldown_{k}")))
+        ib.u32(I(g(r, "allowable_class")) & 0xFFFFFFFF); ib.u32(I(g(r, "allowable_race")) & 0xFFFFFFFF)
+        ib.u16(I(g(r, "required_skill"))); ib.u16(I(g(r, "required_skill_rank"))); ib.u8(I(g(r, "bonding")))
+        ib.u32(I(g(r, "set_id"))); ib.u32(I(g(r, "max_durability"))); ib.u8(I(g(r, "sheath")))
+        ib.u32(I(g(r, "start_quest"))); ib.u32(I(g(r, "page_text"))); ib.u32(I(g(r, "lock_id")))
+        ib.u8(I(g(r, "food_type"))); ib.u32(I(g(r, "flags")) & 0xFFFFFFFF); ib.u32(I(g(r, "container_slots")))
 
-    # ---- hostility towards the player's faction template (1: Human; the companions use it too)
+    # ---- hostility towards the player's faction template (1: Human; the companions use it too). vMaNGOS dumps carry
+    # FactionTemplate (faction_template): it wins over a factions.txt
+    db_ft = {}
+    for r in tables.get("faction_template", []):
+        fid = int(num(g(r, "id")))
+        db_ft[fid] = dict(faction=int(num(g(r, "faction_id"))), our=int(num(g(r, "our_mask"))),
+                          friendly=int(num(g(r, "friendly_mask"))), hostile=int(num(g(r, "hostile_mask"))),
+                          enemies=[int(num(g(r, f"enemy_faction{i}"))) for i in (1, 2, 3, 4)],
+                          friends=[int(num(g(r, f"friend_faction{i}"))) for i in (1, 2, 3, 4)])
+    if db_ft:
+        factions = db_ft
     host = []
     hostile_n = neutral_n = 0
-    me = factions.get(player_faction)
-    for f in sorted(factions_used):
-        if not f or f == player_faction:
+    # every playable race's template (WoWVita step 2: Horde characters too): human, orc, dwarf, night elf, undead,
+    # tauren, gnome, troll; the counts in the report are the first one's
+    for pf in (player_faction, 2, 3, 4, 5, 6, 115, 116):
+        me = factions.get(pf)
+        if pf != player_faction and (not me or pf == player_faction):
             continue
-        ft = factions.get(f)
-        if not ft or not me:
-            report["warn"].append(f"faction template {f} not in factions.txt")
-            continue
-        if hostile_to(ft, me) or hostile_to(me, ft):
-            host.append((f, player_faction))
-            hostile_n += 1
-        elif not friendly_to(ft, me) and not friendly_to(me, ft):
-            host.append((f | 0x80000000, player_faction))
-            neutral_n += 1
+        for f in sorted(factions_used):
+            if not f or f == pf:
+                continue
+            ft = factions.get(f)
+            if not ft or not me:
+                if pf == player_faction:
+                    report["warn"].append(f"faction template {f} not in factions.txt")
+                continue
+            if hostile_to(ft, me) or hostile_to(me, ft):
+                host.append((f, pf))
+                hostile_n += pf == player_faction
+            elif not friendly_to(ft, me) and not friendly_to(me, ft):
+                host.append((f | 0x80000000, pf))
+                neutral_n += pf == player_faction
 
     # ---- sections
     sec = {}
@@ -694,6 +968,12 @@ def build(tables, factions, map_id, report, player_faction=1):
     for lid, it, ch, mn, mx in go_qloot:
         gb.u32(lid); gb.u32(it); gb.u16(int(min(100.0, ch) * 100)); gb.u16(mn); gb.u16(mx)
     sec["GOBJ"] = gb.b
+    sec["SPL2"] = sec_spl2
+    sec["SCHN"] = sec_schn
+    sec["TRNR"] = sec_trnr
+    sec["PSTA"] = sec_psta
+    sec["PCRE"] = sec_pcre
+    sec["ITM2"] = ib.b
     ql = Bin()
     ql.u32(len(qlot))
     for lid, it, ch, mn, mx in qlot:
@@ -704,14 +984,16 @@ def build(tables, factions, map_id, report, player_faction=1):
                             items=len(items), loot=len(loot_tables), hostile_factions=hostile_n,
                             neutral_factions=neutral_n, vendors=len(vlist),
                             vendor_items=sum(len(gl) for _, gl in vlist), quests=len(kept), quest_drops=len(qlot),
-                            objects=len(go_templates), object_spawns=len(go_spawns), object_pools=len(pools_used))
+                            objects=len(go_templates), object_spawns=len(go_spawns), object_pools=len(pools_used),
+                            player_spells=len(spell_ids), trainers=len(trainers), spell_ranks=len(chains))
     return sec
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sql", nargs="+", required=True, help="world dump(s): .sql or .sql.gz")
-    ap.add_argument("--factions", required=True, help="factions.txt written by the converter (w3dconv --texts-only)")
+    ap.add_argument("--factions", default=None, help="factions.txt written by the converter (w3dconv --texts-only); "
+                                                   "not needed with a vMaNGOS dump (it has faction_template)")
     ap.add_argument("--map", type=int, default=0, help="0 Eastern Kingdoms (default), 1 Kalimdor")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-compress", action="store_true")
@@ -727,7 +1009,7 @@ def main():
     if report["errors"]:
         print("\n".join(report["errors"]))
         return 1
-    sec = build(tables, load_factions(args.factions), args.map, report)
+    sec = build(tables, load_factions(args.factions) if args.factions else {}, args.map, report)
     write_pack(args.out, sec, compress=not args.no_compress)
     _, back = read_pack(args.out)
     mine = dict(report["counts"])

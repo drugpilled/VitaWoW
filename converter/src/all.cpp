@@ -84,6 +84,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportRecipes(data, folder + "recipes.txt", o.verbose);
         exportTaxi(data, folder + "taxi.txt", o.verbose);
         exportLocks(data, folder + "locks.txt", o.verbose);
+        exportSpellIndex(data, folder + "spellidx.txt", o.verbose);
         exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose);
         exportEmotes(data, folder + "emotes.txt", o.verbose);
         exportSky(data, folder + "sky.txt", o.verbose);

@@ -466,7 +466,8 @@ int main(int argc, char** argv) {
             const WorldObject* wo = h.gs.objects.find(wolf->guid);
             CHECK(wolf->skinState == 1 && wo && h.gs.canSkin(*wo), "the looted corpse can be skinned (state %u)", wolf->skinState);
             const size_t bag0 = w.playerProfile().bagCount;
-            h.gs.interact(wolf->guid, pos, h.now);
+            h.gs.setTarget(wolf->guid, h.now);
+            h.gs.castSpell(8613, h.now);   // the way the original does it: the corpse targeted, Skinning cast from the book
             safeRun(300);
             waitCast();
             CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");

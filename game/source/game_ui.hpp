@@ -36,6 +36,8 @@ std::vector<w3n::InvItem> enchantTargets(w3n::GameSession& g, const w3n::Recipe*
 bool craftHasMaterials(w3n::GameSession& g, const w3n::Recipe& r);
 #include "questwatch.hpp"
 
+bool companionsFileOn();   // WoWVita: single player's companions are on (offline_party.txt)
+
 class GameUi {
 public:
     // 6.99: a spell's icon as the book shows it - Attack / Shoot with the weapon in hand (for the top screen's bars too)
@@ -54,6 +56,7 @@ public:
         bool touchHeld = false;       // the finger is on the screen (touchX/Y = where it is now)
         bool touchUp = false;         // the finger left the screen this frame (touchX/Y unused)
         uint32_t mapId = 0;           // the map we are on (Map tab)
+        bool offline = false;         // WoWVita: the single-player world (the Companions page: its own commands)
         uint32_t zone = 0;            // 6.94: the zone we stand in (AreaTable top parent of the terrain's area; 0 = not known)
         // 7.04: the zone (AreaTable top parent) of the terrain at a world point of a map, from the terrain's own area grid
         // (areas_<map>.bin) - the continent map picks and lights a zone by its real shape; nullptr / 0: not known
@@ -159,6 +162,7 @@ public:
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
+        Companion, CompanionsFile,                 // WoWVita: the Companions page (Social): a command; single-player on / off
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -342,7 +346,9 @@ private:
     int focusX_ = 0, focusY_ = 0;
     bool focusable(const Button& b) const;
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
-    int bookLine_ = 0;                                     // the first line shown of the page
+    int bookLine_ = 0;
+    std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
+    void drawCompanions(w3n::GameSession& g, const Input& in);                                     // the first line shown of the page
     uint32_t bookPage_ = 0;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;

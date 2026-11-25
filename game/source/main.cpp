@@ -1752,6 +1752,7 @@ int main() {
             }
 #endif
             uiIn.mapId = g_login.mapId();
+            uiIn.offline = g_login.offlineWorld();   // WoWVita: the Companions page
 #if defined(W3D_COMPAT)
             uiIn.layoutNow = compatLayoutMode();
 #endif

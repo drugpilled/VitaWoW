@@ -1494,9 +1494,12 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
 
 // ------------------------------------------------------------------ Social: group, guild, friends, ignore
 void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
-    const char* names[4] = {tr("Group", "Группа"), tr("Guild", "Гильдия"), tr("Friends", "Друзья"), tr("Ignore", "Игнор")};
-    for (int i = 0; i < 4; ++i)
-        btn(2 + i * 79, kTop + 2, 77, 18, names[i], Act::SubView, i, subSocial_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+    // WoWVita: a fifth page, the companions (Microbot's .z commands online, the single-player party offline)
+    const char* names[5] = {tr("Group", "Группа"), tr("Guild", "Гильдия"), tr("Friends", "Друзья"), tr("Ignore", "Игнор"),
+                            tr("Allies", "Союзники")};
+    for (int i = 0; i < 5; ++i)
+        btn(2 + i * 63, kTop + 2, 61, 18, names[i], Act::SubView, i, subSocial_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+    if (subSocial_ == 4) { drawCompanions(g, in); return; }
     const int top = kTop + 24, rowH = 24, per = 5, by = kTabY - 24;
     auto row = [&](int k, bool sel) {
         const int y = top + k * rowH;
@@ -1992,4 +1995,54 @@ void GameUi::drawBuffs(w3n::GameSession& g, const Input& in) {
     if (buffSel_) btn(10, by, 120, 22, tr("Cancel buff", "Снять эффект"), Act::BuffCancel, 0, Style::Primary, Font::Small);
     else list_.text(12, by + 6, tr("tap a buff to cancel it", "выберите эффект, чтобы снять"), kGrey);
     btn(kTouchW - 80, by, 70, 22, tr("Close", "Закрыть"), Act::ClosePanel, 0, Style::Normal, Font::Small);
+}
+
+// ------------------------------------------------------------------ WoWVita: the companions page
+// Online: buttons for Microbot WoW's ".z" chat commands (what its PC addon, the Companions Control Panel, sends). Offline: the
+// single-player party's orders (the offline core understands the same .z words) and its on / off file.
+namespace {
+struct CompCmd { const char* label; const char* labelRu; const char* cmd; };
+const CompCmd kCompFight[4] = {{"Attack", "Атака", ".z start"}, {"Stop", "Стоп", ".z stop"}, {"Pull", "Пулл", ".z pull"},
+                               {"Use", "Исп.", ".z use"}};
+const CompCmd kCompMove[4] = {{"Come", "Ко мне", ".z come"}, {"Come+stay", "Ко мне+стоп", ".z comestay"},
+                              {"Follow", "Следовать", ".z follow"}, {"Unfollow", "Не след.", ".z unfollow"}};
+const CompCmd kCompParty[3] = {{"AoE on/off", "АоЕ вкл/выкл", ".z toggle aoe"}, {"Clear marks", "Сброс меток", ".z clear"},
+                               {"Dismiss target", "Уволить цель", ".z remove"}};
+}  // namespace
+
+void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
+    int y = kTop + 24;
+    auto rowOf = [&](const char* title, const CompCmd* c, int n, int base) {
+        list_.text(4, y + 5, title, kGold, false, Font::Small);
+        const int x0 = 58, w = (kTouchW - x0 - 2) / n;
+        for (int i = 0; i < n; ++i)
+            btn(x0 + i * w, y, w - 2, 22, tr(c[i].label, c[i].labelRu), Act::Companion, base + i,
+                (base + i == 0) ? Style::Primary : (base + i == 10) ? Style::Danger : Style::Normal, Font::Small);
+        y += 26;
+    };
+    rowOf(tr("Fight", "Бой"), kCompFight, 4, 0);
+    rowOf(tr("Move", "Движ."), kCompMove, 4, 4);
+    if (!in.offline) rowOf(tr("Party", "Группа"), kCompParty, 3, 8);
+    y += 2;
+    std::vector<std::string> help;
+    if (in.offline) {
+        const bool on = companionsFileOn();
+        btn(4, y, 150, 22, on ? tr("Companions: on", "Союзники: вкл") : tr("Companions: off", "Союзники: выкл"),
+            Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
+        y += 26;
+        help.push_back(tr("Single player: four companions (tank, healer, two damage). On / off counts from the next time you "
+                          "enter the world.", "Одиночная игра: четыре союзника. Вкл/выкл - со следующего входа в мир."));
+    } else {
+        help.push_back(tr("Hire companions from an innkeeper (Microbot WoW). Dismiss: target one first. Skull = their focus, moon = "
+                          "crowd control. More: type .z commands in Chat.",
+                          "Нанять: у трактирщика. Уволить: сначала выберите цель. Череп - фокус, луна - контроль."));
+    }
+    if (!companionSent_.empty()) help.push_back(std::string(tr("Sent: ", "Отправлено: ")) + companionSent_);
+    for (const std::string& h : help)
+        for (const std::string& l : HudList::wrap(h, kTouchW - 8, Font::Small)) {
+            if (y > kTabY - 14) break;
+            list_.text(4, y, l, kGrey, false, Font::Small);
+            y += HudList::lineHeight(Font::Small);
+        }
+    (void)g;
 }

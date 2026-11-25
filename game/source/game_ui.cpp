@@ -1389,6 +1389,23 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (selected_ >= 0 && selected_ < (int)items.size()) g.openItem(items[selected_], now);
             break;
         }
+        case Act::Companion: {   // WoWVita: the companions page's command, said in chat (the server reads ".z ...")
+            static const char* kCmds[11] = {".z start", ".z stop", ".z pull", ".z use", ".z come", ".z comestay", ".z follow",
+                                            ".z unfollow", ".z toggle aoe", ".z clear", ".z remove"};
+            if (arg >= 0 && arg < 11) {
+                g.sendChat(0, kCmds[arg], "", now);   // (say: a dot command is the server's, nobody hears it)
+                companionSent_ = kCmds[arg];
+            }
+            break;
+        }
+        case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)
+            const char* path = "sdmc:/3ds/w3dproto/offline_party.txt";
+            if (companionsFileOn()) remove(path);
+            else if (FILE* f = fopen(path, "wb")) fclose(f);
+            companionSent_ = companionsFileOn() ? tr("companions on - from the next time you enter the world", "союзники вкл")
+                                                : tr("companions off - from the next time you enter the world", "союзники выкл");
+            break;
+        }
         case Act::ReadItem: {   // WoWVita
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ >= 0 && selected_ < (int)items.size()) g.readItem(items[selected_], now);
@@ -1825,4 +1842,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::TradeCancel: g.cancelTrade(now); break;
         default: break;
     }
+}
+
+bool companionsFileOn() {   // WoWVita
+    if (FILE* f = fopen("sdmc:/3ds/w3dproto/offline_party.txt", "rb")) { fclose(f); return true; }
+    return false;
 }

@@ -1157,6 +1157,25 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
     if (type == 6 || type == 14) { to = r.cstr(); text = r.cstr(); }
     else text = r.cstr();
     if (r.bad) return;
+    // WoWVita: Microbot WoW's ".z" commands (the game's Companions page sends them on a server too) order the four companions
+    if (text.rfind(".z", 0) == 0 && (text.size() == 2 || text[2] == ' ')) {
+        std::string c = text.size() > 3 ? text.substr(3) : "";
+        while (!c.empty() && c.back() == ' ') c.pop_back();
+        struct Map { const char* z; const char* order; const char* said; };
+        static const Map kMap[] = {
+            {"start", "assist", "Companions: attacking your target."},   {"stop", "retreat", "Companions: stopping, falling back."},
+            {"pull", "tank pull", "Companions: the tank pulls."},         {"come", "follow", "Companions: coming to you."},
+            {"comestay", "follow", "Companions: coming to you."},         {"follow", "follow", "Companions: following you."},
+            {"unfollow", "stay", "Companions: holding here."},            {"stay", "stay", "Companions: holding here."},
+        };
+        const Map* m = nullptr;
+        for (const Map& k : kMap)
+            if (c == k.z) m = &k;
+        if (!partyEnabled_) sendChat(0x0A, 0, "No companions: turn them on in Social > Allies (from the next time you enter the world).");
+        else if (m) { world_.handlePartyChat(m->order, nowMs); sendChat(0x0A, 0, m->said); }
+        else sendChat(0x0A, 0, "Single player companions know: start, stop, pull, come, comestay, follow, unfollow, stay.");
+        return;
+    }
     if (type == 1) {   // party
         world_.handlePartyChat(text, nowMs);
         sendChat(0x01, playerGuid_, text);

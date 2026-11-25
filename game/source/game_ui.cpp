@@ -899,7 +899,16 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         if (life == w3n::Life::Dead) out.blockJump = true;
         dirty_ = true;
     }
-    if (p->cancel) { cancelAction(g, in); dirty_ = true; }
+    if (p->cancel) {
+        // WoWVita: a window with a Back button goes back (as tapping it) - only with nothing else to cancel first
+        const Button* back = nullptr;
+        if (!drag_.active && !bindArmed_ && !place_.on && !card_ && !kb_.on)
+            for (const Button& b : buttons_)
+                if (b.back && hit(b.cx(), b.cy()) == &b) { back = &b; break; }
+        if (back) { const Act a = back->act; const int arg = back->arg; doAction(g, in, a, arg, out); }
+        else cancelAction(g, in);
+        dirty_ = true;
+    }
     if (p->interact) { interactAction(g, in, out); dirty_ = true; }
     if (p->context) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; dirty_ = true; }
     if (p->chat) openChat(g, in, out);

@@ -140,7 +140,11 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
         std::string t = HudList::fit(label, w - 6, f);
         list_.textCentered(x + w / 2, y + (h - HudList::lineHeight(f)) / 2 + (pressed ? 1 : 0), t, text, true, f);
     }
-    if (st != Style::Disabled) region(x, y, w, h, act, arg);
+    if (st != Style::Disabled) {
+        Button& rb = region(x, y, w, h, act, arg);
+        // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
+        if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад")) rb.back = true;
+    }
 }
 
 void GameUi::iconBox(int x, int y, int size, const ui::Image& icon, const std::string& name, uint32_t border, bool dim) {

@@ -44,6 +44,10 @@ cooldowns, stances and forms, auras and buffs, damage and heals over time, area 
 your gear, the real attack table, rage / energy / mana regeneration, class trainers. Re-run `update-texts-vita.cmd` once
 so the game has `spellidx.txt` (exact cast times and ranges).
 
+**Travel** works offline: flight masters (learn each one by talking to it, fly the game's own routes), inns ("Make
+this inn your home") and the hearthstone, mage teleports, both continents, and ships and zeppelins that carry you
+across. Flights need `taxi.txt` and `transports.txt` from the converter.
+
 **Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
 stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of
 your target) and Marks. Single player follows Microbot's rules: hire at an innkeeper (talk to one, or Hire next to one),

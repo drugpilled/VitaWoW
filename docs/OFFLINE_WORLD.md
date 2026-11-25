@@ -93,7 +93,18 @@ bandages, scrolls), recipes learned from their items. The pack carries every ite
 
 Both continents: the pack holds Eastern Kingdoms and Kalimdor (`--map 0,1`; the `MAPS` section gives each creature and
 object spawn its continent) and the world only brings the player's continent to life. Every race starts in its own
-zone (Northshire, Coldridge Valley, Deathknell, Shadowglen, Valley of Trials, Red Cloud Mesa). Boats, zeppelins and
-flight paths between the continents come with travel.
+zone (Northshire, Coldridge Valley, Deathknell, Shadowglen, Valley of Trials, Red Cloud Mesa).
+
+Travel (WoWVita step 5, `net/offline/offline_travel.cpp`, the server side in `offline_server.cpp`): every race starts
+knowing its capital's flight path (vMaNGOS PlayerTaxi::InitTaxiNodes); talking to a flight master learns its node
+(`TAXI`: taxi_nodes, with the mounts' displays) and opens the flight map. Flights follow the game's own TaxiPathNode
+points (the converter's transports.txt; a leg of taxi.txt is matched to the path that ends at its two nodes), with
+taxi_path_transitions (`TPTR`) between legs, 32 yd/s, each leg paid when it starts, on the flight master's gryphon /
+wyvern / hippogryph; nothing fights a flying player. Innkeepers offer "Make this inn your home"; the hearthstone and
+Astral Recall go to the bind point, mage teleports and portals to spell_target_position (`STPS`). A teleport to the
+other continent is SMSG_TRANSFER_PENDING + SMSG_NEW_WORLD, the old continent's world goes and the new one comes up.
+Ships and zeppelins (`TRAN`: transports) sail their TaxiPathNode paths on the wall clock, the same simulation the client
+runs; standing on one (the client's ONTRANSPORT movement) carries the player across with it. Riding mounts show
+(`MNTD`: the mount creatures' displays). The save (version 5) keeps the known flight paths and the bind point.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

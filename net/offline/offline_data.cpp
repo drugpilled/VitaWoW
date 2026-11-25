@@ -603,6 +603,64 @@ bool readFishing(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// WoWVita step 5: flight masters' nodes (with their mounts' displays), spell teleport targets, ships, mount displays
+bool readTaxiNodes(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        TaxiNodeInfo t;
+        t.id = b.u32(); t.map = b.u32(); t.x = b.f32(); t.y = b.f32(); t.z = b.f32();
+        t.mountHorde = b.u32(); t.mountAlliance = b.u32();
+        t.name = b.str();
+        if (!b.bad) w.taxiNodes[t.id] = t;
+    }
+    return !b.bad;
+}
+
+bool readSpellTargets(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        SpellTarget t;
+        t.map = b.u32(); t.x = b.f32(); t.y = b.f32(); t.z = b.f32(); t.o = b.f32();
+        if (!b.bad) w.spellTargets[id] = t;
+    }
+    return !b.bad;
+}
+
+bool readTransports(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 1000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        TransportInfo t;
+        t.entry = b.u32(); t.periodMs = b.u32(); t.name = b.str();
+        if (!b.bad) w.transports.push_back(t);
+    }
+    return !b.bad;
+}
+
+bool readMountDisplays(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32(), d = b.u32();
+        if (!b.bad) w.mountDisplays[e] = d;
+    }
+    return !b.bad;
+}
+
+bool readTaxiTransitions(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        TaxiTransition t;
+        t.inPath = b.u32(); t.outPath = b.u32(); t.inNode = b.u32(); t.outNode = b.u32();
+        if (!b.bad) w.taxiTransitions[((uint64_t)t.inPath << 32) | t.outPath] = t;
+    }
+    return !b.bad;
+}
+
 bool readCreateInfo(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -922,6 +980,11 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("STOT"): ok = readSpellTotems(b, out); break;
             case fourcc("SKIN"): ok = readSkinning(b, out); break;
             case fourcc("FISH"): ok = readFishing(b, out); break;
+            case fourcc("TAXI"): ok = readTaxiNodes(b, out); break;
+            case fourcc("STPS"): ok = readSpellTargets(b, out); break;
+            case fourcc("TRAN"): ok = readTransports(b, out); break;
+            case fourcc("MNTD"): ok = readMountDisplays(b, out); break;
+            case fourcc("TPTR"): ok = readTaxiTransitions(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

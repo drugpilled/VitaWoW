@@ -1,0 +1,322 @@
+// offline_travel.cpp — WoWVita step 5: flight paths, the hearthstone's bind point, teleports, other continents.
+//
+// Ports of vMaNGOS:
+//   - PlayerTaxi::InitTaxiNodes (the race's first flight path) and the taximask (bit node - 1, as SMSG_SHOWTAXINODES has it)
+//   - ObjectMgr::GetNearestTaxiNode / GetTaxiMountDisplayId (the flight master's node, the mount of the player's side)
+//   - Player::ActivateTaxiPathTo (the checks and their ERR_TAXI* codes, the route over several paths with
+//     taxi_path_transitions, paying each leg when it starts) and FlightPathMovementGenerator (32 yd/s, flying spline;
+//     at the end: unmounted, UNIT_FLAG_TAXI_FLIGHT off)
+//   - Spell::EffectTeleportUnits: TARGET_TABLE_X_Y_Z_COORDINATES (17, spell_target_position) and
+//     TARGET_INNKEEPER_COORDINATES (9, the bind point: the hearthstone, Astral Recall)
+// taxi.txt (TaxiPath.dbc: from, to, cost) has no path ids: the TaxiPathNode path of a leg is the one whose first and last
+// points are at the two nodes (transports.txt has every TaxiPathNode row).
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr float kFlightSpeed = 32.0f;            // vMaNGOS PLAYER_FLIGHT_SPEED
+constexpr float kInteractionDistance = 5.0f;     // vMaNGOS INTERACTION_DISTANCE
+constexpr uint32_t kAuraMounted = 78, kAuraShapeshift = 36, kAuraTransform = 56, kAuraStealth = 16;
+// SMSG_ACTIVATETAXIREPLY (vMaNGOS ActivateTaxiReply)
+enum : uint8_t {
+    ERR_TAXIOK = 0, ERR_TAXIUNSPECIFIEDSERVERERROR = 1, ERR_TAXINOSUCHPATH = 2, ERR_TAXINOTENOUGHMONEY = 3,
+    ERR_TAXITOOFARAWAY = 4, ERR_TAXINOVENDORNEARBY = 5, ERR_TAXINOTVISITED = 6, ERR_TAXIPLAYERBUSY = 7,
+    ERR_TAXIPLAYERALREADYMOUNTED = 8, ERR_TAXIPLAYERSHAPESHIFTED = 9, ERR_TAXIPLAYERMOVING = 10, ERR_TAXISAMENODE = 11,
+    ERR_TAXINOTSTANDING = 12,
+};
+bool hordeRace(uint8_t race) { return race == 2 || race == 5 || race == 6 || race == 8; }
+// Unit::IsInDisallowedMountForm: forms with their own model (stances, shadowform, stealth may fly)
+bool disallowedMountForm(uint8_t form) {
+    switch (form) {
+        case 1: case 2: case 3: case 4: case 5: case 8: case 16: case 31: return true;
+        default: return false;
+    }
+}
+float dist3(float ax, float ay, float az, float bx, float by, float bz) {
+    const float dx = ax - bx, dy = ay - by, dz = az - bz;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+}  // namespace
+
+uint32_t WorldData::taxiPathId(uint32_t from, uint32_t to) const {
+    const uint64_t key = ((uint64_t)from << 32) | to;
+    auto c = taxiPathCache_.find(key);
+    if (c != taxiPathCache_.end()) return c->second;
+    uint32_t best = 0;
+    auto a = taxiNodes.find(from), b = taxiNodes.find(to);
+    const TaxiNode* ta = taxiPaths.node(from);
+    const TaxiNode* tb = taxiPaths.node(to);
+    float ax, ay, az, bx, by, bz;
+    uint32_t amap, bmap;
+    bool have = false;
+    if (a != taxiNodes.end() && b != taxiNodes.end()) {
+        ax = a->second.x; ay = a->second.y; az = a->second.z; amap = a->second.map;
+        bx = b->second.x; by = b->second.y; bz = b->second.z; bmap = b->second.map;
+        have = true;
+    } else if (ta && tb) {
+        ax = ta->x; ay = ta->y; az = ta->z; amap = ta->map;
+        bx = tb->x; by = tb->y; bz = tb->z; bmap = tb->map;
+        have = true;
+    }
+    if (have && taxiPaths.directCost(from, to) + 1 > 0) {
+        float bestScore = 1e30f;
+        for (const auto& [id, nodes] : pathNodes.allPaths()) {
+            if (nodes.size() < 2) continue;
+            const TaxiPathNode& f = nodes.front();
+            const TaxiPathNode& l = nodes.back();
+            if (f.map != amap || l.map != bmap) continue;
+            const float df = dist3(f.x, f.y, f.z, ax, ay, az), dl = dist3(l.x, l.y, l.z, bx, by, bz);
+            if (df > 120.0f || dl > 120.0f) continue;
+            if (df + dl < bestScore) { bestScore = df + dl; best = id; }
+        }
+    }
+    taxiPathCache_[key] = best;
+    return best;
+}
+
+void World::initTaxiNodes() {
+    taxiMask.fill(0);
+    switch (profiles_[0].race) {   // vMaNGOS PlayerTaxi::InitTaxiNodes
+        case 1: learnTaxiNode(2); break;                      // human: Stormwind
+        case 2: case 8: learnTaxiNode(23); break;             // orc, troll: Orgrimmar
+        case 3: case 7: learnTaxiNode(6); break;              // dwarf, gnome: Ironforge
+        case 4: learnTaxiNode(26); learnTaxiNode(27); break;  // night elf: Auberdine, Rut'theran Village
+        case 5: learnTaxiNode(11); break;                     // undead: Undercity
+        case 6: learnTaxiNode(22); break;                     // tauren: Thunder Bluff
+        default: break;
+    }
+}
+
+uint32_t World::nearestTaxiNode(const Entity& npc) const {   // ObjectMgr::GetNearestTaxiNode
+    if (!data_) return 0;
+    const bool horde = hordeRace(profiles_[0].race);
+    const uint32_t map = currentMap();
+    uint32_t best = 0;
+    float bestD = 1e30f;
+    for (const auto& [id, n] : data_->taxiNodes) {
+        if (n.map != map) continue;
+        if (!(horde ? n.mountHorde : n.mountAlliance)) continue;   // a node of the other side
+        const float d = dist3(n.x, n.y, n.z, npc.x, npc.y, npc.z);
+        if (d < bestD) { bestD = d; best = id; }
+    }
+    return best;
+}
+
+uint32_t World::mountDisplay() const {
+    if (!player_ || !data_) return 0;
+    if (flightActive_) return flightMount_;
+    const UnitSpellState* st = spellStateIf(*player_);
+    if (!st) return 0;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if (st->auras[i].type[k] == kAuraMounted) {
+                auto it = data_->mountDisplays.find((uint32_t)st->auras[i].misc[k]);
+                if (it != data_->mountDisplays.end()) return it->second;
+            }
+    return 0;
+}
+
+uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs) {
+    Entity* p = player_;
+    if (!p || !data_ || nodes.size() < 2) return ERR_TAXIUNSPECIFIEDSERVERERROR;
+    if (flightActive_) return ERR_TAXIPLAYERBUSY;
+    bool combat = p->victim != 0;
+    for (const Entity& e : pool_)
+        if (e.used && !e.dead && e.objType == 3 && e.victim == p->guid) combat = true;
+    if (combat) return ERR_TAXIPLAYERBUSY;
+    for (uint32_t n : nodes)
+        if (!knowsTaxiNode(n)) return ERR_TAXINOTVISITED;
+    UnitSpellState& st = spellState(*p);
+    if (npc) {
+        for (int i = 0; i < st.auraCount; ++i)
+            for (int k = 0; k < 3; ++k)
+                if (st.auras[i].type[k] == kAuraMounted) return ERR_TAXIPLAYERALREADYMOUNTED;
+        if (disallowedMountForm(st.form)) return ERR_TAXIPLAYERSHAPESHIFTED;
+        if (st.castSpell || st.channelSpell) return ERR_TAXIPLAYERBUSY;
+    }
+    if (nodes[0] == nodes[1]) return ERR_TAXISAMENODE;
+    auto src = data_->taxiNodes.find(nodes[0]);
+    if (src == data_->taxiNodes.end()) return ERR_TAXINOSUCHPATH;
+    const TaxiNodeInfo& sn = src->second;
+    if (sn.x != 0 || sn.y != 0 || sn.z != 0) {
+        const float dx = sn.x - p->x, dy = sn.y - p->y, dz = sn.z - p->z;
+        const float lim = 2 * kInteractionDistance;
+        if (sn.map != currentMap() || dx * dx + dy * dy + dz * dz > lim * lim * lim) return ERR_TAXITOOFARAWAY;
+    } else if (npc) {
+        return ERR_TAXIUNSPECIFIEDSERVERERROR;
+    }
+    // the route: each leg's path, joined where taxi_path_transitions says (default: leave at n-2, join at 1)
+    std::vector<uint32_t> paths;
+    std::vector<uint32_t> costs;
+    for (size_t i = 0; i + 1 < nodes.size(); ++i) {
+        const uint32_t cost = data_->taxiPaths.directCost(nodes[i], nodes[i + 1]);
+        const uint32_t path = data_->taxiPathId(nodes[i], nodes[i + 1]);
+        const auto* pn = path ? data_->pathNodes.nodes(path) : nullptr;
+        if (!path || !pn || pn->size() < 2) return i == 0 ? ERR_TAXINOSUCHPATH : ERR_TAXIUNSPECIFIEDSERVERERROR;
+        paths.push_back(path);
+        costs.push_back(cost);   // (reputation discounts: none yet, see PARITY_GAPS.md)
+    }
+    std::vector<Vec3f> pts;
+    std::vector<FlightLeg> legs;
+    pts.push_back({p->x, p->y, p->z});
+    uint32_t total = 0;
+    uint32_t lastOut = 0;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const auto& pn = *data_->pathNodes.nodes(paths[i]);
+        uint32_t inNode = (uint32_t)pn.size() - 1;   // the last leg: to its end
+        uint32_t nextOut = 0;
+        if (i + 1 < paths.size()) {
+            inNode = 0; nextOut = 0;
+            auto t = data_->taxiTransitions.find(((uint64_t)paths[i] << 32) | paths[i + 1]);
+            if (t != data_->taxiTransitions.end()) { inNode = t->second.inNode; nextOut = t->second.outNode; }
+            if (!inNode) inNode = (uint32_t)pn.size() - 2;
+            if (!nextOut) nextOut = 1;
+        }
+        FlightLeg leg;
+        leg.node = nodes[i];
+        leg.cost = costs[i];
+        leg.point = (uint32_t)pts.size() - 1;
+        legs.push_back(leg);
+        for (uint32_t k = lastOut; k <= inNode && k < pn.size(); ++k) {
+            if (pn[k].map != currentMap()) break;   // (no flight crosses a continent in 1.12)
+            pts.push_back({pn[k].x, pn[k].y, pn[k].z});
+        }
+        lastOut = nextOut;
+        total += costs[i];
+    }
+    if (pts.size() < 2) return ERR_TAXINOSUCHPATH;
+    const bool horde = hordeRace(profiles_[0].race);
+    const uint32_t display = horde ? sn.mountHorde : sn.mountAlliance;   // (the pack has the mount creatures' displays)
+    if (!display) return ERR_TAXIUNSPECIFIEDSERVERERROR;
+    if (p->money < total) return ERR_TAXINOTENOUGHMONEY;
+    // flight: combat ends, the mount / forms / casts go (the cast case of vMaNGOS does that; the flight master case
+    // refused them above), stealth goes; the first leg is paid now, the others when the flight gets to them
+    for (int i = st.auraCount - 1; i >= 0; --i) {
+        bool drop = false;
+        for (int k = 0; k < 3; ++k) {
+            const uint16_t t = st.auras[i].type[k];
+            if (t == kAuraMounted || t == kAuraStealth || (disallowedMountForm(st.form) && (t == kAuraShapeshift || t == kAuraTransform)))
+                drop = true;
+        }
+        if (drop) removeAura(*p, i);
+    }
+    p->victim = 0;
+    p->money -= legs[0].cost;
+    legs[0].paid = true;
+    flightPts_ = std::move(pts);
+    flightDist_.assign(flightPts_.size(), 0.0f);
+    for (size_t i = 1; i < flightPts_.size(); ++i)
+        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
+                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    flightLegs_ = std::move(legs);
+    flightEndNode_ = nodes.back();
+    flightMount_ = display;
+    flightStartMs_ = nowMs;
+    flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
+    flightActive_ = true;
+    p->flying = true;
+    p->moving = false;
+    for (Entity& e : pool_)   // nothing keeps chasing a flying player (vMaNGOS: hostile references go offline)
+        if (e.used && e.objType == 3 && e.victim == p->guid) { e.victim = 0; e.target = 0; e.aiState = 3; }
+    emit(SimEvent::Message, p->guid, 0, 0, (int32_t)flightDurMs_, 0, 0xF3);   // 0xF3: the flight began (the server sends it)
+    return ERR_TAXIOK;
+}
+
+void World::flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const {
+    const float travelled = std::min(flightDist_.back(), (float)(nowMs - flightStartMs_) * kFlightSpeed / 1000.0f);
+    size_t i = 1;
+    while (i + 1 < flightDist_.size() && flightDist_[i] < travelled) ++i;
+    const float seg = flightDist_[i] - flightDist_[i - 1];
+    const float f = seg > 0.001f ? (travelled - flightDist_[i - 1]) / seg : 1.0f;
+    const Vec3f& a = flightPts_[i - 1];
+    const Vec3f& b = flightPts_[i];
+    *x = a.x + (b.x - a.x) * f; *y = a.y + (b.y - a.y) * f; *z = a.z + (b.z - a.z) * f;
+    if (o) *o = std::atan2(b.y - a.y, b.x - a.x);
+}
+
+void World::tickFlight(Entity& p, uint32_t nowMs) {
+    if (!flightActive_) return;
+    float x, y, z, o;
+    flightPoint(nowMs, &x, &y, &z, &o);
+    if (o < 0) o += 6.2831853f;
+    setPosition(p, x, y, z, o);
+    // the next leg is paid when the flight gets to its node (vMaNGOS: each path's cost at its start)
+    for (FlightLeg& l : flightLegs_) {
+        if (l.paid || l.point >= flightDist_.size()) continue;
+        if ((float)(nowMs - flightStartMs_) * kFlightSpeed / 1000.0f + 0.01f < flightDist_[l.point]) continue;
+        l.paid = true;
+        p.money = p.money >= l.cost ? p.money - l.cost : 0;
+        emit(SimEvent::Message, p.guid, 0, 0, (int32_t)l.cost, 0, 0xF1);   // 0xF1: money changed (a leg paid)
+    }
+    if (nowMs - flightStartMs_ < flightDurMs_) return;
+    flightActive_ = false;
+    p.flying = false;
+    flightMount_ = 0;
+    const Vec3f& end = flightPts_.back();
+    setPosition(p, end.x, end.y, end.z, o);
+    for (int i = 0; i < kMaxParty; ++i)   // the companions are waiting where we land
+        if (Entity* b = bots_[i]) setPosition(*b, end.x + std::cos((float)i * 1.57f) * 2.0f, end.y + std::sin((float)i * 1.57f) * 2.0f, end.z, o);
+    emit(SimEvent::Message, p.guid, 0, flightEndNode_, 0, 0, 0xF2);   // 0xF2: landed (flags off, unmounted)
+}
+
+void World::teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs) {
+    (void)nowMs;
+    if (!caster.self) return;   // (companions follow the player)
+    Teleport t;
+    const uint32_t tb = s.targetB[k], ta = s.targetA[k];
+    if (tb == 9 || ta == 9) {   // TARGET_INNKEEPER_COORDINATES: the bind point
+        if (!bind.set) return;
+        t.map = bind.map; t.x = bind.x; t.y = bind.y; t.z = bind.z; t.o = caster.o;
+    } else {                     // TARGET_TABLE_X_Y_Z_COORDINATES (17): spell_target_position
+        auto it = data_ ? data_->spellTargets.find(s.id) : decltype(data_->spellTargets.end()){};
+        if (!data_ || it == data_->spellTargets.end()) return;
+        t.map = it->second.map; t.x = it->second.x; t.y = it->second.y; t.z = it->second.z; t.o = it->second.o;
+    }
+    t.pending = true;
+    teleport_ = t;
+}
+
+bool World::isCompanion(uint64_t guid) const {
+    for (int i = 0; i < kMaxParty; ++i)
+        if (bots_[i] && bots_[i]->guid == guid) return true;
+    return false;
+}
+
+void World::teleportPlayer(float x, float y, float z, float o) {
+    if (!player_) return;
+    setPosition(*player_, x, y, z, o);
+    profiles_[0].x = x; profiles_[0].y = y; profiles_[0].z = z; profiles_[0].o = o;
+    for (int i = 0; i < kMaxParty; ++i)
+        if (Entity* b = bots_[i]) {
+            setPosition(*b, x + std::cos((float)i * 1.57f) * 2.0f, y + std::sin((float)i * 1.57f) * 2.0f, z, o);
+            b->victim = 0; b->target = 0; b->moving = false;
+        }
+    player_->victim = 0;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && (e.victim == player_->guid || isCompanion(e.victim))) { e.victim = 0; e.target = 0; e.aiState = 3; }
+}
+
+void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs) {
+    if (!player_) return;
+    // everything of the old continent goes (creatures, objects); the player and the companions come along
+    for (Entity& e : pool_) {
+        if (!e.used || e.self || e.bot || e.playerLike) continue;
+        spellState_.erase(e.guid);
+        e = Entity();
+    }
+    for (Entity& e : goPool_) e = Entity();
+    profiles_[0].mapId = map;
+    teleportPlayer(x, y, z, o);
+    flightActive_ = false;
+    player_->flying = false;
+    updateActivation(nowMs, true);
+    updateGoActivation(nowMs, true);
+}
+
+}  // namespace offline
+}  // namespace w3n

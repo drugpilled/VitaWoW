@@ -78,7 +78,7 @@ private:
     void defaultPlayer();
     void refreshCharacters();
     void syncProfiles();
-    void loginPackets(uint32_t nowMs);
+    void loginPackets(uint32_t nowMs, bool afterTransfer = false);
 
     // ---- packet helpers
     void send(uint16_t op) { send(op, Bytes{}); }
@@ -156,6 +156,41 @@ private:
     size_t skillSlotsSent_ = 0;
     uint32_t nextTalentCheck_ = 0;
     void sendTalentResetMenu(uint64_t npc);
+    // ---- WoWVita step 5: travel (flight masters, inns and the hearthstone, other continents, ships and zeppelins)
+    void handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs);
+    bool isFlightMaster(const Entity& e) const { return e.objType == 3 && (e.npcFlags & 0x8u); }
+    bool learnTaxiAt(const Entity& npc, uint32_t nowMs);          // SMSG_NEW_TAXI_PATH (+ the line) when it is new
+    void sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs);
+    void sendBindPoint();
+    void sendFlightSpline(uint32_t nowMs);
+    void travelTick(uint32_t nowMs);                              // teleports, the mount, ships
+    void sendWorldAfterTransfer(uint32_t nowMs);                  // after SMSG_NEW_WORLD: everything again
+    void transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry = 0,
+                    const float* shipOffset = nullptr);
+    struct Ship {
+        uint32_t entry = 0, display = 0, period = 0, pathId = 0;
+        uint64_t guid = 0;
+        float speed = 0, accel = 0;
+        const TransportPath* path = nullptr;
+        bool sent = false;
+        uint32_t lastMap = 0xFFFFFFFFu;
+    };
+    std::vector<Ship> ships_;
+    bool shipsBuilt_ = false;
+    uint64_t shipEpochMs_ = 0;        // the realm clock the ships run on (wall time: they are where they would be)
+    uint32_t shipProgress(const Ship& s, uint32_t nowMs) const;
+    void buildShips();
+    void sendShipCreate(Ship& s, uint32_t nowMs);
+    uint64_t onShip_ = 0;             // the transport the client stands on (its movement's ONTRANSPORT)
+    float shipOffset_[4] = {0, 0, 0, 0};
+    uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
+public:
+    size_t shipCount() const { return ships_.size(); }
+    uint64_t shipGuid(size_t i) const { return i < ships_.size() ? ships_[i].guid : 0; }
+    bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
+    uint32_t currentMapForTest() const { return mapId_; }
+    uint64_t shipEpochOverride = 0;   // (tests: the ships' clock)
+private:
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }

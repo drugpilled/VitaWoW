@@ -76,6 +76,12 @@ enum : uint16_t {
     MSG_CHANNEL_UPDATE = 0x13A, SMSG_SPELLLOGMISS = 0x24B, SMSG_PERIODICAURALOG = 0x24E,
     CMSG_TRAINER_LIST = 0x1B0, SMSG_TRAINER_LIST = 0x1B1, CMSG_TRAINER_BUY_SPELL = 0x1B2, SMSG_TRAINER_BUY_SUCCEEDED = 0x1B3,
     SMSG_TRAINER_BUY_FAILED = 0x1B4, MSG_MOVE_TELEPORT_ACK = 0x0C7,
+    // WoWVita step 5: travel (layouts: net/game_services.cpp, net/game_vendor.cpp, net/game.cpp)
+    SMSG_NEW_WORLD = 0x03E, SMSG_TRANSFER_PENDING = 0x03F, MSG_MOVE_WORLDPORT_ACK = 0x0DC, SMSG_MONSTER_MOVE = 0x0DD,
+    SMSG_SHOWTAXINODES = 0x1A9, CMSG_TAXINODE_STATUS_QUERY = 0x1AA, SMSG_TAXINODE_STATUS = 0x1AB,
+    CMSG_TAXIQUERYAVAILABLENODES = 0x1AC, CMSG_ACTIVATETAXI = 0x1AD, SMSG_ACTIVATETAXIREPLY = 0x1AE,
+    SMSG_NEW_TAXI_PATH = 0x1AF, CMSG_ACTIVATETAXIEXPRESS = 0x312, CMSG_BINDER_ACTIVATE = 0x1B5,
+    SMSG_PLAYERBINDERROR = 0x1B6, SMSG_BINDER_CONFIRM = 0x2EB, SMSG_BINDPOINTUPDATE = 0x155, SMSG_PLAYERBOUND = 0x158,
 };
 
 constexpr uint8_t kUpdateValues = 0, kUpdateMovement = 1, kUpdateCreate2 = 3;
@@ -600,6 +606,11 @@ void OfflineSession::syncProfiles() {
             save_.rosterSkills[save_.active] = world_.skillsBlob();
             save_.rosterTalentResets[save_.active] = world_.talentResets;
             save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
+            save_.rosterTaxi[save_.active] = world_.taxiMask;   // WoWVita step 5
+            if (world_.bind.set) {
+                auto& b = save_.rosterBind[save_.active];
+                b.map = world_.bind.map; b.zone = world_.bind.zone; b.x = world_.bind.x; b.y = world_.bind.y; b.z = world_.bind.z;
+            }
             if (actionBar_.size() == 120) save_.rosterBar[save_.active] = actionBar_;
         }
     }
@@ -839,6 +850,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (!near) { errorLine("You are too far away.", nowMs); return; }
             auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
             if (opt == 1) { close(); sendListInventory(npc); return; }
+            if (opt == 5) {   // WoWVita step 5: Player::SetBindPoint -> SMSG_BINDER_CONFIRM (the client asks, then CMSG_BINDER_ACTIVATE)
+                close();
+                Writer w;
+                w.u64(npc);
+                send(SMSG_BINDER_CONFIRM, w.b);
+                return;
+            }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
@@ -862,6 +880,12 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x2u)) {   // WoWVita: a quest giver
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (questHello(npc, *v, vendorFlag, nowMs)) return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && isFlightMaster(*v) && world_.useSpellEngine()) {   // WoWVita step 5
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                learnTaxiAt(*v, nowMs);
+                sendTaxiMenu(npc, *v, nowMs);
+                return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && trainerFor(*v)) {   // WoWVita step 2: a trainer
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -893,7 +917,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendTrainerList(npc, *v);
                 return;
             }
-            if (!vendorFlag) {   // nothing else offline yet (flight masters, bankers ...): say so instead of silence
+            if (!vendorFlag) {   // nothing else offline yet (bankers, auctioneers ...): say so instead of silence
                 if (op != CMSG_LIST_INVENTORY && v->npcFlags) errorLine("This NPC has nothing to say offline yet.", nowMs);
                 return;
             }
@@ -1545,6 +1569,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
     if (page == 0) {
+        if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});   // WoWVita step 5 (GOSSIP_OPTION_INNKEEPER)
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
         if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
         if (world_.botCount()) {
@@ -1858,6 +1883,27 @@ void OfflineSession::setupEngineCharacter(int active) {
     world_.talentResets = save_.rosterTalentResets[(size_t)active];
     world_.talentResetDay = save_.rosterTalentResetDay[(size_t)active];
     world_.today = (uint32_t)std::max<int64_t>(0, ((int64_t)std::time(nullptr) - 1577836800) / 86400);   // days since 2020
+    // WoWVita step 5: flight paths known (a new or older character: its race's first one) and the hearthstone's bind point
+    world_.taxiMask = save_.rosterTaxi[(size_t)active];
+    {
+        bool any = false;
+        for (uint32_t m : world_.taxiMask) any = any || m;
+        if (!any) world_.initTaxiNodes();
+        const auto& b = save_.rosterBind[(size_t)active];
+        world_.bind = World::BindPoint();
+        if (b.map != 0xFFFFFFFFu) {
+            world_.bind.map = b.map; world_.bind.zone = b.zone; world_.bind.x = b.x; world_.bind.y = b.y; world_.bind.z = b.z;
+            world_.bind.set = true;
+        } else {   // vMaNGOS: the first home is where the race starts (playercreateinfo)
+            const uint32_t key = ((uint32_t)save_.player.race << 8) | save_.player.cls;
+            auto it = data_->createInfo.find(key);
+            if (it != data_->createInfo.end() && it->second.known) {
+                world_.bind.map = it->second.map; world_.bind.zone = it->second.zone;
+                world_.bind.x = it->second.x; world_.bind.y = it->second.y; world_.bind.z = it->second.z;
+                world_.bind.set = true;
+            }
+        }
+    }
     if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
     rootSent_ = false;
     speedSent_ = 7.0f;
@@ -2223,13 +2269,13 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- login
-void OfflineSession::loginPackets(uint32_t nowMs) {
+void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     (void)nowMs;
     Entity* p = world_.player();
     if (!p || !data_) return;
 
     // Server clock (the sky follows it): 12:00, normal speed.
-    {
+    if (!afterTransfer) {
         Writer w;
         w.u32((12u << 6) | 0u);
         w.f32(1.0f / 60.0f);
@@ -2293,6 +2339,10 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
         sendPartyList();
         sendPartyStats();
     }
+    mountSent_ = unitFlagsSent_ = 0xFFFFFFFFu;   // WoWVita step 5
+    for (Ship& sh : ships_) sh.sent = false;
+    if (afterTransfer) return;
+    sendBindPoint();
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
                             (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
                                                : ". Hire companions at an innkeeper, or with .z add <class> <role>."));
@@ -2318,6 +2368,19 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs) {
     // The client is the authority for its own position in offline mode; the simulation consumes it.
     float o = m.o;
     if (!(o >= 0.0f)) o = 0.0f;
+    if (world_.inFlight()) return;   // WoWVita step 5: on a flight path the server moves us
+    // WoWVita step 5: standing on a ship / zeppelin (its guid and our place on it): it carries us to the other continent
+    if ((m.flags & (uint32_t)MoveFlag::OnTransport) && m.transportGuid) {
+        onShip_ = m.transportGuid;
+        shipOffset_[0] = m.tx; shipOffset_[1] = m.ty; shipOffset_[2] = m.tz; shipOffset_[3] = m.to;
+    } else if (onShip_) {
+        onShip_ = 0;   // off the ship: the companions (who cannot ride yet) catch up
+        for (int i = 0; i < kMaxParty; ++i)
+            if (Entity* b = world_.bot(i)) {
+                const float d = std::hypot(b->x - m.x, b->y - m.y);
+                if (d > 30.0f) world_.setPosition(*b, m.x + std::cos((float)i * 1.57f) * 2.0f, m.y + std::sin((float)i * 1.57f) * 2.0f, m.z, o);
+            }
+    }
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
@@ -3291,6 +3354,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xF3) { travelTick(nowMs); sendFlightSpline(nowMs); break; }   // WoWVita step 5: a flight began
+                if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
+                if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid
                 if (e.flags == 0xFD && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
                     Writer w;
                     w.packedGuid(a->guid);
@@ -3493,6 +3559,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_GOSSIP_SELECT_OPTION: case CMSG_NPC_TEXT_QUERY:
                 handleVendor(op, p.second, nowMs);
                 break;
+            case CMSG_TAXINODE_STATUS_QUERY: case CMSG_TAXIQUERYAVAILABLENODES: case CMSG_ACTIVATETAXI:
+            case CMSG_ACTIVATETAXIEXPRESS: case CMSG_BINDER_ACTIVATE:
+                handleTravel(op, p.second, nowMs);
+                break;
+            case MSG_MOVE_WORLDPORT_ACK: case MoveOp::TeleportAck: break;   // (the world was sent with SMSG_NEW_WORLD)
             case CMSG_QUEST_QUERY: case CMSG_QUESTGIVER_STATUS_QUERY: case CMSG_QUESTGIVER_QUERY_QUEST:
             case CMSG_QUESTGIVER_ACCEPT_QUEST: case CMSG_QUESTGIVER_COMPLETE_QUEST: case CMSG_QUESTGIVER_REQUEST_REWARD:
             case CMSG_QUESTGIVER_CHOOSE_REWARD: case CMSG_QUESTGIVER_CANCEL: case CMSG_QUESTLOG_REMOVE_QUEST:
@@ -3555,6 +3626,7 @@ void OfflineSession::update(uint32_t nowMs) {
     world_.setData(data_);
     world_.step(nowMs);    ++stats.steps;
     dispatchEvents(nowMs);
+    travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {
@@ -3595,6 +3667,340 @@ void OfflineSession::update(uint32_t nowMs) {
         }
     }
     flush();
+}
+
+// ================================================================ WoWVita step 5: travel
+// vMaNGOS WorldSession::SendLearnNewTaxiNode: talking to a flight master learns its node
+bool OfflineSession::learnTaxiAt(const Entity& npc, uint32_t nowMs) {
+    (void)nowMs;
+    const uint32_t node = world_.nearestTaxiNode(npc);
+    if (!node || world_.knowsTaxiNode(node)) return false;
+    world_.learnTaxiNode(node);
+    {
+        Writer w;
+        send(SMSG_NEW_TAXI_PATH, w.b);
+    }
+    Writer w;
+    w.u64(npc.guid);
+    w.u8(1);
+    send(SMSG_TAXINODE_STATUS, w.b);
+    saveSoon_ = true;
+    if (trace) trace("taxi: learned node " + std::to_string(node));
+    return true;
+}
+
+// vMaNGOS WorldSession::SendTaxiMenu: u32 1, u64 npc, u32 current node, the taximask
+void OfflineSession::sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs) {
+    const uint32_t node = world_.nearestTaxiNode(v);
+    if (!node) { errorLine("There is no flight path here.", nowMs); return; }
+    Writer w;
+    w.u32(1);
+    w.u64(npc);
+    w.u32(node);
+    for (uint32_t m : world_.taxiMask) w.u32(m);
+    send(SMSG_SHOWTAXINODES, w.b);
+    if (trace) trace("taxi: menu at node " + std::to_string(node));
+}
+
+// SMSG_BINDPOINTUPDATE: f32 x, y, z, u32 map, u32 area (vMaNGOS Player::SendInitialPacketsBeforeAddToMap / EffectBind)
+void OfflineSession::sendBindPoint() {
+    if (!world_.bind.set) return;
+    Writer w;
+    w.f32(world_.bind.x); w.f32(world_.bind.y); w.f32(world_.bind.z);
+    w.u32(world_.bind.map);
+    w.u32(world_.bind.zone);
+    send(SMSG_BINDPOINTUPDATE, w.b);
+}
+
+void OfflineSession::handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    const uint64_t npc = r.u64();
+    if (r.bad) return;
+    Entity* p = world_.player();
+    const Entity* v = world_.entity(npc);
+    const bool near = p && v && v->alive() && std::hypot(v->x - p->x, v->y - p->y) < 15.0f;
+    auto reply = [&](uint8_t code) {
+        Writer w;
+        w.u32(code);
+        send(SMSG_ACTIVATETAXIREPLY, w.b);
+        if (trace) trace("taxi: reply " + std::to_string(code));
+    };
+    switch (op) {
+        case CMSG_TAXINODE_STATUS_QUERY: {
+            if (!v || !isFlightMaster(*v)) return;
+            const uint32_t node = world_.nearestTaxiNode(*v);
+            Writer w;
+            w.u64(npc);
+            w.u8(node && world_.knowsTaxiNode(node) ? 1 : 0);
+            send(SMSG_TAXINODE_STATUS, w.b);
+            return;
+        }
+        case CMSG_TAXIQUERYAVAILABLENODES:
+            if (!v || !isFlightMaster(*v) || !near) return;
+            learnTaxiAt(*v, nowMs);
+            sendTaxiMenu(npc, *v, nowMs);
+            return;
+        case CMSG_ACTIVATETAXI: case CMSG_ACTIVATETAXIEXPRESS: {
+            std::vector<uint32_t> nodes;
+            if (op == CMSG_ACTIVATETAXI) {
+                const uint32_t from = r.u32(), to = r.u32();
+                nodes = {from, to};
+            } else {
+                r.u32();   // the client's total (the server works it out)
+                const uint32_t n = r.u32();
+                if (n > 64) return;
+                for (uint32_t i = 0; i < n && !r.bad; ++i) nodes.push_back(r.u32());
+            }
+            if (r.bad) return;
+            if (!v || !isFlightMaster(*v) || !near) { reply(5); return; }   // ERR_TAXINOVENDORNEARBY
+            const uint8_t code = world_.activateTaxi(nodes, v, nowMs);
+            reply(code);
+            if (code == 0) {
+                Writer w;
+                send(SMSG_GOSSIP_COMPLETE, w.b);
+            }
+            return;
+        }
+        case CMSG_BINDER_ACTIVATE: {   // vMaNGOS HandleBinderActivateOpcode -> SendBindPoint (spell 3286: EffectBind)
+            if (!v || !isInnkeeper(*v) || !near) return;
+            world_.bind.map = mapId_;
+            world_.bind.zone = world_.zoneId;
+            world_.bind.x = p->x; world_.bind.y = p->y; world_.bind.z = p->z;
+            world_.bind.set = true;
+            sendBindPoint();
+            Writer w;
+            w.u64(npc);
+            w.u32(world_.areaId ? world_.areaId : world_.zoneId);
+            send(SMSG_PLAYERBOUND, w.b);
+            saveSoon_ = true;
+            if (trace) trace("bind: map " + std::to_string(mapId_) + " zone " + std::to_string(world_.zoneId));
+            return;
+        }
+        default:
+            return;
+    }
+}
+
+// The flight on the wire: the player's own SMSG_MONSTER_MOVE, flying (uncompressed points), at 32 yd/s
+void OfflineSession::sendFlightSpline(uint32_t nowMs) {
+    (void)nowMs;
+    Entity* p = world_.player();
+    if (!p || !world_.inFlight()) return;
+    const std::vector<Vec3f>& pts = world_.flightPath();
+    if (pts.size() < 2) return;
+    std::vector<Vec3f> send_;
+    // (the client takes at most 1000 points: a long route is thinned, its ends kept)
+    const size_t n = pts.size() - 1;
+    const size_t step = n > 900 ? (n + 899) / 900 : 1;
+    for (size_t i = 1; i < pts.size(); i += step) send_.push_back(pts[i]);
+    if (send_.empty() || send_.back().x != pts.back().x || send_.back().y != pts.back().y) send_.push_back(pts.back());
+    Writer w;
+    w.packedGuid(p->guid);
+    w.f32(pts[0].x); w.f32(pts[0].y); w.f32(pts[0].z);
+    w.u32(moveCounter_++);       // spline id
+    w.u8(0);                     // normal
+    w.u32(0x00000200u | 0x00000100u);   // SPLINE_FLYING | SPLINE_RUNMODE
+    w.u32(world_.flightDurationMs());
+    w.u32((uint32_t)send_.size());
+    for (const Vec3f& v : send_) { w.f32(v.x); w.f32(v.y); w.f32(v.z); }
+    send(SMSG_MONSTER_MOVE, w.b);
+    if (trace) {
+        char b[160];
+        snprintf(b, sizeof b, "taxi: flight of %zu points, %u ms", send_.size(), (unsigned)world_.flightDurationMs());
+        trace(b);
+    }
+}
+
+uint32_t OfflineSession::shipProgress(const Ship& s, uint32_t nowMs) const {
+    if (!s.period) return 0;
+    return (uint32_t)((shipEpochMs_ + nowMs) % s.period);
+}
+
+bool OfflineSession::shipPose(size_t i, uint32_t nowMs, TransportPose* out) const {
+    if (i >= ships_.size() || !ships_[i].path) return false;
+    *out = ships_[i].path->at(shipProgress(ships_[i], nowMs), ships_[i].period);
+    return out->valid;
+}
+
+// The ships and zeppelins of the transports table: GAMEOBJECT_TYPE_MO_TRANSPORT templates (data0 TaxiPath, data1 speed,
+// data2 acceleration) along their TaxiPathNode path (transports.txt), the same simulation the client runs
+void OfflineSession::buildShips() {
+    shipsBuilt_ = true;
+    ships_.clear();
+    if (!data_) return;
+    shipEpochMs_ = shipEpochOverride ? shipEpochOverride : (uint64_t)std::time(nullptr) * 1000ull;
+    for (const TransportInfo& t : data_->transports) {
+        const GoTemplate* gt = data_->gameObject(t.entry);
+        if (!gt || gt->type != 15) continue;
+        Ship s;
+        s.entry = t.entry;
+        s.display = gt->displayId;
+        s.pathId = gt->data[0];
+        s.speed = (float)gt->data[1];
+        s.accel = (float)gt->data[2];
+        s.guid = (0x1FC0ull << 48) | t.entry;   // HIGHGUID_MO_TRANSPORT, low = entry (vMaNGOS)
+        s.path = data_->pathNodes.path(s.pathId, s.speed, s.accel);
+        s.period = t.periodMs ? t.periodMs : (s.path ? s.path->period() : 0);
+        if (!s.path || !s.period) {
+            if (trace) trace("ship " + std::to_string(t.entry) + " (" + t.name + "): no path " + std::to_string(s.pathId));
+            continue;
+        }
+        ships_.push_back(s);
+    }
+    if (trace) trace("ships: " + std::to_string(ships_.size()) + " of " + std::to_string(data_->transports.size()));
+}
+
+void OfflineSession::sendShipCreate(Ship& s, uint32_t nowMs) {
+    TransportPose pose = s.path->at(shipProgress(s, nowMs), s.period);
+    const GoTemplate* gt = data_->gameObject(s.entry);
+    Writer b;
+    b.u8(kUpdateCreate2);
+    b.packedGuid(s.guid);
+    b.u8(5);
+    b.u8((uint8_t)(kUfHighGuid | kUfAll | kUfPosition | kUfTransport));
+    b.f32(pose.x); b.f32(pose.y); b.f32(pose.z); b.f32(pose.o);
+    b.u32(0);
+    b.u32(1);
+    b.u32(shipProgress(s, nowMs));   // UPDATEFLAG_TRANSPORT: the path progress (the client animates it from here)
+    FieldSet f;
+    f.set(UF::OBJECT_GUID, (uint32_t)s.guid);
+    f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(s.guid >> 32));
+    f.set(UF::OBJECT_TYPE, 0x21);
+    f.set(UF::OBJECT_ENTRY, s.entry);
+    f.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+    f.set(UF::GAMEOBJECT_DISPLAYID, s.display);
+    f.set(UF::GAMEOBJECT_FLAGS, gt ? gt->flags : 0);
+    f.set((uint16_t)(UF::GAMEOBJECT_ROTATION + 3), 0x3F800000u);
+    f.set(UF::GAMEOBJECT_STATE, 1);
+    const float pos[4] = {pose.x, pose.y, pose.z, pose.o};
+    for (int k = 0; k < 4; ++k) {
+        uint32_t bits;
+        std::memcpy(&bits, &pos[k], 4);
+        f.set((uint16_t)(15 + k), bits);
+    }
+    f.set(20, gt ? gt->faction : 0);
+    f.set(UF::GAMEOBJECT_TYPE_ID, 15);
+    writeFields(b, f);
+    UpdateBuilder u;
+    u.raw(b.b);
+    sendUpdateObject(u.finish());
+    s.sent = true;
+    if (trace) {
+        char t[160];
+        snprintf(t, sizeof t, "ship %u: create on map %u at %.0f %.0f %.0f (progress %u / %u)", (unsigned)s.entry, (unsigned)pose.map,
+                 pose.x, pose.y, pose.z, (unsigned)shipProgress(s, nowMs), (unsigned)s.period);
+        trace(t);
+    }
+}
+
+void OfflineSession::sendWorldAfterTransfer(uint32_t nowMs) {
+    for (auto& kv : world_.spellStates()) kv.second.auraFieldsDirty = true;
+    goDyn_.clear();
+    rootSent_ = false;
+    speedSent_ = 7.0f;
+    displaySent_ = 0;
+    formSent_ = 0;
+    powerTypeSent_ = 0xFF;
+    talentPointsSent_ = 0xFFFFFFFF;
+    skillSlotsSent_ = 0;
+    loginPackets(nowMs, true);
+}
+
+// SMSG_TRANSFER_PENDING (u32 map [, u32 transport entry, u32 old map]) -> SMSG_NEW_WORLD (u32 map, f32 x y z o; on a ship:
+// the place on it) -> the client clears its world and acks; the server sends the new continent (vMaNGOS Player::TeleportTo)
+void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry,
+                                const float* shipOffset) {
+    const uint32_t oldMap = mapId_;
+    {
+        Writer w;
+        w.u32(map);
+        if (shipEntry) { w.u32(shipEntry); w.u32(oldMap); }
+        send(SMSG_TRANSFER_PENDING, w.b);
+    }
+    {
+        Writer w;
+        w.u32(map);
+        if (shipOffset) { w.f32(shipOffset[0]); w.f32(shipOffset[1]); w.f32(shipOffset[2]); w.f32(shipOffset[3]); }
+        else { w.f32(x); w.f32(y); w.f32(z); w.f32(o); }
+        send(SMSG_NEW_WORLD, w.b);
+    }
+    world_.changeMap(map, x, y, z, o, nowMs);
+    mapId_ = map;
+    sendWorldAfterTransfer(nowMs);
+    saveSoon_ = true;
+    if (trace) {
+        char b[192];
+        snprintf(b, sizeof b, "transfer: map %u -> %u at %.1f %.1f %.1f%s", (unsigned)oldMap, (unsigned)map, x, y, z,
+                 shipEntry ? " (on a ship)" : "");
+        trace(b);
+    }
+}
+
+void OfflineSession::travelTick(uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p || !data_) return;
+    // the player's UNIT_FLAGS (UNIT_FLAG_TAXI_FLIGHT) and mount (a flight master's, or a riding spell's)
+    {
+        const uint32_t flags = world_.inFlight() ? 0x00100000u : 0u;
+        const uint32_t mount = world_.mountDisplay();
+        if (flags != unitFlagsSent_ || mount != mountSent_) {
+            FieldSet f;
+            f.set(UF::UNIT_FLAGS, flags);
+            f.set(UF::UNIT_MOUNTDISPLAYID, mount);
+            UpdateBuilder u;
+            addValues(u, p->guid, f);
+            sendUpdateObject(u.finish());
+            unitFlagsSent_ = flags;
+            mountSent_ = mount;
+        }
+    }
+    // a spell's teleport (the hearthstone, a mage's teleport)
+    World::Teleport t;
+    if (world_.takeTeleport(&t)) {
+        if (t.map == mapId_) {
+            world_.teleportPlayer(t.x, t.y, t.z, t.o);
+            Writer w;
+            w.packedGuid(p->guid);
+            w.u32(moveCounter_++);
+            w.u32(0);
+            w.u32(nowMs);
+            w.f32(t.x); w.f32(t.y); w.f32(t.z); w.f32(t.o);
+            w.u32(0);
+            send(MSG_MOVE_TELEPORT_ACK, w.b);
+            if (trace) trace("teleport within the map");
+        } else if (data_->hasMap(t.map)) {
+            transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
+        } else {
+            errorLine("That place is not in this world pack.", nowMs);
+        }
+    }
+    // ships and zeppelins
+    if (!shipsBuilt_) buildShips();
+    if (ships_.empty() || nowMs < nextShipTick_) return;
+    nextShipTick_ = nowMs + 250;
+    for (Ship& s : ships_) {
+        const TransportPose pose = s.path->at(shipProgress(s, nowMs), s.period);
+        if (!pose.valid) continue;
+        if (onShip_ == s.guid && pose.map != mapId_ && data_->hasMap(pose.map)) {
+            // the ship has crossed to the other continent with us on it: we go with it, at our place on the deck
+            float wpos[3], wo = 0;
+            transportToWorld(pose, shipOffset_[0], shipOffset_[1], shipOffset_[2], shipOffset_[3], wpos, &wo);
+            float off[4] = {shipOffset_[0], shipOffset_[1], shipOffset_[2], shipOffset_[3]};
+            transferTo(pose.map, wpos[0], wpos[1], wpos[2], normalizeAngle(wo), nowMs, s.entry, off);
+            sendShipCreate(s, nowMs);   // the client waits for it to put us on its deck
+            s.lastMap = pose.map;
+            continue;
+        }
+        if (pose.map == mapId_ && !s.sent) sendShipCreate(s, nowMs);
+        else if (pose.map != mapId_ && s.sent) {
+            Writer w;
+            w.u64(s.guid);
+            send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT: it sailed off to the other continent
+            s.sent = false;
+            if (onShip_ == s.guid) onShip_ = 0;
+        }
+        s.lastMap = pose.map;
+    }
 }
 
 }  // namespace offline

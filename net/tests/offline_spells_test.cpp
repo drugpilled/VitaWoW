@@ -1,5 +1,6 @@
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <algorithm>
@@ -67,6 +68,7 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
+    if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -531,6 +533,218 @@ int main(int argc, char** argv) {
         CHECK(caught, "a fish bites and is caught in Elwynn at skill 1 (skill now %u)", w.skills().count(356) ? w.skills().at(356).value : 0);
         CHECK(caught && !h.gs.lootWindow.items.empty(), "the catch: %u", h.gs.lootWindow.items.empty() ? 0 : h.gs.lootWindow.items[0].itemId);
         if (caught) lootAllOpen();
+    }
+travel:
+    // ================= 8. WoWVita step 5: flight paths, the inn and the hearthstone, other continents, ships
+    {
+        printf("\n== travel ==\n");
+        // taxi.txt / transports.txt as the converter writes them from TaxiPath(Node).dbc: here, straight paths between the
+        // pack's real flight master nodes (Stormwind 2, Sentinel Hill 4, Lakeshire 5) and a ship's path over both continents
+        auto node = [&](uint32_t id) { return data.taxiNodes.count(id) ? &data.taxiNodes.at(id) : nullptr; };
+        CHECK(node(2) && node(4) && node(5), "the pack has the flight masters' nodes (%zu)", data.taxiNodes.size());
+        std::string taxi = "# test\n", tr = "# test\n";
+        uint32_t pathId = 9001;
+        auto leg = [&](uint32_t a, uint32_t b, uint32_t cost) {
+            const TaxiNodeInfo* na = node(a); const TaxiNodeInfo* nb = node(b);
+            if (!na || !nb) return;
+            char l[160];
+            snprintf(l, sizeof l, "P\t%u\t%u\t%u\n", a, b, cost); taxi += l;
+            for (int i = 0; i <= 10; ++i) {
+                const float f = i / 10.0f;
+                snprintf(l, sizeof l, "T\t%u\t%d\t0\t%.1f\t%.1f\t%.1f\t0\t0\n", pathId, i, na->x + (nb->x - na->x) * f,
+                         na->y + (nb->y - na->y) * f, na->z + (nb->z - na->z) * f + (i > 0 && i < 10 ? 60.0f : 0.0f));
+                tr += l;
+            }
+            ++pathId;
+        };
+        for (uint32_t id : {2u, 4u, 5u}) if (const TaxiNodeInfo* n = node(id)) { char l[200]; snprintf(l, sizeof l, "N\t%u\t%u\t%.1f\t%.1f\t%.1f\t%s\n", id, n->map, n->x, n->y, n->z, n->name.c_str()); taxi += l; }
+        leg(2, 4, 150); leg(4, 2, 150); leg(4, 5, 200); leg(5, 4, 200);
+        // a ship (the first transport of the pack): 8 s at a dock on map 0, sails, crosses to map 1, docks, back
+        const TransportInfo* ship = data.transports.empty() ? nullptr : &data.transports[0];
+        const GoTemplate* sg = ship ? data.gameObject(ship->entry) : nullptr;
+        CHECK(sg && sg->type == 15, "the pack has the ships' templates (%zu transports)", data.transports.size());
+        std::vector<TaxiPathNode> shipNodes;
+        if (sg) {
+            auto add = [&](uint32_t map, float x, float y, uint32_t flags, uint32_t delay) { TaxiPathNode n; n.map = map; n.x = x; n.y = y; n.z = 0; n.flags = flags; n.delay = delay; shipNodes.push_back(n); };
+            add(0, -9000, 400, 0, 0); add(0, -9010, 400, 2, 8);
+            for (int i = 1; i <= 6; ++i) add(0, -9010 - i * 60.0f, 400, 0, 0);
+            add(0, -9430, 400, 0, 0);
+            add(1, 9000, 1000, 0, 0); add(1, 9060, 1000, 0, 0); add(1, 9120, 1000, 2, 8);
+            for (int i = 1; i <= 6; ++i) add(1, 9120 + i * 60.0f, 1000, 0, 0);
+            add(1, 9540, 1000, 0, 0);
+            for (size_t i = 0; i < shipNodes.size(); ++i) {
+                char l[160];
+                snprintf(l, sizeof l, "T\t%u\t%zu\t%u\t%.1f\t%.1f\t%.1f\t%u\t%u\n", sg->data[0], i, shipNodes[i].map, shipNodes[i].x, shipNodes[i].y, 0.0f, shipNodes[i].flags, shipNodes[i].delay);
+                tr += l;
+            }
+        }
+        FILE* f1 = fopen("/tmp/w3d_offline_spells/taxi.txt", "w"); fputs(taxi.c_str(), f1); fclose(f1);
+        FILE* f2 = fopen("/tmp/w3d_offline_spells/transports.txt", "w"); fputs(tr.c_str(), f2); fclose(f2);
+        CHECK(data.taxiPaths.load("/tmp/w3d_offline_spells/taxi.txt"), "taxi.txt");
+        CHECK(data.pathNodes.load("/tmp/w3d_offline_spells/transports.txt"), "transports.txt");
+        CHECK(data.taxiPathId(2, 4) == 9001 && data.taxiPathId(4, 5) == 9003, "each leg finds its path by its ends (%u %u)", data.taxiPathId(2, 4), data.taxiPathId(4, 5));
+        uint32_t shipPeriod = 0;
+        if (sg) {
+            const TransportPath* sp = data.pathNodes.path(sg->data[0], (float)sg->data[1], (float)sg->data[2]);
+            CHECK(sp != nullptr, "the ship's path builds (speed %u accel %u)", sg->data[1], sg->data[2]);
+            if (sp) { shipPeriod = sp->period(); data.transports.resize(1); data.transports[0].periodMs = shipPeriod; }
+        }
+
+        remove("/tmp/w3d_offline_spells/t.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/t.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.session.shipEpochOverride = 1;   // (the ships' clock: progress = now)
+        h.run(500);
+        Entity* p = w.player();
+        CHECK(w.knowsTaxiNode(2) && !w.knowsTaxiNode(4), "a human starts knowing Stormwind's flight path");
+        CHECK(w.bind.set && w.bind.map == 0 && std::hypot(w.bind.x - (-8949.95f), w.bind.y - (-132.49f)) < 50, "the first home is Northshire (%.0f %.0f)", w.bind.x, w.bind.y);
+        // the flight master in Stormwind
+        auto masterNear = [&](float x, float y) -> const Spawn* {
+            const Spawn* best = nullptr; float bd = 60;
+            for (const Spawn& sp : data.spawns) { const CreatureTemplate* t = data.creature(sp.entry); if (t && (t->npcFlags & 8) && (sp.map == 0 || sp.map == 0xFFFF)) { float d = std::hypot(sp.x - x, sp.y - y); if (d < bd) { bd = d; best = &sp; } } }
+            return best;
+        };
+        auto place = [&](float x, float y, float z) { p->x = x; p->y = y; p->z = z; w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(x, y, z, 0, h.now); h.run(1500); };
+        const Spawn* sm = node(2) ? masterNear(node(2)->x, node(2)->y) : nullptr;
+        CHECK(sm, "a flight master at Stormwind's node");
+        if (sm) {
+            place(sm->x - 2, sm->y, sm->z);
+            Entity* dungar = findNear(w, sm->entry, sm->x, sm->y);
+            CHECK(dungar && w.nearestTaxiNode(*dungar) == 2, "the flight master is node 2");
+            if (dungar) {
+                h.gs.talkTo(dungar->guid, h.now);
+                h.run(400);
+                printf("  dungar entry %u flags 0x%x gossip %d (%zu options) taxi %d\n", dungar->entry, dungar->npcFlags, (int)h.gs.gossip.open, h.gs.gossip.options.size(), (int)h.gs.taxi.open);
+                CHECK(h.gs.taxi.open && h.gs.taxi.current == 2 && h.gs.taxi.known(2), "the flight map opens at Stormwind");
+                CHECK(!h.gs.flyTo(4, h.now), "Sentinel Hill not discovered: the client refuses");
+                std::vector<uint32_t> r24 = {2, 4};
+                CHECK(w.activateTaxi(r24, dungar, h.now) == 6, "the server too: ERR_TAXINOTVISITED");
+                w.learnTaxiNode(4); w.learnTaxiNode(5);
+                p->money = 100;
+                h.gs.talkTo(dungar->guid, h.now); h.run(400);
+                h.gs.flyTo(4, h.now); h.run(300);
+                CHECK(!w.inFlight(), "1 silver short: no flight");
+                p->money = 10000;
+                h.session.update(h.now);
+                h.gs.talkTo(dungar->guid, h.now); h.run(400);
+                CHECK(h.gs.flyTo(4, h.now), "fly to Sentinel Hill");
+                h.run(300);
+                const WorldObject* me = h.gs.selfObject();
+                if (!w.inFlight()) printf("  server says %u (dist to node %.1f)\n", w.activateTaxi(r24, dungar, h.now), std::hypot(p->x - node(2)->x, p->y - node(2)->y));
+                CHECK(w.inFlight() && p->money == 10000 - 150, "flying, 1s50c paid (money %u)", p->money);
+                CHECK(me && me->taxiFlight() && me->field(UF::UNIT_MOUNTDISPLAYID) != 0, "the client: UNIT_FLAG_TAXI_FLIGHT and the gryphon (display %u)", me ? me->field(UF::UNIT_MOUNTDISPLAYID) : 0);
+                float sp[3], yaw; bool tx = false;
+                CHECK(h.gs.selfServerMove(h.now, sp, &yaw, &tx) && tx, "the client follows the flight spline");
+                const uint32_t dur = w.flightDurationMs();
+                printf("  flight %u ms over %zu points\n", dur, w.flightPath().size());
+                Entity* wolf = nullptr;
+                for (int i = 0; i < kMaxEntities && !wolf; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && w.hostileTowards(*e, *e)) wolf = e; }
+                h.run(dur / 2);
+                CHECK(p->victim == 0 && std::hypot(p->x - node(2)->x, p->y - node(2)->y) > 200, "half way (%.0f %.0f), nobody fights", p->x, p->y);
+                h.run(dur / 2 + 1500);
+                me = h.gs.selfObject();
+                CHECK(!w.inFlight() && std::hypot(p->x - node(4)->x, p->y - node(4)->y) < 5, "landed at Sentinel Hill (%.0f %.0f)", p->x, p->y);
+                CHECK(me && !me->taxiFlight() && me->field(UF::UNIT_MOUNTDISPLAYID) == 0, "the client: flags off, unmounted");
+                // two legs: Stormwind -> Sentinel Hill -> Lakeshire, each leg paid when it starts
+                place(sm->x - 2, sm->y, sm->z);
+                std::vector<uint32_t> r245 = {2, 4, 5};
+                const uint32_t m0 = p->money;
+                CHECK(w.activateTaxi(r245, dungar, h.now) == 0 && p->money == m0 - 150, "a two-leg flight: the first leg paid");
+                h.run(w.flightDurationMs() + 1500);
+                CHECK(!w.inFlight() && p->money == m0 - 350 && std::hypot(p->x - node(5)->x, p->y - node(5)->y) < 5, "Lakeshire, both legs paid (money %u)", p->money);
+            }
+        }
+        // the inn: Goldshire's innkeeper makes it home; the hearthstone brings us back
+        Entity* farley = nullptr;
+        place(-9462, 16, 56.9f);
+        farley = findNear(w, 295, p->x, p->y);
+        CHECK(farley, "Innkeeper Farley");
+        float innX = 0, innY = 0;
+        if (farley) {
+            innX = farley->x; innY = farley->y;
+            place(farley->x - 2, farley->y, farley->z);
+            h.gs.talkTo(farley->guid, h.now); h.run(400);
+            size_t home = 99;
+            for (size_t i = 0; i < h.gs.gossip.options.size(); ++i) if (h.gs.gossip.options[i].text.find("home") != std::string::npos) home = i;
+            CHECK(home != 99, "'Make this inn your home.'");
+            if (home != 99) { h.gs.selectGossip(home, h.now); h.run(400); }
+            CHECK(h.gs.binderConfirm == farley->guid, "the client asks to confirm");
+            h.gs.acceptBinder(h.now); h.run(400);
+            CHECK(w.bind.set && std::hypot(w.bind.x - farley->x, w.bind.y - farley->y) < 5, "Goldshire is home");
+            place(-8900, -100, 82);
+            w.addItemToPlayer(6948, 1, h.now);
+            int hs = -1;
+            for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 6948) hs = i;
+            const uint8_t ur = hs >= 0 ? w.useItem(hs, p->guid, h.now) : 255;
+            CHECK(ur == 0, "the hearthstone (use %u)", ur);
+            h.run(10600);
+            float mp[3] = {h.gs.mover.info().x, h.gs.mover.info().y, 0};
+            CHECK(std::hypot(p->x - farley->x, p->y - farley->y) < 5 && std::hypot(mp[0] - farley->x, mp[1] - farley->y) < 5, "back at the inn (%.0f %.0f), the client too", p->x, p->y);
+        }
+        // a riding mount shows
+        w.learnSpell(458, true);
+        w.castSpell(*p, 458, p->guid, nullptr, h.now, false, 0);
+        h.run(3500);
+        const WorldObject* me = h.gs.selfObject();
+        CHECK(me && me->field(UF::UNIT_MOUNTDISPLAYID) != 0, "Brown Horse: the mount shows (display %u)", me ? me->field(UF::UNIT_MOUNTDISPLAYID) : 0);
+        w.removeSpellAura(*p, 458, 0);
+        h.run(300);
+        // another continent: Teleport: Darnassus (spell_target_position on map 1)
+        w.learnSpell(3565, true);
+        w.addItemToPlayer(17031, 1, h.now);
+        p->power = p->maxPower = 1000; p->powerType = 0;
+        const uint8_t tr2 = w.castSpell(*p, 3565, p->guid, nullptr, h.now, true, 0);
+        h.run(500);
+        CHECK(tr2 == 0 && h.session.currentMapForTest() == 1 && h.gs.mapId() == 1, "Teleport: Darnassus puts us on Kalimdor (cast %u, map %u / client %u)", tr2, h.session.currentMapForTest(), h.gs.mapId());
+        h.run(2000);
+        int kalimdor = 0, ek = 0;
+        for (const auto& [g, o] : h.gs.objects.all()) { if (o.type != ObjType::Unit) continue; (std::hypot(o.mv.x - 9950, o.mv.y - 2280) < 500 ? kalimdor : ek)++; }
+        CHECK(kalimdor > 5 && ek == 0, "Darnassus' creatures, none of Elwynn (%d / %d)", kalimdor, ek);
+        // the hearthstone across continents
+        w.spellState(*p).cooldownEnd.clear(); w.spellState(*p).categoryEnd.clear(); w.spellState(*p).gcdEnd = 0;
+        int hs = -1;
+        for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 6948) hs = i;
+        if (hs >= 0) w.useItem(hs, p->guid, h.now);
+        h.run(11000);
+        CHECK(h.session.currentMapForTest() == 0 && h.gs.mapId() == 0 && std::hypot(p->x - (-9462), p->y - 16) < 30, "the hearthstone home from Kalimdor (%.0f %.0f)", p->x, p->y);
+        // the ship: aboard at the dock, carried to the other continent
+        if (sg && shipPeriod) {
+            h.run(300);
+            const uint64_t sguid = h.session.shipGuid(0);
+            TransportPose pose;
+            CHECK(h.session.shipPose(0, h.now, &pose), "the ship sails");
+            // wait for it at the dock on map 0
+            for (int t = 0; t < 4000 && !(pose.map == 0 && !pose.moving && std::fabs(pose.x + 9010) < 1); ++t) { h.run(32); h.session.shipPose(0, h.now, &pose); }
+            CHECK(pose.map == 0 && !pose.moving, "docked on map 0 (%.0f %.0f)", pose.x, pose.y);
+            h.run(300);
+            CHECK(h.gs.objects.find(sguid) != nullptr, "the client has the ship");
+            place(pose.x, pose.y, pose.z + 2);
+            auto board = [&]() {
+                MovementInfo m; m.flags = MoveFlag::OnTransport; m.time = h.now; m.x = p->x; m.y = p->y; m.z = p->z;
+                m.transportGuid = sguid; m.tx = 1; m.ty = 0; m.tz = 2; m.to = 0;
+                Writer wm; writeMovementInfo(wm, m);
+                h.session.onClientPacket(MoveOp::Heartbeat, wm.b, h.now);
+            };
+            board();
+            bool crossed = false;
+            for (int t = 0; t < 4000 && !crossed; ++t) {
+                h.run(64);
+                if (h.session.currentMapForTest() == 1) crossed = true;
+                else { h.session.shipPose(0, h.now, &pose); p->x = pose.x; p->y = pose.y; board(); }
+            }
+            CHECK(crossed && h.gs.mapId() == 1, "the ship carried us to map 1 (client map %u)", h.gs.mapId());
+            h.run(400);
+            CHECK(h.gs.objects.find(sguid) != nullptr, "the ship is there on the other side");
+            CHECK(std::hypot(p->x - 9000, p->y - 1000) < 200, "on Kalimdor's side of its path (%.0f %.0f)", p->x, p->y);
+        }
+        // saved: the flight paths and the bind point
+        std::string se;
+        CHECK(h.session.save(&se), "save");
+        Harness h2;
+        CHECK(h2.start(data, "/tmp/w3d_offline_spells/t.w3d", err), "reload");
+        CHECK(h2.session.world().knowsTaxiNode(4) && h2.session.world().knowsTaxiNode(5), "flight paths kept");
+        CHECK(h2.session.world().bind.set && std::hypot(h2.session.world().bind.x - innX, h2.session.world().bind.y - innY) < 5, "the bind point kept");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

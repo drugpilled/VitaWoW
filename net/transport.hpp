@@ -114,6 +114,7 @@ public:
     bool parse(const std::string& text);
     bool loaded() const { return loaded_; }
     const std::vector<TaxiPathNode>* nodes(uint32_t pathId) const;
+    const std::map<uint32_t, std::vector<TaxiPathNode>>& allPaths() const { return paths_; }   // (flight paths: offline server)
     // The built path for a GO template (cached); null when unknown / unbuildable.
     const TransportPath* path(uint32_t pathId, float speed, float accel);
     uint32_t period(uint32_t goEntry, uint32_t generatedPeriod) const {

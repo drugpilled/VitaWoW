@@ -25,7 +25,8 @@
 #include <unordered_set>
 
 #include "../wire.hpp"
-#include "../tables.hpp"   // WoWVita step 3: talents.txt / skills.txt (the client's own tables)
+#include "../tables.hpp"
+#include "../transport.hpp"   // WoWVita step 5: ships, zeppelins and flight paths (the client's own TaxiPathNode port)   // WoWVita step 3: talents.txt / skills.txt (the client's own tables)
 
 namespace w3n {
 namespace offline {
@@ -241,6 +242,12 @@ struct SkillAbility {
     uint8_t learnOnGet = 0;
     uint16_t minValue = 0, maxValue = 0;   // step 4 (SKL2): a recipe's yellow / grey skill (vMaNGOS UpdateCraftSkill)
 };
+// WoWVita step 5: travel
+// mountHorde / mountAlliance: the display ids of taxi_nodes' mount_creature_id1 / 2 (0: not a node of that side)
+struct TaxiNodeInfo { uint32_t id = 0, map = 0, mountHorde = 0, mountAlliance = 0; float x = 0, y = 0, z = 0; std::string name; };
+struct SpellTarget { uint32_t map = 0; float x = 0, y = 0, z = 0, o = 0; };
+struct TransportInfo { uint32_t entry = 0, periodMs = 0; std::string name; };
+struct TaxiTransition { uint32_t inPath = 0, outPath = 0, inNode = 0, outNode = 0; };
 // WoWVita step 4: skinning (by creature) and fishing (by area / zone)
 struct SkinInfo { uint32_t lootId = 0, typeFlags = 0; };
 struct SpellCastTime { int32_t base = 0, perLevel = 0, minimum = 0; };
@@ -361,6 +368,17 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot;
     std::unordered_map<uint32_t, int16_t> fishingSkill;    // area / zone -> the skill its fish need (-70 at the start zones)
     w3n::LockTable locks;
+    // step 5: flight masters' nodes, teleport targets, ships, mount displays (pack); the game's taxi.txt / transports.txt
+    std::unordered_map<uint32_t, TaxiNodeInfo> taxiNodes;
+    std::unordered_map<uint32_t, SpellTarget> spellTargets;
+    std::vector<TransportInfo> transports;
+    std::unordered_map<uint32_t, uint32_t> mountDisplays;   // creature entry -> display id
+    std::unordered_map<uint64_t, TaxiTransition> taxiTransitions;   // in_path << 32 | out_path
+    w3n::TaxiTable taxiPaths;                                // P from to cost
+    // the TaxiPathNode path of from -> to (taxi.txt has no path ids: the path whose ends are at the two nodes), 0 = none
+    uint32_t taxiPathId(uint32_t from, uint32_t to) const;
+    mutable std::unordered_map<uint64_t, uint32_t> taxiPathCache_;
+    mutable w3n::TransportTable pathNodes;                   // T path node map x y z flags delay
     uint64_t affectMask(const SpellInfo& s, int k) const {
         auto it = spellAffect.find(s.id << 2 | (uint32_t)k);
         return it != spellAffect.end() ? it->second : (uint64_t)s.itemType[k];
@@ -491,6 +509,7 @@ struct Entity {
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
+    bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
@@ -830,6 +849,29 @@ public:
     uint64_t bobber() const { return bobber_; }
     void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
     void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags);
+    // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
+    struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
+    BindPoint bind;
+    std::array<uint32_t, 8> taxiMask{};
+    // vMaNGOS PlayerTaxi: bit (node - 1) of the mask, as SMSG_SHOWTAXINODES carries it
+    bool knowsTaxiNode(uint32_t node) const { return node >= 1 && node <= 256 && (taxiMask[(node - 1) / 32] & (1u << ((node - 1) % 32))); }
+    void learnTaxiNode(uint32_t node) { if (node >= 1 && node <= 256) taxiMask[(node - 1) / 32] |= 1u << ((node - 1) % 32); }
+    void initTaxiNodes();                                  // the race's first node (vMaNGOS PlayerTaxi::InitTaxiNodes)
+    uint32_t nearestTaxiNode(const Entity& npc) const;    // the flight master's node (0: none)
+    // vMaNGOS Player::ActivateTaxiPathTo: 0 = flying, else SMSG_ACTIVATETAXIREPLY's error (npc: at a flight master)
+    uint8_t activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs);
+    bool inFlight() const { return flightActive_; }
+    const std::vector<Vec3f>& flightPath() const { return flightPts_; }
+    uint32_t flightMountDisplay() const { return flightMount_; }
+    void flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const;
+    void teleportPlayer(float x, float y, float z, float o);   // same continent: the companions come along, fights end
+    bool isCompanion(uint64_t guid) const;
+    uint32_t flightDurationMs() const { return flightDurMs_; }
+    // a teleport a spell asked for (the server sends it: same map, or another continent)
+    struct Teleport { uint32_t map = 0; float x = 0, y = 0, z = 0, o = 0; bool pending = false; };
+    bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
+    void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
+    uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none
     float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
@@ -883,6 +925,16 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // step 5
+    bool flightActive_ = false;
+    struct FlightLeg { uint32_t node = 0, cost = 0, point = 0; bool paid = false; };
+    std::vector<w3n::Vec3f> flightPts_;
+    std::vector<float> flightDist_;
+    std::vector<FlightLeg> flightLegs_;
+    uint32_t flightStartMs_ = 0, flightDurMs_ = 0, flightEndNode_ = 0, flightMount_ = 0;
+    Teleport teleport_;
+    void tickFlight(Entity& p, uint32_t nowMs);
+    void teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
     // step 4
     uint64_t bobber_ = 0;
     uint32_t biteAtMs_ = 0;

@@ -21,7 +21,8 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 4;   // 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets
+constexpr uint16_t kSaveVersion = 5;   // 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+                                       // 5: flight paths known, the hearthstone's bind point
 
 struct OfflineSaveData {
     uint32_t version = kSaveVersion;
@@ -46,6 +47,10 @@ struct OfflineSaveData {
     std::array<std::vector<uint32_t>, 4> rosterSkills{};
     std::array<uint8_t, 4> rosterTalentResets{};
     std::array<uint32_t, 4> rosterTalentResetDay{};
+    // version 5: known flight paths (vMaNGOS taximask, bit node - 1) and the bind point (map 0xFFFFFFFF: never bound)
+    struct Bind { uint32_t map = 0xFFFFFFFFu, zone = 0; float x = 0, y = 0, z = 0; };
+    std::array<std::array<uint32_t, 8>, 4> rosterTaxi{};
+    std::array<Bind, 4> rosterBind{};
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);

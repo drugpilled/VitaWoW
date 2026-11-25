@@ -239,6 +239,8 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 
 bool World::hostileTowards(const Entity& a, const Entity& b) const {
     if (a.guid == b.guid || a.dead || b.dead) return false;
+    if (a.flying || b.flying) return false;     // WoWVita step 5: on a flight path nothing fights
+
     if (a.npcFlags & 3u) return false;          // gossip / quest NPCs are never hostile in this subset
     if (b.npcFlags & 3u) return false;
     if (a.faction == 0 || b.faction == 0) return false;
@@ -246,6 +248,7 @@ bool World::hostileTowards(const Entity& a, const Entity& b) const {
 }
 
 bool World::canAttack(const Entity& a, const Entity& b) const {
+    if (a.flying || b.flying) return false;     // WoWVita step 5
     if (hostileTowards(a, b)) return true;
     if (a.guid == b.guid || a.dead || b.dead) return false;
     if ((a.npcFlags & 3u) || (b.npcFlags & 3u)) return false;

@@ -72,7 +72,21 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | approx | offline_professions.cpp `summonObjectEffect` | The bobber lands 10-20 yards straight ahead on the game's water surface at that spot (the original picks a point in the spell's range). Without water there "Your cast didn't land in fishable water". | Nothing more needed for most spots. |
 | approx | offline_professions.cpp | The fishing zone is the one the client reports (CMSG_ZONEUPDATE) and the area the game's terrain says (offline only); vMaNGOS takes both from the bobber's own position. | Nothing, unless a bobber lands across a border. |
 | data | offline_professions.cpp `lockSkillReq` | Without the converter's locks.txt every herb / vein opens at skill 1. | Nothing (the converter writes locks.txt). |
-| open | offline | Riding skill and mounts (step 5), the Secondary skill "Cooking" needs campfires (works where the world has them; a player-made Basic Campfire is a summon not done). | Step 5; summoned campfires. |
+| open | offline | The Secondary skill "Cooking" needs campfires (works where the world has them; a player-made Basic Campfire is a summon not done). | Summoned campfires. |
+
+## Travel (step 5)
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| data | login.cpp | Flights and ships need the converter's taxi.txt and transports.txt (TaxiPath / TaxiPathNode.dbc). Without them a flight master opens its map but every flight fails ("no such path") and no ship sails. | Nothing (the converter writes both). |
+| approx | offline_travel.cpp `taxiPathId` | taxi.txt has no TaxiPath ids, so a leg's path is the TaxiPathNode path whose first / last points are within 120 yd of the two nodes. A wrong match is possible where two paths share both ends. | Path ids in taxi.txt (converter). |
+| approx | offline_travel.cpp `flightPoint` | The server follows the flight path in straight lines between the points; the client draws the smooth (Catmull-Rom) curve. Both arrive at the same time, the server's place in between can be some yards off the drawn one. | The client's spline on the server. |
+| approx | offline_travel.cpp `activateTaxi` | No reputation discount on fares (no reputation yet: step 7). Flight masters that are also quest givers show their quests first; their map opens when there are none (vMaNGOS puts "Show me where I can fly" in the same menu). | Step 7; the taxi option in the quest giver's gossip. |
+| approx | offline_travel.cpp | Companions do not fly: they wait and are put next to the player where the flight lands (and when the player steps off a ship). | Step 8 (companions riding along). |
+| approx | offline_server.cpp `travelTick` | Ships run on the wall clock (where they would be on a realm), and are shown on their whole map like vMaNGOS. Their DB period is used for the cycle; a TaxiPathNode path much shorter than it would wait at the end. | Nothing. |
+| open | offline_travel.cpp `changeMap` | Changing continent clears the old continent's spawns: their respawn timers start over when the player comes back. | Keep spawn timers per map. |
+| open | offline | No death on another continent's graveyard yet (the corpse run uses the old place), no area triggers / instance portals (step 7), no taxi via spells (EffectSendTaxi: quest flights). | Step 7; SPELL_EFFECT_SEND_TAXI. |
+| open | offline | No logout while flying (vMaNGOS continues the flight at login): a save during a flight puts the player where the flight was. | Save the route. |
 
 ## World and the client
 
@@ -80,7 +94,6 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 |---|---|---|---|
 | open | offline_test.cpp:410 | "no creature spline churn while idle" fails (6 -> 9 moves): idle creatures send more splines than the test expects. It failed before the spell work too. | Look at the idle wander timing. |
 | approx | offline_server.cpp | Characters of Kalimdor's races made before b36 stay in Northshire. | Nothing (new characters start right). |
-| open | offline | Boats, zeppelins, flight paths, inns / hearthstone binding (step 5). | Step 5. |
 | open | offline | Dungeons and instances, reputation, mail, auction house, banks (step 7). | Step 7. |
 | open | offline | Creature spells and AI scripts (they still use the core's simpler spell list), escort quests (step 6). | Step 6. |
 | open | offline | Companions use the core's simpler spells, not full rotations (step 8). | Step 8. |

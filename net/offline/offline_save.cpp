@@ -135,6 +135,12 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u8(d.rosterTalentResets[(size_t)c]);
         payload.u32(d.rosterTalentResetDay[(size_t)c]);
     }
+    // version 5: flight paths, bind point
+    for (int c = 0; c < 4; ++c) {
+        for (uint32_t m : d.rosterTaxi[(size_t)c]) payload.u32(m);
+        const auto& b = d.rosterBind[(size_t)c];
+        payload.u32(b.map); payload.u32(b.zone); payload.f32(b.x); payload.f32(b.y); payload.f32(b.z);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -260,6 +266,13 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint16_t i = 0; i < ns && !p.bad; ++i) d.rosterSkills[(size_t)c].push_back(p.u32());
             d.rosterTalentResets[(size_t)c] = p.u8();
             d.rosterTalentResetDay[(size_t)c] = p.u32();
+        }
+    }
+    if (ver >= 5) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            for (uint32_t& m : d.rosterTaxi[(size_t)c]) m = p.u32();
+            auto& b = d.rosterBind[(size_t)c];
+            b.map = p.u32(); b.zone = p.u32(); b.x = p.f32(); b.y = p.f32(); b.z = p.f32();
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

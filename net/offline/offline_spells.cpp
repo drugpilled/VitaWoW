@@ -1098,6 +1098,9 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             break;
         }
+        case E_TELEPORT:   // WoWVita step 5: the hearthstone, mage portals (spell_target_position) ...
+            teleportEffect(caster, s, k, nowMs);
+            break;
         case E_CHARGE: case E_LEAP: {
             // to the target's side (no pathing yet: straight), then the swing
             const float a = std::atan2(caster.y - t->y, caster.x - t->x);
@@ -1402,6 +1405,7 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
 // ---------------------------------------------------------------- per tick
 void World::engineTick(Entity& e, uint32_t nowMs) {
     tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
+    if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
     UnitSpellState& st = spellState(e);
     engineAuraTick(e, nowMs);
     if (!e.alive()) {

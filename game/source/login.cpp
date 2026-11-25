@@ -388,6 +388,14 @@ bool LoginFlow::startOffline() {
                     tal ? "loaded" : "MISSING", skl ? "loaded" : "MISSING (built-in categories)",
                     (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
                     (unsigned)offlineData_.skillBySpell.size());
+        // WoWVita step 5: flight paths (TaxiPath.dbc: taxi.txt) and their points / the ships' paths (TaxiPathNode.dbc: transports.txt)
+        const bool txi = offlineData_.taxiPaths.load("sdmc:/3ds/w3dproto/taxi.txt");
+        const bool trn = offlineData_.pathNodes.load("sdmc:/3ds/w3dproto/transports.txt");
+        perf::event("offline world: taxi.txt %s, transports.txt %s (%u paths), flight masters' nodes %u, ships %u, teleports %u, mounts %u",
+                    txi ? "loaded" : "MISSING (no flights)", trn ? "loaded" : "MISSING (no flights, no ships)",
+                    (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
+                    (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
+                    (unsigned)offlineData_.mountDisplays.size());
         const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");

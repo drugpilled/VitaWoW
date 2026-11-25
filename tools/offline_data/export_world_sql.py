@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -44,7 +44,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
           "spell_affect", "spell_proc_event",
           # WoWVita step 4: professions
-          "skinning_loot_template", "fishing_loot_template", "skill_fishing_base_level"}
+          "skinning_loot_template", "fishing_loot_template", "skill_fishing_base_level",
+          # WoWVita step 5: travel
+          "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -428,6 +430,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                               state=int(num(g(r, "state", default=1))), map=int(num(g(r, "map")))))
     # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
     summoned = {35591}
+    summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):
             if int(num(g(r, f"effect{k}"))) in (50, 76, 86, 104):
@@ -1055,6 +1058,57 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["SAFF"] = sec_saff
     sec["SPRC"] = sec_sprc
     sec["SKL2"] = sec_skla
+    # ---- WoWVita step 5: flight masters' nodes (with the mounts' displays), teleport targets, ships, mount displays
+    def display_of(entry):
+        t = templates.get(entry)
+        if not t:
+            return 0
+        for k in ("ModelId1", "display_id1", "modelid_1", "ModelId2", "display_id2"):
+            v = int(num(g(t, k, default=0)))
+            if v:
+                return v
+        return 0
+    tb = Bin()
+    tn = newest_patch(tables.get("taxi_nodes", []), ("id",))
+    tb.u32(len(tn))
+    for nid, r in sorted(tn.items()):
+        tb.u32(nid); tb.u32(I(g(r, "map_id"))); tb.f32(F(g(r, "x"))); tb.f32(F(g(r, "y"))); tb.f32(F(g(r, "z")))
+        tb.u32(display_of(I(g(r, "mount_creature_id1")))); tb.u32(display_of(I(g(r, "mount_creature_id2"))))
+        tb.s(str(g(r, "name", default="")))
+    sec["TAXI"] = tb.b
+    sp = Bin()
+    stp = [r for r in tables.get("spell_target_position", []) if in_build(r)]
+    sp.u32(len(stp))
+    for r in stp:
+        sp.u32(I(g(r, "id"))); sp.u32(I(g(r, "target_map")))
+        for k in ("target_position_x", "target_position_y", "target_position_z", "target_orientation"):
+            sp.f32(F(g(r, k)))
+    sec["STPS"] = sp.b
+    trb = Bin()
+    trs = tables.get("transports", [])
+    trb.u32(len(trs))
+    for r in trs:
+        trb.u32(I(g(r, "entry"))); trb.u32(I(g(r, "period"))); trb.s(str(g(r, "name", default="")))
+    sec["TRAN"] = trb.b
+    md = Bin()
+    mounts = set()
+    for sid in spell_ids:
+        r = spells_db[sid]
+        for k in (1, 2, 3):
+            if I(g(r, f"effectApplyAuraName{k}")) == 78:
+                mounts.add(I(g(r, f"effectMiscValue{k}")))
+    mounts = sorted(m for m in mounts if display_of(m))
+    md.u32(len(mounts))
+    for m in mounts:
+        md.u32(m); md.u32(display_of(m))
+    sec["MNTD"] = md.b
+    tt = Bin()
+    trans = [r for r in tables.get("taxi_path_transitions", []) if I(g(r, "build_min", default=0)) <= 5875]
+    tt.u32(len(trans))
+    for r in trans:
+        for k in ("in_path", "out_path", "in_node", "out_node"):
+            tt.u32(I(g(r, k)))
+    sec["TPTR"] = tt.b
     sec["STOT"] = sec_stot
     def loot_bin(b, tabs):
         b.u32(len(tabs))

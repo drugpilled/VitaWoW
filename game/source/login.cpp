@@ -19,7 +19,11 @@ static const char* kOfflineDir = "sdmc:/3ds/w3dproto/offline";
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
 static const char* kOfflineBundledPath = "romfs:/offline_ek.w3do";   // WoWVita: Eastern Kingdoms with quests, in the VPK
+#ifdef W3D_LITE   // WoWVita Lite: its own characters (the full game's single-player saves are never touched)
+static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/offline/profile_lite.w3d";
+#else
 static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/offline/profile.w3d";
+#endif
 static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/offline/party.w3nn";
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
 static const char* kOfflineAutoPath = "sdmc:/3ds/w3dproto/offline_start.txt";
@@ -325,7 +329,12 @@ bool LoginFlow::startOffline() {
         for (const auto& q : offlineData_.quests) n += q.basics ? 0 : 1;
         return n;
     };
+#ifdef W3D_LITE
+    // WoWVita Lite: the small built-in sample only (no Eastern Kingdoms / Kalimdor packs, none of the single-player steps)
+    if (false) {
+#else
     if (fileExists(kOfflinePackPath)) {
+#endif
         loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err);
         // WoWVita: a pack made before quests were exported: the one in the VPK has them
         if (loaded && packQuests() == 0 && fileExists(kOfflineBundledPath)) {
@@ -336,10 +345,12 @@ bool LoginFlow::startOffline() {
                 offlineData_ = std::move(bundled);
             }
         }
+#ifndef W3D_LITE
     } else if (fileExists(kOfflineBundledPath)) {
         loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err);
     } else if (fileExists(kOfflineSamplePath)) {
         loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err);
+#endif
     } else {
         loaded = w3n::offline::buildSampleWorldData(offlineData_);
         if (!loaded) err = "the built-in offline sample is invalid";
@@ -429,8 +440,9 @@ bool LoginFlow::startOffline() {
     if (!offlineSession_.open(err)) {
         // A corrupt save must not lock the player out: move it aside and start a fresh profile.
         const std::string first = err;
-        rename(kOfflineSavePath, "sdmc:/3ds/w3dproto/offline/profile.w3d.corrupt");
-        rename("sdmc:/3ds/w3dproto/offline/profile.w3d.bak", "sdmc:/3ds/w3dproto/offline/profile.w3d.corrupt.bak");
+        const std::string sp = kOfflineSavePath;   // (Lite: its own file, never the full game's)
+        rename(sp.c_str(), (sp + ".corrupt").c_str());
+        rename((sp + ".bak").c_str(), (sp + ".corrupt.bak").c_str());
         if (!offlineSession_.open(err)) {
             offlineTrace("startOffline: open failed %s / %s", first.c_str(), err.c_str());
             message(std::string(tr("Offline profile: ", "Офлайн-профиль: ")) + first + " / " + err);

@@ -1139,7 +1139,11 @@ int main() {
     rs.effects = padCfg.effects;
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt
 #if defined(W3D_COMPAT)
+#ifdef W3D_LITE
+    perf::event("WoWVita Lite build %d", (int)W3D_BUILD_NUM);
+#else
     perf::event("WoWVita build %d", (int)W3D_BUILD_NUM);
+#endif
     perf::event("controls: layout %d (saved %d), L2/R2 from %s", compatLayoutMode(), padCfg.layout,
                 padCfg.l2r2 == 1 ? "rear touchpad" : padCfg.l2r2 == 2 ? "L / R" : "touch buttons");
 #endif

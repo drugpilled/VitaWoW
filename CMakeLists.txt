@@ -61,6 +61,12 @@ target_compile_definitions(${EXE} PRIVATE W3D_IO_FAST=1)
 # the CI run number (vita.yml passes it): in the VPK's name and the first lines of perf_events.txt
 set(W3D_BUILD_NUM "0" CACHE STRING "build number shown in the log")
 target_compile_definitions(${EXE} PRIVATE W3D_BUILD_NUM=${W3D_BUILD_NUM})
+# WoWVita Lite: online play and the small built-in offline sample only (no world pack in the VPK, the single-player
+# world packs are not read), its own title so it installs next to the full WoWVita
+option(W3D_LITE "build WoWVita Lite" OFF)
+if(W3D_LITE)
+  target_compile_definitions(${EXE} PRIVATE W3D_LITE=1)
+endif()
 
 # The 3DS build: -O3 -ffast-math -fno-finite-math-only, no RTTI / exceptions
 set(GAME_FLAGS -O2 -ffast-math -fno-finite-math-only -Wall -Wno-psabi -Wno-unused-function -Wno-unused-variable)
@@ -86,18 +92,27 @@ if(VITA)
     target_compile_definitions(${EXE} PRIVATE W3D_VGL_TAG="${W3D_VGL_MD5}")
   endif()
 
-  set(VITA_APP_NAME "WoWVita")
-  set(VITA_TITLEID "WOWV00001")
+  if(W3D_LITE)
+    set(VITA_APP_NAME "WoWVita Lite")
+    set(VITA_TITLEID "WOWV00002")
+    set(W3D_VPK WoWVitaLite.vpk)
+    set(W3D_PACK_FILES "")
+  else()
+    set(VITA_APP_NAME "WoWVita")
+    set(VITA_TITLEID "WOWV00001")
+    set(W3D_VPK WoWVita.vpk)
+    set(W3D_PACK_FILES FILE ${ROOT}/data/offline_ek.w3do offline_ek.w3do)
+  endif()
   set(VITA_VERSION "01.00")
   # 450 MB of the 512 MB for the game (vitaGL keeps textures in CDRAM where it can)
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
   vita_create_self(eboot.bin ${EXE} UNSAFE)
-  vita_create_vpk(WoWVita.vpk ${VITA_TITLEID} eboot.bin
+  vita_create_vpk(${W3D_VPK} ${VITA_TITLEID} eboot.bin
     VERSION ${VITA_VERSION}
     NAME ${VITA_APP_NAME}
     # a small synthetic test region (built by converter: w3dconv --synthetic)
     FILE ${ROOT}/data/synth.w3dp synth.w3dp
-    FILE ${ROOT}/data/offline_ek.w3do offline_ek.w3do
+    ${W3D_PACK_FILES}
     FILE ${ROOT}/data/lang_deDE.txt lang_deDE.txt
     FILE ${ROOT}/data/lang_esES.txt lang_esES.txt
     FILE ${ROOT}/data/lang_frFR.txt lang_frFR.txt

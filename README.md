@@ -28,6 +28,14 @@ drawn). Copy them to `ux0:data/wowvita/` too, and make them again after every co
 The game keeps the shaders it compiles in `ux0:data/wowvita/shaders/` (the first visit to a place compiles them, later
 visits read them back; delete the folder to start over).
 
+## WoWVita and WoWVita Lite
+
+Every build makes two VPKs. **WoWVita** is the full game: online play and the single-player world (both continents,
+quests, spells, talents, professions, travel). **WoWVita Lite** (`WoWVitaLite-bN.vpk`, title WOWV00002) is online play
+with only the small built-in offline sample: no world pack in the VPK (about 3.9 MB smaller), it never reads
+`offline.w3do`, and its offline characters are its own (`offline/profile_lite.w3d`). The two install side by side and
+share the converted game data and settings in `ux0:data/wowvita/`. Building Lite yourself: `-DW3D_LITE=ON`.
+
 ## Offline (experimental)
 
 **Offline** in the main menu plays without a server. Without anything else it is a small Northshire sample; with

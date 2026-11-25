@@ -337,7 +337,12 @@ bool LoginFlow::startOffline() {
     offlineSession_.setup(&offlineData_, kOfflineSavePath);
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
-    offlineSession_.trace = [](const std::string& line) { offlineTrace("%s", line.c_str()); };
+    offlineSession_.trace = [](const std::string& line) {
+        offlineTrace("%s", line.c_str());
+        // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)
+        if (line.rfind("companion", 0) == 0 || line.rfind(".z", 0) == 0 || line.rfind("innkeeper", 0) == 0)
+            perf::event("companions: %s", line.c_str());
+    };
     offlineTrace("startOffline: setup done");
     if (!offlineSession_.open(err)) {
         // A corrupt save must not lock the player out: move it aside and start a fresh profile.

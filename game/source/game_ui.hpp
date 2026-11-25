@@ -111,6 +111,7 @@ public:
     Panel panel(const w3n::GameSession& g) const;   // what the centre area shows now
     Tab tab() const { return tab_; }
     // UI stage 14: the Equipment page is shown (no window over it): the top screen shows the character window instead of the HUD
+    void testOpenAllies(int page) { tab_ = Tab::Social; subSocial_ = 4; compPage_ = page; }   // PC test (W3D_TEST_ALLIES)
     bool charSheetOpen(const w3n::GameSession& g) const { return tab_ == Tab::Bags && subBags_ == 1 && panel(g) == Panel::Tabs; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
@@ -163,6 +164,7 @@ public:
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile,                 // WoWVita: the Companions page (Social): a command; single-player on / off
+        CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark,   // WoWVita: Microbot's control panel
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -347,6 +349,7 @@ private:
     bool focusable(const Button& b) const;
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
+    int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0;   // WoWVita: the Allies page's choices
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);                                     // the first line shown of the page
     uint32_t bookPage_ = 0;

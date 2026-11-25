@@ -1998,51 +1998,126 @@ void GameUi::drawBuffs(w3n::GameSession& g, const Input& in) {
 }
 
 // ------------------------------------------------------------------ WoWVita: the companions page
-// Online: buttons for Microbot WoW's ".z" chat commands (what its PC addon, the Companions Control Panel, sends). Offline: the
-// single-player party's orders (the offline core understands the same .z words) and its on / off file.
+// Microbot WoW's ".z" chat commands (what its PC addon, the Companions Control Panel, sends), on three pages: Orders (with a
+// role filter), Hire (class + role, dismiss / set role of the target) and Marks. Single player's core understands the same words.
 namespace {
-struct CompCmd { const char* label; const char* labelRu; const char* cmd; };
-const CompCmd kCompFight[4] = {{"Attack", "Атака", ".z start"}, {"Stop", "Стоп", ".z stop"}, {"Pull", "Пулл", ".z pull"},
-                               {"Use", "Исп.", ".z use"}};
-const CompCmd kCompMove[4] = {{"Come", "Ко мне", ".z come"}, {"Come+stay", "Ко мне+стоп", ".z comestay"},
-                              {"Follow", "Следовать", ".z follow"}, {"Unfollow", "Не след.", ".z unfollow"}};
-const CompCmd kCompParty[3] = {{"AoE on/off", "АоЕ вкл/выкл", ".z toggle aoe"}, {"Clear marks", "Сброс меток", ".z clear"},
-                               {"Dismiss target", "Уволить цель", ".z remove"}};
+struct CompCmd { const char* label; const char* labelRu; int cmd; };   // cmd: index into GameUi's kCompCmds (game_ui.cpp)
+const CompCmd kCompFight[4] = {{"Attack", "Атака", 0}, {"Stop", "Стоп", 1}, {"Pull", "Пулл", 2}, {"Who", "Кто", 3}};
+const CompCmd kCompMove[4] = {{"Come", "Ко мне", 4}, {"Come+stay", "Ко мне+стоп", 5}, {"Stay", "Стоять", 6}, {"Move", "Идти", 7}};
+const CompCmd kCompHold[4] = {{"Pause", "Пауза", 8}, {"Unpause", "Снять паузу", 9}, {"Follow", "Следовать", 10},
+                              {"Unfollow", "Не след.", 11}};
+const char* const kCompClassShort[9] = {"War", "Pal", "Hunt", "Rogue", "Priest", "Sham", "Mage", "Lock", "Druid"};
+const char* const kCompRoleLabel[4] = {"Tank", "Healer", "Melee", "Ranged"};
+const char* const kCompFilterLabel[5] = {"All", "Tank", "Healer", "Melee", "Ranged"};
+const char* const kCompMarkShort[8] = {"Star", "Circ", "Diam", "Tri", "Moon", "Sq", "X", "Skull"};
 }  // namespace
 
 void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     int y = kTop + 24;
-    auto rowOf = [&](const char* title, const CompCmd* c, int n, int base) {
-        list_.text(4, y + 5, title, kGold, false, Font::Small);
-        const int x0 = 58, w = (kTouchW - x0 - 2) / n;
+    const int x0 = 50;
+    // ---- the page chips
+    {
+        const char* pages[3] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки")};
+        for (int i = 0; i < 3; ++i)
+            btn(2 + i * 72, y, 70, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        char b[40];
+        snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
+        list_.textRight(kTouchW - 6, y + 4, g.party.inGroup ? std::string(tr("party ", "группа ")) + b : tr("no party", "нет группы"),
+                        kGrey, false, Font::Small);
+        y += 24;
+    }
+    auto label = [&](const char* t) { list_.text(4, y + 5, t, kGold, false, Font::Small); };
+    auto rowOf = [&](const char* title, const CompCmd* c, int n) {
+        label(title);
+        const int w = (kTouchW - x0 - 2) / n;
         for (int i = 0; i < n; ++i)
-            btn(x0 + i * w, y, w - 2, 22, tr(c[i].label, c[i].labelRu), Act::Companion, base + i,
-                (base + i == 0) ? Style::Primary : (base + i == 10) ? Style::Danger : Style::Normal, Font::Small);
-        y += 26;
+            btn(x0 + i * w, y, w - 2, 22, tr(c[i].label, c[i].labelRu), Act::Companion, c[i].cmd,
+                c[i].cmd == 0 ? Style::Primary : Style::Normal, Font::Small);
+        y += 25;
     };
-    rowOf(tr("Fight", "Бой"), kCompFight, 4, 0);
-    rowOf(tr("Move", "Движ."), kCompMove, 4, 4);
-    if (!in.offline) rowOf(tr("Party", "Группа"), kCompParty, 3, 8);
-    y += 2;
     std::vector<std::string> help;
-    if (in.offline) {
-        const bool on = companionsFileOn();
-        btn(4, y, 150, 22, on ? tr("Companions: on", "Союзники: вкл") : tr("Companions: off", "Союзники: выкл"),
-            Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
-        y += 26;
-        help.push_back(tr("Single player: four companions (tank, healer, two damage). On / off counts from the next time you "
-                          "enter the world.", "Одиночная игра: четыре союзника. Вкл/выкл - со следующего входа в мир."));
+    if (compPage_ == 0) {
+        label(tr("Who", "Кто"));
+        {
+            const int w = (kTouchW - x0 - 2) / 5;
+            for (int i = 0; i < 5; ++i)
+                btn(x0 + i * w, y, w - 2, 22, kCompFilterLabel[i], Act::CompFilter, i,
+                    compFilter_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+            y += 25;
+        }
+        rowOf(tr("Fight", "Бой"), kCompFight, 4);
+        rowOf(tr("Move", "Движ."), kCompMove, 4);
+        rowOf(tr("Hold", "Пауза"), kCompHold, 4);
+        help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target.",
+                          "Кто: приказы только для них. Атака / пулл: ваша цель."));
+    } else if (compPage_ == 1) {
+        label(tr("Class", "Класс"));
+        const int w = (kTouchW - x0 - 2) / 5;
+        for (int i = 0; i < 9; ++i) {
+            if (i == 5) { y += 24; }
+            const int col = i < 5 ? i : i - 5;
+            btn(x0 + col * w, y, w - 2, 22, kCompClassShort[i], Act::CompClass, i,
+                compClass_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        }
+        y += 25;
+        label(tr("Role", "Роль"));
+        {
+            const int rw = (kTouchW - x0 - 2) / 4;
+            for (int i = 0; i < 4; ++i)
+                btn(x0 + i * rw, y, rw - 2, 22, kCompRoleLabel[i], Act::CompRole, i,
+                    compRole_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+            y += 25;
+        }
+        btn(2, y, 90, 22, tr("Hire", "Нанять"), Act::CompHire, 0, Style::Primary, Font::Small);
+        btn(94, y, 110, 22, tr("Dismiss target", "Уволить цель"), Act::Companion, 14, Style::Danger, Font::Small);
+        btn(206, y, 112, 22, tr("Target: set role", "Цели: роль"), Act::CompSetRole, 0, Style::Normal, Font::Small);
+        y += 25;
+        if (in.offline) {
+            const bool on = companionsFileOn();
+            btn(2, y, 150, 20, on ? tr("Start with 4: on", "Начинать с 4: вкл") : tr("Start with 4: off", "Начинать с 4: выкл"),
+                Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
+            list_.textFit(156, y + 4, tr("(next time in the world)", "(со следующего входа)"), kTouchW - 160, kGrey, false, Font::Small);
+            y += 22;
+            help.push_back(tr("Single player: hire here or at an innkeeper (talk to one). Up to four.",
+                              "Одиночная игра: наём здесь или у трактирщика. До четырёх."));
+        } else {
+            help.push_back(tr("Microbot WoW: hire at an innkeeper (talk to one), or here when one is near. Up to four.",
+                              "Microbot WoW: наём у трактирщика. До четырёх."));
+        }
     } else {
-        help.push_back(tr("Hire companions from an innkeeper (Microbot WoW). Dismiss: target one first. Skull = their focus, moon = "
-                          "crowd control. More: type .z commands in Chat.",
-                          "Нанять: у трактирщика. Уволить: сначала выберите цель. Череп - фокус, луна - контроль."));
+        if (in.offline) {
+            label(tr("Target", "Цель"));
+            btn(x0, y, 86, 22, tr("Focus it", "Фокус"), Act::Companion, 18, Style::Primary, Font::Small);
+            btn(x0 + 88, y, 92, 22, tr("Leave it (CC)", "Не трогать"), Act::Companion, 19, Style::Normal, Font::Small);
+            btn(x0 + 182, y, 86, 22, tr("Clear both", "Сбросить"), Act::Companion, 13, Style::Danger, Font::Small);
+            y += 25;
+            help.push_back(tr("Single player marks your current target: Focus = they kill it first, CC = they leave it alone.",
+                              "Одиночная игра: метка на вашу цель. Фокус - её первой, CC - не трогать."));
+        } else {
+            const int w = (kTouchW - x0 - 2) / 8;
+            label(tr("Focus", "Фокус"));
+            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, kCompMarkShort[i], Act::CompMark, i, i == 7 ? Style::Primary : Style::Normal, Font::Small);
+            y += 25;
+            label(tr("CC", "Контр."));
+            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, kCompMarkShort[i], Act::CompMark, 8 + i, i == 4 ? Style::Primary : Style::Normal, Font::Small);
+            y += 25;
+            label(tr("Clear", "Сброс"));
+            btn(x0, y, 86, 22, tr("Focus", "Фокус"), Act::Companion, 16, Style::Normal, Font::Small);
+            btn(x0 + 88, y, 86, 22, tr("CC", "Контр."), Act::Companion, 17, Style::Normal, Font::Small);
+            btn(x0 + 176, y, 92, 22, tr("Both", "Оба"), Act::Companion, 13, Style::Danger, Font::Small);
+            y += 25;
+        }
+        label(tr("Party", "Группа"));
+        btn(x0, y, 86, 22, tr("AoE on/off", "АоЕ вкл/выкл"), Act::Companion, 12, Style::Normal, Font::Small);
+        btn(x0 + 88, y, 86, 22, tr("AoE now", "АоЕ сейчас"), Act::Companion, 20, Style::Normal, Font::Small);
+        btn(x0 + 176, y, 92, 22, tr("Use target", "Исп. цель"), Act::Companion, 15, Style::Normal, Font::Small);
+        y += 25;
     }
     if (!companionSent_.empty()) help.push_back(std::string(tr("Sent: ", "Отправлено: ")) + companionSent_);
     for (const std::string& h : help)
         for (const std::string& l : HudList::wrap(h, kTouchW - 8, Font::Small)) {
-            if (y > kTabY - 14) break;
+            if (y > kTabY - 12) break;
             list_.text(4, y, l, kGrey, false, Font::Small);
             y += HudList::lineHeight(Font::Small);
         }
-    (void)g;
 }

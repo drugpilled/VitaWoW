@@ -77,6 +77,8 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
+    focusGuid = ccGuid = 0;
+    hires_ = 0;
     seed_ = seed ? seed : 1;
     rng_.seed(seed_);
     now_ = lastStepMs_ = nowMs;
@@ -131,44 +133,12 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         profiles_[1 + i].isBot = true;
         profiles_[1 + i].used = true;
         if (profiles_[1 + i].guid == 0) profiles_[1 + i].guid = 0x0000000000000B01ull + (uint64_t)i;
-        if (!botsEnabled) continue;   // WoWVita: alone (the profiles stay in the save for when the party comes back)
-        CharacterProfile& p = profiles_[1 + i];
-        Entity& e = allocate(p.guid);
-        e.objType = 4;
-        e.playerLike = true;
-        e.bot = true;
-        e.botIndex = (int8_t)i;
-        e.profileIndex = (int8_t)(1 + i);
-        e.botRole = (uint8_t)p.role;
-        e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
-        e.faction = 1;
-        e.displayId = 49;
-        e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
-        e.maxHp = p.maxHp ? p.maxHp : 100;
-        e.power = p.power;
-        e.maxPower = p.maxPower;
-        e.powerType = p.powerType;
-        e.speed = 7.0f;
-        e.combatReach = 1.5f;
-        e.boundingRadius = 0.5f;
-        e.spellCount = std::min<uint8_t>(p.spellCount, (uint8_t)e.spells.size());
-        for (uint8_t k = 0; k < e.spellCount; ++k) e.spells[k] = p.spells[k];
-        e.dmgMin = 4; e.dmgMax = 7; e.attackMs = 2000;
-        if (const ItemTemplate* it = data_ ? data_->item(p.equipment[15]) : nullptr) {
-            if (it->delayMs >= 500) e.attackMs = it->delayMs;
-            if (it->dmgMax > 0) { e.dmgMin = (uint32_t)it->dmgMin; e.dmgMax = (uint32_t)it->dmgMax; }
-        }
-        // Form up behind/around the player at the start.
-        const float a = (float)i * 1.5708f + 1.2f;
-        e.x = player_->x + std::cos(a) * 3.5f;
-        e.y = player_->y + std::sin(a) * 3.5f;
-        e.z = player_->z;
-        e.o = angleTo(e.x, e.y, player_->x, player_->y);
-        e.homeX = player_->x; e.homeY = player_->y; e.homeZ = player_->z; e.homeO = 0;
-        e.tacticalMode = 1;   // assist
-        e.nextDecisionMs = nowMs + 200 + (uint32_t)i * 50;
-        bots_[(size_t)i] = &e;
-        p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+        // WoWVita: "start with four" off = the pack's four stay home (their profiles stay in the save); a companion hired like
+        // on Microbot (".z add", the innkeeper) comes either way until it is dismissed (a dismissed slot stays empty)
+        if (profiles_[1 + i].skinLook[0] == 2) continue;
+        if (!botsEnabled && profiles_[1 + i].skinLook[0] != 1) continue;
+        spawnBot(i, nowMs);
+        if (bots_[(size_t)i]) botsEnabled_ = true;
     }
 
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
@@ -1299,9 +1269,108 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
     }
 }
 
+// WoWVita: one companion into the world (at entry, or hired later like on Microbot)
+void World::spawnBot(int i, uint32_t nowMs) {
+    if (i < 0 || i >= kMaxParty || bots_[(size_t)i] || !player_) return;
+    CharacterProfile& p = profiles_[1 + i];
+    Entity& e = allocate(p.guid);
+    if (!e.used) return;   // (the pool is full)
+    e.objType = 4;
+    e.playerLike = true;
+    e.bot = true;
+    e.botIndex = (int8_t)i;
+    e.profileIndex = (int8_t)(1 + i);
+    e.botRole = (uint8_t)p.role;
+    e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
+    e.faction = 1;
+    e.displayId = 49;
+    e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
+    e.maxHp = p.maxHp ? p.maxHp : 100;
+    e.power = p.power;
+    e.maxPower = p.maxPower;
+    e.powerType = p.powerType;
+    e.speed = 7.0f;
+    e.combatReach = 1.5f;
+    e.boundingRadius = 0.5f;
+    e.spellCount = std::min<uint8_t>(p.spellCount, (uint8_t)e.spells.size());
+    for (uint8_t k = 0; k < e.spellCount; ++k) e.spells[k] = p.spells[k];
+    e.dmgMin = 4; e.dmgMax = 7; e.attackMs = 2000;
+    if (const ItemTemplate* it = data_ ? data_->item(p.equipment[15]) : nullptr) {
+        if (it->delayMs >= 500) e.attackMs = it->delayMs;
+        if (it->dmgMax > 0) { e.dmgMin = (uint32_t)it->dmgMin; e.dmgMax = (uint32_t)it->dmgMax; }
+    }
+    // Form up behind/around the player at the start.
+    const float a = (float)i * 1.5708f + 1.2f;
+    e.x = player_->x + std::cos(a) * 3.5f;
+    e.y = player_->y + std::sin(a) * 3.5f;
+    e.z = player_->z;
+    e.o = angleTo(e.x, e.y, player_->x, player_->y);
+    e.homeX = player_->x; e.homeY = player_->y; e.homeZ = player_->z; e.homeO = 0;
+    e.tacticalMode = 1;   // assist
+    e.nextDecisionMs = nowMs + 200 + (uint32_t)i * 50;
+    bots_[(size_t)i] = &e;
+    p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+}
+
+bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
+    if (slot < 0 || slot >= kMaxParty || bots_[(size_t)slot]) return false;
+    CharacterProfile& p = profiles_[1 + slot];
+    const uint64_t guid = 0x0000000000000B01ull + (uint64_t)slot + 0x100ull * (uint64_t)(++hires_ & 0xFF);
+    p = profile;
+    p.used = true;
+    p.isBot = true;
+    p.skinLook[0] = 1;
+    p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
+    botsEnabled_ = true;
+    spawnBot(slot, nowMs);
+    return bots_[(size_t)slot] != nullptr;
+}
+
+bool World::dismissBot(int slot) {
+    if (slot < 0 || slot >= kMaxParty || !bots_[(size_t)slot]) return false;
+    Entity* e = bots_[(size_t)slot];
+    const uint64_t guid = e->guid;
+    for (Entity& o : pool_)
+        if (o.used) {
+            if (o.victim == guid) o.victim = 0;
+            if (o.target == guid) o.target = 0;
+            for (uint8_t k = 0; k < o.threatCount; ++k)
+                if (o.threat[k].who == guid) o.threat[k].value = 0;
+        }
+    *e = Entity();
+    bots_[(size_t)slot] = nullptr;
+    profiles_[1 + slot].skinLook[0] = 2;
+    return true;
+}
+
+int World::botSlotOf(uint64_t guid) const {
+    for (int i = 0; i < kMaxParty; ++i)
+        if (bots_[(size_t)i] && bots_[(size_t)i]->guid == guid) return i;
+    return -1;
+}
+
+int World::botCount() const {
+    int n = 0;
+    for (const Entity* b : bots_) n += b != nullptr;
+    return n;
+}
+
 // ---------------------------------------------------------------- bots helpers used by the director
 void World::tickBot(Entity& e, uint32_t nowMs) {
     if (!botsEnabled_ || !e.bot) return;
+    if (e.pausedUntilMs) {   // WoWVita: ".z pause": nothing at all until the time is up (or ".z unpause")
+        if (e.pausedUntilMs != 0xFFFFFFFFu && nowMs >= e.pausedUntilMs) e.pausedUntilMs = 0;
+        else { e.moving = false; return; }
+    }
+    if (e.comeStay && player_) {   // WoWVita: ".z comestay": to the spot first, then hold
+        if (e.victim || dist2d(e.x, e.y, e.stayX, e.stayY) < 1.5f) {
+            e.comeStay = false;
+            e.moving = false;
+        } else {
+            moveToward(e, e.stayX, e.stayY, nowMs, 0.0f);
+            return;
+        }
+    }
     if (e.recoveringUntilMs && nowMs < e.recoveringUntilMs) {
         // Retreat: walk away from the fight while the recovery timer runs.
         if (player_) {

@@ -1798,6 +1798,13 @@ int main() {
                     gs.openBook("A Letter", 7001, g_login.sessionMs());
                 }
             }
+            if (getenv("W3D_TEST_ALLIES") && *getenv("W3D_TEST_ALLIES")) {   // PC test: the Allies page (its page number), window open
+                static int frames = 0;
+                if (frames++ == 500) {
+                    gameUi.testOpenAllies(atoi(getenv("W3D_TEST_ALLIES")));
+                    if (!compatPanelIsOpen()) compatPanelOpen(0);
+                }
+            }
 #endif
             uiOut = gameUi.update(gs, uiIn, walk);
 #if defined(W3D_COMPAT)

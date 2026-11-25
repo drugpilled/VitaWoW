@@ -107,6 +107,15 @@ private:
     void handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs);   // WoWVita
     void sendListInventory(uint64_t npc);
+    // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
+    void companionCommand(const std::string& args, uint32_t nowMs);
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs);
+    bool dismissCompanion(int slot, uint32_t nowMs);
+    std::string companionLine(int i) const;
+    std::string creatureName(const Entity& e) const;
+    void sendInnkeeperMenu(uint64_t npc, uint32_t page);
+    bool isInnkeeper(const Entity& e) const;
+    static constexpr uint32_t kInnText = 0x57E000;   // the innkeeper's NPC text ids (+0 greeting, +1 hire, +2 dismiss)
 
     // ---- events / state
     void dispatchEvents(uint32_t nowMs);

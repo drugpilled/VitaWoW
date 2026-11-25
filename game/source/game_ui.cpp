@@ -1390,12 +1390,40 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::Companion: {   // WoWVita: the companions page's command, said in chat (the server reads ".z ...")
-            static const char* kCmds[11] = {".z start", ".z stop", ".z pull", ".z use", ".z come", ".z comestay", ".z follow",
-                                            ".z unfollow", ".z toggle aoe", ".z clear", ".z remove"};
-            if (arg >= 0 && arg < 11) {
-                g.sendChat(0, kCmds[arg], "", now);   // (say: a dot command is the server's, nobody hears it)
-                companionSent_ = kCmds[arg];
+            // 4..9 are orders that take Microbot's role filter (the page's "Who" row)
+            static const char* kCmds[21] = {".z start", ".z stop", ".z pull", ".z who", ".z come", ".z comestay", ".z stay",
+                                            ".z move", ".z pause", ".z unpause", ".z follow", ".z unfollow", ".z toggle aoe",
+                                            ".z clear", ".z remove", ".z use", ".z clear focusmark", ".z clear ccmark",
+                                            ".z focusmark", ".z ccmark", ".z aoe"};
+            static const char* kFilter[5] = {"", " tank", " healer", " mdps", " rdps"};
+            if (arg >= 0 && arg < 21) {
+                std::string cmd = kCmds[arg];
+                if (arg >= 4 && arg <= 9 && compFilter_ > 0 && compFilter_ < 5) cmd += kFilter[compFilter_];
+                g.sendChat(0, cmd, "", now);   // (say: a dot command is the server's, nobody hears it)
+                companionSent_ = cmd;
             }
+            break;
+        }
+        case Act::CompPage: compPage_ = std::max(0, std::min(2, arg)); break;
+        case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
+        case Act::CompClass: compClass_ = std::max(0, std::min(8, arg)); break;
+        case Act::CompRole: compRole_ = std::max(0, std::min(3, arg)); break;
+        case Act::CompHire:
+        case Act::CompSetRole: {
+            static const char* kClass[9] = {"warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"};
+            static const char* kRole[4] = {"tank", "healer", "mdps", "rdps"};
+            const std::string cmd = act == Act::CompHire ? std::string(".z add ") + kClass[compClass_ % 9] + " " + kRole[compRole_ % 4]
+                                                         : std::string(".z set ") + kRole[compRole_ % 4];
+            g.sendChat(0, cmd, "", now);
+            companionSent_ = cmd;
+            break;
+        }
+        case Act::CompMark: {   // 0..7 focus, 8..15 crowd control: Microbot's raid mark names
+            static const char* kMarks[8] = {"star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull"};
+            if (arg < 0 || arg >= 16) break;
+            const std::string cmd = std::string(arg < 8 ? ".z focusmark " : ".z ccmark ") + kMarks[arg & 7];
+            g.sendChat(0, cmd, "", now);
+            companionSent_ = cmd;
             break;
         }
         case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)

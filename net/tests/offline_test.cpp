@@ -427,6 +427,109 @@ int main(int argc, char** argv) {
         remove("offline_move.w3d.bak");
     }
 
+    // ---------------------------------------------------------------- 10. WoWVita: companions as on Microbot WoW (.z)
+    {
+        Harness c;
+        std::string e3;
+        remove("offline_comp.w3d");
+        CHECK(c.start(data, "offline_comp.w3d", e3), "companion test session: %s", e3.c_str());
+        World& w = c.session.world();
+        c.run(500);
+        CHECK(w.botCount() == 4 && c.gs.party.members.size() == 4, "four companions at the start (%d, party %d)", w.botCount(),
+              (int)c.gs.party.members.size());
+        c.gs.sendChat(0, ".z add mage rdps", "", c.now);
+        c.run(300);
+        CHECK(w.botCount() == 4, "a full party cannot hire a fifth");
+        c.gs.setTarget(w.bot(3)->guid, c.now);
+        c.run(100);
+        c.gs.sendChat(0, ".z remove", "", c.now);
+        c.run(300);
+        CHECK(w.botCount() == 3 && c.gs.party.members.size() == 3, "remove: the targeted companion leaves (%d, party %d)",
+              w.botCount(), (int)c.gs.party.members.size());
+        c.gs.sendChat(0, ".z add paladin healer female", "", c.now);
+        c.run(300);
+        const Entity* pal = w.bot(3);
+        CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
+              "add paladin healer: hired into the free slot");
+        CHECK(c.gs.party.members.size() == 4, "the party list has the new one (%d)", (int)c.gs.party.members.size());
+        bool heals = false;
+        if (pal) for (uint8_t k = 0; k < pal->spellCount; ++k) heals = heals || pal->spells[k] == 639;
+        CHECK(heals, "the paladin healer knows Holy Light");
+        c.gs.sendChat(0, ".z add warlock tank", "", c.now);
+        c.run(200);
+        c.gs.sendChat(0, ".z stay healer", "", c.now);
+        c.run(200);
+        int stayHealers = 0, others = 0;
+        for (int i = 0; i < kMaxParty; ++i)
+            if (const Entity* b = w.bot(i)) {
+                if (b->botRole == (uint8_t)Role::Healer) stayHealers += b->tacticalMode == 2;
+                else others += b->tacticalMode == 2;
+            }
+        CHECK(stayHealers == 2 && others == 0, "stay healer: only the healers stay (%d healers, %d others)", stayHealers, others);
+        c.gs.sendChat(0, ".z pause 2 not tank", "", c.now);
+        c.run(100);
+        CHECK(w.bot(1) && w.bot(1)->pausedUntilMs && w.bot(0) && !w.bot(0)->pausedUntilMs, "pause not tank");
+        c.run(2200);
+        CHECK(w.bot(1) && !w.bot(1)->pausedUntilMs, "the pause ends by itself");
+        c.gs.setTarget(w.bot(2)->guid, c.now);
+        c.run(100);
+        c.gs.sendChat(0, ".z set mdps", "", c.now);
+        c.run(100);
+        CHECK(w.bot(2) && w.bot(2)->botRole == (uint8_t)Role::Caster, "set mdps: a mage cannot be melee (stays ranged)");
+        c.gs.setTarget(w.bot(3)->guid, c.now);
+        c.run(100);
+        c.gs.sendChat(0, ".z set tank", "", c.now);
+        c.run(100);
+        CHECK(w.bot(3) && w.bot(3)->botRole == (uint8_t)Role::Tank, "set tank: the paladin tanks now");
+        // the innkeeper hires (and dismisses) like on Microbot: any creature with UNIT_NPC_FLAG_INNKEEPER
+        c.gs.setTarget(w.bot(0)->guid, c.now);
+        c.run(100);
+        c.gs.sendChat(0, ".z remove", "", c.now);
+        c.run(300);
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) {
+            Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->alive()) inn = e;
+        }
+        CHECK(inn != nullptr, "a creature to be the innkeeper");
+        if (inn) {
+            inn->npcFlags = 0x80;
+            inn->faction = 12;   // (friendly to the test player is not needed: the menu does not check it)
+            inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->victim = 0; inn->moving = false;
+            c.gs.talkTo(inn->guid, c.now);
+            c.run(200);
+            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() >= 2, "the innkeeper's menu opens (%d options)",
+                  (int)c.gs.gossip.options.size());
+            CHECK(!c.gs.gossip.text.empty(), "the innkeeper greets (NPC text)");
+            c.gs.selectGossip(0, c.now);   // "I'd like to hire a companion."
+            c.run(200);
+            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() == 10, "the classes (%d options)", (int)c.gs.gossip.options.size());
+            size_t druid = 0;
+            for (size_t k = 0; k < c.gs.gossip.options.size(); ++k)
+                if (c.gs.gossip.options[k].text.find("Druid") != std::string::npos) druid = k;
+            c.gs.selectGossip(druid, c.now);
+            c.run(200);
+            CHECK(c.gs.gossip.open && c.gs.gossip.options.size() == 5, "a druid's four roles and back (%d)", (int)c.gs.gossip.options.size());
+            c.gs.selectGossip(0, c.now);   // tank
+            c.run(300);
+            CHECK(!c.gs.gossip.open, "the menu closes after hiring");
+            CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
+            inn->npcFlags = 0;
+        }
+        c.session.save();
+        c.session.leaveWorld();
+        Harness d;
+        CHECK(d.start(data, "offline_comp.w3d", e3), "companion reload: %s", e3.c_str());
+        d.run(300);
+        CHECK(d.session.world().bot(0) && d.session.world().botProfile(0).cls == 11, "the hired druid is back too");
+        CHECK(d.session.world().bot(3) && d.session.world().botProfile(3).cls == 2 &&
+                  d.session.world().bot(3)->botRole == (uint8_t)Role::Tank,
+              "a hired companion comes back from the save as hired");
+        d.session.leaveWorld();
+        remove("offline_comp.w3d");
+        remove("offline_comp.w3d.bak");
+    }
+
     h.session.leaveWorld();
     remove(savePath);
     remove("offline_test_save.w3d.bak");

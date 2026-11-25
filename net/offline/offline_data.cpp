@@ -1,6 +1,7 @@
 // offline_data.cpp — .w3do pack loader, referential-integrity validation and the built-in sample world.
 #include "offline_data.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -472,6 +473,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         return false;
     }
     out.formatVersion = version;
+    addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")
     const std::vector<std::string> problems = out.validate();
     if (!problems.empty()) {
         err = "pack validation failed: " + problems.front();
@@ -654,7 +656,138 @@ bool buildSampleWorldData(WorldData& w) {
     hostile(factionHuman, factionDefias); hostile(factionDefias, factionHuman);
     (void)factionStormwind;
 
+    addCompanionKits(w);
     return w.validate().empty();
+}
+
+// ---------------------------------------------------------------- WoWVita: companions of every class (Microbot's ".z add")
+// The packs carry the spells of the four default companions only; a hired paladin, hunter, warlock, druid or shaman
+// needs its own. These are added once after loading (an id the pack already has is kept as the pack has it).
+void addCompanionKits(WorldData& w) {
+    auto add = [&](uint32_t id, const char* name, SpellKind kind, uint8_t school, uint32_t castMs, uint32_t cd, float maxR,
+                   uint8_t pt, uint32_t cost, int32_t lo, int32_t hi, uint32_t dur, uint32_t tick, bool friendly, bool melee,
+                   int32_t threat = 0) {
+        if (w.spell(id)) return;
+        sampleSpell(w, id, name, kind, school, castMs, cd, 0, maxR, pt, cost, lo, hi, dur, tick, friendly, melee, threat);
+    };
+    // the default companions' (packs made before the kits had them all)
+    add(6603, "Attack", SpellKind::Melee, 0, 0, 0, 5, 0, 0, 1, 2, 0, 0, false, true);
+    add(78, "Heroic Strike", SpellKind::Melee, 0, 0, 0, 5, 1, 15, 8, 12, 0, 0, false, true, 20);
+    add(355, "Taunt", SpellKind::Taunt, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, false, false, 200);
+    add(2050, "Lesser Heal", SpellKind::Heal, 1, 1500, 0, 40, 0, 30, 40, 50, 0, 0, true, false);
+    add(585, "Smite", SpellKind::Damage, 1, 2000, 0, 30, 0, 20, 12, 16, 0, 0, false, false);
+    add(589, "Shadow Word: Pain", SpellKind::Dot, 5, 0, 0, 30, 0, 25, 6, 6, 18000, 2000, false, false);
+    add(133, "Fireball", SpellKind::Damage, 2, 2500, 0, 35, 0, 30, 14, 22, 0, 0, false, false);
+    add(116, "Frostbolt", SpellKind::Damage, 4, 1800, 0, 30, 0, 25, 12, 18, 0, 0, false, false);
+    add(1752, "Sinister Strike", SpellKind::Melee, 0, 0, 0, 5, 3, 45, 10, 14, 0, 0, false, true);
+    add(2098, "Eviscerate", SpellKind::Melee, 0, 0, 0, 5, 3, 35, 15, 20, 0, 0, false, true);
+    add(1766, "Kick", SpellKind::Interrupt, 0, 0, 10000, 5, 3, 25, 0, 0, 0, 0, false, false);
+    add(6673, "Battle Shout", SpellKind::Buff, 0, 0, 0, 0, 1, 10, 0, 0, 120000, 0, false, false);
+    add(2061, "Flash Heal", SpellKind::Heal, 1, 1500, 0, 40, 0, 45, 70, 85, 0, 0, true, false);
+    add(1243, "Power Word: Fortitude", SpellKind::Buff, 1, 0, 0, 30, 0, 20, 0, 0, 1800000, 0, true, false);
+    add(2136, "Fire Blast", SpellKind::Damage, 2, 0, 8000, 20, 0, 25, 12, 16, 0, 0, false, false);
+    // paladin
+    add(639, "Holy Light", SpellKind::Heal, 1, 2500, 0, 40, 0, 50, 80, 100, 0, 0, true, false);
+    add(20271, "Judgement", SpellKind::Damage, 1, 0, 10000, 10, 0, 25, 18, 26, 0, 0, false, false, 40);
+    add(19740, "Blessing of Might", SpellKind::Buff, 1, 0, 0, 30, 0, 20, 0, 0, 300000, 0, true, false);
+    // hunter
+    add(75, "Auto Shot", SpellKind::Damage, 0, 0, 2500, 35, 0, 0, 8, 13, 0, 0, false, false);
+    add(3044, "Arcane Shot", SpellKind::Damage, 6, 0, 6000, 35, 0, 25, 13, 18, 0, 0, false, false);
+    add(1978, "Serpent Sting", SpellKind::Dot, 3, 0, 0, 35, 0, 15, 4, 4, 15000, 3000, false, false);
+    // warlock
+    add(686, "Shadow Bolt", SpellKind::Damage, 5, 1700, 0, 30, 0, 25, 13, 18, 0, 0, false, false);
+    add(172, "Corruption", SpellKind::Dot, 5, 0, 0, 30, 0, 35, 8, 8, 12000, 3000, false, false);
+    // druid
+    add(5176, "Wrath", SpellKind::Damage, 3, 1500, 0, 30, 0, 20, 12, 15, 0, 0, false, false);
+    add(8921, "Moonfire", SpellKind::Damage, 6, 0, 0, 30, 0, 25, 9, 12, 0, 0, false, false);
+    add(5185, "Healing Touch", SpellKind::Heal, 3, 1500, 0, 40, 0, 25, 40, 55, 0, 0, true, false);
+    add(1126, "Mark of the Wild", SpellKind::Buff, 3, 0, 0, 30, 0, 20, 0, 0, 1800000, 0, true, false);
+    add(6795, "Growl", SpellKind::Taunt, 0, 0, 10000, 5, 0, 0, 0, 0, 0, 0, false, false, 200);
+    // shaman
+    add(403, "Lightning Bolt", SpellKind::Damage, 3, 1500, 0, 30, 0, 20, 13, 17, 0, 0, false, false);
+    add(8042, "Earth Shock", SpellKind::Damage, 3, 0, 6000, 20, 0, 30, 19, 22, 0, 0, false, false, 30);
+    add(331, "Healing Wave", SpellKind::Heal, 3, 1500, 0, 40, 0, 25, 34, 44, 0, 0, true, false);
+}
+
+namespace {
+struct Kit { uint8_t cls; const char* name; uint8_t race, powerType; uint32_t any[5], tank[2], heal[2]; };   // 0 = none
+const Kit* kitOf(uint8_t cls) {
+    static const Kit kKits[] = {
+        {1, "warrior", 1, 1, {6603, 78, 6673}, {355}, {}},
+        {2, "paladin", 3, 0, {6603, 20271, 19740}, {}, {639}},
+        {3, "hunter", 3, 0, {75, 3044, 1978}, {}, {}},
+        {4, "rogue", 1, 3, {6603, 1752, 2098, 1766}, {}, {}},
+        {5, "priest", 1, 0, {585, 589, 1243}, {}, {2050, 2061}},
+        {7, "shaman", 8, 0, {6603, 403, 8042}, {}, {331}},
+        {8, "mage", 7, 0, {133, 116, 2136}, {}, {}},
+        {9, "warlock", 7, 0, {686, 172}, {}, {}},
+        {11, "druid", 4, 0, {5176, 8921, 1126}, {6603, 6795}, {5185}},
+    };
+    for (const Kit& k : kKits)
+        if (k.cls == cls) return &k;
+    return nullptr;
+}
+}  // namespace
+
+const char* companionClassName(uint8_t cls) { const Kit* k = kitOf(cls); return k ? k->name : "?"; }
+
+bool companionCanFill(uint8_t cls, Role role) {
+    switch (role) {
+        case Role::Tank: return cls == 1 || cls == 2 || cls == 11;
+        case Role::Healer: return cls == 2 || cls == 5 || cls == 7 || cls == 11;
+        case Role::Dps: return cls == 1 || cls == 2 || cls == 4 || cls == 7 || cls == 11;   // melee
+        case Role::Caster: return cls == 3 || cls == 5 || cls == 7 || cls == 8 || cls == 9 || cls == 11;   // ranged
+    }
+    return false;
+}
+
+Role companionDefaultRole(uint8_t cls) {
+    switch (cls) {
+        case 1: return Role::Tank;
+        case 2: case 5: return Role::Healer;
+        case 4: return Role::Dps;
+        default: return Role::Caster;
+    }
+}
+
+bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
+                      const std::string& name, CharacterProfile& out) {
+    const Kit* k = kitOf(cls);
+    if (!k) return false;
+    if (!companionCanFill(cls, role)) role = companionDefaultRole(cls);
+    CharacterProfile p;
+    p.used = true;
+    p.isBot = true;
+    p.skinLook[0] = 1;   // a hired companion: its class / role / spells are its own (not the pack's template)
+    p.name = name;
+    p.race = race ? race : k->race;
+    p.cls = cls;
+    p.gender = gender;
+    p.role = (uint8_t)role;
+    p.level = level ? level : 1;
+    const uint32_t per = role == Role::Tank ? 30u : role == Role::Healer ? 22u : role == Role::Caster ? 20u : 24u;
+    p.maxHp = 40u + per * p.level;
+    p.hp = (int32_t)p.maxHp;
+    p.powerType = k->powerType;
+    p.maxPower = k->powerType == 0 ? 60u + 24u * p.level : 100u;
+    p.power = k->powerType == 1 ? 0 : (int32_t)p.maxPower;
+    p.spellCount = 0;
+    auto put = [&](uint32_t id) {
+        if (p.spellCount < p.spells.size() && w.spell(id)) p.spells[p.spellCount++] = id;
+    };
+    if (role == Role::Tank) for (uint32_t id : k->tank) if (id) put(id);
+    for (uint32_t id : k->any) if (id) put(id);
+    if (role == Role::Healer || cls == 2 || cls == 7) for (uint32_t id : k->heal) if (id) put(id);
+    if (role == Role::Healer) {   // a healer's heals come first (its AI looks them up in order)
+        std::stable_partition(p.spells.begin(), p.spells.begin() + p.spellCount, [&](uint32_t id) {
+            const SpellDef* s = w.spell(id);
+            return s && s->kind == SpellKind::Heal;
+        });
+    }
+    p.equipment[15] = w.item(25) ? 25 : 0;   // a main hand
+    p.equipment[3] = w.item(38) ? 38 : 0;    // a shirt
+    out = p;
+    return true;
 }
 
 }  // namespace offline

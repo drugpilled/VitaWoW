@@ -295,6 +295,9 @@ struct Entity {
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
     float netO = 0;                    // the orientation the client was last told
     uint32_t recoveringUntilMs = 0;
+    uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
+    bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
+    float stayX = 0, stayY = 0;
 
     // Player-only profile pointer index (-1 = none).
     int8_t profileIndex = -1;
@@ -364,6 +367,14 @@ struct PartyCommandState {
     uint8_t dps2 = 1;
     uint8_t formation = 0;
 };
+
+// WoWVita: companions of every class, hired like on Microbot WoW (".z add <class> <role>")
+void addCompanionKits(WorldData& w);
+const char* companionClassName(uint8_t cls);           // "warrior", ... ("?" for a class without a kit)
+bool companionCanFill(uint8_t cls, Role role);
+Role companionDefaultRole(uint8_t cls);
+bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
+                      const std::string& name, CharacterProfile& out);
 
 // ---------------------------------------------------------------- the world
 class World {
@@ -447,6 +458,15 @@ public:
     void setPartyCommand(int botIndex, uint8_t mode, uint32_t nowMs);
     void setAllPartyCommands(uint8_t mode, uint32_t nowMs);
     void handlePartyChat(const std::string& text, uint32_t nowMs);
+    // WoWVita: Microbot-style companions: hire into a free slot / dismiss / look up
+    bool hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs);
+    bool dismissBot(int slot);
+    int botSlotOf(uint64_t guid) const;
+    int botCount() const;
+    void setBotsEnabled(bool on) { botsEnabled_ = on; }
+    // ".z focusmark" / ".z ccmark": the unit the companions go for first / leave alone (single player: the player's target)
+    uint64_t focusGuid = 0, ccGuid = 0;
+    bool companionAoe = true;
     // profiles_[0] = the player, profiles_[1..4] = the four companions.
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }
@@ -483,6 +503,7 @@ private:
     void tickEntity(Entity& e, uint32_t nowMs, bool isPlayer);
     void tickCreature(Entity& e, uint32_t nowMs);
     void tickBot(Entity& e, uint32_t nowMs);
+    void spawnBot(int i, uint32_t nowMs);
     void tickAuras(Entity& e, uint32_t nowMs);
     void tickRegen(Entity& e, uint32_t nowMs);
     void finishCast(Entity& e, uint32_t nowMs);
@@ -509,6 +530,7 @@ private:
     SimEvent events_[kMaxEvents];
     int eventCount_ = 0;
     bool botsEnabled_ = true;
+    uint32_t hires_ = 0;
     Rng rng_;
     uint32_t seed_ = 1;
     uint32_t now_ = 0, lastStepMs_ = 0;

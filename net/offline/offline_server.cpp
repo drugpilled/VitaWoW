@@ -6,7 +6,9 @@
 #include "offline_server.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -55,6 +57,9 @@ enum : uint16_t {
     CMSG_GOSSIP_HELLO = 0x17B, CMSG_LIST_INVENTORY = 0x19E, SMSG_LIST_INVENTORY = 0x19F, CMSG_SELL_ITEM = 0x1A0,
     SMSG_SELL_ITEM = 0x1A1, CMSG_BUY_ITEM = 0x1A2, SMSG_BUY_ITEM = 0x1A4, SMSG_BUY_FAILED = 0x1A5,
     CMSG_AUTOEQUIP_ITEM = 0x10A, CMSG_QUESTGIVER_HELLO = 0x184,
+    // WoWVita: the innkeeper's companions (gossip, as on Microbot WoW)
+    CMSG_GOSSIP_SELECT_OPTION = 0x17C, SMSG_GOSSIP_MESSAGE = 0x17D, SMSG_GOSSIP_COMPLETE = 0x17E,
+    CMSG_NPC_TEXT_QUERY = 0x17F, SMSG_NPC_TEXT_UPDATE = 0x180,
 };
 
 constexpr uint8_t kUpdateValues = 0, kUpdateMovement = 1, kUpdateCreate2 = 3;
@@ -225,6 +230,33 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
     addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
 }
 
+// A companion's create block (at login, and when one is hired later: WoWVita)
+void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr) {
+    FieldSet f;
+    f.set(UF::OBJECT_GUID, (uint32_t)b.guid);
+    f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(b.guid >> 32));
+    f.set(UF::OBJECT_TYPE, 0x19);
+    f.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+    f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, b.hp));
+    f.set(UF::UNIT_MAXHEALTH, b.maxHp);
+    f.set(UF::UNIT_LEVEL, b.level);
+    f.set(UF::UNIT_FACTIONTEMPLATE, 1);
+    f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) |
+                                  ((uint32_t)pr.powerType << 24));
+    f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(b));
+    f.set(UF::UNIT_MAXPOWER1 + pr.powerType, b.maxPower);
+    f.set(UF::UNIT_DISPLAYID, nativeDisplay(pr.race, pr.gender));
+    f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
+    f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
+    f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
+    f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
+                                ((uint32_t)pr.hairColor << 24));
+    f.set(UF::PLAYER_BYTES_2, pr.facialHair);
+    for (int slot = 0; slot < 19; ++slot)
+        f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), pr.equipment[(size_t)slot]);
+    addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- setup
@@ -292,6 +324,11 @@ bool OfflineSession::open(std::string& err) {
     for (int i = 0; i < kMaxParty; ++i) {
         CharacterProfile& b = save_.bots[(size_t)i];
         const BotTemplate& t = data_->bots[(size_t)i];
+        if (b.used && (b.skinLook[0] == 1 || b.skinLook[0] == 2)) {   // WoWVita: hired (its own kit) or dismissed: kept as is
+            b.mapId = data_->mapId;
+            b.zoneId = data_->zoneId;
+            continue;
+        }
         const bool fresh = !b.used;
         if (fresh) {
             b = CharacterProfile();
@@ -617,10 +654,30 @@ void OfflineSession::sendListInventory(uint64_t npc) {
 void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p || !data_) return;
+    if (op == CMSG_NPC_TEXT_QUERY) {   // WoWVita: the innkeeper's greeting (the only NPC text single player has)
+        Reader q(data);
+        const uint32_t id = q.u32();
+        if (q.bad) return;
+        Writer w;
+        w.u32(id);
+        for (int i = 0; i < 8; ++i) {
+            w.f32(i == 0 ? 1.0f : 0.0f);
+            const char* t = i ? "" : id == kInnText + 1 ? "Who would you like to take with you?"
+                                   : id == kInnText + 2 ? "Fine. Which of them goes?"
+                                   : "Looking for company on the road, $N? There are always adventurers here looking for work. "
+                                     "Hire up to four; they follow you, fight at your side and answer to .z commands.";
+            w.cstr(t); w.cstr(t);
+            w.u32(0);
+            for (int k = 0; k < 6; ++k) w.u32(0);
+        }
+        send(SMSG_NPC_TEXT_UPDATE, w.b);
+        return;
+    }
     Reader r(data);
     const uint64_t npc = r.u64();
     if (r.bad) return;
     const Entity* v = world_.entity(npc);
+    const bool innkeeper = v && v->alive() && isInnkeeper(*v);
     const bool vendorFlag = v && v->alive() && (v->npcFlags & 0x4u);
     const bool isVendor = vendorFlag && data_->vendors.count(v->entry);
     const bool near = v && std::hypot(v->x - p->x, v->y - p->y) < 15.0f;
@@ -634,10 +691,32 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         trace(b);
     }
     switch (op) {
+        case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu)
+            const uint32_t opt = r.u32();
+            if (r.bad || !innkeeper) return;
+            if (!near) { errorLine("You are too far away.", nowMs); return; }
+            auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
+            if (opt == 1) { close(); sendListInventory(npc); return; }
+            if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
+            if (opt == 4) { close(); companionCommand("who", nowMs); return; }
+            if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
+            if (opt >= 1000 && opt < 1200) {
+                close();
+                hireCompanion((uint8_t)((opt - 1000) / 10), (int)((opt - 1000) % 10), 0, -1, nowMs);
+                return;
+            }
+            if (opt >= 2000 && opt < 2000 + (uint32_t)kMaxParty) { close(); dismissCompanion((int)(opt - 2000), nowMs); return; }
+            return;
+        }
         case CMSG_GOSSIP_HELLO:
         case CMSG_QUESTGIVER_HELLO:
         case CMSG_LIST_INVENTORY:
             if (!v) return;
+            if (innkeeper && op != CMSG_LIST_INVENTORY) {   // WoWVita: hire companions here, as on Microbot WoW
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                sendInnkeeperMenu(npc, 0);
+                return;
+            }
             if (!vendorFlag) {   // gossip / quests are not there offline yet: say so instead of silence
                 if (op != CMSG_LIST_INVENTORY && v->npcFlags) errorLine("This NPC has nothing to say offline yet.", nowMs);
                 return;
@@ -704,12 +783,69 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
     }
 }
 
+// WoWVita: an innkeeper hires out companions (as on Microbot WoW). Pages: 0 the greeting, 2 the classes,
+// 100 + class that class's roles, 3 dismiss. Options: 1 goods, 2 hire, 3 dismiss, 4 who, 100 + class, 1000 + class * 10 + role,
+// 2000 + slot; 0 = back to the greeting.
+bool OfflineSession::isInnkeeper(const Entity& e) const {
+    if (e.objType != 3) return false;
+    if (e.npcFlags & 0x80u) return true;   // UNIT_NPC_FLAG_INNKEEPER (1.12)
+    const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
+    return t && (t->subname == "Innkeeper" || t->name.rfind("Innkeeper ", 0) == 0);
+}
+
+void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
+    struct Opt { uint32_t index; uint8_t icon; std::string text; };
+    std::vector<Opt> opts;
+    uint32_t text = kInnText;
+    const Entity* v = world_.entity(npc);
+    if (page == 0) {
+        if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
+        if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
+        if (world_.botCount()) {
+            opts.push_back({3, 0, "I want to dismiss a companion."});
+            opts.push_back({4, 0, "Who travels with me?"});
+        }
+    } else if (page == 2) {
+        text = kInnText + 1;
+        static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
+        for (uint8_t c : kOrder) {
+            std::string n = companionClassName(c);
+            n[0] = (char)(n[0] - 'a' + 'A');
+            opts.push_back({100u + c, 0, "A " + n + "."});
+        }
+        opts.push_back({0, 0, "< Back"});
+    } else if (page >= 100 && page < 200) {
+        text = kInnText + 1;
+        const uint8_t c = (uint8_t)(page - 100);
+        static const struct { Role r; const char* t; } kRoles[4] = {{Role::Tank, "To protect us (tank)."},
+            {Role::Healer, "To heal us (healer)."}, {Role::Dps, "To fight up close (melee damage)."},
+            {Role::Caster, "To fight from range (ranged damage)."}};
+        for (const auto& r : kRoles)
+            if (companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t});
+        opts.push_back({2, 0, "< Back"});
+    } else if (page == 3) {
+        text = kInnText + 2;
+        for (int i = 0; i < kMaxParty; ++i)
+            if (world_.bot(i)) opts.push_back({2000u + (uint32_t)i, 0, companionLine(i)});
+        opts.push_back({0, 0, "< Back"});
+    }
+    Writer w;
+    w.u64(npc);
+    w.u32(text);
+    w.u32((uint32_t)opts.size());
+    for (const Opt& o : opts) { w.u32(o.index); w.u8(o.icon); w.u8(0); w.cstr(o.text); }
+    w.u32(0);   // no quests
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+    if (trace) trace("innkeeper menu page " + std::to_string(page) + ": " + std::to_string(opts.size()) + " options");
+}
+
 void OfflineSession::sendPartyList() {
     Writer w;
     w.u8(0);       // not a raid
     w.u8(0);       // our subgroup / assistant
-    w.u32(kMaxParty);
+    w.u32((uint32_t)world_.botCount());   // WoWVita: the companions in the world (hired / dismissed ones come and go)
     for (int i = 0; i < kMaxParty; ++i) {
+        if (!world_.bot(i)) continue;
         const CharacterProfile& b = world_.botProfile(i);
         w.cstr(b.name);
         w.u64(b.guid);
@@ -945,35 +1081,9 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
         f.set(UF::PLAYER_FIELD_COINAGE, p->money);
         addCreate(u, p->guid, 4, kUfSelf | kUfAll, p->x, p->y, p->z, p->o, f);
     }
-    // ---- the four companions
-    for (int i = 0; i < kMaxParty; ++i) {
-        const Entity* b = world_.bot(i);
-        if (!b) continue;
-        const CharacterProfile& pr = world_.botProfile(i);
-        FieldSet f;
-        f.set(UF::OBJECT_GUID, (uint32_t)b->guid);
-        f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(b->guid >> 32));
-        f.set(UF::OBJECT_TYPE, 0x19);
-        f.set(UF::OBJECT_SCALE_X, 0x3F800000u);
-        f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, b->hp));
-        f.set(UF::UNIT_MAXHEALTH, b->maxHp);
-        f.set(UF::UNIT_LEVEL, b->level);
-        f.set(UF::UNIT_FACTIONTEMPLATE, 1);
-        f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) |
-                                      ((uint32_t)pr.powerType << 24));
-        f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(*b));
-        f.set(UF::UNIT_MAXPOWER1 + pr.powerType, b->maxPower);
-        f.set(UF::UNIT_DISPLAYID, nativeDisplay(pr.race, pr.gender));
-        f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
-        f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
-        f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
-        f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
-                                    ((uint32_t)pr.hairColor << 24));
-        f.set(UF::PLAYER_BYTES_2, pr.facialHair);
-        for (int slot = 0; slot < 19; ++slot)
-            f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), pr.equipment[(size_t)slot]);
-        addCreate(u, b->guid, 4, kUfHighGuid, b->x, b->y, b->z, b->o, f);
-    }
+    // ---- the companions
+    for (int i = 0; i < kMaxParty; ++i)
+        if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i));
     // ---- nearby creatures
     float px = p->x, py = p->y;
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -1007,12 +1117,13 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
     }
 
     sendInventory();
-    if (partyEnabled_) {
+    if (world_.botCount()) {
         sendPartyList();
         sendPartyStats();
     }
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
-                            (partyEnabled_ ? ". Party commands: /p follow, assist, stay, retreat." : "."));
+                            (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
+                                               : ". Hire companions at an innkeeper, or with .z add <class> <role>."));
     if (ghost_) errorLine("You are a ghost: reclaim your corpse to return to life.", 0);
 }
 
@@ -1157,23 +1268,9 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
     if (type == 6 || type == 14) { to = r.cstr(); text = r.cstr(); }
     else text = r.cstr();
     if (r.bad) return;
-    // WoWVita: Microbot WoW's ".z" commands (the game's Companions page sends them on a server too) order the four companions
+    // WoWVita: Microbot WoW's ".z" commands (the game's Allies page sends them on a server too)
     if (text.rfind(".z", 0) == 0 && (text.size() == 2 || text[2] == ' ')) {
-        std::string c = text.size() > 3 ? text.substr(3) : "";
-        while (!c.empty() && c.back() == ' ') c.pop_back();
-        struct Map { const char* z; const char* order; const char* said; };
-        static const Map kMap[] = {
-            {"start", "assist", "Companions: attacking your target."},   {"stop", "retreat", "Companions: stopping, falling back."},
-            {"pull", "tank pull", "Companions: the tank pulls."},         {"come", "follow", "Companions: coming to you."},
-            {"comestay", "follow", "Companions: coming to you."},         {"follow", "follow", "Companions: following you."},
-            {"unfollow", "stay", "Companions: holding here."},            {"stay", "stay", "Companions: holding here."},
-        };
-        const Map* m = nullptr;
-        for (const Map& k : kMap)
-            if (c == k.z) m = &k;
-        if (!partyEnabled_) sendChat(0x0A, 0, "No companions: turn them on in Social > Allies (from the next time you enter the world).");
-        else if (m) { world_.handlePartyChat(m->order, nowMs); sendChat(0x0A, 0, m->said); }
-        else sendChat(0x0A, 0, "Single player companions know: start, stop, pull, come, comestay, follow, unfollow, stay.");
+        companionCommand(text.size() > 3 ? text.substr(3) : "", nowMs);
         return;
     }
     if (type == 1) {   // party
@@ -1182,6 +1279,332 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
     } else if (type == 0) {   // say (local echo: there are no other players)
         sendChat(0x00, playerGuid_, text);
     }
+}
+
+// ---------------------------------------------------------------- WoWVita: companions as on Microbot WoW (".z ...")
+namespace {
+std::vector<std::string> words(const std::string& t) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : t) {
+        if (c == ' ' || c == '\t') { if (!cur.empty()) out.push_back(cur); cur.clear(); continue; }
+        cur += (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+uint8_t classByName(const std::string& w) {
+    static const struct { const char* n; uint8_t c; } k[] = {{"warrior", 1}, {"paladin", 2}, {"hunter", 3}, {"rogue", 4},
+        {"priest", 5}, {"shaman", 7}, {"mage", 8}, {"warlock", 9}, {"druid", 11}};
+    for (const auto& x : k) if (w == x.n) return x.c;
+    return 0;
+}
+int roleByName(const std::string& w) {   // Microbot's roles -> the offline core's
+    if (w == "tank") return (int)Role::Tank;
+    if (w == "healer" || w == "heal" || w == "heals") return (int)Role::Healer;
+    if (w == "mdps" || w == "melee") return (int)Role::Dps;
+    if (w == "rdps" || w == "ranged") return (int)Role::Caster;
+    return -1;
+}
+uint8_t raceByName(const std::string& w) {
+    static const struct { const char* n; uint8_t r; } k[] = {{"human", 1}, {"orc", 2}, {"dwarf", 3}, {"nightelf", 4},
+        {"undead", 5}, {"tauren", 6}, {"gnome", 7}, {"troll", 8}};
+    for (const auto& x : k) if (w == x.n) return x.r;
+    return 0;
+}
+const char* roleWord(uint8_t r) {
+    switch ((Role)r) {
+        case Role::Tank: return "tank";
+        case Role::Healer: return "healer";
+        case Role::Dps: return "mdps";
+        case Role::Caster: return "rdps";
+    }
+    return "?";
+}
+const char* modeWord(const Entity& b) {
+    if (b.pausedUntilMs) return "paused";
+    if (b.comeStay) return "coming, then staying";
+    switch (b.tacticalMode) {
+        case 0: return "following, not fighting";
+        case 1: return "following and fighting";
+        case 2: return "staying";
+        default: return "falling back";
+    }
+}
+// "[not] <role|dps|class>" at words[from..]: which companions an order is for
+struct Who {
+    bool any = true, invert = false;
+    int role = -1;            // Role, or 10 = any dps
+    uint8_t cls = 0;
+    bool match(const Entity& b, uint8_t bcls) const {
+        if (any) return true;
+        bool m = cls ? bcls == cls
+                     : role == 10 ? (b.botRole == (uint8_t)Role::Dps || b.botRole == (uint8_t)Role::Caster)
+                                  : b.botRole == (uint8_t)role;
+        return invert ? !m : m;
+    }
+};
+Who whoOf(const std::vector<std::string>& w, size_t from, std::string* bad) {
+    Who o;
+    for (size_t i = from; i < w.size(); ++i) {
+        if (w[i] == "not") { o.invert = true; continue; }
+        if (w[i] == "dps") { o.any = false; o.role = 10; continue; }
+        const int r = roleByName(w[i]);
+        if (r >= 0) { o.any = false; o.role = r; continue; }
+        const uint8_t c = classByName(w[i]);
+        if (c) { o.any = false; o.cls = c; continue; }
+        if (bad) *bad = w[i];
+    }
+    return o;
+}
+}  // namespace
+
+std::string OfflineSession::creatureName(const Entity& e) const {
+    const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
+    return t && !t->name.empty() ? t->name : std::string("your target");
+}
+
+std::string OfflineSession::companionLine(int i) const {
+    const Entity* b = world_.bot(i);
+    if (!b) return std::string();
+    const CharacterProfile& p = world_.botProfile(i);
+    char line[160];
+    snprintf(line, sizeof line, "%s - level %u %s, %s: %s, %d%% health", p.name.c_str(), (unsigned)b->level,
+             companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
+             b->maxHp ? (int)(100 * std::max<int32_t>(0, b->hp) / (int32_t)b->maxHp) : 0);
+    return line;
+}
+
+bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs) {
+    auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
+    if (!cls || !std::strcmp(companionClassName(cls), "?")) { say("Companions: no such class."); return false; }
+    int slot = -1;
+    for (int i = 0; i < kMaxParty && slot < 0; ++i)
+        if (!world_.bot(i)) slot = i;
+    if (slot < 0) { say("Companions: your party is full (four companions). Dismiss one first: target it, .z remove."); return false; }
+    const Role r = role >= 0 ? (Role)role : companionDefaultRole(cls);
+    if (!companionCanFill(cls, r)) {
+        say(std::string("Companions: a ") + companionClassName(cls) + " cannot be a " + roleWord((uint8_t)r) + ".");
+        return false;
+    }
+    // a name nobody in the party has
+    static const char* kMale[] = {"Brom", "Rik", "Taldor", "Garen", "Hask", "Dorn", "Varric", "Osric", "Tobin", "Kael"};
+    static const char* kFemale[] = {"Elara", "Mira", "Lyss", "Sena", "Kira", "Tavi", "Wren", "Isolde", "Nessa", "Brina"};
+    const uint8_t g = gender < 0 ? (uint8_t)((slot + cls) & 1) : (uint8_t)gender;
+    std::string name;
+    for (int k = 0; k < 10 && name.empty(); ++k) {
+        const char* n = (g ? kFemale : kMale)[(cls * 3 + slot + k) % 10];
+        bool taken = world_.playerProfile().name == n;
+        for (int i = 0; i < kMaxParty; ++i) taken = taken || (world_.bot(i) && world_.botProfile(i).name == n);
+        if (!taken) name = n;
+    }
+    if (name.empty()) name = "Companion";
+    const Entity* pl = world_.player();
+    CharacterProfile p;
+    if (!data_ || !companionProfile(*data_, cls, r, race, g, pl ? pl->level : 1, name, p)) {
+        say("Companions: cannot make that companion.");
+        return false;
+    }
+    if (!world_.hireBot(slot, p, nowMs)) { say("Companions: no room in the world for another one."); return false; }
+    const Entity* b = world_.bot(slot);
+    UpdateBuilder u;
+    addBotCreate(u, *b, world_.botProfile(slot));
+    sendUpdateObject(u.finish());
+    sendPartyList();
+    sendPartyStats();
+    say("Companions: " + name + " the " + companionClassName(cls) + " (" + roleWord((uint8_t)r) + ") joins you.");
+    saveSoon_ = true;
+    if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
+    return true;
+}
+
+bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
+    (void)nowMs;
+    const Entity* b = world_.bot(slot);
+    if (!b) return false;
+    const uint64_t guid = b->guid;
+    const std::string name = world_.botProfile(slot).name;
+    if (!world_.dismissBot(slot)) return false;
+    if (target_ == guid) target_ = 0;
+    Writer w;
+    w.u64(guid);
+    send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
+    sendPartyList();
+    sendChat(0x0A, 0, "Companions: " + name + " leaves your party.");
+    saveSoon_ = true;
+    if (trace) trace(("companion dismissed: slot " + std::to_string(slot) + " " + name).c_str());
+    return true;
+}
+
+void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
+    const std::vector<std::string> w = words(args);
+    auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
+    const std::string c = w.empty() ? "help" : w[0];
+    if (trace) trace((".z " + args).c_str());
+    const int targetSlot = world_.botSlotOf(target_);
+    Entity* tgt = world_.entity(target_);
+    // ---- hiring
+    if (c == "add" || c == "hire") {
+        uint8_t cls = 0, race = 0;
+        int role = -1, gender = -1;
+        for (size_t i = 1; i < w.size(); ++i) {
+            if (!cls && classByName(w[i])) cls = classByName(w[i]);
+            else if (roleByName(w[i]) >= 0) role = roleByName(w[i]);
+            else if (raceByName(w[i])) race = raceByName(w[i]);
+            else if (w[i] == "male") gender = 0;
+            else if (w[i] == "female") gender = 1;
+            // (a spec is accepted and not needed: the role decides the kit)
+        }
+        if (!cls && role >= 0) {   // ".z add <role>": a class that does it (Microbot picks one too)
+            static const uint8_t kFor[4] = {1, 5, 4, 8};
+            cls = kFor[role & 3];
+        }
+        if (!cls) { say("Companions: .z add <class> [tank|healer|mdps|rdps] [race] [male|female]"); return; }
+        hireCompanion(cls, role, race, gender, nowMs);
+        return;
+    }
+    if (c == "remove" || c == "dismiss") {
+        if (targetSlot < 0) { say("Companions: target the companion to dismiss first."); return; }
+        dismissCompanion(targetSlot, nowMs);
+        return;
+    }
+    if (c == "who") {
+        if (!world_.botCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); return; }
+        for (int i = 0; i < kMaxParty; ++i)
+            if (world_.bot(i)) say(companionLine(i));
+        if (const Entity* f = world_.entity(world_.focusGuid)) say("Focus: " + std::string(f->alive() ? "" : "(dead) ") + creatureName(*f));
+        if (const Entity* x = world_.entity(world_.ccGuid)) say("Crowd control: " + creatureName(*x));
+        return;
+    }
+    if (c == "help") {
+        say("Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, "
+            "set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. "
+            "Orders take a role or class: .z stay healer, .z come not tank.");
+        return;
+    }
+    if (c == "transfer" || c == "untransfer") { say("Companions: single player has no other players to give them to."); return; }
+    if (c == "toggle" && w.size() > 1 && (w[1] == "helm" || w[1] == "cloak")) { say("Companions: done."); return; }
+    if (!world_.botCount()) { say("Companions: you have none. Hire one at an innkeeper or with .z add <class> <role>."); return; }
+    // ---- behaviour
+    if (c == "set") {
+        const int r = w.size() > 1 ? (w[1] == "dps" ? -2 : roleByName(w[1])) : -1;
+        if (targetSlot < 0) { say("Companions: target the companion first, then .z set <tank|healer|mdps|rdps>."); return; }
+        Entity* b = world_.bot(targetSlot);
+        CharacterProfile& p = world_.botProfile(targetSlot);
+        Role want = r >= 0 ? (Role)r : companionDefaultRole(p.cls);
+        if (r == -2) want = companionCanFill(p.cls, Role::Dps) ? Role::Dps : Role::Caster;
+        if (r == -1 && w.size() > 1) { say("Companions: roles are tank, healer, dps, mdps, rdps."); return; }
+        if (!companionCanFill(p.cls, want)) {
+            say(p.name + " cannot be a " + roleWord((uint8_t)want) + " (" + companionClassName(p.cls) + ").");
+            return;
+        }
+        CharacterProfile np;
+        if (p.skinLook[0] == 1 && data_ && companionProfile(*data_, p.cls, want, p.race, p.gender, p.level, p.name, np)) {
+            // a hired one changes its kit with the role (a healer's heals first, a tank's taunt)
+            p.spellCount = np.spellCount;
+            p.spells = np.spells;
+            b->spellCount = std::min<uint8_t>(np.spellCount, (uint8_t)b->spells.size());
+            for (uint8_t k = 0; k < b->spellCount; ++k) b->spells[k] = np.spells[k];
+        }
+        p.role = (uint8_t)want;
+        b->botRole = (uint8_t)want;
+        say(p.name + " is now your " + roleWord((uint8_t)want) + ".");
+        saveSoon_ = true;
+        return;
+    }
+    if (c == "focusmark" || c == "ccmark") {
+        if (!tgt || !tgt->alive() || tgt->objType != 3) { say("Companions: target an enemy first (single player marks your target)."); return; }
+        if (c == "focusmark") { world_.focusGuid = tgt->guid; if (world_.ccGuid == tgt->guid) world_.ccGuid = 0; }
+        else { world_.ccGuid = tgt->guid; if (world_.focusGuid == tgt->guid) world_.focusGuid = 0; }
+        say(std::string(c == "focusmark" ? "Companions: focusing " : "Companions: leaving alone ") + creatureName(*tgt) + ".");
+        return;
+    }
+    if (c == "clear") {
+        const bool f = w.size() < 2 || w[1] == "focusmark" || w[1] == "focus";
+        const bool x = w.size() < 2 || w[1] == "ccmark" || w[1] == "cc";
+        if (f) world_.focusGuid = 0;
+        if (x) world_.ccGuid = 0;
+        say(f && x ? "Companions: marks cleared." : f ? "Companions: focus cleared." : "Companions: crowd control cleared.");
+        return;
+    }
+    if (c == "toggle" && w.size() > 1 && w[1] == "aoe") {
+        world_.companionAoe = !world_.companionAoe;
+        say(world_.companionAoe ? "Companions: area spells on." : "Companions: area spells off.");
+        return;
+    }
+    if (c == "aoe") { say("Companions: single player companions have no area spells yet."); return; }
+    if (c == "use") { say("Companions: there is nothing for them to use here."); return; }
+    // ---- orders, with an optional role / class (and "not")
+    size_t from = 1;
+    uint32_t seconds = 0;
+    if ((c == "pause" || c == "pull") && w.size() > 1 && std::isdigit((unsigned char)w[1][0])) {
+        seconds = (uint32_t)std::strtoul(w[1].c_str(), nullptr, 10);
+        from = 2;
+    }
+    std::string bad;
+    const Who who = whoOf(w, from, &bad);
+    if (!bad.empty()) { say("Companions: '" + bad + "' is not a role or a class."); return; }
+    const Entity* pl = world_.player();
+    int n = 0;
+    auto each = [&](auto fn) {
+        for (int i = 0; i < kMaxParty; ++i)
+            if (Entity* b = world_.bot(i))
+                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; }
+    };
+    const bool hostileTarget = tgt && tgt->alive() && tgt->objType == 3 && pl && world_.canAttack(*pl, *tgt);
+    if (c == "start" || c == "attack") {
+        each([&](int i, Entity& b) {
+            b.pausedUntilMs = 0; b.comeStay = false;
+            world_.setPartyCommand(i, 1, nowMs);
+            if (hostileTarget && b.botRole != (uint8_t)Role::Healer && tgt->guid != world_.ccGuid) world_.startAttack(b, tgt->guid, nowMs);
+        });
+        say(hostileTarget ? "Companions: attacking " + creatureName(*tgt) + "." : "Companions: fighting with you.");
+    } else if (c == "stop") {
+        each([&](int i, Entity& b) { b.comeStay = false; world_.setPartyCommand(i, 0, nowMs); if (b.victim) world_.stopAttack(b, nowMs); });
+        say("Companions: stopping (they follow and only defend themselves; .z start to fight again).");
+    } else if (c == "pull") {
+        const Entity* tank = nullptr;
+        for (int i = 0; i < kMaxParty && !tank; ++i)
+            if (world_.bot(i) && world_.bot(i)->botRole == (uint8_t)Role::Tank) tank = world_.bot(i);
+        if (!hostileTarget) { say("Companions: target what to pull first."); return; }
+        if (!tank) { say("Companions: you have no tank to pull."); return; }
+        const uint32_t hold = (seconds ? seconds : 3) * 1000u;
+        for (int i = 0; i < kMaxParty; ++i)
+            if (Entity* b = world_.bot(i)) {
+                if (b == tank) { b->pausedUntilMs = 0; world_.setPartyCommand(i, 1, nowMs); world_.startAttack(*b, tgt->guid, nowMs); }
+                else b->pausedUntilMs = nowMs + hold;
+            }
+        say(world_.botProfile(world_.botSlotOf(tank->guid)).name + " pulls " + creatureName(*tgt) + "; the others wait " +
+            std::to_string(hold / 1000) + " s.");
+        return;
+    } else if (c == "come") {
+        each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; if (b.victim) world_.stopAttack(b, nowMs); world_.setPartyCommand(i, 0, nowMs); });
+        say("Companions: coming to you (.z move or .z start lets them fight again).");
+    } else if (c == "comestay") {
+        each([&](int i, Entity& b) {
+            b.pausedUntilMs = 0;
+            if (b.victim) world_.stopAttack(b, nowMs);
+            world_.setPartyCommand(i, 2, nowMs);
+            if (pl) { b.comeStay = true; b.stayX = pl->x + (float)(i - 1) * 1.2f; b.stayY = pl->y - 1.0f; }
+        });
+        say("Companions: coming here, then staying.");
+    } else if (c == "stay" || c == "unfollow" || c == "hold") {
+        each([&](int i, Entity& b) { b.comeStay = false; world_.setPartyCommand(i, 2, nowMs); });
+        say("Companions: staying here.");
+    } else if (c == "move" || c == "follow") {
+        each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; world_.setPartyCommand(i, 1, nowMs); });
+        say("Companions: following you again (and fighting with you).");
+    } else if (c == "pause") {
+        each([&](int, Entity& b) { b.pausedUntilMs = seconds ? nowMs + seconds * 1000u : 0xFFFFFFFFu; b.moving = false; if (b.victim) world_.stopAttack(b, nowMs); });
+        say(seconds ? "Companions: paused for " + std::to_string(seconds) + " s." : "Companions: paused (.z unpause).");
+    } else if (c == "unpause") {
+        each([&](int, Entity& b) { b.pausedUntilMs = 0; });
+        say("Companions: unpaused.");
+    } else {
+        say("Companions: unknown command '" + c + "'. .z help lists them.");
+        return;
+    }
+    if (!n) say("Companions: none of them is that role / class.");
 }
 
 void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -1574,6 +1997,7 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_MESSAGECHAT: handleChat(p.second, nowMs); break;
             case CMSG_GOSSIP_HELLO: case CMSG_LIST_INVENTORY: case CMSG_BUY_ITEM: case CMSG_SELL_ITEM:
             case CMSG_QUESTGIVER_HELLO:   // (a vendor that also gives quests is opened with this one)
+            case CMSG_GOSSIP_SELECT_OPTION: case CMSG_NPC_TEXT_QUERY:
                 handleVendor(op, p.second, nowMs);
                 break;
             case CMSG_AUTOEQUIP_ITEM: {   // WoWVita: u8 bag (255 = the character), u8 slot (23..38 = the backpack)

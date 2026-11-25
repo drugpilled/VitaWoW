@@ -17,8 +17,15 @@ constexpr uint32_t kDecisionMs = 200;      // 5 tactical decisions per second pe
 constexpr float kPi = 3.14159265f;
 
 const Entity* botAt(const World& w, int i) { return w.bot(i); }
-const Entity* tankOf(const World& w) { return w.bot(0); }
-const Entity* healerOf(const World& w) { return w.bot(1); }
+// WoWVita: by role (hired companions take any slot, like on Microbot); the first of the role leads
+const Entity* roleOf(const World& w, Role r) {
+    for (int i = 0; i < kMaxParty; ++i)
+        if (const Entity* b = w.bot(i))
+            if (b->botRole == (uint8_t)r) return b;
+    return nullptr;
+}
+const Entity* tankOf(const World& w) { return roleOf(w, Role::Tank); }
+const Entity* healerOf(const World& w) { return roleOf(w, Role::Healer); }
 
 float dist2d(float ax, float ay, float bx, float by) {
     const float dx = ax - bx, dy = ay - by;
@@ -28,7 +35,7 @@ float dist2d(float ax, float ay, float bx, float by) {
 int classOf(const World& w, const Entity& bot) {
     const WorldData* d = w.data();
     if (!d || bot.botIndex < 0 || bot.botIndex >= kMaxParty) return 1;
-    return d->bots[(size_t)bot.botIndex].cls;
+    return w.botProfile(bot.botIndex).cls;   // WoWVita: the companion's own class (a hired one is not the pack's)
 }
 
 const SpellDef* defOf(const World& w, uint32_t id) {
@@ -108,14 +115,20 @@ bool healerUnderAttack(const World& w) {
 // combat unless the creature has already engaged the party (the "avoid unintended pulls" rule).
 uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
     (void)nowMs;
-    if (bot.victim) {
+    // WoWVita: ".z ccmark": that one is left alone; ".z focusmark": that one first
+    if (bot.victim && bot.victim != w.ccGuid) {
         const Entity* t = w.entity(bot.victim);
-        if (t && t->alive()) return t->guid;
+        if (t && t->alive()) {
+            const Entity* f = w.focusGuid && bot.tacticalMode == 1 ? w.entity(w.focusGuid) : nullptr;
+            if (!f || !f->alive() || !w.canAttack(bot, *f)) return t->guid;
+        }
     }
     const bool assist = bot.tacticalMode == 1;
     if (!assist) return 0;
+    if (const Entity* f = w.focusGuid ? w.entity(w.focusGuid) : nullptr)
+        if (f->alive() && w.canAttack(bot, *f) && f->guid != w.ccGuid) return f->guid;
     if (const Entity* p = w.player()) {
-        if (p->victim) {
+        if (p->victim && p->victim != w.ccGuid) {
             const Entity* t = w.entity(p->victim);
             if (t && t->alive() && w.canAttack(bot, *t)) return t->guid;
         }
@@ -123,7 +136,7 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
     // The tank leads; the others assist the tank's target.
     if (bot.botRole != (uint8_t)Role::Tank) {
         if (const Entity* t = tankOf(w)) {
-            if (t->victim) {
+            if (t->victim && t->victim != w.ccGuid) {
                 const Entity* v = w.entity(t->victim);
                 if (v && v->alive() && w.canAttack(bot, *v)) return v->guid;
             }
@@ -137,6 +150,7 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
         const Entity* e = w.byIndex(i);
         if (!e || !e->used || e->objType != 3 || !e->alive()) continue;
         if (!w.hostileTowards(bot, *e)) continue;
+        if (e->guid == w.ccGuid) continue;
         const float d = dist2d(bot.x, bot.y, e->x, e->y);
         if (d >= bestD) continue;
         // Pull discipline: do not grab a fresh pack unless it is the only one nearby and the party

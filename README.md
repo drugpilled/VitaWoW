@@ -35,6 +35,12 @@ visits read them back; delete the folder to start over).
 yellow ones only fight back, 473 vendors (buy, sell, wear what you buy). Not there yet: quests, trainers, talents,
 most creature spells. The character saves every 20 s. How to make `offline.w3do`: [`docs/OFFLINE_WORLD.md`](docs/OFFLINE_WORLD.md).
 
+**Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
+stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class + role; dismiss or set the role of
+your target) and Marks. Offline you also hire at any innkeeper (talk to one), up to four, any class and role, and they
+stay hired between sessions; the same `.z` chat commands work (`.z help`). Offline marks use your target: *Focus it* =
+they kill it first, *Leave it* = crowd control, they keep off it.
+
 ## Controls
 
 | | |

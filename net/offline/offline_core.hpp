@@ -262,6 +262,7 @@ struct WorldData {
     const ItemTemplate* item(uint32_t entry) const;
     const SpellDef* spell(uint32_t id) const;
     bool hostile(uint32_t a, uint32_t b) const;
+    void setHostility(std::vector<HostilePair> pairs) { hostility = std::move(pairs); hostileIdxFor_ = (size_t)-1; }   // WoWVita
     // WoWVita: a HOST pair whose first faction has bit 31 set means "may be attacked, but does not attack first"
     // (the yellow, neutral creatures of a whole-world pack). hostile() ignores those pairs.
     static constexpr uint32_t kNeutralFlag = 0x80000000u;

@@ -344,6 +344,31 @@ bool LoginFlow::startOffline() {
         loaded = w3n::offline::buildSampleWorldData(offlineData_);
         if (!loaded) err = "the built-in offline sample is invalid";
     }
+    // WoWVita: who is hostile comes from this game's own FactionTemplate (factions.txt, the converter's), not from the
+    // table the pack was made with: the pack only needs each creature's faction template id
+    if (loaded) {
+        if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
+        const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
+        if (me && game_.factions.templateCount() > 100) {
+            std::vector<uint32_t> used;
+            for (const auto& c : offlineData_.creatures) used.push_back(c.faction);
+            std::sort(used.begin(), used.end());
+            used.erase(std::unique(used.begin(), used.end()), used.end());
+            std::vector<w3n::offline::HostilePair> host;
+            unsigned hostile = 0, neutral = 0, unknown = 0;
+            for (uint32_t f : used) {
+                if (!f || f == 1) continue;
+                const w3n::FactionTemplate* t = game_.factions.tmpl(f);
+                if (!t) { ++unknown; continue; }
+                if (t->hostileTo(*me) || me->hostileTo(*t)) { host.push_back({f, 1}); ++hostile; }
+                else if (!t->friendlyTo(*me) && !me->friendlyTo(*t)) { host.push_back({f | w3n::offline::WorldData::kNeutralFlag, 1}); ++neutral; }
+            }
+            offlineData_.setHostility(std::move(host));
+            perf::event("offline world: hostility from factions.txt: %u hostile, %u neutral, %u unknown factions", hostile, neutral, unknown);
+        } else {
+            perf::event("offline world: no factions.txt (or a tiny one): the pack's own hostility");
+        }
+    }
     offlineTrace("startOffline: pack=%d creatures=%u spawns=%u quests=%u err=%s", loaded ? 1 : 0,
                  (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
     perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),

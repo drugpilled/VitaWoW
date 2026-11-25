@@ -1773,6 +1773,12 @@ int main() {
                 }
                 uiIn.zone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
+                {   // WoWVita step 4: the server hears of the zone (CMSG_ZONEUPDATE, as the stock client does); offline also of the area
+                    uint32_t area = audio::area();
+                    if (area == ~0u) area = 0;
+                    g_login.noteArea(area, zone);
+                    if (zone && g_login.game().selfObject()) g_login.game().noteZone(zone, g_login.sessionMs());
+                }
             }
             {   // UI stage 10: the ground spells' ring - the C-Stick (with its dead zone), the camera, the ground.
                 // 7.21: the Old 3DS has no C-Stick: while a ring is being aimed the Circle Pad moves it instead (and the

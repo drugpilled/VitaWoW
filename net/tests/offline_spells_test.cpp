@@ -367,6 +367,170 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // ================= 7. step 4: professions
+    {
+        remove("/tmp/w3d_offline_spells/pr.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/pr.w3d", err)) return 1;
+        World& w = h.session.world();
+        h.run(800);
+        Entity* p = w.player();
+        auto safeRun = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };   // (nothing kills the tester)
+        auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) safeRun(200); safeRun(400); };
+        p->level = 20; w.refreshSkills(); w.recalcStats(*p);
+        w.liquidLevel = [](float, float, float z, float* lv) { *lv = z - 1.0f; return true; };   // (water everywhere)
+        auto spawnedNode = [&](uint8_t gather) -> Entity* {
+            static const float kSpots[][2] = {{-9300, -400}, {-9500, 100}, {-9800, 400}, {-9100, 300}, {-9400, -900}, {-9700, -1100}, {-9900, -600}};
+            for (const auto& sp : kSpots) {
+                p->x = sp[0]; p->y = sp[1]; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1000);
+                Entity* best = nullptr; float bd = 1e9f;
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    const Entity* g = w.gameObjectAt(i);
+                    const GoTemplate* t = g ? data.gameObject(g->entry) : nullptr;
+                    if (!t || t->gather != gather) continue;
+                    const float d = std::hypot(g->x - p->x, g->y - p->y);
+                    if (d < bd) { bd = d; best = w.gameObject(g->guid); }
+                }
+                if (best) { p->x = best->x - 1.5f; p->y = best->y; p->z = best->z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(600); return best; }
+            }
+            return nullptr;
+        };
+        auto nodeNear = [&](uint8_t gather) -> const GoSpawn* {
+            const GoSpawn* best = nullptr; float bd = 1e9f;
+            for (const GoSpawn& sp : data.goSpawns) {
+                const GoTemplate* t = data.gameObject(sp.entry);
+                if (!t || t->gather != gather || sp.map != 0) continue;
+                const float d = std::hypot(sp.x + 9000.0f, sp.y - 0.0f);
+                if (d < bd && !sp.pool) { bd = d; best = &sp; }
+            }
+            if (!best) for (const GoSpawn& sp : data.goSpawns) { const GoTemplate* t = data.gameObject(sp.entry); if (t && t->gather == gather && sp.map == 0) { best = &sp; break; } }
+            return best;
+        };
+        auto goTo2 = [&](float x, float y, float z) { p->x = x - 1.5f; p->y = y; p->z = z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1500); p->hp = (int32_t)p->maxHp; p->dead = false; };
+        auto goAt = [&](const GoSpawn& sp) -> Entity* {
+            for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && std::fabs(g->x - sp.x) < 0.1f && std::fabs(g->y - sp.y) < 0.1f) return w.gameObject(g->guid); }
+            return nullptr;
+        };
+        auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
+        // herbalism
+        w.learnSpell(2366, true);
+        safeRun(200);
+        CHECK(w.skills().count(182) && w.skills().at(182).max == 75, "Herb Gathering gives Herbalism 1/75");
+        CHECK(w.professionPointsFree() == 1, "one profession left (%u)", w.professionPointsFree());
+        {
+            Entity* node = spawnedNode(1);
+            CHECK(node != nullptr, "a herb node appears (%s)", node ? data.gameObject(node->entry)->name.c_str() : "-");
+            if (node) {
+                const uint16_t v0 = w.skills().at(182).value;
+                const uint8_t r = w.castSpell(*p, 2366, node->guid, nullptr, h.now, false, 0);
+                waitCast();
+                CHECK(r == 0 && h.gs.lootWindow.open, "gathering opens the herb's loot (cast %u)", r);
+                CHECK(w.skills().at(182).value == v0 + 1, "Herbalism rose (%u -> %u)", v0, w.skills().at(182).value);
+                const size_t bag0 = w.playerProfile().bagCount;
+                lootAllOpen();
+                CHECK(w.playerProfile().bagCount > bag0, "the herb is in the bags");
+            }
+        }
+        // mining needs a pick
+        w.learnSpell(2575, true);
+        if (Entity* node = spawnedNode(2)) {
+            CHECK(w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0) == 120, "mining without a Mining Pick: 'Totems'");
+            w.addItemToPlayer(2901, 1, h.now);
+            const uint8_t r = w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0);
+            waitCast();
+            CHECK(r == 0 && h.gs.lootWindow.open, "with a pick the vein opens (cast %u)", r);
+            lootAllOpen();
+        } else {
+            CHECK(false, "an ore vein nearby");
+        }
+        CHECK(w.professionPointsFree() == 0, "two professions: none left");
+        // skinning (a third primary profession: the trainer would refuse; set directly for the test)
+        w.learnSpell(8613, true);
+        w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
+        safeRun(200);
+        Entity* wolf = nullptr;
+        for (int i = 0; i < kMaxEntities && !wolf; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && data.skinning.count(e->entry) && data.skinning.at(e->entry).lootId && e->level <= 10) wolf = e; }
+        if (!wolf) { p->x = -9100; p->y = -100; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(2000);
+            for (int i = 0; i < kMaxEntities && !wolf; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && data.skinning.count(e->entry) && data.skinning.at(e->entry).lootId && e->level <= 10) wolf = e; } }
+        CHECK(wolf != nullptr, "a skinnable beast nearby");
+        if (wolf) {
+            goTo(h, wolf, 1.5f);
+            h.gs.setTarget(wolf->guid, h.now);
+            h.gs.startAttack(h.now);
+            for (int t = 0; t < 120 && wolf->alive(); ++t) { p->hp = (int32_t)p->maxHp; safeRun(250); }
+            safeRun(500);
+            float pos[3] = {p->x, p->y, p->z};
+            h.gs.interact(wolf->guid, pos, h.now);
+            lootAllOpen();
+            safeRun(500);
+            const WorldObject* wo = h.gs.objects.find(wolf->guid);
+            CHECK(wolf->skinState == 1 && wo && h.gs.canSkin(*wo), "the looted corpse can be skinned (state %u)", wolf->skinState);
+            const size_t bag0 = w.playerProfile().bagCount;
+            h.gs.interact(wolf->guid, pos, h.now);
+            safeRun(300);
+            waitCast();
+            CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");
+            lootAllOpen();
+            CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
+        }
+        // first aid: a recipe, the cloth, the bandage; using it heals
+        w.learnSpell(3273, true);
+        w.learnSpell(3275, true);   // Linen Bandage
+        w.addItemToPlayer(2589, 2, h.now);
+        safeRun(200);
+        const uint16_t fa0 = w.skills().count(129) ? w.skills().at(129).value : 0;
+        const uint8_t cr = w.castSpell(*p, 3275, p->guid, nullptr, h.now, false, 0);
+        waitCast();
+        int bandages = 0;
+        for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 1251) bandages += w.playerProfile().bag[i].count;
+        CHECK(cr == 0 && bandages == 1, "a Linen Bandage made (cast %u)", cr);
+        CHECK(w.skills().count(129) && w.skills().at(129).value > fa0, "First Aid rose (%u -> %u)", fa0, w.skills().count(129) ? w.skills().at(129).value : 0);
+        int bidx = -1;
+        for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 1251) bidx = i;
+        if (bidx >= 0) {
+            p->hp = 30;
+            const uint8_t ur = w.useItem(bidx, p->guid, h.now);
+            for (int t = 0; t < 45 && w.spellState(*p).channelSpell; ++t) h.run(200);   // (no top-ups while bandaging)
+            CHECK(ur == 0 && p->hp > 60, "the bandage heals (use %u, hp %d)", ur, p->hp);
+        }
+        // smelting needs a forge
+        w.learnSpell(2657, true);
+        waitCast();
+        p->x = -8900; p->y = -60; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1500);   // (the abbey's yard: no forge)
+        const uint8_t sm = w.castSpell(*p, 2657, p->guid, nullptr, h.now, false, 0);
+        CHECK(sm == 94, "Smelt Copper away from a forge: 'Requires a spell focus' (%u)", sm);
+        waitCast();
+        // fishing
+        w.learnSpell(7620, true);
+        CHECK(w.castSpell(*p, 7620, 0, nullptr, h.now, false, 0) == 25, "fishing without a pole: 'Must have the right weapon equipped'");
+        w.addItemToPlayer(6256, 1, h.now);
+        int pidx = -1;
+        for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 6256) pidx = i;
+        int changed[2];
+        if (pidx >= 0) w.equipFromBag(pidx, changed);
+        w.zoneId = 12; w.areaId = 12;   // Elwynn Forest
+        safeRun(500);
+        const uint8_t fr = w.castSpell(*p, 7620, 0, nullptr, h.now, false, 0);
+        safeRun(300);
+        CHECK(fr == 0 && w.bobber() != 0, "the bobber is out (cast %u)", fr);
+        const WorldObject* bo = h.gs.objects.find(w.bobber());
+        CHECK(bo && h.gs.fishingBobber() == w.bobber(), "the client sees its bobber");
+        bool caught = false;
+        for (int t = 0; t < 120 && w.bobber(); ++t) {
+            if (h.gs.lootWindow.open) { caught = true; break; }   // (the client catches at the bite by itself)
+            safeRun(250);
+            if (h.gs.fishBiting(h.now)) {
+                Writer wu; wu.u64(w.bobber());
+                h.session.onClientPacket(0x0B1, wu.b, h.now);   // CMSG_GAMEOBJ_USE
+                safeRun(400);
+                caught = h.gs.lootWindow.open;
+                break;
+            }
+        }
+        CHECK(caught, "a fish bites and is caught in Elwynn at skill 1 (skill now %u)", w.skills().count(356) ? w.skills().at(356).value : 0);
+        CHECK(caught && !h.gs.lootWindow.items.empty(), "the catch: %u", h.gs.lootWindow.items.empty() ? 0 : h.gs.lootWindow.items[0].itemId);
+        if (caught) lootAllOpen();
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

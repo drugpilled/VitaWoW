@@ -381,6 +381,9 @@ bool LoginFlow::startOffline() {
         // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
         const bool tal = offlineData_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
         const bool skl = offlineData_.skillLines.load("sdmc:/3ds/w3dproto/skills.txt");
+        const bool lck = offlineData_.locks.load("sdmc:/3ds/w3dproto/locks.txt");   // step 4: herbs / ore / lock skills
+        perf::event("offline world: locks.txt %s, skinning %u, fishing tables %u", lck ? "loaded" : "MISSING (herbs / ore at skill 1)",
+                    (unsigned)offlineData_.skinning.size(), (unsigned)offlineData_.fishLoot.size());
         perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
                     tal ? "loaded" : "MISSING", skl ? "loaded" : "MISSING (built-in categories)",
                     (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
@@ -397,6 +400,13 @@ bool LoginFlow::startOffline() {
         return false;
     }
     offlineSession_.setup(&offlineData_, kOfflineSavePath);
+    // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
+    offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {
+        LiquidHere lq;
+        if (!streamerLiquidAt(x, y, z, &lq)) return false;
+        *level = lq.level;
+        return true;
+    };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
     offlineSession_.trace = [](const std::string& line) {

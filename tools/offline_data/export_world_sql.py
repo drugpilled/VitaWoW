@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -42,7 +42,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
           "player_crit_per_agility", "player_dodge_per_agility",
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
-          "spell_affect", "spell_proc_event"}
+          "spell_affect", "spell_proc_event",
+          # WoWVita step 4: professions
+          "skinning_loot_template", "fishing_loot_template", "skill_fishing_base_level"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -312,7 +314,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             aggro=min(30.0, num(g(t, "Detection", default=18.0)) or 18.0) if faction else 0.0,
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
-            loot=loot))
+            loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
+            tflags=int(num(g(t, "type_flags", "CreatureTypeFlags")))))
 
     # ---- loot: one level of reference tables expanded, quest drops left out, max 64 entries per table
     by_entry = {}
@@ -423,7 +426,13 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                               respawn=max(5, abs(respawn)) * 1000,
                               pool=pool_of.get(int(num(g(r, "guid"))), 0) or pool_of_entry.get(e, 0),
                               state=int(num(g(r, "state", default=1))), map=int(num(g(r, "map")))))
-    go_used = sorted({s["entry"] for s in go_spawns})
+    # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
+    summoned = {35591}
+    for r in tables.get("spell_template", []):
+        for k in (1, 2, 3):
+            if int(num(g(r, f"effect{k}"))) in (50, 76, 86, 104):
+                summoned.add(int(num(g(r, f"effectMiscValue{k}"))))
+    go_used = sorted({s["entry"] for s in go_spawns} | {e for e in summoned if e in go_tmpl})
     go_loot_rows = {}
     for r in tables.get("gameobject_loot_template", []):
         go_loot_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
@@ -463,6 +472,28 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     quest_drops.clear()
     quest_drops.update(go_drop_before)
     go_spawned = set(go_used)
+
+    # ---- WoWVita step 4: skinning (by creature) and fishing (by area / zone) loot, the zones' fishing skill
+    skin_rows, fish_rows = {}, {}
+    for r in tables.get("skinning_loot_template", []):
+        skin_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
+    for r in tables.get("fishing_loot_template", []):
+        fish_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
+    skin_ids = sorted({t["skin"] for t in crea if t["skin"]})
+    skin_tables, fish_tables = [], []
+    for lid in skin_ids:
+        ents = [x for x in entries_of(skin_rows.get(lid, [])) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        if ents:
+            skin_tables.append((lid, ents[:32]))
+            item_needed.update(x[0] for x in ents[:32])
+    for lid in sorted(fish_rows):
+        ents = [x for x in entries_of(fish_rows[lid]) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        if ents:
+            fish_tables.append((lid, ents[:32]))
+            item_needed.update(x[0] for x in ents[:32])
+    fish_skill = [(int(num(g(r, "entry"))), int(num(g(r, "skill")))) for r in tables.get("skill_fishing_base_level", [])]
 
     # ---- quests (WoWVita): those a player can do offline - given and taken by creatures of this map, killing
     # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
@@ -712,7 +743,16 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         skla.u32(I(g(r, "spell_id"))); skla.u16(I(g(r, "skill_id"))); skla.u8(I(g(r, "learn_on_get_skill")))
         skla.u32(I(g(r, "race_mask"))); skla.u32(I(g(r, "class_mask"))); skla.u16(I(g(r, "req_skill_value")))
         skla.u32(I(g(r, "superseded_by_spell")))
+        skla.u16(I(g(r, "min_value"))); skla.u16(I(g(r, "max_value")))
     sec_skla = skla.b
+    # the tools a spell needs in the bags (Mining Pick, Blacksmith Hammer, Skinning Knife ...)
+    stot = Bin()
+    tot = [(sid, I(g(spells_db[sid], "totem1")), I(g(spells_db[sid], "totem2"))) for sid in spell_ids
+           if I(g(spells_db[sid], "totem1")) or I(g(spells_db[sid], "totem2"))]
+    stot.u32(len(tot))
+    for sid, t1, t2 in tot:
+        stot.u32(sid); stot.u32(t1); stot.u32(t2)
+    sec_stot = stot.b
 
     U32 = ["school", "category", "dispel", "mechanic", "attributes", "attributesEx", "attributesEx2", "attributesEx3",
            "attributesEx4", "stances", "stancesNot", "targets", "targetCreatureType", "requiresSpellFocus",
@@ -810,9 +850,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         cb2.u8(I(g(r, "type")))
     sec_pcre = cb2.b
 
-    # ---- items: what the loot and the companions need (the sample's item ids are in the DB too)
+    # ---- items: every item of 1.12 (WoWVita step 4: what professions make, recipes, tools, mail rewards ...)
     for e in (25, 38, 2589, 750):
         item_needed.add(e)
+    item_needed.update(items_db.keys())
     items = []
     for entry in sorted(item_needed):
         r = items_db.get(entry)
@@ -1013,7 +1054,27 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["PSTA"] = sec_psta
     sec["SAFF"] = sec_saff
     sec["SPRC"] = sec_sprc
-    sec["SKLA"] = sec_skla
+    sec["SKL2"] = sec_skla
+    sec["STOT"] = sec_stot
+    def loot_bin(b, tabs):
+        b.u32(len(tabs))
+        for lid, ents in tabs:
+            b.u32(lid); b.u8(len(ents))
+            for (item, chance, mnc, mxc) in ents:
+                b.u32(item); b.u16(max(1, min(10000, int(round(chance * 100))))); b.u8(min(255, mnc)); b.u8(min(255, mxc))
+    kb = Bin()
+    sk = [(t["entry"], t["skin"], t["tflags"]) for t in crea if t["skin"] or t["tflags"] & 0x300]
+    kb.u32(len(sk))
+    for e, lid, fl in sk:
+        kb.u32(e); kb.u32(lid); kb.u32(fl)
+    loot_bin(kb, skin_tables)
+    sec["SKIN"] = kb.b
+    fb = Bin()
+    loot_bin(fb, fish_tables)
+    fb.u32(len(fish_skill))
+    for a, sv in fish_skill:
+        fb.u32(a); fb.u16(sv)
+    sec["FISH"] = fb.b
     # the continent of every creature / object spawn (the order of SPWN and GOBJ); older readers skip it
     mb = Bin()
     mb.u32(len(spawn_maps))

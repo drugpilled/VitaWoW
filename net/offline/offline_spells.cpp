@@ -96,11 +96,20 @@ bool isPositiveSpell(const SpellInfo& s) {
     return true;
 }
 
+// WoWVita step 4: the trade spells (gathering, skinning, crafting, fishing, skill steps) - neither help nor harm
+bool isTradeSpell(const SpellInfo& s) {
+    for (int k = 0; k < 3; ++k)
+        if (s.effect[k] == 33 || s.effect[k] == 95 || s.effect[k] == 24 || s.effect[k] == 50 || s.effect[k] == 76 ||
+            s.effect[k] == 44 || s.effect[k] == 118 || s.effect[k] == 47)
+            return true;
+    return false;
+}
+
 bool needsTarget(const SpellInfo& s) {
     for (int k = 0; k < 3; ++k) {
         const uint32_t t = s.targetA[k];
         if (t == T_CHAIN_DAMAGE || t == T_DUELVSPLAYER || t == T_SINGLE_FRIEND || t == T_SINGLE_FRIEND_2 || t == T_SINGLE_PARTY ||
-            t == T_CHAIN_HEAL || t == T_CURRENT_ENEMY_COORDS)
+            t == T_CHAIN_HEAL || t == T_CURRENT_ENEMY_COORDS || t == 23 || t == 26)   // (23 / 26: an object)
             return true;
     }
     return false;
@@ -165,6 +174,9 @@ bool World::learnSpell(uint32_t spell, bool announce) {
     if (!spell || knowsWholeSpell(spell)) return false;
     spellBook_.push_back(spell);
     grantSkillsOf(spell);   // WoWVita step 3
+    if (const SpellInfo* ls = data_ ? data_->spellInfo(spell) : nullptr)   // step 4: a profession's rank (SKILL 118 / SKILL_STEP 44)
+        for (int k = 0; k < 3; ++k)
+            if ((ls->effect[k] == 118 || ls->effect[k] == 44) && player_) skillStepEffect(*ls, k, effectValue(*player_, *ls, k, 0));
     if (announce && player_) emit(SimEvent::Message, player_->guid, 0, spell, 0, 0, 0xFE);   // flags 0xFE: learned
     const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
     if (s && (s->attributes & ATTR_PASSIVE) && player_) applyPassives(*player_);
@@ -618,8 +630,27 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
     rageFromDamage(src, d, true);
     rageFromDamage(dst, d, false);
     // channels and casts are pushed back / broken by damage (the player's)
-    if (UnitSpellState* cs = dst.self ? &spellState(dst) : nullptr) {
-        if (cs->castSpell && !periodic) cs->castEndMs = std::min(cs->castEndMs + 500, cs->castEndMs + 1000);
+    // (vMaNGOS Unit::DealDamage -> Spell::Delayed / DelayedChannel: 1.0, 0.8, 0.6, 0.4, then 0.2 s, never past the cast's length)
+    if (UnitSpellState* cs = dst.self && !periodic && &src != &dst ? &spellState(dst) : nullptr) {
+        if (cs->castSpell) {
+            const SpellInfo* cs_s = data_ ? data_->spellInfo(cs->castSpell) : nullptr;
+            if (cs_s && (cs_s->interruptFlags & 0x10)) cancelSpellCast(dst, 35, nowMs);      // DAMAGE_CANCELS
+            else if (cs_s && (cs_s->interruptFlags & 0x02)) {                                 // DAMAGE_PUSHBACK
+                const uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                const uint32_t total = cs->castEndMs > cs->castStartMs ? cs->castEndMs - cs->castStartMs : 0;
+                const uint32_t left = cs->castEndMs > nowMs ? cs->castEndMs - nowMs : 0;
+                cs->castEndMs = nowMs + std::min(total, left + delay);
+                emit(SimEvent::Message, dst.guid, 0, cs->castSpell, (int32_t)delay, 0, 0xF4);   // 0xF4: SMSG_SPELL_DELAYED
+            }
+        } else if (cs->channelSpell) {
+            const SpellInfo* ch = data_ ? data_->spellInfo(cs->channelSpell) : nullptr;
+            if (ch && (ch->channelInterruptFlags & 0x4000)) {                                 // the channel loses time
+                const uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                cs->channelEndMs = cs->channelEndMs > nowMs + delay ? cs->channelEndMs - delay : nowMs;
+            } else if (ch && (ch->channelInterruptFlags & 0x2)) {
+                cancelSpellCast(dst, 35, nowMs);
+            }
+        }
     }
 }
 
@@ -683,7 +714,17 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     // the target
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     const bool positive = isPositiveSpell(s);
-    if (needsTarget(s)) {
+    const bool trade = isTradeSpell(s);
+    if (trade && !triggered) {   // step 4: objects, corpses, tools, foci, water (offline_professions.cpp)
+        if (const uint8_t why = checkTradeCast(caster, s, target, dest)) return why;
+        if (target && target != &caster) {
+            const float maxR = std::max(5.0f, data_->rangeMax(s)) + target->boundingRadius + caster.boundingRadius;
+            if (d3(caster, *target) > maxR) return 89;
+        }
+    }
+    if (trade) {
+        if (!target) target = &caster;
+    } else if (needsTarget(s)) {
         if (!target) {
             if (positive) target = &caster;
             else return 10;                                      // BAD_TARGETS
@@ -710,6 +751,7 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     if (!triggered && s.startRecoveryTime) st.gcdEnd = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 21, (float)s.startRecoveryTime));
     if (castMs > 0 && !(s.attributes & (ATTR_ON_NEXT_SWING | ATTR_ON_NEXT_SWING_2))) {
         st.castSpell = spellId;
+        st.delayCount = 0;
         st.castStartMs = nowMs;
         st.castEndMs = nowMs + (uint32_t)castMs;
         st.castTarget = target ? target->guid : 0;
@@ -754,11 +796,13 @@ void World::finishSpellCast(Entity& e, uint32_t nowMs) {
     if (!s) return;
     // the target may have died or gone out of range while we cast
     Entity* t = st.castTarget ? entity(st.castTarget) : nullptr;
-    if (needsTarget(*s) && (!t || !t->alive())) {
+    const bool trade = isTradeSpell(*s);
+    if (needsTarget(*s) && (!t || (!t->alive() && !trade))) {
         emit(SimEvent::CastFailed, e.guid, st.castTarget, spell, 0, 0, 101);
         return;
     }
-    if (t && t != &e && d3(e, *t) > data_->rangeMax(*s) + 8.0f) {
+    if (trade && st.castTarget && !t) { emit(SimEvent::CastFailed, e.guid, st.castTarget, spell, 0, 0, 10); return; }
+    if (t && t != &e && d3(e, *t) > std::max(5.0f, data_->rangeMax(*s)) + 8.0f) {
         emit(SimEvent::CastFailed, e.guid, st.castTarget, spell, 0, 0, 89);
         return;
     }
@@ -798,12 +842,13 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     if (isChanneled(s) && !triggered) {
         const int32_t dur = data_->durationMs(s, caster.level);
         st.channelSpell = s.id;
+        st.delayCount = 0;
         st.channelEndMs = nowMs + (uint32_t)std::max(1000, dur > 0 ? dur : 5000);
         st.channelTarget = targetGuid;
         emit(SimEvent::CastStarted, caster.guid, targetGuid, s.id, (int32_t)(st.channelEndMs - nowMs), (uint8_t)s.school, 1);   // flags 1: channel
     }
     // hit / crit of the whole spell against its main target (harmful spells: the spell hit table)
-    const bool harmful = !isPositiveSpell(s);
+    const bool harmful = !isPositiveSpell(s) && !isTradeSpell(s);
     bool missed = false;
     if (harmful && target && target != &caster && !isWeaponStrike(s)) {
         const int diff = (int)target->level - (int)caster.level;
@@ -911,7 +956,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         int32_t chainValue = value;
         for (size_t ti = 0; ti < targets.size(); ++ti) {
             Entity* t = targets[ti];
-            if (!t || (!t->alive() && s.effect[k] != E_RESURRECT)) continue;
+            if (!t || (!t->alive() && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
             applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
             if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
                 chainValue = (int32_t)(chainValue * s.dmgMultiplier[k]);
@@ -1086,6 +1131,21 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             break;
         }
+        case 33:   // OPEN_LOCK (herbs, ore, locks)
+            openLockEffect(caster, s, k, t, nowMs);
+            break;
+        case 95:   // SKINNING
+            skinningEffect(caster, t, nowMs);
+            break;
+        case 24:   // CREATE_ITEM
+            createItemEffect(caster, s, k, value, nowMs);
+            break;
+        case 44: case 118:   // SKILL_STEP / SKILL
+            if (caster.self) skillStepEffect(s, k, value);
+            break;
+        case 50: case 76:   // TRANS_DOOR / SUMMON_OBJECT_WILD (the fishing bobber ...)
+            summonObjectEffect(caster, s, k, dest, nowMs);
+            break;
         case E_EXTRA_ATTACKS:
             caster.nextSwingMs = nowMs;
             break;
@@ -1341,6 +1401,7 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- per tick
 void World::engineTick(Entity& e, uint32_t nowMs) {
+    tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
     UnitSpellState& st = spellState(e);
     engineAuraTick(e, nowMs);
     if (!e.alive()) {

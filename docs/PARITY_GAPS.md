@@ -1,0 +1,86 @@
+# Single player vs. the multiplayer original: the gaps
+
+The goal is single player that plays 1:1 like a 1.12 server (vMaNGOS is the reference). This file collects every place where
+the offline world knowingly differs - guessed numbers, simplified rules, missing scripts, things the data does not have - so a
+final pass can go over them. Each line says where the code is, what differs, and what a fix would need.
+
+Status: **open** (not done), **approx** (works, numbers or rules simplified), **data** (blocked on data we do not have).
+
+## Data and tables
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| data | offline_data.cpp `castTimeMs` / `durationMs` / `rangeMax` / `radius` | Without the converter's spellidx.txt the cast times, durations, ranges and radii are guesses. | Nothing - re-run update-texts-vita.cmd once (perf_events.txt says "spell index MISSING" until then). |
+| data | offline_talents.cpp `skillCategory` | Without skills.txt the skill line categories come from a built-in list (weapons, armor, languages). Class skill lines need skills.txt. | Nothing (the converter writes skills.txt). |
+| approx | offline_talents.cpp `grantSkillsOf` | vMaNGOS decides which spells give a skill with SkillRaceClassInfo.dbc flags (always-max, mono). We use the skill_line_ability `learn_on_get_skill` flag and the skill category instead. | Export SkillRaceClassInfo.dbc in the converter. |
+| approx | offline_talents.cpp `grantSkillsOf` | New weapon / defense skills start at 1 (vMaNGOS default). The SkillRaceClassInfo "always max" flag (some races / classes start at max) is not read. | Same as above. |
+| approx | offline_spells.cpp `initPlayerFromTables` | Characters made before skills existed get their weapon skills and defense at the level's maximum (fair migration, not original behavior). | Nothing - only old saves. |
+| open | tools/offline_data/export_world_sql.py | The vMaNGOS dump is from 2021; newer vMaNGOS fixes (spells, creatures, quests) are missing. The agility tables come from 2026 migrations. | A newer full dump. |
+
+## Combat
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| approx | offline_spells.cpp `engineDamage` | Magic resistance uses an average partial resist (resistance / (level * 5) * 0.75) instead of the original's partial-resist roll (0/25/50/75/100%). | vMaNGOS Unit::CalcAbsorbResist's resist buckets. |
+| approx | offline_spells.cpp `executeSpell` | Spell hit uses a simplified level table (4% + 1/level, then 11/level past +2); vMaNGOS uses SpellCaster::MagicSpellHitResult (+ bosses, + spell hit, binary spells). | Port MagicSpellHitResult. |
+| open | client (net/game_spells.cpp) | Pushback works on the server (vMaNGOS Spell::Delayed: 1.0 / 0.8 / 0.6 / 0.4 / 0.2 s, capped at the cast's length; channels lose time), but the client has no SMSG_SPELL_DELAYED handler, so its cast bar does not grow back. | Handle 0x1E2 in the client, send it from the server. |
+| approx | offline_professions.cpp `playerMoved` | Moving ends casts / channels / MOVE and NOT_SEATED auras. Other aura interrupt flags (attacking, casting, turning, talking, mounting, entering water) are not checked. | The rest of vMaNGOS RemoveAurasWithInterruptFlags calls. |
+| approx | offline_spells.cpp `rageFromDamage` | Rage from damage taken / done uses the 1.12 conversion; rage from a dodged / parried white swing (the original gives some) is not given. | vMaNGOS RewardRage. |
+| open | offline_spells.cpp `applyEffect` E_DUMMY | Dummy effects are scripted per spell in the original. Only Deep Wounds is scripted. Others (Execute's extra rage, Life Tap, Holy Shock-like class spells, Judgement, Seal effects, Conflagrate checks ...) do nothing. | Port vMaNGOS SpellEffects::EffectDummy cases one by one. |
+| open | offline_spells.cpp | Spells with SPELL_AURA_MOD_SHAPESHIFT model swaps: the native / form display ids table in the server differs from nativeDisplayOf (two tables). | One table of the 1.12 display ids. |
+| open | offline_spells.cpp | Summons (pets, totems, Voidwalker, Water Elemental-like guardians), teleports (Hearthstone!), create-item from spells outside professions, resurrection of the player by others, mind control, duels: not done. | Pets / totems (step 8), teleports (step 5). |
+| approx | offline_talents.cpp `procEvent` | Procs: the flags, outcomes, chances, PPM, cooldowns and charges of spell_proc_event; but no PROC_EX "only once", no item procs on hit (weapon enchants, Crusader), no procs of companions / creatures. | Item spells with trigger 2 (chance on hit), the rest of vMaNGOS ProcDamageAndSpellFor. |
+| approx | offline_talents.cpp `procEvent` | The trigger target of a proc is guessed from the triggered spell's effects (harmful -> the other unit). vMaNGOS decides per aura (HandleProcTriggerSpell special cases). | Port the special cases. |
+| open | offline_talents.cpp `rollMelee` | Dual wield: the off hand does not swing (only the 19% miss penalty of white swings with an off-hand weapon is applied). | An off-hand swing timer, off-hand damage (50%), Dual Wield skill. |
+| open | offline_talents.cpp `rollMelee` | Ranged attacks (Auto Shot, wands, Shoot, thrown) are not done. | Ranged swing timer, ammo, the ranged attack table. |
+| approx | offline_world.cpp `tickCreature` | Feared / confused creatures run in random 4-yard steps; the original runs away from the caster along paths. | Pathing (step 6). |
+| approx | offline_spells.cpp `executeSpell` E_CHARGE | Charge / leaps move straight to the target (no path, no speed, no stun on arrival unless the spell's own effect). | Pathing (step 6). |
+
+## Stats
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| approx | offline_spells.cpp `recalcStats` | Health / mana regeneration per tick uses the classic per-class formulas (mana from spirit, health from spirit) without the in-combat health regen rules of vMaNGOS (OCTRegenHPPerSpirit with the 1.12 table values). | vMaNGOS Player::RegenerateHealth / OCTRegen tables. |
+| approx | offline_spells.cpp `recalcStats` | Druid forms: armor / health bonuses of bear form (dire bear armor x2.5 / +health) come only from the form spells' own auras; the original adds the form's built-in modifiers. | The form-specific bonuses. |
+| open | offline_spells.cpp `recalcStats` | Ranged damage (bows, guns, wands) is not computed (no ranged attacks yet). | With ranged attacks. |
+| approx | offline_spells.cpp `recalcStats` | Item set bonuses (item_template set id) are not applied. | itemset spells (ItemSet.dbc: client data). |
+
+## Talents
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| approx | offline_server.cpp `sendTalentResetMenu` | The original asks with MSG_TALENT_WIPE_CONFIRM (a yes / no box with the price); this client has no box for it, so a second gossip menu asks. | A confirm box in the client. |
+| open | offline_talents.cpp | Talents whose effect is a dummy / script (see "Dummy effects") do nothing; talents that change pets do nothing (no pets). | The scripts; pets. |
+
+## Gear
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| approx | offline_world.cpp `equipFromBag` | A one-hander always goes to the main hand (no off-hand equip by choice, no dual wield). | Off-hand placement with Dual Wield. |
+| open | offline_server.cpp | Equip errors are chat lines, not SMSG_INVENTORY_CHANGE_FAILURE (the client's red error text and sound). | The packet with EQUIP_ERR codes. |
+| open | offline | Durability loss on death / in combat, repairs, broken items. | Durability per item in the save. |
+
+## Professions (step 4)
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| approx | export_world_sql.py `entries_of` | Loot groups (one item of a group per kill) are flattened into separate chances for creatures, objects and skinning; only fishing picks one item. | Keep the group ids in the pack and roll per group (vMaNGOS LootTemplate::Process). |
+| approx | offline_professions.cpp `useItem` | An item is used up when its spell starts, not when it lands (a cancelled bandage or food still costs the item). Item RequiredSpell and item cooldowns shared by category with the spell's own cooldown are simplified. | Consume at the spell's finish; RequiredSpell in ITM2. |
+| open | client | Food and drink do not sit the character down (the client has no SMSG_STANDSTATE_UPDATE handling); standing up (CMSG_STANDSTATECHANGE) does end them. | The client handling the stand state. |
+| open | client `canSkin` | Creatures gathered with Herbalism or Mining (type flags 0x100 / 0x200) are handled by the server, but the client only offers "Skin" (with the Skinning spell), not Herb / Mine on such corpses. | Creature type flags in the client's creature cache, the matching spell. |
+| open | offline_professions.cpp | Lockpicking of items (lockboxes), Disenchanting, enchanting items (effects 53 / 99), item-on-item spells (fishing lures, sharpening stones, weapon oils), Pick Pocket, Find Herbs / Minerals tracking on the minimap. | The item-target spell path offline; minimap tracking. |
+| approx | offline_professions.cpp `summonObjectEffect` | The bobber lands 10-20 yards straight ahead on the game's water surface at that spot (the original picks a point in the spell's range). Without water there "Your cast didn't land in fishable water". | Nothing more needed for most spots. |
+| approx | offline_professions.cpp | The fishing zone is the one the client reports (CMSG_ZONEUPDATE) and the area the game's terrain says (offline only); vMaNGOS takes both from the bobber's own position. | Nothing, unless a bobber lands across a border. |
+| data | offline_professions.cpp `lockSkillReq` | Without the converter's locks.txt every herb / vein opens at skill 1. | Nothing (the converter writes locks.txt). |
+| open | offline | Riding skill and mounts (step 5), the Secondary skill "Cooking" needs campfires (works where the world has them; a player-made Basic Campfire is a summon not done). | Step 5; summoned campfires. |
+
+## World and the client
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| open | offline_test.cpp:410 | "no creature spline churn while idle" fails (6 -> 9 moves): idle creatures send more splines than the test expects. It failed before the spell work too. | Look at the idle wander timing. |
+| approx | offline_server.cpp | Characters of Kalimdor's races made before b36 stay in Northshire. | Nothing (new characters start right). |
+| open | offline | Boats, zeppelins, flight paths, inns / hearthstone binding (step 5). | Step 5. |
+| open | offline | Dungeons and instances, reputation, mail, auction house, banks (step 7). | Step 7. |
+| open | offline | Creature spells and AI scripts (they still use the core's simpler spell list), escort quests (step 6). | Step 6. |
+| open | offline | Companions use the core's simpler spells, not full rotations (step 8). | Step 8. |

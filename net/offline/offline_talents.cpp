@@ -278,19 +278,9 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
         if (rm && rm != 0xFF && pr.race && !(rm & (1u << (pr.race - 1)))) return 2;
         if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) return 4;
     }
-    // proficiency: the PROFICIENCY (60) spells of the book name the item classes / subclasses the character may use
-    if ((it->cls == 2 || (it->cls == 4 && it->subclass > 0 && it->subclass != 5 && it->subclass < 11))) {
-        bool ok = false;
-        for (uint32_t sp : spellBook_) {
-            const SpellInfo* s = data_->spellInfo(sp);
-            if (!s) continue;
-            for (int k = 0; k < 3 && !ok; ++k)
-                if (s->effect[k] == 60 && s->equippedItemClass == (int32_t)it->cls && (s->equippedItemSubClassMask & (1u << it->subclass)))
-                    ok = true;
-            if (ok) break;
-        }
-        if (!ok) return 3;
-    }
+    // proficiency (vMaNGOS CanUseItem): the skill of the weapon / armor type must be known (a fishing pole: Fishing)
+    if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
+        if (!skillValue(skill)) return 3;
     return 0;
 }
 

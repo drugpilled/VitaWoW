@@ -65,6 +65,12 @@ public:
     // UI, camera and combat consumers all keep working unchanged.
     bool offlineMode() const { return offline_ && phase_ != Phase::Offline; }
     bool offlineWorld() const { return offline_ && phase_ == Phase::InWorld; }
+    // WoWVita step 4: where the character stands (fishing: the area's / zone's fish and skill)
+    void noteArea(uint32_t area, uint32_t zone) {
+        if (!offlineWorld()) return;
+        offlineSession_.world().areaId = area;
+        offlineSession_.world().zoneId = zone;
+    }
     std::string offlineCompanionStatus() const { return offlineWorld() ? offlineSession_.companionStatus() : std::string(); }   // WoWVita
     // The START menu's "Characters": log out on the server (its timer runs outside inns; the character stays in the world
     // until it ends) and come back to the character list on the same connection. False when not possible now.

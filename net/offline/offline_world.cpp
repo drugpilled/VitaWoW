@@ -757,6 +757,8 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
     if (e.objType == 3) {
         rollLoot(e);
+        e.skinState = 0;
+        if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             if (killer.self || killer.bot) {
                 addXp(*player_, t->xp, nowMs);
@@ -864,6 +866,7 @@ bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
+    if (corpse.looted && corpse.objType == 3 && useSpellEngine()) markSkinnable(corpse);   // WoWVita step 4
     return true;
 }
 
@@ -874,6 +877,7 @@ uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left) corpse.looted = true;
+    if (corpse.looted && corpse.objType == 3 && useSpellEngine()) markSkinnable(corpse);
     return m;
 }
 

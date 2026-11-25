@@ -81,6 +81,16 @@ spell's EffectItemType - cost, cast time, cooldown, damage, crit, crit damage, d
 proficiency (its PROFICIENCY spells), the item's class / race masks, level and skill. Tests: run_offline_spells.sh pack
 "" net/tests/data/talents_sample.txt.
 
+Professions (WoWVita step 4, `net/offline/offline_professions.cpp`): profession ranks come from their spells' SKILL /
+SKILL_STEP effects (75 per rank), two primary professions at most (trainers show the third red), recipes that need a
+skill wait for it. Herbs, veins and locked chests open with the gathering spells against the game's locks.txt (the
+skill each needs), tools in the bags (`STOT`: Mining Pick, Skinning Knife, Blacksmith Hammer ...), one skill-up per node.
+Looted beasts become skinnable (`SKIN`: skinning_loot_template). Recipes create their items next to their spell focus
+(anvils, forges, campfires), with skill-ups by the recipe's yellow / green / grey ranks (`SKL2`). Fishing casts a bobber
+onto the game's water, the fish bites 3-17 seconds before the end, the zone's fishing skill (`FISH`:
+skill_fishing_base_level) and loot decide the catch, schools of fish always bite. Items are used (potions, food,
+bandages, scrolls), recipes learned from their items. The pack carries every item of 1.12 now.
+
 Both continents: the pack holds Eastern Kingdoms and Kalimdor (`--map 0,1`; the `MAPS` section gives each creature and
 object spawn its continent) and the world only brings the player's continent to life. Every race starts in its own
 zone (Northshire, Coldridge Valley, Deathknell, Shadowglen, Valley of Trials, Red Cloud Mesa). Boats, zeppelins and

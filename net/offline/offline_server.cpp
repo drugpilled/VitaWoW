@@ -301,6 +301,10 @@ void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t 
     }
     f.set(UF::GAMEOBJECT_DISPLAYID, e.displayId);
     f.set(UF::GAMEOBJECT_FLAGS, 0);
+    if (e.owner) {   // WoWVita step 4: a summoned object (the fishing bobber) names its caster
+        f.set(UF::GAMEOBJECT_CREATED_BY, (uint32_t)e.owner);
+        f.set((uint16_t)(UF::GAMEOBJECT_CREATED_BY + 1), (uint32_t)(e.owner >> 32));
+    }
     float rot[4] = {0, 0, 0, 0};
     if (sp) for (int k = 0; k < 4; ++k) rot[k] = sp->rot[k];
     if (rot[0] == 0 && rot[1] == 0 && rot[2] == 0 && rot[3] == 0) { rot[2] = std::sin(e.o * 0.5f); rot[3] = std::cos(e.o * 0.5f); }
@@ -1016,6 +1020,14 @@ void OfflineSession::refreshObjectFlags() {
 void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
     Entity* go = world_.gameObject(guid);
     if (!go) return;
+    if (guid == world_.bobber()) {   // WoWVita step 4: our fishing bobber
+        const uint8_t r = world_.useBobber(*go, nowMs);
+        if (r == 0) send(0x1C8);   // SMSG_FISH_NOT_HOOKED
+        else if (r == 1) send(0x1C9);   // SMSG_FISH_ESCAPED
+        else if (r == 2) sendLootWindow(*go);
+        if (trace) trace("fishing: bobber used -> " + std::to_string(r));
+        return;
+    }
     const GoTemplate* t = data_ ? data_->gameObject(go->entry) : nullptr;
     const World::GoUse what = world_.useGameObject(*go, nowMs);
     if (trace) {
@@ -2026,9 +2038,10 @@ void OfflineSession::engineFields(uint32_t nowMs) {
     {
         const uint32_t pts = nowMs >= nextTalentCheck_ || world_.skillsDirty ? world_.talentPointsFree() : talentPointsSent_;
         if (nowMs >= nextTalentCheck_) nextTalentCheck_ = nowMs + 500;
-        if (pts != talentPointsSent_) {
+        if (pts != talentPointsSent_ || world_.skillsDirty) {
             FieldSet f;
             f.set(UF::PLAYER_CHARACTER_POINTS1, pts);
+            f.set((uint16_t)(UF::PLAYER_CHARACTER_POINTS1 + 1), world_.professionPointsFree());   // PLAYER_CHARACTER_POINTS2
             UpdateBuilder u;
             addValues(u, p->guid, f);
             sendUpdateObject(u.finish());
@@ -2113,6 +2126,13 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) return 1;
         if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
     }
+    // WoWVita step 4: the skill a recipe / a rank wants (Journeyman at 50 ...), and two primary professions at most
+    if (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue) return 1;
+    if (ls)
+        for (int k = 0; k < 3; ++k)
+            if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession((uint16_t)ls->miscValue[k]) &&
+                !world_.skills().count((uint16_t)ls->miscValue[k]) && !world_.professionPointsFree())
+                return 1;
     return 0;
 }
 
@@ -2298,8 +2318,10 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs) {
     // The client is the authority for its own position in offline mode; the simulation consumes it.
     float o = m.o;
     if (!(o >= 0.0f)) o = 0.0f;
+    const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
-    (void)nowMs;
+    // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
+    if (moved && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
 }
 
 void OfflineSession::handleAttack(const Bytes& data, uint32_t nowMs) {
@@ -2406,7 +2428,19 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
         w.u64(lootGuid_);
         w.u8(1);
         send(SMSG_LOOT_RELEASE_RESPONSE, w.b);
-        if (Entity* go = (lootGuid_ >> 48) == 0xF110 ? world_.gameObject(lootGuid_) : nullptr) world_.gameObjectLooted(*go, nowMs);
+        if (Entity* go = (lootGuid_ >> 48) == 0xF110 ? world_.gameObject(lootGuid_) : nullptr) {
+            world_.gameObjectLooted(*go, nowMs);
+            if (go->used && go->despawnMs) go->despawnMs = nowMs;   // WoWVita step 4: the bobber goes once looted
+        }
+        // WoWVita step 4: an emptied corpse is no longer lootable (UNIT_DYNAMIC_FLAGS), as on the original
+        if (Entity* c = (lootGuid_ >> 48) != 0xF110 ? world_.entity(lootGuid_) : nullptr)
+            if (c->objType == 3 && c->dead && c->looted) {
+                FieldSet f;
+                f.set(UF::UNIT_DYNAMIC_FLAGS, 0);
+                UpdateBuilder u;
+                addValues(u, c->guid, f);
+                sendUpdateObject(u.finish());
+            }
         lootGuid_ = 0;
         return;
     }
@@ -3230,6 +3264,26 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xFA) {   // WoWVita step 4: a gathered node / skinned corpse / caught fish: its loot
+                    if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
+                    break;
+                }
+                if (e.flags == 0xF9) {   // the fish bites
+                    Writer w;
+                    w.u64(e.b);
+                    w.u32(0);
+                    send(0x0B3, w.b);   // SMSG_GAMEOBJECT_CUSTOM_ANIM
+                    break;
+                }
+                if (e.flags == 0xF6) {   // a looted corpse that can be skinned: UNIT_FLAG_SKINNABLE
+                    FieldSet f;
+                    f.set(UF::UNIT_FLAGS, 0x04000000u);
+                    f.set(UF::UNIT_DYNAMIC_FLAGS, 0);   // (no longer lootable)
+                    UpdateBuilder u;
+                    addValues(u, e.b, f);
+                    sendUpdateObject(u.finish());
+                    break;
+                }
                 if ((e.flags == 0xFB || e.flags == 0xFC) && e.spell) {   // WoWVita step 3: a spell left the book (a talent's old rank, a reset)
                     Writer w;
                     w.u16((uint16_t)e.spell);
@@ -3371,6 +3425,42 @@ void OfflineSession::update(uint32_t nowMs) {
                 const Entity* v = world_.entity(npc);
                 Entity* pl = world_.player();
                 if (!r.bad && v && pl && v->alive() && std::hypot(v->x - pl->x, v->y - pl->y) < 15.0f) sendTrainerList(npc, *v);
+                break;
+            }
+            case 0x0AB: {   // CMSG_USE_ITEM: u8 bag, u8 slot, u8 spell index, SpellCastTargets (WoWVita step 4)
+                Reader r(p.second);
+                const uint8_t bag = r.u8(), slot = r.u8();
+                r.u8();
+                const uint16_t mask = r.u16();
+                uint64_t tg = 0;
+                if (mask & 0x0002) tg = r.packedGuid();
+                else if (mask & 0x0800) tg = r.packedGuid();
+                if (r.bad || bag != 255 || slot < 23 || slot > 38 || !world_.useSpellEngine()) break;
+                const uint8_t before = world_.playerProfile().bagCount;
+                const uint32_t entry = slot - 23 < world_.playerProfile().bagCount ? world_.playerProfile().bag[slot - 23].entry : 0;
+                const uint8_t why = world_.useItem(slot - 23, tg, nowMs);
+                if (why) {
+                    uint32_t sp = 0;
+                    if (const ItemStats* is = data_->itemStat(entry))
+                        for (const ItemSpell& x : is->spells) if (x.spell && !sp) sp = x.spell;
+                    sendEngineCastResult(sp, why);
+                } else {
+                    resendBag(before);
+                    saveSoon_ = true;
+                }
+                if (trace) trace("use item " + std::to_string(entry) + " -> " + std::to_string(why));
+                break;
+            }
+            case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone
+                Reader r(p.second);
+                const uint32_t z = r.u32();
+                if (!r.bad) world_.zoneId = z;
+                break;
+            }
+            case 0x101: {   // CMSG_STANDSTATECHANGE: standing up ends what needs sitting (food, drink)
+                Reader r(p.second);
+                const uint32_t st = r.u32();
+                if (!r.bad && st == 0) if (Entity* pl = world_.player()) world_.removeAurasByInterrupt(*pl, 0x40000u);
                 break;
             }
             case 0x251: {   // CMSG_LEARN_TALENT: u32 talent, u32 rank (0-based)

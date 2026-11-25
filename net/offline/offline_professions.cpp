@@ -1,0 +1,478 @@
+// offline_professions.cpp — WoWVita step 4: professions in the offline world. Learning them (SKILL_STEP spells, two
+// primary professions), gathering (herbs, ore, lockpicking: OPEN_LOCK with the game's Lock.dbc), skinning, crafting
+// (CREATE_ITEM with spell foci, tools and reagents), fishing (the bobber, the bite, the zones' fishing skill and loot),
+// using items (potions, food, bandages, recipes) and the skill-ups of all of them.
+// Rules and chances: vMaNGOS (Player::UpdateGatherSkill / UpdateCraftSkill / UpdateFishingSkill / SkillGainChance,
+// Spell::EffectOpenLock / EffectSkinning / EffectCreateItem / EffectTransmitted / EffectSkillStep / CheckCast,
+// GameObject::Use for FISHINGNODE, Player::CastItemUseSpell / LearnSpell from recipes).
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint32_t E_OPEN_LOCK = 33, E_CREATE_ITEM = 24, E_SKILL_STEP = 44, E_TRANS_DOOR = 50, E_SUMMON_OBJECT_WILD = 76,
+                   E_SKINNING = 95, E_LEARN_SPELL = 36;
+constexpr uint16_t kHerbalism = 182, kMining = 186, kSkinning = 393, kFishing = 356, kLockpicking = 633;
+constexpr uint8_t kGoChest = 3, kGoGoober = 10, kGoSpellFocus = 8, kGoFishingNode = 17;
+inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
+
+// vMaNGOS SkillGainChance: per mille
+int32_t skillGainChance(uint32_t value, uint32_t grey, uint32_t green, uint32_t yellow) {
+    if (value >= grey) return 0;
+    if (value >= green) return 250;
+    if (value >= yellow) return 750;
+    return 1000;
+}
+
+uint16_t skillOfLockType(uint32_t lockType) {
+    switch (lockType) {
+        case 1: return kLockpicking;
+        case 2: return kHerbalism;
+        case 3: return kMining;
+        default: return 0;
+    }
+}
+}  // namespace
+
+// ---------------------------------------------------------------- professions
+bool World::isPrimaryProfession(uint16_t skill) const {
+    switch (skill) {
+        case 164: case 165: case 171: case 182: case 186: case 197: case 202: case 333: case 393: return true;
+        default: return false;
+    }
+}
+
+uint32_t World::professionPointsFree() const {
+    uint32_t n = 0;
+    for (const auto& kv : skills_) if (isPrimaryProfession(kv.first)) ++n;
+    return n >= 2 ? 0 : 2 - n;
+}
+
+// SKILL_STEP (Apprentice / Journeyman / Expert / Artisan): the skill, its maximum 75 per step
+void World::skillStepEffect(const SpellInfo& s, int k, int32_t value) {
+    const uint16_t skill = (uint16_t)s.miscValue[k];
+    if (!skill) return;
+    const uint16_t step = (uint16_t)std::max(1, value);
+    SkillValue& v = skills_[skill];
+    v.max = std::max<uint16_t>(v.max, (uint16_t)(step * 75));
+    if (!v.value) v.value = 1;
+    skillsDirty = true;
+}
+
+void World::gatherSkillGain(uint16_t skill, uint16_t req) {
+    auto it = skills_.find(skill);
+    if (it == skills_.end() || it->second.value >= it->second.max) return;
+    const int32_t chance = skillGainChance(it->second.value, req + 100u, req + 50u, req + 25u);
+    if (chance > 0 && (int32_t)(rng_.below(1000) + 1) <= chance) {
+        ++it->second.value;
+        skillsDirty = true;
+    }
+}
+
+void World::craftSkillGain(uint32_t spell) {
+    if (!data_) return;
+    auto range = data_->skillBySpell.equal_range(spell);
+    for (auto r = range.first; r != range.second; ++r) {
+        const SkillAbility& a = r->second;
+        auto it = skills_.find(a.skill);
+        if (it == skills_.end() || it->second.value >= it->second.max) continue;
+        const int32_t chance = skillGainChance(it->second.value, a.maxValue, (a.maxValue + a.minValue) / 2u, a.minValue);
+        if (chance > 0 && (int32_t)(rng_.below(1000) + 1) <= chance) {
+            ++it->second.value;
+            skillsDirty = true;
+        }
+        break;
+    }
+}
+
+bool World::hasItemInBags(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    for (uint8_t i = 0; i < p.bagCount; ++i) if (p.bag[i].entry == entry) return true;
+    return false;
+}
+
+// the skill a lock of this type wants on the object (Lock.dbc: type 2 = skill, index = LockType)
+uint16_t World::lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock) const {
+    if (hasLock) *hasLock = false;
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (!t) return 0;
+    const uint32_t lockId = (t->type == kGoChest || t->type == kGoGoober) ? t->data[0] : 0;
+    const std::vector<LockCase>* lock = lockId ? data_->locks.lock(lockId) : nullptr;
+    if (!lock) {   // no locks.txt: the herbs / ore the pack marked, at skill 1
+        if (hasLock) *hasLock = (lockType == 2 && t->gather == 1) || (lockType == 3 && t->gather == 2);
+        return 1;
+    }
+    for (const LockCase& c : *lock)
+        if (c.type == 2 && c.index == lockType) {
+            if (hasLock) *hasLock = true;
+            return (uint16_t)c.skill;
+        }
+    return 0;
+}
+
+// ---------------------------------------------------------------- the checks of trade spells (Spell::CheckCast)
+uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest) {
+    if (!caster.self || !data_) return 0;
+    const CharacterProfile& p = profiles_[0];
+    // a weapon / shield the spell needs (fishing pole, daggers for Backstab, a shield for Shield Bash, a wand ...)
+    if (s.equippedItemClass >= 0 && s.equippedItemSubClassMask) {
+        bool ok = false;
+        for (int slot : {15, 16, 17}) {
+            const ItemTemplate* it = data_->item(p.equipment[(size_t)slot]);
+            if (it && (int32_t)it->cls == s.equippedItemClass && (s.equippedItemSubClassMask & (1u << it->subclass))) ok = true;
+        }
+        if (!ok) return 25;   // EQUIPPED_ITEM_CLASS
+    }
+    // tools in the bags (Mining Pick, Skinning Knife, Blacksmith Hammer, Arclight Spanner ...)
+    auto tt = data_->spellTotems.find(s.id);
+    if (tt != data_->spellTotems.end()) {
+        if (tt->second.first && !hasItemInBags(tt->second.first)) return 120;    // TOTEMS
+        if (tt->second.second && !hasItemInBags(tt->second.second)) return 120;
+    }
+    // a spell focus nearby (an anvil, a forge, a campfire ...)
+    if (s.requiresSpellFocus) {
+        bool near = false;
+        for (const Entity& g : goPool_) {
+            if (!g.used || g.goType != kGoSpellFocus) continue;
+            const GoTemplate* t = data_->gameObject(g.entry);
+            if (!t || t->data[0] != s.requiresSpellFocus) continue;
+            const float r = t->data[1] ? (float)t->data[1] : 10.0f;
+            if (std::hypot(g.x - caster.x, g.y - caster.y) <= r) { near = true; break; }
+        }
+        if (!near) return 94;   // REQUIRES_SPELL_FOCUS
+    }
+    for (int k = 0; k < 3; ++k) {
+        switch (s.effect[k]) {
+            case E_OPEN_LOCK: {
+                if (!target || target->objType != 5) return 10;
+                const uint32_t lockType = (uint32_t)s.miscValue[k];
+                bool has = false;
+                const uint16_t req = lockSkillReq(*target, lockType, &has);
+                if (!has) return 10;
+                const uint16_t skill = skillOfLockType(lockType);
+                if (skill && skillValue(skill) < req) return 44;   // LOW_CASTLEVEL ("Requires Herbalism 50")
+                if (target->goRolled && target->looted) return 10;
+                break;
+            }
+            case E_SKINNING: {
+                if (!target || target->objType != 3 || target->alive()) return 10;
+                if (target->skinState == 0) return target->looted || !target->lootCount ? 116 : 112;   // UNSKINNABLE / NOT_LOOTED
+                if (target->skinState == 2) return 116;
+                const SkinInfo* si = nullptr;
+                if (auto it = data_->skinning.find(target->entry); it != data_->skinning.end()) si = &it->second;
+                const uint16_t skill = si && (si->typeFlags & 0x100) ? kHerbalism : si && (si->typeFlags & 0x200) ? kMining : kSkinning;
+                const int32_t lvl = target->level;
+                const int32_t req = lvl < 10 ? 0 : lvl < 20 ? (lvl - 10) * 10 : lvl * 5;
+                if ((int32_t)skillValue(skill) < req) return 44;
+                break;
+            }
+            case E_CREATE_ITEM:
+                if (s.itemType[k] && !freeBagSlots() && !hasItemInBags(s.itemType[k])) return 23;   // (inventory full)
+                break;
+            case E_TRANS_DOOR: case E_SUMMON_OBJECT_WILD: {
+                const GoTemplate* t = data_->gameObject((uint32_t)s.miscValue[k]);
+                if (t && t->type == kGoFishingNode) {
+                    if (!skills_.count(kFishing)) return 44;
+                    if (liquidLevel) {   // the bobber lands 10-20 yards ahead, on water
+                        float lv = 0;
+                        const float dx = caster.x + std::cos(caster.o) * 15.0f, dy = caster.y + std::sin(caster.o) * 15.0f;
+                        if (!liquidLevel(dx, dy, caster.z + 2.0f, &lv)) return 52;   // NOT_FISHABLE
+                    }
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+    (void)dest;
+    return 0;
+}
+
+// ---------------------------------------------------------------- the effects
+void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go, uint32_t nowMs) {
+    (void)nowMs;
+    if (!go || go->objType != 5 || !caster.self) return;
+    const uint32_t lockType = (uint32_t)s.miscValue[k];
+    bool has = false;
+    const uint16_t req = lockSkillReq(*go, lockType, &has);
+    if (!has) return;
+    const GoTemplate* t = data_->gameObject(go->entry);
+    if (t && t->data[8] && !questInLog(t->data[8])) return;
+    questUseObject(go->entry);
+    if (!go->goRolled) rollGoLoot(*go);
+    // one skill-up per node until it respawns (vMaNGOS AddToSkillupList)
+    const uint16_t skill = skillOfLockType(lockType);
+    if (skill && !go->gatherSkillup) {
+        go->gatherSkillup = true;
+        gatherSkillGain(skill, req);
+    }
+    emit(SimEvent::Message, caster.guid, go->guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
+}
+
+void World::markSkinnable(Entity& corpse) {
+    if (!data_ || corpse.skinState) return;
+    auto it = data_->skinning.find(corpse.entry);
+    if (it == data_->skinning.end() || !it->second.lootId || !data_->skinLoot.count(it->second.lootId)) return;
+    corpse.skinState = 1;
+    emit(SimEvent::Message, corpse.guid, corpse.guid, 0, 0, 0, 0xF6);   // 0xF6: UNIT_FLAG_SKINNABLE
+}
+
+void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
+    (void)nowMs;
+    if (!c || c->skinState != 1 || !caster.self) return;
+    auto it = data_->skinning.find(c->entry);
+    if (it == data_->skinning.end()) return;
+    const uint16_t skill = (it->second.typeFlags & 0x100) ? kHerbalism : (it->second.typeFlags & 0x200) ? kMining : kSkinning;
+    const int32_t lvl = c->level;
+    const int32_t req = lvl < 10 ? 0 : lvl < 20 ? (lvl - 10) * 10 : lvl * 5;
+    c->skinState = 2;
+    c->lootCount = 0;
+    c->lootMoney = 0;
+    c->looted = false;
+    auto lt = data_->skinLoot.find(it->second.lootId);
+    if (lt != data_->skinLoot.end())
+        for (const LootItem& li : lt->second) {
+            if (c->lootCount >= kMaxLoot) break;
+            if ((uint32_t)rng_.below(10000) >= li.chance) continue;
+            LootSlotState& s = c->loot[c->lootCount++];
+            s.item = li.item;
+            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+            s.taken = false;
+        }
+    if (!c->lootCount) c->looted = true;
+    gatherSkillGain(skill, (uint16_t)std::max(0, req));
+    emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
+}
+
+void World::createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs) {
+    if (!caster.self || !s.itemType[k]) return;
+    addItemToPlayer(s.itemType[k], (uint16_t)std::max(1, count), nowMs);
+    craftSkillGain(s.id);
+}
+
+// the fishing bobber (and other objects spells put in the world)
+void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs) {
+    if (!data_) return;
+    const GoTemplate* t = data_->gameObject((uint32_t)s.miscValue[k]);
+    if (!t) return;
+    Entity* slot = nullptr;
+    int index = 0;
+    for (int i = 0; i < kMaxGameObjects; ++i)
+        if (!goPool_[i].used) { slot = &goPool_[i]; index = i; break; }
+    if (!slot) return;
+    float x = caster.x, y = caster.y, z = caster.z;
+    int32_t life = data_->durationMs(s, caster.level);
+    if (life <= 0) life = 20000;
+    if (t->type == kGoFishingNode) {
+        const float dist = 10.0f + (float)rng_.below(1000) / 100.0f;   // 10-20 yards ahead
+        x = caster.x + std::cos(caster.o) * dist;
+        y = caster.y + std::sin(caster.o) * dist;
+        float lv = caster.z - 1.0f;
+        if (liquidLevel) liquidLevel(x, y, caster.z + 2.0f, &lv);
+        z = lv;
+        // vMaNGOS EffectTransmitted: the fish bites 3 / 7 / 13 / 17 seconds before the cast's end; 5 s to catch it
+        static const int32_t kLast[4] = {3, 7, 13, 17};
+        const int32_t lastSec = kLast[rng_.below(4)];
+        life = life - lastSec * 1000 + 5000;
+        if (life < 6000) life = 6000;
+        if (bobber_) if (Entity* old = gameObject(bobber_)) { emit(SimEvent::Vanish, old->guid, 0, 0, 0); *old = Entity(); }
+    } else if (dest) {
+        x = dest[0]; y = dest[1]; z = dest[2];
+    }
+    Entity& e = *slot;
+    e = Entity();
+    e.used = true;
+    e.objType = 5;
+    e.guid = 0xF110000000000000ull | ((uint64_t)(t->entry & 0xFFFFFF) << 24) | (uint64_t)(0x800000 + index);
+    e.entry = t->entry;
+    e.x = e.homeX = x; e.y = e.homeY = y; e.z = z; e.o = caster.o;
+    e.displayId = t->displayId;
+    e.faction = t->faction;
+    e.scale = t->size;
+    e.goType = (uint8_t)t->type;
+    e.goState = 1;
+    e.goSpawn = -1;
+    e.dead = true;
+    e.owner = caster.guid;
+    e.despawnMs = nowMs + (uint32_t)life;
+    if (t->type == kGoFishingNode) {
+        bobber_ = e.guid;
+        biteAtMs_ = e.despawnMs - 5000;
+        UnitSpellState& st = spellState(caster);   // the channel lasts as long as the bobber
+        if (st.channelSpell == s.id) st.channelEndMs = e.despawnMs;
+    }
+    emit(SimEvent::Appear, e.guid, 0, 0, 0);
+}
+
+void World::tickSummonedObjects(uint32_t nowMs) {
+    for (Entity& e : goPool_) {
+        if (!e.used || !e.despawnMs) continue;
+        if (e.guid == bobber_ && biteAtMs_ && nowMs >= biteAtMs_) {
+            biteAtMs_ = 0;
+            emit(SimEvent::Message, e.owner, e.guid, 0, 0, 0, 0xF9);   // 0xF9: the fish bites (SMSG_GAMEOBJECT_CUSTOM_ANIM)
+        }
+        bool gone = nowMs >= e.despawnMs;
+        if (e.guid == bobber_ && player_ && !e.goRolled) {   // the bobber goes with the channel (unless a fish is on it)
+            const UnitSpellState* st = spellStateIf(*player_);
+            if (!st || !st->channelSpell) gone = true;
+        }
+        if (gone) {
+            if (e.guid == bobber_) { bobber_ = 0; biteAtMs_ = 0; }
+            emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+            e = Entity();
+        }
+    }
+}
+
+// GameObject::Use, FISHINGNODE: hooked or not, the zone's skill, the catch
+uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
+    if (!player_ || b.guid != bobber_) return 3;
+    const bool biting = biteAtMs_ == 0 && b.despawnMs && nowMs + 5000 >= b.despawnMs && nowMs < b.despawnMs;
+    auto endCast = [&] {
+        UnitSpellState& st = spellState(*player_);
+        if (st.channelSpell) { st.channelEndMs = nowMs; }
+    };
+    if (!biting) { endCast(); b.despawnMs = nowMs; return 0; }
+    const int32_t skill = (int32_t)skillValue(kFishing);
+    int32_t zoneSkill = 0;
+    if (data_) {
+        auto a = data_->fishingSkill.find(areaId);
+        if (a != data_->fishingSkill.end()) zoneSkill = a->second;
+        else if ((a = data_->fishingSkill.find(zoneId)) != data_->fishingSkill.end()) zoneSkill = a->second;
+    }
+    const int32_t chance = skill - zoneSkill + 5;
+    const int32_t roll = 1 + (int32_t)rng_.below(100);
+    bool success = skill >= zoneSkill && chance >= roll;
+    // a fishing hole (a school of fish, type 25) within 20 yards always bites (vMaNGOS LookupFishingHoleAround)
+    Entity* hole = nullptr;
+    for (Entity& g : goPool_)
+        if (g.used && g.goType == 25 && std::hypot(g.x - b.x, g.y - b.y) <= 20.5f) { hole = &g; break; }
+    if (hole) success = true;
+    if (success) {   // UpdateFishingSkill (only a catch teaches)
+        auto it = skills_.find(kFishing);
+        if (it != skills_.end() && it->second.value < it->second.max) {
+            const uint32_t v = it->second.value;
+            const int32_t c = v < 75 ? 100 : (int32_t)(2500 / std::max<uint32_t>(1, v - 50));
+            if ((int32_t)(rng_.below(1000) + 1) <= c * 10) { ++it->second.value; skillsDirty = true; }
+        }
+    }
+    if (!success) { endCast(); b.despawnMs = nowMs; return 1; }
+    // the catch: the area's fishing loot, else the zone's
+    b.lootCount = 0;
+    b.lootMoney = 0;
+    b.looted = false;
+    b.goRolled = true;
+    const std::vector<LootItem>* lt = nullptr;
+    if (data_) {
+        auto f = data_->fishLoot.find(areaId);
+        if (f == data_->fishLoot.end()) f = data_->fishLoot.find(zoneId);
+        if (f != data_->fishLoot.end()) lt = &f->second;
+    }
+    if (hole) {   // the school's own loot
+        if (const GoTemplate* ht = data_->gameObject(hole->entry)) {
+            auto gl = data_->goLoot.find(ht->data[1]);
+            if (gl != data_->goLoot.end()) lt = &gl->second.items;
+        }
+    }
+    if (lt) {
+        // fishing loot is one item (a group): pick by the chances
+        uint32_t total = 0;
+        for (const LootItem& li : *lt) total += li.chance;
+        uint32_t r = total ? rng_.below(total) : 0;
+        for (const LootItem& li : *lt) {
+            if (r < li.chance) {
+                LootSlotState& s = b.loot[b.lootCount++];
+                s.item = li.item;
+                s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+                s.taken = false;
+                break;
+            }
+            r -= li.chance;
+        }
+    }
+    if (!b.lootCount) b.looted = true;
+    endCast();
+    b.despawnMs = nowMs + 60000;   // stays until the loot window closes
+    return 2;
+}
+
+// ---------------------------------------------------------------- using items (CMSG_USE_ITEM)
+uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs) {
+    if (!player_ || !data_) return 28;
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount || !p.bag[index].entry) return 38;   // ITEM_GONE
+    const uint32_t entry = p.bag[index].entry;
+    const ItemTemplate* it = data_->item(entry);
+    const ItemStats* is = data_->itemStat(entry);
+    if (!it || !is) return 28;
+    if (it->requiredLevel > player_->level) return 44;
+    if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) return 44;
+    UnitSpellState& st = spellState(*player_);
+    // a recipe / a book: its "learn" spell (trigger 6)
+    for (const ItemSpell& sp : is->spells)
+        if (sp.spell && sp.trigger == 6) {
+            if (knowsWholeSpell(sp.spell)) return 99;   // (already known)
+            learnSpell(sp.spell, true);
+            if (const SpellInfo* ls = data_->spellInfo(sp.spell))
+                for (int k = 0; k < 3; ++k)
+                    if (ls->effect[k] == E_LEARN_SPELL && ls->triggerSpell[k]) learnSpell(ls->triggerSpell[k], true);
+            removePlayerItems(entry, 1);
+            return 0;
+        }
+    // the on-use spell (trigger 0)
+    for (const ItemSpell& sp : is->spells) {
+        if (!sp.spell || sp.trigger != 0) continue;
+        if (sp.cooldown > 0) {
+            auto c = st.cooldownEnd.find(sp.spell);
+            if (c != st.cooldownEnd.end() && nowMs < c->second) return 40;   // ITEM_NOT_READY
+        }
+        if (sp.category && sp.categoryCooldown > 0) {
+            auto c = st.categoryEnd.find(0x80000000u | sp.category);
+            if (c != st.categoryEnd.end() && nowMs < c->second) return 40;
+        }
+        const SpellInfo* s = data_->spellInfo(sp.spell);
+        if (!s) return 28;
+        uint64_t tg = target;
+        if (!tg) tg = player_->guid;
+        const uint8_t r = castSpell(*player_, sp.spell, tg, nullptr, nowMs, false, entry);
+        if (r) return r;
+        if (sp.cooldown > 0) st.cooldownEnd[sp.spell] = nowMs + (uint32_t)sp.cooldown;
+        if (sp.category && sp.categoryCooldown > 0) st.categoryEnd[0x80000000u | sp.category] = nowMs + (uint32_t)sp.categoryCooldown;
+        if (sp.charges < 0) removePlayerItems(entry, 1);   // a consumable (potions, food, bandages, scrolls)
+        return 0;
+    }
+    return 99;
+}
+
+// ---------------------------------------------------------------- moving ends casts (SPELL_INTERRUPT_FLAG_MOVEMENT),
+// channels (CHANNEL_FLAG_MOVEMENT) and auras (AURA_INTERRUPT_FLAG_MOVE / NOT_SEATED: food, drink, stealth-like)
+void World::removeAurasByInterrupt(Entity& e, uint32_t flags) {
+    auto it = spellState_.find(e.guid);
+    if (it == spellState_.end() || !data_) return;
+    UnitSpellState& st = it->second;
+    for (int i = st.auraCount - 1; i >= 0; --i) {
+        if (st.auras[i].passive) continue;
+        const SpellInfo* s = data_->spellInfo(st.auras[i].spell);
+        if (s && (s->auraInterruptFlags & flags)) removeEngineAura(e, i, false, now_);
+    }
+}
+
+void World::playerMoved(Entity& p, uint32_t nowMs) {
+    UnitSpellState& st = spellState(p);
+    if (st.castSpell) {
+        const SpellInfo* s = data_ ? data_->spellInfo(st.castSpell) : nullptr;
+        if (s && (s->interruptFlags & 0x1)) cancelSpellCast(p, 35, nowMs);
+    }
+    if (st.channelSpell) {
+        const SpellInfo* s = data_ ? data_->spellInfo(st.channelSpell) : nullptr;
+        if (s && (s->channelInterruptFlags & 0x8)) cancelSpellCast(p, 35, nowMs);
+    }
+    removeAurasByInterrupt(p, 0x8u | 0x40000u);   // MOVE, NOT_SEATED
+}
+
+}  // namespace offline
+}  // namespace w3n

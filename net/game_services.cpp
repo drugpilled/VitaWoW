@@ -294,4 +294,26 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
     }
 }
 
+// ------------------------------------------------------------------ WoWVita step 4: the zone, skinning
+void GameSession::noteZone(uint32_t zone, uint32_t nowMs) {
+    if (!zone || zone == zoneSent_) return;
+    zoneSent_ = zone;
+    Writer w;
+    w.u32(zone);
+    send(0x1F4, w.b, nowMs);   // CMSG_ZONEUPDATE
+}
+
+bool GameSession::canSkin(const WorldObject& o) const {
+    return o.isUnitLike() && o.dead() && (o.field(UF::UNIT_FLAGS) & 0x04000000u) && !(o.field(UF::UNIT_DYNAMIC_FLAGS) & 1) &&
+           knowsSpell(8613);
+}
+
+void GameSession::skin(uint64_t corpse, uint32_t nowMs) {
+    Writer w;
+    w.u32(8613);   // Skinning (the one spell of every rank; the skill decides)
+    w.u16(0x0002);
+    w.packedGuid(corpse);
+    send(0x12E, w.b, nowMs);   // CMSG_CAST_SPELL
+}
+
 }  // namespace w3n

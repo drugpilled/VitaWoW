@@ -1055,7 +1055,13 @@ public:
     SpellDescTable spellDesc;                            // spelldesc.bin (6.20): descriptions of spells, numbers filled in
     struct SkillState { uint32_t id = 0; uint16_t value = 0, max = 0; int16_t tempBonus = 0, permBonus = 0; };
     std::vector<SkillState> playerSkills() const;        // the 128 skill slots of the player's fields, empty ones left out
-    void unlearnSkill(uint32_t skill, uint32_t nowMs);   // CMSG_UNLEARN_SKILL (the server only allows the professions)
+    void unlearnSkill(uint32_t skill, uint32_t nowMs);
+    // WoWVita step 4: CMSG_ZONEUPDATE when the zone under the character changes (the stock client sends it too)
+    void noteZone(uint32_t zone, uint32_t nowMs);
+    uint32_t zoneSent_ = 0;
+    // skinning: a looted corpse the server flagged skinnable (UNIT_FLAG_SKINNABLE) and a Skinning spell we know
+    bool canSkin(const WorldObject& o) const;
+    void skin(uint64_t corpse, uint32_t nowMs);   // CMSG_UNLEARN_SKILL (the server only allows the professions)
     // ---- mail (UI stage 6)
     MailWindow mail;
     void openMailbox(uint64_t box, uint32_t nowMs);      // CMSG_GET_MAIL_LIST

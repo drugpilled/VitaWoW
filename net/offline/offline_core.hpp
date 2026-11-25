@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -238,7 +239,10 @@ struct SkillAbility {
     uint32_t spell = 0, raceMask = 0, classMask = 0, supersededBy = 0;
     uint16_t skill = 0, reqSkillValue = 0;
     uint8_t learnOnGet = 0;
+    uint16_t minValue = 0, maxValue = 0;   // step 4 (SKL2): a recipe's yellow / grey skill (vMaNGOS UpdateCraftSkill)
 };
+// WoWVita step 4: skinning (by creature) and fishing (by area / zone)
+struct SkinInfo { uint32_t lootId = 0, typeFlags = 0; };
 struct SpellCastTime { int32_t base = 0, perLevel = 0, minimum = 0; };
 struct SpellDurationRow { int32_t base = 0, perLevel = 0, maximum = 0; };
 struct SpellRangeRow { float minR = 0, maxR = 0; };
@@ -351,6 +355,12 @@ struct WorldData {
     std::unordered_multimap<uint32_t, SkillAbility> skillBySpell;
     w3n::TalentTable talents;
     w3n::SkillTable skillLines;
+    // step 4: tools of spells, skinning, fishing, the game's locks.txt (Lock.dbc)
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> spellTotems;
+    std::unordered_map<uint32_t, SkinInfo> skinning;
+    std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot;
+    std::unordered_map<uint32_t, int16_t> fishingSkill;    // area / zone -> the skill its fish need (-70 at the start zones)
+    w3n::LockTable locks;
     uint64_t affectMask(const SpellInfo& s, int k) const {
         auto it = spellAffect.find(s.id << 2 | (uint32_t)k);
         return it != spellAffect.end() ? it->second : (uint64_t)s.itemType[k];
@@ -478,6 +488,10 @@ struct Entity {
     uint8_t goType = 0, goState = 1;
     int32_t goSpawn = -1;
     bool goRolled = false;
+    bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
+    uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
+    uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
+    uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
     float stayX = 0, stayY = 0;
@@ -533,6 +547,7 @@ struct UnitSpellState {
     uint32_t nextSwingSpell = 0;            // Heroic Strike / Maul / Cleave / Raptor Strike: the next swing is this
     // the cast in progress (whole spells)
     uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
+    uint8_t delayCount = 0;   // pushbacks of the current cast / channel (vMaNGOS GetNextDelayAtDamageMsTime)
     uint64_t castTarget = 0;
     float dest[3] = {0, 0, 0};
     bool hasDest = false;
@@ -803,6 +818,18 @@ public:
     uint8_t canEquip(uint32_t itemEntry) const;
     uint16_t weaponSkillOf(const Entity& e, bool ranged = false) const;
     uint16_t defenseSkillOf(const Entity& e) const;
+    // ---- WoWVita step 4 (offline_professions.cpp): professions, gathering, skinning, crafting, fishing, using items
+    std::function<bool(float x, float y, float z, float* level)> liquidLevel;   // the game's water surface (fishing)
+    uint32_t zoneId = 0, areaId = 0;            // where the client says the player is (fishing loot / skill)
+    uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
+    bool isPrimaryProfession(uint16_t skill) const;
+    // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)
+    uint8_t useItem(int index, uint64_t target, uint32_t nowMs);
+    // a click on our bobber: 0 not hooked yet, 1 the fish escaped, 2 caught (the bobber's loot is rolled), 3 not ours
+    uint8_t useBobber(Entity& bobber, uint32_t nowMs);
+    uint64_t bobber() const { return bobber_; }
+    void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
+    void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags);
     float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
@@ -856,6 +883,21 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // step 4
+    uint64_t bobber_ = 0;
+    uint32_t biteAtMs_ = 0;
+    uint8_t checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest);
+    void openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, uint32_t nowMs);
+    void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);
+    void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
+    void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
+    void gatherSkillGain(uint16_t skill, uint16_t req);
+    void craftSkillGain(uint32_t spell);
+    void skillStepEffect(const SpellInfo& s, int k, int32_t value);
+    void tickSummonedObjects(uint32_t nowMs);
+    uint16_t lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock) const;
+    bool hasItemInBags(uint32_t entry) const;
+    void markSkinnable(Entity& corpse);
     void finishSpellCast(Entity& e, uint32_t nowMs);
     void executeSpell(Entity& caster, const SpellInfo& s, uint64_t target, const float* dest, uint32_t nowMs,
                       uint32_t castItem, bool triggered);

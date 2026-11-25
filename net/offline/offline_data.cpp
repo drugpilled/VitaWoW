@@ -538,14 +538,67 @@ bool readProcEvents(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
-bool readSkillAbilities(Bin& b, WorldData& w) {
+bool readSkillAbilities(Bin& b, WorldData& w, bool v2) {
     const uint32_t n = b.u32();
     if (b.bad || n > 500000) return false;
+    w.skillBySpell.clear();
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
         SkillAbility a;
         a.spell = b.u32(); a.skill = b.u16(); a.learnOnGet = b.u8();
         a.raceMask = b.u32(); a.classMask = b.u32(); a.reqSkillValue = b.u16(); a.supersededBy = b.u32();
+        if (v2) { a.minValue = b.u16(); a.maxValue = b.u16(); }
         if (!b.bad) w.skillBySpell.emplace(a.spell, a);
+    }
+    return !b.bad;
+}
+
+// step 4: STOT (spell, tool, tool), SKIN (creature skinning + loot), FISH (fishing loot + the zones' skill)
+bool readSpellTotems(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t sp = b.u32(), t1 = b.u32(), t2 = b.u32();
+        if (!b.bad) w.spellTotems[sp] = {t1, t2};
+    }
+    return !b.bad;
+}
+
+bool readLootTables(Bin& b, std::unordered_map<uint32_t, std::vector<LootItem>>& out) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        const uint8_t m = b.u8();
+        std::vector<LootItem>& v = out[id];
+        for (uint8_t k = 0; k < m && !b.bad; ++k) {
+            LootItem li;
+            li.item = b.u32(); li.chance = b.u16(); li.minCount = b.u8(); li.maxCount = b.u8();
+            v.push_back(li);
+        }
+    }
+    return !b.bad;
+}
+
+bool readSkinning(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        SkinInfo si;
+        si.lootId = b.u32(); si.typeFlags = b.u32();
+        if (!b.bad) w.skinning[e] = si;
+    }
+    return readLootTables(b, w.skinLoot);
+}
+
+bool readFishing(Bin& b, WorldData& w) {
+    if (!readLootTables(b, w.fishLoot)) return false;
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t a = b.u32();
+        const int16_t sv = (int16_t)b.u16();
+        if (!b.bad) w.fishingSkill[a] = sv;
     }
     return !b.bad;
 }
@@ -839,6 +892,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
     Bytes mapsBody;
+    bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
         Bytes body;
         if (!sectionBytes(data, size, sections[i], body)) { err = "cannot unpack a section (corrupt or unsupported codec)"; return false; }
@@ -863,7 +917,11 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("AGIR"): ok = readAgilityRates(b, out); break;
             case fourcc("SAFF"): ok = readSpellAffect(b, out); break;
             case fourcc("SPRC"): ok = readProcEvents(b, out); break;
-            case fourcc("SKLA"): ok = readSkillAbilities(b, out); break;
+            case fourcc("SKLA"): ok = haveSkl2 || readSkillAbilities(b, out, false); break;
+            case fourcc("SKL2"): ok = readSkillAbilities(b, out, true); haveSkl2 = true; break;
+            case fourcc("STOT"): ok = readSpellTotems(b, out); break;
+            case fourcc("SKIN"): ok = readSkinning(b, out); break;
+            case fourcc("FISH"): ok = readFishing(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

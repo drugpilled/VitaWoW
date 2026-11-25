@@ -2974,6 +2974,15 @@ bool streamerLiquidAt(float wx, float wy, float zRef, LiquidHere* out) {
     if (!(hit.flags & W3D_LIQ_WMO)) {   // the terrain's lake does not reach into a cave under it
         float ground;
         if (streamerGroundHeight(wx, wy, &ground) && zRef < ground - 2.0f) return false;
+    } else if (t->coll && hit.level > zRef + 2.0f) {
+        // WoWVita: the pack keeps one surface per 2-yard cell, the highest - a building's liquids on two levels (Undercity's
+        // canals under its upper halls' water) became one, and the lower level swam at the upper one's height. A building
+        // floor between the feet and that surface means the water is upstairs: not ours.
+        float fz[16];
+        uint16_t ff[16];
+        const int nf = w3d_coll_floors_at(t->coll, wx, wy, 16, fz, ff);
+        for (int i = 0; i < nf; ++i)
+            if (!(ff[i] & W3D_COLL_M2) && fz[i] > zRef + 2.0f && fz[i] < hit.level - 0.25f) return false;
     }
     out->level = hit.level;
     out->flags = hit.flags;

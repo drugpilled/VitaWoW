@@ -1,0 +1,277 @@
+// offline_objects.cpp — WoWVita: world objects in the offline core. Doors, chests, quest objects, quest givers,
+// decorations ... from the pack's GOBJ section, around the player only (their own pool, like the creatures' grid).
+// Pooled spawns (chests, herbs, ore) show max_limit of each pool at a time; a looted one goes and another member of its
+// pool comes after its respawn time. Using one: loot, a quest credit, its quest windows, or a door / button turning.
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr float kGoCell = 64.0f;
+constexpr float kGoAppear = 100.0f, kGoVanish = 130.0f;
+constexpr float kGoUseRange = 6.0f;
+inline int64_t goKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
+inline int goCellOf(float v) { return (int)std::floor(v / kGoCell); }
+inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
+constexpr uint32_t kGoQuestGiver = 2, kGoChest = 3, kGoGoober = 10, kGoDoor = 0, kGoButton = 1;
+}  // namespace
+
+Entity* World::gameObject(uint64_t guid) {
+    if (!guid) return nullptr;
+    for (Entity& e : goPool_)
+        if (e.used && e.guid == guid) return &e;
+    return nullptr;
+}
+
+void World::buildGoCells() {
+    goCells_.clear();
+    goPoolMembers_.clear();
+    goCellsFor_ = data_;
+    const size_t n = data_ ? data_->goSpawns.size() : 0;
+    goRespawnAt_.assign(n, 0);
+    goActive_.assign(n, 0);
+    goEnabled_.assign(n, 1);
+    for (uint32_t i = 0; i < (uint32_t)n; ++i) {
+        const GoSpawn& sp = data_->goSpawns[i];
+        goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
+        if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
+    }
+    // a pool shows max_limit of its members at a time (which ones: the world seed)
+    for (auto& [pool, members] : goPoolMembers_) {
+        auto it = data_->goPools.find(pool);
+        const size_t keep = std::min<size_t>(members.size(), it != data_->goPools.end() ? std::max<uint16_t>(1, it->second) : 1);
+        for (uint32_t m : members) goEnabled_[m] = 0;
+        std::vector<uint32_t> order = members;
+        for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)rng_.below((uint32_t)k)]);
+        for (size_t k = 0; k < keep; ++k) goEnabled_[order[k]] = 1;
+    }
+}
+
+void World::updateGoActivation(uint32_t nowMs, bool initial) {
+    if (!data_ || !player_ || data_->goSpawns.empty()) return;
+    if (goCellsFor_ != data_ || goActive_.size() != data_->goSpawns.size()) buildGoCells();
+    const float px = player_->x, py = player_->y;
+    int used = 0;
+    for (Entity& e : goPool_) {
+        if (!e.used) continue;
+        ++used;
+        if (d2(e.x, e.y, px, py) <= kGoVanish) continue;
+        if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
+        if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+        e = Entity();
+        --used;
+    }
+    struct Cand { float d; uint32_t idx; };
+    std::vector<Cand> cands;
+    const int r = (int)std::ceil(kGoAppear / kGoCell);
+    const int cx0 = goCellOf(px), cy0 = goCellOf(py);
+    for (int cy = cy0 - r; cy <= cy0 + r; ++cy)
+        for (int cx = cx0 - r; cx <= cx0 + r; ++cx) {
+            auto it = goCells_.find(goKey(cx, cy));
+            if (it == goCells_.end()) continue;
+            for (uint32_t idx : it->second) {
+                if (goActive_[idx] || !goEnabled_[idx]) continue;
+                if (goRespawnAt_[idx] && nowMs < goRespawnAt_[idx]) continue;
+                const GoSpawn& sp = data_->goSpawns[idx];
+                const float d = d2(sp.x, sp.y, px, py);
+                if (d <= kGoAppear) cands.push_back(Cand{d, idx});
+            }
+        }
+    std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    for (const Cand& c : cands) {
+        if (used >= kMaxGameObjects) break;
+        const GoSpawn& sp = data_->goSpawns[c.idx];
+        const GoTemplate* t = data_->gameObject(sp.entry);
+        if (!t) { goActive_[c.idx] = 1; continue; }
+        Entity* slot = nullptr;
+        for (Entity& e : goPool_)
+            if (!e.used) { slot = &e; break; }
+        if (!slot) break;
+        Entity& e = *slot;
+        e = Entity();
+        e.used = true;
+        e.objType = 5;
+        e.guid = 0xF110000000000000ull | ((uint64_t)(t->entry & 0xFFFFFF) << 24) | (uint64_t)(c.idx + 1);
+        e.entry = t->entry;
+        e.x = e.homeX = sp.x; e.y = e.homeY = sp.y; e.z = sp.z; e.o = sp.o;
+        e.displayId = t->displayId;
+        e.faction = t->faction;
+        e.scale = t->size;
+        e.goType = (uint8_t)t->type;
+        e.goState = sp.state;
+        e.goSpawn = (int32_t)c.idx;
+        e.dead = true;   // (the loot code's "a corpse may be looted")
+        goActive_[c.idx] = 1;
+        goRespawnAt_[c.idx] = 0;
+        ++used;
+        if (!initial) emit(SimEvent::Appear, e.guid, 0, 0, 0);
+    }
+}
+
+void World::rollGoLoot(Entity& e) {
+    e.lootCount = 0;
+    e.lootMoney = 0;
+    e.looted = false;
+    e.goRolled = true;
+    const GoTemplate* t = data_ ? data_->gameObject(e.entry) : nullptr;
+    if (!t) return;
+    if (t->moneyMax) e.lootMoney = (uint32_t)rng_.range((int32_t)t->moneyMin, (int32_t)std::max(t->moneyMin, t->moneyMax));
+    const uint32_t lid = t->data[1];
+    auto lt = data_->goLoot.find(lid);
+    if (lt != data_->goLoot.end())
+        for (const LootItem& li : lt->second.items) {
+            if (e.lootCount >= kMaxLoot) break;
+            if ((uint32_t)rng_.below(10000) >= li.chance) continue;
+            LootSlotState& s = e.loot[e.lootCount++];
+            s.item = li.item;
+            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+            s.taken = false;
+        }
+    auto qt = data_->goQuestLoot.find(lid);
+    if (qt != data_->goQuestLoot.end())
+        for (const LootItem& li : qt->second) {
+            if (e.lootCount >= kMaxLoot) break;
+            if (!questWantsItem(li.item) || (uint32_t)rng_.below(10000) >= li.chance) continue;
+            LootSlotState& s = e.loot[e.lootCount++];
+            s.item = li.item;
+            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+            s.taken = false;
+        }
+    if (!e.lootCount && !e.lootMoney) e.looted = true;
+}
+
+uint32_t World::goDynFlags(const Entity& go) const {
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (!t) return 0;
+    if (go.goType == kGoGoober || go.goType == kGoChest || go.goType == kGoButton) {
+        // an objective "use this object" of a quest in the log that is not done yet
+        for (const QuestLogEntry& e : questLog_) {
+            const QuestDef* q = data_->quest(e.id);
+            if (!q) continue;
+            for (int k = 0; k < 4; ++k)
+                if (q->killEntry[(size_t)k] == (0x80000000u | go.entry) && e.kills[k] < q->killCount[(size_t)k]) return 1;
+        }
+        const uint32_t questId = go.goType == kGoGoober ? t->data[1] : go.goType == kGoChest ? t->data[8] : 0;
+        if (questId && questInLog(questId)) return 1;
+        if (go.goType == kGoChest) {   // a chest with an item a quest in the log still wants
+            auto qt = data_->goQuestLoot.find(t->data[1]);
+            if (qt != data_->goQuestLoot.end())
+                for (const LootItem& li : qt->second)
+                    if (questWantsItem(li.item)) return 1;
+        }
+    }
+    return 0;
+}
+
+World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
+    if (!player_ || !go.used || go.objType != 5) return GoGone;
+    if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (!t) return GoNothing;
+    switch (go.goType) {
+        case kGoQuestGiver:
+            return GoQuestGiver;
+        case kGoChest: {
+            if (t->gather == 1) return GoNeedsHerbalism;
+            if (t->gather == 2) return GoNeedsMining;
+            if (t->data[8] && !questInLog(t->data[8])) return GoNeedsQuest;
+            const bool credit = goDynFlags(go) && t->data[1] == 0;   // a quest chest without loot: using it counts
+            questUseObject(go.entry);
+            if (credit) return GoQuestCredit;
+            if (!go.goRolled) rollGoLoot(go);
+            (void)nowMs;
+            return GoLoot;
+        }
+        case kGoGoober: {
+            if (t->data[1] && !questInLog(t->data[1])) return GoNeedsQuest;
+            questUseObject(go.entry);
+            go.goState = go.goState ? 0 : 1;
+            return GoQuestCredit;
+        }
+        case kGoDoor:
+        case kGoButton:
+            questUseObject(go.entry);
+            go.goState = go.goState ? 0 : 1;
+            return GoToggled;
+        default:
+            questUseObject(go.entry);
+            return GoNothing;
+    }
+}
+
+void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
+    if (go.objType != 5 || go.goType != kGoChest) return;
+    bool left = go.lootMoney != 0;
+    for (int i = 0; i < go.lootCount; ++i) left = left || !go.loot[(size_t)i].taken;
+    if (left) return;
+    // empty: it goes, and comes back (or another of its pool does) after its respawn time
+    const int32_t idx = go.goSpawn;
+    const uint64_t guid = go.guid;
+    if (idx >= 0 && (size_t)idx < goActive_.size()) {
+        const GoSpawn& sp = data_->goSpawns[(size_t)idx];
+        goActive_[(size_t)idx] = 0;
+        if (sp.pool) {
+            auto it = goPoolMembers_.find(sp.pool);
+            std::vector<uint32_t> off;
+            if (it != goPoolMembers_.end())
+                for (uint32_t m : it->second)
+                    if (!goEnabled_[m]) off.push_back(m);
+            if (!off.empty()) {
+                const uint32_t next = off[(size_t)rng_.below((uint32_t)off.size())];
+                goEnabled_[(size_t)idx] = 0;
+                goEnabled_[next] = 1;
+                goRespawnAt_[next] = nowMs + sp.respawnMs;
+            } else {
+                goRespawnAt_[(size_t)idx] = nowMs + sp.respawnMs;
+            }
+        } else {
+            goRespawnAt_[(size_t)idx] = nowMs + sp.respawnMs;
+        }
+    }
+    go = Entity();
+    emit(SimEvent::Vanish, guid, 0, 0, 0);
+}
+
+// ---------------------------------------------------------------- object quests
+void World::questUseObject(uint32_t goEntry) {
+    if (!data_) return;
+    const uint32_t key = 0x80000000u | goEntry;
+    for (QuestLogEntry& e : questLog_) {
+        const QuestDef* q = data_->quest(e.id);
+        if (!q || e.complete) continue;
+        for (int k = 0; k < 4; ++k) {
+            if (q->killEntry[(size_t)k] != key || e.kills[k] >= q->killCount[(size_t)k]) continue;
+            ++e.kills[k];
+            emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, 0, e.id, e.kills[k], 0, (uint8_t)k);
+            break;
+        }
+        updateQuestComplete(e, *q);
+    }
+}
+
+std::vector<uint32_t> World::questsOfferedByObject(uint32_t goEntry) const {
+    std::vector<uint32_t> out;
+    if (!data_) return out;
+    auto it = data_->questsByGoGiver.find(goEntry);
+    if (it == data_->questsByGoGiver.end()) return out;
+    for (uint32_t id : it->second)
+        if (const QuestDef* q = data_->quest(id))
+            if (questBlock(*q) == QuestOk) out.push_back(id);
+    return out;
+}
+
+std::vector<uint32_t> World::questsEndedByObject(uint32_t goEntry) const {
+    std::vector<uint32_t> out;
+    if (!data_) return out;
+    for (const QuestLogEntry& e : questLog_)
+        if (const QuestDef* q = data_->quest(e.id))
+            if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end()) out.push_back(q->id);
+    return out;
+}
+
+}  // namespace offline
+}  // namespace w3n

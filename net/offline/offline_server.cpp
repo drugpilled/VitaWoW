@@ -61,6 +61,7 @@ enum : uint16_t {
     CMSG_GOSSIP_SELECT_OPTION = 0x17C, SMSG_GOSSIP_MESSAGE = 0x17D, SMSG_GOSSIP_COMPLETE = 0x17E,
     CMSG_NPC_TEXT_QUERY = 0x17F, SMSG_NPC_TEXT_UPDATE = 0x180,
     // WoWVita: quests (layouts: net/game_quests.cpp)
+    CMSG_GAMEOBJ_USE = 0x0B1, SMSG_GAMEOBJECT_CUSTOM_ANIM = 0x0B3,
     CMSG_QUEST_QUERY = 0x05C, SMSG_QUEST_QUERY_RESPONSE = 0x05D, CMSG_QUESTGIVER_STATUS_QUERY = 0x182,
     SMSG_QUESTGIVER_STATUS = 0x183, SMSG_QUESTGIVER_QUEST_LIST = 0x185, CMSG_QUESTGIVER_QUERY_QUEST = 0x186,
     SMSG_QUESTGIVER_QUEST_DETAILS = 0x188, CMSG_QUESTGIVER_ACCEPT_QUEST = 0x189, CMSG_QUESTGIVER_COMPLETE_QUEST = 0x18A,
@@ -265,6 +266,51 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
+
+// WoWVita: a world object's create block (1.12: no LIVING block, its position, its fields)
+void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t dyn) {
+    Writer b;
+    b.u8(kUpdateCreate2);
+    b.packedGuid(e.guid);
+    b.u8(5);                                   // object type: game object
+    b.u8((uint8_t)(kUfHighGuid | kUfAll | kUfPosition));
+    b.f32(e.x); b.f32(e.y); b.f32(e.z); b.f32(e.o);
+    b.u32(0);                                  // high guid
+    b.u32(1);                                  // all
+    FieldSet f;
+    f.set(UF::OBJECT_GUID, (uint32_t)e.guid);
+    f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(e.guid >> 32));
+    f.set(UF::OBJECT_TYPE, 0x21);              // object | game object
+    f.set(UF::OBJECT_ENTRY, e.entry);
+    {
+        const float sc = e.scale > 0.01f && e.scale < 50.0f ? e.scale : 1.0f;
+        uint32_t bits;
+        std::memcpy(&bits, &sc, 4);
+        f.set(UF::OBJECT_SCALE_X, bits);
+    }
+    f.set(UF::GAMEOBJECT_DISPLAYID, e.displayId);
+    f.set(UF::GAMEOBJECT_FLAGS, 0);
+    float rot[4] = {0, 0, 0, 0};
+    if (sp) for (int k = 0; k < 4; ++k) rot[k] = sp->rot[k];
+    if (rot[0] == 0 && rot[1] == 0 && rot[2] == 0 && rot[3] == 0) { rot[2] = std::sin(e.o * 0.5f); rot[3] = std::cos(e.o * 0.5f); }
+    for (int k = 0; k < 4; ++k) {
+        uint32_t bits;
+        std::memcpy(&bits, &rot[k], 4);
+        f.set((uint16_t)(UF::GAMEOBJECT_ROTATION + k), bits);
+    }
+    f.set(UF::GAMEOBJECT_STATE, e.goState);
+    const float pos[4] = {e.x, e.y, e.z, e.o};
+    for (int k = 0; k < 4; ++k) {
+        uint32_t bits;
+        std::memcpy(&bits, &pos[k], 4);
+        f.set((uint16_t)(15 + k), bits);       // GAMEOBJECT_POS_X .. FACING
+    }
+    f.set(UF::GAMEOBJECT_DYN_FLAGS, dyn);
+    f.set(20, e.faction);                      // GAMEOBJECT_FACTION
+    f.set(UF::GAMEOBJECT_TYPE_ID, e.goType);
+    writeFields(b, f);
+    u.raw(b.b);
+}
 
 }  // namespace
 
@@ -815,6 +861,139 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
     }
 }
 
+void OfflineSession::sendLootWindow(Entity& corpse) {
+    lootGuid_ = corpse.guid;
+    ++stats.loots;
+    Writer w;
+    w.u64(corpse.guid);
+    w.u8(1);
+    w.u32(corpse.lootMoney);
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < corpse.lootCount; ++i)
+        if (!corpse.loot[i].taken) ++n;
+    w.u8(n);
+    for (uint8_t i = 0; i < corpse.lootCount; ++i) {
+        if (corpse.loot[i].taken) continue;
+        const ItemTemplate* it = data_ ? data_->item(corpse.loot[i].item) : nullptr;
+        w.u8(i);
+        w.u32(corpse.loot[i].item);
+        w.u32(corpse.loot[i].count);
+        w.u32(it ? it->displayId : 0);
+        w.u32(0);
+        w.u32(0);
+        w.u8(0);
+    }
+    send(SMSG_LOOT_RESPONSE, w.b);
+}
+
+// ---------------------------------------------------------------- WoWVita: world objects
+void OfflineSession::sendObjectsAround() {
+    UpdateBuilder u;
+    int n = 0;
+    for (int i = 0; i < kMaxGameObjects; ++i) {
+        const Entity* e = world_.gameObjectAt(i);
+        if (!e) continue;
+        const uint32_t dyn = world_.goDynFlags(*e);
+        goDyn_[e->guid] = dyn;
+        addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn);
+        if (++n % 48 == 0) { sendUpdateObject(u.finish()); u = UpdateBuilder(); }
+    }
+    if (n % 48) sendUpdateObject(u.finish());
+}
+
+void OfflineSession::refreshObjectFlags() {
+    UpdateBuilder u;
+    int n = 0;
+    for (int i = 0; i < kMaxGameObjects; ++i) {
+        const Entity* e = world_.gameObjectAt(i);
+        if (!e) continue;
+        const uint32_t dyn = world_.goDynFlags(*e);
+        auto it = goDyn_.find(e->guid);
+        if (it != goDyn_.end() && it->second == dyn) continue;
+        goDyn_[e->guid] = dyn;
+        FieldSet f;
+        f.set(UF::GAMEOBJECT_DYN_FLAGS, dyn);
+        addValues(u, e->guid, f);
+        ++n;
+    }
+    if (n) sendUpdateObject(u.finish());
+}
+
+void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
+    Entity* go = world_.gameObject(guid);
+    if (!go) return;
+    const GoTemplate* t = data_ ? data_->gameObject(go->entry) : nullptr;
+    const World::GoUse what = world_.useGameObject(*go, nowMs);
+    if (trace) {
+        char b[160];
+        snprintf(b, sizeof b, "object use: %s (entry %u type %u) -> %d", t ? t->name.c_str() : "?", go->entry, (unsigned)go->goType, (int)what);
+        trace(b);
+    }
+    switch (what) {
+        case World::GoLoot:
+            sendLootWindow(*go);
+            break;
+        case World::GoQuestGiver: {
+            if (!questObjectHello(guid, *go)) errorLine("There is nothing here for you now.", nowMs);
+            break;
+        }
+        case World::GoQuestCredit:
+        case World::GoToggled: {
+            FieldSet f;
+            f.set(UF::GAMEOBJECT_STATE, go->goState);
+            UpdateBuilder u;
+            addValues(u, go->guid, f);
+            sendUpdateObject(u.finish());
+            Writer w;   // the object's animation (a lever pulled, a door opening)
+            w.u64(go->guid);
+            w.u32(0);
+            send(SMSG_GAMEOBJECT_CUSTOM_ANIM, w.b);
+            break;
+        }
+        case World::GoNeedsHerbalism: errorLine("Requires Herbalism", nowMs); break;
+        case World::GoNeedsMining: errorLine("Requires Mining", nowMs); break;
+        case World::GoNeedsQuest: errorLine("You can't use that yet.", nowMs); break;
+        case World::GoTooFar: errorLine("You are too far away.", nowMs); break;
+        default: break;
+    }
+}
+
+bool OfflineSession::questObjectHello(uint64_t guid, const Entity& go) {
+    const std::vector<uint32_t> ended = world_.questsEndedByObject(go.entry);
+    const std::vector<uint32_t> offered = world_.questsOfferedByObject(go.entry);
+    if (ended.empty() && offered.empty()) return false;
+    if (ended.size() + offered.size() == 1) {
+        const QuestDef* q = data_->quest(ended.empty() ? offered[0] : ended[0]);
+        if (!q) return false;
+        if (!ended.empty()) {
+            if (world_.questComplete(q->id) && !q->reqItem[0] && !q->reqItem[1] && q->money >= 0) sendQuestOfferReward(guid, *q);
+            else sendQuestRequestItems(guid, *q, world_.questComplete(q->id));
+        } else {
+            sendQuestDetails(guid, *q);
+        }
+        return true;
+    }
+    Writer w;
+    w.u64(guid);
+    w.cstr("");
+    w.u32(0);
+    w.u32(0);
+    std::vector<std::pair<uint32_t, uint32_t>> list;
+    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
+    for (uint32_t id : offered) list.push_back({id, 5u});
+    if (list.size() > 20) list.resize(20);
+    w.u8((uint8_t)list.size());
+    for (const auto& q : list) {
+        const QuestDef* d = data_->quest(q.first);
+        w.u32(q.first);
+        w.u32(q.second);
+        w.u32(d ? d->level : 1);
+        w.cstr(d ? d->title : std::string("Quest"));
+    }
+    send(SMSG_QUESTGIVER_QUEST_LIST, w.b);
+    return true;
+}
+
 // ---------------------------------------------------------------- WoWVita: quests (packets: net/game_quests.cpp)
 namespace {
 constexpr uint16_t kQuestLogField = 198;   // PLAYER_QUEST_LOG_1_1 (+3 per slot: id, counters / state, timer)
@@ -825,7 +1004,9 @@ const Entity* OfflineSession::questNpc(uint64_t npc, bool* innkeeper) const {
     const Entity* v = world_.entity(npc);
     const Entity* p = world_.player();
     if (innkeeper) *innkeeper = false;
-    if (!v || !p || !v->alive() || v->objType != 3) return nullptr;
+    if (!v || !p) return nullptr;
+    if (v->objType == 5) return std::hypot(v->x - p->x, v->y - p->y) > 15.0f ? nullptr : v;   // WoWVita: a quest object
+    if (!v->alive() || v->objType != 3) return nullptr;
     if (std::hypot(v->x - p->x, v->y - p->y) > 15.0f) return nullptr;
     if (innkeeper) *innkeeper = isInnkeeper(*v);
     return v;
@@ -1049,9 +1230,16 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const uint64_t npc = r.u64();
             if (r.bad) return;
             const Entity* v = world_.entity(npc);
+            uint32_t mark = 0;
+            if (v && v->objType == 5) {   // WoWVita: a quest giver object (wanted posters ...)
+                for (uint32_t id : world_.questsEndedByObject(v->entry)) mark = std::max(mark, world_.questComplete(id) ? 7u : 3u);
+                if (mark < 7 && !world_.questsOfferedByObject(v->entry).empty()) mark = std::max(mark, 5u);
+            } else if (v && v->alive()) {
+                mark = world_.questMarkFor(v->entry, isInnkeeper(*v));
+            }
             Writer w;
             w.u64(npc);
-            w.u32(v && v->alive() ? world_.questMarkFor(v->entry, isInnkeeper(*v)) : 0u);
+            w.u32(mark);
             send(SMSG_QUESTGIVER_STATUS, w.b);
             return;
         }
@@ -1080,8 +1268,11 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
     const Entity* v = questNpc(npc, &inn);
     const QuestDef* q = data_->quest(id);
     if (!v || !q) return;
-    const bool gives = q->basics ? inn : std::find(q->givers.begin(), q->givers.end(), v->entry) != q->givers.end();
-    const bool ends = q->basics ? inn : std::find(q->enders.begin(), q->enders.end(), v->entry) != q->enders.end();
+    const bool isGo = v->objType == 5;
+    const std::vector<uint32_t>& gl = isGo ? q->goGivers : q->givers;
+    const std::vector<uint32_t>& el = isGo ? q->goEnders : q->enders;
+    const bool gives = q->basics ? inn : std::find(gl.begin(), gl.end(), v->entry) != gl.end();
+    const bool ends = q->basics ? inn : std::find(el.begin(), el.end(), v->entry) != el.end();
     switch (op) {
         case CMSG_QUESTGIVER_QUERY_QUEST:   // the details (or, for one in the log, how it stands)
             if (world_.questInLog(id) && ends) sendQuestRequestItems(npc, *q, world_.questComplete(id));
@@ -1133,7 +1324,8 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             if (trace) trace("quest done: " + std::to_string(id) + " " + q->title + " xp " + std::to_string(xp));
             // the next in its chain from the same NPC: its window right away (the original does the same)
             if (const QuestDef* next = q->nextInChain ? data_->quest(q->nextInChain) : nullptr) {
-                const bool nextHere = next->basics ? inn : std::find(next->givers.begin(), next->givers.end(), v->entry) != next->givers.end();
+                const std::vector<uint32_t>& ng = isGo ? next->goGivers : next->givers;
+                const bool nextHere = next->basics ? inn : std::find(ng.begin(), ng.end(), v->entry) != ng.end();
                 if (nextHere && world_.questBlock(*next) == World::QuestOk) sendQuestDetails(npc, *next);
             }
             return;
@@ -1545,6 +1737,7 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
         addCreatureCreate(u, *e);
     }
     sendUpdateObject(u.finish());
+    sendObjectsAround();   // WoWVita: world objects
 
     // ---- spell book and action bar
     {
@@ -1653,28 +1846,12 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
             if (!why.empty()) errorLine(why, nowMs);
             return;
         }
-        lootGuid_ = g;
-        ++stats.loots;
-        Writer w;
-        w.u64(g);
-        w.u8(1);
-        w.u32(corpse->lootMoney);
-        uint8_t n = 0;
-        for (uint8_t i = 0; i < corpse->lootCount; ++i)
-            if (!corpse->loot[i].taken) ++n;
-        w.u8(n);
-        for (uint8_t i = 0; i < corpse->lootCount; ++i) {
-            if (corpse->loot[i].taken) continue;
-            const ItemTemplate* it = data_ ? data_->item(corpse->loot[i].item) : nullptr;
-            w.u8(i);
-            w.u32(corpse->loot[i].item);
-            w.u32(corpse->loot[i].count);
-            w.u32(it ? it->displayId : 0);
-            w.u32(0);
-            w.u32(0);
-            w.u8(0);
-        }
-        send(SMSG_LOOT_RESPONSE, w.b);
+        sendLootWindow(*corpse);
+        return;
+    }
+    if (op == CMSG_GAMEOBJ_USE) {   // WoWVita: a world object
+        const uint64_t g = r.u64();
+        if (!r.bad) useObject(g, nowMs);
         return;
     }
     if (op == CMSG_LOOT_MONEY) {
@@ -1707,6 +1884,7 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
         w.u64(lootGuid_);
         w.u8(1);
         send(SMSG_LOOT_RELEASE_RESPONSE, w.b);
+        if (Entity* go = (lootGuid_ >> 48) == 0xF110 ? world_.gameObject(lootGuid_) : nullptr) world_.gameObjectLooted(*go, nowMs);
         lootGuid_ = 0;
         return;
     }
@@ -2135,7 +2313,17 @@ void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs)
         case CMSG_GAMEOBJECT_QUERY: {
             uint32_t entry = r.u32();
             Writer w;
-            w.u32(entry | 0x80000000u);
+            const GoTemplate* t = data_ ? data_->gameObject(entry) : nullptr;
+            if (!t) {
+                w.u32(entry | 0x80000000u);
+            } else {   // WoWVita: the pack's world objects
+                w.u32(entry);
+                w.u32(t->type);
+                w.u32(t->displayId);
+                w.cstr(t->name);
+                w.u8(0); w.u8(0); w.u8(0);   // name2..4
+                for (uint32_t v : t->data) w.u32(v);
+            }
             send(SMSG_GAMEOBJECT_QUERY_RESPONSE, w.b);
             break;
         }
@@ -2266,7 +2454,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             case SimEvent::Appear: {   // WoWVita: the spawn grid brought a creature into range
                 if (!a) break;
                 UpdateBuilder u;
-                addCreatureCreate(u, *a);
+                if (a->objType == 5) {   // WoWVita: a world object
+                    const uint32_t dyn = world_.goDynFlags(*a);
+                    goDyn_[a->guid] = dyn;
+                    addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn);
+                } else {
+                    addCreatureCreate(u, *a);
+                }
                 sendUpdateObject(u.finish());
                 break;
             }
@@ -2274,6 +2468,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 Writer w;
                 w.u64(e.a);
                 send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
+                goDyn_.erase(e.a);
                 break;
             }
             case SimEvent::Respawn: {
@@ -2443,7 +2638,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     }
     world_.clearEvents();
     if (inventoryDirty) sendInventory();
-    if (questLogDirty) sendQuestLog();
+    if (questLogDirty) {
+        sendQuestLog();
+        refreshObjectFlags();   // WoWVita: quest objects light up / go dark
+    }
     (void)nowMs;
 }
 
@@ -2526,7 +2724,7 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_CANCEL_CAST:
                 if (Entity* pl = world_.player()) world_.stopCast(*pl, 35, nowMs);
                 break;
-            case CMSG_LOOT: case CMSG_LOOT_MONEY: case CMSG_AUTOSTORE_LOOT_ITEM: case CMSG_LOOT_RELEASE:
+            case CMSG_LOOT: case CMSG_LOOT_MONEY: case CMSG_AUTOSTORE_LOOT_ITEM: case CMSG_LOOT_RELEASE: case CMSG_GAMEOBJ_USE:
                 handleLoot(op, p.second, nowMs);
                 break;
             case CMSG_MESSAGECHAT: handleChat(p.second, nowMs); break;

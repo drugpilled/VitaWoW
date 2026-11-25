@@ -27,11 +27,21 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
-          "quest_template", "creature_questrelation", "creature_involvedrelation"}
+          "quest_template", "creature_questrelation", "creature_involvedrelation",
+          "gameobject", "gameobject_template", "gameobject_loot_template", "gameobject_questrelation",
+          "gameobject_involvedrelation", "pool_gameobject", "pool_template"}
+
+HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
+         "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
+         "Wintersbite", "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom",
+         "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus",
+         "Bloodthistle"}
+GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 19, 23}   # door, button, quest giver, chest, generic, chair, spell focus, text,
+                                                      # goober, elevator, mailbox, meeting stone (traps, fishing: later)
 
 
 def long_s(b, text, limit=4000):
@@ -322,6 +332,79 @@ def build(tables, factions, map_id, report, player_faction=1):
             vendors[t["entry"]] = goods[:255]
             item_needed.update(goods)
 
+    # ---- world objects (WoWVita): doors, buttons, quest givers, chests (herbs and ore marked: they need the
+    # professions), decorations, chairs, campfires and forges, texts, quest objects, elevators, mailboxes. Pooled spawns
+    # (chests, herbs, ore) keep their pool: the core shows max_limit of each at a time.
+    go_tmpl = newest_patch(tables.get("gameobject_template", []), ("entry",))
+    pool_of = {int(num(g(r, "guid"))): int(num(g(r, "pool_entry"))) for r in tables.get("pool_gameobject", [])}
+    pool_max = {int(num(g(r, "entry"))): max(1, int(num(g(r, "max_limit", default=1)))) for r in tables.get("pool_template", [])}
+    herb_locks, ore_locks = set(), set()
+    for e, t in go_tmpl.items():
+        if int(num(g(t, "type"))) != 3:
+            continue
+        nm = str(g(t, "name", default=""))
+        lock = int(num(g(t, "data0")))
+        if nm in HERBS:
+            herb_locks.add(lock)
+        elif nm.endswith(" Vein") or nm.endswith(" Deposit"):
+            ore_locks.add(lock)
+    go_spawns = []
+    for r in tables.get("gameobject", []):
+        if int(num(g(r, "map"))) != map_id:
+            continue
+        pmax = g(r, "patch_max", default=None)
+        if pmax is not None and int(num(pmax)) < 10:
+            continue
+        e = int(num(g(r, "id", "entry")))
+        t = go_tmpl.get(e)
+        if not t or int(num(g(t, "type"))) not in GO_TYPES or not int(num(g(t, "displayId", "display_id"))):
+            continue
+        respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", default=300)))
+        go_spawns.append(dict(entry=e, x=num(g(r, "position_x")), y=num(g(r, "position_y")), z=num(g(r, "position_z")),
+                              o=num(g(r, "orientation")), rot=[num(g(r, f"rotation{i}")) for i in range(4)],
+                              respawn=max(5, abs(respawn)) * 1000, pool=pool_of.get(int(num(g(r, "guid"))), 0),
+                              state=int(num(g(r, "state", default=1)))))
+    go_used = sorted({s["entry"] for s in go_spawns})
+    go_loot_rows = {}
+    for r in tables.get("gameobject_loot_template", []):
+        go_loot_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
+    go_loot_ids = set()
+    go_templates = []
+    for e in go_used:
+        t = go_tmpl[e]
+        typ = int(num(g(t, "type")))
+        data = [int(num(g(t, f"data{i}"))) & 0xFFFFFFFF for i in range(24)]
+        nm = str(g(t, "name", default=""))
+        gather = 0
+        if typ == 3:
+            gather = 1 if data[0] in herb_locks and nm in HERBS else 2 if data[0] in ore_locks and (nm.endswith(" Vein") or nm.endswith(" Deposit")) else 0
+            if data[1]:
+                go_loot_ids.add(data[1])
+        go_templates.append(dict(entry=e, type=typ, display=int(num(g(t, "displayId", "display_id"))),
+                                 faction=int(num(g(t, "faction"))), flags=int(num(g(t, "flags"))),
+                                 size=num(g(t, "size", default=1.0)) or 1.0, name=nm, data=data, gather=gather,
+                                 gold=(int(num(g(t, "mingold"))), int(num(g(t, "maxgold"))))))
+    go_loot, go_qloot = [], []
+    go_drop_before = dict(quest_drops)
+    for lid in sorted(go_loot_ids):
+        quest_drops.pop(("go", lid), None)
+        rows = go_loot_rows.get(lid, [])
+        ents = []
+        for r in rows:   # quest-only entries (negative chance) aside, like the creatures'
+            ch = num(g(r, "ChanceOrQuestChance", "chance"))
+            if ch < 0:
+                mq = int(num(g(r, "mincountOrRef", "mincount", default=1)))
+                go_qloot.append((lid, int(num(g(r, "item"))), -ch, max(1, mq), max(1, mq, int(num(g(r, "maxcount", default=1))))))
+        ents = [x for x in entries_of([r for r in rows if num(g(r, "ChanceOrQuestChance", "chance")) >= 0]) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        ents = ents[:64]
+        for x in ents:
+            item_needed.add(x[0])
+        go_loot.append((lid, ents))
+    quest_drops.clear()
+    quest_drops.update(go_drop_before)
+    go_spawned = set(go_used)
+
     # ---- quests (WoWVita): those a player can do offline - given and taken by creatures of this map, killing
     # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
@@ -335,8 +418,20 @@ def build(tables, factions, map_id, report, player_faction=1):
         e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
         if e in spawned:
             enders.setdefault(q, []).append(e)
+    go_givers, go_enders = {}, {}
+    for r in tables.get("gameobject_questrelation", []):
+        e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
+        if e in go_spawned:
+            go_givers.setdefault(q, []).append(e)
+    for r in tables.get("gameobject_involvedrelation", []):
+        e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
+        if e in go_spawned:
+            go_enders.setdefault(q, []).append(e)
     loot_of = {t["entry"]: t["loot"] for t in crea}
     droppable = set()
+    for lid, ents in go_loot:
+        droppable.update(x[0] for x in ents)
+    droppable.update(x[1] for x in go_qloot)
     for lid, _lo, _hi, ents in loot_tables:
         droppable.update(e[0] for e in ents)
     for lid, ds in quest_drops.items():
@@ -360,7 +455,7 @@ def build(tables, factions, map_id, report, player_faction=1):
 
     for qid in sorted(qrows_all):
         q = qrows_all[qid]
-        if qid not in givers or qid not in enders:
+        if (qid not in givers and qid not in go_givers) or (qid not in enders and qid not in go_enders):
             skip("giver or ender not on this map")
             continue
         special = int(num(g(q, "SpecialFlags")))
@@ -378,7 +473,9 @@ def build(tables, factions, map_id, report, player_faction=1):
             c = int(num(g(q, f"ReqCreatureOrGOId{i}")))
             n = int(num(g(q, f"ReqCreatureOrGOCount{i}")))
             if c < 0 and n:
-                bad = "object objective"
+                if -c not in go_spawned:
+                    bad = "object not on this map"
+                kills.append((0x80000000 | -c, min(n, 63), str(g(q, f"ObjectiveText{i}", default="") or "")))
             elif c and n:
                 if c not in spawned:
                     bad = "kill target not on this map"
@@ -410,7 +507,8 @@ def build(tables, factions, map_id, report, player_faction=1):
             objectives=str(g(q, "Objectives", default="")), request=str(g(q, "RequestItemsText", default="")),
             reward=str(g(q, "OfferRewardText", default="")), end=str(g(q, "EndText", default="")),
             prev=prev[:8], nextInChain=int(num(g(q, "NextQuestInChain"))),
-            givers=sorted(set(givers[qid]))[:16], enders=sorted(set(enders[qid]))[:16],
+            givers=sorted(set(givers.get(qid, [])))[:16], enders=sorted(set(enders.get(qid, [])))[:16],
+            goGivers=sorted(set(go_givers.get(qid, [])))[:16], goEnders=sorted(set(go_enders.get(qid, [])))[:16],
             kills=kills, items=items_req,
             src=(int(num(g(q, "SrcItemId"))), int(num(g(q, "SrcItemCount")))),
             choice=[(int(num(g(q, f"RewChoiceItemId{i}"))), int(num(g(q, f"RewChoiceItemCount{i}")))) for i in range(1, 7)],
@@ -423,6 +521,9 @@ def build(tables, factions, map_id, report, player_faction=1):
                 quest_items.add(it)
     # the quest drops worth keeping: items a kept quest wants
     wanted = {it for q in quests_out for it, n in q["items"] if it}
+    go_qloot = [x for x in go_qloot if x[1] in wanted and x[1] in items_db]
+    for x in go_qloot:
+        quest_items.add(x[1])
     qlot = []
     for lid, ds in sorted(quest_drops.items()):
         for it, ch, mn, mx in ds:
@@ -559,7 +660,40 @@ def build(tables, factions, map_id, report, player_faction=1):
         for it, n in q["rew"]:
             q2.u32(it if it in known_items else 0); q2.u16(n)
         q2.i32(q["money"]); q2.u32(q["moneyMax"])
-    sec["QST2"] = q2.b
+        q2.u8(len(q["goGivers"]))
+        for v in q["goGivers"]:
+            q2.u32(v)
+        q2.u8(len(q["goEnders"]))
+        for v in q["goEnders"]:
+            q2.u32(v)
+    sec["QST3"] = q2.b   # (QST2 with the object givers / enders after each quest)
+    gb = Bin()
+    gb.u32(len(go_templates))
+    for t in go_templates:
+        gb.u32(t["entry"]); gb.u32(t["type"]); gb.u32(t["display"]); gb.u32(t["faction"]); gb.u32(t["flags"])
+        gb.f32(t["size"]); gb.s(t["name"])
+        for v in t["data"]:
+            gb.u32(v)
+        gb.u8(t["gather"]); gb.u32(t["gold"][0]); gb.u32(t["gold"][1])
+    gb.u32(len(go_spawns))
+    for sp in go_spawns:
+        gb.u32(sp["entry"]); gb.f32(sp["x"]); gb.f32(sp["y"]); gb.f32(sp["z"]); gb.f32(sp["o"])
+        for v in sp["rot"]:
+            gb.f32(v)
+        gb.u32(sp["respawn"]); gb.u32(sp["pool"]); gb.u8(sp["state"])
+    pools_used = sorted({sp["pool"] for sp in go_spawns if sp["pool"]})
+    gb.u32(len(pools_used))
+    for pid in pools_used:
+        gb.u32(pid); gb.u16(min(65535, pool_max.get(pid, 1)))
+    gb.u32(len(go_loot))
+    for lid, ents in go_loot:
+        gb.u32(lid); gb.u16(len(ents))
+        for item, chance, mnc, mxc in ents:
+            gb.u32(item); gb.u16(max(1, min(10000, int(round(chance * 100))))); gb.u16(min(65535, mnc)); gb.u16(min(65535, mxc))
+    gb.u32(len(go_qloot))
+    for lid, it, ch, mn, mx in go_qloot:
+        gb.u32(lid); gb.u32(it); gb.u16(int(min(100.0, ch) * 100)); gb.u16(mn); gb.u16(mx)
+    sec["GOBJ"] = gb.b
     ql = Bin()
     ql.u32(len(qlot))
     for lid, it, ch, mn, mx in qlot:
@@ -569,7 +703,8 @@ def build(tables, factions, map_id, report, player_faction=1):
     report["counts"] = dict(creatures=len(crea), spawns=len(spawn_rows), invisible_skipped=skipped_invisible,
                             items=len(items), loot=len(loot_tables), hostile_factions=hostile_n,
                             neutral_factions=neutral_n, vendors=len(vlist),
-                            vendor_items=sum(len(gl) for _, gl in vlist), quests=len(kept), quest_drops=len(qlot))
+                            vendor_items=sum(len(gl) for _, gl in vlist), quests=len(kept), quest_drops=len(qlot),
+                            objects=len(go_templates), object_spawns=len(go_spawns), object_pools=len(pools_used))
     return sec
 
 

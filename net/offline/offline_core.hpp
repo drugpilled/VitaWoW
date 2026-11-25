@@ -34,7 +34,8 @@ constexpr int kMaxEvents = 512;              // up to 8 catch-up steps may be bu
 constexpr int kMaxThreat = 12;
 constexpr int kMaxAuras = 8;
 constexpr int kMaxCooldowns = 8;
-constexpr int kMaxLoot = 4;
+constexpr int kMaxLoot = 8;
+constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;
 constexpr int kMaxSpellsPerUnit = 12;
 
@@ -172,7 +173,8 @@ struct QuestDef {
     std::vector<int32_t> prev;                    // any one of them done (mangos: PrevQuestId + the NextQuestId of others)
     uint32_t nextInChain = 0;
     std::vector<uint32_t> givers, enders;         // creature entries
-    std::array<uint32_t, 4> killEntry{};
+    std::vector<uint32_t> goGivers, goEnders;     // object entries (QST3)
+    std::array<uint32_t, 4> killEntry{};          // a creature, or 0x80000000 | an object to use
     std::array<uint16_t, 4> killCount{};
     std::array<std::string, 4> objText;
     std::array<uint32_t, 4> reqItem{};
@@ -193,6 +195,25 @@ constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV ar
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
 struct WorldData;
 void addBasicsQuests(WorldData& w);
+
+// WoWVita: world objects (the GOBJ section)
+struct GoTemplate {
+    uint32_t entry = 0, type = 0, displayId = 0, faction = 0, flags = 0;
+    float size = 1.0f;
+    std::string name;
+    std::array<uint32_t, 24> data{};    // gameobject_template data0..23 (chest: 0 lock, 1 loot, 3 consumable, 8 quest;
+                                        // goober: 0 lock, 1 quest; text: 0 page)
+    uint8_t gather = 0;                 // 1 herb, 2 ore (they need the professions)
+    uint32_t moneyMin = 0, moneyMax = 0;
+};
+struct GoSpawn {
+    uint32_t entry = 0;
+    float x = 0, y = 0, z = 0, o = 0;
+    float rot[4] = {0, 0, 0, 0};
+    uint32_t respawnMs = 300000;
+    uint32_t pool = 0;                  // 0 = always there
+    uint8_t state = 1;
+};
 
 struct Spawn {
     uint32_t entry = 0;
@@ -221,6 +242,15 @@ struct WorldData {
     std::array<BotTemplate, kMaxParty> bots{};
     std::unordered_map<uint32_t, std::vector<VendorGoods>> vendors;   // WoWVita: creature entry -> its goods
     std::unordered_map<uint32_t, std::vector<LootItem>> questLoot;    // WoWVita: loot id -> drops only a quest wants
+    // WoWVita: world objects
+    std::vector<GoTemplate> goTemplates;
+    std::unordered_map<uint32_t, uint32_t> goIndex;                       // entry -> index in goTemplates
+    std::vector<GoSpawn> goSpawns;
+    std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
+    std::unordered_map<uint32_t, LootTable> goLoot;                       // a chest's loot (data1)
+    std::unordered_map<uint32_t, std::vector<LootItem>> goQuestLoot;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGoGiver, questsByGoEnder;
+    const GoTemplate* gameObject(uint32_t entry) const;
     // WoWVita: quest lookups (indexQuests after loading)
     std::unordered_map<uint32_t, uint32_t> questIndex;                     // id -> index in quests
     std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGiver, questsByEnder;   // creature entry -> quest ids
@@ -329,6 +359,10 @@ struct Entity {
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
     float netO = 0;                    // the orientation the client was last told
     uint32_t recoveringUntilMs = 0;
+    // WoWVita: world objects (objType 5, their own pool): type, state (0 open / active, 1 closed / ready), spawn index
+    uint8_t goType = 0, goState = 1;
+    int32_t goSpawn = -1;
+    bool goRolled = false;
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
     float stayX = 0, stayY = 0;
@@ -545,6 +579,17 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    // ---- WoWVita: world objects (offline_objects.cpp)
+    enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
+                           GoNeedsQuest, GoTooFar, GoGone };
+    GoUse useGameObject(Entity& go, uint32_t nowMs);
+    void gameObjectLooted(Entity& go, uint32_t nowMs);          // the loot window closed: an empty chest goes
+    uint32_t goDynFlags(const Entity& go) const;                 // 1 = the player may use it for a quest now
+    Entity* gameObject(uint64_t guid);
+    const Entity* gameObjectAt(int i) const { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
+    void questUseObject(uint32_t goEntry);
+    std::vector<uint32_t> questsOfferedByObject(uint32_t goEntry) const;
+    std::vector<uint32_t> questsEndedByObject(uint32_t goEntry) const;
     const std::vector<uint32_t>& questsDone() const { return questsDone_; }
     void setQuestState(const std::vector<QuestLogEntry>& log, const std::vector<uint32_t>& done);
 
@@ -565,6 +610,16 @@ private:
     const WorldData* cellsFor_ = nullptr;
     size_t cellsSpawnCount_ = 0;
     uint32_t nextActivationMs_ = 0;
+    // WoWVita: world objects (offline_objects.cpp)
+    Entity goPool_[kMaxGameObjects];
+    std::unordered_map<int64_t, std::vector<uint32_t>> goCells_;
+    std::vector<uint32_t> goRespawnAt_;
+    std::vector<uint8_t> goActive_, goEnabled_;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> goPoolMembers_;
+    const WorldData* goCellsFor_ = nullptr;
+    void buildGoCells();
+    void updateGoActivation(uint32_t nowMs, bool initial);
+    void rollGoLoot(Entity& go);
     Entity& allocate(uint64_t guid);
     void emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school = 0, uint8_t flags = 0);
     void emitText(uint8_t type, uint64_t a, const char* text);

@@ -251,7 +251,7 @@ bool readQuests(Bin& b, WorldData& w) {
 }
 
 // WoWVita: whole quests (export_world_sql.py's QST2)
-bool readQuests2(Bin& b, WorldData& w) {
+bool readQuests2(Bin& b, WorldData& w, bool v3 = false) {
     uint32_t n = b.u32();
     if (b.bad || n > kMaxQuests) return false;
     w.quests.clear();
@@ -290,10 +290,75 @@ bool readQuests2(Bin& b, WorldData& w) {
         for (int k = 0; k < 4; ++k) { q.rewItem[(size_t)k] = b.u32(); q.rewCount[(size_t)k] = b.u16(); }
         q.money = (int32_t)b.u32();
         q.moneyMaxLevel = b.u32();
+        if (v3) {
+            uint8_t gg = b.u8();
+            for (uint8_t k = 0; k < gg && !b.bad; ++k) q.goGivers.push_back(b.u32());
+            uint8_t ge = b.u8();
+            for (uint8_t k = 0; k < ge && !b.bad; ++k) q.goEnders.push_back(b.u32());
+        }
         q.completion = q.requestText;
         q.giverCreature = q.givers.empty() ? 0 : q.givers[0];
         if (!b.bad) w.quests.push_back(std::move(q));
     }
+    return !b.bad;
+}
+
+bool readGameObjects(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 65536) return false;
+    w.goTemplates.clear();
+    w.goTemplates.reserve(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        GoTemplate t;
+        t.entry = b.u32(); t.type = b.u32(); t.displayId = b.u32(); t.faction = b.u32(); t.flags = b.u32();
+        t.size = b.f32();
+        t.name = b.str();
+        for (uint32_t& v : t.data) v = b.u32();
+        t.gather = b.u8();
+        t.moneyMin = b.u32(); t.moneyMax = b.u32();
+        if (!b.bad) w.goTemplates.push_back(std::move(t));
+    }
+    n = b.u32();
+    if (b.bad || n > 262144) return false;
+    w.goSpawns.clear();
+    w.goSpawns.reserve(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        GoSpawn s;
+        s.entry = b.u32(); s.x = b.f32(); s.y = b.f32(); s.z = b.f32(); s.o = b.f32();
+        for (float& v : s.rot) v = b.f32();
+        s.respawnMs = b.u32(); s.pool = b.u32(); s.state = b.u8();
+        if (!b.bad) w.goSpawns.push_back(s);
+    }
+    n = b.u32();
+    if (b.bad || n > 262144) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        w.goPools[id] = b.u16();
+    }
+    n = b.u32();
+    if (b.bad || n > 65536) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        LootTable t;
+        t.id = b.u32();
+        const uint16_t m = b.u16();
+        if (m > 64) return false;
+        for (uint16_t k = 0; k < m && !b.bad; ++k) {
+            LootItem it;
+            it.item = b.u32(); it.chance = b.u16(); it.minCount = b.u16(); it.maxCount = b.u16();
+            t.items.push_back(it);
+        }
+        if (!b.bad) w.goLoot[t.id] = std::move(t);
+    }
+    n = b.u32();
+    if (b.bad || n > 65536) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t lid = b.u32();
+        LootItem it;
+        it.item = b.u32(); it.chance = b.u16(); it.minCount = b.u16(); it.maxCount = b.u16();
+        if (!b.bad) w.goQuestLoot[lid].push_back(it);
+    }
+    w.goIndex.clear();
+    for (size_t i = 0; i < w.goTemplates.size(); ++i) w.goIndex[w.goTemplates[i].entry] = (uint32_t)i;
     return !b.bad;
 }
 
@@ -468,7 +533,8 @@ std::vector<std::string> WorldData::validate() const {
         for (uint32_t gv : q.givers)
             if (!creature(gv)) err("QUES " + std::to_string(q.id) + ": unknown giver " + std::to_string(gv));
         for (int k = 0; k < 4; ++k) {
-            if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && !creature(q.killEntry[(size_t)k]))
+            if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && !(q.killEntry[(size_t)k] & 0x80000000u) &&
+                !creature(q.killEntry[(size_t)k]))
                 err("QUES " + std::to_string(q.id) + ": unknown kill target " + std::to_string(q.killEntry[(size_t)k]));
             if (q.reqItem[(size_t)k] && !item(q.reqItem[(size_t)k]))
                 err("QUES " + std::to_string(q.id) + ": unknown item target " + std::to_string(q.reqItem[(size_t)k]));
@@ -537,7 +603,9 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("ITEM"): ok = readItems(b, out); break;
             case fourcc("SPEL"): ok = readSpells(b, out); break;
             case fourcc("QUES"): ok = haveQuests2 || readQuests(b, out); break;
-            case fourcc("QST2"): ok = readQuests2(b, out); haveQuests2 = true; break;
+            case fourcc("QST2"): ok = haveQuests2 || readQuests2(b, out); haveQuests2 = true; break;
+            case fourcc("QST3"): ok = readQuests2(b, out, true); haveQuests2 = true; break;
+            case fourcc("GOBJ"): ok = readGameObjects(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
             case fourcc("HOST"): ok = readHostility(b, out); break;
@@ -758,6 +826,11 @@ void normalizeQuest(QuestDef& q) {
     q.rewardText = q.completion;
 }
 
+const GoTemplate* WorldData::gameObject(uint32_t entry) const {
+    auto it = goIndex.find(entry);
+    return it == goIndex.end() ? nullptr : &goTemplates[it->second];
+}
+
 const QuestDef* WorldData::quest(uint32_t id) const {
     auto it = questIndex.find(id);
     return it == questIndex.end() ? nullptr : &quests[it->second];
@@ -767,11 +840,15 @@ void WorldData::indexQuests() {
     questIndex.clear();
     questsByGiver.clear();
     questsByEnder.clear();
+    questsByGoGiver.clear();
+    questsByGoEnder.clear();
     for (size_t i = 0; i < quests.size(); ++i) {
         const QuestDef& q = quests[i];
         questIndex[q.id] = (uint32_t)i;
         for (uint32_t g : q.givers) questsByGiver[g].push_back(q.id);
         for (uint32_t e : q.enders) questsByEnder[e].push_back(q.id);
+        for (uint32_t g : q.goGivers) questsByGoGiver[g].push_back(q.id);
+        for (uint32_t e : q.goEnders) questsByGoEnder[e].push_back(q.id);
     }
 }
 

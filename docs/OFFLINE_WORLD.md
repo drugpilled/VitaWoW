@@ -41,7 +41,14 @@ counts): quests started by items or objects, objects as objectives or item sourc
 exploration / escort / event quests, profession and reputation quests. The pack made from the CMaNGOS classic-db
 ships in the VPK (`romfs:/offline_ek.w3do`); an `offline.w3do` of your own is used first when it has quests.
 
-Still missing (the offline core's own limits): gameobjects, trainers, talents, creature spells beyond the
+World objects (WoWVita, the `GOBJ` section): doors, buttons, quest givers, chests, decorations, chairs, campfires and
+forges, texts, quest objects, elevators, mailboxes; within 100 yd of the player (a pool of 384). Pools (chests, herbs,
+ore) show their max_limit at a time and move on after a looted one's respawn. Chests roll their loot (quest-only drops
+while a quest wants them); quest objects count for "use" objectives and light up (GO_DYNFLAG_LO_ACTIVATE) while a quest
+needs them; object quest givers have their quest windows. Herbs and ore say "Requires Herbalism / Mining" until the
+professions come. Eastern Kingdoms: 23 560 object spawns, 1 211 quests.
+
+Still missing (the offline core's own limits): traps, fishing, trainers, talents, creature spells beyond the
 documented subset, pathfinding, other maps. The start is Northshire Abbey.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

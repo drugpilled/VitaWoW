@@ -16,6 +16,7 @@
 #include <array>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../client.hpp"
@@ -126,6 +127,13 @@ private:
     void sendQuestLog();
     void resendBag(uint8_t before);
     const Entity* questNpc(uint64_t npc, bool* innkeeper) const;
+    void sendLootWindow(Entity& corpse);
+    // WoWVita: world objects
+    void sendObjectsAround();
+    void refreshObjectFlags();
+    void useObject(uint64_t guid, uint32_t nowMs);
+    bool questObjectHello(uint64_t guid, const Entity& go);
+    std::unordered_map<uint64_t, uint32_t> goDyn_;   // the dynamic flags the client has of each object
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }

@@ -361,7 +361,7 @@ bool LoginFlow::startOffline() {
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)
         if (line.rfind("companion", 0) == 0 || line.rfind(".z", 0) == 0 || line.rfind("innkeeper", 0) == 0)
             perf::event("companions: %s", line.c_str());
-        else if (line.rfind("quest", 0) == 0)
+        else if (line.rfind("quest", 0) == 0 || line.rfind("object use", 0) == 0)
             perf::event("offline %s", line.c_str());   // quest accepted / done / abandoned
     };
     offlineTrace("startOffline: setup done");

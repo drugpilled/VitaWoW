@@ -35,8 +35,9 @@ visits read them back; delete the folder to start over).
 yellow ones only fight back, 473 vendors (buy, sell, wear what you buy). Not there yet: quests, trainers, talents,
 most creature spells. The character saves every 20 s. How to make `offline.w3do`: [`docs/OFFLINE_WORLD.md`](docs/OFFLINE_WORLD.md).
 
-**Quests** work offline: the Eastern Kingdoms world in the VPK has 985 of them (quest givers' marks, the
-quest windows, the quest log, chains, rewards). Quests that need world objects (chests, herbs, crates) are not in yet.
+**Quests** work offline: the Eastern Kingdoms world in the VPK has 1 211 of them (quest givers' marks, the
+quest windows, the quest log, chains, rewards), with its world objects (chests, quest objects, wanted posters, doors,
+mailboxes; herbs and ore wait for the professions).
 
 **Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
 stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of

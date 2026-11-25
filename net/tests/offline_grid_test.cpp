@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
             ++nSteps;
             for (int k = 0; k < w.eventCount(); ++k) {
                 const SimEvent& ev = w.events()[k];
+                if ((ev.a >> 48) == 0xF110) continue;   // WoWVita: world objects have their own pool
                 if (ev.type == SimEvent::Appear) {
                     ++appears;
                     CHECK(!alive.count(ev.a), "guid %llx appeared twice", (unsigned long long)ev.a);

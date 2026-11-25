@@ -58,12 +58,14 @@ Entity& World::allocate(uint64_t guid) {
 
 Entity* World::entity(uint64_t guid) {
     if (!guid) return nullptr;
+    if ((guid >> 48) == 0xF110) return gameObject(guid);   // WoWVita: a world object
     for (Entity& e : pool_)
         if (e.used && e.guid == guid) return &e;
     return nullptr;
 }
 const Entity* World::entity(uint64_t guid) const {
     if (!guid) return nullptr;
+    if ((guid >> 48) == 0xF110) return const_cast<World*>(this)->gameObject(guid);
     for (const Entity& e : pool_)
         if (e.used && e.guid == guid) return &e;
     return nullptr;
@@ -72,6 +74,8 @@ const Entity* World::entity(uint64_t guid) const {
 void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
                   const std::array<CharacterProfile, kMaxParty>& bots, bool botsEnabled) {
     for (Entity& e : pool_) e = Entity();
+    for (Entity& e : goPool_) e = Entity();
+    goCellsFor_ = nullptr;
     eventCount_ = 0;
     questLog_.clear();
     questsDone_.clear();
@@ -1284,6 +1288,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         ++used;
         if (!initial) emit(SimEvent::Appear, guid, 0, 0, 0);
     }
+    updateGoActivation(nowMs, initial);   // WoWVita: world objects
 }
 
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)

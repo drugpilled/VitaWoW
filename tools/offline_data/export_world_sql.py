@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -40,7 +40,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "spell_template", "spell_chain", "npc_trainer", "npc_trainer_template", "player_levelstats",
           "player_classlevelstats", "player_xp_for_level", "playercreateinfo", "playercreateinfo_spell",
           "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
-          "player_crit_per_agility", "player_dodge_per_agility"}
+          "player_crit_per_agility", "player_dodge_per_agility",
+          # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
+          "spell_affect", "spell_proc_event"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -666,6 +668,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for sid, r in spells_db.items():
         if I(g(r, "spellFamilyName")):
             want.add(sid)
+    want.update({12721})   # spells only the core's scripts cast (Deep Wounds' bleed)
     want.discard(0)
     stack = list(want)
     while stack:   # learned / triggered spells too
@@ -678,6 +681,38 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                 want.add(ts)
                 stack.append(ts)
     spell_ids = sorted(x for x in want if x in spells_db)
+    in_pack = set(spell_ids)
+    # WoWVita step 3: which spells a spell modifier changes (spell_affect; else the spell's EffectItemType), what makes
+    # an aura proc (spell_proc_event), which skill a spell belongs to (skill_line_ability)
+    saff = Bin()
+    rows = [r for r in tables.get("spell_affect", []) if in_build(r) and I(g(r, "entry")) in in_pack]
+    saff.u32(len(rows))
+    for r in rows:
+        saff.u32(I(g(r, "entry"))); saff.u8(I(g(r, "effectId"))); m = I(g(r, "SpellFamilyMask")); saff.u32(m); saff.u32(m >> 32)
+    sec_saff = saff.b
+    sprc = Bin()
+    rows = [r for r in tables.get("spell_proc_event", []) if in_build(r)]
+    sprc.u32(len(rows))
+    for r in rows:
+        sprc.u32(I(g(r, "entry"))); sprc.u8(I(g(r, "SchoolMask"))); sprc.u16(I(g(r, "SpellFamilyName")))
+        for k in (0, 1, 2):
+            m = I(g(r, f"SpellFamilyMask{k}")); sprc.u32(m); sprc.u32(m >> 32)
+        sprc.u32(I(g(r, "procFlags"))); sprc.u32(I(g(r, "procEx")))
+        sprc.f32(F(g(r, "ppmRate"))); sprc.f32(F(g(r, "CustomChance"))); sprc.u32(I(g(r, "Cooldown")))
+    sec_sprc = sprc.b
+    sla_best = {}
+    for r in tables.get("skill_line_ability", []):
+        b = I(g(r, "build", default=0))
+        k = I(g(r, "id"))
+        if b <= 5875 and I(g(r, "spell_id")) in in_pack and (k not in sla_best or b >= I(g(sla_best[k], "build"))):
+            sla_best[k] = r
+    skla = Bin()
+    skla.u32(len(sla_best))
+    for r in sla_best.values():
+        skla.u32(I(g(r, "spell_id"))); skla.u16(I(g(r, "skill_id"))); skla.u8(I(g(r, "learn_on_get_skill")))
+        skla.u32(I(g(r, "race_mask"))); skla.u32(I(g(r, "class_mask"))); skla.u16(I(g(r, "req_skill_value")))
+        skla.u32(I(g(r, "superseded_by_spell")))
+    sec_skla = skla.b
 
     U32 = ["school", "category", "dispel", "mechanic", "attributes", "attributesEx", "attributesEx2", "attributesEx3",
            "attributesEx4", "stances", "stancesNot", "targets", "targetCreatureType", "requiresSpellFocus",
@@ -976,6 +1011,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["SCHN"] = sec_schn
     sec["TRNR"] = sec_trnr
     sec["PSTA"] = sec_psta
+    sec["SAFF"] = sec_saff
+    sec["SPRC"] = sec_sprc
+    sec["SKLA"] = sec_skla
     # the continent of every creature / object spawn (the order of SPWN and GOBJ); older readers skip it
     mb = Bin()
     mb.u32(len(spawn_maps))

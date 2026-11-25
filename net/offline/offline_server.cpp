@@ -14,7 +14,8 @@
 
 #include "../game.hpp"
 #include "../movement.hpp"
-#include "../charsheet.hpp"   // WoWVita step 2: the stat fields (SF::)
+#include "../charsheet.hpp"
+#include <ctime>   // WoWVita step 2: the stat fields (SF::)
 #include "offline_bots.hpp"
 #include "offline_data.hpp"
 
@@ -486,6 +487,9 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
     p.zoneId = data_ ? data_->zoneId : 0;
     if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
     save_.rosterBook[(size_t)save_.rosterCount].clear();
+    save_.rosterSkills[(size_t)save_.rosterCount].clear();
+    save_.rosterTalentResets[(size_t)save_.rosterCount] = 0;
+    save_.rosterTalentResetDay[(size_t)save_.rosterCount] = 0;
     save_.rosterBar[(size_t)save_.rosterCount].clear();
     if (data_ && !data_->spellInfos.empty()) {   // WoWVita step 2: playercreateinfo (spells, gear, bar, start)
         startingKit(p, save_.rosterBook[(size_t)save_.rosterCount], save_.rosterBar[(size_t)save_.rosterCount]);
@@ -513,12 +517,17 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
             save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
             save_.rosterBook[(size_t)k] = save_.rosterBook[(size_t)k + 1];
+            save_.rosterSkills[(size_t)k] = save_.rosterSkills[(size_t)k + 1];
+            save_.rosterTalentResets[(size_t)k] = save_.rosterTalentResets[(size_t)k + 1];
+            save_.rosterTalentResetDay[(size_t)k] = save_.rosterTalentResetDay[(size_t)k + 1];
             save_.rosterBar[(size_t)k] = save_.rosterBar[(size_t)k + 1];
         }
         save_.roster[(size_t)(save_.rosterCount - 1)] = CharacterProfile();
         save_.rosterQuests[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterDone[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterBook[(size_t)(save_.rosterCount - 1)].clear();
+        save_.rosterSkills[(size_t)(save_.rosterCount - 1)].clear();
+        save_.rosterTalentResets[(size_t)(save_.rosterCount - 1)] = 0;
         save_.rosterBar[(size_t)(save_.rosterCount - 1)].clear();
         --save_.rosterCount;
         if (i < save_.active) --save_.active;
@@ -584,6 +593,9 @@ void OfflineSession::syncProfiles() {
         save_.rosterDone[save_.active] = world_.questsDone();
         if (world_.useSpellEngine()) {   // WoWVita step 2
             save_.rosterBook[save_.active] = world_.spellBook();
+            save_.rosterSkills[save_.active] = world_.skillsBlob();
+            save_.rosterTalentResets[save_.active] = world_.talentResets;
+            save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
             if (actionBar_.size() == 120) save_.rosterBar[save_.active] = actionBar_;
         }
     }
@@ -802,6 +814,22 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (!innkeeper) {
                 if (opt == 1 && vendorFlag && near) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendListInventory(npc); }
                 if (opt == 5 && v && near && trainerFor(*v)) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendTrainerList(npc, *v); }
+                if (opt == 6 && v && near && trainerFor(*v)) sendTalentResetMenu(npc);   // WoWVita step 3: unlearn talents
+                if (opt == 7 && v && near && trainerFor(*v)) {
+                    Writer w;
+                    send(SMSG_GOSSIP_COMPLETE, w.b);
+                    Entity* pl = world_.player();
+                    const uint32_t cost = world_.resetTalentsCost();
+                    if (!pl || !world_.talentPointsSpent()) errorLine("You have no talents to unlearn.", nowMs);
+                    else if (pl->money < cost) errorLine("You don't have enough money.", nowMs);
+                    else if (world_.resetTalents(false)) {
+                        pl->money -= cost;
+                        sendSelfFields();
+                        sendChat(0x0A, 0, "Your talents have been reset.");
+                        saveSoon_ = true;
+                    }
+                }
+                if (opt == 8) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); }
                 return;
             }
             if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -840,6 +868,20 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                     w.u32(2);
                     w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods.");
                     w.u32(5); w.u8(3); w.u8(0); w.cstr("Train me.");
+                    w.u32(0);
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                    return;
+                }
+                // a class trainer of the player's class: training, and unlearning talents (from level 10)
+                const TrainerInfo* ti = trainerFor(*v);
+                Entity* pl = world_.player();
+                if (ti && ti->type == 0 && ti->cls == world_.playerProfile().cls && pl && pl->level >= 10) {
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(2);
+                    w.u32(5); w.u8(3); w.u8(0); w.cstr("I seek training.");
+                    w.u32(6); w.u8(3); w.u8(0); w.cstr("I wish to unlearn my talents.");
                     w.u32(0);
                     send(SMSG_GOSSIP_MESSAGE, w.b);
                     return;
@@ -1800,12 +1842,19 @@ void OfflineSession::setupEngineCharacter(int active) {
     if (bar.size() != 120) bar.resize(120, 0);
     actionBar_ = bar;
     world_.setSpellBook(book);
+    world_.setSkills(save_.rosterSkills[(size_t)active]);   // WoWVita step 3 (the book adds what is missing)
+    world_.talentResets = save_.rosterTalentResets[(size_t)active];
+    world_.talentResetDay = save_.rosterTalentResetDay[(size_t)active];
+    world_.today = (uint32_t)std::max<int64_t>(0, ((int64_t)std::time(nullptr) - 1577836800) / 86400);   // days since 2020
     if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
     rootSent_ = false;
     speedSent_ = 7.0f;
     displaySent_ = 0;
     formSent_ = 0;
     powerTypeSent_ = 0xFF;
+    talentPointsSent_ = 0xFFFFFFFF;
+    skillSlotsSent_ = 0;
+    nextTalentCheck_ = 0;
 }
 
 void OfflineSession::sendSpellBook() {
@@ -1973,6 +2022,44 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         addValues(u, p->guid, f);
         sendUpdateObject(u.finish());
     }
+    // WoWVita step 3: free talent points and the skills (PLAYER_SKILL_INFO_1_1: 128 x [id | step] [value | max] [bonus])
+    {
+        const uint32_t pts = nowMs >= nextTalentCheck_ || world_.skillsDirty ? world_.talentPointsFree() : talentPointsSent_;
+        if (nowMs >= nextTalentCheck_) nextTalentCheck_ = nowMs + 500;
+        if (pts != talentPointsSent_) {
+            FieldSet f;
+            f.set(UF::PLAYER_CHARACTER_POINTS1, pts);
+            UpdateBuilder u;
+            addValues(u, p->guid, f);
+            sendUpdateObject(u.finish());
+            talentPointsSent_ = pts;
+        }
+    }
+    if (world_.skillsDirty) {
+        world_.skillsDirty = false;
+        std::vector<std::pair<uint16_t, World::SkillValue>> sk(world_.skills().begin(), world_.skills().end());
+        std::sort(sk.begin(), sk.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        const size_t slots = std::max(sk.size(), skillSlotsSent_);
+        for (size_t base = 0; base < slots; base += 40) {   // 40 slots (120 fields) per update
+            FieldSet f;
+            for (size_t i = base; i < slots && i < base + 40 && i < 128; ++i) {
+                const uint16_t fi = (uint16_t)(UF::PLAYER_SKILL_INFO_1_1 + i * 3);
+                if (i < sk.size()) {
+                    const uint16_t pure = sk[i].second.value;
+                    const uint16_t total = world_.skillValue(sk[i].first);
+                    f.set(fi, sk[i].first);
+                    f.set((uint16_t)(fi + 1), pure | (uint32_t)sk[i].second.max << 16);
+                    f.set((uint16_t)(fi + 2), (uint32_t)(uint16_t)(int16_t)(total - pure));
+                } else {
+                    f.set(fi, 0); f.set((uint16_t)(fi + 1), 0); f.set((uint16_t)(fi + 2), 0);
+                }
+            }
+            UpdateBuilder u;
+            addValues(u, p->guid, f);
+            sendUpdateObject(u.finish());
+        }
+        skillSlotsSent_ = sk.size();
+    }
     // roots / stuns hold the player in place; speed auras change the run speed
     const bool root = st.rooted || st.stunned;
     if (root != rootSent_) {
@@ -2027,6 +2114,22 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
     }
     return 0;
+}
+
+// The original asks with MSG_TALENT_WIPE_CONFIRM; this client has no box for it, so a second menu asks instead.
+void OfflineSession::sendTalentResetMenu(uint64_t npc) {
+    const uint32_t cost = world_.resetTalentsCost();
+    char line[96];
+    if (cost % 10000 == 0) snprintf(line, sizeof line, "Yes, unlearn all my talents for %u gold.", cost / 10000);
+    else snprintf(line, sizeof line, "Yes, unlearn all my talents for %u silver.", cost / 100);
+    Writer w;
+    w.u64(npc);
+    w.u32(kGreetingText);
+    w.u32(2);
+    w.u32(7); w.u8(0); w.u8(0); w.cstr(line);
+    w.u32(8); w.u8(0); w.u8(0); w.cstr("Never mind.");
+    w.u32(0);
+    send(SMSG_GOSSIP_MESSAGE, w.b);
 }
 
 void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
@@ -3127,6 +3230,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if ((e.flags == 0xFB || e.flags == 0xFC) && e.spell) {   // WoWVita step 3: a spell left the book (a talent's old rank, a reset)
+                    Writer w;
+                    w.u16((uint16_t)e.spell);
+                    send(0x203, w.b);   // SMSG_REMOVED_SPELL
+                    saveSoon_ = true;
+                    break;
+                }
                 if (e.flags == 0xFD && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
                     Writer w;
                     w.packedGuid(a->guid);
@@ -3263,6 +3373,20 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (!r.bad && v && pl && v->alive() && std::hypot(v->x - pl->x, v->y - pl->y) < 15.0f) sendTrainerList(npc, *v);
                 break;
             }
+            case 0x251: {   // CMSG_LEARN_TALENT: u32 talent, u32 rank (0-based)
+                Reader r(p.second);
+                const uint32_t tid = r.u32(), rank = r.u32();
+                if (r.bad || !world_.useSpellEngine()) break;
+                const uint8_t why = world_.learnTalent(tid, rank);
+                static const char* kWhy[] = {"", "Unknown talent.", "You have no talent points.",
+                                             "You must spend more points in this tree first.",
+                                             "You need the talent it builds on first.", "You already have that rank.",
+                                             "That is not one of your talents."};
+                if (why) errorLine(kWhy[std::min<uint8_t>(why, 6)], nowMs);
+                else saveSoon_ = true;
+                if (trace) trace("talent " + std::to_string(tid) + " rank " + std::to_string(rank) + (why ? " refused " + std::to_string(why) : " learned"));
+                break;
+            }
             case CMSG_TRAINER_BUY_SPELL: {
                 Reader r(p.second);
                 const uint64_t npc = r.u64();
@@ -3294,7 +3418,10 @@ void OfflineSession::update(uint32_t nowMs) {
                 const int why = world_.equipFromBag(index, changed);
                 if (why) {
                     errorLine(why == 2 ? "You must reach a higher level to use that item."
-                              : why == 3 ? "Inventory is full." : "You can't equip that.", nowMs);
+                              : why == 3 ? "Inventory is full."
+                              : why == 4 ? "You can never use that item."
+                              : why == 5 ? "You do not have the required proficiency for that item."
+                              : why == 6 ? "You don't have the required skill for that item." : "You can't equip that.", nowMs);
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents

@@ -68,6 +68,19 @@ Cast times, durations, ranges and radii come from the game's own Spell*.dbc: the
 creatures still use the core's simpler spells; talents, professions and pets come later.
 
 Still missing (the offline core's own limits): traps, fishing, talents, professions, pets, pathfinding, travel between the continents, instances.
+Skills and talents (WoWVita step 3, `net/offline/offline_talents.cpp`): the player's skills come from the spells it knows
+(`SKLA`: skill_line_ability) - weapons and defense from 1 up to 5 per level, rising in combat by vMaNGOS's
+UpdateCombatSkills chances; armor and class lines at 1/1, languages at 300 - and are saved per character. Swings and
+weapon strikes use vMaNGOS's attack table (RollMeleeOutcomeAgainst: miss, dodge, parry, glancing, block, crit, crushing,
+each moved by weapon skill against defense, the low-level reductions, attacks from behind). Talents come from the game's
+own talents.txt (the converter writes it): a point per level from 10, the tier (5 points a row) and prerequisite rules,
+each rank replacing the last; class trainers unlearn them (1 gold, then 5 more each time up to 50, a step less each
+month). Talents work through their spells: stat and percentage auras, spell modifiers (`SAFF`: spell_affect, else the
+spell's EffectItemType - cost, cast time, cooldown, damage, crit, crit damage, duration, range, radius ...) and procs
+(`SPRC`: spell_proc_event - flags, outcomes, chances, procs per minute, cooldowns, charges). Gear needs the class's
+proficiency (its PROFICIENCY spells), the item's class / race masks, level and skill. Tests: run_offline_spells.sh pack
+"" net/tests/data/talents_sample.txt.
+
 Both continents: the pack holds Eastern Kingdoms and Kalimdor (`--map 0,1`; the `MAPS` section gives each creature and
 object spawn its continent) and the world only brings the player's continent to life. Every race starts in its own
 zone (Northshire, Coldridge Valley, Deathknell, Shadowglen, Valley of Trials, Red Cloud Mesa). Boats, zeppelins and

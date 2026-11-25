@@ -152,6 +152,10 @@ private:
     uint32_t displaySent_ = 0;
     uint8_t formSent_ = 0, powerTypeSent_ = 0xFF;
     uint32_t moveCounter_ = 1;
+    uint32_t talentPointsSent_ = 0xFFFFFFFF;   // WoWVita step 3
+    size_t skillSlotsSent_ = 0;
+    uint32_t nextTalentCheck_ = 0;
+    void sendTalentResetMenu(uint64_t npc);
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }

@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 3;   // 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar
+constexpr uint16_t kSaveVersion = 4;   // 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets
 
 struct OfflineSaveData {
     uint32_t version = kSaveVersion;
@@ -42,6 +42,10 @@ struct OfflineSaveData {
     // version 3: each character's spell book (whole spells) and action bar (120 buttons: action | type << 24)
     std::array<std::vector<uint32_t>, 4> rosterBook{};
     std::array<std::vector<uint32_t>, 4> rosterBar{};
+    // version 4: skills (skill, value | max << 16 pairs) and the talent respec multiplier / its day
+    std::array<std::vector<uint32_t>, 4> rosterSkills{};
+    std::array<uint8_t, 4> rosterTalentResets{};
+    std::array<uint32_t, 4> rosterTalentResetDay{};
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);

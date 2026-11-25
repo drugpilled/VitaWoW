@@ -133,7 +133,8 @@ int main(int argc, char** argv) {
         size_t wpick = (size_t)-1;
         for (size_t i = 0; i < gs.vendor.items.size(); ++i) {
             const ItemTemplate* a = data.item(gs.vendor.items[i].entry);
-            if (a && (a->inventoryType == 13 || a->inventoryType == 21 || a->inventoryType == 17) && a->requiredLevel <= 1) { wpick = i; break; }
+            if (a && (a->inventoryType == 13 || a->inventoryType == 21 || a->inventoryType == 17) && a->requiredLevel <= 1 &&
+                w.canEquip(a->entry) == 0) { wpick = i; break; }   // (WoWVita step 3: one the class may wield)
         }
         CHECK(wpick != (size_t)-1, "the vendor sells a weapon");
         if (wpick != (size_t)-1) {

@@ -38,7 +38,7 @@ void World::buildGoCells() {
     goCellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)n; ++i) {
         const GoSpawn& sp = data_->goSpawns[i];
-        if (sp.map != goCellsMap_) continue;   // WoWVita: only the player's continent
+        if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != goCellsMap_) continue;   // WoWVita: only the player's continent (0xFFFF: the pack's)
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
     }

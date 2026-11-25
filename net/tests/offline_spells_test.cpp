@@ -62,7 +62,9 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 int main(int argc, char** argv) {
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
-    if (argc > 2) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));
+    if (argc > 2 && argv[2][0]) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));
+    const char* talentsPath = argc > 3 ? argv[3] : nullptr;   // a talents.txt (the converter's) for the talent checks
+    if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
     // ================= 1. the warrior (the default Recruit)
@@ -261,6 +263,109 @@ int main(int argc, char** argv) {
         if (!h.start(data, "/tmp/w3d_offline_spells/k.w3d", err)) return 1;
         h.run(1000);
         CHECK(h.session.mapId() == 0 && findNear(h.session.world(), 2031, -8913, -136) == nullptr, "Northshire has no Kalimdor creatures");
+    }
+    // ================= 6. step 3: skills, talents, the attack table, gear rules
+    {
+        remove("/tmp/w3d_offline_spells/t.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/t.w3d", err)) return 1;
+        if (talentsPath) h.gs.talents.load(talentsPath);
+        World& w = h.session.world();
+        h.run(800);
+        Entity* p = w.player();
+        printf("  skills:");
+        for (const auto& kv : w.skills()) printf(" %u=%u/%u", kv.first, kv.second.value, kv.second.max);
+        printf("\n");
+        CHECK(w.skills().count(43) && w.skills().count(95), "the warrior has Swords and Defense skills");
+        CHECK(w.skills().count(43) && w.skills().at(43).max == 5, "level 1: max 5");
+        bool clientSwords = false;
+        for (const auto& sk : h.gs.playerSkills()) if (sk.id == 43 && sk.max == 5) clientSwords = true;
+        CHECK(clientSwords, "the client's skill page has Swords");
+        // weapon skill rises with fighting
+        p->level = 10; w.refreshSkills(); w.recalcStats(*p);
+        const uint16_t sw0 = w.skills().at(43).value;
+        for (int round = 0; round < 3; ++round) {
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            if (!mob) break;
+            goTo(h, mob, 1.5f);
+            h.gs.setTarget(mob->guid, h.now);
+            h.gs.startAttack(h.now);
+            p->hp = (int32_t)p->maxHp;
+            h.run(15000);
+        }
+        CHECK(w.skills().at(43).value > sw0, "Swords rose with fighting (%u -> %u / %u)", sw0, w.skills().at(43).value, w.skills().at(43).max);
+        // proficiency: a warrior cannot wear... a mage's wand
+        uint32_t wand = 0;
+        for (const ItemTemplate& it : data.items) if (it.cls == 2 && it.subclass == 19 && it.requiredLevel <= 10) { wand = it.entry; break; }
+        if (wand) {
+            CHECK(w.canEquip(wand) == 3, "a warrior has no wand proficiency (item %u)", wand);
+        }
+        if (talentsPath) {
+            p->level = 23; w.refreshSkills(); w.recalcStats(*p);
+            h.run(1200);
+            CHECK(w.talentPointsFree() == 14, "level 23: 14 talent points (%u)", w.talentPointsFree());
+            CHECK(h.gs.talentPoints() == 14, "the client shows 14 points (%u)", h.gs.talentPoints());
+            const SpellInfo* hs = data.spellInfo(78);
+            const float cost0 = w.applySpellModForTest(*p, *hs, 14, 150.0f);
+            for (int r = 0; r < 3; ++r) { h.gs.learnTalent(124, h.now); h.run(300); }
+            CHECK(w.knowsWholeSpell(12664) && !w.knowsWholeSpell(12282), "Improved Heroic Strike 3/3 (the ranks replace each other)");
+            const float cost1 = w.applySpellModForTest(*p, *hs, 14, 150.0f);
+            CHECK(cost1 == cost0 - 30.0f, "Heroic Strike costs 3 rage less (%.0f -> %.0f tenths)", cost0, cost1);
+            h.gs.learnTalent(121, h.now); h.run(300);
+            CHECK(!w.knowsWholeSpell(12834), "Deep Wounds (row 3) refused with 3 points in Arms");
+            w.learnSpell(3127, true);   // Parry (a warrior trains it at 6)
+            h.run(200);
+            const float parry0 = w.spellState(*p).parry;
+            for (int r = 0; r < 5; ++r) { h.gs.learnTalent(130, h.now); h.run(300); }
+            CHECK(w.spellState(*p).parry >= parry0 + 4.99f, "Deflection 5/5: parry +5%% (%.2f -> %.2f)", parry0, w.spellState(*p).parry);
+            for (int r = 0; r < 2; ++r) { h.gs.learnTalent(641, h.now); h.run(300); }
+            for (int r = 0; r < 3; ++r) { h.gs.learnTalent(121, h.now); h.run(300); }
+            printf("  points after Arms: free %u spent %u, direct DW: %u, book has 12834 %d 12295 %d 12676 %d\n", w.talentPointsFree(), w.talentPointsSpent(),
+                   w.learnTalent(121, 0), (int)w.knowsWholeSpell(12834), (int)w.knowsWholeSpell(12295), (int)w.knowsWholeSpell(12676));
+            CHECK(w.knowsWholeSpell(12867), "Deep Wounds 3/3 after 10 points in Arms");
+            const float crit0 = w.spellState(*p).crit;
+            h.gs.learnTalent(157, h.now); h.run(800);
+            CHECK(w.spellState(*p).crit >= crit0 + 0.99f, "Cruelty 1/5: crit +1%% (%.2f -> %.2f)", crit0, w.spellState(*p).crit);
+            CHECK(w.talentPointsFree() == 0 && h.gs.talentPoints() == 0, "all 14 points spent");
+            // Deep Wounds bleeds on crits
+            bool bled = false;
+            for (int round = 0; round < 4 && !bled; ++round) {
+                Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103, 113, 474});
+                if (!mob) break;
+                goTo(h, mob, 1.5f);
+                h.gs.setTarget(mob->guid, h.now);
+                h.gs.startAttack(h.now);
+                for (int t = 0; t < 120 && mob->alive() && !bled; ++t) {
+                    p->hp = (int32_t)p->maxHp;
+                    h.run(250);
+                    if (const UnitSpellState* ms = w.spellStateIf(*mob))
+                        for (int i = 0; i < ms->auraCount; ++i) if (ms->auras[i].spell == 12721) bled = true;
+                }
+                h.run(5000);
+            }
+            CHECK(bled, "Deep Wounds procs a bleed on a crit");
+            // unlearning at the trainer
+            p->x = -8913; p->y = -136; h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now); h.run(2000);
+            Entity* llane = findNear(w, 911, p->x, p->y);
+            if (llane) {
+                goTo(h, llane);
+                p->money = 20000;
+                w.recalcStats(*p);
+                h.run(300);
+                h.gs.talkTo(llane->guid, h.now); h.run(400);
+                bool offered = false;
+                for (size_t i = 0; i < h.gs.gossip.options.size(); ++i)
+                    if (h.gs.gossip.options[i].text.find("unlearn") != std::string::npos) { offered = true; h.gs.selectGossip(i, h.now); }
+                h.run(400);
+                CHECK(offered, "the class trainer offers to unlearn talents");
+                for (size_t i = 0; i < h.gs.gossip.options.size(); ++i)
+                    if (h.gs.gossip.options[i].text.find("Yes") != std::string::npos) h.gs.selectGossip(i, h.now);
+                h.run(500);
+                CHECK(w.talentPointsFree() == 14 && !w.knowsWholeSpell(12664) && p->money == 10000, "talents reset for 1 gold (points %u, money %u)", w.talentPointsFree(), p->money);
+                CHECK(h.gs.talentPoints() == 14 && !h.gs.knowsSpell(12664), "the client sees the reset");
+                CHECK(w.resetTalentsCost() == 50000, "the next reset costs 5 gold");
+            }
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

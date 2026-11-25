@@ -1,0 +1,592 @@
+// offline_talents.cpp — WoWVita step 3: the player's skills (weapon, defense, armor, languages, class lines), talents
+// (Talent.dbc / TalentTab.dbc from the client's talents.txt), the 1.12 attack table with weapon and defense skill,
+// spell modifiers (the talents' "+x% damage of Fireball", "-1 rage Heroic Strike" ...), procs (Deep Wounds, Flurry,
+// Clearcasting ...) and the rules of what a character may wear and wield.
+// Formulas and rules: vMaNGOS (Player::LearnTalent / ResetTalents / GetResetTalentsCost / UpdateCombatSkills /
+// UpdateSkillsForLevel / ApplySpellMod / CanUseItem, SpellCaster::RollMeleeOutcomeAgainst / GetMeleeMissChance,
+// Unit::GetUnitCriticalChance / GetGlancingBlowDamageMultiplier, ProcDamageAndSpellFor).
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint16_t kSkillDefense = 95, kSkillUnarmed = 162;
+constexpr uint32_t A_MOD_SKILL = 30, A_PROC_TRIGGER_SPELL = 42, A_PROC_TRIGGER_DAMAGE = 43, A_ADD_FLAT_MODIFIER = 107,
+                   A_ADD_PCT_MODIFIER = 108;
+inline float frand01(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
+
+// skill of a weapon / armor subclass (ItemPrototype::GetProficiencySkill)
+uint16_t proficiencySkill(uint32_t cls, uint32_t sub) {
+    if (cls == 2) {
+        static const uint16_t kWeapon[21] = {44, 172, 45, 46, 54, 160, 229, 43, 55, 0, 136, 0, 0, 473, 0, 173, 176, 0, 226, 228, 356};
+        return sub < 21 ? kWeapon[sub] : 0;
+    }
+    if (cls == 4) {
+        switch (sub) { case 1: return 415; case 2: return 414; case 3: return 413; case 4: return 293; case 6: return 433; default: return 0; }
+    }
+    return 0;
+}
+
+// the skill line categories of 1.12 for when the client's skills.txt is missing
+uint8_t fallbackCategory(uint16_t skill) {
+    switch (skill) {
+        case 43: case 44: case 45: case 46: case 54: case 55: case 95: case 118: case 136: case 160: case 162: case 172:
+        case 173: case 176: case 226: case 228: case 229: case 473:
+            return 6;
+        case 293: case 413: case 414: case 415: case 433:
+            return 8;
+        case 98: case 109: case 111: case 113: case 115: case 137: case 138: case 139: case 140: case 141: case 313:
+        case 315: case 673:
+            return 10;
+        default:
+            return 0;
+    }
+}
+
+bool wandUser(uint8_t cls) { return cls == 5 || cls == 8 || cls == 9; }
+}  // namespace
+
+// ---------------------------------------------------------------- skills
+uint8_t World::skillCategory(uint16_t skill) const {
+    if (data_ && data_->skillLines.loaded())
+        if (const SkillLine* l = data_->skillLines.find(skill)) return (uint8_t)std::max<int32_t>(0, l->category);
+    return fallbackCategory(skill);
+}
+
+void World::setSkills(const std::vector<uint32_t>& blob) {
+    skills_.clear();
+    for (size_t i = 0; i + 1 < blob.size(); i += 2) {
+        SkillValue v;
+        v.value = (uint16_t)(blob[i + 1] & 0xFFFF);
+        v.max = (uint16_t)(blob[i + 1] >> 16);
+        if (v.value) skills_[(uint16_t)blob[i]] = v;
+    }
+    skillsDirty = true;
+}
+
+std::vector<uint32_t> World::skillsBlob() const {
+    std::vector<uint32_t> out;
+    for (const auto& kv : skills_) { out.push_back(kv.first); out.push_back(kv.second.value | (uint32_t)kv.second.max << 16); }
+    return out;
+}
+
+uint16_t World::skillValue(uint16_t skill) const {
+    auto it = skills_.find(skill);
+    if (it == skills_.end()) return 0;
+    int32_t v = it->second.value;
+    if (player_)
+        if (const UnitSpellState* st = spellStateIf(*player_))
+            for (int i = 0; i < st->auraCount; ++i)
+                for (int k = 0; k < 3; ++k)
+                    if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == A_MOD_SKILL && st->auras[i].misc[k] == skill)
+                        v += st->auras[i].amount[k];
+    return (uint16_t)std::max(0, v);
+}
+
+// a spell entering the book brings its skill (vMaNGOS Player::LearnSpell: the skill_line_ability rows of the spell)
+void World::grantSkillsOf(uint32_t spell) {
+    if (!data_) return;
+    const CharacterProfile& pr = profiles_[0];
+    const uint32_t raceMask = pr.race ? 1u << (pr.race - 1) : 0, classMask = pr.cls ? 1u << (pr.cls - 1) : 0;
+    const uint16_t lvlMax = (uint16_t)(std::max<uint32_t>(1, player_ ? player_->level : pr.level) * 5);
+    auto range = data_->skillBySpell.equal_range(spell);
+    for (auto it = range.first; it != range.second; ++it) {
+        const SkillAbility& a = it->second;
+        if ((a.raceMask && !(a.raceMask & raceMask)) || (a.classMask && !(a.classMask & classMask))) continue;
+        if (!a.skill || skills_.count(a.skill)) continue;
+        const uint8_t cat = skillCategory(a.skill);
+        SkillValue v;
+        if (cat == 10) { v.value = v.max = 300; }                                   // languages
+        else if (cat == 6) { v.value = 1; v.max = lvlMax; }                         // weapons, defense
+        else if (cat == 8 || cat == 7) { v.value = v.max = 1; }                     // armor, class lines
+        else continue;                                                              // professions: step 4
+        if (a.skill == 118) v.value = v.max = 1;                                    // Dual Wield
+        skills_[a.skill] = v;
+        skillsDirty = true;
+    }
+}
+
+void World::refreshSkills() {
+    for (uint32_t s : spellBook_) grantSkillsOf(s);
+    // weapon and defense maxima follow the level (UpdateSkillsForLevel)
+    const uint16_t lvlMax = (uint16_t)(std::max<uint32_t>(1, player_ ? player_->level : 1) * 5);
+    for (auto& kv : skills_)
+        if (skillCategory(kv.first) == 6 && kv.second.max > 1 && kv.second.max != lvlMax) {
+            kv.second.max = lvlMax;
+            kv.second.value = std::min(kv.second.value, lvlMax);
+            skillsDirty = true;
+        }
+}
+
+uint16_t World::weaponSkillOf(const Entity& e, bool ranged) const {
+    if (!e.self) return (uint16_t)(e.level * 5);
+    if (const UnitSpellState* st = spellStateIf(e))   // cat / bear / moonkin forms: always the level's maximum
+        if (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31) return (uint16_t)(e.level * 5);
+    const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[ranged ? 17 : 15]) : nullptr;
+    const uint16_t skill = w ? proficiencySkill(w->cls, w->subclass) : kSkillUnarmed;
+    if (!skill) return (uint16_t)(e.level * 5);
+    return skillValue(skill);
+}
+
+uint16_t World::defenseSkillOf(const Entity& e) const {
+    if (!e.self) return (uint16_t)(e.level * 5);
+    return skillValue(kSkillDefense);
+}
+
+// vMaNGOS Player::UpdateCombatSkills
+void World::combatSkillGain(Entity& p, const Entity& foe, bool defence) {
+    if (!p.self || foe.self || foe.bot) return;
+    const UnitSpellState* st = spellStateIf(p);
+    if (!defence && st && (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31)) return;
+    uint16_t skill = kSkillDefense;
+    if (!defence) {
+        const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[15]) : nullptr;
+        skill = w ? proficiencySkill(w->cls, w->subclass) : kSkillUnarmed;
+        if (!skill || skill == 356) return;   // (fishing poles)
+    }
+    auto it = skills_.find(skill);
+    if (it == skills_.end()) return;
+    const uint32_t level = p.level, value = it->second.value, maxForLevel = 5 * level;
+    if (maxForLevel <= value || it->second.max <= value) return;
+    const uint32_t diff = maxForLevel - value;
+    float chance;
+    if (defence) {
+        const uint32_t grey = level <= 5 ? 0 : level <= 39 ? level - 5 - level / 10 : level - 1 - level / 5;
+        uint32_t mob = std::min<uint32_t>(foe.level, level + 5);
+        int32_t lvldif = (int32_t)mob - (int32_t)grey;
+        if (lvldif < 3) lvldif = 3;
+        chance = float(3 * lvldif * diff) / (float)level;
+    } else {
+        if (maxForLevel * 0.9f > value) chance = std::min(100.0f, float(maxForLevel * 0.9f * 50) / (float)value);
+        else {
+            chance = (0.5f - 0.0168966f * value * (300.0f / maxForLevel) + 0.0152069f * maxForLevel * (300.0f / maxForLevel)) * 100.0f;
+            if (diff <= 3) chance *= 0.5f / (4 - diff);
+        }
+        if (st) chance += std::min(10.0f, 0.02f * st->stat[3]);
+    }
+    chance = std::min(100.0f, chance);
+    if (frand01(rng_) * 100.0f < chance) {
+        ++it->second.value;
+        skillsDirty = true;
+        recalcStats(p);   // (crit / dodge / parry follow the skill)
+    }
+}
+
+// ---------------------------------------------------------------- talents
+uint32_t World::talentPointsSpent() const {
+    if (!data_ || !data_->talents.loaded()) return 0;
+    uint32_t n = 0;
+    for (const TalentTree* tree : data_->talents.treesFor(profiles_[0].cls))
+        for (const Talent* t : data_->talents.talentsOf(tree->id))
+            n += (uint32_t)data_->talents.rankOf(*t, [&](uint32_t s) { return knowsWholeSpell(s); });
+    return n;
+}
+
+uint32_t World::talentPointsFree() const {
+    const uint32_t lvl = player_ ? player_->level : profiles_[0].level;
+    const uint32_t total = lvl >= 10 ? lvl - 9 : 0;
+    const uint32_t spent = talentPointsSpent();
+    return total > spent ? total - spent : 0;
+}
+
+uint8_t World::learnTalent(uint32_t talentId, uint32_t rank) {
+    if (!data_ || !player_) return 1;
+    const Talent* t = data_->talents.find(talentId);
+    if (!t) return 1;
+    bool mine = false;
+    for (const TalentTree* tree : data_->talents.treesFor(profiles_[0].cls)) if (tree->id == t->tree) mine = true;
+    if (!mine) return 6;
+    auto known = [&](uint32_t s) { return knowsWholeSpell(s); };
+    const int cur = data_->talents.rankOf(*t, known);
+    if ((int)rank != cur) return 5;   // one rank at a time (the client asks for the next one)
+    if (rank >= 5 || (int)rank >= t->maxRank() || !t->rankSpell[rank]) return 5;
+    if (!talentPointsFree()) return 2;
+    if (t->reqTalent) {
+        const Talent* req = data_->talents.find(t->reqTalent);
+        if (!req || data_->talents.rankOf(*req, known) < (int)t->reqRank + 1) return 4;
+    }
+    uint32_t inTree = 0;
+    for (const Talent* o : data_->talents.talentsOf(t->tree)) inTree += (uint32_t)data_->talents.rankOf(*o, known);
+    if (inTree < t->row * 5) return 3;
+    // the new rank replaces the old one in the book
+    if (rank > 0) {
+        const uint32_t old = t->rankSpell[rank - 1];
+        spellBook_.erase(std::remove(spellBook_.begin(), spellBook_.end(), old), spellBook_.end());
+        if (player_) removeSpellAura(*player_, old, 0);
+        emit(SimEvent::Message, player_->guid, 0, old, (int32_t)t->rankSpell[rank], 0, 0xFC);   // 0xFC: superseded
+    }
+    learnSpell(t->rankSpell[rank], true);
+    // a talent that teaches a spell (Mortal Strike, Pyroblast ...): its learn effect
+    if (const SpellInfo* s = data_->spellInfo(t->rankSpell[rank]))
+        for (int k = 0; k < 3; ++k)
+            if (s->effect[k] == 36 && s->triggerSpell[k]) learnSpell(s->triggerSpell[k], true);
+    applyPassives(*player_);
+    return 0;
+}
+
+uint32_t World::resetTalentsCost() const {
+    // vMaNGOS defaults: 1 gold the first time, then 5 gold per reset up to 50; the multiplier drops by one a month
+    uint32_t mult = talentResets;
+    if (today > talentResetDay) mult = (uint32_t)std::max<int64_t>(0, (int64_t)mult - (int64_t)((today - talentResetDay) / 30));
+    if (!mult) return 10000;
+    return std::min<uint32_t>(mult, 10) * 50000;
+}
+
+bool World::resetTalents(bool free) {
+    if (!data_ || !player_ || !talentPointsSpent()) return false;
+    for (const TalentTree* tree : data_->talents.treesFor(profiles_[0].cls))
+        for (const Talent* t : data_->talents.talentsOf(tree->id))
+            for (uint32_t sp : t->rankSpell) {
+                if (!sp) continue;
+                if (const SpellInfo* s = data_->spellInfo(sp))
+                    for (int k = 0; k < 3; ++k)
+                        if (s->effect[k] == 36 && s->triggerSpell[k]) {
+                            spellBook_.erase(std::remove(spellBook_.begin(), spellBook_.end(), s->triggerSpell[k]), spellBook_.end());
+                            emit(SimEvent::Message, player_->guid, 0, s->triggerSpell[k], 0, 0, 0xFB);   // 0xFB: removed
+                        }
+                if (knowsWholeSpell(sp)) {
+                    spellBook_.erase(std::remove(spellBook_.begin(), spellBook_.end(), sp), spellBook_.end());
+                    removeSpellAura(*player_, sp, 0);
+                    emit(SimEvent::Message, player_->guid, 0, sp, 0, 0, 0xFB);
+                }
+            }
+    if (!free) {
+        uint32_t mult = talentResets;
+        if (today > talentResetDay) mult = (uint32_t)std::max<int64_t>(0, (int64_t)mult - (int64_t)((today - talentResetDay) / 30));
+        talentResets = (uint8_t)std::min<uint32_t>(mult + 1, 50);
+        talentResetDay = today;
+    }
+    applyPassives(*player_);
+    return true;
+}
+
+// ---------------------------------------------------------------- gear rules (Player::CanUseItem / CanEquipItem)
+uint8_t World::canEquip(uint32_t itemEntry) const {
+    if (!data_ || !player_) return 0;
+    const ItemTemplate* it = data_->item(itemEntry);
+    if (!it) return 0;
+    if (it->requiredLevel > player_->level) return 1;
+    if (!useSpellEngine()) return 0;
+    const CharacterProfile& pr = profiles_[0];
+    if (const ItemStats* is = data_->itemStat(itemEntry)) {
+        const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
+        if (cm && cm != 0x7FF && pr.cls && !(cm & (1u << (pr.cls - 1)))) return 2;
+        if (rm && rm != 0xFF && pr.race && !(rm & (1u << (pr.race - 1)))) return 2;
+        if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) return 4;
+    }
+    // proficiency: the PROFICIENCY (60) spells of the book name the item classes / subclasses the character may use
+    if ((it->cls == 2 || (it->cls == 4 && it->subclass > 0 && it->subclass != 5 && it->subclass < 11))) {
+        bool ok = false;
+        for (uint32_t sp : spellBook_) {
+            const SpellInfo* s = data_->spellInfo(sp);
+            if (!s) continue;
+            for (int k = 0; k < 3 && !ok; ++k)
+                if (s->effect[k] == 60 && s->equippedItemClass == (int32_t)it->cls && (s->equippedItemSubClassMask & (1u << it->subclass)))
+                    ok = true;
+            if (ok) break;
+        }
+        if (!ok) return 3;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------- the attack table (SpellCaster::RollMeleeOutcomeAgainst)
+uint32_t World::blockValueOf(const Entity& e) const {
+    if (!e.self) return e.level / 2;
+    const ItemStats* is = data_ ? data_->itemStat(profiles_[0].equipment[16]) : nullptr;
+    const UnitSpellState* st = spellStateIf(e);
+    const float v = (float)(is ? is->block : 0) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
+    return (uint32_t)std::max(0.0f, v);
+}
+
+World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult) {
+    if (glanceMult) *glanceMult = 1.0f;
+    const bool aPlayer = a.self, bPlayer = b.self;
+    const UnitSpellState* as = spellStateIf(a);
+    const UnitSpellState* bs = spellStateIf(b);
+    const int32_t attackerMax = (int32_t)a.level * 5, victimMax = (int32_t)b.level * 5;
+    const int32_t W = (int32_t)weaponSkillOf(a), D = (int32_t)defenseSkillOf(b);
+    const int32_t skillDiff = W - victimMax, fullSkillDiff = W - D;
+    const int32_t cappedSkillDiff = std::min(attackerMax, W) - victimMax;
+    const int32_t blockSkillBonus = bPlayer ? 4 * skillDiff : 10 * skillDiff;
+    const int32_t dodgeSkillBonus = blockSkillBonus;
+    const int32_t parrySkillBonus = bPlayer ? 4 * skillDiff : cappedSkillDiff < -10 ? 60 * cappedSkillDiff : 20 * cappedSkillDiff;
+    const int32_t roll = (int32_t)rng_.below(10000);
+    int32_t sum = 0;
+    // miss (GetMeleeMissChance)
+    {
+        float miss = 5.0f;
+        if (!s && aPlayer && profiles_[0].equipment[16])   // dual wield: white swings miss 19% more
+            if (const ItemTemplate* oh = data_->item(profiles_[0].equipment[16]))
+                if (oh->cls == 2) miss += 19.0f;
+        const float bonus = bPlayer ? fullSkillDiff * 0.04f : fullSkillDiff < -10 ? fullSkillDiff * 0.2f : fullSkillDiff * 0.1f;
+        miss -= bonus;
+        if (!bPlayer && b.level < 10) miss *= b.level / 10.0f;
+        float hit = as ? as->hit : 0.0f;
+        if (s && aPlayer) hit = applySpellMod(a, *s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
+        if (fullSkillDiff < -10 && hit > 0) hit -= 1.0f;
+        miss -= hit;
+        miss = std::min(60.0f, std::max(0.0f, miss));
+        const int32_t m = (int32_t)(miss * 100);
+        if (m > 0 && roll < (sum += m)) return MeleeMiss;
+    }
+    const bool behind = [&] {
+        float d = std::atan2(a.y - b.y, a.x - b.x) - b.o;
+        while (d > 3.14159f) d -= 6.28318f;
+        while (d < -3.14159f) d += 6.28318f;
+        return std::fabs(d) > 1.5708f;
+    }();
+    const bool busy = (bs && (bs->castSpell || bs->channelSpell || bs->stunned)) || b.castSpell || b.stunnedUntilMs > now_;
+    bool canDodge = !(bPlayer && behind), canParry = !behind, canBlock = !behind;
+    const bool canGlance = aPlayer && !bPlayer && (!s || (s->attributes & 0x404));
+    const bool canCrush = !aPlayer && !a.bot && (!s || (s->attributes & 0x404));
+    if (s && (s->attributes & 0x20000000)) {}   // (CANT_CRIT is handled with the crit)
+    if (s) canBlock = canBlock && (s->attributes & 0x404);   // only next-swing spells can be blocked
+    // dodge
+    if (canDodge && !busy) {
+        int32_t dodge = (int32_t)((bPlayer ? (bs ? bs->dodge : 0.0f) : 5.0f + (bs ? bs->dodge : 0.0f)) * 100) - dodgeSkillBonus;
+        if (!bPlayer && b.level < 10) dodge = (int32_t)(dodge * (b.level / 10.0f));
+        if (dodge > 0 && roll < (sum += dodge)) return MeleeDodge;
+    }
+    // parry
+    if (canParry && !busy) {
+        float base;
+        if (bPlayer) base = bs && profiles_[0].equipment[15] ? bs->parry : 0.0f;
+        else base = 5.0f + (bs ? bs->parry : 0.0f);
+        if (base > 0) {
+            int32_t parry = (int32_t)(base * 100) - parrySkillBonus;
+            if (!bPlayer && b.level < 10) parry = (int32_t)(parry * (b.level / 10.0f));
+            if (parry > 0 && roll < (sum += parry)) return MeleeParry;
+        }
+    }
+    // glancing (the player's swings at higher creatures)
+    if (canGlance) {
+        const int32_t w = std::min(W, attackerMax);
+        int32_t g = (10 + (D - w) * 2) * 100;
+        g = std::max(0, std::min(4000, g));
+        if (roll < (sum += g)) {
+            if (glanceMult) {
+                const int32_t sd = D - W;
+                float low = 1.3f - 0.05f * sd, high = 1.2f - 0.03f * sd, lowCap = 0.91f, highCap = 0.99f;
+                if (wandUser(profiles_[0].cls)) { low -= 0.7f; high -= 0.3f; lowCap = 0.6f; }
+                low = std::min(lowCap, std::max(0.01f, low));
+                high = std::min(highCap, std::max(0.2f, high));
+                if (high < low) std::swap(high, low);
+                *glanceMult = low + (high - low) * frand01(rng_);
+            }
+            return MeleeGlancing;
+        }
+    }
+    // block
+    if (canBlock && !busy) {
+        float base;
+        if (bPlayer) {
+            const ItemStats* sh = data_ ? data_->itemStat(profiles_[0].equipment[16]) : nullptr;
+            base = bs && sh && sh->block ? bs->block : 0.0f;
+        } else {
+            base = 5.0f + (bs ? bs->block : 0.0f);
+        }
+        if (base > 0) {
+            int32_t block = (int32_t)(base * 100) - blockSkillBonus;
+            if (!bPlayer && block > 500) block = 500;
+            if (!bPlayer && b.level < 10) block = (int32_t)(block * (b.level / 10.0f));
+            if (block > 0 && roll < (sum += block)) return MeleeBlock;
+        }
+    }
+    // crit (GetUnitCriticalChance)
+    if (!s || !(s->attributes & 0x20000000)) {
+        float crit = aPlayer ? (as ? as->crit : 0.0f) : 5.0f + (as ? as->crit : 0.0f);
+        if (s && aPlayer) crit = applySpellMod(a, *s, 7, crit);   // SPELLMOD_CRITICAL_CHANCE
+        const int32_t sd = W - D, capped = std::min(attackerMax, W) - D;
+        crit += (bPlayer || sd > 0) ? sd * 0.04f : capped * 0.2f;
+        const int32_t c = (int32_t)(std::max(0.0f, crit) * 100);
+        if (c > 0 && roll < (sum += c)) return MeleeCrit;
+    }
+    // crushing blows (creatures 3+ levels above the player)
+    if (canCrush) {
+        int32_t t = std::min(D, victimMax);
+        t = attackerMax - t;
+        if (t >= 15) {
+            t = t * 200 - 1500;
+            if (roll < (sum += t)) return MeleeCrushing;
+        }
+    }
+    return MeleeNormal;
+}
+
+World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const SpellInfo* s, uint8_t school, uint32_t nowMs) {
+    float glance = 1.0f;
+    const MeleeOutcome o = rollMelee(a, b, s, &glance);
+    const uint32_t spell = s ? s->id : 0;
+    uint32_t procEx = 0;
+    uint8_t flags = 0;
+    int32_t d = damage;
+    switch (o) {
+        case MeleeMiss: procEx = 0x4; break;
+        case MeleeDodge: procEx = 0x10; break;
+        case MeleeParry: procEx = 0x20; break;
+        case MeleeGlancing: d = (int32_t)(d * glance); procEx = 0x1; break;
+        case MeleeBlock: {
+            procEx = 0x40;
+            const int32_t bv = (int32_t)blockValueOf(b);
+            if (bv >= d) d = 0; else d -= bv;
+            if (d > 0) procEx |= 0x1;
+            break;
+        }
+        case MeleeCrit: {
+            float bonus = (float)d;   // melee crits double
+            if (s && a.self) bonus = applySpellMod(a, *s, 15, bonus);   // SPELLMOD_CRIT_DAMAGE_BONUS
+            d += (int32_t)bonus;
+            flags |= 2;
+            procEx = 0x2;
+            break;
+        }
+        case MeleeCrushing: d += d / 2; procEx = 0x1; break;
+        default: procEx = 0x1; break;
+    }
+    // Overpower / Revenge / Riposte: a dodge, parry or block opens the attacker's or the defender's reactive ability
+    if (o == MeleeDodge) spellState(a).defenseStateUntil = nowMs + 5000;
+    if (b.self && (o == MeleeDodge || o == MeleeParry || o == MeleeBlock)) spellState(b).defenseStateUntil = nowMs + 5000;
+    if (o == MeleeParry && b.self) b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes
+    if (o == MeleeMiss || o == MeleeDodge || o == MeleeParry || d <= 0) {
+        emit(SimEvent::Damage, a.guid, b.guid, spell, 0, school, (uint8_t)(o == MeleeMiss ? (s ? 0x10 : 1) : o == MeleeBlock ? 0x20 : 0x08));
+        if (b.objType == 3) addThreat(b, a.guid, 1);
+        if (b.objType == 3 && !b.victim) { b.victim = a.guid; b.target = a.guid; b.aiState = 1; }
+    } else {
+        engineDamage(a, b, d, spell, school, nowMs, flags, false);
+    }
+    // weapon and defense skills, procs (attacker: done melee (spell) hit, victim: taken)
+    if (a.self) combatSkillGain(a, b, false);
+    if (b.self) combatSkillGain(b, a, true);
+    const uint32_t doneFlag = s ? 0x10 : 0x4, takenFlag = s ? 0x20 : 0x8;
+    procEvent(a, &b, doneFlag, procEx, s, d, nowMs);
+    if (b.alive()) procEvent(b, &a, takenFlag, procEx, s, d, nowMs);
+    return o;
+}
+
+// ---------------------------------------------------------------- spell modifiers
+float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op, float base, bool consume) {
+    if (!caster.self || !data_) return base;
+    auto it = spellState_.find(caster.guid);
+    if (it == spellState_.end()) return base;
+    UnitSpellState& st = it->second;
+    if (s.attrEx3 & 0x20000000) return base;   // SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS
+    float flat = 0, pct = 0;
+    bool instant = false;
+    for (int i = 0; i < st.auraCount; ++i) {
+        EAura& a = st.auras[i];
+        const SpellInfo* src = data_->spellInfo(a.spell);
+        if (!src || src->family != s.family) continue;
+        for (int k = 0; k < 3; ++k) {
+            if (!(a.effMask & (1 << k))) continue;
+            if (a.type[k] != A_ADD_FLAT_MODIFIER && a.type[k] != A_ADD_PCT_MODIFIER) continue;
+            if ((uint32_t)a.misc[k] != op) continue;
+            if (!(s.familyFlags & data_->affectMask(*src, k))) continue;
+            const int32_t v = a.amount[k];
+            if (a.type[k] == A_ADD_FLAT_MODIFIER) flat += (float)v;
+            else {
+                if (base == 0.0f) continue;
+                if (op == 10 && base >= 10000.0f && v <= -100) continue;
+                pct += (float)v;
+                if (op == 10 && v == -100) instant = true;
+            }
+            if (consume && a.charges > 0 && --a.charges == 0) a.endMs = now_;   // (Clearcasting, Nature's Swiftness ...)
+        }
+    }
+    if (instant) return 0.0f;
+    const float diff = (base + flat) * pct / 100.0f + flat;
+    return base + diff;
+}
+
+// ---------------------------------------------------------------- procs (Unit::ProcDamageAndSpellFor, the 1.12 flags)
+void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
+                      int32_t amount, uint32_t nowMs) {
+    if (!data_ || procDepth_ > 2) return;
+    auto it = spellState_.find(actor.guid);
+    if (it == spellState_.end()) return;
+    ++procDepth_;
+    struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; };
+    std::vector<Fire> fire;
+    UnitSpellState& st = it->second;
+    for (int i = 0; i < st.auraCount; ++i) {
+        EAura& a = st.auras[i];
+        const SpellInfo* s = data_->spellInfo(a.spell);
+        if (!s) continue;
+        auto pe = data_->procEvents.find(a.spell);
+        const ProcEvent* ev = pe != data_->procEvents.end() ? &pe->second : nullptr;
+        // (a lower rank's proc event is the chain's first rank's in vMaNGOS)
+        if (!ev) {
+            auto ch = data_->spellChain.find(a.spell);
+            if (ch != data_->spellChain.end() && ch->second.first) {
+                auto pf = data_->procEvents.find(ch->second.first);
+                if (pf != data_->procEvents.end()) ev = &pf->second;
+            }
+        }
+        const uint32_t flags = ev && ev->procFlags ? ev->procFlags : s->procFlags;
+        if (!(flags & procFlags)) continue;
+        // procEx: none = on a hit (normal or critical); else one of its outcomes
+        const uint32_t ex = ev ? ev->procEx : 0;
+        if (!(ex & 0x10000)) {   // PROC_EX_EX_TRIGGER_ALWAYS
+            if (!(ex & 0xFFFF)) { if (!(procEx & 0x3)) continue; }
+            else if (!(ex & procEx)) continue;
+        }
+        if (ev && procSpell) {
+            if (ev->schoolMask && !(ev->schoolMask & (1u << std::min<uint32_t>(procSpell->school, 6)))) continue;
+            if (ev->family && ev->family != procSpell->family) continue;
+            if ((ev->mask[0] | ev->mask[1] | ev->mask[2]) &&
+                !(procSpell->familyFlags & (ev->mask[0] | ev->mask[1] | ev->mask[2])))
+                continue;
+        } else if (ev && !procSpell && (ev->family || ev->mask[0])) {
+            continue;   // a proc tied to spells of a family: not a white swing
+        }
+        if (procSpell && procSpell->id == a.spell) continue;
+        // chance: procs per minute from the weapon's speed, a custom chance, or the spell's own
+        float chance = (float)s->procChance;
+        if (ev && ev->chance > 0) chance = ev->chance;
+        if (ev && ev->ppm > 0) chance = (float)std::max<uint32_t>(1000, actor.attackMs) * ev->ppm / 600.0f;   // GetPPMProcChance (%)
+        if (chance <= 0) chance = 100.0f;
+        if (a.procReadyMs && nowMs < a.procReadyMs) continue;
+        if (frand01(rng_) * 100.0f >= chance) continue;
+        if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;
+        bool used = false;
+        for (int k = 0; k < 3; ++k) {
+            if (!(a.effMask & (1 << k))) continue;
+            if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
+                const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
+                bool positive = true;
+                if (t)
+                    for (int j = 0; j < 3; ++j)
+                        if (t->effect[j] == 2 || t->effect[j] == 9 || ((t->effect[j] == 6) && (t->aura[j] == 3 || t->aura[j] == 33 || t->aura[j] == 12)) ||
+                            t->targetA[j] == 6 || t->targetA[j] == 25 || t->targetA[j] == 16 || t->targetA[j] == 15)
+                            positive = false;
+                fire.push_back({s->triggerSpell[k], positive || !other ? actor.guid : other->guid, 0, 0});
+                used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_DAMAGE && other) {   // Lightning Shield, Thorns-like
+                fire.push_back({a.spell, other->guid, a.amount[k], (uint8_t)std::min<uint32_t>(s->school, 6)});
+                used = true;
+            }
+        }
+        if (s->procCharges && a.charges > 0) {
+            used = true;
+            if (--a.charges == 0) a.endMs = nowMs;
+        }
+        (void)used;
+    }
+    for (const Fire& f : fire) {
+        if (!actor.alive()) break;
+        if (f.damage) {
+            if (Entity* t = entity(f.target)) engineDamage(actor, *t, f.damage, f.spell, f.school, nowMs, 0, false);
+        } else {
+            castSpell(actor, f.spell, f.target, nullptr, nowMs, true, 0);
+        }
+    }
+    (void)amount;
+    --procDepth_;
+}
+
+}  // namespace offline
+}  // namespace w3n

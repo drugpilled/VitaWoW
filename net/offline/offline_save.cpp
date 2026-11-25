@@ -127,6 +127,14 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u8((uint8_t)std::min<size_t>(bar.size(), 120));
         for (size_t i = 0; i < bar.size() && i < 120; ++i) payload.u32(bar[i]);
     }
+    // version 4: skills, talent resets
+    for (int c = 0; c < 4; ++c) {
+        const std::vector<uint32_t>& sk = d.rosterSkills[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(sk.size(), 1000));
+        for (size_t i = 0; i < sk.size() && i < 1000; ++i) payload.u32(sk[i]);
+        payload.u8(d.rosterTalentResets[(size_t)c]);
+        payload.u32(d.rosterTalentResetDay[(size_t)c]);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -243,6 +251,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             const uint8_t na = p.u8();
             if (na > 120) { err = "malformed action bar"; return false; }
             for (uint8_t i = 0; i < na && !p.bad; ++i) d.rosterBar[(size_t)c].push_back(p.u32());
+        }
+    }
+    if (ver >= 4) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint16_t ns = p.u16();
+            if (ns > 1000) { err = "malformed skills"; return false; }
+            for (uint16_t i = 0; i < ns && !p.bad; ++i) d.rosterSkills[(size_t)c].push_back(p.u32());
+            d.rosterTalentResets[(size_t)c] = p.u8();
+            d.rosterTalentResetDay[(size_t)c] = p.u32();
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

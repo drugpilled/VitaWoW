@@ -24,6 +24,7 @@
 #include <unordered_set>
 
 #include "../wire.hpp"
+#include "../tables.hpp"   // WoWVita step 3: talents.txt / skills.txt (the client's own tables)
 
 namespace w3n {
 namespace offline {
@@ -225,6 +226,19 @@ struct SpellInfo {
     float dmgMultiplier[3] = {};
     std::string name, rank;
 };
+// WoWVita step 3: what makes an aura proc (vMaNGOS spell_proc_event) and which skill a spell belongs to (skill_line_ability)
+struct ProcEvent {
+    uint8_t schoolMask = 0;
+    uint16_t family = 0;
+    uint64_t mask[3] = {};
+    uint32_t procFlags = 0, procEx = 0, cooldownMs = 0;
+    float ppm = 0, chance = 0;
+};
+struct SkillAbility {
+    uint32_t spell = 0, raceMask = 0, classMask = 0, supersededBy = 0;
+    uint16_t skill = 0, reqSkillValue = 0;
+    uint8_t learnOnGet = 0;
+};
 struct SpellCastTime { int32_t base = 0, perLevel = 0, minimum = 0; };
 struct SpellDurationRow { int32_t base = 0, perLevel = 0, maximum = 0; };
 struct SpellRangeRow { float minR = 0, maxR = 0; };
@@ -331,6 +345,16 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<CreateItem>> createItems;
     std::unordered_map<uint32_t, std::vector<CreateAction>> createActions;
     std::unordered_map<uint32_t, ItemStats> itemStats;
+    // WoWVita step 3: spell modifiers' targets, procs, spell -> skill, the client's talents and skill lines
+    std::unordered_map<uint32_t, uint64_t> spellAffect;   // spell << 2 | effect -> SpellFamilyMask
+    std::unordered_map<uint32_t, ProcEvent> procEvents;
+    std::unordered_multimap<uint32_t, SkillAbility> skillBySpell;
+    w3n::TalentTable talents;
+    w3n::SkillTable skillLines;
+    uint64_t affectMask(const SpellInfo& s, int k) const {
+        auto it = spellAffect.find(s.id << 2 | (uint32_t)k);
+        return it != spellAffect.end() ? it->second : (uint64_t)s.itemType[k];
+    }
     // crit / dodge per point of agility, [class][level] (vMaNGOS player_crit_per_agility / _dodge_; gaps interpolated)
     float critPerAgility[12][61] = {}, dodgePerAgility[12][61] = {};
     const SpellInfo* spellInfo(uint32_t id) const;
@@ -482,6 +506,7 @@ struct EAura {
     int32_t amount[3] = {0, 0, 0}, misc[3] = {0, 0, 0};
     uint32_t period[3] = {0, 0, 0}, nextTick[3] = {0, 0, 0};
     uint32_t sourceItem = 0;
+    uint32_t procReadyMs = 0;   // WoWVita step 3: a proc with a cooldown (spell_proc_event) fires again from here
 };
 struct UnitSpellState {
     static constexpr int kMaxAuras = 40;
@@ -756,6 +781,29 @@ public:
     void setSpellBook(const std::vector<uint32_t>& b) { spellBook_ = b; }
     uint32_t xpToNext(uint32_t level) const;
     void initPlayerFromTables(Entity& p);         // level stats, base health / mana from the pack's tables
+    // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
+    struct SkillValue { uint16_t value = 0, max = 0; };
+    const std::unordered_map<uint16_t, SkillValue>& skills() const { return skills_; }
+    void setSkills(const std::vector<uint32_t>& blob);   // skill | value << 16, max per pair
+    std::vector<uint32_t> skillsBlob() const;
+    uint16_t skillValue(uint16_t skill) const;           // with the +skill auras
+    bool skillsDirty = true;
+    uint8_t skillCategory(uint16_t skill) const;         // SkillLine.dbc category (6 weapon, 7 class, 8 armor, 10 language ...)
+    void refreshSkills();                                // the skills of the spell book (learning, a level up)
+    uint32_t talentPointsFree() const;
+    uint32_t talentPointsSpent() const;
+    // 0 = learned, else why not: 1 unknown, 2 no points, 3 tier, 4 prerequisite, 5 max rank, 6 not this class
+    uint8_t learnTalent(uint32_t talentId, uint32_t rank);
+    uint32_t resetTalentsCost() const;
+    bool resetTalents(bool free);                        // false: no talents to reset (the cost is the caller's)
+    uint8_t talentResets = 0;                            // the respec multiplier (decays by one a month)
+    uint32_t talentResetDay = 0;                         // days since 2020 of the last reset
+    uint32_t today = 0;                                  // (set by the session: days since 2020)
+    // 0 = can wear / wield it, else 1 level, 2 class / race, 3 proficiency, 4 skill
+    uint8_t canEquip(uint32_t itemEntry) const;
+    uint16_t weaponSkillOf(const Entity& e, bool ranged = false) const;
+    uint16_t defenseSkillOf(const Entity& e) const;
+    float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
                            GoNeedsQuest, GoTooFar, GoGone };
@@ -792,6 +840,22 @@ private:
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's
     void engineTick(Entity& e, uint32_t nowMs);   // casts, channels, auras, areas, regen (offline_spells.cpp)
+    // step 3
+    std::unordered_map<uint16_t, SkillValue> skills_;
+    void grantSkillsOf(uint32_t spell);
+    void combatSkillGain(Entity& player, const Entity& foe, bool defence);
+    enum MeleeOutcome : uint8_t { MeleeMiss, MeleeDodge, MeleeParry, MeleeGlancing, MeleeBlock, MeleeCrit, MeleeCrushing,
+                                  MeleeNormal };
+    MeleeOutcome rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult);
+    // a melee hit from start to end: the roll, damage (crit / glancing / block / crushing), skill gains, procs
+    MeleeOutcome meleeHit(Entity& a, Entity& b, int32_t damage, const SpellInfo* s, uint8_t school, uint32_t nowMs);
+    uint32_t blockValueOf(const Entity& e) const;
+    // vMaNGOS Player::ApplySpellMod: base + flat, then * (1 + pct / 100); consume: drop a charge of the auras used
+    float applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op, float base, bool consume = false);
+    // vMaNGOS ProcDamageAndSpell: the auras of 'actor' that proc on this event (procFlags / procEx)
+    void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
+                   int32_t amount, uint32_t nowMs);
+    int procDepth_ = 0;
     void finishSpellCast(Entity& e, uint32_t nowMs);
     void executeSpell(Entity& caster, const SpellInfo& s, uint64_t target, const float* dest, uint32_t nowMs,
                       uint32_t castItem, bool triggered);

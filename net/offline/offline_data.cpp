@@ -509,6 +509,47 @@ bool readAgilityRates(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// WoWVita step 3: SAFF (spell, effect, mask), SPRC (proc events), SKLA (spell -> skill)
+bool readSpellAffect(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t sp = b.u32();
+        const uint8_t eff = b.u8();
+        const uint64_t lo = b.u32(), hi = b.u32();
+        if (eff < 3) w.spellAffect[sp << 2 | eff] = lo | hi << 32;
+    }
+    return !b.bad;
+}
+
+bool readProcEvents(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t sp = b.u32();
+        ProcEvent e;
+        e.schoolMask = b.u8();
+        e.family = b.u16();
+        for (uint64_t& m : e.mask) { const uint64_t lo = b.u32(), hi = b.u32(); m = lo | hi << 32; }
+        e.procFlags = b.u32(); e.procEx = b.u32();
+        e.ppm = b.f32(); e.chance = b.f32(); e.cooldownMs = b.u32();
+        if (!b.bad) w.procEvents[sp] = e;
+    }
+    return !b.bad;
+}
+
+bool readSkillAbilities(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 500000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        SkillAbility a;
+        a.spell = b.u32(); a.skill = b.u16(); a.learnOnGet = b.u8();
+        a.raceMask = b.u32(); a.classMask = b.u32(); a.reqSkillValue = b.u16(); a.supersededBy = b.u32();
+        if (!b.bad) w.skillBySpell.emplace(a.spell, a);
+    }
+    return !b.bad;
+}
+
 bool readCreateInfo(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -820,6 +861,9 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PSTA"): ok = readPlayerStats(b, out); break;
             case fourcc("PCRE"): ok = readCreateInfo(b, out); break;
             case fourcc("AGIR"): ok = readAgilityRates(b, out); break;
+            case fourcc("SAFF"): ok = readSpellAffect(b, out); break;
+            case fourcc("SPRC"): ok = readProcEvents(b, out); break;
+            case fourcc("SKLA"): ok = readSkillAbilities(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

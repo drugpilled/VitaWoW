@@ -164,6 +164,7 @@ bool World::knowsWholeSpell(uint32_t spell) const {
 bool World::learnSpell(uint32_t spell, bool announce) {
     if (!spell || knowsWholeSpell(spell)) return false;
     spellBook_.push_back(spell);
+    grantSkillsOf(spell);   // WoWVita step 3
     if (announce && player_) emit(SimEvent::Message, player_->guid, 0, spell, 0, 0, 0xFE);   // flags 0xFE: learned
     const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
     if (s && (s->attributes & ATTR_PASSIVE) && player_) applyPassives(*player_);
@@ -182,8 +183,13 @@ void World::initPlayerFromTables(Entity& p) {
     p.nextLevelXp = xpToNext(p.level);
     if (p.levelXp >= p.nextLevelXp) p.levelXp = p.nextLevelXp ? p.nextLevelXp - 1 : 0;
     const int32_t hp = p.hp, power = p.power;
-    const bool fresh = freshPlayer_ || hp <= 0;
-    freshPlayer_ = false;   // a new character: full health and mana
+    const bool fresh = freshPlayer_ || hp <= 0;   // a new character: full health and mana
+    freshPlayer_ = false;
+    const bool hadSkills = !skills_.empty();
+    refreshSkills();   // WoWVita step 3: the skills of the book (old characters get theirs here)
+    if (!hadSkills && !fresh)   // a character from before skills existed: its weapons and defense at the level's maximum
+        for (auto& kv : skills_)
+            if (skillCategory(kv.first) == 6 && kv.second.max > 1) kv.second.value = kv.second.max;
     applyPassives(p);   // (recalculates the stats)
     p.hp = fresh ? (int32_t)p.maxHp : std::min<int32_t>(hp, (int32_t)p.maxHp);
     if (p.powerType == 0) p.power = fresh ? (int32_t)p.maxPower : std::min<int32_t>(power, (int32_t)p.maxPower);
@@ -416,13 +422,16 @@ void World::recalcStats(Entity& e) {
     const uint32_t L60 = std::min<uint32_t>(lvl, 60);
     const float critRate = cls < 12 && data_->critPerAgility[cls][L60] > 0 ? data_->critPerAgility[cls][L60] : 20.0f;
     const float dodgeRate = cls < 12 && data_->dodgePerAgility[cls][L60] > 0 ? data_->dodgePerAgility[cls][L60] : 20.0f;
-    st.crit = std::max(0.0f, classBase + agi / critRate + critMod);
-    st.rangedCrit = st.crit;
-    st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod);
-    st.parry = knowsWholeSpell(3127) ? std::max(0.0f, 5.0f + parryMod) : 0.0f;   // the Parry passive (CanParry)
+    // step 3: weapon skill above / below the level's maximum moves crit, defense moves dodge / parry / block (0.04% a point)
+    const float wpnDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
+    const float defDiff = skills_.count(95) ? ((float)defenseSkillOf(e) - (float)(lvl * 5)) * 0.04f : 0.0f;
+    st.crit = std::max(0.0f, classBase + agi / critRate + critMod + wpnDiff);
+    st.rangedCrit = std::max(0.0f, classBase + agi / critRate + critMod + ((float)weaponSkillOf(e, true) - (float)(lvl * 5)) * 0.04f);
+    st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod + defDiff);
+    st.parry = knowsWholeSpell(3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)
     bool shield = false;
     if (const ItemTemplate* oh = pr ? data_->item(pr->equipment[16]) : nullptr) shield = oh->inventoryType == 14;
-    st.block = knowsWholeSpell(107) && shield ? std::max(0.0f, 5.0f + blockMod) : 0.0f;   // Block + a shield (CanBlock)
+    st.block = knowsWholeSpell(107) && shield ? std::max(0.0f, 5.0f + blockMod + defDiff) : 0.0f;   // Block + a shield (CanBlock)
     static const float kSpellCrit[12][3] = {   // base, rate0, rate1: crit = base + int / (rate0 + rate1 * level)
         {0, 0, 10}, {0, 0, 10}, {3.70f, 14.77f, 0.65f}, {0, 0, 10}, {0, 0, 10}, {2.97f, 10.03f, 0.82f}, {0, 0, 10},
         {3.54f, 11.51f, 0.80f}, {3.70f, 14.77f, 0.65f}, {3.18f, 11.30f, 0.82f}, {0, 0, 10}, {3.33f, 12.41f, 0.79f}};
@@ -520,6 +529,11 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
     if (dice > 1) v += 1 + (int32_t)const_cast<Rng&>(rng_).below((uint32_t)dice);
     else v += (int32_t)std::max<uint32_t>(s.baseDice[k], dice ? 1u : s.baseDice[k]);
     if (combo && s.pointsPerCombo[k] != 0.0f) v += (int32_t)(s.pointsPerCombo[k] * combo);
+    if (caster.self) {   // SPELLMOD_ALL_EFFECTS, SPELLMOD_EFFECT_PAST_FIRST (talents)
+        World* self = const_cast<World*>(this);
+        v = (int32_t)self->applySpellMod(caster, s, 8, (float)v);
+        if (k > 0) v = (int32_t)self->applySpellMod(caster, s, 20, (float)v);
+    }
     return v;
 }
 
@@ -657,6 +671,7 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         // power
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
+        cost = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 14, (float)cost));   // SPELLMOD_COST
         const uint32_t pt = s.powerType == 1 ? 1 : s.powerType == 3 ? 3 : s.powerType == (uint32_t)-2 ? 99 : 0;
         if (pt == 99) { if ((uint32_t)std::max(0, caster.hp) <= cost) return 77; }
         else if (cost) {
@@ -678,7 +693,7 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         if (positive && target != &caster && canAttack(caster, *target)) target = &caster;   // a heal with an enemy selected
         // target aura state: 2 health under 20% (Execute)
         if (s.targetAuraState == 2 && target->hp * 5 > (int32_t)target->maxHp) return 103;
-        const float maxR = data_->rangeMax(s) + (target != &caster ? target->boundingRadius + caster.boundingRadius : 0.0f);
+        const float maxR = applySpellMod(caster, s, 5, data_->rangeMax(s)) + (target != &caster ? target->boundingRadius + caster.boundingRadius : 0.0f);
         const float minR = data_->rangeMin(s);
         const float dist = target == &caster ? 0.0f : d3(caster, *target);
         if (!triggered && target != &caster) {
@@ -689,10 +704,10 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         target = &caster;
     }
     // the cast
-    int32_t castMs = triggered ? 0 : data_->castTimeMs(s, caster.level);
+    int32_t castMs = triggered ? 0 : (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME
     if (castMs > 0) castMs = (int32_t)(castMs / std::max(0.1f, st.castSpeedMult));
     if (isChanneled(s)) castMs = 0;
-    if (!triggered && s.startRecoveryTime) st.gcdEnd = nowMs + s.startRecoveryTime;
+    if (!triggered && s.startRecoveryTime) st.gcdEnd = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 21, (float)s.startRecoveryTime));
     if (castMs > 0 && !(s.attributes & (ATTR_ON_NEXT_SWING | ATTR_ON_NEXT_SWING_2))) {
         st.castSpell = spellId;
         st.castStartMs = nowMs;
@@ -759,6 +774,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     if (!triggered) {
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
+        cost = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 14, (float)cost, true));   // (uses up Clearcasting)
         if (s.powerType == (uint32_t)-2) {
             caster.hp = std::max<int32_t>(1, caster.hp - (int32_t)cost);
         } else if (cost && s.powerType == caster.powerType) {
@@ -771,7 +787,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
         // cooldowns
-        if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + s.recoveryTime;
+        if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
         if (s.category && s.categoryRecoveryTime) st.categoryEnd[s.category] = nowMs + s.categoryRecoveryTime;
         if (castItem && caster.self) emit(SimEvent::ItemGained, caster.guid, castItem, 0, 0, 0, 0xFF);   // (an item was used up)
     }
@@ -801,13 +817,14 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         return;
     }
     bool crit = false;
-    if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1) crit = frand(rng_) * 100.0f < spellCritChance(caster, s.school);
+    if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)
+        crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
     for (int k = 0; k < 3; ++k) {
         if (!s.effect[k]) continue;
         // the targets of this effect
         std::vector<Entity*> targets;
         const uint32_t ta = s.targetA[k], tb = s.targetB[k];
-        const float rad = data_->radius(s, k);
+        const float rad = applySpellMod(caster, s, 6, data_->radius(s, k));   // SPELLMOD_RADIUS
         auto enemiesAround = [&](float cx, float cy, float r) {
             for (Entity& o : pool_)
                 if (o.used && o.alive() && o.objType == 3 && canAttack(caster, o) && d2(cx, cy, o.x, o.y) <= r + o.boundingRadius)
@@ -849,7 +866,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                    ta == T_SINGLE_FRIEND_2 || ta == T_SINGLE_PARTY) {
             if (target) targets.push_back(target);
             // chains (Chain Lightning, Chain Heal, Multi-Shot): jumps to the nearest others within 10 yd
-            const uint32_t jumps = s.chainTarget[k];
+            const uint32_t jumps = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 17, (float)s.chainTarget[k]));   // SPELLMOD_JUMP_TARGETS
             if (target && jumps > 1) {
                 Entity* last = target;
                 for (uint32_t j = 1; j < jumps; ++j) {
@@ -920,42 +937,48 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     switch (s.effect[k]) {
         case E_SCHOOL_DAMAGE: {
             float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
-            if (crit) d *= 1.5f;
+            d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE (Improved Shadow Bolt ...)
+            if (crit) d += applySpellMod(caster, s, 15, d * 0.5f);   // the crit bonus (Ice Shards ...)
             engineDamage(caster, *t, (int32_t)d, s.id, school, nowMs, crit ? 2 : 0, false);
+            procEvent(caster, t, 0x10000, crit ? 0x2 : 0x1, &s, (int32_t)d, nowMs);   // SUCCESSFUL_NEGATIVE_SPELL_HIT
+            if (t->alive()) procEvent(*t, &caster, 0x20000, crit ? 0x2 : 0x1, &s, (int32_t)d, nowMs);
             break;
         }
         case E_WEAPON_DAMAGE: case E_WEAPON_NOSCHOOL: case E_NORMALIZED_WEAPON: case E_WEAPON_PERCENT: {
-            // a weapon strike: the attack table (miss / dodge / parry), the weapon's damage with attack power, + the value
-            float roll = frand(rng_) * 100.0f;
-            const int diff = std::max(0, (int)t->level - (int)caster.level);
-            const float miss = std::max(0.0f, 5.0f + diff * 1.0f - st.hit);
-            const float dodge = 5.0f + diff * 0.5f;
-            const float parry = t->objType == 3 ? 5.0f + diff * 0.5f : 0.0f;
-            uint8_t flags = 0;
-            if (roll < miss) { emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, 0, 0x10); break; }
-            roll -= miss;
-            if (roll < dodge) { st.defenseStateUntil = nowMs + 5000; emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, 0, 0x08); break; }
-            roll -= dodge;
-            if (roll < parry) { emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, 0, 0x08); break; }
-            float base = (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
-            if (s.effect[k] == E_NORMALIZED_WEAPON && caster.attackMs) {   // normalized: 2.4 s (1.7 daggers) of attack power
-                const float apSec = (float)std::max(0, st.attackPower + st.apMods) / 14.0f;
-                base = base - apSec * caster.attackMs / 1000.0f + apSec * 2.4f;
-            }
-            float d;
-            if (s.effect[k] == E_WEAPON_PERCENT) d = base * value / 100.0f;
-            else d = base + (float)value;
-            // the other effects of the spell that multiply weapon damage (Sinister Strike + combo points does not)
+            // a weapon strike (vMaNGOS Spell::EffectWeaponDmg): the spell's weapon effects make one strike, done by the
+            // last of them - the flat bonuses add up, the percentages multiply - then the attack table with the skills
+            int last = -1;
             for (int j = 0; j < 3; ++j)
-                if (j != k && s.effect[j] == E_WEAPON_PERCENT) d = d * effectValue(caster, s, j, 0) / 100.0f;
-            const bool c = !(s.attributes & ATTR_CANT_CRIT) && frand(rng_) * 100.0f < meleeCritChance(caster);
-            if (c) { d *= 2.0f; flags |= 2; }
-            engineDamage(caster, *t, (int32_t)d, s.id, s.effect[k] == E_WEAPON_DAMAGE ? school : 0, nowMs, flags, false);
+                if (s.effect[j] == E_WEAPON_DAMAGE || s.effect[j] == E_WEAPON_NOSCHOOL || s.effect[j] == E_NORMALIZED_WEAPON ||
+                    s.effect[j] == E_WEAPON_PERCENT)
+                    last = j;
+            if (k != last) break;
+            float bonus = 0, pct = 1.0f;
+            bool normalized = false;
+            for (int j = 0; j < 3; ++j) {
+                const int32_t v = j == k ? value : effectValue(caster, s, j, st.comboTarget == t->guid ? st.comboPoints : 0);
+                if (s.effect[j] == E_WEAPON_PERCENT) pct *= v / 100.0f;
+                else if (s.effect[j] == E_WEAPON_DAMAGE || s.effect[j] == E_WEAPON_NOSCHOOL || s.effect[j] == E_NORMALIZED_WEAPON) {
+                    bonus += (float)v;
+                    if (s.effect[j] == E_NORMALIZED_WEAPON) normalized = true;
+                }
+            }
+            float base = (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
+            if (normalized && caster.attackMs) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
+                const ItemTemplate* w = caster.self ? data_->item(profiles_[0].equipment[15]) : nullptr;
+                const float speed = w && w->subclass == 15 ? 1.7f : w && w->inventoryType == 17 ? 3.3f : 2.4f;
+                const float apSec = (float)std::max(0, st.attackPower + st.apMods) / 14.0f;
+                base = base - apSec * caster.attackMs / 1000.0f + apSec * speed;
+            }
+            float d = (base + bonus) * pct;
+            if (caster.self) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
+            meleeHit(caster, *t, std::max(1, (int32_t)d), &s, s.effect[last] == E_WEAPON_DAMAGE ? school : 0, nowMs);
             break;
         }
         case E_HEAL: {
             float h = (float)value + st.healDone * (coef > 0 ? coef : 0.0f);
-            if (crit) h *= 1.5f;
+            h = applySpellMod(caster, s, 0, h);
+            if (crit) h += applySpellMod(caster, s, 15, h * 0.5f);
             engineHeal(caster, *t, (int32_t)h, s.id, nowMs, crit, false);
             break;
         }
@@ -1044,6 +1067,25 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case E_INSTAKILL:
             if (t->alive()) engineDamage(caster, *t, t->hp + 1000000, s.id, school, nowMs, 0, false);
             break;
+        case E_DUMMY: {   // the core's scripts of the dummy effects that matter for the player (vMaNGOS SpellEffects)
+            uint32_t pct = 0;
+            if (s.id == 12162) pct = 20;        // Deep Wounds: 20 / 40 / 60% of the weapon's average damage over 12 s
+            else if (s.id == 12850) pct = 40;
+            else if (s.id == 12868) pct = 60;
+            if (pct && t != &caster) {
+                const SpellInfo* bleed = data_->spellInfo(12721);
+                if (bleed) {
+                    const int32_t avg = (int32_t)((caster.dmgMin + caster.dmgMax) / 2);
+                    const int32_t total = avg * (int32_t)pct / 100;
+                    for (int j = 0; j < 3; ++j)
+                        if (bleed->effect[j] == E_APPLY_AURA && bleed->aura[j] == A_PERIODIC_DAMAGE) {
+                            const int32_t ticks = std::max<int32_t>(1, (int32_t)(data_->durationMs(*bleed, caster.level) / std::max<uint32_t>(1, bleed->amplitude[j])));
+                            addEngineAura(caster, *t, *bleed, j, std::max(1, total / ticks), nowMs);
+                        }
+                }
+            }
+            break;
+        }
         case E_EXTRA_ATTACKS:
             caster.nextSwingMs = nowMs;
             break;
@@ -1119,10 +1161,15 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH) v += (int32_t)(cs->dmgDone[sch] * std::max(0.0f, s.bonusCoef[k]));
         if (s.aura[k] == A_PERIODIC_HEAL || s.aura[k] == A_SCHOOL_ABSORB) v += (int32_t)(cs->healDone * std::max(0.0f, s.bonusCoef[k]));
     }
+    if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH || s.aura[k] == A_PERIODIC_HEAL) {
+        v = (int32_t)applySpellMod(caster, s, 0, (float)v);    // SPELLMOD_DAMAGE
+        v = (int32_t)applySpellMod(caster, s, 22, (float)v);   // SPELLMOD_DOT
+    }
     a.amount[k] = v;
     a.period[k] = s.amplitude[k];
     a.nextTick[k] = s.amplitude[k] ? nowMs + s.amplitude[k] : 0;
-    const int32_t dur = data_->durationMs(s, caster.level);
+    int32_t dur = data_->durationMs(s, caster.level);
+    if (dur > 0) dur = (int32_t)applySpellMod(caster, s, 1, (float)dur);   // SPELLMOD_DURATION
     a.durationMs = dur > 0 ? (uint32_t)dur : 0;
     a.endMs = dur > 0 ? nowMs + (uint32_t)dur : 0;
     if (s.procCharges) a.charges = (int16_t)s.procCharges;
@@ -1189,6 +1236,10 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
             switch (a.type[k]) {
                 case A_PERIODIC_DAMAGE:
                     engineDamage(src, e, v, a.spell, school, nowMs, 0, true);
+                    if (s) {   // ON_DO_PERIODIC / ON_TAKE_PERIODIC procs
+                        procEvent(src, &e, 0x40000, 0x1, s, v, nowMs);
+                        if (e.alive() && &src != &e) procEvent(e, &src, 0x80000, 0x1, s, v, nowMs);
+                    }
                     break;
                 case A_PERIODIC_DAMAGE_PCT:
                     engineDamage(src, e, (int32_t)e.maxHp * v / 100, a.spell, school, nowMs, 0, true);
@@ -1251,7 +1302,7 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
         st.nextSwingSpell = 0;
         const SpellInfo* s = data_->spellInfo(sid);
         if (s) {
-            const uint32_t cost = s->manaCost;
+            const uint32_t cost = (uint32_t)std::max(0.0f, applySpellMod(a, *s, 14, (float)s->manaCost));
             const int32_t have = a.powerType == 1 ? a.power * 10 : a.power;
             if (have >= (int32_t)cost) {
                 executeSpell(a, *s, b.guid, nullptr, nowMs, 0, false);
@@ -1259,29 +1310,8 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
             }
         }
     }
-    // the attack table: miss, dodge, parry (creatures from the front), glancing, block, crit, hit
-    const int diff = std::max(0, (int)b.level - (int)a.level);
-    float roll = frand(rng_) * 100.0f;
-    const float miss = std::max(0.0f, 5.0f + diff * (diff > 2 ? 2.0f : 1.0f) - st.hit);
-    if (roll < miss) { emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1); addThreat(b, a.guid, 1); return true; }
-    roll -= miss;
-    const float dodge = 5.0f + diff * 0.5f;
-    if (roll < dodge) { st.defenseStateUntil = nowMs + 5000; emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08); addThreat(b, a.guid, 1); return true; }   // (Overpower)
-    roll -= dodge;
-    const float parry = b.objType == 3 ? 5.0f + diff * 0.5f : 0.0f;
-    if (roll < parry) { emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08); addThreat(b, a.guid, 1); return true; }
-    roll -= parry;
-    float glance = b.objType == 3 && b.level > a.level ? 10.0f + diff * 5.0f : 0.0f;
-    int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)std::max(a.dmgMin, a.dmgMax));
-    uint8_t flags = 0;
-    if (roll < glance) {
-        dmg = dmg * (95 - diff * 5) / 100;
-    } else {
-        roll -= glance;
-        const float crit = meleeCritChance(a) - diff * 0.2f;
-        if (roll < crit) { dmg *= 2; flags |= 2; }
-    }
-    engineDamage(a, b, dmg, 0, 0, nowMs, flags, false);
+    // the attack table with weapon / defense skill (offline_talents.cpp)
+    meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)std::max(a.dmgMin, a.dmgMax)), nullptr, 0, nowMs);
     return true;
 }
 

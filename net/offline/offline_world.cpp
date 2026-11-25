@@ -702,31 +702,8 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
     if (a.stunnedUntilMs > nowMs) return;
     a.o = angleTo(a.x, a.y, b.x, b.y);
     a.nextSwingMs = nowMs + a.attackMs;
-    if (useSpellEngine() && b.self) {   // WoWVita step 2: the player's dodge / parry / block, armor and absorbs
-        UnitSpellState& st = spellState(b);
-        const int diff = (int)b.level - (int)a.level;   // the defender's edge
-        float roll = (float)rng_.below(10000) / 100.0f;
-        const float miss = std::max(0.0f, 5.0f + diff * 0.1f);
-        if (roll < miss) { emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1); return; }
-        roll -= miss;
-        const bool canDefend = !st.stunned && !st.feared;
-        const float dodge = canDefend ? std::max(0.0f, st.dodge + diff * 0.04f) : 0.0f;
-        if (roll < dodge) { st.defenseStateUntil = nowMs + 5000; emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08); return; }
-        roll -= dodge;
-        const float parry = canDefend && profiles_[0].equipment[15] ? std::max(0.0f, st.parry + diff * 0.04f) : 0.0f;
-        if (roll < parry) {
-            st.defenseStateUntil = nowMs + 5000;
-            b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes the next swing
-            emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 0x08);
-            return;
-        }
-        roll -= parry;
-        int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax);
-        uint8_t flags = 0;
-        const float crit = std::max(0.0f, 5.0f - diff * 0.04f);
-        if (roll < crit) { dmg *= 2; flags |= 2; }
-        else if (roll < crit + std::max(0.0f, ((int)a.level - (int)b.level - 3) * 15.0f)) dmg = dmg * 3 / 2;   // a crushing blow
-        engineDamage(a, b, dmg, 0, 0, nowMs, flags, false);
+    if (useSpellEngine() && b.self) {   // WoWVita steps 2-3: the 1.12 attack table against the player's skills and stats
+        meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax), nullptr, 0, nowMs);
         return;
     }
     if ((int32_t)rng_.below(100) < kMissChancePct) {
@@ -1014,6 +991,7 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     int slot = equipSlotFor(it->inventoryType);
     if (slot < 0) return 1;
     if (it->requiredLevel > player_->level) return 2;
+    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : 6;   // WoWVita step 3
     if (slot == 10 && p.equipment[10] && !p.equipment[11]) slot = 11;   // the second ring / trinket slot if free
     if (slot == 12 && p.equipment[12] && !p.equipment[13]) slot = 13;
     const bool twoHand = it->inventoryType == 17;
@@ -1068,6 +1046,7 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs) {
         ++e.level;
         if (useSpellEngine() && e.self) {   // WoWVita: the pack's XP table and level stats
             e.nextLevelXp = xpToNext(e.level);
+            refreshSkills();   // WoWVita step 3: weapon / defense maxima
             recalcStats(e);
             e.hp = (int32_t)e.maxHp;
             if (e.powerType == 0) e.power = (int32_t)e.maxPower;
@@ -1312,7 +1291,7 @@ void World::buildSpawnCells() {
     cellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)cellsSpawnCount_; ++i) {
         const Spawn& sp = data_->spawns[i];
-        if (sp.map != cellsMap_) continue;   // WoWVita: only the player's continent
+        if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != cellsMap_) continue;   // WoWVita: only the player's continent (0xFFFF: the pack's)
         spawnCells_[cellKey(cellOf(sp.x), cellOf(sp.y))].push_back(i);
     }
 }

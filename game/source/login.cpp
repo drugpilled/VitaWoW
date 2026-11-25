@@ -378,6 +378,13 @@ bool LoginFlow::startOffline() {
                  (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
     // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
     if (!offlineData_.spellInfos.empty()) {
+        // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
+        const bool tal = offlineData_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
+        const bool skl = offlineData_.skillLines.load("sdmc:/3ds/w3dproto/skills.txt");
+        perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
+                    tal ? "loaded" : "MISSING", skl ? "loaded" : "MISSING (built-in categories)",
+                    (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
+                    (unsigned)offlineData_.skillBySpell.size());
         const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");

@@ -34,7 +34,8 @@ Every build makes two VPKs. **WoWVita** is the full game: online play and the si
 quests, spells, talents, professions, travel). **WoWVita Lite** (`WoWVitaLite-bN.vpk`, title WOWV00002) is online play
 with only the small built-in offline sample: no world pack in the VPK (about 3.9 MB smaller), it never reads
 `offline.w3do`, and its offline characters are its own (`offline/profile_lite.w3d`). The two install side by side and
-share the converted game data and settings in `ux0:data/wowvita/`. Building Lite yourself: `-DW3D_LITE=ON`.
+share the converted game data and settings in `ux0:data/wowvita/`. CI rebuilds Lite only when a commit message has
+`[lite]` or on a manual run (the builds branch keeps the last Lite VPK). Building Lite yourself: `-DW3D_LITE=ON`.
 
 ## Offline (experimental)
 

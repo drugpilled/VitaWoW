@@ -1,10 +1,15 @@
-# Builds WoWVita.vpk (and the network test netcheck.vpk) with the VitaSDK Docker image.
+# Builds WoWVita.vpk (WoWVitaLite.vpk when asked: "[lite]" in the commit message, or a manual run) and the network test netcheck.vpk with the VitaSDK Docker image.
 # The VPKs are attached to the run as the "WoWVita-vpk" artifact (Actions -> the run -> Artifacts).
 name: Vita build
 
 on:
   push:
   workflow_dispatch:
+    inputs:
+      lite:
+        description: "Also build WoWVita Lite"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -42,6 +47,8 @@ jobs:
           # the build number in the file name (also in perf_events.txt's first lines)
           cp build-vita/WoWVita.vpk "build-vita/WoWVita-b${{ github.run_number }}.vpk"
       - name: WoWVitaLite.vpk
+        # only when asked: "[lite]" in the commit message, or a manual run (Actions -> Vita build -> Run workflow)
+        if: contains(github.event.head_commit.message, '[lite]') || (github.event_name == 'workflow_dispatch' && inputs.lite)
         shell: bash
         run: |
           # Lite: online play and the small built-in offline sample, no world pack (its own title: installs next to WoWVita)
@@ -65,8 +72,14 @@ jobs:
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
           # the program with its symbols, gzipped: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
-          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk build-lite/WoWVitaLite-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
+          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
             && gzip -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.gz"
+          # Lite: this run's, or else the last one the builds branch had (Lite is only rebuilt when asked)
+          if ls build-lite/WoWVitaLite-b*.vpk >/dev/null 2>&1; then cp build-lite/WoWVitaLite-b*.vpk /tmp/out/
+          else
+            git clone -q --depth 1 -b builds "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" /tmp/prev 2>/dev/null \
+              && cp /tmp/prev/WoWVitaLite-b*.vpk /tmp/out/ 2>/dev/null || echo "no earlier Lite VPK to keep"
+          fi
           cd /tmp/out && git init -q && git checkout -q -b builds && git add . \
             && git -c user.name=ci -c user.email=ci@localhost commit -qm "VPKs of ${GITHUB_SHA}" \
             && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" builds

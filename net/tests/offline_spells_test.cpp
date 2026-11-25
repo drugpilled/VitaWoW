@@ -28,7 +28,7 @@ struct Harness {
         });
         if (!session.enterWorld(guid, now, pos, &o)) { err = "enterWorld failed"; return false; }
         wc.packetSink = [this](uint16_t op, const Bytes& b) { session.onClientPacket(op, b, now); };
-        wc.beginOffline(guid, session.characters(), data.mapId, pos, o);
+        wc.beginOffline(guid, session.characters(), session.mapId(), pos, o);
         gs.attach(wc, now);
         return true;
     }
@@ -228,6 +228,39 @@ int main(int argc, char** argv) {
             h.run(3000);
             CHECK(h.spellDamage > before, "Shadow Bolt hits (mob hp %d/%u)", mob->hp, mob->maxHp);
         }
+    }
+    // ================= 5. Kalimdor: a night elf druid in Shadowglen, an orc in the Valley of Trials, a tauren in Red Cloud Mesa
+    if (data.hasMap(1)) {
+        struct K { uint8_t race, cls; const char* name; uint32_t mob; float minX, maxX; } ks[] = {
+            {4, 11, "Leafy", 2031, 9000, 11500},    // Young Nightsaber
+            {2, 1, "Grunt", 3098, -1000, 0},        // Mottled Boar
+            {6, 3, "Hooves", 2955, -3500, -2000},   // Plainstrider
+        };
+        for (const K& k : ks) {
+            remove("/tmp/w3d_offline_spells/k.w3d");
+            Harness h;
+            CharCreateInfo ci; ci.name = k.name; ci.race = k.race; ci.cls = k.cls;
+            if (!h.start(data, "/tmp/w3d_offline_spells/k.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world();
+            h.run(1500);
+            Entity* p = w.player();
+            int creatures = 0;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3) ++creatures; }
+            printf("  %s at map %u %.0f %.0f faction %u, %d creatures around\n", k.name, h.session.mapId(), p->x, p->y, p->faction, creatures);
+            CHECK(h.session.mapId() == 1 && p->x > k.minX && p->x < k.maxX, "%s starts in Kalimdor in its own zone", k.name);
+            CHECK(h.gs.mapId() == 1, "the client is on Kalimdor");
+            Entity* mob = findNear(w, k.mob, p->x, p->y);
+            CHECK(mob && w.canAttack(*p, *mob), "%s: the first-zone beast %u is there and hostile", k.name, k.mob);
+            bool givers = false;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && !w.questsOfferedBy(e->entry, false).empty()) givers = true; }
+            CHECK(givers, "%s: a quest giver nearby", k.name);
+        }
+        // a human stays on the Eastern Kingdoms with only its creatures
+        remove("/tmp/w3d_offline_spells/k.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/k.w3d", err)) return 1;
+        h.run(1000);
+        CHECK(h.session.mapId() == 0 && findNear(h.session.world(), 2031, -8913, -136) == nullptr, "Northshire has no Kalimdor creatures");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

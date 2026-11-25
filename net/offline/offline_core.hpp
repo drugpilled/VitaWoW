@@ -271,6 +271,7 @@ struct GoSpawn {
     uint32_t respawnMs = 300000;
     uint32_t pool = 0;                  // 0 = always there
     uint8_t state = 1;
+    uint16_t map = 0xFFFF;              // WoWVita: its continent (MAPS section; 0xFFFF = the pack's own map)
 };
 
 struct Spawn {
@@ -278,6 +279,7 @@ struct Spawn {
     float x = 0, y = 0, z = 0, o = 0;
     uint32_t respawnMs = 25000;
     uint8_t elite = 0;
+    uint16_t map = 0xFFFF;              // WoWVita: its continent (MAPS section; 0xFFFF = the pack's own map)
 };
 
 struct HostilePair { uint32_t a = 0, b = 0; };
@@ -290,6 +292,8 @@ struct WorldData {
     std::string name;
     uint32_t mapId = 0, zoneId = 0;
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
+    std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
+    bool hasMap(uint32_t m) const { return m == mapId || std::find(maps.begin(), maps.end(), m) != maps.end(); }
     std::vector<CreatureTemplate> creatures;
     std::vector<Spawn> spawns;
     std::vector<LootTable> loot;
@@ -728,6 +732,11 @@ public:
     bool useSpellEngine() const { return data_ && !data_->spellInfos.empty(); }
     UnitSpellState& spellState(const Entity& e) { return spellState_[e.guid]; }
     std::unordered_map<uint64_t, UnitSpellState>& spellStates() { return spellState_; }
+    // WoWVita: the continent the player is on (the profile's; an old save's 0 / an unknown one: the pack's own)
+    uint32_t currentMap() const {
+        const uint32_t m = profiles_[0].mapId;
+        return data_ && data_->hasMap(m) ? m : (data_ ? data_->mapId : 0);
+    }
     bool freshPlayer_ = false;   // reset() of a new character (full health / mana once the tables are applied)
     const UnitSpellState* spellStateIf(const Entity& e) const {
         auto it = spellState_.find(e.guid);
@@ -777,6 +786,7 @@ private:
     std::vector<uint8_t> spawnActive_;       // per spawn: has an entity in the pool now
     const WorldData* cellsFor_ = nullptr;
     size_t cellsSpawnCount_ = 0;
+    uint32_t cellsMap_ = 0xFFFFFFFF, goCellsMap_ = 0xFFFFFFFF;   // WoWVita: the continent the cells were built for
     uint32_t nextActivationMs_ = 0;
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;

@@ -67,8 +67,10 @@ Cast times, durations, ranges and radii come from the game's own Spell*.dbc: the
 (update-texts-vita.cmd copies it); without it the engine guesses them and perf_events.txt says so. Companions and
 creatures still use the core's simpler spells; talents, professions and pets come later.
 
-Still missing (the offline core's own limits): traps, fishing, talents, professions, pets, pathfinding, other maps.
-The start is the race's own (Northshire, Coldridge Valley, Deathknell); Kalimdor's races start in Northshire until
-Kalimdor comes.
+Still missing (the offline core's own limits): traps, fishing, talents, professions, pets, pathfinding, travel between the continents, instances.
+Both continents: the pack holds Eastern Kingdoms and Kalimdor (`--map 0,1`; the `MAPS` section gives each creature and
+object spawn its continent) and the world only brings the player's continent to life. Every race starts in its own
+zone (Northshire, Coldridge Valley, Deathknell, Shadowglen, Valley of Trials, Red Cloud Mesa). Boats, zeppelins and
+flight paths between the continents come with travel.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

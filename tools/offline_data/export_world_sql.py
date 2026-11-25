@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -225,7 +225,8 @@ def xp_for(level, rank, ctype, mult):
     return int(base * (mult if mult > 0 else 1.0))
 
 
-def build(tables, factions, map_id, report, player_faction=1):
+def build(tables, factions, map_id, report, player_faction=1, maps=None):
+    maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
     sample = build_sample()
     templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
     items_db = newest_patch(tables.get("item_template", []), ("entry",))
@@ -234,12 +235,13 @@ def build(tables, factions, map_id, report, player_faction=1):
 
     # ---- spawns of the map (vMaNGOS: patch_min/patch_max; only those of the last patch)
     spawn_rows = []
+    spawn_maps = []
     skipped_invisible = 0
     spawn_entry = {}   # CMaNGOS: id 0 = one of several entries (creature_spawn_entry); the spawn guid picks one
     for r in tables.get("creature_spawn_entry", []):
         spawn_entry.setdefault(int(num(g(r, "guid"))), []).append(int(num(g(r, "entry"))))
     for r in tables.get("creature", []):
-        if int(num(g(r, "map"))) != map_id:
+        if int(num(g(r, "map"))) not in maps:
             continue
         pmax = g(r, "patch_max", default=None)
         if pmax is not None and int(num(pmax)) < 10:
@@ -264,6 +266,7 @@ def build(tables, factions, map_id, report, player_faction=1):
         respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", "spawntimesecsmax", default=300)))
         spawn_rows.append((entry, num(g(r, "position_x")), num(g(r, "position_y")), num(g(r, "position_z")),
                            num(g(r, "orientation")), max(5000, respawn * 1000)))
+        spawn_maps.append(int(num(g(r, "map"))))
     used = sorted({s[0] for s in spawn_rows})
 
     # ---- creature templates
@@ -403,7 +406,7 @@ def build(tables, factions, map_id, report, player_faction=1):
             ore_locks.add(lock)
     go_spawns = []
     for r in tables.get("gameobject", []):
-        if int(num(g(r, "map"))) != map_id:
+        if int(num(g(r, "map"))) not in maps:
             continue
         pmax = g(r, "patch_max", default=None)
         if pmax is not None and int(num(pmax)) < 10:
@@ -417,7 +420,7 @@ def build(tables, factions, map_id, report, player_faction=1):
                               o=num(g(r, "orientation")), rot=[num(g(r, f"rotation{i}")) for i in range(4)],
                               respawn=max(5, abs(respawn)) * 1000,
                               pool=pool_of.get(int(num(g(r, "guid"))), 0) or pool_of_entry.get(e, 0),
-                              state=int(num(g(r, "state", default=1)))))
+                              state=int(num(g(r, "state", default=1))), map=int(num(g(r, "map")))))
     go_used = sorted({s["entry"] for s in go_spawns})
     go_loot_rows = {}
     for r in tables.get("gameobject_loot_template", []):
@@ -973,6 +976,15 @@ def build(tables, factions, map_id, report, player_faction=1):
     sec["SCHN"] = sec_schn
     sec["TRNR"] = sec_trnr
     sec["PSTA"] = sec_psta
+    # the continent of every creature / object spawn (the order of SPWN and GOBJ); older readers skip it
+    mb = Bin()
+    mb.u32(len(spawn_maps))
+    for m in spawn_maps:
+        mb.u8(m)
+    mb.u32(len(go_spawns))
+    for sp in go_spawns:
+        mb.u8(sp["map"])
+    sec["MAPS"] = mb.b
     # crit / dodge per point of agility, per class and level (vMaNGOS player_crit_per_agility / player_dodge_per_agility)
     ab = Bin()
     agir_counts = {}
@@ -1006,7 +1018,8 @@ def main():
     ap.add_argument("--sql", nargs="+", required=True, help="world dump(s): .sql or .sql.gz")
     ap.add_argument("--factions", default=None, help="factions.txt written by the converter (w3dconv --texts-only); "
                                                    "not needed with a vMaNGOS dump (it has faction_template)")
-    ap.add_argument("--map", type=int, default=0, help="0 Eastern Kingdoms (default), 1 Kalimdor")
+    ap.add_argument("--map", default="0", help="0 Eastern Kingdoms (default), 1 Kalimdor, or both: 0,1 (the first is the "
+                                              "pack's home: its INFO spawn point)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-compress", action="store_true")
     args = ap.parse_args()
@@ -1023,7 +1036,8 @@ def main():
     if report["errors"]:
         print("\n".join(report["errors"]))
         return 1
-    sec = build(tables, load_factions(args.factions) if args.factions else {}, args.map, report)
+    maps = [int(m) for m in str(args.map).split(",") if m.strip()]
+    sec = build(tables, load_factions(args.factions) if args.factions else {}, maps[0], report, maps=maps)
     write_pack(args.out, sec, compress=not args.no_compress)
     _, back = read_pack(args.out)
     mine = dict(report["counts"])

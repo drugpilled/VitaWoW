@@ -303,6 +303,25 @@ bool readQuests2(Bin& b, WorldData& w, bool v3 = false) {
     return !b.bad;
 }
 
+// MAPS: the continent of each creature spawn and object spawn, in SPWN / GOBJ order
+bool readSpawnMaps(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 2000000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t m = b.u8();
+        if (i < w.spawns.size()) w.spawns[i].map = m;
+        if (!w.hasMap(m)) w.maps.push_back(m);
+    }
+    n = b.u32();
+    if (b.bad || n > 2000000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t m = b.u8();
+        if (i < w.goSpawns.size()) w.goSpawns[i].map = m;
+        if (!w.hasMap(m)) w.maps.push_back(m);
+    }
+    return !b.bad;
+}
+
 bool readGameObjects(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 65536) return false;
@@ -778,6 +797,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
+    Bytes mapsBody;
     for (uint32_t i = 0; i < count; ++i) {
         Bytes body;
         if (!sectionBytes(data, size, sections[i], body)) { err = "cannot unpack a section (corrupt or unsupported codec)"; return false; }
@@ -800,6 +820,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PSTA"): ok = readPlayerStats(b, out); break;
             case fourcc("PCRE"): ok = readCreateInfo(b, out); break;
             case fourcc("AGIR"): ok = readAgilityRates(b, out); break;
+            case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
@@ -812,6 +833,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     if (!haveInfo || !haveCreatures || !haveSpawns || !haveBots) {
         err = "the pack is missing one of INFO / CREA / SPWN / BOTS";
         return false;
+    }
+    for (Spawn& sp : out.spawns) sp.map = (uint16_t)out.mapId;   // the pack's own continent, unless MAPS says
+    for (GoSpawn& sp : out.goSpawns) sp.map = (uint16_t)out.mapId;
+    if (!mapsBody.empty()) {
+        Bin mb(mapsBody.data(), mapsBody.size());
+        if (!readSpawnMaps(mb, out)) { err = "malformed section"; return false; }
     }
     out.formatVersion = version;
     addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")

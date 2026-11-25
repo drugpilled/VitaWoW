@@ -35,8 +35,10 @@ void World::buildGoCells() {
     goRespawnAt_.assign(n, 0);
     goActive_.assign(n, 0);
     goEnabled_.assign(n, 1);
+    goCellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)n; ++i) {
         const GoSpawn& sp = data_->goSpawns[i];
+        if (sp.map != goCellsMap_) continue;   // WoWVita: only the player's continent
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
     }
@@ -53,7 +55,7 @@ void World::buildGoCells() {
 
 void World::updateGoActivation(uint32_t nowMs, bool initial) {
     if (!data_ || !player_ || data_->goSpawns.empty()) return;
-    if (goCellsFor_ != data_ || goActive_.size() != data_->goSpawns.size()) buildGoCells();
+    if (goCellsFor_ != data_ || goActive_.size() != data_->goSpawns.size() || goCellsMap_ != currentMap()) buildGoCells();
     const float px = player_->x, py = player_->y;
     int used = 0;
     for (Entity& e : goPool_) {

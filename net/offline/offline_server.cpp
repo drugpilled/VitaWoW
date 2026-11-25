@@ -546,7 +546,11 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     if (save_.player.hp <= 0 && !engineChar) save_.player.hp = (int32_t)save_.player.maxHp;
     playerGuid_ = guid;
     playerName_ = save_.player.name;
-    mapId_ = save_.player.mapId ? save_.player.mapId : data_->mapId;
+    mapId_ = data_->hasMap(save_.player.mapId) ? save_.player.mapId : data_->mapId;   // WoWVita: a continent the pack has
+    if (save_.player.mapId != mapId_) {   // (a character saved on a continent this pack lacks: back to the pack's start)
+        save_.player.mapId = mapId_;
+        save_.player.x = data_->spawnX; save_.player.y = data_->spawnY; save_.player.z = data_->spawnZ; save_.player.o = data_->spawnO;
+    }
     target_ = 0;
     lootGuid_ = 0;
     ghost_ = false;
@@ -1773,9 +1777,10 @@ void OfflineSession::startingKit(CharacterProfile& p, std::vector<uint32_t>& boo
             }
         }
     }
-    if (auto it = data_->createInfo.find(key); it != data_->createInfo.end() && it->second.known && it->second.map == data_->mapId) {
+    if (auto it = data_->createInfo.find(key); it != data_->createInfo.end() && it->second.known && data_->hasMap(it->second.map)) {
         p.x = it->second.x; p.y = it->second.y; p.z = it->second.z; p.o = it->second.o;
         p.zoneId = it->second.zone;
+        p.mapId = it->second.map;   // WoWVita: Kalimdor's races start in Kalimdor when the pack has it
     }
 }
 

@@ -1309,8 +1309,10 @@ void World::buildSpawnCells() {
     cellsSpawnCount_ = data_ ? data_->spawns.size() : 0;
     spawnRespawnAt_.assign(cellsSpawnCount_, 0);
     spawnActive_.assign(cellsSpawnCount_, 0);
+    cellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)cellsSpawnCount_; ++i) {
         const Spawn& sp = data_->spawns[i];
+        if (sp.map != cellsMap_) continue;   // WoWVita: only the player's continent
         spawnCells_[cellKey(cellOf(sp.x), cellOf(sp.y))].push_back(i);
     }
 }
@@ -1323,7 +1325,7 @@ int World::activeCreatures() const {
 
 void World::updateActivation(uint32_t nowMs, bool initial) {
     if (!data_ || !player_) return;
-    if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size()) buildSpawnCells();
+    if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size() || cellsMap_ != currentMap()) buildSpawnCells();
     if (!initial && nowMs < nextActivationMs_) return;
     nextActivationMs_ = nowMs + 500;
     const float px = player_->x, py = player_->y;

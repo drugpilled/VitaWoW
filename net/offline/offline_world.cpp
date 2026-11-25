@@ -74,6 +74,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     for (Entity& e : pool_) e = Entity();
     eventCount_ = 0;
     questLog_.clear();
+    questsDone_.clear();
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -169,7 +170,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.displayId = t->displayId;
     e.rank = t->rank;
     e.creatureType = t->creatureType;
-    e.npcFlags = t->npcFlags;
+    e.npcFlags = t->npcFlags | ((t->npcFlags & 0x80u) ? 0x2u : 0u);   // WoWVita: innkeepers give The Basics
     e.scale = t->scale;
     e.speed = t->speed;
     e.combatReach = t->combatReach;
@@ -730,19 +731,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             if (killer.self || killer.bot) {
                 addXp(*player_, t->xp, nowMs);
-                // Quest progress for every accepted kill quest.
-                for (QuestLogEntry& q : questLog_) {
-                    const QuestDef* qd = nullptr;
-                    for (const QuestDef& d : data_->quests) if (d.id == q.id) qd = &d;
-                    if (!qd || qd->objective.kind != 0 || qd->objective.target != e.entry) continue;
-                    if (q.complete) continue;
-                    if (q.kills[0] < qd->objective.count) ++q.kills[0];
-                    emit(SimEvent::QuestProgress, player_->guid, q.id, 0, q.kills[0]);
-                    if (q.kills[0] >= qd->objective.count) {
-                        q.complete = true;
-                        emit(SimEvent::QuestComplete, player_->guid, q.id, 0, q.kills[0]);
-                    }
-                }
+                questKill(e);   // WoWVita: offline_quests.cpp
             }
         }
         const Spawn* spawn = nullptr;
@@ -794,8 +783,9 @@ void World::rollLoot(Entity& e) {
     e.looted = false;
     const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
     if (!t || !t->lootId) return;
+    static const LootTable kEmpty{};
     const LootTable* lt = data_->lootTable(t->lootId);
-    if (!lt) return;
+    if (!lt) lt = &kEmpty;   // (a table of quest drops only)
     if (lt->moneyMax > lt->moneyMin) e.lootMoney = (uint32_t)rng_.range((int32_t)lt->moneyMin, (int32_t)lt->moneyMax);
     else e.lootMoney = lt->moneyMin;
     for (const LootItem& li : lt->items) {
@@ -806,6 +796,17 @@ void World::rollLoot(Entity& e) {
         s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
         s.taken = false;
     }
+    // WoWVita: quest drops, while a quest in the log still wants the item
+    auto qit = data_->questLoot.find(t->lootId);
+    if (qit != data_->questLoot.end())
+        for (const LootItem& li : qit->second) {
+            if (e.lootCount >= kMaxLoot) break;
+            if (!questWantsItem(li.item) || (uint32_t)rng_.below(10000) >= li.chance) continue;
+            LootSlotState& s = e.loot[e.lootCount++];
+            s.item = li.item;
+            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+            s.taken = false;
+        }
     if (e.lootMoney && e.lootCount < kMaxLoot) {
         // Money is shown as the first slot in the vanilla loot window; the server layer encodes it
         // separately (SMSG_LOOT_RESPONSE money field), so nothing is stored here.
@@ -871,6 +872,7 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
         emit(SimEvent::ItemGained, player_->guid, entry, 0, b.count);
     }
     (void)nowMs;
+    refreshQuestItems();   // WoWVita: item objectives
 }
 
 // ---------------------------------------------------------------- WoWVita: vendors
@@ -912,6 +914,7 @@ uint32_t World::sellBagItem(int index, uint32_t count, uint32_t nowMs) {
     }
     player_->money += copper;
     p.money = player_->money;
+    refreshQuestItems();   // WoWVita: a sold quest item
     return copper;
 }
 
@@ -1479,55 +1482,6 @@ void World::revive(Entity& e, int32_t hpPercent, uint32_t nowMs) {
     if (!e.self && !e.bot) { e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; }
     emit(SimEvent::Respawn, e.guid, 0, 0, hpPercent);
     (void)nowMs;
-}
-
-// ---------------------------------------------------------------- quests
-bool World::acceptQuest(uint32_t questId, uint32_t nowMs) {    if (!data_) return false;
-    const QuestDef* q = nullptr;
-    for (const QuestDef& d : data_->quests) if (d.id == questId) q = &d;
-    if (!q) return false;
-    for (const QuestLogEntry& e : questLog_) if (e.id == questId) return true;
-    if (questLog_.size() >= 20) return false;
-    QuestLogEntry e;
-    e.id = questId;
-    questLog_.push_back(e);
-    emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, questId, 0, 0);
-    (void)nowMs;
-    return true;
-}
-
-int World::questKillProgress(uint32_t questId) const {
-    for (const QuestLogEntry& e : questLog_)
-        if (e.id == questId) return e.kills[0];
-    return 0;
-}
-
-bool World::questComplete(uint32_t questId) const {
-    for (const QuestLogEntry& e : questLog_)
-        if (e.id == questId) return e.complete;
-    return false;
-}
-
-bool World::turnInQuest(uint32_t questId, uint32_t nowMs) {
-    if (!data_ || !player_) return false;
-    const QuestDef* q = nullptr;
-    for (const QuestDef& d : data_->quests) if (d.id == questId) q = &d;
-    if (!q) return false;
-    bool found = false;
-    for (size_t i = 0; i < questLog_.size(); ++i)
-        if (questLog_[i].id == questId) {
-            if (!questLog_[i].complete) return false;
-            questLog_.erase(questLog_.begin() + (long)i);
-            found = true;
-            break;
-        }
-    if (!found) return false;
-    addXp(*player_, q->rewardXp, nowMs);
-    if (q->rewardMoney) addMoneyToPlayer(q->rewardMoney, nowMs);
-    for (int i = 0; i < 3; ++i)
-        if (q->rewardItems[(size_t)i]) addItemToPlayer(q->rewardItems[(size_t)i], q->rewardCounts[(size_t)i] ? q->rewardCounts[(size_t)i] : 1, nowMs);
-    emit(SimEvent::QuestComplete, player_->guid, questId, 0, 1);
-    return true;
 }
 
 // ---------------------------------------------------------------- profiles

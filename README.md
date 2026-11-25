@@ -35,12 +35,15 @@ visits read them back; delete the folder to start over).
 yellow ones only fight back, 473 vendors (buy, sell, wear what you buy). Not there yet: quests, trainers, talents,
 most creature spells. The character saves every 20 s. How to make `offline.w3do`: [`docs/OFFLINE_WORLD.md`](docs/OFFLINE_WORLD.md).
 
+**Quests** work offline: the Eastern Kingdoms world in the VPK has 985 of them (quest givers' marks, the
+quest windows, the quest log, chains, rewards). Quests that need world objects (chests, herbs, crates) are not in yet.
+
 **Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
 stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of
 your target) and Marks. Single player follows Microbot's rules: hire at an innkeeper (talk to one, or Hire next to one),
 your own faction's classes only, a fee that grows with your level (1c at level 1; 1g-5g at 60), companions level with you
 and keep their spec between sessions. **The Basics I-IV** (from any innkeeper; II at 5, III at 10, IV at 14) raise how
-many you can lead, up to four. Companions use their area spells on packs (*AoE on/off*, *AoE now*). Offline marks use
+many you can lead, up to four (real quests in the quest log). Companions use their area spells on packs (*AoE on/off*, *AoE now*). Offline marks use
 your target: *Focus it* = they kill it first, *Leave it* = crowd control. *Start with 4* (Marks page) brings back the old
 fixed party of four with no Basics limit. `.z help` lists the chat commands.
 

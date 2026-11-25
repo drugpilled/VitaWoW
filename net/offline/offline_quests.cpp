@@ -1,0 +1,340 @@
+// offline_quests.cpp — WoWVita: quests in the offline world core. The quest log (20 slots), what may be taken
+// (level, race / class, previous quests, done once), kill and item objectives, quest drops, the reward (mangos'
+// Quest::XPValue for the experience) and the quests done. The packets are the server layer's (offline_server.cpp).
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr size_t kQuestLogMax = 20;
+constexpr int kBackpackSlots = 16;
+}  // namespace
+
+bool World::questInLog(uint32_t id) const {
+    for (const QuestLogEntry& e : questLog_)
+        if (e.id == id) return true;
+    return false;
+}
+
+bool World::questDone(uint32_t id) const { return std::binary_search(questsDone_.begin(), questsDone_.end(), id); }
+
+int World::questKillProgress(uint32_t id) const {
+    for (const QuestLogEntry& e : questLog_)
+        if (e.id == id) return e.kills[0];
+    return 0;
+}
+
+bool World::questComplete(uint32_t id) const {
+    for (const QuestLogEntry& e : questLog_)
+        if (e.id == id) return e.complete;
+    return false;
+}
+
+World::QuestBlock World::questBlock(const QuestDef& q) const {
+    if (!player_) return QuestPrev;
+    if (questInLog(q.id)) return QuestInLog;
+    if (questDone(q.id) && !(q.flags & kQuestRepeatable)) return QuestDone;
+    const CharacterProfile& p = profiles_[0];
+    if (q.races && p.race && !(q.races & (1u << (p.race - 1)))) return QuestRaceClass;
+    if (q.classes && p.cls && !(q.classes & (1u << (p.cls - 1)))) return QuestRaceClass;
+    if (!q.prev.empty()) {
+        bool any = false;
+        for (int32_t pq : q.prev) {
+            const uint32_t id = (uint32_t)std::abs(pq);
+            any = any || (pq > 0 ? questDone(id) : (questInLog(id) || questDone(id)));
+        }
+        if (!any) return QuestPrev;
+    }
+    if (player_->level < std::max<uint16_t>(1, q.minLevel)) return QuestLowLevel;
+    if (questLog_.size() >= kQuestLogMax) return QuestLogFull;
+    return QuestOk;
+}
+
+namespace {
+bool givenBy(const QuestDef& q, uint32_t entry, bool innkeeper) {
+    if (q.basics) return innkeeper;
+    return std::find(q.givers.begin(), q.givers.end(), entry) != q.givers.end();
+}
+bool endedBy(const QuestDef& q, uint32_t entry, bool innkeeper) {
+    if (q.basics) return innkeeper;
+    return std::find(q.enders.begin(), q.enders.end(), entry) != q.enders.end();
+}
+}  // namespace
+
+std::vector<uint32_t> World::questsOfferedBy(uint32_t entry, bool innkeeper) const {
+    std::vector<uint32_t> out;
+    if (!data_) return out;
+    auto consider = [&](const QuestDef& q) {
+        if (givenBy(q, entry, innkeeper) && questBlock(q) == QuestOk) out.push_back(q.id);
+    };
+    auto it = data_->questsByGiver.find(entry);
+    if (it != data_->questsByGiver.end())
+        for (uint32_t id : it->second)
+            if (const QuestDef* q = data_->quest(id)) consider(*q);
+    if (innkeeper)
+        for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id)
+            if (const QuestDef* q = data_->quest(id)) consider(*q);
+    return out;
+}
+
+std::vector<uint32_t> World::questsEndedBy(uint32_t entry, bool innkeeper) const {
+    std::vector<uint32_t> out;
+    if (!data_) return out;
+    for (const QuestLogEntry& e : questLog_)
+        if (const QuestDef* q = data_->quest(e.id))
+            if (endedBy(*q, entry, innkeeper)) out.push_back(q->id);
+    return out;
+}
+
+uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
+    if (!data_ || !player_) return 0;
+    uint32_t best = 0;
+    auto take = [&](uint32_t m) {
+        static const int kRank[8] = {0, 1, 0, 2, 0, 3, 0, 4};   // 7 (reward) > 5 (!) > 3 (grey ?) > 1 (grey !)
+        if (kRank[m & 7] > kRank[best & 7]) best = m;
+    };
+    for (const QuestLogEntry& e : questLog_)
+        if (const QuestDef* q = data_->quest(e.id))
+            if (endedBy(*q, entry, innkeeper)) take(e.complete ? 7u : 3u);
+    auto consider = [&](const QuestDef& q) {
+        if (!givenBy(q, entry, innkeeper)) return;
+        const QuestBlock b = questBlock(q);
+        if (b == QuestOk) take(5);
+        else if (b == QuestLowLevel && player_->level + 4 >= q.minLevel) take(1);
+    };
+    auto it = data_->questsByGiver.find(entry);
+    if (it != data_->questsByGiver.end())
+        for (uint32_t id : it->second)
+            if (const QuestDef* q = data_->quest(id)) consider(*q);
+    if (innkeeper)
+        for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id)
+            if (const QuestDef* q = data_->quest(id)) consider(*q);
+    return best;
+}
+
+uint32_t World::countPlayerItem(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    uint32_t n = 0;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].entry == entry) n += p.bag[i].count ? p.bag[i].count : 1;
+    return n;
+}
+
+uint32_t World::freeBagSlots() const {
+    const int used = profiles_[0].bagCount;
+    return used >= kBackpackSlots ? 0u : (uint32_t)(kBackpackSlots - used);
+}
+
+bool World::removePlayerItems(uint32_t entry, uint32_t count) {
+    CharacterProfile& p = profiles_[0];
+    if (countPlayerItem(entry) < count) return false;
+    for (int i = p.bagCount - 1; i >= 0 && count; --i) {
+        BagItem& b = p.bag[i];
+        if (b.entry != entry) continue;
+        const uint32_t have = b.count ? b.count : 1;
+        if (have > count) { b.count = (uint16_t)(have - count); count = 0; break; }
+        count -= have;
+        for (int k = i; k + 1 < p.bagCount; ++k) { p.bag[k] = p.bag[k + 1]; p.bag[k].slot = (uint8_t)k; }
+        --p.bagCount;
+        p.bag[p.bagCount] = BagItem();
+    }
+    return true;
+}
+
+bool World::questWantsItem(uint32_t item) const {
+    if (!data_) return false;
+    for (const QuestLogEntry& e : questLog_) {
+        const QuestDef* q = data_->quest(e.id);
+        if (!q) continue;
+        for (int k = 0; k < 4; ++k)
+            if (q->reqItem[(size_t)k] == item && countPlayerItem(item) < q->reqItemCount[(size_t)k]) return true;
+    }
+    return false;
+}
+
+void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
+    bool done = true;
+    for (int k = 0; k < 4; ++k) {
+        if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && e.kills[k] < q.killCount[(size_t)k]) done = false;
+        if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) done = false;
+    }
+    if (done != e.complete) {
+        e.complete = done;
+        // value 1 = complete now, 0 = not any more (an item was sold / used)
+        emit(SimEvent::QuestComplete, player_ ? player_->guid : 0, 0, e.id, done ? 1 : 0);
+    }
+}
+
+void World::refreshQuestItems() {
+    if (!data_) return;
+    for (QuestLogEntry& e : questLog_) {
+        const QuestDef* q = data_->quest(e.id);
+        if (!q) continue;
+        for (int k = 0; k < 4; ++k)
+            if (q->reqItem[(size_t)k])
+                e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
+        updateQuestComplete(e, *q);
+    }
+}
+
+void World::setQuestCounter(uint32_t id, int k, uint16_t value) {
+    if (!data_ || k < 0 || k >= 4) return;
+    for (QuestLogEntry& e : questLog_) {
+        if (e.id != id) continue;
+        const QuestDef* q = data_->quest(id);
+        if (!q) return;
+        value = std::min<uint16_t>(value, q->killCount[(size_t)k]);
+        if (e.kills[k] == value) return;
+        e.kills[k] = value;
+        emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, 0, id, value, 0, (uint8_t)k);
+        updateQuestComplete(e, *q);
+        return;
+    }
+}
+
+void World::questKill(const Entity& victim) {
+    if (!data_) return;
+    for (QuestLogEntry& e : questLog_) {
+        const QuestDef* q = data_->quest(e.id);
+        if (!q || e.complete) continue;
+        for (int k = 0; k < 4; ++k) {
+            if (q->killEntry[(size_t)k] != victim.entry || !q->killCount[(size_t)k]) continue;
+            if (e.kills[k] >= q->killCount[(size_t)k]) continue;
+            ++e.kills[k];
+            // QuestProgress: spell = quest, value = the new count, flags = the objective, b = the creature
+            emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, victim.guid, e.id, e.kills[k], 0, (uint8_t)k);
+        }
+        updateQuestComplete(e, *q);
+    }
+}
+
+bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason) {
+    if (reason) *reason = 0;
+    const QuestDef* q = data_ ? data_->quest(id) : nullptr;
+    if (!q || !player_) { if (reason) *reason = 2; return false; }
+    const QuestBlock b = questBlock(*q);
+    if (b == QuestInLog) { if (reason) *reason = 13; return false; }
+    if (b == QuestLowLevel) { if (reason) *reason = 1; return false; }
+    if (b == QuestRaceClass) { if (reason) *reason = 6; return false; }
+    if (b == QuestLogFull) { if (reason) *reason = 255; return false; }
+    if (b != QuestOk) { if (reason) *reason = 2; return false; }
+    if (q->srcItem && freeBagSlots() == 0 && !countPlayerItem(q->srcItem)) { if (reason) *reason = 4; return false; }
+    QuestLogEntry e;
+    e.id = id;
+    questLog_.push_back(e);
+    if (q->srcItem) addItemToPlayer(q->srcItem, q->srcCount ? q->srcCount : 1, nowMs);
+    emit(SimEvent::QuestProgress, player_->guid, 0, id, 0, 0, 0xFF);   // flags 0xFF: accepted (the log changed)
+    refreshQuestItems();   // items it wants may be in the bags already
+    if (!q->killCount[0] && !q->killCount[1] && !q->killCount[2] && !q->killCount[3]) {
+        bool items = false;
+        for (int k = 0; k < 4; ++k) items = items || (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]);
+        if (!items) questLog_.back().complete = true;   // a delivery / talk-to quest: complete at once
+    }
+    return true;
+}
+
+bool World::abandonQuest(int slot) {
+    if (slot < 0 || slot >= (int)questLog_.size()) return false;
+    const QuestDef* q = data_ ? data_->quest(questLog_[(size_t)slot].id) : nullptr;
+    if (q && q->srcItem) removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
+    questLog_.erase(questLog_.begin() + slot);
+    return true;
+}
+
+uint32_t World::questXp(const QuestDef& q) const {
+    if (q.rewardXp) return q.rewardXp;   // the old packs' explicit XP, The Basics
+    if (!q.moneyMaxLevel || !player_) return 0;
+    // mangos (classic) Quest::XPValue: the full XP for a quest of level <= 60 is RewMoneyMaxLevel / 0.6, less
+    // when the player is 6+ levels above the quest, rounded like the original
+    double full = q.moneyMaxLevel / 0.6;
+    const int diff = (int)player_->level - (int)q.level;
+    if (diff == 6) full *= 0.8;
+    else if (diff == 7) full *= 0.6;
+    else if (diff == 8) full *= 0.4;
+    else if (diff == 9) full *= 0.2;
+    else if (diff > 9) full *= 0.1;
+    uint32_t xp = (uint32_t)full;
+    if (xp <= 100) xp = 5 * ((xp + 2) / 5);
+    else if (xp <= 500) xp = 10 * ((xp + 5) / 10);
+    else if (xp <= 1000) xp = 25 * ((xp + 12) / 25);
+    else xp = 50 * ((xp + 25) / 50);
+    return xp;
+}
+
+int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* xpOut, uint32_t* moneyOut) {
+    if (xpOut) *xpOut = 0;
+    if (moneyOut) *moneyOut = 0;
+    const QuestDef* q = data_ ? data_->quest(id) : nullptr;
+    if (!q || !player_) return 2;
+    size_t at = questLog_.size();
+    for (size_t i = 0; i < questLog_.size(); ++i)
+        if (questLog_[i].id == id) at = i;
+    if (at == questLog_.size()) return 2;
+    refreshQuestItems();
+    if (!questLog_[at].complete) return 20;
+    if (q->money < 0 && player_->money < (uint32_t)(-q->money)) return 22;
+    // room for the rewards (what the required items free counts too)
+    uint32_t want = 0;
+    for (int k = 0; k < 4; ++k) want += q->rewItem[(size_t)k] ? 1u : 0u;
+    bool anyChoice = false;
+    for (int k = 0; k < 6; ++k) anyChoice = anyChoice || q->choiceItem[(size_t)k];
+    if (anyChoice) {
+        if (choice >= 6 || !q->choiceItem[choice]) {
+            choice = 0;
+            while (choice < 6 && !q->choiceItem[choice]) ++choice;
+        }
+        want += 1;
+    }
+    uint32_t freed = 0;
+    for (int k = 0; k < 4; ++k)
+        if (q->reqItem[(size_t)k] && countPlayerItem(q->reqItem[(size_t)k]) <= q->reqItemCount[(size_t)k]) ++freed;
+    if (want > freeBagSlots() + freed) return 4;
+    for (int k = 0; k < 4; ++k)
+        if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) removePlayerItems(q->reqItem[(size_t)k], q->reqItemCount[(size_t)k]);
+    if (q->srcItem && countPlayerItem(q->srcItem))
+        removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
+    questLog_.erase(questLog_.begin() + (long)at);
+    if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);
+    const uint32_t xp = questXp(*q);
+    if (xp) addXp(*player_, xp, nowMs);
+    uint32_t money = 0;
+    if (q->money > 0) { money = (uint32_t)q->money; addMoneyToPlayer(money, nowMs); }
+    else if (q->money < 0) { player_->money -= (uint32_t)(-q->money); profiles_[0].money = player_->money; }
+    for (int k = 0; k < 4; ++k)
+        if (q->rewItem[(size_t)k]) addItemToPlayer(q->rewItem[(size_t)k], q->rewCount[(size_t)k] ? q->rewCount[(size_t)k] : 1, nowMs);
+    if (anyChoice && choice < 6)
+        addItemToPlayer(q->choiceItem[choice], q->choiceCount[choice] ? q->choiceCount[choice] : 1, nowMs);
+    if (xpOut) *xpOut = xp;
+    if (moneyOut) *moneyOut = money;
+    refreshQuestItems();
+    return 0;
+}
+
+void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vector<uint32_t>& done) {
+    questLog_.clear();
+    for (const QuestLogEntry& e : log)
+        if (data_ && data_->quest(e.id) && questLog_.size() < kQuestLogMax) questLog_.push_back(e);
+    questsDone_ = done;
+    std::sort(questsDone_.begin(), questsDone_.end());
+    questsDone_.erase(std::unique(questsDone_.begin(), questsDone_.end()), questsDone_.end());
+    // the counts as they are now (items may have been sold while the quest data changed)
+    if (data_)
+        for (QuestLogEntry& e : questLog_)
+            if (const QuestDef* q = data_->quest(e.id)) {
+                for (int k = 0; k < 4; ++k)
+                    if (q->reqItem[(size_t)k]) e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
+                bool d = true;
+                for (int k = 0; k < 4; ++k) {
+                    if (q->killEntry[(size_t)k] && q->killCount[(size_t)k] && e.kills[k] < q->killCount[(size_t)k]) d = false;
+                    if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k] && e.items[k] < q->reqItemCount[(size_t)k]) d = false;
+                }
+                e.complete = d;
+            }
+}
+
+}  // namespace offline
+}  // namespace w3n

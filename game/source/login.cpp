@@ -18,6 +18,7 @@ static const char* kGluePath = "sdmc:/3ds/w3dproto/glue.txt";
 static const char* kOfflineDir = "sdmc:/3ds/w3dproto/offline";
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
+static const char* kOfflineBundledPath = "romfs:/offline_ek.w3do";   // WoWVita: Eastern Kingdoms with quests, in the VPK
 static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/offline/profile.w3d";
 static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/offline/party.w3nn";
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
@@ -319,16 +320,34 @@ bool LoginFlow::startOffline() {
     std::string err;
     offlineData_ = w3n::offline::WorldData();
     bool loaded = false;
+    auto packQuests = [&] {   // the pack's own quests (The Basics are added to every pack)
+        size_t n = 0;
+        for (const auto& q : offlineData_.quests) n += q.basics ? 0 : 1;
+        return n;
+    };
     if (fileExists(kOfflinePackPath)) {
         loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err);
+        // WoWVita: a pack made before quests were exported: the one in the VPK has them
+        if (loaded && packQuests() == 0 && fileExists(kOfflineBundledPath)) {
+            w3n::offline::WorldData bundled;
+            std::string err2;
+            if (w3n::offline::loadWorldData(kOfflineBundledPath, bundled, err2)) {
+                offlineTrace("startOffline: %s has no quests: the bundled pack instead", kOfflinePackPath);
+                offlineData_ = std::move(bundled);
+            }
+        }
+    } else if (fileExists(kOfflineBundledPath)) {
+        loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err);
     } else if (fileExists(kOfflineSamplePath)) {
         loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err);
     } else {
         loaded = w3n::offline::buildSampleWorldData(offlineData_);
         if (!loaded) err = "the built-in offline sample is invalid";
     }
-    offlineTrace("startOffline: pack=%d creatures=%u spawns=%u err=%s", loaded ? 1 : 0,
-                 (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), err.c_str());
+    offlineTrace("startOffline: pack=%d creatures=%u spawns=%u quests=%u err=%s", loaded ? 1 : 0,
+                 (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
+    perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
+                (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());
     if (!loaded) {
         message(std::string(tr("Cannot open the offline world: ", "Не удалось открыть офлайн-мир: ")) + err);
         phase_ = Phase::Offline;   // fall back to the free-camera map flight
@@ -342,6 +361,8 @@ bool LoginFlow::startOffline() {
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)
         if (line.rfind("companion", 0) == 0 || line.rfind(".z", 0) == 0 || line.rfind("innkeeper", 0) == 0)
             perf::event("companions: %s", line.c_str());
+        else if (line.rfind("quest", 0) == 0)
+            perf::event("offline %s", line.c_str());   // quest accepted / done / abandoned
     };
     offlineTrace("startOffline: setup done");
     if (!offlineSession_.open(err)) {

@@ -97,6 +97,7 @@ if(VITA)
     NAME ${VITA_APP_NAME}
     # a small synthetic test region (built by converter: w3dconv --synthetic)
     FILE ${ROOT}/data/synth.w3dp synth.w3dp
+    FILE ${ROOT}/data/offline_ek.w3do offline_ek.w3do
     FILE ${ROOT}/data/lang_deDE.txt lang_deDE.txt
     FILE ${ROOT}/data/lang_esES.txt lang_esES.txt
     FILE ${ROOT}/data/lang_frFR.txt lang_frFR.txt

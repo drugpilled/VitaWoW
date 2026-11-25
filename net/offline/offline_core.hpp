@@ -164,7 +164,35 @@ struct QuestDef {
     uint32_t rewardXp = 0, rewardMoney = 0;
     std::array<uint32_t, 3> rewardItems{};
     std::array<uint16_t, 3> rewardCounts{};
+    // ---- WoWVita: whole quests (the QST2 section; an old QUES quest is copied into these by normalizeQuest)
+    uint16_t minLevel = 0;
+    uint32_t races = 0, classes = 0;              // masks (0 = all): bit race-1 / class-1
+    uint8_t flags = 0;                            // kQuestRepeatable
+    std::string objectivesText, requestText, rewardText, endText;
+    std::vector<int32_t> prev;                    // any one of them done (mangos: PrevQuestId + the NextQuestId of others)
+    uint32_t nextInChain = 0;
+    std::vector<uint32_t> givers, enders;         // creature entries
+    std::array<uint32_t, 4> killEntry{};
+    std::array<uint16_t, 4> killCount{};
+    std::array<std::string, 4> objText;
+    std::array<uint32_t, 4> reqItem{};
+    std::array<uint16_t, 4> reqItemCount{};
+    uint32_t srcItem = 0;
+    uint16_t srcCount = 0;
+    std::array<uint32_t, 6> choiceItem{};
+    std::array<uint16_t, 6> choiceCount{};
+    std::array<uint32_t, 4> rewItem{};
+    std::array<uint16_t, 4> rewCount{};
+    int32_t money = 0;                            // < 0: money the quest takes
+    uint32_t moneyMaxLevel = 0;                   // the XP comes from it (mangos Quest::XPValue)
+    uint8_t basics = 0;                           // WoWVita: 1..4 = Microbot's "The Basics" (any innkeeper gives / takes it)
 };
+constexpr uint8_t kQuestRepeatable = 1;
+void normalizeQuest(QuestDef& q);                 // an old one-objective quest -> the whole-quest fields
+constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV are kBasicsQuest + 1..4
+constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
+struct WorldData;
+void addBasicsQuests(WorldData& w);
 
 struct Spawn {
     uint32_t entry = 0;
@@ -192,6 +220,12 @@ struct WorldData {
     std::vector<HostilePair> hostility;
     std::array<BotTemplate, kMaxParty> bots{};
     std::unordered_map<uint32_t, std::vector<VendorGoods>> vendors;   // WoWVita: creature entry -> its goods
+    std::unordered_map<uint32_t, std::vector<LootItem>> questLoot;    // WoWVita: loot id -> drops only a quest wants
+    // WoWVita: quest lookups (indexQuests after loading)
+    std::unordered_map<uint32_t, uint32_t> questIndex;                     // id -> index in quests
+    std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGiver, questsByEnder;   // creature entry -> quest ids
+    const QuestDef* quest(uint32_t id) const;
+    void indexQuests();
 
     const CreatureTemplate* creature(uint32_t entry) const;
     const LootTable* lootTable(uint32_t id) const;
@@ -486,12 +520,33 @@ public:
     CharacterProfile& botProfile(int i) { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     void syncProfileFromEntity(int index);   // 0 = player, 1..4 = bots
-    // Quest state (accept / progress is tracked here; the packet flow lives in the server layer).
-    bool acceptQuest(uint32_t questId, uint32_t nowMs);
+    // Quest state (accept / progress is tracked here; the packet flow lives in the server layer). offline_quests.cpp
+    enum QuestBlock : uint8_t { QuestOk = 0, QuestLowLevel, QuestRaceClass, QuestPrev, QuestDone, QuestInLog, QuestLogFull };
+    QuestBlock questBlock(const QuestDef& q) const;              // can the player take it now?
+    // the client's quest giver mark for a creature (QuestMark: 0 none, 1 grey !, 3 grey ?, 5 !, 7 ?)
+    uint32_t questMarkFor(uint32_t creatureEntry, bool innkeeper) const;
+    std::vector<uint32_t> questsOfferedBy(uint32_t creatureEntry, bool innkeeper) const;   // can be taken now
+    std::vector<uint32_t> questsEndedBy(uint32_t creatureEntry, bool innkeeper) const;     // in the log
+    bool acceptQuest(uint32_t questId, uint32_t nowMs, uint8_t* reason = nullptr);
     int questKillProgress(uint32_t questId) const;
     bool questComplete(uint32_t questId) const;
-    bool turnInQuest(uint32_t questId, uint32_t nowMs);
+    bool questInLog(uint32_t questId) const;
+    bool questDone(uint32_t questId) const;
+    // turn in (choice: index into its choice items); 0 = done, else an INVALID_REASON (4 bags full, 20 items missing)
+    int turnInQuest(uint32_t questId, uint32_t choice, uint32_t nowMs, uint32_t* xpOut = nullptr, uint32_t* moneyOut = nullptr);
+    bool abandonQuest(int slot);
+    uint32_t questXp(const QuestDef& q) const;
+    uint32_t countPlayerItem(uint32_t entry) const;
+    bool removePlayerItems(uint32_t entry, uint32_t count);
+    uint32_t freeBagSlots() const;
+    bool questWantsItem(uint32_t itemEntry) const;               // an active quest still needs more of it (quest drops)
+    // recount the items quest objectives want; the quests whose state changed are emitted (QuestComplete / QuestProgress)
+    void refreshQuestItems();
+    // set an objective counter directly (The Basics: the server counts its markers itself)
+    void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    const std::vector<uint32_t>& questsDone() const { return questsDone_; }
+    void setQuestState(const std::vector<QuestLogEntry>& log, const std::vector<uint32_t>& done);
 
     Rng& rng() { return rng_; }
     uint32_t seed() const { return seed_; }
@@ -539,6 +594,9 @@ private:
     Entity* bots_[kMaxParty] = {nullptr, nullptr, nullptr, nullptr};
     CharacterProfile profiles_[kMaxParty + 1];
     std::vector<QuestLogEntry> questLog_;
+    std::vector<uint32_t> questsDone_;   // sorted
+    void questKill(const Entity& victim);
+    void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
     PartyCommandState commands_;
     SimEvent events_[kMaxEvents];
     int eventCount_ = 0;

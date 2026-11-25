@@ -60,6 +60,14 @@ enum : uint16_t {
     // WoWVita: the innkeeper's companions (gossip, as on Microbot WoW)
     CMSG_GOSSIP_SELECT_OPTION = 0x17C, SMSG_GOSSIP_MESSAGE = 0x17D, SMSG_GOSSIP_COMPLETE = 0x17E,
     CMSG_NPC_TEXT_QUERY = 0x17F, SMSG_NPC_TEXT_UPDATE = 0x180,
+    // WoWVita: quests (layouts: net/game_quests.cpp)
+    CMSG_QUEST_QUERY = 0x05C, SMSG_QUEST_QUERY_RESPONSE = 0x05D, CMSG_QUESTGIVER_STATUS_QUERY = 0x182,
+    SMSG_QUESTGIVER_STATUS = 0x183, SMSG_QUESTGIVER_QUEST_LIST = 0x185, CMSG_QUESTGIVER_QUERY_QUEST = 0x186,
+    SMSG_QUESTGIVER_QUEST_DETAILS = 0x188, CMSG_QUESTGIVER_ACCEPT_QUEST = 0x189, CMSG_QUESTGIVER_COMPLETE_QUEST = 0x18A,
+    SMSG_QUESTGIVER_REQUEST_ITEMS = 0x18B, CMSG_QUESTGIVER_REQUEST_REWARD = 0x18C, SMSG_QUESTGIVER_OFFER_REWARD = 0x18D,
+    CMSG_QUESTGIVER_CHOOSE_REWARD = 0x18E, SMSG_QUESTGIVER_QUEST_INVALID = 0x18F, CMSG_QUESTGIVER_CANCEL = 0x190,
+    SMSG_QUESTGIVER_QUEST_COMPLETE = 0x191, CMSG_QUESTLOG_REMOVE_QUEST = 0x194, SMSG_QUESTLOG_FULL = 0x195,
+    SMSG_QUESTUPDATE_COMPLETE = 0x198, SMSG_QUESTUPDATE_ADD_KILL = 0x199, SMSG_QUESTUPDATE_ADD_ITEM = 0x19A,
 };
 
 constexpr uint8_t kUpdateValues = 0, kUpdateMovement = 1, kUpdateCreate2 = 3;
@@ -257,24 +265,6 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
-struct Basic { uint16_t level; const char* title; const char* text; const char* goal; uint8_t kills, party; uint32_t money, xp; };
-const Basic kBasics[4] = {
-    {1, "The Basics I",
-     "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you, fight beside you and heal you. "
-     "Talk to me and choose a class and a role (or Social > Allies > Hire near an innkeeper). The first costs next to nothing.",
-     "Hire a companion.", 0, 0, 50, 100},
-    {5, "The Basics II",
-     "A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then win a few "
-     "fights together. Do that and I will trust you with a second one.",
-     "Give your companions an order, then defeat 5 enemies with one at your side.", 5, 1, 200, 400},
-    {10, "The Basics III",
-     "With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - "
-     "and they kill it first. Mark one, then show me you can lead two.",
-     "Mark an enemy (Focus it), then defeat 8 enemies with two companions at your side.", 8, 2, 500, 900},
-    {14, "The Basics IV",
-     "One last lesson: a full party. Lead three companions through twelve fights and the fourth seat is yours.",
-     "Defeat 12 enemies with three companions at your side.", 12, 3, 1000, 1500},
-};
 
 }  // namespace
 
@@ -440,6 +430,8 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
     p.zoneId = data_ ? data_->zoneId : 0;
     if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
     save_.roster[(size_t)save_.rosterCount] = p;   // append: the roster never has gaps
+    save_.rosterQuests[(size_t)save_.rosterCount].clear();   // WoWVita: a new character's quests
+    save_.rosterDone[(size_t)save_.rosterCount].clear();
     ++save_.rosterCount;
     refreshCharacters();
     return CHAR_CREATE_SUCCESS;
@@ -449,8 +441,14 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
     if (save_.rosterCount <= 1) return 0x3A;   // cannot delete the only character
     for (uint8_t i = 0; i < save_.rosterCount; ++i) {
         if (!save_.roster[i].used || save_.roster[i].guid != guid) continue;
-        for (uint8_t k = i; k + 1 < save_.rosterCount; ++k) save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
+        for (uint8_t k = i; k + 1 < save_.rosterCount; ++k) {
+            save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
+            save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
+            save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
+        }
         save_.roster[(size_t)(save_.rosterCount - 1)] = CharacterProfile();
+        save_.rosterQuests[(size_t)(save_.rosterCount - 1)].clear();
+        save_.rosterDone[(size_t)(save_.rosterCount - 1)].clear();
         --save_.rosterCount;
         if (i < save_.active) --save_.active;
         if (save_.active >= save_.rosterCount) save_.active = 0;
@@ -484,6 +482,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     incoming_.clear();
     outgoing_.clear();
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
+    world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
     lastSave_ = nowMs;
@@ -503,6 +502,10 @@ void OfflineSession::syncProfiles() {
     save_.player = world_.playerProfile();
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
     save_.quests = world_.questLog();
+    if (save_.active < 4) {   // WoWVita: the character's own quests
+        save_.rosterQuests[save_.active] = world_.questLog();
+        save_.rosterDone[save_.active] = world_.questsDone();
+    }
     save_.commands.tank = world_.bot(0) ? world_.bot(0)->tacticalMode : 1;
     save_.commands.healer = world_.bot(1) ? world_.bot(1)->tacticalMode : 1;
     save_.commands.dps1 = world_.bot(2) ? world_.bot(2)->tacticalMode : 1;
@@ -678,8 +681,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         const uint32_t id = q.u32();
         if (q.bad) return;
         std::string quest;
-        if (id >= kInnText + 3 && id < kInnText + 7) quest = std::string(kBasics[id - kInnText - 3].text) + "$B$B" + kBasics[id - kInnText - 3].goal;
-        if (id >= kInnText + 8 && id < kInnText + 12) quest = std::string("Well done, $N. ") + kBasics[id - kInnText - 8].title + " is behind you.";
+        if (id == kInnText + 20) quest = "Greetings, $N.";   // a quest giver's (the packs have no NPC texts)
         Writer w;
         w.u32(id);
         for (int i = 0; i < 8; ++i) {
@@ -713,17 +715,18 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         trace(b);
     }
     switch (op) {
-        case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu)
+        case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
-            if (r.bad || !innkeeper) return;
+            if (r.bad) return;
+            if (!innkeeper) {
+                if (opt == 1 && vendorFlag && near) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendListInventory(npc); }
+                return;
+            }
             if (!near) { errorLine("You are too far away.", nowMs); return; }
             auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
             if (opt == 1) { close(); sendListInventory(npc); return; }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
-            if (opt == 5 || opt == 6) { sendInnkeeperMenu(npc, opt); return; }
-            if (opt == 7) { close(); basicsAccept(nowMs); return; }
-            if (opt == 8) { close(); basicsTurnIn(nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
             if (opt >= 1000 && opt < 1200) {
                 close();
@@ -742,7 +745,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendInnkeeperMenu(npc, 0);
                 return;
             }
-            if (!vendorFlag) {   // gossip / quests are not there offline yet: say so instead of silence
+            if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x2u)) {   // WoWVita: a quest giver
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                if (questHello(npc, *v, vendorFlag, nowMs)) return;
+            }
+            if (!vendorFlag) {   // nothing else offline yet (trainers, flight masters ...): say so instead of silence
                 if (op != CMSG_LIST_INVENTORY && v->npcFlags) errorLine("This NPC has nothing to say offline yet.", nowMs);
                 return;
             }
@@ -808,11 +815,338 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
     }
 }
 
-// ---------------------------------------------------------------- WoWVita: The Basics (Microbot's companion quests)
-// Microbot: "The Basics I-IV" from the companion NPCs in city inns; you lead up to four companions at level 14 once they are
-// done. Single player: any innkeeper gives and takes them. State in the player's profile: skinLook[1] = quests done (low 3
-// bits) | 0x08 the next one taken | 0x10 its first step done (an order / a mark); skinLook[2] = its kill count.
+// ---------------------------------------------------------------- WoWVita: quests (packets: net/game_quests.cpp)
+namespace {
+constexpr uint16_t kQuestLogField = 198;   // PLAYER_QUEST_LOG_1_1 (+3 per slot: id, counters / state, timer)
+constexpr uint32_t kGreetingText = 0x57E000 + 20;
+}  // namespace
 
+const Entity* OfflineSession::questNpc(uint64_t npc, bool* innkeeper) const {
+    const Entity* v = world_.entity(npc);
+    const Entity* p = world_.player();
+    if (innkeeper) *innkeeper = false;
+    if (!v || !p || !v->alive() || v->objType != 3) return nullptr;
+    if (std::hypot(v->x - p->x, v->y - p->y) > 15.0f) return nullptr;
+    if (innkeeper) *innkeeper = isInnkeeper(*v);
+    return v;
+}
+
+void OfflineSession::sendQuestLog() {
+    Entity* p = world_.player();
+    if (!p) return;
+    FieldSet f;
+    const std::vector<QuestLogEntry>& log = world_.questLog();
+    for (int s = 0; s < 20; ++s) {
+        const uint16_t base = (uint16_t)(kQuestLogField + 3 * s);
+        if (s < (int)log.size()) {
+            const QuestLogEntry& e = log[(size_t)s];
+            uint32_t v = 0;
+            for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
+            if (e.complete) v |= 1u << 24;
+            f.set(base, e.id);
+            f.set((uint16_t)(base + 1), v);
+            f.set((uint16_t)(base + 2), 0);
+        } else {
+            f.set(base, 0);
+            f.set((uint16_t)(base + 1), 0);
+            f.set((uint16_t)(base + 2), 0);
+        }
+    }
+    UpdateBuilder u;
+    addValues(u, p->guid, f);
+    sendUpdateObject(u.finish());
+}
+
+void OfflineSession::resendBag(uint8_t before) {
+    const uint8_t now = world_.playerProfile().bagCount;
+    for (int i = 0; i < before; ++i) {   // the slots from the first changed one move: their objects come back
+        Writer w;
+        w.u64((uint64_t)itemGuidFor(false, i));
+        send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
+    }
+    (void)now;
+    sendInventory();
+    sendSelfFields();
+}
+
+void OfflineSession::writeGossipQuests(Writer& w, const Entity& v, bool innkeeper) {
+    std::vector<std::pair<uint32_t, uint32_t>> list;   // quest, mark
+    for (uint32_t id : world_.questsEndedBy(v.entry, innkeeper)) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
+    for (uint32_t id : world_.questsOfferedBy(v.entry, innkeeper)) list.push_back({id, 5u});
+    if (list.size() > 20) list.resize(20);
+    w.u32((uint32_t)list.size());
+    for (const auto& q : list) {
+        const QuestDef* d = data_->quest(q.first);
+        w.u32(q.first);
+        w.u32(q.second);
+        w.u32(d ? d->level : 1);
+        w.cstr(d ? d->title : std::string("Quest"));
+    }
+}
+
+// a quest giver was talked to: false = it has no quest for us now (the vendor / "nothing to say" path goes on)
+bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs) {
+    (void)nowMs;
+    const std::vector<uint32_t> ended = world_.questsEndedBy(v.entry, false);
+    const std::vector<uint32_t> offered = world_.questsOfferedBy(v.entry, false);
+    if (ended.empty() && offered.empty()) return false;
+    if (vendor) {   // its wares and its quests in one menu (the original's gossip)
+        Writer w;
+        w.u64(npc);
+        w.u32(kGreetingText);
+        w.u32(1);
+        w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods.");
+        writeGossipQuests(w, v, false);
+        send(SMSG_GOSSIP_MESSAGE, w.b);
+        return true;
+    }
+    if (ended.size() + offered.size() == 1) {   // one quest: its window straight away (the original does the same)
+        const QuestDef* q = data_->quest(ended.empty() ? offered[0] : ended[0]);
+        if (!q) return false;
+        if (!ended.empty()) {
+            if (world_.questComplete(q->id) && q->reqItem[0] == 0 && q->reqItem[1] == 0 && q->money >= 0) sendQuestOfferReward(npc, *q);
+            else sendQuestRequestItems(npc, *q, world_.questComplete(q->id));
+        } else {
+            sendQuestDetails(npc, *q);
+        }
+        return true;
+    }
+    Writer w;
+    w.u64(npc);
+    w.cstr("Greetings, $N.");
+    w.u32(0);   // emote delay
+    w.u32(0);   // emote
+    std::vector<std::pair<uint32_t, uint32_t>> list;
+    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
+    for (uint32_t id : offered) list.push_back({id, 5u});
+    if (list.size() > 20) list.resize(20);
+    w.u8((uint8_t)list.size());
+    for (const auto& q : list) {
+        const QuestDef* d = data_->quest(q.first);
+        w.u32(q.first);
+        w.u32(q.second);
+        w.u32(d ? d->level : 1);
+        w.cstr(d ? d->title : std::string("Quest"));
+    }
+    send(SMSG_QUESTGIVER_QUEST_LIST, w.b);
+    return true;
+}
+
+namespace {
+void writeQuestItems(Writer& w, const WorldData& d, const uint32_t* items, const uint16_t* counts, int n) {
+    uint32_t k = 0;
+    for (int i = 0; i < n; ++i) k += items[i] ? 1u : 0u;
+    w.u32(k);
+    for (int i = 0; i < n; ++i) {
+        if (!items[i]) continue;
+        const ItemTemplate* t = d.item(items[i]);
+        w.u32(items[i]);
+        w.u32(counts[i] ? counts[i] : 1);
+        w.u32(t ? t->displayId : 0);
+    }
+}
+}  // namespace
+
+void OfflineSession::sendQuestDetails(uint64_t npc, const QuestDef& q) {
+    Writer w;
+    w.u64(npc);
+    w.u32(q.id);
+    w.cstr(q.title);
+    w.cstr(q.details);
+    w.cstr(q.objectivesText);
+    w.u32(0);   // auto finish
+    writeQuestItems(w, *data_, q.choiceItem.data(), q.choiceCount.data(), 6);
+    writeQuestItems(w, *data_, q.rewItem.data(), q.rewCount.data(), 4);
+    w.u32(q.money > 0 ? (uint32_t)q.money : 0);
+    w.u32(0);   // reward spell
+    w.u32(0);   // emotes
+    send(SMSG_QUESTGIVER_QUEST_DETAILS, w.b);
+}
+
+void OfflineSession::sendQuestRequestItems(uint64_t npc, const QuestDef& q, bool completable) {
+    Writer w;
+    w.u64(npc);
+    w.u32(q.id);
+    w.cstr(q.title);
+    w.cstr(!q.requestText.empty() ? q.requestText : (completable ? q.rewardText : q.objectivesText));
+    w.u32(0);   // emote delay
+    w.u32(0);   // emote
+    w.u32(0);   // close on cancel
+    w.u32(q.money < 0 ? (uint32_t)(-q.money) : 0);
+    writeQuestItems(w, *data_, q.reqItem.data(), q.reqItemCount.data(), 4);
+    w.u32(completable ? 3u : 0u);   // all four set: "Continue" may be pressed
+    w.u32(4);
+    w.u32(8);
+    w.u32(16);
+    send(SMSG_QUESTGIVER_REQUEST_ITEMS, w.b);
+}
+
+void OfflineSession::sendQuestOfferReward(uint64_t npc, const QuestDef& q) {
+    Writer w;
+    w.u64(npc);
+    w.u32(q.id);
+    w.cstr(q.title);
+    w.cstr(!q.rewardText.empty() ? q.rewardText : std::string("Well done, $N."));
+    w.u32(0);   // auto finish
+    w.u32(0);   // emotes
+    writeQuestItems(w, *data_, q.choiceItem.data(), q.choiceCount.data(), 6);
+    writeQuestItems(w, *data_, q.rewItem.data(), q.rewCount.data(), 4);
+    w.u32(q.money > 0 ? (uint32_t)q.money : 0);
+    w.u32(0);   // flags
+    w.u32(0);   // reward spell
+    send(SMSG_QUESTGIVER_OFFER_REWARD, w.b);
+}
+
+void OfflineSession::sendQuestQuery(uint32_t id) {
+    const QuestDef* q = data_ ? data_->quest(id) : nullptr;
+    if (!q) return;
+    Writer w;
+    w.u32(q->id);
+    w.u32(2);            // method
+    w.u32(q->level);
+    w.u32(0);            // zone or sort
+    w.u32(0);            // type
+    w.u32(0); w.u32(0); w.u32(0); w.u32(0);   // reputation objective, opposite reputation
+    w.u32(q->nextInChain);
+    w.u32((uint32_t)q->money);
+    w.u32(q->moneyMaxLevel);
+    w.u32(0);            // reward spell
+    w.u32(q->srcItem);
+    w.u32(0);            // flags
+    for (int i = 0; i < 4; ++i) { w.u32(q->rewItem[(size_t)i]); w.u32(q->rewItem[(size_t)i] ? std::max<uint16_t>(1, q->rewCount[(size_t)i]) : 0); }
+    for (int i = 0; i < 6; ++i) { w.u32(q->choiceItem[(size_t)i]); w.u32(q->choiceItem[(size_t)i] ? std::max<uint16_t>(1, q->choiceCount[(size_t)i]) : 0); }
+    w.u32(0); w.f32(0); w.f32(0); w.u32(0);   // point of interest
+    w.cstr(q->title);
+    w.cstr(q->objectivesText);
+    w.cstr(q->details);
+    w.cstr(q->endText);
+    for (int i = 0; i < 4; ++i) {
+        w.u32(q->killEntry[(size_t)i]);
+        w.u32(q->killCount[(size_t)i]);
+        w.u32(q->reqItem[(size_t)i]);
+        w.u32(q->reqItemCount[(size_t)i]);
+    }
+    for (int i = 0; i < 4; ++i) w.cstr(q->objText[(size_t)i]);
+    send(SMSG_QUEST_QUERY_RESPONSE, w.b);
+}
+
+void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    if (!data_) return;
+    auto invalid = [&](uint32_t why) {
+        if (why == 255) { Writer w; send(SMSG_QUESTLOG_FULL, w.b); return; }
+        Writer w;
+        w.u32(why);
+        send(SMSG_QUESTGIVER_QUEST_INVALID, w.b);
+    };
+    switch (op) {
+        case CMSG_QUEST_QUERY: {
+            const uint32_t id = r.u32();
+            if (!r.bad) sendQuestQuery(id);
+            return;
+        }
+        case CMSG_QUESTGIVER_STATUS_QUERY: {
+            const uint64_t npc = r.u64();
+            if (r.bad) return;
+            const Entity* v = world_.entity(npc);
+            Writer w;
+            w.u64(npc);
+            w.u32(v && v->alive() ? world_.questMarkFor(v->entry, isInnkeeper(*v)) : 0u);
+            send(SMSG_QUESTGIVER_STATUS, w.b);
+            return;
+        }
+        case CMSG_QUESTGIVER_CANCEL:
+            return;
+        case CMSG_QUESTLOG_REMOVE_QUEST: {
+            const uint8_t slot = r.u8();
+            if (r.bad) return;
+            const uint8_t before = world_.playerProfile().bagCount;
+            const uint32_t id = slot < world_.questLog().size() ? world_.questLog()[slot].id : 0;
+            if (world_.abandonQuest(slot)) {
+                if (world_.playerProfile().bagCount != before) resendBag(before);
+                sendQuestLog();
+                saveSoon_ = true;
+                if (trace) trace("quest abandoned: " + std::to_string(id));
+            }
+            return;
+        }
+        default:
+            break;
+    }
+    const uint64_t npc = r.u64();
+    const uint32_t id = r.u32();
+    if (r.bad) return;
+    bool inn = false;
+    const Entity* v = questNpc(npc, &inn);
+    const QuestDef* q = data_->quest(id);
+    if (!v || !q) return;
+    const bool gives = q->basics ? inn : std::find(q->givers.begin(), q->givers.end(), v->entry) != q->givers.end();
+    const bool ends = q->basics ? inn : std::find(q->enders.begin(), q->enders.end(), v->entry) != q->enders.end();
+    switch (op) {
+        case CMSG_QUESTGIVER_QUERY_QUEST:   // the details (or, for one in the log, how it stands)
+            if (world_.questInLog(id) && ends) sendQuestRequestItems(npc, *q, world_.questComplete(id));
+            else if (gives) sendQuestDetails(npc, *q);
+            return;
+        case CMSG_QUESTGIVER_ACCEPT_QUEST: {
+            if (!gives) return;
+            uint8_t why = 0;
+            if (!world_.acceptQuest(id, nowMs, &why)) { invalid(why); return; }
+            Writer w;
+            send(SMSG_GOSSIP_COMPLETE, w.b);
+            sendQuestLog();
+            saveSoon_ = true;
+            if (q->basics == 1 && world_.botCount()) basicsEvent(1, nowMs);   // already has one
+            if (trace) trace("quest accepted: " + std::to_string(id) + " " + q->title);
+            return;
+        }
+        case CMSG_QUESTGIVER_COMPLETE_QUEST:   // "Complete" in the giver's list: what it wants, or the reward
+            if (!ends || !world_.questInLog(id)) return;
+            world_.refreshQuestItems();
+            if (world_.questComplete(id) && !q->reqItem[0] && !q->reqItem[1] && !q->reqItem[2] && !q->reqItem[3] && q->money >= 0)
+                sendQuestOfferReward(npc, *q);
+            else
+                sendQuestRequestItems(npc, *q, world_.questComplete(id));
+            return;
+        case CMSG_QUESTGIVER_REQUEST_REWARD:
+            if (!ends || !world_.questInLog(id)) return;
+            world_.refreshQuestItems();
+            if (world_.questComplete(id)) sendQuestOfferReward(npc, *q);
+            else sendQuestRequestItems(npc, *q, false);
+            return;
+        case CMSG_QUESTGIVER_CHOOSE_REWARD: {
+            const uint32_t choice = r.u32();
+            if (r.bad || !ends) return;
+            const uint8_t before = world_.playerProfile().bagCount;
+            uint32_t xp = 0, money = 0;
+            const int why = world_.turnInQuest(id, choice, nowMs, &xp, &money);
+            if (why) { invalid((uint32_t)why); return; }
+            Writer w;
+            w.u32(id);
+            w.u32(0x03);
+            w.u32(xp);
+            w.u32(money);
+            w.u32(0);
+            send(SMSG_QUESTGIVER_QUEST_COMPLETE, w.b);
+            resendBag(std::max(before, world_.playerProfile().bagCount));
+            sendQuestLog();
+            saveSoon_ = true;
+            if (trace) trace("quest done: " + std::to_string(id) + " " + q->title + " xp " + std::to_string(xp));
+            // the next in its chain from the same NPC: its window right away (the original does the same)
+            if (const QuestDef* next = q->nextInChain ? data_->quest(q->nextInChain) : nullptr) {
+                const bool nextHere = next->basics ? inn : std::find(next->givers.begin(), next->givers.end(), v->entry) != next->givers.end();
+                if (nextHere && world_.questBlock(*next) == World::QuestOk) sendQuestDetails(npc, *next);
+            }
+            return;
+        }
+        default:
+            return;
+    }
+}
+
+// ---------------------------------------------------------------- WoWVita: The Basics (Microbot's companion quests)
+// Microbot: "The Basics I-IV" from the companion NPCs in city inns; you lead up to four companions at level 14 once they
+// are done. Single player: real quests (kBasicsQuest + 1..4, offline_data.cpp) that any innkeeper gives and takes; their
+// objectives are markers this file counts (basicsEvent).
 std::string OfflineSession::money(uint32_t c) {
     std::string out;
     if (c >= 10000) out += std::to_string(c / 10000) + "g";
@@ -836,7 +1170,11 @@ bool OfflineSession::nearInnkeeper() const {
     return false;
 }
 
-int OfflineSession::basicsDone() const { return world_.playerProfile().skinLook[1] & 7; }
+int OfflineSession::basicsDone() const {
+    int n = 0;
+    for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id) n += world_.questDone(id) ? 1 : 0;
+    return n;
+}
 
 int OfflineSession::companionCap() const {
     if (partyEnabled_) return kMaxParty;   // "Start with 4" on: the old single-player party, no Basics limit
@@ -844,93 +1182,53 @@ int OfflineSession::companionCap() const {
 }
 
 std::string OfflineSession::companionStatus() const {
-    const int done = basicsDone();
-    const uint8_t st = world_.playerProfile().skinLook[1];
     const Entity* p = world_.player();
     std::string out = "Party: " + std::to_string(world_.botCount()) + " of " + std::to_string(companionCap());
     if (world_.botCount() < kMaxParty)
         out += "; next hire " + money(companionHireCost(world_.botCount(), p ? p->level : 1));
-    if (done >= 4) return out + ". The Basics: all done.";
-    const Basic& b = kBasics[done];
-    if (!(st & 0x08)) {
-        out += ". Next: " + std::string(b.title);
-        out += p && p->level < b.level ? " at level " + std::to_string(b.level) : " from an innkeeper";
-        return out + ".";
+    for (const QuestLogEntry& e : world_.questLog()) {
+        const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
+        if (!q || !q->basics) continue;
+        out += ". " + q->title + ": ";
+        if (e.complete) return out + "done - return to an innkeeper.";
+        bool first = true;
+        for (int k = 0; k < 4; ++k)
+            if (q->killCount[(size_t)k]) {
+                out += (first ? "" : ", ") + q->objText[(size_t)k] + " " + std::to_string(std::min<int>(e.kills[k], q->killCount[(size_t)k])) +
+                       "/" + std::to_string(q->killCount[(size_t)k]);
+                first = false;
+            }
+        return out;
     }
-    out += ". " + std::string(b.title) + ": ";
-    if (basicsReady()) return out + "done - return to an innkeeper.";
-    out += b.goal;
-    if (b.kills) out += " (" + std::to_string(world_.playerProfile().skinLook[2]) + "/" + std::to_string(b.kills) + ")";
-    return out;
-}
-
-bool OfflineSession::basicsReady() const {
     const int done = basicsDone();
-    if (done >= 4) return false;
-    const uint8_t st = world_.playerProfile().skinLook[1];
-    if (!(st & 0x08)) return false;
-    const Basic& b = kBasics[done];
-    if (!b.kills) return (st & 0x10) != 0;
-    return world_.playerProfile().skinLook[2] >= b.kills;
+    if (done >= 4) return out + ". The Basics: all done.";
+    const QuestDef* next = data_ ? data_->quest(kBasicsQuest + 1 + (uint32_t)done) : nullptr;
+    if (!next) return out + ".";
+    out += ". Next: " + next->title;
+    out += p && p->level < next->minLevel ? " at level " + std::to_string(next->minLevel) : " from an innkeeper";
+    return out + ".";
 }
 
 // what: 1 hired, 2 an order, 3 a focus mark, 4 a kill by the party
 void OfflineSession::basicsEvent(int what, uint32_t nowMs) {
     (void)nowMs;
-    const int done = basicsDone();
-    CharacterProfile& pr = world_.playerProfile();
-    if (done >= 4 || !(pr.skinLook[1] & 0x08) || basicsReady()) return;
-    const Basic& b = kBasics[done];
-    const bool step = (pr.skinLook[1] & 0x10) != 0;
-    if (done == 0 && what == 1) pr.skinLook[1] |= 0x10;
-    else if (done == 1 && what == 2 && !step) { pr.skinLook[1] |= 0x10; sendChat(0x0A, 0, std::string(b.title) + ": order given."); }
-    else if (done == 2 && what == 3 && !step) { pr.skinLook[1] |= 0x10; sendChat(0x0A, 0, std::string(b.title) + ": enemy marked."); }
-    else if (what == 4 && b.kills && (step || done == 3) && world_.botCount() >= b.party) {
-        ++pr.skinLook[2];
-        sendChat(0x0A, 0, std::string(b.title) + ": " + std::to_string(pr.skinLook[2]) + "/" + std::to_string(b.kills) + " enemies.");
-    } else {
+    for (const QuestLogEntry& e : world_.questLog()) {
+        const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
+        if (!q || !q->basics || e.complete) continue;
+        const int n = q->basics;
+        const int party = world_.botCount();
+        if (n == 1 && what == 1) world_.setQuestCounter(e.id, 0, 1);
+        else if ((n == 2 && what == 2) || (n == 3 && what == 3)) world_.setQuestCounter(e.id, 0, 1);
+        else if (what == 4 && (n == 2 || n == 3) && e.kills[0] >= 1 && party >= n - 1)
+            world_.setQuestCounter(e.id, 1, (uint16_t)(e.kills[1] + 1));
+        else if (what == 4 && n == 4 && party >= 3) world_.setQuestCounter(e.id, 0, (uint16_t)(e.kills[0] + 1));
+        else return;
+        saveSoon_ = true;
+        if (trace) trace("companion basics: " + companionStatus());
         return;
     }
-    saveSoon_ = true;
-    if (basicsReady()) sendChat(0x0A, 0, std::string(b.title) + " complete: return to an innkeeper.");
-    if (trace) trace("companion basics: " + companionStatus());
 }
 
-void OfflineSession::basicsAccept(uint32_t nowMs) {
-    CharacterProfile& pr = world_.playerProfile();
-    const int done = basicsDone();
-    if (done >= 4 || (pr.skinLook[1] & 0x08)) return;
-    const Entity* p = world_.player();
-    if (p && p->level < kBasics[done].level) return;
-    pr.skinLook[1] = (uint8_t)(done | 0x08);
-    pr.skinLook[2] = 0;
-    sendChat(0x0A, 0, std::string("Quest accepted: ") + kBasics[done].title + ". " + kBasics[done].goal);
-    if (done == 0 && world_.botCount()) basicsEvent(1, nowMs);   // (already has one)
-    saveSoon_ = true;
-    if (trace) trace("companion basics: " + companionStatus());
-}
-
-void OfflineSession::basicsTurnIn(uint32_t nowMs) {
-    if (!basicsReady()) return;
-    CharacterProfile& pr = world_.playerProfile();
-    const int done = basicsDone();
-    const Basic& b = kBasics[done];
-    pr.skinLook[1] = (uint8_t)(done + 1);
-    pr.skinLook[2] = 0;
-    if (Entity* p = world_.player()) {
-        p->money += b.money;
-        world_.addXp(*p, b.xp, nowMs);
-    }
-    sendSelfFields();
-    sendChat(0x0A, 0, std::string(b.title) + " completed: " + money(b.money) + ", " + std::to_string(b.xp) + " experience. You can lead " +
-                          std::to_string(std::max(1, done + 1)) + (done + 1 == 1 ? " companion." : " companions."));
-    saveSoon_ = true;
-    if (trace) trace("companion basics: " + companionStatus());
-}
-
-// WoWVita: an innkeeper hires out companions (as on Microbot WoW). Pages: 0 the greeting, 2 the classes,
-// 100 + class that class's roles, 3 dismiss. Options: 1 goods, 2 hire, 3 dismiss, 4 who, 100 + class, 1000 + class * 10 + role,
-// 2000 + slot; 0 = back to the greeting.
 bool OfflineSession::isInnkeeper(const Entity& e) const {
     if (e.objType != 3) return false;
     if (e.npcFlags & 0x80u) return true;   // UNIT_NPC_FLAG_INNKEEPER (1.12)
@@ -938,30 +1236,22 @@ bool OfflineSession::isInnkeeper(const Entity& e) const {
     return t && (t->subname == "Innkeeper" || t->name.rfind("Innkeeper ", 0) == 0);
 }
 
+// WoWVita: an innkeeper hires out companions (as on Microbot WoW). Pages: 0 the greeting, 2 the classes,
+// 100 + class that class's roles, 3 dismiss. Options: 1 goods, 2 hire, 3 dismiss, 4 who, 100 + class, 1000 + class * 10 + role,
+// 2000 + slot; 0 = back to the greeting.
+
 void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     struct Opt { uint32_t index; uint8_t icon; std::string text; };
     std::vector<Opt> opts;
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
     if (page == 0) {
-        {   // The Basics: the next one to take, or the one to hand in
-            const int done = basicsDone();
-            const Entity* me = world_.player();
-            if (basicsReady()) opts.push_back({6, 2, std::string(kBasics[done].title) + " (complete)"});
-            else if (done < 4 && !(world_.playerProfile().skinLook[1] & 0x08) && me && me->level >= kBasics[done].level)
-                opts.push_back({5, 2, std::string(kBasics[done].title)});
-        }
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
         if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
         if (world_.botCount()) {
             opts.push_back({3, 0, "I want to dismiss a companion."});
             opts.push_back({4, 0, "Who travels with me?"});
         }
-    } else if (page == 5 || page == 6) {   // a Basics quest: its text, then take it / hand it in
-        const int done = std::min(3, basicsDone());
-        text = kInnText + (page == 5 ? 3u : 8u) + (uint32_t)done;
-        opts.push_back({page == 5 ? 7u : 8u, 2, page == 5 ? "I will do it." : "Here I am."});
-        opts.push_back({0, 0, "< Back"});
     } else if (page == 2) {
         text = kInnText + 1;
         static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
@@ -994,7 +1284,8 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     w.u32(text);
     w.u32((uint32_t)opts.size());
     for (const Opt& o : opts) { w.u32(o.index); w.u8(o.icon); w.u8(0); w.cstr(o.text); }
-    w.u32(0);   // no quests
+    if (page == 0 && v) writeGossipQuests(w, *v, true);   // The Basics (and the innkeeper's own quests)
+    else w.u32(0);
     send(SMSG_GOSSIP_MESSAGE, w.b);
     if (trace) trace("innkeeper menu page " + std::to_string(page) + ": " + std::to_string(opts.size()) + " options");
 }
@@ -1277,6 +1568,7 @@ void OfflineSession::loginPackets(uint32_t nowMs) {
     }
 
     sendInventory();
+    sendQuestLog();   // WoWVita
     if (world_.botCount()) {
         sendPartyList();
         sendPartyStats();
@@ -1878,7 +2170,7 @@ void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs)
 void OfflineSession::dispatchEvents(uint32_t nowMs) {
     const SimEvent* ev = world_.events();
     const int n = world_.eventCount();
-    bool inventoryDirty = false;
+    bool inventoryDirty = false, questLogDirty = false;
     for (int i = 0; i < n; ++i) {
         const SimEvent& e = ev[i];
         Entity* a = world_.entity(e.a);
@@ -2095,6 +2387,19 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             case SimEvent::ItemGained:
                 inventoryDirty = true;
                 saveSoon_ = true;
+                if (world_.questLog().size() && data_) {   // WoWVita: an item a quest wants: its "x/y" line
+                    bool wanted = false;
+                    for (const QuestLogEntry& ql : world_.questLog())
+                        if (const QuestDef* q = data_->quest(ql.id))
+                            for (uint32_t it : q->reqItem) wanted = wanted || (it && it == (uint32_t)e.b);
+                    if (wanted) {
+                        Writer w;
+                        w.u32((uint32_t)e.b);
+                        w.u32((uint32_t)e.value);
+                        send(SMSG_QUESTUPDATE_ADD_ITEM, w.b);
+                        questLogDirty = true;
+                    }
+                }
                 if (data_) {
                     const ItemTemplate* it = data_->item((uint32_t)e.b);
                     if (it) sendChat(0x0A, 0, "You receive loot: " + it->name + " x" + std::to_string((int)e.value) + ".");
@@ -2107,12 +2412,27 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             case SimEvent::PowerChanged:
                 if (a && a->self) sendSelfFields();
                 break;
-            case SimEvent::QuestProgress:
-                if (a && a->self)
-                    sendChat(0x0A, 0, "Quest progress: " + std::to_string((int)e.value) + ".");
+            case SimEvent::QuestProgress: {   // WoWVita: spell = quest, value = count, flags = objective (0xFF accepted)
+                questLogDirty = true;
+                saveSoon_ = true;
+                const QuestDef* q = data_ ? data_->quest(e.spell) : nullptr;
+                if (!q || e.flags >= 4) break;
+                Writer w;
+                w.u32(q->id);
+                w.u32(q->killEntry[e.flags]);
+                w.u32((uint32_t)e.value);
+                w.u32(q->killCount[e.flags]);
+                w.u64(e.b);
+                send(SMSG_QUESTUPDATE_ADD_KILL, w.b);
                 break;
+            }
             case SimEvent::QuestComplete:
-                if (a && a->self) sendChat(0x0A, 0, "Quest complete.");
+                questLogDirty = true;
+                if (e.value == 1 && e.spell) {
+                    Writer w;
+                    w.u32(e.spell);
+                    send(SMSG_QUESTUPDATE_COMPLETE, w.b);
+                }
                 break;
             case SimEvent::Message:
                 if (e.text[0]) sendChat(0x0A, 0, std::string((const char*)e.text));
@@ -2123,6 +2443,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     }
     world_.clearEvents();
     if (inventoryDirty) sendInventory();
+    if (questLogDirty) sendQuestLog();
     (void)nowMs;
 }
 
@@ -2213,6 +2534,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_QUESTGIVER_HELLO:   // (a vendor that also gives quests is opened with this one)
             case CMSG_GOSSIP_SELECT_OPTION: case CMSG_NPC_TEXT_QUERY:
                 handleVendor(op, p.second, nowMs);
+                break;
+            case CMSG_QUEST_QUERY: case CMSG_QUESTGIVER_STATUS_QUERY: case CMSG_QUESTGIVER_QUERY_QUEST:
+            case CMSG_QUESTGIVER_ACCEPT_QUEST: case CMSG_QUESTGIVER_COMPLETE_QUEST: case CMSG_QUESTGIVER_REQUEST_REWARD:
+            case CMSG_QUESTGIVER_CHOOSE_REWARD: case CMSG_QUESTGIVER_CANCEL: case CMSG_QUESTLOG_REMOVE_QUEST:
+                handleQuestGiver(op, p.second, nowMs);
                 break;
             case CMSG_AUTOEQUIP_ITEM: {   // WoWVita: u8 bag (255 = the character), u8 slot (23..38 = the backpack)
                 Reader r(p.second);

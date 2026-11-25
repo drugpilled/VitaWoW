@@ -114,10 +114,18 @@ private:
     bool playerHorde() const;
     bool nearInnkeeper() const;
     int basicsDone() const;
-    bool basicsReady() const;
     void basicsEvent(int what, uint32_t nowMs);
-    void basicsAccept(uint32_t nowMs);
-    void basicsTurnIn(uint32_t nowMs);
+    // WoWVita: quests (the quest giver's windows, the quest log fields, progress lines)
+    bool questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs);
+    void writeGossipQuests(Writer& w, const Entity& v, bool innkeeper);
+    void handleQuestGiver(uint16_t op, const Bytes& data, uint32_t nowMs);
+    void sendQuestDetails(uint64_t npc, const QuestDef& q);
+    void sendQuestRequestItems(uint64_t npc, const QuestDef& q, bool completable);
+    void sendQuestOfferReward(uint64_t npc, const QuestDef& q);
+    void sendQuestQuery(uint32_t id);
+    void sendQuestLog();
+    void resendBag(uint8_t before);
+    const Entity* questNpc(uint64_t npc, bool* innkeeper) const;
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }

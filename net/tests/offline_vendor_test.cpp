@@ -202,6 +202,11 @@ int main(int argc, char** argv) {
         float pos[3] = {p->x, p->y, p->z};
         const std::string msg = gs.interact(v->guid, pos, now);
         run(300);
+        if (gs.gossip.open && !gs.gossip.quests.empty()) {   // WoWVita: a vendor with quests: its goods are one menu line
+            for (size_t k = 0; k < gs.gossip.options.size(); ++k)
+                if (gs.gossip.options[k].text.find("goods") != std::string::npos) { gs.selectGossip(k, now); break; }
+            run(300);
+        }
         const CreatureTemplate* t = data.creature(v->entry);
         CHECK(gs.vendor.open && !gs.vendor.items.empty(), "flags %x (%s): Use opens the goods (msg '%s')", flags,
               t ? t->name.c_str() : "?", msg.c_str());

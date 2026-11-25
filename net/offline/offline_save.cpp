@@ -1,6 +1,8 @@
 // offline_save.cpp — journaled, checksummed, versioned offline save.
 #include "offline_save.hpp"
 
+#include <algorithm>
+
 #include <cstdio>
 #include <cstring>
 
@@ -101,6 +103,21 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (uint16_t k : q.items) payload.u16(k);
         payload.u8(q.complete ? 1 : 0);
     }
+    // version 2: each character's quest log and the quests it has done
+    for (int c = 0; c < 4; ++c) {
+        const std::vector<QuestLogEntry>& log = d.rosterQuests[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(log.size(), 64));
+        for (size_t i = 0; i < log.size() && i < 64; ++i) {
+            const QuestLogEntry& q = log[i];
+            payload.u32(q.id);
+            for (uint16_t k : q.kills) payload.u16(k);
+            for (uint16_t k : q.items) payload.u16(k);
+            payload.u8(q.complete ? 1 : 0);
+        }
+        const std::vector<uint32_t>& done = d.rosterDone[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(done.size(), 16000));
+        for (size_t i = 0; i < done.size() && i < 16000; ++i) payload.u32(done[i]);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -189,6 +206,25 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (uint16_t& k : q.items) k = p.u16();
         q.complete = p.u8() != 0;
         d.quests.push_back(q);
+    }
+    if (ver >= 2) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint16_t n = p.u16();
+            if (n > 64) { err = "malformed quest log"; return false; }
+            for (uint16_t i = 0; i < n && !p.bad; ++i) {
+                QuestLogEntry q;
+                q.id = p.u32();
+                for (uint16_t& k : q.kills) k = p.u16();
+                for (uint16_t& k : q.items) k = p.u16();
+                q.complete = p.u8() != 0;
+                d.rosterQuests[(size_t)c].push_back(q);
+            }
+            const uint16_t nd = p.u16();
+            if (nd > 16000) { err = "malformed quest list"; return false; }
+            for (uint16_t i = 0; i < nd && !p.bad; ++i) d.rosterDone[(size_t)c].push_back(p.u32());
+        }
+    } else {
+        d.rosterQuests[d.active] = d.quests;   // version 1: the one log was the active character's
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);

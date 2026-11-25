@@ -31,7 +31,17 @@ vendor opens its list, buying and selling change the backpack and the money, and
 No companions: the upstream core gives the player four AI party members; WoWVita leaves them out. An empty
 `ux0:data/wowvita/offline_party.txt` brings them back.
 
-Still missing (the offline core's own limits): quests, trainers, talents, creature spells beyond the
+Quests (WoWVita): the `QST2` section holds every quest a player can finish on the map - given and taken by
+creatures spawned there, killing creatures spawned there, gathering items their loot (`QLOT`: quest-only drops,
+dropped while a quest wants them) or vendors provide. Chains (PrevQuestId / NextQuestId, any one done), race and
+class masks, minimum level, source items, choice and fixed rewards, money and mangos' XP formula. The client gets
+the original packets (quest giver marks, list / details / items wanted / reward, `SMSG_QUEST_QUERY_RESPONSE`,
+the quest log update fields, kill / item progress). Eastern Kingdoms: 985 quests. Left out (the report lists the
+counts): quests started by items or objects, objects as objectives or item sources (no gameobjects offline yet),
+exploration / escort / event quests, profession and reputation quests. The pack made from the CMaNGOS classic-db
+ships in the VPK (`romfs:/offline_ek.w3do`); an `offline.w3do` of your own is used first when it has quests.
+
+Still missing (the offline core's own limits): gameobjects, trainers, talents, creature spells beyond the
 documented subset, pathfinding, other maps. The start is Northshire Abbey.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

@@ -27,10 +27,18 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND",)   # WoWVita's vendor section (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
-          "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template"}
+          "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
+          "quest_template", "creature_questrelation", "creature_involvedrelation"}
+
+
+def long_s(b, text, limit=4000):
+    """A quest text: u16 length, up to 4000 bytes (the pack's other strings stop at 500)."""
+    raw = (text or "").encode("utf-8")[:limit]
+    b.u16(len(raw))
+    b.b += raw
 
 CREATE_RE = re.compile(r"^CREATE TABLE `(\w+)`")
 COL_RE = re.compile(r"^\s+`(\w+)`")
@@ -247,7 +255,9 @@ def build(tables, factions, map_id, report, player_faction=1):
     for r in tables.get("reference_loot_template", []):
         refs.setdefault(int(num(g(r, "entry"))), []).append(r)
 
-    def entries_of(rows, scale=1.0, depth=0):
+    quest_drops = {}   # loot id -> [(item, chance, min, max)]: dropped only while a quest wants the item
+
+    def entries_of(rows, scale=1.0, depth=0, lid=None):
         out = []
         groups = {}
         for r in rows:
@@ -258,8 +268,12 @@ def build(tables, factions, map_id, report, player_faction=1):
             share = max(0.0, 100.0 - explicit) / len(zero) if (gid and zero) else 100.0
             for r in rs:
                 chance = num(g(r, "ChanceOrQuestChance", "chance"))
-                if chance < 0:
-                    continue                                   # quest item (no quests offline)
+                if chance < 0:                                 # a quest drop: in QLOT (see the quests below)
+                    if lid is not None and depth == 0:
+                        mq = int(num(g(r, "mincountOrRef", "mincount", default=1)))
+                        quest_drops.setdefault(lid, []).append((int(num(g(r, "item"))), -chance * scale, max(1, mq),
+                                                                max(1, mq, int(num(g(r, "maxcount", default=1))))))
+                    continue
                 if chance == 0:
                     chance = share
                 mnc = int(num(g(r, "mincountOrRef", "mincount", default=1)))
@@ -273,7 +287,7 @@ def build(tables, factions, map_id, report, player_faction=1):
 
     loot_tables, item_needed = [], set()
     for lid in sorted(loot_ids):
-        ents = [e for e in entries_of(by_entry.get(lid, [])) if e[0] in items_db]
+        ents = [e for e in entries_of(by_entry.get(lid, []), lid=lid) if e[0] in items_db]
         ents.sort(key=lambda e: -e[1])
         ents = ents[:64]
         for e in ents:
@@ -307,6 +321,116 @@ def build(tables, factions, map_id, report, player_faction=1):
         if goods:
             vendors[t["entry"]] = goods[:255]
             item_needed.update(goods)
+
+    # ---- quests (WoWVita): those a player can do offline - given and taken by creatures of this map, killing
+    # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
+    # event / escort quests, spell-cast and object objectives, profession and reputation quests.
+    spawned = set(used)
+    givers, enders = {}, {}
+    for r in tables.get("creature_questrelation", []):
+        e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
+        if e in spawned:
+            givers.setdefault(q, []).append(e)
+    for r in tables.get("creature_involvedrelation", []):
+        e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
+        if e in spawned:
+            enders.setdefault(q, []).append(e)
+    loot_of = {t["entry"]: t["loot"] for t in crea}
+    droppable = set()
+    for lid, _lo, _hi, ents in loot_tables:
+        droppable.update(e[0] for e in ents)
+    for lid, ds in quest_drops.items():
+        droppable.update(d[0] for d in ds)
+    for goods in vendors.values():
+        droppable.update(goods)
+    qrows_all = newest_patch(tables.get("quest_template", []), ("entry",))
+    for q in qrows_all.values():   # items handed out by a quest count as obtainable (source items, rewards)
+        for k in ("SrcItemId",):
+            if int(num(g(q, k))):
+                droppable.add(int(num(g(q, k))))
+    next_of = {}   # NextQuestId on A: A unlocks B (mangos adds A to B's previous quests)
+    for qid, q in qrows_all.items():
+        nq = int(num(g(q, "NextQuestId")))
+        if nq > 0:
+            next_of.setdefault(nq, []).append(qid)
+    quests_out, skipped = [], {}
+
+    def skip(why):
+        skipped[why] = skipped.get(why, 0) + 1
+
+    for qid in sorted(qrows_all):
+        q = qrows_all[qid]
+        if qid not in givers or qid not in enders:
+            skip("giver or ender not on this map")
+            continue
+        special = int(num(g(q, "SpecialFlags")))
+        if special & 2:
+            skip("exploration / event")
+            continue
+        if int(num(g(q, "RequiredSkill"))) or int(num(g(q, "RepObjectiveFaction"))):
+            skip("profession / reputation")
+            continue
+        if any(int(num(g(q, f"ReqSpellCast{i}"))) for i in (1, 2, 3, 4)):
+            skip("spell cast objective")
+            continue
+        kills, items_req, bad = [], [], None
+        for i in (1, 2, 3, 4):
+            c = int(num(g(q, f"ReqCreatureOrGOId{i}")))
+            n = int(num(g(q, f"ReqCreatureOrGOCount{i}")))
+            if c < 0 and n:
+                bad = "object objective"
+            elif c and n:
+                if c not in spawned:
+                    bad = "kill target not on this map"
+                kills.append((c, min(n, 63), str(g(q, f"ObjectiveText{i}", default="") or "")))
+            else:
+                kills.append((0, 0, str(g(q, f"ObjectiveText{i}", default="") or "")))
+            it = int(num(g(q, f"ReqItemId{i}")))
+            ic = int(num(g(q, f"ReqItemCount{i}")))
+            if it and ic:
+                if it not in items_db:
+                    bad = "unknown item"
+                elif it not in droppable:
+                    bad = "item not obtainable here"
+                items_req.append((it, min(ic, 65535)))
+            else:
+                items_req.append((0, 0))
+        if bad:
+            skip(bad)
+            continue
+        prev = []
+        pq = int(num(g(q, "PrevQuestId")))
+        if pq:
+            prev.append(pq)
+        prev += next_of.get(qid, [])
+        quests_out.append(dict(
+            id=qid, level=max(1, int(num(g(q, "QuestLevel")))), minLevel=int(num(g(q, "MinLevel"))),
+            races=int(num(g(q, "RequiredRaces"))), classes=int(num(g(q, "RequiredClasses"))),
+            flags=(1 if special & 1 else 0), title=str(g(q, "Title", default="")), details=str(g(q, "Details", default="")),
+            objectives=str(g(q, "Objectives", default="")), request=str(g(q, "RequestItemsText", default="")),
+            reward=str(g(q, "OfferRewardText", default="")), end=str(g(q, "EndText", default="")),
+            prev=prev[:8], nextInChain=int(num(g(q, "NextQuestInChain"))),
+            givers=sorted(set(givers[qid]))[:16], enders=sorted(set(enders[qid]))[:16],
+            kills=kills, items=items_req,
+            src=(int(num(g(q, "SrcItemId"))), int(num(g(q, "SrcItemCount")))),
+            choice=[(int(num(g(q, f"RewChoiceItemId{i}"))), int(num(g(q, f"RewChoiceItemCount{i}")))) for i in range(1, 7)],
+            rew=[(int(num(g(q, f"RewItemId{i}"))), int(num(g(q, f"RewItemCount{i}")))) for i in range(1, 5)],
+            money=int(num(g(q, "RewOrReqMoney"))), moneyMax=int(num(g(q, "RewMoneyMaxLevel")))))
+    quest_items = set()
+    for q in quests_out:
+        for it, n in q["items"] + q["choice"] + q["rew"] + [q["src"]]:
+            if it:
+                quest_items.add(it)
+    # the quest drops worth keeping: items a kept quest wants
+    wanted = {it for q in quests_out for it, n in q["items"] if it}
+    qlot = []
+    for lid, ds in sorted(quest_drops.items()):
+        for it, ch, mn, mx in ds:
+            if it in wanted and it in items_db:
+                qlot.append((lid, it, ch, mn, mx))
+                quest_items.add(it)
+    item_needed.update(quest_items)
+    report["quests_skipped"] = skipped
 
     # ---- items: what the loot and the companions need (the sample's item ids are in the DB too)
     for e in (25, 38, 2589, 750):
@@ -407,13 +531,45 @@ def build(tables, factions, map_id, report, player_faction=1):
     sec["SPEL"] = sample["SPEL"]
     sec["BOTS"] = sample["BOTS"]
     qb = Bin()
-    qb.u32(0)           # (no quests: the offline core has no quest dialogs yet)
+    qb.u32(0)           # (the old section: one objective per quest; WoWVita's quests are in QST2)
     sec["QUES"] = qb.b
+    q2 = Bin()
+    kept = [q for q in quests_out if all(not it or it in known_items for it, n in q["items"])]
+    q2.u32(len(kept))
+    for q in kept:
+        q2.u32(q["id"]); q2.u16(q["level"]); q2.u16(q["minLevel"]); q2.u32(q["races"]); q2.u32(q["classes"])
+        q2.u8(q["flags"])
+        for k in ("title", "details", "objectives", "request", "reward", "end"):
+            long_s(q2, q[k])
+        q2.u8(len(q["prev"]))
+        for v in q["prev"]:
+            q2.i32(v)
+        q2.u32(q["nextInChain"])
+        q2.u8(len(q["givers"]))
+        for v in q["givers"]:
+            q2.u32(v)
+        q2.u8(len(q["enders"]))
+        for v in q["enders"]:
+            q2.u32(v)
+        for (c, n, t), (it, ic) in zip(q["kills"], q["items"]):
+            q2.u32(c); q2.u16(n); q2.u32(it); q2.u16(ic); q2.s(t)
+        q2.u32(q["src"][0] if q["src"][0] in known_items else 0); q2.u16(q["src"][1])
+        for it, n in q["choice"]:
+            q2.u32(it if it in known_items else 0); q2.u16(n)
+        for it, n in q["rew"]:
+            q2.u32(it if it in known_items else 0); q2.u16(n)
+        q2.i32(q["money"]); q2.u32(q["moneyMax"])
+    sec["QST2"] = q2.b
+    ql = Bin()
+    ql.u32(len(qlot))
+    for lid, it, ch, mn, mx in qlot:
+        ql.u32(lid); ql.u32(it); ql.u16(int(min(100.0, ch) * 100)); ql.u16(mn); ql.u16(mx)
+    sec["QLOT"] = ql.b
 
     report["counts"] = dict(creatures=len(crea), spawns=len(spawn_rows), invisible_skipped=skipped_invisible,
                             items=len(items), loot=len(loot_tables), hostile_factions=hostile_n,
                             neutral_factions=neutral_n, vendors=len(vlist),
-                            vendor_items=sum(len(gl) for _, gl in vlist))
+                            vendor_items=sum(len(gl) for _, gl in vlist), quests=len(kept), quest_drops=len(qlot))
     return sec
 
 

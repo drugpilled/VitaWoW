@@ -20,7 +20,7 @@ constexpr uint32_t kMaxSpawns = 131072;
 constexpr uint32_t kMaxLootTables = 32768;
 constexpr uint32_t kMaxItems = 32768;
 constexpr uint32_t kMaxSpells = 2048;
-constexpr uint32_t kMaxQuests = 2048;
+constexpr uint32_t kMaxQuests = 8192;
 constexpr uint32_t kMaxString = 512;
 constexpr uint16_t kMaxSections = 64;
 
@@ -40,6 +40,13 @@ struct Bin {
     uint32_t u32() { uint32_t a = u16(); return a | ((uint32_t)u16() << 16); }
     int32_t i32() { return (int32_t)u32(); }
     float f32() { uint32_t v = u32(); float f; std::memcpy(&f, &v, 4); return f; }
+    std::string lstr() {   // WoWVita: quest texts (up to 4000 bytes)
+        uint16_t len = u16();
+        if (bad || len > 4000 || pos + len > n) { bad = true; return std::string(); }
+        std::string s((const char*)p + pos, len);
+        pos += len;
+        return s;
+    }
     std::string str() {
         uint16_t len = u16();
         if (bad || len > kMaxString || pos + len > n) { bad = true; return std::string(); }
@@ -237,7 +244,71 @@ bool readQuests(Bin& b, WorldData& w) {
         q.rewardMoney = b.u32();
         for (int k = 0; k < 3; ++k) q.rewardItems[k] = b.u32();
         for (int k = 0; k < 3; ++k) q.rewardCounts[k] = b.u16();
+        normalizeQuest(q);
         if (!b.bad) w.quests.push_back(std::move(q));
+    }
+    return !b.bad;
+}
+
+// WoWVita: whole quests (export_world_sql.py's QST2)
+bool readQuests2(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > kMaxQuests) return false;
+    w.quests.clear();
+    w.quests.reserve(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        QuestDef q;
+        q.id = b.u32();
+        q.level = b.u16();
+        q.minLevel = b.u16();
+        q.races = b.u32();
+        q.classes = b.u32();
+        q.flags = b.u8();
+        q.title = b.lstr();
+        q.details = b.lstr();
+        q.objectivesText = b.lstr();
+        q.requestText = b.lstr();
+        q.rewardText = b.lstr();
+        q.endText = b.lstr();
+        uint8_t np = b.u8();
+        for (uint8_t k = 0; k < np && !b.bad; ++k) q.prev.push_back((int32_t)b.u32());
+        q.nextInChain = b.u32();
+        uint8_t ng = b.u8();
+        for (uint8_t k = 0; k < ng && !b.bad; ++k) q.givers.push_back(b.u32());
+        uint8_t ne = b.u8();
+        for (uint8_t k = 0; k < ne && !b.bad; ++k) q.enders.push_back(b.u32());
+        for (int k = 0; k < 4; ++k) {
+            q.killEntry[(size_t)k] = b.u32();
+            q.killCount[(size_t)k] = b.u16();
+            q.reqItem[(size_t)k] = b.u32();
+            q.reqItemCount[(size_t)k] = b.u16();
+            q.objText[(size_t)k] = b.str();
+        }
+        q.srcItem = b.u32();
+        q.srcCount = b.u16();
+        for (int k = 0; k < 6; ++k) { q.choiceItem[(size_t)k] = b.u32(); q.choiceCount[(size_t)k] = b.u16(); }
+        for (int k = 0; k < 4; ++k) { q.rewItem[(size_t)k] = b.u32(); q.rewCount[(size_t)k] = b.u16(); }
+        q.money = (int32_t)b.u32();
+        q.moneyMaxLevel = b.u32();
+        q.completion = q.requestText;
+        q.giverCreature = q.givers.empty() ? 0 : q.givers[0];
+        if (!b.bad) w.quests.push_back(std::move(q));
+    }
+    return !b.bad;
+}
+
+bool readQuestLoot(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 65536) return false;
+    w.questLoot.clear();
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t lid = b.u32();
+        LootItem it;
+        it.item = b.u32();
+        it.chance = b.u16();
+        it.minCount = b.u16();
+        it.maxCount = b.u16();
+        if (!b.bad) w.questLoot[lid].push_back(it);
     }
     return !b.bad;
 }
@@ -393,11 +464,15 @@ std::vector<std::string> WorldData::validate() const {
     }
 
     for (const QuestDef& q : quests) {
-        if (q.giverCreature && !creature(q.giverCreature)) err("QUES " + std::to_string(q.id) + ": unknown giver " + std::to_string(q.giverCreature));
-        if (q.objective.kind == 0 && !creature(q.objective.target))
-            err("QUES " + std::to_string(q.id) + ": unknown kill target " + std::to_string(q.objective.target));
-        if (q.objective.kind == 1 && !item(q.objective.target))
-            err("QUES " + std::to_string(q.id) + ": unknown item target " + std::to_string(q.objective.target));
+        if (q.basics) continue;
+        for (uint32_t gv : q.givers)
+            if (!creature(gv)) err("QUES " + std::to_string(q.id) + ": unknown giver " + std::to_string(gv));
+        for (int k = 0; k < 4; ++k) {
+            if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && !creature(q.killEntry[(size_t)k]))
+                err("QUES " + std::to_string(q.id) + ": unknown kill target " + std::to_string(q.killEntry[(size_t)k]));
+            if (q.reqItem[(size_t)k] && !item(q.reqItem[(size_t)k]))
+                err("QUES " + std::to_string(q.id) + ": unknown item target " + std::to_string(q.reqItem[(size_t)k]));
+        }
     }
 
     int botCount = 0;
@@ -448,7 +523,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             return false;
         }
     }
-    bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false;
+    bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
     for (uint32_t i = 0; i < count; ++i) {
         Bytes body;
         if (!sectionBytes(data, size, sections[i], body)) { err = "cannot unpack a section (corrupt or unsupported codec)"; return false; }
@@ -461,7 +536,9 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("LOOT"): ok = readLoot(b, out); break;
             case fourcc("ITEM"): ok = readItems(b, out); break;
             case fourcc("SPEL"): ok = readSpells(b, out); break;
-            case fourcc("QUES"): ok = readQuests(b, out); break;
+            case fourcc("QUES"): ok = haveQuests2 || readQuests(b, out); break;
+            case fourcc("QST2"): ok = readQuests2(b, out); haveQuests2 = true; break;
+            case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
             case fourcc("HOST"): ok = readHostility(b, out); break;
             case fourcc("VEND"): ok = readVendors(b, out); break;
@@ -475,6 +552,8 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     out.formatVersion = version;
     addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")
+    addBasicsQuests(out);    // WoWVita: Microbot's "The Basics I-IV" (any innkeeper)
+    out.indexQuests();
     const std::vector<std::string> problems = out.validate();
     if (!problems.empty()) {
         err = "pack validation failed: " + problems.front();
@@ -657,8 +736,95 @@ bool buildSampleWorldData(WorldData& w) {
     hostile(factionHuman, factionDefias); hostile(factionDefias, factionHuman);
     (void)factionStormwind;
 
+    for (QuestDef& q : w.quests) normalizeQuest(q);
     addCompanionKits(w);
+    addBasicsQuests(w);
+    w.indexQuests();
     return w.validate().empty();
+}
+
+// ---------------------------------------------------------------- WoWVita: quests
+void normalizeQuest(QuestDef& q) {
+    if (!q.givers.empty() || !q.enders.empty() || q.basics) return;   // already whole
+    if (q.giverCreature) { q.givers.push_back(q.giverCreature); q.enders.push_back(q.giverCreature); }
+    if (q.objective.count) {
+        if (q.objective.kind == 0) { q.killEntry[0] = q.objective.target; q.killCount[0] = q.objective.count; q.objText[0] = q.objective.text; }
+        else { q.reqItem[0] = q.objective.target; q.reqItemCount[0] = q.objective.count; }
+    }
+    for (int k = 0; k < 3; ++k) { q.rewItem[(size_t)k] = q.rewardItems[(size_t)k]; q.rewCount[(size_t)k] = q.rewardCounts[(size_t)k]; }
+    q.money = (int32_t)q.rewardMoney;
+    q.objectivesText = q.objective.text;
+    q.requestText = q.completion;
+    q.rewardText = q.completion;
+}
+
+const QuestDef* WorldData::quest(uint32_t id) const {
+    auto it = questIndex.find(id);
+    return it == questIndex.end() ? nullptr : &quests[it->second];
+}
+
+void WorldData::indexQuests() {
+    questIndex.clear();
+    questsByGiver.clear();
+    questsByEnder.clear();
+    for (size_t i = 0; i < quests.size(); ++i) {
+        const QuestDef& q = quests[i];
+        questIndex[q.id] = (uint32_t)i;
+        for (uint32_t g : q.givers) questsByGiver[g].push_back(q.id);
+        for (uint32_t e : q.enders) questsByEnder[e].push_back(q.id);
+    }
+}
+
+// Microbot WoW's companion quests. Its wiki: from the <Companions> NPC, handed in at the companion NPCs in city inns,
+// four companions at level 14 when they are done. Here any innkeeper gives and takes them; the objectives are WoWVita's
+// (the wiki does not list them). Objective "creatures" are markers the server counts itself (kBasicsMark + n).
+void addBasicsQuests(WorldData& w) {
+    struct B { uint32_t id; uint16_t level; const char* title; const char* details; const char* objectives;
+               const char* o1; uint16_t c1; const char* o2; uint16_t c2; uint32_t money, xp; };
+    static const B kB[4] = {
+        {kBasicsQuest + 1, 1, "The Basics I",
+         "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you, fight beside you and heal "
+         "you.$B$BTalk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. "
+         "The first one costs next to nothing.",
+         "Hire a companion at an innkeeper.", "Companion hired", 1, nullptr, 0, 50, 100},
+        {kBasicsQuest + 2, 5, "The Basics II",
+         "A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then "
+         "win a few fights together.$B$BDo that and I will trust you with a second one.",
+         "Give your companions an order, then defeat 5 enemies with a companion at your side.", "Order given", 1,
+         "Enemies defeated with a companion", 5, 200, 400},
+        {kBasicsQuest + 3, 10, "The Basics III",
+         "With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or "
+         ".z focusmark - and they kill it first.$B$BMark one, then show me you can lead two.",
+         "Mark an enemy for your companions (Focus it), then defeat 8 enemies with two companions at your side.",
+         "Enemy marked", 1, "Enemies defeated with two companions", 8, 500, 900},
+        {kBasicsQuest + 4, 14, "The Basics IV",
+         "One last lesson, $N: a full party. Lead three companions through twelve fights and the fourth seat is yours.",
+         "Defeat 12 enemies with three companions at your side.", "Enemies defeated with three companions", 12, nullptr, 0,
+         1000, 1500},
+    };
+    for (int i = 0; i < 4; ++i) {
+        const B& b = kB[i];
+        bool have = false;
+        for (const QuestDef& q : w.quests) have = have || q.id == b.id;
+        if (have) continue;
+        QuestDef q;
+        q.id = b.id;
+        q.basics = (uint8_t)(i + 1);
+        q.level = q.minLevel = b.level;
+        q.title = b.title;
+        q.details = b.details;
+        q.objectivesText = b.objectives;
+        q.requestText = "Well, $N? How do your companions fare?";
+        q.rewardText = "Well done, $N. You lead them well.";
+        q.completion = q.requestText;
+        if (i) q.prev.push_back((int32_t)(b.id - 1));
+        q.nextInChain = i < 3 ? b.id + 1 : 0;
+        q.killEntry[0] = kBasicsMark + 1; q.killCount[0] = b.c1; q.objText[0] = b.o1;
+        if (b.o2) { q.killEntry[1] = kBasicsMark + 2; q.killCount[1] = b.c2; q.objText[1] = b.o2; }
+        q.money = (int32_t)b.money;
+        q.rewardXp = b.xp;
+        w.quests.push_back(std::move(q));
+    }
 }
 
 // ---------------------------------------------------------------- WoWVita: companions of every class (Microbot's ".z add")

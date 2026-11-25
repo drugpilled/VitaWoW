@@ -264,8 +264,10 @@ def split_sql_values(text):
         while i < n and depth:
             ch = text[i]
             if in_str:
-                if ch == "\\" and i + 1 < n:
-                    cur.append(text[i + 1])
+                if ch == "\\" and i + 1 < n:   # MySQL escapes: \n \r \t \0 and the rest as themselves
+                    esc = text[i + 1]
+                    esc = {"n": "\n", "r": "\r", "t": "\t", "0": ""}.get(esc, esc)
+                    cur.append("\x01" if esc == "," else esc)
                     i += 2
                     continue
                 if ch == "'":
@@ -276,7 +278,7 @@ def split_sql_values(text):
                     in_str = False
                     i += 1
                     continue
-                cur.append(ch)
+                cur.append("\x01" if ch == "," else ch)   # a comma inside a string is not a separator
                 i += 1
                 continue
             if ch == "'":
@@ -309,7 +311,7 @@ def split_sql_values(text):
         out = []
         for is_str, v in row:
             if is_str:
-                out.append(v)
+                out.append(v.replace("\x01", ","))
             elif v.upper() == "NULL":
                 out.append(None)
             else:
@@ -692,6 +694,8 @@ def write_report(path, report):
     lines = ["offline world pack report", "==========================", ""]
     if report.get("counts"):
         lines.append("counts: " + ", ".join(f"{k}={v}" for k, v in report["counts"].items()))
+    if report.get("quests_skipped"):   # WoWVita: which quests could not be done offline, and why
+        lines.append("quests left out: " + ", ".join(f"{k}: {v}" for k, v in sorted(report["quests_skipped"].items())))
     lines.append("")
     lines.append(f"errors: {len(report['errors'])}")
     lines += ["  " + e for e in report["errors"][:200]]

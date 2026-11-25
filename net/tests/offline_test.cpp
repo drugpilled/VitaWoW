@@ -567,20 +567,33 @@ int main(int argc, char** argv) {
         Entity* inn = nullptr;
         for (int i = 0; i < kMaxEntities && !inn; ++i) {
             Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3 && e->alive()) inn = e;
+            if (e && e->used && e->objType == 3 && e->alive() && e->entry != 197) inn = e;   // (197 gives a quest of its own)
         }
         if (!inn) return 1;
-        inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false;
+        inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
         inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z;
+        // (the client asks only units spawned with the quest giver flag: the world adds it to innkeepers' templates)
+        CHECK(w.questMarkFor(inn->entry, true) == 5, "the innkeeper's mark: a yellow ! (%u)", w.questMarkFor(inn->entry, true));
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.open && !c.gs.gossip.options.empty() && c.gs.gossip.options[0].text == "The Basics I",
-              "the innkeeper offers The Basics I");
-        c.gs.selectGossip(0, c.now);
+        CHECK(c.gs.gossip.open && c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].title == "The Basics I",
+              "the innkeeper's menu lists The Basics I (%d quests)", (int)c.gs.gossip.quests.size());
+        c.gs.selectGossipQuest(0, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.open && c.gs.gossip.text.find("Hire a companion") != std::string::npos, "its text says what to do");
-        c.gs.selectGossip(0, c.now);   // "I will do it."
-        c.run(200);
+        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::Details && c.gs.questDialog.title == "The Basics I" &&
+                  c.gs.questDialog.money == 50,
+              "the quest window: The Basics I, 50c");
+        c.gs.acceptQuest(c.now);
+        c.run(300);
+        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].id == kBasicsQuest + 1, "it is in the quest log");
+        c.run(500);
+        {
+            auto lines = c.gs.questProgress(c.gs.questLog()[0]);
+            c.run(300);
+            lines = c.gs.questProgress(c.gs.questLog()[0]);
+            CHECK(!lines.empty() && lines[0] == "Companion hired: 0/1", "the log shows its objective (%s)",
+                  lines.empty() ? "-" : lines[0].c_str());
+        }
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
         size_t hire = 99;
@@ -602,20 +615,90 @@ int main(int argc, char** argv) {
         c.gs.selectGossip(0, c.now);   // tank
         c.run(300);
         CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
+        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].complete, "The Basics I is complete in the log");
         c.gs.sendChat(0, ".z add priest", "", c.now);
         c.run(200);
         CHECK(w.botCount() == 1, "the second needs The Basics");
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.options.size() && c.gs.gossip.options[0].text == "The Basics I (complete)", "The Basics I is done");
-        c.gs.selectGossip(0, c.now);
+        CHECK(c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].icon == 7, "the menu: The Basics I to hand in");
+        c.gs.selectGossipQuest(0, c.now);
         c.run(200);
-        c.gs.selectGossip(0, c.now);   // "Here I am."
+        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::OfferReward, "the reward window");
+        const uint32_t money0 = w.player()->money;
+        c.gs.completeQuest(0, c.now);
         c.run(300);
-        CHECK(c.session.basicsDoneForTest() == 1, "The Basics I handed in");
+        CHECK(c.session.basicsDoneForTest() == 1 && c.gs.questLog().empty(), "The Basics I handed in");
+        CHECK(w.player()->money == money0 + 50, "its 50c");
+        c.session.save();
+        c.session.leaveWorld();
+        Harness d;
+        CHECK(d.start(data, "offline_basics.w3d", e4), "basics reload: %s", e4.c_str());
+        d.run(300);
+        CHECK(d.session.basicsDoneForTest() == 1, "The Basics I stays done after a reload");
+        d.session.leaveWorld();
         c.session.leaveWorld();
         remove("offline_basics.w3d");
         remove("offline_basics.w3d.bak");
+    }
+
+    // ---------------------------------------------------------------- 12. WoWVita: a quest of the pack, from giver to reward
+    {
+        Harness c;
+        std::string e5;
+        remove("offline_quest.w3d");
+        CHECK(c.start(data, "offline_quest.w3d", e5), "quest session: %s", e5.c_str());
+        World& w = c.session.world();
+        c.run(1500);
+        Entity* giver = nullptr;
+        for (int i = 0; i < kMaxEntities && !giver; ++i) {
+            Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->entry == 197) giver = e;
+        }
+        CHECK(giver != nullptr, "the quest giver (197) is in the world");
+        if (!giver) return 1;
+        giver->x = w.player()->x + 2.0f; giver->y = w.player()->y; giver->z = w.player()->z; giver->moving = false;
+        c.run(1500);
+        CHECK(c.gs.questGiverStatus(giver->guid) == 5, "it shows a yellow ! (%u)", c.gs.questGiverStatus(giver->guid));
+        c.gs.talkTo(giver->guid, c.now);
+        c.run(300);
+        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::Details && c.gs.questDialog.quest == 7,
+              "one quest: its window at once (kind %d)", (int)c.gs.questDialog.kind);
+        c.gs.acceptQuest(c.now);
+        c.run(300);
+        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].id == 7, "accepted: in the log");
+        int killed = 0;
+        Entity* kobold = nullptr;
+        for (int i = 0; i < kMaxEntities && !kobold; ++i) {
+            Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->entry == 6 && e->alive()) kobold = e;
+        }
+        for (; kobold && killed < 5; ++killed) {   // the same one five times (back to life between)
+            kobold->dead = false; kobold->hp = (int32_t)kobold->maxHp;
+            w.applyDamage(*w.player(), *kobold, 100000, 0, 0, c.now);
+            c.run(100);
+        }
+        c.run(500);
+        CHECK(killed == 5 && !c.gs.questLog().empty() && c.gs.questLog()[0].kills[0] == 5 && c.gs.questLog()[0].complete,
+              "five kobolds: 5/5, complete (killed %d)", killed);
+        CHECK(c.gs.questUpdates >= 5, "progress lines (%u)", (unsigned)c.gs.questUpdates);
+        c.run(1500);
+        CHECK(c.gs.questGiverStatus(giver->guid) == 7, "the giver shows a yellow ? (%u)", c.gs.questGiverStatus(giver->guid));
+        const uint32_t lvlXp = w.player()->levelXp, lvl = w.player()->level, money0 = w.player()->money;
+        c.gs.talkTo(giver->guid, c.now);
+        c.run(300);
+        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::OfferReward, "its reward window (kind %d)", (int)c.gs.questDialog.kind);
+        c.gs.completeQuest(0, c.now);
+        c.run(300);
+        CHECK(c.gs.questLog().empty() && w.questDone(7), "handed in");
+        CHECK(w.player()->money == money0 + 100, "its money");
+        CHECK(w.player()->level > lvl || w.player()->levelXp > lvlXp, "its experience");
+        CHECK(w.countPlayerItem(2589) >= 3, "its items");
+        c.run(1500);
+        CHECK(c.gs.questGiverStatus(giver->guid) == 0, "done once: no mark any more (%u)", c.gs.questGiverStatus(giver->guid));
+        c.session.leaveWorld();
+        remove("offline_quest.w3d");
+        remove("offline_quest.w3d.bak");
     }
 
     h.session.leaveWorld();

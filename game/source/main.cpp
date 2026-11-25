@@ -404,6 +404,29 @@ static void collectDoorBoxes(w3n::GameSession& g, const CreatureView& view, cons
 
 // 6.14: platforms among the ordinary objects (bridges, docks, rafts, stages) near us: the server places them, the world's own
 // collision does not know them. Their model's flat collision floor (an "S" line of transports.txt) is a floor for the walker.
+// WoWVita: the deck of a moving transport. An elevator whose model gave the converter no rectangular deck (Undercity's display 462:
+// six of its nine lifts, the main ones among them - you fell through them) borrows the deck of another elevator in view: the
+// city's lifts are one size.
+static const w3n::DeckInfo* transportDeck(w3n::GameSession& g, const w3n::WorldObject* go) {
+    if (!go) return nullptr;
+    if (const w3n::DeckInfo* d = g.objects.transports.deck(go->displayId())) return d;
+    if (go->goType() != 11) return nullptr;
+    static std::map<uint32_t, uint32_t> borrowed;   // display -> the display whose deck it uses
+    auto b = borrowed.find(go->displayId());
+    if (b != borrowed.end()) return g.objects.transports.deck(b->second);
+    for (auto& [og, pose] : g.objects.transportPoses()) {
+        const w3n::WorldObject* o = g.objects.find(og);
+        if (!o || o == go || o->goType() != 11) continue;
+        const w3n::DeckInfo* d = g.objects.transports.deck(o->displayId());
+        if (!d) continue;
+        borrowed[go->displayId()] = o->displayId();
+        perf::event("ride: elevator display %u (entry %u) has no deck of its own: it uses display %u's (x %.1f..%.1f y %.1f..%.1f z %.1f)",
+                    (unsigned)go->displayId(), (unsigned)go->entry(), (unsigned)o->displayId(), d->x0, d->x1, d->y0, d->y1, d->z);
+        return d;
+    }
+    return nullptr;
+}
+
 struct StaticDeck { float pos[3]; float yaw, scale; const w3n::DeckInfo* deck; };
 static void collectStaticDecks(w3n::GameSession& g, const float pl[3], std::vector<StaticDeck>& out) {
     out.clear();
@@ -2294,7 +2317,7 @@ int main() {
                         const w3n::WorldObject* go = game->objects.find(guid);
                         if (!go || go->predicted) continue;   // 7.28: a guess is drawn, not walked on
                         if (go->isPathTransport() && pose.map != game->mapId()) continue;
-                        const w3n::DeckInfo* dk = game->objects.transports.deck(go->displayId());
+                        const w3n::DeckInfo* dk = transportDeck(*game, go);
                         if (!dk) continue;
                         float l[3];
                         w3n::worldToTransport(pose, x, y, zref, 0, l, nullptr);
@@ -2660,7 +2683,7 @@ int main() {
                         const w3n::WorldObject* go = game->objects.find(guid);
                         if (!go || go->predicted) continue;   // 7.28: a guess is drawn, but nobody stands on it
                         if (go->isPathTransport() && pose.map != game->mapId()) continue;
-                        const w3n::DeckInfo* dk = game->objects.transports.deck(go->displayId());
+                        const w3n::DeckInfo* dk = transportDeck(*game, go);
                         if (!dk) {   // no rectangular deck; WMO floor ownership above may still allow boarding
                             static std::vector<uint32_t> told;
                             const float ddx = pose.x - pl[0], ddy = pose.y - pl[1];

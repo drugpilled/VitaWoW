@@ -857,6 +857,22 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         if (q.bad) return;
         std::string quest;
         if (id == kInnText + 20) quest = "Greetings, $N.";   // a quest giver's (the packs have no NPC texts)
+        if (auto nt = data_->npcTexts.find(id); nt != data_->npcTexts.end() && id < kInnText) {   // batch B: npc_text
+            Writer w;
+            w.u32(id);
+            for (int i = 0; i < 8; ++i) {
+                const auto bt = data_->texts.find(nt->second.broadcast[i]);
+                const std::string m = bt != data_->texts.end() ? bt->second.male : std::string();
+                const std::string f = bt != data_->texts.end() ? (bt->second.female.empty() ? m : bt->second.female) : std::string();
+                w.f32(nt->second.broadcast[i] ? std::max(nt->second.prob[i], i == 0 ? 1.0f : 0.0f) : 0.0f);
+                w.cstr(m.empty() && i == 0 ? "Greetings, $N." : m); w.cstr(f.empty() && i == 0 ? "Greetings, $N." : f);
+                w.u32(bt != data_->texts.end() ? bt->second.language : 0);
+                w.u32(0); w.u32(bt != data_->texts.end() ? bt->second.emote : 0);
+                for (int k = 0; k < 4; ++k) w.u32(0);
+            }
+            send(SMSG_NPC_TEXT_UPDATE, w.b);
+            return;
+        }
         Writer w;
         w.u32(id);
         for (int i = 0; i < 8; ++i) {
@@ -893,6 +909,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
+            if (opt >= 10000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
+                if (Entity* mv = world_.entity(npc)) dbGossipSelect(npc, *mv, opt - 10000, nowMs);
+                return;
+            }
             if (!innkeeper) {
                 if (opt == 1 && vendorFlag && near) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendListInventory(npc); }
                 if (opt == 5 && v && near && trainerFor(*v)) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendTrainerList(npc, *v); }
@@ -950,6 +970,9 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 sendInnkeeperMenu(npc, 0);
                 return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch B: a gossip menu with scripted options
+                if (Entity* mv = world_.entity(npc); mv && dbGossipHello(npc, *mv, nowMs)) return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x2u)) {   // WoWVita: a quest giver
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -1147,6 +1170,10 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
         snprintf(b, sizeof b, "object use: %s (entry %u type %u) -> %d", t ? t->name.c_str() : "?", go->entry, (unsigned)go->goType, (int)what);
         trace(b);
     }
+    // batch B: gameobject_scripts and the object's event (event_scripts) when it was used
+    if (what == World::GoLoot || what == World::GoQuestCredit || what == World::GoToggled || what == World::GoNothing) world_.objectScripts(*go, nowMs);
+    go = world_.gameObject(guid);
+    if (!go) return;
     switch (what) {
         case World::GoLoot:
             sendLootWindow(*go);
@@ -1241,6 +1268,7 @@ void OfflineSession::sendQuestLog() {
             uint32_t v = 0;
             for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
             if (e.complete) v |= 1u << 24;
+            else if (e.failed) v |= 2u << 24;   // (batch B: QUEST_STATE_FAIL)
             f.set(base, e.id);
             f.set((uint16_t)(base + 1), v);
             f.set((uint16_t)(base + 2), 0);
@@ -1283,6 +1311,82 @@ void OfflineSession::writeGossipQuests(Writer& w, const Entity& v, bool innkeepe
 }
 
 // a quest giver was talked to: false = it has no quest for us now (the vendor / "nothing to say" path goes on)
+// ---------------------------------------------------------------- batch B: database gossip menus (Player::PrepareGossipMenu)
+namespace {
+constexpr uint32_t kGossipOptGossip = 1, kGossipOptQuest = 2, kGossipOptVendor = 3, kGossipOptTrainer = 5, kGossipOptUnlearn = 16;
+}  // namespace
+
+bool OfflineSession::dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs) {
+    const uint32_t menu = world_.gossipMenuOf(v);
+    if (!menu || !data_ || !v.alive() || world_.escortActive(v.guid)) return false;
+    return dbGossipSend(npc, v, menu, false, nowMs);
+}
+
+// the menu's text (the last row whose condition holds), its options whose condition holds; force: a sub-menu (sent
+// whatever it holds); otherwise only a menu with a scripted / sub-menu option takes over from the built-in ones
+bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p) return false;
+    std::vector<const GossipOptionDef*> opts;
+    bool scripted = false;
+    if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
+        for (const GossipOptionDef& o : it->second) {
+            if (o.condition && !world_.conditionMet(o.condition, p, &v)) continue;
+            if (o.npcFlag && !(v.npcFlags & o.npcFlag)) continue;
+            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu > 0; }
+            else if (o.optionId == kGossipOptVendor && data_->vendors.count(v.entry)) opts.push_back(&o);
+            else if ((o.optionId == kGossipOptTrainer || o.optionId == kGossipOptUnlearn) && trainerFor(v)) opts.push_back(&o);
+        }
+    if (!force && !scripted) return false;
+    uint32_t text = 0, script = 0;
+    if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
+        for (const GossipMenuRow& m : it->second)
+            if (!m.condition || world_.conditionMet(m.condition, p, &v)) { text = m.text; script = m.script; }
+    if (opts.size() > 15) opts.resize(15);
+    dbGossipNpc_ = npc;
+    dbGossipMenu_ = menu;
+    dbGossipOpts_ = opts;
+    Writer w;
+    w.u64(npc);
+    w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
+    w.u32((uint32_t)opts.size());
+    for (size_t i = 0; i < opts.size(); ++i) {
+        w.u32(10000u + (uint32_t)i); w.u8(opts[i]->icon); w.u8(opts[i]->boxCoded);
+        w.cstr(opts[i]->text.empty() ? std::string("...") : opts[i]->text);
+    }
+    writeGossipQuests(w, v, false);
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+    if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
+    return true;
+}
+
+bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) {
+    if (opt >= dbGossipOpts_.size()) return false;
+    const GossipOptionDef& o = *dbGossipOpts_[opt];
+    Entity* p = world_.player();
+    if (!p) return false;
+    auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
+    if (o.boxMoney) {
+        if (p->money < o.boxMoney) { close(); errorLine("You don't have enough money.", nowMs); return true; }
+        p->money -= o.boxMoney;
+        world_.playerProfile().money = p->money;
+        sendSelfFields();
+    }
+    switch (o.optionId) {
+        case kGossipOptVendor: close(); sendListInventory(npc); return true;
+        case kGossipOptTrainer: close(); sendTrainerList(npc, v); return true;
+        case kGossipOptUnlearn: sendTalentResetMenu(npc); return true;
+        default: break;
+    }
+    const uint32_t script = o.script;
+    const int32_t next = o.actionMenu;
+    if (next > 0) dbGossipSend(npc, v, (uint32_t)next, true, nowMs);
+    else close();
+    if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
+    sendQuestLog();
+    return true;
+}
+
 bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs) {
     (void)nowMs;
     const std::vector<uint32_t> ended = world_.questsEndedBy(v.entry, false);
@@ -1503,6 +1607,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             if (!world_.acceptQuest(id, nowMs, &why)) { invalid(why); return; }
             Writer w;
             send(SMSG_GOSSIP_COMPLETE, w.b);
+            world_.questAccepted(id, npc, nowMs);   // batch B: quest_start_scripts, an escort sets out
             sendQuestLog();
             saveSoon_ = true;
             if (q->basics == 1 && world_.botCount()) basicsEvent(1, nowMs);   // already has one
@@ -1530,6 +1635,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             uint32_t xp = 0, money = 0;
             const int why = world_.turnInQuest(id, choice, nowMs, &xp, &money);
             if (why) { invalid((uint32_t)why); return; }
+            world_.questRewarded(id, npc, nowMs);   // batch B: quest_end_scripts
             Writer w;
             w.u32(id);
             w.u32(0x03);
@@ -4119,6 +4225,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     Writer w;
                     w.u32(e.spell);
                     send(SMSG_QUESTUPDATE_COMPLETE, w.b);
+                } else if (e.value == 2 && e.spell) {   // batch B: failed (an escort)
+                    Writer w;
+                    w.u32(e.spell);
+                    send(0x196, w.b);   // SMSG_QUESTUPDATE_FAILED
                 }
                 break;
             case SimEvent::Message:

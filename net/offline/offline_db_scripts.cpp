@@ -1,0 +1,382 @@
+// batch B: vMaNGOS's database scripts beyond the creature AI (ScriptMgr: event_scripts, gossip_scripts,
+// quest_start_scripts, quest_end_scripts, spell_scripts, gameobject_scripts, creature_movement_scripts), the
+// conditions table (ConditionEntry::Meets), escorts (npc_escortAI over script_waypoint) and spell-cast quest
+// objectives (Player::CastedCreatureOrGO).
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
+bool compare(int64_t have, int64_t want, int32_t how) { return how == 0 ? have == want : how == 1 ? have >= want : how == 2 ? have <= want : false; }
+uint32_t teamOf(uint8_t race) { return (race == 1 || race == 3 || race == 4 || race == 7) ? 469u : 67u; }
+constexpr float kEscortMaxPlayerDist = 100.0f;   // DEFAULT_MAX_PLAYER_DISTANCE
+constexpr float kEscortAssistDist = 40.0f;       // DEFAULT_MAX_ASSIST_DISTANCE
+}  // namespace
+
+// ---------------------------------------------------------------- conditions
+bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth) const {
+    if (!id || !data_) return true;
+    auto it = data_->conditions.find(id);
+    if (it == data_->conditions.end() || depth > 8) return true;   // (a condition the pack lacks: no gate)
+    const ConditionDef& c = it->second;
+    if (c.flags & 0x2) std::swap(target, source);   // CONDITION_FLAG_SWAP_TARGETS
+    const Entity* pl = target && target->self ? target : source && source->self ? source : nullptr;
+    const CharacterProfile& pr = profiles_[0];
+    auto sub = [&](int32_t v) { return conditionMet((uint32_t)v, target, source, depth + 1); };
+    bool r = true;
+    switch (c.type) {
+        case -3: r = !sub(c.v[0]); break;   // NOT
+        case -2: r = sub(c.v[0]) || sub(c.v[1]) || (c.v[2] && sub(c.v[2])) || (c.v[3] && sub(c.v[3])); break;   // OR
+        case -1: r = sub(c.v[0]) && sub(c.v[1]) && (!c.v[2] || sub(c.v[2])) && (!c.v[3] || sub(c.v[3])); break;  // AND
+        case 0: r = true; break;
+        case 1: r = target && hasAuraFrom(*target, (uint32_t)c.v[0]); break;                                     // AURA
+        case 2: case 23: r = pl && countPlayerItem((uint32_t)c.v[0]) >= (uint32_t)std::max(1, c.v[1]); break;   // ITEM (with bank)
+        case 3: r = pl && std::find(pr.equipment.begin(), pr.equipment.end(), (uint32_t)c.v[0]) != pr.equipment.end(); break;
+        case 4: r = zoneId == (uint32_t)c.v[0] || areaId == (uint32_t)c.v[0]; break;                             // AREAID
+        case 5: r = pl && repRank((uint32_t)c.v[0]) >= (uint32_t)c.v[1]; break;                                  // REPUTATION_RANK_MIN
+        case 30: r = pl && repRank((uint32_t)c.v[0]) <= (uint32_t)c.v[1]; break;                                 // ..._MAX
+        case 6: r = pl && teamOf(pr.race) == (uint32_t)c.v[0]; break;                                           // TEAM
+        case 7: r = pl && skillValue((uint16_t)c.v[0]) >= (uint32_t)std::max(1, c.v[1]); break;                 // SKILL
+        case 29: {                                                                                               // SKILL_BELOW
+            const uint32_t v = pl ? skillValue((uint16_t)c.v[0]) : 0;
+            r = c.v[1] == 1 ? v == 0 : (v > 0 && v < (uint32_t)c.v[1]);
+            break;
+        }
+        case 8: r = questDone((uint32_t)c.v[0]); break;                                                          // QUESTREWARDED
+        case 9: r = questInLog((uint32_t)c.v[0]) && (!c.v[1] || questComplete((uint32_t)c.v[0])); break;         // QUESTTAKEN
+        case 22: r = !questInLog((uint32_t)c.v[0]) && !questDone((uint32_t)c.v[0]); break;                       // QUEST_NONE
+        case 19: { const QuestDef* q = data_->quest((uint32_t)c.v[0]); r = q && questBlock(*q) == QuestOk; break; }   // QUESTAVAILABLE
+        case 12: case 26: r = false; break;                     // a game event / holiday: none run offline
+        case 14: r = pl && (!c.v[0] || ((1u << (pr.race - 1)) & (uint32_t)c.v[0])) && (!c.v[1] || ((1u << (pr.cls - 1)) & (uint32_t)c.v[1])); break;
+        case 15: r = target && compare(target->level, c.v[0], c.v[1]); break;                                   // LEVEL
+        case 16: r = source && (source->entry == (uint32_t)c.v[0] || (c.v[1] && source->entry == (uint32_t)c.v[1]) ||
+                                (c.v[2] && source->entry == (uint32_t)c.v[2]) || (c.v[3] && source->entry == (uint32_t)c.v[3])); break;
+        case 17: r = pl && (knowsSpell(*pl, (uint32_t)c.v[0]) == (c.v[1] == 0)); break;                           // SPELL
+        case 20: case 21: {                                                                                      // NEARBY_CREATURE / _GAMEOBJECT
+            r = false;
+            const Entity* from = target ? target : source;
+            if (!from) break;
+            const float range = (float)std::max(1, c.v[1]);
+            if (c.type == 20) {
+                for (const Entity& o : pool_)
+                    if (o.used && o.objType == 3 && o.entry == (uint32_t)c.v[0] && (c.v[2] ? true : o.alive()) && &o != from &&
+                        d2(o.x, o.y, from->x, from->y) <= range) { r = true; break; }
+            } else {
+                for (const Entity& o : goPool_)
+                    if (o.used && o.entry == (uint32_t)c.v[0] && d2(o.x, o.y, from->x, from->y) <= range) { r = true; break; }
+            }
+            break;
+        }
+        case 24: r = compare(10, c.v[0], c.v[1]); break;            // WOW_PATCH: 1.12 (10)
+        case 25: {                                                  // ESCORT: both alive, within distance
+            r = true;
+            if ((c.v[0] & 1) && source && !source->alive()) r = false;
+            if ((c.v[0] & 2) && target && !target->alive()) r = false;
+            if (c.v[1] && source && target && d2(source->x, source->y, target->x, target->y) > (float)c.v[1]) r = false;
+            break;
+        }
+        case 27: r = pl && pr.gender == (uint32_t)c.v[0]; break;    // GENDER
+        case 28: r = target && (target->self || target->bot || target->playerLike); break;   // IS_PLAYER
+        case 33: r = currentMap() == (uint32_t)c.v[0]; break;       // MAP_ID
+        case 37: r = source && target && lineOfSight(*source, *target); break;
+        case 38: r = source && target && compare((int64_t)distance(*source, *target), c.v[0], c.v[1]); break;
+        case 39: r = target && target->moving; break;
+        case 41: r = target && target->maxHp && compare((int64_t)target->hp * 100 / (int64_t)target->maxHp, c.v[0], c.v[1]); break;
+        case 42: r = target && target->maxPower && compare((int64_t)target->power * 100 / (int64_t)target->maxPower, c.v[0], c.v[1]); break;
+        case 43: r = target && (target->victim != 0); break;
+        case 45: r = pl && botCount() > 0; break;                   // IS_IN_GROUP (the companions)
+        case 46: r = target && target->alive(); break;
+        case 52: {                                                   // DB_GUID
+            r = false;
+            if (source && source->objType == 5 && source->goSpawn >= 0 && (size_t)source->goSpawn < data_->goSpawnGuid.size()) {
+                const uint32_t g = data_->goSpawnGuid[(size_t)source->goSpawn];
+                for (int k = 0; k < 4; ++k) r = r || (c.v[k] && g == (uint32_t)c.v[k]);
+            } else if (source && source->objType == 3 && !source->summoned) {
+                const uint32_t idx = (uint32_t)(source->guid & 0xFFFFFF);
+                if (idx >= 1 && idx <= data_->spawnExtra.size()) {
+                    const uint32_t g = data_->spawnExtra[idx - 1].guid;
+                    for (int k = 0; k < 4; ++k) r = r || (c.v[k] && g == (uint32_t)c.v[k]);
+                }
+            }
+            break;
+        }
+        case 54: r = target && std::sqrt((target->x - (float)c.v[0]) * (target->x - (float)c.v[0]) + (target->y - (float)c.v[1]) * (target->y - (float)c.v[1]) +
+                                         (target->z - (float)c.v[2]) * (target->z - (float)c.v[2])) <= (float)c.v[3]; break;
+        default: r = true; break;   // instance / map event data and the like: no gate offline
+    }
+    if (c.flags & 0x1) r = !r;   // CONDITION_FLAG_REVERSE_RESULT
+    return r;
+}
+
+// ---------------------------------------------------------------- the script queue (Map::ScriptsStart / ScriptsProcess)
+void World::runDbScript(uint8_t kind, uint32_t id, Entity* source, Entity* target, uint32_t nowMs) {
+    if (!data_ || !id) return;
+    const std::vector<ScriptStep>* steps = kind == 1 ? nullptr : data_->dbScript(kind, id);
+    if (kind == 1) { auto it = data_->genericScripts.find(id); if (it != data_->genericScripts.end()) steps = &it->second; }
+    if (!steps) return;
+    const uint32_t run = ++scriptRunCounter_;
+    for (const ScriptStep& s : *steps)
+        scriptQueue_.push_back({&s, nowMs + s.delay * 1000u, source ? source->guid : 0, target ? target->guid : 0, run});
+    tickDbScripts(nowMs);   // (the delay-0 steps at once, as ScriptsStart does on the next map update)
+}
+
+void World::tickDbScripts(uint32_t nowMs) {
+    for (size_t i = 0; i < doorTimers_.size();)   // a door a script opened closes again (and the other way round)
+        if (nowMs >= doorTimers_[i].atMs) {
+            if (Entity* go = gameObject(doorTimers_[i].go)) setObjectState(*go, doorTimers_[i].state);
+            doorTimers_.erase(doorTimers_.begin() + (long)i);
+        } else ++i;
+    if (scriptQueue_.empty() || scriptBusy_) return;
+    scriptBusy_ = true;
+    for (int pass = 0; pass < 4 && !scriptQueue_.empty(); ++pass) {
+        std::vector<ScriptRun> due;
+        for (size_t i = 0; i < scriptQueue_.size();)
+            if (nowMs >= scriptQueue_[i].atMs) { due.push_back(scriptQueue_[i]); scriptQueue_.erase(scriptQueue_.begin() + (long)i); } else ++i;
+        if (due.empty()) break;
+        std::stable_sort(due.begin(), due.end(), [](const ScriptRun& a, const ScriptRun& b) { return a.atMs < b.atMs; });
+        for (const ScriptRun& r : due) {
+            Entity* src = r.source ? entity(r.source) : nullptr;
+            Entity* tgt = r.target ? entity(r.target) : nullptr;
+            if ((r.source && !src) && (r.target && !tgt)) continue;   // both gone
+            if (aiCommand(*r.step, src, tgt, nowMs)) {   // TERMINATE / abort on failure: the rest of that run goes
+                scriptQueue_.erase(std::remove_if(scriptQueue_.begin(), scriptQueue_.end(), [&](const ScriptRun& q) { return q.run == r.run; }),
+                                   scriptQueue_.end());
+            }
+        }
+    }
+    scriptBusy_ = false;
+}
+
+// ---------------------------------------------------------------- quests: start / end scripts, escorts, failure
+void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
+    if (!data_ || !player_) return;
+    Entity* g = giver ? entity(giver) : nullptr;
+    if (const QuestHooks* h = data_->hooksOf(id); h && h->start) runDbScript(kScriptQuestStart, h->start, g, player_, nowMs);
+    if (g && g->objType == 3 && g->alive()) {
+        auto it = data_->escorts.find(g->entry);
+        if (it != data_->escorts.end())
+            for (const EscortDef& d : it->second)
+                if (d.quest == id) { startEscort(*g, d, nowMs); break; }
+    }
+}
+
+void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
+    if (!data_ || !player_) return;
+    Entity* g = ender ? entity(ender) : nullptr;
+    if (const QuestHooks* h = data_->hooksOf(id); h && h->complete) runDbScript(kScriptQuestEnd, h->complete, g, player_, nowMs);
+}
+
+void World::failQuest(uint32_t id) {
+    for (QuestLogEntry& e : questLog_)
+        if (e.id == id && !e.failed) {
+            e.failed = true;
+            e.complete = false;
+            emit(SimEvent::QuestComplete, player_ ? player_->guid : 0, 0, id, 2);   // value 2: failed (SMSG_QUESTUPDATE_FAILED)
+        }
+}
+
+bool World::questFailed(uint32_t id) const {
+    for (const QuestLogEntry& e : questLog_) if (e.id == id) return e.failed;
+    return false;
+}
+
+// a spell of the player's landed on a creature / object: the quests that want that spell cast on it
+void World::questSpellCast(uint32_t spell, const Entity& target) {
+    if (!data_ || !spell) return;
+    const uint32_t key = target.objType == 5 ? (0x80000000u | target.entry) : target.entry;
+    for (QuestLogEntry& e : questLog_) {
+        const QuestHooks* h = data_->hooksOf(e.id);
+        const QuestDef* q = data_->quest(e.id);
+        if (!h || !q || e.complete || e.failed) continue;
+        for (int k = 0; k < 4; ++k) {
+            if (h->spellCast[k] != spell || q->killEntry[(size_t)k] != key || !q->killCount[(size_t)k]) continue;
+            if (e.kills[k] >= q->killCount[(size_t)k]) continue;
+            ++e.kills[k];
+            emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, target.guid, e.id, e.kills[k], 0, (uint8_t)k);
+        }
+        updateQuestComplete(e, *q);
+    }
+}
+
+bool World::spellCastObjective(uint32_t quest, int k) const {
+    const QuestHooks* h = data_ ? data_->hooksOf(quest) : nullptr;
+    return h && k >= 0 && k < 4 && h->spellCast[k] != 0;
+}
+
+// ---------------------------------------------------------------- spells: SEND_EVENT, QUEST_COMPLETE, spell_scripts
+bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
+    if (!data_) return false;
+    const uint32_t eff = s.effect[k];
+    if (eff == 16) {   // QUEST_COMPLETE (Player::AreaExploredOrEventHappens for the caster, or the player it hit)
+        if (caster.self || (t && t->self)) questEventHappens((uint32_t)s.miscValue[k]);
+        return true;
+    }
+    if (eff == 61) {   // SEND_EVENT: event_scripts (source the caster, target the object / unit it was cast on)
+        runDbScript(kScriptEvent, (uint32_t)s.miscValue[k], &caster, t ? t : &caster, nowMs);
+        return true;
+    }
+    if ((eff == 3 || eff == 77) && data_->dbScript(kScriptSpell, s.id)) {   // DUMMY / SCRIPT_EFFECT with a spell_scripts entry
+        bool first = true;
+        for (int j = 0; j < k; ++j) if ((s.effect[j] == 3 || s.effect[j] == 77)) first = false;
+        if (first) runDbScript(kScriptSpell, s.id, &caster, t, nowMs);
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- objects: gameobject_scripts, their events
+void World::objectScripts(Entity& go, uint32_t nowMs) {
+    if (!data_ || !player_ || go.objType != 5) return;
+    if (go.goSpawn >= 0 && (size_t)go.goSpawn < data_->goSpawnGuid.size())
+        runDbScript(kScriptObject, data_->goSpawnGuid[(size_t)go.goSpawn], player_, &go, nowMs);
+    const GoTemplate* t = data_->gameObject(go.entry);
+    if (!t) return;
+    uint32_t ev = 0;
+    if (go.goType == 10) ev = t->data[2];        // GOOBER: eventId
+    else if (go.goType == 3) ev = t->data[6];    // CHEST: eventId (on use)
+    if (ev) runDbScript(kScriptEvent, ev, player_, &go, nowMs);
+}
+
+Entity* World::objectBySpawnGuid(uint32_t dbGuid) {
+    if (!data_) return nullptr;
+    auto it = data_->goSpawnByGuid.find(dbGuid);
+    if (it == data_->goSpawnByGuid.end()) return nullptr;
+    for (Entity& e : goPool_) if (e.used && e.goSpawn == (int32_t)it->second) return &e;
+    return nullptr;
+}
+
+// SUMMON_OBJECT: an object a script puts in the world for a while
+Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs) {
+    const GoTemplate* t = data_ ? data_->gameObject(entry) : nullptr;
+    if (!t) return nullptr;
+    int index = -1;
+    for (int i = 0; i < kMaxGameObjects; ++i)
+        if (!goPool_[i].used) { index = i; break; }
+    if (index < 0) return nullptr;
+    Entity& e = goPool_[index];
+    e = Entity();
+    e.used = true;
+    e.objType = 5;
+    e.guid = 0xF110000000000000ull | ((uint64_t)(t->entry & 0xFFFFFF) << 24) | (uint64_t)(0x800000 + index);
+    e.entry = t->entry;
+    e.x = e.homeX = x; e.y = e.homeY = y; e.z = z; e.o = o;
+    e.displayId = t->displayId;
+    e.faction = t->faction;
+    e.scale = t->size;
+    e.goType = (uint8_t)t->type;
+    e.goState = 1;
+    e.goSpawn = -1;
+    e.dead = true;
+    e.despawnMs = nowMs + (lifeMs ? lifeMs : 300000u);
+    emit(SimEvent::Appear, e.guid, 0, 0, 0);
+    return &e;
+}
+
+void World::setObjectState(Entity& go, uint8_t state) {
+    go.goState = state;
+    emit(SimEvent::UnitField, go.guid, 0, 14, state, 0, 0);   // GAMEOBJECT_STATE
+}
+
+// ---------------------------------------------------------------- escorts (npc_escortAI)
+void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
+    for (const EscortRun& r : escorts_) if (r.npc == npc.guid) return;   // already on its way
+    EscortRun r;
+    r.npc = npc.guid;
+    r.quest = d.quest;
+    r.def = &d;
+    r.faction = npc.faction;
+    r.npcFlags = npc.npcFlags;
+    r.homeX = npc.homeX; r.homeY = npc.homeY; r.homeZ = npc.homeZ; r.homeO = npc.homeO;
+    escorts_.push_back(r);
+    npc.npcFlags = 0;   // (UNIT_NPC_FLAG_NONE while it walks)
+    emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
+    // the escortee's faction: the player's own side (friendly to the party, hostile to what is hostile to it -
+    // FACTION_ESCORT_*_PASSIVE; the pack's hostility table is the players' view, so script_escort_data's is not used)
+    npc.faction = player_->faction;
+    emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
+    Brain& b = brain(npc, nowMs);
+    b.path = &d.path;
+    b.wp = 0;
+    b.pathOnce = true;
+    b.wpWaitUntil = nowMs + 1000;   // (m_uiDelayBeforeTheFirstWaypoint)
+    b.escortQuest = d.quest;
+}
+
+void World::endEscort(size_t i, bool success, uint32_t nowMs) {
+    if (i >= escorts_.size()) return;
+    EscortRun r = escorts_[i];
+    escorts_.erase(escorts_.begin() + (long)i);
+    if (success) questEventHappens(r.quest);
+    else failQuest(r.quest);
+    Entity* npc = entity(r.npc);
+    if (!npc) return;
+    auto bit = brains_.find(npc->guid);
+    if (bit != brains_.end()) { bit->second.path = nullptr; bit->second.pathOnce = false; bit->second.escortQuest = 0; }
+    npc->faction = r.faction;
+    npc->npcFlags = r.npcFlags;
+    npc->homeX = r.homeX; npc->homeY = r.homeY; npc->homeZ = r.homeZ; npc->homeO = r.homeO;
+    if (npc->alive()) {   // DisappearAndDie + Respawn: back where it stood, a quest giver again
+        npc->victim = npc->target = 0;
+        npc->threatCount = 0;
+        respawn(*npc, nowMs);
+        brains_.erase(npc->guid);
+        chase_.erase(npc->guid);
+    }
+    emit(SimEvent::UnitField, npc->guid, 0, 35, npc->faction, 0, 0);
+    emit(SimEvent::UnitField, npc->guid, 0, 147, npc->npcFlags, 0, 0);
+}
+
+void World::escortReachedEnd(Entity& npc, uint32_t nowMs) {
+    for (size_t i = 0; i < escorts_.size(); ++i)
+        if (escorts_[i].npc == npc.guid) { endEscort(i, true, nowMs); return; }
+}
+
+void World::tickEscorts(uint32_t nowMs) {
+    for (size_t i = 0; i < escorts_.size();) {
+        EscortRun& r = escorts_[i];
+        Entity* npc = entity(r.npc);
+        if (!npc || !npc->alive() || !player_) { endEscort(i, false, nowMs); continue; }   // JustDied: GroupEventFailHappens
+        if (!questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }                 // (abandoned)
+        const bool fighting = npc->victim != 0;
+        if (!fighting) {
+            // the party too far away (m_MaxPlayerDistance): it fails
+            bool near = player_->alive() && d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
+            for (Entity* b : bots_) near = near || (b && b->alive() && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
+            if (!near) { endEscort(i, false, nowMs); continue; }
+            // AssistPlayerInCombat: what attacks the player within reach
+            if (player_->alive())
+                for (Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || o.victim != player_->guid || o.petOwner) continue;
+                    if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || !canAttack(*npc, o)) continue;
+                    npc->victim = npc->target = o.guid;
+                    addThreat(*npc, o.guid, 1);
+                    break;
+                }
+            // UpdateEscortAI: nearby enemies take on a passive escortee
+            if (!npc->victim && ((nowMs / 250) & 1))
+                for (Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || o.victim || o.petOwner || &o == npc) continue;
+                    if (!hostileTowards(o, *npc)) continue;
+                    const CreatureTemplate* c = data_->creature(o.entry);
+                    const float range = c ? std::max(4.0f, c->aggroRange) : 10.0f;
+                    if (d2(o.x, o.y, npc->x, npc->y) > range || std::fabs(o.z - npc->z) > 8.0f || !lineOfSight(o, *npc)) continue;
+                    o.victim = o.target = npc->guid;
+                    addThreat(o, npc->guid, 1);
+                    npc->victim = npc->target = o.guid;
+                    addThreat(*npc, o.guid, 1);
+                    break;
+                }
+        }
+        ++i;
+    }
+}
+
+}  // namespace offline
+}  // namespace w3n

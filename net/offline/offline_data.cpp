@@ -23,7 +23,7 @@ constexpr uint32_t kMaxItems = 32768;
 constexpr uint32_t kMaxSpells = 2048;
 constexpr uint32_t kMaxQuests = 8192;
 constexpr uint32_t kMaxString = 512;
-constexpr uint16_t kMaxSections = 64;
+constexpr uint16_t kMaxSections = 128;   // (batch B: past 64)
 
 // Bounds-checked little-endian reader. Any overrun latches 'bad' and returns zeros.
 struct Bin {
@@ -917,6 +917,136 @@ bool readScripts(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// batch B: the other script tables (kinds 1..8: 1 the generic_scripts EVSC lacks)
+bool readScripts2(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 500000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t kind = b.u8();
+        const uint32_t id = b.u32();
+        ScriptStep s;
+        s.delay = b.u32(); s.command = b.u16();
+        for (int k = 0; k < 4; ++k) s.datalong[k] = b.u32();
+        s.targetParam1 = b.u32(); s.targetParam2 = b.u32(); s.targetType = b.u8(); s.dataFlags = b.u32();
+        for (int k = 0; k < 4; ++k) s.dataint[k] = b.i32();
+        s.x = b.f32(); s.y = b.f32(); s.z = b.f32(); s.o = b.f32();
+        s.condition = b.u32();
+        if (b.bad) break;
+        if (kind == 1) w.genericScripts[id].push_back(s);
+        else if (kind >= 2 && kind < w.dbScripts.size()) w.dbScripts[kind][id].push_back(s);
+    }
+    auto byDelay = [](const ScriptStep& a, const ScriptStep& c) { return a.delay < c.delay; };
+    for (auto& kv : w.genericScripts) std::stable_sort(kv.second.begin(), kv.second.end(), byDelay);
+    for (auto& m : w.dbScripts)
+        for (auto& kv : m) std::stable_sort(kv.second.begin(), kv.second.end(), byDelay);
+    return !b.bad;
+}
+
+bool readConditions(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        ConditionDef c;
+        c.type = b.i32();
+        for (int k = 0; k < 4; ++k) c.v[k] = b.i32();
+        c.flags = b.u8();
+        if (!b.bad) w.conditions[id] = c;
+    }
+    return !b.bad;
+}
+
+bool readWaypoints2(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    w.waypointsByGuid.clear();
+    w.waypointsByEntry.clear();
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t kind = b.u8();
+        const uint32_t key = b.u32();
+        const uint16_t k = b.u16();
+        std::vector<WaypointNode> v;
+        for (uint16_t j = 0; j < k && !b.bad; ++j) {
+            WaypointNode p;
+            p.x = b.f32(); p.y = b.f32(); p.z = b.f32(); p.o = b.f32(); p.waitMs = b.u32(); p.script = b.u32();
+            v.push_back(p);
+        }
+        if (b.bad) break;
+        (kind == 0 ? w.waypointsByGuid : kind == 1 ? w.waypointsByEntry : w.waypointsSpecial)[key] = std::move(v);
+    }
+    return !b.bad;
+}
+
+bool readGossip(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); w.gossipMenuOf[e] = b.u32(); }
+    n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t m = b.u32();
+        GossipMenuRow r;
+        r.text = b.u32(); r.script = b.u32(); r.condition = b.u32();
+        if (!b.bad) w.gossipMenus[m].push_back(r);
+    }
+    n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        GossipOptionDef o;
+        o.menu = b.u32(); o.id = b.u32(); o.icon = b.u8(); o.text = b.str(); o.optionId = b.u32(); o.npcFlag = b.u32();
+        o.actionMenu = b.i32(); o.script = b.u32(); o.boxCoded = b.u8(); o.boxMoney = b.u32(); o.boxText = b.str();
+        o.condition = b.u32();
+        if (!b.bad) w.gossipOptions[o.menu].push_back(std::move(o));
+    }
+    n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        NpcTextDef t;
+        for (int k = 0; k < 8; ++k) { t.broadcast[k] = b.u32(); t.prob[k] = b.f32(); }
+        if (!b.bad) w.npcTexts[id] = t;
+    }
+    return !b.bad;
+}
+
+bool readHooks(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t q = b.u32();
+        QuestHooks h;
+        h.start = b.u32(); h.complete = b.u32();
+        for (uint32_t& s : h.spellCast) s = b.u32();
+        if (!b.bad) w.questHooks[q] = h;
+    }
+    n = b.u32();
+    if (b.bad || n > 1000000) return false;
+    w.goSpawnGuid.resize(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        w.goSpawnGuid[i] = b.u32();
+        if (w.goSpawnGuid[i]) w.goSpawnByGuid[w.goSpawnGuid[i]] = i;
+    }
+    return !b.bad;
+}
+
+bool readEscorts(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        EscortDef d;
+        d.quest = b.u32(); d.faction = b.u32();
+        const uint16_t k = b.u16();
+        for (uint16_t j = 0; j < k && !b.bad; ++j) {
+            WaypointNode p;
+            p.x = b.f32(); p.y = b.f32(); p.z = b.f32(); p.waitMs = b.u32();
+            d.path.push_back(p);
+        }
+        if (!b.bad && !d.path.empty()) w.escorts[e].push_back(std::move(d));
+    }
+    return !b.bad;
+}
+
 bool readTexts(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 200000) return false;
@@ -1343,6 +1473,13 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPT"): ok = readMapInfo(b, out); break;
             case fourcc("GYZN"): ok = readGraveyards(b, out); break;
             case fourcc("ATQR"): ok = readExploreQuests(b, out); break;
+            case fourcc("SCR2"): ok = readScripts2(b, out); break;
+            case fourcc("COND"): ok = readConditions(b, out); break;
+            case fourcc("WPS2"): ok = readWaypoints2(b, out); break;
+            case fourcc("GOSP"): ok = readGossip(b, out); break;
+            case fourcc("BTX2"): ok = readTexts(b, out); break;
+            case fourcc("SHOK"): ok = readHooks(b, out); break;
+            case fourcc("ESCT"): ok = readEscorts(b, out); break;
             case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;

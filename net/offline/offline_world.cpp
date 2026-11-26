@@ -1461,6 +1461,8 @@ void World::step(uint32_t nowMs) {
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
         updateThreatDecay(now_);
+        tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
+        if (!escorts_.empty()) tickEscorts(now_);
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

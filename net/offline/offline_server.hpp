@@ -118,6 +118,13 @@ private:
     void basicsEvent(int what, uint32_t nowMs);
     // WoWVita: quests (the quest giver's windows, the quest log fields, progress lines)
     bool questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs);
+    // batch B: the database's gossip menus (gossip_menu / _option, npc_text, conditions, gossip_scripts)
+    bool dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs);
+    bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);
+    bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);
+    uint64_t dbGossipNpc_ = 0;
+    uint32_t dbGossipMenu_ = 0;
+    std::vector<const GossipOptionDef*> dbGossipOpts_;
     void writeGossipQuests(Writer& w, const Entity& v, bool innkeeper);
     void handleQuestGiver(uint16_t op, const Bytes& data, uint32_t nowMs);
     void sendQuestDetails(uint64_t npc, const QuestDef& q);

@@ -251,6 +251,7 @@ void World::questUseObject(uint32_t goEntry) {
         if (!q || e.complete) continue;
         for (int k = 0; k < 4; ++k) {
             if (q->killEntry[(size_t)k] != key || e.kills[k] >= q->killCount[(size_t)k]) continue;
+            if (spellCastObjective(e.id, k)) continue;   // (batch B: a spell cast on it counts, not using it)
             ++e.kills[k];
             emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, 0, e.id, e.kills[k], 0, (uint8_t)k);
             break;

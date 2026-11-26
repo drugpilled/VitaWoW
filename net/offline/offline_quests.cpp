@@ -165,6 +165,7 @@ void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
         if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) done = false;
     }
     if (!e.explored && (questNeedsExplore(q.id) || (q.flags & kQuestEvent))) done = false;   // an exploration / event quest
+    if (e.failed) done = false;   // (batch B: a failed escort)
     if (done != e.complete) {
         e.complete = done;
         // value 1 = complete now, 0 = not any more (an item was sold / used)
@@ -218,6 +219,7 @@ void World::questCredit(uint32_t entry, uint64_t guid) {
         if (!q || e.complete) continue;
         for (int k = 0; k < 4; ++k) {
             if (q->killEntry[(size_t)k] != victim.entry || !q->killCount[(size_t)k]) continue;
+            if (spellCastObjective(e.id, k)) continue;   // (batch B: a spell cast on it counts, not the kill)
             if (e.kills[k] >= q->killCount[(size_t)k]) continue;
             ++e.kills[k];
             // QuestProgress: spell = quest, value = the new count, flags = the objective, b = the creature
@@ -363,7 +365,7 @@ void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vect
                     if (q->killEntry[(size_t)k] && q->killCount[(size_t)k] && e.kills[k] < q->killCount[(size_t)k]) d = false;
                     if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k] && e.items[k] < q->reqItemCount[(size_t)k]) d = false;
                 }
-                e.complete = d;
+                e.complete = d && !e.failed;
             }
 }
 

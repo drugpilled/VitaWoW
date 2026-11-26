@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -55,7 +55,16 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "areatrigger_teleport", "areatrigger_template", "map_template", "game_graveyard_zone",
           "areatrigger_involvedrelation",
           # parity sweep 4: exploration XP, the inns (rested XP)
-          "exploration_basexp", "areatrigger_tavern"}
+          "exploration_basexp", "areatrigger_tavern",
+          # batch B: the database scripts (events, gossip, quest start / end, spells, objects, waypoints), escorts,
+          # gossip menus, conditions
+          "event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
+          "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
+          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions"}
+
+# batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
+SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
+                 "gameobject_scripts", "creature_movement_scripts")
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -281,6 +290,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         sx.u32(guid); sx.f32(wander); sx.u8(mt)
     sec["SPWX"] = sx.b
     guids = {x[0] for x in spawn_extra}
+    build_creature_ai.guids = guids
     # ---- spell lists (vMaNGOS creature_spells): up to 8 spells, each with its chance, target, flags and timers
     sb = Bin()
     sb.u32(len(list_ids))
@@ -355,6 +365,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                 if I(g(r, k)) > 0:
                     texts.add(I(g(r, k)))
     sec["EVSC"] = sc.b
+    build_creature_ai.rows = rows
     texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
@@ -363,6 +374,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
         bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
     sec["BTXT"] = bt.b
+    build_creature_ai.texts = {I(g(r, "entry")) for r in trows}
     # ---- waypoints: by spawn guid (creature_movement), by creature entry (creature_movement_template)
     wp = {}
     for r in tables.get("creature_movement", []):
@@ -431,6 +443,192 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     sec["FTPL"] = fb.b
     report["counts_ai"] = dict(spell_lists=len(list_ids), events=len(evs), scripts=len(rows), texts=len(trows),
                                waypoint_paths=len(wp), groups=len(grp), links=len(lnk), addons=len(ad), factions=len(ft))
+
+
+def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, in_pack, templates):
+    """batch B: the database scripts the creature AI step left out (vMaNGOS ScriptMgr: event, gossip, quest start /
+    end, spell, object and waypoint scripts), conditions, gossip menus, escorts (script_waypoint), quests' hooks."""
+    # ---- SCR2: the rows of each script table by kind (2 event .. 8 creature_movement), and the generic_scripts
+    # (kind 1) they start that EVSC does not have; COND: the conditions
+    have_generic = set()
+    for (kind, sid, r) in getattr(build_creature_ai, "rows", []):
+        if kind == 1:
+            have_generic.add(sid)
+    generic = {}
+    for r in tables.get("generic_scripts", []):
+        generic.setdefault(I(g(r, "id")), []).append(r)
+    rows = []
+    for kind, tab in enumerate(SCRIPT_TABLES, start=2):
+        for r in tables.get(tab, []):
+            rows.append((kind, I(g(r, "id")), r))
+    todo = list(rows)
+    seen = set(have_generic)
+    while todo:
+        kind, sid, r = todo.pop()
+        refs = []
+        if I(g(r, "command")) == 39:
+            refs = [I(g(r, k)) for k in ("datalong", "datalong2", "datalong3", "datalong4") if I(g(r, k))]
+        elif I(g(r, "command")) == 10 and I(g(r, "dataint2")):
+            refs = [I(g(r, "dataint2"))]
+        for gid in refs:
+            if gid in seen:
+                continue
+            seen.add(gid)
+            for gr in generic.get(gid, []):
+                rows.append((1, gid, gr))
+                todo.append((1, gid, gr))
+    sc = Bin()
+    sc.u32(len(rows))
+    texts = set()
+    for (kind, sid, r) in rows:
+        cmd = I(g(r, "command"))
+        sc.u8(kind); sc.u32(sid); sc.u32(I(g(r, "delay"))); sc.u16(cmd)
+        for k in ("datalong", "datalong2", "datalong3", "datalong4"):
+            sc.u32(I(g(r, k)))
+        sc.u32(I(g(r, "target_param1"))); sc.u32(I(g(r, "target_param2"))); sc.u8(I(g(r, "target_type")))
+        sc.u32(I(g(r, "data_flags")))
+        for k in ("dataint", "dataint2", "dataint3", "dataint4"):
+            sc.i32(I(g(r, k)))
+        for k in ("x", "y", "z", "o"):
+            sc.f32(F(g(r, k)))
+        sc.u32(I(g(r, "condition_id")))
+        if cmd == 0:
+            for k in ("dataint", "dataint2", "dataint3", "dataint4"):
+                if I(g(r, k)) > 0:
+                    texts.add(I(g(r, k)))
+    sec["SCR2"] = sc.b
+    cnd = Bin()
+    crows = tables.get("conditions", [])
+    cnd.u32(len(crows))
+    for r in crows:
+        cnd.u32(I(g(r, "condition_entry"))); cnd.i32(I(g(r, "type")))
+        for k in ("value1", "value2", "value3", "value4"):
+            cnd.i32(I(g(r, k)))
+        cnd.u8(I(g(r, "flags")))
+    sec["COND"] = cnd.b
+    # ---- WPS2: waypoints with their scripts (creature_movement by spawn guid, _template by entry,
+    # _special by id: what START_WAYPOINTS picks)
+    guids = {x for x in getattr(build_creature_ai, "guids", set())}
+    wp = {}
+    for r in tables.get("creature_movement", []):
+        gid = I(g(r, "id"))
+        if gid in guids:
+            wp.setdefault((0, gid), []).append(r)
+    for r in tables.get("creature_movement_template", []):
+        e = I(g(r, "entry"))
+        if e in used_set:
+            wp.setdefault((1, e), []).append(r)
+    for r in tables.get("creature_movement_special", []):
+        wp.setdefault((2, I(g(r, "id"))), []).append(r)
+    wb = Bin()
+    wb.u32(len(wp))
+    for (kind, key), pts in sorted(wp.items()):
+        pts.sort(key=lambda r: I(g(r, "point")))
+        wb.u8(kind); wb.u32(key); wb.u16(len(pts))
+        for r in pts:
+            wb.f32(F(g(r, "position_x"))); wb.f32(F(g(r, "position_y"))); wb.f32(F(g(r, "position_z")))
+            wb.f32(F(g(r, "orientation"))); wb.u32(I(g(r, "waittime"))); wb.u32(I(g(r, "script_id", default=0)))
+    sec["WPS2"] = wb.b
+    # ---- GOSP: gossip menus (the creatures' and those scripts switch to), their options and texts (npc_text)
+    menu_of = {}
+    for e in sorted(used_set):
+        t = templates.get(e)
+        m = I(g(t, "gossip_menu_id", default=0)) if t else 0
+        if m:
+            menu_of[e] = m
+    menus_by = {}
+    for r in tables.get("gossip_menu", []):
+        menus_by.setdefault(I(g(r, "entry")), []).append(r)
+    opts_by = {}
+    for r in tables.get("gossip_menu_option", []):
+        opts_by.setdefault(I(g(r, "menu_id")), []).append(r)
+    want = set(menu_of.values())
+    for (kind, sid, r) in rows:
+        if I(g(r, "command")) == 84 and I(g(r, "datalong")):
+            want.add(I(g(r, "datalong")))
+    menus = set()
+    todo = list(want)
+    while todo:
+        m = todo.pop()
+        if m in menus or (m not in menus_by and m not in opts_by):
+            continue
+        menus.add(m)
+        for o in opts_by.get(m, []):
+            if I(g(o, "action_menu_id")) > 0:
+                todo.append(I(g(o, "action_menu_id")))
+    npc_texts = {I(g(r, "ID")): r for r in tables.get("npc_text", [])}
+    gb = Bin()
+    gb.u32(len(menu_of))
+    for e, m in sorted(menu_of.items()):
+        gb.u32(e); gb.u32(m)
+    mrows = [r for m in sorted(menus) for r in menus_by.get(m, [])]
+    gb.u32(len(mrows))
+    text_ids = set()
+    for r in mrows:
+        gb.u32(I(g(r, "entry"))); gb.u32(I(g(r, "text_id"))); gb.u32(I(g(r, "script_id"))); gb.u32(I(g(r, "condition_id")))
+        text_ids.add(I(g(r, "text_id")))
+    orows = [r for m in sorted(menus) for r in sorted(opts_by.get(m, []), key=lambda r: I(g(r, "id")))]
+    gb.u32(len(orows))
+    for r in orows:
+        gb.u32(I(g(r, "menu_id"))); gb.u32(I(g(r, "id"))); gb.u8(I(g(r, "option_icon")))
+        gb.s(str(g(r, "option_text", default="") or "")[:250]); gb.u32(I(g(r, "option_id")))
+        gb.u32(I(g(r, "npc_option_npcflag"))); gb.i32(I(g(r, "action_menu_id"))); gb.u32(I(g(r, "action_script_id")))
+        gb.u8(I(g(r, "box_coded"))); gb.u32(I(g(r, "box_money"))); gb.s(str(g(r, "box_text", default="") or "")[:250])
+        gb.u32(I(g(r, "condition_id")))
+    trows = [npc_texts[t] for t in sorted(text_ids) if t in npc_texts]
+    gb.u32(len(trows))
+    for r in trows:
+        gb.u32(I(g(r, "ID")))
+        for k in range(8):
+            b = I(g(r, f"BroadcastTextID{k}")); gb.u32(b); gb.f32(F(g(r, f"Probability{k}")))
+            if b:
+                texts.add(b)
+    sec["GOSP"] = gb.b
+    # ---- BTX2: the texts these use that BTXT does not have
+    have = getattr(build_creature_ai, "texts", set())
+    bt = Bin()
+    tr = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts and I(g(r, "entry")) not in have]
+    bt.u32(len(tr))
+    for r in tr:
+        bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
+        bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
+    sec["BTX2"] = bt.b
+    # ---- SHOK: quests' start / complete scripts and spell casts; the object spawns' database guids (GOBJ order)
+    hk = Bin()
+    qh = [q for q in quests_out if q.get("startScript") or q.get("completeScript") or any(q.get("spellCasts", []))]
+    hk.u32(len(qh))
+    for q in qh:
+        hk.u32(q["id"]); hk.u32(q.get("startScript", 0)); hk.u32(q.get("completeScript", 0))
+        for sp in (q.get("spellCasts") or [0, 0, 0, 0])[:4]:
+            hk.u32(sp)
+    hk.u32(len(go_spawns))
+    for sp in go_spawns:
+        hk.u32(sp.get("guid", 0))
+    sec["SHOK"] = hk.b
+    # ---- ESCT: escorts (script_waypoint): the creature, its quest, faction, the path
+    kept = {q["id"] for q in quests_out}
+    quest_of = {}
+    for r in tables.get("creature_questrelation", []):
+        e, qid = I(g(r, "id")), I(g(r, "quest"))
+        if qid in kept:
+            quest_of.setdefault(e, []).append(qid)
+    pts_by = {}
+    for r in tables.get("script_waypoint", []):
+        pts_by.setdefault(I(g(r, "entry")), []).append(r)
+    esc_faction = {I(g(r, "creature_id")): I(g(r, "escort_faction")) for r in tables.get("script_escort_data", [])}
+    eb = Bin()
+    esc = [(e, q) for e in sorted(pts_by) if e in used_set for q in sorted(quest_of.get(e, []))
+           if int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2]
+    eb.u32(len(esc))
+    for e, qid in esc:
+        pts = sorted(pts_by[e], key=lambda r: I(g(r, "pointid")))
+        eb.u32(e); eb.u32(qid); eb.u32(esc_faction.get(e, 0)); eb.u16(len(pts))
+        for r in pts:
+            eb.f32(F(g(r, "location_x"))); eb.f32(F(g(r, "location_y"))); eb.f32(F(g(r, "location_z"))); eb.u32(I(g(r, "waittime")))
+    sec["ESCT"] = eb.b
+    report["counts_scripts2"] = dict(script_rows=len(rows), conditions=len(crows), waypoint_paths=len(wp),
+                                     gossip_creatures=len(menu_of), gossip_menus=len(mrows), gossip_options=len(orows),
+                                     npc_texts=len(trows), quest_hooks=len(qh), escorts=len(esc))
 
 
 def build_reputation(tables, used, sec, report, I, F):
@@ -777,7 +975,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                               o=num(g(r, "orientation")), rot=[num(g(r, f"rotation{i}")) for i in range(4)],
                               respawn=max(5, abs(respawn)) * 1000,
                               pool=pool_of.get(int(num(g(r, "guid"))), 0) or pool_of_entry.get(e, 0),
-                              state=int(num(g(r, "state", default=1))), map=int(num(g(r, "map")))))
+                              state=int(num(g(r, "state", default=1))), map=int(num(g(r, "map"))),
+                              guid=int(num(g(r, "guid")))))
     # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
     summoned = {35591}
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
@@ -895,9 +1094,19 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # parity pass: an exploration / event quest is kept when something offline can complete it - an area trigger
     # (areatrigger_involvedrelation) or a script the pack runs (QUEST_EXPLORED, command 7)
     event_done = {int(num(g(r, "quest"))) for r in tables.get("areatrigger_involvedrelation", [])}
-    for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):
-        if int(num(g(r, "command"))) == 7:
-            event_done.add(int(num(g(r, "datalong"))))
+    for tab in SCRIPT_TABLES + ("creature_ai_scripts", "generic_scripts"):
+        for r in tables.get(tab, []):
+            if int(num(g(r, "command"))) == 7:
+                event_done.add(int(num(g(r, "datalong"))))
+    # batch B: a spell that completes it (SPELL_EFFECT_QUEST_COMPLETE, an item's or a script's), an escort
+    for r in tables.get("spell_template", []):
+        for k in (1, 2, 3):
+            if int(num(g(r, f"effect{k}"))) == 16:
+                event_done.add(int(num(g(r, f"effectMiscValue{k}"))))
+    escort_entries = {int(num(g(r, "entry"))) for r in tables.get("script_waypoint", [])}
+    for qid, gl in givers.items():
+        if any(e in escort_entries for e in gl):
+            event_done.add(qid)
 
     def skip(why):
         skipped[why] = skipped.get(why, 0) + 1
@@ -914,7 +1123,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if int(num(g(q, "RequiredSkill"))) or int(num(g(q, "RepObjectiveFaction"))):
             skip("profession / reputation")
             continue
-        if any(int(num(g(q, f"ReqSpellCast{i}"))) for i in (1, 2, 3, 4)):
+        # batch B: a spell cast on a creature / object (Player::CastedCreatureOrGO), or a spell that completes it
+        spell_casts = [int(num(g(q, f"ReqSpellCast{i}"))) for i in (1, 2, 3, 4)]
+        if any(sc and not int(num(g(q, f"ReqCreatureOrGOId{i + 1}"))) and qid not in event_done
+               for i, sc in enumerate(spell_casts)):
             skip("spell cast objective")
             continue
         kills, items_req, bad = [], [], None
@@ -963,7 +1175,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             choice=[(int(num(g(q, f"RewChoiceItemId{i}"))), int(num(g(q, f"RewChoiceItemCount{i}")))) for i in range(1, 7)],
             rew=[(int(num(g(q, f"RewItemId{i}"))), int(num(g(q, f"RewItemCount{i}")))) for i in range(1, 5)],
             money=int(num(g(q, "RewOrReqMoney"))), moneyMax=int(num(g(q, "RewMoneyMaxLevel"))),
-            rewSpell=int(num(g(q, "RewSpell"))), rewSpellCast=int(num(g(q, "RewSpellCast")))))
+            rewSpell=int(num(g(q, "RewSpell"))), rewSpellCast=int(num(g(q, "RewSpellCast"))),
+            spellCasts=spell_casts, startScript=int(num(g(q, "StartScript"))),
+            completeScript=int(num(g(q, "CompleteScript")))))
     quest_items = set()
     for q in quests_out:
         for it, n in q["items"] + q["choice"] + q["rew"] + [q["src"]]:
@@ -1066,6 +1280,18 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if I(g(r, "spellFamilyName")):
             want.add(sid)
     want.update({12721})   # spells only the core's scripts cast (Deep Wounds' bleed)
+    # batch B: what the database scripts cast / add, the quest-completing spells, the taming rods' tame spells
+    for tab in SCRIPT_TABLES:
+        for r in tables.get(tab, []):
+            if I(g(r, "command")) in (14, 15, 74):
+                want.add(I(g(r, "datalong")))
+    for sid, r in spells_db.items():
+        if 16 in (I(g(r, "effect1")), I(g(r, "effect2")), I(g(r, "effect3"))) or \
+                61 in (I(g(r, "effect1")), I(g(r, "effect2")), I(g(r, "effect3"))):
+            want.add(sid)
+    want.update({19597, 19677, 19676, 19678, 19679, 19680, 19684, 19681, 19682, 19683, 19685, 19686})
+    for q in quests_out:
+        want.update(x for x in q.get("spellCasts", []) if x)
     # parity pass: the summoned creatures' own spells (totems' auras / bolts, demons' Firebolt, Torment ...)
     for e in summon_entries:
         t = templates.get(e, {})
@@ -1576,6 +1802,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report, I, F)
     build_reputation(tables, used, sec, report, I, F)
     build_dungeons(tables, sec, report, I, F)
+    build_scripts2(tables, sec, report, I, F, set(used), go_spawns, quests_out, in_pack, templates)
     sec["STOT"] = sec_stot
     def loot_bin(b, tabs):
         b.u32(len(tabs))

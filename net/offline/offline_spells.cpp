@@ -818,7 +818,8 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         }
         if (!target->alive()) return 101;                        // TARGETS_DEAD
         if (!positive && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
-        if (positive && target != &caster && canAttack(caster, *target)) target = &caster;   // a heal with an enemy selected
+        if (positive && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id)) target = &caster;   // a heal with an enemy selected
+        // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)
         if (s.targetAuraState == 2 && target->hp * 5 > (int32_t)target->maxHp) return 103;
         const float maxR = applySpellMod(caster, s, 5, data_->rangeMax(s)) + (target != &caster ? target->boundingRadius + caster.boundingRadius : 0.0f);
@@ -1083,7 +1084,14 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
 
 void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, const float* dest, uint32_t nowMs, bool crit,
                         int32_t value) {
+    // batch B: SEND_EVENT, QUEST_COMPLETE, spell_scripts; a spell-cast quest objective (the first effect that lands)
+    if (data_ && dbSpellEffect(caster, s, k, t, nowMs)) return;
     if (!t) return;
+    if (caster.self && !t->self && data_) {
+        int first = 0;
+        while (first < 2 && !s.effect[first]) ++first;
+        if (k == first && !data_->questHooks.empty()) questSpellCast(s.id, *t);
+    }
     UnitSpellState& st = spellState(caster);
     const uint8_t school = (uint8_t)std::min<uint32_t>(s.school, 6);
     const float coef = s.bonusCoef[k];
@@ -1534,7 +1542,17 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     if (st.castSpell && nowMs >= st.castEndMs) finishSpellCast(e, nowMs);
     if (st.channelSpell && nowMs >= st.channelEndMs) {
+        // batch B: a taming rod's channel ran its course (Aura::HandleAuraDummy, SPECIAL_TAMING_FLAG): the tame spell,
+        // which completes "Taming the Beast"
+        static const uint32_t kRod[][2] = {{19548, 19597}, {19674, 19677}, {19687, 19676}, {19688, 19678}, {19689, 19679},
+                                           {19692, 19680}, {19693, 19684}, {19694, 19681}, {19696, 19682}, {19697, 19683},
+                                           {19699, 19685}, {19700, 19686}};
+        const uint32_t ended = st.channelSpell;
+        const uint64_t on = st.channelTarget;
         st.channelSpell = 0;
+        for (const auto& r : kRod)
+            if (r[0] == ended)
+                if (Entity* t = entity(on); t && t->alive() && e.alive() && data_->spellInfo(r[1])) castSpell(e, r[1], t->guid, nullptr, nowMs, true, 0);
         emit(SimEvent::CastFailed, e.guid, 0, 0, 0, 0, 0xFF);   // reason 0xFF: the channel ended (not a failure)
     }
     // persistent areas

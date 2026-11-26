@@ -189,6 +189,13 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (uint32_t v : pr.explored) payload.u32(v);
         payload.f32(pr.restBonus); payload.u8(pr.restType); payload.u32((uint32_t)pr.logoutTime); payload.u32((uint32_t)(pr.logoutTime >> 32));
     }
+    // version 13 (batch B): failed quests (an escort)
+    for (int c = 0; c < 4; ++c) {
+        uint32_t n = 0;
+        for (const auto& q : d.rosterQuests[(size_t)c]) n += q.failed ? 1 : 0;
+        payload.u32(n);
+        for (const auto& q : d.rosterQuests[(size_t)c]) if (q.failed) payload.u32(q.id);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -378,6 +385,14 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             pr.restBonus = p.f32(); pr.restType = p.u8();
             const uint32_t lo = p.u32(), hi = p.u32();
             pr.logoutTime = (int64_t)(((uint64_t)hi << 32) | lo);
+        }
+    if (ver >= 13)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint32_t n = p.u32();
+            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+                const uint32_t id = p.u32();
+                for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.failed = true;
+            }
         }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);

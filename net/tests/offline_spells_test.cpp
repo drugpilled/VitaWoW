@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_EDGE")) goto edge;
     if (getenv("ONLY_SWEEP4")) goto sweep4;
     if (getenv("ONLY_LOS")) goto los;
+    if (getenv("ONLY_SCRIPTS")) goto scripts;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2528,6 +2529,217 @@ los:
             wallUp = false;
         }
         w.losFn = nullptr; w.wallFn = nullptr;
+    }
+scripts:
+    {
+        printf("\n== batch B: database scripts, conditions, gossip, escorts, spell-cast objectives ==\n");
+        printf("  pack: %zu escort creatures, %zu gossip creatures, %zu conditions, %zu quest hooks, %zu event scripts\n",
+               data.escorts.size(), data.gossipMenuOf.size(), data.conditions.size(), data.questHooks.size(), data.dbScripts[kScriptEvent].size());
+        CHECK(!data.escorts.empty() && !data.conditions.empty() && !data.dbScripts[kScriptQuestStart].empty(), "the pack has the new sections");
+        remove("/tmp/w3d_offline_spells/scr.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Escorter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // conditions: rewarded / taken / level
+        {
+            uint32_t lvlCond = 0, takenCond = 0;
+            for (const auto& kv : data.conditions) {
+                if (!lvlCond && kv.second.type == 15 && kv.second.v[1] == 1 && kv.second.v[0] <= 60 && !kv.second.flags) lvlCond = kv.first;
+                if (!takenCond && kv.second.type == 9 && !kv.second.v[1] && !kv.second.flags && data.quest((uint32_t)kv.second.v[0])) takenCond = kv.first;
+            }
+            CHECK(lvlCond && w.conditionMet(lvlCond, p, nullptr), "a level condition holds at 60 (%u)", lvlCond);
+            if (takenCond) {
+                const uint32_t q = (uint32_t)data.conditions.at(takenCond).v[0];
+                CHECK(!w.conditionMet(takenCond, p, nullptr), "quest taken: not yet");
+                w.forceQuestForTest(q);
+                CHECK(w.conditionMet(takenCond, p, nullptr), "quest taken: once in the log");
+                w.abandonQuest(0);
+            }
+        }
+        // an escort: the creature walks its script_waypoint path; we keep up; at the end the quest is complete
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                uint32_t waits = 0; for (const auto& n : d.path) waits += n.waitMs;
+                if (data.quest(d.quest) && len < 250 && waits < 60000 && (!ed || len > 40)) { ed = &d; edEntry = kv.first; }
+            }
+        CHECK(ed, "a short escort in the pack");
+        if (ed) {
+            const QuestDef* q = data.quest(ed->quest);
+            printf("  escort: %s (quest %u, %zu points)\n", q ? q->title.c_str() : "?", ed->quest, ed->path.size());
+            auto clearAround = [&](float x, float y) {
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && !e->self && e->alive() && std::hypot(e->x - x, e->y - y) < 300 && e->entry != edEntry) { e->x += 2000; e->homeX += 2000; e->victim = 0; e->threatCount = 0; } }
+            };
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            h.run(1500);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            CHECK(npc, "the escortee");
+            if (npc) {
+                npc->npcFlags |= 2;
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, npc->guid, h.now);
+                CHECK(w.escortActive(npc->guid) && npc->npcFlags == 0, "it sets out (not a quest giver while it walks)");
+                CHECK(!w.questComplete(ed->quest), "the quest is not done yet");
+                const uint64_t g = npc->guid;
+                for (int i = 0; i < 2400 && w.escortActive(g); ++i) {   // (10 minutes at most)
+                    clearAround(npc->x, npc->y);
+                    w.setPosition(*p, npc->x - 2.0f, npc->y, npc->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    p->hp = (int32_t)p->maxHp;
+                    h.run(250);
+                }
+                CHECK(!w.escortActive(g), "the escort ended");
+                CHECK(w.questComplete(ed->quest), "the escort quest is complete at the end of the path");
+                Entity* back = w.entity(g);
+                CHECK(back && (back->npcFlags & 2), "it is a quest giver again");
+                // again, and this time we leave it: it fails
+                w.abandonQuest(0);
+                w.forceQuestForTest(ed->quest);
+                if (back) {
+                    back->x = ed->path[0].x; back->y = ed->path[0].y;
+                    w.questAccepted(ed->quest, back->guid, h.now);
+                    h.run(2000);
+                    w.setPosition(*p, p->x + 400.0f, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    for (int i = 0; i < 40 && w.escortActive(g); ++i) h.run(250);
+                    CHECK(!w.escortActive(g), "left behind: the escort stops");
+                    CHECK(w.questFailed(ed->quest) && !w.questComplete(ed->quest), "... and the quest failed");
+                    w.abandonQuest(0);
+                }
+            }
+        }
+        // a quest a spell completes (SPELL_EFFECT_QUEST_COMPLETE)
+        {
+            uint32_t sp = 0, qid = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                if (sp) break;
+                for (int k = 0; k < 3; ++k)
+                    if (si.effect[k] == 16 && data.quest((uint32_t)si.miscValue[k]) && !data.quest((uint32_t)si.miscValue[k])->killCount[0] && !data.quest((uint32_t)si.miscValue[k])->reqItem[0]) { sp = si.id; qid = (uint32_t)si.miscValue[k]; break; }
+            }
+            CHECK(sp, "a quest-complete spell in the pack (%u)", sp);
+            if (sp) {
+                w.forceQuestForTest(qid);
+                CHECK(!w.questComplete(qid), "event quest %u not complete", qid);
+                w.castSpell(*p, sp, p->guid, nullptr, h.now, true, 0);
+                h.run(3000);
+                CHECK(w.questComplete(qid), "spell %u completes quest %u", sp, qid);
+                for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == qid) { w.abandonQuest(i); break; }
+            }
+        }
+        // Taming the Beast: the rod's channel runs its course, the tame spell completes the quest
+        if (data.quest(6061) && data.spellInfo(19688) && data.spellInfo(19678)) {
+            uint32_t beast = 0;
+            for (const CreatureTemplate& ct : data.creatures) if (ct.name == "Adult Plainstrider") beast = ct.entry;
+            Entity* b = beast ? w.summonCreature(beast, p->x + 5, p->y, p->z, 0, 0, h.now) : nullptr;
+            CHECK(b, "an Adult Plainstrider");
+            if (b) {
+                b->maxHp = b->hp = 100000; b->dmgMin = b->dmgMax = 1;
+                w.forceQuestForTest(6061);
+                w.addItemToPlayer(15914, 1, h.now);   // (the Taming Rod the quest hands out)
+                w.refreshQuestItems();
+                w.learnSpell(19688, false);
+                printf("  rod cast -> %u\n", (unsigned)w.castSpell(*p, 19688, b->guid, nullptr, h.now, false, 0));
+                h.run(1000);
+                printf("  channel %u (ends in %d ms), beast hp %d victim %llx\n", w.spellState(*p).channelSpell, (int)(w.spellState(*p).channelEndMs - h.now), b->hp, (unsigned long long)b->victim);
+                for (int i = 0; i < 180 && !w.questComplete(6061); ++i) { p->hp = (int32_t)p->maxHp; h.run(250); if (i == 80) printf("  channel %u at 21 s\n", w.spellState(*p).channelSpell); }
+                CHECK(w.questComplete(6061), "the taming rod's channel completes Taming the Beast");
+                for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == 6061) { w.abandonQuest(i); break; }
+                b->despawnMs = h.now + 1;
+            }
+        }
+        // a spell cast on a creature (ReqSpellCast): the cast counts, a kill does not
+        {
+            uint32_t qid = 0, spell = 0, target = 0; int obj = 0;
+            for (const auto& kv : data.questHooks)
+                for (int k = 0; k < 4 && !qid; ++k)
+                    if (kv.second.spellCast[k] && data.spellInfo(kv.second.spellCast[k]) && data.quest(kv.first)) {
+                        const QuestDef* q = data.quest(kv.first);
+                        if (q->killEntry[(size_t)k] && !(q->killEntry[(size_t)k] & 0x80000000u) && data.creature(q->killEntry[(size_t)k])) {
+                            qid = kv.first; spell = kv.second.spellCast[k]; target = q->killEntry[(size_t)k]; obj = k;
+                        }
+                    }
+            CHECK(qid, "a quest that wants a spell cast on a creature");
+            if (qid) {
+                Entity* c = w.summonCreature(target, p->x + 4, p->y, p->z, 0, 0, h.now);
+                w.forceQuestForTest(qid);
+                if (c) {
+                    c->maxHp = c->hp = 100000;
+                    printf("  cast -> %u\n", (unsigned)w.castSpell(*p, spell, c->guid, nullptr, h.now, true, 0));
+                    h.run(2000);
+                    uint16_t n = 0;
+                    for (const auto& e : w.questLog()) if (e.id == qid) n = e.kills[obj];
+                    CHECK(n >= 1, "quest %u: spell %u on %u counts (%u)", qid, spell, target, n);
+                    c->despawnMs = h.now + 1;
+                }
+                for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == qid) { w.abandonQuest(i); break; }
+            }
+        }
+        // quest_start_scripts: a quest's start script runs with the giver as source and us as target
+        {
+            uint32_t qid = 0;
+            for (const auto& kv : data.questHooks) {
+                const auto* st = kv.second.start ? data.dbScript(kScriptQuestStart, kv.second.start) : nullptr;
+                if (!st) continue;
+                bool talk = false; for (const ScriptStep& s : *st) talk = talk || (s.command == 0 && s.delay == 0 && !s.condition && !s.targetType);
+                const QuestDef* q = data.quest(kv.first);
+                if (talk && q && !q->givers.empty()) { qid = kv.first; break; }
+            }
+            CHECK(qid, "a quest with a start script that talks");
+            if (qid) {
+                const QuestDef* q = data.quest(qid);
+                Entity* giver = w.summonCreature(q->givers[0], p->x + 2, p->y, p->z, 0, 0, h.now);
+                int chats = 0;
+                if (giver) {
+                    w.forceQuestForTest(qid);
+                    const size_t before = h.gs.chat.size();
+                    w.questAccepted(qid, giver->guid, h.now);
+                    h.run(500);
+                    chats = (int)(h.gs.chat.size() - before);
+                }
+                CHECK(chats > 0, "the giver speaks its start script (%d lines)", chats);
+            }
+        }
+        // a gossip option whose script completes an event quest (gossip_scripts, command 7)
+        {
+            uint32_t entry = 0, menu = 0, qid = 0;
+            for (const auto& kv : data.gossipMenuOf) {
+                auto it = data.gossipOptions.find(kv.second);
+                if (it == data.gossipOptions.end()) continue;
+                for (const GossipOptionDef& o : it->second) {
+                    const auto* st = o.script ? data.dbScript(kScriptGossip, o.script) : nullptr;
+                    if (!st || o.optionId != 1) continue;
+                    for (const ScriptStep& s : *st) if (s.command == 7 && data.quest(s.datalong[0]) && !s.condition) qid = s.datalong[0];
+                    if (qid) { entry = kv.first; menu = kv.second; break; }
+                }
+                if (qid) break;
+            }
+            CHECK(qid, "a gossip option that completes a quest");
+            if (qid) {
+                Entity* npc = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 0, h.now);
+                w.forceQuestForTest(qid);
+                if (npc) {
+                    npc->npcFlags |= 1;
+                    int menus = 0;
+                    const size_t gm = h.gs.gossipMenus;
+                    Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(npc->guid >> (8 * i)));
+                    h.session.onClientPacket(0x17B, b, h.now);   // CMSG_GOSSIP_HELLO
+                    h.run(200);
+                    menus = (int)(h.gs.gossipMenus - gm);
+                    printf("  gossip menu %u: %d menus shown, %zu options\n", menu, menus, h.gs.gossip.options.size());
+                    CHECK(menus > 0 && !h.gs.gossip.options.empty(), "the database menu opens with its options");
+                    // pick each scripted option in turn until the quest completes (some menus nest)
+                    for (int tries = 0; tries < 6 && !w.questComplete(qid) && !h.gs.gossip.options.empty(); ++tries) {
+                        const uint32_t opt = h.gs.gossip.options.back().index;
+                        Bytes sel = b; for (int i = 0; i < 4; ++i) sel.push_back((uint8_t)(opt >> (8 * i)));
+                        h.session.onClientPacket(0x17C, sel, h.now);   // CMSG_GOSSIP_SELECT_OPTION
+                        h.run(3000);
+                    }
+                    CHECK(w.questComplete(qid), "the gossip option's script completes quest %u", qid);
+                }
+            }
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

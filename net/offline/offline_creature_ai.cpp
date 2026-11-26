@@ -466,7 +466,22 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             if (type == 27 && hostileTowards(src, *p)) return nullptr;
             return p;
         }
-        default: return nullptr;   // (objects, instance data, map events: not offline yet)
+        case 13: case 29: {   // batch B: the nearest / a random object with the entry (p2: within)
+            std::vector<Entity*> found;
+            Entity* best = nullptr;
+            float bd = 1e30f;
+            for (Entity& o : goPool_) {
+                if (!o.used || o.entry != p1) continue;
+                const float d = dist3e(src, o);
+                if (p2 && d > (float)p2) continue;
+                found.push_back(&o);
+                if (d < bd) { bd = d; best = &o; }
+            }
+            if (type == 29) return found.empty() ? nullptr : found[rng_.below((uint32_t)found.size())];
+            return best;
+        }
+        case 14: return objectBySpawnGuid(p1);   // batch B: the object with this database guid
+        default: return nullptr;   // (instance data, map events: not offline)
     }
 }
 
@@ -543,7 +558,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
     }
     if (s.dataFlags & SF_SWAP_FINAL) std::swap(source, target);
     if (s.dataFlags & SF_TARGET_SELF) target = source;
-    // (conditions: the conditions table is not in the pack - see PARITY_GAPS.md)
+    if (s.condition && !conditionMet(s.condition, target, source)) return false;   // batch B: the step's condition (skipped)
     Entity* src = source;
     auto fail = [&]() { return abortOnFail; };
     auto setField = [&](Entity& u, uint32_t field, uint32_t value) { emit(SimEvent::UnitField, u.guid, 0, field, (int32_t)value, 0, 0); };
@@ -755,6 +770,98 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             addThreat(*src, target->guid, std::max(1, (int32_t)s.x));
             return false;
         }
+        // ---- batch B: what the event / gossip / quest / spell / object / waypoint scripts use
+        case 6: {   // TELEPORT_TO (the player: map, coordinates)
+            Entity* pl = src && src->self ? src : target && target->self ? target : nullptr;
+            if (!pl) return fail();
+            teleport_ = Teleport{s.datalong[0], s.x, s.y, s.z, s.o, true};
+            return false;
+        }
+        case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, datalong2: how long it stays)
+            if (!data_) return fail();
+            auto it = data_->goSpawnByGuid.find(s.datalong[0]);
+            if (it == data_->goSpawnByGuid.end()) return fail();
+            const uint32_t idx = it->second;
+            if (idx < goEnabled_.size()) { goEnabled_[idx] = 1; goRespawnAt_[idx] = 0; }
+            if (Entity* go = objectBySpawnGuid(s.datalong[0])) { if (s.datalong[1]) go->despawnMs = nowMs + s.datalong[1] * 1000u; }
+            else updateGoActivation(nowMs, false);
+            return false;
+        }
+        case 11: case 12: case 13: case 80: case 87: {   // OPEN_DOOR / CLOSE_DOOR / ACTIVATE_OBJECT / SET_GO_STATE / RESET_DOOR
+            Entity* go = (s.command == 11 || s.command == 12) && s.datalong[0] ? objectBySpawnGuid(s.datalong[0])
+                       : src && src->objType == 5 ? src : target && target->objType == 5 ? target : nullptr;
+            if (!go) return fail();
+            const uint8_t st = s.command == 11 ? 0 : s.command == 12 ? 1 : s.command == 80 ? (uint8_t)s.datalong[0]
+                             : s.command == 87 ? 1 : (uint8_t)(go->goState ? 0 : 1);
+            setObjectState(*go, st);
+            if ((s.command == 11 || s.command == 12) && s.datalong[1])   // closes / opens again after datalong2 seconds
+                doorTimers_.push_back({go->guid, (uint8_t)(st ? 0 : 1), nowMs + s.datalong[1] * 1000u});
+            return false;
+        }
+        case 16: return false;   // PLAY_SOUND (the client plays the object's sounds itself)
+        case 17: {   // CREATE_ITEM (datalong count datalong2)
+            Entity* pl = src && src->self ? src : target && target->self ? target : nullptr;
+            if (!pl) return fail();
+            addItemToPlayer(s.datalong[0], (uint16_t)std::max<uint32_t>(1, s.datalong[1]), nowMs);
+            return false;
+        }
+        case 40: {   // REMOVE_ITEM
+            Entity* pl = src && src->self ? src : target && target->self ? target : nullptr;
+            if (!pl) return fail();
+            removePlayerItems(s.datalong[0], std::min<uint32_t>(countPlayerItem(s.datalong[0]), std::max<uint32_t>(1, s.datalong[1])));
+            return false;
+        }
+        case 25: if (src && src->objType == 3) brain(*src, nowMs).pathRun = s.datalong[0] != 0; return false;   // SET_RUN
+        case 32: {   // TERMINATE_CONDITION (datalong: the condition; datalong2: its failed quest; datalong3 1: when not met)
+            const bool met = conditionMet(s.datalong[0], target, source);
+            if (met == (s.datalong[2] == 0)) {
+                if (s.datalong[1]) failQuest(s.datalong[1]);
+                return true;
+            }
+            return false;
+        }
+        case 60: {   // START_WAYPOINTS (datalong: 1 the spawn's path, 2 the entry's, 3 creature_movement_special; datalong2 start)
+            if (!src || src->objType != 3 || !src->alive() || !data_) return fail();
+            Brain& b = brain(*src, nowMs);
+            const std::vector<WaypointNode>* path = nullptr;
+            const uint32_t idx = (uint32_t)(src->guid & 0xFFFFFF);
+            const SpawnExtra* sx = (!src->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+            const uint32_t guidKey = s.dataint[0] > 0 ? (uint32_t)s.dataint[0] : sx ? sx->guid : 0;
+            const uint32_t entryKey = s.dataint[1] > 0 ? (uint32_t)s.dataint[1] : src->entry;
+            auto pick = [&](const std::unordered_map<uint32_t, std::vector<WaypointNode>>& m, uint32_t key) {
+                auto it = m.find(key);
+                return it == m.end() || it->second.empty() ? nullptr : &it->second;
+            };
+            if (s.datalong[0] == 1) path = pick(data_->waypointsByGuid, guidKey);
+            else if (s.datalong[0] == 2) path = pick(data_->waypointsByEntry, entryKey);
+            else if (s.datalong[0] == 3) path = pick(data_->waypointsSpecial, entryKey);
+            else path = pick(data_->waypointsByGuid, guidKey) ? pick(data_->waypointsByGuid, guidKey) : pick(data_->waypointsByEntry, entryKey);
+            if (!path) return fail();
+            b.path = path;
+            b.wp = (int)std::min<uint32_t>(s.datalong[1], (uint32_t)path->size() - 1);
+            b.pathOnce = s.datalong[3] == 0;
+            b.wpWaitUntil = nowMs + s.datalong[2];
+            return false;
+        }
+        case 70: {   // FAIL_QUEST
+            failQuest(s.datalong[0]);
+            return false;
+        }
+        case 76: {   // SUMMON_OBJECT (datalong: the entry, datalong2: seconds it stays)
+            if (!src || !data_ || !data_->gameObject(s.datalong[0])) return fail();
+            const float x = (s.x != 0 || s.y != 0) ? s.x : src->x, y = (s.x != 0 || s.y != 0) ? s.y : src->y, z = (s.x != 0 || s.y != 0) ? s.z : src->z;
+            summonObject(s.datalong[0], x, y, z, s.o, s.datalong[1] ? s.datalong[1] * 1000u : 0u, nowMs);
+            return false;
+        }
+        case 81: {   // DESPAWN_GAMEOBJECT (datalong: database guid, or the source / target object)
+            Entity* go = s.datalong[0] ? objectBySpawnGuid(s.datalong[0]) : src && src->objType == 5 ? src : target && target->objType == 5 ? target : nullptr;
+            if (!go) return fail();
+            go->despawnMs = nowMs + std::max<uint32_t>(1, s.datalong[1] * 1000u);
+            return false;
+        }
+        case 84: if (src && src->objType == 3) setGossipMenu(src->guid, s.datalong[0]); return false;   // SET_GOSSIP_MENU
+        case 19: case 30: case 36: case 37: case 61: case 66: case 68: case 69: case 82: case 85: case 86:
+            return false;   // equipment, taxi, meeting stone, instance data, map events, PvP: not offline
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }
@@ -1118,12 +1225,25 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     // waypoints (creature_movement): each point, its wait, round and round
     if (b.path) {
         if (nowMs < b.wpWaitUntil) { e.moving = false; return; }
+        if (b.path->empty() || (b.pathOnce && (size_t)b.wp >= b.path->size())) {   // batch B: the end of a one-way path
+            const bool escort = b.escortQuest != 0;
+            b.path = nullptr;
+            b.pathOnce = false;
+            e.moving = false;
+            if (escort) escortReachedEnd(e, nowMs);
+            return;
+        }
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
-        if (stepTo(n.x, n.y, alwaysRun ? run : walk, 0.3f)) {
+        if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
             if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
             b.wpWaitUntil = nowMs + n.waitMs;
-            b.wp = (b.wp + 1) % (int)b.path->size();
+            b.wp = b.pathOnce ? b.wp + 1 : (b.wp + 1) % (int)b.path->size();
             e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z;   // (an evade comes back to the path)
+            if (n.script) {   // batch B: creature_movement_scripts (source and target the creature)
+                const uint64_t self = e.guid;
+                runDbScript(kScriptWaypoint, n.script, &e, &e, nowMs);
+                if (!entity(self)) return;
+            }
         }
         return;
     }

@@ -194,6 +194,8 @@ struct QuestDef {
     uint8_t basics = 0;                           // WoWVita: 1..4 = Microbot's "The Basics" (any innkeeper gives / takes it)
 };
 constexpr uint8_t kQuestRepeatable = 1;
+constexpr uint8_t kScriptEvent = 2, kScriptGossip = 3, kScriptQuestStart = 4, kScriptQuestEnd = 5, kScriptSpell = 6,
+                  kScriptObject = 7, kScriptWaypoint = 8;   // batch B: SCR2's kinds (vMaNGOS sEventScripts ...)
 constexpr uint8_t kQuestEvent = 2;   // parity pass: QUEST_SPECIAL_FLAG_EXPLORATION_OR_EVENT (an area trigger or a script completes it)
 void normalizeQuest(QuestDef& q);                 // an old one-objective quest -> the whole-quest fields
 constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV are kBasicsQuest + 1..4
@@ -281,7 +283,21 @@ struct ScriptStep {
     uint32_t condition = 0;
 };
 struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0; };
-struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; };
+struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; };   // (script: creature_movement_scripts)
+// batch B: conditions (vMaNGOS ConditionEntry), gossip menus, escorts, quests' script hooks
+struct ConditionDef { int32_t type = 0; int32_t v[4] = {0, 0, 0, 0}; uint8_t flags = 0; };
+struct GossipMenuRow { uint32_t text = 0, script = 0, condition = 0; };
+struct GossipOptionDef {
+    uint32_t menu = 0, id = 0;
+    uint8_t icon = 0;
+    std::string text, boxText;
+    uint32_t optionId = 0, npcFlag = 0, script = 0, condition = 0, boxMoney = 0;
+    int32_t actionMenu = 0;
+    uint8_t boxCoded = 0;
+};
+struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
+struct EscortDef { uint32_t quest = 0, faction = 0; std::vector<WaypointNode> path; };
+struct QuestHooks { uint32_t start = 0, complete = 0; uint32_t spellCast[4] = {0, 0, 0, 0}; };
 struct GroupMember { uint32_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
 struct CreatureLink { uint32_t master = 0, flag = 0; };
 struct CreatureAddon { uint32_t mount = 0; uint8_t stand = 0, sheath = 0; uint32_t emote = 0; std::vector<uint32_t> auras; };
@@ -505,6 +521,24 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<AISpellEntry>> spellLists;  // creature_spells
     std::unordered_map<uint32_t, std::vector<EventAIEvent>> eventAI;     // by creature entry
     std::unordered_map<uint32_t, std::vector<ScriptStep>> aiScripts, genericScripts;
+    // batch B: the other database script tables by kind (kScriptEvent .. kScriptWaypoint), conditions, gossip, escorts
+    std::array<std::unordered_map<uint32_t, std::vector<ScriptStep>>, 9> dbScripts;
+    const std::vector<ScriptStep>* dbScript(uint8_t kind, uint32_t id) const {
+        if (kind >= dbScripts.size()) return nullptr;
+        auto it = dbScripts[kind].find(id);
+        return it == dbScripts[kind].end() || it->second.empty() ? nullptr : &it->second;
+    }
+    std::unordered_map<uint32_t, ConditionDef> conditions;
+    std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsSpecial;   // creature_movement_special
+    std::unordered_map<uint32_t, uint32_t> gossipMenuOf;                     // creature entry -> gossip_menu_id
+    std::unordered_map<uint32_t, std::vector<GossipMenuRow>> gossipMenus;
+    std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order
+    std::unordered_map<uint32_t, NpcTextDef> npcTexts;
+    std::unordered_map<uint32_t, std::vector<EscortDef>> escorts;            // by creature entry
+    std::unordered_map<uint32_t, QuestHooks> questHooks;
+    std::vector<uint32_t> goSpawnGuid;                                       // GOBJ order -> database guid
+    std::unordered_map<uint32_t, uint32_t> goSpawnByGuid;
+    const QuestHooks* hooksOf(uint32_t quest) const { auto it = questHooks.find(quest); return it == questHooks.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, BroadcastText> texts;
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
     std::unordered_map<uint32_t, GroupMember> groups;                    // by member's spawn guid
@@ -816,6 +850,7 @@ struct QuestLogEntry {
     uint16_t items[4] = {0, 0, 0, 0};
     bool complete = false;
     bool explored = false;             // WoWVita step 7: its area trigger reached (areatrigger_involvedrelation)
+    bool failed = false;               // batch B: an escort died or was left behind (QUEST_STATE_FAIL)
 };
 
 struct PartyCommandState {
@@ -1078,6 +1113,33 @@ public:
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
+    bool conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth = 0) const;
+    void runDbScript(uint8_t kind, uint32_t id, Entity* source, Entity* target, uint32_t nowMs);
+    void questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs);    // quest_start_scripts, an escort starts
+    void questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs);    // quest_end_scripts
+    void failQuest(uint32_t id);
+    bool questFailed(uint32_t id) const;
+    void questSpellCast(uint32_t spell, const Entity& target);
+    bool spellCastObjective(uint32_t quest, int k) const;
+    bool questCastSpell(uint32_t spell) const {   // some quest wants this spell cast on a creature / object
+        if (!data_) return false;
+        for (const auto& kv : data_->questHooks) for (uint32_t s : kv.second.spellCast) if (s == spell) return true;
+        return false;
+    }
+    void objectScripts(Entity& go, uint32_t nowMs);                     // gameobject_scripts, a goober's / chest's event
+    Entity* objectBySpawnGuid(uint32_t dbGuid);
+    void setObjectState(Entity& go, uint8_t state);
+    bool escortActive(uint64_t npc) const { for (const EscortRun& r : escorts_) if (r.npc == npc) return true; return false; }
+    size_t escortCount() const { return escorts_.size(); }
+    uint32_t gossipMenuOf(const Entity& npc) const {
+        auto o = gossipOverride_.find(npc.guid);
+        if (o != gossipOverride_.end()) return o->second;
+        if (!data_) return 0;
+        auto it = data_->gossipMenuOf.find(npc.entry);
+        return it == data_->gossipMenuOf.end() ? 0 : it->second;
+    }
+    void setGossipMenu(uint64_t npc, uint32_t menu) { gossipOverride_[npc] = menu; }
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
@@ -1337,10 +1399,35 @@ private:
         uint32_t wpWaitUntil = 0;
         uint32_t invincibleHp = 0;
         uint32_t lastTick = 0;
+        bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path
+        bool pathRun = false;
+        uint32_t escortQuest = 0;
         struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
         std::vector<Pending> pending;
     };
     std::unordered_map<uint64_t, Brain> brains_;
+    // batch B: the database scripts' queue, escorts, gossip menus scripts switched to
+    struct ScriptRun { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t source = 0, target = 0; uint32_t run = 0; };
+    std::vector<ScriptRun> scriptQueue_;
+    bool scriptBusy_ = false;
+    uint32_t scriptRunCounter_ = 0;
+    void tickDbScripts(uint32_t nowMs);
+    struct EscortRun {
+        uint64_t npc = 0;
+        uint32_t quest = 0, faction = 0, npcFlags = 0;
+        const EscortDef* def = nullptr;
+        float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
+    };
+    std::vector<EscortRun> escorts_;
+    struct DoorTimer { uint64_t go = 0; uint8_t state = 0; uint32_t atMs = 0; };
+    std::vector<DoorTimer> doorTimers_;
+    Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
+    std::unordered_map<uint64_t, uint32_t> gossipOverride_;
+    void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);
+    void endEscort(size_t i, bool success, uint32_t nowMs);
+    void escortReachedEnd(Entity& npc, uint32_t nowMs);
+    void tickEscorts(uint32_t nowMs);
+    bool dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     uint32_t summonCounter_ = 0;
     Brain& brain(Entity& e, uint32_t nowMs);
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);

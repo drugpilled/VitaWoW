@@ -941,7 +941,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                 if (isEnemyOf(caster, o) && d2(cx, cy, o.x, o.y) <= r + o.boundingRadius) targets.push_back(&o);
         };
         auto partyAround = [&](float cx, float cy, float r) {
-            if (caster.objType == 3) {   // a creature's friends
+            if (caster.objType == 3 && !caster.petOwner) {   // a creature's friends (a totem's: the party)
                 for (Entity& o : pool_)
                     if (isFriendOf(caster, o) && d2(cx, cy, o.x, o.y) <= r) targets.push_back(&o);
                 return;
@@ -949,6 +949,8 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             if (player_ && player_->alive() && d2(cx, cy, player_->x, player_->y) <= r) targets.push_back(player_);
             for (Entity* b : bots_)
                 if (b && b->alive() && d2(cx, cy, b->x, b->y) <= r) targets.push_back(b);
+            for (uint64_t pg : petOf_)   // (pets are in the party for party spells)
+                if (Entity* pe = pg ? entity(pg) : nullptr) if (pe->alive() && d2(cx, cy, pe->x, pe->y) <= r) targets.push_back(pe);
         };
         if (ta == T_SELF && (tb == T_ALL_ENEMY_IN_AREA || tb == T_ALL_ENEMY_IN_AREA_INSTANT)) enemiesAround(caster.x, caster.y, rad);
         else if (ta == T_CASTER_COORDS || ta == T_ALL_ENEMY_IN_AREA_INSTANT || ta == T_ALL_ENEMY_IN_AREA ||
@@ -1000,8 +1002,8 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                     last = best;
                 }
             }
-        } else if (ta == T_PET) {
-            // no pets yet
+        } else if (ta == T_PET) {   // parity pass: Mend Pet, Dismiss Pet, Health Funnel ...
+            if (Entity* pet = petOf(caster)) targets.push_back(pet);
         } else {
             if (target) targets.push_back(target);
         }
@@ -1056,6 +1058,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     const float coef = s.bonusCoef[k];
     value = scriptEffectValue(caster, s, k, t, value);              // (parity pass: the original's spell scripts)
     if ((s.effect[k] == E_DUMMY || s.effect[k] == E_SCRIPT) && scriptEffect(caster, s, k, t, value, nowMs)) return;
+    switch (s.effect[k]) {   // pets, demons, totems, guardians (offline_pets.cpp)
+        case 28: case 41: case 42: case 55: case 56: case 87: case 88: case 89: case 90: case 102: case 109: case 112:
+            if (summonEffect(caster, s, k, t, nowMs)) return;
+            break;
+        default: break;
+    }
     switch (s.effect[k]) {
         case E_SCHOOL_DAMAGE: {
             if (s.dmgClass == 2 || s.dmgClass == 3) {   // a melee / ranged ability's damage: the attack table (Bloodthirst, Execute ...)

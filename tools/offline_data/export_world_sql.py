@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("CRLV", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -594,6 +594,24 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         spawn_extra.append((int(num(g(r, "guid"))), float(num(g(r, "wander_distance", "spawndist", default=0))),
                             int(num(g(r, "movement_type", "MovementType", default=0)))))
     used = sorted({s[0] for s in spawn_rows})
+    # parity pass: what class spells summon (pets, demons, totems, guardians): their templates come along
+    _SUMMON = {28, 41, 42, 56, 87, 88, 89, 90, 112}
+    summon_entries = set()
+    for r in tables.get("spell_template", []):
+        try:
+            if int(num(g(r, "build", default=0))) > 5875 or not int(num(g(r, "spellFamilyName", default=0))):
+                continue
+        except Exception:
+            continue
+        for k in (1, 2, 3):
+            if int(num(g(r, f"effect{k}", default=0))) in _SUMMON:
+                e = int(num(g(r, f"effectMiscValue{k}", default=0)))
+                if e in templates:
+                    summon_entries.add(e)
+    for r in tables.get("petcreateinfo_spell", []):
+        if int(num(g(r, "entry", default=0))) in templates:
+            summon_entries.add(int(num(g(r, "entry"))))
+    used = sorted(set(used) | summon_entries)
 
     # ---- creature templates
     crea, loot_ids, money_by_loot, factions_used = [], {}, {}, set()
@@ -1029,6 +1047,16 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if I(g(r, "spellFamilyName")):
             want.add(sid)
     want.update({12721})   # spells only the core's scripts cast (Deep Wounds' bleed)
+    # parity pass: the summoned creatures' own spells (totems' auras / bolts, demons' Firebolt, Torment ...)
+    for e in summon_entries:
+        t = templates.get(e, {})
+        for k in (1, 2, 3, 4):
+            want.add(I(g(t, f"spell_id{k}", default=0)))
+    for r in tables.get("petcreateinfo_spell", []):
+        for k in (1, 2, 3, 4):
+            want.add(I(g(r, f"spell{k}", default=0)))
+    want.update({2649, 14916, 14917, 14918, 14919, 14920, 14921, 16827, 16828, 16829, 16830, 3009, 3010, 3266, 17253, 17255,
+                 17256, 17257, 17258, 17259, 17260, 17261})   # hunter pets: Growl, Claw, Bite (their ranks)
     want.discard(0)
     stack = list(want)
     while stack:   # learned / triggered spells too
@@ -1272,6 +1300,38 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for t in ranged:
         lv.u32(t["entry"]); lv.u16(t["mx"]); lv.u32(max(t["hp"], t["hpmax"])); lv.u32(max(t["power"], t["manamax"]))
     sec["CRLV"] = lv.b
+    # parity pass: pets and totems (PETX: family, the template's four spells, resistances; PETL: pet_levelstats;
+    # PETC: petcreateinfo_spell)
+    px = Bin()
+    rows = []
+    for t in crea:
+        tt = templates.get(t["entry"], {})
+        sp = [int(num(g(tt, f"spell_id{k}", default=0))) for k in (1, 2, 3, 4)]
+        fam = int(num(g(tt, "pet_family", default=0)))
+        res = [int(num(g(tt, c, default=0))) for c in ("holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res")]
+        if any(sp) or fam or any(res):
+            rows.append((t["entry"], fam, sp, res))
+    px.u32(len(rows))
+    for e, fam, sp, res in rows:
+        px.u32(e); px.u8(min(255, fam))
+        for v in sp: px.u32(v)
+        for v in res: px.u16(max(-32000, min(32000, v)) & 0xFFFF)
+    sec["PETX"] = px.b
+    pl = Bin()
+    prow = [r for r in tables.get("pet_levelstats", [])]
+    pl.u32(len(prow))
+    for r in prow:
+        pl.u32(int(num(g(r, "creature_entry")))); pl.u8(int(num(g(r, "level"))))
+        for c in ("hp", "mana", "armor", "str", "agi", "sta", "inte", "spi"):
+            pl.u32(int(num(g(r, c))))
+    sec["PETL"] = pl.b
+    pc = Bin()
+    crow = [r for r in tables.get("petcreateinfo_spell", []) if int(num(g(r, "patch_min", default=0))) <= 10]
+    pc.u32(len(crow))
+    for r in crow:
+        pc.u32(int(num(g(r, "entry"))))
+        for k in (1, 2, 3, 4): pc.u32(int(num(g(r, f"spell{k}"))))
+    sec["PETC"] = pc.b
 
     sp = Bin()
     sp.u32(len(spawn_rows))

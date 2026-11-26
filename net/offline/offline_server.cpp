@@ -259,6 +259,23 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
     if (e->standState) f.set(UF::UNIT_BYTES_1, e->standState);
     if (e->emoteState) f.set(UF::UNIT_NPC_EMOTESTATE, e->emoteState);
     if (e->mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, e->mountDisplay);
+    if (e->petOwner) {   // parity pass: a pet / totem / guardian: whose it is (the client's pet frame, its colours)
+        f.set((uint16_t)12, (uint32_t)e->petOwner); f.set((uint16_t)13, (uint32_t)(e->petOwner >> 32));   // SUMMONEDBY
+        f.set((uint16_t)14, (uint32_t)e->petOwner); f.set((uint16_t)15, (uint32_t)(e->petOwner >> 32));   // CREATEDBY
+        if (e->petKind == 1) {
+            f.set(UF::UNIT_FIELD_PETNUMBER, e->petNumber);
+            f.set((uint16_t)140, 1);                     // PET_NAME_TIMESTAMP (a name to ask for)
+            if (e->petHunter) f.set((uint16_t)141, e->petXp);   // PETEXPERIENCE (NEXTLEVELEXP comes with the pet bar)
+            // UNIT_FLAG_PLAYER_CONTROLLED; a hunter's pet can be renamed once (UNIT_FLAG_PET_RENAME)
+            f.set(UF::UNIT_FLAGS, e->unitFlags | 0x8u | (e->petHunter && !e->petRenamed ? 0x10u : 0u));
+        }
+        if (e->petHunter) {   // focus, happiness (happy), loyalty
+            f.set(UF::UNIT_BYTES_0, 0u | (1u << 8) | (0u << 16) | (2u << 24));
+            f.set(UF::UNIT_POWER1 + 2, (uint32_t)std::max(0, e->power)); f.set(UF::UNIT_MAXPOWER1 + 2, 100);
+            f.set(UF::UNIT_POWER1 + 4, 999000); f.set(UF::UNIT_MAXPOWER1 + 4, 1050000);
+            f.set(UF::UNIT_BYTES_1, (uint32_t)e->standState | (6u << 8));
+        }
+    }
     addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
 }
 
@@ -590,6 +607,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
+    if (world_.useSpellEngine()) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
     lastSave_ = nowMs;
@@ -3072,6 +3090,140 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     sendSelfFields();
 }
 
+// ---- parity pass: the player's pet (vMaNGOS Player::PetSpellInitialize, WorldSession::HandlePetAction ...)
+void OfflineSession::sendPetSpells() {
+    Entity* p = world_.player();
+    Entity* pet = p ? world_.petOf(*p) : nullptr;
+    Writer w;
+    if (!pet || pet->petKind != 1) { w.u64(0); send(0x179, w.b); return; }
+    w.u64(pet->guid);
+    w.u32(0);
+    w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(pet->alive() ? 0 : 0x8);
+    // the bar: Attack, Follow, Stay, four spells, Aggressive, Defensive, Passive (CharmInfo::InitPetActionBar)
+    w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
+    for (int i = 0; i < 4; ++i)
+        w.u32(pet->petSpells[i] ? pet->petSpells[i] | ((uint32_t)((pet->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24) : 0);
+    w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
+    uint8_t n = 0;
+    for (uint32_t s : pet->petSpells) n += s ? 1 : 0;
+    w.u8(n);
+    for (int i = 0; i < 4; ++i)
+        if (pet->petSpells[i]) w.u32(pet->petSpells[i] | ((uint32_t)((pet->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
+    w.u16(0);
+    send(0x179, w.b);
+}
+
+void OfflineSession::petTick(uint32_t nowMs) {
+    (void)nowMs;
+    Entity* p = world_.player();
+    if (!p) return;
+    Entity* pet = world_.petOf(*p);
+    const uint64_t g = pet ? pet->guid : 0;
+    if (g != petSent_ || world_.petDirty_) {
+        world_.petDirty_ = false;
+        petSent_ = g;
+        FieldSet f;
+        f.set(UF::UNIT_FIELD_SUMMON, (uint32_t)g);
+        f.set((uint16_t)(UF::UNIT_FIELD_SUMMON + 1), (uint32_t)(g >> 32));
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        if (pet) {   // its level / health after a level-up
+            FieldSet pf;
+            pf.set(UF::UNIT_LEVEL, pet->level);
+            pf.set(UF::UNIT_MAXHEALTH, pet->maxHp);
+            pf.set(UF::UNIT_HEALTH, (uint32_t)std::max(0, pet->hp));
+            if (pet->petHunter) { pf.set((uint16_t)141, pet->petXp); pf.set((uint16_t)142, world_.petNextXp(pet->level)); }
+            addValues(u, pet->guid, pf);
+        }
+        sendUpdateObject(u.finish());
+        sendPetSpells();
+    }
+}
+
+void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    Entity* p = world_.player();
+    if (!p) return;
+    if (op == 0x052) {   // CMSG_PET_NAME_QUERY: u32 number, u64 pet
+        const uint32_t number = r.u32();
+        const uint64_t g = r.u64();
+        const Entity* pet = world_.entity(g);
+        std::string name = "Pet";
+        if (pet) {
+            const Entity& owner = world_.sideOf(*pet);
+            const CharacterProfile& pr = world_.profileOf(owner);
+            if (pet->petHunter && !pr.petName.empty()) name = pr.petName;
+            else if (const CreatureTemplate* t = data_->creature(pet->entry)) name = t->name;
+        }
+        Writer w;
+        w.u32(number); w.cstr(name); w.u32(1);
+        send(0x053, w.b);
+        return;
+    }
+    const uint64_t g = r.u64();
+    Entity* pet = world_.petOf(*p);
+    if (!pet || pet->guid != g) return;
+    switch (op) {
+        case 0x175: {   // CMSG_PET_ACTION: u32 action | type << 24, u64 target
+            const uint32_t a = r.u32();
+            const uint64_t tg = r.u64();
+            const uint8_t type = (uint8_t)(a >> 24);
+            const uint32_t v = a & 0xFFFFFF;
+            if (type == 7) {   // a command
+                if (v == 2) {
+                    Entity* t = world_.entity(tg);
+                    if (!t || !t->alive() || !world_.canAttack(*pet, *t)) { Writer w; w.u8(3); send(0x2C6, w.b); return; }
+                    pet->petCommand = 1;
+                    world_.startAttack(*pet, tg, nowMs);
+                } else {
+                    pet->petCommand = (uint8_t)v;
+                    world_.stopAttack(*pet, nowMs);
+                }
+            } else if (type == 6) {
+                pet->petReact = (uint8_t)std::min<uint32_t>(v, 2);
+                Writer w; w.u64(pet->guid); w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(0);
+                send(0x17A, w.b);
+            } else {   // a spell of its: cast at the target (or the owner for helpful ones)
+                const SpellInfo* s = data_->spellInfo(v);
+                if (!s) return;
+                const uint64_t t = tg ? tg : (pet->victim ? pet->victim : pet->guid);
+                const uint8_t why = world_.castSpell(*pet, v, t, nullptr, nowMs, false, 0);
+                if (why) { Writer w; w.u32(v); w.u8(2); w.u8(why); send(0x138, w.b); }
+            }
+            return;
+        }
+        case 0x2EA: world_.stopAttack(*pet, nowMs); return;   // CMSG_PET_STOP_ATTACK
+        case 0x2F3: {   // CMSG_PET_SPELL_AUTOCAST: u32 spell, u8 on
+            const uint32_t sp = r.u32();
+            const uint8_t on = r.u8();
+            for (int i = 0; i < 4; ++i)
+                if (pet->petSpells[i] == sp) { if (on) pet->petAutocast |= (uint8_t)(1u << i); else pet->petAutocast &= (uint8_t)~(1u << i); }
+            return;
+        }
+        case 0x176:   // CMSG_PET_ABANDON: a demon is dismissed, a hunter's pet released for good
+            if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
+            world_.unsummonPet(*p, !pet->petHunter, nowMs);
+            saveSoon_ = true;
+            return;
+        case 0x177: {   // CMSG_PET_RENAME
+            const std::string name = r.cstr();
+            if (pet->petHunter && !pet->petRenamed && name.size() >= 2 && name.size() <= 12) {
+                world_.profileOfMutable(*p).petName = name;
+                pet->petRenamed = true;
+                saveSoon_ = true;
+                FieldSet f;
+                f.set(UF::UNIT_FLAGS, pet->unitFlags | 0x8u);
+                f.set((uint16_t)140, 2);   // a new name to ask for
+                UpdateBuilder u;
+                addValues(u, pet->guid, f);
+                sendUpdateObject(u.finish());
+            }
+            return;
+        }
+        default: return;
+    }
+}
+
 // ---- WoWVita step 8: companions
 void OfflineSession::companionTick(uint32_t nowMs) {
     // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
@@ -3918,6 +4070,9 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);   // (melee ends the shooting)
                 handleAttack(p.second, nowMs);
                 break;
+            case 0x175: case 0x176: case 0x177: case 0x052: case 0x2EA: case 0x2F3:   // the pet (parity pass)
+                handlePet(op, p.second, nowMs);
+                break;
             case 0x26D:   // CMSG_CANCEL_AUTO_REPEAT_SPELL (parity pass)
                 if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);
                 break;
@@ -4129,6 +4284,7 @@ void OfflineSession::update(uint32_t nowMs) {
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     durabilityTick();      // WoWVita: worn-down and repaired items
     companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
+    petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {

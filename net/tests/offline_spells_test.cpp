@@ -22,7 +22,7 @@ struct Harness {
         session.setup(&data, savePath);
         if (!session.open(err)) return false;
         if (create) { int r = session.createCharacter(*create); if (r != CHAR_CREATE_SUCCESS) { err = "create " + std::to_string(r); return false; } }
-        if (create && charIndex < 0) charIndex = (int)session.characters().size() - 1;   // (the one just made)
+        if (charIndex < 0) charIndex = (int)session.characters().size() - 1;   // (the one just made / the last)
         const uint64_t guid = session.characters()[(size_t)charIndex].guid;
         float pos[3] = {0, 0, 0}; float o = 0;
         session.setSink([this](uint16_t op, const Bytes& b) {
@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_DUR")) goto durability;
     if (getenv("ONLY_COMP")) goto companions;
     if (getenv("ONLY_PARITY")) goto parity;
+    if (getenv("ONLY_PETS")) goto pets;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -1684,6 +1685,212 @@ parity:
             int varied = 0;
             for (const auto& [entry, r] : data.creatureLevels) { (void)entry; (void)r; ++varied; }
             CHECK(varied > 100, "creatures with level ranges: %d", varied);
+        }
+    }
+pets:
+    if (!data.creatureExtra.empty()) {
+        printf("\n== parity pass: pets and totems ==\n");
+        auto mobNear = [&](World& w, Entity* p, float maxD) -> Entity* {
+            Entity* best = nullptr; float bd = maxD;
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner && w.canAttack(*p, *e)) { float d = std::hypot(e->x - p->x, e->y - p->y); if (d < bd) { bd = d; best = e; } }
+            }
+            return best;
+        };
+        // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
+        {
+            remove("/tmp/w3d_offline_spells/pet1.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Demoncaller"; ci.race = 1; ci.cls = 9;
+            if (!h.start(data, "/tmp/w3d_offline_spells/pet1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.learnSpell(688, false);
+            p->power = (int32_t)p->maxPower;
+            const uint8_t r = w.castSpell(*p, 688, p->guid, nullptr, h.now, false, 0);
+            h.run(12000);
+            Entity* imp = w.petOf(*p);
+            CHECK(r == 0 && imp && imp->entry == 416 && imp->petKind == 1, "Summon Imp: the Imp is out (cast %u)", r);
+            CHECK(h.gs.petGuid() == (imp ? imp->guid : 1) && h.gs.pet.active, "the client's pet bar has it");
+            CHECK(imp && h.gs.petKnowsSpell(imp->petSpells[0]) && imp->petSpells[0], "its book: Firebolt %u", imp ? imp->petSpells[0] : 0);
+            if (imp) {
+                p->x += 15; h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+                for (int i = 0; i < 20; ++i) h.run(250);
+                CHECK(std::hypot(imp->x - p->x, imp->y - p->y) < 5.0f, "it follows (%.1f yd)", std::hypot(imp->x - p->x, imp->y - p->y));
+                Entity* m = nullptr;
+                for (int i = 0; i < kMaxEntities && !m; ++i) {
+                    Entity* e = w.byIndex(i);
+                    const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr;
+                    if (t && t->xp && e->alive() && !e->petOwner && w.canAttack(*p, *e) && !t->rank) m = e;
+                }
+                CHECK(m, "a target");
+                if (m) {
+                    m->x = p->x + 10; m->y = p->y; m->z = p->z; m->moving = false; m->level = 1; m->hp = std::min<int32_t>(m->hp, 40); m->dmgMin = m->dmgMax = 1;
+                    h.gs.setTarget(m->guid, h.now);
+                    const uint32_t xp0 = p->levelXp;
+                    CHECK(h.gs.petCommand(2, h.now), "the bar's Attack");
+                    for (int i = 0; i < 80 && m->alive(); ++i) { m->victim = imp->guid; h.run(250); }
+                    CHECK(!m->alive(), "the Imp kills it");
+                    CHECK(p->levelXp > xp0 || p->level > 1, "the kill's experience is ours (%u -> %u)", xp0, p->levelXp);
+                }
+                // a map change: it comes along
+                w.changeMap(1, -618.5f, -4251.7f, 38.7f, 0, h.now);
+                h.run(1000);
+                Entity* imp2 = w.petOf(*w.player());
+                CHECK(imp2 && imp2->entry == 416, "after a map change the Imp is back");
+                // the demon is kept over a logout (save 10)
+                std::string se;
+                CHECK(h.session.save(&se), "saved (%s)", se.c_str());
+            }
+            Harness h2; h2.party = false;
+            if (h2.start(data, "/tmp/w3d_offline_spells/pet1.w3d", err, -1)) {
+                h2.run(1500);
+                Entity* imp3 = h2.session.world().petOf(*h2.session.world().player());
+                CHECK(imp3 && imp3->entry == 416 && h2.gs.petGuid() == imp3->guid, "logged in again: the Imp is out");
+                h2.gs.petDismiss(h2.now); h2.run(500);
+                CHECK(!h2.session.world().petOf(*h2.session.world().player()) && !h2.gs.petGuid(), "dismissed from the pet window");
+            }
+        }
+        // ---- a hunter: Tame Beast, the pet levels with the hunter, Dismiss / Call / Revive Pet, kept in the save
+        {
+            remove("/tmp/w3d_offline_spells/pet2.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Beastfriend"; ci.race = 3; ci.cls = 3;
+            if (!h.start(data, "/tmp/w3d_offline_spells/pet2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 10; w.recalcStats(*p);
+            for (uint32_t s : {1515u, 883u, 2641u, 982u}) w.learnSpell(s, false);
+            Entity* beast = nullptr;
+            for (int i = 0; i < kMaxEntities && !beast; ++i) {
+                Entity* e = w.byIndex(i);
+                const CreatureExtra* x = e && e->used ? data.extraOf(e->entry) : nullptr;
+                if (e && e->used && e->objType == 3 && e->alive() && x && x->family && e->level <= 10 && !e->rank) beast = e;
+            }
+            CHECK(beast, "a tameable beast nearby");
+            if (beast) {
+                const uint32_t entry = beast->entry;
+                const uint8_t beast0Level = beast->level;
+                beast->x = p->x + 8; beast->y = p->y; beast->z = p->z; beast->moving = false; beast->victim = 0; beast->dmgMin = beast->dmgMax = 1;
+                p->power = (int32_t)p->maxPower;
+                const uint8_t r = w.castSpell(*p, 1515, beast->guid, nullptr, h.now, false, 0);
+                for (int i = 0; i < 100; ++i) { beast->x = p->x + 8; beast->y = p->y; p->hp = (int32_t)p->maxHp; h.run(250); }
+                Entity* pet = w.petOf(*p);
+                CHECK(r == 0 && pet && pet->entry == entry && pet->petHunter, "Tame Beast (cast %u): the beast is our pet", r);
+                CHECK(pet && pet->level == beast0Level && pet->petSpells[0], "the beast's level %u, spells (Bite / Claw %u)", pet ? pet->level : 0, pet ? pet->petSpells[0] : 0);
+                if (pet) {
+                    const uint8_t l0 = pet->level;
+                    w.petGainXp(*pet, w.petNextXp(pet->level) + 1); h.run(300);
+                    CHECK(w.petOf(*p) && w.petOf(*p)->level == l0 + 1 && h.gs.objects.find(pet->guid), "it gains experience: level %u", w.petOf(*p) ? w.petOf(*p)->level : 0);
+                    w.petGainXp(*w.petOf(*p), 100000000); h.run(300);
+                    CHECK(w.petOf(*p)->level == p->level, "not past the hunter's level (%u)", w.petOf(*p)->level);
+                    for (int i = 0; i < 60 && w.spellState(*p).channelSpell; ++i) h.run(250);   // (the channel's end: no durations in the test pack)
+                    w.castSpell(*p, 2641, p->guid, nullptr, h.now, false, 0); h.run(6000);
+                    CHECK(!w.petOf(*p) && w.playerProfile().petEntry == entry, "Dismiss Pet: away, kept");
+                    p->power = (int32_t)p->maxPower;
+                    w.castSpell(*p, 883, p->guid, nullptr, h.now, false, 0); h.run(1500);
+                    CHECK(w.petOf(*p) && w.petOf(*p)->entry == entry, "Call Pet: back");
+                    // it dies: Call Pet fails, Revive Pet brings it back
+                    if (Entity* pp = w.petOf(*p)) { pp->hp = 1; w.applyDamage(*pp, *pp, 50, 0, 0, h.now); }
+                    h.run(7000);
+                    CHECK(w.playerProfile().petDead, "dead pet remembered");
+                    p->power = (int32_t)p->maxPower;
+                    w.castSpell(*p, 883, p->guid, nullptr, h.now, false, 0); h.run(1500);
+                    CHECK(!w.petOf(*p), "Call Pet: not while it's dead");
+                    p->power = (int32_t)p->maxPower;
+                    const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0); h.run(12000);
+                    CHECK(rv == 0 && w.petOf(*p) && w.petOf(*p)->alive(), "Revive Pet (cast %u)", rv);
+                    h.gs.petRename("Fang", h.now); h.run(300);
+                    std::string se;
+                    CHECK(h.session.save(&se), "saved");
+                    Harness h2; h2.party = false;
+                    if (h2.start(data, "/tmp/w3d_offline_spells/pet2.w3d", err, -1)) {
+                        h2.run(1500);
+                        Entity* p2 = h2.session.world().petOf(*h2.session.world().player());
+                        CHECK(p2 && p2->entry == entry && h2.session.world().playerProfile().petName == "Fang", "logged in: the pet is out, named %s", h2.session.world().playerProfile().petName.c_str());
+                    }
+                }
+            }
+        }
+        // ---- companions (partybots): a hunter's beast, a warlock's demon, a shaman's totems in a fight
+        {
+            remove("/tmp/w3d_offline_spells/pet4.w3d");
+            Harness h; h.party = true; h.session.setParty(true);
+            CharCreateInfo ci; ci.name = "Packleader"; ci.race = 2; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/pet4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+            h.run(200);
+            p->level = 30; p->money = 1000000;
+            Entity* inn = nullptr;
+            for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner) inn = e; }
+            auto keepInn = [&] { if (inn) { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; } };
+            keepInn(); CHECK(h.session.hireCompanionForTest(3, -1, 2, 0, h.now, companionSpecByName(3, "beastmastery")), "hire a hunter");
+            keepInn(); CHECK(h.session.hireCompanionForTest(9, (int)Role::Caster, 2, 0, h.now, companionSpecByName(9, "affliction")), "hire a warlock");
+            keepInn(); CHECK(h.session.hireCompanionForTest(7, (int)Role::Healer, 2, 0, h.now, companionSpecByName(7, "restoration")), "hire a shaman");
+            if (inn) inn->npcFlags = 0;
+            h.run(15000);
+            Entity* hun = w.bot(0); Entity* lock = w.bot(1); Entity* sham = w.bot(2);
+            CHECK(hun && lock && sham, "three companions hired");
+            if (hun && lock && sham) {
+                Entity* beast = w.petOf(*hun); Entity* demon = w.petOf(*lock);
+                CHECK(beast && beast->petHunter, "the hunter's beast is out (%u)", beast ? beast->entry : 0);
+                CHECK(demon && !demon->petHunter, "the warlock's demon is out (%u)", demon ? demon->entry : 0);
+                Entity* m = nullptr;
+                for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner && e != inn && w.canAttack(*p, *e)) m = e; }
+                CHECK(m, "a target");
+                if (m) {
+                    m->x = p->x + 6; m->y = p->y; m->z = p->z; m->moving = false; m->maxHp = m->hp = 30000; m->level = 30; m->dmgMin = m->dmgMax = 1;
+                    w.startAttack(*p, m->guid, h.now);
+                    int totems = 0; bool petHit = false;
+                    const int32_t hp0 = m->hp;
+                    for (int t = 0; t < 60; ++t) {
+                        m->x = p->x + 6; m->y = p->y; p->hp = (int32_t)p->maxHp; h.run(250);
+                        if (beast && beast->victim == m->guid) petHit = true;
+                    }
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petKind == 3 && e->petOwner == sham->guid) ++totems; }
+                    CHECK(petHit, "the beast joins the fight");
+                    CHECK(totems >= 2, "the shaman drops totems (%d)", totems);
+                    CHECK(hp0 - m->hp > 0, "the target takes damage (%d)", hp0 - m->hp);
+                }
+            }
+        }
+        // ---- a shaman: Searing Totem attacks; Healing Stream Totem heals; one totem of a slot
+        {
+            remove("/tmp/w3d_offline_spells/pet3.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Totemist"; ci.race = 2; ci.cls = 7;
+            if (!h.start(data, "/tmp/w3d_offline_spells/pet3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 20; w.recalcStats(*p);
+            for (uint32_t s : {3599u, 5394u}) w.learnSpell(s, false);
+            Entity* m = mobNear(w, p, 80.0f);
+            CHECK(m, "a target");
+            if (m) {
+                m->x = p->x + 8; m->y = p->y; m->z = p->z; m->moving = false; m->level = 1; m->maxHp = m->hp = 100000; m->dmgMin = m->dmgMax = 1;
+                p->power = (int32_t)p->maxPower;
+                const uint8_t r = w.castSpell(*p, 3599, p->guid, nullptr, h.now, false, 0);
+                h.run(1000);
+                Entity* totem = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petKind == 3 && e->petOwner == p->guid) totem = e; }
+                CHECK(r == 0 && totem, "Searing Totem is down (cast %u)", r);
+                const int32_t hp0 = m->hp;
+                for (int i = 0; i < 40; ++i) { m->x = p->x + 8; m->y = p->y; h.run(250); }
+                CHECK(hp0 - m->hp > 0, "it shoots (%d damage)", hp0 - m->hp);
+                p->power = (int32_t)p->maxPower;
+                w.castSpell(*p, 5394, p->guid, nullptr, h.now, false, 0); h.run(1600);
+                int ours = 0;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petKind == 3 && e->petOwner == p->guid) ++ours; }
+                CHECK(ours == 2, "fire and water side by side (%d totems)", ours);
+                p->hp = (int32_t)p->maxHp / 2; const int32_t ph = p->hp;
+                h.run(6000);
+                CHECK(p->hp > ph, "Healing Stream heals (%d -> %d)", ph, p->hp);
+                p->power = (int32_t)p->maxPower;
+                w.spellState(*p).cooldownEnd.clear();
+                w.castSpell(*p, 3599, p->guid, nullptr, h.now, false, 0); h.run(1600);
+                ours = 0;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petKind == 3 && e->petOwner == p->guid) ++ours; }
+                CHECK(ours == 2, "a second fire totem replaces the first (%d)", ours);
+            }
         }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

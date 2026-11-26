@@ -172,6 +172,12 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     }
     // version 9: companions' given items
     for (uint32_t g : d.botGiven) payload.u32(g);
+    // version 10: the pet (a hunter's tamed beast, the demon out at logout)
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        payload.u32(pr.petEntry); payload.u32(pr.petLevel); payload.cstr(pr.petName);
+        payload.u8(pr.petHpPct); payload.u8(pr.petDead ? 1 : 0); payload.u32(pr.petDemon); payload.u32(pr.petXp);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -343,6 +349,12 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     }
     if (ver >= 9)
         for (uint32_t& g : d.botGiven) g = p.u32();
+    if (ver >= 10)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            pr.petEntry = p.u32(); pr.petLevel = p.u32(); pr.petName = p.cstr();
+            pr.petHpPct = p.u8(); pr.petDead = p.u8() != 0; pr.petDemon = p.u32(); pr.petXp = p.u32();
+        }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

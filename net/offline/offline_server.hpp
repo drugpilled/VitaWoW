@@ -164,6 +164,10 @@ private:
     void handleRepair(const Bytes& data, uint32_t nowMs);
     void durabilityTick();
     void companionTick(uint32_t nowMs);
+    void petTick(uint32_t nowMs);
+    void sendPetSpells();
+    void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
+    uint64_t petSent_ = 0;
     void handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs);
     struct TradeSession { int slot = -1; uint64_t with = 0; int items[6] = {-1, -1, -1, -1, -1, -1}; bool accepted = false; };
     TradeSession trade_;

@@ -86,9 +86,10 @@ bool World::isEnemyOf(const Entity& caster, const Entity& o) const {
     return canAttack(caster, o);
 }
 
-bool World::isFriendOf(const Entity& caster, const Entity& o) const {
+bool World::isFriendOf(const Entity& caster0, const Entity& o) const {
     if (!o.used || !o.alive()) return false;
-    if (caster.self || caster.bot) return o.self || o.bot;
+    const Entity& caster = sideOf(caster0);   // (a totem's party: its owner's)
+    if (caster.self || caster.bot) return o.self || o.bot || (o.petOwner && (sideOf(o).self || sideOf(o).bot));
     if (o.objType != 3) return false;
     if (&o == &caster) return true;
     return !canAttack(caster, o) && factionFriendly(caster.faction, o.faction);

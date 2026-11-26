@@ -459,7 +459,10 @@ void World::buildCompanion(int slot, bool regear) {
     }
     // the class quests' spells (no trainer teaches them): Defensive / Berserker Stance, Taunt, Bear Form, Growl, Redemption
     static const uint32_t kQuestSpells[][3] = {{1, 10, 71}, {1, 10, 355}, {1, 30, 2458}, {11, 10, 5487}, {11, 10, 6795},
-                                               {11, 16, 1066}, {2, 12, 7328}};
+                                               {11, 16, 1066}, {2, 12, 7328},
+                                               // (parity pass) the hunter's taming quests, the warlock's demon quests
+                                               {3, 10, 1515}, {3, 10, 883}, {3, 10, 2641}, {3, 10, 982}, {3, 10, 6991},
+                                               {9, 1, 688}, {9, 10, 697}, {9, 20, 712}, {9, 30, 691}};
     for (const auto& q : kQuestSpells)
         if (q[0] == cls && level >= q[1] && data_->spellInfo(q[2])) add(q[2]);
     // the class trainers: every spell up to the level, in level order (rank chains and talent prerequisites)

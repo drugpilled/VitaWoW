@@ -93,6 +93,14 @@ int32_t World::scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Enti
 
 // ---- dummy / script effects done here: true = handled (the engine's own effect is skipped)
 bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs) {
+    if (s.id == 13535 && k == 0) {   // Tame Beast's end (SpellEffects.cpp 13535): 13481 at the channel's target
+        Entity* beast = entity(spellState(caster).channelTarget);
+        if (!beast && t && t != &caster) beast = t;
+        if (!beast) return true;
+        if (data_->spellInfo(13481) && castSpell(caster, 13481, beast->guid, nullptr, nowMs, true, 0) == 0) return true;
+        tamePet(caster, *beast, nowMs);   // (a pack without 13481)
+        return true;
+    }
     if (k == 0 && isExecute(s.id) && t) {   // base + rage x multiplier -> 20647
         const int32_t rage = caster.powerType == 1 ? caster.power * 10 : 0;   // (rage in tenths, as the original's power)
         castCustom(caster, 20647, t->guid, value + (int32_t)(rage * s.dmgMultiplier[0]), nowMs);

@@ -325,6 +325,8 @@ struct MapInfo {
 };
 struct GraveyardLink { uint32_t safeLoc = 0, zone = 0, faction = 0; };
 struct CreatureLevelRange { uint16_t maxLevel = 0; uint32_t hpMax = 0, manaMax = 0; };
+struct CreatureExtra { uint8_t family = 0; uint32_t spells[4] = {0, 0, 0, 0}; int16_t resist[6] = {0, 0, 0, 0, 0, 0}; };   // PETX
+struct PetLevelStats { uint32_t hp = 0, mana = 0, armor = 0, str = 0, agi = 0, sta = 0, inte = 0, spi = 0; };            // PETL
 struct SafeLoc { uint32_t map = 0; float x = 0, y = 0, z = 0; };
 
 // WoWVita step 5: travel
@@ -466,6 +468,10 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
     std::unordered_map<uint32_t, SafeLoc> safeLocs;
     std::unordered_map<uint32_t, CreatureLevelRange> creatureLevels;   // parity pass (CRLV)
+    std::unordered_map<uint32_t, CreatureExtra> creatureExtra;         // parity pass: pet family, template spells, resistances
+    std::unordered_map<uint32_t, PetLevelStats> petLevelStats;         // (entry << 8) | level
+    std::unordered_map<uint32_t, std::array<uint32_t, 4>> petCreateSpells;
+    const CreatureExtra* extraOf(uint32_t entry) const { auto it = creatureExtra.find(entry); return it == creatureExtra.end() ? nullptr : &it->second; }
     bool loadSafeLocs(const char* path);
     // WoWVita: repair costs (DurabilityCosts.dbc: item level -> 29 multipliers; DurabilityQuality.dbc: id -> mod)
     std::unordered_map<uint32_t, std::array<uint32_t, 29>> durCosts;
@@ -636,6 +642,16 @@ struct Entity {
     uint8_t standState = 0;
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
+    // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
+    uint64_t petOwner = 0;
+    uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
+    bool petHunter = false, petRenamed = false;
+    uint32_t petXp = 0;   // a hunter's pet's experience toward its next level (GetXPForPetLevel: a quarter of a player's)
+    uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
+    int8_t totemSlot = -1;
+    uint32_t petSpells[4] = {0, 0, 0, 0};
+    uint8_t petAutocast = 0;
+    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
@@ -763,6 +779,13 @@ struct CharacterProfile {
     BagItem bag[20];
     uint8_t bagCount = 0;
     uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
+    // parity pass: a hunter's pet (save version 10)
+    uint32_t petEntry = 0, petLevel = 0;
+    std::string petName;
+    uint8_t petHpPct = 100;
+    bool petDead = false;
+    uint32_t petDemon = 0;
+    uint32_t petXp = 0;   // the demon that was out (summoned again at login / after a map change)
 };
 
 struct QuestLogEntry {
@@ -942,7 +965,36 @@ public:
     void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
     void castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs);
-    uint32_t killXp(const Entity& e, const CreatureTemplate& t) const;   // parity pass: vMaNGOS XP::Gain
+    uint32_t killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // parity pass: vMaNGOS XP::Gain
+    // pets, totems, guardians (offline_pets.cpp)
+    int ownerSlotOf(const Entity& owner) const;
+    Entity* petOf(const Entity& owner);
+    const Entity& sideOf(const Entity& e) const;   // a pet / totem acts for its owner (hostility, party spells)
+    void petStatsForLevel(Entity& p, uint32_t level);
+    void petLearnSpells(Entity& p);
+    Entity* summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t durationMs, int totemSlot, uint32_t nowMs);
+    void despawnSummon(Entity& p, uint32_t nowMs);
+    void unsummonPet(Entity& owner, bool store, uint32_t nowMs);
+    bool tamePet(Entity& owner, Entity& beast, uint32_t nowMs);
+    Entity* callHunterPet(Entity& owner, uint32_t nowMs);
+    bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
+    void tickPet(Entity& p, uint32_t nowMs);
+    void petOwnerLeveled(Entity& owner, uint32_t nowMs);
+    void petGainXp(Entity& pet, uint32_t xp);   // Pet::GivePetXP
+    uint32_t petNextXp(uint32_t level) const;
+    void recordPet(Entity& owner);      // the pet that's out into its owner's profile (it stays out)
+    void stashPets(uint32_t nowMs);     // before a map change / logout: what's out goes into the profiles
+    void restorePets(uint32_t nowMs);   // after a map change / at login
+    void companionPets(Entity& bot, uint32_t nowMs);
+    bool companionTotems(Entity& bot, Entity* target, uint32_t nowMs);   // SummonShamanTotems: one a slot, in combat   // partybots: a hunter's beast, a warlock's demon, a shaman's totems
+    Entity* totemOf(const Entity& owner, int slot) {
+        const int s = ownerSlotOf(owner);
+        return s >= 0 && slot >= 0 && slot < 4 ? entity(totemsOf_[(size_t)s][(size_t)slot]) : nullptr;
+    }
+    std::array<uint64_t, 1 + kMaxParty> petOf_{};
+    std::array<std::array<uint64_t, 4>, 1 + kMaxParty> totemsOf_{};
+    uint32_t petNumberCounter_ = 0;
+    bool petDirty_ = false;   // (the server re-sends the pet bar / UNIT_FIELD_SUMMON)
     uint32_t customBpSpell_ = 0;
     int32_t customBp_ = 0;
     void stopAutoRepeat(Entity& e);

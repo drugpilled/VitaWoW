@@ -305,6 +305,7 @@ void World::teleportPlayer(float x, float y, float z, float o) {
 void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs) {
     if (!player_) return;
     const uint32_t oldMap = currentMap();
+    stashPets(nowMs);   // parity pass: the pets come along (summoned again on the other side)
     // everything of the old continent goes (creatures, objects); the player and the companions come along. The dead
     // keep their respawn time (WoWVita step 7: a dungeon left and entered again is as it was)
     for (Entity& e : pool_) {
@@ -334,6 +335,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     player_->flying = false;
     updateActivation(nowMs, true);
     updateGoActivation(nowMs, true);
+    restorePets(nowMs);
 }
 
 // ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards

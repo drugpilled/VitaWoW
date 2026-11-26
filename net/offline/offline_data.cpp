@@ -714,6 +714,45 @@ bool readCreatureLevels(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readCreatureExtra(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        CreatureExtra x;
+        const uint32_t e = b.u32();
+        x.family = b.u8();
+        for (uint32_t& s : x.spells) s = b.u32();
+        for (int16_t& r : x.resist) r = (int16_t)b.u16();
+        if (!b.bad) w.creatureExtra[e] = x;
+    }
+    return !b.bad;
+}
+
+bool readPetLevels(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 500000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        const uint8_t l = b.u8();
+        PetLevelStats s;
+        s.hp = b.u32(); s.mana = b.u32(); s.armor = b.u32(); s.str = b.u32(); s.agi = b.u32(); s.sta = b.u32(); s.inte = b.u32(); s.spi = b.u32();
+        if (!b.bad) w.petLevelStats[(e << 8) | l] = s;
+    }
+    return !b.bad;
+}
+
+bool readPetCreateSpells(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        std::array<uint32_t, 4> s{};
+        for (uint32_t& v : s) v = b.u32();
+        if (!b.bad) w.petCreateSpells[e] = s;
+    }
+    return !b.bad;
+}
+
 bool readExploreQuests(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 100000) return false;
@@ -1305,6 +1344,9 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("GYZN"): ok = readGraveyards(b, out); break;
             case fourcc("ATQR"): ok = readExploreQuests(b, out); break;
             case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
+            case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
+            case fourcc("PETL"): ok = readPetLevels(b, out); break;
+            case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

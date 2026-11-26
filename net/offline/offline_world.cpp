@@ -249,8 +249,11 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
     return dist2d(a.x, a.y, b.x, b.y) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
 }
 
-bool World::hostileTowards(const Entity& a, const Entity& b) const {
-    if (a.guid == b.guid || a.dead || b.dead) return false;
+bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
+    if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
+    const Entity& a = sideOf(a0);   // (parity pass: a pet / totem is on its owner's side)
+    const Entity& b = sideOf(b0);
+    if (&a == &b) return false;
     if (a.flying || b.flying) return false;     // WoWVita step 5: on a flight path nothing fights
     if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6
 
@@ -264,10 +267,13 @@ bool World::hostileTowards(const Entity& a, const Entity& b) const {
     return data_ && data_->hostile(a.faction, b.faction);
 }
 
-bool World::canAttack(const Entity& a, const Entity& b) const {
-    if (a.flying || b.flying) return false;     // WoWVita step 5
-    if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
-    if (hostileTowards(a, b)) return true;
+bool World::canAttack(const Entity& a0, const Entity& b0) const {
+    if (a0.flying || b0.flying) return false;     // WoWVita step 5
+    if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
+    if (hostileTowards(a0, b0)) return true;
+    const Entity& a = sideOf(a0);
+    const Entity& b = sideOf(b0);
+    if (&a == &b || ((a0.petOwner || b0.petOwner) && (a.self || a.bot) && (b.self || b.bot))) return false;   // (the party's pets)
     if (a.guid == b.guid || a.dead || b.dead) return false;
     // WoWVita step 7: by reputation, friendly and better cannot be attacked, neutral and worse can
     if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 3 && !(a.npcFlags & 3u); }
@@ -768,6 +774,13 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             spellState_.erase(it);
         }
     }
+    if (e.petOwner) {   // parity pass: a pet / totem / guardian: no loot, no respawn (tickPet takes it away)
+        e.dead = true; e.hp = 0; e.victim = 0; e.target = 0; e.moving = false; e.deadSinceMs = nowMs;
+        if (e.netMoveState == 1) e.netMoveState = 2;
+        emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
+        petDirty_ = true;
+        return;
+    }
     if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike) {   // vMaNGOS: 10 % on death (not to players)
         durabilityLossAll(0.10, false);
         durabilityDeathMsg_ = g_durability;
@@ -795,8 +808,11 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         e.skinState = 0;
         if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
-            if (killer.self || killer.bot) {
-                addXp(*player_, killXp(e, *t), nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain)
+            const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
+            if (side.self || side.bot) {
+                const uint32_t xp = killXp(e, *t);
+                addXp(*player_, xp, nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain)
+                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, killXp(e, *t, pet->level));
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
             }
@@ -821,9 +837,9 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
 
 // vMaNGOS MaNGOS::XP::Gain: (level * 5 + 45) x the level factor (gray: nothing, green: less, +5 % a level above up to 4),
 // elites x 2 (x 2.5 in a dungeon), the template's experience multiplier (the pack's xp is the minimum level's gain with it)
-uint32_t World::killXp(const Entity& e, const CreatureTemplate& t) const {
+uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel) const {
     if (!player_ || !t.xp) return 0;
-    const uint32_t pl = player_->level, mob = e.level;
+    const uint32_t pl = forLevel ? forLevel : player_->level, mob = e.level;
     auto gray = [](uint32_t l) -> uint32_t { return l <= 5 ? 0 : l <= 39 ? l - 5 - l / 10 : l - 1 - l / 5; };
     auto zd = [](uint32_t l) -> uint32_t {
         return l < 8 ? 5 : l < 10 ? 6 : l < 12 ? 7 : l < 16 ? 8 : l < 20 ? 9 : l < 30 ? 11 : l < 40 ? 12 : l < 45 ? 13 : l < 50 ? 14 : l < 55 ? 15 : l < 60 ? 16 : 17;
@@ -1144,6 +1160,7 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs) {
             e.power = (int32_t)e.maxPower;
         }
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
+        petOwnerLeveled(e, 0);
     }
     CharacterProfile& p = profiles_[0];
     p.level = e.level;
@@ -1228,6 +1245,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
 }
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
+    if (e.petOwner) { tickPet(e, nowMs); return; }   // (parity pass: a pet, totem or guardian of the party's)
     if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);
@@ -1575,6 +1593,7 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
         profiles_[1 + e.botIndex].level = player_->level;
         buildCompanion(e.botIndex, true);
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
+        petOwnerLeveled(e, nowMs);
     }
     if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {
         CharacterProfile& p = profiles_[1 + e.botIndex];
@@ -1687,6 +1706,7 @@ void World::syncProfileFromEntity(int index) {
     Entity* e = index == 0 ? player_ : bot(index - 1);
     if (!e) return;
     CharacterProfile& p = (index == 0) ? profiles_[0] : profiles_[1 + (index - 1)];
+    recordPet(*e);   // parity pass: the pet that's out (save version 10)
     p.level = e->level;
     p.xp = e->levelXp;
     p.nextXp = e->nextLevelXp;

@@ -915,6 +915,7 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
             if (w.companionStartResurrect(bot, pl->guid, res, nowMs)) return true;
         }
     }
+    w.companionPets(bot, nowMs);   // parity pass: a hunter's beast, a warlock's demon
     // buffs
     for (const BuffRule& b : kBuffs) {
         if (b.cls != p.cls) continue;
@@ -1000,6 +1001,8 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
         const Entity* pl = w.player();
         if (pl && dist2d(bot.x, bot.y, pl->x, pl->y) > 25.0f) w.moveEntity(bot, pl->x, pl->y, nowMs, 15.0f);
     }
+    if (target && fight) bot.target = target->guid;   // (parity pass: what it fights, for its pet)
+    if (target && fight && w.companionTotems(bot, target, nowMs)) return;   // parity pass
     if (rot)
         for (const Rule& r : rot->rules) {
             if (!fight && r.tgt == En) continue;   // (follow / stay: heals and self-defence only)

@@ -124,15 +124,18 @@ void World::rollGoLoot(Entity& e) {
     if (t->moneyMax) e.lootMoney = (uint32_t)rng_.range((int32_t)t->moneyMin, (int32_t)std::max(t->moneyMin, t->moneyMax));
     const uint32_t lid = t->data[1];
     auto lt = data_->goLoot.find(lid);
-    if (lt != data_->goLoot.end())
-        for (const LootItem& li : lt->second.items) {
+    if (lt != data_->goLoot.end()) {
+        const std::vector<uint8_t> drop = rollLootList(lt->second.items);   // (parity pass: loot groups)
+        for (size_t k = 0; k < lt->second.items.size(); ++k) {
+            const LootItem& li = lt->second.items[k];
             if (e.lootCount >= kMaxLoot) break;
-            if ((uint32_t)rng_.below(10000) >= li.chance) continue;
+            if (!drop[k]) continue;
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
         }
+    }
     auto qt = data_->goQuestLoot.find(lid);
     if (qt != data_->goQuestLoot.end())
         for (const LootItem& li : qt->second) {

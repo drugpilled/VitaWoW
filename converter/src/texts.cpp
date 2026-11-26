@@ -409,8 +409,20 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
             ++nq;
         }
+    // parity pass: item sets, "S id spell1..8 threshold1..8 skill rank" (ItemSet.dbc 1.12: ID 0, names 1-9, items 10-26,
+    // SetSpellID 27-34, SetThreshold 35-42, RequiredSkill 43, RequiredSkillRank 44)
+    size_t ns = 0;
+    DbcTable is;
+    if (is.load(data, "ItemSet.dbc") && is.fields >= 45)
+        for (uint32_t r = 0; r < is.records; ++r) {
+            std::string l = "S\t" + std::to_string(is.u32(r, 0));
+            for (uint32_t k = 27; k < 45; ++k) l += "\t" + std::to_string(is.u32(r, k));
+            out += l + "\n";
+            ++ns;
+        }
     if (!writeText(path, out)) return false;
-    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods written to %s\n", n, nd, nq, path.c_str());
+    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets written to %s\n", n, nd, nq, ns,
+                path.c_str());
     (void)verbose;
     return true;
 }

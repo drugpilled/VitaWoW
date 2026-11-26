@@ -185,6 +185,7 @@ struct CastState {
     uint32_t spell = 0, startMs = 0, durMs = 0;   // durMs 0 = instant / unknown
     uint64_t target = 0;                           // SpellCastTargets unit / object (0 = itself / the ground)
     bool predicted = false;                        // 6.64: started by us on send (cast time from spells.txt), not yet confirmed by SMSG_SPELL_START
+    bool channel = false;                          // parity pass: a channel (MSG_CHANNEL_START): the bar drains
 };
 
 // ---------------------------------------------------------------- items (stage 5.10)
@@ -791,6 +792,7 @@ public:
     static uint32_t textEmoteId(const std::string& cmd);
     void textEmote(uint32_t textEmoteId, uint32_t nowMs);
     void setStandState(uint8_t state, uint32_t nowMs);
+    uint8_t standStateServer_ = 0;   // the last SMSG_STANDSTATE_UPDATE
     // Sound events for the client (audio.cpp names: "coin", "questaccept", "questcomplete", "whisper", "invite",
     // "mail"); the touch-screen UI drains them every frame.
     std::vector<const char*> sounds;
@@ -1061,6 +1063,7 @@ public:
     uint32_t zoneSent_ = 0;
     // skinning: a looted corpse the server flagged skinnable (UNIT_FLAG_SKINNABLE) and a Skinning spell we know
     bool canSkin(const WorldObject& o) const;
+    const char* skinVerb(const WorldObject& o) const;   // Skin / Herb / Mine
     void skin(uint64_t corpse, uint32_t nowMs);   // CMSG_UNLEARN_SKILL (the server only allows the professions)
     // ---- mail (UI stage 6)
     MailWindow mail;

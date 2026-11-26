@@ -701,6 +701,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
+    if (dst.objType == 3) critterHit(dst, src, nowMs);
     if (dst.objType == 3 && src.guid) {
         addThreat(dst, src.guid, dmg);
         if (!dst.victim && canAttack(dst, src)) {
@@ -884,6 +885,26 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     emit(SimEvent::Respawn, e.guid, 0, 0, 0);
 }
 
+// vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
+// (a roll against the summed chances: explicitly chanced and equal-share entries alike, as the exporter set them)
+std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items) {
+    std::vector<uint8_t> drop(items.size(), 0);
+    uint64_t done[4] = {0, 0, 0, 0};
+    for (size_t i = 0; i < items.size(); ++i) {
+        const uint8_t g = items[i].group;
+        if (!g) { drop[i] = (uint32_t)rng_.below(10000) < items[i].chance; continue; }
+        if (done[g >> 6] & (1ull << (g & 63))) continue;
+        done[g >> 6] |= 1ull << (g & 63);
+        int32_t r = (int32_t)rng_.below(10000);
+        for (size_t j = i; j < items.size(); ++j) {
+            if (items[j].group != g) continue;
+            r -= items[j].chance;
+            if (r < 0) { drop[j] = 1; break; }
+        }
+    }
+    return drop;
+}
+
 void World::rollLoot(Entity& e) {
     e.lootCount = 0;
     e.lootMoney = 0;
@@ -895,9 +916,11 @@ void World::rollLoot(Entity& e) {
     if (!lt) lt = &kEmpty;   // (a table of quest drops only)
     if (lt->moneyMax > lt->moneyMin) e.lootMoney = (uint32_t)rng_.range((int32_t)lt->moneyMin, (int32_t)lt->moneyMax);
     else e.lootMoney = lt->moneyMin;
-    for (const LootItem& li : lt->items) {
+    const std::vector<uint8_t> drop = rollLootList(lt->items);   // (parity pass: loot groups)
+    for (size_t k = 0; k < lt->items.size(); ++k) {
+        const LootItem& li = lt->items[k];
         if (e.lootCount >= kMaxLoot) break;
-        if ((uint32_t)rng_.below(10000) >= li.chance) continue;
+        if (!drop[k]) continue;
         LootSlotState& s = e.loot[e.lootCount++];
         s.item = li.item;
         s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);

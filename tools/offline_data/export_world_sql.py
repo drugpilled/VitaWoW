@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -669,7 +669,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
 
     quest_drops = {}   # loot id -> [(item, chance, min, max)]: dropped only while a quest wants the item
 
-    def entries_of(rows, scale=1.0, depth=0, lid=None):
+    class LE(tuple):   # (item, chance, min, max) + .grp: its loot group (parity pass; None: rolls on its own)
+        grp = None
+
+    def le(t, grp):
+        e = LE(t)
+        e.grp = grp
+        return e
+
+    def entries_of(rows, scale=1.0, depth=0, lid=None, path=""):
         out = []
         groups = {}
         for r in rows:
@@ -691,10 +699,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                 mnc = int(num(g(r, "mincountOrRef", "mincount", default=1)))
                 if mnc < 0:
                     if depth < 2 and -mnc in refs:
-                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1)
+                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1, path=f"{path}/{gid}:{-mnc}")
                     continue
-                out.append((int(num(g(r, "item"))), chance * scale, max(1, mnc),
-                            max(1, mnc, int(num(g(r, "maxcount", default=1))))))
+                out.append(le((int(num(g(r, "item"))), chance * scale, max(1, mnc),
+                               max(1, mnc, int(num(g(r, "maxcount", default=1))))), f"{path}/{gid}" if gid else None))
         return out
 
     loot_tables, item_needed = [], set()
@@ -882,6 +890,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if nq > 0:
             next_of.setdefault(nq, []).append(qid)
     quests_out, skipped = [], {}
+    # parity pass: an exploration / event quest is kept when something offline can complete it - an area trigger
+    # (areatrigger_involvedrelation) or a script the pack runs (QUEST_EXPLORED, command 7)
+    event_done = {int(num(g(r, "quest"))) for r in tables.get("areatrigger_involvedrelation", [])}
+    for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):
+        if int(num(g(r, "command"))) == 7:
+            event_done.add(int(num(g(r, "datalong"))))
 
     def skip(why):
         skipped[why] = skipped.get(why, 0) + 1
@@ -892,7 +906,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             skip("giver or ender not on this map")
             continue
         special = int(num(g(q, "SpecialFlags")))
-        if special & 2:
+        if special & 2 and qid not in event_done:
             skip("exploration / event")
             continue
         if int(num(g(q, "RequiredSkill"))) or int(num(g(q, "RepObjectiveFaction"))):
@@ -936,7 +950,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         quests_out.append(dict(
             id=qid, level=max(1, int(num(g(q, "QuestLevel")))), minLevel=int(num(g(q, "MinLevel"))),
             races=int(num(g(q, "RequiredRaces"))), classes=int(num(g(q, "RequiredClasses"))),
-            flags=(1 if special & 1 else 0), title=str(g(q, "Title", default="")), details=str(g(q, "Details", default="")),
+            flags=(1 if special & 1 else 0) | (2 if special & 2 else 0), title=str(g(q, "Title", default="")), details=str(g(q, "Details", default="")),
             objectives=str(g(q, "Objectives", default="")), request=str(g(q, "RequestItemsText", default="")),
             reward=str(g(q, "OfferRewardText", default="")), end=str(g(q, "EndText", default="")),
             prev=prev[:8], nextInChain=int(num(g(q, "NextQuestInChain"))),
@@ -1057,6 +1071,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             want.add(I(g(r, f"spell{k}", default=0)))
     want.update({2649, 14916, 14917, 14918, 14919, 14920, 14921, 16827, 16828, 16829, 16830, 3009, 3010, 3266, 17253, 17255,
                  17256, 17257, 17258, 17259, 17260, 17261})   # hunter pets: Growl, Claw, Bite (their ranks)
+    # parity pass: item set bonuses are passive spells named only by the client's ItemSet.dbc (the converter's
+    # safelocs.txt "S" lines): the pack carries the passive aura spells no class learns, so any set's bonuses are there
+    for sid, r in spells_db.items():
+        if (I(g(r, "attributes")) & 0x40) and 6 in (I(g(r, "effect1")), I(g(r, "effect2")), I(g(r, "effect3"))) and \
+                not I(g(r, "spellLevel")) and not I(g(r, "baseLevel")):
+            want.add(sid)
     want.discard(0)
     stack = list(want)
     while stack:   # learned / triggered spells too
@@ -1348,6 +1368,30 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             lb.u32(item); lb.u16(max(1, min(10000, int(round(chance * 100))))); lb.u16(min(65535, mnc)); lb.u16(min(65535, mxc))
     sec["LOOT"] = lb.b
 
+    # parity pass: loot groups (one entry of a group drops), by the order of LOOT / GOBJ / SKIN; older readers skip it
+    def grp_bytes(ents):
+        ids, outb = {}, []
+        for e in ents:
+            k = getattr(e, "grp", None)
+            if k is None:
+                outb.append(0)
+            else:
+                if k not in ids and len(ids) < 255:
+                    ids[k] = len(ids) + 1
+                outb.append(ids.get(k, 0))
+        return outb
+    lg = Bin()
+    lg_tabs = [(0, lid, [e for e in ents if e[0] in known_items]) for (lid, lo, hi, ents) in loot_tables]
+    lg_tabs += [(1, lid, ents) for lid, ents in go_loot]
+    lg_tabs += [(2, lid, ents) for lid, ents in skin_tables]
+    lg_tabs = [t for t in lg_tabs if any(getattr(e, "grp", None) is not None for e in t[2])]
+    lg.u32(len(lg_tabs))
+    for kind, lid, ents in lg_tabs:
+        lg.u8(kind); lg.u32(lid); lg.u16(len(ents))
+        for gb_ in grp_bytes(ents):
+            lg.u8(gb_)
+    sec["LGRP"] = lg.b
+
     it = Bin()
     it.u32(len(items))
     for i in items:
@@ -1546,6 +1590,13 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["AGIR"] = ab.b
     sec["PCRE"] = sec_pcre
     sec["ITM2"] = ib.b
+    isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
+    iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
+    iset = [(e, st) for e, st in iset if st > 0]
+    isb.u32(len(iset))
+    for e, st in iset:
+        isb.u32(e); isb.u16(min(65535, st))
+    sec["ISET"] = isb.b
     ql = Bin()
     ql.u32(len(qlot))
     for lid, it, ch, mn, mx in qlot:

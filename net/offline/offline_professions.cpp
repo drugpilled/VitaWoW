@@ -234,15 +234,18 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
     c->lootMoney = 0;
     c->looted = false;
     auto lt = data_->skinLoot.find(it->second.lootId);
-    if (lt != data_->skinLoot.end())
-        for (const LootItem& li : lt->second) {
+    if (lt != data_->skinLoot.end()) {
+        const std::vector<uint8_t> drop = rollLootList(lt->second);   // (parity pass: loot groups)
+        for (size_t k = 0; k < lt->second.size(); ++k) {
+            const LootItem& li = lt->second[k];
             if (c->lootCount >= kMaxLoot) break;
-            if ((uint32_t)rng_.below(10000) >= li.chance) continue;
+            if (!drop[k]) continue;
             LootSlotState& s = c->loot[c->lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
         }
+    }
     if (!c->lootCount) c->looted = true;
     gatherSkillGain(skill, (uint16_t)std::max(0, req));
     emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
@@ -450,6 +453,12 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- moving ends casts (SPELL_INTERRUPT_FLAG_MOVEMENT),
 // channels (CHANNEL_FLAG_MOVEMENT) and auras (AURA_INTERRUPT_FLAG_MOVE / NOT_SEATED: food, drink, stealth-like)
+void World::setStandState(Entity& e, uint8_t state) {
+    if (e.standState == state) return;
+    e.standState = state;
+    emit(SimEvent::UnitField, e.guid, 0, 138, state, 0, e.self ? 0x29 : 0);   // (flags 0x29: the player's: SMSG_STANDSTATE_UPDATE too)
+}
+
 void World::removeAurasByInterrupt(Entity& e, uint32_t flags) {
     auto it = spellState_.find(e.guid);
     if (it == spellState_.end() || !data_) return;

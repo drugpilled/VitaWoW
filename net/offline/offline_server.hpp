@@ -188,6 +188,10 @@ private:
     void resurrect(int percent, bool sickness, uint32_t nowMs);
     struct Corpse { bool set = false; uint32_t map = 0; float x = 0, y = 0, z = 0; uint32_t reclaimAtMs = 0; };
     Corpse corpse_;
+    bool corpseSent_ = false;
+    static constexpr uint64_t kCorpseGuid = 0xF101000000000001ull;   // HIGHGUID_CORPSE: the one body
+    void sendCorpse();
+    void removeCorpse();
     static constexpr uint32_t kCorpseReclaimDelay = 30000;   // vMaNGOS: 30 s
     void sendMailList(uint64_t box);
     void mailArrivals(bool login);

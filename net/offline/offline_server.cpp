@@ -607,7 +607,19 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
-    if (world_.useSpellEngine()) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
+    corpse_ = Corpse();
+    if (save_.player.ghost) if (Entity* p = world_.player()) {   // parity pass: logged out as a ghost: a ghost again, the body waits
+        ghost_ = true;
+        p->dead = true; p->hp = 1; p->victim = 0;
+        corpse_.set = true; corpse_.map = save_.player.corpseMap;
+        corpse_.x = save_.player.corpseX; corpse_.y = save_.player.corpseY; corpse_.z = save_.player.corpseZ;
+        corpse_.reclaimAtMs = nowMs;
+        world_.playerGhost = true;
+        world_.playerCorpseSet = true;
+        world_.playerCorpse[0] = corpse_.x; world_.playerCorpse[1] = corpse_.y; world_.playerCorpse[2] = corpse_.z;
+        world_.playerCorpseMap = corpse_.map;
+    }
+    if (world_.useSpellEngine() && !ghost_) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
     lastSave_ = nowMs;
@@ -625,6 +637,8 @@ void OfflineSession::syncProfiles() {
     if (!inWorld_) return;
     for (int i = 0; i < kMaxParty + 1; ++i) world_.syncProfileFromEntity(i);
     save_.player = world_.playerProfile();
+    save_.player.ghost = ghost_ && corpse_.set;   // (parity pass: a ghost stays one over a logout)
+    save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
     save_.quests = world_.questLog();
@@ -1728,9 +1742,15 @@ void OfflineSession::sendCreatureQuery(uint32_t entry) {
     w.cstr(t->name);
     w.cstr(""); w.cstr(""); w.cstr("");
     w.cstr(t->subname);
-    w.u32(0);                    // type flags
-    w.u32(t->creatureType);
-    w.u32(0);                    // family
+    {   // type flags (parity pass: herb / mine / tameable for the client's verbs), the beast family
+        uint32_t tf = 0;
+        if (auto it = data_->skinning.find(entry); it != data_->skinning.end()) tf = it->second.typeFlags;
+        const CreatureExtra* x = data_->extraOf(entry);
+        if (x && x->family && t->creatureType == 1) tf |= 0x1;   // CREATURE_TYPEFLAGS_TAMEABLE
+        w.u32(tf);
+        w.u32(t->creatureType);
+        w.u32(x ? x->family : 0);
+    }
     w.u32(t->rank);
     w.u32(0);                    // pet display
     w.u32(0);                    // pet level
@@ -2154,7 +2174,7 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         f.set((uint16_t)(UF::UNIT_MAXPOWER1 + p->powerType), wireMaxPower(*p));
         const uint32_t disp = p->displayId == nativeDisplayOf(pr.race, pr.gender) || !st.form ? nativeDisplay(pr.race, pr.gender) : p->displayId;
         if (disp != displaySent_) { f.set(UF::UNIT_DISPLAYID, disp); displaySent_ = disp; }
-        if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, (uint32_t)st.form << 16); formSent_ = st.form; }
+        if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, ((uint32_t)st.form << 16) | p->standState); formSent_ = st.form; }
         UpdateBuilder u;
         addValues(u, p->guid, f);
         sendUpdateObject(u.finish());
@@ -2383,7 +2403,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
         f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
         f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
-        f.set(UF::PLAYER_FLAGS, 0);
+        f.set(UF::PLAYER_FLAGS, ghost_ ? 0x10u : 0u);   // (parity pass: a ghost logs in as one)
         f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                     ((uint32_t)pr.hairColor << 24));
         f.set(UF::PLAYER_BYTES_2, pr.facialHair);
@@ -2420,6 +2440,12 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     }
     mountSent_ = unitFlagsSent_ = 0xFFFFFFFFu;   // WoWVita step 5
     for (Ship& sh : ships_) sh.sent = false;
+    corpseSent_ = false;
+    sendCorpse();   // parity pass: the body, if it lies on this map
+    if (ghost_ && !afterTransfer) {
+        sendGhostState(true);
+        Writer w; w.u32(0); send(SMSG_CORPSE_RECLAIM_DELAY, w.b);
+    }
     if (afterTransfer) return;
     sendBindPoint();
     sendInitialReputations();   // WoWVita step 7
@@ -2998,6 +3024,8 @@ void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs)
         corpse_.reclaimAtMs = nowMs + kCorpseReclaimDelay;
         sendSelfFields();
         sendGhostState(true);
+        corpseSent_ = false;
+        sendCorpse();   // (parity pass: the body is left behind)
         Writer w;
         w.u32(kCorpseReclaimDelay);
         send(SMSG_CORPSE_RECLAIM_DELAY, w.b);
@@ -3068,11 +3096,57 @@ void OfflineSession::ghostTeleport(float x, float y, float z, uint32_t nowMs) {
 
 // Player::ResurrectPlayer: health and mana at the percent; at a spirit healer resurrection sickness from level 11
 // (Death.SicknessLevel), lasting a minute a level under 20
+// parity pass: the player's body as a corpse object (vMaNGOS Player::CreateCorpse; CORPSE_FIELD_*), until it rises
+void OfflineSession::sendCorpse() {
+    Entity* p = world_.player();
+    if (!p || !corpse_.set || corpse_.map != mapId_ || corpseSent_) return;
+    const CharacterProfile& pr = world_.playerProfile();
+    const uint64_t g = kCorpseGuid;
+    Writer b;
+    b.u8(kUpdateCreate2);
+    b.packedGuid(g);
+    b.u8(7);                                   // object type: corpse
+    b.u8((uint8_t)(kUfHighGuid | kUfAll | kUfPosition));
+    b.f32(corpse_.x); b.f32(corpse_.y); b.f32(corpse_.z); b.f32(p->o);
+    b.u32(0); b.u32(1);
+    FieldSet f;
+    f.set(UF::OBJECT_GUID, (uint32_t)g); f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+    f.set(UF::OBJECT_TYPE, 0x81);              // object | corpse
+    f.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+    f.set(6, (uint32_t)p->guid); f.set(7, (uint32_t)(p->guid >> 32));   // CORPSE_FIELD_OWNER
+    uint32_t bits;
+    std::memcpy(&bits, &p->o, 4); f.set(8, bits);
+    std::memcpy(&bits, &corpse_.x, 4); f.set(9, bits);
+    std::memcpy(&bits, &corpse_.y, 4); f.set(10, bits);
+    std::memcpy(&bits, &corpse_.z, 4); f.set(11, bits);
+    f.set(12, nativeDisplay(pr.race, pr.gender));                         // DISPLAY_ID
+    for (int s = 0; s < 19; ++s) {                                         // ITEM: display | inventory type << 24
+        const ItemTemplate* it = pr.equipment[(size_t)s] ? data_->item(pr.equipment[(size_t)s]) : nullptr;
+        if (it && s != 3 && s != 18) f.set((uint16_t)(13 + s), it->displayId | (it->inventoryType << 24));
+    }
+    f.set(32, ((uint32_t)pr.race << 8) | ((uint32_t)pr.gender << 16) | ((uint32_t)pr.skin << 24));   // BYTES_1
+    f.set(33, (uint32_t)pr.face | ((uint32_t)pr.hairStyle << 8) | ((uint32_t)pr.hairColor << 16) | ((uint32_t)pr.facialHair << 24));
+    f.set(35, 0x04);                                                       // FLAGS: CORPSE_FLAG_UNK2 (a player's body)
+    writeFields(b, f);
+    UpdateBuilder u;
+    u.raw(b.b);
+    sendUpdateObject(u.finish());
+    corpseSent_ = true;
+}
+
+void OfflineSession::removeCorpse() {
+    if (!corpseSent_) return;
+    Writer w; w.u64(kCorpseGuid);
+    send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
+    corpseSent_ = false;
+}
+
 void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p) return;
     sendGhostState(false);
     ghost_ = false;
+    removeCorpse();
     corpse_.set = false;
     world_.playerGhost = false;
     world_.playerCorpseSet = false;
@@ -3728,10 +3802,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             case SimEvent::UnitField: {   // a script changed a field the client shows
                 if (!a) break;
                 FieldSet f;
-                f.set((uint16_t)e.spell, (uint32_t)e.value);
+                uint32_t v = (uint32_t)e.value;
+                if (e.spell == UF::UNIT_BYTES_1&& world_.useSpellEngine()) v = (v & 0xFFu) | ((uint32_t)world_.spellState(*a).form << 16);   // (the form keeps)
+                f.set((uint16_t)e.spell, v);
                 UpdateBuilder u;
                 addValues(u, a->guid, f);
                 sendUpdateObject(u.finish());
+                if (e.flags == 0x29 && a->self) { Writer w; w.u8((uint8_t)e.value); send(0x29D, w.b); }   // SMSG_STANDSTATE_UPDATE
                 break;
             }
             case SimEvent::Vanish: {   // ... and took one out of it (the entity is gone: only the guid is left)
@@ -3942,6 +4019,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
+                if (e.flags == 0xF4 && a) {   // parity pass: pushback: SMSG_SPELL_DELAYED (to see the bar grow back, theirs too)
+                    Writer w; w.packedGuid(a->guid); w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                    send(0x1E2, w.b);
+                    break;
+                }
+                if (e.flags == 0xED && a) {   // a channel lost time: MSG_CHANNEL_UPDATE (the caster's own)
+                    if (a->self) { Writer w; w.u32((uint32_t)std::max<int32_t>(0, e.value)); send(0x13A, w.b); }
+                    break;
+                }
                 if (e.flags == 0xF9) {   // the fish bites
                     Writer w;
                     w.u64(e.b);
@@ -4147,7 +4233,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x101: {   // CMSG_STANDSTATECHANGE: standing up ends what needs sitting (food, drink)
                 Reader r(p.second);
                 const uint32_t st = r.u32();
-                if (!r.bad && st == 0) if (Entity* pl = world_.player()) world_.removeAurasByInterrupt(*pl, 0x40000u);
+                if (r.bad) break;
+                if (Entity* pl = world_.player()) {   // (parity pass: the server keeps the stand state: /sit, /sleep, /kneel)
+                    if (st == 0) world_.removeAurasByInterrupt(*pl, 0x40000u);
+                    if (st <= 8 && pl->alive()) world_.setStandState(*pl, (uint8_t)st);
+                }
                 break;
             }
             case 0x251: {   // CMSG_LEARN_TALENT: u32 talent, u32 rank (0-based)

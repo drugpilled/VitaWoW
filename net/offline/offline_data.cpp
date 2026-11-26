@@ -1287,7 +1287,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody;
+    Bytes mapsBody, groupsBody;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
         Bytes body;
@@ -1347,7 +1347,13 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
-            case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
+            case fourcc("MAPS"): mapsBody = body; break;
+            case fourcc("LGRP"): groupsBody = body; break;
+            case fourcc("ISET"): {   // parity pass: item_template set_id
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }
+                break;
+            }   // (parity pass: loot groups, after LOOT / GOBJ / SKIN)   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
             case fourcc("BOTS"): ok = readBots(b, out); haveBots = true; break;
@@ -1363,6 +1369,25 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     for (Spawn& sp : out.spawns) sp.map = (uint16_t)out.mapId;   // the pack's own continent, unless MAPS says
     for (GoSpawn& sp : out.goSpawns) sp.map = (uint16_t)out.mapId;
+    if (!groupsBody.empty()) {   // u32 n; per table u8 kind (0 creature, 1 object, 2 skinning), u32 id, u16 count, count x u8 group
+        Bin gb(groupsBody.data(), groupsBody.size());
+        const uint32_t n = gb.u32();
+        std::unordered_map<uint32_t, size_t> lootAt;
+        for (size_t i = 0; i < out.loot.size(); ++i) lootAt[out.loot[i].id] = i;
+        for (uint32_t t = 0; t < n && !gb.bad; ++t) {
+            const uint8_t kind = gb.u8();
+            const uint32_t id = gb.u32();
+            const uint16_t cnt = gb.u16();
+            std::vector<LootItem>* v = nullptr;
+            if (kind == 0) { auto it = lootAt.find(id); if (it != lootAt.end()) v = &out.loot[it->second].items; }
+            else if (kind == 1) { auto it = out.goLoot.find(id); if (it != out.goLoot.end()) v = &it->second.items; }
+            else if (kind == 2) { auto it = out.skinLoot.find(id); if (it != out.skinLoot.end()) v = &it->second; }
+            for (uint16_t k = 0; k < cnt && !gb.bad; ++k) {
+                const uint8_t g = gb.u8();
+                if (v && v->size() == cnt) (*v)[k].group = g;
+            }
+        }
+    }
     if (!mapsBody.empty()) {
         Bin mb(mapsBody.data(), mapsBody.size());
         if (!readSpawnMaps(mb, out)) { err = "malformed section"; return false; }
@@ -2006,6 +2031,19 @@ bool WorldData::loadSafeLocs(const char* path) {
         }
         float mod = 0;
         if (line[0] == 'Q' && sscanf(line + 1, "%u %f", &id, &mod) == 2) durQuality[id] = mod;   // DurabilityQuality.dbc
+        if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
+            char* s = line + 1;
+            char* end = nullptr;
+            uint32_t v[19] = {};
+            int n = 0;
+            for (; n < 19; ++n) { const unsigned long x = strtoul(s, &end, 10); if (end == s) break; v[n] = (uint32_t)x; s = end; }
+            if (n == 19 && v[0]) {
+                ItemSetInfo is;
+                for (int k = 0; k < 8; ++k) { is.spells[(size_t)k] = v[1 + k]; is.thresholds[(size_t)k] = (uint8_t)std::min<uint32_t>(v[9 + k], 255); }
+                is.skill = (uint16_t)v[17]; is.skillRank = (uint16_t)v[18];
+                itemSets[v[0]] = is;
+            }
+        }
     }
     fclose(f);
     return !safeLocs.empty();

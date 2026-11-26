@@ -45,6 +45,7 @@ enum : uint16_t {
     SMSG_REMOVED_SPELL = 0x203, SMSG_SPELLNONMELEEDAMAGELOG = 0x250, SMSG_PERIODICAURALOG = 0x24E,
     SMSG_SPELLDAMAGESHIELD = 0x24F,
     CMSG_CANCEL_AURA = 0x136, SMSG_UPDATE_AURA_DURATION = 0x137,
+    MSG_CHANNEL_START = 0x139, MSG_CHANNEL_UPDATE = 0x13A, SMSG_SPELL_DELAYED = 0x1E2,
 };
 constexpr uint16_t TARGET_FLAG_UNIT = 0x0002;
 
@@ -596,6 +597,39 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             actionBarSeen = true;
             return true;
         }
+        case SMSG_SPELL_DELAYED: {   // parity pass: pushback (packed guid, u32 ms): the cast bar grows back
+            const uint64_t g = r.packedGuid();
+            const uint32_t ms = r.u32();
+            if (r.bad) return true;
+            if (g == self_) {
+                if (cast.active && !cast.channel && cast.durMs) {
+                    const uint32_t el = nowMs - cast.startMs;
+                    cast.startMs += std::min(ms, el);   // (vMaNGOS caps it at the cast's length)
+                }
+            } else {
+                auto it = unitCasts_.find(g);
+                if (it != unitCasts_.end()) it->second.startMs += std::min(ms, nowMs - it->second.startMs);
+            }
+            return true;
+        }
+        case MSG_CHANNEL_START: {   // u32 spell, u32 ms
+            const uint32_t spell = r.u32(), ms = r.u32();
+            if (r.bad) return true;
+            cast = CastState();
+            cast.active = ms > 0;
+            cast.spell = spell;
+            cast.startMs = nowMs;
+            cast.durMs = ms;
+            cast.channel = true;
+            return true;
+        }
+        case MSG_CHANNEL_UPDATE: {   // u32 ms left (0: over)
+            const uint32_t left = r.u32();
+            if (r.bad) return true;
+            if (!left) { if (cast.channel) cast = CastState(); return true; }
+            if (cast.channel) cast.durMs = (nowMs - cast.startMs) + left;
+            return true;
+        }
         case SMSG_SPELL_START: {
             r.packedGuid();   // casting item
             uint64_t caster = r.packedGuid();
@@ -675,7 +709,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 }
             }
             if (caster != self_) { unitCasts_.erase(caster); return true; }
-            if (cast.spell == spell) cast = CastState();
+            if (cast.spell == spell && !cast.channel) cast = CastState();
             if (lastCastSpell_ == spell) lastCastRetry_ = 0;   // 7.21: the cast worked: a later refusal may retry again
             ++spellCount;
             {   // UI stage 12: our cooldown starts now (the 1.12 server leaves it to the client)

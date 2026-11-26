@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_COMP")) goto companions;
     if (getenv("ONLY_PARITY")) goto parity;
     if (getenv("ONLY_PETS")) goto pets;
+    if (getenv("ONLY_B3")) goto batch3;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -1419,7 +1420,7 @@ companions:
         CHECK(w.hasAuraNamed(*pri, "Inner Fire"), "Inner Fire");
         // a fight: the tank's stance, sunders, the mage's frostbolts, the priest's heals
         Entity* mob = nullptr;
-        for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*p, *e) && !e->bot) { mob = e; break; } }
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*p, *e) && !e->bot && data.creature(e->entry) && data.creature(e->entry)->creatureType != 8) { mob = e; break; } }   // (not a critter: it runs)
         CHECK(mob, "something to fight");
         if (mob) {
             mob->maxHp = 60000; mob->hp = 60000; mob->level = 40; mob->dmgMin = 80; mob->dmgMax = 120; mob->attackMs = 2000;
@@ -1507,7 +1508,7 @@ parity:
             return best;
         };
         auto mobNear = [&](World& w, Entity* p) -> Entity* {
-            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && w.canAttack(*p, *e)) return e; }
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && w.canAttack(*p, *e) && data.creature(e->entry) && data.creature(e->entry)->creatureType != 8) return e; }
             return nullptr;
         };
         auto pin = [&](Entity* m, Entity* p, float d) { m->x = p->x + d; m->y = p->y; m->z = p->z; m->moving = false; m->victim = 0; m->maxHp = m->hp = 200000; m->level = 1; m->dmgMin = m->dmgMax = 1; };
@@ -1836,7 +1837,7 @@ pets:
                 CHECK(beast && beast->petHunter, "the hunter's beast is out (%u)", beast ? beast->entry : 0);
                 CHECK(demon && !demon->petHunter, "the warlock's demon is out (%u)", demon ? demon->entry : 0);
                 Entity* m = nullptr;
-                for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner && e != inn && w.canAttack(*p, *e)) m = e; }
+                for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner && e != inn && w.canAttack(*p, *e) && data.creature(e->entry) && data.creature(e->entry)->creatureType != 8) m = e; }
                 CHECK(m, "a target");
                 if (m) {
                     m->x = p->x + 6; m->y = p->y; m->z = p->z; m->moving = false; m->maxHp = m->hp = 30000; m->level = 30; m->dmgMin = m->dmgMax = 1;
@@ -1890,6 +1891,210 @@ pets:
                 ours = 0;
                 for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petKind == 3 && e->petOwner == p->guid) ++ours; }
                 CHECK(ours == 2, "a second fire totem replaces the first (%d)", ours);
+            }
+        }
+    }
+batch3:
+    {
+        printf("\n== parity pass 3: client and world ==\n");
+        remove("/tmp/w3d_offline_spells/b3.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Fixer"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/b3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 20; w.recalcStats(*p);
+        Entity* m = nullptr;
+        for (int i = 0; i < kMaxEntities && !m; ++i) {
+            Entity* e = w.byIndex(i);
+            const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr;
+            if (t && e->alive() && !e->petOwner && w.canAttack(*p, *e) && t->creatureType != 8) m = e;
+        }
+        CHECK(m, "a mob");
+        // ---- pushback: the cast bar grows back (SMSG_SPELL_DELAYED)
+        if (m) {
+            m->x = p->x + 20; m->y = p->y; m->z = p->z; m->moving = false; m->maxHp = m->hp = 5000; m->dmgMin = m->dmgMax = 1;
+            w.learnSpell(116, false);
+            p->power = (int32_t)p->maxPower;
+            const uint8_t r = w.castSpell(*p, 116, m->guid, nullptr, h.now, false, 0);
+            h.run(800);
+            const uint32_t s0 = h.gs.cast.startMs;
+            CHECK(r == 0 && h.gs.cast.active && h.gs.cast.spell == 116, "Frostbolt on the client's cast bar (cast %u)", r);
+            w.engineDamageForTest(*m, *p, 5, 0, 0, h.now, 0, false); h.run(100);
+            CHECK(h.gs.cast.active && h.gs.cast.startMs > s0 + 500, "hit: the bar goes back (%u ms)", h.gs.cast.startMs - s0);
+            h.run(5000);
+        }
+        // ---- a channel's bar (MSG_CHANNEL_START / UPDATE): Arcane Missiles
+        if (m) {
+            w.learnSpell(5143, false);
+            p->power = (int32_t)p->maxPower;
+            w.spellState(*p).cooldownEnd.clear();
+            m->x = p->x + 20; m->y = p->y;
+            const uint8_t r = w.castSpell(*p, 5143, m->guid, nullptr, h.now, false, 0);
+            h.run(300);
+            CHECK(r == 0 && h.gs.cast.active && h.gs.cast.channel && h.gs.cast.spell == 5143, "Arcane Missiles: a channel on the bar (cast %u)", r);
+            const uint32_t d0 = h.gs.cast.durMs;
+            w.engineDamageForTest(*m, *p, 5, 0, 0, h.now, 0, false); h.run(100);
+            CHECK(h.gs.cast.durMs + 500 < d0 || !h.gs.cast.active, "hit: the channel loses time (%u -> %u)", d0, h.gs.cast.durMs);
+            for (int i = 0; i < 140 && h.gs.cast.active; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+            CHECK(!h.gs.cast.active, "the channel's end clears the bar");
+        }
+        // ---- food sits us down; a hit stands us up and ends it
+        {
+            p->hp = (int32_t)p->maxHp / 2;
+            const uint8_t r = w.castSpell(*p, 433, p->guid, nullptr, h.now, true, 0);
+            h.run(400);
+            const WorldObject* me = h.gs.selfObject();
+            CHECK(r == 0 && p->standState == 1 && me && me->standState() == 1, "eating: sitting (server %u, client %u)", p->standState, me ? me->standState() : 9);
+            if (m) { w.engineDamageForTest(*m, *p, 5, 0, 0, h.now, 0, false); h.run(300); }
+            me = h.gs.selfObject();
+            CHECK(p->standState == 0 && me && me->standState() == 0 && !w.hasAuraNamed(*p, "Food"), "hit: up, the food is gone");
+            h.gs.setStandState(1, h.now); h.run(300);
+            CHECK(p->standState == 1 && h.gs.selfObject()->standState() == 1, "/sit: the server keeps it");
+            h.gs.setStandState(0, h.now); h.run(300);
+        }
+        // ---- loot groups: one of a group, the others on their own
+        {
+            std::vector<LootItem> v(4);
+            v[0].item = 1; v[0].chance = 5000; v[0].group = 1;
+            v[1].item = 2; v[1].chance = 5000; v[1].group = 1;
+            v[2].item = 3; v[2].chance = 10000; v[2].group = 0;
+            v[3].item = 4; v[3].chance = 3000; v[3].group = 2;
+            int both = 0, none = 0, a = 0, four = 0;
+            for (int i = 0; i < 2000; ++i) {
+                const std::vector<uint8_t> d = w.rollLootList(v);
+                if (d[0] && d[1]) ++both;
+                if (!d[0] && !d[1]) ++none;
+                a += d[0];
+                four += d[3];
+                if (!d[2]) ++none;
+            }
+            CHECK(!both && !none && a > 850 && a < 1150, "a group of two halves: exactly one each time (%d / 2000 the first)", a);
+            CHECK(four > 450 && four < 750, "a group of one at 30 %% (%d / 2000)", four);
+            size_t grouped = 0;
+            for (const LootTable& t : data.loot) for (const LootItem& li : t.items) grouped += li.group ? 1 : 0;
+            CHECK(grouped > 0, "the pack's loot groups (%zu entries in groups)", grouped);
+        }
+        // ---- item sets: the bonus once enough is worn
+        {
+            uint32_t bonus = 0;
+            for (const SpellInfo& si : data.spellInfos)
+                if ((si.attributes & 0x40) && si.effect[0] == 6 && si.aura[0] == 29 && !w.knows(*p, si.id)) { bonus = si.id; break; }
+            uint32_t it1 = 0, it2 = 0;
+            for (const ItemTemplate& it : data.items)
+                if (it.inventoryType == 1 && !it1) it1 = it.entry; else if (it.inventoryType == 3 && !it2) it2 = it.entry;
+            CHECK(bonus && it1 && it2, "a passive spell and two items for a made-up set");
+            if (bonus && it1 && it2) {
+                data.itemSetOf[it1] = data.itemSetOf[it2] = 999;
+                WorldData::ItemSetInfo is; is.spells[0] = bonus; is.thresholds[0] = 2;
+                data.itemSets[999] = is;
+                CharacterProfile& pr = w.playerProfileMutable();
+                pr.equipment[0] = it1; w.applyPassives(*p);
+                CHECK(!w.engineHasAuraForTest(*p, bonus), "one of the set: no bonus");
+                pr.equipment[2] = it2; w.applyPassives(*p);
+                CHECK(w.engineHasAuraForTest(*p, bonus), "two of the set: the bonus (%u)", bonus);
+                pr.equipment[0] = 0; w.applyPassives(*p);
+                CHECK(!w.engineHasAuraForTest(*p, bonus), "one off: gone");
+                pr.equipment[2] = 0; w.applyPassives(*p);
+                data.itemSets.erase(999); data.itemSetOf.erase(it1); data.itemSetOf.erase(it2);
+            }
+        }
+        // ---- scripts' quest credit (QUEST_EXPLORED, KILL_CREDIT, QUEST_CREDIT)
+        {
+            const QuestDef* ev = nullptr; const QuestDef* kill = nullptr;
+            for (const QuestDef& q : data.quests) {
+                if (!ev && (q.flags & kQuestEvent) && !q.killCount[0] && !q.reqItem[0]) ev = &q;
+                if (!kill && q.killEntry[0] && q.killCount[0] && !q.killEntry[1]) kill = &q;
+            }
+            CHECK(ev, "an event quest in the pack");
+            if (ev) {
+                w.forceQuestForTest(ev->id);
+                CHECK(!w.questLog().empty() && !w.questLog().back().complete, "an event quest is not complete on accepting it");
+                ScriptStep st; st.command = 7; st.datalong[0] = ev->id;
+                w.aiCommandForTest(st, m, p, h.now);
+                CHECK(w.questLog().back().complete, "QUEST_EXPLORED completes it");
+            }
+            if (kill) {
+                w.forceQuestForTest(kill->id);
+                ScriptStep st; st.command = 8; st.datalong[0] = kill->killEntry[0];
+                w.aiCommandForTest(st, p, nullptr, h.now);
+                CHECK(w.questLog().back().kills[0] == 1, "KILL_CREDIT counts (%u)", w.questLog().back().kills[0]);
+            }
+        }
+        // ---- a critter runs when hurt and does not fight
+        {
+            Entity* c = nullptr;
+            for (int i = 0; i < kMaxEntities && !c; ++i) {
+                Entity* e = w.byIndex(i);
+                const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr;
+                if (t && t->creatureType == 8 && e->alive()) c = e;
+            }
+            CHECK(c, "a critter");
+            if (m) { m->victim = m->target = 0; m->threatCount = 0; m->x = p->x + 200; }
+            if (c) {
+                c->x = p->x + 3; c->y = p->y; c->z = p->z; c->maxHp = c->hp = 1000;
+                w.engineDamageForTest(*p, *c, 5, 0, 0, h.now, 0, false);
+                const float d0 = std::hypot(c->x - p->x, c->y - p->y);
+                const int32_t ph = p->hp;
+                for (int i = 0; i < 24; ++i) h.run(250);
+                CHECK(std::hypot(c->x - p->x, c->y - p->y) > d0 + 5, "it runs (%.0f -> %.0f yd)", d0, std::hypot(c->x - p->x, c->y - p->y));
+                CHECK(p->hp >= ph, "it does not bite back");
+            }
+        }
+        // ---- a guard takes on what attacks us
+        {
+            Entity* g = nullptr;
+            for (const CreatureTemplate& t : data.creatures) {   // (one of ours: a Stormwind guard, summoned here)
+                const CreatureAIInfo* ai = data.creatureAIInfo(t.entry);
+                if (!ai || (ai->aiName != 4 && ai->aiName != 5)) continue;
+                Entity* e = w.summonCreature(t.entry, p->x + 4, p->y + 4, p->z, 0, 600000, h.now);
+                if (e && !w.canAttack(*p, *e)) { g = e; break; }
+                if (e) e->despawnMs = h.now + 1;
+            }
+            CHECK(g, "a guard");
+            Entity* hm = nullptr;   // (GuardAI: a mob hostile to players; a neutral one it leaves alone)
+            for (int i = 0; i < kMaxEntities && !hm; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner && e != g && w.hostileTowards(*e, *p)) hm = e;
+            }
+            CHECK(hm, "a hostile mob");
+            m = hm;
+            if (g && m) {
+                w.setPosition(*p, g->x + 5, g->y, g->z, 0); h.gs.mover.reset(g->x + 5, g->y, g->z, 0, h.now);
+                m->x = p->x + 2; m->y = p->y; m->z = p->z; m->hp = m->maxHp = 50000; m->moving = false;
+                m->homeX = m->x; m->homeY = m->y; m->homeZ = m->z;
+                g->homeX = g->x; g->homeY = g->y;
+                m->victim = m->target = p->guid; w.addThreat(*m, p->guid, 10);
+                bool engaged = false;
+                for (int i = 0; i < 40; ++i) { m->victim = p->guid; p->hp = (int32_t)p->maxHp; h.run(250); engaged = engaged || g->victim == m->guid; }
+                CHECK(engaged, "the guard takes on the mob that attacks us");
+                CHECK(m->hp < 50000, "and hits it (%d)", m->hp);
+            }
+        }
+        // ---- the body as a corpse object; a ghost stays one over a logout
+        {
+            p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+            const float bx = p->x, by = p->y;
+            h.gs.releaseSpirit(h.now); h.run(500);
+            const WorldObject* corpse = nullptr;
+            for (const auto& [gg, o] : h.gs.objects.all()) if (o.type == ObjType::Corpse && o.corpseOwner() == p->guid) corpse = &o;
+            CHECK(h.gs.life() == Life::Ghost && corpse, "released: our corpse object is in the world");
+            float cp[3] = {0, 0, 0};
+            if (corpse) corpse->positionAt(h.now, cp);
+            CHECK(corpse && corpse->corpseDisplay() && std::hypot(cp[0] - bx, cp[1] - by) < 1, "the corpse: our model, where we died");
+            std::string se;
+            CHECK(h.session.save(&se), "saved as a ghost");
+            Harness h2; h2.party = false;
+            if (h2.start(data, "/tmp/w3d_offline_spells/b3.w3d", err, -1)) {
+                h2.run(1000);
+                bool found = false;
+                for (const auto& [gg, o] : h2.gs.objects.all()) if (o.type == ObjType::Corpse) found = true;
+                CHECK(h2.gs.life() == Life::Ghost && h2.session.ghostForTest(), "logged in again: still a ghost (client %d, server %d)", (int)h2.gs.life(), (int)h2.session.ghostForTest());
+                Entity* p2 = h2.session.world().player();
+                h2.session.world().setPosition(*p2, bx + 3, by, p2->z, 0); h2.gs.mover.reset(bx + 3, by, p2->z, 0, h2.now); h2.run(400);
+                h2.gs.reclaimCorpse(h2.now); h2.run(300);
+                bool gone = true;
+                for (const auto& [gg, o] : h2.gs.objects.all()) if (o.type == ObjType::Corpse) gone = false;
+                CHECK(h2.gs.life() == Life::Alive && gone, "the body reclaimed (the corpse was %s on the map)", found ? "shown" : "not shown");
             }
         }
     }

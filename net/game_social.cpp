@@ -514,9 +514,9 @@ void GameSession::textEmote(uint32_t id, uint32_t nowMs) {   // CMSG_TEXT_EMOTE:
     send(CMSG_TEXT_EMOTE, w.b, nowMs);
 }
 
-void GameSession::setStandState(uint8_t state, uint32_t nowMs) {   // CMSG_STANDSTATECHANGE: u8 (0 stand, 1 sit, 3 sleep)
+void GameSession::setStandState(uint8_t state, uint32_t nowMs) {   // CMSG_STANDSTATECHANGE: u32 (0 stand, 1 sit, 3 sleep)
     Writer w;
-    w.u8(state);
+    w.u32(state);   // (parity pass: vMaNGOS reads a uint32 animState)
     send(CMSG_STANDSTATECHANGE, w.b, nowMs);
 }
 
@@ -1092,6 +1092,10 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             hits.push_back(h);
             while (hits.size() > kHitsKeep) hits.pop_front();
+            return true;
+        }
+        case 0x29D: {   // SMSG_STANDSTATE_UPDATE (u8): the server sat us down (food, drink) or stood us up; the field carries it to the model
+            standStateServer_ = r.u8();
             return true;
         }
         case SMSG_EMOTE: {   // u32 emote (Emotes.dbc), u64 guid: a one-shot animation (talk, bow, wave ...)

@@ -163,7 +163,7 @@ void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
         if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && e.kills[k] < q.killCount[(size_t)k]) done = false;
         if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) done = false;
     }
-    if (!e.explored && questNeedsExplore(q.id)) done = false;   // WoWVita step 7: an exploration quest
+    if (!e.explored && (questNeedsExplore(q.id) || (q.flags & kQuestEvent))) done = false;   // an exploration / event quest
     if (done != e.complete) {
         e.complete = done;
         // value 1 = complete now, 0 = not any more (an item was sold / used)
@@ -198,8 +198,20 @@ void World::setQuestCounter(uint32_t id, int k, uint16_t value) {
     }
 }
 
-void World::questKill(const Entity& victim) {
+void World::questKill(const Entity& victim) { questCredit(victim.entry, victim.guid); }
+
+void World::questEventHappens(uint32_t quest) {
     if (!data_) return;
+    for (QuestLogEntry& e : questLog_)
+        if (e.id == quest && !e.explored) {
+            e.explored = true;
+            if (const QuestDef* d = data_->quest(quest)) updateQuestComplete(e, *d);
+        }
+}
+
+void World::questCredit(uint32_t entry, uint64_t guid) {
+    if (!data_) return;
+    struct { uint32_t entry; uint64_t guid; } victim{entry, guid};
     for (QuestLogEntry& e : questLog_) {
         const QuestDef* q = data_->quest(e.id);
         if (!q || e.complete) continue;
@@ -234,7 +246,7 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason) {
     if (!q->killCount[0] && !q->killCount[1] && !q->killCount[2] && !q->killCount[3]) {
         bool items = false;
         for (int k = 0; k < 4; ++k) items = items || (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]);
-        if (!items) questLog_.back().complete = true;   // a delivery / talk-to quest: complete at once
+        if (!items && !(q->flags & kQuestEvent)) questLog_.back().complete = true;   // a delivery / talk-to quest: complete at once
     }
     return true;
 }

@@ -751,7 +751,8 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.cstr(); r.cstr(); r.cstr();
             std::string sub = r.cstr();
             creatureNames_[entry] = {name, sub};
-            r.u32();   // type flags
+            const uint32_t tflags = r.u32();   // type flags (0x1 tameable, 0x100 herb, 0x200 mine)
+            if (!r.bad) creatureTypeFlags_[entry] = tflags;
             const uint32_t ctype = r.u32();
             r.u32();   // family
             const uint32_t rank = r.u32();

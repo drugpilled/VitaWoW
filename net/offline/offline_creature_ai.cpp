@@ -583,6 +583,17 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
+        case 7: case 8: case 83: {   // parity pass: QUEST_EXPLORED / KILL_CREDIT / QUEST_CREDIT (the player: the source or the target)
+            Entity* pl = target && target->self ? target : src && src->self ? src : nullptr;
+            Entity* obj = src && !src->self ? src : target && !target->self ? target : nullptr;
+            if (!pl) return fail();
+            if (s.command == 7) {
+                if (s.datalong[1] && obj && std::hypot(obj->x - pl->x, obj->y - pl->y) > (float)s.datalong[1]) return false;   // (out of range: vMaNGOS fails it)
+                questEventHappens(s.datalong[0]);
+            } else if (s.command == 8) questCredit(s.datalong[0], obj ? obj->guid : 0);
+            else if (obj) questCredit(obj->entry, obj->guid);
+            return false;
+        }
         case 10: {   // TEMP_SUMMON_CREATURE
             if (!src) return fail();
             float x = s.x, y = s.y, z = s.z, o = s.o;
@@ -846,6 +857,21 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
     cancelSpellCast(e, 35, nowMs);
     aiSay(e, (int32_t)kFleeText, -1, v);
     return true;
+}
+
+// CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades
+void World::critterHit(Entity& e, Entity& from, uint32_t nowMs) {
+    if (!data_ || !data_->hasCreatureAI || e.petOwner || !e.alive()) return;
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    const CreatureTemplate* t = data_->creature(e.entry);
+    if (!(ai && ai->aiName == 3) && !(t && t->creatureType == 8)) return;
+    Brain& b = brain(e, nowMs);
+    if (b.fleeUntilMs > nowMs) return;
+    const float a = std::atan2(e.y - from.y, e.x - from.x) + ((float)rng_.below(100) / 100.0f - 0.5f);
+    b.seekAssist = false;
+    b.fleeX = e.x + std::cos(a) * 25.0f;
+    b.fleeY = e.y + std::sin(a) * 25.0f;
+    b.fleeUntilMs = nowMs + 30000;
 }
 
 // ---------------------------------------------------------------- combat state
@@ -1145,6 +1171,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             const float saved = e.speed;
             moveToward(e, b.fleeX, b.fleeY, nowMs, 1.5f);
             e.speed = saved;
+            if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
+                const Entity* v = e.victim ? entity(e.victim) : nullptr;
+                const float a = (v ? std::atan2(e.y - v->y, e.x - v->x) : 0.0f) + ((float)rng_.below(200) / 100.0f - 1.0f);
+                b.fleeX = e.x + std::cos(a) * 15.0f;
+                b.fleeY = e.y + std::sin(a) * 15.0f;
+            }
             if (!e.moving && b.seekAssist) {   // (PointMovementGenerator: CallAssistance when it gets there)
                 b.fleeUntilMs = 0;
                 b.calledAssist = false;
@@ -1159,6 +1191,9 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             return;
         }
         b.fleeUntilMs = 0;
+        const CreatureAIInfo* cai = data_->creatureAIInfo(e.entry);
+        const CreatureTemplate* ct = data_->creature(e.entry);
+        if ((cai && cai->aiName == 3) || (ct && ct->creatureType == 8)) { aiEnterEvade(e, b, nowMs); return; }   // (CritterAI: the escape is over)
     }
     // delayed assistance (AssistDelayEvent)
     if (b.assistAtMs && nowMs >= b.assistAtMs) {
@@ -1203,6 +1238,20 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
         if (!e.used) return;
+        // parity pass, GuardAI::MoveInLineOfSight: a guard takes on what attacks its friends (the party, townsfolk) within 30 yd
+        if (!e.victim && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || !o.victim || &o == &e || o.petOwner) continue;
+                const Entity* ov = entity(o.victim);
+                // (IsHostileToPlayers, or attacking a friend of the guard's; the faction table here is the players' view)
+                if (!ov || !ov->alive() || hostileTowards(e, *ov) || (!hostileTowards(e, o) && !(player_ && hostileTowards(o, *player_))) ||
+                    unitImmune(e, o) || unitImmune(o, e) || (o.npcFlags & 3u))
+                    continue;
+                if (dist2(e.x, e.y, o.x, o.y) > 30.0f || std::fabs(e.z - o.z) > kZAttackRange) continue;
+                e.victim = e.target = o.guid;
+                addThreat(e, o.guid, 1);
+                break;
+            }
     }
     if (!e.victim) {
         if (b.inCombat) { aiEnterEvade(e, b, nowMs); return; }   // nobody left to fight: home

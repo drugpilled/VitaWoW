@@ -544,6 +544,25 @@ void World::applyPassives(Entity& e) {
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
     }
+    // parity pass: item set bonuses (vMaNGOS Player::AddItemsSetItem: a set's spells once enough of it is worn)
+    if (!data_->itemSets.empty() && !data_->itemSetOf.empty()) {
+        std::unordered_map<uint32_t, uint8_t> worn;
+        for (int slot = 0; slot < 19; ++slot) {
+            auto it = data_->itemSetOf.find(pr.equipment[(size_t)slot]);
+            if (it == data_->itemSetOf.end() || (e.self && slotBroken(slot))) continue;
+            bool dup = false;   // (two of the same ring count once)
+            for (int o = 0; o < slot; ++o) if (pr.equipment[(size_t)o] == pr.equipment[(size_t)slot]) dup = true;
+            if (!dup) ++worn[it->second];
+        }
+        for (const auto& [set, n] : worn) {
+            auto is = data_->itemSets.find(set);
+            if (is == data_->itemSets.end()) continue;
+            if (is->second.skill && e.self && skillValue(is->second.skill) < is->second.skillRank) continue;
+            for (int k = 0; k < 8; ++k)
+                if (is->second.spells[(size_t)k] && is->second.thresholds[(size_t)k] && n >= is->second.thresholds[(size_t)k])
+                    addPassive(is->second.spells[(size_t)k], 0);
+        }
+    }
     recalcStats(e);
     st.auraFieldsDirty = true;
 }
@@ -657,6 +676,9 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         if (events_[i].type == SimEvent::Damage && events_[i].a == src.guid && events_[i].b == dst.guid) events_[i].flags |= evFlags;
     if (!spell) rageFromDamage(src, d, true);   // (parity pass: only white swings make rage for the attacker)
     rageFromDamage(dst, d, false);
+    if (d > 0 && dst.alive() && dst.objType == 3) critterHit(dst, src, nowMs);
+    // (parity pass, Unit::DealDamage: a sitting victim gets up; what needed sitting ends)
+    if (d > 0 && dst.standState && &src != &dst && (dst.self || dst.bot)) { setStandState(dst, 0); removeAurasByInterrupt(dst, 0x40000u); }
     // channels and casts are pushed back / broken by damage (the player's)
     // (vMaNGOS Unit::DealDamage -> Spell::Delayed / DelayedChannel: 1.0, 0.8, 0.6, 0.4, then 0.2 s, never past the cast's length)
     if (UnitSpellState* cs = (dst.self || spellState_.count(dst.guid)) && !periodic && &src != &dst ? &spellState(dst) : nullptr) {   // (step 6: creatures' casts too)
@@ -675,6 +697,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
             if (ch && (ch->channelInterruptFlags & 0x4000)) {                                 // the channel loses time
                 const uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
                 cs->channelEndMs = cs->channelEndMs > nowMs + delay ? cs->channelEndMs - delay : nowMs;
+                emit(SimEvent::Message, dst.guid, 0, cs->channelSpell, (int32_t)(cs->channelEndMs - nowMs), 0, 0xED);   // 0xED: MSG_CHANNEL_UPDATE
             } else if (ch && (ch->channelInterruptFlags & 0x2)) {
                 cancelSpellCast(dst, 35, nowMs);
             }
@@ -1288,6 +1311,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                     removeEngineAura(target, i, false, nowMs);
                     j = 3;
                 }
+    // (parity pass, vMaNGOS Spell::cast: an aura that needs sitting - food, drink - sits the caster down)
+    if ((s.auraInterruptFlags & 0x40000u) && &target == &caster && target.standState != 1 && target.standState != 3) setStandState(target, 1);
     if (idx < 0) {
         if (ts.auraCount >= UnitSpellState::kMaxAuras) return;
         idx = ts.auraCount++;

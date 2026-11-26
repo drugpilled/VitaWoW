@@ -119,6 +119,7 @@ struct LootItem {
     uint32_t item = 0;
     uint16_t chance = 0;               // 0..10000 (10000 = always)
     uint16_t minCount = 1, maxCount = 1;
+    uint8_t group = 0;                 // parity pass: a loot group (one of the group drops, vMaNGOS LootGroup); 0 = on its own
 };
 
 struct LootTable {
@@ -193,6 +194,7 @@ struct QuestDef {
     uint8_t basics = 0;                           // WoWVita: 1..4 = Microbot's "The Basics" (any innkeeper gives / takes it)
 };
 constexpr uint8_t kQuestRepeatable = 1;
+constexpr uint8_t kQuestEvent = 2;   // parity pass: QUEST_SPECIAL_FLAG_EXPLORATION_OR_EVENT (an area trigger or a script completes it)
 void normalizeQuest(QuestDef& q);                 // an old one-objective quest -> the whole-quest fields
 constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV are kBasicsQuest + 1..4
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
@@ -421,6 +423,9 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> goIndex;                       // entry -> index in goTemplates
     std::vector<GoSpawn> goSpawns;
     std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
+    std::unordered_map<uint32_t, uint16_t> itemSetOf;   // parity pass: item -> its set (ISET)
+    struct ItemSetInfo { std::array<uint32_t, 8> spells{}; std::array<uint8_t, 8> thresholds{}; uint16_t skill = 0, skillRank = 0; };
+    std::unordered_map<uint32_t, ItemSetInfo> itemSets;   // ItemSet.dbc (converter: safelocs.txt "S" lines)
     std::unordered_map<uint32_t, LootTable> goLoot;                       // a chest's loot (data1)
     std::unordered_map<uint32_t, std::vector<LootItem>> goQuestLoot;
     std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGoGiver, questsByGoEnder;
@@ -785,7 +790,10 @@ struct CharacterProfile {
     uint8_t petHpPct = 100;
     bool petDead = false;
     uint32_t petDemon = 0;
-    uint32_t petXp = 0;   // the demon that was out (summoned again at login / after a map change)
+    uint32_t petXp = 0;
+    bool ghost = false;   // logged out as a ghost (save 11): back as one, the body where it was
+    uint32_t corpseMap = 0;
+    float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
 };
 
 struct QuestLogEntry {
@@ -1041,6 +1049,13 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
+    bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
+    void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
+        QuestLogEntry e; e.id = id; questLog_.push_back(e);
+        if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) updateQuestComplete(questLog_.back(), *q);
+    }
     // ---- WoWVita step 2: the spell engine (offline_spells.cpp) - whole spells for the player
     bool useSpellEngine() const { return data_ && !data_->spellInfos.empty(); }
     UnitSpellState& spellState(const Entity& e) { return spellState_[e.guid]; }
@@ -1103,6 +1118,9 @@ public:
     uint64_t bobber() const { return bobber_; }
     void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
     void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags);
+    std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items);   // which drop: each on its own, one a group
+    void setStandState(Entity& e, uint8_t state);
+    void critterHit(Entity& critter, Entity& from, uint32_t nowMs);   // CritterAI::DamageTaken: it runs (30 s)   // UNIT_FIELD_BYTES_1 (and SMSG_STANDSTATE_UPDATE for the player)
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
@@ -1384,6 +1402,8 @@ private:
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);
+    void questCredit(uint32_t entry, uint64_t guid);   // KilledMonsterCredit / TalkedToCreature (scripts)
+    void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
     void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
     PartyCommandState commands_;
     SimEvent events_[kMaxEvents];

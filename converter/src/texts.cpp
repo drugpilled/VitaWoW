@@ -442,6 +442,20 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
             ++ne;
         }
+    // batch E: pets' diets, "F family petFoodMask" (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3,
+    // MaxScaleLevel 4, SkillLine 5-6, PetFoodMask 7), and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
+    DbcTable cf;
+    if (cf.load(data, "CreatureFamily.dbc") && cf.fields >= 8)
+        for (uint32_t r = 0; r < cf.records; ++r) {
+            std::snprintf(b, sizeof b, "F\t%u\t%u\n", cf.u32(r, 0), cf.u32(r, 7));
+            out += b;
+        }
+    DbcTable sp;
+    if (sp.load(data, "StableSlotPrices.dbc") && sp.fields >= 2)
+        for (uint32_t r = 0; r < sp.records; ++r) {
+            std::snprintf(b, sizeof b, "T\t%u\t%u\n", sp.u32(r, 0), sp.u32(r, 1));
+            out += b;
+        }
     if (!writeText(path, out)) return false;
     std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments written to %s\n",
                 n, nd, nq, ns, na, ne, path.c_str());

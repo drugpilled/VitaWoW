@@ -206,6 +206,15 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (const ItemEnchants& e : pr.equipEnch) put(e);
         for (int i = 0; i < 20; ++i) put(pr.bag[i].ench);
     }
+    // version 16 (batch E): the pet's happiness / loyalty, the stable
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        payload.u32(pr.petHappiness); payload.u8(pr.petLoyalty); payload.u32((uint32_t)pr.petLoyaltyPts); payload.u8(pr.stableSlots);
+        for (const auto& s : pr.stabled) {
+            payload.u32(s.entry); payload.u32(s.level); payload.u32(s.xp); payload.u32(s.happiness); payload.u8(s.loyalty);
+            payload.u8(s.hpPct); payload.u32((uint32_t)s.loyaltyPts); payload.cstr(s.name);
+        }
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -413,6 +422,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); };
             for (ItemEnchants& e : pr.equipEnch) get(e);
             for (int i = 0; i < 20; ++i) get(pr.bag[i].ench);
+        }
+    if (ver >= 16)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            pr.petHappiness = p.u32(); pr.petLoyalty = p.u8(); pr.petLoyaltyPts = (int32_t)p.u32(); pr.stableSlots = p.u8();
+            for (auto& s : pr.stabled) {
+                s.entry = p.u32(); s.level = p.u32(); s.xp = p.u32(); s.happiness = p.u32(); s.loyalty = p.u8();
+                s.hpPct = p.u8(); s.loyaltyPts = (int32_t)p.u32(); s.name = p.cstr();
+            }
         }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);

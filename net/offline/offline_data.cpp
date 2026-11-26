@@ -2234,6 +2234,14 @@ bool WorldData::loadSafeLocs(const char* path) {
             if (sscanf(line + 1, "%u %u %u %u %u %d", &aid, &amap, &azone, &abit, &aflags, &alevel) == 6 && aid)
                 areas[aid] = AreaInfo{(uint16_t)amap, azone, (uint16_t)abit, aflags, (int16_t)alevel};
         }
+        if (line[0] == 'F') {   // batch E: F family petFoodMask (CreatureFamily.dbc)
+            unsigned fam = 0, mask = 0;
+            if (sscanf(line + 1, "%u %u", &fam, &mask) == 2 && fam) petFoodMask[fam] = mask;
+        }
+        if (line[0] == 'T') {   // batch E: T slot cost (StableSlotPrices.dbc)
+            unsigned slot = 0, cost = 0;
+            if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) stablePrices[slot] = cost;
+        }
         if (line[0] == 'E') {   // batch C: E id type1..3 amount1..3 spell1..3 (SpellItemEnchantment.dbc)
             unsigned eid = 0, t[3] = {}, sp[3] = {};
             int am[3] = {};

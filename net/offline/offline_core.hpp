@@ -545,6 +545,8 @@ struct WorldData {
     std::unordered_map<uint32_t, EnchantDef> enchants;                       // (the game's safelocs.txt "E" lines)
     std::unordered_map<uint32_t, uint16_t> enchantCharges;                  // spell_enchant_charges (ENCH)
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
+    std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
+    std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
@@ -704,6 +706,10 @@ struct Entity {
     uint64_t petOwner = 0;
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
+    uint32_t petHappiness = 999000;   // batch E: POWER_HAPPINESS (333000 a state: unhappy / content / happy)
+    uint8_t petLoyalty = 6;
+    int32_t petLoyaltyPts = 0;
+    uint32_t petHappyAt = 0, petLoyalAt = 0, petFeedLeft = 0, petFeedAmount = 0, petFeedAt = 0;
     uint32_t petXp = 0;   // a hunter's pet's experience toward its next level (GetXPForPetLevel: a quarter of a player's)
     uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
     int8_t totemSlot = -1;
@@ -854,6 +860,13 @@ struct CharacterProfile {
     bool petDead = false;
     uint32_t petDemon = 0;
     uint32_t petXp = 0;
+    // batch E: the hunter's pet's happiness and loyalty (0: an old save - treated as a happy best friend), the stable
+    uint32_t petHappiness = 0;
+    uint8_t petLoyalty = 0;
+    int32_t petLoyaltyPts = 0;
+    uint8_t stableSlots = 0;
+    struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name; };
+    std::array<StabledPet, 2> stabled{};
     // parity sweep 4 (save 12): the explored zones (PLAYER_EXPLORED_ZONES), rested XP, where it was rested, when it left
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
@@ -1202,6 +1215,21 @@ public:
     void tickDuel(uint32_t nowMs);
     uint64_t duelOpponent() const { return duelWith_; }
     bool duelRunning() const { return duelActive_; }
+    // batch E (offline_pets.cpp): happiness, loyalty, feeding, the stable
+    void petCareTick(Entity& pet, uint32_t nowMs);
+    void petModifyLoyalty(Entity& pet, int32_t add);
+    uint8_t petHappinessState(const Entity& pet) const { return pet.petHappiness < 333000 ? 0 : pet.petHappiness >= 666000 ? 2 : 1; }
+    float petHappinessDamage(const Entity& pet) const {
+        if (!pet.petHunter || !pet.petOwner) return 1.0f;
+        const uint8_t s = petHappinessState(pet);
+        return s == 2 ? 1.25f : s == 0 ? 0.75f : 1.0f;
+    }
+    uint8_t feedPetCheck(int bagIndex) const;
+    void feedPetEffect(Entity& caster, uint32_t nowMs);
+    uint8_t stablePet(uint32_t nowMs);          // 0 ok, else SMSG_STABLE_RESULT's error
+    uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs);
+    uint8_t buyStableSlot();
+    uint32_t stableSlotPrice(uint8_t slot) const;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)

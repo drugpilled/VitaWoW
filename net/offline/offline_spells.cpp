@@ -655,6 +655,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
                          uint8_t flags, bool periodic) {
     if (!dst.alive() || amount <= 0) return;
     float dmg = (float)amount;
+    if (src.petHunter && !periodic) dmg *= petHappinessDamage(src);   // batch E: a happy pet hits 25 % harder, an unhappy one less
     if (UnitSpellState* ss = spellState_.count(src.guid) ? &spellState_[src.guid] : nullptr)
         dmg *= ss->dmgDoneMult[std::min<uint8_t>(school, 6)];
     UnitSpellState* ds = spellState_.count(dst.guid) ? &spellState_[dst.guid] : nullptr;
@@ -770,7 +771,10 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     if (caster.self) spellItemTarget_ = -1;
     uint8_t r = 0;
     if (it >= 0 && data_)
-        if (const SpellInfo* si = data_->spellInfo(spellId)) r = checkItemTargetCast(*si, it);
+        if (const SpellInfo* si = data_->spellInfo(spellId)) {
+            r = checkItemTargetCast(*si, it);
+            if (!r && (si->effect[0] == 101 || si->effect[1] == 101 || si->effect[2] == 101)) r = feedPetCheck(it);   // batch E
+        }
     if (!r) r = castSpellInner(caster, spellId, targetGuid, dest, nowMs, triggered, castItem);
     curItemTarget_ = savedT;
     curItemTargetGuid_ = savedG;
@@ -1158,6 +1162,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if ((s.effect[k] == 33 || s.effect[k] == 99 || s.effect[k] == 53 || s.effect[k] == 54) && curItemTarget_ >= 0 &&
         itemTargetEffect(caster, s, k, nowMs)) return;   // batch C
     if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
+    if (s.effect[k] == 101) { feedPetEffect(caster, nowMs); return; }   // batch E: FEED_PET
     if (!t) return;
     if (caster.self && !t->self && data_) {
         int first = 0;

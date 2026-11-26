@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_ITEMS")) goto items;
     if (getenv("ONLY_ENCH")) goto ench;
     if (getenv("ONLY_COMPD")) goto compd;
+    if (getenv("ONLY_PETCARE")) goto petcare;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3063,6 +3064,76 @@ compd:
                     CHECK(r == 0 && frozen, "it springs on the mob (%u)", r);
                     g_realm.companionCc = true;
                     c->despawnMs = h.now + 1;
+                }
+            }
+        }
+    }
+petcare:
+    {
+        printf("\n== batch E: pet happiness, loyalty, feeding, the stable ==\n");
+        remove("/tmp/w3d_offline_spells/pc.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Keeper"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/pc.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 10; w.recalcStats(*p);
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const CreatureExtra* x = data.extraOf(ct.entry);
+            if (beast || !x || x->family != 1 || ct.minLevel > 8 || ct.rank) continue;   // (a wolf: meat)
+            beast = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now);
+            if (beast) beast->summoned = false;
+        }
+        CHECK(beast, "a wolf to tame");
+        if (beast) {
+            w.tamePet(*p, *beast, h.now); h.run(500);
+            Entity* pet = w.petOf(*p);
+            CHECK(pet && pet->petLoyalty == 1 && w.petHappinessState(*pet) == 0, "a new pet: rebellious, unhappy (%u, %u)", pet ? pet->petLoyalty : 0, pet ? pet->petHappiness : 0);
+            if (pet) {
+                CHECK(w.petHappinessDamage(*pet) < 1.0f, "an unhappy pet hits for less");
+                const uint32_t h0 = pet->petHappiness;
+                h.run(8000);
+                CHECK(pet->petHappiness < h0, "happiness fades (%u -> %u)", h0, pet->petHappiness);
+                // Feed Pet with meat (food type 1 or 7) from the bags
+                uint32_t meat = 0;
+                for (const ItemTemplate& it : data.items) {
+                    const ItemStats* is = data.itemStat(it.entry);
+                    if (!meat && is && (is->foodType == 1 || is->foodType == 7) && it.itemLevel >= 5 && it.itemLevel <= 15) meat = it.entry;
+                }
+                CHECK(meat, "meat (%u)", meat);
+                if (meat) {
+                    w.addItemToPlayer(meat, 5, h.now);
+                    w.learnSpell(6991, false);
+                    int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == meat) idx = i;
+                    const uint32_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+                    Bytes c = {0x4F, 0x1B, 0, 0, 0x10, 0x00};   // 6991
+                    uint8_t mask = 0; Bytes parts;
+                    for (int i = 0; i < 4; ++i) if ((g >> (8 * i)) & 0xFF) { mask |= (uint8_t)(1 << i); parts.push_back((uint8_t)(g >> (8 * i))); }
+                    c.push_back(mask); c.insert(c.end(), parts.begin(), parts.end());
+                    const uint32_t before = pet->petHappiness, meats = w.countPlayerItem(meat);
+                    h.session.onClientPacket(0x12E, c, h.now);
+                    h.run(11000);
+                    CHECK(pet->petHappiness > before + 100000, "Feed Pet: happier (%u -> %u)", before, pet->petHappiness);
+                    CHECK(w.countPlayerItem(meat) + 1 == meats, "one meat eaten (%u -> %u)", meats, w.countPlayerItem(meat));
+                }
+                // loyalty grows while it is content or happy
+                pet->petHappiness = 900000;
+                const int32_t l0 = pet->petLoyaltyPts;
+                h.run(13000);
+                CHECK(pet->petLoyaltyPts > l0 || pet->petLoyalty > 1, "loyalty grows when happy (%d -> %d)", l0, pet->petLoyaltyPts);
+                // the stable: buy a slot, put the pet away, take it out
+                Entity* sm = nullptr;
+                for (const CreatureTemplate& ct : data.creatures) if (!sm && (ct.npcFlags & 0x2000)) { sm = w.summonCreature(ct.entry, p->x + 2, p->y + 1, p->z, 0, 0, h.now); }
+                CHECK(sm && (sm->npcFlags & 0x2000), "a stable master");
+                if (sm) {
+                    p->money = 100000;
+                    auto op = [&](uint16_t o, uint32_t extra, bool withExtra) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(sm->guid >> (8 * i))); if (withExtra) for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(extra >> (8 * i))); h.session.onClientPacket(o, b, h.now); h.run(300); };
+                    op(0x272, 0, false);   // buy a slot
+                    CHECK(w.playerProfile().stableSlots == 1, "a stable slot bought");
+                    op(0x270, 0, false);   // stable the pet
+                    CHECK(!w.petOf(*p) && w.playerProfile().stabled[0].entry && !w.playerProfile().petEntry, "the pet is in the stable");
+                    op(0x271, 2, true);    // unstable it
+                    CHECK(w.petOf(*p) && w.playerProfile().petEntry && !w.playerProfile().stabled[0].entry, "and back out");
                 }
             }
         }

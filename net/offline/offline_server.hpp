@@ -120,6 +120,8 @@ private:
     bool questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs);
     // batch B: the database's gossip menus (gossip_menu / _option, npc_text, conditions, gossip_scripts)
     bool dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs);
+    void sendStableList(uint64_t npc);   // batch E
+    uint64_t stableNpc_ = 0;
     bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);
     bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);
     uint64_t dbGossipNpc_ = 0;

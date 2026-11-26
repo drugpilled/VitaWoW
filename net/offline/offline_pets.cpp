@@ -186,7 +186,8 @@ void World::unsummonPet(Entity& owner, bool store, uint32_t nowMs) {
             pr.petXp = p->petXp;
             pr.petHpPct = p->maxHp ? (uint8_t)std::min<uint32_t>(100, (uint32_t)std::max(0, p->hp) * 100 / p->maxHp) : 100;
             pr.petDead = !p->alive();
-        } else { pr.petEntry = 0; pr.petLevel = 0; pr.petDead = false; pr.petName.clear(); }
+            pr.petHappiness = p->petHappiness; pr.petLoyalty = p->petLoyalty; pr.petLoyaltyPts = p->petLoyaltyPts;
+        } else { pr.petEntry = 0; pr.petLevel = 0; pr.petDead = false; pr.petName.clear(); pr.petHappiness = 0; pr.petLoyalty = 0; pr.petLoyaltyPts = 0; }
     }
     despawnSummon(*p, nowMs);
 }
@@ -202,6 +203,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petXp = 0;
     pr.petDead = false;
     pr.petHpPct = 100;
+    pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
     const CreatureTemplate* t = data_->creature(beast.entry);
     pr.petName = t ? t->name : std::string("Pet");
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
@@ -223,6 +225,10 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     if (!p) return nullptr;
     p->petHunter = true;
     p->petXp = pr.petXp;
+    // batch E: happiness and loyalty (an old save / a companion's: a happy best friend)
+    p->petHappiness = pr.petLoyalty ? pr.petHappiness : 999000;
+    p->petLoyalty = pr.petLoyalty ? pr.petLoyalty : 6;
+    p->petLoyaltyPts = pr.petLoyalty ? pr.petLoyaltyPts : (int32_t)17500;
     { const CreatureTemplate* t = data_->creature(pr.petEntry); p->petRenamed = t && !pr.petName.empty() && pr.petName != t->name; }
     p->hp = 0;
     petStatsForLevel(*p, lvl);
@@ -287,6 +293,10 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (p.dead) {
         if (p.petKind == 1 && p.petHunter) {   // a hunter's dead pet: kept dead (Revive Pet)
             CharacterProfile& pr = profileOfMutable(*owner);
+            if (!pr.petDead && owner->self) {   // (batch E: Pet::SetDeathState - dying costs a level of happiness)
+                p.petHappiness = p.petHappiness > 333000 ? p.petHappiness - 333000 : 0;
+                pr.petHappiness = p.petHappiness;
+            }
             pr.petDead = true; pr.petHpPct = 0;
         }
         if (!p.deadSinceMs) p.deadSinceMs = nowMs;
@@ -294,6 +304,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         return;
     }
     if (useSpellEngine()) { engineTick(p, nowMs); engineCastTick(p, nowMs); }
+    if (p.petHunter) { petCareTick(p, nowMs); if (!p.used) return; }   // batch E
     if (useSpellEngine() && (spellState(p).castSpell || spellState(p).channelSpell)) { p.moving = false; return; }
     const bool think = nowMs >= p.petNextThinkMs;   // (choices four times a second, the steps every tick)
     if (think) p.petNextThinkMs = nowMs + 250;
@@ -374,6 +385,9 @@ uint32_t World::petNextXp(uint32_t level) const { return std::max<uint32_t>(1, x
 // Pet::GivePetXP: up to the owner's level; a level-up's stats and spells
 void World::petGainXp(Entity& p, uint32_t xp) {
     Entity* owner = entity(p.petOwner);
+    if (owner && owner->self && p.petHunter && p.alive() && xp)   // batch E: Pet::KillLoyaltyBonus
+        petModifyLoyalty(p, (int32_t)((100 - std::min<uint32_t>(100, p.level)) / 10 + (6 - std::min<uint8_t>(6, p.petLoyalty))));
+    if (!p.used) return;
     if (!owner || !p.petHunter || !p.alive() || !xp || p.level >= owner->level) return;
     uint32_t level = p.level, cur = p.petXp + xp;
     while (cur >= petNextXp(level) && level < owner->level) { cur -= petNextXp(level); ++level; }
@@ -397,6 +411,7 @@ void World::recordPet(Entity& owner) {
     if (!p) { if (owner.alive()) pr.petDemon = 0; return; }
     if (p->petHunter) {
         pr.petEntry = p->entry; pr.petLevel = p->level; pr.petDead = !p->alive(); pr.petXp = p->petXp;
+        pr.petHappiness = p->petHappiness; pr.petLoyalty = p->petLoyalty; pr.petLoyaltyPts = p->petLoyaltyPts;
         pr.petHpPct = p->maxHp ? (uint8_t)std::min<uint32_t>(100, (uint32_t)std::max(0, p->hp) * 100 / p->maxHp) : 100;
         pr.petDemon = 0;
     } else pr.petDemon = p->alive() ? p->entry : 0;
@@ -483,6 +498,183 @@ bool World::companionTotems(Entity& b, Entity* target, uint32_t nowMs) {
         }
     }
     return false;
+}
+
+}  // namespace offline
+}  // namespace w3n
+
+namespace w3n {
+namespace offline {
+
+// ================================================================= batch E: a hunter's pet's happiness and loyalty
+// (vMaNGOS Pet::LooseHappiness every 7.5 s, TickLoyaltyChange every 12 s, ModifyLoyalty, GetCurrentFoodBenefitLevel,
+// EffectFeedPet; the stable: WorldSession::HandleStablePet / HandleUnstablePet / HandleBuyStableSlot)
+namespace {
+constexpr uint32_t kHappinessMax = 1050000, kHappinessLevel = 333000;
+constexpr uint32_t kLevelUpLoyalty[6] = {5500, 11500, 17000, 23500, 31000, 39500};
+constexpr uint32_t kLevelStartLoyalty[6] = {2000, 4500, 7000, 10000, 13500, 17500};
+// 1.12 CreatureFamily.dbc petFoodMask when the converter's safelocs.txt has none: meat 1, fish 2, cheese 4, bread 8,
+// fungus 16, fruit 32, raw meat 64, raw fish 128
+uint32_t defaultDiet(uint32_t family) {
+    switch (family) {
+        case 1: case 3: case 11: case 20: case 26: return 0x41;   // wolf, spider, raptor, scorpid, owl
+        case 2: case 6: case 7: return 0xC3;                     // cat, crocolisk, carrion bird
+        case 4: case 5: return 0xFF;                             // bear, boar
+        case 8: return 0xBA;                                     // crab
+        case 9: case 24: return 0x30;                            // gorilla, bat
+        case 12: return 0x34;                                    // tallstrider
+        case 21: return 0xB2;                                    // turtle
+        case 25: return 0x61;                                    // hyena
+        case 27: return 0x8E;                                    // wind serpent
+        default: return 0x41;
+    }
+}
+}  // namespace
+
+void World::petModifyLoyalty(Entity& pet, int32_t add) {
+    uint32_t lvl = std::max<uint32_t>(1, std::min<uint32_t>(6, pet.petLoyalty));
+    if (lvl >= 6 && add + pet.petLoyaltyPts > (int32_t)kLevelUpLoyalty[5]) return;
+    pet.petLoyaltyPts += add;
+    if (pet.petLoyaltyPts < 0) {
+        if (lvl > 1) { --lvl; pet.petLoyalty = (uint8_t)lvl; pet.petLoyaltyPts = (int32_t)kLevelStartLoyalty[lvl - 1]; }
+        else {   // rebellious and out of loyalty: it runs away (SMSG_PET_BROKEN)
+            pet.petLoyaltyPts = 0;
+            Entity* owner = entity(pet.petOwner);
+            if (owner) {
+                emit(SimEvent::Message, owner->guid, pet.guid, 0, 0, 0, 0xE6);   // 0xE6: the pet ran away
+                unsummonPet(*owner, false, now_);
+            }
+            return;
+        }
+    } else if (pet.petLoyaltyPts > (int32_t)kLevelUpLoyalty[lvl - 1] && lvl < 6) {
+        ++lvl;
+        pet.petLoyalty = (uint8_t)lvl;
+        pet.petLoyaltyPts = (int32_t)kLevelStartLoyalty[lvl - 1];
+    }
+    petDirty_ = true;
+    emit(SimEvent::Message, pet.petOwner, pet.guid, 0, 0, 0, 0xE7);   // 0xE7: the pet's happiness / loyalty fields
+}
+
+void World::petCareTick(Entity& p, uint32_t nowMs) {
+    if (!p.petHunter || !p.alive()) return;
+    Entity* owner = entity(p.petOwner);
+    if (!owner || !owner->self) return;   // (the player's pet: the companions feed theirs themselves)
+    if (!p.petHappyAt) { p.petHappyAt = nowMs + 7500; p.petLoyalAt = nowMs + 12000; }
+    bool changed = false;
+    if (p.petFeedLeft && nowMs >= p.petFeedAt) {   // Feed Pet Effect: happiness every 2 s
+        p.petFeedAt = nowMs + 2000;
+        --p.petFeedLeft;
+        p.petHappiness = std::min(kHappinessMax, p.petHappiness + p.petFeedAmount);
+        changed = true;
+    }
+    if (nowMs >= p.petHappyAt) {
+        p.petHappyAt = nowMs + 7500;
+        int32_t loss = (140 >> std::max<uint8_t>(1, p.petLoyalty)) * 125;   // 70/35/17/8/4 a minute
+        if (p.victim || owner->victim) loss = loss * 3 / 2;
+        p.petHappiness = p.petHappiness > (uint32_t)loss ? p.petHappiness - (uint32_t)loss : 0;
+        changed = true;
+    }
+    if (nowMs >= p.petLoyalAt) {
+        p.petLoyalAt = nowMs + 12000;
+        const uint8_t st = petHappinessState(p);
+        petModifyLoyalty(p, st == 2 ? 20 : st == 1 ? 10 : -20);
+        if (!p.used) return;
+    }
+    if (changed) {
+        CharacterProfile& pr = profileOfMutable(*owner);
+        pr.petHappiness = p.petHappiness; pr.petLoyalty = p.petLoyalty; pr.petLoyaltyPts = p.petLoyaltyPts;
+        emit(SimEvent::Message, owner->guid, p.guid, 0, 0, 0, 0xE7);
+    }
+}
+
+// Spell::CheckCast for Feed Pet: a living pet, food of its diet, not too low a level (SPELL_FAILED_WRONG_PET_FOOD 0x86,
+// FOOD_LOWLEVEL 0x2A in 1.12: here 108 / 43 as the engine's codes)
+uint8_t World::feedPetCheck(int bagIndex) const {
+    const CharacterProfile& p = profiles_[0];
+    if (bagIndex < 0 || bagIndex >= p.bagCount || !player_) return 10;
+    const Entity* pet = const_cast<World*>(this)->petOf(*player_);
+    if (!pet || !pet->petHunter) return 61;   // NO_PET
+    if (!pet->alive()) return 101;            // TARGETS_DEAD
+    const ItemStats* is = data_ ? data_->itemStat(p.bag[bagIndex].entry) : nullptr;
+    const ItemTemplate* it = data_ ? data_->item(p.bag[bagIndex].entry) : nullptr;
+    const CreatureExtra* x = data_ ? data_->extraOf(pet->entry) : nullptr;
+    if (!is || !it || !is->foodType || !x) return 108;
+    auto fm = data_->petFoodMask.find(x->family);
+    const uint32_t diet = fm != data_->petFoodMask.end() ? fm->second : defaultDiet(x->family);
+    if (!(diet & (1u << (is->foodType - 1)))) return 108;   // WRONG_PET_FOOD
+    if (pet->level > it->itemLevel + 14) return 43;           // FOOD_LOWLEVEL
+    return 0;
+}
+
+void World::feedPetEffect(Entity& caster, uint32_t nowMs) {
+    if (!caster.self || curItemTarget_ < 0 || curItemTarget_ >= 100) return;
+    if (feedPetCheck(curItemTarget_)) return;
+    Entity* pet = petOf(caster);
+    const ItemTemplate* it = data_->item(profiles_[0].bag[curItemTarget_].entry);
+    if (!pet || !it) return;
+    const uint32_t lvl = pet->level;
+    const uint32_t benefit = lvl <= it->itemLevel + 5 ? 35000 : lvl <= it->itemLevel + 10 ? 17000 : 8000;
+    removeBagItemAt(curItemTarget_, 1);
+    emit(SimEvent::Message, caster.guid, 0, 0, 0, 0, 0xEA);   // (the bags changed)
+    pet->petFeedAmount = benefit;
+    pet->petFeedLeft = 5;   // (Feed Pet Effect: 10 s, a tick every 2 s)
+    pet->petFeedAt = nowMs + 2000;
+    if (data_->spellInfo(1539)) castSpell(*pet, 1539, pet->guid, nullptr, nowMs, true, 0);   // (its aura, for the client)
+}
+
+// ---- the stable: two slots to buy, a pet put away / taken out (the current one: the profile's pet)
+uint32_t World::stableSlotPrice(uint8_t slot) const {
+    if (data_) if (auto it = data_->stablePrices.find(slot); it != data_->stablePrices.end()) return it->second;
+    return slot == 1 ? 500u : 5000u;   // (without the converter's StableSlotPrices.dbc)
+}
+
+uint8_t World::buyStableSlot() {
+    CharacterProfile& p = profiles_[0];
+    if (!player_ || p.stableSlots >= 2) return 6;   // STABLE_ERR_STABLE
+    const uint32_t price = stableSlotPrice((uint8_t)(p.stableSlots + 1));
+    if (player_->money < price) return 1;            // STABLE_ERR_MONEY
+    player_->money -= price;
+    p.money = player_->money;
+    ++p.stableSlots;
+    return 0;
+}
+
+uint8_t World::stablePet(uint32_t nowMs) {
+    CharacterProfile& p = profiles_[0];
+    if (!player_ || !player_->alive()) return 6;
+    if (Entity* pet = petOf(*player_)) { if (!pet->petHunter) return 6; recordPet(*player_); unsummonPet(*player_, true, nowMs); }
+    if (!p.petEntry) return 6;
+    int slot = -1;
+    for (int i = 0; i < (int)p.stableSlots && i < 2; ++i) if (!p.stabled[(size_t)i].entry) { slot = i; break; }
+    if (slot < 0) return 6;
+    CharacterProfile::StabledPet& s = p.stabled[(size_t)slot];
+    s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
+    s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
+    p.petEntry = 0; p.petLevel = 0; p.petXp = 0; p.petName.clear(); p.petDead = false; p.petHpPct = 100;
+    p.petHappiness = 0; p.petLoyalty = 0; p.petLoyaltyPts = 0;
+    petDirty_ = true;
+    return 0;
+}
+
+// petNumber: 2 / 3 the stable's slots (1: the current pet) - the current one (if any) takes the stabled one's place
+uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs) {
+    CharacterProfile& p = profiles_[0];
+    if (!player_ || petNumber < 2 || petNumber > 3) return 6;
+    CharacterProfile::StabledPet& s = p.stabled[petNumber - 2];
+    if (!s.entry) return 6;
+    if (Entity* pet = petOf(*player_)) { if (!pet->petHunter) return 6; recordPet(*player_); unsummonPet(*player_, true, nowMs); }
+    const CharacterProfile::StabledPet taken = s;
+    s = CharacterProfile::StabledPet();
+    if (p.petEntry) {   // (swap)
+        s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
+        s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
+    }
+    p.petEntry = taken.entry; p.petLevel = taken.level; p.petXp = taken.xp; p.petName = taken.name;
+    p.petDead = taken.hpPct == 0; p.petHpPct = taken.hpPct ? taken.hpPct : 100;
+    p.petHappiness = taken.happiness; p.petLoyalty = taken.loyalty; p.petLoyaltyPts = taken.loyaltyPts;
+    if (!p.petDead) callHunterPet(*player_, nowMs);
+    petDirty_ = true;
+    return 0;
 }
 
 }  // namespace offline

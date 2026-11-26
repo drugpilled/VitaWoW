@@ -751,6 +751,7 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
         return;
     }
     int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax);
+    if (a.petHunter) dmg = (int32_t)((float)dmg * petHappinessDamage(a));   // batch E
     const bool crit = (int32_t)rng_.below(100) < kCritChancePct;
     if (crit) dmg *= 2;
     applyDamage(a, b, dmg, 0, 0, nowMs);

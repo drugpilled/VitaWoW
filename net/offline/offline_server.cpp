@@ -7,6 +7,7 @@
 #include "offline_options.hpp"
 
 #include <algorithm>
+#include <tuple>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -281,8 +282,8 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
         if (e->petHunter) {   // focus, happiness (happy), loyalty
             f.set(UF::UNIT_BYTES_0, 0u | (1u << 8) | (0u << 16) | (2u << 24));
             f.set(UF::UNIT_POWER1 + 2, (uint32_t)std::max(0, e->power)); f.set(UF::UNIT_MAXPOWER1 + 2, 100);
-            f.set(UF::UNIT_POWER1 + 4, 999000); f.set(UF::UNIT_MAXPOWER1 + 4, 1050000);
-            f.set(UF::UNIT_BYTES_1, (uint32_t)e->standState | (6u << 8));
+            f.set(UF::UNIT_POWER1 + 4, e->petHappiness); f.set(UF::UNIT_MAXPOWER1 + 4, 1050000);   // (batch E)
+            f.set(UF::UNIT_BYTES_1, (uint32_t)e->standState | ((uint32_t)e->petLoyalty << 8));
         }
     }
     addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
@@ -990,6 +991,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (questHello(npc, *v, vendorFlag, nowMs)) return;
             }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x2000u) && world_.playerProfile().cls == 3) {   // batch E: a stable master
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                sendStableList(npc);
+                return;
+            }
             if (op != CMSG_LIST_INVENTORY && ghost_ && (v->npcFlags & 0x20u)) {   // WoWVita step 7: a spirit healer
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 Writer w;
@@ -1397,6 +1403,28 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
     sendQuestLog();
     return true;
+}
+
+// batch E: MSG_LIST_STABLED_PETS - the current pet (slot 1), then the stabled ones (2, 3)
+void OfflineSession::sendStableList(uint64_t npc) {
+    const CharacterProfile& pr = world_.playerProfile();
+    Entity* p = world_.player();
+    if (p) world_.recordPet(*p);
+    Writer w;
+    w.u64(npc);
+    std::vector<std::tuple<uint32_t, uint32_t, uint32_t, std::string, uint32_t, uint8_t>> rows;
+    if (pr.petEntry) rows.emplace_back(1u, pr.petEntry, pr.petLevel, pr.petName, pr.petLoyalty ? pr.petLoyalty : 6u, (uint8_t)1);
+    for (int i = 0; i < 2; ++i)
+        if (pr.stabled[(size_t)i].entry)
+            rows.emplace_back((uint32_t)(2 + i), pr.stabled[(size_t)i].entry, pr.stabled[(size_t)i].level, pr.stabled[(size_t)i].name,
+                              pr.stabled[(size_t)i].loyalty ? pr.stabled[(size_t)i].loyalty : 6u, (uint8_t)(2 + i));
+    w.u8((uint8_t)rows.size());
+    w.u8(pr.stableSlots);
+    for (const auto& r : rows) {
+        w.u32(std::get<0>(r)); w.u32(std::get<1>(r)); w.u32(std::get<2>(r)); w.cstr(std::get<3>(r)); w.u32(std::get<4>(r)); w.u8(std::get<5>(r));
+    }
+    send(0x26F, w.b);
+    stableNpc_ = npc;
 }
 
 bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint32_t nowMs) {
@@ -4280,6 +4308,22 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
+                if (e.flags == 0xE7) {   // batch E: the pet's happiness (POWER5) and loyalty (UNIT_FIELD_BYTES_1 byte 1)
+                    if (const Entity* pet = world_.entity(e.b)) {
+                        FieldSet f;
+                        f.set(UF::UNIT_POWER1 + 4, pet->petHappiness);
+                        f.set(UF::UNIT_BYTES_1, (uint32_t)pet->standState | ((uint32_t)pet->petLoyalty << 8));
+                        UpdateBuilder u;
+                        addValues(u, pet->guid, f);
+                        sendUpdateObject(u.finish());
+                    }
+                    break;
+                }
+                if (e.flags == 0xE6) {   // batch E: the pet ran away (SMSG_PET_BROKEN)
+                    send(0x2AF);
+                    saveSoon_ = true;
+                    break;
+                }
                 if (e.flags == 0xE9) {   // batch C2: a duel's end - SMSG_DUEL_WINNER (u8 0 won / 1 fled, winner, loser), SMSG_DUEL_COMPLETE
                     auto nameOf = [&](uint64_t g) -> std::string {
                         const Entity* x = world_.entity(g);
@@ -4536,6 +4580,25 @@ void OfflineSession::update(uint32_t nowMs) {
                     saveSoon_ = true;
                 }
                 if (trace) trace("use item " + std::to_string(entry) + " -> " + std::to_string(why));
+                break;
+            }
+            case 0x26F: case 0x270: case 0x271: case 0x272: case 0x275: {   // batch E: the stable
+                Reader r(p.second);
+                const uint64_t npc = r.u64();
+                if (r.bad) break;
+                const Entity* sm = world_.entity(npc);
+                const Entity* me = world_.player();
+                if (!sm || !me || !(sm->npcFlags & 0x2000u) || std::hypot(sm->x - me->x, sm->y - me->y) > 15.0f) { Writer w; w.u8(6); send(0x273, w.b); break; }
+                uint8_t why = 0, ok = 0;
+                if (op == 0x26F) { sendStableList(npc); break; }
+                if (op == 0x270) { why = world_.stablePet(nowMs); ok = 0x08; }
+                else if (op == 0x271) { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }
+                else if (op == 0x272) { why = world_.buyStableSlot(); ok = 0x0A; if (!why) sendSelfFields(); }
+                else { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }   // (swap: the current one goes in its place)
+                Writer w;
+                w.u8(why ? why : ok);
+                send(0x273, w.b);   // SMSG_STABLE_RESULT
+                if (!why) { saveSoon_ = true; sendStableList(npc); }
                 break;
             }
             case 0x16D: {   // CMSG_DUEL_CANCELLED: the player yields (or calls it off before it began)

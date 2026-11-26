@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -420,6 +421,7 @@ void World::restorePets(uint32_t nowMs) {
 // vMaNGOS CombatBotBaseAI::SummonPetIfNeeded: a hunter companion gets a random beast of its level, a warlock its demon
 void World::companionPets(Entity& b, uint32_t nowMs) {
     if (!b.alive() || !engineBot(b) || b.botIndex < 0) return;
+    if (!g_realm.companionPets) { if (petOf(b)) unsummonPet(b, true, nowMs); return; }   // (realm rule)
     CharacterProfile& pr = profileOfMutable(b);
     Entity* pet = petOf(b);
     auto best = [&](const char* n) -> uint32_t { return bestCompanionSpell(b, n); };
@@ -451,7 +453,7 @@ void World::companionPets(Entity& b, uint32_t nowMs) {
 
 // vMaNGOS CombatBotBaseAI::SummonShamanTotems: a totem of each element when the slot is empty, in combat, near the fight
 bool World::companionTotems(Entity& b, Entity* target, uint32_t nowMs) {
-    if (!b.alive() || !engineBot(b) || profileOf(b).cls != 7 || !target) return false;
+    if (!g_realm.companionPets || !b.alive() || !engineBot(b) || profileOf(b).cls != 7 || !target) return false;
     const int os = ownerSlotOf(b);
     if (os < 0) return false;
     const bool tank = b.botRole == (uint8_t)Role::Tank, healer = b.botRole == (uint8_t)Role::Healer, melee = b.botRole == (uint8_t)Role::Dps;

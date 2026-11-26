@@ -436,8 +436,8 @@ bool LoginFlow::startOffline() {
     };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
-    w3n::offline::g_socialAggro = !fileExists(w3n::offline::kSocialAggroOffPath);   // WoWVita step 6: the player's switch
-    w3n::offline::g_durability = !fileExists(w3n::offline::kDurabilityOffPath);     // WoWVita: gear wear
+    // WoWVita: the realm's rules (Settings > Realm; offline_realm.conf, or the old switch files before it exists)
+    w3n::offline::realmLoad();
     offlineSession_.trace = [](const std::string& line) {
         offlineTrace("%s", line.c_str());
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)

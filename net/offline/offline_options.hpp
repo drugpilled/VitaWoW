@@ -1,21 +1,51 @@
-// offline_options.hpp — WoWVita: single-player switches the game's menus can flip while playing.
+// offline_options.hpp — WoWVita: the single-player realm's rules, like a server owner's mangosd.conf.
+// Every rule the player may want differently from stock vMaNGOS is one option here: the Settings > Realm page cycles
+// them, offline_realm.conf keeps them (key = value lines, comments with #), and the world reads the globals below.
 #pragma once
+
+#include <cstdint>
 
 namespace w3n {
 namespace offline {
 
 // Social aggro (vMaNGOS CallAssistance / CallForHelp): a pulled creature's same-faction neighbours within 10 yd join
-// 1.5 s later, and a creature dragged 10 yd from home calls for help. On by default (stock vMaNGOS); off: single pulls
-// stay single (calls for help in a creature's own script still happen). The game keeps it in
-// offline_social_aggro_off.txt (present = off); Companions page.
+// 1.5 s later, and a creature dragged 10 yd from home calls for help. On by default (stock vMaNGOS).
 inline bool g_socialAggro = true;
-constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/offline_social_aggro_off.txt";
-
 // Durability (vMaNGOS Player::DurabilityLoss*): gear loses 10 % on death, 25 % more at a spirit healer, a point now and
-// then in combat; at 0 it is broken (no stats) until repaired at an anvil vendor. On by default (as the server); off:
-// gear never wears and shows full. offline_durability_off.txt (present = off); Companions page.
+// then in combat; at 0 it is broken (no stats) until repaired. Off: gear never wears and shows full.
 inline bool g_durability = true;
+
+// The rest of the realm (offline_options.cpp has the table, its names and the file).
+struct RealmRules {
+    float xpKill = 1.0f, xpQuest = 1.0f;     // Rate.XP.Kill / Rate.XP.Quest
+    float dropItems = 1.0f, dropMoney = 1.0f; // Rate.Drop.Item.* / Rate.Drop.Money
+    float respawn = 1.0f;                    // creature respawn time multiplier (1 = the database's times)
+    bool groupXp = true;        // companions count as a group for kill XP (vMaNGOS Group::RewardGroupAtKill), else solo XP
+    bool companionGear = true;  // companions equip what suits them by themselves (items you gave them stay either way)
+    bool companionPets = true;  // hunter / warlock companions keep a pet, shamans drop totems (partybots)
+    bool deathSickness = true;  // resurrection sickness at the spirit healer (level 11+)
+    bool guardsHelp = true;     // GuardAI: guards attack mobs hostile to players near them
+    bool crittersFlee = true;   // CritterAI: a hurt critter runs
+    bool itemSets = true;       // item set bonuses
+    bool lootGroups = true;     // one item of a loot group per kill (off: every entry rolls on its own)
+};
+inline RealmRules g_realm;
+
+constexpr const char* kRealmConfPath = "sdmc:/3ds/w3dproto/offline_realm.conf";
+// (the first two switches' old files: present = off; read when there is no offline_realm.conf yet)
+constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/offline_social_aggro_off.txt";
 constexpr const char* kDurabilityOffPath = "sdmc:/3ds/w3dproto/offline_durability_off.txt";
+
+// The options as a list (for the Realm page): a name, the value as text, a short help line; cycle() steps the value.
+int realmOptionCount();
+const char* realmOptionName(int i);
+const char* realmOptionHelp(int i);
+const char* realmOptionValue(int i);   // "On" / "Off" / "x2" ...
+bool realmOptionIsDefault(int i);
+void realmOptionCycle(int i, int dir);  // +1 next value, -1 previous
+void realmResetDefaults();
+bool realmLoad(const char* path = kRealmConfPath);   // false: no file (the defaults, and the old switch files)
+bool realmSave(const char* path = kRealmConfPath);
 
 }  // namespace offline
 }  // namespace w3n

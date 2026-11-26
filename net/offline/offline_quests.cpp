@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -259,7 +260,9 @@ bool World::abandonQuest(int slot) {
     return true;
 }
 
-uint32_t World::questXp(const QuestDef& q) const {
+uint32_t World::questXp(const QuestDef& q) const { return (uint32_t)((float)questXpBase(q) * g_realm.xpQuest); }   // (realm rule: Rate.XP.Quest)
+
+uint32_t World::questXpBase(const QuestDef& q) const {
     if (q.rewardXp) return q.rewardXp;   // the old packs' explicit XP, The Basics
     if (!q.moneyMaxLevel || !player_) return 0;
     // mangos (classic) Quest::XPValue: the full XP for a quest of level <= 60 is RewMoneyMaxLevel / 0.6, less

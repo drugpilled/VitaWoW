@@ -974,6 +974,7 @@ public:
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
     void castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs);
     uint32_t killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // parity pass: vMaNGOS XP::Gain
+    uint32_t groupKillXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // (realm rules: Rate.XP.Kill, Group.XP)
     // pets, totems, guardians (offline_pets.cpp)
     int ownerSlotOf(const Entity& owner) const;
     Entity* petOf(const Entity& owner);
@@ -1040,6 +1041,7 @@ public:
     int turnInQuest(uint32_t questId, uint32_t choice, uint32_t nowMs, uint32_t* xpOut = nullptr, uint32_t* moneyOut = nullptr);
     bool abandonQuest(int slot);
     uint32_t questXp(const QuestDef& q) const;
+    uint32_t questXpBase(const QuestDef& q) const;
     uint32_t countPlayerItem(uint32_t entry) const;
     bool removePlayerItems(uint32_t entry, uint32_t count);
     uint32_t freeBagSlots() const;

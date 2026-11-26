@@ -861,7 +861,7 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
 
 // CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades
 void World::critterHit(Entity& e, Entity& from, uint32_t nowMs) {
-    if (!data_ || !data_->hasCreatureAI || e.petOwner || !e.alive()) return;
+    if (!g_realm.crittersFlee || !data_ || !data_->hasCreatureAI || e.petOwner || !e.alive()) return;
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     const CreatureTemplate* t = data_->creature(e.entry);
     if (!(ai && ai->aiName == 3) && !(t && t->creatureType == 8)) return;
@@ -1239,7 +1239,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         for (Entity* bt : bots_) consider(bt);
         if (!e.used) return;
         // parity pass, GuardAI::MoveInLineOfSight: a guard takes on what attacks its friends (the party, townsfolk) within 30 yd
-        if (!e.victim && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)
+        if (!e.victim && g_realm.guardsHelp && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)
             for (Entity& o : pool_) {
                 if (!o.used || o.objType != 3 || !o.alive() || !o.victim || &o == &e || o.petOwner) continue;
                 const Entity* ov = entity(o.victim);

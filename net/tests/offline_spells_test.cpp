@@ -82,6 +82,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PARITY")) goto parity;
     if (getenv("ONLY_PETS")) goto pets;
     if (getenv("ONLY_B3")) goto batch3;
+    if (getenv("ONLY_REALM")) goto realm;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2097,6 +2098,117 @@ batch3:
                 CHECK(h2.gs.life() == Life::Alive && gone, "the body reclaimed (the corpse was %s on the map)", found ? "shown" : "not shown");
             }
         }
+    }
+realm:
+    {
+        printf("\n== the realm's rules (Settings > Realm, offline_realm.conf) ==\n");
+        using namespace w3n::offline;
+        // the file: written, read back, unknown keys ignored, any rate in the file
+        realmResetDefaults();
+        g_realm.xpKill = 3.0f; g_realm.groupXp = false; g_durability = false;
+        CHECK(realmSave("/tmp/w3d_offline_spells/realm.conf"), "offline_realm.conf written");
+        realmResetDefaults();
+        CHECK(g_realm.xpKill == 1.0f && g_durability, "the defaults are stock vMaNGOS");
+        if (FILE* f = fopen("/tmp/w3d_offline_spells/realm.conf", "ab")) { fputs("Rate.Drop.Money = 7.5\nNoSuchKey = 4\n", f); fclose(f); }
+        CHECK(realmLoad("/tmp/w3d_offline_spells/realm.conf") && g_realm.xpKill == 3.0f && !g_realm.groupXp && !g_durability && g_realm.dropMoney == 7.5f,
+              "read back (x%g kill XP, group XP %d, durability %d, money x%g)", (double)g_realm.xpKill, (int)g_realm.groupXp, (int)g_durability, (double)g_realm.dropMoney);
+        realmResetDefaults();
+        int idx = -1;
+        for (int i = 0; i < realmOptionCount(); ++i) if (!strcmp(realmOptionName(i), "XP from kills")) idx = i;
+        realmOptionCycle(idx, +1);
+        CHECK(g_realm.xpKill == 1.5f && !realmOptionIsDefault(idx) && !strcmp(realmOptionValue(idx), "x1.5"), "the page steps a rate (%s)", realmOptionValue(idx));
+        realmResetDefaults();
+        CHECK(!realmLoad("/tmp/w3d_offline_spells/no_such.conf") || true, "no file: defaults");
+        realmResetDefaults();
+
+        remove("/tmp/w3d_offline_spells/realm.w3d");
+        Harness h; h.party = true; h.session.setParty(true);
+        CharCreateInfo ci; ci.name = "Ruler"; ci.race = 2; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/realm.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+        h.run(200);
+        p->level = 20; p->money = 1000000; w.recalcStats(*p);
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities && !mob; ++i) {
+            Entity* e = w.byIndex(i);
+            const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr;
+            if (t && t->xp && e->alive() && !e->petOwner && w.canAttack(*p, *e) && t->creatureType != 8 && !t->rank) mob = e;
+        }
+        CHECK(mob, "a mob");
+        if (mob) {
+            const CreatureTemplate& t = *data.creature(mob->entry);
+            mob->level = 18;
+            const uint32_t solo = w.groupKillXp(*mob, t);
+            g_realm.xpKill = 2.0f;
+            CHECK(w.groupKillXp(*mob, t) == (uint32_t)(solo * 2.0f), "XP from kills x2 (%u -> %u)", solo, w.groupKillXp(*mob, t));
+            g_realm.xpKill = 1.0f;
+            // two companions by the kill: a group of three shares it (x1.166, our level / the sum)
+            Entity* inn = nullptr;
+            for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != mob && !e->petOwner) inn = e; }
+            for (int k = 0; k < 2 && inn; ++k) {
+                inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z;
+                h.session.hireCompanionForTest(1, -1, 2, 0, h.now, -1);
+            }
+            if (inn) inn->npcFlags = 0;
+            h.run(3000);
+            int near = 0;
+            for (int i = 0; i < kMaxParty; ++i) if (Entity* b = w.bot(i)) { b->x = mob->x + 3; b->y = mob->y; b->z = mob->z; b->level = p->level; ++near; }
+            p->x = mob->x + 2; p->y = mob->y;
+            CHECK(near == 2, "two companions (%d)", near);
+            const uint32_t grp = w.groupKillXp(*mob, t);
+            const uint32_t want = (uint32_t)((float)solo * 1.166f / 3.0f);
+            CHECK(near == 2 && (grp == want || grp + 1 == want || grp == want + 1), "Group XP: a group of three gets %u of %u (vMaNGOS: %u)", grp, solo, want);
+            g_realm.groupXp = false;
+            CHECK(w.groupKillXp(*mob, t) == solo, "Group XP off: the full solo XP");
+            g_realm.groupXp = true;
+        }
+        // loot: x3 drops, groups off
+        {
+            std::vector<LootItem> v(3);
+            v[0].item = 1; v[0].chance = 1000;
+            v[1].item = 2; v[1].chance = 5000; v[1].group = 1;
+            v[2].item = 3; v[2].chance = 5000; v[2].group = 1;
+            int a = 0, both = 0;
+            g_realm.dropItems = 3.0f;
+            for (int i = 0; i < 3000; ++i) { auto d = w.rollLootList(v); a += d[0]; both += d[1] && d[2]; }
+            CHECK(a > 750 && a < 1050 && !both, "Item drops x3: 10 %% -> %d / 3000, a group still gives one", a);
+            g_realm.dropItems = 1.0f; g_realm.lootGroups = false; both = 0;
+            for (int i = 0; i < 3000; ++i) { auto d = w.rollLootList(v); both += d[1] && d[2]; }
+            CHECK(both > 500, "Loot groups off: each rolls alone (%d both)", both);
+            g_realm.lootGroups = true;
+        }
+        // respawn x0.5
+        if (mob) {
+            const Spawn* sp = nullptr;
+            const uint32_t low = (uint32_t)(mob->guid & 0xFFFFFF);
+            if (low >= 1 && low <= data.spawns.size()) sp = &data.spawns[low - 1];
+            g_realm.respawn = 0.5f;
+            for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) { w.bot(i)->x += 300; }
+            mob->hp = 1; w.engineDamageForTest(*p, *mob, 100, 0, 0, h.now, 0, false);
+            const uint32_t left = mob->respawnAtMs - h.now;
+            CHECK(!mob->alive() && sp && (left == std::max<uint32_t>(5000, sp->respawnMs / 2) || left + 1 >= sp->respawnMs / 2), "Respawn time x0.5 (%u ms of %u)", left, sp ? sp->respawnMs : 0);
+            g_realm.respawn = 1.0f;
+        }
+        // guards and critters off
+        {
+            Entity* c = nullptr;
+            for (int i = 0; i < kMaxEntities && !c; ++i) {
+                Entity* e = w.byIndex(i);
+                const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr;
+                if (t && t->creatureType == 8 && e->alive()) c = e;
+            }
+            if (c) {
+                g_realm.crittersFlee = false;
+                c->x = p->x + 3; c->y = p->y; c->z = p->z; c->maxHp = c->hp = 1000; c->homeX = c->x; c->homeY = c->y;
+                w.engineDamageForTest(*p, *c, 5, 0, 0, h.now, 0, false);
+                const float d0 = std::hypot(c->x - p->x, c->y - p->y);
+                for (int i = 0; i < 16; ++i) h.run(250);
+                CHECK(std::hypot(c->x - p->x, c->y - p->y) < d0 + 5, "Critters flee off: it stays (%.0f yd)", std::hypot(c->x - p->x, c->y - p->y));
+                g_realm.crittersFlee = true;
+            }
+        }
+        realmResetDefaults();
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

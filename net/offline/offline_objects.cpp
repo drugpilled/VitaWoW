@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -121,7 +122,7 @@ void World::rollGoLoot(Entity& e) {
     e.goRolled = true;
     const GoTemplate* t = data_ ? data_->gameObject(e.entry) : nullptr;
     if (!t) return;
-    if (t->moneyMax) e.lootMoney = (uint32_t)rng_.range((int32_t)t->moneyMin, (int32_t)std::max(t->moneyMin, t->moneyMax));
+    if (t->moneyMax) e.lootMoney = (uint32_t)((float)rng_.range((int32_t)t->moneyMin, (int32_t)std::max(t->moneyMin, t->moneyMax)) * g_realm.dropMoney);
     const uint32_t lid = t->data[1];
     auto lt = data_->goLoot.find(lid);
     if (lt != data_->goLoot.end()) {

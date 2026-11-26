@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {

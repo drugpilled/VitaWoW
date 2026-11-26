@@ -8,6 +8,13 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 
 ## Data and tables
 
+
+**Realm rules.** Where the server owner's choice decides (or Microbot's setup is unknown), single player has a rule
+instead of a guess: Settings > Realm (offline_realm.conf, key = value like mangosd.conf). The defaults are stock
+vMaNGOS: Social aggro, Durability, Rate.XP.Kill / Quest, Rate.Drop.Item / Money, Rate.Respawn, Group.XP (companions
+share kill XP like a group), Companion.AutoGear, Companion.Pets, DeathSickness, Guards.Help, Critters.Flee, ItemSets,
+Loot.Groups.
+
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
 | data | offline_data.cpp `castTimeMs` / `durationMs` / `rangeMax` / `radius` | Without the converter's spellidx.txt the cast times, durations, ranges and radii are guesses. | Nothing - re-run update-texts-vita.cmd once (perf_events.txt says "spell index MISSING" until then). |

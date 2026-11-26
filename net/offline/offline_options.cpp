@@ -1,0 +1,159 @@
+// offline_options.cpp — WoWVita: the single-player realm's rules (Settings > Realm, offline_realm.conf).
+#include "offline_options.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+namespace w3n {
+namespace offline {
+
+namespace {
+
+constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
+constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
+
+struct Opt {
+    const char* key;
+    const char* name;
+    const char* help;
+    bool* b;        // a switch
+    float* f;       // or a rate, one of the choices
+    const float* choices;
+    int nChoices;
+    float defF;
+    bool defB;
+};
+
+Opt* table(int& n) {
+    static Opt t[] = {
+        {"SocialAggro", "Social aggro", "A pulled creature's neighbours join the fight", &g_socialAggro, nullptr, nullptr, 0, 0, true},
+        {"Durability", "Durability", "Gear wears on death and in combat; repairs cost", &g_durability, nullptr, nullptr, 0, 0, true},
+        {"Rate.XP.Kill", "XP from kills", "Multiplies the experience for killing creatures", nullptr, &g_realm.xpKill, kRates, 6, 1.0f, false},
+        {"Rate.XP.Quest", "XP from quests", "Multiplies the experience quests give", nullptr, &g_realm.xpQuest, kRates, 6, 1.0f, false},
+        {"Rate.Drop.Item", "Item drops", "Multiplies the chance of each item dropping", nullptr, &g_realm.dropItems, kRates, 6, 1.0f, false},
+        {"Rate.Drop.Money", "Money drops", "Multiplies the money creatures drop", nullptr, &g_realm.dropMoney, kRates, 6, 1.0f, false},
+        {"Rate.Respawn", "Respawn time", "x0.5 = creatures come back twice as fast", nullptr, &g_realm.respawn, kRespawn, 4, 1.0f, false},
+        {"Group.XP", "Group XP", "Companions share kill XP like a group; off: full solo XP", &g_realm.groupXp, nullptr, nullptr, 0, 0, true},
+        {"Companion.AutoGear", "Companion gear", "Companions equip upgrades by themselves", &g_realm.companionGear, nullptr, nullptr, 0, 0, true},
+        {"Companion.Pets", "Companion pets", "Hunters and warlocks keep a pet, shamans drop totems", &g_realm.companionPets, nullptr, nullptr, 0, 0, true},
+        {"DeathSickness", "Res. sickness", "Spirit healer resurrection weakens you (level 11+)", &g_realm.deathSickness, nullptr, nullptr, 0, 0, true},
+        {"Guards.Help", "Guards help", "Guards attack hostile mobs that attack you", &g_realm.guardsHelp, nullptr, nullptr, 0, 0, true},
+        {"Critters.Flee", "Critters flee", "A hurt critter runs instead of standing there", &g_realm.crittersFlee, nullptr, nullptr, 0, 0, true},
+        {"ItemSets", "Set bonuses", "Wearing enough of an item set gives its bonus", &g_realm.itemSets, nullptr, nullptr, 0, 0, true},
+        {"Loot.Groups", "Loot groups", "One item of a loot group per kill; off: each rolls alone", &g_realm.lootGroups, nullptr, nullptr, 0, 0, true},
+    };
+    n = (int)(sizeof t / sizeof t[0]);
+    return t;
+}
+
+Opt* at(int i) {
+    int n = 0;
+    Opt* t = table(n);
+    return i >= 0 && i < n ? &t[i] : nullptr;
+}
+
+int choiceIndex(const Opt& o) {
+    int best = 0;
+    for (int k = 0; k < o.nChoices; ++k)
+        if (std::fabs(o.choices[k] - *o.f) < std::fabs(o.choices[best] - *o.f)) best = k;
+    return best;
+}
+
+bool fileExists(const char* p) {
+    if (FILE* f = std::fopen(p, "rb")) { std::fclose(f); return true; }
+    return false;
+}
+
+}  // namespace
+
+int realmOptionCount() { int n = 0; table(n); return n; }
+const char* realmOptionName(int i) { const Opt* o = at(i); return o ? o->name : ""; }
+const char* realmOptionHelp(int i) { const Opt* o = at(i); return o ? o->help : ""; }
+
+const char* realmOptionValue(int i) {
+    static char buf[16];
+    const Opt* o = at(i);
+    if (!o) return "";
+    if (o->b) return *o->b ? "On" : "Off";
+    std::snprintf(buf, sizeof buf, "x%g", (double)*o->f);
+    return buf;
+}
+
+bool realmOptionIsDefault(int i) {
+    const Opt* o = at(i);
+    if (!o) return true;
+    return o->b ? *o->b == o->defB : std::fabs(*o->f - o->defF) < 0.001f;
+}
+
+void realmOptionCycle(int i, int dir) {
+    Opt* o = at(i);
+    if (!o) return;
+    if (o->b) { *o->b = !*o->b; return; }
+    const int k = choiceIndex(*o);
+    *o->f = o->choices[((k + (dir < 0 ? -1 : 1)) % o->nChoices + o->nChoices) % o->nChoices];
+}
+
+void realmResetDefaults() {
+    int n = 0;
+    Opt* t = table(n);
+    for (int i = 0; i < n; ++i) {
+        if (t[i].b) *t[i].b = t[i].defB;
+        else *t[i].f = t[i].defF;
+    }
+}
+
+bool realmLoad(const char* path) {
+    realmResetDefaults();
+    FILE* f = std::fopen(path, "rb");
+    if (!f) {   // (no realm file yet: the two old switch files still count)
+        g_socialAggro = !fileExists(kSocialAggroOffPath);
+        g_durability = !fileExists(kDurabilityOffPath);
+        return false;
+    }
+    char line[256];
+    int n = 0;
+    Opt* t = table(n);
+    while (std::fgets(line, sizeof line, f)) {
+        char* s = line;
+        while (*s == ' ' || *s == '\t') ++s;
+        if (*s == '#' || *s == ';' || !*s) continue;
+        char* eq = std::strchr(s, '=');
+        if (!eq) continue;
+        std::string key(s, (size_t)(eq - s));
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+        char* v = eq + 1;
+        while (*v == ' ' || *v == '\t' || *v == '"') ++v;
+        for (int i = 0; i < n; ++i) {
+            if (key != t[i].key) continue;
+            if (t[i].b) *t[i].b = std::atoi(v) != 0 || !std::strncmp(v, "on", 2) || !std::strncmp(v, "true", 4);
+            else {
+                const float x = (float)std::atof(v);
+                if (x > 0.0f && x <= 100.0f) *t[i].f = x;   // (any number works in the file; the page cycles the usual ones)
+            }
+        }
+    }
+    std::fclose(f);
+    return true;
+}
+
+bool realmSave(const char* path) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    std::fputs("# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"
+               "# Switches: 1 on, 0 off. Rates: any number (1 = stock vMaNGOS).\n\n", f);
+    int n = 0;
+    Opt* t = table(n);
+    for (int i = 0; i < n; ++i) {
+        std::fprintf(f, "# %s\n", t[i].help);
+        if (t[i].b) std::fprintf(f, "%s = %d\n\n", t[i].key, *t[i].b ? 1 : 0);
+        else std::fprintf(f, "%s = %g\n\n", t[i].key, (double)*t[i].f);
+    }
+    std::fclose(f);
+    return true;
+}
+
+}  // namespace offline
+}  // namespace w3n

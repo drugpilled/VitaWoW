@@ -1615,17 +1615,18 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
 
 // ------------------------------------------------------------------ Settings: controls, graphics, interface
 void GameUi::drawSettings(const Input& in) {
-    const char* names[4] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
-                            tr("FSR", "FSR")};
+    const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
+                            tr("FSR", "FSR"), tr("Realm", "Реалм")};
 #if defined(W3D_COMPAT)
-    const int nTabs = 4;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution): a World page instead
+    const int nTabs = 5;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution): a World page instead
     names[3] = tr("World", "Мир");
-    if (subSettings_ > 3) subSettings_ = 0;
+    if (subSettings_ > 4) subSettings_ = 0;
 #else
-    const int nTabs = 4;
+    const int nTabs = 5;
 #endif
     for (int i = 0; i < nTabs; ++i)
         btn(2 + i * (320 / nTabs), kTop + 2, 320 / nTabs - 2, 18, names[i], Act::SubView, i, subSettings_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+    if (subSettings_ == 4) { drawRealm(); return; }   // WoWVita: the single-player realm's rules
     if (!in.cfg) return;
     const PadConfig& c = *in.cfg;
     int y = kTop + 24;
@@ -1833,6 +1834,33 @@ void GameUi::drawSettings(const Input& in) {
     const int by = kTabY - 24;
     btn(2, by, 156, 22, tr("Debug page", "Отладка"), Act::MenuItem, 8, Style::Normal, Font::Small);
     btn(162, by, 154, 22, tr("Quit", "Выход"), Act::MenuItem, 9, Style::Danger, Font::Small);
+}
+
+// WoWVita: Settings > Realm - the single-player rules, like a server owner's mangosd.conf (offline_realm.conf).
+// Two columns of switches / rates; a tap steps the value (and saves), the line below explains the last one touched.
+void GameUi::drawRealm() {
+    int y = kTop + 24;
+    const int n = w3n::offline::realmOptionCount();
+    const int colW = 157, bh = 19;
+    for (int i = 0; i < n; ++i) {
+        const int col = i % 2, row = i / 2;
+        const int x = 2 + col * (colW + 2), yy = y + row * (bh + 2);
+        char b[64];
+        snprintf(b, sizeof b, "%s: %s", w3n::offline::realmOptionName(i), w3n::offline::realmOptionValue(i));
+        const bool def = w3n::offline::realmOptionIsDefault(i);
+        btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
+    }
+    y += ((n + 1) / 2) * (bh + 2) + 2;
+    const int sel = realmSel_ >= 0 && realmSel_ < n ? realmSel_ : -1;
+    const std::string help = sel >= 0 ? std::string(w3n::offline::realmOptionName(sel)) + ": " + w3n::offline::realmOptionHelp(sel)
+                                      : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
+                                                       "Только одиночная игра. Подсвечено - изменено. Файл offline_realm.conf."));
+    for (const std::string& l : HudList::wrap(help, kTouchW - 8, Font::Small)) {
+        if (y > kTabY - 36) break;
+        list_.text(4, y, l, kGrey, false, Font::Small);
+        y += HudList::lineHeight(Font::Small);
+    }
+    btn(2, kTabY - 24, 156, 22, tr("Stock vMaNGOS rules", "Стандарт vMaNGOS"), Act::Realm, -1, Style::Normal, Font::Small);
 }
 
 // ------------------------------------------------------------------ START menu, the target's menu, buffs

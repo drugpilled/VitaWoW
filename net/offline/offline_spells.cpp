@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -545,7 +546,7 @@ void World::applyPassives(Entity& e) {
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
     }
     // parity pass: item set bonuses (vMaNGOS Player::AddItemsSetItem: a set's spells once enough of it is worn)
-    if (!data_->itemSets.empty() && !data_->itemSetOf.empty()) {
+    if (g_realm.itemSets && !data_->itemSets.empty() && !data_->itemSetOf.empty()) {   // (realm rule)
         std::unordered_map<uint32_t, uint8_t> worn;
         for (int slot = 0; slot < 19; ++slot) {
             auto it = data_->itemSetOf.find(pr.equipment[(size_t)slot]);

@@ -1,5 +1,6 @@
 // offline_bots.cpp — Party Director + deterministic Utility AI (teacher) + neural policy arbitration.
 #include "offline_bots.hpp"
+#include "offline_options.hpp"
 
 #include <algorithm>
 #include <cmath>

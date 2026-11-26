@@ -3154,7 +3154,7 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     world_.revive(*p, percent, nowMs);
     p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
     if (sickness) world_.durabilityLossAll(0.25, true);   // vMaNGOS HandleSpiritHealerActivateOpcode: 25 %, the bags too
-    if (sickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {
+    if (sickness && g_realm.deathSickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {   // (realm rule)
         world_.castSpell(*p, 15007, p->guid, nullptr, nowMs, true, 0);
         if (p->level < 20)
             if (UnitSpellState* st = world_.spellStateIfMutable(*p))
@@ -3472,7 +3472,11 @@ void OfflineSession::durabilityTick() {
         Writer w;
         send(0x2BD, w.b);   // SMSG_DURABILITY_DAMAGE_DEATH: "Your equipment has lost durability"
     }
-    if (g_durability != durabilitySwitchSeen_) {   // the switch flipped (Companions page): shown full / as worn, stats
+    if (g_realm.itemSets != itemSetsSeen_) {   // (realm rule flipped: set bonuses on / off at once)
+        itemSetsSeen_ = g_realm.itemSets;
+        if (Entity* p = world_.player()) world_.applyPassives(*p);
+    }
+    if (g_durability != durabilitySwitchSeen_) {   // the switch flipped (Settings > Realm): shown full / as worn, stats
         durabilitySwitchSeen_ = g_durability;
         world_.recomputeGear();
         world_.durabilityDirty_ = true;

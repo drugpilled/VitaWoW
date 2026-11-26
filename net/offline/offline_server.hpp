@@ -183,6 +183,7 @@ private:
     };
     std::array<CompSent, kMaxParty> compSent_{};
     bool durabilitySwitchSeen_ = true;
+    bool itemSetsSeen_ = true;
     void sendGhostState(bool ghost);
     void ghostTeleport(float x, float y, float z, uint32_t nowMs);
     void resurrect(int percent, bool sickness, uint32_t nowMs);

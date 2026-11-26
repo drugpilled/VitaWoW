@@ -1461,16 +1461,20 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::SocialAggro: {   // WoWVita step 6: social aggro on / off, at once (the file keeps it for next time)
             w3n::offline::g_socialAggro = !w3n::offline::g_socialAggro;
-            if (w3n::offline::g_socialAggro) remove(w3n::offline::kSocialAggroOffPath);
-            else if (FILE* f = fopen(w3n::offline::kSocialAggroOffPath, "wb")) fclose(f);
+            w3n::offline::realmSave();
             companionSent_ = w3n::offline::g_socialAggro ? tr("social aggro on: a pulled creature's neighbours join", "соц. агро вкл")
                                                          : tr("social aggro off: single pulls stay single", "соц. агро выкл");
             break;
         }
+        case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
+            if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }
+            else { w3n::offline::realmOptionCycle(arg, +1); realmSel_ = arg; }
+            w3n::offline::realmSave();
+            break;
+        }
         case Act::Durability: {   // WoWVita: gear wear on / off, at once
             w3n::offline::g_durability = !w3n::offline::g_durability;
-            if (w3n::offline::g_durability) remove(w3n::offline::kDurabilityOffPath);
-            else if (FILE* f = fopen(w3n::offline::kDurabilityOffPath, "wb")) fclose(f);
+            w3n::offline::realmSave();
             companionSent_ = w3n::offline::g_durability ? tr("durability on: gear wears, repair at an anvil", "прочность вкл")
                                                         : tr("durability off: gear never wears", "прочность выкл");
             break;

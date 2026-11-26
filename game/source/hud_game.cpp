@@ -1039,6 +1039,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (g.cast.active && g.cast.durMs) {
         uint32_t el = now - g.cast.startMs;
         float f = std::min(1.0f, (float)el / (float)g.cast.durMs);
+        if (g.cast.channel) f = 1.0f - f;   // (parity pass: a channel drains)
         const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? (int)((float)(hudTouchH() - 26) * kHudH / hudTouchH()) - 17 : kHudH - 32;   // the crossbars sit in the corners: the centre is free
                                                                                     // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));

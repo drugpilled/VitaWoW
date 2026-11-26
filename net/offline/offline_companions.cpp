@@ -16,6 +16,7 @@
 #include <unordered_set>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 
 namespace w3n {
@@ -273,6 +274,9 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 void World::companionAutoGear(int slot) {
     if (!data_ || slot < 0 || slot >= kMaxParty) return;
     CharacterProfile& p = profiles_[1 + slot];
+    if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
+        for (uint32_t it : p.equipment) if (it) return;
+    }
     const uint16_t level = p.level;
     const Role role = (Role)p.role;
     const std::vector<uint32_t>& items = obtainableItems(*data_);

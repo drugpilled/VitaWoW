@@ -811,9 +811,9 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
             if (side.self || side.bot) {
-                const uint32_t xp = killXp(e, *t);
-                addXp(*player_, xp, nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain)
-                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, killXp(e, *t, pet->level));
+                const uint32_t xp = groupKillXp(e, *t);
+                addXp(*player_, xp, nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
+                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, groupKillXp(e, *t, pet->level));
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
             }
@@ -823,7 +823,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             const uint32_t low = (uint32_t)(e.guid & 0xFFFFFF);
             if (low >= 1 && low <= data_->spawns.size()) spawn = &data_->spawns[low - 1];
         }
-        e.respawnAtMs = nowMs + (spawn ? spawn->respawnMs : 30000u);
+        e.respawnAtMs = nowMs + (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
         if (e.respawnAtMs < nowMs + 5000) e.respawnAtMs = nowMs + 5000;
         emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
     } else if (e.bot) {
@@ -855,6 +855,30 @@ uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forL
     float xp = (float)(pl * 5 + 45) * factor;
     if (elite) xp *= data_ && data_->isInstance(currentMap()) ? 2.5f : 2.0f;
     return (uint32_t)std::nearbyint(xp * mult);
+}
+
+// The player's kill XP under the realm's rules: Rate.XP.Kill, and with Group.XP the party as a vMaNGOS group
+// (Group::RewardGroupAtKill: XP::Gain for the highest level member near the kill, x xp_in_group_rate(count), x our
+// level / the sum of the levels; nobody past the gray level gets any)
+uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uint32_t forLevel) const {
+    if (!player_) return 0;
+    const uint32_t own = forLevel ? forLevel : player_->level;
+    float rate = 1.0f;
+    uint32_t forMax = own;
+    if (g_realm.groupXp) {
+        uint32_t count = 1, sum = player_->level, maxLevel = player_->level;
+        for (const Entity* b : bots_)
+            if (b && b->alive() && std::hypot(b->x - victim.x, b->y - victim.y) <= 74.0f) {   // (Group.XpDistance)
+                ++count; sum += b->level; maxLevel = std::max<uint32_t>(maxLevel, b->level);
+            }
+        if (count > 1) {
+            const float gr = count <= 2 ? 1.0f : count == 3 ? 1.166f : count == 4 ? 1.3f : 1.4f;
+            rate = gr * (float)player_->level / (float)sum;
+            forMax = std::max(own, maxLevel);
+        }
+    }
+    const uint32_t base = killXp(victim, t, forMax);
+    return (uint32_t)((float)base * rate * g_realm.xpKill);
 }
 
 void World::respawn(Entity& e, uint32_t nowMs) {
@@ -890,15 +914,17 @@ void World::respawn(Entity& e, uint32_t nowMs) {
 std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items) {
     std::vector<uint8_t> drop(items.size(), 0);
     uint64_t done[4] = {0, 0, 0, 0};
+    const float rate = std::max(0.01f, g_realm.dropItems);   // (realm rules: Rate.Drop.Item, loot groups)
+    auto chance = [&](const LootItem& li) { return (int32_t)std::min(10000.0f, (float)li.chance * rate); };
     for (size_t i = 0; i < items.size(); ++i) {
-        const uint8_t g = items[i].group;
-        if (!g) { drop[i] = (uint32_t)rng_.below(10000) < items[i].chance; continue; }
+        const uint8_t g = g_realm.lootGroups ? items[i].group : 0;
+        if (!g) { drop[i] = (int32_t)rng_.below(10000) < chance(items[i]); continue; }
         if (done[g >> 6] & (1ull << (g & 63))) continue;
         done[g >> 6] |= 1ull << (g & 63);
         int32_t r = (int32_t)rng_.below(10000);
         for (size_t j = i; j < items.size(); ++j) {
             if (items[j].group != g) continue;
-            r -= items[j].chance;
+            r -= chance(items[j]);
             if (r < 0) { drop[j] = 1; break; }
         }
     }
@@ -916,6 +942,7 @@ void World::rollLoot(Entity& e) {
     if (!lt) lt = &kEmpty;   // (a table of quest drops only)
     if (lt->moneyMax > lt->moneyMin) e.lootMoney = (uint32_t)rng_.range((int32_t)lt->moneyMin, (int32_t)lt->moneyMax);
     else e.lootMoney = lt->moneyMin;
+    e.lootMoney = (uint32_t)((float)e.lootMoney * g_realm.dropMoney);   // (realm rule: Rate.Drop.Money)
     const std::vector<uint8_t> drop = rollLootList(lt->items);   // (parity pass: loot groups)
     for (size_t k = 0; k < lt->items.size(); ++k) {
         const LootItem& li = lt->items[k];

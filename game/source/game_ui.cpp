@@ -16,6 +16,7 @@ bool gameUiTakeGpuTest() { const bool r = g_gpuTestAsk; g_gpuTestAsk = false; re
 
 #include "text.hpp"
 #include "ui_style.hpp"
+#include "offline/offline_options.hpp"
 
 using ui::tr;
 
@@ -1456,6 +1457,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             else if (FILE* f = fopen(path, "wb")) fclose(f);
             companionSent_ = companionsFileOn() ? tr("companions on - from the next time you enter the world", "союзники вкл")
                                                 : tr("companions off - from the next time you enter the world", "союзники выкл");
+            break;
+        }
+        case Act::SocialAggro: {   // WoWVita step 6: social aggro on / off, at once (the file keeps it for next time)
+            w3n::offline::g_socialAggro = !w3n::offline::g_socialAggro;
+            if (w3n::offline::g_socialAggro) remove(w3n::offline::kSocialAggroOffPath);
+            else if (FILE* f = fopen(w3n::offline::kSocialAggroOffPath, "wb")) fclose(f);
+            companionSent_ = w3n::offline::g_socialAggro ? tr("social aggro on: a pulled creature's neighbours join", "соц. агро вкл")
+                                                         : tr("social aggro off: single pulls stay single", "соц. агро выкл");
             break;
         }
         case Act::ReadItem: {   // WoWVita

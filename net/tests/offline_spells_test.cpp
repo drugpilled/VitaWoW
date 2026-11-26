@@ -9,6 +9,7 @@
 #include "charsheet.hpp"
 #include "offline/offline_core.hpp"
 #include "offline/offline_server.hpp"
+#include "offline/offline_options.hpp"
 #include "offline/offline_data.hpp"
 using namespace w3n;
 using namespace w3n::offline;
@@ -947,6 +948,13 @@ creatureai:
                 safe(1500);
                 CHECK(c2->victim == p->guid, "then joins the fight (%s, call for help %.0f yd)", data.creature(pa->entry)->name.c_str(), data.creatureAIInfo(pa->entry)->callForHelp);
                 c1->victim = c2->victim = 0; c1->threatCount = c2->threatCount = 0;
+                safe(20000);   // (both back home, out of combat)
+                w3n::offline::g_socialAggro = false;   // the player's switch (Companions page)
+                c1->victim = c1->target = p->guid; w.addThreat(*c1, p->guid, 5);
+                safe(3000);
+                CHECK(!c2->victim, "social aggro off: the neighbour stays out of it");
+                w3n::offline::g_socialAggro = true;
+                c1->victim = 0; c1->threatCount = 0;
             } else CHECK(false, "both are active");
             safe(2000);
         }

@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -786,7 +787,7 @@ bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entit
 
 // Creature::CallAssistance: the same faction within 10 yd joins after 1.5 s (only creatures with a call_for_help_range)
 void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
-    if (b.calledAssist || !e.victim) return;
+    if (!g_socialAggro || b.calledAssist || !e.victim) return;   // (the player's switch: offline_options.hpp)
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!ai || ai->callForHelp <= 0) return;
     b.calledAssist = true;
@@ -1233,7 +1234,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     if (nowMs >= b.nextCallHelp) {
         b.nextCallHelp = nowMs + 1000;
-        if (ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
+        if (g_socialAggro && ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
     }
     // EventAI, then the spell list
     aiUpdateEvents(e, b, diff, true, nowMs);

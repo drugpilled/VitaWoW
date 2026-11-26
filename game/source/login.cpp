@@ -1,4 +1,5 @@
 #include "login.hpp"
+#include "offline/offline_options.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -428,6 +429,7 @@ bool LoginFlow::startOffline() {
     };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
+    w3n::offline::g_socialAggro = !fileExists(w3n::offline::kSocialAggroOffPath);   // WoWVita step 6: the player's switch
     offlineSession_.trace = [](const std::string& line) {
         offlineTrace("%s", line.c_str());
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)

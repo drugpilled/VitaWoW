@@ -9,6 +9,7 @@
 #include "buttons.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
+#include "offline/offline_options.hpp"
 
 using namespace ui;
 
@@ -2123,6 +2124,12 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             btn(2, y, 150, 20, on ? tr("Start with 4: on", "Начинать с 4: вкл") : tr("Start with 4: off", "Начинать с 4: выкл"),
                 Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
             list_.textFit(156, y + 4, tr("(next time in the world)", "(со следующего входа)"), kTouchW - 160, kGrey, false, Font::Small);
+            y += 23;
+            // WoWVita step 6: social aggro (a pulled creature's neighbours join) - right away
+            const bool sa = w3n::offline::g_socialAggro;
+            btn(2, y, 150, 20, sa ? tr("Social aggro: on", "Соц. агро: вкл") : tr("Social aggro: off", "Соц. агро: выкл"),
+                Act::SocialAggro, 0, sa ? Style::ToggleOn : Style::Toggle, Font::Small);
+            list_.textFit(156, y + 4, tr("(neighbours join a pull)", "(соседи помогают)"), kTouchW - 160, kGrey, false, Font::Small);
             y += 23;
         }
     }

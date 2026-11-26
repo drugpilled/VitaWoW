@@ -967,7 +967,15 @@ static void addObjectBuildings(w3n::GameSession& g, uint32_t nowMs, const float 
     }
 }
 
+#if defined(W3D_ELF_PAD) && W3D_ELF_PAD > 0
+// (CMakeLists.txt: room for vita-elf-create's module data at the end of the code segment)
+extern "C" __attribute__((used)) const unsigned char w3d_elf_pad[W3D_ELF_PAD] = {1};
+#endif
+
 int main() {
+#if defined(W3D_ELF_PAD) && W3D_ELF_PAD > 0
+    { volatile unsigned char keep = w3d_elf_pad[0]; (void)keep; }   // (kept by the linker)
+#endif
     crashInstall();   // 6.31: crash.txt on a CPU exception
     osSetSpeedupEnable(true);  // 804 MHz + L2 on New 3DS
     gfxInitDefault();

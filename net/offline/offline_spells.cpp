@@ -259,6 +259,40 @@ void World::recalcStats(Entity& e) {
             if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin; wMax = it->dmgMax; wDelay = it->delayMs; }
             if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin; rMax = it->dmgMax; rDelay = it->delayMs; }
             if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin; oMax = it->dmgMax; oDelay = it->delayMs; }
+            // batch C2: its enchantments (Player::ApplyEnchantment: damage, resistance, stat, totem; the equip spells are
+            // passives, the combat spells procs)
+            const ItemEnchants& en = pr->equipEnch[(size_t)slot];
+            for (const uint32_t id : {en.perm, en.temp}) {
+                const EnchantDef* d = id ? data_->enchant(id) : nullptr;
+                if (!d) continue;
+                for (int k = 0; k < 3; ++k) {
+                    const int32_t v = d->amount[k];
+                    float add = 0;
+                    switch (d->type[k]) {
+                        case 2: add = (float)v; break;                                                   // DAMAGE
+                        case 6: add = it ? (float)v * (float)it->delayMs / 1000.0f : 0.0f; break;      // TOTEM (Rockbiter)
+                        case 4: if (d->spell[k] < 7) gearResist[d->spell[k]] += v; break;               // RESISTANCE
+                        case 5:                                                                          // STAT
+                            switch (d->spell[k]) {
+                                case 1: gearHp += v; break;
+                                case 0: gearMana += v; break;
+                                case 3: gearStat[1] += v; break;
+                                case 4: gearStat[0] += v; break;
+                                case 5: gearStat[3] += v; break;
+                                case 6: gearStat[4] += v; break;
+                                case 7: gearStat[2] += v; break;
+                                default: break;
+                            }
+                            break;
+                        default: break;
+                    }
+                    if (add != 0) {
+                        if (slot == 15) { wMin += add; wMax += add; }
+                        else if (slot == 16) { oMin += add; oMax += add; }
+                        else if (slot == 17) { rMin += add; rMax += add; }
+                    }
+                }
+            }
         }
     (void)gearAp; (void)gearRap;
     // ---- auras
@@ -544,6 +578,10 @@ void World::applyPassives(Entity& e) {
         if (!is || (e.self && slotBroken(slot))) continue;
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
+        for (const uint32_t id : {pr.equipEnch[(size_t)slot].perm, pr.equipEnch[(size_t)slot].temp})   // batch C2: EQUIP_SPELL enchants
+            if (const EnchantDef* d = id ? data_->enchant(id) : nullptr)
+                for (int k = 0; k < 3; ++k)
+                    if (d->type[k] == 3 && d->spell[k] && data_->spellInfo(d->spell[k])) addPassive(d->spell[k], pr.equipment[(size_t)slot]);
     }
     // parity pass: item set bonuses (vMaNGOS Player::AddItemsSetItem: a set's spells once enough of it is worn)
     if (g_realm.itemSets && !data_->itemSets.empty() && !data_->itemSetOf.empty()) {   // (realm rule)
@@ -725,10 +763,10 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     const uint64_t savedG = curItemTargetGuid_;
     const uint32_t savedE = curItemTargetEntry_;
     int16_t it = -1;
-    if (caster.self && spellItemTarget_ >= 0 && spellItemTarget_ < profiles_[0].bagCount) it = spellItemTarget_;
+    if (caster.self && spellItemTarget_ >= 0 && itemTargetEntry(spellItemTarget_)) it = spellItemTarget_;
     curItemTarget_ = it;
     curItemTargetGuid_ = it >= 0 ? spellItemTargetGuid_ : 0;
-    curItemTargetEntry_ = it >= 0 ? profiles_[0].bag[it].entry : 0;
+    curItemTargetEntry_ = it >= 0 ? itemTargetEntry(it) : 0;
     if (caster.self) spellItemTarget_ = -1;
     uint8_t r = 0;
     if (it >= 0 && data_)
@@ -1117,7 +1155,8 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                         int32_t value) {
     // batch B: SEND_EVENT, QUEST_COMPLETE, spell_scripts; a spell-cast quest objective (the first effect that lands)
     if (data_ && dbSpellEffect(caster, s, k, t, nowMs)) return;
-    if ((s.effect[k] == 33 || s.effect[k] == 99) && curItemTarget_ >= 0 && itemTargetEffect(caster, s, k, nowMs)) return;   // batch C
+    if ((s.effect[k] == 33 || s.effect[k] == 99 || s.effect[k] == 53 || s.effect[k] == 54) && curItemTarget_ >= 0 &&
+        itemTargetEffect(caster, s, k, nowMs)) return;   // batch C
     if (!t) return;
     if (caster.self && !t->self && data_) {
         int first = 0;
@@ -1408,6 +1447,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if ((s.aura[k] == A_STUN || s.aura[k] == A_FEAR || s.aura[k] == A_CONFUSE) && target.castSpell) cancelCast(target, 100, nowMs);
     if (s.aura[k] == A_STUN && target.objType == 3) target.stunnedUntilMs = a.endMs ? a.endMs : nowMs + 3000;
     if (s.aura[k] == A_TAUNT && target.objType == 3) { target.victim = caster.guid; target.target = caster.guid; addThreat(target, caster.guid, 200); }
+    if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_SHAPESHIFT && target.self) {
         if (target.victim) {}   // keep fighting
     }
@@ -1424,10 +1464,11 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     st.auras[--st.auraCount] = EAura();
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_STUN && e.objType == 3) e.stunnedUntilMs = 0;
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && (gone.type[k] == 6 || gone.type[k] == 2) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
     st.auraFieldsDirty = true;
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
-    (void)nowMs;
 }
 
 bool World::removeSpellAura(Entity& e, uint32_t spell, uint64_t caster) {

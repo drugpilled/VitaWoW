@@ -253,6 +253,7 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
+    if (duelActive_ && duelPair(a0, b0)) return true;   // batch C2: a duel with a companion
     const Entity& a = sideOf(a0);   // (parity pass: a pet / totem is on its owner's side)
     const Entity& b = sideOf(b0);
     if (&a == &b) return false;
@@ -271,6 +272,7 @@ bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
 
 bool World::canAttack(const Entity& a0, const Entity& b0) const {
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
+    if (duelActive_ && duelPair(a0, b0) && a0.alive() && b0.alive()) return true;   // batch C2
     if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a0, b0)) return true;
     const Entity& a = sideOf(a0);
@@ -765,6 +767,13 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 }
 
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
+    if (duelActive_ && duelPair(e, killer)) {   // batch C2: a duel ends at 1 health, not in death
+        e.hp = 1;
+        e.dead = false;
+        endDuel(&killer, &e, 0, nowMs);
+        return;
+    }
+    if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
     if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the spell engine's state
         UnitSpellState& st = it->second;
         if (engineChar(e)) {   // (step 8: a companion keeps its passives like the player)
@@ -1163,12 +1172,16 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     const uint32_t newEntry = p.bag[index].entry;
     const uint32_t old = p.equipment[(size_t)slot];
     const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
+    const ItemEnchants newEnch = p.bag[index].ench, oldEnch = p.equipEnch[(size_t)slot];   // (batch C2: they go with the item)
     p.equipment[(size_t)slot] = newEntry;
     p.durLost[(size_t)slot] = newLost;
+    p.equipEnch[(size_t)slot] = newEnch;
     if (old) {
         p.bag[index].entry = old;
         p.bag[index].count = 1;
         p.bag[index].durLost = oldLost;
+        p.bag[index].ench = oldEnch;
+        p.bag[index].flags = 0;
     } else {
         for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
         --p.bagCount;
@@ -1182,6 +1195,8 @@ int World::equipFromBag(int index, int slotsOut[2]) {
         b.slot = p.bagCount;
         b.durLost = p.durLost[(size_t)freeSlot];
         p.durLost[(size_t)freeSlot] = 0;
+        b.ench = p.equipEnch[(size_t)freeSlot];
+        p.equipEnch[(size_t)freeSlot] = ItemEnchants();
         ++p.bagCount;
         p.equipment[(size_t)freeSlot] = 0;
         slotsOut[1] = freeSlot;
@@ -1465,6 +1480,8 @@ void World::step(uint32_t nowMs) {
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);
+        tickEnchants(now_);   // batch C2
+        if (duelWith_) tickDuel(now_);
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

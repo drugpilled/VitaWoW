@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_LOS")) goto los;
     if (getenv("ONLY_SCRIPTS")) goto scripts;
     if (getenv("ONLY_ITEMS")) goto items;
+    if (getenv("ONLY_ENCH")) goto ench;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2868,6 +2869,106 @@ items:
                     CHECK(h.spellDamage > before, "the weapon's proc lands (%d spell hits)", h.spellDamage - before);
                     m->despawnMs = h.now + 1;
                 }
+            }
+        }
+    }
+ench:
+    {
+        printf("\n== batch C2: enchantments, poisons, Mind Control, duels ==\n");
+        // (the game's SpellItemEnchantment.dbc comes with the converter's safelocs.txt: made up here)
+        data.enchants[40] = EnchantDef{{2, 0, 0}, {8, 0, 0}, {0, 0, 0}};          // Sharpen Blade: +8 damage
+        data.enchants[323] = EnchantDef{{1, 0, 0}, {100, 0, 0}, {8680, 0, 0}};    // Instant Poison: always, for the test
+        remove("/tmp/w3d_offline_spells/ench.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Venomous"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/ench.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        auto castOnItem = [&](uint32_t spell, uint32_t g) {
+            Bytes c = {(uint8_t)spell, (uint8_t)(spell >> 8), (uint8_t)(spell >> 16), (uint8_t)(spell >> 24), 0x10, 0x00};
+            uint8_t mask = 0; Bytes parts;
+            for (int i = 0; i < 4; ++i) if ((g >> (8 * i)) & 0xFF) { mask |= (uint8_t)(1 << i); parts.push_back((uint8_t)(g >> (8 * i))); }
+            c.push_back(mask); c.insert(c.end(), parts.begin(), parts.end());
+            h.session.onClientPacket(0x12E, c, h.now);
+        };
+        // a sword in the main hand (Sharpen Blade's class: one-handed swords and the like)
+        uint32_t sword = 0;
+        for (const ItemTemplate& it : data.items) if (!sword && it.cls == 2 && it.subclass == 7 && it.inventoryType == 13 && it.requiredLevel <= 10) sword = it.entry;
+        CHECK(sword, "a sword (%u)", sword);
+        w.playerProfileMutable().equipment[15] = sword; w.recalcStats(*p);
+        const uint32_t dmgBefore = p->dmgMax;
+        w.learnSpell(2828, false);
+        castOnItem(2828, 0x40001000u + 15);   // (the worn main hand: 0x1000 + slot)
+        h.run(4000);
+        CHECK(w.playerProfile().equipEnch[15].temp == 40, "Sharpen Blade on the worn sword (%u)", w.playerProfile().equipEnch[15].temp);
+        CHECK(p->dmgMax >= dmgBefore + 7, "its damage +8 (%u -> %u)", dmgBefore, p->dmgMax);
+        CHECK(w.playerProfile().equipEnch[15].tempMs > 1700000, "for 30 minutes (%u ms)", w.playerProfile().equipEnch[15].tempMs);
+        // Instant Poison: it replaces the stone; procs on hits, with charges
+        w.learnSpell(8679, false);
+        castOnItem(8679, 0x40001000u + 15);
+        h.run(4000);
+        const ItemEnchants en0 = w.playerProfile().equipEnch[15];
+        CHECK(en0.temp == 323, "Instant Poison on it (%u, %u charges)", en0.temp, en0.charges);
+        Entity* m = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) if (!m && ct.minLevel <= 5 && !ct.rank) { m = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now); if (m && !w.hostileTowards(*m, *p)) { m->despawnMs = h.now + 1; m = nullptr; } }
+        CHECK(m, "a mob");
+        if (m) {
+            m->maxHp = m->hp = 500000; m->dmgMin = m->dmgMax = 1;
+            w.setPosition(*p, m->x - 1.5f, m->y, m->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            const int before = h.spellDamage;
+            w.startAttack(*p, m->guid, h.now);
+            for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+            CHECK(h.spellDamage > before, "the poison procs (%d)", h.spellDamage - before);
+            if (en0.charges) CHECK(w.playerProfile().equipEnch[15].charges < en0.charges, "charges used (%u -> %u)", en0.charges, w.playerProfile().equipEnch[15].charges);
+            w.stopAttack(*p, h.now);
+            m->despawnMs = h.now + 1;
+            h.run(500);
+        }
+        // Mind Control: the mob fights for us, then turns on us
+        {
+            Entity* mc = nullptr, *foe = nullptr;
+            for (const CreatureTemplate& ct : data.creatures) if (!mc && ct.minLevel <= 5 && !ct.rank) { mc = w.summonCreature(ct.entry, p->x + 8, p->y, p->z, 0, 0, h.now); if (mc && !w.hostileTowards(*mc, *p)) { mc->despawnMs = h.now + 1; mc = nullptr; } }
+            for (const CreatureTemplate& ct : data.creatures) if (!foe && ct.minLevel <= 5 && !ct.rank && mc && ct.entry != mc->entry) { foe = w.summonCreature(ct.entry, p->x - 3, p->y, p->z, 0, 0, h.now); if (foe && !w.hostileTowards(*foe, *p)) { foe->despawnMs = h.now + 1; foe = nullptr; } }
+            CHECK(mc && foe, "two mobs");
+            if (mc && foe) {
+                mc->maxHp = mc->hp = 50000; foe->maxHp = foe->hp = 50000; foe->dmgMin = foe->dmgMax = 1;
+                w.learnSpell(605, false);
+                p->powerType = 0; p->maxPower = 5000; p->power = 5000;
+                const uint8_t r = w.castSpell(*p, 605, mc->guid, nullptr, h.now, true, 0);
+                h.run(300);
+                CHECK(r == 0 && mc->charmedBy == p->guid, "Mind Control takes it (%u)", r);
+                foe->victim = foe->target = p->guid; w.addThreat(*foe, p->guid, 50);
+                const int32_t foeHp = foe->hp;
+                for (int i = 0; i < 40; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                CHECK(foe->hp < foeHp, "it fights what attacks us (%d -> %d)", foeHp, foe->hp);
+                w.removeSpellAura(*mc, 605, 0);
+                h.run(300);
+                CHECK(!mc->charmedBy && mc->victim == p->guid, "the charm ends: it turns on us");
+                mc->despawnMs = h.now + 1; foe->despawnMs = h.now + 1;
+                h.run(500);
+            }
+        }
+        // a duel with a companion: a countdown, a fight, the loser left at 1 health
+        {
+            Entity* b = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->bot && e->alive()) { b = e; break; } }
+            CHECK(b, "a companion");
+            if (b) {
+                p->victim = 0; b->victim = 0;
+                w.setPosition(*b, p->x + 3, p->y, p->z, 0);
+                Bytes c = {0x62, 0x1C, 0, 0, 0x02, 0x00};   // CMSG_CAST_SPELL 7266, a unit target (packed guid)
+                { uint8_t mask = 0; Bytes parts; for (int i = 0; i < 8; ++i) if ((b->guid >> (8 * i)) & 0xFF) { mask |= (uint8_t)(1 << i); parts.push_back((uint8_t)(b->guid >> (8 * i))); }
+                  c.push_back(mask); c.insert(c.end(), parts.begin(), parts.end()); }
+                h.session.onClientPacket(0x12E, c, h.now);
+                h.run(500);
+                CHECK(w.duelOpponent() == b->guid && !w.duelRunning(), "the companion accepts: the countdown");
+                h.run(3000);
+                CHECK(w.duelRunning() && w.canAttack(*p, *b) && w.canAttack(*b, *p), "the duel is on");
+                b->hp = 30;
+                w.startAttack(*p, b->guid, h.now);
+                for (int i = 0; i < 60 && w.duelOpponent(); ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                CHECK(!w.duelOpponent() && b->alive() && b->hp >= 1, "it ends with the companion at %d health, alive", b->hp);
+                CHECK(!w.canAttack(*p, *b), "friends again");
             }
         }
     }

@@ -431,9 +431,20 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
             ++na;
         }
+    // batch C: enchantments, "E id type1..3 amount1..3 spell1..3" (SpellItemEnchantment.dbc 1.12: ID 0, Effect 1-3,
+    // EffectPointsMin 4-6, EffectPointsMax 7-9, EffectArg 10-12): what an enchant on an item does
+    size_t ne = 0;
+    DbcTable en;
+    if (en.load(data, "SpellItemEnchantment.dbc") && en.fields >= 13)
+        for (uint32_t r = 0; r < en.records; ++r) {
+            std::snprintf(b, sizeof b, "E\t%u\t%u\t%u\t%u\t%d\t%d\t%d\t%u\t%u\t%u\n", en.u32(r, 0), en.u32(r, 1), en.u32(r, 2), en.u32(r, 3),
+                          (int32_t)en.u32(r, 4), (int32_t)en.u32(r, 5), (int32_t)en.u32(r, 6), en.u32(r, 10), en.u32(r, 11), en.u32(r, 12));
+            out += b;
+            ++ne;
+        }
     if (!writeText(path, out)) return false;
-    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas written to %s\n", n, nd, nq, ns,
-                na, path.c_str());
+    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments written to %s\n",
+                n, nd, nq, ns, na, ne, path.c_str());
     (void)verbose;
     return true;
 }

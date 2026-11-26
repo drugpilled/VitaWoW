@@ -1,0 +1,152 @@
+// batch C2: Mind Control (SPELL_AURA_MOD_CHARM on a creature: it fights for the caster while the aura lasts) and duels
+// with a companion (the Duel spell on one: a countdown, then the two fight until one is down to 1 health).
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+inline float dd2(const Entity& a, const Entity& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+constexpr uint32_t kFieldFaction = 35, kFieldCharmedBy = 8;   // UNIT_FIELD_FACTIONTEMPLATE, UNIT_FIELD_CHARMEDBY (low)
+}  // namespace
+
+// ---------------------------------------------------------------- Mind Control
+void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
+    if (target.objType != 3 || target.self || target.bot || target.petOwner || target.charmedBy || !(caster.self || caster.bot)) return;
+    target.charmedBy = caster.guid;
+    target.charmFaction = target.faction;
+    target.faction = caster.faction;
+    target.victim = target.target = 0;
+    target.threatCount = 0;
+    // what fought it now fights something else (it is on the party's side)
+    for (Entity& o : pool_)
+        if (o.used && o.objType == 3 && o.victim == target.guid && &o != &target) {
+            for (int i = 0; i < o.threatCount; ++i)
+                if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; break; }
+            o.victim = o.target = 0;
+        }
+    if (Entity* me = &caster; me->victim == target.guid) stopAttack(*me, nowMs);
+    emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
+    emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, (int32_t)(uint32_t)caster.guid, 0, 0);
+    emit(SimEvent::ThreatChanged, target.guid, 0, 0, 0);
+}
+
+void World::charmRemoved(Entity& target, uint32_t nowMs) {
+    if (!target.charmedBy) return;
+    const uint64_t was = target.charmedBy;
+    target.charmedBy = 0;
+    target.faction = target.charmFaction;
+    target.victim = target.target = 0;
+    target.threatCount = 0;
+    emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
+    emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, 0, 0, 0);
+    // back to itself: it goes for the one who held it
+    if (Entity* c = entity(was); c && c->alive() && target.alive() && canAttack(target, *c)) {
+        target.victim = target.target = c->guid;
+        addThreat(target, c->guid, 10);
+    }
+    (void)nowMs;
+}
+
+// a charmed creature: the caster's target, or what attacks the caster; otherwise it follows
+void World::charmedTick(Entity& e, uint32_t nowMs) {
+    Entity* owner = entity(e.charmedBy);
+    if (!owner || !owner->alive() || dd2(e, *owner) > 100.0f) { charmBreak(e, nowMs); return; }
+    Entity* t = e.victim ? entity(e.victim) : nullptr;
+    if (t && (!t->alive() || !canAttack(e, *t))) t = nullptr;
+    if (!t && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
+    if (!t)
+        for (Entity& o : pool_)
+            if (o.used && o.objType == 3 && o.alive() && &o != &e && (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+    if (t) {
+        e.victim = e.target = t->guid;
+        if (!inMeleeRange(e, *t)) moveToward(e, t->x, t->y, nowMs, std::max(1.0f, e.combatReach));
+        else {
+            e.moving = false;
+            if (nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
+        }
+        return;
+    }
+    e.victim = e.target = 0;
+    const float fx = owner->x - std::cos(owner->o) * 2.5f, fy = owner->y - std::sin(owner->o) * 2.5f;
+    if (std::hypot(e.x - fx, e.y - fy) > 3.0f) moveToward(e, fx, fy, nowMs, 0.5f);
+    else e.moving = false;
+}
+
+void World::charmBreak(Entity& e, uint32_t nowMs) {
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // its charm aura goes (charmRemoved follows)
+        UnitSpellState& st = it->second;
+        for (int i = st.auraCount - 1; i >= 0; --i)
+            for (int k = 0; k < 3; ++k)
+                if ((st.auras[i].effMask & (1 << k)) && (st.auras[i].type[k] == 6 || st.auras[i].type[k] == 2)) { removeEngineAura(e, i, false, nowMs); k = 3; }
+    }
+    if (e.charmedBy) charmRemoved(e, nowMs);
+}
+
+// ---------------------------------------------------------------- duels with a companion
+bool World::duelPair(const Entity& a, const Entity& b) const {
+    if (!duelActive_ || !duelWith_) return false;
+    return (a.self && b.guid == duelWith_) || (b.self && a.guid == duelWith_);
+}
+
+uint8_t World::requestDuel(uint64_t bot, uint32_t nowMs) {
+    Entity* b = entity(bot);
+    if (!player_ || !player_->alive() || !b || !b->bot || !b->alive()) return 1;
+    if (duelWith_) return 2;   // (one at a time)
+    if (player_->victim || b->victim) return 3;   // (not in a fight)
+    if (dd2(*player_, *b) > 30.0f) return 4;
+    duelWith_ = bot;
+    duelActive_ = false;
+    duelStartAt_ = nowMs + 3000;   // (DUEL_COUNTDOWN)
+    duelX_ = (player_->x + b->x) / 2; duelY_ = (player_->y + b->y) / 2;
+    b->pausedUntilMs = 0;
+    return 0;
+}
+
+void World::endDuel(Entity* winner, Entity* loser, uint8_t how, uint32_t nowMs) {
+    if (!duelWith_) return;
+    Entity* b = entity(duelWith_);
+    duelWith_ = 0;
+    const bool wasActive = duelActive_;
+    duelActive_ = false;
+    for (Entity* x : {player_, b}) {
+        if (!x) continue;
+        if (x->victim && (x->victim == (player_ ? player_->guid : 0) || (b && x->victim == b->guid))) stopAttack(*x, nowMs);
+        x->victim = 0;
+        // the opponent's harmful auras go (DuelComplete: RemoveAurasDueToSpellByCancel of the duel's spells)
+        if (auto it = spellState_.find(x->guid); it != spellState_.end()) {
+            UnitSpellState& st = it->second;
+            const uint64_t other = x == player_ ? (b ? b->guid : 0) : (player_ ? player_->guid : 0);
+            for (int i = st.auraCount - 1; i >= 0; --i)
+                if (!st.auras[i].passive && !st.auras[i].positive && st.auras[i].caster == other) removeEngineAura(*x, i, false, nowMs);
+        }
+    }
+    if (b) { b->threatCount = 0; }
+    // 0xE9: the duel's end - a = the winner, b = the loser, flags how (0 won, 1 fled, 2 cancelled before it began)
+    emit(SimEvent::Message, winner ? winner->guid : 0, loser ? loser->guid : 0, 0, wasActive ? 1 : 0, how, 0xE9);
+}
+
+void World::tickDuel(uint32_t nowMs) {
+    if (!duelWith_) return;
+    Entity* b = entity(duelWith_);
+    if (!b || !b->alive() || !player_ || !player_->alive()) { endDuel(nullptr, nullptr, 2, nowMs); return; }
+    if (!duelActive_) {
+        if (nowMs >= duelStartAt_) {
+            duelActive_ = true;
+            b->victim = b->target = player_->guid;
+            emit(SimEvent::Message, player_->guid, b->guid, 0, 0, 0, 0xE8);   // 0xE8: the duel began
+        }
+        return;
+    }
+    // too far from the flag (the original: 10 s out of bounds; here at once past 60 yd): the one who left loses
+    if (std::hypot(player_->x - duelX_, player_->y - duelY_) > 60.0f) { endDuel(b, player_, 1, nowMs); return; }
+    if (b->victim != player_->guid) b->victim = b->target = player_->guid;   // (the companion keeps at it)
+}
+
+}  // namespace offline
+}  // namespace w3n

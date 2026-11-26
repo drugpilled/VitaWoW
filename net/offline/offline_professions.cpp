@@ -120,7 +120,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
     if (!caster.self || !data_) return 0;
     const CharacterProfile& p = profiles_[0];
     // a weapon / shield the spell needs (fishing pole, daggers for Backstab, a shield for Shield Bash, a wand ...)
-    if (s.equippedItemClass >= 0 && s.equippedItemSubClassMask) {
+    if (s.equippedItemClass >= 0 && s.equippedItemSubClassMask && curItemTarget_ < 0) {   // (batch C2: on an item: its class)
         bool ok = false;
         for (int slot : {15, 16, 17}) {
             const ItemTemplate* it = data_->item(p.equipment[(size_t)slot]);

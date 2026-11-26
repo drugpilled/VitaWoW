@@ -1075,6 +1075,16 @@ bool readItems3(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readEnchantData(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t s = b.u32(); w.enchantCharges[s] = b.u16(); }
+    n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t s = b.u32(); w.enchantPpm[s] = b.f32(); }
+    return !b.bad;
+}
+
 bool readTexts(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 200000) return false;
@@ -1509,6 +1519,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("SHOK"): ok = readHooks(b, out); break;
             case fourcc("ESCT"): ok = readEscorts(b, out); break;
             case fourcc("ITM3"): ok = readItems3(b, out); break;
+            case fourcc("ENCH"): ok = readEnchantData(b, out); break;
             case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;
@@ -2222,6 +2233,15 @@ bool WorldData::loadSafeLocs(const char* path) {
             int alevel = 0;
             if (sscanf(line + 1, "%u %u %u %u %u %d", &aid, &amap, &azone, &abit, &aflags, &alevel) == 6 && aid)
                 areas[aid] = AreaInfo{(uint16_t)amap, azone, (uint16_t)abit, aflags, (int16_t)alevel};
+        }
+        if (line[0] == 'E') {   // batch C: E id type1..3 amount1..3 spell1..3 (SpellItemEnchantment.dbc)
+            unsigned eid = 0, t[3] = {}, sp[3] = {};
+            int am[3] = {};
+            if (sscanf(line + 1, "%u %u %u %u %d %d %d %u %u %u", &eid, &t[0], &t[1], &t[2], &am[0], &am[1], &am[2], &sp[0], &sp[1], &sp[2]) == 10 && eid) {
+                EnchantDef d;
+                for (int k = 0; k < 3; ++k) { d.type[k] = (uint8_t)t[k]; d.amount[k] = am[k]; d.spell[k] = sp[k]; }
+                enchants[eid] = d;
+            }
         }
         if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
             char* s = line + 1;

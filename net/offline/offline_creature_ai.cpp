@@ -1308,6 +1308,11 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         return;
     }
     if (b.invincibleHp && e.hp < (int32_t)b.invincibleHp) e.hp = (int32_t)b.invincibleHp;
+    if (e.charmedBy) {   // batch C2: mind-controlled - it fights for its master
+        if (e.stunnedUntilMs > nowMs) { e.moving = false; return; }
+        charmedTick(e, nowMs);
+        return;
+    }
     UnitSpellState* st = spellState_.count(e.guid) ? &spellState_[e.guid] : nullptr;
     const bool casting = st && (st->castSpell || st->channelSpell);
     // held by spells (stun, fear, confusion, root)

@@ -56,6 +56,58 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
             if (!victim.alive() || !a.alive()) return;
         }
     }
+    // the main hand's enchantments of the "combat spell" kind (Crusader, poisons, Fiery Weapon ...)
+    if (!mh) return;
+    CharacterProfile& mpr = const_cast<CharacterProfile&>(pr);
+    ItemEnchants& en = mpr.equipEnch[15];
+    for (int slot = 0; slot < 2; ++slot) {
+        const uint32_t id = slot == 0 ? en.perm : en.temp;
+        const EnchantDef* d = id ? data_->enchant(id) : nullptr;
+        if (!d) continue;
+        for (int k = 0; k < 3; ++k) {
+            if (d->type[k] != 1 || !d->spell[k]) continue;
+            const SpellInfo* si = data_->spellInfo(d->spell[k]);
+            if (!si) continue;
+            auto pp = data_->enchantPpm.find(d->spell[k]);
+            if (pp == data_->enchantPpm.end()) {   // (the first rank's rate)
+                auto ch = data_->spellChain.find(d->spell[k]);
+                if (ch != data_->spellChain.end()) pp = data_->enchantPpm.find(ch->second.first);
+            }
+            const float chance = pp != data_->enchantPpm.end() && pp->second > 0 ? speedMs * pp->second / 600.0f
+                               : d->amount[k] ? (float)d->amount[k] : speedMs / 600.0f;
+            if ((float)rng_.below(1000000) / 10000.0f >= chance) continue;
+            ++procDepth_;
+            castSpell(a, d->spell[k], victim.guid, nullptr, nowMs, true, mh->entry);
+            --procDepth_;
+            if (slot == 1 && en.charges) {   // a poison's charges
+                if (--en.charges == 0) {
+                    en.temp = 0; en.tempMs = 0;
+                    if (a.self) emit(SimEvent::Message, a.guid, 0, 115, 0, 0, 0xEA);
+                }
+            }
+            if (!victim.alive() || !a.alive()) return;
+        }
+    }
+}
+
+// the temporary enchantments' time (in the bags too, as vMaNGOS's enchant durations): once a second
+void World::tickEnchants(uint32_t nowMs) {
+    if ((nowMs / 1000) == (lastEnchantTick_ / 1000)) return;
+    const uint32_t diff = lastEnchantTick_ ? std::min<uint32_t>(nowMs - lastEnchantTick_, 5000) : 0;
+    lastEnchantTick_ = nowMs;
+    if (!diff || !player_) return;
+    bool worn = false, any = false;
+    auto run = [&](ItemEnchants& en, bool w) {
+        if (!en.temp || !en.tempMs) return;
+        if (en.tempMs > diff) { en.tempMs -= diff; return; }
+        en.temp = 0; en.tempMs = 0; en.charges = 0;
+        any = true; worn = worn || w;
+    };
+    CharacterProfile& p = profiles_[0];
+    for (int s = 0; s < 19; ++s) run(p.equipEnch[(size_t)s], true);
+    for (int i = 0; i < p.bagCount; ++i) run(p.bag[i].ench, false);
+    if (worn) { recalcStats(*player_); applyPassives(*player_); }
+    if (any) emit(SimEvent::Message, player_->guid, 0, 0, 0, 0, 0xEA);
 }
 
 // ---------------------------------------------------------------- items that hold loot
@@ -134,6 +186,15 @@ uint8_t World::checkItemTargetCast(const SpellInfo& s, int index) {
     if (!data_) return 0;
     const CharacterProfile& p = profiles_[0];
     for (int k = 0; k < 3; ++k) {
+        if (s.effect[k] == 53 || s.effect[k] == 54) {   // ENCHANT_ITEM / _TEMPORARY: the item class the spell names
+            const ItemTemplate* it = data_->item(itemTargetEntry(index));
+            if (!it) return 10;
+            if (s.equippedItemClass >= 0) {
+                if ((int32_t)it->cls != s.equippedItemClass) return 25;   // EQUIPPED_ITEM_CLASS
+                if (s.equippedItemSubClassMask && !(s.equippedItemSubClassMask & (1u << it->subclass))) return 25;
+                if (s.equippedItemInvTypeMask && !(s.equippedItemInvTypeMask & (1u << it->inventoryType))) return 25;
+            }
+        }
         if (s.effect[k] == 99) {   // DISENCHANT
             if (index < 0 || index >= p.bagCount) return 14;   // CANT_BE_DISENCHANTED
             const ItemTemplate* it = data_->item(p.bag[index].entry);
@@ -142,7 +203,7 @@ uint8_t World::checkItemTargetCast(const SpellInfo& s, int index) {
             if (skillValue(kEnchanting) < disenchantSkillFor(*it)) return 44;   // LOW_CASTLEVEL
         }
         if (s.effect[k] == 33 && index >= 0) {   // OPEN_LOCK on an item (a lockbox)
-            if (index >= p.bagCount) return 10;
+            if (index >= p.bagCount) return 10;   // (a backpack item only)
             const ItemExtra* x = data_->itemExtraOf(p.bag[index].entry);
             if (!x || !x->lock) return 10;
             if (p.bag[index].flags & kBagUnlocked) return 10;   // (already open)
@@ -164,7 +225,25 @@ bool World::itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t
     if (!caster.self || !data_ || curItemTarget_ < 0) return false;
     CharacterProfile& p = profiles_[0];
     const int idx = curItemTarget_;
-    if (idx >= p.bagCount || p.bag[idx].entry != curItemTargetEntry_) return true;
+    if (itemTargetEntry(idx) != curItemTargetEntry_) return true;   // (moved or gone while we cast)
+    if (s.effect[k] == 53 || s.effect[k] == 54) {   // an enchantment: on the item; its effects if worn (Player::ApplyEnchantment)
+        ItemEnchants* en = itemTargetEnchants(idx);
+        const uint32_t id = (uint32_t)s.miscValue[k];
+        if (!en || !id) return true;
+        if (s.effect[k] == 53) en->perm = id;
+        else {
+            en->temp = id;
+            uint32_t secs = (uint32_t)std::max(1, effectValue(caster, s, k, 0));   // (the effect's points: seconds)
+            if (secs < 60 && s.family == 8) secs = 1800;   // (poisons: their points are 0 - 30 minutes, as in 1.12)
+            en->tempMs = secs * 1000u;
+            auto c = data_->enchantCharges.find(s.id);
+            en->charges = c != data_->enchantCharges.end() ? c->second : 0;
+        }
+        if (idx >= 100) { recalcStats(caster); applyPassives(caster); }
+        emit(SimEvent::Message, caster.guid, 0, (uint32_t)idx, 0, 0, 0xEA);
+        return true;
+    }
+    if (idx >= 100) return true;   // (the rest: backpack items)
     if (s.effect[k] == 33) {   // a lockbox picked: unlocked (ITEM_FIELD_FLAGS 0x4), a skill-up
         const ItemExtra* x = data_->itemExtraOf(p.bag[idx].entry);
         if (!x || !x->lock) return true;

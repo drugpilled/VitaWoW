@@ -199,6 +199,13 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     // version 14 (batch C): bag items' flags (a lockbox picked open)
     for (int c = 0; c < 4; ++c)
         for (int i = 0; i < 20; ++i) payload.u8(d.roster[(size_t)c].bag[i].flags);
+    // version 15 (batch C2): enchantments of the worn and backpack items
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        auto put = [&](const ItemEnchants& e) { payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); };
+        for (const ItemEnchants& e : pr.equipEnch) put(e);
+        for (int i = 0; i < 20; ++i) put(pr.bag[i].ench);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -400,6 +407,13 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 14)
         for (int c = 0; c < 4 && !p.bad; ++c)
             for (int i = 0; i < 20; ++i) d.roster[(size_t)c].bag[i].flags = p.u8();
+    if (ver >= 15)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); };
+            for (ItemEnchants& e : pr.equipEnch) get(e);
+            for (int i = 0; i < 20; ++i) get(pr.bag[i].ench);
+        }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

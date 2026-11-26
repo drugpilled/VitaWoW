@@ -298,6 +298,7 @@ struct GossipOptionDef {
 struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
 struct EscortDef { uint32_t quest = 0, faction = 0; std::vector<WaypointNode> path; };
 // batch C: what an item does beyond its stats (ITM3)
+struct EnchantDef { uint8_t type[3] = {0, 0, 0}; int32_t amount[3] = {0, 0, 0}; uint32_t spell[3] = {0, 0, 0}; };   // SpellItemEnchantment.dbc
 struct ItemExtra { uint32_t disenchant = 0, flags = 0, lock = 0; float ppm[5] = {0, 0, 0, 0, 0}; };
 struct QuestHooks { uint32_t start = 0, complete = 0; uint32_t spellCast[4] = {0, 0, 0, 0}; };
 struct GroupMember { uint32_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
@@ -541,6 +542,10 @@ struct WorldData {
     std::vector<uint32_t> goSpawnGuid;                                       // GOBJ order -> database guid
     std::unordered_map<uint32_t, uint32_t> goSpawnByGuid;
     std::unordered_map<uint32_t, ItemExtra> itemExtra;                       // batch C
+    std::unordered_map<uint32_t, EnchantDef> enchants;                       // (the game's safelocs.txt "E" lines)
+    std::unordered_map<uint32_t, uint16_t> enchantCharges;                  // spell_enchant_charges (ENCH)
+    std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
+    const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
     const QuestHooks* hooksOf(uint32_t quest) const { auto it = questHooks.find(quest); return it == questHooks.end() ? nullptr : &it->second; }
@@ -707,6 +712,8 @@ struct Entity {
     uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
+    uint64_t charmedBy = 0;            // batch C2: Mind Control's caster (it fights for them)
+    uint32_t charmFaction = 0;         // (its own faction meanwhile)
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
     float stayX = 0, stayY = 0;
 
@@ -810,7 +817,9 @@ struct SimEvent {
 };
 
 // ---------------------------------------------------------------- character profile (persisted)
-struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
+// batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
+struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges = 0; };
+struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
 
 struct CharacterProfile {
@@ -831,6 +840,7 @@ struct CharacterProfile {
     uint32_t mapId = 0, zoneId = 0;
     std::array<uint32_t, 19> equipment{};
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
+    std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
     BagItem bag[20];
@@ -1159,6 +1169,31 @@ public:
         spellItemTargetGuid_ = itemGuid;
     }
     uint8_t checkItemTargetCast(const SpellInfo& s, int index);
+    // a spell's item target: 0..19 a backpack item, 100 + slot a worn one
+    uint32_t itemTargetEntry(int t) const {
+        const CharacterProfile& p = profiles_[0];
+        if (t >= 0 && t < p.bagCount) return p.bag[t].entry;
+        if (t >= 100 && t < 119) return p.equipment[(size_t)(t - 100)];
+        return 0;
+    }
+    ItemEnchants* itemTargetEnchants(int t) {
+        CharacterProfile& p = profiles_[0];
+        if (t >= 0 && t < p.bagCount) return &p.bag[t].ench;
+        if (t >= 100 && t < 119 && p.equipment[(size_t)(t - 100)]) return &p.equipEnch[(size_t)(t - 100)];
+        return nullptr;
+    }
+    void tickEnchants(uint32_t nowMs);
+    // batch C2 (offline_pvp.cpp): Mind Control, duels with a companion
+    void charmApplied(Entity& caster, Entity& target, uint32_t nowMs);
+    void charmRemoved(Entity& target, uint32_t nowMs);
+    void charmedTick(Entity& e, uint32_t nowMs);
+    void charmBreak(Entity& e, uint32_t nowMs);
+    uint8_t requestDuel(uint64_t bot, uint32_t nowMs);   // 0 the countdown runs
+    bool duelPair(const Entity& a, const Entity& b) const;
+    void endDuel(Entity* winner, Entity* loser, uint8_t how, uint32_t nowMs);
+    void tickDuel(uint32_t nowMs);
+    uint64_t duelOpponent() const { return duelWith_; }
+    bool duelRunning() const { return duelActive_; }
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
@@ -1442,6 +1477,11 @@ private:
     std::vector<DoorTimer> doorTimers_;
     // batch C: the loot of an item (opened, disenchanted), the bag item a spell is cast on
     Entity itemLoot_;
+    uint64_t duelWith_ = 0;
+    bool duelActive_ = false;
+    uint32_t duelStartAt_ = 0;
+    float duelX_ = 0, duelY_ = 0;
+    uint32_t lastEnchantTick_ = 0;
     int itemLootIndex_ = -1;
     uint32_t itemLootEntry_ = 0;
     bool itemLootDisenchant_ = false;

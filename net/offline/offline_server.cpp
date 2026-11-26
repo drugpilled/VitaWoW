@@ -205,6 +205,15 @@ uint32_t nativeDisplay(uint8_t race, uint8_t gender) {
     }
 }
 
+// batch C2: ITEM_FIELD_ENCHANTMENT - the permanent slot (id, duration, charges), then the temporary one
+void setEnchantFields(FieldSet& it, const ItemEnchants& en) {
+    it.set(UF::ITEM_FIELD_ENCHANTMENT, en.perm);
+    it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 1), 0);
+    it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 2), 0);
+    it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 3), en.temp);
+    it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 4), en.temp ? en.tempMs : 0);
+    it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 5), en.temp ? en.charges : 0);
+}
 uint32_t itemGuidFor(bool equipment, int slot) {
     return 0x40000000u | (uint32_t)(equipment ? (0x1000 + slot) : (0x2000 + slot));
 }
@@ -787,6 +796,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, 1);
+        setEnchantFields(it, pr.equipEnch[(size_t)slot]);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
             it.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
             it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -810,6 +820,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
         if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
+        setEnchantFields(it, pr.bag[i].ench);
         if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
             it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
             it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -2648,6 +2659,18 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     if (!r.bad && (mask & 0x0002)) target = r.packedGuid();
     if (r.bad) return;
     if (spell == 6603) return;   // Attack is a toggle, never a cast (the client enforces this too)
+    if (spell == 7266) {   // batch C2: Duel - on a companion it accepts; a countdown, then the fight
+        const uint64_t who = target ? target : target_;
+        const Entity* b = world_.entity(who);
+        if (!b || !b->bot) { errorLine("You can only duel your companions here.", nowMs); return; }
+        static const char* kWhy[] = {"", "You can't duel that.", "You are already in a duel.", "You can't duel while in combat.", "You are too far away."};
+        const uint8_t why = world_.requestDuel(who, nowMs);
+        if (why) { errorLine(kWhy[std::min<uint8_t>(why, 4)], nowMs); return; }
+        Writer w;
+        w.u32(3000);
+        send(0x2B7, w.b);   // SMSG_DUEL_COUNTDOWN
+        return;
+    }
     if (world_.useSpellEngine() && data_->spellInfo(spell)) {   // WoWVita step 2: the whole spell
         // the rest of SpellCastTargets (vMaNGOS SpellCastTargets::read): object, item, source, destination
         if (mask & 0x0800) r.packedGuid();
@@ -2660,7 +2683,8 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
         if (r.bad) return;
         if ((mask & 0x0010) && itemGuid) {   // batch C: on a bag item (Disenchant, Pick Lock on a lockbox)
             const uint32_t low = (uint32_t)itemGuid;
-            const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
+            const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu)
+                            : (low & 0xFFFFF000u) == (0x40000000u | 0x1000u) ? 100 + (int)(low & 0xFFFu) : -1;   // (a worn item: 100 + slot)
             if (index >= 0) { world_.setSpellItemTarget(index, itemGuid); if (!target) target = p->guid; }
         }
         if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
@@ -4256,7 +4280,34 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
-                if (e.flags == 0xEA) {   // batch C: a bag item's fields changed (a lockbox picked open)
+                if (e.flags == 0xE9) {   // batch C2: a duel's end - SMSG_DUEL_WINNER (u8 0 won / 1 fled, winner, loser), SMSG_DUEL_COMPLETE
+                    auto nameOf = [&](uint64_t g) -> std::string {
+                        const Entity* x = world_.entity(g);
+                        if (!x) return std::string();
+                        return world_.profileOf(*x).name;
+                    };
+                    if (e.a && e.b) {
+                        Writer w;
+                        w.u8(e.school ? 1 : 0);
+                        w.cstr(nameOf(e.a));
+                        w.cstr(nameOf(e.b));
+                        send(0x16B, w.b);
+                    }
+                    Writer c;
+                    c.u8(e.value ? 1 : 0);
+                    send(0x16A, c.b);
+                    break;
+                }
+                if (e.flags == 0xEA) {   // batch C: a bag item's fields changed (a lockbox picked open, an enchantment)
+                    const CharacterProfile& pr = world_.playerProfile();
+                    UpdateBuilder u;   // (the worn items' enchantments: their values)
+                    for (int slot = 0; slot < 19; ++slot) {
+                        if (!pr.equipment[(size_t)slot]) continue;
+                        FieldSet f;
+                        setEnchantFields(f, pr.equipEnch[(size_t)slot]);
+                        addValues(u, itemGuidFor(true, slot), f);
+                    }
+                    sendUpdateObject(u.finish());
                     resendBag(world_.playerProfile().bagCount);
                     break;
                 }
@@ -4485,6 +4536,10 @@ void OfflineSession::update(uint32_t nowMs) {
                     saveSoon_ = true;
                 }
                 if (trace) trace("use item " + std::to_string(entry) + " -> " + std::to_string(why));
+                break;
+            }
+            case 0x16D: {   // CMSG_DUEL_CANCELLED: the player yields (or calls it off before it began)
+                if (world_.duelOpponent()) world_.endDuel(world_.entity(world_.duelOpponent()), world_.player(), 1, nowMs);
                 break;
             }
             case 0x0AC: {   // CMSG_OPEN_ITEM: u8 bag, u8 slot (batch C: clams, sacks, opened lockboxes)

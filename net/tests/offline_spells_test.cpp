@@ -942,10 +942,8 @@ creatureai:
                 if (std::hypot(e->homeX - pa->x, e->homeY - pa->y) < 0.5f) c1 = e; else if (std::hypot(e->homeX - pb->x, e->homeY - pb->y) < 0.5f) c2 = e; }
             if (c1 && c2) {
                 c1->victim = c1->target = p->guid; w.addThreat(*c1, p->guid, 5);
-                safe(600);
-                CHECK(!c2->victim, "the friend waits a moment");
-                safe(1500);
-                CHECK(c2->victim == p->guid, "then joins the fight (%s, call for help %.0f yd)", data.creature(pa->entry)->name.c_str(), data.creatureAIInfo(pa->entry)->callForHelp);
+                safe(3000);
+                CHECK(!c2->victim, "pulling one leaves its neighbour alone (no automatic social aggro: %s)", data.creature(pa->entry)->name.c_str());
                 c1->victim = c2->victim = 0; c1->threatCount = c2->threatCount = 0;
             } else CHECK(false, "both are active");
             safe(2000);

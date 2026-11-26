@@ -24,6 +24,11 @@ namespace w3n {
 namespace offline {
 
 namespace {
+// WoWVita: vMaNGOS's automatic social aggro (CallAssistance on aggro: every creature with call_for_help_range, i.e.
+// nearly all, brings same-faction neighbours within 10 yd after 1.5 s; CallForHelp every second once 10 yd from home)
+// is OFF: pulling one creature away from its group has to work the way players know it. Calls for help that a
+// creature's own script makes (EventAI CALL_FOR_HELP, fleeing to a friend) still happen. See PARITY_GAPS.md.
+constexpr bool kAutoSocialAggro = false;
 constexpr uint32_t kCastingDelay = 1200;      // CREATURE_CASTING_DELAY
 constexpr uint32_t kEventUpdate = 500;        // EVENT_UPDATE_TIME
 constexpr float kAssistRadius = 10.0f;        // CreatureFamilyAssistanceRadius
@@ -786,7 +791,7 @@ bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entit
 
 // Creature::CallAssistance: the same faction within 10 yd joins after 1.5 s (only creatures with a call_for_help_range)
 void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
-    if (b.calledAssist || !e.victim) return;
+    if (!kAutoSocialAggro || b.calledAssist || !e.victim) return;
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!ai || ai->callForHelp <= 0) return;
     b.calledAssist = true;
@@ -1233,7 +1238,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     if (nowMs >= b.nextCallHelp) {
         b.nextCallHelp = nowMs + 1000;
-        if (ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
+        if (kAutoSocialAggro && ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
     }
     // EventAI, then the spell list
     aiUpdateEvents(e, b, diff, true, nowMs);

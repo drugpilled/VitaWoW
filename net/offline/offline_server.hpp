@@ -158,6 +158,19 @@ private:
     void sendTalentResetMenu(uint64_t npc);
     // ---- WoWVita step 5: travel (flight masters, inns and the hearthstone, other continents, ships and zeppelins)
     void handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs);
+    void sendInitialReputations();   // WoWVita step 7
+    void handleMail(uint16_t op, const Bytes& data, uint32_t nowMs);
+    void handleAreaTrigger(const Bytes& data, uint32_t nowMs);
+    void sendGhostState(bool ghost);
+    void ghostTeleport(float x, float y, float z, uint32_t nowMs);
+    void resurrect(int percent, bool sickness, uint32_t nowMs);
+    struct Corpse { bool set = false; uint32_t map = 0; float x = 0, y = 0, z = 0; uint32_t reclaimAtMs = 0; };
+    Corpse corpse_;
+    static constexpr uint32_t kCorpseReclaimDelay = 30000;   // vMaNGOS: 30 s
+    void sendMailList(uint64_t box);
+    void mailArrivals(bool login);
+    static constexpr uint64_t kRosterGuid = 0x100;   // a letter's sender: the roster slot's character (CharacterProfile guid)
+    void sendReputationChanges();
     bool isFlightMaster(const Entity& e) const { return e.objType == 3 && (e.npcFlags & 0x8u); }
     bool learnTaxiAt(const Entity& npc, uint32_t nowMs);          // SMSG_NEW_TAXI_PATH (+ the line) when it is new
     void sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs);
@@ -189,7 +202,10 @@ public:
     uint64_t shipGuid(size_t i) const { return i < ships_.size() ? ships_[i].guid : 0; }
     bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
     uint32_t currentMapForTest() const { return mapId_; }
+    bool ghostForTest() const { return ghost_; }
+    void sendSelfFieldsForTest() { sendSelfFields(); }
     uint64_t shipEpochOverride = 0;   // (tests: the ships' clock)
+    std::string rosterName(int i) const { return i >= 0 && i < 4 && save_.roster[(size_t)i].used ? save_.roster[(size_t)i].name : std::string(); }
 private:
 public:
     int companionCap() const;

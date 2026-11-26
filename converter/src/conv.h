@@ -441,6 +441,7 @@ bool exportLocks(const DataDir& data, const std::string& path, bool verbose);
 bool exportSpellIndex(const DataDir& data, const std::string& path, bool verbose);   // WoWVita: spellidx.txt
 // areatriggers.txt (AreaTrigger.dbc, stage 5.28): the zones the client reports with CMSG_AREATRIGGER (dungeon doors, the tram).
 bool exportAreaTriggers(const DataDir& data, const std::string& path, bool verbose);
+bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose);   // WoWVita step 7
 bool exportEmotes(const DataDir& data, const std::string& path, bool verbose);
 bool exportSky(const DataDir& data, const std::string& path, bool verbose);   // 6.60: sky.txt (Light.dbc sky / fog colours over the day)
 // glue.txt (stage 5.29): GlueStrings.lua texts, CharStartOutfit.dbc clothes, AreaTable.dbc zone names.

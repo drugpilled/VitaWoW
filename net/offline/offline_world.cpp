@@ -243,6 +243,10 @@ bool World::hostileTowards(const Entity& a, const Entity& b) const {
     if (a.flying || b.flying) return false;     // WoWVita step 5: on a flight path nothing fights
     if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6
 
+    // WoWVita step 7: a creature whose faction has a reputation is hostile to the party at hostile or hated
+    // (GetFactionReactionTo: at war, neutral at best)
+    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 1; }
+    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 1; }
     if (a.npcFlags & 3u) return false;          // gossip / quest NPCs are never hostile in this subset
     if (b.npcFlags & 3u) return false;
     if (a.faction == 0 || b.faction == 0) return false;
@@ -254,6 +258,9 @@ bool World::canAttack(const Entity& a, const Entity& b) const {
     if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a, b)) return true;
     if (a.guid == b.guid || a.dead || b.dead) return false;
+    // WoWVita step 7: by reputation, friendly and better cannot be attacked, neutral and worse can
+    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 3 && !(a.npcFlags & 3u); }
+    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 3 && !(b.npcFlags & 3u); }
     if ((a.npcFlags & 3u) || (b.npcFlags & 3u)) return false;
     if (a.faction == 0 || b.faction == 0) return false;
     return data_ && data_->attackable(a.faction, b.faction);
@@ -774,6 +781,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             if (killer.self || killer.bot) {
                 addXp(*player_, t->xp, nowMs);
                 questKill(e);   // WoWVita: offline_quests.cpp
+                rewardKillReputation(e);   // WoWVita step 7
             }
         }
         const Spawn* spawn = nullptr;
@@ -936,6 +944,17 @@ bool World::buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t now
     p.money = player_->money;
     addItemToPlayer(entry, (uint16_t)std::min<uint32_t>(count, 65535u), nowMs);
     return true;
+}
+
+BagItem World::takeBagItem(int index) {
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount) return BagItem();
+    const BagItem out = p.bag[index];
+    for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+    refreshQuestItems();
+    return out;
 }
 
 uint32_t World::sellBagItem(int index, uint32_t count, uint32_t nowMs) {
@@ -1305,7 +1324,7 @@ void World::buildSpawnCells() {
     spawnCells_.clear();
     cellsFor_ = data_;
     cellsSpawnCount_ = data_ ? data_->spawns.size() : 0;
-    spawnRespawnAt_.assign(cellsSpawnCount_, 0);
+    if (spawnRespawnAt_.size() != cellsSpawnCount_) spawnRespawnAt_.assign(cellsSpawnCount_, 0);   // (step 7: kept across continents)
     spawnActive_.assign(cellsSpawnCount_, 0);
     cellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)cellsSpawnCount_; ++i) {

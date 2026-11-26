@@ -119,4 +119,17 @@ fleeing for help at low health, phases, summons, despawns, flags, melee / chase 
 state, faction. Out of combat creatures wander (wander_distance), walk their waypoints (`WAYP`: creature_movement), keep
 formation (`CGRP`: creature_groups) and wear their addon's stand state, emote, mount and auras (`CADD`, `CAI1`).
 
+Reputation, mail, dungeons (WoWVita step 7). Reputation (`net/offline/offline_reputation.cpp`; `FACT`, `OKRP`, `RSPL`,
+`QREP`, `IREP`) follows vMaNGOS ReputationMgr: base standings by race and class, kills (gray kills give 20 %) and quests
+(less once you outlevel them) with spillover, at war, and the reaction it gives creatures. Honored or better takes 10 %
+off at vendors and flight masters, and vendor items and quests can require a rank. Mail works between the save's own
+characters: 30c postage, items, money, COD, 30 days. The save is version 7: reputation, letters, and exploration
+objectives. Dungeons (`ATTP`: areatrigger_teleport, `MAPT`: map_template) are entered through their area triggers, with a
+level check. Each keeps its dead until it resets, 30 minutes after you leave. Death is vMaNGOS's flow: release to the
+nearest graveyard of your side (`GYZN`: game_graveyard_zone, and the converter's safelocs.txt from WorldSafeLocs.dbc; from
+a dungeon, the graveyard outside its entrance). Then either walk back and reclaim the body after 30 s at half health, or
+take the spirit healer's resurrection with Resurrection Sickness from level 11. A ghost whose body lies in a dungeon comes
+back to life at its door. Exploration objectives (`ATQR`: areatrigger_involvedrelation) are met when you reach their
+trigger.
+
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

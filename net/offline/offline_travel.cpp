@@ -159,7 +159,8 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
         const auto* pn = path ? data_->pathNodes.nodes(path) : nullptr;
         if (!path || !pn || pn->size() < 2) return i == 0 ? ERR_TAXINOSUCHPATH : ERR_TAXIUNSPECIFIEDSERVERERROR;
         paths.push_back(path);
-        costs.push_back(cost);   // (reputation discounts: none yet, see PARITY_GAPS.md)
+        // (vMaNGOS: the flight master's GetReputationPriceDiscount for every leg)
+        costs.push_back(npc ? (uint32_t)std::lround((float)cost * repPriceMod(*npc)) : cost);
     }
     std::vector<Vec3f> pts;
     std::vector<FlightLeg> legs;
@@ -303,12 +304,28 @@ void World::teleportPlayer(float x, float y, float z, float o) {
 
 void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs) {
     if (!player_) return;
-    // everything of the old continent goes (creatures, objects); the player and the companions come along
+    const uint32_t oldMap = currentMap();
+    // everything of the old continent goes (creatures, objects); the player and the companions come along. The dead
+    // keep their respawn time (WoWVita step 7: a dungeon left and entered again is as it was)
     for (Entity& e : pool_) {
         if (!e.used || e.self || e.bot || e.playerLike) continue;
+        const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        if (!e.summoned && e.objType == 3 && idx >= 1 && idx <= spawnRespawnAt_.size())
+            spawnRespawnAt_[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
         spellState_.erase(e.guid);
         brains_.erase(e.guid);
         e = Entity();
+    }
+    // vMaNGOS: a dungeon is unloaded (reset) 30 minutes after the last player left it
+    if (data_ && data_->isInstance(oldMap)) instanceResetAt_[oldMap] = nowMs + 30u * 60u * 1000u;
+    if (data_ && data_->isInstance(map)) {
+        auto it = instanceResetAt_.find(map);
+        if (it == instanceResetAt_.end() || nowMs >= it->second) {
+            for (size_t i = 0; i < data_->spawns.size() && i < spawnRespawnAt_.size(); ++i)
+                if (data_->spawns[i].map == map) spawnRespawnAt_[i] = 0;   // a new instance: everything is back
+            instanceResetAt_.erase(map);
+            instanceResets_++;
+        }
     }
     for (Entity& e : goPool_) e = Entity();
     profiles_[0].mapId = map;
@@ -317,6 +334,63 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     player_->flying = false;
     updateActivation(nowMs, true);
     updateGoActivation(nowMs, true);
+}
+
+// ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards
+bool World::questNeedsExplore(uint32_t quest) const {
+    if (!data_ || data_->exploreQuests.empty()) return false;
+    static const WorldData* built = nullptr;
+    static std::unordered_map<uint32_t, bool> needs;
+    if (built != data_) {
+        needs.clear();
+        for (const auto& [t, qs] : data_->exploreQuests) for (uint32_t q : qs) needs[q] = true;
+        built = data_;
+    }
+    return needs.count(quest) != 0;
+}
+
+void World::exploreTrigger(uint32_t trigger) {
+    if (!data_) return;
+    auto it = data_->exploreQuests.find(trigger);
+    if (it == data_->exploreQuests.end()) return;
+    for (uint32_t q : it->second)
+        for (QuestLogEntry& e : questLog_)
+            if (e.id == q && !e.explored) {
+                e.explored = true;
+                if (const QuestDef* d = data_->quest(q)) updateQuestComplete(e, *d);
+            }
+}
+
+// ObjectMgr::GetClosestGraveYard: a graveyard of the zone (and our side, or both), the nearest on our map; in a dungeon
+// the entrance's (map_template ghost_entrance) on the continent outside
+const SafeLoc* World::closestGraveyard(uint32_t map, float x, float y, uint32_t zone) const {
+    if (!data_ || data_->safeLocs.empty()) return nullptr;
+    if (data_->isInstance(map)) {
+        const MapInfo& mi = data_->mapInfo.at(map);
+        if (mi.ghostMap >= 0) { map = (uint32_t)mi.ghostMap; x = mi.ghostX; y = mi.ghostY; }
+        if (mi.linkedZone) zone = mi.linkedZone;   // (the zone the dungeon lies in: Westfall for the Deadmines)
+    }
+    const uint8_t race = profiles_[0].race;
+    const uint32_t team = (race == 2 || race == 5 || race == 6 || race == 8) ? 67 : 469;
+    const SafeLoc* best = nullptr;
+    float bd = 1e30f;
+    auto consider = [&](const SafeLoc& s) {
+        if (s.map != map) return;
+        const float d = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y);
+        if (d < bd) { bd = d; best = &s; }
+    };
+    for (const GraveyardLink& g : data_->graveyards) {
+        if (g.zone != zone || (g.faction && g.faction != team)) continue;
+        auto it = data_->safeLocs.find(g.safeLoc);
+        if (it != data_->safeLocs.end()) consider(it->second);
+    }
+    if (best) return best;
+    for (const GraveyardLink& g : data_->graveyards) {   // (no graveyard for the zone: the nearest of our side on the map)
+        if (g.faction && g.faction != team) continue;
+        auto it = data_->safeLocs.find(g.safeLoc);
+        if (it != data_->safeLocs.end()) consider(it->second);
+    }
+    return best;
 }
 
 }  // namespace offline

@@ -50,6 +50,7 @@ World::QuestBlock World::questBlock(const QuestDef& q) const {
         if (!any) return QuestPrev;
     }
     if (player_->level < std::max<uint16_t>(1, q.minLevel)) return QuestLowLevel;
+    if (!repAllowsQuest(q.id)) return QuestRaceClass;   // WoWVita step 7: RequiredMin / MaxRep (not offered)
     if (questLog_.size() >= kQuestLogMax) return QuestLogFull;
     return QuestOk;
 }
@@ -162,6 +163,7 @@ void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
         if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && e.kills[k] < q.killCount[(size_t)k]) done = false;
         if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) done = false;
     }
+    if (!e.explored && questNeedsExplore(q.id)) done = false;   // WoWVita step 7: an exploration quest
     if (done != e.complete) {
         e.complete = done;
         // value 1 = complete now, 0 = not any more (an item was sold / used)
@@ -301,6 +303,7 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);
     const uint32_t xp = questXp(*q);
     if (xp) addXp(*player_, xp, nowMs);
+    rewardQuestReputation(id, q->level);   // WoWVita step 7
     uint32_t money = 0;
     if (q->money > 0) { money = (uint32_t)q->money; addMoneyToPlayer(money, nowMs); }
     else if (q->money < 0) { player_->money -= (uint32_t)(-q->money); profiles_[0].money = player_->money; }

@@ -612,6 +612,13 @@ void OfflineSession::syncProfiles() {
             save_.rosterTalentResets[save_.active] = world_.talentResets;
             save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
             save_.rosterTaxi[save_.active] = world_.taxiMask;   // WoWVita step 5
+            if (!data_->factionEntries.empty()) {   // WoWVita step 7
+                save_.rosterRepSet[save_.active] = true;
+                for (int i = 0; i < kRepListMax; ++i) {
+                    const World::RepState& r = world_.rep[(size_t)i];
+                    save_.rosterRep[save_.active][(size_t)i] = {r.standing, (uint8_t)(r.flags | (r.known ? 0x80 : 0))};
+                }
+            }
             if (world_.bind.set) {
                 auto& b = save_.rosterBind[save_.active];
                 b.map = world_.bind.map; b.zone = world_.bind.zone; b.x = world_.bind.x; b.y = world_.bind.y; b.z = world_.bind.z;
@@ -779,7 +786,7 @@ void OfflineSession::sendListInventory(uint64_t npc) {
         w.u32(goods[i].item);
         w.u32(t ? t->displayId : 0);
         w.u32(0xFFFFFFFFu);                      // unlimited stock
-        w.u32(t ? t->buyPrice : 0);
+        w.u32(t ? (uint32_t)std::lround((float)t->buyPrice * world_.repPriceMod(*e)) : 0);   // (step 7: honored -10 %)
         w.u32(0);                                // max durability
         w.u32(goods[i].buyCount);
     }
@@ -850,6 +857,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                     }
                 }
                 if (opt == 8) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); }
+                if (opt == 9 && v && near && ghost_ && (v->npcFlags & 0x20u)) {   // WoWVita step 7: spell 17251 -> confirm
+                    Writer c;
+                    send(SMSG_GOSSIP_COMPLETE, c.b);
+                    Writer w;
+                    w.u64(npc);
+                    send(0x222, w.b);   // SMSG_SPIRIT_HEALER_CONFIRM
+                }
                 return;
             }
             if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -885,6 +899,17 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x2u)) {   // WoWVita: a quest giver
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (questHello(npc, *v, vendorFlag, nowMs)) return;
+            }
+            if (op != CMSG_LIST_INVENTORY && ghost_ && (v->npcFlags & 0x20u)) {   // WoWVita step 7: a spirit healer
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                Writer w;
+                w.u64(npc);
+                w.u32(kGreetingText);
+                w.u32(1);
+                w.u32(9); w.u8(4); w.u8(0); w.cstr("Return me to life.");
+                w.u32(0);
+                send(SMSG_GOSSIP_MESSAGE, w.b);
+                return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && isFlightMaster(*v) && world_.useSpellEngine()) {   // WoWVita step 5
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
@@ -946,8 +971,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             };
             if (!g || !t) { fail(0); return; }   // BUY_ERR_CANT_FIND_ITEM
             const uint32_t n = std::max<uint32_t>(1, bundles);
+            if (!world_.repAllowsItem(item)) { fail(12); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
+            const Entity* ve = world_.entity(npc);
+            const uint32_t price = (uint32_t)std::lround((float)t->buyPrice * (ve ? world_.repPriceMod(*ve) : 1.0f));
             int why = 0;
-            if (!world_.buyItem(item, n * g->buyCount, t->buyPrice * n, nowMs, &why)) {
+            if (!world_.buyItem(item, n * g->buyCount, price * n, nowMs, &why)) {
                 if (why == 1) fail(2);           // BUY_ERR_NOT_ENOUGHT_MONEY
                 else errorLine("Inventory is full.", nowMs);
                 return;
@@ -1686,6 +1714,9 @@ void OfflineSession::sendPlayerName(uint64_t guid) {
         race = world_.playerProfile().race;
         gender = world_.playerProfile().gender;
         cls = world_.playerProfile().cls;
+    } else if (guid >= kRosterGuid && guid < kRosterGuid + 4 && save_.roster[(size_t)(guid - kRosterGuid)].used) {   // WoWVita step 7: a letter's sender
+        const CharacterProfile& rp = save_.roster[(size_t)(guid - kRosterGuid)];
+        name = rp.name; race = rp.race; gender = rp.gender; cls = rp.cls;
     } else {
         for (int i = 0; i < kMaxParty; ++i)
             if (world_.botProfile(i).guid == guid) {
@@ -1909,6 +1940,16 @@ void OfflineSession::setupEngineCharacter(int active) {
             }
         }
     }
+    // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
+    world_.initReputation();
+    if (save_.rosterRepSet[(size_t)active])
+        for (int i = 0; i < kRepListMax; ++i) {
+            const auto& r = save_.rosterRep[(size_t)active][(size_t)i];
+            World::RepState& s = world_.rep[(size_t)i];
+            if (!(r.flags & 0x80) || !s.known) continue;
+            s.standing = r.standing;
+            s.flags = r.flags & 0x7F;
+        }
     if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
     rootSent_ = false;
     speedSent_ = 7.0f;
@@ -2348,6 +2389,8 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     for (Ship& sh : ships_) sh.sent = false;
     if (afterTransfer) return;
     sendBindPoint();
+    sendInitialReputations();   // WoWVita step 7
+    mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
                             (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
                                                : ". Hire companions at an innkeeper, or with .z add <class> <role>."));
@@ -2907,25 +2950,138 @@ void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs)
     (void)data;
     Entity* p = world_.player();
     if (!p) return;
-    if (op == CMSG_REPOP_REQUEST) {
+    if (op == CMSG_REPOP_REQUEST) {   // vMaNGOS Player::BuildPlayerRepop + RepopAtGraveyard
         if (!p->dead) { errorLine("You are not dead.", nowMs); return; }
+        if (ghost_) return;
         ghost_ = true;
         p->hp = 1;
         p->victim = 0;
+        corpse_.set = true;
+        corpse_.map = mapId_; corpse_.x = p->x; corpse_.y = p->y; corpse_.z = p->z;
+        corpse_.reclaimAtMs = nowMs + kCorpseReclaimDelay;
         sendSelfFields();
+        sendGhostState(true);
         Writer w;
-        w.u32(5000);
+        w.u32(kCorpseReclaimDelay);
         send(SMSG_CORPSE_RECLAIM_DELAY, w.b);
-        sendChat(0x0A, 0, "You are a ghost. Reclaim your corpse to return to life.");
+        const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId);
+        if (!g) {   // (no safelocs.txt from the converter: the ghost stays where it died)
+            sendChat(0x0A, 0, "You are a ghost. Reclaim your corpse to return to life.");
+            return;
+        }
+        if (g->map == mapId_) ghostTeleport(g->x, g->y, g->z, nowMs);
+        else if (data_->hasMap(g->map)) transferTo(g->map, g->x, g->y, g->z, p->o, nowMs);
+        if (trace) {
+            char b[128];
+            snprintf(b, sizeof b, "death: ghost to the graveyard on map %u at %.0f %.0f", (unsigned)g->map, g->x, g->y);
+            trace(b);
+        }
         return;
     }
-    if (op == CMSG_RECLAIM_CORPSE) {
-        if (!ghost_) return;
-        ghost_ = false;
-        world_.revive(*p, 50, nowMs);
-        sendSelfFields();
-        sendChat(0x0A, 0, "You are alive again.");
+    if (op == CMSG_RECLAIM_CORPSE) {   // within 39 yd of the body, once the delay is over
+        if (!ghost_ || !corpse_.set) return;
+        const float d = std::hypot(p->x - corpse_.x, p->y - corpse_.y);
+        if (corpse_.map != mapId_ || d > 39.0f || nowMs < corpse_.reclaimAtMs) return;
+        resurrect(50, false, nowMs);
+        return;
     }
+    if (op == 0x21C) {   // CMSG_SPIRIT_HEALER_ACTIVATE: alive at the graveyard, with resurrection sickness
+        Reader r(data);
+        const uint64_t npc = r.u64();
+        const Entity* v = world_.entity(npc);
+        if (!ghost_ || !v || !(v->npcFlags & 0x20u) || std::hypot(v->x - p->x, v->y - p->y) > 15.0f) return;
+        resurrect(50, true, nowMs);
+    }
+}
+
+void OfflineSession::sendGhostState(bool ghost) {   // the ghost aura's run speed and water walking
+    Entity* p = world_.player();
+    if (!p) return;
+    Writer w;
+    w.packedGuid(p->guid);
+    w.u32(moveCounter_++);
+    send(ghost ? 0x0DE : 0x0DF, w.b);   // SMSG_MOVE_WATER_WALK / LAND_WALK
+    if (const SpellInfo* gs = data_ ? data_->spellInfo(8326) : nullptr) {   // Ghost (and the night elf's Wisp Spirit)
+        (void)gs;
+        if (ghost) {
+            p->dead = false;   // (castSpell needs a living caster: the aura goes on, the ghost stays dead)
+            world_.castSpell(*p, 8326, p->guid, nullptr, 0, true, 0);
+            if (world_.playerProfile().race == 4) world_.castSpell(*p, 20584, p->guid, nullptr, 0, true, 0);
+            p->dead = true;
+        } else {
+            world_.removeSpellAura(*p, 8326, 0);
+            world_.removeSpellAura(*p, 20584, 0);
+        }
+    }
+}
+
+void OfflineSession::ghostTeleport(float x, float y, float z, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p) return;
+    world_.teleportPlayer(x, y, z, p->o);
+    Writer w;
+    w.packedGuid(p->guid);
+    w.u32(moveCounter_++);
+    w.u32(0);
+    w.u32(nowMs);
+    w.f32(x); w.f32(y); w.f32(z); w.f32(p->o);
+    w.u32(0);
+    send(MSG_MOVE_TELEPORT_ACK, w.b);
+}
+
+// Player::ResurrectPlayer: health and mana at the percent; at a spirit healer resurrection sickness from level 11
+// (Death.SicknessLevel), lasting a minute a level under 20
+void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p) return;
+    sendGhostState(false);
+    ghost_ = false;
+    corpse_.set = false;
+    world_.revive(*p, percent, nowMs);
+    p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
+    if (sickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {
+        world_.castSpell(*p, 15007, p->guid, nullptr, nowMs, true, 0);
+        if (p->level < 20)
+            if (UnitSpellState* st = world_.spellStateIfMutable(*p))
+                for (int i = 0; i < st->auraCount; ++i)
+                    if (st->auras[i].spell == 15007) st->auras[i].endMs = nowMs + (uint32_t)(p->level - 10) * 60000u;
+    }
+    sendSelfFields();
+}
+
+// CMSG_AREATRIGGER: an exploration objective, or a door to a dungeon (vMaNGOS WorldSession::HandleAreaTriggerOpcode)
+void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    const uint32_t id = r.u32();
+    Entity* p = world_.player();
+    if (r.bad || !p || !data_) return;
+    if (!ghost_ && p->alive()) world_.exploreTrigger(id);
+    auto it = data_->areaTeleports.find(id);
+    if (it == data_->areaTeleports.end()) return;
+    const AreaTeleport& t = it->second;
+    auto message = [&](const std::string& text) {
+        Writer w;
+        w.u32((uint32_t)text.size() + 1);
+        w.cstr(text);
+        send(0x2B8, w.b);   // SMSG_AREA_TRIGGER_MESSAGE
+    };
+    if (trace) trace("area trigger " + std::to_string(id) + " -> map " + std::to_string(t.map) + " (" + t.name + ")");
+    const bool corpseInside = ghost_ && corpse_.set && corpse_.map == t.map;
+    if (!p->alive() && !ghost_) return;
+    if (ghost_ && !corpseInside && data_->isInstance(t.map)) { message("You can't enter while dead."); return; }
+    if (!ghost_ && t.reqLevel && p->level < t.reqLevel) {
+        message(t.message.empty() ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter." : t.message);
+        return;
+    }
+    auto mi = data_->mapInfo.find(t.map);
+    if (!ghost_ && mi != data_->mapInfo.end() && mi->second.type == 2) {   // (a raid: the companions are no raid group)
+        message("You must be in a raid group to enter this instance.");
+        return;
+    }
+    if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
+    if (t.map == mapId_) ghostTeleport(t.x, t.y, t.z, nowMs);
+    else transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
+    if (corpseInside) resurrect(50, false, nowMs);   // a ghost whose body is inside comes back at the door
 }
 
 void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -3413,6 +3569,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.flags == 0xF3) { travelTick(nowMs); sendFlightSpline(nowMs); break; }   // WoWVita step 5: a flight began
                 if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
                 if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid
+                if (e.flags == 0xF0) { sendReputationChanges(); break; }   // WoWVita step 7
                 if (e.flags == 0xFD && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
                     Writer w;
                     w.packedGuid(a->guid);
@@ -3615,6 +3772,9 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_GOSSIP_SELECT_OPTION: case CMSG_NPC_TEXT_QUERY:
                 handleVendor(op, p.second, nowMs);
                 break;
+            case 0x238: case 0x23A: case 0x243: case 0x245: case 0x246: case 0x247: case 0x249: case 0x284:   // WoWVita step 7: mail
+                handleMail(op, p.second, nowMs);
+                break;
             case CMSG_TAXINODE_STATUS_QUERY: case CMSG_TAXIQUERYAVAILABLENODES: case CMSG_ACTIVATETAXI:
             case CMSG_ACTIVATETAXIEXPRESS: case CMSG_BINDER_ACTIVATE:
                 handleTravel(op, p.second, nowMs);
@@ -3649,7 +3809,8 @@ void OfflineSession::update(uint32_t nowMs) {
                 saveSoon_ = true;
                 break;
             }
-            case CMSG_REPOP_REQUEST: case CMSG_RECLAIM_CORPSE: handleDeath(op, p.second, nowMs); break;
+            case CMSG_REPOP_REQUEST: case CMSG_RECLAIM_CORPSE: case 0x21C: handleDeath(op, p.second, nowMs); break;
+            case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
             case CMSG_NAME_QUERY: case CMSG_CREATURE_QUERY: case CMSG_GAMEOBJECT_QUERY:
             case CMSG_ITEM_QUERY_SINGLE: case CMSG_REQUEST_PARTY_MEMBER_STATS: case CMSG_SET_SELECTION:
                 handleQuery(op, p.second, nowMs);
@@ -3657,10 +3818,23 @@ void OfflineSession::update(uint32_t nowMs) {
             case MSG_CORPSE_QUERY: {
                 Entity* pl = world_.player();
                 Writer w;
-                w.u8(1);
-                w.u32(mapId_);
-                w.f32(pl ? pl->homeX : 0); w.f32(pl ? pl->homeY : 0); w.f32(pl ? pl->homeZ : 0);
-                w.u32(mapId_);
+                if (corpse_.set) {   // WoWVita step 7: in a dungeon the client is shown its entrance
+                    uint32_t shownMap = corpse_.map;
+                    float sx = corpse_.x, sy = corpse_.y, sz = corpse_.z;
+                    if (data_ && data_->isInstance(corpse_.map)) {
+                        const MapInfo& mi = data_->mapInfo.at(corpse_.map);
+                        if (mi.ghostMap >= 0) { shownMap = (uint32_t)mi.ghostMap; sx = mi.ghostX; sy = mi.ghostY; sz = 0; }
+                    }
+                    w.u8(1);
+                    w.u32(shownMap);
+                    w.f32(sx); w.f32(sy); w.f32(sz);
+                    w.u32(corpse_.map);
+                } else {
+                    w.u8(1);
+                    w.u32(mapId_);
+                    w.f32(pl ? pl->homeX : 0); w.f32(pl ? pl->homeY : 0); w.f32(pl ? pl->homeZ : 0);
+                    w.u32(mapId_);
+                }
                 send(MSG_CORPSE_QUERY, w.b);
                 break;
             }
@@ -4056,6 +4230,266 @@ void OfflineSession::travelTick(uint32_t nowMs) {
             if (onShip_ == s.guid) onShip_ = 0;
         }
         s.lastMap = pose.map;
+    }
+}
+
+// ================================================================ WoWVita step 7: reputation
+// SMSG_INITIALIZE_FACTIONS: u32 64, then each reputation list id: u8 flags, i32 standing (on top of the base)
+void OfflineSession::sendInitialReputations() {
+    if (!data_ || data_->factionEntries.empty()) return;
+    Writer w;
+    w.u32(kRepListMax);
+    for (int i = 0; i < kRepListMax; ++i) {
+        const World::RepState& r = world_.rep[(size_t)i];
+        w.u8(r.known ? r.flags : 0);
+        w.u32((uint32_t)(r.known ? r.standing : 0));
+    }
+    send(0x122, w.b);
+    world_.repChanged.clear();
+    world_.repNowVisible.clear();
+}
+
+// SMSG_SET_FACTION_VISIBLE (u32 id) for newly seen factions, SMSG_SET_FACTION_STANDING (u32 n, {u32 id, i32 standing})
+void OfflineSession::sendReputationChanges() {
+    for (uint8_t id : world_.repNowVisible) {
+        Writer w;
+        w.u32(id);
+        send(0x123, w.b);
+    }
+    world_.repNowVisible.clear();
+    if (world_.repChanged.empty()) return;
+    Writer w;
+    w.u32((uint32_t)world_.repChanged.size());
+    for (uint8_t id : world_.repChanged) {
+        w.u32(id);
+        w.u32((uint32_t)world_.rep[id].standing);
+        if (trace) {
+            const uint32_t fid = data_->factionByRepList[id];
+            const FactionEntryInfo* f = data_->factionEntry(fid);
+            char b[160];
+            snprintf(b, sizeof b, "reputation: %s %d (rank %u)", f ? f->name.c_str() : "?", world_.reputationOf(fid), world_.repRank(fid));
+            trace(b);
+        }
+    }
+    send(0x124, w.b);
+    world_.repChanged.clear();
+    saveSoon_ = true;
+}
+
+// ================================================================ WoWVita step 7: mail (vMaNGOS MailHandler)
+// Letters between the save's characters (the same account: no delivery delay), 30 copper postage, 30 days to expire
+// (3 with cash on delivery), expired letters with something in them go back to the sender.
+namespace {
+constexpr uint32_t kPostage = 30, kMailDays = 30, kCodDays = 3, kMaxMails = 100;
+bool hordeRaceM(uint8_t r) { return r == 2 || r == 5 || r == 6 || r == 8; }
+uint32_t unixNow() { return (uint32_t)std::time(nullptr); }
+}  // namespace
+
+void OfflineSession::mailArrivals(bool login) {
+    const size_t me = save_.active;
+    const uint32_t now = unixNow();
+    bool unread = false;
+    auto& box = save_.rosterMail[me];
+    for (size_t i = 0; i < box.size();) {
+        OfflineSaveData::Letter& m = box[i];
+        if (m.expireAt && now >= m.expireAt) {
+            // expired: something in it goes back to the sender (once), the rest is gone
+            if (m.type == 0 && !(m.flags & 2) && (m.item || m.money) && m.senderSlot < 4 && save_.roster[m.senderSlot].used) {
+                OfflineSaveData::Letter back = m;
+                back.id = save_.nextMailId++;
+                back.senderSlot = (uint8_t)me;
+                back.flags = 2;
+                back.cod = 0;
+                back.deliverAt = now;
+                back.expireAt = now + kMailDays * 86400;
+                save_.rosterMail[m.senderSlot].push_back(back);
+            }
+            box.erase(box.begin() + (long)i);
+            saveSoon_ = true;
+            continue;
+        }
+        if (m.deliverAt <= now && !(m.flags & 1)) unread = true;
+        ++i;
+    }
+    if (unread && login) {
+        Writer w;
+        w.u32(0);
+        send(0x285, w.b);   // SMSG_RECEIVED_MAIL
+    }
+}
+
+void OfflineSession::sendMailList(uint64_t box) {
+    const uint32_t now = unixNow();
+    const auto& mails = save_.rosterMail[save_.active];
+    Writer w;
+    uint8_t n = 0;
+    Writer body;
+    for (const auto& m : mails) {
+        if (m.deliverAt > now || n >= 50) continue;
+        ++n;
+        body.u32(m.id);
+        body.u8(m.type);
+        if (m.type == 0) body.u64(kRosterGuid + m.senderSlot);
+        else body.u32(m.senderEntry);
+        body.cstr(m.subject);
+        body.u32(m.body.empty() ? 0 : m.id);   // the text's id (CMSG_ITEM_TEXT_QUERY)
+        body.u32(0);                           // package
+        body.u32(m.type == 0 ? 41 : 61);       // stationery: default / creature
+        body.u32(m.item);
+        body.u32(0); body.u32(0); body.u32(0);  // enchant, random property, suffix
+        body.u8((uint8_t)std::min<uint32_t>(255, m.item ? std::max<uint32_t>(1, m.itemCount) : 0));
+        body.u32(0); body.u32(0); body.u32(0);  // charges, durability
+        body.u32(m.money);
+        body.u32(m.cod);
+        body.u32(m.flags | (m.body.empty() ? 0 : 0x10));
+        body.f32(m.expireAt > now ? (float)(m.expireAt - now) / 86400.0f : 0.0f);
+        body.u32(0);                           // mail template
+    }
+    (void)box;
+    w.u8(n);
+    w.b.insert(w.b.end(), body.b.begin(), body.b.end());
+    send(0x23B, w.b);
+}
+
+void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    Entity* p = world_.player();
+    if (!p) return;
+    auto result = [&](uint32_t id, uint32_t action, uint32_t err) {
+        Writer w;
+        w.u32(id); w.u32(action); w.u32(err);
+        send(0x239, w.b);   // SMSG_SEND_MAIL_RESULT
+    };
+    auto& mine = save_.rosterMail[save_.active];
+    auto find = [&](uint32_t id) -> OfflineSaveData::Letter* {
+        for (auto& m : mine) if (m.id == id) return &m;
+        return nullptr;
+    };
+    switch (op) {
+        case 0x284: {   // MSG_QUERY_NEXT_MAIL_TIME: 0 = unread mail waiting, else -1 day
+            bool unread = false;
+            const uint32_t now = unixNow();
+            for (const auto& m : mine) if (m.deliverAt <= now && !(m.flags & 1)) unread = true;
+            Writer w;
+            w.f32(unread ? 0.0f : -86400.0f);
+            send(0x284, w.b);
+            return;
+        }
+        case 0x23A: {   // CMSG_GET_MAIL_LIST
+            const uint64_t box = r.u64();
+            mailArrivals(false);
+            sendMailList(box);
+            return;
+        }
+        case 0x243: {   // CMSG_ITEM_TEXT_QUERY: u32 text, u32 mail, u32 0
+            const uint32_t text = r.u32();
+            const OfflineSaveData::Letter* m = find(text);
+            Writer w;
+            w.u32(text);
+            w.cstr(m ? m->body : std::string());
+            send(0x244, w.b);
+            return;
+        }
+        case 0x238: {   // CMSG_SEND_MAIL
+            r.u64();
+            const std::string to = r.cstr(), subject = r.cstr(), body = r.cstr();
+            r.u32(); r.u32();
+            const uint64_t itemGuid = r.u64();
+            const uint32_t money = r.u32(), cod = r.u32();
+            if (r.bad) return;
+            int dest = -1;
+            for (int i = 0; i < 4; ++i)
+                if (save_.roster[(size_t)i].used && caseInsensitiveEqual(save_.roster[(size_t)i].name, to)) dest = i;
+            if (dest < 0) { result(0, 0, 4); return; }                          // MAIL_ERR_RECIPIENT_NOT_FOUND
+            if (dest == (int)save_.active) { result(0, 0, 2); return; }         // MAIL_ERR_CANNOT_SEND_TO_SELF
+            if (hordeRaceM(save_.roster[(size_t)dest].race) != hordeRaceM(world_.playerProfile().race)) { result(0, 0, 5); return; }   // NOT_YOUR_TEAM
+            if (save_.rosterMail[(size_t)dest].size() >= kMaxMails) { result(0, 0, 15); return; }   // RECIPIENT_CAP_REACHED
+            if ((uint64_t)money + kPostage > p->money) { result(0, 0, 3); return; }   // MAIL_ERR_NOT_ENOUGH_MONEY
+            OfflineSaveData::Letter m;
+            if (itemGuid) {
+                const uint32_t low = (uint32_t)itemGuid;
+                const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
+                const CharacterProfile& pr = world_.playerProfile();
+                if (index < 0 || index >= pr.bagCount || !pr.bag[index].entry) { result(0, 0, 1); return; }   // MAIL_ERR_EQUIP_ERROR
+                m.item = pr.bag[index].entry;
+                m.itemCount = std::max<uint32_t>(1, pr.bag[index].count);
+                const uint8_t before = pr.bagCount;
+                world_.takeBagItem(index);
+                for (int i = index; i < before; ++i) {   // the slots after it moved up
+                    Writer w;
+                    w.u64((uint64_t)itemGuidFor(false, i));
+                    send(0x0AA, w.b);
+                }
+                sendInventory();
+            }
+            p->money -= money + kPostage;
+            world_.syncMoney();
+            const uint32_t now = unixNow();
+            m.id = save_.nextMailId++;
+            m.type = 0;
+            m.senderSlot = (uint8_t)save_.active;
+            m.subject = subject; m.body = body;
+            m.money = money; m.cod = m.item ? cod : 0;
+            m.deliverAt = now;   // (vMaNGOS: no delay between characters of one account)
+            m.expireAt = now + (m.cod ? kCodDays : kMailDays) * 86400;
+            save_.rosterMail[(size_t)dest].push_back(m);
+            sendSelfFields();
+            result(0, 0, 0);
+            saveSoon_ = true;
+            if (trace) trace("mail: to " + save_.roster[(size_t)dest].name + " \"" + subject + "\"");
+            return;
+        }
+        case 0x245: case 0x246: case 0x247: case 0x249: {
+            r.u64();
+            const uint32_t id = r.u32();
+            OfflineSaveData::Letter* m = find(id);
+            if (!m) { result(id, op == 0x249 ? 4 : op == 0x245 ? 1 : 2, 6); return; }   // MAIL_ERR_INTERNAL_ERROR
+            if (op == 0x247) { m->flags |= 1; saveSoon_ = true; return; }   // MARK_AS_READ
+            if (op == 0x249) {                                            // DELETE
+                mine.erase(std::remove_if(mine.begin(), mine.end(), [&](const auto& x) { return x.id == id; }), mine.end());
+                result(id, 4, 0);
+                saveSoon_ = true;
+                return;
+            }
+            if (op == 0x245) {                                            // TAKE_MONEY
+                world_.addMoneyToPlayer(m->money, nowMs);
+                m->money = 0;
+                result(id, 1, 0);
+                sendSelfFields();
+                saveSoon_ = true;
+                return;
+            }
+            // TAKE_ITEM (cash on delivery: paid now, the money goes to the sender in a letter)
+            if (!m->item) { result(id, 2, 6); return; }
+            if (!world_.freeBagSlots()) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (bags full)
+            if (m->cod) {
+                if (p->money < m->cod) { result(id, 2, 3); return; }
+                p->money -= m->cod;
+                world_.syncMoney();
+                if (m->senderSlot < 4 && save_.roster[m->senderSlot].used) {
+                    OfflineSaveData::Letter pay;
+                    pay.id = save_.nextMailId++;
+                    pay.type = 0; pay.senderSlot = (uint8_t)save_.active;
+                    pay.subject = m->subject + " (COD Payment)";
+                    pay.money = m->cod;
+                    pay.flags = 8;   // MAIL_CHECK_MASK_COD_PAYMENT
+                    pay.deliverAt = unixNow();
+                    pay.expireAt = pay.deliverAt + kMailDays * 86400;
+                    save_.rosterMail[m->senderSlot].push_back(pay);
+                }
+                m->cod = 0;
+            }
+            world_.addItemToPlayer(m->item, (uint16_t)std::max<uint32_t>(1, m->itemCount), nowMs);
+            m->item = 0;
+            m->itemCount = 0;
+            sendInventory();
+            sendSelfFields();
+            result(id, 2, 0);
+            saveSoon_ = true;
+            return;
+        }
+        default:
+            return;
     }
 }
 

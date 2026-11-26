@@ -141,6 +141,28 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         const auto& b = d.rosterBind[(size_t)c];
         payload.u32(b.map); payload.u32(b.zone); payload.f32(b.x); payload.f32(b.y); payload.f32(b.z);
     }
+    // version 6: reputation
+    for (int c = 0; c < 4; ++c) {
+        payload.u8(d.rosterRepSet[(size_t)c] ? 1 : 0);
+        for (const auto& r : d.rosterRep[(size_t)c]) { payload.u32((uint32_t)r.standing); payload.u8(r.flags); }
+    }
+    payload.u32(d.nextMailId);
+    for (int c = 0; c < 4; ++c) {
+        payload.u32((uint32_t)d.rosterMail[(size_t)c].size());
+        for (const auto& m : d.rosterMail[(size_t)c]) {
+            payload.u32(m.id); payload.u8(m.type); payload.u8(m.senderSlot); payload.u32(m.senderEntry);
+            payload.cstr(m.subject); payload.cstr(m.body);
+            payload.u32(m.item); payload.u32(m.itemCount); payload.u32(m.money); payload.u32(m.cod); payload.u32(m.flags);
+            payload.u32(m.deliverAt); payload.u32(m.expireAt);
+        }
+    }
+    // version 7: exploration objectives reached
+    for (int c = 0; c < 4; ++c) {
+        uint32_t n = 0;
+        for (const auto& q : d.rosterQuests[(size_t)c]) n += q.explored ? 1 : 0;
+        payload.u32(n);
+        for (const auto& q : d.rosterQuests[(size_t)c]) if (q.explored) payload.u32(q.id);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -273,6 +295,33 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint32_t& m : d.rosterTaxi[(size_t)c]) m = p.u32();
             auto& b = d.rosterBind[(size_t)c];
             b.map = p.u32(); b.zone = p.u32(); b.x = p.f32(); b.y = p.f32(); b.z = p.f32();
+        }
+    }
+    if (ver >= 6) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            d.rosterRepSet[(size_t)c] = p.u8() != 0;
+            for (auto& r : d.rosterRep[(size_t)c]) { r.standing = (int32_t)p.u32(); r.flags = p.u8(); }
+        }
+        d.nextMailId = p.u32();
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint32_t n = p.u32();
+            for (uint32_t i = 0; i < n && i < 200 && !p.bad; ++i) {
+                OfflineSaveData::Letter m;
+                m.id = p.u32(); m.type = p.u8(); m.senderSlot = p.u8(); m.senderEntry = p.u32();
+                m.subject = p.cstr(); m.body = p.cstr();
+                m.item = p.u32(); m.itemCount = p.u32(); m.money = p.u32(); m.cod = p.u32(); m.flags = p.u32();
+                m.deliverAt = p.u32(); m.expireAt = p.u32();
+                d.rosterMail[(size_t)c].push_back(m);
+            }
+        }
+    }
+    if (ver >= 7) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint32_t n = p.u32();
+            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+                const uint32_t id = p.u32();
+                for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.explored = true;
+            }
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

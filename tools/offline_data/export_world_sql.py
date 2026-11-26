@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -49,7 +49,11 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions",
           # WoWVita step 6: creature AI
           "creature_ai_events", "creature_ai_scripts", "creature_movement", "creature_movement_template",
-          "creature_groups", "creature_linking", "creature_addon", "broadcast_text", "generic_scripts"}
+          "creature_groups", "creature_linking", "creature_addon", "broadcast_text", "generic_scripts",
+          # WoWVita step 7: reputation, mail, dungeons
+          "faction", "creature_onkill_reputation", "reputation_spillover_template", "mail_loot_template",
+          "areatrigger_teleport", "areatrigger_template", "map_template", "game_graveyard_zone",
+          "areatrigger_involvedrelation"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -425,6 +429,124 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     sec["FTPL"] = fb.b
     report["counts_ai"] = dict(spell_lists=len(list_ids), events=len(evs), scripts=len(rows), texts=len(trows),
                                waypoint_paths=len(wp), groups=len(grp), links=len(lnk), addons=len(ad), factions=len(ft))
+
+
+def build_reputation(tables, used, sec, report, I, F):
+    """WoWVita step 7: vMaNGOS ReputationMgr's data (Faction.dbc rows, kill / quest rewards, spillover, requirements)."""
+    def newest(rows, key, build_col="build"):
+        out = {}
+        for r in rows:
+            b = I(g(r, build_col, default=0))
+            if b > 5875:
+                continue
+            k = I(g(r, key))
+            if k not in out or b >= I(g(out[k], build_col, default=0)):
+                out[k] = r
+        return out
+    fb = Bin()
+    fac = newest(tables.get("faction", []), "id")
+    fb.u32(len(fac))
+    for k, r in sorted(fac.items()):
+        fb.u32(k); fb.i32(I(g(r, "reputation_list_id")))
+        for j in (1, 2, 3, 4):
+            fb.u32(I(g(r, f"base_rep_race_mask{j}")))
+        for j in (1, 2, 3, 4):
+            fb.u32(I(g(r, f"base_rep_class_mask{j}")))
+        for j in (1, 2, 3, 4):
+            fb.i32(I(g(r, f"base_rep_value{j}")))
+        for j in (1, 2, 3, 4):
+            fb.u32(I(g(r, f"reputation_flags{j}")))
+        fb.u32(I(g(r, "team"))); fb.s(str(g(r, "name", default="") or ""))
+    sec["FACT"] = fb.b
+    used_set = set(used)
+    ok = {}
+    for r in tables.get("creature_onkill_reputation", []):
+        e = I(g(r, "creature_id"))
+        if e in used_set and (e not in ok or I(g(r, "patch", default=0)) >= I(g(ok[e], "patch", default=0))) and I(g(r, "patch", default=0)) <= 10:
+            ok[e] = r
+    ob = Bin()
+    ob.u32(len(ok))
+    for e, r in sorted(ok.items()):
+        ob.u32(e)
+        ob.u32(I(g(r, "RewOnKillRepFaction1"))); ob.u8(I(g(r, "MaxStanding1"))); ob.u8(I(g(r, "IsTeamAward1"))); ob.i32(I(g(r, "RewOnKillRepValue1")))
+        ob.u32(I(g(r, "RewOnKillRepFaction2"))); ob.u8(I(g(r, "MaxStanding2"))); ob.u8(I(g(r, "IsTeamAward2"))); ob.i32(I(g(r, "RewOnKillRepValue2")))
+        ob.u8(I(g(r, "TeamDependent")))
+    sec["OKRP"] = ob.b
+    sb = Bin()
+    sp = tables.get("reputation_spillover_template", [])
+    sb.u32(len(sp))
+    for r in sp:
+        sb.u32(I(g(r, "faction")))
+        for j in (1, 2, 3, 4):
+            sb.u32(I(g(r, f"faction{j}"))); sb.f32(F(g(r, f"rate_{j}"))); sb.u8(I(g(r, f"rank_{j}")))
+    sec["RSPL"] = sb.b
+    qb = Bin()
+    qs = newest(tables.get("quest_template", []), "entry", "patch")
+    rows = []
+    for k, r in sorted(qs.items()):
+        vals = [I(g(r, f"RewRepFaction{j}")) for j in range(1, 6)]
+        if any(vals) or I(g(r, "RequiredMinRepFaction")) or I(g(r, "RequiredMaxRepFaction")) or I(g(r, "RepObjectiveFaction")):
+            rows.append((k, r))
+    qb.u32(len(rows))
+    for k, r in rows:
+        qb.u32(k)
+        for j in range(1, 6):
+            qb.u32(I(g(r, f"RewRepFaction{j}"))); qb.i32(I(g(r, f"RewRepValue{j}")))
+        qb.u32(I(g(r, "RequiredMinRepFaction"))); qb.i32(I(g(r, "RequiredMinRepValue")))
+        qb.u32(I(g(r, "RequiredMaxRepFaction"))); qb.i32(I(g(r, "RequiredMaxRepValue")))
+        qb.u32(I(g(r, "RepObjectiveFaction"))); qb.i32(I(g(r, "RepObjectiveValue")))
+    sec["QREP"] = qb.b
+    ib = Bin()
+    its = newest(tables.get("item_template", []), "entry", "patch")
+    rows = [(k, r) for k, r in sorted(its.items()) if I(g(r, "required_reputation_faction"))]
+    ib.u32(len(rows))
+    for k, r in rows:
+        ib.u32(k); ib.u32(I(g(r, "required_reputation_faction"))); ib.u8(I(g(r, "required_reputation_rank")))
+    sec["IREP"] = ib.b
+    report["counts_rep"] = dict(factions=len(fac), onkill=len(ok), spillover=len(sp))
+
+
+def build_dungeons(tables, sec, report, I, F):
+    """WoWVita step 7: area triggers that teleport, maps (instances), graveyards by zone, exploration triggers."""
+    tb = Bin()
+    tp = {}
+    for r in tables.get("areatrigger_teleport", []):
+        k = I(g(r, "id"))
+        if I(g(r, "patch", default=0)) <= 10 and (k not in tp or I(g(r, "patch", default=0)) >= I(g(tp[k], "patch", default=0))):
+            tp[k] = r
+    tb.u32(len(tp))
+    for k, r in sorted(tp.items()):
+        tb.u32(k); tb.u16(I(g(r, "required_level"))); tb.u32(I(g(r, "required_condition"))); tb.u32(I(g(r, "target_map")))
+        for c in ("target_position_x", "target_position_y", "target_position_z", "target_orientation"):
+            tb.f32(F(g(r, c)))
+        tb.s(str(g(r, "name", default="") or "")); tb.s(str(g(r, "message", default="") or ""))
+    sec["ATTP"] = tb.b
+    mb = Bin()
+    mt = {}
+    for r in tables.get("map_template", []):
+        k = I(g(r, "entry"))
+        if I(g(r, "patch", default=0)) <= 10 and (k not in mt or I(g(r, "patch", default=0)) >= I(g(mt[k], "patch", default=0))):
+            mt[k] = r
+    mb.u32(len(mt))
+    for k, r in sorted(mt.items()):
+        mb.u32(k); mb.u32(I(g(r, "parent"))); mb.u8(I(g(r, "map_type"))); mb.u32(I(g(r, "linked_zone")))
+        mb.u16(I(g(r, "player_limit"))); mb.u32(I(g(r, "reset_delay")))
+        mb.i32(I(g(r, "ghost_entrance_map"))); mb.f32(F(g(r, "ghost_entrance_x"))); mb.f32(F(g(r, "ghost_entrance_y")))
+        mb.s(str(g(r, "map_name", default="") or ""))
+    sec["MAPT"] = mb.b
+    gb = Bin()
+    gy = [r for r in tables.get("game_graveyard_zone", []) if I(g(r, "build_min", default=0)) <= 5875]
+    gb.u32(len(gy))
+    for r in gy:
+        gb.u32(I(g(r, "id"))); gb.u32(I(g(r, "ghost_zone"))); gb.u32(I(g(r, "faction")))
+    sec["GYZN"] = gb.b
+    qb = Bin()
+    aq = tables.get("areatrigger_involvedrelation", [])
+    qb.u32(len(aq))
+    for r in aq:
+        qb.u32(I(g(r, "id"))); qb.u32(I(g(r, "quest")))
+    sec["ATQR"] = qb.b
+    report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq))
 
 def build(tables, factions, map_id, report, player_faction=1, maps=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
@@ -897,6 +1019,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for r in tables.get("creature_spells", []):
         for i in range(1, 9):
             want.add(I(g(r, f"spellId_{i}")))
+    want.update({8326, 20584, 15007})   # WoWVita step 7: Ghost, Wisp Spirit, Resurrection Sickness
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))
@@ -1311,6 +1434,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             tt.u32(I(g(r, k)))
     sec["TPTR"] = tt.b
     build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report, I, F)
+    build_reputation(tables, used, sec, report, I, F)
+    build_dungeons(tables, sec, report, I, F)
     sec["STOT"] = sec_stot
     def loot_bin(b, tabs):
         b.u32(len(tabs))

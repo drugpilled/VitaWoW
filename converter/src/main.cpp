@@ -372,6 +372,7 @@ int main(int argc, char** argv) {
         exportLocks(data, textDir() + "locks.txt", o.verbose);
         exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
+        exportSafeLocs(data, textDir() + "safelocs.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);

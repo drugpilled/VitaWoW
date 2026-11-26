@@ -21,8 +21,8 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 5;   // 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
-                                       // 5: flight paths known, the hearthstone's bind point
+constexpr uint16_t kSaveVersion = 7;   // 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+                                       // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
     uint32_t version = kSaveVersion;
@@ -51,6 +51,22 @@ struct OfflineSaveData {
     struct Bind { uint32_t map = 0xFFFFFFFFu, zone = 0; float x = 0, y = 0, z = 0; };
     std::array<std::array<uint32_t, 8>, 4> rosterTaxi{};
     std::array<Bind, 4> rosterBind{};
+    // version 6: reputation (per reputation list id: standing on top of the base, flags; known = 0x80 in flags)
+    struct Rep { int32_t standing = 0; uint8_t flags = 0; };
+    std::array<std::array<Rep, 64>, 4> rosterRep{};
+    std::array<bool, 4> rosterRepSet{};
+    // version 6: each character's mailbox (vMaNGOS mail: letters between the account's characters)
+    struct Letter {
+        uint32_t id = 0;
+        uint8_t type = 0;                 // 0 a player (the roster slot in senderSlot), 3 a creature
+        uint8_t senderSlot = 0;
+        uint32_t senderEntry = 0;
+        std::string subject, body;
+        uint32_t item = 0, itemCount = 0, money = 0, cod = 0, flags = 0;   // flags: 1 read, 2 returned
+        uint32_t deliverAt = 0, expireAt = 0;                              // unix seconds
+    };
+    std::array<std::vector<Letter>, 4> rosterMail{};
+    uint32_t nextMailId = 1;
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);

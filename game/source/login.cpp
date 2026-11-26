@@ -408,6 +408,13 @@ bool LoginFlow::startOffline() {
                     (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
                     (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
                     (unsigned)offlineData_.mountDisplays.size());
+        // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
+        const bool sfl = offlineData_.loadSafeLocs("sdmc:/3ds/w3dproto/safelocs.txt");
+        perf::event("offline world: safelocs.txt %s (%u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
+                    sfl ? "loaded" : "MISSING (ghosts stay where they died; re-run the converter)",
+                    (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.graveyards.size(),
+                    (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
+                    (unsigned)offlineData_.exploreQuests.size());
         const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");

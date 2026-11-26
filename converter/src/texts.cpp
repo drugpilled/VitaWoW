@@ -376,6 +376,29 @@ bool exportAreaTriggers(const DataDir& data, const std::string& path, bool verbo
     return true;
 }
 
+// safelocs.txt (WoWVita step 7): "G id map x y z" per WorldSafeLocs.dbc row (1.12: ID, Continent, X, Y, Z, AreaName[9]):
+// the graveyards a ghost is sent to (the single-player server picks one with game_graveyard_zone).
+bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable t;
+    if (!t.load(data, "WorldSafeLocs.dbc") || t.fields < 5) {
+        std::fprintf(stderr, "safelocs: WorldSafeLocs.dbc not found (no safelocs.txt: single player ghosts stay where they died)\n");
+        return false;
+    }
+    std::string out = "# wowvita graveyards: G id map x y z\n";
+    size_t n = 0;
+    char b[128];
+    for (uint32_t r = 0; r < t.records; ++r) {
+        if (!t.u32(r, 0)) continue;
+        std::snprintf(b, sizeof b, "G\t%u\t%u\t%.3f\t%.3f\t%.3f\n", t.u32(r, 0), t.u32(r, 1), t.f32(r, 2), t.f32(r, 3), t.f32(r, 4));
+        out += b;
+        ++n;
+    }
+    if (!writeText(path, out)) return false;
+    std::printf("  safelocs: %zu graveyards written to %s\n", n, path.c_str());
+    (void)verbose;
+    return true;
+}
+
 // glue.txt (stage 5.29): what the login and character screens need besides pictures.
 //   T KEY<TAB>text      every string of Interface\GlueXML\GlueStrings.lua (race / class descriptions RACE_INFO_*,
 //                       CLASS_INFO_*, ...); "\n" stays as the two characters

@@ -288,6 +288,44 @@ struct FactionTpl {
     uint32_t enemies[4] = {0, 0, 0, 0}, friends[4] = {0, 0, 0, 0};
 };
 
+// WoWVita step 7: reputation (vMaNGOS ReputationMgr, offline_reputation.cpp)
+struct FactionEntryInfo {
+    uint32_t id = 0;
+    int32_t repListId = -1;
+    uint32_t raceMask[4] = {0, 0, 0, 0}, classMask[4] = {0, 0, 0, 0};
+    int32_t base[4] = {0, 0, 0, 0};
+    uint32_t flags[4] = {0, 0, 0, 0};
+    uint32_t team = 0;
+    std::string name;
+    int indexFor(uint32_t raceBit, uint32_t classBit) const {   // FactionEntry::GetIndexFitTo
+        for (int i = 0; i < 4; ++i)
+            if ((raceMask[i] == 0 || (raceMask[i] & raceBit)) && (classMask[i] == 0 || (classMask[i] & classBit))) return i;
+        return -1;
+    }
+};
+struct OnKillRep { uint32_t faction[2] = {0, 0}; uint8_t maxRank[2] = {0, 0}, teamAward[2] = {0, 0}; int32_t value[2] = {0, 0}; uint8_t teamDependent = 0; };
+struct RepSpillover { uint32_t faction[4] = {0, 0, 0, 0}; float rate[4] = {0, 0, 0, 0}; uint8_t rank[4] = {0, 0, 0, 0}; };
+struct QuestRep {
+    uint32_t rewFaction[5] = {0, 0, 0, 0, 0};
+    int32_t rewValue[5] = {0, 0, 0, 0, 0};
+    uint32_t minFaction = 0, maxFaction = 0, objFaction = 0;
+    int32_t minValue = 0, maxValue = 0, objValue = 0;
+};
+struct ItemRep { uint32_t faction = 0; uint8_t rank = 0; };
+constexpr int kRepListMax = 64;
+// WoWVita step 7: dungeons, graveyards
+struct AreaTeleport { uint16_t reqLevel = 0; uint32_t condition = 0, map = 0; float x = 0, y = 0, z = 0, o = 0; std::string name, message; };
+struct MapInfo {
+    uint32_t parent = 0, linkedZone = 0, resetDelay = 0;
+    uint8_t type = 0;                   // 0 continent, 1 dungeon, 2 raid, 3 battleground
+    uint16_t playerLimit = 0;
+    int32_t ghostMap = -1;
+    float ghostX = 0, ghostY = 0;
+    std::string name;
+};
+struct GraveyardLink { uint32_t safeLoc = 0, zone = 0, faction = 0; };
+struct SafeLoc { uint32_t map = 0; float x = 0, y = 0, z = 0; };
+
 // WoWVita step 5: travel
 // mountHorde / mountAlliance: the display ids of taxi_nodes' mount_creature_id1 / 2 (0: not a node of that side)
 struct TaxiNodeInfo { uint32_t id = 0, map = 0, mountHorde = 0, mountAlliance = 0; float x = 0, y = 0, z = 0; std::string name; };
@@ -420,6 +458,22 @@ struct WorldData {
     std::vector<TransportInfo> transports;
     std::unordered_map<uint32_t, uint32_t> mountDisplays;   // creature entry -> display id
     std::unordered_map<uint64_t, TaxiTransition> taxiTransitions;   // in_path << 32 | out_path
+    // step 7: dungeons and graveyards (the pack), WorldSafeLocs.dbc (the game's safelocs.txt)
+    std::unordered_map<uint32_t, AreaTeleport> areaTeleports;          // areatrigger_teleport
+    std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
+    std::vector<GraveyardLink> graveyards;                              // game_graveyard_zone
+    std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
+    std::unordered_map<uint32_t, SafeLoc> safeLocs;
+    bool loadSafeLocs(const char* path);
+    bool isInstance(uint32_t map) const { auto it = mapInfo.find(map); return it != mapInfo.end() && (it->second.type == 1 || it->second.type == 2); }
+    // step 7: reputation
+    std::unordered_map<uint32_t, FactionEntryInfo> factionEntries;      // Faction.dbc by id
+    std::array<uint32_t, kRepListMax> factionByRepList{};               // reputation list id -> faction id
+    std::unordered_map<uint32_t, OnKillRep> onKillRep;                  // by creature entry
+    std::unordered_map<uint32_t, RepSpillover> repSpillover;            // by faction
+    std::unordered_map<uint32_t, QuestRep> questRep;                    // by quest
+    std::unordered_map<uint32_t, ItemRep> itemRep;                      // by item
+    const FactionEntryInfo* factionEntry(uint32_t id) const { auto it = factionEntries.find(id); return it == factionEntries.end() ? nullptr : &it->second; }
     // step 6: creature AI
     std::unordered_map<uint32_t, CreatureAIInfo> creatureAI;           // by creature entry
     std::vector<SpawnExtra> spawnExtra;                                  // by spawn index (SPWN order)
@@ -704,6 +758,7 @@ struct QuestLogEntry {
     uint16_t kills[4] = {0, 0, 0, 0};
     uint16_t items[4] = {0, 0, 0, 0};
     bool complete = false;
+    bool explored = false;             // WoWVita step 7: its area trigger reached (areatrigger_involvedrelation)
 };
 
 struct PartyCommandState {
@@ -798,6 +853,8 @@ public:
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
     // Sells (count 0 = all) of backpack slot 'index'; the copper paid, 0 = nothing sold.
     uint32_t sellBagItem(int index, uint32_t count, uint32_t nowMs);
+    BagItem takeBagItem(int index);                        // WoWVita step 7: out of the bags (mailed)
+    void syncMoney() { if (player_) profiles_[0].money = player_->money; }
     // Puts backpack slot 'index' on (what was worn there goes to the backpack). 0 = done, else a reason for the
     // player: 1 cannot be worn, 2 too low level, 3 no room for the off-hand item. *slotsOut: the equipment slots
     // that changed (up to 2).
@@ -942,8 +999,26 @@ public:
     bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
     void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
     uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none
+    // ---- WoWVita step 7 (offline_reputation.cpp): vMaNGOS ReputationMgr
+    struct RepState { int32_t standing = 0; uint8_t flags = 0; bool known = false; };   // standing: on top of the base
+    std::array<RepState, kRepListMax> rep{};
+    std::vector<uint8_t> repChanged;                       // reputation list ids the client has to hear about
+    std::vector<uint8_t> repNowVisible;
+    void initReputation();                                 // ReputationMgr::Initialize (a new character)
+    int32_t reputationOf(uint32_t factionId) const;        // base + standing
+    int32_t baseReputation(const FactionEntryInfo& f) const;
+    static uint8_t repRankOf(int32_t standing);            // ReputationToRank: 0 hated .. 7 exalted
+    uint8_t repRank(uint32_t factionId) const { return repRankOf(reputationOf(factionId)); }
+    int repReaction(const Entity& unit) const;             // its faction's rank for the player (-1: no reputation)
+    bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
+    void rewardKillReputation(const Entity& victim);
+    void rewardQuestReputation(uint32_t questId, uint16_t questLevel);
+    float repPriceMod(const Entity& npc) const;            // Player::GetReputationPriceDiscount (honored: -10 %)
+    bool repAllowsItem(uint32_t item) const;               // required_reputation_faction / rank
+    bool repAllowsQuest(uint32_t questId) const;           // RequiredMin / MaxRep
     // ---- WoWVita step 6 (offline_creature_ai.cpp): vMaNGOS CreatureAI / CreatureEventAI, movement, assistance
     void tickCreatureAI(Entity& e, uint32_t nowMs);
+    UnitSpellState* spellStateIfMutable(const Entity& e) { auto it = spellState_.find(e.guid); return it == spellState_.end() ? nullptr : &it->second; }
     void engineCastTick(Entity& e, uint32_t nowMs);   // a unit's cast / channel / ground areas (the player's and creatures')
     // b cannot be fought by a: evading, UNIT_FLAG_NON_ATTACKABLE / IMMUNE_TO_PLAYER / IMMUNE_TO_NPC / NOT_SELECTABLE
     bool unitImmune(const Entity& a, const Entity& b) const {
@@ -968,6 +1043,11 @@ public:
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
     bool aiEvading(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.evading; }
     bool aiFleeing(uint64_t guid, uint32_t nowMs) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.fleeUntilMs > nowMs; }
+    // ---- WoWVita step 7: dungeons, graveyards, exploration
+    uint32_t instanceResets_ = 0;                          // (tests: how many dungeons started over)
+    const SafeLoc* closestGraveyard(uint32_t map, float x, float y, uint32_t zone) const;   // ObjectMgr::GetClosestGraveYard
+    void exploreTrigger(uint32_t trigger);                 // AreaTrigger: the quests it explores
+    bool questNeedsExplore(uint32_t quest) const;
     float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
@@ -1076,6 +1156,7 @@ private:
     void aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs);
     void aiSay(Entity& e, int32_t textId, int chatType, Entity* target);
     bool hasAuraFrom(const Entity& e, uint32_t spell) const;
+    std::unordered_map<uint32_t, uint32_t> instanceResetAt_;   // step 7: dungeon map -> when it resets (left empty)
     struct FlightLeg { uint32_t node = 0, cost = 0, point = 0; bool paid = false; };
     std::vector<w3n::Vec3f> flightPts_;
     std::vector<float> flightDist_;

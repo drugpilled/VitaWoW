@@ -661,6 +661,125 @@ bool readTaxiTransitions(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// ---- WoWVita step 7: dungeons
+bool readAreaTeleports(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        AreaTeleport t;
+        t.reqLevel = b.u16(); t.condition = b.u32(); t.map = b.u32();
+        t.x = b.f32(); t.y = b.f32(); t.z = b.f32(); t.o = b.f32();
+        t.name = b.str(); t.message = b.str();
+        if (!b.bad) w.areaTeleports[id] = std::move(t);
+    }
+    return !b.bad;
+}
+
+bool readMapInfo(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        MapInfo m;
+        m.parent = b.u32(); m.type = b.u8(); m.linkedZone = b.u32(); m.playerLimit = b.u16(); m.resetDelay = b.u32();
+        m.ghostMap = b.i32(); m.ghostX = b.f32(); m.ghostY = b.f32(); m.name = b.str();
+        if (!b.bad) w.mapInfo[id] = std::move(m);
+    }
+    return !b.bad;
+}
+
+bool readGraveyards(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        GraveyardLink g;
+        g.safeLoc = b.u32(); g.zone = b.u32(); g.faction = b.u32();
+        if (!b.bad) w.graveyards.push_back(g);
+    }
+    return !b.bad;
+}
+
+bool readExploreQuests(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t t = b.u32(), q = b.u32();
+        if (!b.bad) w.exploreQuests[t].push_back(q);
+    }
+    return !b.bad;
+}
+
+// ---- WoWVita step 7: reputation
+bool readFactionEntries(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        FactionEntryInfo f;
+        f.id = b.u32(); f.repListId = b.i32();
+        for (auto& v : f.raceMask) v = b.u32();
+        for (auto& v : f.classMask) v = b.u32();
+        for (auto& v : f.base) v = b.i32();
+        for (auto& v : f.flags) v = b.u32();
+        f.team = b.u32(); f.name = b.str();
+        if (b.bad) break;
+        if (f.repListId >= 0 && f.repListId < kRepListMax) w.factionByRepList[(size_t)f.repListId] = f.id;
+        w.factionEntries[f.id] = std::move(f);
+    }
+    return !b.bad;
+}
+
+bool readOnKillRep(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        OnKillRep r;
+        for (int k = 0; k < 2; ++k) { r.faction[k] = b.u32(); r.maxRank[k] = b.u8(); r.teamAward[k] = b.u8(); r.value[k] = b.i32(); }
+        r.teamDependent = b.u8();
+        if (!b.bad) w.onKillRep[e] = r;
+    }
+    return !b.bad;
+}
+
+bool readRepSpillover(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t f = b.u32();
+        RepSpillover s;
+        for (int k = 0; k < 4; ++k) { s.faction[k] = b.u32(); s.rate[k] = b.f32(); s.rank[k] = b.u8(); }
+        if (!b.bad) w.repSpillover[f] = s;
+    }
+    return !b.bad;
+}
+
+bool readQuestRep(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t q = b.u32();
+        QuestRep r;
+        for (int k = 0; k < 5; ++k) { r.rewFaction[k] = b.u32(); r.rewValue[k] = b.i32(); }
+        r.minFaction = b.u32(); r.minValue = b.i32(); r.maxFaction = b.u32(); r.maxValue = b.i32();
+        r.objFaction = b.u32(); r.objValue = b.i32();
+        if (!b.bad) w.questRep[q] = r;
+    }
+    return !b.bad;
+}
+
+bool readItemRep(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t it = b.u32();
+        ItemRep r;
+        r.faction = b.u32(); r.rank = b.u8();
+        if (!b.bad) w.itemRep[it] = r;
+    }
+    return !b.bad;
+}
+
 // ---- WoWVita step 6: creature AI
 bool readCreatureAI(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
@@ -1162,6 +1281,15 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("CLNK"): ok = readLinks(b, out); break;
             case fourcc("CADD"): ok = readAddons(b, out); break;
             case fourcc("FTPL"): ok = readFactionTemplates(b, out); break;
+            case fourcc("FACT"): ok = readFactionEntries(b, out); break;
+            case fourcc("OKRP"): ok = readOnKillRep(b, out); break;
+            case fourcc("RSPL"): ok = readRepSpillover(b, out); break;
+            case fourcc("QREP"): ok = readQuestRep(b, out); break;
+            case fourcc("IREP"): ok = readItemRep(b, out); break;
+            case fourcc("ATTP"): ok = readAreaTeleports(b, out); break;
+            case fourcc("MAPT"): ok = readMapInfo(b, out); break;
+            case fourcc("GYZN"): ok = readGraveyards(b, out); break;
+            case fourcc("ATQR"): ok = readExploreQuests(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;
@@ -1799,6 +1927,20 @@ uint32_t companionHireCost(int nth, uint16_t level) {
     const double f = std::pow(std::min<double>(60, std::max<double>(1, level)) / 60.0, 2.25);
     const uint32_t c = (uint32_t)(base * f + 0.5);
     return std::max<uint32_t>(1u, c);
+}
+
+// WoWVita step 7: the game's WorldSafeLocs.dbc (converter: safelocs.txt, "G id map x y z")
+bool WorldData::loadSafeLocs(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        unsigned id = 0, map = 0;
+        float x = 0, y = 0, z = 0;
+        if (line[0] == 'G' && sscanf(line + 1, "%u %u %f %f %f", &id, &map, &x, &y, &z) == 5) safeLocs[id] = {map, x, y, z};
+    }
+    fclose(f);
+    return !safeLocs.empty();
 }
 
 }  // namespace offline

@@ -71,6 +71,9 @@ int main(int argc, char** argv) {
 
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
+    if (getenv("ONLY_REP")) goto reputation;   // (step 7 alone)
+    if (getenv("ONLY_MAIL")) goto mail;
+    if (getenv("ONLY_DUNGEON")) goto dungeon;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -980,6 +983,257 @@ creatureai:
             for (int t = 0; t < 160 && c; ++t) { safe(250); for (size_t k = 1; k < path.size(); ++k) best = std::min(best, std::hypot(c->x - path[k].x, c->y - path[k].y)); }
             CHECK(best < 1.5f, "it walks its path (%zu points, closest to a later point %.1f yd)", path.size(), best);
         }
+    }
+    // ================= 10. WoWVita step 7: reputation
+reputation:
+    {
+        printf("\n== reputation ==\n");
+        CHECK(!data.factionEntries.empty() && !data.onKillRep.empty(), "the pack has Faction.dbc (%zu) and kill reputation (%zu, %zu quests, %zu items)",
+              data.factionEntries.size(), data.onKillRep.size(), data.questRep.size(), data.itemRep.size());
+        remove("/tmp/w3d_offline_spells/rep.w3d");
+        Harness h;
+        h.session.setParty(false);
+        if (!h.start(data, "/tmp/w3d_offline_spells/rep.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(500);
+        const FactionEntryInfo* sw = data.factionEntry(72);
+        CHECK(sw && sw->repListId >= 0, "Stormwind has a reputation (list id %d)", sw ? sw->repListId : -1);
+        CHECK(w.repRank(72) == 4 && h.gs.rep.initialized && sw && h.gs.rep.list[(size_t)sw->repListId].known, "a human starts friendly with Stormwind (%d), the client has the list", w.reputationOf(72));
+        // a creature that gives reputation when killed, near Elwynn
+        uint32_t entry = 0, fac = 0; int32_t val = 0;
+        float sx = 0, sy = 0, sz = 0;
+        for (const Spawn& sp : data.spawns) {
+            if (!(sp.map == 0 || sp.map == 0xFFFF) || std::hypot(sp.x + 9000, sp.y) > 5000) continue;
+            auto it = data.onKillRep.find(sp.entry);
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            if (it == data.onKillRep.end() || !ct || ct->minLevel > 30) continue;
+            for (int k = 0; k < 2; ++k)
+                if (it->second.faction[k] && it->second.value[k] > 0 && !it->second.teamDependent) { entry = sp.entry; fac = it->second.faction[k]; val = it->second.value[k]; sx = sp.x; sy = sp.y; sz = sp.z; }
+            if (entry) break;
+        }
+        CHECK(entry, "a creature worth reputation (%u %s: %+d with %s)", entry, entry ? data.creature(entry)->name.c_str() : "", val, fac && data.factionEntry(fac) ? data.factionEntry(fac)->name.c_str() : "?");
+        if (entry) {
+            p->level = 1; w.recalcStats(*p);
+            w.setPosition(*p, sx + 3, sy, sz, 0); h.gs.mover.reset(sx + 3, sy, sz, 0, h.now);
+            h.run(1500);
+            Entity* c = findNear(w, entry, sx, sy);
+            const int32_t before = w.reputationOf(fac);
+            if (c) { c->hp = 1; w.applyDamage(*p, *c, 10, 0, 0, h.now); }
+            h.run(500);
+            const int32_t after = w.reputationOf(fac);
+            const FactionEntryInfo* fe = data.factionEntry(fac);
+            CHECK(c && after - before == val, "the kill: %+d reputation (%d -> %d)", after - before, before, after);
+            CHECK(fe && h.gs.rep.list[(size_t)fe->repListId].standing == w.rep[(size_t)fe->repListId].standing, "the client heard it (%d)", fe ? h.gs.rep.list[(size_t)fe->repListId].standing : 0);
+            // gray kills: 20 % (on average: rand_dither)
+            p->level = 60; w.recalcStats(*p);
+            Entity probe;
+            probe.objType = 3; probe.entry = entry; probe.level = 1;
+            const int32_t b2 = w.reputationOf(fac);
+            for (int i = 0; i < 100; ++i) w.rewardKillReputation(probe);
+            const int32_t d2 = w.reputationOf(fac) - b2;
+            CHECK(d2 >= val * 100 / 5 - val * 3 && d2 <= val * 100 / 5 + val * 3, "100 gray kills give about 20 %% (%+d of %d)", d2, val * 100);
+        }
+        // honored with Stormwind: 10 % off at its vendors
+        Entity* vend = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            const FactionTpl* ft = ct ? data.factionTpl(ct->faction) : nullptr;
+            if (!ct || !ft || ft->faction != 72 || !data.vendors.count(sp.entry) || std::hypot(sp.x + 9000, sp.y) > 3000) continue;
+            w.setPosition(*p, sp.x + 2, sp.y, sp.z, 0); h.gs.mover.reset(sp.x + 2, sp.y, sp.z, 0, h.now); h.run(1500);
+            vend = findNear(w, sp.entry, sp.x, sp.y);
+            if (vend) break;
+        }
+        CHECK(vend, "a Stormwind vendor");
+        if (vend) {
+            CHECK(w.repPriceMod(*vend) == 1.0f, "friendly: full price");
+            w.modifyReputation(72, 9000 - w.reputationOf(72) + 100);
+            CHECK(w.repRank(72) == 5 && std::fabs(w.repPriceMod(*vend) - 0.9f) < 0.001f, "honored (%d): 10 %% off", w.reputationOf(72));
+        }
+        // hated: a faction pushed to hostile becomes hostile
+        w.modifyReputation(72, -60000);
+        CHECK(w.repRank(72) == 0 && (w.rep[(size_t)sw->repListId].flags & 2), "Stormwind hated: at war");
+        Entity* guard = nullptr;
+        for (int i = 0; i < kMaxEntities && !guard; ++i) { Entity* e = w.byIndex(i); const FactionTpl* ft = e && e->used && e->objType == 3 ? data.factionTpl(e->faction) : nullptr; if (ft && ft->faction == 72 && !(e->npcFlags & 3) && !(e->unitFlags & 0x302)) guard = e; }
+        CHECK(guard && w.hostileTowards(*guard, *p), "and its people are hostile now (%s)", guard ? data.creature(guard->entry)->name.c_str() : "none near");
+        std::string se;
+        CHECK(h.session.save(&se), "save");
+        Harness h2;
+        h2.session.setParty(false);
+        CHECK(h2.start(data, "/tmp/w3d_offline_spells/rep.w3d", err), "reload");
+        CHECK(h2.session.world().repRank(72) == 0, "reputation kept (%d)", h2.session.world().reputationOf(72));
+    }
+    // ================= 11. WoWVita step 7: mail between the save's characters
+mail:
+    {
+        printf("\n== mail ==\n");
+        remove("/tmp/w3d_offline_spells/mail.w3d");
+        Harness h;
+        h.session.setParty(false);
+        CharCreateInfo ci; ci.name = "Mailer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/mail.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        const std::string other = h.session.rosterName(0);
+        CHECK(!other.empty() && other != "Mailer", "two characters (%s, Mailer)", other.c_str());
+        p->money = 0; w.syncMoney(); w.addMoneyToPlayer(1000, h.now);
+        w.addItemToPlayer(2589, 5, h.now);   // Linen Cloth
+        h.run(300);
+        uint64_t cloth = 0;
+        for (const InvItem& it : h.gs.inventory()) if (it.entry == 2589) cloth = it.guid;
+        CHECK(cloth, "linen cloth in the bags");
+        h.gs.openMailbox(0xF110000000000001ull, h.now);
+        h.run(300);
+        CHECK(h.gs.mail.listed && h.gs.mail.mails.empty(), "an empty mailbox");
+        h.session.trace = [](const std::string& t) { if (t.rfind("mail", 0) == 0) printf("  [srv] %s\n", t.c_str()); };
+        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x239 && b.size() >= 12) printf("  mail result action %u err %u\n", b[4], b[8]); h.gs.handle(op, b, h.now); });
+        const uint32_t sent0 = h.gs.mailsSent;
+        h.gs.sendMail("Mailer", "to me", "", 0, 0, h.now);
+        h.run(300);
+        CHECK(h.gs.mailsSent == sent0 && p->money == 1000, "no mail to yourself");
+        h.gs.sendMail(other, "Supplies", "Here is some cloth.", cloth, 200, h.now);
+        h.run(300);
+        CHECK(h.gs.mailsSent == sent0 + 1, "sent to %s", other.c_str());
+        CHECK(p->money == 1000 - 200 - 30, "200c and 30c postage paid (money %u)", p->money);
+        CHECK(w.countPlayerItem(2589) == 0, "the cloth went with it");
+        std::string se;
+        CHECK(h.session.save(&se), "save");
+        Harness h2;
+        h2.session.setParty(false);
+        CHECK(h2.start(data, "/tmp/w3d_offline_spells/mail.w3d", err, 0), "log in as %s", other.c_str());
+        h2.run(800);
+        CHECK(h2.gs.newMail, "\"You have new mail.\"");
+        World& w2 = h2.session.world();
+        const uint32_t m0 = w2.player()->money;
+        h2.gs.openMailbox(0xF110000000000001ull, h2.now);
+        h2.run(400);
+        CHECK(h2.gs.mail.mails.size() == 1, "one letter (%zu)", h2.gs.mail.mails.size());
+        if (h2.gs.mail.mails.size() == 1) {
+            const MailEntry m = h2.gs.mail.mails[0];
+            CHECK(m.subject == "Supplies" && m.item == 2589 && m.itemCount == 5 && m.money == 200, "\"%s\": %u x item %u, %uc", m.subject.c_str(), m.itemCount, m.item, m.money);
+            CHECK(h2.gs.playerName(m.sender, h2.now) == "Mailer", "from Mailer (%s)", h2.gs.playerName(m.sender, h2.now).c_str());
+            h2.gs.takeMailMoney(m.id, h2.now); h2.run(300);
+            h2.gs.takeMailItem(m.id, h2.now); h2.run(300);
+            CHECK(w2.player()->money == m0 + 200 && w2.countPlayerItem(2589) == 5, "money and cloth taken (%u, %u cloth)", w2.player()->money - m0, w2.countPlayerItem(2589));
+            h2.gs.deleteMail(m.id, h2.now); h2.run(300);
+            h2.gs.openMailbox(0xF110000000000001ull, h2.now); h2.run(300);
+            CHECK(h2.gs.mail.mails.empty(), "the letter deleted");
+        }
+    }
+dungeon:
+    {
+        printf("\n== dungeons and death ==\n");
+        remove("/tmp/w3d_offline_spells/dun.w3d");
+        // a spirit healer of Elwynn (npcflag 0x20) stands on the graveyard: WorldSafeLocs.dbc is the converter's, so the test
+        // puts one there
+        const Spawn* healerSp = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            if (ct && (ct->npcFlags & 0x20u) && (sp.map == 0xFFFF || sp.map == 0) && std::hypot(sp.x + 9300, sp.y - 100) < 1200) { healerSp = &sp; break; }
+        }
+        CHECK(healerSp, "an Elwynn spirit healer");
+        uint32_t gyId = 0;
+        for (const GraveyardLink& g : data.graveyards) if (g.zone == 12 && (g.faction == 0 || g.faction == 469)) { gyId = g.safeLoc; break; }
+        CHECK(gyId, "an Elwynn graveyard link (%u of %zu)", gyId, data.graveyards.size());
+        if (healerSp && gyId) data.safeLocs[gyId] = SafeLoc{0, healerSp->x + 3, healerSp->y, healerSp->z};
+        Harness h;
+        h.session.setParty(false);
+        CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/dun.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        h.session.trace = [](const std::string& t) { if (t.rfind("death", 0) == 0 || t.rfind("area", 0) == 0) printf("  [srv] %s\n", t.c_str()); };
+        // die near Goldshire, release: a ghost at the graveyard, the body stays
+        const float dx = -9460, dy = 60, dz = 56;
+        w.setPosition(*p, dx, dy, dz, 0); h.gs.mover.reset(dx, dy, dz, 0, h.now); h.run(400);
+        w.zoneId = 12;
+        p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+        CHECK(h.gs.life() == Life::Dead, "dead");
+        h.gs.releaseSpirit(h.now); h.run(500);
+        CHECK(h.gs.life() == Life::Ghost && h.session.ghostForTest(), "released: a ghost");
+        if (healerSp) CHECK(std::hypot(p->x - healerSp->x, p->y - healerSp->y) < 10, "at the graveyard (%.0f yd from the healer)", std::hypot(p->x - healerSp->x, p->y - healerSp->y));
+        CHECK(h.gs.corpse.known && std::hypot(h.gs.corpse.x - dx, h.gs.corpse.y - dy) < 2, "the corpse where we died (%.0f %.0f)", h.gs.corpse.x, h.gs.corpse.y);
+        // back to the body: not before the 30 s delay
+        w.setPosition(*p, dx + 5, dy, dz, 0); h.gs.mover.reset(dx + 5, dy, dz, 0, h.now); h.run(400);
+        h.gs.reclaimCorpse(h.now); h.run(300);
+        CHECK(h.gs.life() == Life::Ghost, "no reclaim before the delay");
+        h.run(30000);
+        h.gs.reclaimCorpse(h.now); h.run(16);
+        CHECK(h.gs.life() == Life::Alive && p->hp == (int32_t)p->maxHp / 2, "reclaimed: alive at half health (%d / %u)", p->hp, p->maxHp);
+        // again, at the spirit healer, level 15: resurrection sickness
+        p->level = 15;
+        p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+        h.gs.releaseSpirit(h.now); h.run(800);
+        Entity* healer = healerSp ? findNear(w, healerSp->entry, healerSp->x, healerSp->y) : nullptr;
+        CHECK(healer, "the spirit healer is there");
+        if (healer) {
+            h.gs.talkTo(healer->guid, h.now); h.run(400);
+            CHECK(h.gs.spiritHealerConfirm == healer->guid, "\"Return me to life\" -> the confirmation");
+            h.gs.acceptSpiritHealer(h.now); h.run(400);
+            CHECK(h.gs.life() == Life::Alive, "alive at the graveyard");
+            CHECK(hasAura(h, p->guid, 15007), "resurrection sickness");
+        }
+        // the Deadmines door
+        uint32_t dmIn = 0, dmOut = 0;
+        for (const auto& [id, t] : data.areaTeleports) {
+            if (t.map == 36 && !dmIn) dmIn = id;
+            if (t.map == 0 && t.name.find("Deadmines") != std::string::npos && !dmOut) dmOut = id;
+        }
+        CHECK(dmIn && data.hasMap(36), "the Deadmines' trigger %u (out %u)", dmIn, dmOut);
+        auto trigger = [&](uint32_t id) { Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(1500); };
+        const auto& tin = data.areaTeleports.at(dmIn);
+        if (tin.reqLevel) {
+            p->level = 1;
+            trigger(dmIn);
+            CHECK(h.session.currentMapForTest() == 0, "level 1: not let in (needs %u)", tin.reqLevel);
+        }
+        p->level = 20;
+        trigger(dmIn);
+        CHECK(h.session.currentMapForTest() == 36 && h.gs.mapId() == 36, "into the Deadmines (map %u)", h.session.currentMapForTest());
+        h.run(2000);
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->self && !e->bot && !e->playerLike && !e->summoned) { mob = e; break; } }
+        CHECK(mob, "dungeon creatures are there");
+        uint32_t mobEntry = 0; float mx = 0, my = 0;
+        if (mob) {
+            mobEntry = mob->entry; mx = mob->x; my = mob->y;
+            w.applyDamage(*p, *mob, mob->hp + 10, 0, 0, h.now); h.run(300);
+            CHECK(!mob->alive(), "one killed");
+        }
+        const uint32_t resets0 = w.instanceResets_;
+        if (dmOut) {
+            trigger(dmOut);
+            CHECK(h.session.currentMapForTest() == 0, "out again");
+            trigger(dmIn);
+            CHECK(h.session.currentMapForTest() == 36 && w.instanceResets_ == resets0, "back in the same instance");
+            h.run(2000);
+            Entity* again = mobEntry ? findNear(w, mobEntry, mx, my) : nullptr;
+            CHECK(!again || std::hypot(again->x - mx, again->y - my) > 1, "the killed one is still dead");
+            trigger(dmOut);
+            h.now += 31u * 60u * 1000u;
+            h.run(200);
+            trigger(dmIn);
+            CHECK(w.instanceResets_ == resets0 + 1, "30 minutes later: a new instance");
+            h.run(2000);
+            again = mobEntry ? findNear(w, mobEntry, mx, my) : nullptr;
+            CHECK(again && std::hypot(again->x - mx, again->y - my) < 1, "the killed one is back");
+        }
+        // die in the dungeon: the ghost goes out to the entrance's graveyard; the door lets it back to its body
+        p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+        h.gs.releaseSpirit(h.now); h.run(1500);
+        CHECK(h.session.ghostForTest() && h.session.currentMapForTest() == 0, "a ghost outside (map %u)", h.session.currentMapForTest());
+        trigger(dmIn);
+        CHECK(h.session.currentMapForTest() == 36 && h.gs.life() == Life::Alive, "through the door: alive inside");
+        // a raid door: no raid group offline
+        uint32_t raid = 0;
+        for (const auto& [id, t] : data.areaTeleports) { auto mi = data.mapInfo.find(t.map); if (mi != data.mapInfo.end() && mi->second.type == 2) { raid = id; break; } }
+        if (raid) { const uint32_t m0 = h.session.currentMapForTest(); trigger(raid); CHECK(h.session.currentMapForTest() == m0, "a raid refused (trigger %u)", raid); }
+        // exploration quests
+        uint32_t exq = 0;
+        for (const auto& [t, qs] : data.exploreQuests) if (!qs.empty()) { exq = qs[0]; break; }
+        CHECK(exq && w.questNeedsExplore(exq), "exploration quests known (%zu triggers)", data.exploreQuests.size());
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

@@ -316,16 +316,29 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
         removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
     questLog_.erase(questLog_.begin() + (long)at);
     if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);
-    const uint32_t xp = questXp(*q);
+    // (parity sweep 4: at the last level the quest's XP is gold instead, RewMoneyMaxLevel x Rate.Drop.Money - patch 1.10)
+    const bool maxLevel = player_->level >= 60;
+    const uint32_t xp = maxLevel ? 0 : questXp(*q);
     if (xp) addXp(*player_, xp, nowMs);
     rewardQuestReputation(id, q->level);   // WoWVita step 7
     uint32_t money = 0;
-    if (q->money > 0) { money = (uint32_t)q->money; addMoneyToPlayer(money, nowMs); }
+    if (maxLevel && q->moneyMaxLevel > 0) {
+        const uint32_t gold = (uint32_t)((float)q->moneyMaxLevel * g_realm.dropMoney);
+        money += gold;
+        addMoneyToPlayer(gold, nowMs);
+    }
+    if (q->money > 0) { money += (uint32_t)q->money; addMoneyToPlayer((uint32_t)q->money, nowMs); }
     else if (q->money < 0) { player_->money -= (uint32_t)(-q->money); profiles_[0].money = player_->money; }
     for (int k = 0; k < 4; ++k)
         if (q->rewItem[(size_t)k]) addItemToPlayer(q->rewItem[(size_t)k], q->rewCount[(size_t)k] ? q->rewCount[(size_t)k] : 1, nowMs);
     if (anyChoice && choice < 6)
         addItemToPlayer(q->choiceItem[choice], q->choiceCount[choice] ? q->choiceCount[choice] : 1, nowMs);
+    // (parity sweep 4: the spell it teaches or casts - Defensive Stance, Tame Beast, Summon Voidwalker, Bear Form ...;
+    // vMaNGOS RewardQuest: RewSpellCast, else RewSpell, cast on the player)
+    if (auto qs = data_->questSpells.find(id); qs != data_->questSpells.end() && useSpellEngine()) {
+        const uint32_t sp = qs->second.cast ? qs->second.cast : qs->second.learn;
+        if (sp && data_->spellInfo(sp)) castSpell(*player_, sp, player_->guid, nullptr, nowMs, true, 0);
+    }
     if (xpOut) *xpOut = xp;
     if (moneyOut) *moneyOut = money;
     refreshQuestItems();

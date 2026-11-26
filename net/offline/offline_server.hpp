@@ -99,7 +99,7 @@ private:
     void sendCastFailed(const Entity& caster, uint32_t spell, uint8_t reason);
 
     // ---- client packet handlers
-    void handleMovement(const Bytes& data, uint32_t nowMs);
+    void handleMovement(const Bytes& data, uint32_t nowMs, uint16_t op = 0);
     void handleAttack(const Bytes& data, uint32_t nowMs);
     void handleCast(const Bytes& data, uint32_t nowMs);
     void handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs);
@@ -165,6 +165,18 @@ private:
     void durabilityTick();
     void companionTick(uint32_t nowMs);
     void petTick(uint32_t nowMs);
+    // parity sweep 4: exploration, rest, falls, mirror timers
+    void environmentTick(uint32_t nowMs);
+    uint32_t playerFlags() const;
+    uint32_t playerBytes2() const;
+    void sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale);
+    void stopMirror(uint32_t type);
+    struct Mirror { bool active = false; uint32_t ms = 60000, pulseMs = 0; };
+    Mirror breath_, fatigue_;
+    uint32_t lavaPulseMs_ = 1500, envLastMs_ = 0, envRestCheckMs_ = 0, exploredSeen_ = 0;
+    bool falling_ = false;
+    float fallStartZ_ = 0.0f;
+    static constexpr uint16_t kExploredZones1 = 1111;   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)
     void sendPetSpells();
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
@@ -230,6 +242,7 @@ public:
     bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
     uint32_t currentMapForTest() const { return mapId_; }
     bool ghostForTest() const { return ghost_; }
+    void injectForTest(uint16_t op, const Bytes& b) { incoming_.emplace_back(op, b); }
     bool corpseForTest() const { return corpse_.set; }
     float corpseXForTest() const { return corpse_.x; }
     float corpseYForTest() const { return corpse_.y; }

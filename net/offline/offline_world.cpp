@@ -817,7 +817,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
             if (side.self || side.bot) {
                 const uint32_t xp = groupKillXp(e, *t);
-                addXp(*player_, xp, nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
+                addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
@@ -1194,11 +1194,13 @@ void World::addMoneyToPlayer(uint32_t copper, uint32_t nowMs) {
     (void)nowMs;
 }
 
-void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs) {
+void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint32_t rested) {
     if (!e.self && !e.bot) return;
-    if (!xp) return;
+    if (!xp && !rested) return;
+    if (e.self && e.level >= 60) return;   // (parity sweep 4: no XP past the last level)
+    xp += rested;
     e.levelXp += xp;
-    emit(SimEvent::XpGain, e.guid, 0, 0, (int32_t)xp);
+    emit(SimEvent::XpGain, e.guid, victim, rested, (int32_t)xp, victim ? 0 : 1);   // (school: 0 a kill, 1 anything else)
     while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < 60) {
         e.levelXp -= e.nextLevelXp;
         ++e.level;

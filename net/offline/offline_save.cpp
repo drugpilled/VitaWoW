@@ -183,6 +183,12 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         const CharacterProfile& pr = d.roster[(size_t)c];
         payload.u8(pr.ghost ? 1 : 0); payload.u32(pr.corpseMap); payload.f32(pr.corpseX); payload.f32(pr.corpseY); payload.f32(pr.corpseZ);
     }
+    // version 12: the explored zones, rest (the bonus, where, when the character left)
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        for (uint32_t v : pr.explored) payload.u32(v);
+        payload.f32(pr.restBonus); payload.u8(pr.restType); payload.u32((uint32_t)pr.logoutTime); payload.u32((uint32_t)(pr.logoutTime >> 32));
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -364,6 +370,14 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
             pr.ghost = p.u8() != 0; pr.corpseMap = p.u32(); pr.corpseX = p.f32(); pr.corpseY = p.f32(); pr.corpseZ = p.f32();
+        }
+    if (ver >= 12)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            for (uint32_t& v : pr.explored) v = p.u32();
+            pr.restBonus = p.f32(); pr.restType = p.u8();
+            const uint32_t lo = p.u32(), hi = p.u32();
+            pr.logoutTime = (int64_t)(((uint64_t)hi << 32) | lo);
         }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);

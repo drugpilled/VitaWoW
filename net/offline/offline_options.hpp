@@ -28,6 +28,10 @@ struct RealmRules {
     bool crittersFlee = true;   // CritterAI: a hurt critter runs
     bool itemSets = true;       // item set bonuses
     bool lootGroups = true;     // one item of a loot group per kill (off: every entry rolls on its own)
+    float xpExplore = 1.0f;     // Rate.XP.Explore
+    float rest = 1.0f;          // Rate.Rest.* (0: no rested XP)
+    bool fallDamage = true;     // Rate.Damage.Fall (on = x1)
+    bool drowning = true;       // breath, deep-water fatigue, lava (MirrorTimer.*)
 };
 inline RealmRules g_realm;
 

@@ -424,6 +424,15 @@ struct WorldData {
     std::vector<GoSpawn> goSpawns;
     std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
     std::unordered_map<uint32_t, uint16_t> itemSetOf;   // parity pass: item -> its set (ISET)
+    // parity sweep 4
+    struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
+    std::unordered_map<uint32_t, QuestSpells> questSpells;
+    std::array<uint32_t, 64> exploreBaseXp{};                          // exploration_basexp by level
+    struct AreaInfo { uint16_t map = 0; uint32_t zone = 0; uint16_t exploreBit = 0; uint32_t flags = 0; int16_t level = 0; };
+    std::unordered_map<uint32_t, AreaInfo> areas;                      // AreaTable.dbc (converter: safelocs.txt "A" lines)
+    struct Tavern { uint32_t id = 0; uint16_t map = 0; float x = 0, y = 0, z = 0, radius = 0, bx = 0, by = 0, bz = 0, bo = 0; };
+    std::unordered_map<uint32_t, Tavern> taverns;                      // areatrigger_tavern
+    const AreaInfo* areaInfo(uint32_t id) const { auto it = areas.find(id); return it == areas.end() ? nullptr : &it->second; }
     struct ItemSetInfo { std::array<uint32_t, 8> spells{}; std::array<uint8_t, 8> thresholds{}; uint16_t skill = 0, skillRank = 0; };
     std::unordered_map<uint32_t, ItemSetInfo> itemSets;   // ItemSet.dbc (converter: safelocs.txt "S" lines)
     std::unordered_map<uint32_t, LootTable> goLoot;                       // a chest's loot (data1)
@@ -791,6 +800,11 @@ struct CharacterProfile {
     bool petDead = false;
     uint32_t petDemon = 0;
     uint32_t petXp = 0;
+    // parity sweep 4 (save 12): the explored zones (PLAYER_EXPLORED_ZONES), rested XP, where it was rested, when it left
+    std::array<uint32_t, 64> explored{};
+    float restBonus = 0.0f;
+    uint8_t restType = 0;      // 0 none, 1 an inn, 2 a capital
+    int64_t logoutTime = 0;    // unix seconds at the last save
     bool ghost = false;   // logged out as a ghost (save 11): back as one, the body where it was
     uint32_t corpseMap = 0;
     float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
@@ -904,7 +918,7 @@ public:
     int equipFromBag(int index, int slotsOut[2]);
     void recomputeGear();   // weapon damage / speed and armour from what is worn
     void addMoneyToPlayer(uint32_t copper, uint32_t nowMs);
-    void addXp(Entity& e, uint32_t xp, uint32_t nowMs);
+    void addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim = 0, uint32_t rested = 0);
     // Player resurrection (corpse reclaim / spirit healer): clears combat and restores a share of HP.
     void revive(Entity& e, int32_t hpPercent, uint32_t nowMs);
     // Cancel an in-progress cast (player pressed cancel / an interrupt landed).
@@ -1054,6 +1068,7 @@ public:
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
+    void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
         QuestLogEntry e; e.id = id; questLog_.push_back(e);
         if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) updateQuestComplete(questLog_.back(), *q);
@@ -1111,6 +1126,19 @@ public:
     // ---- WoWVita step 4 (offline_professions.cpp): professions, gathering, skinning, crafting, fishing, using items
     std::function<bool(float x, float y, float z, float* level)> liquidLevel;   // the game's water surface (fishing)
     uint32_t zoneId = 0, areaId = 0;            // where the client says the player is (fishing loot / skill)
+    // parity sweep 4: the liquid at a point with its kind (W3D_LIQ_* flags: 0-3 water / ocean / magma / slime, 4 deep)
+    std::function<bool(float x, float y, float z, float* level, uint8_t* flags)> liquidInfo;
+    // the environment (offline_environment.cpp): exploration, rest, falls, breath / fatigue / lava
+    void exploreArea(uint32_t area, uint32_t nowMs);            // CheckAreaExploreAndOutdoor
+    uint32_t restedBonusFor(uint32_t xp);                       // GetXPRestBonus: the rested part, used up
+    void restTick(uint32_t dtMs);                               // RestTickUpdate (while resting)
+    void restOffline(int64_t seconds);                          // ComputeRest(offline) at login
+    bool inTavern(uint32_t trigger) const;                      // IsPointInAreaTriggerZone
+    uint32_t restTrigger = 0;                                   // the inn's area trigger we entered
+    bool restDirty_ = false;                                    // the rest fields to send
+    bool waterBreathing() const;
+    void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
+    bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)

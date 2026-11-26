@@ -436,6 +436,14 @@ bool LoginFlow::startOffline() {
         *level = lq.level;
         return true;
     };
+    // parity sweep 4: and its kind (breath, deep-water fatigue, lava)
+    offlineSession_.world().liquidInfo = [](float x, float y, float z, float* level, uint8_t* flags) {
+        LiquidHere lq;
+        if (!streamerLiquidAt(x, y, z, &lq)) return false;
+        *level = lq.level;
+        *flags = lq.flags;
+        return true;
+    };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
     // WoWVita: the realm's rules (Settings > Realm; offline_realm.conf, or the old switch files before it exists)

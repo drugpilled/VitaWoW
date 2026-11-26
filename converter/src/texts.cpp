@@ -420,9 +420,20 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += l + "\n";
             ++ns;
         }
+    // parity sweep 4: areas, "A id map zone exploreBit flags level" (AreaTable.dbc 1.12: ID 0, MapID 1, ParentArea 2,
+    // ExploreFlag 3, Flags 4, AreaLevel 10): exploration XP and the explored-zones bits, capitals (flag 0x100) for resting
+    size_t na = 0;
+    DbcTable ar;
+    if (ar.load(data, "AreaTable.dbc") && ar.fields >= 11)
+        for (uint32_t r = 0; r < ar.records; ++r) {
+            std::snprintf(b, sizeof b, "A\t%u\t%u\t%u\t%u\t%u\t%d\n", ar.u32(r, 0), ar.u32(r, 1), ar.u32(r, 2), ar.u32(r, 3), ar.u32(r, 4),
+                          (int32_t)ar.u32(r, 10));
+            out += b;
+            ++na;
+        }
     if (!writeText(path, out)) return false;
-    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets written to %s\n", n, nd, nq, ns,
-                path.c_str());
+    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas written to %s\n", n, nd, nq, ns,
+                na, path.c_str());
     (void)verbose;
     return true;
 }

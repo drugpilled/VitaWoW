@@ -1349,6 +1349,26 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;
             case fourcc("LGRP"): groupsBody = body; break;
+            case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); out.questSpells[q] = {rs, rc}; }
+                break;
+            }
+            case fourcc("EXBX"): {   // exploration_basexp
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint8_t l = b.u8(); const uint32_t x = b.u32(); if (l < out.exploreBaseXp.size()) out.exploreBaseXp[l] = x; }
+                break;
+            }
+            case fourcc("TAVN"): {   // the inns (areatrigger_tavern + areatrigger_template)
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    WorldData::Tavern t;
+                    t.id = b.u32(); t.map = b.u16(); t.x = b.f32(); t.y = b.f32(); t.z = b.f32(); t.radius = b.f32();
+                    t.bx = b.f32(); t.by = b.f32(); t.bz = b.f32(); t.bo = b.f32();
+                    out.taverns[t.id] = t;
+                }
+                break;
+            }
             case fourcc("ISET"): {   // parity pass: item_template set_id
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }
@@ -2031,6 +2051,12 @@ bool WorldData::loadSafeLocs(const char* path) {
         }
         float mod = 0;
         if (line[0] == 'Q' && sscanf(line + 1, "%u %f", &id, &mod) == 2) durQuality[id] = mod;   // DurabilityQuality.dbc
+        if (line[0] == 'A') {   // parity sweep 4: A id map zone exploreBit flags level (AreaTable.dbc)
+            unsigned aid = 0, amap = 0, azone = 0, abit = 0, aflags = 0;
+            int alevel = 0;
+            if (sscanf(line + 1, "%u %u %u %u %u %d", &aid, &amap, &azone, &abit, &aflags, &alevel) == 6 && aid)
+                areas[aid] = AreaInfo{(uint16_t)amap, azone, (uint16_t)abit, aflags, (int16_t)alevel};
+        }
         if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
             char* s = line + 1;
             char* end = nullptr;

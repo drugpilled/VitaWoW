@@ -608,6 +608,11 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
     corpse_ = Corpse();
+    envLastMs_ = 0; exploredSeen_ = 0; falling_ = false; breath_ = Mirror(); fatigue_ = Mirror();
+    if (world_.useSpellEngine() && save_.player.logoutTime > 0) {   // (parity sweep 4: the rest gathered while logged out)
+        const int64_t away = (int64_t)std::time(nullptr) - save_.player.logoutTime;
+        if (away > 0) world_.restOffline(away);
+    }
     if (save_.player.ghost) if (Entity* p = world_.player()) {   // parity pass: logged out as a ghost: a ghost again, the body waits
         ghost_ = true;
         p->dead = true; p->hp = 1; p->victim = 0;
@@ -637,6 +642,7 @@ void OfflineSession::syncProfiles() {
     if (!inWorld_) return;
     for (int i = 0; i < kMaxParty + 1; ++i) world_.syncProfileFromEntity(i);
     save_.player = world_.playerProfile();
+    save_.player.logoutTime = (int64_t)std::time(nullptr);   // (parity sweep 4: rest builds up while away)
     save_.player.ghost = ghost_ && corpse_.set;   // (parity pass: a ghost stays one over a logout)
     save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
@@ -746,7 +752,9 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::PLAYER_XP, p->levelXp);
     f.set(UF::PLAYER_NEXT_LEVEL_XP, p->nextLevelXp);
     f.set(UF::PLAYER_FIELD_COINAGE, p->money);
-    f.set(UF::PLAYER_FLAGS, ghost_ ? 0x10u : 0u);
+    f.set(UF::PLAYER_FLAGS, playerFlags());
+    f.set(UF::PLAYER_BYTES_2, playerBytes2());
+    f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)world_.playerProfile().restBonus);
     UpdateBuilder u;
     addValues(u, p->guid, f);
     sendUpdateObject(u.finish());
@@ -2403,10 +2411,12 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
         f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
         f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
-        f.set(UF::PLAYER_FLAGS, ghost_ ? 0x10u : 0u);   // (parity pass: a ghost logs in as one)
+        f.set(UF::PLAYER_FLAGS, playerFlags());   // (parity pass: a ghost logs in as one; resting)
         f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                     ((uint32_t)pr.hairColor << 24));
-        f.set(UF::PLAYER_BYTES_2, pr.facialHair);
+        f.set(UF::PLAYER_BYTES_2, playerBytes2());
+        f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)pr.restBonus);
+        for (int k = 0; k < 64; ++k) if (pr.explored[(size_t)k]) f.set((uint16_t)(kExploredZones1 + k), pr.explored[(size_t)k]);   // (parity sweep 4)
         f.set(UF::PLAYER_XP, p->levelXp);
         f.set(UF::PLAYER_NEXT_LEVEL_XP, p->nextLevelXp);
         f.set(UF::PLAYER_FIELD_COINAGE, p->money);
@@ -2465,7 +2475,7 @@ void OfflineSession::onClientPacket(uint16_t op, const Bytes& data, uint32_t now
     (void)nowMs;
 }
 
-void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs) {
+void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t op) {
     Entity* p = world_.player();
     if (!p) return;
     Reader r(data);
@@ -2488,6 +2498,15 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs) {
                 if (d > 30.0f) world_.setPosition(*b, m.x + std::cos((float)i * 1.57f) * 2.0f, m.y + std::sin((float)i * 1.57f) * 2.0f, m.z, o);
             }
     }
+    // (parity sweep 4, vMaNGOS HandleFall: the height a fall began at - the packet that first had the falling flag - and
+    // the damage at MSG_MOVE_FALL_LAND; landing in water (START_SWIM) or a teleport hurts nothing)
+    const bool fallingNow = (m.flags & ((uint32_t)MoveFlag::Jumping | (uint32_t)MoveFlag::FallingFar)) != 0;
+    if (fallingNow && !falling_) { falling_ = true; fallStartZ_ = std::max(m.z, p->z); }
+    else if (falling_ && fallingNow) fallStartZ_ = std::max(fallStartZ_, m.z);   // (still rising after the jump)
+    if (op == MoveOp::FallLand && falling_) {
+        falling_ = false;
+        if (!ghost_) world_.fallDamage(fallStartZ_ - m.z, nowMs);
+    } else if (op == MoveOp::StartSwim || (!fallingNow && op != MoveOp::FallLand)) falling_ = false;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
@@ -3166,6 +3185,86 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     sendSelfFields();
 }
 
+// ---- parity sweep 4: the world's own effects on the player (vMaNGOS Player::Update: mirror timers, CheckAreaExploreAndOutdoor,
+// UpdateZone's rest, RestTickUpdate)
+uint32_t OfflineSession::playerFlags() const {
+    return (ghost_ ? 0x10u : 0u) | (world_.playerProfile().restType ? 0x20u : 0u);   // PLAYER_FLAGS_GHOST, PLAYER_FLAGS_RESTING
+}
+uint32_t OfflineSession::playerBytes2() const {
+    const CharacterProfile& pr = world_.playerProfile();
+    const uint32_t restState = pr.restBonus > 10.0f ? 1u : 2u;   // REST_STATE_RESTED / NORMAL (the XP bar's colour)
+    return (uint32_t)pr.facialHair | (restState << 24);
+}
+
+void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale) {   // SMSG_START_MIRROR_TIMER
+    Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(0);
+    send(0x1D9, w.b);
+}
+void OfflineSession::stopMirror(uint32_t type) { Writer w; w.u32(type); send(0x1DB, w.b); }
+
+void OfflineSession::environmentTick(uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p || !data_ || !world_.useSpellEngine()) return;
+    const uint32_t dt = envLastMs_ ? std::min<uint32_t>(nowMs - envLastMs_, 1000) : 0;
+    envLastMs_ = nowMs;
+    CharacterProfile& pr = world_.playerProfileMutable();
+    // exploration: the place the terrain says we stand in
+    if (world_.areaId != exploredSeen_) { exploredSeen_ = world_.areaId; if (!ghost_) world_.exploreArea(world_.areaId, nowMs); }
+    // rest: an inn while inside its trigger, a capital of our side (AREA_FLAG_CAPITAL, the zone's team ours)
+    if ((envRestCheckMs_ += dt) >= 1000) {
+        envRestCheckMs_ = 0;
+        uint8_t type = 0;
+        if (!ghost_ && p->alive()) {
+            if (world_.restTrigger && world_.inTavern(world_.restTrigger)) type = 1;
+            else world_.restTrigger = 0;
+            const WorldData::AreaInfo* z = data_->areaInfo(world_.zoneId);
+            if (!type && z && (z->flags & 0x100u)) type = 2;
+        }
+        if (type != pr.restType) { pr.restType = type; world_.restDirty_ = true; sendSelfFields(); }
+        world_.restTick(1000);
+    }
+    if (world_.restDirty_) {
+        world_.restDirty_ = false;
+        FieldSet f;
+        f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)pr.restBonus);
+        f.set(UF::PLAYER_BYTES_2, playerBytes2());
+        f.set(UF::PLAYER_FLAGS, playerFlags());
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        sendUpdateObject(u.finish());
+    }
+    // the mirror timers: breath (60 s with the head under water), fatigue (60 s in deep water), lava (a pulse every 2 s)
+    const bool alive = p->alive() && !ghost_ && !p->flying && g_realm.drowning;
+    float lvl = 0.0f;
+    uint8_t lf = 0xFF;
+    const bool liquid = alive && world_.liquidInfo && world_.liquidInfo(p->x, p->y, p->z + 2.0f, &lvl, &lf) && lf != 0xFF;
+    const uint8_t kind = liquid ? (lf & 0x03) : 0xFF;
+    const bool water = liquid && (kind == 0 || kind == 1);
+    const bool under = water && lvl - p->z > 2.0f && !world_.waterBreathing();
+    const bool deep = water && (lf & 0x04) && lvl - p->z > 1.0f;
+    const bool lava = liquid && kind == 2 && lvl > p->z - 0.5f;
+    auto timer = [&](Mirror& m, uint32_t type, bool on, uint32_t maxMs, auto pulse) {
+        if (on) {
+            if (!m.active) { m.active = true; if (m.ms == 0 || m.ms > maxMs) m.ms = maxMs; sendMirror(type, m.ms, maxMs, -1); }
+            if (m.ms > dt) m.ms -= dt;
+            else {
+                m.ms = 0;
+                if ((m.pulseMs += dt) >= 2000) { m.pulseMs = 0; pulse(); }
+            }
+        } else if (m.active || m.ms < maxMs) {
+            if (m.active) { m.active = false; m.pulseMs = 0; sendMirror(type, m.ms, maxMs, 10); }   // (refilling, ten times as fast)
+            m.ms = std::min(maxMs, m.ms + dt * 10);
+            if (m.ms >= maxMs) { m.ms = maxMs; stopMirror(type); }
+        }
+    };
+    const uint32_t lvlRand = (uint32_t)std::max(1, (int)p->level);
+    timer(breath_, 1, under, 60000, [&] { world_.environmentalDamage(1, p->maxHp / 5 + (uint32_t)(nowMs % lvlRand), nowMs); });
+    timer(fatigue_, 0, deep, 60000, [&] { world_.environmentalDamage(0, p->maxHp / 5 + (uint32_t)(nowMs % lvlRand), nowMs); });
+    if (lava) {   // (ENVIRONMENTAL: no timer, a pulse every 2 s - vMaNGOS EnvironmentalDamageMin / Max 605 - 610)
+        if ((lavaPulseMs_ += dt) >= 2000) { lavaPulseMs_ = 0; world_.environmentalDamage(3, 605 + nowMs % 6, nowMs); }
+    } else lavaPulseMs_ = 1500;
+}
+
 // ---- parity pass: the player's pet (vMaNGOS Player::PetSpellInitialize, WorldSession::HandlePetAction ...)
 void OfflineSession::sendPetSpells() {
     Entity* p = world_.player();
@@ -3538,6 +3637,10 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (r.bad || !p || !data_) return;
     if (!ghost_ && p->alive()) world_.exploreTrigger(id);
+    if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
+        world_.restTrigger = id;
+        if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
+    }
     auto it = data_->areaTeleports.find(id);
     if (it == data_->areaTeleports.end()) return;
     const AreaTeleport& t = it->second;
@@ -3837,14 +3940,16 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 sendUpdateObject(u.finish());
                 break;
             }
-            case SimEvent::XpGain: {
+            case SimEvent::XpGain: {   // (parity sweep 4: the victim, rested XP, kill or not - Player::SendLogXPGain)
                 if (!a) break;
                 Writer w;
-                w.u64(0);            // victim (unknown for quest XP)
+                w.u64(e.b);
                 w.u32((uint32_t)std::max<int32_t>(0, e.value));
-                w.u8(0);             // kill
-                w.u32(0);
-                w.f32(1.0f);
+                w.u8(e.school);      // 0 a kill, 1 anything else
+                if (e.school == 0) {
+                    w.u32((uint32_t)std::max<int32_t>(0, e.value - (int32_t)e.spell));   // without the rested part
+                    w.f32(1.0f);
+                }
                 send(SMSG_LOG_XPGAIN, w.b);
                 sendSelfFields();
                 break;
@@ -4028,6 +4133,24 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
+                if (e.flags == 0xEB && a && a->self) {   // a place explored: its bit, SMSG_EXPLORATION_EXPERIENCE (u32 area, u32 xp)
+                    const auto& ex = world_.playerProfile().explored;
+                    FieldSet f;
+                    for (int k = 0; k < 64; ++k) f.set((uint16_t)(kExploredZones1 + k), ex[(size_t)k]);
+                    UpdateBuilder u;
+                    addValues(u, a->guid, f);
+                    sendUpdateObject(u.finish());
+                    Writer w; w.u32(e.spell); w.u32((uint32_t)std::max<int32_t>(0, e.value));
+                    send(0x1F8, w.b);
+                    saveSoon_ = true;
+                    break;
+                }
+                if (e.flags == 0xEC && a && a->self) {   // SMSG_ENVIRONMENTALDAMAGELOG: u64, u8 type, u32 damage, u32 absorb, u32 resist
+                    Writer w; w.u64(a->guid); w.u8((uint8_t)e.spell); w.u32((uint32_t)std::max<int32_t>(0, e.value)); w.u32(0); w.u32(0);
+                    send(0x1FC, w.b);
+                    sendSelfFields();
+                    break;
+                }
                 if (e.flags == 0xEE && a) {   // a pet couldn't be called / tamed: SMSG_PET_TAME_FAILURE (u8 reason), the player's
                     if (a->self) { Writer w; w.u8((uint8_t)e.value); send(0x173, w.b); }
                     break;
@@ -4162,7 +4285,7 @@ void OfflineSession::update(uint32_t nowMs) {
             case MoveOp::Jump: case MoveOp::FallLand: case MoveOp::SetFacing:
             case MoveOp::Heartbeat: case MoveOp::SetRunMode: case MoveOp::SetWalkMode:
             case MoveOp::StartSwim: case MoveOp::StopSwim: case MoveOp::SetPitch:
-                handleMovement(p.second, nowMs);
+                handleMovement(p.second, nowMs, op);
                 break;
             case CMSG_SET_ACTIVE_MOVER: break;
             case CMSG_ATTACKSWING:
@@ -4388,6 +4511,7 @@ void OfflineSession::update(uint32_t nowMs) {
     durabilityTick();      // WoWVita: worn-down and repaired items
     companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
+    environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {

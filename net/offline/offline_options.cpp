@@ -15,6 +15,7 @@ namespace {
 
 constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
+constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
 
 struct Opt {
     const char* key;
@@ -45,6 +46,10 @@ Opt* table(int& n) {
         {"Critters.Flee", "Critters flee", "A hurt critter runs instead of standing there", &g_realm.crittersFlee, nullptr, nullptr, 0, 0, true},
         {"ItemSets", "Set bonuses", "Wearing enough of an item set gives its bonus", &g_realm.itemSets, nullptr, nullptr, 0, 0, true},
         {"Loot.Groups", "Loot groups", "One item of a loot group per kill; off: each rolls alone", &g_realm.lootGroups, nullptr, nullptr, 0, 0, true},
+        {"Rate.XP.Explore", "XP exploring", "Multiplies the experience for discovering places", nullptr, &g_realm.xpExplore, kRates, 6, 1.0f, false},
+        {"Rate.Rest", "Rested XP", "How fast rest builds up (inns, capitals, logged out); x0 = none", nullptr, &g_realm.rest, kRest, 5, 1.0f, false},
+        {"Damage.Fall", "Fall damage", "Long falls hurt (Safe Fall and slow fall protect)", &g_realm.fallDamage, nullptr, nullptr, 0, 0, true},
+        {"Drowning", "Drowning", "Breath under water, deep-water fatigue and lava hurt", &g_realm.drowning, nullptr, nullptr, 0, 0, true},
     };
     n = (int)(sizeof t / sizeof t[0]);
     return t;
@@ -136,7 +141,7 @@ bool realmLoad(const char* path) {
             }
             else {
                 const float x = (float)std::atof(v);
-                if (x > 0.0f && x <= 100.0f) *t[i].f = x;   // (any number works in the file; the page cycles the usual ones)
+                if (x >= 0.0f && x <= 100.0f) *t[i].f = x;   // (any number works in the file; the page cycles the usual ones)
             }
         }
     }

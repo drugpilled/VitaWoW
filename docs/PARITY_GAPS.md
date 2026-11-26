@@ -13,7 +13,15 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 instead of a guess: Settings > Realm (offline_realm.conf, key = value like mangosd.conf). The defaults are stock
 vMaNGOS: Social aggro, Durability, Rate.XP.Kill / Quest, Rate.Drop.Item / Money, Rate.Respawn, Group.XP (companions
 share kill XP like a group), Companion.AutoGear, Companion.Pets, DeathSickness, Guards.Help, Critters.Flee, ItemSets,
-Loot.Groups.
+Loot.Groups, Rate.XP.Explore, Rate.Rest, Damage.Fall, Drowning.
+
+
+**Parity sweep 4** (not in the list before): quests now teach / cast their reward spells (RewSpell / RewSpellCast: Defensive
+Stance, Tame Beast and Call Pet, Summon Voidwalker, Bear Form ...); falls hurt (HandleFall from the client's FALL_LAND:
+0.018 x (height - Safe Fall) - 0.2426 of max health past 14.57 yd, Feather Fall / hover protect); breath (60 s under water,
+then drowning every 2 s), deep-water fatigue and lava (605-610 every 2 s, fire resistance) with the client's mirror timers
+and SMSG_ENVIRONMENTALDAMAGELOG; a death to the world costs durability. The area data (AreaTable.dbc) comes from the
+converter's safelocs.txt "A" lines: re-run the converter once for exploration and the capitals' rest.
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
@@ -38,7 +46,7 @@ Loot.Groups.
 | approx | offline_talents.cpp `procEvent` | Procs: the flags, outcomes, chances, PPM, cooldowns and charges of spell_proc_event; but no PROC_EX "only once", no item procs on hit (weapon enchants, Crusader), no procs of companions / creatures. | Item spells with trigger 2 (chance on hit), the rest of vMaNGOS ProcDamageAndSpellFor. |
 | approx | offline_talents.cpp `procEvent` | The trigger target of a proc is guessed from the triggered spell's effects (harmful -> the other unit). vMaNGOS decides per aura (HandleProcTriggerSpell special cases). | Port the special cases. |
 | approx | offline_spells.cpp `rangedShot` | Auto Shot, Shoot (wands) and Throw: auto-repeat every weapon speed, not while moving or casting, 8 yd minimum for bows / guns, the ranged table (no parry), the ranged crit. Ammo is not used up and adds no damage; no quiver haste. | Ammo. |
-| approx | offline_world.cpp | Experience for a kill is vMaNGOS XP::Gain by the level difference (gray 0, green less, +5 % a level above), elites x 2 (x 2.5 in dungeons). Not done: rested experience, and the group split with companions (on Microbot: not known). | Inns, the group rule. |
+| done | offline_world.cpp, offline_environment.cpp | Kill XP is vMaNGOS XP::Gain (gray / green / +5 % a level, elites x 2 / x 2.5 in dungeons), the group split with companions (RewardGroupAtKill), rested XP (inns from areatrigger_tavern, capitals, logged-out time at a quarter in the wilderness; a kill uses it up, SMSG_LOG_XPGAIN shows it), exploration XP (exploration_basexp, PLAYER_EXPLORED_ZONES), quest XP as gold at 60 (RewMoneyMaxLevel, patch 1.10). | |
 | approx | offline_world.cpp `spawnCreature` | Creatures with a level range get a random level, health and mana between (vMaNGOS SelectLevel); their damage is the template's at any level. | Nothing usually. |
 | approx | offline_world.cpp `tickEntity` | The off hand swings on its own timer (half damage, +19 % miss) with Dual Wield. | Nothing. |
 | approx | offline_world.cpp `tickCreature` | Feared / confused creatures run in random 4-yard steps; the original runs away from the caster along paths. | Pathing (step 6). |
@@ -107,7 +115,6 @@ Loot.Groups.
 | approx | offline_creature_ai.cpp `tickCreatureAI` | Chasing is a straight line (no path finding), fleeing runs straight away from the enemy, "unreachable target" evades never happen. | Navigation meshes. |
 | approx | offline_creature_ai.cpp `aiIdleMovement` | Formation members follow the leader's spot and angle but the leader does not wait for them; waypoint scripts (creature_movement script_id) and per-point wander are not run. | The waypoint scripts. |
 | done | offline_creature_ai.cpp | GuardAI: guards attack mobs hostile to players within 30 yd (neutral ones they leave alone, as vMaNGOS); CritterAI: a hurt critter runs for 30 s and does not fight, then evades. | |
-| approx | offline_world.cpp `spawnCreature` | Creatures always spawn at their template's minimum level (vMaNGOS: a random level between min and max, health and damage scaled). | Level and stat scaling by level. |
 | approx | offline_creature_ai.cpp | Creatures' own spell power, crit and resistances are not modelled (their spells' damage is the spell's base points); the spell hit table does apply. | Creature spell stats. |
 | approx | offline_server.cpp `MonsterChat` | Creature texts use the male text, LANG_UNIVERSAL, and $n / $c / $r for the player; sounds of texts (broadcast_text sound_id) are not played. | Gendered texts, SMSG_PLAY_SOUND. |
 | data | export_world_sql.py | The pack grew by about 1 MB (waypoints are about 1.3 MB of it, uncompressed). | Pack compression. |

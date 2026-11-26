@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -53,7 +53,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 7: reputation, mail, dungeons
           "faction", "creature_onkill_reputation", "reputation_spillover_template", "mail_loot_template",
           "areatrigger_teleport", "areatrigger_template", "map_template", "game_graveyard_zone",
-          "areatrigger_involvedrelation"}
+          "areatrigger_involvedrelation",
+          # parity sweep 4: exploration XP, the inns (rested XP)
+          "exploration_basexp", "areatrigger_tavern"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -960,7 +962,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             src=(int(num(g(q, "SrcItemId"))), int(num(g(q, "SrcItemCount")))),
             choice=[(int(num(g(q, f"RewChoiceItemId{i}"))), int(num(g(q, f"RewChoiceItemCount{i}")))) for i in range(1, 7)],
             rew=[(int(num(g(q, f"RewItemId{i}"))), int(num(g(q, f"RewItemCount{i}")))) for i in range(1, 5)],
-            money=int(num(g(q, "RewOrReqMoney"))), moneyMax=int(num(g(q, "RewMoneyMaxLevel")))))
+            money=int(num(g(q, "RewOrReqMoney"))), moneyMax=int(num(g(q, "RewMoneyMaxLevel"))),
+            rewSpell=int(num(g(q, "RewSpell"))), rewSpellCast=int(num(g(q, "RewSpellCast")))))
     quest_items = set()
     for q in quests_out:
         for it, n in q["items"] + q["choice"] + q["rew"] + [q["src"]]:
@@ -1054,6 +1057,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for i in range(1, 9):
             want.add(I(g(r, f"spellId_{i}")))
     want.update({8326, 20584, 15007})   # WoWVita step 7: Ghost, Wisp Spirit, Resurrection Sickness
+    for q in quests_out:   # parity sweep 4: the spells quests teach or cast (their learn effects follow below)
+        want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))
@@ -1461,6 +1466,28 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for v in q["goEnders"]:
             q2.u32(v)
     sec["QST3"] = q2.b   # (QST2 with the object givers / enders after each quest)
+    qr = Bin()   # parity sweep 4: "QRSP" u32 n, (u32 quest, u32 RewSpell, u32 RewSpellCast)
+    qrs = [q for q in quests_out if q.get("rewSpell") or q.get("rewSpellCast")]
+    qr.u32(len(qrs))
+    for q in qrs:
+        qr.u32(q["id"]); qr.u32(q["rewSpell"]); qr.u32(q["rewSpellCast"])
+    sec["QRSP"] = qr.b
+    eb = Bin()   # parity sweep 4: "EXBX" exploration_basexp: u32 n, (u8 level, u32 xp)
+    exr = tables.get("exploration_basexp", [])
+    eb.u32(len(exr))
+    for r in exr:
+        eb.u8(int(num(g(r, "level")))); eb.u32(int(num(g(r, "basexp"))))
+    sec["EXBX"] = eb.b
+    tv = Bin()   # parity sweep 4: "TAVN" the inns: areatrigger_tavern with areatrigger_template's shape
+    at_shape = {int(num(g(r, "id"))): r for r in tables.get("areatrigger_template", [])}
+    tav = [int(num(g(r, "id"))) for r in tables.get("areatrigger_tavern", [])]
+    tav = [t for t in tav if t in at_shape]
+    tv.u32(len(tav))
+    for t in tav:
+        r = at_shape[t]
+        tv.u32(t); tv.u16(int(num(g(r, "map_id", "map")))); tv.f32(num(g(r, "x"))); tv.f32(num(g(r, "y"))); tv.f32(num(g(r, "z")))
+        tv.f32(num(g(r, "radius"))); tv.f32(num(g(r, "box_x"))); tv.f32(num(g(r, "box_y"))); tv.f32(num(g(r, "box_z"))); tv.f32(num(g(r, "box_orientation")))
+    sec["TAVN"] = tv.b
     gb = Bin()
     gb.u32(len(go_templates))
     for t in go_templates:

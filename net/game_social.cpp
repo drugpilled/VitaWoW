@@ -1193,8 +1193,11 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             while (xpGains.size() > 4) xpGains.pop_front();
             if (kind == 0) {
                 ++kills;
+                const uint32_t plain = r.u32();   // the XP without the rested bonus (1.12: then the group bonus)
+                const uint32_t rested = !r.bad && plain < xp ? xp - plain : 0;
                 std::string v = objects.nameOf(victim);
-                addLocal((v.empty() ? std::string("Your victim") : v) + " dies, you gain " + std::to_string(xp) + " experience.", nowMs);
+                addLocal((v.empty() ? std::string("Your victim") : v) + " dies, you gain " + std::to_string(xp) + " experience" +
+                             (rested ? " (+" + std::to_string(rested) + " exp Rested bonus)." : "."), nowMs);
             } else {
                 addLocal("You gain " + std::to_string(xp) + " experience.", nowMs);
             }

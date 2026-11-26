@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_B3")) goto batch3;
     if (getenv("ONLY_REALM")) goto realm;
     if (getenv("ONLY_EDGE")) goto edge;
+    if (getenv("ONLY_SWEEP4")) goto sweep4;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2344,6 +2345,123 @@ edge:
                 pr.equipment[0] = 0; pr.equipment[2] = 0; w.applyPassives(*p);
                 data.itemSets.erase(998); data.itemSetOf.erase(it1); data.itemSetOf.erase(it2);
             }
+        }
+        realmResetDefaults();
+    }
+sweep4:
+    {
+        printf("\n== parity sweep 4: quest spells, XP to gold, falls, breath, exploration, rest ==\n");
+        using namespace w3n::offline;
+        realmResetDefaults();
+        CHECK(!data.questSpells.empty() && data.taverns.size() > 10 && data.exploreBaseXp[10] > 0, "the pack: %zu quest spells, %zu inns, explore XP %u at 10",
+              data.questSpells.size(), data.taverns.size(), data.exploreBaseXp[10]);
+        // a warrior's Defensive Stance quest (or any quest that teaches): the spell is known after the turn-in
+        remove("/tmp/w3d_offline_spells/sw4.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Sweeper"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/sw4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        {
+            uint32_t qid = 0, learned = 0;
+            for (const auto& [q, qs] : data.questSpells) {
+                const QuestDef* d = data.quest(q);
+                const SpellInfo* si = data.spellInfo(qs.cast ? qs.cast : qs.learn);
+                if (!d || !si || d->reqItem[0] || d->killCount[0]) continue;
+                for (int k = 0; k < 3; ++k) if (si->effect[k] == 36 && si->triggerSpell[k] && !w.knows(*p, si->triggerSpell[k])) { qid = q; learned = si->triggerSpell[k]; }
+                if (qid) break;
+            }
+            CHECK(qid, "a quest that teaches a spell");
+            if (qid) {
+                w.forceQuestForTest(qid);
+                w.forceQuestCompleteForTest(qid);
+                const int r = w.turnInQuest(qid, 0, h.now, nullptr, nullptr);
+                h.run(300);
+                CHECK(r == 0 && w.knows(*p, learned), "quest %u turned in: spell %u learned (%d)", qid, learned, r);
+            }
+            // at level 60 the quest's XP is gold
+            const QuestDef* gq = nullptr;
+            for (const QuestDef& q : data.quests) if (q.moneyMaxLevel > 0 && !q.reqItem[0] && !q.killCount[0] && !(q.flags & kQuestEvent) && !q.money) { gq = &q; break; }
+            if (gq) {
+                p->level = 60;
+                const uint32_t m0 = p->money, x0 = p->levelXp;
+                w.forceQuestForTest(gq->id);
+                w.forceQuestCompleteForTest(gq->id);
+                w.turnInQuest(gq->id, 0, h.now, nullptr, nullptr);
+                CHECK(p->money >= m0 + gq->moneyMaxLevel && p->levelXp == x0, "level 60: %u copper instead of XP", p->money - m0);
+                p->level = 10; w.recalcStats(*p);
+            }
+        }
+        // a fall: from 40 yards, through the client's own packets (FALL_LAND)
+        {
+            p->hp = (int32_t)p->maxHp;
+            const float x = p->x, y = p->y, z = p->z;
+            h.gs.mover.reset(x, y, z + 40.0f, 0, h.now); h.run(100);
+            h.gs.mover.fall(h.now); h.run(300);
+            h.gs.mover.descend(h.now); h.run(300);
+            h.gs.mover.land(z, h.now); h.run(300);
+            CHECK(p->hp < (int32_t)p->maxHp && p->alive(), "a 40 yard fall hurts (%d / %u)", p->hp, p->maxHp);
+            p->hp = (int32_t)p->maxHp;
+            g_realm.fallDamage = false;
+            CHECK(!w.fallDamage(40.0f, h.now) && p->hp == (int32_t)p->maxHp, "Fall damage off: none");
+            g_realm.fallDamage = true;
+            CHECK(!w.fallDamage(10.0f, h.now), "10 yards: nothing");
+        }
+        // breath: the head under water - the client's breath bar, then drowning
+        {
+            float waterTop = p->z + 5.0f;
+            w.liquidInfo = [&](float, float, float, float* lv, uint8_t* fl) { *lv = waterTop; *fl = 0; return true; };
+            p->hp = (int32_t)p->maxHp;
+            h.run(1000);
+            CHECK(h.gs.mirror[kMirrorBreath].active, "under water: the breath bar");
+            for (int i = 0; i < 64 && p->alive(); ++i) { h.run(1000); }
+            CHECK(p->hp < (int32_t)p->maxHp, "out of breath: drowning (%d / %u)", p->hp, p->maxHp);
+            waterTop = p->z - 10.0f;   // (out of the water)
+            p->hp = (int32_t)p->maxHp; if (!p->alive()) { p->dead = false; }
+            h.run(8000);
+            CHECK(!h.gs.mirror[kMirrorBreath].active, "surfaced: the bar refills and goes");
+            w.liquidInfo = nullptr;
+        }
+        // exploration: a made-up area: its bit, its XP, the client's line
+        {
+            WorldData::AreaInfo a; a.map = 0; a.exploreBit = 77; a.level = 10;
+            data.areas[60001] = a;
+            const uint32_t xp0 = h.gs.xpGained;
+            w.areaId = 60001; h.run(500);
+            CHECK(w.playerProfile().explored[77 / 32] & (1u << (77 % 32)), "explored: the bit");
+            CHECK(h.gs.xpGained > xp0, "explored: XP %u (exploration_basexp %u)", h.gs.xpGained - xp0, data.exploreBaseXp[10]);
+            const uint32_t xp1 = h.gs.xpGained;
+            w.areaId = 0; h.run(300); w.areaId = 60001; h.run(300);
+            CHECK(h.gs.xpGained == xp1, "the second time: nothing");
+            data.areas.erase(60001);
+        }
+        // rest: an inn (its area trigger), the bonus grows, a kill uses it; leaving the inn stops it
+        {
+            WorldData::Tavern t; t.id = 60002; t.map = (uint16_t)w.currentMap(); t.x = p->x; t.y = p->y; t.z = p->z; t.radius = 10;
+            data.taverns[60002] = t;
+            Writer wr; wr.u32(60002);
+            h.session.injectForTest(0x0B4, wr.b); h.run(1500);
+            const WorldObject* me = h.gs.selfObject();
+            CHECK(w.playerProfile().restType == 1 && me && (me->field(UF::PLAYER_FLAGS) & 0x20), "in the inn: resting (PLAYER_FLAGS_RESTING)");
+            for (int i = 0; i < 30; ++i) h.run(1000);
+            const float rb = w.playerProfile().restBonus;
+            CHECK(rb > 0.0f, "rest builds up (%.1f)", rb);
+            w.playerProfileMutable().restBonus = 500.0f;
+            Entity* m = nullptr;
+            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); const CreatureTemplate* ct = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr; if (ct && ct->xp && e->alive() && !e->petOwner && w.canAttack(*p, *e) && !ct->rank) m = e; }
+            if (m) {
+                m->level = p->level;
+                const uint32_t solo = w.groupKillXp(*m, *data.creature(m->entry));
+                const uint32_t x0 = h.gs.xpGained;
+                m->hp = 1; w.applyDamage(*p, *m, 100, 0, 0, h.now); h.run(300);
+                CHECK(h.gs.xpGained - x0 == solo * 2, "a rested kill: double XP (%u for %u)", h.gs.xpGained - x0, solo);
+            }
+            w.setPosition(*p, p->x + 60, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(2000);
+            CHECK(w.playerProfile().restType == 0, "out of the inn: not resting");
+            // logged out for a day in the wilderness: a quarter of the inn's rate
+            w.playerProfileMutable().restBonus = 0;
+            std::string se;
+            h.session.save(&se);
+            data.taverns.erase(60002);
         }
         realmResetDefaults();
     }

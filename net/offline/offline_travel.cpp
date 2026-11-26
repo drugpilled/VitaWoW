@@ -307,6 +307,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     for (Entity& e : pool_) {
         if (!e.used || e.self || e.bot || e.playerLike) continue;
         spellState_.erase(e.guid);
+        brains_.erase(e.guid);
         e = Entity();
     }
     for (Entity& e : goPool_) e = Entity();

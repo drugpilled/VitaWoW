@@ -242,6 +242,52 @@ struct SkillAbility {
     uint8_t learnOnGet = 0;
     uint16_t minValue = 0, maxValue = 0;   // step 4 (SKL2): a recipe's yellow / grey skill (vMaNGOS UpdateCraftSkill)
 };
+// WoWVita step 6: creature AI (vMaNGOS CreatureAI / CreatureEventAI / movement, offline_creature_ai.cpp)
+struct CreatureAIInfo {
+    uint32_t spellList = 0;
+    uint8_t aiName = 0;                 // 0 BasicAI, 1 EventAI, 2 NullAI, 3 CritterAI, 4 GuardAI, 5 GuardEventAI, 6 TotemAI
+    float detection = 20, callForHelp = 0, leash = 0;
+    uint8_t movementType = 0, civilian = 0;
+    uint32_t flagsExtra = 0, unitFlags = 0, mechanicImmune = 0, schoolImmune = 0;
+    uint8_t regeneration = 3;
+    float walkSpeed = 1;
+    std::vector<uint32_t> auras;
+};
+struct SpawnExtra { uint32_t guid = 0; float wander = 0; uint8_t moveType = 0; };
+struct AISpellEntry {
+    uint32_t spell = 0;
+    uint8_t chance = 100, target = 0;
+    uint32_t param1 = 0, param2 = 0, flags = 0, initMin = 0, initMax = 0, repeatMin = 0, repeatMax = 0;   // (ms)
+};
+struct EventAIEvent {
+    uint32_t id = 0, creature = 0, condition = 0;
+    uint8_t type = 0;
+    uint32_t invPhaseMask = 0;
+    uint8_t chance = 100, flags = 0;
+    int32_t p[4] = {0, 0, 0, 0};
+    uint32_t action[3] = {0, 0, 0};
+};
+struct ScriptStep {
+    uint32_t delay = 0;
+    uint16_t command = 0;
+    uint32_t datalong[4] = {0, 0, 0, 0};
+    uint32_t targetParam1 = 0, targetParam2 = 0;
+    uint8_t targetType = 0;
+    uint32_t dataFlags = 0;
+    int32_t dataint[4] = {0, 0, 0, 0};
+    float x = 0, y = 0, z = 0, o = 0;
+    uint32_t condition = 0;
+};
+struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0; };
+struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; };
+struct GroupMember { uint32_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
+struct CreatureLink { uint32_t master = 0, flag = 0; };
+struct CreatureAddon { uint32_t mount = 0; uint8_t stand = 0, sheath = 0; uint32_t emote = 0; std::vector<uint32_t> auras; };
+struct FactionTpl {
+    uint32_t id = 0, faction = 0, flags = 0, ourMask = 0, friendlyMask = 0, hostileMask = 0;
+    uint32_t enemies[4] = {0, 0, 0, 0}, friends[4] = {0, 0, 0, 0};
+};
+
 // WoWVita step 5: travel
 // mountHorde / mountAlliance: the display ids of taxi_nodes' mount_creature_id1 / 2 (0: not a node of that side)
 struct TaxiNodeInfo { uint32_t id = 0, map = 0, mountHorde = 0, mountAlliance = 0; float x = 0, y = 0, z = 0; std::string name; };
@@ -374,6 +420,22 @@ struct WorldData {
     std::vector<TransportInfo> transports;
     std::unordered_map<uint32_t, uint32_t> mountDisplays;   // creature entry -> display id
     std::unordered_map<uint64_t, TaxiTransition> taxiTransitions;   // in_path << 32 | out_path
+    // step 6: creature AI
+    std::unordered_map<uint32_t, CreatureAIInfo> creatureAI;           // by creature entry
+    std::vector<SpawnExtra> spawnExtra;                                  // by spawn index (SPWN order)
+    std::unordered_map<uint32_t, std::vector<AISpellEntry>> spellLists;  // creature_spells
+    std::unordered_map<uint32_t, std::vector<EventAIEvent>> eventAI;     // by creature entry
+    std::unordered_map<uint32_t, std::vector<ScriptStep>> aiScripts, genericScripts;
+    std::unordered_map<uint32_t, BroadcastText> texts;
+    std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
+    std::unordered_map<uint32_t, GroupMember> groups;                    // by member's spawn guid
+    std::unordered_map<uint32_t, CreatureLink> links;                    // by spawn guid
+    std::unordered_map<uint32_t, CreatureAddon> addons;                  // by spawn guid
+    std::unordered_map<uint32_t, FactionTpl> factionTemplates;
+    std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
+    bool hasCreatureAI = false;
+    const CreatureAIInfo* creatureAIInfo(uint32_t entry) const { auto it = creatureAI.find(entry); return it == creatureAI.end() ? nullptr : &it->second; }
+    const FactionTpl* factionTpl(uint32_t id) const { auto it = factionTemplates.find(id); return it == factionTemplates.end() ? nullptr : &it->second; }
     w3n::TaxiTable taxiPaths;                                // P from to cost
     // the TaxiPathNode path of from -> to (taxi.txt has no path ids: the path whose ends are at the two nodes), 0 = none
     uint32_t taxiPathId(uint32_t from, uint32_t to) const;
@@ -510,6 +572,11 @@ struct Entity {
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
+    // WoWVita step 6: what the creature AI changes on the wire, and its own switches
+    uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
+    uint8_t standState = 0;
+    bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
+    bool summoned = false;        // by a script (no respawn: despawnMs)
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
@@ -593,6 +660,9 @@ struct SimEvent {
         AuraApplied = 12, AuraRemoved = 13, AttackError = 14, Message = 15, Looted = 16,
         ThreatChanged = 17, PowerChanged = 18, ItemGained = 19, QuestProgress = 20, QuestComplete = 21,
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
+        // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
+        // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
+        MonsterChat = 24, Emote = 25, UnitField = 26,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -872,6 +942,32 @@ public:
     bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
     void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
     uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none
+    // ---- WoWVita step 6 (offline_creature_ai.cpp): vMaNGOS CreatureAI / CreatureEventAI, movement, assistance
+    void tickCreatureAI(Entity& e, uint32_t nowMs);
+    void engineCastTick(Entity& e, uint32_t nowMs);   // a unit's cast / channel / ground areas (the player's and creatures')
+    // b cannot be fought by a: evading, UNIT_FLAG_NON_ATTACKABLE / IMMUNE_TO_PLAYER / IMMUNE_TO_NPC / NOT_SELECTABLE
+    bool unitImmune(const Entity& a, const Entity& b) const {
+        if (b.objType != 3) return false;
+        if (b.aiState == 3 && brains_.count(b.guid) && brains_.at(b.guid).evading) return true;
+        if (b.unitFlags & (0x2u | 0x02000000u)) return true;
+        if ((a.self || a.bot) && (b.unitFlags & 0x100u)) return true;
+        if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
+        return false;
+    }
+    static bool spellIsPositive(const SpellInfo& s);   // (the engine's isPositiveSpell)
+    void aiJustDied(Entity& e, Entity* killer, uint32_t nowMs);
+    void aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs);
+    void aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs);
+    void aiForget(uint64_t guid) { brains_.erase(guid); }
+    float attackDistance(const Entity& c, const Entity& t) const;     // Creature::GetAttackDistance
+    bool factionFriendly(uint32_t a, uint32_t b) const;
+    bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
+    bool isFriendOf(const Entity& caster, const Entity& o) const;
+    Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
+    uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
+    bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
+    bool aiEvading(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.evading; }
+    bool aiFleeing(uint64_t guid, uint32_t nowMs) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.fleeUntilMs > nowMs; }
     float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
@@ -927,6 +1023,59 @@ private:
     int procDepth_ = 0;
     // step 5
     bool flightActive_ = false;
+    // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
+    struct Brain {
+        bool init = false;
+        struct Spell { const AISpellEntry* e = nullptr; uint32_t cooldown = 0; };
+        std::vector<Spell> spells;
+        uint32_t castingDelay = 0;
+        bool combatMovement = true, meleeAttack = true;
+        struct Holder { const EventAIEvent* ev = nullptr; uint32_t time = 0; bool enabled = true; };
+        std::vector<Holder> events;
+        uint8_t phase = 0;
+        uint32_t eventUpdate = 500, eventDiff = 0;
+        bool inCombat = false, evading = false, calledAssist = false;
+        float startX = 0, startY = 0, startZ = 0;
+        uint32_t leashExtMs = 0, nextLeashCheck = 0, nextCallHelp = 0;
+        uint32_t assistAtMs = 0;
+        std::vector<uint64_t> assistList;
+        uint64_t assistVictim = 0;
+        uint32_t fleeUntilMs = 0;
+        bool seekAssist = false;
+        float fleeX = 0, fleeY = 0;
+        uint32_t nextIdleMove = 0;
+        bool idleMoving = false;
+        float idleX = 0, idleY = 0;
+        const std::vector<WaypointNode>* path = nullptr;
+        int wp = 0;
+        uint32_t wpWaitUntil = 0;
+        uint32_t invincibleHp = 0;
+        uint32_t lastTick = 0;
+        struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
+        std::vector<Pending> pending;
+    };
+    std::unordered_map<uint64_t, Brain> brains_;
+    uint32_t summonCounter_ = 0;
+    Brain& brain(Entity& e, uint32_t nowMs);
+    void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
+    void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
+    void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);
+    bool aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs);
+    void aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint32_t nowMs);
+    bool aiRunAction(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs);
+    void aiStartGeneric(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs);
+    bool aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint32_t nowMs);
+    Entity* aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2, const SpellInfo* sp);
+    uint8_t aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t flags, uint8_t chance, uint32_t nowMs);
+    void aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs);
+    bool canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction) const;
+    bool respondsToCallForHelp(const Entity& helper) const;
+    void callAssistance(Entity& e, Brain& b, uint32_t nowMs);
+    void callForHelp(Entity& e, float radius, uint32_t nowMs);
+    bool fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs);
+    void aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs);
+    void aiSay(Entity& e, int32_t textId, int chatType, Entity* target);
+    bool hasAuraFrom(const Entity& e, uint32_t spell) const;
     struct FlightLeg { uint32_t node = 0, cost = 0, point = 0; bool paid = false; };
     std::vector<w3n::Vec3f> flightPts_;
     std::vector<float> flightDist_;

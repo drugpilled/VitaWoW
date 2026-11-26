@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
+    if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -745,6 +746,232 @@ travel:
         CHECK(h2.start(data, "/tmp/w3d_offline_spells/t.w3d", err), "reload");
         CHECK(h2.session.world().knowsTaxiNode(4) && h2.session.world().knowsTaxiNode(5), "flight paths kept");
         CHECK(h2.session.world().bind.set && std::hypot(h2.session.world().bind.x - innX, h2.session.world().bind.y - innY) < 5, "the bind point kept");
+    }
+    // ================= 9. WoWVita step 6: creature AI
+creatureai:
+    {
+        printf("\n== creature AI ==\n");
+        CHECK(data.hasCreatureAI, "the pack has the creatures' AI (%zu templates, %zu spell lists, %zu EventAI creatures, %zu scripts, %zu texts, %zu paths, %zu groups, %zu addons, %zu factions)",
+              data.creatureAI.size(), data.spellLists.size(), data.eventAI.size(), data.aiScripts.size(), data.texts.size(),
+              data.waypointsByGuid.size() + data.waypointsByEntry.size(), data.groups.size(), data.addons.size(), data.factionTemplates.size());
+        remove("/tmp/w3d_offline_spells/ai.w3d");
+        Harness h;
+        h.session.setParty(false);   // (no companions: the creatures' choices are about us)
+        if (!h.start(data, "/tmp/w3d_offline_spells/ai.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        int says = 0, emotes = 0;
+        std::string lastSay;
+        h.session.setSink([&](uint16_t op, const Bytes& b) {
+            if (op == 0x250) ++h.spellDamage;
+            if (op == 0x096 && b.size() > 1 && (b[0] == 0x0B || b[0] == 0x0C || b[0] == 0x0D)) {
+                ++says;
+                // u8 type, u32 lang, u64 guid, u32 len, name, u64, u32 len, text
+                size_t at = 1 + 4 + 8;
+                const uint32_t nl = b[at] | b[at + 1] << 8 | b[at + 2] << 16 | (uint32_t)b[at + 3] << 24;
+                at += 4 + nl + 8 + 4;
+                if (at < b.size()) lastSay = std::string((const char*)&b[at]);
+                if (b[0] == 0x0D) ++emotes;
+            }
+            h.gs.handle(op, b, h.now);
+        });
+        auto place = [&](float x, float y, float z) {
+            w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(x, y, z, 0, h.now);
+            h.run(1200);
+        };
+        auto spawnOf = [&](auto pred, float nearX, float nearY, float maxD) -> const Spawn* {
+            const Spawn* best = nullptr; float bd = maxD;
+            for (size_t i = 0; i < data.spawns.size(); ++i) {
+                const Spawn& sp = data.spawns[i];
+                if (!(sp.map == 0 || sp.map == 0xFFFF) || !pred(sp, i)) continue;
+                const float d = std::hypot(sp.x - nearX, sp.y - nearY);
+                if (d < bd) { bd = d; best = &sp; }
+            }
+            return best;
+        };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };
+        // --- aggro by level: a level 60 is only noticed at the 5 yd minimum by a level 1-5 creature
+        // (Kobold Vermin are defensive in vMaNGOS: flags_extra NO_AGGRO. An aggressive one of Northshire:)
+        const Spawn* kob = spawnOf([&](const Spawn& sp, size_t) { const CreatureAIInfo* ai = data.creatureAIInfo(sp.entry); const CreatureTemplate* ct = data.creature(sp.entry);
+                                        return ai && ct && ai->aiName == 0 && !(ai->flagsExtra & 2) && ct->minLevel <= 8 && data.hostile(ct->faction, 1) && ai->detection >= 8; }, -8900, -150, 2000);
+        CHECK(kob, "an aggressive creature in Northshire (%s)", kob ? data.creature(kob->entry)->name.c_str() : "");
+        if (kob) {
+            place(kob->x + 40, kob->y, kob->z);
+            Entity* k = findNear(w, kob->entry, kob->x, kob->y);
+            bool noticed60 = false;
+            for (int t = 0; t < 10 && k; ++t) { place(k->x + 9, k->y, k->z); if (k->victim && !noticed60) printf("  noticed by %llx (player %llx) hp %d p.victim %llx\n", (unsigned long long)k->victim, (unsigned long long)p->guid, k->hp, (unsigned long long)p->victim); noticed60 = noticed60 || k->victim; }
+            CHECK(k && !noticed60, "a level 60 at 9 yd: the kobold does not notice (attack distance %.1f)", k ? w.attackDistance(*k, *p) : -1.0f);
+            p->level = 1; w.recalcStats(*p);
+            for (int t = 0; t < 4 && k && !k->victim; ++t) place(k->x + 8, k->y, k->z);
+            if (k) { const CreatureAIInfo* ki = data.creatureAIInfo(k->entry); printf("  ai name %u civ %u extra %x det %.1f\n", ki->aiName, ki->civilian, ki->flagsExtra, ki->detection); }
+            if (k) printf("  kobold lvl %u faction %u hostile %d dz %.1f d %.1f state %u flags %x evading %d\n", k->level, k->faction, (int)w.hostileTowards(*k, *p), k->z - p->z, std::hypot(k->x - p->x, k->y - p->y), k->aiState, k->unitFlags, (int)w.aiEvading(k->guid));
+            CHECK(k && k->victim == p->guid, "a level 1 at 8 yd: it attacks (attack distance %.1f)", k ? w.attackDistance(*k, *p) : -1.0f);
+            CHECK(k && w.aiInCombat(k->guid), "the kobold is in combat");
+            // leash: we run 90 yd away and it gives up after 12 s without being hit
+            place(kob->x + 90, kob->y, kob->z);
+            safe(16000);
+            CHECK(k && !k->victim && !w.aiInCombat(k->guid), "it leashes home (victim %llx, evading %d, %.0f yd from home)", k ? (unsigned long long)k->victim : 0ull, k ? (int)w.aiEvading(k->guid) : -1, k ? std::hypot(k->x - k->homeX, k->y - k->homeY) : -1.0f);
+            safe(16000);
+            if (k) printf("  evading %d at %.1f %.1f home %.1f %.1f speed %.2f state %u victim %llx\n", (int)w.aiEvading(k->guid), k->x, k->y, k->homeX, k->homeY, k->speed, k->aiState, (unsigned long long)k->victim);
+            CHECK(k && k->hp == (int32_t)k->maxHp && !w.aiEvading(k->guid), "back home at full health (%d / %u)", k ? k->hp : -1, k ? k->maxHp : 0);
+            p->level = 60; w.recalcStats(*p);
+        }
+        // --- a creature that says something on aggro (EventAI talk)
+        uint32_t talker = 0;
+        for (const auto& [entry, evs] : data.eventAI) {
+            for (const EventAIEvent& ev : evs) {
+                const CreatureTemplate* tct = data.creature(entry);
+                if (ev.type != 4 || ev.chance < 50 || !tct || !data.hostile(tct->faction, 1) || tct->minLevel > 15) continue;
+                for (uint32_t a : ev.action) {
+                    auto it = data.aiScripts.find(a);
+                    if (it != data.aiScripts.end()) for (const ScriptStep& st : it->second) if (st.command == 0) talker = entry;
+                }
+            }
+            if (talker && spawnOf([&](const Spawn& sp, size_t) { return sp.entry == talker; }, -9000, 0, 3000)) break;
+            talker = 0;
+        }
+        CHECK(talker, "a creature near Elwynn that talks on aggro (%u)", talker);
+        if (talker) {
+            const Spawn* ts = spawnOf([&](const Spawn& sp, size_t) { return sp.entry == talker; }, -9000, 0, 3000);
+            place(ts->x + 30, ts->y, ts->z);
+            Entity* c = findNear(w, talker, ts->x, ts->y);
+            printf("  talker %u %s found %d\n", talker, data.creature(talker)->name.c_str(), c ? 1 : 0);
+            const int s0 = says;
+            bool talked = false;
+            for (int tries = 0; tries < 12 && c && !talked; ++tries) {
+                c->victim = c->target = 0;
+                h.gs.setTarget(c->guid, h.now);
+                w.startAttack(*p, c->guid, h.now);
+                safe(1500);
+                talked = says > s0;
+                if (!talked) { w.stopAttack(*p, h.now); c->hp = (int32_t)c->maxHp; c->threatCount = 0; c->victim = 0; safe(9000); }
+            }
+            CHECK(talked, "it talks when the fight starts: \"%s\"", lastSay.c_str());
+            w.stopAttack(*p, h.now);
+        }
+        // --- a caster with a spell list (creature_spells) casts at us from range
+        uint32_t caster = 0;
+        const Spawn* cs = nullptr;
+        for (const auto& [entry, ai] : data.creatureAI) {
+            if (!ai.spellList || !data.spellLists.count(ai.spellList)) continue;
+            bool ranged = false;
+            for (const AISpellEntry& a : data.spellLists.at(ai.spellList)) if ((a.flags & 8) && a.target == 1) ranged = true;
+            const CreatureTemplate* ct = data.creature(entry);
+            if (!ranged || !ct || ct->minLevel > 12 || !ct->power) continue;
+            if (const Spawn* sp = spawnOf([&](const Spawn& s2, size_t) { return s2.entry == entry; }, -9000, 0, 2500)) { caster = entry; cs = sp; break; }
+        }
+        CHECK(caster, "a ranged caster near Elwynn (%u %s)", caster, caster ? data.creature(caster)->name.c_str() : "");
+        if (cs) {
+            p->level = 8; w.recalcStats(*p);   // (a level 60 is never hit by a level 8's spells: the spell hit table)
+            place(cs->x + 25, cs->y, cs->z);
+            Entity* c = findNear(w, caster, cs->x, cs->y);
+            const int spells0 = h.spellDamage;
+            if (c) { h.gs.setTarget(c->guid, h.now); c->victim = c->target = p->guid; w.addThreat(*c, p->guid, 10); }
+            float minDist = 1e9f;
+            bool cast = false;
+            for (int t = 0; t < 60 && c && c->alive(); ++t) {
+                p->hp = (int32_t)p->maxHp;
+                h.run(200);
+                minDist = std::min(minDist, std::hypot(c->x - p->x, c->y - p->y));
+                const UnitSpellState* st = w.spellStateIf(*c);
+                if (st && st->castSpell) { if (!cast) printf("  casts %u (power %d / %u)\n", st->castSpell, c->power, c->maxPower); cast = true; }
+            }
+            CHECK(cast, "the caster casts (creature_spells)");
+            CHECK(h.spellDamage > spells0, "its spells hit us (%d spell logs)", h.spellDamage - spells0);
+            CHECK(minDist > 8.0f, "it stays at range while its spell works (closest %.1f yd)", minDist);
+            if (c) { c->victim = 0; c->threatCount = 0; }
+            p->level = 60; w.recalcStats(*p);
+            safe(2000);
+        }
+        // --- a creature that flees at low health (EventAI: HP event -> FLEE)
+        uint32_t fleer = 0;
+        const Spawn* fs = nullptr;
+        for (const auto& [entry, evs] : data.eventAI) {
+            bool flees = false;
+            for (const EventAIEvent& ev : evs) {
+                if (ev.type != 2) continue;
+                for (uint32_t a : ev.action) {
+                    auto it = data.aiScripts.find(a);
+                    if (it != data.aiScripts.end()) for (const ScriptStep& st : it->second) if (st.command == 47) flees = true;
+                }
+            }
+            const CreatureTemplate* ct = data.creature(entry);
+            if (!flees || !ct || ct->minLevel > 20) continue;
+            if (const Spawn* sp = spawnOf([&](const Spawn& s2, size_t) { return s2.entry == entry; }, -9000, 0, 4000)) { fleer = entry; fs = sp; break; }
+        }
+        CHECK(fleer, "a creature near Elwynn that flees (%u %s)", fleer, fleer ? data.creature(fleer)->name.c_str() : "");
+        if (fs) {
+            place(fs->x + 3, fs->y, fs->z);
+            Entity* c = findNear(w, fleer, fs->x, fs->y);
+            const int e0 = emotes;
+            bool fled = false;
+            if (c) {
+                h.gs.setTarget(c->guid, h.now);
+                w.startAttack(*p, c->guid, h.now);
+                safe(1000);
+                w.stopAttack(*p, h.now);
+                c->hp = (int32_t)c->maxHp / 10;
+                for (int t = 0; t < 20 && !fled; ++t) { safe(250); fled = w.aiFleeing(c->guid, h.now); }
+            }
+            CHECK(fled, "under 15%%: it runs");
+            CHECK(emotes > e0, "\"%s\"", lastSay.c_str());
+            if (c) { c->victim = 0; c->threatCount = 0; }
+            safe(9000);
+        }
+        // --- call for help: a creature with call_for_help_range and a same-faction friend within 10 yd
+        const Spawn* pa = nullptr; const Spawn* pb = nullptr;
+        for (size_t i = 0; i < data.spawns.size() && !pa; ++i) {
+            const Spawn& s1 = data.spawns[i];
+            if (!(s1.map == 0 || s1.map == 0xFFFF) || std::hypot(s1.x + 9000, s1.y) > 3000) continue;
+            const CreatureAIInfo* ai = data.creatureAIInfo(s1.entry);
+            const CreatureTemplate* ct = data.creature(s1.entry);
+            const FactionTpl* ft = ct ? data.factionTpl(ct->faction) : nullptr;
+            if (!ai || ai->callForHelp <= 0 || !ct || ct->minLevel > 12 || !ft || !(ft->flags & 1) || (ft->flags & 0x400)) continue;
+            for (size_t j = 0; j < data.spawns.size(); ++j) {
+                const Spawn& s2 = data.spawns[j];
+                if (j == i || s2.entry != s1.entry || std::hypot(s2.x - s1.x, s2.y - s1.y) > 8) continue;
+                pa = &s1; pb = &s2; break;
+            }
+        }
+        CHECK(pa, "two creatures of a faction that answers calls for help, 8 yd apart");
+        if (pa) {
+            place(pa->x + 20, pa->y + 20, pa->z);
+            Entity* c1 = nullptr; Entity* c2 = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (!e || !e->used || e->entry != pa->entry || !e->alive()) continue;
+                if (std::hypot(e->homeX - pa->x, e->homeY - pa->y) < 0.5f) c1 = e; else if (std::hypot(e->homeX - pb->x, e->homeY - pb->y) < 0.5f) c2 = e; }
+            if (c1 && c2) {
+                c1->victim = c1->target = p->guid; w.addThreat(*c1, p->guid, 5);
+                safe(600);
+                CHECK(!c2->victim, "the friend waits a moment");
+                safe(1500);
+                CHECK(c2->victim == p->guid, "then joins the fight (%s, call for help %.0f yd)", data.creature(pa->entry)->name.c_str(), data.creatureAIInfo(pa->entry)->callForHelp);
+                c1->victim = c2->victim = 0; c1->threatCount = c2->threatCount = 0;
+            } else CHECK(false, "both are active");
+            safe(2000);
+        }
+        // --- random wander and waypoints
+        const Spawn* wanderer = spawnOf([&](const Spawn& sp, size_t i) { return i < data.spawnExtra.size() && data.spawnExtra[i].moveType == 1 && data.spawnExtra[i].wander > 3; }, -8900, -150, 3000);
+        CHECK(wanderer, "a creature that wanders");
+        if (wanderer) {
+            const size_t wi = (size_t)(wanderer - data.spawns.data());
+            place(wanderer->x + 40, wanderer->y, wanderer->z);
+            Entity* c = findNear(w, wanderer->entry, wanderer->x, wanderer->y);
+            float far = 0;
+            for (int t = 0; t < 120 && c; ++t) { safe(250); far = std::max(far, std::hypot(c->x - wanderer->x, c->y - wanderer->y)); }
+            CHECK(far > 0.5f && far <= data.spawnExtra[wi].wander + 0.5f, "it wanders within %.0f yd (went %.1f)", data.spawnExtra[wi].wander, far);
+        }
+        const Spawn* walker = spawnOf([&](const Spawn& sp, size_t i) { return i < data.spawnExtra.size() && data.spawnExtra[i].moveType == 2 && data.waypointsByGuid.count(data.spawnExtra[i].guid); }, -8900, -150, 3000);
+        CHECK(walker, "a creature on waypoints");
+        if (walker) {
+            const size_t wi = (size_t)(walker - data.spawns.data());
+            const auto& path = data.waypointsByGuid.at(data.spawnExtra[wi].guid);
+            place(walker->x + 30, walker->y, walker->z);
+            Entity* c = findNear(w, walker->entry, walker->x, walker->y);
+            float best = 1e9f;
+            for (int t = 0; t < 160 && c; ++t) { safe(250); for (size_t k = 1; k < path.size(); ++k) best = std::min(best, std::hypot(c->x - path[k].x, c->y - path[k].y)); }
+            CHECK(best < 1.5f, "it walks its path (%zu points, closest to a later point %.1f yd)", path.size(), best);
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

@@ -80,6 +80,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questLog_.clear();
     questsDone_.clear();
     spellState_.clear();
+    brains_.clear();   // WoWVita step 6
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -240,6 +241,7 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 bool World::hostileTowards(const Entity& a, const Entity& b) const {
     if (a.guid == b.guid || a.dead || b.dead) return false;
     if (a.flying || b.flying) return false;     // WoWVita step 5: on a flight path nothing fights
+    if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6
 
     if (a.npcFlags & 3u) return false;          // gossip / quest NPCs are never hostile in this subset
     if (b.npcFlags & 3u) return false;
@@ -249,6 +251,7 @@ bool World::hostileTowards(const Entity& a, const Entity& b) const {
 
 bool World::canAttack(const Entity& a, const Entity& b) const {
     if (a.flying || b.flying) return false;     // WoWVita step 5
+    if (unitImmune(a, b) || unitImmune(b, a)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a, b)) return true;
     if (a.guid == b.guid || a.dead || b.dead) return false;
     if ((a.npcFlags & 3u) || (b.npcFlags & 3u)) return false;
@@ -758,6 +761,11 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     e.moving = false;
     if (e.netMoveState == 1) e.netMoveState = 2;   // the client gets one stop at the death spot
     emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
+    if (useSpellEngine() && data_ && data_->hasCreatureAI) {   // WoWVita step 6: EventAI's DEATH / KILL
+        if (e.objType == 3) aiJustDied(e, &killer, nowMs);
+        else aiKilledUnit(killer, e, nowMs);
+        e.aiNoMelee = false;
+    }
     if (e.objType == 3) {
         rollLoot(e);
         e.skinState = 0;
@@ -1149,6 +1157,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
 }
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
+    if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);
         return;
@@ -1227,7 +1236,10 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     const bool engine = useSpellEngine() && (e.self || spellState_.count(e.guid));
     if (engine) {
         if (e.self) engineTick(e, nowMs);
-        else engineAuraTick(e, nowMs);
+        else {
+            engineAuraTick(e, nowMs);
+            if (e.used && e.alive() && !e.self) engineCastTick(e, nowMs);   // WoWVita step 6: creatures' own casts
+        }
         if (!e.used) return;
     }
     if (!e.alive()) {
@@ -1247,7 +1259,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (e.victim && e.alive()) {
         Entity* t = entity(e.victim);
         if (!t || !t->alive()) { e.victim = e.target = 0; }
-        else if (nowMs >= e.nextSwingMs) {
+        else if (nowMs >= e.nextSwingMs && !(e.objType == 3 && e.aiNoMelee)) {   // (step 6: a casting / ranged creature)
             if (engine && e.self) {   // WoWVita: the player's swing (attack table, next-swing abilities)
                 if (inMeleeRange(e, *t) && !spellState(e).castSpell && !spellState(e).channelSpell) {
                     e.o = std::atan2(t->y - e.y, t->x - e.x);
@@ -1332,6 +1344,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         }
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         spellState_.erase(e.guid);
+        brains_.erase(e.guid);   // WoWVita step 6
         for (Entity& o : pool_)   // nobody keeps a pointer-by-guid to it
             if (o.used) {
                 if (o.victim == e.guid) o.victim = 0;

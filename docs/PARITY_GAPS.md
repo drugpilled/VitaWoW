@@ -88,6 +88,24 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | open | offline | No death on another continent's graveyard yet (the corpse run uses the old place), no area triggers / instance portals (step 7), no taxi via spells (EffectSendTaxi: quest flights). | Step 7; SPELL_EFFECT_SEND_TAXI. |
 | open | offline | No logout while flying (vMaNGOS continues the flight at login): a save during a flight puts the player where the flight was. | Save the route. |
 
+## Creature AI (step 6)
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| open | offline_creature_ai.cpp `aiCommand` | Conditions (the `conditions` table: events' and script steps' condition_id) are not in the pack: every condition counts as met. | Export and evaluate the conditions. |
+| open | offline_creature_ai.cpp | ScriptDev's C++ scripts (bosses, escort quests, most named NPCs with `script_name`) are not ported; such creatures fall back to their spell list and EventAI. Escort / follower quests do not work. | Port the scripts that matter outdoors (escorts first). |
+| open | offline_creature_ai.cpp `aiCommand` | Script commands not done: quest explored / kill credit / quest credit from scripts (7, 8, 83), objects (9, 11-13, 76, 80-82), sounds (16), items (17, 40), equipment (19), set run (25), update entry (27), taxi (30), map events and instance data (37, 61-69), react state (59), start waypoints (60), group join / leave (78, 79), gossip menus (84), script events (85). Most are logged no-ops. | Port them as quests / dungeons need them. |
+| open | offline_creature_ai.cpp | EventAI events not raised offline: RECEIVE_EMOTE (the client's /emotes are not sent to the server yet), QUEST_ACCEPT / COMPLETE, SUMMONED_JUST_DESPAWN, MOVEMENT_INFORM, SCRIPT, STEALTH_ALERT. | Hook them as their sources exist. |
+| approx | offline_creature_ai.cpp `aiTarget` | Target types 12-15, 22-24, 29 (instance data, objects, map events) find nothing; "nearest player" types only know the player (not companions). | With dungeons (step 7) / objects. |
+| approx | offline_creature_ai.cpp | No line of sight: creatures aggro, call for help and assist through walls (the offline world has no LOS query). | A ray test against the collision the client streams. |
+| approx | offline_creature_ai.cpp `tickCreatureAI` | Chasing is a straight line (no path finding), fleeing runs straight away from the enemy, "unreachable target" evades never happen. | Navigation meshes. |
+| approx | offline_creature_ai.cpp `aiIdleMovement` | Formation members follow the leader's spot and angle but the leader does not wait for them; waypoint scripts (creature_movement script_id) and per-point wander are not run. | The waypoint scripts. |
+| approx | offline_creature_ai.cpp | Guards do not summon help (GuardAI's SummonGuard), critters do not flee from attackers (CritterAI); both just use the basic rules. Totems: none. | GuardMgr / CritterAI. |
+| approx | offline_world.cpp `spawnCreature` | Creatures always spawn at their template's minimum level (vMaNGOS: a random level between min and max, health and damage scaled). | Level and stat scaling by level. |
+| approx | offline_creature_ai.cpp | Creatures' own spell power, crit and resistances are not modelled (their spells' damage is the spell's base points); the spell hit table does apply. | Creature spell stats. |
+| approx | offline_server.cpp `MonsterChat` | Creature texts use the male text, LANG_UNIVERSAL, and $n / $c / $r for the player; sounds of texts (broadcast_text sound_id) are not played. | Gendered texts, SMSG_PLAY_SOUND. |
+| data | export_world_sql.py | The pack grew by about 1 MB (waypoints are about 1.3 MB of it, uncompressed). | Pack compression. |
+
 ## World and the client
 
 | Status | Where | Gap | A fix needs |
@@ -95,5 +113,4 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | open | offline_test.cpp:410 | "no creature spline churn while idle" fails (6 -> 9 moves): idle creatures send more splines than the test expects. It failed before the spell work too. | Look at the idle wander timing. |
 | approx | offline_server.cpp | Characters of Kalimdor's races made before b36 stay in Northshire. | Nothing (new characters start right). |
 | open | offline | Dungeons and instances, reputation, mail, auction house, banks (step 7). | Step 7. |
-| open | offline | Creature spells and AI scripts (they still use the core's simpler spell list), escort quests (step 6). | Step 6. |
 | open | offline | Companions use the core's simpler spells, not full rotations (step 8). | Step 8. |

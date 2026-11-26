@@ -204,8 +204,11 @@ int main(int argc, char** argv) {
         Entity* v = nullptr;
         for (int i = 0; i < kMaxEntities; ++i) {
             Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3 && e->entry == sp->entry && std::hypot(e->x - sp->x, e->y - sp->y) < 1) v = e;
+            // (step 6: a vendor may wander or walk its waypoints: the one of this spawn is the one whose home it is)
+            if (e && e->used && e->objType == 3 && e->entry == sp->entry && (std::hypot(e->x - sp->x, e->y - sp->y) < 1 ||
+                                                                              std::hypot(e->homeX - sp->x, e->homeY - sp->y) < 40)) v = e;
         }
+        if (v) { w.setPosition(*p, v->x + 2.0f, v->y, v->z, 0); gs.mover.reset(p->x, p->y, p->z, p->o, now); run(300); }
         CHECK(v != nullptr, "flags %x: the vendor is in the world", flags);
         if (!v) continue;
         float pos[3] = {p->x, p->y, p->z};

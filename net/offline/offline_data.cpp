@@ -661,6 +661,172 @@ bool readTaxiTransitions(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// ---- WoWVita step 6: creature AI
+bool readCreatureAI(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        CreatureAIInfo c;
+        c.spellList = b.u32(); c.aiName = b.u8();
+        c.detection = b.f32(); c.callForHelp = b.f32(); c.leash = b.f32();
+        c.movementType = b.u8(); c.civilian = b.u8();
+        c.flagsExtra = b.u32(); c.unitFlags = b.u32(); c.mechanicImmune = b.u32(); c.schoolImmune = b.u32();
+        c.regeneration = b.u8(); c.walkSpeed = b.f32();
+        const uint8_t na = b.u8();
+        for (uint8_t k = 0; k < na && !b.bad; ++k) c.auras.push_back(b.u32());
+        if (!b.bad) w.creatureAI[e] = std::move(c);
+    }
+    w.hasCreatureAI = !b.bad;
+    return !b.bad;
+}
+
+bool readSpawnExtra(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 2000000) return false;
+    w.spawnExtra.resize(n);
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        SpawnExtra& x = w.spawnExtra[i];
+        x.guid = b.u32(); x.wander = b.f32(); x.moveType = b.u8();
+        w.spawnByGuid[x.guid] = i;
+    }
+    return !b.bad;
+}
+
+bool readSpellLists(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        const uint8_t k = b.u8();
+        std::vector<AISpellEntry> v;
+        for (uint8_t j = 0; j < k && !b.bad; ++j) {
+            AISpellEntry a;
+            a.spell = b.u32(); a.chance = b.u8(); a.target = b.u8(); a.param1 = b.u32(); a.param2 = b.u32(); a.flags = b.u32();
+            a.initMin = b.u32(); a.initMax = b.u32(); a.repeatMin = b.u32(); a.repeatMax = b.u32();
+            v.push_back(a);
+        }
+        if (!b.bad) w.spellLists[id] = std::move(v);
+    }
+    return !b.bad;
+}
+
+bool readEventAI(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        EventAIEvent e;
+        e.id = b.u32(); e.creature = b.u32(); e.condition = b.u32(); e.type = b.u8(); e.invPhaseMask = b.u32();
+        e.chance = b.u8(); e.flags = b.u8();
+        for (int k = 0; k < 4; ++k) e.p[k] = b.i32();
+        for (int k = 0; k < 3; ++k) e.action[k] = b.u32();
+        if (!b.bad) w.eventAI[e.creature].push_back(e);
+    }
+    return !b.bad;
+}
+
+bool readScripts(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 500000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t kind = b.u8();
+        const uint32_t id = b.u32();
+        ScriptStep s;
+        s.delay = b.u32(); s.command = b.u16();
+        for (int k = 0; k < 4; ++k) s.datalong[k] = b.u32();
+        s.targetParam1 = b.u32(); s.targetParam2 = b.u32(); s.targetType = b.u8(); s.dataFlags = b.u32();
+        for (int k = 0; k < 4; ++k) s.dataint[k] = b.i32();
+        s.x = b.f32(); s.y = b.f32(); s.z = b.f32(); s.o = b.f32();
+        s.condition = b.u32();
+        if (!b.bad) (kind ? w.genericScripts : w.aiScripts)[id].push_back(s);
+    }
+    for (auto* m : {&w.aiScripts, &w.genericScripts})
+        for (auto& kv : *m) std::stable_sort(kv.second.begin(), kv.second.end(), [](const ScriptStep& a, const ScriptStep& c) { return a.delay < c.delay; });
+    return !b.bad;
+}
+
+bool readTexts(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32();
+        BroadcastText t;
+        t.male = b.str(); t.female = b.str(); t.chatType = b.u8(); t.language = b.u32(); t.emote = b.u32();
+        if (!b.bad) w.texts[id] = std::move(t);
+    }
+    return !b.bad;
+}
+
+bool readWaypoints(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint8_t kind = b.u8();
+        const uint32_t key = b.u32();
+        const uint16_t k = b.u16();
+        std::vector<WaypointNode> v;
+        for (uint16_t j = 0; j < k && !b.bad; ++j) {
+            WaypointNode p;
+            p.x = b.f32(); p.y = b.f32(); p.z = b.f32(); p.o = b.f32(); p.waitMs = b.u32();
+            v.push_back(p);
+        }
+        if (!b.bad) (kind ? w.waypointsByEntry : w.waypointsByGuid)[key] = std::move(v);
+    }
+    return !b.bad;
+}
+
+bool readGroups(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        GroupMember m;
+        m.leader = b.u32();
+        const uint32_t member = b.u32();
+        m.dist = b.f32(); m.angle = b.f32(); m.flags = b.u32();
+        if (!b.bad) w.groups[member] = m;
+    }
+    return !b.bad;
+}
+
+bool readLinks(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t g = b.u32();
+        CreatureLink l;
+        l.master = b.u32(); l.flag = b.u32();
+        if (!b.bad) w.links[g] = l;
+    }
+    return !b.bad;
+}
+
+bool readAddons(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 500000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t g = b.u32();
+        CreatureAddon a;
+        a.mount = b.u32(); a.stand = b.u8(); a.sheath = b.u8(); a.emote = b.u32();
+        const uint8_t na = b.u8();
+        for (uint8_t k = 0; k < na && !b.bad; ++k) a.auras.push_back(b.u32());
+        if (!b.bad) w.addons[g] = std::move(a);
+    }
+    return !b.bad;
+}
+
+bool readFactionTemplates(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        FactionTpl f;
+        f.id = b.u32(); f.faction = b.u32(); f.flags = b.u32(); f.ourMask = b.u32(); f.friendlyMask = b.u32(); f.hostileMask = b.u32();
+        for (int k = 0; k < 4; ++k) f.enemies[k] = b.u32();
+        for (int k = 0; k < 4; ++k) f.friends[k] = b.u32();
+        if (!b.bad) w.factionTemplates[f.id] = f;
+    }
+    return !b.bad;
+}
+
 bool readCreateInfo(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -985,6 +1151,17 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("TRAN"): ok = readTransports(b, out); break;
             case fourcc("MNTD"): ok = readMountDisplays(b, out); break;
             case fourcc("TPTR"): ok = readTaxiTransitions(b, out); break;
+            case fourcc("CAI1"): ok = readCreatureAI(b, out); break;
+            case fourcc("SPWX"): ok = readSpawnExtra(b, out); break;
+            case fourcc("CSPL"): ok = readSpellLists(b, out); break;
+            case fourcc("EVAI"): ok = readEventAI(b, out); break;
+            case fourcc("EVSC"): ok = readScripts(b, out); break;
+            case fourcc("BTXT"): ok = readTexts(b, out); break;
+            case fourcc("WAYP"): ok = readWaypoints(b, out); break;
+            case fourcc("CGRP"): ok = readGroups(b, out); break;
+            case fourcc("CLNK"): ok = readLinks(b, out); break;
+            case fourcc("CADD"): ok = readAddons(b, out); break;
+            case fourcc("FTPL"): ok = readFactionTemplates(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

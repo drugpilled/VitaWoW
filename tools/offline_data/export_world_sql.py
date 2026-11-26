@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -46,7 +46,10 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 4: professions
           "skinning_loot_template", "fishing_loot_template", "skill_fishing_base_level",
           # WoWVita step 5: travel
-          "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions"}
+          "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions",
+          # WoWVita step 6: creature AI
+          "creature_ai_events", "creature_ai_scripts", "creature_movement", "creature_movement_template",
+          "creature_groups", "creature_linking", "creature_addon", "broadcast_text", "generic_scripts"}
 
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
@@ -231,6 +234,198 @@ def xp_for(level, rank, ctype, mult):
     return int(base * (mult if mult > 0 else 1.0))
 
 
+
+def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report, I, F):
+    """WoWVita step 6: what the creatures' AI needs (vMaNGOS CreatureAI / CreatureEventAI / movement / groups)."""
+    used_set = set(used)
+    # ---- per creature template: spell list, ranges, AI name, movement, flags, auras
+    lists = {I(g(r, "entry")): r for r in tables.get("creature_spells", [])}
+    events_by = {}
+    for r in tables.get("creature_ai_events", []):
+        events_by.setdefault(I(g(r, "creature_id")), []).append(r)
+    cb = Bin()
+    rows = [e for e in sorted(used_set) if e in templates]
+    cb.u32(len(rows))
+    list_ids = set()
+    for e in rows:
+        t = templates[e]
+        sl = I(g(t, "spell_list_id", default=0))
+        if sl in lists:
+            list_ids.add(sl)
+        else:
+            sl = 0
+        ai = str(g(t, "ai_name", "AIName", default="") or "")
+        ai_code = {"EventAI": 1, "NullAI": 2, "CritterAI": 3, "GuardAI": 4, "GuardEventAI": 5, "TotemAI": 6}.get(ai, 0)
+        auras = [I(x) for x in str(g(t, "auras", default="") or "").replace(",", " ").split() if I(x) in in_pack]
+        cb.u32(e); cb.u32(sl); cb.u8(ai_code)
+        cb.f32(F(g(t, "detection_range", default=20))); cb.f32(F(g(t, "call_for_help_range", default=0)))
+        cb.f32(F(g(t, "leash_range", default=0)))
+        cb.u8(I(g(t, "movement_type", default=0))); cb.u8(I(g(t, "civilian", default=0)))
+        cb.u32(I(g(t, "flags_extra", default=0))); cb.u32(I(g(t, "unit_flags", default=0)))
+        cb.u32(I(g(t, "mechanic_immune_mask", default=0))); cb.u32(I(g(t, "school_immune_mask", default=0)))
+        cb.u8(I(g(t, "regeneration", default=3))); cb.f32(F(g(t, "speed_walk", default=1)))
+        cb.u8(min(8, len(auras)))
+        for a in auras[:8]:
+            cb.u32(a)
+    sec["CAI1"] = cb.b
+    # ---- each spawn: db guid, wander distance, movement type (same order as SPWN)
+    sx = Bin()
+    sx.u32(len(spawn_extra))
+    for (guid, wander, mt) in spawn_extra:
+        sx.u32(guid); sx.f32(wander); sx.u8(mt)
+    sec["SPWX"] = sx.b
+    guids = {x[0] for x in spawn_extra}
+    # ---- spell lists (vMaNGOS creature_spells): up to 8 spells, each with its chance, target, flags and timers
+    sb = Bin()
+    sb.u32(len(list_ids))
+    for lid in sorted(list_ids):
+        r = lists[lid]
+        ent = []
+        for i in range(1, 9):
+            sid = I(g(r, f"spellId_{i}"))
+            if sid and sid in in_pack:
+                ent.append((sid, I(g(r, f"probability_{i}")), I(g(r, f"castTarget_{i}")), I(g(r, f"targetParam1_{i}")),
+                            I(g(r, f"targetParam2_{i}")), I(g(r, f"castFlags_{i}")), I(g(r, f"delayInitialMin_{i}")),
+                            I(g(r, f"delayInitialMax_{i}")), I(g(r, f"delayRepeatMin_{i}")), I(g(r, f"delayRepeatMax_{i}"))))
+        sb.u32(lid); sb.u8(len(ent))
+        for (sid, pr, ct, p1, p2, cf, imn, imx, rmn, rmx) in ent:
+            sb.u32(sid); sb.u8(min(100, pr)); sb.u8(ct); sb.u32(p1); sb.u32(p2); sb.u32(cf)
+            # (seconds in the table: kept as milliseconds)
+            sb.u32(imn * 1000); sb.u32(imx * 1000); sb.u32(rmn * 1000); sb.u32(rmx * 1000)
+    sec["CSPL"] = sb.b
+    # ---- EventAI events of the creatures in the pack, the scripts they run, the texts those say
+    eb = Bin()
+    evs = [r for e in sorted(used_set) for r in events_by.get(e, [])]
+    eb.u32(len(evs))
+    script_ids = set()
+    for r in evs:
+        acts = [I(g(r, f"action{k}_script")) for k in (1, 2, 3)]
+        script_ids.update(a for a in acts if a)
+        eb.u32(I(g(r, "id"))); eb.u32(I(g(r, "creature_id"))); eb.u32(I(g(r, "condition_id")))
+        eb.u8(I(g(r, "event_type"))); eb.u32(I(g(r, "event_inverse_phase_mask"))); eb.u8(I(g(r, "event_chance")))
+        eb.u8(I(g(r, "event_flags")))
+        for k in (1, 2, 3, 4):
+            eb.i32(I(g(r, f"event_param{k}")))
+        for a in acts:
+            eb.u32(a)
+    sec["EVAI"] = eb.b
+    scripts = {}
+    for r in tables.get("creature_ai_scripts", []):
+        scripts.setdefault(("ai", I(g(r, "id"))), []).append(r)
+    generic = {}
+    for r in tables.get("generic_scripts", []):
+        generic.setdefault(I(g(r, "id")), []).append(r)
+    rows = []
+    gen_ids = set()
+    for sid in sorted(script_ids):
+        for r in scripts.get(("ai", sid), []):
+            rows.append((0, sid, r))
+            if I(g(r, "command")) == 39:   # START_SCRIPT: generic_scripts by id (datalong..datalong4)
+                for k in ("datalong", "datalong2", "datalong3", "datalong4"):
+                    if I(g(r, k)):
+                        gen_ids.add(I(g(r, k)))
+            if I(g(r, "command")) == 10 and I(g(r, "dataint2")):
+                gen_ids.add(I(g(r, "dataint2")))
+    for gid in sorted(gen_ids):
+        for r in generic.get(gid, []):
+            rows.append((1, gid, r))
+    sc = Bin()
+    sc.u32(len(rows))
+    texts = set()
+    for (kind, sid, r) in rows:
+        cmd = I(g(r, "command"))
+        sc.u8(kind); sc.u32(sid); sc.u32(I(g(r, "delay"))); sc.u16(cmd)
+        for k in ("datalong", "datalong2", "datalong3", "datalong4"):
+            sc.u32(I(g(r, k)))
+        sc.u32(I(g(r, "target_param1"))); sc.u32(I(g(r, "target_param2"))); sc.u8(I(g(r, "target_type")))
+        sc.u32(I(g(r, "data_flags")))
+        for k in ("dataint", "dataint2", "dataint3", "dataint4"):
+            sc.i32(I(g(r, k)))
+        for k in ("x", "y", "z", "o"):
+            sc.f32(F(g(r, k)))
+        sc.u32(I(g(r, "condition_id")))
+        if cmd == 0:
+            for k in ("dataint", "dataint2", "dataint3", "dataint4"):
+                if I(g(r, k)) > 0:
+                    texts.add(I(g(r, k)))
+    sec["EVSC"] = sc.b
+    texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
+    bt = Bin()
+    trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
+    bt.u32(len(trows))
+    for r in trows:
+        bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
+        bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
+    sec["BTXT"] = bt.b
+    # ---- waypoints: by spawn guid (creature_movement), by creature entry (creature_movement_template)
+    wp = {}
+    for r in tables.get("creature_movement", []):
+        gid = I(g(r, "id"))
+        if gid in guids:
+            wp.setdefault((0, gid), []).append(r)
+    for r in tables.get("creature_movement_template", []):
+        e = I(g(r, "entry"))
+        if e in used_set:
+            wp.setdefault((1, e), []).append(r)
+    wb = Bin()
+    wb.u32(len(wp))
+    for (kind, key), pts in sorted(wp.items()):
+        pts.sort(key=lambda r: I(g(r, "point")))
+        wb.u8(kind); wb.u32(key); wb.u16(len(pts))
+        for r in pts:
+            wb.f32(F(g(r, "position_x"))); wb.f32(F(g(r, "position_y"))); wb.f32(F(g(r, "position_z")))
+            wb.f32(F(g(r, "orientation"))); wb.u32(I(g(r, "waittime")))
+    sec["WAYP"] = wb.b
+    # ---- formations (creature_groups) and linking (creature_linking)
+    gb = Bin()
+    grp = [r for r in tables.get("creature_groups", []) if I(g(r, "member_guid")) in guids]
+    gb.u32(len(grp))
+    for r in grp:
+        gb.u32(I(g(r, "leader_guid"))); gb.u32(I(g(r, "member_guid"))); gb.f32(F(g(r, "dist"))); gb.f32(F(g(r, "angle")))
+        gb.u32(I(g(r, "flags")))
+    sec["CGRP"] = gb.b
+    lk = Bin()
+    lnk = [r for r in tables.get("creature_linking", []) if I(g(r, "guid")) in guids]
+    lk.u32(len(lnk))
+    for r in lnk:
+        lk.u32(I(g(r, "guid"))); lk.u32(I(g(r, "master_guid"))); lk.u32(I(g(r, "flag")))
+    sec["CLNK"] = lk.b
+    # ---- creature_addon (by spawn guid): stand state, emote, mount, auras
+    ad = {}
+    for r in tables.get("creature_addon", []):
+        gid = I(g(r, "guid"))
+        if gid in guids and I(g(r, "patch", default=0)) <= 10:
+            if gid not in ad or I(g(r, "patch", default=0)) >= I(g(ad[gid], "patch", default=0)):
+                ad[gid] = r
+    abn = Bin()
+    abn.u32(len(ad))
+    for gid, r in sorted(ad.items()):
+        auras = [I(x) for x in str(g(r, "auras", default="") or "").replace(",", " ").split() if I(x) in in_pack]
+        abn.u32(gid); abn.u32(max(0, I(g(r, "mount_display_id")))); abn.u8(I(g(r, "stand_state"))); abn.u8(I(g(r, "sheath_state")))
+        abn.u32(I(g(r, "emote_state"))); abn.u8(min(8, len(auras)))
+        for a in auras[:8]:
+            abn.u32(a)
+    sec["CADD"] = abn.b
+    # ---- faction templates (flags: respond to / flee from a call for help; friend and enemy masks)
+    fb = Bin()
+    ft = {}
+    for r in tables.get("faction_template", []):
+        b = I(g(r, "build", default=0))
+        k = I(g(r, "id"))
+        if b <= 5875 and (k not in ft or b >= I(g(ft[k], "build", default=0))):
+            ft[k] = r
+    fb.u32(len(ft))
+    for k, r in sorted(ft.items()):
+        fb.u32(k); fb.u32(I(g(r, "faction_id"))); fb.u32(I(g(r, "faction_flags"))); fb.u32(I(g(r, "our_mask")))
+        fb.u32(I(g(r, "friendly_mask"))); fb.u32(I(g(r, "hostile_mask")))
+        for j in (1, 2, 3, 4):
+            fb.u32(I(g(r, f"enemy_faction{j}")))
+        for j in (1, 2, 3, 4):
+            fb.u32(I(g(r, f"friend_faction{j}")))
+    sec["FTPL"] = fb.b
+    report["counts_ai"] = dict(spell_lists=len(list_ids), events=len(evs), scripts=len(rows), texts=len(trows),
+                               waypoint_paths=len(wp), groups=len(grp), links=len(lnk), addons=len(ad), factions=len(ft))
+
 def build(tables, factions, map_id, report, player_faction=1, maps=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
     sample = build_sample()
@@ -242,6 +437,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # ---- spawns of the map (vMaNGOS: patch_min/patch_max; only those of the last patch)
     spawn_rows = []
     spawn_maps = []
+    spawn_extra = []   # WoWVita step 6: (db guid, wander distance, movement type) of each spawn, in spawn order
     skipped_invisible = 0
     spawn_entry = {}   # CMaNGOS: id 0 = one of several entries (creature_spawn_entry); the spawn guid picks one
     for r in tables.get("creature_spawn_entry", []):
@@ -273,6 +469,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         spawn_rows.append((entry, num(g(r, "position_x")), num(g(r, "position_y")), num(g(r, "position_z")),
                            num(g(r, "orientation")), max(5000, respawn * 1000)))
         spawn_maps.append(int(num(g(r, "map"))))
+        spawn_extra.append((int(num(g(r, "guid"))), float(num(g(r, "wander_distance", "spawndist", default=0))),
+                            int(num(g(r, "movement_type", "MovementType", default=0)))))
     used = sorted({s[0] for s in spawn_rows})
 
     # ---- creature templates
@@ -313,7 +511,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             pt=0, power=max(0, mana), rank=min(4, rank), ctype=min(255, ctype),
             npc=int(num(g(t, "NpcFlags", "npc_flags", "npcflag"))), scale=scale,
             speed=(num(g(t, "SpeedRun", "speed_run", default=1.14286)) or 1.14286) * 7.0,
-            aggro=min(30.0, num(g(t, "Detection", default=18.0)) or 18.0) if faction else 0.0,
+            aggro=min(45.0, num(g(t, "detection_range", "Detection", default=20.0)) or 20.0) if faction else 0.0,
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
@@ -699,6 +897,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for r in tables.get("creature_spells", []):
         for i in range(1, 9):
             want.add(I(g(r, f"spellId_{i}")))
+    for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
+        if I(g(r, "command")) in (14, 15, 74):
+            want.add(I(g(r, "datalong")))
     for sid, r in spells_db.items():
         if I(g(r, "spellFamilyName")):
             want.add(sid)
@@ -1109,6 +1310,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for k in ("in_path", "out_path", "in_node", "out_node"):
             tt.u32(I(g(r, k)))
     sec["TPTR"] = tt.b
+    build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report, I, F)
     sec["STOT"] = sec_stot
     def loot_bin(b, tabs):
         b.u32(len(tabs))

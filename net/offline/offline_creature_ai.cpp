@@ -1,0 +1,1258 @@
+// offline_creature_ai.cpp — WoWVita step 6: creature AI, ported from vMaNGOS.
+//
+//   - CreatureAI::UpdateSpellsList / DoSpellsListCasts (creature_spells: every 1.2 s, chance, target type, cast flags,
+//     initial / repeat timers; CF_MAIN_RANGED_SPELL stops chasing and melee while the spell works) and
+//     Creature::TryToCast's checks, cast through the whole-spell engine (cast times, interrupts, pushback, auras)
+//   - BasicAI::MoveInLineOfSight + Creature::GetAttackDistance (detection_range, 1 yd per level, at least 5 yd)
+//   - Creature::CallAssistance (10 yd, after 1.5 s, the same faction template), CallForHelp (call_for_help_range
+//     every second when 10 yd from home), CanAssistTo / CanRespondToCallForHelpAgainst / CanFleeFromCallForHelpAgainst
+//     (faction template flags 0x1 / 0x400)
+//   - leashing: Creature::IsOutOfThreatArea (max(attack distance * 1.5, 50 yd) from where the fight began, 12 s
+//     without being hit or put in combat), leash_range; EnterEvadeMode (auras off, home, full health, EVADE events)
+//   - CreatureEventAI: the events (timers, health / mana, aggro, death, evade, kill, spell hit, range, line of sight,
+//     spawned, target health / casting / aura, friends hurt / missing a buff, reached home ...) with phases, chances,
+//     repeat timers and flags, and their actions run as script commands (talk, emote, cast, flee, phase, summon,
+//     despawn, flags, melee / chase, call for help, auras, invincibility, stand state, faction, generic scripts ...)
+//   - movement: random wander (wander_distance), waypoints (creature_movement / _template with their waits),
+//     formations (creature_groups), creature_addon (stand state, emote, mount, auras), template auras
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint32_t kCastingDelay = 1200;      // CREATURE_CASTING_DELAY
+constexpr uint32_t kEventUpdate = 500;        // EVENT_UPDATE_TIME
+constexpr float kAssistRadius = 10.0f;        // CreatureFamilyAssistanceRadius
+constexpr uint32_t kAssistDelay = 1500;       // CreatureFamilyAssistanceDelay
+constexpr float kFleeAssistRadius = 30.0f;    // CreatureFamilyFleeAssistanceRadius
+constexpr uint32_t kFleeDelay = 7000;         // CreatureFamilyFleeDelay
+constexpr float kThreatRadius = 50.0f;        // ThreatRadius
+constexpr float kZAttackRange = 3.0f;         // CREATURE_Z_ATTACK_RANGE
+constexpr int kMaxLevelDiffAggro = 25;        // MAX_LEVEL_DIFF_FOR_AGGRO_RANGE
+constexpr uint32_t kFleeText = 1150;          // CREATURE_FLEE_TEXT
+// castFlags (ScriptCommands.h CastFlags)
+enum : uint32_t {
+    CF_INTERRUPT_PREVIOUS = 0x001, CF_TRIGGERED = 0x002, CF_FORCE_CAST = 0x004, CF_MAIN_RANGED_SPELL = 0x008,
+    CF_TARGET_UNREACHABLE = 0x010, CF_AURA_NOT_PRESENT = 0x020, CF_ONLY_IN_MELEE = 0x040, CF_NOT_IN_MELEE = 0x080,
+    CF_TARGET_CASTING = 0x100,
+};
+// flags_extra
+enum : uint32_t { EX_NO_LEASH_EVADE = 0x1, EX_NO_AGGRO = 0x2, EX_ALWAYS_RUN = 0x40, EX_NO_ASSIST = 0x10000, EX_NO_TARGET = 0x20000 };
+// event types
+enum : uint8_t {
+    EV_TIMER_IN_COMBAT = 0, EV_TIMER_OOC = 1, EV_HP = 2, EV_MANA = 3, EV_AGGRO = 4, EV_KILL = 5, EV_DEATH = 6, EV_EVADE = 7,
+    EV_HIT_BY_SPELL = 8, EV_RANGE = 9, EV_OOC_LOS = 10, EV_SPAWNED = 11, EV_TARGET_HP = 12, EV_TARGET_CASTING = 13,
+    EV_FRIENDLY_HP = 14, EV_FRIENDLY_IS_CC = 15, EV_FRIENDLY_MISSING_BUFF = 16, EV_SUMMONED_UNIT = 17, EV_TARGET_MANA = 18,
+    EV_REACHED_HOME = 21, EV_RECEIVE_EMOTE = 22, EV_AURA = 23, EV_TARGET_AURA = 24, EV_SUMMONED_JUST_DIED = 25,
+    EV_MISSING_AURA = 27, EV_TARGET_MISSING_AURA = 28, EV_MOVEMENT_INFORM = 29, EV_LEAVE_COMBAT = 30, EV_SCRIPT = 31,
+    EV_GROUP_MEMBER_DIED = 32, EV_VICTIM_ROOTED = 33, EV_HIT_BY_AURA = 34, EV_SPELL_HIT_TARGET = 36,
+};
+enum : uint8_t { EFLAG_REPEATABLE = 0x01, EFLAG_RANDOM_ACTION = 0x02, EFLAG_NOT_CASTING = 0x04, EFLAG_CHECK_RESULT = 0x08 };
+enum : uint32_t {
+    SF_SWAP_INITIAL = 0x01, SF_SWAP_FINAL = 0x02, SF_TARGET_SELF = 0x04, SF_ABORT_ON_FAILURE = 0x08, SF_SKIP_MISSING = 0x10,
+};
+// 1.12 unit fields the scripts write (offline_server.cpp sends them)
+constexpr uint32_t kFieldUnitFlags = 46, kFieldBytes1 = 138, kFieldNpcFlags = 147, kFieldEmoteState = 148,
+                   kFieldFaction = 35, kFieldDisplay = 131, kFieldMount = 133;
+
+float dist2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
+float dist3e(const Entity& a, const Entity& b) {
+    return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+}
+uint32_t randRange(Rng& r, uint32_t lo, uint32_t hi) { return hi > lo ? lo + r.below(hi - lo + 1) : lo; }
+}  // namespace
+
+// ---------------------------------------------------------------- factions
+bool World::factionFriendly(uint32_t a, uint32_t b) const {
+    if (a == b) return true;
+    const FactionTpl* fa = data_ ? data_->factionTpl(a) : nullptr;
+    const FactionTpl* fb = data_ ? data_->factionTpl(b) : nullptr;
+    if (!fa || !fb) return false;
+    if (fb->faction) {   // (the client's FactionTemplate::friendlyTo)
+        for (uint32_t e : fa->enemies) if (e && e == fb->faction) return false;
+        for (uint32_t f : fa->friends) if (f && f == fb->faction) return true;
+    }
+    return (fa->friendlyMask & fb->ourMask) || (fa->ourMask & fb->friendlyMask);
+}
+
+bool World::isEnemyOf(const Entity& caster, const Entity& o) const {
+    if (!o.used || !o.alive() || &o == &caster) return false;
+    if (!(o.objType == 3 || o.self || o.bot)) return false;
+    return canAttack(caster, o);
+}
+
+bool World::isFriendOf(const Entity& caster, const Entity& o) const {
+    if (!o.used || !o.alive()) return false;
+    if (caster.self || caster.bot) return o.self || o.bot;
+    if (o.objType != 3) return false;
+    if (&o == &caster) return true;
+    return !canAttack(caster, o) && factionFriendly(caster.faction, o.faction);
+}
+
+bool World::hasAuraFrom(const Entity& e, uint32_t spell) const {
+    const UnitSpellState* st = spellStateIf(e);
+    if (!st) return false;
+    for (int i = 0; i < st->auraCount; ++i)
+        if (st->auras[i].spell == spell) return true;
+    return false;
+}
+
+// Creature::GetAttackDistance: detection_range, minus the level difference (capped at 25 under), at least 5 yd
+float World::attackDistance(const Entity& c, const Entity& t) const {
+    const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(c.entry) : nullptr;
+    const float detection = ai ? ai->detection : 20.0f;
+    if (detection < 1) return 0.0f;
+    int diff = (int)t.level - (int)c.level;
+    if (diff < -kMaxLevelDiffAggro) diff = -kMaxLevelDiffAggro;
+    float d = detection - (float)diff;
+    const float minD = std::min(detection, 5.0f);
+    return std::max(d, minD);
+}
+
+// ---------------------------------------------------------------- the brain
+World::Brain& World::brain(Entity& e, uint32_t nowMs) {
+    Brain& b = brains_[e.guid];
+    if (b.init) return b;
+    b.init = true;
+    b.lastTick = nowMs;
+    const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+    if (ai && ai->spellList) {   // CreatureAISpellsEntry: the first cast after urand(delayInitialMin, delayInitialMax)
+        auto it = data_->spellLists.find(ai->spellList);
+        if (it != data_->spellLists.end())
+            for (const AISpellEntry& s : it->second) b.spells.push_back({&s, randRange(rng_, s.initMin, s.initMax)});
+    }
+    if (ai && (ai->aiName == 1 || ai->aiName == 5)) {   // EventAI
+        auto it = data_->eventAI.find(e.entry);
+        if (it != data_->eventAI.end())
+            for (const EventAIEvent& ev : it->second) {
+                Brain::Holder h;
+                h.ev = &ev;
+                if (ev.type == EV_TIMER_OOC) h.time = randRange(rng_, (uint32_t)std::max(0, ev.p[0]), (uint32_t)std::max(0, ev.p[1]));
+                b.events.push_back(h);
+            }
+    }
+    // the spawn's waypoints / the template's, creature_addon, the template's auras
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    const SpawnExtra* sx = (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+    const uint8_t moveType = sx ? sx->moveType : (ai ? ai->movementType : 0);
+    if (moveType == 2) {
+        auto wg = sx ? data_->waypointsByGuid.find(sx->guid) : data_->waypointsByGuid.end();
+        if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) b.path = &wg->second;
+        else if (auto we = data_->waypointsByEntry.find(e.entry); we != data_->waypointsByEntry.end() && !we->second.empty()) b.path = &we->second;
+    }
+    std::vector<uint32_t> auras = ai ? ai->auras : std::vector<uint32_t>();
+    if (sx) {
+        auto ad = data_->addons.find(sx->guid);
+        if (ad != data_->addons.end()) {
+            e.standState = ad->second.stand;
+            e.emoteState = ad->second.emote;
+            e.mountDisplay = ad->second.mount;
+            auras.insert(auras.end(), ad->second.auras.begin(), ad->second.auras.end());
+        }
+    }
+    if (ai) e.unitFlags = ai->unitFlags & ~0x00080000u;   // (not "in combat" from the template)
+    // (the client got the create block before this: the fields follow)
+    if (e.unitFlags) emit(SimEvent::UnitField, e.guid, 0, kFieldUnitFlags, (int32_t)e.unitFlags, 0, 0);
+    if (e.standState) emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, e.standState, 0, 0);
+    if (e.emoteState) emit(SimEvent::UnitField, e.guid, 0, kFieldEmoteState, (int32_t)e.emoteState, 0, 0);
+    if (e.mountDisplay) emit(SimEvent::UnitField, e.guid, 0, kFieldMount, (int32_t)e.mountDisplay, 0, 0);
+    for (uint32_t a : auras)
+        if (data_->spellInfo(a)) castSpell(e, a, e.guid, nullptr, nowMs, true, 0);
+    b.nextIdleMove = nowMs + 1000 + rng_.below(4000);
+    aiEventsOf(e, b, EV_SPAWNED, nullptr, nowMs);
+    return b;
+}
+
+// ---------------------------------------------------------------- EventAI
+bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs) {
+    if (!h.enabled || h.time) return false;
+    const EventAIEvent& ev = *h.ev;
+    if (ev.invPhaseMask & (1u << b.phase)) return false;
+    const UnitSpellState* st = spellStateIf(e);
+    if ((ev.flags & EFLAG_NOT_CASTING) && st && (st->castSpell || st->channelSpell)) return false;
+    auto repeat = [&](int32_t mn, int32_t mx) {
+        if (mn == mx) h.time = (uint32_t)std::max(0, mn);
+        else if (mx > mn) h.time = randRange(rng_, (uint32_t)std::max(0, mn), (uint32_t)mx);
+        else h.enabled = false;
+    };
+    Entity* victim = e.victim ? entity(e.victim) : nullptr;
+    const bool combat = victim != nullptr;
+    auto pct = [](int32_t v, uint32_t mx) { return mx ? (uint32_t)((int64_t)std::max(0, v) * 100 / mx) : 0u; };
+    switch (ev.type) {
+        case EV_TIMER_IN_COMBAT: if (!combat) return false; repeat(ev.p[2], ev.p[3]); break;
+        case EV_TIMER_OOC: if (combat || b.evading) return false; repeat(ev.p[2], ev.p[3]); break;
+        case EV_HP: {
+            if (!combat || !e.maxHp) return false;
+            const uint32_t p = pct(e.hp, e.maxHp);
+            if (p > (uint32_t)ev.p[0] || p < (uint32_t)ev.p[1]) return false;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_MANA: {
+            if (!combat || e.powerType != 0 || !e.maxPower) return false;
+            const uint32_t p = pct(e.power, e.maxPower);
+            if (p > (uint32_t)ev.p[0] || p < (uint32_t)ev.p[1]) return false;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_AGGRO: case EV_DEATH: case EV_EVADE: case EV_LEAVE_COMBAT: case EV_SPAWNED: case EV_REACHED_HOME:
+        case EV_RECEIVE_EMOTE: case EV_SCRIPT: case EV_GROUP_MEMBER_DIED:
+            break;
+        case EV_KILL:
+            if (ev.p[2] && invoker && !invoker->self) return false;
+            repeat(ev.p[0], ev.p[1]);
+            break;
+        case EV_HIT_BY_SPELL: case EV_SPELL_HIT_TARGET: repeat(ev.p[2], ev.p[3]); break;
+        case EV_RANGE: repeat(ev.p[2], ev.p[3]); break;
+        case EV_OOC_LOS: repeat(ev.p[2], ev.p[3]); break;
+        case EV_TARGET_HP: {
+            if (!combat || !victim->maxHp) return false;
+            const uint32_t p = pct(victim->hp, victim->maxHp);
+            if (p > (uint32_t)ev.p[0] || p < (uint32_t)ev.p[1]) return false;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_TARGET_CASTING: {
+            const UnitSpellState* vs = victim ? spellStateIf(*victim) : nullptr;
+            if (!combat || !vs || !(vs->castSpell || vs->channelSpell)) return false;
+            repeat(ev.p[0], ev.p[1]);
+            break;
+        }
+        case EV_FRIENDLY_HP: {   // FindLowestHpFriendlyUnit(radius, hp deficit)
+            if (!combat) return false;
+            Entity* best = nullptr;
+            int32_t bestMissing = std::max(1, ev.p[0]) - 1;
+            for (Entity& o : pool_) {
+                if (!isFriendOf(e, o) || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                const int32_t missing = (int32_t)o.maxHp - o.hp;
+                if (missing > bestMissing) { bestMissing = missing; best = &o; }
+            }
+            if (!best) return false;
+            invoker = best;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_FRIENDLY_IS_CC: {
+            if (!combat) return false;
+            Entity* found = nullptr;
+            for (Entity& o : pool_) {
+                if (!isFriendOf(e, o) || &o == &e || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                const UnitSpellState* os = spellStateIf(o);
+                if (os && (os->stunned || os->feared || os->confused || os->rooted)) { found = &o; break; }
+            }
+            if (!found) return false;
+            invoker = found;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_FRIENDLY_MISSING_BUFF: {
+            Entity* found = nullptr;
+            for (Entity& o : pool_) {
+                if (!isFriendOf(e, o) || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                if (!hasAuraFrom(o, (uint32_t)ev.p[0])) { found = &o; break; }
+            }
+            if (!found) return false;
+            invoker = found;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_SUMMONED_UNIT: case EV_SUMMONED_JUST_DIED:
+            if (!invoker || invoker->objType != 3 || invoker->entry != (uint32_t)ev.p[0]) return false;
+            repeat(ev.p[1], ev.p[2]);
+            break;
+        case EV_TARGET_MANA: {
+            if (!combat || victim->powerType != 0 || !victim->maxPower) return false;
+            const uint32_t p = pct(victim->power, victim->maxPower);
+            if (p > (uint32_t)ev.p[0] || p < (uint32_t)ev.p[1]) return false;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_AURA: case EV_MISSING_AURA: case EV_TARGET_AURA: case EV_TARGET_MISSING_AURA: {
+            Entity* who = (ev.type == EV_AURA || ev.type == EV_MISSING_AURA) ? &e : victim;
+            if ((ev.type == EV_TARGET_AURA || ev.type == EV_TARGET_MISSING_AURA) && !combat) return false;
+            int stacks = 0;
+            if (const UnitSpellState* ws = who ? spellStateIf(*who) : nullptr)
+                for (int i = 0; i < ws->auraCount; ++i)
+                    if (ws->auras[i].spell == (uint32_t)ev.p[0]) stacks = std::max<int>(stacks, ws->auras[i].stacks);
+            const bool has = stacks >= std::max(1, ev.p[1]);
+            if ((ev.type == EV_AURA || ev.type == EV_TARGET_AURA) ? !has : has) return false;
+            repeat(ev.p[2], ev.p[3]);
+            break;
+        }
+        case EV_VICTIM_ROOTED: {
+            const UnitSpellState* vs = victim ? spellStateIf(*victim) : nullptr;
+            if (!vs || !vs->rooted) return false;
+            repeat(ev.p[0], ev.p[1]);
+            break;
+        }
+        case EV_HIT_BY_AURA: case EV_MOVEMENT_INFORM: repeat(ev.p[2], ev.p[3]); break;
+        default:
+            return false;   // (not ported: see PARITY_GAPS.md)
+    }
+    if (!(ev.flags & EFLAG_REPEATABLE)) h.enabled = false;
+    if ((uint32_t)ev.chance <= rng_.below(100)) return false;
+    bool failed = false;
+    if (!(ev.flags & EFLAG_RANDOM_ACTION)) {
+        for (uint32_t a : ev.action)
+            if (a && aiRunAction(e, a, invoker, nowMs)) failed = true;
+    } else {
+        uint32_t acts[3], n = 0;
+        for (uint32_t a : ev.action) if (a) acts[n++] = a;
+        if (n) failed = aiRunAction(e, acts[rng_.below(n)], invoker, nowMs);
+    }
+    if (failed && (ev.flags & EFLAG_CHECK_RESULT)) { h.enabled = true; h.time = 0; return false; }
+    return true;
+}
+
+void World::aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs) {
+    for (size_t i = 0; i < b.events.size(); ++i) {
+        if (b.events[i].ev->type != type) continue;
+        aiProcessEvent(e, b, b.events[i], invoker, nowMs);
+        if (!e.used) return;
+    }
+}
+
+void World::aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint32_t nowMs) {
+    if (b.events.empty()) return;
+    if (b.eventUpdate > diff) { b.eventDiff += diff; b.eventUpdate -= diff; return; }
+    b.eventDiff += diff;
+    for (size_t i = 0; i < b.events.size(); ++i) {
+        Brain::Holder& h = b.events[i];
+        if (h.time) {
+            if (h.time > b.eventDiff) {
+                if (!(h.ev->invPhaseMask & (1u << b.phase))) h.time -= b.eventDiff;
+                continue;
+            }
+            h.time = 0;
+        }
+        switch (h.ev->type) {
+            case EV_TIMER_OOC: case EV_FRIENDLY_MISSING_BUFF: aiProcessEvent(e, b, h, nullptr, nowMs); break;
+            case EV_TIMER_IN_COMBAT: case EV_MANA: case EV_HP: case EV_TARGET_HP: case EV_TARGET_CASTING: case EV_FRIENDLY_HP:
+            case EV_FRIENDLY_IS_CC: case EV_AURA: case EV_TARGET_AURA: case EV_MISSING_AURA: case EV_TARGET_MISSING_AURA:
+            case EV_VICTIM_ROOTED:
+                if (combat) aiProcessEvent(e, b, h, nullptr, nowMs);
+                break;
+            case EV_RANGE:
+                if (combat) {
+                    Entity* v = entity(e.victim);
+                    if (v) {
+                        const float d = dist3e(e, *v);
+                        if (d >= (float)h.ev->p[0] && d <= (float)h.ev->p[1]) aiProcessEvent(e, b, h, nullptr, nowMs);
+                    }
+                }
+                break;
+            default: break;
+        }
+        if (!e.used || !e.alive()) return;
+    }
+    b.eventDiff = 0;
+    b.eventUpdate = kEventUpdate;
+}
+
+// an EventAI action: its script's commands, all at once (CreatureEventAI::ProcessAction); true = a command failed
+bool World::aiRunAction(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs) {
+    auto it = data_->aiScripts.find(scriptId);
+    if (it == data_->aiScripts.end()) return false;
+    Entity* t = target ? target : (e.victim ? entity(e.victim) : nullptr);
+    const uint64_t self = e.guid;
+    for (const ScriptStep& s : it->second) {
+        if (aiCommand(s, &e, t, nowMs)) return true;
+        Entity* still = entity(self);
+        if (!still || !still->used) return false;
+    }
+    return false;
+}
+
+// generic_scripts (SCRIPT_COMMAND_START_SCRIPT, a summon's script): their steps after their delays
+void World::aiStartGeneric(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs) {
+    auto it = data_->genericScripts.find(scriptId);
+    if (it == data_->genericScripts.end()) return;
+    Brain& b = brain(e, nowMs);
+    for (const ScriptStep& s : it->second) b.pending.push_back({&s, nowMs + s.delay * 1000u, target ? target->guid : 0});
+}
+
+// GetTargetByType
+Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2, const SpellInfo* sp) {
+    const float range = sp && data_ ? std::max(5.0f, data_->rangeMax(*sp)) : 30.0f;
+    auto threatList = [&]() {
+        std::vector<Entity*> v;
+        for (int i = 0; i < src.threatCount; ++i)
+            if (Entity* t = entity(src.threat[i].who)) if (t->alive()) v.push_back(t);
+        std::sort(v.begin(), v.end(), [&](Entity* a, Entity* b2) {
+            int32_t ta = 0, tb = 0;
+            for (int i = 0; i < src.threatCount; ++i) { if (src.threat[i].who == a->guid) ta = src.threat[i].value; if (src.threat[i].who == b2->guid) tb = src.threat[i].value; }
+            return ta > tb;
+        });
+        return v;
+    };
+    switch (type) {
+        case 0: return provided;
+        case 1: return src.victim ? entity(src.victim) : nullptr;
+        case 2: { auto v = threatList(); return v.size() > 1 ? v[1] : nullptr; }
+        case 3: { auto v = threatList(); return v.empty() ? nullptr : v.back(); }
+        case 4: { auto v = threatList(); return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())]; }
+        case 5: { auto v = threatList(); return v.size() > 1 ? v[1 + rng_.below((uint32_t)v.size() - 1)] : nullptr; }
+        case 6: case 7: {
+            auto v = threatList();
+            Entity* best = nullptr;
+            float bd = type == 6 ? 1e30f : -1.0f;
+            for (Entity* t : v) { const float d = dist3e(src, *t); if (type == 6 ? d < bd : d > bd) { bd = d; best = t; } }
+            return best;
+        }
+        case 8: return &src;
+        case 10: case 28: {   // nearest / random creature with the entry
+            std::vector<Entity*> found;
+            Entity* best = nullptr;
+            float bd = 1e30f;
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || o.entry != p1 || !o.alive() || (type == 28 && &o == &src)) continue;
+                const float d = dist3e(src, o);
+                if (p2 && d > (float)p2) continue;
+                found.push_back(&o);
+                if (d < bd) { bd = d; best = &o; }
+            }
+            if (type == 28) return found.empty() ? nullptr : found[rng_.below((uint32_t)found.size())];
+            return best;
+        }
+        case 11: {   // the creature with this database guid
+            auto it = data_->spawnByGuid.find(p1);
+            if (it == data_->spawnByGuid.end()) return nullptr;
+            for (Entity& o : pool_) if (o.used && o.objType == 3 && !o.summoned && (uint32_t)(o.guid & 0xFFFFFF) == it->second + 1) return &o;
+            return nullptr;
+        }
+        case 16: {   // a random friend
+            std::vector<Entity*> v;
+            for (Entity& o : pool_)
+                if (isFriendOf(src, o) && &o != &src && dist3e(src, o) <= (p1 ? (float)p1 : range) && (!p2 || &o != provided)) v.push_back(&o);
+            return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
+        }
+        case 17: case 18: {   // the friend missing the most health (at least p2 %)
+            Entity* best = nullptr;
+            int32_t bestMissing = 0;
+            const uint32_t pctMin = p2 ? p2 : 50;
+            for (Entity& o : pool_) {
+                if (!isFriendOf(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || (type == 18 && &o == provided)) continue;
+                if (!o.maxHp) continue;
+                const uint32_t missingPct = 100 - (uint32_t)std::min<int64_t>(100, (int64_t)std::max(0, o.hp) * 100 / o.maxHp);
+                if (missingPct < pctMin) continue;   // (FindLowestHpFriendlyUnit, percent: at least that much missing)
+                const int32_t missing = (int32_t)o.maxHp - o.hp;
+                if (missing > bestMissing) { bestMissing = missing; best = &o; }
+            }
+            return best;
+        }
+        case 19: case 20: {   // a friend without the aura
+            for (Entity& o : pool_)
+                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && !hasAuraFrom(o, p2) && (type == 19 || &o != provided)) return &o;
+            return nullptr;
+        }
+        case 21: {
+            for (Entity& o : pool_) {
+                if (!isFriendOf(src, o) || &o == &src || dist3e(src, o) > (p1 ? (float)p1 : range)) continue;
+                const UnitSpellState* os = spellStateIf(o);
+                if (os && (os->stunned || os->feared || os->confused)) return &o;
+            }
+            return nullptr;
+        }
+        case 25: case 26: case 27: {   // the nearest (hostile / friendly) player
+            Entity* p = player_;
+            if (!p || !p->alive() || dist3e(src, *p) > (p1 ? (float)p1 : range)) return nullptr;
+            if (type == 26 && !hostileTowards(src, *p)) return nullptr;
+            if (type == 27 && hostileTowards(src, *p)) return nullptr;
+            return p;
+        }
+        default: return nullptr;   // (objects, instance data, map events: not offline yet)
+    }
+}
+
+// Creature::TryToCast: 0 = cast; the SpellCastResult otherwise (11 = the chance roll failed: SPELL_FAILED_TRY_AGAIN)
+uint8_t World::aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t flags, uint8_t chance, uint32_t nowMs) {
+    const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
+    if (!s) return 28;
+    UnitSpellState& st = spellState(c);
+    if ((st.castSpell || st.channelSpell) && !(flags & (CF_TRIGGERED | CF_INTERRUPT_PREVIOUS))) return 97;
+    if (!target) return 10;
+    if ((flags & CF_AURA_NOT_PRESENT) && hasAuraFrom(*target, spell)) return 2;
+    auto it = brains_.find(c.guid);
+    if (it != brains_.end() && it->second.fleeUntilMs > nowMs) return 30;   // FLEEING
+    const UnitSpellState* ts = spellStateIf(*target);
+    if ((flags & CF_TARGET_CASTING) && !(ts && (ts->castSpell || ts->channelSpell))) return 0xFE;
+    const bool melee = target != &c && inMeleeRange(c, *target);
+    if ((flags & CF_ONLY_IN_MELEE) && !melee) return 89;
+    if ((flags & CF_NOT_IN_MELEE) && melee) return 118;
+    if ((flags & CF_TARGET_UNREACHABLE) && melee) return 59;
+    if (!(flags & CF_FORCE_CAST)) {
+        if (target != &c && !spellIsPositive(*s) && canAttack(c, *target) == false) return 107;
+    }
+    if (chance < 100 && rng_.below(100) >= chance) return 11;
+    if ((flags & CF_INTERRUPT_PREVIOUS) && (st.castSpell || st.channelSpell)) cancelSpellCast(c, 35, nowMs);
+    const bool dest = (s->targets & 0x40) != 0;   // TARGET_FLAG_DEST_LOCATION
+    const float d[3] = {target->x, target->y, target->z};
+    c.o = std::atan2(target->y - c.y, target->x - c.x);
+    return castSpell(c, spell, dest ? 0 : target->guid, dest ? d : nullptr, nowMs, (flags & CF_TRIGGERED) != 0, 0);
+}
+
+// CreatureAI::UpdateSpellsList / DoSpellsListCasts
+void World::aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs) {
+    if (b.spells.empty()) return;
+    if (b.castingDelay > diff) { b.castingDelay -= diff; return; }
+    const uint32_t desync = diff - b.castingDelay;
+    const uint32_t step = kCastingDelay + desync;
+    b.castingDelay = desync < kCastingDelay ? kCastingDelay - desync : 0;
+    bool dontCast = false;
+    for (Brain::Spell& sp : b.spells) {
+        if (sp.cooldown > step) { sp.cooldown -= step; continue; }
+        sp.cooldown = 0;
+        const AISpellEntry& a = *sp.e;
+        const UnitSpellState* st = spellStateIf(e);
+        if (!(a.flags & (CF_TRIGGERED | CF_INTERRUPT_PREVIOUS)) && (dontCast || (st && (st->castSpell || st->channelSpell)))) continue;
+        const SpellInfo* si = data_->spellInfo(a.spell);
+        Entity* t = aiTarget(e, &e, a.target, a.param1, a.param2, si);
+        const uint8_t r = aiTryCast(e, t, a.spell, a.flags, a.chance, nowMs);
+        if (r == 0) {
+            dontCast = !(a.flags & CF_TRIGGERED);
+            sp.cooldown = randRange(rng_, a.repeatMin, a.repeatMax);
+            if (a.flags & CF_MAIN_RANGED_SPELL) { e.moving = false; b.combatMovement = false; b.meleeAttack = false; }
+        } else if (r == 30 || r == 97) {
+            // tries again on the next update
+        } else if (r == 11) {
+            sp.cooldown = randRange(rng_, a.repeatMin, a.repeatMax);
+            if (a.flags & CF_MAIN_RANGED_SPELL) { b.combatMovement = true; b.meleeAttack = true; }
+        } else if (a.flags & CF_MAIN_RANGED_SPELL) {
+            b.combatMovement = true;
+            b.meleeAttack = true;
+        }
+        if (!e.used || !e.alive()) return;
+    }
+}
+
+// ---------------------------------------------------------------- script commands (Map::ScriptCommand_*)
+bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint32_t nowMs) {
+    const bool abortOnFail = (s.dataFlags & SF_ABORT_ON_FAILURE) != 0;
+    if (s.dataFlags & SF_SWAP_INITIAL) std::swap(source, target);
+    if (s.targetType) {
+        const SpellInfo* si = s.command == 15 ? data_->spellInfo(s.datalong[0]) : nullptr;
+        Entity* t = source ? aiTarget(*source, target, s.targetType, s.targetParam1, s.targetParam2, si) : nullptr;
+        if (!t) return abortOnFail;
+        target = t;
+    }
+    if (s.dataFlags & SF_SWAP_FINAL) std::swap(source, target);
+    if (s.dataFlags & SF_TARGET_SELF) target = source;
+    // (conditions: the conditions table is not in the pack - see PARITY_GAPS.md)
+    Entity* src = source;
+    auto fail = [&]() { return abortOnFail; };
+    auto setField = [&](Entity& u, uint32_t field, uint32_t value) { emit(SimEvent::UnitField, u.guid, 0, field, (int32_t)value, 0, 0); };
+    switch (s.command) {
+        case 0: {   // TALK: one of up to four texts (random), chat type from the command or the text
+            if (!src) return fail();
+            int n = 0;
+            int32_t ids[4];
+            for (int k = 0; k < 4; ++k) if (s.dataint[k]) ids[n++] = s.dataint[k];
+            if (!n) return false;
+            aiSay(*src, ids[n > 1 ? rng_.below((uint32_t)n) : 0], s.datalong[0] > 0 ? (int)s.datalong[0] : -1, target);
+            return false;
+        }
+        case 1: {   // EMOTE: one of datalong1-4
+            if (!src) return fail();
+            uint32_t ids[4];
+            int n = 0;
+            for (int k = 0; k < 4; ++k) if (s.datalong[k]) ids[n++] = s.datalong[k];
+            if (n) emit(SimEvent::Emote, src->guid, target ? target->guid : 0, ids[n > 1 ? rng_.below((uint32_t)n) : 0], 0, 0, 0);
+            return false;
+        }
+        case 2: case 4: {   // FIELD_SET / MODIFY_FLAGS on the unit fields the offline client knows
+            if (!src || src->objType != 3) return fail();
+            uint32_t* field = s.datalong[0] == kFieldNpcFlags ? &src->npcFlags : s.datalong[0] == kFieldUnitFlags ? &src->unitFlags
+                            : s.datalong[0] == kFieldEmoteState ? &src->emoteState : nullptr;
+            if (!field) return false;
+            if (s.command == 2) *field = s.datalong[1];
+            else if (s.datalong[2] == 1) *field |= s.datalong[1];
+            else if (s.datalong[2] == 2) *field &= ~s.datalong[1];
+            else *field ^= s.datalong[1];
+            setField(*src, s.datalong[0], *field);
+            return false;
+        }
+        case 3: {   // MOVE_TO (coordinates)
+            if (!src || src->objType != 3) return fail();
+            if (s.x != 0 || s.y != 0) { src->moveX = s.x; src->moveY = s.y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = s.x; b.idleY = s.y; }
+            return false;
+        }
+        case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
+        case 10: {   // TEMP_SUMMON_CREATURE
+            if (!src) return fail();
+            float x = s.x, y = s.y, z = s.z, o = s.o;
+            if (x == 0 && y == 0 && z == 0) { const float a = (float)rng_.below(628) / 100.0f; x = src->x + std::cos(a) * 3; y = src->y + std::sin(a) * 3; z = src->z; o = src->o; }
+            if (s.datalong[2]) {   // unique_limit within unique_distance
+                uint32_t have = 0;
+                for (Entity& u : pool_)
+                    if (u.used && u.objType == 3 && u.entry == s.datalong[0] && u.alive() && dist2(u.x, u.y, x, y) <= (float)(s.datalong[3] ? s.datalong[3] : 100)) ++have;
+                if (have >= s.datalong[2]) return false;
+            }
+            Entity* m = summonCreature(s.datalong[0], x, y, z, o, s.datalong[1], nowMs);
+            if (!m) return fail();
+            if (s.dataint[1]) aiStartGeneric(*m, (uint32_t)s.dataint[1], target, nowMs);
+            if (s.dataint[2] >= 0) {   // attack_target (-1: none)
+                Entity* at = aiTarget(*src, target, (uint8_t)s.dataint[2], 0, 0, nullptr);
+                if (at && canAttack(*m, *at)) { m->victim = m->target = at->guid; addThreat(*m, at->guid, 1); }
+            }
+            if (src->objType == 3) aiEventsOf(*src, brain(*src, nowMs), EV_SUMMONED_UNIT, m, nowMs);
+            return false;
+        }
+        case 14: if (target) removeSpellAura(*target, s.datalong[0], 0); return false;   // REMOVE_AURA
+        case 15: {   // CAST_SPELL (datalong2: the cast flags)
+            if (!src || !target) return fail();
+            const uint8_t r = src->objType == 3 ? aiTryCast(*src, target, s.datalong[0], s.datalong[1], 100, nowMs)
+                                                : castSpell(*src, s.datalong[0], target->guid, nullptr, nowMs, (s.datalong[1] & CF_TRIGGERED) != 0, 0);
+            return r ? fail() : false;
+        }
+        case 18: {   // DESPAWN_CREATURE (after datalong ms)
+            if (!src || src->objType != 3) return fail();
+            src->despawnMs = nowMs + std::max<uint32_t>(1, s.datalong[0]);
+            return false;
+        }
+        case 20: return false;   // MOVEMENT (generators: idle / random / waypoints): the defaults keep going
+        case 22: {   // SET_FACTION (0: the template's)
+            if (!src || src->objType != 3) return fail();
+            const CreatureTemplate* t = data_->creature(src->entry);
+            src->faction = s.datalong[0] ? s.datalong[0] : (t ? t->faction : src->faction);
+            setField(*src, kFieldFaction, src->faction);
+            return false;
+        }
+        case 23: {   // MORPH_TO_ENTRY_OR_MODEL (datalong2 = 1: a model id)
+            if (!src) return fail();
+            uint32_t disp = 0;
+            if (s.datalong[0] == 0) { const CreatureTemplate* t = data_->creature(src->entry); disp = t ? t->displayId : src->displayId; }
+            else if (s.datalong[1]) disp = s.datalong[0];
+            else if (const CreatureTemplate* t = data_->creature(s.datalong[0])) disp = t->displayId;
+            if (disp) { src->displayId = disp; setField(*src, kFieldDisplay, disp); }
+            return false;
+        }
+        case 24: {   // MOUNT_TO_ENTRY_OR_MODEL
+            if (!src) return fail();
+            uint32_t disp = 0;
+            if (s.datalong[1]) disp = s.datalong[0];
+            else if (const CreatureTemplate* t = data_->creature(s.datalong[0])) disp = t->displayId;
+            src->mountDisplay = disp;
+            setField(*src, kFieldMount, disp);
+            return false;
+        }
+        case 26: {   // ATTACK_START
+            if (!src || !target || !canAttack(*src, *target)) return fail();
+            src->victim = src->target = target->guid;
+            addThreat(*src, target->guid, 1);
+            return false;
+        }
+        case 28: {   // STAND_STATE
+            if (!src) return fail();
+            src->standState = (uint8_t)s.datalong[0];
+            setField(*src, kFieldBytes1, src->standState);
+            return false;
+        }
+        case 29: {   // MODIFY_THREAT (all: datalong = 1 all, else the victim; dataint = percent)
+            if (!src || src->objType != 3) return fail();
+            for (int i = 0; i < src->threatCount; ++i)
+                if (s.datalong[0] == 1 || src->threat[i].who == src->victim)
+                    src->threat[i].value = std::max<int32_t>(0, src->threat[i].value + src->threat[i].value * s.dataint[0] / 100);
+            return false;
+        }
+        case 31: return true;   // TERMINATE_SCRIPT (the rest of this action does not run)
+        case 33: if (src && src->objType == 3) aiEnterEvade(*src, brain(*src, nowMs), nowMs); return false;   // ENTER_EVADE_MODE
+        case 34: if (src) { src->homeX = s.x ? s.x : src->x; src->homeY = s.y ? s.y : src->y; src->homeZ = s.z ? s.z : src->z; } return false;
+        case 35: if (src && target) src->o = std::atan2(target->y - src->y, target->x - src->x); return false;   // TURN_TO
+        case 39: {   // START_SCRIPT: one of datalong1-4 (dataint1-4 their chances)
+            if (!src) return fail();
+            uint32_t total = 0;
+            for (int k = 0; k < 4; ++k) if (s.datalong[k]) total += (uint32_t)std::max(0, s.dataint[k]);
+            uint32_t roll = total ? rng_.below(std::max<uint32_t>(100, total)) : 0, acc = 0;
+            for (int k = 0; k < 4; ++k) {
+                if (!s.datalong[k]) continue;
+                acc += (uint32_t)std::max(0, s.dataint[k]);
+                if (!total || roll < acc) { aiStartGeneric(*src, s.datalong[k], target, nowMs); break; }
+            }
+            return false;
+        }
+        case 41: if (src && src->objType == 3) src->despawnMs = nowMs + 1; return false;   // REMOVE_OBJECT
+        case 42: if (src && src->objType == 3) brain(*src, nowMs).meleeAttack = s.datalong[0] != 0; return false;
+        case 43: if (src && src->objType == 3) brain(*src, nowMs).combatMovement = s.datalong[0] != 0; return false;
+        case 44: {   // SET_PHASE (0 raw, 1 +, 2 -)
+            if (!src || src->objType != 3) return fail();
+            Brain& b = brain(*src, nowMs);
+            if (s.datalong[1] == 1) b.phase = (uint8_t)std::min<uint32_t>(31, b.phase + s.datalong[0]);
+            else if (s.datalong[1] == 2) b.phase = (uint8_t)(b.phase > s.datalong[0] ? b.phase - s.datalong[0] : 0);
+            else b.phase = (uint8_t)std::min<uint32_t>(31, s.datalong[0]);
+            return false;
+        }
+        case 45: {   // SET_PHASE_RANDOM
+            if (!src || src->objType != 3) return fail();
+            uint32_t ph[4], n = 0;
+            for (int k = 0; k < 4; ++k) if (s.datalong[k]) ph[n++] = s.datalong[k];
+            if (n) brain(*src, nowMs).phase = (uint8_t)std::min<uint32_t>(31, ph[rng_.below(n)]);
+            return false;
+        }
+        case 46: {   // SET_PHASE_RANGE
+            if (!src || src->objType != 3) return fail();
+            brain(*src, nowMs).phase = (uint8_t)std::min<uint32_t>(31, randRange(rng_, s.datalong[0], std::max(s.datalong[0], s.datalong[1])));
+            return false;
+        }
+        case 47: {   // FLEE (datalong = seek assistance)
+            if (!src || src->objType != 3) return fail();
+            return fleeForAssistance(*src, brain(*src, nowMs), nowMs) ? false : fail();
+        }
+        case 48: {   // DEAL_DAMAGE
+            if (!src || !target) return fail();
+            const int32_t d = s.datalong[1] ? (int32_t)((int64_t)target->maxHp * s.datalong[0] / 100) : (int32_t)s.datalong[0];
+            applyDamage(*src, *target, std::max(1, d), 0, 0, nowMs);
+            return false;
+        }
+        case 50: if (src && src->objType == 3) callForHelp(*src, s.x, nowMs); return false;   // CALL_FOR_HELP
+        case 52: {   // INVINCIBILITY (health floor)
+            if (!src || src->objType != 3) return fail();
+            brain(*src, nowMs).invincibleHp = s.datalong[1] ? (uint32_t)((uint64_t)src->maxHp * s.datalong[0] / 100) : s.datalong[0];
+            return false;
+        }
+        case 55: {   // CREATURE_SPELLS: another spell list
+            if (!src || src->objType != 3) return fail();
+            Brain& b = brain(*src, nowMs);
+            b.spells.clear();
+            auto it = data_->spellLists.find(s.datalong[0]);
+            if (it != data_->spellLists.end())
+                for (const AISpellEntry& a : it->second) b.spells.push_back({&a, randRange(rng_, a.initMin, a.initMax)});
+            b.castingDelay = 0;
+            return false;
+        }
+        case 71: return false;   // RESPAWN_CREATURE (offline: spawns respawn on their own)
+        case 72: {   // ASSIST_UNIT
+            if (!src || !target || !target->victim) return fail();
+            Entity* v = entity(target->victim);
+            if (v && canAttack(*src, *v)) { src->victim = src->target = v->guid; addThreat(*src, v->guid, 1); }
+            return false;
+        }
+        case 73: if (src) { src->victim = src->target = 0; src->threatCount = 0; } return false;   // COMBAT_STOP
+        case 74: {   // ADD_AURA
+            if (!target) return fail();
+            const SpellInfo* si = data_->spellInfo(s.datalong[0]);
+            if (si) castSpell(*target, si->id, target->guid, nullptr, nowMs, true, 0);
+            return false;
+        }
+        case 75: {   // ADD_THREAT
+            if (!src || !target || src->objType != 3) return fail();
+            addThreat(*src, target->guid, std::max(1, (int32_t)s.x));
+            return false;
+        }
+        default:
+            return false;   // (not ported: see PARITY_GAPS.md)
+    }
+}
+
+void World::aiSay(Entity& e, int32_t textId, int chatType, Entity* target) {
+    if (!data_ || textId <= 0) return;
+    auto it = data_->texts.find((uint32_t)textId);
+    if (it == data_->texts.end()) return;
+    const int type = chatType >= 0 ? chatType : it->second.chatType;
+    emit(SimEvent::MonsterChat, e.guid, target ? target->guid : 0, (uint32_t)textId, type, 0, 0);
+    if (it->second.emote) emit(SimEvent::Emote, e.guid, 0, it->second.emote, 0, 0, 0);
+}
+
+// ---------------------------------------------------------------- assistance, fleeing
+bool World::respondsToCallForHelp(const Entity& helper) const {
+    const FactionTpl* f = data_ ? data_->factionTpl(helper.faction) : nullptr;
+    if (!f || !(f->flags & 0x1) || (f->flags & 0x400)) return false;   // RESPOND_TO_CALL_FOR_HELP, not FLEE_FROM_CALL_FOR_HELP
+    const CreatureAIInfo* ai = data_->creatureAIInfo(helper.entry);
+    if (ai && (ai->flagsExtra & EX_NO_ASSIST)) return false;
+    auto it = brains_.find(helper.guid);
+    if (it != brains_.end() && it->second.evading) return false;
+    return true;
+}
+
+// CanBeTargetedByCallForHelp (+ CanRespondToCallForHelpAgainst for CanAssistTo)
+bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction) const {
+    if (&helper == &friendE || !helper.used || !helper.alive() || helper.objType != 3 || helper.summoned) return false;
+    const FactionTpl* f = data_ ? data_->factionTpl(helper.faction) : nullptr;
+    if (!f || !(f->flags & (0x1 | 0x400))) return false;
+    if (helper.victim) return false;                       // already in combat
+    const UnitSpellState* st = spellStateIf(helper);
+    if (st && st->stunned) return false;
+    if (helper.faction != friendE.faction && (checkFaction || !factionFriendly(helper.faction, friendE.faction))) return false;
+    if (factionFriendly(helper.faction, enemy.faction)) return false;   // neutral creatures can respond too
+    if (!canAttack(helper, enemy) && !hostileTowards(helper, enemy)) {
+        const FactionTpl* fe = data_->factionTpl(enemy.faction);
+        if (!fe) return false;
+    }
+    return true;
+}
+
+// Creature::CallAssistance: the same faction within 10 yd joins after 1.5 s (only creatures with a call_for_help_range)
+void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
+    if (b.calledAssist || !e.victim) return;
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    if (!ai || ai->callForHelp <= 0) return;
+    b.calledAssist = true;
+    Entity* v = entity(e.victim);
+    if (!v) return;
+    b.assistList.clear();
+    for (Entity& o : pool_)
+        if (o.used && canAssistTo(o, e, *v, true) && respondsToCallForHelp(o) && dist3e(e, o) <= kAssistRadius) b.assistList.push_back(o.guid);
+    if (!b.assistList.empty()) { b.assistAtMs = nowMs + kAssistDelay; b.assistVictim = v->guid; }
+}
+
+// Creature::CallForHelp(radius): friends answer (or flee from it, faction flag 0x400)
+void World::callForHelp(Entity& e, float radius, uint32_t nowMs) {
+    if (radius <= 0 || !e.victim) return;
+    Entity* v = entity(e.victim);
+    if (!v) return;
+    for (Entity& o : pool_) {
+        if (!o.used || dist3e(e, o) > radius || !canAssistTo(o, e, *v, false)) continue;
+        if (respondsToCallForHelp(o) && canAttack(o, *v)) {
+            o.victim = o.target = v->guid;
+            addThreat(o, v->guid, 1);
+        } else if (const FactionTpl* f = data_->factionTpl(o.faction); f && (f->flags & 0x400) && dist3e(o, *v) < 10.0f) {
+            const float a = std::atan2(o.y - v->y, o.x - v->x);   // MoveAwayFromTarget(10 yd)
+            Brain& ob = brain(o, nowMs);
+            ob.idleMoving = true;
+            ob.idleX = o.x + std::cos(a) * 10.0f;
+            ob.idleY = o.y + std::sin(a) * 10.0f;
+        }
+    }
+}
+
+// Creature::DoFleeToGetAssistance: to the nearest friend that can help within 30 yd, or 7 s away from the enemy
+bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
+    Entity* v = e.victim ? entity(e.victim) : nullptr;
+    if (!v) return false;
+    const UnitSpellState* st = spellStateIf(e);
+    if (st && st->confused) return false;
+    Entity* helper = nullptr;
+    float bd = kFleeAssistRadius;
+    for (Entity& o : pool_) {
+        if (!o.used || !canAssistTo(o, e, *v, true)) continue;
+        const float d = dist3e(e, o);
+        if (d < bd) { bd = d; helper = &o; }
+    }
+    if (helper) {
+        b.seekAssist = true;
+        b.fleeX = helper->x; b.fleeY = helper->y;
+    } else {
+        b.seekAssist = false;
+        const float a = std::atan2(e.y - v->y, e.x - v->x) + ((float)rng_.below(100) / 100.0f - 0.5f);
+        b.fleeX = e.x + std::cos(a) * 30.0f;
+        b.fleeY = e.y + std::sin(a) * 30.0f;
+    }
+    b.fleeUntilMs = nowMs + kFleeDelay;
+    cancelSpellCast(e, 35, nowMs);
+    aiSay(e, (int32_t)kFleeText, -1, v);
+    return true;
+}
+
+// ---------------------------------------------------------------- combat state
+void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
+    b.inCombat = true;
+    b.startX = e.x; b.startY = e.y; b.startZ = e.z;
+    b.leashExtMs = nowMs;
+    b.nextLeashCheck = nowMs + 3000;
+    b.nextCallHelp = nowMs + 1000;
+    b.calledAssist = false;
+    b.idleMoving = false;
+    b.eventUpdate = kEventUpdate;
+    b.eventDiff = 0;
+    if (e.standState) { e.standState = 0; emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, 0, 0, 0); }   // (a sitting creature gets up)
+    for (Brain::Holder& h : b.events) {
+        switch (h.ev->type) {
+            case EV_AGGRO: h.enabled = true; break;
+            case EV_TIMER_IN_COMBAT: h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); break;
+            default: h.enabled = true; h.time = 0; break;
+        }
+    }
+    aiEventsOf(e, b, EV_AGGRO, &victim, nowMs);
+    if (e.used) callAssistance(e, b, nowMs);
+}
+
+// CreatureAI::EnterEvadeMode: the fight is over, home at a run, auras and threat gone (OnCombatStop: the spell list
+// starts over)
+void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
+    if (!e.alive()) return;
+    e.victim = e.target = 0;
+    e.threatCount = 0;
+    e.aiNoMelee = false;
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) {
+        const UnitSpellState& st = it->second;
+        if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
+        for (int i = 0; i < st.auraCount; ++i) emit(SimEvent::AuraRemoved, e.guid, st.auras[i].caster, st.auras[i].spell, -1, 0, 0);
+        spellState_.erase(it);
+        spellState(e).auraFieldsDirty = true;
+    }
+    b.inCombat = false;
+    b.evading = true;
+    b.fleeUntilMs = 0;
+    b.combatMovement = true;
+    b.meleeAttack = true;
+    b.assistList.clear();
+    b.invincibleHp = 0;
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    if (ai && ai->spellList) {
+        b.spells.clear();
+        auto it = data_->spellLists.find(ai->spellList);
+        if (it != data_->spellLists.end())
+            for (const AISpellEntry& s : it->second) b.spells.push_back({&s, randRange(rng_, s.initMin, s.initMax)});
+    }
+    b.castingDelay = 0;
+    e.aiState = 3;
+    emit(SimEvent::ThreatChanged, e.guid, 0, 0, 0);
+    aiEventsOf(e, b, EV_LEAVE_COMBAT, nullptr, nowMs);
+    aiEventsOf(e, b, EV_EVADE, nullptr, nowMs);
+}
+
+void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    auto it = brains_.find(e.guid);
+    if (it == brains_.end()) return;
+    Brain& b = it->second;
+    for (Brain::Holder& h : b.events) if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }
+    aiEventsOf(e, b, EV_DEATH, killer, nowMs);
+    b.phase = 0;
+    b.inCombat = false;
+    b.pending.clear();
+    // a group member died: the others' EventAI hears it (GROUP_MEMBER_DIED)
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    if (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) {
+        const uint32_t myGuid = data_->spawnExtra[idx - 1].guid;
+        auto gm = data_->groups.find(myGuid);
+        const uint32_t leader = gm != data_->groups.end() ? gm->second.leader : myGuid;
+        for (Entity& o : pool_) {
+            if (!o.used || o.objType != 3 || &o == &e || !o.alive()) continue;
+            const uint32_t oi = (uint32_t)(o.guid & 0xFFFFFF);
+            if (o.summoned || oi < 1 || oi > data_->spawnExtra.size()) continue;
+            const uint32_t og = data_->spawnExtra[oi - 1].guid;
+            auto om = data_->groups.find(og);
+            if (og != leader && (om == data_->groups.end() || om->second.leader != leader)) continue;
+            auto ob = brains_.find(o.guid);
+            if (ob == brains_.end()) continue;
+            for (Brain::Holder& h : ob->second.events)
+                if (h.ev->type == EV_GROUP_MEMBER_DIED && (!h.ev->p[0] || (uint32_t)h.ev->p[0] == e.entry) && ((h.ev->p[1] != 0) == (myGuid == leader)))
+                    aiProcessEvent(o, ob->second, h, &e, nowMs);
+        }
+    }
+    // a summoner hears its summon die
+    for (Entity& o : pool_) {
+        auto ob = o.used && o.objType == 3 && o.alive() ? brains_.find(o.guid) : brains_.end();
+        if (ob == brains_.end() || !e.summoned) continue;
+        for (Brain::Holder& h : ob->second.events)
+            if (h.ev->type == EV_SUMMONED_JUST_DIED && (uint32_t)h.ev->p[0] == e.entry) aiProcessEvent(o, ob->second, h, &e, nowMs);
+    }
+}
+
+void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
+    if (killer.objType != 3 || !victim.self) return;
+    auto it = brains_.find(killer.guid);
+    if (it != brains_.end()) aiEventsOf(killer, it->second, EV_KILL, &victim, nowMs);
+}
+
+void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs) {
+    auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
+    if (it != brains_.end()) {
+        Brain& b = it->second;
+        for (Brain::Holder& h : b.events) {
+            if (h.ev->type == EV_HIT_BY_SPELL) {
+                if ((!h.ev->p[0] || (uint32_t)h.ev->p[0] == s.id) && ((1u << std::min<uint32_t>(s.school, 6)) & (uint32_t)h.ev->p[1]))
+                    aiProcessEvent(target, b, h, &caster, nowMs);
+            } else if (h.ev->type == EV_HIT_BY_AURA) {
+                bool has = !h.ev->p[0];
+                for (int k = 0; k < 3; ++k) if (s.aura[k] == (uint32_t)h.ev->p[0]) has = true;
+                if (has) aiProcessEvent(target, b, h, &caster, nowMs);
+            }
+        }
+        b.leashExtMs = nowMs;   // (UpdateLeashExtensionTime: being hit keeps the chase on)
+    }
+    auto ic = caster.objType == 3 ? brains_.find(caster.guid) : brains_.end();
+    if (ic != brains_.end())
+        for (Brain::Holder& h : ic->second.events)
+            if (h.ev->type == EV_SPELL_HIT_TARGET && (!h.ev->p[0] || (uint32_t)h.ev->p[0] == s.id) &&
+                ((1u << std::min<uint32_t>(s.school, 6)) & (uint32_t)h.ev->p[1]))
+                aiProcessEvent(caster, ic->second, h, &target, nowMs);
+}
+
+Entity* World::summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs) {
+    const CreatureTemplate* t = data_ ? data_->creature(entry) : nullptr;
+    if (!t) return nullptr;
+    Spawn sp;
+    sp.entry = entry; sp.x = x; sp.y = y; sp.z = z; sp.o = o; sp.respawnMs = 0;
+    const int index = (int)(0x800000u + (summonCounter_++ % 0x7FFFFFu));
+    spawnCreature(sp, nowMs, index);
+    const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(t->entry & 0xFFFFFF) << 24) | (uint64_t)(uint32_t)(index + 1);
+    Entity* e = entity(guid);
+    if (!e) return nullptr;
+    e->summoned = true;
+    e->despawnMs = despawnAfterMs ? nowMs + despawnAfterMs : 0;
+    emit(SimEvent::Appear, e->guid, 0, 0, 0);
+    return e;
+}
+
+// ---------------------------------------------------------------- out of combat movement
+void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    const float walk = std::max(1.0f, (ai ? ai->walkSpeed : 1.0f) * 2.5f);
+    const float run = e.speed;
+    const bool alwaysRun = ai && (ai->flagsExtra & EX_ALWAYS_RUN);
+    const float saved = e.speed;
+    auto stepTo = [&](float tx, float ty, float speed, float stopAt) {
+        e.speed = speed;
+        moveToward(e, tx, ty, nowMs, stopAt);
+        e.speed = saved;
+        return !e.moving;
+    };
+    if (b.idleMoving) {   // a script's / call for help's point
+        if (stepTo(b.idleX, b.idleY, run, 0.5f)) b.idleMoving = false;
+        return;
+    }
+    // a formation member follows its leader (creature_groups: dist / angle)
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    const SpawnExtra* sx = (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+    if (sx) {
+        auto gm = data_->groups.find(sx->guid);
+        if (gm != data_->groups.end() && gm->second.leader != sx->guid) {
+            auto li = data_->spawnByGuid.find(gm->second.leader);
+            if (li != data_->spawnByGuid.end()) {
+                for (Entity& l : pool_) {
+                    if (!l.used || l.objType != 3 || l.summoned || (uint32_t)(l.guid & 0xFFFFFF) != li->second + 1 || !l.alive()) continue;
+                    if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
+                        e.victim = e.target = lv->guid;
+                        addThreat(e, lv->guid, 1);
+                        return;
+                    }
+                    const float ang = l.o + gm->second.angle * 3.14159265f / 180.0f;
+                    const float tx = l.x + std::cos(ang) * gm->second.dist, ty = l.y + std::sin(ang) * gm->second.dist;
+                    if (dist2(e.x, e.y, tx, ty) > 1.0f) stepTo(tx, ty, l.moving ? std::max(walk, l.speed) : walk, 0.5f);
+                    else { e.moving = false; e.o = l.o; }
+                    return;
+                }
+            }
+        }
+    }
+    // waypoints (creature_movement): each point, its wait, round and round
+    if (b.path) {
+        if (nowMs < b.wpWaitUntil) { e.moving = false; return; }
+        const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
+        if (stepTo(n.x, n.y, alwaysRun ? run : walk, 0.3f)) {
+            if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
+            b.wpWaitUntil = nowMs + n.waitMs;
+            b.wp = (b.wp + 1) % (int)b.path->size();
+            e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z;   // (an evade comes back to the path)
+        }
+        return;
+    }
+    // random movement within wander_distance of the spawn point (RandomMovementGenerator)
+    const float wander = sx ? sx->wander : 0.0f;
+    const uint8_t mt = sx ? sx->moveType : (ai ? ai->movementType : 0);
+    float hx = e.homeX, hy = e.homeY;
+    if (sx) { const Spawn& sp = data_->spawns[idx - 1]; hx = sp.x; hy = sp.y; }
+    if (mt == 1 && wander > 0.1f) {
+        if (e.moving) {
+            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) b.nextIdleMove = nowMs + 2000 + rng_.below(8000);
+            return;
+        }
+        if (nowMs >= b.nextIdleMove) {
+            const float a = (float)rng_.below(628) / 100.0f, r = wander * std::sqrt((float)rng_.below(1000) / 1000.0f);
+            e.moveX = hx + std::cos(a) * r;
+            e.moveY = hy + std::sin(a) * r;
+            stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f);
+        }
+        return;
+    }
+    if (dist2(e.x, e.y, e.homeX, e.homeY) > 1.0f) stepTo(e.homeX, e.homeY, walk, 0.5f);
+    else if (e.moving) e.moving = false;
+    else if (std::fabs(e.o - e.homeO) > 0.01f && !e.victim) e.o = e.homeO;
+}
+
+// ---------------------------------------------------------------- the tick
+void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
+    Brain& b = brain(e, nowMs);
+    if (!e.used) return;
+    const uint32_t diff = nowMs - b.lastTick;
+    b.lastTick = nowMs;
+    // generic scripts' delayed steps
+    if (!b.pending.empty()) {
+        std::vector<Brain::Pending> due;
+        for (size_t i = 0; i < b.pending.size();)
+            if (nowMs >= b.pending[i].atMs) { due.push_back(b.pending[i]); b.pending.erase(b.pending.begin() + (long)i); } else ++i;
+        const uint64_t self = e.guid;
+        for (const Brain::Pending& p : due) {
+            if (aiCommand(*p.step, &e, p.target ? entity(p.target) : nullptr, nowMs) && (p.step->dataFlags & SF_ABORT_ON_FAILURE)) {
+                auto it = brains_.find(self);
+                if (it != brains_.end()) it->second.pending.clear();
+                break;
+            }
+            if (!entity(self)) return;
+        }
+    }
+    if (e.despawnMs && nowMs >= e.despawnMs) {   // a summon's (or a script's) despawn
+        emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+        spellState_.erase(e.guid);
+        brains_.erase(e.guid);
+        for (Entity& o : pool_) if (o.used) { if (o.victim == e.guid) o.victim = 0; if (o.target == e.guid) o.target = 0; }
+        e = Entity();
+        return;
+    }
+    if (e.dead) {
+        if (e.summoned) { if (!e.despawnMs) e.despawnMs = nowMs + 60000; return; }
+        if (e.respawnAtMs && nowMs >= e.respawnAtMs) {
+            respawn(e, nowMs);
+            brains_.erase(e.guid);   // a new life: SPAWNED again, timers from the start
+        }
+        return;
+    }
+    if (b.invincibleHp && e.hp < (int32_t)b.invincibleHp) e.hp = (int32_t)b.invincibleHp;
+    UnitSpellState* st = spellState_.count(e.guid) ? &spellState_[e.guid] : nullptr;
+    const bool casting = st && (st->castSpell || st->channelSpell);
+    // held by spells (stun, fear, confusion, root)
+    if (st) {
+        if (st->stunned || e.stunnedUntilMs > nowMs) {
+            if (casting) cancelSpellCast(e, 35, nowMs);
+            e.moving = false;
+            e.aiNoMelee = true;
+            return;
+        }
+        if (st->feared || st->confused) {
+            if (casting) cancelSpellCast(e, 35, nowMs);
+            const float a = (float)rng_.below(628) / 100.0f;
+            moveToward(e, e.x + std::cos(a) * 4.0f, e.y + std::sin(a) * 4.0f, nowMs, 1.0f);
+            e.aiNoMelee = true;
+            return;
+        }
+    }
+    // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
+    if (b.evading) {
+        e.aiNoMelee = true;
+        moveToward(e, e.homeX, e.homeY, nowMs, 0.5f);
+        if (!e.moving) {
+            b.evading = false;
+            e.aiState = 0;
+            e.hp = (int32_t)e.maxHp;
+            if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+            e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; e.o = e.homeO;
+            aiEventsOf(e, b, EV_REACHED_HOME, nullptr, nowMs);
+            for (Brain::Holder& h : b.events)
+                if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }
+        }
+        return;
+    }
+    // fleeing (a script's flee): away, or to a friend who then joins in
+    if (b.fleeUntilMs) {
+        if (nowMs < b.fleeUntilMs) {
+            e.aiNoMelee = true;
+            const float saved = e.speed;
+            moveToward(e, b.fleeX, b.fleeY, nowMs, 1.5f);
+            e.speed = saved;
+            if (!e.moving && b.seekAssist) {   // (PointMovementGenerator: CallAssistance when it gets there)
+                b.fleeUntilMs = 0;
+                b.calledAssist = false;
+                Entity* v = e.victim ? entity(e.victim) : nullptr;
+                if (v)
+                    for (Entity& o : pool_)
+                        if (o.used && canAssistTo(o, e, *v, true) && respondsToCallForHelp(o) && dist3e(e, o) <= kAssistRadius * 2) {
+                            o.victim = o.target = v->guid;
+                            addThreat(o, v->guid, 1);
+                        }
+            }
+            return;
+        }
+        b.fleeUntilMs = 0;
+    }
+    // delayed assistance (AssistDelayEvent)
+    if (b.assistAtMs && nowMs >= b.assistAtMs) {
+        b.assistAtMs = 0;
+        Entity* v = entity(b.assistVictim);
+        if (v && v->alive())
+            for (uint64_t g : b.assistList)
+                if (Entity* o = entity(g); o && o->alive() && !o->victim && canAttack(*o, *v)) {
+                    o->victim = o->target = v->guid;
+                    addThreat(*o, v->guid, 1);
+                }
+        b.assistList.clear();
+    }
+    // the target: the top of the threat list, or someone in reach (BasicAI::MoveInLineOfSight)
+    if (e.victim) {
+        Entity* t = entity(e.victim);
+        if (!t || !t->alive() || t->flying) {   // (a dead or flying target falls off the threat list)
+            for (int i = 0; i < e.threatCount; ++i)
+                if (e.threat[i].who == e.victim) { e.threat[i] = e.threat[--e.threatCount]; break; }
+            e.victim = e.target = 0;
+        }
+    }
+    if (!e.victim) {
+        const uint64_t top = highestThreatTarget(e);
+        if (top) if (Entity* t = entity(top); t && t->alive() && !t->flying) { e.victim = e.target = top; }
+    }
+    const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
+    if (!e.victim && !b.inCombat) {
+        const bool passive = ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3);
+        auto consider = [&](Entity* p) {
+            if (!p || !p->alive() || e.victim) return;
+            const float d = dist2(e.x, e.y, p->x, p->y);
+            // OOC line of sight events (any / hostile / not hostile within their range)
+            for (Brain::Holder& h : b.events) {
+                if (h.ev->type != EV_OOC_LOS || d > (float)h.ev->p[1]) continue;
+                const bool hostile = hostileTowards(e, *p);
+                if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
+            }
+            if (passive || !hostileTowards(e, *p) || std::fabs(e.z - p->z) > kZAttackRange) return;
+            if (d <= attackDistance(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }
+        };
+        consider(player_);
+        for (Entity* bt : bots_) consider(bt);
+        if (!e.used) return;
+    }
+    if (!e.victim) {
+        if (b.inCombat) { aiEnterEvade(e, b, nowMs); return; }   // nobody left to fight: home
+        e.aiNoMelee = true;
+        e.aiState = 0;
+        aiUpdateEvents(e, b, diff, false, nowMs);
+        if (!e.used || !e.alive()) return;
+        if (!casting && e.standState == 0) aiIdleMovement(e, b, nowMs);
+        else e.moving = false;
+        return;
+    }
+    Entity* t = entity(e.victim);
+    if (!b.inCombat) {
+        aiEnterCombat(e, b, *t, nowMs);
+        if (!e.used || !e.alive() || !e.victim) return;
+        t = entity(e.victim);
+        if (!t) return;
+    }
+    e.aiState = 2;
+    // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
+    if (nowMs >= b.nextLeashCheck) {
+        b.nextLeashCheck = nowMs + 3000;
+        const bool noLeash = ai && (ai->flagsExtra & EX_NO_LEASH_EVADE);
+        const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
+        const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
+        const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
+        const bool leash = ai && ai->leash > 0 && dist2(e.x, e.y, b.startX, b.startY) > ai->leash;
+        if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+        if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return; }
+    }
+    if (nowMs >= b.nextCallHelp) {
+        b.nextCallHelp = nowMs + 1000;
+        if (ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
+    }
+    // EventAI, then the spell list
+    aiUpdateEvents(e, b, diff, true, nowMs);
+    if (!e.used || !e.alive() || !e.victim) return;
+    aiSpellsList(e, b, diff, nowMs);
+    if (!e.used || !e.alive() || !e.victim) return;
+    t = entity(e.victim);
+    if (!t) return;
+    // chase into melee (unless a ranged spell or a script holds it), face the target
+    const UnitSpellState* st2 = spellStateIf(e);
+    const bool castingNow = st2 && (st2->castSpell || st2->channelSpell);
+    e.aiNoMelee = !b.meleeAttack || castingNow;
+    e.o = std::atan2(t->y - e.y, t->x - e.x);
+    if (castingNow) { e.moving = false; return; }
+    if ((!st2 || !st2->rooted) && b.combatMovement && !inMeleeRange(e, *t))
+        moveToward(e, t->x, t->y, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);
+    else
+        e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)
+}
+
+}  // namespace offline
+}  // namespace w3n

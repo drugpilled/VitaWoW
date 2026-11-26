@@ -107,4 +107,16 @@ Ships and zeppelins (`TRAN`: transports) sail their TaxiPathNode paths on the wa
 runs; standing on one (the client's ONTRANSPORT movement) carries the player across with it. Riding mounts show
 (`MNTD`: the mount creatures' displays). The save (version 5) keeps the known flight paths and the bind point.
 
+Creature AI (WoWVita step 6, `net/offline/offline_creature_ai.cpp`): the vMaNGOS rules for who notices whom (detection
+range, a yard per level difference, at least 5 yd; defensive creatures do not aggro), creature spell lists (`CSPL`:
+creature_spells, every 1.2 s with their chances, targets, flags and timers; ranged casters stand back and cast), cast
+through the whole-spell engine so they can be interrupted, pushed back and resisted; calling for assistance (the same
+faction within 10 yd, 1.5 s later) and for help (call_for_help_range away from home); leashing (50 yd from where the fight
+began and 12 s without being hit, or leash_range) and evading home at full health. EventAI (`EVAI` / `EVSC`:
+creature_ai_events and creature_ai_scripts, generic_scripts) with phases, chances and repeat timers runs the script
+commands creatures use most: talking (`BTXT`: broadcast_text, sent as monster say / yell / emote), emotes, casting,
+fleeing for help at low health, phases, summons, despawns, flags, melee / chase switches, auras, invincibility, stand
+state, faction. Out of combat creatures wander (wander_distance), walk their waypoints (`WAYP`: creature_movement), keep
+formation (`CGRP`: creature_groups) and wear their addon's stand state, emote, mount and auras (`CADD`, `CAI1`).
+
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

@@ -253,6 +253,11 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
     f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
     f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
     if (e->dead) f.set(UF::UNIT_DYNAMIC_FLAGS, 1);
+    // WoWVita step 6: creature_addon / template / scripts
+    if (e->unitFlags) f.set(UF::UNIT_FLAGS, e->unitFlags);
+    if (e->standState) f.set(UF::UNIT_BYTES_1, e->standState);
+    if (e->emoteState) f.set(UF::UNIT_NPC_EMOTESTATE, e->emoteState);
+    if (e->mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, e->mountDisplay);
     addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
 }
 
@@ -3120,6 +3125,57 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 } else {
                     addCreatureCreate(u, *a);
                 }
+                sendUpdateObject(u.finish());
+                break;
+            }
+            case SimEvent::MonsterChat: {   // WoWVita step 6: a creature says / yells / emotes / whispers a broadcast text
+                if (!a || !data_) break;
+                auto it = data_->texts.find(e.spell);
+                if (it == data_->texts.end()) break;
+                std::string text = it->second.male.empty() ? it->second.female : it->second.male;
+                const std::string name = creatureName(*a);
+                const Entity* tgt = e.b ? world_.entity(e.b) : nullptr;
+                const CharacterProfile& pr = world_.playerProfile();
+                static const char* kClass[12] = {"", "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "", "Shaman", "Mage", "Warlock", "", "Druid"};
+                static const char* kRace[9] = {"", "Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll"};
+                auto subst = [&](const std::string& key, const std::string& val) {
+                    for (size_t p = text.find(key); p != std::string::npos; p = text.find(key, p + val.size())) text.replace(p, key.size(), val);
+                };
+                const std::string tname = tgt ? (tgt->self ? playerName_ : (tgt->objType == 3 ? creatureName(*tgt) : std::string(""))) : std::string("");
+                subst("$n", tname); subst("$N", tname);
+                subst("$c", pr.cls < 12 ? kClass[pr.cls] : ""); subst("$C", pr.cls < 12 ? kClass[pr.cls] : "");
+                subst("$r", pr.race < 9 ? kRace[pr.race] : ""); subst("$R", pr.race < 9 ? kRace[pr.race] : "");
+                uint8_t type = 0x0B;   // say
+                switch (e.value) {
+                    case 1: case 6: type = 0x0C; break;            // yell, zone yell
+                    case 2: case 3: type = 0x0D; break;            // (boss) emote: "<name> <text>"
+                    case 4: case 5: type = 0x1A; break;            // (boss) whisper
+                    default: break;
+                }
+                if (type == 0x0D) {   // the client puts the name first
+                    if (text.rfind("%s ", 0) == 0) text = text.substr(3);
+                    subst("%s", name);
+                } else {
+                    subst("%s", name);
+                }
+                if (type == 0x1A && !(tgt && tgt->self)) break;   // (a whisper to someone else)
+                sendChat(type, a->guid, text, name);
+                break;
+            }
+            case SimEvent::Emote: {   // SMSG_EMOTE: u32 emote, u64 guid
+                if (!a) break;
+                Writer w;
+                w.u32(e.spell);
+                w.u64(a->guid);
+                send(0x103, w.b);
+                break;
+            }
+            case SimEvent::UnitField: {   // a script changed a field the client shows
+                if (!a) break;
+                FieldSet f;
+                f.set((uint16_t)e.spell, (uint32_t)e.value);
+                UpdateBuilder u;
+                addValues(u, a->guid, f);
                 sendUpdateObject(u.finish());
                 break;
             }

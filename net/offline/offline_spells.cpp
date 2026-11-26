@@ -570,6 +570,8 @@ void World::rageFromDamage(Entity& e, int32_t damage, bool dealt) {
 }
 
 // ---------------------------------------------------------------- damage / heal with the engine's modifiers
+bool World::spellIsPositive(const SpellInfo& s) { return isPositiveSpell(s); }
+
 void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                          uint8_t flags, bool periodic) {
     if (!dst.alive() || amount <= 0) return;
@@ -631,7 +633,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
     rageFromDamage(dst, d, false);
     // channels and casts are pushed back / broken by damage (the player's)
     // (vMaNGOS Unit::DealDamage -> Spell::Delayed / DelayedChannel: 1.0, 0.8, 0.6, 0.4, then 0.2 s, never past the cast's length)
-    if (UnitSpellState* cs = dst.self && !periodic && &src != &dst ? &spellState(dst) : nullptr) {
+    if (UnitSpellState* cs = (dst.self || spellState_.count(dst.guid)) && !periodic && &src != &dst ? &spellState(dst) : nullptr) {   // (step 6: creatures' casts too)
         if (cs->castSpell) {
             const SpellInfo* cs_s = data_ ? data_->spellInfo(cs->castSpell) : nullptr;
             if (cs_s && (cs_s->interruptFlags & 0x10)) cancelSpellCast(dst, 35, nowMs);      // DAMAGE_CANCELS
@@ -864,18 +866,23 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     bool crit = false;
     if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)
         crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
+    std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
     for (int k = 0; k < 3; ++k) {
         if (!s.effect[k]) continue;
         // the targets of this effect
         std::vector<Entity*> targets;
         const uint32_t ta = s.targetA[k], tb = s.targetB[k];
         const float rad = applySpellMod(caster, s, 6, data_->radius(s, k));   // SPELLMOD_RADIUS
-        auto enemiesAround = [&](float cx, float cy, float r) {
+        auto enemiesAround = [&](float cx, float cy, float r) {   // (any caster: a creature's enemies are the party)
             for (Entity& o : pool_)
-                if (o.used && o.alive() && o.objType == 3 && canAttack(caster, o) && d2(cx, cy, o.x, o.y) <= r + o.boundingRadius)
-                    targets.push_back(&o);
+                if (isEnemyOf(caster, o) && d2(cx, cy, o.x, o.y) <= r + o.boundingRadius) targets.push_back(&o);
         };
         auto partyAround = [&](float cx, float cy, float r) {
+            if (caster.objType == 3) {   // a creature's friends
+                for (Entity& o : pool_)
+                    if (isFriendOf(caster, o) && d2(cx, cy, o.x, o.y) <= r) targets.push_back(&o);
+                return;
+            }
             if (player_ && player_->alive() && d2(cx, cy, player_->x, player_->y) <= r) targets.push_back(player_);
             for (Entity* b : bots_)
                 if (b && b->alive() && d2(cx, cy, b->x, b->y) <= r) targets.push_back(b);
@@ -893,7 +900,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         } else if (ta == T_IN_FRONT || ta == T_LARGE_FRONT_CONE || ta == T_NARROW_FRONT_CONE) {
             const float half = ta == T_NARROW_FRONT_CONE ? 0.5f : 1.0f;   // radians either side
             for (Entity& o : pool_) {
-                if (!o.used || !o.alive() || o.objType != 3 || !canAttack(caster, o)) continue;
+                if (!isEnemyOf(caster, o)) continue;
                 if (d2(caster.x, caster.y, o.x, o.y) > (rad > 0 ? rad : 5.0f) + o.boundingRadius) continue;
                 float a = std::atan2(o.y - caster.y, o.x - caster.x) - caster.o;
                 while (a > 3.14159f) a -= 6.28318f;
@@ -919,7 +926,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                     float bd = 12.0f;
                     auto consider = [&](Entity& o) {
                         if (std::find(targets.begin(), targets.end(), &o) != targets.end()) return;
-                        const bool ok = harmful ? (o.objType == 3 && canAttack(caster, o)) : (o.self || o.bot);
+                        const bool ok = harmful ? isEnemyOf(caster, o) : isFriendOf(caster, o);
                         if (!ok || !o.alive()) return;
                         const float dd = d2(last->x, last->y, o.x, o.y);
                         if (dd < bd) { bd = dd; best = &o; }
@@ -958,10 +965,14 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             Entity* t = targets[ti];
             if (!t || (!t->alive() && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
             applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
+            if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
             if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
                 chainValue = (int32_t)(chainValue * s.dmgMultiplier[k]);
         }
     }
+    if (data_->hasCreatureAI)
+        for (uint64_t g : hitTargets)
+            if (Entity* t = entity(g); t && (t->objType == 3 || caster.objType == 3)) aiSpellHit(*t, caster, s, nowMs);
     // a spell at an enemy puts both in combat; an ability that is not "stop attack" starts the swing
     if (harmful && target && target != &caster && target->alive()) {
         if (target->objType == 3) {
@@ -1402,18 +1413,8 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     }
 }
 
-// ---------------------------------------------------------------- per tick
-void World::engineTick(Entity& e, uint32_t nowMs) {
-    tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
-    if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
+void World::engineCastTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
-    engineAuraTick(e, nowMs);
-    if (!e.alive()) {
-        st.castSpell = 0;
-        st.channelSpell = 0;
-        st.areas.clear();
-        return;
-    }
     if (st.castSpell && nowMs >= st.castEndMs) finishSpellCast(e, nowMs);
     if (st.channelSpell && nowMs >= st.channelEndMs) {
         st.channelSpell = 0;
@@ -1428,7 +1429,7 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
             if (s) {
                 const int k = a.effect;
                 for (Entity& o : pool_) {
-                    if (!o.used || !o.alive() || o.objType != 3 || !canAttack(e, o)) continue;
+                    if (!isEnemyOf(e, o)) continue;   // (any caster's enemies: step 6)
                     if (d2(a.x, a.y, o.x, o.y) > a.radius + o.boundingRadius) continue;
                     const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, s->bonusCoef[k]));
                     if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0)
@@ -1442,6 +1443,21 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
         if (nowMs >= a.endMs) { st.areas.erase(st.areas.begin() + (long)i); continue; }
         ++i;
     }
+}
+
+// ---------------------------------------------------------------- per tick
+void World::engineTick(Entity& e, uint32_t nowMs) {
+    tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
+    if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
+    UnitSpellState& st = spellState(e);
+    engineAuraTick(e, nowMs);
+    if (!e.alive()) {
+        st.castSpell = 0;
+        st.channelSpell = 0;
+        st.areas.clear();
+        return;
+    }
+    engineCastTick(e, nowMs);
     engineRegen(e, nowMs);
     if (st.defenseStateUntil && nowMs > st.defenseStateUntil) st.defenseStateUntil = 0;
 }

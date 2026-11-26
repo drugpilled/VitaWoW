@@ -60,6 +60,7 @@ Entity& World::allocate(uint64_t guid) {
 Entity* World::entity(uint64_t guid) {
     if (!guid) return nullptr;
     if ((guid >> 48) == 0xF110) return gameObject(guid);   // WoWVita: a world object
+    if (itemLoot_.used && itemLoot_.guid == guid) return &itemLoot_;   // batch C: an item's loot
     for (Entity& e : pool_)
         if (e.used && e.guid == guid) return &e;
     return nullptr;
@@ -67,6 +68,7 @@ Entity* World::entity(uint64_t guid) {
 const Entity* World::entity(uint64_t guid) const {
     if (!guid) return nullptr;
     if ((guid >> 48) == 0xF110) return const_cast<World*>(this)->gameObject(guid);
+    if (itemLoot_.used && itemLoot_.guid == guid) return &itemLoot_;
     for (const Entity& e : pool_)
         if (e.used && e.guid == guid) return &e;
     return nullptr;

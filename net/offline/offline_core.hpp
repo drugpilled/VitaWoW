@@ -297,6 +297,8 @@ struct GossipOptionDef {
 };
 struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
 struct EscortDef { uint32_t quest = 0, faction = 0; std::vector<WaypointNode> path; };
+// batch C: what an item does beyond its stats (ITM3)
+struct ItemExtra { uint32_t disenchant = 0, flags = 0, lock = 0; float ppm[5] = {0, 0, 0, 0, 0}; };
 struct QuestHooks { uint32_t start = 0, complete = 0; uint32_t spellCast[4] = {0, 0, 0, 0}; };
 struct GroupMember { uint32_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
 struct CreatureLink { uint32_t master = 0, flag = 0; };
@@ -538,6 +540,9 @@ struct WorldData {
     std::unordered_map<uint32_t, QuestHooks> questHooks;
     std::vector<uint32_t> goSpawnGuid;                                       // GOBJ order -> database guid
     std::unordered_map<uint32_t, uint32_t> goSpawnByGuid;
+    std::unordered_map<uint32_t, ItemExtra> itemExtra;                       // batch C
+    std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
+    const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
     const QuestHooks* hooksOf(uint32_t quest) const { auto it = questHooks.find(quest); return it == questHooks.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, BroadcastText> texts;
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
@@ -764,6 +769,9 @@ struct UnitSpellState {
     uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
     uint8_t delayCount = 0;   // pushbacks of the current cast / channel (vMaNGOS GetNextDelayAtDamageMsTime)
     uint64_t castTarget = 0;
+    int16_t castItemTarget = -1;      // batch C: a bag item the cast is on (Disenchant, Pick Lock on a lockbox)
+    uint32_t castItemTargetEntry = 0;
+    uint64_t castItemTargetGuid = 0;
     float dest[3] = {0, 0, 0};
     bool hasDest = false;
     uint32_t castItem = 0;
@@ -802,7 +810,8 @@ struct SimEvent {
 };
 
 // ---------------------------------------------------------------- character profile (persisted)
-struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; };   // durLost: WoWVita durability
+struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
+constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
 
 struct CharacterProfile {
     bool used = false;
@@ -1140,6 +1149,16 @@ public:
         return it == data_->gossipMenuOf.end() ? 0 : it->second;
     }
     void setGossipMenu(uint64_t npc, uint32_t menu) { gossipOverride_[npc] = menu; }
+    // batch C (offline_items.cpp): chance-on-hit item spells, openable items, lockboxes, disenchanting
+    void itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs);
+    uint8_t openItem(int index, uint64_t itemGuid, std::string* why);
+    bool itemLootReleased();
+    Entity* itemLootHolder(uint64_t guid);
+    void setSpellItemTarget(int index, uint64_t itemGuid) {   // the next cast of the player's is on this bag item
+        spellItemTarget_ = (int16_t)index;
+        spellItemTargetGuid_ = itemGuid;
+    }
+    uint8_t checkItemTargetCast(const SpellInfo& s, int index);
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
@@ -1421,6 +1440,18 @@ private:
     std::vector<EscortRun> escorts_;
     struct DoorTimer { uint64_t go = 0; uint8_t state = 0; uint32_t atMs = 0; };
     std::vector<DoorTimer> doorTimers_;
+    // batch C: the loot of an item (opened, disenchanted), the bag item a spell is cast on
+    Entity itemLoot_;
+    int itemLootIndex_ = -1;
+    uint32_t itemLootEntry_ = 0;
+    bool itemLootDisenchant_ = false;
+    int16_t spellItemTarget_ = -1, curItemTarget_ = -1;
+    uint64_t spellItemTargetGuid_ = 0, curItemTargetGuid_ = 0;
+    uint32_t curItemTargetEntry_ = 0;
+    void fillLoot(Entity& holder, const std::vector<LootItem>& items);
+    uint8_t castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetGuid, const float* dest, uint32_t nowMs, bool triggered, uint32_t castItem);
+    void removeBagItemAt(int idx, uint16_t count);
+    bool itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);

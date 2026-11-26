@@ -718,7 +718,29 @@ void World::engineHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell,
 }
 
 // ---------------------------------------------------------------- casting
+// batch C: a cast the player aims at a bag item (Disenchant, Pick Lock on a lockbox): checked here, carried with the cast
 uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, const float* dest, uint32_t nowMs,
+                         bool triggered, uint32_t castItem)  {
+    const int16_t savedT = curItemTarget_;
+    const uint64_t savedG = curItemTargetGuid_;
+    const uint32_t savedE = curItemTargetEntry_;
+    int16_t it = -1;
+    if (caster.self && spellItemTarget_ >= 0 && spellItemTarget_ < profiles_[0].bagCount) it = spellItemTarget_;
+    curItemTarget_ = it;
+    curItemTargetGuid_ = it >= 0 ? spellItemTargetGuid_ : 0;
+    curItemTargetEntry_ = it >= 0 ? profiles_[0].bag[it].entry : 0;
+    if (caster.self) spellItemTarget_ = -1;
+    uint8_t r = 0;
+    if (it >= 0 && data_)
+        if (const SpellInfo* si = data_->spellInfo(spellId)) r = checkItemTargetCast(*si, it);
+    if (!r) r = castSpellInner(caster, spellId, targetGuid, dest, nowMs, triggered, castItem);
+    curItemTarget_ = savedT;
+    curItemTargetGuid_ = savedG;
+    curItemTargetEntry_ = savedE;
+    return r;
+}
+
+uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetGuid, const float* dest, uint32_t nowMs,
                          bool triggered, uint32_t castItem) {
     const SpellInfo* sp = data_ ? data_->spellInfo(spellId) : nullptr;
     if (!sp) return 28;                                          // ERROR
@@ -846,6 +868,9 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         st.hasDest = dest != nullptr;
         if (dest) { st.dest[0] = dest[0]; st.dest[1] = dest[1]; st.dest[2] = dest[2]; }
         st.castItem = castItem;
+        st.castItemTarget = curItemTarget_;
+        st.castItemTargetEntry = curItemTargetEntry_;
+        st.castItemTargetGuid = curItemTargetGuid_;
         emit(SimEvent::CastStarted, caster.guid, st.castTarget, spellId, castMs, (uint8_t)s.school);
         return 0;
     }
@@ -894,7 +919,13 @@ void World::finishSpellCast(Entity& e, uint32_t nowMs) {
         emit(SimEvent::CastFailed, e.guid, st.castTarget, spell, 0, 0, 89);
         return;
     }
+    const int16_t savedT = curItemTarget_;
+    const uint64_t savedG = curItemTargetGuid_;
+    const uint32_t savedE = curItemTargetEntry_;
+    curItemTarget_ = st.castItemTarget; curItemTargetGuid_ = st.castItemTargetGuid; curItemTargetEntry_ = st.castItemTargetEntry;
+    st.castItemTarget = -1;
     executeSpell(e, *s, st.castTarget, st.hasDest ? st.dest : nullptr, nowMs, st.castItem, false);
+    curItemTarget_ = savedT; curItemTargetGuid_ = savedG; curItemTargetEntry_ = savedE;
 }
 
 void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid, const float* dest, uint32_t nowMs,
@@ -1086,6 +1117,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                         int32_t value) {
     // batch B: SEND_EVENT, QUEST_COMPLETE, spell_scripts; a spell-cast quest objective (the first effect that lands)
     if (data_ && dbSpellEffect(caster, s, k, t, nowMs)) return;
+    if ((s.effect[k] == 33 || s.effect[k] == 99) && curItemTarget_ >= 0 && itemTargetEffect(caster, s, k, nowMs)) return;   // batch C
     if (!t) return;
     if (caster.self && !t->self && data_) {
         int first = 0;

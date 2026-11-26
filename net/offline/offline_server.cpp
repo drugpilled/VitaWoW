@@ -809,6 +809,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, pr.bag[i].entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
+        if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
         if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
             it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
             it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -2650,12 +2651,18 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     if (world_.useSpellEngine() && data_->spellInfo(spell)) {   // WoWVita step 2: the whole spell
         // the rest of SpellCastTargets (vMaNGOS SpellCastTargets::read): object, item, source, destination
         if (mask & 0x0800) r.packedGuid();
-        if (mask & 0x1010) r.packedGuid();
+        uint64_t itemGuid = 0;
+        if (mask & 0x1010) itemGuid = r.packedGuid();
         float src[3] = {}, dst[3] = {};
         if (mask & 0x0020) { src[0] = r.f32(); src[1] = r.f32(); src[2] = r.f32(); }
         (void)src;
         if (mask & 0x0040) { dst[0] = r.f32(); dst[1] = r.f32(); dst[2] = r.f32(); }
         if (r.bad) return;
+        if ((mask & 0x0010) && itemGuid) {   // batch C: on a bag item (Disenchant, Pick Lock on a lockbox)
+            const uint32_t low = (uint32_t)itemGuid;
+            const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
+            if (index >= 0) { world_.setSpellItemTarget(index, itemGuid); if (!target) target = p->guid; }
+        }
         if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
         const uint8_t code = world_.castSpell(*p, spell, target, (mask & 0x0040) ? dst : nullptr, nowMs, false, 0);
         if (code) sendEngineCastResult(spell, code);
@@ -2723,6 +2730,12 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
         w.u64(lootGuid_);
         w.u8(1);
         send(SMSG_LOOT_RELEASE_RESPONSE, w.b);
+        if (world_.itemLootHolder(lootGuid_)) {   // batch C: an item's loot (opened, disenchanted): emptied, it goes
+            const uint8_t before = world_.playerProfile().bagCount;
+            if (world_.itemLootReleased()) { resendBag(before); saveSoon_ = true; }
+            lootGuid_ = 0;
+            return;
+        }
         if (Entity* go = (lootGuid_ >> 48) == 0xF110 ? world_.gameObject(lootGuid_) : nullptr) {
             world_.gameObjectLooted(*go, nowMs);
             if (go->used && go->despawnMs) go->despawnMs = nowMs;   // WoWVita step 4: the bobber goes once looted
@@ -4243,6 +4256,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
+                if (e.flags == 0xEA) {   // batch C: a bag item's fields changed (a lockbox picked open)
+                    resendBag(world_.playerProfile().bagCount);
+                    break;
+                }
                 if (e.flags == 0xEB && a && a->self) {   // a place explored: its bit, SMSG_EXPLORATION_EXPERIENCE (u32 area, u32 xp)
                     const auto& ex = world_.playerProfile().explored;
                     FieldSet f;
@@ -4468,6 +4485,17 @@ void OfflineSession::update(uint32_t nowMs) {
                     saveSoon_ = true;
                 }
                 if (trace) trace("use item " + std::to_string(entry) + " -> " + std::to_string(why));
+                break;
+            }
+            case 0x0AC: {   // CMSG_OPEN_ITEM: u8 bag, u8 slot (batch C: clams, sacks, opened lockboxes)
+                Reader r(p.second);
+                const uint8_t bag = r.u8(), slot = r.u8();
+                if (r.bad || bag != 255 || slot < 23 || slot > 38) break;
+                std::string why;
+                const uint64_t g = (uint64_t)itemGuidFor(false, slot - 23);
+                if (world_.openItem(slot - 23, g, &why) == 0) {
+                    if (Entity* h = world_.itemLootHolder(g)) sendLootWindow(*h);
+                } else if (!why.empty()) errorLine(why, nowMs);
                 break;
             }
             case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone

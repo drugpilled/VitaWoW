@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -60,7 +60,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # gossip menus, conditions
           "event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
-          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions"}
+          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
+          # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
+          "item_loot_template", "disenchant_loot_template"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -1844,6 +1846,52 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["AGIR"] = ab.b
     sec["PCRE"] = sec_pcre
     sec["ITM2"] = ib.b
+    # ---- batch C (ITM3): items' disenchant id, flags, lock, chance-on-hit rates; what openable items hold
+    # (item_loot_template) and what disenchanting gives (disenchant_loot_template)
+    in_items = {it["entry"] for it in items}
+    i3 = []
+    for it in items:
+        r = items_db[it["entry"]]
+        ppm = [F(g(r, f"spellppmrate_{k}", default=0)) for k in range(1, 6)]
+        de, fl, lk = I(g(r, "disenchant_id")), I(g(r, "flags")), I(g(r, "lock_id"))
+        if de or (fl & 0x4) or lk or any(ppm):
+            i3.append((it["entry"], de, fl, lk, ppm))
+    ilr, dlr = {}, {}
+    for r in tables.get("item_loot_template", []):
+        ilr.setdefault(int(num(g(r, "entry"))), []).append(r)
+    for r in tables.get("disenchant_loot_template", []):
+        dlr.setdefault(int(num(g(r, "entry"))), []).append(r)
+    il_tables, dl_tables = [], []
+    for lid in sorted(ilr):
+        if lid not in in_items:
+            continue
+        ents = [x for x in entries_of([r for r in ilr[lid] if num(g(r, "ChanceOrQuestChance", "chance")) >= 0]) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        if ents:
+            il_tables.append((lid, ents[:32]))
+    for lid in sorted(dlr):
+        ents = [x for x in entries_of(dlr[lid]) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        if ents:
+            dl_tables.append((lid, ents[:16]))
+    i3b = Bin()
+    i3b.u32(len(i3))
+    for (e, de, fl, lk, ppm) in i3:
+        i3b.u32(e); i3b.u32(de); i3b.u32(fl); i3b.u32(lk)
+        for v in ppm:
+            i3b.f32(v)
+    for tabs in (il_tables, dl_tables):   # (with each entry's loot group: one of a group drops)
+        i3b.u32(len(tabs))
+        for lid, ents in tabs:
+            gids = {}
+            i3b.u32(lid); i3b.u8(len(ents))
+            for e in ents:
+                item, chance, mnc, mxc = e
+                grp = getattr(e, "grp", None)
+                gi = gids.setdefault(grp, len(gids) + 1) if grp else 0
+                i3b.u32(item); i3b.u16(max(1, min(10000, int(round(chance * 100))))); i3b.u8(min(255, mnc)); i3b.u8(min(255, mxc))
+                i3b.u8(min(255, gi))
+    sec["ITM3"] = i3b.b
     isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
     iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
     iset = [(e, st) for e, st in iset if st > 0]

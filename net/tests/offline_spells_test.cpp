@@ -87,6 +87,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_SWEEP4")) goto sweep4;
     if (getenv("ONLY_LOS")) goto los;
     if (getenv("ONLY_SCRIPTS")) goto scripts;
+    if (getenv("ONLY_ITEMS")) goto items;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2737,6 +2738,135 @@ scripts:
                         h.run(3000);
                     }
                     CHECK(w.questComplete(qid), "the gossip option's script completes quest %u", qid);
+                }
+            }
+        }
+    }
+items:
+    {
+        printf("\n== batch C: chance on hit, openable items, lockboxes, disenchanting ==\n");
+        printf("  pack: %zu items with extras, %zu item loot tables, %zu disenchant tables\n", data.itemExtra.size(), data.itemLoot.size(), data.disenchantLoot.size());
+        CHECK(!data.itemLoot.empty() && !data.disenchantLoot.empty(), "the pack has ITM3");
+        remove("/tmp/w3d_offline_spells/itm.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Tinkerer"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/itm.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        int lootWindows = 0;
+        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x160) ++lootWindows; if (op == 0x250) ++h.spellDamage; if (op == 0x130) printf("    CAST_FAILED spell %u code %u\n", b[0] | b[1] << 8 | b[2] << 16, b[5]); h.gs.handle(op, b, h.now); });
+        auto castOnItem = [&](uint32_t spell, uint32_t g) {   // CMSG_CAST_SPELL: spell, mask 0x10 (an item), the packed item guid
+            Bytes c = {(uint8_t)spell, (uint8_t)(spell >> 8), (uint8_t)(spell >> 16), (uint8_t)(spell >> 24), 0x10, 0x00};
+            uint8_t mask = 0; Bytes parts;
+            for (int i = 0; i < 4; ++i) if ((g >> (8 * i)) & 0xFF) { mask |= (uint8_t)(1 << i); parts.push_back((uint8_t)(g >> (8 * i))); }
+            c.push_back(mask); c.insert(c.end(), parts.begin(), parts.end());
+            h.session.onClientPacket(0x12E, c, h.now);
+        };
+        auto bagIndex = [&](uint32_t entry) { for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == entry) return i; return -1; };
+        auto pkt = [&](uint16_t op, std::initializer_list<uint8_t> bytes) { Bytes b(bytes); h.session.onClientPacket(op, b, h.now); h.run(100); };
+        auto takeAll = [&]() {
+            for (int sl = 0; sl < 8; ++sl) pkt(0x108, {(uint8_t)sl});   // CMSG_AUTOSTORE_LOOT_ITEM
+            pkt(0x15F, {0, 0, 0, 0, 0, 0, 0, 0});                       // CMSG_LOOT_RELEASE (the guid is the session's)
+        };
+        auto addSkill = [&](uint16_t sk, uint16_t v) { std::vector<uint32_t> bl = w.skillsBlob(); bl.push_back(sk); bl.push_back(v | (300u << 16)); w.setSkills(bl); };
+        // an openable item (a clam, a sack): its loot, and it goes once emptied
+        uint32_t sack = 0;
+        for (const auto& kv : data.itemLoot) {
+            const ItemExtra* x = data.itemExtraOf(kv.first);
+            if (x && (x->flags & 4) && !x->lock && data.item(kv.first) && kv.second.size() >= 1) { sack = kv.first; break; }
+        }
+        CHECK(sack, "an openable item (%u)", sack);
+        if (sack) {
+            w.addItemToPlayer(sack, 1, h.now);
+            const int idx = bagIndex(sack);
+            const int before = lootWindows;
+            pkt(0x0AC, {255, (uint8_t)(23 + idx)});   // CMSG_OPEN_ITEM
+            CHECK(lootWindows > before, "opening it shows its loot");
+            const uint8_t bc = w.playerProfile().bagCount;
+            takeAll();
+            CHECK(bagIndex(sack) < 0, "emptied, it is gone (%u -> %u items)", bc, w.playerProfile().bagCount);
+        }
+        // a lockbox: locked until picked
+        uint32_t box = 0;
+        for (const auto& kv : data.itemLoot) {
+            const ItemExtra* x = data.itemExtraOf(kv.first);
+            if (x && (x->flags & 4) && x->lock && data.item(kv.first)) { box = kv.first; break; }
+        }
+        CHECK(box, "a lockbox (%u)", box);
+        if (box) {
+            w.addItemToPlayer(box, 1, h.now);
+            int idx = bagIndex(box);
+            int before = lootWindows;
+            pkt(0x0AC, {255, (uint8_t)(23 + idx)});
+            CHECK(lootWindows == before, "locked: it doesn't open");
+            w.learnSpell(1804, false);
+            w.addItemToPlayer(5060, 1, h.now);   // (Thieves' Tools)
+            addSkill(633, 300);
+            const uint32_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+            // CMSG_CAST_SPELL: spell, mask 0x10 (an item), the packed item guid
+            castOnItem(1804, g);
+            h.run(6000);
+            idx = bagIndex(box);
+            CHECK(idx >= 0 && (w.playerProfile().bag[idx].flags & kBagUnlocked), "Pick Lock opens it");
+            before = lootWindows;
+            if (idx >= 0) pkt(0x0AC, {255, (uint8_t)(23 + idx)});
+            CHECK(lootWindows > before, "and now it opens");
+            takeAll();
+        }
+        // disenchanting a green: its dust / essence / shard, the item goes
+        uint32_t green = 0;
+        for (const auto& kv : data.itemExtra) {
+            const ItemTemplate* it = data.item(kv.first);
+            if (kv.second.disenchant && data.disenchantLoot.count(kv.second.disenchant) && it && it->quality == 2 && it->itemLevel <= 20) { green = kv.first; break; }
+        }
+        CHECK(green, "a green to disenchant (%u)", green);
+        if (green) {
+            w.addItemToPlayer(green, 1, h.now);
+            const int idx = bagIndex(green);
+            w.learnSpell(13262, false);
+            addSkill(333, 300);
+            const uint32_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+            const int before = lootWindows;
+            const uint8_t items = w.playerProfile().bagCount;
+            castOnItem(13262, g);
+            h.run(4000);
+            CHECK(lootWindows > before, "disenchanting shows what it gives");
+            takeAll();
+            CHECK(bagIndex(green) < 0, "the green is gone");
+            CHECK(w.playerProfile().bagCount >= items, "something came of it (%u -> %u)", items, w.playerProfile().bagCount);
+        }
+        // chance on hit: a weapon whose proc (made certain here) lands on the mob
+        {
+            uint32_t weapon = 0, procSpell = 0;
+            for (const ItemTemplate& it : data.items) {
+                if (it.cls != 2 || it.inventoryType != 13 || weapon) continue;   // (a one-hander)
+                const ItemStats* is = data.itemStat(it.entry);
+                if (!is) continue;
+                for (const ItemSpell& sp : is->spells)
+                    if (sp.trigger == 2 && data.spellInfo(sp.spell)) {
+                        const SpellInfo* si = data.spellInfo(sp.spell);
+                        if (si->effect[0] == 2) { weapon = it.entry; procSpell = sp.spell; }   // (school damage)
+                    }
+            }
+            CHECK(weapon, "a weapon with a chance-on-hit spell (%u, spell %u)", weapon, procSpell);
+            if (weapon) {
+                auto& x = data.itemExtra[weapon];
+                for (float& v : x.ppm) v = 1000.0f;   // (certain)
+                w.playerProfileMutable().equipment[15] = weapon;
+                w.recalcStats(*p);
+                Entity* m = nearestMob(h, {6, 299, 257, 69});
+                if (!m) {   // (summon one)
+                    for (const CreatureTemplate& ct : data.creatures) if (!m && ct.minLevel <= 5 && !ct.rank) { m = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now); if (m && !w.hostileTowards(*m, *p)) { m->despawnMs = h.now + 1; m = nullptr; } }
+                }
+                CHECK(m, "a mob");
+                if (m) {
+                    m->maxHp = m->hp = 200000;
+                    w.setPosition(*p, m->x - 1.5f, m->y, m->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    const int before = h.spellDamage;
+                    w.startAttack(*p, m->guid, h.now);
+                    for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                    CHECK(h.spellDamage > before, "the weapon's proc lands (%d spell hits)", h.spellDamage - before);
+                    m->despawnMs = h.now + 1;
                 }
             }
         }

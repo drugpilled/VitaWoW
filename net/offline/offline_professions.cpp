@@ -149,6 +149,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
     for (int k = 0; k < 3; ++k) {
         switch (s.effect[k]) {
             case E_OPEN_LOCK: {
+                if (curItemTarget_ >= 0) break;   // (batch C: a lockbox - checkItemTargetCast)
                 if (!target || target->objType != 5) return 10;
                 const uint32_t lockType = (uint32_t)s.miscValue[k];
                 bool has = false;

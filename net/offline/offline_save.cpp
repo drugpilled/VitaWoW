@@ -196,6 +196,9 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u32(n);
         for (const auto& q : d.rosterQuests[(size_t)c]) if (q.failed) payload.u32(q.id);
     }
+    // version 14 (batch C): bag items' flags (a lockbox picked open)
+    for (int c = 0; c < 4; ++c)
+        for (int i = 0; i < 20; ++i) payload.u8(d.roster[(size_t)c].bag[i].flags);
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -394,6 +397,9 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.failed = true;
             }
         }
+    if (ver >= 14)
+        for (int c = 0; c < 4 && !p.bad; ++c)
+            for (int i = 0; i < 20; ++i) d.roster[(size_t)c].bag[i].flags = p.u8();
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

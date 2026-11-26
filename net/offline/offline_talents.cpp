@@ -459,6 +459,8 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     const uint32_t doneFlag = s ? 0x10 : 0x4, takenFlag = s ? 0x20 : 0x8;
     procEvent(a, &b, doneFlag, procEx, s, d, nowMs);
     if (b.alive()) procEvent(b, &a, takenFlag, procEx, s, d, nowMs);
+    // batch C: the attacker's chance-on-hit items (CastItemCombatSpell: a hit that did damage)
+    if (d > 0 && o != MeleeMiss && o != MeleeDodge && o != MeleeParry && b.alive() && (a.self || a.bot)) itemCombatProcs(a, b, nowMs);
     return o;
 }
 

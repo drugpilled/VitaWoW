@@ -1047,6 +1047,34 @@ bool readEscorts(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readItems3(Bin& b, WorldData& w) {
+    uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        ItemExtra x;
+        x.disenchant = b.u32(); x.flags = b.u32(); x.lock = b.u32();
+        for (float& v : x.ppm) v = b.f32();
+        if (!b.bad) w.itemExtra[e] = x;
+    }
+    for (auto* m : {&w.itemLoot, &w.disenchantLoot}) {
+        n = b.u32();
+        if (b.bad || n > 100000) return false;
+        for (uint32_t i = 0; i < n && !b.bad; ++i) {
+            const uint32_t id = b.u32();
+            const uint8_t k = b.u8();
+            std::vector<LootItem> v;
+            for (uint8_t j = 0; j < k && !b.bad; ++j) {
+                LootItem li;
+                li.item = b.u32(); li.chance = b.u16(); li.minCount = b.u8(); li.maxCount = b.u8(); li.group = b.u8();
+                v.push_back(li);
+            }
+            if (!b.bad) (*m)[id] = std::move(v);
+        }
+    }
+    return !b.bad;
+}
+
 bool readTexts(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 200000) return false;
@@ -1480,6 +1508,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("BTX2"): ok = readTexts(b, out); break;
             case fourcc("SHOK"): ok = readHooks(b, out); break;
             case fourcc("ESCT"): ok = readEscorts(b, out); break;
+            case fourcc("ITM3"): ok = readItems3(b, out); break;
             case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;

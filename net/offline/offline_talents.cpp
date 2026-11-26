@@ -286,8 +286,8 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
 
 // ---------------------------------------------------------------- the attack table (SpellCaster::RollMeleeOutcomeAgainst)
 uint32_t World::blockValueOf(const Entity& e) const {
-    if (!e.self) return e.level / 2;
-    const ItemStats* is = data_ ? data_->itemStat(profiles_[0].equipment[16]) : nullptr;
+    if (!engineChar(e)) return e.level / 2;
+    const ItemStats* is = data_ ? data_->itemStat(profileOf(e).equipment[16]) : nullptr;
     const UnitSpellState* st = spellStateIf(e);
     const float v = (float)(is ? is->block : 0) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
     return (uint32_t)std::max(0.0f, v);
@@ -295,7 +295,9 @@ uint32_t World::blockValueOf(const Entity& e) const {
 
 World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult) {
     if (glanceMult) *glanceMult = 1.0f;
-    const bool aPlayer = a.self, bPlayer = b.self;
+    const bool aPlayer = engineChar(a), bPlayer = engineChar(b);   // (step 8: companions are characters too)
+    const CharacterProfile& apr = profileOf(a);
+    const CharacterProfile& bpr = profileOf(b);
     const UnitSpellState* as = spellStateIf(a);
     const UnitSpellState* bs = spellStateIf(b);
     const int32_t attackerMax = (int32_t)a.level * 5, victimMax = (int32_t)b.level * 5;
@@ -310,8 +312,8 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     // miss (GetMeleeMissChance)
     {
         float miss = 5.0f;
-        if (!s && aPlayer && profiles_[0].equipment[16])   // dual wield: white swings miss 19% more
-            if (const ItemTemplate* oh = data_->item(profiles_[0].equipment[16]))
+        if (!s && aPlayer && apr.equipment[16])   // dual wield: white swings miss 19% more
+            if (const ItemTemplate* oh = data_->item(apr.equipment[16]))
                 if (oh->cls == 2) miss += 19.0f;
         const float bonus = bPlayer ? fullSkillDiff * 0.04f : fullSkillDiff < -10 ? fullSkillDiff * 0.2f : fullSkillDiff * 0.1f;
         miss -= bonus;
@@ -345,7 +347,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     // parry
     if (canParry && !busy) {
         float base;
-        if (bPlayer) base = bs && profiles_[0].equipment[15] ? bs->parry : 0.0f;
+        if (bPlayer) base = bs && bpr.equipment[15] ? bs->parry : 0.0f;
         else base = 5.0f + (bs ? bs->parry : 0.0f);
         if (base > 0) {
             int32_t parry = (int32_t)(base * 100) - parrySkillBonus;
@@ -362,7 +364,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
             if (glanceMult) {
                 const int32_t sd = D - W;
                 float low = 1.3f - 0.05f * sd, high = 1.2f - 0.03f * sd, lowCap = 0.91f, highCap = 0.99f;
-                if (wandUser(profiles_[0].cls)) { low -= 0.7f; high -= 0.3f; lowCap = 0.6f; }
+                if (wandUser(apr.cls)) { low -= 0.7f; high -= 0.3f; lowCap = 0.6f; }
                 low = std::min(lowCap, std::max(0.01f, low));
                 high = std::min(highCap, std::max(0.2f, high));
                 if (high < low) std::swap(high, low);
@@ -375,7 +377,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     if (canBlock && !busy) {
         float base;
         if (bPlayer) {
-            const ItemStats* sh = data_ ? data_->itemStat(profiles_[0].equipment[16]) : nullptr;
+            const ItemStats* sh = data_ ? data_->itemStat(bpr.equipment[16]) : nullptr;
             base = bs && sh && sh->block ? bs->block : 0.0f;
         } else {
             base = 5.0f + (bs ? bs->block : 0.0f);

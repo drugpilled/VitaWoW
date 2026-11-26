@@ -277,7 +277,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
                                   ((uint32_t)pr.powerType << 24));
     f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(b));
     f.set(UF::UNIT_MAXPOWER1 + pr.powerType, wireMaxPower(b));
-    f.set(UF::UNIT_DISPLAYID, nativeDisplay(pr.race, pr.gender));
+    f.set(UF::UNIT_DISPLAYID, b.displayId && b.displayId != 49 ? b.displayId : nativeDisplay(pr.race, pr.gender));   // (step 8: forms)
     f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
     f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
     f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
@@ -436,6 +436,10 @@ bool OfflineSession::open(std::string& err) {
         for (uint8_t k = 0; k < t.spellCount; ++k) b.spells[k] = t.spells[k];
         b.mapId = data_->mapId;
         b.zoneId = data_->zoneId;
+        if (!data_->spellInfos.empty()) {   // WoWVita step 8: "Start with 4" companions are whole characters too
+            const int spec = companionPickSpec(b.cls, (Role)b.role, -1);
+            if (spec >= 0) { b.skinLook[0] = 3; b.skinLook[1] = (uint8_t)spec; }
+        }
         if (b.x == 0 && b.y == 0) {
             b.x = data_->spawnX + 2.0f + (float)i;
             b.y = data_->spawnY + 2.0f;
@@ -582,6 +586,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     inWorld_ = true;
     incoming_.clear();
     outgoing_.clear();
+    for (int i = 0; i < kMaxParty; ++i) world_.setCompanionGivenMask(i, save_.botGiven[(size_t)i]);   // (step 8: items it was given)
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
@@ -603,6 +608,7 @@ void OfflineSession::syncProfiles() {
     for (int i = 0; i < kMaxParty + 1; ++i) world_.syncProfileFromEntity(i);
     save_.player = world_.playerProfile();
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
+    for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
         save_.rosterQuests[save_.active] = world_.questLog();
@@ -2675,7 +2681,7 @@ std::string OfflineSession::companionLine(int i) const {
     if (!b) return std::string();
     const CharacterProfile& p = world_.botProfile(i);
     char line[160];
-    const char* spec = p.skinLook[0] == 1 ? companionSpecName(p.cls, p.skinLook[1]) : "";
+    const char* spec = p.skinLook[0] == 1 || p.skinLook[0] == 3 ? companionSpecName(p.cls, p.skinLook[1]) : "";
     snprintf(line, sizeof line, "%s - level %u %s%s%s, %s: %s, %d%% health", p.name.c_str(), (unsigned)b->level, spec,
              *spec ? " " : "", companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
              b->maxHp ? (int)(100 * std::max<int32_t>(0, b->hp) / (int32_t)b->maxHp) : 0);
@@ -2967,6 +2973,10 @@ void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs)
         p->victim = 0;
         corpse_.set = true;
         corpse_.map = mapId_; corpse_.x = p->x; corpse_.y = p->y; corpse_.z = p->z;
+        world_.playerGhost = true;   // (step 8: a companion healer finds the body)
+        world_.playerCorpseSet = true;
+        world_.playerCorpse[0] = p->x; world_.playerCorpse[1] = p->y; world_.playerCorpse[2] = p->z;
+        world_.playerCorpseMap = mapId_;
         corpse_.reclaimAtMs = nowMs + kCorpseReclaimDelay;
         sendSelfFields();
         sendGhostState(true);
@@ -3046,6 +3056,9 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     sendGhostState(false);
     ghost_ = false;
     corpse_.set = false;
+    world_.playerGhost = false;
+    world_.playerCorpseSet = false;
+    world_.playerResOffer = World::ResOffer();
     world_.revive(*p, percent, nowMs);
     p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
     if (sickness) world_.durabilityLossAll(0.25, true);   // vMaNGOS HandleSpiritHealerActivateOpcode: 25 %, the bags too
@@ -3057,6 +3070,173 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
                     if (st->auras[i].spell == 15007) st->auras[i].endMs = nowMs + (uint32_t)(p->level - 10) * 60000u;
     }
     sendSelfFields();
+}
+
+// ---- WoWVita step 8: companions
+void OfflineSession::companionTick(uint32_t nowMs) {
+    // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
+    if (world_.playerResOffer.from && !resOfferSent_) {
+        const Entity* b = world_.entity(world_.playerResOffer.from);
+        const int slot = b ? world_.botSlotOf(b->guid) : -1;
+        const std::string name = slot >= 0 ? world_.botProfile(slot).name : std::string("A companion");
+        Writer w;
+        w.u64(world_.playerResOffer.from);
+        w.u32((uint32_t)name.size() + 1);
+        w.cstr(name);
+        w.u8(0);
+        send(0x15B, w.b);
+        resOfferSent_ = true;
+    }
+    if (!world_.playerResOffer.from) resOfferSent_ = false;
+    // given items an upgrade replaced: back in the bags (a letter when they are full)
+    for (const auto& [slot, entry] : world_.companionReturns) {
+        const std::string who = world_.botProfile(slot).name;
+        const uint8_t before = world_.playerProfile().bagCount;
+        if (before < 16) world_.addItemToPlayer(entry, 1, nowMs);
+        if (world_.playerProfile().bagCount > before) {
+            sendInventory();
+            sendChat(0x0A, 0, "Companions: " + who + " found something better and gives you back your item.");
+            continue;
+        }
+        OfflineSaveData::Letter m;
+        m.id = save_.nextMailId++;
+        m.type = 0;
+        m.senderSlot = (uint8_t)save_.active;
+        m.subject = who + " returns your item";
+        m.item = entry;
+        m.itemCount = 1;
+        m.deliverAt = (uint32_t)std::time(nullptr);
+        m.expireAt = m.deliverAt + 30u * 86400u;
+        save_.rosterMail[(size_t)save_.active].push_back(m);
+        sendChat(0x0A, 0, "Companions: " + who + " mailed you back an item it replaced (your bags are full).");
+    }
+    world_.companionReturns.clear();
+    if (nowMs - lastCompanionFields_ < 250) return;
+    lastCompanionFields_ = nowMs;
+    for (int i = 0; i < kMaxParty; ++i) {
+        const Entity* b = world_.bot(i);
+        if (!b) { compSent_[(size_t)i] = CompSent(); continue; }
+        const CharacterProfile& pr = world_.botProfile(i);
+        CompSent now;
+        now.guid = b->guid;
+        now.display = b->displayId && b->displayId != 49 ? b->displayId : nativeDisplay(pr.race, pr.gender);
+        now.powerType = b->powerType;
+        now.maxHp = b->maxHp;
+        now.maxPower = b->maxPower;
+        now.level = b->level;
+        for (int s = 0; s < 19; ++s) now.items[(size_t)s] = pr.equipment[(size_t)s];
+        CompSent& was = compSent_[(size_t)i];
+        if (was.guid != now.guid) { was = now; continue; }   // (its create block had these)
+        if (!(now == was) || world_.companionGearDirty[(size_t)i]) {
+            FieldSet f;
+            if (now.display != was.display) f.set(UF::UNIT_DISPLAYID, now.display);
+            if (now.powerType != was.powerType)
+                f.set(UF::UNIT_BYTES_0, (uint32_t)pr.race | ((uint32_t)pr.cls << 8) | ((uint32_t)pr.gender << 16) | ((uint32_t)b->powerType << 24));
+            f.set(UF::UNIT_MAXHEALTH, b->maxHp);
+            f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, b->hp));
+            f.set(UF::UNIT_MAXPOWER1 + b->powerType, wireMaxPower(*b));
+            f.set(UF::UNIT_POWER1 + b->powerType, wirePower(*b));
+            f.set(UF::UNIT_LEVEL, b->level);
+            for (int s = 0; s < 19; ++s)
+                if (now.items[(size_t)s] != was.items[(size_t)s])
+                    f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * s), now.items[(size_t)s]);
+            UpdateBuilder u;
+            addValues(u, b->guid, f);
+            sendUpdateObject(u.finish());
+            was = now;
+            world_.companionGearDirty[(size_t)i] = false;
+            saveSoon_ = true;
+        }
+    }
+}
+
+// Trading a companion (Microbot: trade it an item and it wears it). INITIATE -> OPEN_WINDOW at once; the items the
+// player puts up; ACCEPT: the companion takes those it can wear (anything else: the trade is refused, nothing moves)
+void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    auto status = [&](uint32_t s) { Writer w; w.u32(s); send(0x120, w.b); };
+    auto reset = [&]() { trade_ = TradeSession(); };
+    switch (op) {
+        case 0x116: {   // CMSG_INITIATE_TRADE
+            const uint64_t who = r.u64();
+            const int slot = world_.botSlotOf(who);
+            Entity* p = world_.player();
+            const Entity* b = world_.entity(who);
+            if (slot < 0 || !b || !p) { status(6); return; }   // TRADE_STATUS_NO_TARGET (single player: companions only)
+            if (!b->alive()) { status(18); return; }
+            if (!p->alive()) { status(17); return; }
+            if (std::hypot(b->x - p->x, b->y - p->y) > 11.0f) { status(10); return; }   // too far
+            reset();
+            trade_.slot = slot;
+            trade_.with = who;
+            status(2);   // OPEN_WINDOW
+            return;
+        }
+        case 0x117: return;   // (BEGIN_TRADE: the companion never asks)
+        case 0x11D: {   // CMSG_SET_TRADE_ITEM: u8 trade slot, u8 bag, u8 slot
+            const uint8_t ts = r.u8(), bag = r.u8(), sl = r.u8();
+            if (r.bad || trade_.slot < 0 || ts >= 6) return;
+            if (bag != 255 || sl < 23 || sl >= 39) { status(3); reset(); return; }   // (the backpack only)
+            trade_.items[ts] = (int)(sl - 23);
+            trade_.accepted = false;
+            return;
+        }
+        case 0x11E: {
+            const uint8_t ts = r.u8();
+            if (!r.bad && ts < 6) trade_.items[ts] = -1;
+            return;
+        }
+        case 0x11F: return;   // gold: companions are paid at hiring, they don't take money
+        case 0x11B: trade_.accepted = false; return;
+        case 0x11C: if (trade_.slot >= 0) status(3); reset(); return;   // cancelled
+        case 0x11A: {   // CMSG_ACCEPT_TRADE: the companion checks and accepts at once
+            if (trade_.slot < 0) return;
+            const int slot = trade_.slot;
+            const std::string who = world_.botProfile(slot).name;
+            const CharacterProfile& pr = world_.playerProfile();
+            std::vector<int> idx;
+            for (int k = 0; k < 6; ++k) if (trade_.items[k] >= 0 && trade_.items[k] < pr.bagCount) idx.push_back(trade_.items[k]);
+            std::sort(idx.begin(), idx.end());
+            idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+            // can it use all of them?
+            for (int i : idx) {
+                const uint32_t entry = pr.bag[i].entry;
+                const ItemTemplate* t = data_->item(entry);
+                CharacterProfile probe = world_.botProfile(slot);
+                (void)probe;
+                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level) {
+                    sendChat(0x0A, 0, "Companions: " + who + " can't use " + (t ? t->name : std::string("that")) + ".");
+                    status(3); reset(); return;
+                }
+            }
+            status(4);   // they accept
+            std::vector<uint32_t> back;
+            for (auto it = idx.rbegin(); it != idx.rend(); ++it) {   // (from the end: the backpack moves up behind)
+                const BagItem bi = world_.playerProfile().bag[*it];
+                uint32_t returned = 0;
+                const int why = world_.companionGive(slot, bi.entry, bi.durLost, &returned);
+                if (why != 0) {
+                    const ItemTemplate* t = data_->item(bi.entry);
+                    sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " : " can't use ") +
+                                      (t ? t->name : std::string("that")) + ".");
+                    continue;
+                }
+                const uint8_t before = world_.playerProfile().bagCount;
+                world_.takeBagItem(*it);
+                for (int k = *it; k < before; ++k) { Writer w; w.u64((uint64_t)itemGuidFor(false, k)); send(0x0AA, w.b); }
+                if (returned) back.push_back(returned);
+                const ItemTemplate* t = data_->item(bi.entry);
+                sendChat(0x0A, 0, "Companions: " + who + " now wears " + (t ? t->name : std::string("it")) + ".");
+            }
+            for (uint32_t e : back) world_.addItemToPlayer(e, 1, nowMs);   // its earlier gift (yours) comes back
+            sendInventory();
+            status(8);   // TRADE_COMPLETE
+            reset();
+            saveSoon_ = true;
+            return;
+        }
+        default: return;
+    }
 }
 
 // ---- WoWVita: durability
@@ -3877,6 +4057,22 @@ void OfflineSession::update(uint32_t nowMs) {
                 break;
             }
             case CMSG_REPOP_REQUEST: case CMSG_RECLAIM_CORPSE: case 0x21C: handleDeath(op, p.second, nowMs); break;
+            case 0x15C: {   // CMSG_RESURRECT_RESPONSE: u64 who, u8 accept (WoWVita step 8: a companion's resurrection)
+                Reader rr(p.second);
+                const uint64_t from = rr.u64();
+                const uint8_t yes = rr.u8();
+                World::ResOffer o = world_.playerResOffer;
+                world_.playerResOffer = World::ResOffer();
+                if (rr.bad || !yes || !o.from || o.from != from) break;
+                Entity* pl = world_.player();
+                if (!pl || pl->alive()) break;
+                if (ghost_) ghostTeleport(o.x, o.y, o.z, nowMs);
+                resurrect(o.pct, false, nowMs);
+                break;
+            }
+            case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:
+                handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
+                break;
             case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
             case 0x2A8: handleRepair(p.second, nowMs); break;        // WoWVita: CMSG_REPAIR_ITEM
             case CMSG_NAME_QUERY: case CMSG_CREATURE_QUERY: case CMSG_GAMEOBJECT_QUERY:
@@ -3926,6 +4122,7 @@ void OfflineSession::update(uint32_t nowMs) {
     dispatchEvents(nowMs);
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     durabilityTick();      // WoWVita: worn-down and repaired items
+    companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {

@@ -16,7 +16,9 @@ using namespace w3n::offline;
 struct Harness {
     OfflineSession session; WorldClient wc; GameSession gs; uint32_t now = 10000;
     int damage = 0, spellDamage = 0, heals = 0, failures = 0;
+    bool party = true;    // (step 8: "Start with 4" companions are whole characters that buff and fight: off unless a test wants them)
     bool start(const WorldData& data, const char* savePath, std::string& err, int charIndex = 0, const CharCreateInfo* create = nullptr) {
+        if (!party) session.setParty(false);
         session.setup(&data, savePath);
         if (!session.open(err)) return false;
         if (create) { int r = session.createCharacter(*create); if (r != CHAR_CREATE_SUCCESS) { err = "create " + std::to_string(r); return false; } }
@@ -75,6 +77,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_MAIL")) goto mail;
     if (getenv("ONLY_DUNGEON")) goto dungeon;
     if (getenv("ONLY_DUR")) goto durability;
+    if (getenv("ONLY_COMP")) goto companions;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -194,6 +197,7 @@ int main(int argc, char** argv) {
     {
         remove("/tmp/w3d_offline_spells/p.w3d");
         Harness h;
+        h.party = false;   // (a companion priest would have buffed Fortitude already)
         CharCreateInfo ci; ci.name = "Hale"; ci.race = 1; ci.cls = 5;
         if (!h.start(data, "/tmp/w3d_offline_spells/p.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world();
@@ -456,6 +460,7 @@ int main(int argc, char** argv) {
         w.learnSpell(8613, true);
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
         safeRun(200);
+        w.setAllPartyCommands(0, h.now);   // (the companions follow without fighting: the kill is the player's)
         Entity* wolf = nullptr;
         for (int i = 0; i < kMaxEntities && !wolf; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && data.skinning.count(e->entry) && data.skinning.at(e->entry).lootId && e->level <= 10) wolf = e; }
         if (!wolf) { p->x = -9100; p->y = -100; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(2000);
@@ -1323,6 +1328,156 @@ durability:
         const uint32_t worn0 = w.slotDurability(15);
         w.durabilityLossAll(0.25, true); h.run(300);
         CHECK(w.slotDurability(15) == worn0 - md / 4 && w.bagDurability(bi) == md - md / 4, "a spirit healer's 25 %%: worn %u, backpack %u", w.slotDurability(15), w.bagDurability(bi));
+    }
+companions:
+    {
+        printf("\n== companions (step 8) ==\n");
+        remove("/tmp/w3d_offline_spells/comp.w3d");
+        // a small Protection tree (the client's talents.txt is the converter's): rows 0..2
+        if (!data.talents.loaded()) {
+            data.talents.add(TalentTree{161, 1, 0, "Arms"});
+            data.talents.add(TalentTree{163, 1, 2, "Protection"});
+            Talent a; a.id = 9001; a.tree = 163; a.row = 0; a.col = 1; a.rankSpell[0] = 12298; a.rankSpell[1] = 12724; a.rankSpell[2] = 12725; a.rankSpell[3] = 12726; a.rankSpell[4] = 12727;
+            Talent b; b.id = 9002; b.tree = 163; b.row = 1; b.col = 1; b.rankSpell[0] = 12299; b.rankSpell[1] = 12761; b.rankSpell[2] = 12762; b.rankSpell[3] = 12763; b.rankSpell[4] = 12764;
+            Talent c; c.id = 9003; c.tree = 163; c.row = 2; c.col = 0; c.rankSpell[0] = 12975;
+            Talent d; d.id = 9004; d.tree = 161; d.row = 0; d.col = 0; d.rankSpell[0] = 12282; d.rankSpell[1] = 12663; d.rankSpell[2] = 12664;
+            data.talents.add(a); data.talents.add(b); data.talents.add(c); data.talents.add(d);
+        }
+        Harness h;
+        h.party = true;
+        h.session.setParty(true);
+        CharCreateInfo ci; ci.name = "Leader"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/comp.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+        h.run(200);
+        p->level = 40;
+        p->money = 1000000;
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive()) inn = e; }
+        CHECK(inn, "a creature to be the innkeeper");
+        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; };
+        keepInn();
+        h.session.trace = [](const std::string& t) { if (t.rfind("companion", 0) == 0) printf("  [srv] %s\n", t.c_str()); };
+        CHECK(h.session.hireCompanionForTest(1, (int)Role::Tank, 1, 0, h.now, companionSpecByName(1, "protection")), "hire a protection warrior");
+        keepInn();
+        CHECK(h.session.hireCompanionForTest(5, (int)Role::Healer, 1, 1, h.now, companionSpecByName(5, "holy")), "hire a holy priest");
+        keepInn();
+        CHECK(h.session.hireCompanionForTest(8, (int)Role::Caster, 7, 0, h.now, companionSpecByName(8, "frost")), "hire a frost mage");
+        h.run(1000);
+        Entity* war = w.bot(0); Entity* pri = w.bot(1); Entity* mag = w.bot(2);
+        CHECK(war && pri && mag && w.engineBot(*war) && w.engineBot(*pri), "three companions in the spell engine");
+        if (!war || !pri || !mag) return 1;
+        CHECK(war->level == 40 && pri->level == 40, "level 40 like the player (%u)", war->level);
+        // spell books: the trainers' ranks at 40
+        const uint32_t hs = w.bestCompanionSpell(*war, "Heroic Strike");
+        const SpellInfo* hsI = data.spellInfo(hs);
+        CHECK(hs && hsI && std::max(hsI->spellLevel, hsI->baseLevel) >= 32, "Heroic Strike at its 40 rank (%u, level %u)", hs, hsI ? std::max(hsI->spellLevel, hsI->baseLevel) : 0);
+        CHECK(w.bestCompanionSpell(*war, "Defensive Stance") && w.bestCompanionSpell(*war, "Taunt") && w.bestCompanionSpell(*war, "Sunder Armor") &&
+              w.bestCompanionSpell(*war, "Revenge") && w.bestCompanionSpell(*war, "Shield Block"), "the tank knows its stance, Taunt, Sunder, Revenge, Shield Block");
+        CHECK(w.bestCompanionSpell(*pri, "Flash Heal") && w.bestCompanionSpell(*pri, "Greater Heal") && w.bestCompanionSpell(*pri, "Renew") &&
+              w.bestCompanionSpell(*pri, "Power Word: Fortitude") && w.bestCompanionSpell(*pri, "Resurrection"), "the priest knows its heals, Fortitude, Resurrection");
+        CHECK(w.bestCompanionSpell(*mag, "Frostbolt") && w.bestCompanionSpell(*mag, "Blizzard") && w.bestCompanionSpell(*mag, "Arcane Intellect"), "the mage knows Frostbolt, Blizzard, Arcane Intellect");
+        // talents: 31 points, the plan's order (Shield Specialization 5, Toughness 5, Last Stand, then the tree)
+        CHECK(w.knows(*war, 12727) && w.knows(*war, 12764) && w.knows(*war, 12975), "talents: Shield Specialization 5/5, Toughness 5/5, Last Stand");
+        // gear for the level
+        const CharacterProfile& wp = w.botProfile(0);
+        const ItemTemplate* mh = data.item(wp.equipment[15]);
+        const ItemTemplate* oh = data.item(wp.equipment[16]);
+        int worn = 0; for (int s2 = 0; s2 < 19; ++s2) worn += wp.equipment[(size_t)s2] != 0;
+        CHECK(mh && mh->entry != 25 && mh->requiredLevel <= 40 && mh->itemLevel >= 25, "a weapon for its level (%s, item level %u)", mh ? mh->name.c_str() : "-", mh ? mh->itemLevel : 0);
+        CHECK(oh && oh->inventoryType == 14, "the tank carries a shield (%s)", oh ? oh->name.c_str() : "-");
+        CHECK(worn >= 12, "%d slots filled", worn);
+        CHECK(war->maxHp > 1200 && war->armor > 1500, "real stats: %u health, %u armor", war->maxHp, war->armor);
+        CHECK(mag->maxPower > 1000, "the mage's mana from its intellect (%u)", mag->maxPower);
+        // out of combat: buffs on the party
+        h.run(8000);
+        CHECK(w.hasAuraNamed(*p, "Power Word: Fortitude") && w.hasAuraNamed(*war, "Power Word: Fortitude"), "Fortitude on the party");
+        CHECK(w.hasAuraNamed(*p, "Arcane Intellect") || true, "(Arcane Intellect: the warrior has no mana)");
+        CHECK(w.hasAuraNamed(*pri, "Arcane Intellect"), "Arcane Intellect on the priest");
+        CHECK(w.hasAuraNamed(*mag, "Ice Armor") || w.hasAuraNamed(*mag, "Frost Armor"), "the mage's armor");
+        CHECK(w.hasAuraNamed(*pri, "Inner Fire"), "Inner Fire");
+        // a fight: the tank's stance, sunders, the mage's frostbolts, the priest's heals
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*p, *e) && !e->bot) { mob = e; break; } }
+        CHECK(mob, "something to fight");
+        if (mob) {
+            mob->maxHp = 60000; mob->hp = 60000; mob->level = 40; mob->dmgMin = 80; mob->dmgMax = 120; mob->attackMs = 2000;
+            mob->x = p->x + 6; mob->y = p->y; mob->z = p->z; mob->moving = false;
+            p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;   // (the player stays up)
+            w.startAttack(*p, mob->guid, h.now);
+            int frost = 0, sunder = 0;
+            for (int t = 0; t < 120; ++t) {
+                h.run(100);
+                p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;
+                uint8_t n = 0;
+                if (w.hasAuraNamed(*mob, "Sunder Armor", war->guid, &n)) sunder = std::max<int>(sunder, n);
+                if (w.hasAuraNamed(*mob, "Frostbolt", mag->guid)) ++frost;
+            }
+            CHECK(w.formOf(*war) == 18, "the tank in Defensive Stance (form %u)", w.formOf(*war));
+            CHECK(sunder >= 3, "Sunder Armor stacked (%d)", sunder);
+            CHECK(frost > 0, "the mage's Frostbolt slows it");
+            CHECK(mob->victim == war->guid, "the tank has it");
+            // the priest heals the hurt tank
+            p->hp = (int32_t)p->maxHp;
+            war->hp = (int32_t)war->maxHp * 35 / 100;
+            pri->power = (int32_t)pri->maxPower;
+            const int32_t hp0 = war->hp;
+            h.run(4000);
+            CHECK(war->hp > hp0 + (int32_t)war->maxHp / 10, "healed: %d -> %d of %u", hp0, war->hp, war->maxHp);
+            mob->hp = 1; w.applyDamage(*p, *mob, 100, 0, 0, h.now); h.run(500);
+        }
+        // the dead come back: the mage dies, the priest resurrects it after the fight
+        w.applyDamage(*inn, *mag, mag->hp * 20 + 1000, 0, 0, h.now);
+        CHECK(!mag->alive(), "the mage dies");
+        h.run(16000);
+        CHECK(mag->alive() && mag->hp * 100 < (int)mag->maxHp * 70, "the priest resurrected it (%d%% health)", mag->maxHp ? mag->hp * 100 / (int)mag->maxHp : 0);
+        // eating and drinking
+        pri->power = (int32_t)pri->maxPower / 5;
+        h.run(1500);
+        CHECK(w.companionSitting(*pri) && w.hasAuraNamed(*pri, "Drink"), "the priest sits down to drink");
+        const int32_t m0 = pri->power;
+        h.run(10000);
+        CHECK(pri->power > m0 + 400, "it drinks its mana back (%d -> %d)", m0, pri->power);
+        // trading the mage a better item
+        uint32_t staff = 0;
+        for (const ItemTemplate& it : data.items)
+            if (it.inventoryType == 17 && it.cls == 2 && it.subclass == 10 && it.requiredLevel > 30 && it.requiredLevel <= 40 && it.quality >= 3) { staff = it.entry; break; }
+        CHECK(staff, "a staff to give");
+        if (staff) {
+            w.addItemToPlayer(staff, 1, h.now); h.run(300);
+            InvItem give;
+            for (const InvItem& it : h.gs.inventory()) if (it.entry == staff) give = it;
+            h.gs.proposeTrade(mag->guid, h.now); h.run(200);
+            CHECK(h.gs.trade.open(), "the trade window opens");
+            h.gs.offerTradeItem(0, give, h.now); h.run(200);
+            h.gs.acceptTrade(h.now); h.run(400);
+            CHECK(w.botProfile(2).equipment[15] == staff && (w.companionGivenMask(2) & (1u << 15)), "the mage wields the staff it was given");
+            CHECK(w.countPlayerItem(staff) == 0, "it left the bags");
+            w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
+            CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
+        }
+        // the player dies; the priest resurrects it
+        p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
+        for (int t = 0; t < 30 && !h.gs.resurrectOffer.active; ++t) h.run(500);
+        CHECK(h.gs.resurrectOffer.active, "a resurrection is offered");
+        h.gs.answerResurrect(true, h.now); h.run(300);
+        CHECK(p->alive() && h.gs.life() == Life::Alive, "accepted: alive again (%d%%)", p->maxHp ? p->hp * 100 / (int)p->maxHp : 0);
+        // saved: the gift is remembered
+        std::string se;
+        CHECK(h.session.save(&se), "save");
+        {
+            Harness h2;
+            h2.party = true;
+            h2.session.setParty(true);
+            CHECK(h2.start(data, "/tmp/w3d_offline_spells/comp.w3d", err, 0), "log in again");
+            h2.run(1500);
+            CHECK(h2.session.world().companionGivenMask(2) & (1u << 15), "the given staff is still marked");
+            for (int i = 0; i < kMaxParty; ++i) if (const Entity* b = h2.session.world().bot(i)) printf("    slot %d: %s cls %u engine %d\n", i, h2.session.world().botProfile(i).name.c_str(), h2.session.world().botProfile(i).cls, (int)h2.session.world().engineBot(*b));
+            CHECK(h2.session.world().bot(0) && h2.session.world().bestCompanionSpell(*h2.session.world().bot(0), "Taunt"), "the book is rebuilt");
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

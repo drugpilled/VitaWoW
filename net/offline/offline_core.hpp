@@ -680,6 +680,7 @@ struct UnitSpellState {
     float speedMult = 1, meleeHasteMult = 1, castSpeedMult = 1, threatMult = 1;
     uint32_t baseHp = 0, baseMana = 0;
     int32_t regenMp5 = 0, regenHp5 = 0;
+    int32_t mp5Aura = 0;                    // the part from auras (drinks, Blessing of Wisdom, gear): not stopped by casting
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
@@ -891,6 +892,52 @@ public:
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }
     CharacterProfile& playerProfileMutable() { return profiles_[0]; }
+    // ---- WoWVita step 8: companions as whole characters (the spell engine; offline_companions.cpp)
+    bool engineBot(const Entity& e) const {
+        return e.bot && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxParty &&
+               (profiles_[(size_t)e.profileIndex].skinLook[0] == 1 || profiles_[(size_t)e.profileIndex].skinLook[0] == 3);   // 3: "Start with 4"
+    }
+    bool engineChar(const Entity& e) const { return e.self || engineBot(e); }
+    const CharacterProfile& profileOf(const Entity& e) const { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
+    CharacterProfile& profileOfMutable(const Entity& e) { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
+    const std::vector<uint32_t>& bookOf(const Entity& e) const {
+        return e.bot && e.botIndex >= 0 && e.botIndex < kMaxParty ? botBook_[(size_t)e.botIndex] : spellBook_;
+    }
+    bool knows(const Entity& e, uint32_t spell) const {
+        const std::vector<uint32_t>& b = bookOf(e);
+        return std::find(b.begin(), b.end(), spell) != b.end();
+    }
+    void buildCompanion(int slot, bool regear);            // its spell book, talents, gear, stats for its level and spec
+    void companionAutoGear(int slot);                      // the best items it can find for its level (keeps better given ones)
+    int companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut);   // a traded item: 0 worn, else why not
+    uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxParty ? givenMask_[(size_t)slot] : 0; }
+    void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxParty) givenMask_[(size_t)slot] = m; }
+    float companionItemScore(int slot, uint32_t entry) const;
+    uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
+    // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
+    bool hasAuraNamed(const Entity& e, const std::string& name, uint64_t caster = 0, uint8_t* stacks = nullptr) const;
+    uint8_t formOf(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->form : 0; }
+    uint8_t comboOn(const Entity& e, uint64_t target) const {
+        const UnitSpellState* st = spellStateIf(e);
+        return st && st->comboTarget == target ? st->comboPoints : 0;
+    }
+    bool busyCasting(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st && (st->castSpell || st->channelSpell); }
+    bool companionShoot(Entity& bot, Entity& target, uint32_t nowMs);   // the ranged weapon / wand (Auto Shot, Shoot)
+    bool companionHasRanged(const Entity& bot) const;
+    bool companionStartResurrect(Entity& bot, uint64_t target, uint32_t spell, uint32_t nowMs);
+    bool companionResurrecting(const Entity& bot) const { return bot.botIndex >= 0 && bot.botIndex < kMaxParty && botRes_[(size_t)bot.botIndex].spell; }
+    void companionTick(Entity& bot, uint32_t nowMs);       // a resurrection it is casting, eating and drinking
+    bool companionEat(Entity& bot, bool drink, uint32_t nowMs);
+    bool companionSitting(const Entity& bot) const { return bot.standState == 1; }
+    void companionStand(Entity& bot);
+    bool playerGhost = false;                              // (the session: released, a ghost)
+    struct ResOffer { uint64_t from = 0; uint32_t spell = 0; int pct = 0; float x = 0, y = 0, z = 0; };
+    ResOffer playerResOffer;                               // a companion resurrected the player: the session asks it
+    std::array<bool, kMaxParty> companionGearDirty{};      // (the server re-sends its visible items)
+    std::vector<std::pair<int, uint32_t>> companionReturns;   // given items an upgrade replaced: mailed back (slot, entry)
+    float playerCorpse[4] = {0, 0, 0, 0};                  // [3] = 1: the player's body lies there (the session sets it)
+    bool playerCorpseSet = false;
+    uint32_t playerCorpseMap = 0;
     CharacterProfile& botProfile(int i) { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     void syncProfileFromEntity(int index);   // 0 = player, 1..4 = bots
@@ -1102,6 +1149,12 @@ private:
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's
+    std::array<std::vector<uint32_t>, kMaxParty> botBook_{};   // WoWVita step 8: each companion's
+    std::array<uint32_t, kMaxParty> givenMask_{};               // equipment slots holding an item the player gave
+    struct BotRes { uint32_t spell = 0, endMs = 0; uint64_t target = 0; };
+    std::array<BotRes, kMaxParty> botRes_{};
+    std::array<uint32_t, kMaxParty> botNextShot_{};
+    std::array<std::unordered_map<std::string, uint32_t>, kMaxParty> botBest_{};   // spell name -> its highest rank
     void engineTick(Entity& e, uint32_t nowMs);   // casts, channels, auras, areas, regen (offline_spells.cpp)
     // step 3
     std::unordered_map<uint16_t, SkillValue> skills_;

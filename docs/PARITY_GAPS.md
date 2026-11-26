@@ -82,7 +82,6 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | approx | offline_travel.cpp `taxiPathId` | taxi.txt has no TaxiPath ids, so a leg's path is the TaxiPathNode path whose first / last points are within 120 yd of the two nodes. A wrong match is possible where two paths share both ends. | Path ids in taxi.txt (converter). |
 | approx | offline_travel.cpp `flightPoint` | The server follows the flight path in straight lines between the points; the client draws the smooth (Catmull-Rom) curve. Both arrive at the same time, the server's place in between can be some yards off the drawn one. | The client's spline on the server. |
 | approx | offline_travel.cpp `activateTaxi` | No reputation discount on fares (no reputation yet: step 7). Flight masters that are also quest givers show their quests first; their map opens when there are none (vMaNGOS puts "Show me where I can fly" in the same menu). | Step 7; the taxi option in the quest giver's gossip. |
-| approx | offline_travel.cpp | Companions do not fly: they wait and are put next to the player where the flight lands (and when the player steps off a ship). | Step 8 (companions riding along). |
 | approx | offline_server.cpp `travelTick` | Ships run on the wall clock (where they would be on a realm), and are shown on their whole map like vMaNGOS. Their DB period is used for the cycle; a TaxiPathNode path much shorter than it would wait at the end. | Nothing. |
 | open | offline_travel.cpp `changeMap` | Changing continent clears the old continent's spawns: their respawn timers start over when the player comes back. | Keep spawn timers per map. |
 | open | offline | No death on another continent's graveyard yet (the corpse run uses the old place), no area triggers / instance portals (step 7), no taxi via spells (EffectSendTaxi: quest flights). | Step 7; SPELL_EFFECT_SEND_TAXI. |
@@ -120,10 +119,23 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | approx | offline_durability.cpp | Durability follows vMaNGOS (10 % on death, 25 % more at a spirit healer, 0.5 % a hit for a point, broken = no stats, DurabilityCosts x DurabilityQuality repairs, reputation discount). A switch on the Companions page ("Durability", default on) turns it off. Not done: fall / drowning deaths (the offline world has neither), the 0.05 % parry / block wear, ranged ammo wear, companions' gear never wears (Microbot's playerbots: unknown). | Compare on the server. |
 | data | converter `exportSafeLocs` | Graveyards need safelocs.txt (WorldSafeLocs.dbc): re-run the converter once. It also carries the repair cost tables. Without it, a ghost stays where it died and repairs are free. | Re-run the converter. |
 
+## Companions (step 8)
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| unverified | offline_bots.cpp `companionThink` | Rotations are playerbot-style priority lists per spec (stances / forms, taunts, interrupts, debuffs kept up, combo finishers, area spells on packs, healers by how hurt the party is). Microbot's own AI isn't public, so the exact priorities, thresholds and when they use cooldowns can differ. | Watch companions on the server and tune the lists. |
+| open | offline_spells.cpp | No pets or totems: hunters have no pet, warlocks no demon, shamans drop no totems (the engine has no summons). | Summons in the spell engine. |
+| open | offline_bots.cpp | Not done: weapon imbues (Windfury, Rockbiter), rogue poisons, stealth openers, crowd control of their own (Polymorph, Sap; `.z ccmark` is respected), dispels and cures, Soulstones, hunter traps, and the ranged / melee dance of hunters. | Add them to the rotations. |
+| approx | offline_companions.cpp `buildCompanion` | Talents are a standard leveling build per spec (by talent name). They need the converter's talents.txt; without it, companions have no talents. | Nothing (the converter writes it). |
+| approx | offline_companions.cpp `companionAutoGear` | Auto gear is the best item per slot among the pack's obtainable items (creature / chest loot, quest rewards, vendors) for the class, level and role, scored by simple stat weights. Set bonuses, enchants and random-suffix items aren't considered. Microbot's own gearing rule isn't known. | Compare with companions on the server. |
+| approx | offline_server.cpp `handleCompanionTrade` | Trading a companion puts what it can wear on at once (an earlier gift it replaces comes back). Items it can't use refuse the whole trade; it takes no gold. | Compare on the server. |
+| approx | offline_world.cpp `onDeath` | A dead companion with no healer in the party gets up by itself a minute later. | Microbot's rule. |
+| approx | offline_bots.cpp | Out of combat, companions eat and drink without carrying food (the Food / Drink of their level). | Nothing. |
+| approx | offline_travel.cpp | Companions don't fly: they wait and are put next to the player where the flight lands (and when the player steps off a ship). | Companions riding along. |
+
 ## World and the client
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
 | open | offline_test.cpp:410 | "no creature spline churn while idle" fails (6 -> 9 moves): idle creatures send more splines than the test expects. It failed before the spell work too. | Look at the idle wander timing. |
 | approx | offline_server.cpp | Characters of Kalimdor's races made before b36 stay in Northshire. | Nothing (new characters start right). |
-| open | offline | Companions use the core's simpler spells, not full rotations (step 8). | Step 8. |

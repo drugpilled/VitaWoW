@@ -744,7 +744,7 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the spell engine's state
         UnitSpellState& st = it->second;
-        if (e.self) {
+        if (engineChar(e)) {   // (step 8: a companion keeps its passives like the player)
             for (int i = st.auraCount - 1; i >= 0; --i)
                 if (!st.auras[i].passive) { st.auras[i] = st.auras[--st.auraCount]; st.auras[st.auraCount] = EAura(); }
             st.castSpell = st.channelSpell = 0;
@@ -800,7 +800,9 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
     } else if (e.bot) {
         e.recoveringUntilMs = nowMs + 10000;
-        e.respawnAtMs = nowMs + 10000;
+        // step 8: a whole companion waits for a resurrection (a healer of the party brings it back); without one it gets
+        // up by itself a minute later (Microbot's rule for that is not known)
+        e.respawnAtMs = nowMs + (engineBot(e) ? 60000u : 10000u);
     } else if (e.self) {
         e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
     }
@@ -826,6 +828,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
         // Companions come back beside the player, not at the creature's spawn.
         if (player_) { e.x = player_->x - 2.0f; e.y = player_->y - 2.0f; e.z = player_->z; }
         e.recoveringUntilMs = 0;
+        if (engineBot(e)) { applyPassives(e); e.hp = (int32_t)e.maxHp; e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower; }
     }
     e.netMoveState = 1;   // make the next movement update send a "stop" at the new place
     e.moving = false;
@@ -1264,8 +1267,9 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (!e.used) return;
     // WoWVita step 2: the spell engine (the player's casts, auras and regen; the auras it put on others)
     const bool engine = useSpellEngine() && (e.self || spellState_.count(e.guid));
+    const bool character = engine && engineChar(e);   // the player, and (step 8) its companions
     if (engine) {
-        if (e.self) engineTick(e, nowMs);
+        if (character) engineTick(e, nowMs);
         else {
             engineAuraTick(e, nowMs);
             if (e.used && e.alive() && !e.self) engineCastTick(e, nowMs);   // WoWVita step 6: creatures' own casts
@@ -1277,7 +1281,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         else if (e.bot && e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);
         return;
     }
-    if (!(engine && e.self)) tickRegen(e, nowMs);
+    if (!character) tickRegen(e, nowMs);
     if (e.castSpell && nowMs >= e.castEndMs) finishCast(e, nowMs);
     if (e.objType == 3) {
         tickCreature(e, nowMs);
@@ -1290,7 +1294,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         Entity* t = entity(e.victim);
         if (!t || !t->alive()) { e.victim = e.target = 0; }
         else if (nowMs >= e.nextSwingMs && !(e.objType == 3 && e.aiNoMelee)) {   // (step 6: a casting / ranged creature)
-            if (engine && e.self) {   // WoWVita: the player's swing (attack table, next-swing abilities)
+            if (character) {   // WoWVita: the player's (and step 8: a companion's) swing: attack table, next-swing abilities
                 if (inMeleeRange(e, *t) && !spellState(e).castSpell && !spellState(e).channelSpell) {
                     e.o = std::atan2(t->y - e.y, t->x - e.x);
                     engineMeleeSwing(e, *t, nowMs);
@@ -1461,6 +1465,13 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.nextDecisionMs = nowMs + 200 + (uint32_t)i * 50;
     bots_[(size_t)i] = &e;
     p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+    if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
+        // (its saved health: the same share of the new maximum; a fresh hire: full)
+        const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
+        buildCompanion(i, true);
+        e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
+        if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+    }
 }
 
 bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
@@ -1510,6 +1521,11 @@ int World::botCount() const {
 void World::tickBot(Entity& e, uint32_t nowMs) {
     if (!botsEnabled_ || !e.bot) return;
     // WoWVita: a hired companion levels with the one who hired it (Microbot)
+    if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {   // step 8: everything for the new level
+        profiles_[1 + e.botIndex].level = player_->level;
+        buildCompanion(e.botIndex, true);
+        emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
+    }
     if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {
         CharacterProfile& p = profiles_[1 + e.botIndex];
         const float hpF = e.maxHp ? (float)e.hp / (float)e.maxHp : 1.0f;

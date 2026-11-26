@@ -163,6 +163,21 @@ private:
     void handleAreaTrigger(const Bytes& data, uint32_t nowMs);
     void handleRepair(const Bytes& data, uint32_t nowMs);
     void durabilityTick();
+    void companionTick(uint32_t nowMs);
+    void handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs);
+    struct TradeSession { int slot = -1; uint64_t with = 0; int items[6] = {-1, -1, -1, -1, -1, -1}; bool accepted = false; };
+    TradeSession trade_;
+    bool resOfferSent_ = false;
+    uint32_t lastCompanionFields_ = 0;
+    struct CompSent {
+        uint64_t guid = 0; uint32_t display = 0, maxHp = 0, maxPower = 0; uint8_t powerType = 0, level = 0;
+        std::array<uint32_t, 19> items{};
+        bool operator==(const CompSent& o) const {
+            return guid == o.guid && display == o.display && maxHp == o.maxHp && maxPower == o.maxPower && powerType == o.powerType &&
+                   level == o.level && items == o.items;
+        }
+    };
+    std::array<CompSent, kMaxParty> compSent_{};
     bool durabilitySwitchSeen_ = true;
     void sendGhostState(bool ghost);
     void ghostTeleport(float x, float y, float z, uint32_t nowMs);
@@ -214,6 +229,8 @@ public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }
     std::string companionStatus() const;   // WoWVita: party size / next fee / The Basics (the Allies page shows it)
+    bool dismissCompanionForTest(int slot, uint32_t nowMs) { return dismissCompanion(slot, nowMs); }
+    bool hireCompanionForTest(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) { return hireCompanion(cls, role, race, gender, nowMs, spec); }
 private:
     bool dismissCompanion(int slot, uint32_t nowMs);
     std::string companionLine(int i) const;

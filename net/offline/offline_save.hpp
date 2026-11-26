@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 8;   // 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 9;   // 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -67,6 +67,8 @@ struct OfflineSaveData {
         uint16_t itemDurLost = 0;                                          // version 8: the item's wear
     };
     std::array<std::vector<Letter>, 4> rosterMail{};
+    // version 9: which of each companion's equipment slots hold an item the player traded it (it keeps those)
+    std::array<uint32_t, kMaxParty> botGiven{};
     uint32_t nextMailId = 1;
 };
 

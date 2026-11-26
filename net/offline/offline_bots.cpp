@@ -477,8 +477,19 @@ void executeAction(World& w, Entity& bot, TacticalAction action, uint32_t nowMs)
 
 }  // namespace
 
+void companionThink(World& w, Entity& bot, uint32_t nowMs);
+
 void botThink(World& w, Entity& bot, uint32_t nowMs) {
     if (!bot.alive() || !w.data()) return;
+    if (w.engineBot(bot)) {   // WoWVita step 8: a whole character with its spec's rotation
+        if ((bot.tacticalMode == 0 || bot.tacticalMode == 2) && !bot.victim && !w.busyCasting(bot)) {
+            companionThink(w, bot, nowMs);   // (heals, buffs, follow / stay inside)
+            return;
+        }
+        if (bot.tacticalMode == 3) { bot.moving = false; return; }
+        companionThink(w, bot, nowMs);
+        return;
+    }
     if (bot.tacticalMode == 0 || bot.tacticalMode == 2) {
         // Follow / stay: defend only when a creature has already engaged this bot.
         if (!bot.victim) {
@@ -525,6 +536,482 @@ void botThink(World& w, Entity& bot, uint32_t nowMs) {
     if (action != TacticalAction::Reposition) {
         // Keep following the group when there is nothing to fight.
         if (!target && !bot.victim) followSlot(w, bot, nowMs);
+    }
+}
+
+
+// ================================================================= WoWVita step 8: companions' rotations
+// Playerbot-style: every 200 ms the first rule of the companion's spec whose spell it knows (its highest rank), whose
+// conditions hold and that the spell engine accepts is cast. Healers heal first, tanks keep aggro, everyone keeps up
+// its stance / form, armor and party buffs, eats and drinks out of combat and brings the dead back.
+namespace {
+enum Tgt : uint8_t { En, Me, Hurt, Tank, Buff, Dead };
+enum : uint32_t {
+    NoAura = 1u << 0,      // the target lacks this spell's aura (an enemy: mine)
+    InCombat = 1u << 1, Ooc = 1u << 2,
+    TgtHpBelow = 1u << 3,  // p: the target's health %
+    MyHpBelow = 1u << 4,   // p2: my health %
+    PowAbove = 1u << 5,    // p2: rage / energy points, or mana %
+    PowBelow = 1u << 6,
+    Casting = 1u << 7,     // the enemy is casting
+    Aoe = 1u << 8,         // at least p enemies within 8 yd of the target
+    Combo = 1u << 9,       // at least p combo points
+    NotMine = 1u << 10,    // the enemy is not on me (taunts)
+    Melee = 1u << 11,      // the target is in melee range
+    Stacks = 1u << 12,     // my aura of this spell on the target has fewer than p stacks
+    OnMe = 1u << 13,       // an enemy is attacking me
+    Shield = 1u << 14,     // I carry a shield
+    Far = 1u << 15,        // the target is 8 - 25 yd away (Charge)
+    Many = 1u << 16,       // at least p allies under p2 % health (group heals)
+    ManaUser = 1u << 17,   // a party buff for those with mana / without
+    NoMana = 1u << 18,
+    AllWell = 1u << 19,    // nobody under 90 % (a healer's damage filler)
+    HpAbove = 1u << 20,    // p2: my health above (Life Tap)
+    Seal = 1u << 21,       // one of my seals is up (Judgement)
+    NoWeak = 1u << 22,     // no Weakened Soul on the target (Power Word: Shield)
+    Big = 1u << 23,        // the enemy has three times my health or more (cooldowns)
+    Near = 1u << 24,       // the target within 10 yd of me (point-blank area spells)
+    Fresh = 1u << 25,      // the enemy is at full health (openers)
+    HasAura = 1u << 26,    // I have p2's aura... (unused)
+    NotTank = 1u << 27,    // I am not the party's tank (threat dumps)
+};
+struct Rule { const char* spell; uint8_t tgt; uint32_t cond; int p; int p2; };
+struct Rotation { uint8_t cls; const char* spec; int role; std::vector<Rule> rules; };
+
+const std::vector<Rotation>& rotations() {
+    static const std::vector<Rotation> k = {
+        {1, "protection", -1, {
+            {"Battle Shout", Me, NoAura, 0, 0}, {"Bloodrage", Me, InCombat | PowBelow, 0, 20},
+            {"Last Stand", Me, InCombat | MyHpBelow, 0, 25}, {"Shield Wall", Me, InCombat | MyHpBelow, 0, 15},
+            {"Taunt", En, InCombat | NotMine, 0, 0}, {"Mocking Blow", En, InCombat | NotMine | Melee, 0, 0},
+            {"Shield Bash", En, Casting | Shield | Melee, 0, 0}, {"Revenge", En, Melee, 0, 0},
+            {"Shield Block", Me, InCombat | Shield | OnMe, 0, 0}, {"Shield Slam", En, Melee | Shield, 0, 0},
+            {"Demoralizing Shout", En, NoAura | Aoe | Melee, 2, 0}, {"Thunder Clap", En, Aoe | Melee | NoAura, 3, 0},
+            {"Sunder Armor", En, Melee | Stacks, 5, 0}, {"Cleave", En, Aoe | Melee | PowAbove, 2, 40},
+            {"Heroic Strike", En, Melee | PowAbove, 0, 45}}},
+        {1, "arms", -1, {
+            {"Battle Shout", Me, NoAura, 0, 0}, {"Charge", En, Far | Ooc, 0, 0}, {"Bloodrage", Me, InCombat | PowBelow, 0, 15},
+            {"Execute", En, TgtHpBelow | Melee, 20, 0}, {"Overpower", En, Melee, 0, 0}, {"Mortal Strike", En, Melee, 0, 0},
+            {"Sweeping Strikes", Me, InCombat | Aoe, 2, 0}, {"Rend", En, NoAura | Melee, 0, 0},
+            {"Thunder Clap", En, Aoe | Melee | NoAura, 3, 0}, {"Cleave", En, Aoe | Melee | PowAbove, 2, 50},
+            {"Heroic Strike", En, Melee | PowAbove, 0, 55}}},
+        {1, "fury", -1, {
+            {"Battle Shout", Me, NoAura, 0, 0}, {"Charge", En, Far | Ooc, 0, 0}, {"Bloodrage", Me, InCombat | PowBelow, 0, 15},
+            {"Pummel", En, Casting | Melee, 0, 0}, {"Execute", En, TgtHpBelow | Melee, 20, 0}, {"Death Wish", Me, InCombat | Big, 0, 0},
+            {"Bloodthirst", En, Melee, 0, 0}, {"Whirlwind", En, Melee, 0, 0}, {"Overpower", En, Melee, 0, 0},
+            {"Cleave", En, Aoe | Melee | PowAbove, 2, 50}, {"Heroic Strike", En, Melee | PowAbove, 0, 50}}},
+        {2, "might", 0, {   // a protection paladin
+            {"Righteous Fury", Me, NoAura, 0, 0}, {"Devotion Aura", Me, NoAura, 0, 0},
+            {"Lay on Hands", Me, InCombat | MyHpBelow, 0, 10}, {"Hammer of Justice", En, Casting | Melee, 0, 0},
+            {"Seal of Righteousness", Me, InCombat | NoAura, 0, 0}, {"Judgement", En, InCombat | Seal | Melee | PowAbove, 0, 30},
+            {"Holy Shield", Me, InCombat | Shield | NoAura | OnMe, 0, 0}, {"Consecration", En, Aoe | Melee | PowAbove, 2, 30},
+            {"Holy Light", Me, InCombat | MyHpBelow, 0, 35}}},
+        {2, "might", -1, {  // retribution
+            {"Retribution Aura", Me, NoAura, 0, 0}, {"Devotion Aura", Me, NoAura, 0, 0},
+            {"Hammer of Justice", En, Casting | Melee, 0, 0}, {"Seal of Command", Me, InCombat | NoAura, 0, 0},
+            {"Seal of Righteousness", Me, InCombat | NoAura, 0, 0}, {"Judgement", En, InCombat | Seal | Melee | PowAbove, 0, 25},
+            {"Consecration", En, Aoe | Melee | PowAbove, 3, 50}, {"Holy Light", Me, InCombat | MyHpBelow, 0, 30}}},
+        {2, "magic", -1, {
+            {"Concentration Aura", Me, NoAura, 0, 0}, {"Devotion Aura", Me, NoAura, 0, 0},
+            {"Lay on Hands", Hurt, InCombat, 10, 0}, {"Divine Shield", Me, InCombat | MyHpBelow | OnMe, 0, 20},
+            {"Holy Shock", Hurt, InCombat, 40, 0}, {"Holy Light", Hurt, 0, 55, 0}, {"Flash of Light", Hurt, 0, 85, 0},
+            {"Hammer of Justice", En, Casting | Melee, 0, 0}}},
+        {3, "", -1, {
+            {"Hunter's Mark", En, NoAura | InCombat, 0, 0}, {"Aimed Shot", En, Fresh, 0, 0},
+            {"Multi-Shot", En, Aoe, 2, 0}, {"Serpent Sting", En, NoAura, 0, 0}, {"Arcane Shot", En, PowAbove, 0, 30},
+            {"Concussive Shot", En, OnMe, 0, 0}, {"Mongoose Bite", En, Melee, 0, 0}, {"Wing Clip", En, Melee | OnMe | NoAura, 0, 0},
+            {"Raptor Strike", En, Melee, 0, 0}}},
+        {4, "", -1, {
+            {"Kick", En, Casting | Melee, 0, 0}, {"Evasion", Me, InCombat | OnMe | MyHpBelow, 0, 50},
+            {"Adrenaline Rush", Me, InCombat | Big, 0, 0}, {"Blade Flurry", Me, InCombat | Aoe, 2, 0},
+            {"Slice and Dice", Me, InCombat | NoAura | Combo, 2, 0}, {"Eviscerate", En, Combo | Melee, 5, 0},
+            {"Riposte", En, Melee, 0, 0}, {"Sinister Strike", En, Melee, 0, 0}}},
+        {5, "holy", -1, {
+            {"Inner Fire", Me, NoAura, 0, 0}, {"Fade", Me, InCombat | OnMe, 0, 0},
+            {"Power Word: Shield", Tank, InCombat | NoAura | NoWeak | TgtHpBelow, 85, 0},
+            {"Prayer of Healing", Me, Many, 3, 65}, {"Flash Heal", Hurt, 0, 45, 0}, {"Greater Heal", Hurt, 0, 55, 0},
+            {"Heal", Hurt, 0, 60, 0}, {"Lesser Heal", Hurt, 0, 65, 0}, {"Renew", Hurt, NoAura, 85, 0},
+            {"Holy Fire", En, AllWell | PowAbove, 0, 75}, {"Smite", En, AllWell | PowAbove, 0, 75}}},
+        {5, "shadow", -1, {
+            {"Inner Fire", Me, NoAura, 0, 0}, {"Power Word: Shield", Me, InCombat | OnMe | NoAura | NoWeak, 0, 0},
+            {"Psychic Scream", Me, InCombat | OnMe | Near, 0, 0}, {"Vampiric Embrace", En, InCombat | NoAura, 0, 0},
+            {"Shadow Word: Pain", En, NoAura, 0, 0}, {"Devouring Plague", En, NoAura | Big, 0, 0}, {"Mind Blast", En, 0, 0, 0},
+            {"Mind Flay", En, 0, 0, 0}, {"Smite", En, PowAbove, 0, 40}, {"Flash Heal", Hurt, 0, 30, 0}}},
+        {7, "enhancement", -1, {
+            {"Lightning Shield", Me, NoAura, 0, 0}, {"Earth Shock", En, Casting, 0, 0}, {"Stormstrike", En, Melee, 0, 0},
+            {"Flame Shock", En, NoAura | Melee, 0, 0}, {"Earth Shock", En, Melee | PowAbove, 0, 60},
+            {"Healing Wave", Me, MyHpBelow, 0, 30}}},
+        {7, "elemental", -1, {
+            {"Earth Shock", En, Casting, 0, 0}, {"Flame Shock", En, NoAura, 0, 0}, {"Chain Lightning", En, Aoe, 2, 0},
+            {"Lightning Bolt", En, 0, 0, 0}, {"Healing Wave", Me, MyHpBelow, 0, 30}}},
+        {7, "restoration", -1, {
+            {"Chain Heal", Hurt, Many, 3, 75}, {"Lesser Healing Wave", Hurt, 0, 45, 0}, {"Healing Wave", Hurt, 0, 65, 0},
+            {"Earth Shock", En, Casting, 0, 0}, {"Lightning Bolt", En, AllWell | PowAbove, 0, 80}}},
+        {8, "fire", -1, {
+            {"Counterspell", En, Casting, 0, 0}, {"Frost Nova", Me, InCombat | OnMe | Near, 0, 0},
+            {"Evocation", Me, InCombat | PowBelow, 0, 15}, {"Combustion", Me, InCombat | Big, 0, 0},
+            {"Pyroblast", En, Fresh, 0, 0}, {"Flamestrike", En, Aoe, 3, 0}, {"Arcane Explosion", En, Aoe | Near, 3, 0},
+            {"Blast Wave", En, Aoe | Near, 2, 0}, {"Fire Blast", En, 0, 0, 0}, {"Fireball", En, 0, 0, 0}}},
+        {8, "frost", -1, {
+            {"Counterspell", En, Casting, 0, 0}, {"Ice Barrier", Me, InCombat | NoAura, 0, 0},
+            {"Frost Nova", Me, InCombat | OnMe | Near, 0, 0}, {"Evocation", Me, InCombat | PowBelow, 0, 15},
+            {"Cone of Cold", En, Aoe | Near, 2, 0}, {"Blizzard", En, Aoe, 3, 0}, {"Frostbolt", En, 0, 0, 0}}},
+        {8, "arcane", -1, {
+            {"Counterspell", En, Casting, 0, 0}, {"Frost Nova", Me, InCombat | OnMe | Near, 0, 0},
+            {"Evocation", Me, InCombat | PowBelow, 0, 15}, {"Arcane Power", Me, InCombat | Big, 0, 0},
+            {"Presence of Mind", Me, InCombat | Big, 0, 0}, {"Arcane Explosion", En, Aoe | Near, 3, 0},
+            {"Arcane Missiles", En, 0, 0, 0}, {"Frostbolt", En, 0, 0, 0}, {"Fireball", En, 0, 0, 0}}},
+        {9, "", -1, {
+            {"Life Tap", Me, PowBelow | HpAbove, 0, 30}, {"Death Coil", En, OnMe, 0, 0},
+            {"Shadowburn", En, TgtHpBelow, 20, 0}, {"Rain of Fire", En, Aoe, 3, 0}, {"Curse of Agony", En, NoAura, 0, 0},
+            {"Corruption", En, NoAura, 0, 0}, {"Immolate", En, NoAura, 0, 0}, {"Conflagrate", En, 0, 0, 0},
+            {"Drain Life", En, MyHpBelow, 0, 40}, {"Shadow Bolt", En, 0, 0, 0}}},
+        {11, "feral", 0, {   // bear
+            {"Growl", En, InCombat | NotMine, 0, 0}, {"Bash", En, Casting | Melee, 0, 0},
+            {"Frenzied Regeneration", Me, InCombat | MyHpBelow, 0, 30}, {"Enrage", Me, InCombat | PowBelow, 0, 10},
+            {"Faerie Fire (Feral)", En, NoAura, 0, 0}, {"Demoralizing Roar", En, NoAura | Melee, 0, 0},
+            {"Swipe", En, Aoe | Melee | PowAbove, 2, 20}, {"Maul", En, Melee | PowAbove, 0, 15}}},
+        {11, "feral", -1, {  // cat
+            {"Faerie Fire (Feral)", En, NoAura, 0, 0}, {"Tiger's Fury", Me, InCombat | NoAura | PowAbove, 0, 80},
+            {"Rip", En, Combo | NoAura | Melee, 5, 0}, {"Ferocious Bite", En, Combo | Melee, 5, 0},
+            {"Rake", En, NoAura | Melee, 0, 0}, {"Claw", En, Melee, 0, 0}}},
+        {11, "balance", -1, {
+            {"Innervate", Me, InCombat | PowBelow, 0, 20}, {"Faerie Fire", En, NoAura, 0, 0}, {"Insect Swarm", En, NoAura, 0, 0},
+            {"Moonfire", En, NoAura, 0, 0}, {"Hurricane", En, Aoe, 3, 0}, {"Starfire", En, 0, 0, 0}, {"Wrath", En, 0, 0, 0}}},
+        {11, "restoration", -1, {
+            {"Innervate", Me, InCombat | PowBelow, 0, 20}, {"Rebirth", Dead, InCombat, 0, 0},
+            {"Tranquility", Me, InCombat | Many, 3, 50}, {"Swiftmend", Hurt, 0, 40, 0}, {"Healing Touch", Hurt, 0, 50, 0},
+            {"Regrowth", Hurt, NoAura, 65, 0}, {"Rejuvenation", Hurt, NoAura, 90, 0},
+            {"Moonfire", En, AllWell | NoAura | PowAbove, 0, 80}, {"Wrath", En, AllWell | PowAbove, 0, 85}}},
+    };
+    return k;
+}
+
+// party buffs out of combat (and when they drop): by class
+struct BuffRule { uint8_t cls; const char* spell; uint32_t cond; uint8_t tgt; };
+const BuffRule kBuffs[] = {
+    {5, "Power Word: Fortitude", 0, Buff}, {5, "Divine Spirit", ManaUser, Buff},
+    {8, "Arcane Intellect", ManaUser, Buff},
+    {11, "Mark of the Wild", 0, Buff}, {11, "Thorns", 0, Tank},
+    {2, "Blessing of Kings", 0, Buff}, {2, "Blessing of Might", NoMana, Buff}, {2, "Blessing of Wisdom", ManaUser, Buff},
+    {9, "Demon Armor", 0, Me}, {9, "Demon Skin", 0, Me},
+    {8, "Ice Armor", 0, Me}, {8, "Frost Armor", 0, Me}, {8, "Mage Armor", 0, Me},
+    {3, "Aspect of the Hawk", 0, Me}, {3, "Aspect of the Monkey", 0, Me},
+    {7, "Lightning Shield", 0, Me}, {5, "Inner Fire", 0, Me},
+};
+
+bool isManaUser(const World& w, const Entity& e) {
+    const uint8_t c = w.profileOf(e).cls;
+    return c != 1 && c != 4;
+}
+const char* specOf(const World& w, const Entity& bot) {
+    const CharacterProfile& p = w.profileOf(bot);
+    return companionSpecName(p.cls, p.skinLook[1]);
+}
+const Rotation* rotationOf(const World& w, const Entity& bot) {
+    const CharacterProfile& p = w.profileOf(bot);
+    const char* spec = specOf(w, bot);
+    for (const Rotation& r : rotations())
+        if (r.cls == p.cls && (!r.spec[0] || !std::strcmp(r.spec, spec)) && (r.role < 0 || r.role == (int)bot.botRole)) return &r;
+    return nullptr;
+}
+float pctHp(const Entity& e) { return e.maxHp ? 100.0f * (float)std::max(0, e.hp) / (float)e.maxHp : 0.0f; }
+float powerOf(const Entity& e) {   // rage / energy points, mana in %
+    if (e.powerType == 0) return e.maxPower ? 100.0f * (float)e.power / (float)e.maxPower : 0.0f;
+    return (float)e.power;
+}
+template <class F> void forParty(World& w, F f) {
+    if (Entity* p = w.player()) f(*p);
+    for (int i = 0; i < kMaxParty; ++i) if (Entity* b = w.bot(i)) f(*b);
+}
+bool enemyOn(const World& w, const Entity& who) {
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = w.byIndex(i);
+        if (e && e->used && e->objType == 3 && e->alive() && e->victim == who.guid) return true;
+    }
+    return false;
+}
+int enemiesNear(const World& w, const Entity& bot, float x, float y, float r) {
+    int n = 0;
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = w.byIndex(i);
+        if (!e || !e->used || e->objType != 3 || !e->alive() || e->guid == w.ccGuid) continue;
+        if (!e->victim && !w.hostileTowards(bot, *e)) continue;
+        if (dist2d(x, y, e->x, e->y) <= r) ++n;
+    }
+    return n;
+}
+bool hasShield(const World& w, const Entity& bot) {
+    const ItemTemplate* t = w.data()->item(w.profileOf(bot).equipment[16]);
+    return t && t->inventoryType == 14;
+}
+bool partyInCombat(World& w) {
+    bool c = false;
+    forParty(w, [&](Entity& e) { if (e.alive() && (e.victim || enemyOn(w, e))) c = true; });
+    return c;
+}
+Entity* tankEntity(World& w) {
+    for (int i = 0; i < kMaxParty; ++i) if (Entity* b = w.bot(i)) if (b->alive() && b->botRole == (uint8_t)Role::Tank) return b;
+    return w.player() && w.player()->alive() ? w.player() : nullptr;
+}
+
+// the stance / form its spec fights in (Defensive Stance, Bear / Cat Form, Moonkin Form, Shadowform): 0 none
+uint32_t wantedForm(const World& w, const Entity& bot, uint8_t* form, bool inCombat) {
+    const CharacterProfile& p = w.profileOf(bot);
+    const char* spec = specOf(w, bot);
+    auto pick = [&](const char* n, uint8_t f) -> uint32_t { const uint32_t s = w.bestCompanionSpell(bot, n); if (s) *form = f; return s; };
+    uint32_t s = 0;
+    switch (p.cls) {
+        case 1:
+            if (bot.botRole == (uint8_t)Role::Tank) s = pick("Defensive Stance", 18);
+            else if (!std::strcmp(spec, "fury")) s = pick("Berserker Stance", 19);
+            if (!s) s = pick("Battle Stance", 17);
+            break;
+        case 11:
+            if (!inCombat) return 0;   // (out of combat in caster form: buffs, heals)
+            if (!std::strcmp(spec, "feral")) {
+                if (bot.botRole == (uint8_t)Role::Tank || !w.bestCompanionSpell(bot, "Cat Form")) {
+                    s = pick("Dire Bear Form", 8);
+                    if (!s) s = pick("Bear Form", 5);
+                } else s = pick("Cat Form", 1);
+            } else if (!std::strcmp(spec, "balance")) s = pick("Moonkin Form", 31);
+            break;
+        case 5:
+            if (!std::strcmp(spec, "shadow")) s = pick("Shadowform", 28);
+            break;
+        default: break;
+    }
+    return s;
+}
+
+bool tryCompanionCast(World& w, Entity& bot, uint32_t spell, Entity& target, uint32_t nowMs) {
+    if (!spell) return false;
+    const uint8_t r = w.castSpell(bot, spell, target.guid, nullptr, nowMs, false, 0);
+    if (r != 0) return false;
+    if (w.busyCasting(bot)) bot.moving = false;   // (a cast with a cast time: it stands still)
+    return true;
+}
+
+bool condOk(World& w, Entity& bot, const Rule& r, Entity& t, uint32_t spell, uint32_t nowMs) {
+    (void)nowMs;
+    const SpellInfo* s = w.data()->spellInfo(spell);
+    if (!s) return false;
+    if ((r.cond & InCombat) && !(bot.victim || enemyOn(w, bot) || partyInCombat(w))) return false;
+    if ((r.cond & Ooc) && (bot.victim || enemyOn(w, bot))) return false;
+    if (r.cond & NoAura) {
+        const bool enemy = t.objType == 3;
+        if (w.hasAuraNamed(t, s->name, enemy ? bot.guid : 0)) return false;
+    }
+    if ((r.cond & TgtHpBelow) && !(pctHp(t) < (float)r.p)) return false;
+    if ((r.cond & MyHpBelow) && !(pctHp(bot) < (float)r.p2)) return false;
+    if ((r.cond & HpAbove) && !(pctHp(bot) > 60.0f)) return false;
+    if ((r.cond & PowAbove) && !(powerOf(bot) >= (float)r.p2)) return false;
+    if ((r.cond & PowBelow) && !(powerOf(bot) < (float)r.p2)) return false;
+    if ((r.cond & Casting) && !(t.castSpell || w.busyCasting(t))) return false;
+    if ((r.cond & Aoe) && enemiesNear(w, bot, t.x, t.y, 8.0f) < r.p) return false;
+    if ((r.cond & Aoe) && !w.companionAoe && nowMs >= w.aoeNowUntilMs) return false;   // ".z toggle aoe"
+    if ((r.cond & Combo) && w.comboOn(bot, t.guid) < r.p) return false;
+    if ((r.cond & NotMine) && (t.victim == bot.guid || !t.victim)) return false;
+    if ((r.cond & Melee) && !w.inMeleeRange(bot, t)) return false;
+    if (r.cond & Stacks) { uint8_t n = 0; if (w.hasAuraNamed(t, s->name, bot.guid, &n) && n >= r.p) return false; }
+    if ((r.cond & OnMe) && !enemyOn(w, bot)) return false;
+    if ((r.cond & Shield) && !hasShield(w, bot)) return false;
+    if (r.cond & Far) { const float d = dist2d(bot.x, bot.y, t.x, t.y); if (d < 8.0f || d > 25.0f) return false; }
+    if (r.cond & Many) {
+        int n = 0;
+        forParty(w, [&](Entity& e) { if (e.alive() && pctHp(e) < (float)r.p2 && dist2d(bot.x, bot.y, e.x, e.y) < 30.0f) ++n; });
+        if (n < r.p) return false;
+    }
+    if ((r.cond & ManaUser) && !isManaUser(w, t)) return false;
+    if ((r.cond & NoMana) && isManaUser(w, t)) return false;
+    if (r.cond & AllWell) { bool well = true; forParty(w, [&](Entity& e) { if (e.alive() && pctHp(e) < 90.0f) well = false; }); if (!well) return false; }
+    if (r.cond & Seal) {
+        bool seal = false;
+        if (const UnitSpellState* st = w.spellStateIf(bot))
+            for (int i = 0; i < st->auraCount && !seal; ++i)
+                if (const SpellInfo* a = w.data()->spellInfo(st->auras[i].spell)) seal = a->name.rfind("Seal of", 0) == 0;
+        if (!seal) return false;
+    }
+    if ((r.cond & NoWeak) && w.hasAuraNamed(t, "Weakened Soul")) return false;
+    if ((r.cond & Big) && !(t.maxHp >= bot.maxHp * 3)) return false;
+    if ((r.cond & Near) && dist2d(bot.x, bot.y, t.x, t.y) > 10.0f) return false;
+    if ((r.cond & Fresh) && t.hp < (int32_t)t.maxHp) return false;
+    return true;
+}
+
+Entity* mostHurt(World& w, const Entity& bot, float below) {
+    Entity* best = nullptr;
+    float bf = below;
+    forParty(w, [&](Entity& e) {
+        if (!e.alive() || dist2d(bot.x, bot.y, e.x, e.y) > 40.0f) return;
+        const float f = pctHp(e);
+        if (f < bf) { bf = f; best = &e; }
+    });
+    return best;
+}
+
+// one rule: its target(s), its conditions, the cast
+bool runRule(World& w, Entity& bot, const Rule& r, Entity* enemy, uint32_t nowMs) {
+    const uint32_t spell = w.bestCompanionSpell(bot, r.spell);
+    if (!spell) return false;
+    switch (r.tgt) {
+        case En:
+            return enemy && condOk(w, bot, r, *enemy, spell, nowMs) && tryCompanionCast(w, bot, spell, *enemy, nowMs);
+        case Me:
+            return condOk(w, bot, r, bot, spell, nowMs) && tryCompanionCast(w, bot, spell, bot, nowMs);
+        case Tank: {
+            Entity* t = tankEntity(w);
+            return t && t->alive() && condOk(w, bot, r, *t, spell, nowMs) && tryCompanionCast(w, bot, spell, *t, nowMs);
+        }
+        case Hurt: {
+            Entity* t = mostHurt(w, bot, (float)r.p);
+            return t && condOk(w, bot, r, *t, spell, nowMs) && tryCompanionCast(w, bot, spell, *t, nowMs);
+        }
+        case Buff: {
+            bool done = false;
+            forParty(w, [&](Entity& e) {
+                if (done || !e.alive() || dist2d(bot.x, bot.y, e.x, e.y) > 30.0f) return;
+                const SpellInfo* s = w.data()->spellInfo(spell);
+                if (!s || w.hasAuraNamed(e, s->name)) return;
+                if ((r.cond & ManaUser) && !isManaUser(w, e)) return;
+                if ((r.cond & NoMana) && isManaUser(w, e)) return;
+                // paladins: one blessing of theirs a target (Kings first when they have it)
+                if (w.profileOf(bot).cls == 2 && (w.hasAuraNamed(e, "Blessing of Kings", bot.guid) ||
+                                                  w.hasAuraNamed(e, "Blessing of Might", bot.guid) ||
+                                                  w.hasAuraNamed(e, "Blessing of Wisdom", bot.guid))) return;
+                done = tryCompanionCast(w, bot, spell, e, nowMs);
+            });
+            return done;
+        }
+        case Dead: {
+            Entity* dead = nullptr;
+            for (int i = 0; i < kMaxParty && !dead; ++i)
+                if (Entity* b = w.bot(i)) if (!b->alive() && b != &bot && dist2d(bot.x, bot.y, b->x, b->y) < 30.0f) dead = b;
+            return dead && w.companionStartResurrect(bot, dead->guid, spell, nowMs);
+        }
+    }
+    return false;
+}
+
+// out of combat: buffs, the dead, food and drink
+bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
+    const CharacterProfile& p = w.profileOf(bot);
+    // resurrect: companions first, then the player (its body, or where its corpse lies)
+    static const char* kRes[] = {"Resurrection", "Redemption", "Ancestral Spirit", "Rebirth"};
+    uint32_t res = 0;
+    for (const char* n : kRes) if (!res) res = w.bestCompanionSpell(bot, n);
+    if (res) {
+        for (int i = 0; i < kMaxParty; ++i) {
+            Entity* b = w.bot(i);
+            if (!b || b == &bot || b->alive()) continue;
+            if (dist2d(bot.x, bot.y, b->x, b->y) > 28.0f) { w.moveEntity(bot, b->x, b->y, nowMs, 20.0f); return true; }
+            if (w.companionStartResurrect(bot, b->guid, res, nowMs)) return true;
+        }
+        Entity* pl = w.player();
+        if (pl && !pl->alive() && !w.playerResOffer.from) {
+            const float cx = w.playerGhost && w.playerCorpseSet ? w.playerCorpse[0] : pl->x;
+            const float cy = w.playerGhost && w.playerCorpseSet ? w.playerCorpse[1] : pl->y;
+            if (dist2d(bot.x, bot.y, cx, cy) > 28.0f) { w.moveEntity(bot, cx, cy, nowMs, 20.0f); return true; }
+            if (w.companionStartResurrect(bot, pl->guid, res, nowMs)) return true;
+        }
+    }
+    // buffs
+    for (const BuffRule& b : kBuffs) {
+        if (b.cls != p.cls) continue;
+        const uint32_t spell = w.bestCompanionSpell(bot, b.spell);
+        if (!spell) continue;
+        Rule r{b.spell, b.tgt, b.cond | (b.tgt == Me || b.tgt == Tank ? NoAura : 0), 0, 0};
+        // one armor / aspect at a time: the first known of its list
+        if (b.tgt == Me) {
+            bool other = false;
+            for (const BuffRule& o : kBuffs)
+                if (o.cls == p.cls && o.tgt == Me && &o < &b && w.bestCompanionSpell(bot, o.spell)) {
+                    const bool sameKind = (std::strstr(o.spell, "Armor") && std::strstr(b.spell, "Armor")) ||
+                                          (std::strstr(o.spell, "Aspect") && std::strstr(b.spell, "Aspect")) ||
+                                          (std::strstr(o.spell, "Demon") && std::strstr(b.spell, "Demon"));
+                    if (sameKind) other = true;
+                }
+            if (other) continue;
+        }
+        if (runRule(w, bot, r, nullptr, nowMs)) return true;
+    }
+    // eat / drink: playerbots sit down below 60 % health / 45 % mana (and get up when full)
+    const bool sitting = w.companionSitting(bot);
+    const bool lowHp = pctHp(bot) < (sitting ? 99.0f : 60.0f);
+    const bool lowMana = bot.powerType == 0 && bot.maxPower && powerOf(bot) < (sitting ? 99.0f : 45.0f);
+    if (lowHp || lowMana) {
+        bool ok = true;
+        if (lowMana) ok = w.companionEat(bot, true, nowMs);
+        if (lowHp) ok = w.companionEat(bot, false, nowMs) || ok;
+        if (ok) return true;
+    }
+    if (sitting) w.companionStand(bot);
+    return false;
+}
+}  // namespace
+
+void companionThink(World& w, Entity& bot, uint32_t nowMs) {
+    if (!bot.alive()) return;
+    w.companionTick(bot, nowMs);
+    if (w.companionResurrecting(bot) || w.busyCasting(bot)) { bot.moving = false; return; }
+    const bool fight = bot.tacticalMode == 1 || bot.victim != 0;
+    Entity* target = w.entity(chooseTarget(w, bot, nowMs));
+    if (target && !target->alive()) target = nullptr;
+    const bool combat = (target && fight) || bot.victim || enemyOn(w, bot);
+    // a sitting companion gets up for a fight, or when the party walks away
+    if (w.companionSitting(bot)) {
+        const Entity* pl = w.player();
+        if (combat || (pl && dist2d(bot.x, bot.y, pl->x, pl->y) > 30.0f)) w.companionStand(bot);
+        else { outOfCombat(w, bot, nowMs); return; }
+    }
+    // stance / form
+    uint8_t form = 0;
+    if (const uint32_t fs = wantedForm(w, bot, &form, combat))
+        if (w.formOf(bot) != form) tryCompanionCast(w, bot, fs, bot, nowMs);
+    if (!combat) {
+        if (outOfCombat(w, bot, nowMs)) return;
+        // druids leave their forms out of combat (to buff and heal)
+        if (w.profileOf(bot).cls == 11 && w.formOf(bot)) {
+            for (const char* n : {"Bear Form", "Dire Bear Form", "Cat Form", "Moonkin Form"})
+                if (const uint32_t s = w.bestCompanionSpell(bot, n)) w.removeSpellAura(bot, s, 0);
+        }
+        if (bot.tacticalMode != 2) followSlot(w, bot, nowMs);
+        else bot.moving = false;
+        if (bot.victim) w.stopAttack(bot, nowMs);
+        return;
+    }
+    const Rotation* rot = rotationOf(w, bot);
+    const bool isHealer = bot.botRole == (uint8_t)Role::Healer;
+    const bool melee = bot.botRole == (uint8_t)Role::Tank || bot.botRole == (uint8_t)Role::Dps;
+    // movement: melee to the target, casters / healers / hunters at range
+    if (target && fight) {
+        if (melee) {
+            if (!bot.victim || bot.victim != target->guid) w.startAttack(bot, target->guid, nowMs);
+            orderMoveToTarget(w, bot, target, nowMs);
+        } else {
+            const float d = dist2d(bot.x, bot.y, target->x, target->y);
+            if (d > 30.0f) w.moveEntity(bot, target->x, target->y, nowMs, 26.0f);
+            else if (d < 8.0f && w.profileOf(bot).cls == 3 && !w.inMeleeRange(bot, *target)) {
+                const float dx = bot.x - target->x, dy = bot.y - target->y, len = std::max(0.1f, std::sqrt(dx * dx + dy * dy));
+                w.moveEntity(bot, target->x + dx / len * 12.0f, target->y + dy / len * 12.0f, nowMs, 0.2f);
+            } else bot.moving = false;
+        }
+    } else if (isHealer) {
+        const Entity* pl = w.player();
+        if (pl && dist2d(bot.x, bot.y, pl->x, pl->y) > 25.0f) w.moveEntity(bot, pl->x, pl->y, nowMs, 15.0f);
+    }
+    if (rot)
+        for (const Rule& r : rot->rules) {
+            if (!fight && r.tgt == En) continue;   // (follow / stay: heals and self-defence only)
+            if (runRule(w, bot, r, target, nowMs)) return;
+        }
+    // nothing cast: the ranged weapon / wand for casters and hunters, else the melee swing goes on
+    if (target && fight && !melee && !w.busyCasting(bot)) {
+        const bool hunter = w.profileOf(bot).cls == 3;
+        if (hunter || !isHealer || powerOf(bot) < 30.0f || true) {
+            if (w.companionHasRanged(bot) && w.companionShoot(bot, *target, nowMs)) { bot.moving = false; return; }
+            if (hunter && w.inMeleeRange(bot, *target) && bot.victim != target->guid) w.startAttack(bot, target->guid, nowMs);
+        }
     }
 }
 

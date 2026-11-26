@@ -214,8 +214,8 @@ void World::initPlayerFromTables(Entity& p) {
 void World::recalcStats(Entity& e) {
     if (!data_) return;
     UnitSpellState& st = spellState(e);
-    const bool isPlayer = e.self;
-    const CharacterProfile* pr = isPlayer ? &profiles_[0] : nullptr;
+    const bool isPlayer = engineChar(e);   // (step 8: a companion is a whole character too)
+    const CharacterProfile* pr = isPlayer ? &profileOf(e) : nullptr;
     const uint8_t race = pr ? pr->race : 1, cls = pr ? pr->cls : 1;
     const uint32_t lvl = std::max<uint32_t>(1, e.level);
     // ---- base stats (race / class / level), class health / mana
@@ -440,10 +440,10 @@ void World::recalcStats(Entity& e) {
     st.crit = std::max(0.0f, classBase + agi / critRate + critMod + wpnDiff);
     st.rangedCrit = std::max(0.0f, classBase + agi / critRate + critMod + ((float)weaponSkillOf(e, true) - (float)(lvl * 5)) * 0.04f);
     st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod + defDiff);
-    st.parry = knowsWholeSpell(3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)
+    st.parry = knows(e, 3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)
     bool shield = false;
     if (const ItemTemplate* oh = pr ? data_->item(pr->equipment[16]) : nullptr) shield = oh->inventoryType == 14;
-    st.block = knowsWholeSpell(107) && shield ? std::max(0.0f, 5.0f + blockMod + defDiff) : 0.0f;   // Block + a shield (CanBlock)
+    st.block = knows(e, 107) && shield ? std::max(0.0f, 5.0f + blockMod + defDiff) : 0.0f;   // Block + a shield (CanBlock)
     static const float kSpellCrit[12][3] = {   // base, rate0, rate1: crit = base + int / (rate0 + rate1 * level)
         {0, 0, 10}, {0, 0, 10}, {3.70f, 14.77f, 0.65f}, {0, 0, 10}, {0, 0, 10}, {2.97f, 10.03f, 0.82f}, {0, 0, 10},
         {3.54f, 11.51f, 0.80f}, {3.70f, 14.77f, 0.65f}, {3.18f, 11.30f, 0.82f}, {0, 0, 10}, {3.33f, 12.41f, 0.79f}};
@@ -465,6 +465,7 @@ void World::recalcStats(Entity& e) {
         default: break;
     }
     st.regenMp5 = (int32_t)(mpPerTick * 2.5f) + mp5;   // per 5 s
+    st.mp5Aura = mp5;   // (vMaNGOS UpdateManaRegen: MOD_POWER_REGEN goes on inside the five-second rule)
     float hpPerTick;
     switch (cls) {
         case 1: hpPerTick = spi * 0.8f + 6.0f; break;
@@ -482,7 +483,7 @@ void World::recalcStats(Entity& e) {
     e.speed = 7.0f * st.speedMult;
     st.statsDirty = true;
     if (pr) {
-        CharacterProfile& p = profiles_[0];
+        CharacterProfile& p = profileOfMutable(e);
         p.maxHp = e.maxHp;
         p.maxPower = e.maxPower;
         p.powerType = e.powerType;
@@ -492,7 +493,7 @@ void World::recalcStats(Entity& e) {
 // The passive spells of the book (racials, weapon skills' passives, talents later) and the equip spells of worn items
 // (+spell damage, +crit ...) as passive auras.
 void World::applyPassives(Entity& e) {
-    if (!data_ || !e.self) return;
+    if (!data_ || !engineChar(e)) return;
     UnitSpellState& st = spellState(e);
     for (int i = st.auraCount - 1; i >= 0; --i)
         if (st.auras[i].passive) {
@@ -514,14 +515,14 @@ void World::applyPassives(Entity& e) {
                 st.auras[i].sourceItem = item;
             }
     };
-    for (uint32_t id : spellBook_) {
+    for (uint32_t id : bookOf(e)) {
         const SpellInfo* s = data_->spellInfo(id);
         if (s && (s->attributes & ATTR_PASSIVE)) addPassive(id, 0);
     }
-    const CharacterProfile& pr = profiles_[0];
+    const CharacterProfile& pr = profileOf(e);
     for (int slot = 0; slot < 19; ++slot) {
         const ItemStats* is = data_->itemStat(pr.equipment[(size_t)slot]);
-        if (!is || slotBroken(slot)) continue;
+        if (!is || (e.self && slotBroken(slot))) continue;
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
     }
@@ -1399,8 +1400,9 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     if (e.powerType == 0 && e.maxPower) {
         // the five-second rule: spirit regen stops for 5 s after mana was spent (the casting part of it goes on)
         const bool fsr = nowMs - st.lastManaSpendMs < 5000;
-        float tick = st.regenMp5 / 2.5f;
+        float tick = (st.regenMp5 - st.mp5Aura) / 2.5f;
         if (fsr) tick *= st.regenWhileCasting;
+        tick += st.mp5Aura / 2.5f;
         if (tick > 0 && e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max(1, (int32_t)tick));
     } else if (e.powerType == 3) {
         e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + 20);

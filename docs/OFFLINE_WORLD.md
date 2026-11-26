@@ -137,4 +137,12 @@ Durability (`net/offline/offline_durability.cpp`, switchable on the Companions p
 stats. Anvil vendors (npc flag 0x4000) repair it at DurabilityCosts x DurabilityQuality (from the converter's
 safelocs.txt), with the reputation discount. The save is version 8.
 
+Companions (WoWVita step 8, `net/offline/offline_companions.cpp`, rotations in `offline_bots.cpp`): hired companions (and
+the "Start with 4" party) are whole characters in the spell engine. They know every spell their class trainers and class
+quests teach at their level, in its highest rank. They spend talent points for their spec (a standard build, from the
+converter's talents.txt). They wear the best items for their level among the pack's obtainable ones, plus anything better
+the player trades them. Their stats come from the same race, class, level and gear tables as the player's. In a fight they
+follow a priority rotation per spec. Out of combat they keep party buffs, armors and aspects up, eat and drink, and
+resurrect the dead (the player gets the usual resurrection request). The save is version 9.
+
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

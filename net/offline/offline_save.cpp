@@ -170,6 +170,8 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (int i = 0; i < 20; ++i) payload.u16(pr.bag[i].durLost);
         for (const auto& m : d.rosterMail[(size_t)c]) payload.u16(m.itemDurLost);
     }
+    // version 9: companions' given items
+    for (uint32_t g : d.botGiven) payload.u32(g);
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -339,6 +341,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (auto& m : d.rosterMail[(size_t)c]) m.itemDurLost = p.u16();
         }
     }
+    if (ver >= 9)
+        for (uint32_t& g : d.botGiven) g = p.u32();
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

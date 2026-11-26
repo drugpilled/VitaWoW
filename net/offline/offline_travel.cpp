@@ -316,7 +316,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
         if (!e.summoned && e.objType == 3 && idx >= 1 && idx <= spawnRespawnAt_.size())
             spawnRespawnAt_[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
         spellState_.erase(e.guid);
-        brains_.erase(e.guid);
+        brains_.erase(e.guid); chase_.erase(e.guid);
         e = Entity();
     }
     // vMaNGOS: a dungeon is unloaded (reset) 30 minutes after the last player left it

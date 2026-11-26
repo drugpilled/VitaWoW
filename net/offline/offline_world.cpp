@@ -81,7 +81,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questLog_.clear();
     questsDone_.clear();
     spellState_.clear();
-    brains_.clear();   // WoWVita step 6
+    brains_.clear(); chase_.clear();   // WoWVita step 6
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -441,8 +441,10 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     if (d <= stopAt || d < 0.01f) { e.moving = false; return; }
     const float step = e.speed * ((float)kSimStepMs / 1000.0f);
     const float k = std::min(1.0f, step / d);
-    e.x += dx * k;
-    e.y += dy * k;
+    float nx = e.x + dx * k, ny = e.y + dy * k;
+    if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    e.x = nx;
+    e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
     (void)nowMs;
@@ -1376,6 +1378,7 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
 // ---------------------------------------------------------------- step
 void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (!e.used) return;
+    if ((e.self || e.bot) && e.alive() && !e.flying) recordTrail(e);   // (batch A: footsteps for chasers)
     if (e.incomingDamage && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
     tickAuras(e, nowMs);
     if (!e.used) return;
@@ -1401,7 +1404,21 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         tickCreature(e, nowMs);
     } else if (e.bot) {
         tickBot(e, nowMs);
-        if (e.moving) moveToward(e, e.moveX, e.moveY, nowMs, e.moveStopAt);
+        if (e.moving) {
+            float mx = e.moveX, my = e.moveY, stop = e.moveStopAt;
+            // (batch A: a companion that can't see where it goes takes the player's way - the newest footstep it can see)
+            if (e.bot && losFn && player_ && !losFn(e.x, e.y, e.z + 1.6f, mx, my, e.z + 1.6f)) {
+                const Trail& tr = trails_[0];
+                for (int k = 1; k <= tr.n; ++k) {
+                    const int i = (tr.head - k + 64) % 32;
+                    if (losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) {
+                        if (std::hypot(tr.x[i] - e.x, tr.y[i] - e.y) > 1.0f) { mx = tr.x[i]; my = tr.y[i]; stop = 0.5f; }
+                        break;
+                    }
+                }
+            }
+            moveToward(e, mx, my, nowMs, stop);
+        }
     }
     // Auto-attack
     if (e.victim && e.alive()) {
@@ -1504,7 +1521,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         }
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         spellState_.erase(e.guid);
-        brains_.erase(e.guid);   // WoWVita step 6
+        brains_.erase(e.guid); chase_.erase(e.guid);   // WoWVita step 6
         for (Entity& o : pool_)   // nobody keeps a pointer-by-guid to it
             if (o.used) {
                 if (o.victim == e.guid) o.victim = 0;

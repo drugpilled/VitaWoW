@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_REALM")) goto realm;
     if (getenv("ONLY_EDGE")) goto edge;
     if (getenv("ONLY_SWEEP4")) goto sweep4;
+    if (getenv("ONLY_LOS")) goto los;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2464,6 +2465,69 @@ sweep4:
             data.taverns.erase(60002);
         }
         realmResetDefaults();
+    }
+los:
+    {
+        printf("\n== batch A: line of sight, walls, chasing round them ==\n");
+        remove("/tmp/w3d_offline_spells/los.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Sighted"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/los.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 20; w.recalcStats(*p);
+        // a made-up wall along x = X0, with a doorway between Y0 + 8 and Y0 + 12
+        const float X0 = p->x + 10.0f, Y0 = p->y;
+        bool wallUp = true;
+        auto blocks = [&](float x1, float y1, float x2, float y2) {
+            if (!wallUp || (x1 - X0) * (x2 - X0) > 0) return false;
+            const float f = (X0 - x1) / (x2 - x1), y = y1 + (y2 - y1) * f;
+            return !(y > Y0 + 8.0f && y < Y0 + 12.0f);
+        };
+        w.losFn = [&](float x1, float y1, float, float x2, float y2, float) { return !blocks(x1, y1, x2, y2); };
+        w.wallFn = [&](float fx, float fy, float, float* tx, float* ty) {
+            if (!blocks(fx, fy, *tx, *ty)) return false;
+            *tx = fx; *ty = fy;   // (stops at the wall)
+            return true;
+        };
+        Entity* m = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {   // (a hostile one that aggroes: no NO_AGGRO, not civilian, a detection range)
+            if (m || ct.minLevel > 15 || ct.rank) continue;
+            const CreatureAIInfo* ai = data.creatureAIInfo(ct.entry);
+            if (!ai || (ai->flagsExtra & 0x20002) || ai->civilian || ai->detection < 8 || ai->aiName == 2 || ai->aiName == 3) continue;
+            Entity* e = w.summonCreature(ct.entry, p->x + 30, p->y, p->z, 0, 600000, h.now);
+            if (e && w.hostileTowards(*e, *p)) { m = e; e->summoned = false; } else if (e) e->despawnMs = h.now + 1;
+        }
+        CHECK(m, "a hostile mob");
+        if (m) {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e != m && e->alive()) { e->x += 500; e->homeX += 500; e->victim = 0; } }
+            m->level = 20; m->maxHp = m->hp = 30000; m->dmgMin = m->dmgMax = 1; m->victim = 0; m->threatCount = 0;
+            w.setPosition(*p, X0 - 3.0f, Y0, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.setPosition(*m, X0 + 4.0f, Y0, p->z, 3.14f);   // (beyond the wall, 7 yd from us: in its 10 yd aggro range)
+            h.run(2000);
+            CHECK(!m->victim, "behind the wall it doesn't see us: no aggro");
+            w.learnSpell(116, false); p->power = (int32_t)p->maxPower;
+            CHECK(w.castSpell(*p, 116, m->guid, nullptr, h.now, false, 0) == 42, "a spell through the wall: not in line of sight");
+            // we walk round through the doorway and back: it sees us and chases the way we came
+            auto walk = [&](float x, float y) { for (int i = 0; i < 40 && std::hypot(p->x - x, p->y - y) > 0.5f; ++i) { const float d = std::hypot(x - p->x, y - p->y), k = std::min(1.0f, 1.5f / d); w.setPosition(*p, p->x + (x - p->x) * k, p->y + (y - p->y) * k, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(250); } };
+            walk(X0 - 3.0f, Y0 + 9.0f);
+            walk(X0 + 2.0f, Y0 + 9.0f);    // (through the doorway: now it sees us)
+            h.run(500);
+            CHECK(m->victim == p->guid, "it sees us: aggro");
+            walk(X0 - 3.0f, Y0 + 10.0f);
+            walk(X0 - 4.0f, Y0);           // (back behind the wall)
+            for (int i = 0; i < 60 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+            CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "it came round through the doorway (%.0f yd, x %.0f)", std::hypot(m->x - p->x, m->y - p->y), m->x - X0);
+            // unreachable: on the far side with no way to us - it gives up and goes home
+            w.setPosition(*m, X0 + 6.0f, Y0 - 20.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
+            w.setPosition(*p, X0 - 3.0f, Y0 - 20.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.trailsClearForTest();
+            m->victim = p->guid; w.addThreat(*m, p->guid, 100);
+            bool gaveUp = false;
+            for (int i = 0; i < 60 && !gaveUp; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); gaveUp = m->victim == 0; }
+            CHECK(gaveUp, "can't get to us: it evades");
+            wallUp = false;
+        }
+        w.losFn = nullptr; w.wallFn = nullptr;
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

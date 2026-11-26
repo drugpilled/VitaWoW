@@ -855,6 +855,17 @@ public:
                const std::array<CharacterProfile, kMaxParty>& bots, bool botsEnabled);
     void step(uint32_t nowMs);
     void setGroundQuery(bool (*fn)(float, float, float, float*)) { groundFn_ = fn; }
+    // batch A: the client's collision - line of sight (terrain, buildings) and walls for moving creatures
+    std::function<bool(float, float, float, float, float, float)> losFn;
+    std::function<bool(float fromX, float fromY, float zFeet, float* toX, float* toY)> wallFn;
+    bool lineOfSight(const Entity& a, const Entity& b) const;   // vMaNGOS IsWithinLOSInMap (eyes 1.6 yd up)
+    void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
+    void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
+    void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
+    struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
+    std::array<Trail, 1 + kMaxParty> trails_{};
+    struct ChaseState { uint64_t target = 0; uint32_t nextMs = 0, seenNextMs = 0; bool direct = true, seen = true; float x = 0, y = 0; };
+    std::unordered_map<uint64_t, ChaseState> chase_;
 
     Entity* entity(uint64_t guid);
     const Entity* entity(uint64_t guid) const;
@@ -1300,6 +1311,7 @@ private:
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
     struct Brain {
         bool init = false;
+        uint32_t stuckSinceMs = 0;   // batch A: chasing without getting anywhere (unreachable: evade)
         struct Spell { const AISpellEntry* e = nullptr; uint32_t cooldown = 0; };
         std::vector<Spell> spells;
         uint32_t castingDelay = 0;

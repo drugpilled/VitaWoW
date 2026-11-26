@@ -2956,6 +2956,37 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
     return changed;
 }
 
+// WoWVita: line of sight for the offline server (vMaNGOS IsWithinLOS: vmaps). The terrain along the segment (a hill between
+// the two) and the collision of buildings in the tiles it crosses; where nothing is loaded the answer is "yes" (as a
+// server without vmaps answers).
+bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2) {
+    const float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    int steps = (int)(len / 2.0f);
+    if (steps > 200) steps = 200;
+    for (int s = 1; s < steps; ++s) {   // the ground: sampled every 2 yards (not the ends: where the two stand)
+        const float f = (float)s / (float)steps;
+        float g;
+        bool hole = false;
+        if (streamerGroundHeightEx(x1 + dx * f, y1 + dy * f, &g, &hole) && !hole && g > z1 + dz * f + 0.25f) return false;
+    }
+    const float a[3] = {x1, y1, z1}, b[3] = {x2, y2, z2};
+    const uint8_t* seen[16];
+    int n = 0;
+    const int samples = std::max(2, (int)(len / 100.0f) + 2);
+    for (int s = 0; s <= samples; ++s) {
+        const float f = (float)s / (float)samples;
+        Tile* t = tileAt(x1 + dx * f, y1 + dy * f);
+        if (!t || !t->coll) continue;
+        bool dup = false;
+        for (int i = 0; i < n; ++i) dup |= seen[i] == t->coll;
+        if (dup || n >= 16) continue;
+        seen[n++] = t->coll;
+        if (w3d_coll_segment_hits(t->coll, a, b, 1)) return false;
+    }
+    return true;
+}
+
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil) {
     Tile* t = tileAt(wx, wy);
     bool any = t && t->coll && w3d_ceiling_above(t->coll, wx, wy, zFrom, ceil) != 0;

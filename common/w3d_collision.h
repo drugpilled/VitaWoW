@@ -398,3 +398,59 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
     }
     return hit;
 }
+
+// ---------------------------------------------------------------- line of sight (WoWVita: the offline server's LOS)
+// Does the segment a -> b (render space) pass through a collision triangle of this tile (walls and floors alike: a wall,
+// a floor above, a roof)? The tile's grid cells along the segment are walked; each triangle is tested once
+// (Moller-Trumbore), its hit strictly inside the segment (not at the ends, where the two units stand).
+static inline int w3d_coll_segment_hits(const uint8_t* blob, const float a[3], const float b[3], int skipM2) {
+    if (!blob) return 0;
+    const W3dCollHeader* h = (const W3dCollHeader*)blob;
+    const float ts = 533.33333f;
+    const int n = (int)h->gridN;
+    const uint32_t* cells = (const uint32_t*)(blob + h->offCells);
+    const uint32_t* index = (const uint32_t*)(blob + h->offIndex);
+    const W3dCollTri* tris = (const W3dCollTri*)(blob + h->offTris);
+    const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    const float len2 = d[0] * d[0] + d[1] * d[1];
+    const float cell = ts / (float)n;
+    int steps = (int)(sqrtf(len2) / (cell * 0.5f)) + 2;
+    if (steps > 512) steps = 512;
+    int lastCell = -1;
+    for (int s = 0; s <= steps; ++s) {
+        const float f = (float)s / (float)steps;
+        const float lx = a[0] + d[0] * f - h->origin[0], ly = a[1] + d[1] * f - h->origin[1];
+        if (lx < 0 || ly < 0 || lx > ts || ly > ts) continue;
+        int cx = (int)(lx / ts * n), cy = (int)(ly / ts * n);
+        if (cx >= n) cx = n - 1;
+        if (cy >= n) cy = n - 1;
+        const int c = cy * n + cx;
+        if (c == lastCell) continue;
+        lastCell = c;
+        for (uint32_t k = cells[c]; k < cells[c + 1]; ++k) {
+            const W3dCollTri* t = &tris[index[k]];
+            if (skipM2 && (t->flags & W3D_COLL_M2)) continue;   // (a doodad's bounding box is bigger than what you see)
+            float v[3][3];
+            for (int i = 0; i < 3; ++i) {
+                v[i][0] = h->origin[0] + t->x[i] * W3D_COLL_XY_SCALE;
+                v[i][1] = h->origin[1] + t->y[i] * W3D_COLL_XY_SCALE;
+                v[i][2] = h->origin[2] + t->z[i] * h->zScale;
+            }
+            const float e1[3] = {v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]};
+            const float e2[3] = {v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]};
+            const float p[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+            const float det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if (fabsf(det) < 1e-7f) continue;
+            const float inv = 1.0f / det;
+            const float tv[3] = {a[0] - v[0][0], a[1] - v[0][1], a[2] - v[0][2]};
+            const float u = (tv[0] * p[0] + tv[1] * p[1] + tv[2] * p[2]) * inv;
+            if (u < 0.0f || u > 1.0f) continue;
+            const float q[3] = {tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]};
+            const float w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+            if (w < 0.0f || u + w > 1.0f) continue;
+            const float tt = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv;
+            if (tt > 0.02f && tt < 0.98f) return 1;
+        }
+    }
+    return 0;
+}

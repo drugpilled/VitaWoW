@@ -436,6 +436,13 @@ bool LoginFlow::startOffline() {
         *level = lq.level;
         return true;
     };
+    // batch A: line of sight and walls from the game's collision (where it is loaded; elsewhere: in sight, no walls)
+    offlineSession_.world().losFn = [](float x1, float y1, float z1, float x2, float y2, float z2) {
+        return streamerLineOfSight(x1, y1, z1, x2, y2, z2);
+    };
+    offlineSession_.world().wallFn = [](float fx, float fy, float z, float* tx, float* ty) {
+        return streamerCollideMove(fx, fy, z, tx, ty);
+    };
     // parity sweep 4: and its kind (breath, deep-water fatigue, lava)
     offlineSession_.world().liquidInfo = [](float x, float y, float z, float* level, uint8_t* flags) {
         LiquidHere lq;

@@ -487,6 +487,8 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
 static constexpr float kHeadHeight = 2.0f;
 static constexpr float kCeilingFrom = 0.5f;
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil);
+// WoWVita: the offline server's line of sight (terrain and building collision; nothing loaded: true)
+bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2);
 // 6.18c: the slope limit of the terrain (50 degrees, w3d_slope_move): a move uphill onto steeper ground keeps only its part along
 // the contour. Needs the GRND of the tile (older packs: no limit). Returns true if the target changed.
 bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float step = -1.0f);   // step < 0: kStepHeight; 6.95: in the air a jump's height (2.4)

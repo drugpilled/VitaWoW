@@ -790,6 +790,7 @@ bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entit
     if (st && st->stunned) return false;
     if (helper.faction != friendE.faction && (checkFaction || !factionFriendly(helper.faction, friendE.faction))) return false;
     if (factionFriendly(helper.faction, enemy.faction)) return false;   // neutral creatures can respond too
+    if (!lineOfSight(helper, friendE)) return false;   // (batch A: AnyAssistCreatureInRangeCheck - it must see the one calling)
     if (!canAttack(helper, enemy) && !hostileTowards(helper, enemy)) {
         const FactionTpl* fe = data_->factionTpl(enemy.faction);
         if (!fe) return false;
@@ -857,6 +858,63 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
     cancelSpellCast(e, 35, nowMs);
     aiSay(e, (int32_t)kFleeText, -1, v);
     return true;
+}
+
+// ---- batch A: line of sight and chasing around what stands between (vMaNGOS: vmaps LOS, mmaps paths)
+bool World::lineOfSight(const Entity& a, const Entity& b) const {
+    if (!losFn || &a == &b) return true;
+    if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) < 2.0f) return true;
+    return losFn(a.x, a.y, a.z + 1.6f, b.x, b.y, b.z + 1.6f);
+}
+
+void World::recordTrail(const Entity& e) {
+    const int slot = e.self ? 0 : (e.bot && e.botIndex >= 0 && e.botIndex < kMaxParty) ? 1 + e.botIndex : -1;
+    if (slot < 0) return;
+    Trail& t = trails_[(size_t)slot];
+    if (t.n) {
+        const int last = (t.head + 31) % 32;
+        if (std::hypot(e.x - t.x[last], e.y - t.y[last]) < 3.0f) return;
+    }
+    t.x[t.head] = e.x; t.y[t.head] = e.y; t.z[t.head] = e.z;
+    t.head = (t.head + 1) % 32;
+    t.n = std::min(32, t.n + 1);
+}
+
+void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
+    const bool creature = e.objType == 3 && !e.bot && !e.self && !e.petOwner;
+    // where to: decided four times a second (line of sight costs: the terrain and the buildings in between)
+    ChaseState& cs = chase_[e.guid];
+    if (nowMs >= cs.nextMs || cs.target != t.guid) {
+        cs.nextMs = nowMs + 250;
+        cs.target = t.guid;
+        cs.direct = cs.seen = lineOfSight(e, t);
+        cs.x = t.x; cs.y = t.y;
+        if (!cs.direct) {   // the newest footstep of the target it can see (the way the target came round the wall)
+            const int slot = t.self ? 0 : (t.bot && t.botIndex >= 0 && t.botIndex < kMaxParty) ? 1 + t.botIndex : -1;
+            bool found = false;
+            if (slot >= 0) {
+                const Trail& tr = trails_[(size_t)slot];
+                for (int k = 1; k <= tr.n && !found; ++k) {
+                    const int i = (tr.head - k + 64) % 32;
+                    if (!losFn || losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) {
+                        if (std::hypot(tr.x[i] - e.x, tr.y[i] - e.y) < 1.0f) break;   // (there already: straight on)
+                        cs.x = tr.x[i]; cs.y = tr.y[i]; found = true;
+                    }
+                }
+            }
+            if (!found) cs.direct = true;   // (nothing better: straight on, the walls slide it)
+        }
+    }
+    if (cs.direct) { cs.x = t.x; cs.y = t.y; }
+    const float bx = e.x, by = e.y;
+    moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    if (!creature) return;
+    // unreachable (vMaNGOS evades a target it cannot get to): no progress for 8 s while away from it
+    Brain& b = brain(e, nowMs);
+    const float moved = std::hypot(e.x - bx, e.y - by);
+    if (moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) b.stuckSinceMs = 0;
+    else if (!b.stuckSinceMs) b.stuckSinceMs = nowMs;
+    else if (nowMs - b.stuckSinceMs > 8000) { b.stuckSinceMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
 }
 
 // CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades
@@ -1116,7 +1174,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (e.despawnMs && nowMs >= e.despawnMs) {   // a summon's (or a script's) despawn
         emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         spellState_.erase(e.guid);
-        brains_.erase(e.guid);
+        brains_.erase(e.guid); chase_.erase(e.guid);
         for (Entity& o : pool_) if (o.used) { if (o.victim == e.guid) o.victim = 0; if (o.target == e.guid) o.target = 0; }
         e = Entity();
         return;
@@ -1125,7 +1183,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (e.summoned) { if (!e.despawnMs) e.despawnMs = nowMs + 60000; return; }
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) {
             respawn(e, nowMs);
-            brains_.erase(e.guid);   // a new life: SPAWNED again, timers from the start
+            brains_.erase(e.guid); chase_.erase(e.guid);   // a new life: SPAWNED again, timers from the start
         }
         return;
     }
@@ -1233,7 +1291,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
             if (passive || !hostileTowards(e, *p) || std::fabs(e.z - p->z) > kZAttackRange) return;
-            if (d <= attackDistance(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }
+            if (d <= attackDistance(e, *p) && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
@@ -1299,8 +1357,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.aiNoMelee = !b.meleeAttack || castingNow;
     e.o = std::atan2(t->y - e.y, t->x - e.x);
     if (castingNow) { e.moving = false; return; }
-    if ((!st2 || !st2->rooted) && b.combatMovement && !inMeleeRange(e, *t))
-        moveToward(e, t->x, t->y, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);
+    ChaseState& csee = chase_[e.guid];   // (batch A: a wall between: no swings, keep going round - looked at 4 times a second)
+    if (nowMs >= csee.seenNextMs) { csee.seenNextMs = nowMs + 250; csee.seen = lineOfSight(e, *t); }
+    const bool unseen = !csee.seen;
+    if (unseen) e.aiNoMelee = true;
+    if ((!st2 || !st2->rooted) && b.combatMovement && (!inMeleeRange(e, *t) || unseen))
+        chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);   // (batch A: round walls)
     else
         e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)
 }

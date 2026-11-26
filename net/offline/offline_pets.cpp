@@ -170,7 +170,7 @@ void World::despawnSummon(Entity& p, uint32_t nowMs) {
     for (uint64_t& g : petOf_) if (g == p.guid) { g = 0; petDirty_ = true; }
     emit(SimEvent::Vanish, p.guid, 0, 0, 0);
     spellState_.erase(p.guid);
-    brains_.erase(p.guid);
+    brains_.erase(p.guid); chase_.erase(p.guid);
     p = Entity();
 }
 

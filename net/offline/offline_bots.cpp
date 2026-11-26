@@ -788,6 +788,11 @@ uint32_t wantedForm(const World& w, const Entity& bot, uint8_t* form, bool inCom
 bool tryCompanionCast(World& w, Entity& bot, uint32_t spell, Entity& target, uint32_t nowMs) {
     if (!spell) return false;
     const uint8_t r = w.castSpell(bot, spell, target.guid, nullptr, nowMs, false, 0);
+    if (r == 42) {   // (batch A: out of sight - step towards it, along the target's way, until it can see it)
+        if (target.objType == 3) w.chaseTo(bot, target, nowMs, 2.0f);
+        else w.moveEntity(bot, target.x, target.y, nowMs, 2.0f);
+        return false;
+    }
     if (r != 0) return false;
     if (w.busyCasting(bot)) bot.moving = false;   // (a cast with a cast time: it stands still)
     return true;

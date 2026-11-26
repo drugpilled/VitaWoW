@@ -737,6 +737,7 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         const float maxR = std::max(5.0f, data_->rangeMax(s)) + t->boundingRadius + caster.boundingRadius;
         if (d > maxR) return 89;
         if (w->subclass != 19 && d < 8.0f) return 118;           // TOO_CLOSE (bows, guns, thrown)
+        if (!lineOfSight(caster, *t)) return 42;                 // LINE_OF_SIGHT (batch A)
         st.autoRepeatSpell = spellId;
         st.autoRepeatTarget = targetGuid;
         st.nextRangedMs = std::max(st.nextRangedMs, nowMs + 500);   // (the first shot: half a second)
@@ -757,6 +758,9 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         if (st.pacified && s.dmgClass != 1) return 90;           // PACIFIED (physical)
         auto cd = st.cooldownEnd.find(spellId);
         if (cd != st.cooldownEnd.end() && nowMs < cd->second) return 60;   // NOT_READY
+        // (batch A: the target must be in sight - SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT spells excepted)
+        if (targetGuid && targetGuid != caster.guid && !(s.attrEx2 & 0x4))
+            if (const Entity* lt = entity(targetGuid)) if (lt->objType != 5 && !lineOfSight(caster, *lt)) return 42;   // LINE_OF_SIGHT
         if (s.category) {
             auto cc = st.categoryEnd.find(s.category);
             if (cc != st.categoryEnd.end() && nowMs < cc->second) return 60;
@@ -1581,7 +1585,8 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
             const SpellInfo* as = data_->spellInfo(st.autoRepeatSpell);
             const float d = d3(e, *t);
             const ItemTemplate* w = data_->item(profileOf(e).equipment[17]);
-            if (as && w && d <= std::max(5.0f, data_->rangeMax(*as)) + t->boundingRadius + e.boundingRadius && (w->subclass == 19 || d >= 8.0f))
+            if (as && w && d <= std::max(5.0f, data_->rangeMax(*as)) + t->boundingRadius + e.boundingRadius && (w->subclass == 19 || d >= 8.0f) &&
+                lineOfSight(e, *t))
                 rangedShot(e, *t, st.autoRepeatSpell, nowMs);
         }
     }

@@ -110,8 +110,8 @@ runs; standing on one (the client's ONTRANSPORT movement) carries the player acr
 Creature AI (WoWVita step 6, `net/offline/offline_creature_ai.cpp`): the vMaNGOS rules for who notices whom (detection
 range, a yard per level difference, at least 5 yd; defensive creatures do not aggro), creature spell lists (`CSPL`:
 creature_spells, every 1.2 s with their chances, targets, flags and timers; ranged casters stand back and cast), cast
-through the whole-spell engine so they can be interrupted, pushed back and resisted; calls for help only where a
-creature's own script makes them (vMaNGOS's automatic social aggro is off, so single pulls work); leashing (50 yd from where the fight
+through the whole-spell engine so they can be interrupted, pushed back and resisted; calling for assistance (the same
+faction within 10 yd, 1.5 s later) and for help (call_for_help_range away from home); leashing (50 yd from where the fight
 began and 12 s without being hit, or leash_range) and evading home at full health. EventAI (`EVAI` / `EVSC`:
 creature_ai_events and creature_ai_scripts, generic_scripts) with phases, chances and repeat timers runs the script
 commands creatures use most: talking (`BTXT`: broadcast_text, sent as monster say / yell / emote), emotes, casting,

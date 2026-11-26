@@ -609,6 +609,7 @@ public:
     struct Stats {
         uint32_t teleports = 0, newWorlds = 0, speedChanges = 0, roots = 0, queries = 0, packetsOut = 0, flagAcks = 0, areaTriggers = 0;
         uint32_t addonMessages = 0;   // 6.99: SMSG_MESSAGECHAT in LANG_ADDON (not shown)
+        uint32_t petTameFailures = 0;
     } stats;
 
     // Packet tap (both directions) for recording sessions: dir 0 = server->client, 1 = client->server.

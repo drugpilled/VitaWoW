@@ -1841,16 +1841,21 @@ void GameUi::drawSettings(const Input& in) {
 void GameUi::drawRealm() {
     int y = kTop + 24;
     const int n = w3n::offline::realmOptionCount();
+    constexpr int kPerPage = 10;   // (two columns of five: the rest on the next page - the tabs are below)
+    const int pages = (n + kPerPage - 1) / kPerPage;
+    if (realmPage_ >= pages) realmPage_ = 0;
     const int colW = 157, bh = 19;
-    for (int i = 0; i < n; ++i) {
-        const int col = i % 2, row = i / 2;
-        const int x = 2 + col * (colW + 2), yy = y + row * (bh + 2);
+    for (int k = 0; k < kPerPage; ++k) {
+        const int i = realmPage_ * kPerPage + k;
+        if (i >= n) break;
+        const int col = k % 2, row = k / 2;
+        const int x = 2 + col * (colW + 2), yy = y + row * (bh + 1);
         char b[64];
         snprintf(b, sizeof b, "%s: %s", w3n::offline::realmOptionName(i), w3n::offline::realmOptionValue(i));
         const bool def = w3n::offline::realmOptionIsDefault(i);
         btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
     }
-    y += ((n + 1) / 2) * (bh + 2) + 2;
+    y += (kPerPage / 2) * (bh + 1) + 2;
     const int sel = realmSel_ >= 0 && realmSel_ < n ? realmSel_ : -1;
     const std::string help = sel >= 0 ? std::string(w3n::offline::realmOptionName(sel)) + ": " + w3n::offline::realmOptionHelp(sel)
                                       : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
@@ -1861,6 +1866,11 @@ void GameUi::drawRealm() {
         y += HudList::lineHeight(Font::Small);
     }
     btn(2, kTabY - 24, 156, 22, tr("Stock vMaNGOS rules", "Стандарт vMaNGOS"), Act::Realm, -1, Style::Normal, Font::Small);
+    if (pages > 1) {
+        char b[32];
+        snprintf(b, sizeof b, "%s %d/%d", tr("More", "Ещё"), realmPage_ + 1, pages);
+        btn(162, kTabY - 24, 156, 22, b, Act::Realm, -2, Style::Normal, Font::Small);
+    }
 }
 
 // ------------------------------------------------------------------ START menu, the target's menu, buffs

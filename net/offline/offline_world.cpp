@@ -455,6 +455,7 @@ bool World::startAttack(Entity& actor, uint64_t targetGuid, uint32_t nowMs) {
     if (!actor.alive()) return false;
     Entity* t = entity(targetGuid);
     if (!t || !t->alive() || t->guid == actor.guid) return false;
+    if (actor.standState && (actor.self || actor.bot)) setStandState(actor, 0);   // (bug pass: attacking stands you up)
     if (actor.bot || actor.self) {
         if (!canAttack(actor, *t)) return false;
         if (useSpellEngine()) removeAurasByInterrupt(actor, 0x1000u);   // AURA_INTERRUPT_FLAG_MELEE_ATTACK (stealth, food ...)
@@ -782,6 +783,10 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         petDirty_ = true;
         return;
     }
+    if ((e.self || e.bot) && !e.dead && petOf(e)) {   // (bug pass: vMaNGOS UnsummonPetTemporaryIfAny - the pet waits for its owner)
+        recordPet(e);
+        unsummonPet(e, true, nowMs);
+    }
     if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike) {   // vMaNGOS: 10 % on death (not to players)
         durabilityLossAll(0.10, false);
         durabilityDeathMsg_ = g_durability;
@@ -813,7 +818,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             if (side.self || side.bot) {
                 const uint32_t xp = groupKillXp(e, *t);
                 addXp(*player_, xp, nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
-                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, groupKillXp(e, *t, pet->level));
+                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
             }
@@ -863,22 +868,23 @@ uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forL
 uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uint32_t forLevel) const {
     if (!player_) return 0;
     const uint32_t own = forLevel ? forLevel : player_->level;
-    float rate = 1.0f;
-    uint32_t forMax = own;
-    if (g_realm.groupXp) {
-        uint32_t count = 1, sum = player_->level, maxLevel = player_->level;
-        for (const Entity* b : bots_)
-            if (b && b->alive() && std::hypot(b->x - victim.x, b->y - victim.y) <= 74.0f) {   // (Group.XpDistance)
-                ++count; sum += b->level; maxLevel = std::max<uint32_t>(maxLevel, b->level);
-            }
-        if (count > 1) {
-            const float gr = count <= 2 ? 1.0f : count == 3 ? 1.166f : count == 4 ? 1.3f : 1.4f;
-            rate = gr * (float)player_->level / (float)sum;
-            forMax = std::max(own, maxLevel);
+    if (!g_realm.groupXp) return (uint32_t)((float)killXp(victim, t, own) * g_realm.xpKill);
+    // GetDataForXPAtKill: the members near the kill, the sum of their levels, the highest level, and the highest level
+    // for whom the kill is not gray; XP::Gain for that one, x xp_in_group_rate(count) x our level / the sum (half, plus
+    // one, when the highest member is gray to it); a member above that level gets nothing
+    uint32_t count = 1, sum = player_->level, maxLevel = player_->level, notGray = killXp(victim, t, player_->level) ? player_->level : 0;
+    for (const Entity* b : bots_)
+        if (b && b->alive() && std::hypot(b->x - victim.x, b->y - victim.y) <= 74.0f) {   // (Group.XpDistance)
+            ++count; sum += b->level; maxLevel = std::max<uint32_t>(maxLevel, b->level);
+            if (b->level > notGray && killXp(victim, t, b->level)) notGray = b->level;
         }
-    }
-    const uint32_t base = killXp(victim, t, forMax);
-    return (uint32_t)((float)base * rate * g_realm.xpKill);
+    if (count == 1) return (uint32_t)((float)killXp(victim, t, own) * g_realm.xpKill);
+    if (!notGray || own > notGray) return 0;
+    const float gr = count <= 2 ? 1.0f : count == 3 ? 1.166f : count == 4 ? 1.3f : 1.4f;
+    const float rate = gr * (float)player_->level / (float)sum;
+    const float xp = (float)killXp(victim, t, notGray);
+    const float mine = maxLevel == notGray ? xp * rate : xp * rate / 2.0f + 1.0f;
+    return (uint32_t)(mine * g_realm.xpKill);
 }
 
 void World::respawn(Entity& e, uint32_t nowMs) {

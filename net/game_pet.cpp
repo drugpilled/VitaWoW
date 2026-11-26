@@ -458,6 +458,7 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_PET_TAME_FAILURE: {
             const uint8_t why = r.u8();
             if (r.bad || !why) return true;
+            ++stats.petTameFailures;
             fail(tameFailureText(why), nowMs);
             return true;
         }

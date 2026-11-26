@@ -458,6 +458,7 @@ void World::setStandState(Entity& e, uint8_t state) {
     if (e.standState == state) return;
     e.standState = state;
     emit(SimEvent::UnitField, e.guid, 0, 138, state, 0, e.self ? 0x29 : 0);   // (flags 0x29: the player's: SMSG_STANDSTATE_UPDATE too)
+    if (state == 0) removeAurasByInterrupt(e, 0x40000u);   // (Unit::SetStandState: up, what needed sitting ends)
 }
 
 void World::removeAurasByInterrupt(Entity& e, uint32_t flags) {

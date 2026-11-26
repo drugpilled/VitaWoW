@@ -1823,6 +1823,13 @@ int main() {
                     gs.openBook("A Letter", 7001, g_login.sessionMs());
                 }
             }
+            if (getenv("W3D_TEST_REALM") && *getenv("W3D_TEST_REALM")) {   // PC test: Settings > Realm (its page number), window open
+                static int framesR = 0;
+                if (framesR++ == 500) {
+                    gameUi.testOpenRealm(atoi(getenv("W3D_TEST_REALM")));
+                    if (!compatPanelIsOpen()) compatPanelOpen(0);
+                }
+            }
             if (getenv("W3D_TEST_ALLIES") && *getenv("W3D_TEST_ALLIES")) {   // PC test: the Allies page (its page number), window open
                 static int frames = 0;
                 if (frames++ == 500) {

@@ -230,6 +230,9 @@ public:
     bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
     uint32_t currentMapForTest() const { return mapId_; }
     bool ghostForTest() const { return ghost_; }
+    bool corpseForTest() const { return corpse_.set; }
+    float corpseXForTest() const { return corpse_.x; }
+    float corpseYForTest() const { return corpse_.y; }
     void sendSelfFieldsForTest() { sendSelfFields(); }
     uint64_t shipEpochOverride = 0;   // (tests: the ships' clock)
     std::string rosterName(int i) const { return i >= 0 && i < 4 && save_.roster[(size_t)i].used ? save_.roster[(size_t)i].name : std::string(); }

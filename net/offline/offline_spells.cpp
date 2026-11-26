@@ -743,6 +743,9 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
         if (caster.victim) caster.victim = 0;   // (ranged and melee: one at a time)
         return 0;
     }
+    // (bug pass, Spell::prepare: casting stands a sitting caster up - food and drink sit it down)
+    if (!triggered && caster.standState && caster.standState != 7 && (caster.self || caster.bot) && !(s.auraInterruptFlags & 0x40000u))
+        setStandState(caster, 0);
     if (!triggered) {
         if (caster.self && !castItem && !knowsWholeSpell(spellId)) return 56;   // NOT_KNOWN
         if (s.attributes & ATTR_PASSIVE) return 99;              // SPELL_UNAVAILABLE
@@ -1657,8 +1660,11 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     if (w->subclass == 19) {   // a wand: its own school, the spell hit and crit
         uint8_t school = 0;
         if (const ItemStats* is = data_->itemStat(w->entry)) school = (uint8_t)std::min<uint32_t>(is->dmgType[0], 6);
-        const float miss = std::min(99.0f, std::max(1.0f, 4.0f + std::max(0, (int)t.level - (int)a.level) * 1.0f - st.spellHit));
-        if (frand01(rng_) * 100.0f < miss) { emit(SimEvent::Damage, a.guid, t.guid, spell, 0, school, 0x10); return; }
+        // (bug pass: the spell hit table, as any spell - MagicSpellHitChance; engineDamage does the partial resists)
+        const int ld = (int)t.level - (int)a.level;
+        float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * (engineChar(t) ? 7 : 11);
+        hit = std::max(1.0f, std::min(99.0f, std::max(22.0f, hit) + st.spellHit));
+        if (frand01(rng_) * 100.0f >= hit) { emit(SimEvent::Damage, a.guid, t.guid, spell, 0, school, 0x40); if (t.objType == 3) addThreat(t, a.guid, 1); return; }
         uint8_t flags = 0;
         if (frand01(rng_) * 100.0f < st.spellCrit) { dmg *= 1.5f; flags = 2; }
         if (s && engineChar(a)) dmg = applySpellMod(a, *s, 0, dmg);

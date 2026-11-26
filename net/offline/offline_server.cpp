@@ -2769,7 +2769,8 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     const uint8_t g = gender < 0 ? (uint8_t)((slot + cls) & 1) : (uint8_t)gender;
     std::string name;
     for (int k = 0; k < 10 && name.empty(); ++k) {
-        const char* n = (g ? kFemale : kMale)[(cls * 3 + slot + k) % 10];
+        const unsigned at = ((unsigned)cls * 3u + (unsigned)slot + (unsigned)k) % 10u;
+        const char* n = g ? kFemale[at] : kMale[at];
         bool taken = world_.playerProfile().name == n;
         for (int i = 0; i < kMaxParty; ++i) taken = taken || (world_.bot(i) && world_.botProfile(i).name == n);
         if (!taken) name = n;
@@ -3152,6 +3153,7 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     world_.playerCorpseSet = false;
     world_.playerResOffer = World::ResOffer();
     world_.revive(*p, percent, nowMs);
+    if (world_.useSpellEngine()) world_.restorePets(nowMs);   // (bug pass: ResummonPetTemporaryUnSummonedIfAny)
     p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
     if (sickness) world_.durabilityLossAll(0.25, true);   // vMaNGOS HandleSpiritHealerActivateOpcode: 25 %, the bags too
     if (sickness && g_realm.deathSickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {   // (realm rule)
@@ -3249,9 +3251,12 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     if (!t || !t->alive() || !world_.canAttack(*pet, *t)) { Writer w; w.u8(3); send(0x2C6, w.b); return; }
                     pet->petCommand = 1;
                     world_.startAttack(*pet, tg, nowMs);
-                } else {
+                } else if (v <= 1) {   // stay / follow
                     pet->petCommand = (uint8_t)v;
                     world_.stopAttack(*pet, nowMs);
+                } else {   // 3: dismiss (COMMAND_ABANDON on the bar: a demon goes, a hunter's pet is put away)
+                    if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
+                    world_.unsummonPet(*p, true, nowMs);
                 }
             } else if (type == 6) {
                 pet->petReact = (uint8_t)std::min<uint32_t>(v, 2);
@@ -4021,6 +4026,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (e.flags == 0xFA) {   // WoWVita step 4: a gathered node / skinned corpse / caught fish: its loot
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
+                    break;
+                }
+                if (e.flags == 0xEE && a) {   // a pet couldn't be called / tamed: SMSG_PET_TAME_FAILURE (u8 reason), the player's
+                    if (a->self) { Writer w; w.u8((uint8_t)e.value); send(0x173, w.b); }
                     break;
                 }
                 if (e.flags == 0xF4 && a) {   // parity pass: pushback: SMSG_SPELL_DELAYED (to see the bar grow back, theirs too)

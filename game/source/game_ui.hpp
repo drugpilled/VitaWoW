@@ -113,6 +113,7 @@ public:
     Tab tab() const { return tab_; }
     // UI stage 14: the Equipment page is shown (no window over it): the top screen shows the character window instead of the HUD
     void testOpenAllies(int page) { tab_ = Tab::Social; subSocial_ = 4; compPage_ = page; }   // PC test (W3D_TEST_ALLIES)
+    void testOpenRealm(int page) { tab_ = Tab::Settings; subSettings_ = 4; realmPage_ = page; }   // PC test (W3D_TEST_REALM)
     bool charSheetOpen(const w3n::GameSession& g) const { return tab_ == Tab::Bags && subBags_ == 1 && panel(g) == Panel::Tabs; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
@@ -411,6 +412,7 @@ private:
     void cycleBagFilter(const w3n::GameSession& g);
     int subBags_ = 0, subSpells_ = 0, subSocial_ = 0, subSettings_ = 0;
     int realmSel_ = -1;   // WoWVita: the Realm page's last touched rule (its help line)
+    int realmPage_ = 0;
     void drawRealm();
     int chatChannel_ = 0, chatScroll_ = 0;
     bool phrases_ = false;

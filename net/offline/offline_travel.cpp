@@ -221,6 +221,7 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
     flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
     flightActive_ = true;
     p->flying = true;
+    if (useSpellEngine()) stashPets(nowMs);   // (bug pass: vMaNGOS unsummons the pet for the flight; it comes back on landing)
     p->moving = false;
     for (Entity& e : pool_)   // nothing keeps chasing a flying player (vMaNGOS: hostile references go offline)
         if (e.used && e.objType == 3 && e.victim == p->guid) { e.victim = 0; e.target = 0; e.aiState = 3; }
@@ -263,6 +264,7 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
     for (int i = 0; i < kMaxParty; ++i)   // the companions are waiting where we land
         if (Entity* b = bots_[i]) setPosition(*b, end.x + std::cos((float)i * 1.57f) * 2.0f, end.y + std::sin((float)i * 1.57f) * 2.0f, end.z, o);
     emit(SimEvent::Message, p.guid, 0, flightEndNode_, 0, 0, 0xF2);   // 0xF2: landed (flags off, unmounted)
+    if (useSpellEngine()) restorePets(nowMs);
 }
 
 void World::teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs) {

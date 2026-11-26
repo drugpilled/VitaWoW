@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PETS")) goto pets;
     if (getenv("ONLY_B3")) goto batch3;
     if (getenv("ONLY_REALM")) goto realm;
+    if (getenv("ONLY_EDGE")) goto edge;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -1799,7 +1800,8 @@ pets:
                     w.castSpell(*p, 883, p->guid, nullptr, h.now, false, 0); h.run(1500);
                     CHECK(!w.petOf(*p), "Call Pet: not while it's dead");
                     p->power = (int32_t)p->maxPower;
-                    const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0); h.run(12000);
+                    const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0);
+                for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
                     CHECK(rv == 0 && w.petOf(*p) && w.petOf(*p)->alive(), "Revive Pet (cast %u)", rv);
                     h.gs.petRename("Fang", h.now); h.run(300);
                     std::string se;
@@ -2206,6 +2208,141 @@ realm:
                 for (int i = 0; i < 16; ++i) h.run(250);
                 CHECK(std::hypot(c->x - p->x, c->y - p->y) < d0 + 5, "Critters flee off: it stays (%.0f yd)", std::hypot(c->x - p->x, c->y - p->y));
                 g_realm.crittersFlee = true;
+            }
+        }
+        realmResetDefaults();
+    }
+edge:
+    {
+        printf("\n== bug pass: edge cases ==\n");
+        using namespace w3n::offline;
+        realmResetDefaults();
+        // ---- a warlock dies with the Imp out: it waits, and comes back with the warlock
+        {
+            remove("/tmp/w3d_offline_spells/edge1.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Edgelock"; ci.race = 1; ci.cls = 9;
+            if (!h.start(data, "/tmp/w3d_offline_spells/edge1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.learnSpell(688, false);
+            p->power = (int32_t)p->maxPower;
+            w.castSpell(*p, 688, p->guid, nullptr, h.now, false, 0); h.run(12000);
+            CHECK(w.petOf(*p), "the Imp is out");
+            // sitting: /sit, then a cast stands us up; /sit, then attacking does too
+            h.gs.setStandState(1, h.now); h.run(300);
+            CHECK(p->standState == 1, "sitting");
+            w.learnSpell(686, false);   // Shadow Bolt
+            Entity* m = nullptr;
+            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); const CreatureTemplate* t = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr; if (t && e->alive() && !e->petOwner && w.canAttack(*p, *e) && t->creatureType != 8) m = e; }
+            if (m) {
+                m->x = p->x + 15; m->y = p->y; m->z = p->z; m->moving = false; m->maxHp = m->hp = 5000; m->dmgMin = m->dmgMax = 1;
+                p->power = (int32_t)p->maxPower;
+                w.castSpell(*p, 686, m->guid, nullptr, h.now, false, 0); h.run(300);
+                CHECK(p->standState == 0 && h.gs.selfObject()->standState() == 0, "casting stands us up");
+                h.run(3000);
+                h.gs.setStandState(1, h.now); h.run(300);
+                w.startAttack(*p, m->guid, h.now); h.run(300);
+                CHECK(p->standState == 0, "attacking stands us up");
+                w.stopAttack(*p, h.now);
+                m->victim = 0; m->threatCount = 0; m->x = p->x + 300;
+            }
+            Entity* imp = w.petOf(*p);
+            p->hp = 1; w.applyDamage(m ? *m : *imp, *p, 1000000, 0, 0, h.now);
+            h.run(500);
+            CHECK(!p->alive() && !w.petOf(*p) && imp, "dead: the Imp is gone too");
+            h.gs.releaseSpirit(h.now); h.run(600);
+            CHECK(!w.petOf(*p), "a ghost has no pet");
+            h.run(31000);
+            // back at the body
+            if (h.session.corpseForTest()) {
+                const float cx = h.session.corpseXForTest(), cy = h.session.corpseYForTest();
+                w.setPosition(*p, cx + 3, cy, p->z, 0); h.gs.mover.reset(cx + 3, cy, p->z, 0, h.now); h.run(400);
+                h.gs.reclaimCorpse(h.now); h.run(500);
+            }
+            CHECK(p->alive() && w.petOf(*p) && w.petOf(*p)->entry == 416, "alive again: the Imp is back");
+        }
+        // ---- a hunter: Call Pet with no pet / a dead pet - the client is told why; a dead pet stays dead over a map change
+        {
+            remove("/tmp/w3d_offline_spells/edge2.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Edgehunt"; ci.race = 3; ci.cls = 3;
+            if (!h.start(data, "/tmp/w3d_offline_spells/edge2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 10; w.recalcStats(*p);
+            for (uint32_t sp : {1515u, 883u, 2641u, 982u}) w.learnSpell(sp, false);
+            const uint32_t fails0 = h.gs.stats.petTameFailures;
+            p->power = (int32_t)p->maxPower;
+            w.castSpell(*p, 883, p->guid, nullptr, h.now, false, 0); h.run(1500);
+            CHECK(!w.petOf(*p) && h.gs.stats.petTameFailures > fails0, "Call Pet without a pet: the client hears why (%u)", h.gs.stats.petTameFailures);
+            // a tame
+            Entity* beast = nullptr;
+            for (int i = 0; i < kMaxEntities && !beast; ++i) {
+                Entity* e = w.byIndex(i);
+                const CreatureExtra* x = e && e->used ? data.extraOf(e->entry) : nullptr;
+                if (e && e->used && e->objType == 3 && e->alive() && x && x->family && e->level <= 10 && !e->rank) beast = e;
+            }
+            if (beast) {
+                w.tamePet(*p, *beast, h.now); h.run(500);
+                Entity* pet = w.petOf(*p);
+                CHECK(pet, "tamed");
+                if (pet) { pet->hp = 1; w.engineDamageForTest(*pet, *pet, 0, 0, 0, h.now, 0, false); w.applyDamage(*pet, *pet, 50, 0, 0, h.now); }
+                h.run(6000);
+                CHECK(!w.petOf(*p) && w.playerProfile().petDead, "the pet died");
+                w.changeMap(1, 9810.0f, 963.0f, 1308.0f, 0, h.now); h.run(1000);   // (Dolanaar: friends of a night elf)
+                CHECK(!w.petOf(*w.player()) && w.playerProfile().petDead, "a map change: still dead, not called back");
+                p = w.player();
+                h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now); h.run(300);
+                p->power = (int32_t)p->maxPower;
+                w.spellState(*p).cooldownEnd.clear();
+                const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0);
+                for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
+                CHECK(w.petOf(*p) && w.petOf(*p)->alive(), "Revive Pet after the map change (cast %u, entry %u dead %d)", rv, w.playerProfile().petEntry, (int)w.playerProfile().petDead);
+                // a totem-like summon and the map change: nothing left behind
+                int strays = 0;
+                w.changeMap(0, -8949.95f, -132.49f, 83.53f, 0, h.now); h.run(1000);
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petOwner && e->petOwner != w.player()->guid) ++strays; }
+                CHECK(!strays && w.petOf(*w.player()), "back: the pet with us, no strays");
+            }
+        }
+        // ---- companions' pets with the realm rule turned off mid-game
+        {
+            remove("/tmp/w3d_offline_spells/edge3.w3d");
+            Harness h; h.party = true; h.session.setParty(true);
+            CharCreateInfo ci; ci.name = "Edgeboss"; ci.race = 2; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/edge3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+            h.run(200);
+            p->level = 30; p->money = 1000000;
+            Entity* inn = nullptr;
+            for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner) inn = e; }
+            if (inn) { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; }
+            h.session.hireCompanionForTest(9, (int)Role::Caster, 2, 0, h.now, -1);
+            if (inn) inn->npcFlags = 0;
+            h.run(15000);
+            Entity* lock = w.bot(0);
+            CHECK(lock && w.petOf(*lock), "the warlock companion's demon");
+            g_realm.companionPets = false; h.run(2000);
+            CHECK(lock && !w.petOf(*lock), "Companion pets off: sent away at once");
+            g_realm.companionPets = true; h.run(15000);
+            CHECK(lock && w.petOf(*lock), "on again: summoned again");
+            // item sets off at once (a made-up set)
+            uint32_t bonus = 0;
+            for (const SpellInfo& si : data.spellInfos) if ((si.attributes & 0x40) && si.effect[0] == 6 && si.aura[0] == 29 && !w.knows(*p, si.id)) { bonus = si.id; break; }
+            uint32_t it1 = 0, it2 = 0;
+            for (const ItemTemplate& it : data.items) if (it.inventoryType == 1 && !it1) it1 = it.entry; else if (it.inventoryType == 3 && !it2) it2 = it.entry;
+            if (bonus && it1 && it2) {
+                data.itemSetOf[it1] = data.itemSetOf[it2] = 998;
+                WorldData::ItemSetInfo is; is.spells[0] = bonus; is.thresholds[0] = 2; data.itemSets[998] = is;
+                CharacterProfile& pr = w.playerProfileMutable();
+                pr.equipment[0] = it1; pr.equipment[2] = it2; w.applyPassives(*p);
+                CHECK(w.engineHasAuraForTest(*p, bonus), "a set bonus");
+                g_realm.itemSets = false; h.run(300);
+                CHECK(!w.engineHasAuraForTest(*p, bonus), "Set bonuses off: gone at once");
+                g_realm.itemSets = true; h.run(300);
+                CHECK(w.engineHasAuraForTest(*p, bonus), "on again: back");
+                pr.equipment[0] = 0; pr.equipment[2] = 0; w.applyPassives(*p);
+                data.itemSets.erase(998); data.itemSetOf.erase(it1); data.itemSetOf.erase(it2);
             }
         }
         realmResetDefaults();

@@ -1467,6 +1467,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
+            if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }
             else { w3n::offline::realmOptionCycle(arg, +1); realmSel_ = arg; }
             w3n::offline::realmSave();

@@ -52,6 +52,8 @@ Entity* World::petOf(const Entity& owner) {
 
 const Entity& World::sideOf(const Entity& e) const {
     if (!e.petOwner) return e;
+    if (player_ && player_->guid == e.petOwner) return *player_;   // (the usual owners first: this is asked a lot)
+    for (const Entity* b : bots_) if (b && b->guid == e.petOwner) return *b;
     for (const Entity& o : pool_) if (o.used && o.guid == e.petOwner) return o;
     return e;
 }
@@ -239,7 +241,8 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
     switch (eff) {
         case 56: {   // SUMMON_PET: a demon, or (entry 0) Call Pet
             if (!entry) {
-                if (!callHunterPet(caster, nowMs)) emit(SimEvent::Message, caster.guid, 0, 0, 0, 0, 0xEE);   // (no pet / dead)
+                if (!petOf(caster) && !callHunterPet(caster, nowMs))   // (no pet / dead: SMSG_PET_TAME_FAILURE NOPETAVAILABLE / DEAD)
+                    emit(SimEvent::Message, caster.guid, 0, 0, profileOf(caster).petEntry ? 10 : 7, 0, 0xEE);
                 return true;
             }
             summonFor(caster, entry, 1, 0, -1, nowMs);
@@ -266,7 +269,11 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             return true;
         }
         case 55:   // TAMECREATURE (13481 at Tame Beast's end)
-            if (t) tamePet(caster, *t, nowMs);
+            if (t && !tamePet(caster, *t, nowMs)) {   // (why not: SMSG_PET_TAME_FAILURE)
+                const CreatureExtra* x = data_ ? data_->extraOf(t->entry) : nullptr;
+                const int why = t->petOwner ? 3 : (!x || !x->family || t->rank) ? 4 : t->level > caster.level ? 9 : !t->alive() ? 10 : 12;
+                emit(SimEvent::Message, caster.guid, 0, 0, why, 0, 0xEE);
+            }
             return true;
         default: return false;
     }
@@ -411,7 +418,7 @@ void World::stashPets(uint32_t nowMs) {
 void World::restorePets(uint32_t nowMs) {
     for (int s = 0; s <= kMaxParty; ++s) {
         Entity* owner = s == 0 ? player_ : bots_[s - 1];
-        if (!owner || !owner->alive()) continue;
+        if (!owner || !owner->alive() || petOf(*owner)) continue;   // (one already out stays as it is)
         CharacterProfile& pr = profileOfMutable(*owner);
         if (pr.petDemon) { summonFor(*owner, pr.petDemon, 1, 0, -1, nowMs); continue; }
         if (pr.petEntry && !pr.petDead) callHunterPet(*owner, nowMs);

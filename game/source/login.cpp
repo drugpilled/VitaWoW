@@ -321,6 +321,8 @@ bool LoginFlow::startOffline() {
     using ui::tr;
     offlineTrace("startOffline: entry");
     perf::event("offline: build %s", kOfflineBuildTag);
+    mkdir("sdmc:/3ds", 0777);            // (bug pass: a fresh install has no game folder yet - the save needs both)
+    mkdir("sdmc:/3ds/w3dproto", 0777);
     mkdir(kOfflineDir, 0777);
     std::string err;
     offlineData_ = w3n::offline::WorldData();

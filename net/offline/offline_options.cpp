@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <string>
 
@@ -128,7 +129,11 @@ bool realmLoad(const char* path) {
         while (*v == ' ' || *v == '\t' || *v == '"') ++v;
         for (int i = 0; i < n; ++i) {
             if (key != t[i].key) continue;
-            if (t[i].b) *t[i].b = std::atoi(v) != 0 || !std::strncmp(v, "on", 2) || !std::strncmp(v, "true", 4);
+            if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case)
+                char w[8] = {};
+                for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
+                *t[i].b = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
+            }
             else {
                 const float x = (float)std::atof(v);
                 if (x > 0.0f && x <= 100.0f) *t[i].f = x;   // (any number works in the file; the page cycles the usual ones)

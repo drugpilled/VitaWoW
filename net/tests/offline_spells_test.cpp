@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_REP")) goto reputation;   // (step 7 alone)
     if (getenv("ONLY_MAIL")) goto mail;
     if (getenv("ONLY_DUNGEON")) goto dungeon;
+    if (getenv("ONLY_DUR")) goto durability;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -1234,6 +1235,94 @@ dungeon:
         uint32_t exq = 0;
         for (const auto& [t, qs] : data.exploreQuests) if (!qs.empty()) { exq = qs[0]; break; }
         CHECK(exq && w.questNeedsExplore(exq), "exploration quests known (%zu triggers)", data.exploreQuests.size());
+    }
+durability:
+    {
+        printf("\n== durability ==\n");
+        remove("/tmp/w3d_offline_spells/dur.w3d");
+        for (uint32_t lvl = 0; lvl <= 100; ++lvl) { std::array<uint32_t, 29> m{}; m.fill(10); data.durCosts[lvl] = m; }   // (the DBCs are the converter's)
+        for (uint32_t q = 2; q <= 14; q += 2) data.durQuality[q] = 1.0f;
+        Harness h;
+        h.session.setParty(false);
+        CharCreateInfo ci; ci.name = "Wearer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/dur.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        const uint32_t sword = w.playerProfile().equipment[15];
+        const uint32_t md = w.maxDurability(sword);
+        CHECK(md > 0, "the main hand has durability (%u, item %u)", md, sword);
+        auto clientDur = [&](int slot) -> int { for (const InvItem& it : h.gs.inventory()) if (it.equipped() && it.slot == slot) return (int)it.durability; return -1; };
+        CHECK(clientDur(15) == (int)md, "the client sees it whole (%d / %u)", clientDur(15), md);
+        // killed by a creature: 10 % of the maximum, at least 1
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->bot && !e->playerLike) { mob = e; break; } }
+        CHECK(mob, "a creature");
+        if (mob) {
+            w.applyDamage(*mob, *p, p->hp + 100, 0, 0, h.now);
+            h.run(300);
+            const uint32_t want = md - std::max<uint32_t>(1, md / 10);
+            CHECK(w.slotDurability(15) == want && clientDur(15) == (int)want, "death: %u -> %u (client %d)", md, w.slotDurability(15), clientDur(15));
+            const float bx = p->x, by = p->y, bz = p->z;
+            h.gs.releaseSpirit(h.now); h.run(300);
+            w.setPosition(*p, bx + 3, by, bz, 0); h.gs.mover.reset(bx + 3, by, bz, 0, h.now);   // (back to the body)
+            h.run(31000);
+            h.gs.reclaimCorpse(h.now); h.run(300);
+            CHECK(h.gs.life() == Life::Alive, "alive again");
+        }
+        // worn down to nothing: broken, the weapon's damage is gone
+        h.run(500);
+        const float dmgWhole = p->dmgMax;
+        w.playerProfileMutable().equipment[15] = 0; w.recomputeGear();
+        const float dmgBare = p->dmgMax; const uint32_t msBare = p->attackMs;
+        w.playerProfileMutable().equipment[15] = sword; w.recomputeGear();
+        w.durabilityPointLoss(15, 1000); h.run(300);
+        CHECK(w.slotBroken(15) && clientDur(15) == 0, "broken (client %d)", clientDur(15));
+        CHECK(p->dmgMax == dmgBare && p->attackMs == msBare, "a broken weapon fights like bare hands (%.1f, bare %.1f, whole %.1f)", (float)p->dmgMax, dmgBare, dmgWhole);
+        // the switch: off shows it whole and gives the stats back
+        g_durability = false; h.run(300);
+        CHECK(!w.slotBroken(15) && clientDur(15) == (int)md && p->dmgMax == dmgWhole, "switch off: whole (client %d)", clientDur(15));
+        g_durability = true; h.run(300);
+        CHECK(w.slotBroken(15), "switch on: broken again");
+        // saved
+        std::string se;
+        CHECK(h.session.save(&se), "save");
+        {
+            Harness h2;
+            h2.session.setParty(false);
+            CHECK(h2.start(data, "/tmp/w3d_offline_spells/dur.w3d", err, 0), "log in again");
+            h2.run(800);
+            CHECK(h2.session.world().slotBroken(15), "still broken after a reload");
+        }
+        // an anvil: repair everything, paid
+        Entity* smith = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            if (!ct || !(ct->npcFlags & 0x4000u) || !(ct->npcFlags & 0x4u) || (sp.map != 0xFFFF && sp.map != 0) || std::hypot(sp.x + 9000, sp.y) > 1500) continue;
+            w.setPosition(*p, sp.x + 2, sp.y, sp.z, 0); h.gs.mover.reset(sp.x + 2, sp.y, sp.z, 0, h.now); h.run(1500);
+            smith = findNear(w, sp.entry, sp.x, sp.y);
+            if (smith) break;
+        }
+        CHECK(smith, "a repair vendor");
+        if (smith) {
+            goTo(h, smith);
+            p->money = 0; w.syncMoney(); w.addMoneyToPlayer(5000, h.now); h.run(200);
+            h.gs.openVendor(smith->guid, h.now); h.run(400);
+            CHECK(h.gs.vendor.open && h.gs.vendor.canRepair, "the anvil vendor's window (repair)");
+            const uint32_t m0 = p->money;
+            h.gs.repairAll(h.now); h.run(400);
+            const uint32_t cost = m0 - p->money;
+            const uint32_t expect = (uint32_t)(md * 10 * w.repPriceMod(*smith) + 0.5f);
+            CHECK(!w.slotBroken(15) && clientDur(15) == (int)md, "repaired (client %d)", clientDur(15));
+            CHECK(cost == expect, "it cost %uc (lost %u x 10)", cost, md);
+            CHECK(p->dmgMax == dmgWhole, "the weapon's damage is back");
+        }
+        // a spirit healer's resurrection: 25 % more, the backpack too
+        w.addItemToPlayer(sword, 1, h.now); h.run(300);
+        const int bi = w.playerProfile().bagCount - 1;
+        const uint32_t worn0 = w.slotDurability(15);
+        w.durabilityLossAll(0.25, true); h.run(300);
+        CHECK(w.slotDurability(15) == worn0 - md / 4 && w.bagDurability(bi) == md - md / 4, "a spirit healer's 25 %%: worn %u, backpack %u", w.slotDurability(15), w.bagDurability(bi));
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

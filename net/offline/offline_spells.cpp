@@ -232,7 +232,7 @@ void World::recalcStats(Entity& e) {
     if (pr)
         for (int slot = 0; slot < 19; ++slot) {
             const uint32_t entry = pr->equipment[(size_t)slot];
-            if (!entry) continue;
+            if (!entry || (pr == &profiles_[0] && slotBroken(slot))) continue;   // WoWVita: a broken item gives nothing
             const ItemTemplate* it = data_->item(entry);
             const ItemStats* is = data_->itemStat(entry);
             if (it) gearResist[0] += (int32_t)it->armor;
@@ -521,7 +521,7 @@ void World::applyPassives(Entity& e) {
     const CharacterProfile& pr = profiles_[0];
     for (int slot = 0; slot < 19; ++slot) {
         const ItemStats* is = data_->itemStat(pr.equipment[(size_t)slot]);
-        if (!is) continue;
+        if (!is || slotBroken(slot)) continue;
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
     }

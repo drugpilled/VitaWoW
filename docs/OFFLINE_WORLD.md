@@ -123,7 +123,7 @@ Reputation, mail, dungeons (WoWVita step 7). Reputation (`net/offline/offline_re
 `QREP`, `IREP`) follows vMaNGOS ReputationMgr: base standings by race and class, kills (gray kills give 20 %) and quests
 (less once you outlevel them) with spillover, at war, and the reaction it gives creatures. Honored or better takes 10 %
 off at vendors and flight masters, and vendor items and quests can require a rank. Mail works between the save's own
-characters: 30c postage, items, money, COD, 30 days. The save is version 7: reputation, letters, and exploration
+characters: 30c postage, items, money, COD, 30 days. The save keeps reputation, letters, and exploration
 objectives. Dungeons (`ATTP`: areatrigger_teleport, `MAPT`: map_template) are entered through their area triggers, with a
 level check. Each keeps its dead until it resets, 30 minutes after you leave. Death is vMaNGOS's flow: release to the
 nearest graveyard of your side (`GYZN`: game_graveyard_zone, and the converter's safelocs.txt from WorldSafeLocs.dbc; from
@@ -131,5 +131,10 @@ a dungeon, the graveyard outside its entrance). Then either walk back and reclai
 take the spirit healer's resurrection with Resurrection Sickness from level 11. A ghost whose body lies in a dungeon comes
 back to life at its door. Exploration objectives (`ATQR`: areatrigger_involvedrelation) are met when you reach their
 trigger.
+
+Durability (`net/offline/offline_durability.cpp`, switchable on the Companions page): worn gear loses 10 % on death and
+25 % more (the backpack too) at a spirit healer, and a point on 0.5 % of hits taken and dealt. A broken item gives no
+stats. Anvil vendors (npc flag 0x4000) repair it at DurabilityCosts x DurabilityQuality (from the converter's
+safelocs.txt), with the reputation discount. The save is version 8.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.

@@ -410,9 +410,9 @@ bool LoginFlow::startOffline() {
                     (unsigned)offlineData_.mountDisplays.size());
         // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
         const bool sfl = offlineData_.loadSafeLocs("sdmc:/3ds/w3dproto/safelocs.txt");
-        perf::event("offline world: safelocs.txt %s (%u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
-                    sfl ? "loaded" : "MISSING (ghosts stay where they died; re-run the converter)",
-                    (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.graveyards.size(),
+        perf::event("offline world: safelocs.txt %s (%u, repair cost levels %u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
+                    sfl ? "loaded" : "MISSING (ghosts stay where they died, repairs free; re-run the converter)",
+                    (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.durCosts.size(), (unsigned)offlineData_.graveyards.size(),
                     (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
                     (unsigned)offlineData_.exploreQuests.size());
         const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
@@ -437,6 +437,7 @@ bool LoginFlow::startOffline() {
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
     offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
     w3n::offline::g_socialAggro = !fileExists(w3n::offline::kSocialAggroOffPath);   // WoWVita step 6: the player's switch
+    w3n::offline::g_durability = !fileExists(w3n::offline::kDurabilityOffPath);     // WoWVita: gear wear
     offlineSession_.trace = [](const std::string& line) {
         offlineTrace("%s", line.c_str());
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)

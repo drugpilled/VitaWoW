@@ -2131,6 +2131,12 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
                 Act::SocialAggro, 0, sa ? Style::ToggleOn : Style::Toggle, Font::Small);
             list_.textFit(156, y + 4, tr("(neighbours join a pull)", "(соседи помогают)"), kTouchW - 160, kGrey, false, Font::Small);
             y += 23;
+            // WoWVita: durability (gear wears on death and in combat, repairs cost money) - right away
+            const bool du = w3n::offline::g_durability;
+            btn(2, y, 150, 20, du ? tr("Durability: on", "Прочность: вкл") : tr("Durability: off", "Прочность: выкл"),
+                Act::Durability, 0, du ? Style::ToggleOn : Style::Toggle, Font::Small);
+            list_.textFit(156, y + 4, tr("(gear wears, repairs cost)", "(износ, ремонт)"), kTouchW - 160, kGrey, false, Font::Small);
+            y += 23;
         }
     }
     if (!companionSent_.empty()) help.push_back(std::string(tr("Sent: ", "Отправлено: ")) + companionSent_);

@@ -1467,6 +1467,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                                                          : tr("social aggro off: single pulls stay single", "соц. агро выкл");
             break;
         }
+        case Act::Durability: {   // WoWVita: gear wear on / off, at once
+            w3n::offline::g_durability = !w3n::offline::g_durability;
+            if (w3n::offline::g_durability) remove(w3n::offline::kDurabilityOffPath);
+            else if (FILE* f = fopen(w3n::offline::kDurabilityOffPath, "wb")) fclose(f);
+            companionSent_ = w3n::offline::g_durability ? tr("durability on: gear wears, repair at an anvil", "прочность вкл")
+                                                        : tr("durability off: gear never wears", "прочность выкл");
+            break;
+        }
         case Act::ReadItem: {   // WoWVita
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ >= 0 && selected_ < (int)items.size()) g.readItem(items[selected_], now);

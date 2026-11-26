@@ -4,6 +4,7 @@
 // the packet GameSession already sends. The placeholders of the online path (realm, SRP, sockets,
 // header cipher) are absent because there is nothing to authenticate against.
 #include "offline_server.hpp"
+#include "offline_options.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -740,6 +741,10 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, 1);
+        if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
+            it.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
+            it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+        }
         addCreateItem(u, g, it);
     }
     // Backpack slots 23..38.
@@ -758,6 +763,10 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, pr.bag[i].entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
+        if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
+            it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
+            it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+        }
         addCreateItem(u, g, it);
     }
     for (int i = pr.bagCount; i < 16; ++i) {   // WoWVita: a sold item's slot is empty again
@@ -787,7 +796,7 @@ void OfflineSession::sendListInventory(uint64_t npc) {
         w.u32(t ? t->displayId : 0);
         w.u32(0xFFFFFFFFu);                      // unlimited stock
         w.u32(t ? (uint32_t)std::lround((float)t->buyPrice * world_.repPriceMod(*e)) : 0);   // (step 7: honored -10 %)
-        w.u32(0);                                // max durability
+        w.u32(world_.maxDurability(goods[i].item));   // max durability
         w.u32(goods[i].buyCount);
     }
     send(SMSG_LIST_INVENTORY, w.b);
@@ -1778,7 +1787,7 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(0);                 // start quest
     w.u32(0);                 // lock id
     for (int i = 0; i < 5; ++i) w.u32(0);   // material, sheath, random property, block, item set
-    w.u32(t->inventoryType ? 60u : 0u);     // max durability
+    w.u32(world_.maxDurability(t->entry));  // max durability
     send(SMSG_ITEM_QUERY_SINGLE_RESPONSE, w.b);
 }
 
@@ -3039,6 +3048,7 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     corpse_.set = false;
     world_.revive(*p, percent, nowMs);
     p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
+    if (sickness) world_.durabilityLossAll(0.25, true);   // vMaNGOS HandleSpiritHealerActivateOpcode: 25 %, the bags too
     if (sickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {
         world_.castSpell(*p, 15007, p->guid, nullptr, nowMs, true, 0);
         if (p->level < 20)
@@ -3047,6 +3057,63 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
                     if (st->auras[i].spell == 15007) st->auras[i].endMs = nowMs + (uint32_t)(p->level - 10) * 60000u;
     }
     sendSelfFields();
+}
+
+// ---- WoWVita: durability
+void OfflineSession::durabilityTick() {
+    if (world_.durabilityDeathMsg_) {
+        world_.durabilityDeathMsg_ = false;
+        Writer w;
+        send(0x2BD, w.b);   // SMSG_DURABILITY_DAMAGE_DEATH: "Your equipment has lost durability"
+    }
+    if (g_durability != durabilitySwitchSeen_) {   // the switch flipped (Companions page): shown full / as worn, stats
+        durabilitySwitchSeen_ = g_durability;
+        world_.recomputeGear();
+        world_.durabilityDirty_ = true;
+    }
+    if (!world_.durabilityDirty_) return;
+    world_.durabilityDirty_ = false;
+    const CharacterProfile& pr = world_.playerProfile();
+    UpdateBuilder u;
+    bool any = false;
+    for (int slot = 0; slot < 19; ++slot) {
+        if (!world_.maxDurability(pr.equipment[(size_t)slot])) continue;
+        FieldSet f;
+        f.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
+        addValues(u, itemGuidFor(true, slot), f);
+        any = true;
+    }
+    for (int i = 0; i < pr.bagCount && i < 16; ++i) {
+        if (!world_.maxDurability(pr.bag[i].entry)) continue;
+        FieldSet f;
+        f.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
+        addValues(u, itemGuidFor(false, i), f);
+        any = true;
+    }
+    if (any) sendUpdateObject(u.finish());
+    sendSelfFields();   // (stats: a broken item's are off, a repaired one's back)
+    saveSoon_ = true;
+}
+
+// CMSG_REPAIR_ITEM: u64 npc, u64 item (0 = everything). vMaNGOS WorldSession::HandleRepairItemOpcode
+void OfflineSession::handleRepair(const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    const uint64_t npc = r.u64(), item = r.u64();
+    Entity* p = world_.player();
+    const Entity* v = world_.entity(npc);
+    if (r.bad || !p || !v || !v->alive() || !(v->npcFlags & 0x4000u)) return;   // UNIT_NPC_FLAG_REPAIR
+    if (std::hypot(v->x - p->x, v->y - p->y) > 10.0f) { errorLine("You are too far away.", nowMs); return; }
+    if (!g_durability) return;
+    const float discount = world_.repPriceMod(*v);
+    uint32_t cost = 0;
+    if (!item) cost = world_.repairAll(discount);
+    else {
+        const uint32_t low = (uint32_t)item;
+        if ((low & 0xFFFFF000u) == (0x40000000u | 0x1000u)) cost = world_.repairItem(true, (int)(low & 0xFFFu), discount, true);
+        else if ((low & 0xFFFFF000u) == (0x40000000u | 0x2000u)) cost = world_.repairItem(false, (int)(low & 0xFFFu), discount, true);
+    }
+    if (trace) trace("repair: " + std::to_string(cost) + "c");
+    durabilityTick();
 }
 
 // CMSG_AREATRIGGER: an exploration objective, or a door to a dungeon (vMaNGOS WorldSession::HandleAreaTriggerOpcode)
@@ -3811,6 +3878,7 @@ void OfflineSession::update(uint32_t nowMs) {
             }
             case CMSG_REPOP_REQUEST: case CMSG_RECLAIM_CORPSE: case 0x21C: handleDeath(op, p.second, nowMs); break;
             case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
+            case 0x2A8: handleRepair(p.second, nowMs); break;        // WoWVita: CMSG_REPAIR_ITEM
             case CMSG_NAME_QUERY: case CMSG_CREATURE_QUERY: case CMSG_GAMEOBJECT_QUERY:
             case CMSG_ITEM_QUERY_SINGLE: case CMSG_REQUEST_PARTY_MEMBER_STATS: case CMSG_SET_SELECTION:
                 handleQuery(op, p.second, nowMs);
@@ -3857,6 +3925,7 @@ void OfflineSession::update(uint32_t nowMs) {
     world_.step(nowMs);    ++stats.steps;
     dispatchEvents(nowMs);
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
+    durabilityTick();      // WoWVita: worn-down and repaired items
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {
@@ -4414,7 +4483,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 m.item = pr.bag[index].entry;
                 m.itemCount = std::max<uint32_t>(1, pr.bag[index].count);
                 const uint8_t before = pr.bagCount;
-                world_.takeBagItem(index);
+                m.itemDurLost = world_.takeBagItem(index).durLost;
                 for (int i = index; i < before; ++i) {   // the slots after it moved up
                     Writer w;
                     w.u64((uint64_t)itemGuidFor(false, i));
@@ -4479,8 +4548,15 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 }
                 m->cod = 0;
             }
-            world_.addItemToPlayer(m->item, (uint16_t)std::max<uint32_t>(1, m->itemCount), nowMs);
+            {
+                const uint8_t before = world_.playerProfile().bagCount;
+                world_.addItemToPlayer(m->item, (uint16_t)std::max<uint32_t>(1, m->itemCount), nowMs);
+                CharacterProfile& pr = world_.playerProfileMutable();
+                if (m->itemDurLost && pr.bagCount > before && pr.bag[pr.bagCount - 1].entry == m->item)
+                    pr.bag[pr.bagCount - 1].durLost = m->itemDurLost;
+            }
             m->item = 0;
+            m->itemDurLost = 0;
             m->itemCount = 0;
             sendInventory();
             sendSelfFields();

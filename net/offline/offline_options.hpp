@@ -11,5 +11,11 @@ namespace offline {
 inline bool g_socialAggro = true;
 constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/offline_social_aggro_off.txt";
 
+// Durability (vMaNGOS Player::DurabilityLoss*): gear loses 10 % on death, 25 % more at a spirit healer, a point now and
+// then in combat; at 0 it is broken (no stats) until repaired at an anvil vendor. On by default (as the server); off:
+// gear never wears and shows full. offline_durability_off.txt (present = off); Companions page.
+inline bool g_durability = true;
+constexpr const char* kDurabilityOffPath = "sdmc:/3ds/w3dproto/offline_durability_off.txt";
+
 }  // namespace offline
 }  // namespace w3n

@@ -163,6 +163,13 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u32(n);
         for (const auto& q : d.rosterQuests[(size_t)c]) if (q.explored) payload.u32(q.id);
     }
+    // version 8: durability lost (worn items, the backpack, mailed items)
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        for (uint16_t l : pr.durLost) payload.u16(l);
+        for (int i = 0; i < 20; ++i) payload.u16(pr.bag[i].durLost);
+        for (const auto& m : d.rosterMail[(size_t)c]) payload.u16(m.itemDurLost);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -322,6 +329,14 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 const uint32_t id = p.u32();
                 for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.explored = true;
             }
+        }
+    }
+    if (ver >= 8) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            for (uint16_t& l : pr.durLost) l = p.u16();
+            for (int i = 0; i < 20; ++i) pr.bag[i].durLost = p.u16();
+            for (auto& m : d.rosterMail[(size_t)c]) m.itemDurLost = p.u16();
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

@@ -116,8 +116,9 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | open | offline | No auction house, no banks, no guild bank. | Later. |
 | approx | offline_server.cpp `handleAreaTrigger` | Raids are refused ("You must be in a raid group"): the four companions are a party, not a raid. Dungeon keys, attunement quests and areatrigger conditions aren't checked; only the level is. | Raid groups with companions; conditions. |
 | approx | offline_travel.cpp `changeMap` | A dungeon has one instance. It resets 30 minutes after you leave (vMaNGOS unload time). There are no raid lockouts, no "reset all instances" and no instance scripts (boss doors, events). | ScriptDev instance scripts. |
-| open | offline_server.cpp `handleDeath` | No corpse object is shown in the world (the client still finds the body through MSG_CORPSE_QUERY). Logging out as a ghost comes back alive. Equipment loses no durability on death. | A corpse object, saving ghost state, durability. |
-| data | converter `exportSafeLocs` | Graveyards need safelocs.txt (WorldSafeLocs.dbc): re-run the converter once. Without it, a ghost stays where it died. | Re-run the converter. |
+| open | offline_server.cpp `handleDeath` | No corpse object is shown in the world (the client still finds the body through MSG_CORPSE_QUERY). Logging out as a ghost comes back alive. | A corpse object, saving ghost state. |
+| approx | offline_durability.cpp | Durability follows vMaNGOS (10 % on death, 25 % more at a spirit healer, 0.5 % a hit for a point, broken = no stats, DurabilityCosts x DurabilityQuality repairs, reputation discount). A switch on the Companions page ("Durability", default on) turns it off. Not done: fall / drowning deaths (the offline world has neither), the 0.05 % parry / block wear, ranged ammo wear, companions' gear never wears (Microbot's playerbots: unknown). | Compare on the server. |
+| data | converter `exportSafeLocs` | Graveyards need safelocs.txt (WorldSafeLocs.dbc): re-run the converter once. It also carries the repair cost tables. Without it, a ghost stays where it died and repairs are free. | Re-run the converter. |
 
 ## World and the client
 

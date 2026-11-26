@@ -465,6 +465,9 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
     std::unordered_map<uint32_t, SafeLoc> safeLocs;
     bool loadSafeLocs(const char* path);
+    // WoWVita: repair costs (DurabilityCosts.dbc: item level -> 29 multipliers; DurabilityQuality.dbc: id -> mod)
+    std::unordered_map<uint32_t, std::array<uint32_t, 29>> durCosts;
+    std::unordered_map<uint32_t, float> durQuality;
     bool isInstance(uint32_t map) const { auto it = mapInfo.find(map); return it != mapInfo.end() && (it->second.type == 1 || it->second.type == 2); }
     // step 7: reputation
     std::unordered_map<uint32_t, FactionEntryInfo> factionEntries;      // Faction.dbc by id
@@ -727,7 +730,7 @@ struct SimEvent {
 };
 
 // ---------------------------------------------------------------- character profile (persisted)
-struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; };
+struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; };   // durLost: WoWVita durability
 
 struct CharacterProfile {
     bool used = false;
@@ -746,6 +749,7 @@ struct CharacterProfile {
     float x = 0, y = 0, z = 0, o = 0;
     uint32_t mapId = 0, zoneId = 0;
     std::array<uint32_t, 19> equipment{};
+    std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
     BagItem bag[20];
@@ -886,6 +890,7 @@ public:
     // profiles_[0] = the player, profiles_[1..4] = the four companions.
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }
+    CharacterProfile& playerProfileMutable() { return profiles_[0]; }
     CharacterProfile& botProfile(int i) { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
     void syncProfileFromEntity(int index);   // 0 = player, 1..4 = bots
@@ -1046,7 +1051,20 @@ public:
     // ---- WoWVita step 7: dungeons, graveyards, exploration
     uint32_t instanceResets_ = 0;                          // (tests: how many dungeons started over)
     const SafeLoc* closestGraveyard(uint32_t map, float x, float y, uint32_t zone) const;   // ObjectMgr::GetClosestGraveYard
-    void exploreTrigger(uint32_t trigger);                 // AreaTrigger: the quests it explores
+    void exploreTrigger(uint32_t trigger);
+    // ---- WoWVita: durability (offline_durability.cpp)
+    uint32_t maxDurability(uint32_t entry) const;
+    bool slotBroken(int slot) const;                       // a worn item at 0 durability: its stats are off
+    uint32_t slotDurability(int slot) const;               // (what the client is shown; full when the switch is off)
+    uint32_t bagDurability(int index) const;
+    void durabilityLossAll(double percent, bool inventory);
+    void durabilityPointLoss(int slot, int points);
+    void durabilityCombatRoll(Entity& src, Entity& dst);   // Unit::DealDamage: 0.5 % a hit taken / done
+    uint32_t repairCost(uint32_t entry, uint32_t lost) const;
+    uint32_t repairItem(bool equipped, int index, float discount, bool pay);   // -> the cost (0 also when nothing)
+    uint32_t repairAll(float discount);
+    bool durabilityDirty_ = false;                         // the server re-sends the items' durability
+    bool durabilityDeathMsg_ = false;                      // SMSG_DURABILITY_DAMAGE_DEATH                 // AreaTrigger: the quests it explores
     bool questNeedsExplore(uint32_t quest) const;
     float applySpellModForTest(const Entity& c, const SpellInfo& s, uint32_t op, float base) { return applySpellMod(c, s, op, base); }
     // ---- WoWVita: world objects (offline_objects.cpp)

@@ -4,6 +4,7 @@
 // below. The simulation advances in fixed 50 ms steps, uses integer health/damage and a seeded
 // xorshift RNG, so the same inputs (seed, positions, actions, time) produce the same result.
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -681,6 +682,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.powerType == 1 && dst.alive())   // rage from being hit
         dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
+    durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
     if (dst.objType == 3 && src.guid) {
         addThreat(dst, src.guid, dmg);
@@ -754,6 +756,10 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
             spellState_.erase(it);
         }
+    }
+    if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike) {   // vMaNGOS: 10 % on death (not to players)
+        durabilityLossAll(0.10, false);
+        durabilityDeathMsg_ = g_durability;
     }
     e.dead = true;
     e.hp = 0;
@@ -1002,7 +1008,7 @@ void World::recomputeGear() {
     const CharacterProfile& p = profiles_[0];
     Entity& e = *player_;
     e.dmgMin = 3; e.dmgMax = 6; e.attackMs = 2000;
-    if (const ItemTemplate* it = data_ ? data_->item(p.equipment[15]) : nullptr) {
+    if (const ItemTemplate* it = data_ && !slotBroken(15) ? data_->item(p.equipment[15]) : nullptr) {
         if (it->delayMs >= 500) e.attackMs = it->delayMs;
         if (it->dmgMax > 0) {
             e.dmgMin = (uint32_t)std::max(1.0f, it->dmgMin);
@@ -1011,7 +1017,7 @@ void World::recomputeGear() {
     }
     uint32_t armor = 0;
     for (int s = 0; s < 19; ++s)
-        if (const ItemTemplate* it = data_ ? data_->item(p.equipment[(size_t)s]) : nullptr) armor += it->armor;
+        if (const ItemTemplate* it = data_ && !slotBroken(s) ? data_->item(p.equipment[(size_t)s]) : nullptr) armor += it->armor;
     e.armor = armor;
 }
 
@@ -1039,10 +1045,13 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     }
     const uint32_t newEntry = p.bag[index].entry;
     const uint32_t old = p.equipment[(size_t)slot];
+    const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
     p.equipment[(size_t)slot] = newEntry;
+    p.durLost[(size_t)slot] = newLost;
     if (old) {
         p.bag[index].entry = old;
         p.bag[index].count = 1;
+        p.bag[index].durLost = oldLost;
     } else {
         for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
         --p.bagCount;
@@ -1054,6 +1063,8 @@ int World::equipFromBag(int index, int slotsOut[2]) {
         b.entry = p.equipment[(size_t)freeSlot];
         b.count = 1;
         b.slot = p.bagCount;
+        b.durLost = p.durLost[(size_t)freeSlot];
+        p.durLost[(size_t)freeSlot] = 0;
         ++p.bagCount;
         p.equipment[(size_t)freeSlot] = 0;
         slotsOut[1] = freeSlot;

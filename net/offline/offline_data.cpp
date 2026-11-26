@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <unordered_map>
@@ -1933,11 +1934,22 @@ uint32_t companionHireCost(int nth, uint16_t level) {
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char line[256];
+    char line[512];
     while (fgets(line, sizeof line, f)) {
         unsigned id = 0, map = 0;
         float x = 0, y = 0, z = 0;
         if (line[0] == 'G' && sscanf(line + 1, "%u %u %f %f %f", &id, &map, &x, &y, &z) == 5) safeLocs[id] = {map, x, y, z};
+        if (line[0] == 'D') {   // WoWVita durability: D level m0 .. m28 (DurabilityCosts.dbc)
+            char* s = line + 1;
+            char* end = nullptr;
+            const unsigned long lvl = strtoul(s, &end, 10);
+            std::array<uint32_t, 29> m{};
+            int n = 0;
+            for (s = end; n < 29; ++n) { const unsigned long v = strtoul(s, &end, 10); if (end == s) break; m[(size_t)n] = (uint32_t)v; s = end; }
+            if (n == 29) durCosts[(uint32_t)lvl] = m;
+        }
+        float mod = 0;
+        if (line[0] == 'Q' && sscanf(line + 1, "%u %f", &id, &mod) == 2) durQuality[id] = mod;   // DurabilityQuality.dbc
     }
     fclose(f);
     return !safeLocs.empty();

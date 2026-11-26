@@ -164,7 +164,7 @@ public:
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
-        Companion, CompanionsFile, SocialAggro,                 // WoWVita: the Companions page (Social): a command; single-player on / off
+        Companion, CompanionsFile, SocialAggro, Durability,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,   // WoWVita: Microbot's control panel
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,

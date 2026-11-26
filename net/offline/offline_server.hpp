@@ -161,6 +161,9 @@ private:
     void sendInitialReputations();   // WoWVita step 7
     void handleMail(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleAreaTrigger(const Bytes& data, uint32_t nowMs);
+    void handleRepair(const Bytes& data, uint32_t nowMs);
+    void durabilityTick();
+    bool durabilitySwitchSeen_ = true;
     void sendGhostState(bool ghost);
     void ghostTeleport(float x, float y, float z, uint32_t nowMs);
     void resurrect(int percent, bool sickness, uint32_t nowMs);

@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 7;   // 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 8;   // 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -64,6 +64,7 @@ struct OfflineSaveData {
         std::string subject, body;
         uint32_t item = 0, itemCount = 0, money = 0, cod = 0, flags = 0;   // flags: 1 read, 2 returned
         uint32_t deliverAt = 0, expireAt = 0;                              // unix seconds
+        uint16_t itemDurLost = 0;                                          // version 8: the item's wear
     };
     std::array<std::vector<Letter>, 4> rosterMail{};
     uint32_t nextMailId = 1;

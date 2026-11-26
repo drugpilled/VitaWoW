@@ -393,8 +393,24 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
         out += b;
         ++n;
     }
+    // WoWVita durability: repair costs (D level m0..m28: DurabilityCosts.dbc; Q id mod: DurabilityQuality.dbc)
+    size_t nd = 0, nq = 0;
+    DbcTable dc, dq;
+    if (dc.load(data, "DurabilityCosts.dbc") && dc.fields >= 30)
+        for (uint32_t r = 0; r < dc.records; ++r) {
+            std::string l = "D\t" + std::to_string(dc.u32(r, 0));
+            for (uint32_t k = 1; k < 30; ++k) l += "\t" + std::to_string(dc.u32(r, k));
+            out += l + "\n";
+            ++nd;
+        }
+    if (dq.load(data, "DurabilityQuality.dbc") && dq.fields >= 2)
+        for (uint32_t r = 0; r < dq.records; ++r) {
+            std::snprintf(b, sizeof b, "Q\t%u\t%.4f\n", dq.u32(r, 0), dq.f32(r, 1));
+            out += b;
+            ++nq;
+        }
     if (!writeText(path, out)) return false;
-    std::printf("  safelocs: %zu graveyards written to %s\n", n, path.c_str());
+    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods written to %s\n", n, nd, nq, path.c_str());
     (void)verbose;
     return true;
 }

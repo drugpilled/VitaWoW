@@ -23,6 +23,7 @@ struct RealmRules {
     bool groupXp = true;        // companions count as a group for kill XP (vMaNGOS Group::RewardGroupAtKill), else solo XP
     bool companionGear = true;  // companions equip what suits them by themselves (items you gave them stay either way)
     bool companionPets = true;  // hunter / warlock companions keep a pet, shamans drop totems (partybots)
+    bool companionCc = true;    // batch D: companions crowd-control a second enemy (Polymorph, Shackle, traps ...)
     bool deathSickness = true;  // resurrection sickness at the spirit healer (level 11+)
     bool guardsHelp = true;     // GuardAI: guards attack mobs hostile to players near them
     bool crittersFlee = true;   // CritterAI: a hurt critter runs

@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_SCRIPTS")) goto scripts;
     if (getenv("ONLY_ITEMS")) goto items;
     if (getenv("ONLY_ENCH")) goto ench;
+    if (getenv("ONLY_COMPD")) goto compd;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2969,6 +2970,100 @@ ench:
                 for (int i = 0; i < 60 && w.duelOpponent(); ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
                 CHECK(!w.duelOpponent() && b->alive() && b->hp >= 1, "it ends with the companion at %d health, alive", b->hp);
                 CHECK(!w.canAttack(*p, *b), "friends again");
+            }
+        }
+    }
+compd:
+    {
+        printf("\n== batch D: companions' poisons, imbues, crowd control, dispels, traps ==\n");
+        remove("/tmp/w3d_offline_spells/compd.w3d");
+        Harness h; h.party = true; h.session.setParty(true);
+        CharCreateInfo ci; ci.name = "Captain"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/compd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+        h.run(200);
+        p->level = 40; p->money = 1000000;
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && !e->petOwner) inn = e; }
+        auto keepInn = [&] { if (inn) { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; } };
+        keepInn(); CHECK(h.session.hireCompanionForTest(4, (int)Role::Dps, 1, 0, h.now, -1), "hire a rogue");
+        keepInn(); CHECK(h.session.hireCompanionForTest(8, (int)Role::Caster, 1, 0, h.now, companionSpecByName(8, "frost")), "hire a mage");
+        keepInn(); CHECK(h.session.hireCompanionForTest(5, (int)Role::Healer, 1, 1, h.now, companionSpecByName(5, "holy")), "hire a priest");
+        keepInn(); CHECK(h.session.hireCompanionForTest(3, -1, 3, 0, h.now, companionSpecByName(3, "survival")), "hire a hunter");
+        if (inn) { inn->npcFlags = 0; inn->x += 300; inn->homeX += 300; }
+        Entity* rog = w.bot(0); Entity* mag = w.bot(1); Entity* pri = w.bot(2); Entity* hun = w.bot(3);
+        CHECK(rog && mag && pri && hun, "four companions");
+        if (rog && mag && pri && hun) {
+            for (int i = 0; i < 80 && !w.profileOf(*rog).equipEnch[15].temp; ++i) h.run(250);
+            CHECK(w.profileOf(*rog).equipEnch[15].temp != 0, "the rogue poisons its weapon (%u, %u charges)", w.profileOf(*rog).equipEnch[15].temp, w.profileOf(*rog).equipEnch[15].charges);
+            // a debuff on the player the priest can dispel (a magic one from a creature spell)
+            uint32_t magic = 0;
+            for (const SpellInfo& si : data.spellInfos)
+                if (!magic && si.dispel == 1 && si.effect[0] == 6 && si.aura[0] == 33 && !si.attrEx) magic = si.id;   // (a slow)
+            CHECK(magic, "a magic debuff (%u)", magic);
+            if (magic) {
+                for (int k = 0; k < kMaxParty; ++k) if (Entity* x = w.bot(k)) x->pausedUntilMs = 0xFFFFFFFFu;   // (while it lands)
+                Entity* src = nullptr;
+                for (const CreatureTemplate& ct : data.creatures) if (!src && ct.minLevel <= 10 && !ct.rank) { src = w.summonCreature(ct.entry, p->x + 5, p->y, p->z, 0, 0, h.now); if (src && !w.hostileTowards(*src, *p)) { src->despawnMs = h.now + 1; src = nullptr; } }
+                for (int tries = 0; src && tries < 10 && !w.engineHasAuraForTest(*p, magic); ++tries) { const uint8_t cr = w.castSpell(*src, magic, p->guid, nullptr, h.now, true, 0); (void)cr; for (int t2 = 0; t2 < 30 && !w.engineHasAuraForTest(*p, magic); ++t2) h.run(16); }
+                if (src) src->despawnMs = h.now + 1;
+                h.run(100);
+                CHECK(w.engineHasAuraForTest(*p, magic), "the debuff is on the player");
+                for (int k = 0; k < kMaxParty; ++k) if (Entity* x = w.bot(k)) x->pausedUntilMs = 0;
+                for (int i = 0; i < 40 && w.engineHasAuraForTest(*p, magic); ++i) h.run(250);
+                CHECK(!w.engineHasAuraForTest(*p, magic), "a companion dispels it");
+            }
+            // two enemies: the mage polymorphs the one the party isn't fighting; the hunter traps one that comes for it
+            Entity* a = nullptr; Entity* b = nullptr;
+            for (const CreatureTemplate& ct : data.creatures) {
+                if (b || ct.minLevel < 25 || ct.minLevel > 35 || ct.rank || ct.creatureType != 7) continue;
+                Entity* e = w.summonCreature(ct.entry, p->x + 6, p->y + (a ? 4.0f : -4.0f), p->z, 0, 0, h.now);
+                if (!e) continue;
+                if (!w.hostileTowards(*e, *p)) { e->despawnMs = h.now + 1; continue; }
+                e->summoned = false;
+                if (!a) a = e; else b = e;
+            }
+            CHECK(a && b, "two humanoids");
+            if (a && b) {
+                for (Entity* e : {a, b}) { e->maxHp = e->hp = 40000; e->dmgMin = e->dmgMax = 1; }
+                w.startAttack(*p, a->guid, h.now);
+                a->victim = a->target = p->guid; w.addThreat(*a, p->guid, 100);
+                b->victim = b->target = pri->guid; w.addThreat(*b, pri->guid, 100);
+                bool sheep = false;
+                for (int i = 0; i < 60 && !sheep; ++i) { p->hp = (int32_t)p->maxHp; for (int k = 0; k < kMaxParty; ++k) if (Entity* x = w.bot(k)) x->hp = (int32_t)x->maxHp; h.run(250); sheep = w.ccHeld(*b); }
+                CHECK(sheep, "the second one is crowd-controlled (Polymorph)");
+                CHECK(!w.ccHeld(*a), "not the one we fight");
+                a->despawnMs = h.now + 1; b->despawnMs = h.now + 1;
+                h.run(600);
+                w.stopAttack(*p, h.now);
+            }
+            // the hunter's Freezing Trap: a creature that walks onto it is frozen
+            const uint32_t trap = w.bestCompanionSpell(*hun, "Freezing Trap");
+            CHECK(trap, "the hunter knows Freezing Trap (%u)", trap);
+            if (trap) {
+                Entity* c = nullptr;
+                for (const CreatureTemplate& ct : data.creatures) if (!c && ct.minLevel >= 25 && ct.minLevel <= 35 && !ct.rank) { c = w.summonCreature(ct.entry, hun->x + 15, hun->y, hun->z, 0, 0, h.now); if (c && !w.hostileTowards(*c, *p)) { c->despawnMs = h.now + 1; c = nullptr; } }
+                CHECK(c, "a mob for the trap");
+                if (c) {
+                    c->maxHp = c->hp = 40000; c->dmgMin = c->dmgMax = 1;
+                    g_realm.companionCc = false;   // (the mage would sheep it first)
+                    const uint8_t r = w.castSpell(*hun, trap, hun->guid, nullptr, h.now, true, 0);
+                    h.run(1500);
+                    for (int i = 0; i < kMaxGameObjects; ++i) if (const Entity* g = w.gameObjectAt(i)) if (g->goType == 6 || g->owner == hun->guid) {
+                        const GoTemplate* gt = data.gameObject(g->entry);
+                        printf("  trap object %u type %u owner %d radius %u spell %u at %.1f yd\n", g->entry, g->goType, g->owner == hun->guid, gt ? gt->data[2] : 0, gt ? gt->data[3] : 0, std::hypot(g->x - hun->x, g->y - hun->y));
+                    }
+                    for (int i = 0; i < kMaxGameObjects; ++i) if (const Entity* g = w.gameObjectAt(i)) if (g->goType == 6 && g->owner == hun->guid) w.setPosition(*c, g->x + 3.0f, g->y, g->z, 0);
+                    c->victim = c->target = hun->guid; w.addThreat(*c, hun->guid, 100);
+                    hun->tacticalMode = 2;   // (it stays by its trap)
+                    bool frozen = false;
+                    for (int i = 0; i < 60 && !frozen; ++i) { hun->hp = (int32_t)hun->maxHp; h.run(250); frozen = w.hasAuraNamed(*c, "Freezing Trap Effect");
+                        if (getenv("DBGTRAP") && i % 4 == 0) for (int j = 0; j < kMaxGameObjects; ++j) if (const Entity* g = w.gameObjectAt(j)) if (g->goType == 6) printf("   t%d mob %.1f from trap, hunter %.1f, mob alive %d victim %llx\n", i, std::hypot(c->x - g->x, c->y - g->y), std::hypot(hun->x - g->x, hun->y - g->y), c->alive(), (unsigned long long)c->victim); }
+                    CHECK(r == 0 && frozen, "it springs on the mob (%u)", r);
+                    g_realm.companionCc = true;
+                    c->despawnMs = h.now + 1;
+                }
             }
         }
     }

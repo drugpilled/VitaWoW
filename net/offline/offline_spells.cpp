@@ -1157,6 +1157,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if (data_ && dbSpellEffect(caster, s, k, t, nowMs)) return;
     if ((s.effect[k] == 33 || s.effect[k] == 99 || s.effect[k] == 53 || s.effect[k] == 54) && curItemTarget_ >= 0 &&
         itemTargetEffect(caster, s, k, nowMs)) return;   // batch C
+    if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
     if (!t) return;
     if (caster.self && !t->self && data_) {
         int first = 0;
@@ -1350,7 +1351,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case 44: case 118:   // SKILL_STEP / SKILL
             if (caster.self) skillStepEffect(s, k, value);
             break;
-        case 50: case 76:   // TRANS_DOOR / SUMMON_OBJECT_WILD (the fishing bobber ...)
+        case 50: case 76: case 104:   // TRANS_DOOR / SUMMON_OBJECT_WILD (the fishing bobber ...) / _SLOT1 (batch D: hunters' traps)
             summonObjectEffect(caster, s, k, dest, nowMs);
             break;
         case E_EXTRA_ATTACKS:

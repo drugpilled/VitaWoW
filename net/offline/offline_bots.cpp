@@ -181,6 +181,7 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
         if (!e || !e->used || e->objType != 3 || !e->alive()) continue;
         if (!w.hostileTowards(bot, *e)) continue;
         if (e->guid == w.ccGuid) continue;
+        if (w.ccHeld(*e)) continue;   // (batch D: held by a companion's crowd control: left alone)
         const float d = dist2d(bot.x, bot.y, e->x, e->y);
         if (d >= bestD) continue;
         // Pull discipline: do not grab a fresh pack unless it is the only one nearby and the party
@@ -899,6 +900,130 @@ bool runRule(World& w, Entity& bot, const Rule& r, Entity* enemy, uint32_t nowMs
     return false;
 }
 
+// ---- batch D: what Microbot's companions do beyond their rotations
+// crowd control: the spell, the creature types it takes (CreatureType - 1 bits; 0 = the spell's own mask)
+struct CcRule { uint8_t cls; const char* spell; uint32_t types; };
+const CcRule kCc[] = {
+    {8, "Polymorph", (1u << 0) | (1u << 6) | (1u << 7)},   // beasts, humanoids, critters
+    {5, "Shackle Undead", 1u << 5},
+    {9, "Banish", (1u << 2) | (1u << 3)},                  // demons, elementals
+    {11, "Hibernate", (1u << 0) | (1u << 1)},              // beasts, dragonkin
+    {9, "Fear", 0},
+};
+const char* const kCcAuras[] = {"Polymorph", "Shackle Undead", "Banish", "Hibernate", "Fear", "Freezing Trap Effect", "Sap",
+                                "Polymorph: Pig", "Polymorph: Turtle", "Seduction"};
+bool crowdControlled(const World& w, const Entity& e) {
+    for (const char* n : kCcAuras) if (w.hasAuraNamed(e, n)) return true;
+    return false;
+}
+
+// a second enemy on the party (the ".z ccmark" one first): kept out of the fight
+bool crowdControl(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {
+    const CharacterProfile& p = w.profileOf(bot);
+    const Entity* tank = tankOf(w);
+    const uint64_t tankTarget = tank ? tank->victim : 0;
+    const uint64_t playerTarget = w.player() ? w.player()->victim : 0;
+    // the hunter: a Freezing Trap at its feet when something it isn't fighting comes for it
+    if (p.cls == 3) {
+        const uint32_t trap = w.bestCompanionSpell(bot, "Freezing Trap");
+        if (!trap) return false;
+        for (int i = 0; i < kMaxEntities; ++i) {
+            const Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || e->victim != bot.guid) continue;
+            if (target && e->guid == target->guid) continue;
+            if (crowdControlled(w, *e) || dist2d(bot.x, bot.y, e->x, e->y) > 12.0f) continue;
+            return tryCompanionCast(w, bot, trap, bot, nowMs);
+        }
+        return false;
+    }
+    for (const CcRule& c : kCc) {
+        if (c.cls != p.cls) continue;
+        const uint32_t spell = w.bestCompanionSpell(bot, c.spell);
+        const SpellInfo* si = spell ? w.data()->spellInfo(spell) : nullptr;
+        if (!si) continue;
+        const uint32_t types = c.types ? c.types : si->targetCreatureType;
+        // one of mine at a time
+        bool mine = false;
+        for (int i = 0; i < kMaxEntities && !mine; ++i) {
+            const Entity* e = w.byIndex(i);
+            if (e && e->used && e->objType == 3 && e->alive() && w.hasAuraNamed(*e, si->name, bot.guid)) mine = true;
+        }
+        if (mine) return false;
+        const Entity* best = nullptr;
+        int engaged = 0;
+        for (int i = 0; i < kMaxEntities; ++i) {
+            const Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || e->petOwner || e->charmedBy) continue;
+            const Entity* v = e->victim ? w.entity(e->victim) : nullptr;
+            const bool onParty = v && (v->self || v->bot || v->petOwner);
+            if (!onParty && e->guid != w.ccGuid) continue;
+            ++engaged;
+            if ((target && e->guid == target->guid) || e->guid == tankTarget || e->guid == playerTarget) continue;
+            if (types && !(types & (1u << (e->creatureType - 1)))) continue;
+            if (crowdControlled(w, *e) || dist2d(bot.x, bot.y, e->x, e->y) > 30.0f) continue;
+            if (!best || e->guid == w.ccGuid) best = e;
+        }
+        if (!best || (engaged < 2 && best->guid != w.ccGuid)) continue;
+        if (tryCompanionCast(w, bot, spell, const_cast<Entity&>(*best), nowMs)) return true;
+    }
+    return false;
+}
+
+// dispels: the party's harmful magic / curses / diseases / poisons the companion's class removes
+struct DispelRule { uint8_t cls; const char* spell; };
+const DispelRule kDispels[] = {
+    {5, "Dispel Magic"}, {5, "Abolish Disease"}, {5, "Cure Disease"},
+    {2, "Cleanse"}, {2, "Purify"},
+    {7, "Cure Poison"}, {7, "Cure Disease"},
+    {11, "Remove Curse"}, {11, "Abolish Poison"}, {11, "Cure Poison"},
+    {8, "Remove Lesser Curse"},
+};
+bool dispelParty(World& w, Entity& bot, uint32_t nowMs) {
+    const CharacterProfile& p = w.profileOf(bot);
+    for (const DispelRule& d : kDispels) {
+        if (d.cls != p.cls) continue;
+        const uint32_t spell = w.bestCompanionSpell(bot, d.spell);
+        const SpellInfo* si = spell ? w.data()->spellInfo(spell) : nullptr;
+        if (!si) continue;
+        uint32_t types = 0;   // the dispel types its effects take (1 magic, 2 curse, 3 disease, 4 poison)
+        for (int k = 0; k < 3; ++k) if (si->effect[k] == 38 && si->miscValue[k] > 0 && si->miscValue[k] < 32) types |= 1u << si->miscValue[k];
+        if (si->name.rfind("Abolish", 0) == 0) types |= si->name.find("Poison") != std::string::npos ? (1u << 4) : (1u << 3);   // (an aura that cleanses)
+        if (!types) continue;
+        Entity* who = nullptr;
+        forParty(w, [&](Entity& e) {
+            if (who || !e.alive() || dist2d(bot.x, bot.y, e.x, e.y) > 30.0f) return;
+            const UnitSpellState* st = w.spellStateIf(e);
+            if (!st) return;
+            for (int i = 0; i < st->auraCount; ++i) {
+                if (st->auras[i].passive || st->auras[i].positive) continue;
+                const SpellInfo* as = w.data()->spellInfo(st->auras[i].spell);
+                if (as && as->dispel && (types & (1u << as->dispel))) { who = &e; return; }
+            }
+        });
+        if (who && (si->name.rfind("Abolish", 0) != 0 || !w.hasAuraNamed(*who, si->name)) && tryCompanionCast(w, bot, spell, *who, nowMs)) return true;
+    }
+    return false;
+}
+
+// rogues' poisons and shamans' imbues on the main hand (out of combat, when it has none)
+bool weaponEnchant(World& w, Entity& bot, uint32_t nowMs) {
+    const CharacterProfile& p = w.profileOf(bot);
+    if (!p.equipment[15] || p.equipEnch[15].temp) return false;
+    if (p.cls == 4 && bot.level >= 20) {   // Instant Poison I - VI (the item spells; companions carry their poisons)
+        static const struct { uint16_t lvl; uint32_t spell; } kPoison[] = {{60, 11340}, {52, 11339}, {44, 11338}, {36, 8688}, {28, 8686}, {20, 8679}};
+        for (const auto& x : kPoison)
+            if (bot.level >= x.lvl && w.data()->spellInfo(x.spell)) return w.castSpell(bot, x.spell, bot.guid, nullptr, nowMs, true, 0) == 0;
+        return false;
+    }
+    if (p.cls == 7) {
+        const bool enh = bot.botRole == (uint8_t)Role::Dps || bot.botRole == (uint8_t)Role::Tank;
+        const char* order[] = {enh ? "Windfury Weapon" : "Flametongue Weapon", enh ? "Rockbiter Weapon" : "Rockbiter Weapon", "Flametongue Weapon"};
+        for (const char* n : order)
+            if (const uint32_t sp = w.bestCompanionSpell(bot, n)) return tryCompanionCast(w, bot, sp, bot, nowMs);
+    }
+    return false;
+}
+
 // out of combat: buffs, the dead, food and drink
 bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
     const CharacterProfile& p = w.profileOf(bot);
@@ -922,6 +1047,8 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
         }
     }
     w.companionPets(bot, nowMs);   // parity pass: a hunter's beast, a warlock's demon
+    if (dispelParty(w, bot, nowMs)) return true;     // batch D
+    if (weaponEnchant(w, bot, nowMs)) return true;
     // buffs
     for (const BuffRule& b : kBuffs) {
         if (b.cls != p.cls) continue;
@@ -1009,6 +1136,10 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
     }
     if (target && fight) bot.target = target->guid;   // (parity pass: what it fights, for its pet)
     if (target && fight && w.companionTotems(bot, target, nowMs)) return;   // parity pass
+    // batch D: healers cleanse first; crowd control of a second enemy; the others cleanse between their casts
+    if (isHealer && dispelParty(w, bot, nowMs)) return;
+    if (fight && g_realm.companionCc && crowdControl(w, bot, target, nowMs)) return;
+    if (!isHealer && ((nowMs / 1000) & 1) && dispelParty(w, bot, nowMs)) return;
     if (rot)
         for (const Rule& r : rot->rules) {
             if (!fight && r.tgt == En) continue;   // (follow / stay: heals and self-defence only)

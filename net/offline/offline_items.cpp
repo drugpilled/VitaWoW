@@ -90,6 +90,27 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
     }
 }
 
+// batch D: a companion's poison / imbue (it has no item targets: the main hand)
+void World::companionWeaponEnchant(Entity& bot, const SpellInfo& s, int k) {
+    if (!data_ || !bot.bot) return;
+    CharacterProfile& p = profileOfMutable(bot);
+    if (!p.equipment[15]) return;
+    ItemEnchants& en = p.equipEnch[15];
+    const uint32_t id = (uint32_t)s.miscValue[k];
+    if (!id) return;
+    if (s.effect[k] == 53) en.perm = id;
+    else {
+        uint32_t secs = (uint32_t)std::max(1, effectValue(bot, s, k, 0));
+        if (secs < 60 && s.family == 8) secs = 1800;
+        en.temp = id;
+        en.tempMs = secs * 1000u;
+        auto c = data_->enchantCharges.find(s.id);
+        en.charges = c != data_->enchantCharges.end() ? c->second : 0;
+    }
+    recalcStats(bot);
+    applyPassives(bot);
+}
+
 // the temporary enchantments' time (in the bags too, as vMaNGOS's enchant durations): once a second
 void World::tickEnchants(uint32_t nowMs) {
     if ((nowMs / 1000) == (lastEnchantTick_ / 1000)) return;
@@ -108,6 +129,12 @@ void World::tickEnchants(uint32_t nowMs) {
     for (int i = 0; i < p.bagCount; ++i) run(p.bag[i].ench, false);
     if (worn) { recalcStats(*player_); applyPassives(*player_); }
     if (any) emit(SimEvent::Message, player_->guid, 0, 0, 0, 0, 0xEA);
+    for (Entity* b : bots_) {   // (batch D: the companions' poisons and imbues)
+        if (!b) continue;
+        worn = false;
+        run(profileOfMutable(*b).equipEnch[15], true);
+        if (worn) { recalcStats(*b); applyPassives(*b); }
+    }
 }
 
 // ---------------------------------------------------------------- items that hold loot

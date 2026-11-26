@@ -712,6 +712,7 @@ struct Entity {
     uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
+    uint32_t trapArmMs = 0;            // batch D: a trap object springs from then on
     uint64_t charmedBy = 0;            // batch C2: Mind Control's caster (it fights for them)
     uint32_t charmFaction = 0;         // (its own faction meanwhile)
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
@@ -1033,6 +1034,13 @@ public:
     uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
     // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
     bool hasAuraNamed(const Entity& e, const std::string& name, uint64_t caster = 0, uint8_t* stacks = nullptr) const;
+    bool ccHeld(const Entity& e) const {   // batch D: held by crowd control (the party leaves it alone)
+        static const char* const k[] = {"Polymorph", "Polymorph: Pig", "Polymorph: Turtle", "Shackle Undead", "Banish", "Hibernate",
+                                        "Freezing Trap Effect", "Sap"};
+        if (!spellStateIf(e)) return false;
+        for (const char* n : k) if (hasAuraNamed(e, n)) return true;
+        return false;
+    }
     uint8_t formOf(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->form : 0; }
     uint8_t comboOn(const Entity& e, uint64_t target) const {
         const UnitSpellState* st = spellStateIf(e);
@@ -1492,6 +1500,7 @@ private:
     uint8_t castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetGuid, const float* dest, uint32_t nowMs, bool triggered, uint32_t castItem);
     void removeBagItemAt(int idx, uint16_t count);
     bool itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
+    void companionWeaponEnchant(Entity& bot, const SpellInfo& s, int k);
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);

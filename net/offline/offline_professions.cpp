@@ -288,6 +288,9 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     } else if (dest) {
         x = dest[0]; y = dest[1]; z = dest[2];
     }
+    if (t->type == 6)   // (batch D: one trap of the owner's at a time - SUMMON_OBJECT_SLOT1)
+        for (Entity& o : goPool_)
+            if (o.used && &o != slot && o.goType == 6 && o.owner == caster.guid) { emit(SimEvent::Vanish, o.guid, 0, 0, 0); o = Entity(); }
     Entity& e = *slot;
     e = Entity();
     e.used = true;
@@ -304,6 +307,7 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     e.dead = true;
     e.owner = caster.guid;
     e.despawnMs = nowMs + (uint32_t)life;
+    if (t->type == 6) e.trapArmMs = nowMs + (t->data[7] ? t->data[7] * 1000u : 1000u);   // batch D: a trap arms after its delay
     if (t->type == kGoFishingNode) {
         bobber_ = e.guid;
         biteAtMs_ = e.despawnMs - 5000;
@@ -319,6 +323,23 @@ void World::tickSummonedObjects(uint32_t nowMs) {
         if (e.guid == bobber_ && biteAtMs_ && nowMs >= biteAtMs_) {
             biteAtMs_ = 0;
             emit(SimEvent::Message, e.owner, e.guid, 0, 0, 0, 0xF9);   // 0xF9: the fish bites (SMSG_GAMEOBJECT_CUSTOM_ANIM)
+        }
+        // batch D: a trap (GAMEOBJECT_TYPE_TRAP) its owner set: armed after its start delay, it springs on the first
+        // enemy within its radius - the trap's spell from the owner (Freezing / Immolation / Frost / Explosive Trap)
+        if (e.goType == 6 && e.owner && !e.goRolled) {
+            const GoTemplate* t = data_ ? data_->gameObject(e.entry) : nullptr;
+            Entity* owner = entity(e.owner);
+            if (t && owner && owner->alive() && t->data[3] && nowMs >= e.trapArmMs) {
+                const float radius = t->data[2] ? (float)t->data[2] : 2.5f;
+                for (Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || o.charmedBy || !canAttack(*owner, o)) continue;
+                    if (std::hypot(o.x - e.x, o.y - e.y) > radius + o.boundingRadius || std::fabs(o.z - e.z) > 5.0f) continue;
+                    castSpell(*owner, t->data[3], o.guid, nullptr, nowMs, true, 0);
+                    e.goRolled = true;   // (sprung: one charge)
+                    e.despawnMs = nowMs + 500;
+                    break;
+                }
+            }
         }
         bool gone = nowMs >= e.despawnMs;
         if (e.guid == bobber_ && player_ && !e.goRolled) {   // the bobber goes with the channel (unless a fish is on it)

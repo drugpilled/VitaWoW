@@ -191,6 +191,16 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.dmgMax = t->dmgMax;
     e.attackMs = t->attackMs;
     e.armor = t->armor;
+    // a level between its template's (vMaNGOS SelectLevel): health and mana in proportion
+    if (auto lr = data_->creatureLevels.find(t->entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t->minLevel) {
+        const uint32_t span = lr->second.maxLevel - t->minLevel;
+        const uint32_t add = rng_.below(span + 1);
+        e.level = (uint8_t)std::min<uint32_t>(255, t->minLevel + add);
+        const float f = (float)add / (float)span;
+        e.maxHp = (uint32_t)(t->hp + (float)((int64_t)lr->second.hpMax - (int64_t)t->hp) * f);
+        e.hp = (int32_t)e.maxHp;
+        if (t->power) { e.maxPower = (uint32_t)(t->power + (float)((int64_t)lr->second.manaMax - (int64_t)t->power) * f); e.power = (int32_t)e.maxPower; }
+    }
     e.x = s.x; e.y = s.y; e.z = s.z; e.o = s.o;
     e.homeX = s.x; e.homeY = s.y; e.homeZ = s.z; e.homeO = s.o;
     e.respawnAtMs = 0;
@@ -441,6 +451,7 @@ bool World::startAttack(Entity& actor, uint64_t targetGuid, uint32_t nowMs) {
     if (!t || !t->alive() || t->guid == actor.guid) return false;
     if (actor.bot || actor.self) {
         if (!canAttack(actor, *t)) return false;
+        if (useSpellEngine()) removeAurasByInterrupt(actor, 0x1000u);   // AURA_INTERRUPT_FLAG_MELEE_ATTACK (stealth, food ...)
     }
     actor.victim = t->guid;
     actor.target = t->guid;
@@ -785,7 +796,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             if (killer.self || killer.bot) {
-                addXp(*player_, t->xp, nowMs);
+                addXp(*player_, killXp(e, *t), nowMs);   // (parity pass: by the level difference, vMaNGOS XP::Gain)
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
             }
@@ -806,6 +817,27 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     } else if (e.self) {
         e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
     }
+}
+
+// vMaNGOS MaNGOS::XP::Gain: (level * 5 + 45) x the level factor (gray: nothing, green: less, +5 % a level above up to 4),
+// elites x 2 (x 2.5 in a dungeon), the template's experience multiplier (the pack's xp is the minimum level's gain with it)
+uint32_t World::killXp(const Entity& e, const CreatureTemplate& t) const {
+    if (!player_ || !t.xp) return 0;
+    const uint32_t pl = player_->level, mob = e.level;
+    auto gray = [](uint32_t l) -> uint32_t { return l <= 5 ? 0 : l <= 39 ? l - 5 - l / 10 : l - 1 - l / 5; };
+    auto zd = [](uint32_t l) -> uint32_t {
+        return l < 8 ? 5 : l < 10 ? 6 : l < 12 ? 7 : l < 16 ? 8 : l < 20 ? 9 : l < 30 ? 11 : l < 40 ? 12 : l < 45 ? 13 : l < 50 ? 14 : l < 55 ? 15 : l < 60 ? 16 : 17;
+    };
+    float factor;
+    if (mob >= pl) factor = 1.0f + 0.05f * std::min<uint32_t>(mob - pl, 4);
+    else if (mob > gray(pl)) factor = (float)(zd(pl) + mob - pl) / (float)zd(pl);
+    else return 0;
+    const bool elite = t.rank == 1 || t.rank == 2 || t.rank == 3;
+    const float templBase = (float)(t.minLevel * 5 + 45) * (elite ? 2.0f : 1.0f);
+    const float mult = templBase > 0 ? (float)t.xp / templBase : 1.0f;   // (xp_multiplier, kept in the pack's number)
+    float xp = (float)(pl * 5 + 45) * factor;
+    if (elite) xp *= data_ && data_->isInstance(currentMap()) ? 2.5f : 2.0f;
+    return (uint32_t)std::nearbyint(xp * mult);
 }
 
 void World::respawn(Entity& e, uint32_t nowMs) {
@@ -1035,6 +1067,12 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     if (slot < 0) return 1;
     if (it->requiredLevel > player_->level) return 2;
     if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : 6;   // WoWVita step 3
+    // a one-hander: the off hand when the main hand is taken and it can dual wield (vMaNGOS FindEquipSlot)
+    if (it->inventoryType == 13 && slot == 15 && p.equipment[15] && !p.equipment[16] && player_ && knows(*player_, 674)) {
+        const ItemTemplate* cur = data_->item(p.equipment[15]);
+        if (cur && cur->inventoryType != 17) slot = 16;
+    }
+    if (it->inventoryType == 22) slot = 16;   // an off-hand weapon
     if (slot == 10 && p.equipment[10] && !p.equipment[11]) slot = 11;   // the second ring / trinket slot if free
     if (slot == 12 && p.equipment[12] && !p.equipment[13]) slot = 13;
     const bool twoHand = it->inventoryType == 17;
@@ -1301,6 +1339,18 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 }
             } else {
                 resolveSwing(e, *t, nowMs);
+            }
+        }
+        // the off hand (dual wield, parity pass): its own timer, half damage, the white-swing table (+19 % miss)
+        if (character && e.victim && t && t->alive()) {
+            UnitSpellState& st = spellState(e);
+            if (st.offAttackMs && knows(e, 674) && inMeleeRange(e, *t) && !st.castSpell && !st.channelSpell) {
+                if (!st.nextOffSwingMs || st.nextOffSwingMs + 5000 < nowMs) st.nextOffSwingMs = nowMs + st.offAttackMs / 2;
+                if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
+                    st.nextOffSwingMs = nowMs + st.offAttackMs;
+                    const int32_t lo = (int32_t)st.offDmgMin, hi = (int32_t)std::max(st.offDmgMin, st.offDmgMax);
+                    meleeHit(e, *t, std::max(1, (int32_t)rng_.range(lo, hi)), nullptr, 0, nowMs);
+                }
             }
         }
     }

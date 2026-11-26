@@ -463,6 +463,7 @@ void World::removeAurasByInterrupt(Entity& e, uint32_t flags) {
 
 void World::playerMoved(Entity& p, uint32_t nowMs) {
     UnitSpellState& st = spellState(p);
+    st.lastMovedMs = nowMs;   // (parity pass: Auto Shot waits while moving)
     if (st.castSpell) {
         const SpellInfo* s = data_ ? data_->spellInfo(st.castSpell) : nullptr;
         if (s && (s->interruptFlags & 0x1)) cancelSpellCast(p, 35, nowMs);

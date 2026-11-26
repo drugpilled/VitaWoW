@@ -338,6 +338,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     const bool canCrush = !aPlayer && !a.bot && (!s || (s->attributes & 0x404));
     if (s && (s->attributes & 0x20000000)) {}   // (CANT_CRIT is handled with the crit)
     if (s) canBlock = canBlock && (s->attributes & 0x404);   // only next-swing spells can be blocked
+    if (s && (s->attributes & 0x2)) { canParry = false; canBlock = !behind; }   // ranged (parity pass): not parried, blocked from the front
     // dodge
     if (canDodge && !busy) {
         int32_t dodge = (int32_t)((bPlayer ? (bs ? bs->dodge : 0.0f) : 5.0f + (bs ? bs->dodge : 0.0f)) * 100) - dodgeSkillBonus;
@@ -431,7 +432,7 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         }
         case MeleeCrit: {
             float bonus = (float)d;   // melee crits double
-            if (s && a.self) bonus = applySpellMod(a, *s, 15, bonus);   // SPELLMOD_CRIT_DAMAGE_BONUS
+            if (s && engineChar(a)) bonus = applySpellMod(a, *s, 15, bonus);   // SPELLMOD_CRIT_DAMAGE_BONUS
             d += (int32_t)bonus;
             flags |= 2;
             procEx = 0x2;
@@ -442,8 +443,9 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     }
     // Overpower / Revenge / Riposte: a dodge, parry or block opens the attacker's or the defender's reactive ability
     if (o == MeleeDodge) spellState(a).defenseStateUntil = nowMs + 5000;
-    if (b.self && (o == MeleeDodge || o == MeleeParry || o == MeleeBlock)) spellState(b).defenseStateUntil = nowMs + 5000;
+    if (engineChar(b) && (o == MeleeDodge || o == MeleeParry || o == MeleeBlock)) spellState(b).defenseStateUntil = nowMs + 5000;   // (companions: Revenge too)
     if (o == MeleeParry && b.self) b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes
+    if ((o == MeleeDodge || o == MeleeParry) && d > 0 && !s) rageFromDamage(a, d * 3 / 4, true);   // (vMaNGOS: rage on a dodge / parry)
     if (o == MeleeMiss || o == MeleeDodge || o == MeleeParry || d <= 0) {
         emit(SimEvent::Damage, a.guid, b.guid, spell, 0, school, (uint8_t)(o == MeleeMiss ? (s ? 0x10 : 1) : o == MeleeBlock ? 0x20 : 0x08));
         if (b.objType == 3) addThreat(b, a.guid, 1);
@@ -462,7 +464,7 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
 
 // ---------------------------------------------------------------- spell modifiers
 float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op, float base, bool consume) {
-    if (!caster.self || !data_) return base;
+    if (!engineChar(caster) || !data_) return base;   // (step 8: companions' talents too)
     auto it = spellState_.find(caster.guid);
     if (it == spellState_.end()) return base;
     UnitSpellState& st = it->second;
@@ -503,6 +505,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
     ++procDepth_;
     struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; };
     std::vector<Fire> fire;
+    std::vector<std::pair<int, int>> dummyProcs;   // (aura index, effect)
     UnitSpellState& st = it->second;
     for (int i = 0; i < st.auraCount; ++i) {
         EAura& a = st.auras[i];
@@ -545,6 +548,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (frand01(rng_) * 100.0f >= chance) continue;
         if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;
         bool used = false;
+        bool fireDummy = false;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
             if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
@@ -557,6 +561,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                             positive = false;
                 fire.push_back({s->triggerSpell[k], positive || !other ? actor.guid : other->guid, 0, 0});
                 used = true;
+            } else if (a.type[k] == 4 && other && !fireDummy) {   // a dummy aura's proc (Seal of Righteousness): its script
+                dummyProcs.push_back({i, k});
+                fireDummy = true;
+                used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_DAMAGE && other) {   // Lightning Shield, Thorns-like
                 fire.push_back({a.spell, other->guid, a.amount[k], (uint8_t)std::min<uint32_t>(s->school, 6)});
                 used = true;
@@ -567,6 +575,11 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             if (--a.charges == 0) a.endMs = nowMs;
         }
         (void)used;
+    }
+    for (const auto& [i, k] : dummyProcs) {
+        if (!actor.alive() || !other || i >= st.auraCount) break;
+        const EAura a = st.auras[i];
+        if (const SpellInfo* s = data_->spellInfo(a.spell)) scriptDummyProc(actor, *other, a, k, *s, nowMs);
     }
     for (const Fire& f : fire) {
         if (!actor.alive()) break;

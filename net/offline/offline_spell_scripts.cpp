@@ -1,0 +1,200 @@
+// offline_spell_scripts.cpp — the parity pass: class spells the original scripts (vMaNGOS src/scripts/spells/*.cpp,
+// SpellEffects EffectScriptEffect / EffectDummy, UnitAuraProcHandler's dummy procs). Without these the spells are empty
+// shells in the DBC (a dummy effect, a script effect) or do only their flat base points.
+//
+//   warrior: Execute (base + rage x multiplier, all rage), Bloodthirst (attack power %), Shield Slam (+ block value),
+//            Last Stand (30 % health)
+//   rogue / druid: Eviscerate and Ferocious Bite (+3 % attack power a combo point; Bite: + energy x multiplier, all energy)
+//   paladin: Judgement (the seal's judgement), Seal of Righteousness (holy damage a swing by weapon speed), Flash of Light
+//            (its heal), Holy Shock (heal or damage), Judgement of Command (half unless stunned), Forbearance
+//   priest: Power Word: Shield gives Weakened Soul, Holy Nova's heal
+//   warlock: Life Tap (health for mana), Conflagrate (needs and uses up Immolate)
+//   mage: Cold Snap (frost cooldowns end)
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint32_t kDummyAura = 4, kPeriodicDamage = 3, kPeriodicHeal = 8;
+uint32_t holyShockSpell(uint32_t id, bool heal) {
+    switch (id) {
+        case 20473: return heal ? 25914 : 25912;
+        case 20929: return heal ? 25913 : 25911;
+        case 20930: return heal ? 25903 : 25902;
+        default: return 0;
+    }
+}
+uint32_t holyNovaHeal(uint32_t id) {
+    switch (id) {
+        case 15237: return 23455; case 15430: return 23458; case 15431: return 23459;
+        case 27799: return 27803; case 27800: return 27804; case 27801: return 27805;
+        default: return 0;
+    }
+}
+uint32_t sorDamageSpell(uint32_t seal) {
+    switch (seal) {
+        case 20154: case 21084: return 25742; case 20287: return 25740; case 20288: return 25739; case 20289: return 25738;
+        case 20290: return 25737; case 20291: return 25736; case 20292: return 25735; case 20293: return 25713;
+        default: return 0;
+    }
+}
+bool isExecute(uint32_t id) { return id == 5308 || id == 20658 || id == 20660 || id == 20661 || id == 20662; }
+bool isBloodthirst(uint32_t id) { return id == 23881 || id == 23892 || id == 23893 || id == 23894; }
+bool isShieldSlam(uint32_t id) { return id == 23922 || id == 23923 || id == 23924 || id == 23925; }
+bool isEviscerate(uint32_t id) { return id == 2098 || id == 6760 || id == 6761 || id == 6762 || id == 8623 || id == 8624 || id == 11299 || id == 11300 || id == 31016; }
+bool isFerociousBite(uint32_t id) { return id == 22568 || id == 22827 || id == 22828 || id == 22829 || id == 31018; }
+bool isLifeTap(uint32_t id) { return id == 1454 || id == 1455 || id == 1456 || id == 11687 || id == 11688 || id == 11689; }
+bool isConflagrate(uint32_t id) { return id == 17962 || id == 18930 || id == 18931 || id == 18932; }
+bool isJudgementOfCommandDamage(uint32_t id) { return id == 20467 || id == 20963 || id == 20964 || id == 20965 || id == 20966; }
+bool isBubble(uint32_t id) { return id == 642 || id == 1020 || id == 498 || id == 5573 || id == 1022 || id == 5599 || id == 10278; }
+bool isPowerWordShield(const SpellInfo& s) { return s.name == "Power Word: Shield"; }
+}  // namespace
+
+// ---- a cast that needs something first (OnCheckCast): 0 fine, else the SpellCastResult
+uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target) {
+    if (isConflagrate(s.id)) {   // Immolate of ours on the target
+        if (!target) return 10;
+        if (!hasAuraNamed(*target, "Immolate", caster.guid)) return 94;   // TARGET_AURASTATE
+    }
+    if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 94;
+    if (isLifeTap(s.id)) {
+        const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * s.bonusCoef[0]);
+        if (caster.hp <= cost) return 30 + 0;   // FIZZLE-like (no better code offline)
+    }
+    if (isBubble(s.id) && target && hasAuraNamed(*target, "Forbearance")) return 94;
+    return 0;
+}
+
+// ---- the value an effect works with (OnEffectExecute changing spell->damage)
+int32_t World::scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value) {
+    UnitSpellState& st = spellState(caster);
+    const float ap = (float)std::max(0, st.attackPower + st.apMods);
+    if (k == 0 && isBloodthirst(s.id)) return (int32_t)(value * ap / 100.0f);
+    if (k == 1 && isShieldSlam(s.id)) return value + (int32_t)blockValueOf(caster);
+    if (k == 0 && isEviscerate(s.id) && t) return value + (int32_t)(ap * comboOn(caster, t->guid) * 0.03f);
+    if (k == 0 && isFerociousBite(s.id) && t) {
+        const int32_t energy = caster.powerType == 3 ? caster.power : 0;
+        const int32_t v = value + (int32_t)(ap * comboOn(caster, t->guid) * 0.03f) + (int32_t)(energy * s.dmgMultiplier[k]);
+        if (caster.powerType == 3) caster.power = 0;
+        return v;
+    }
+    if (k == 0 && isJudgementOfCommandDamage(s.id) && t) {
+        const UnitSpellState* ts = spellStateIf(*t);
+        const bool stunned = (ts && ts->stunned) || t->stunnedUntilMs > now_;
+        if (!stunned) return value / 2;
+    }
+    if (s.id == 20647 && k == 0 && caster.powerType == 1) caster.power = 0;   // Execute's damage spell takes all the rage
+    return value;
+}
+
+// ---- dummy / script effects done here: true = handled (the engine's own effect is skipped)
+bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs) {
+    if (k == 0 && isExecute(s.id) && t) {   // base + rage x multiplier -> 20647
+        const int32_t rage = caster.powerType == 1 ? caster.power * 10 : 0;   // (rage in tenths, as the original's power)
+        castCustom(caster, 20647, t->guid, value + (int32_t)(rage * s.dmgMultiplier[0]), nowMs);
+        return true;
+    }
+    if (s.id == 12975 && k == 0) {   // Last Stand
+        castCustom(caster, 12976, caster.guid, (int32_t)(caster.maxHp * 0.3f), nowMs);
+        return true;
+    }
+    if (const uint32_t hs = holyShockSpell(s.id, true); hs && k == 0 && t) {   // Holy Shock: a friend is healed, a foe hurt
+        castSpell(caster, holyShockSpell(s.id, !canAttack(caster, *t)), t->guid, nullptr, nowMs, true, 0);
+        return true;
+    }
+    if (s.name == "Judgement" && s.effect[k] == 77 && t) {   // the seal's judgement (the seal's effect 2 base points + 1)
+        UnitSpellState& st = spellState(caster);
+        uint32_t judgement = 0, seal = 0;
+        for (int i = 0; i < st.auraCount && !judgement; ++i) {
+            const SpellInfo* a = data_->spellInfo(st.auras[i].spell);
+            if (!a || a->name.rfind("Seal of", 0) != 0 || a->effect[2] != 6 || a->aura[2] != kDummyAura) continue;
+            const int32_t id = a->basePoints[2] + 1;
+            if (id > 1 && data_->spellInfo((uint32_t)id)) { judgement = (uint32_t)id; seal = a->id; }
+        }
+        if (judgement) {
+            removeSpellAura(caster, seal, caster.guid);
+            castSpell(caster, judgement, t->guid, nullptr, nowMs, true, 0);
+        }
+        return true;
+    }
+    if (s.effect[k] == 77 && s.name == "Flash of Light" && t && t->alive()) {   // its heal (19993 with the rank's value)
+        castCustom(caster, 19993, t->guid, value, nowMs);
+        return true;
+    }
+    if (k == 0 && isLifeTap(s.id)) {   // health -> mana (Improved Life Tap: its dummy aura's percent more)
+        UnitSpellState& st = spellState(caster);
+        const int32_t dmg = std::max(0, value + (int32_t)(st.dmgDone[5] * s.bonusCoef[0]));
+        if (caster.hp > dmg) {
+            caster.hp -= dmg;
+            int32_t mana = dmg;
+            for (int i = 0; i < st.auraCount; ++i) {
+                const SpellInfo* a = data_->spellInfo(st.auras[i].spell);
+                if (a && a->name == "Improved Life Tap")
+                    for (int j = 0; j < 3; ++j) if (a->aura[j] == kDummyAura) mana = (st.auras[i].amount[j] + 100) * mana / 100;
+            }
+            if (caster.powerType == 0) caster.power = std::min<int32_t>((int32_t)caster.maxPower, caster.power + mana);
+            emit(SimEvent::PowerChanged, caster.guid, 0, 0, caster.power);
+            emit(SimEvent::Heal, caster.guid, caster.guid, s.id, 0, 0);   // (the health field)
+        }
+        return true;
+    }
+    if (s.name == "Cold Snap" && k == 0) {   // the cooldowns of the mage's frost spells end
+        UnitSpellState& st = spellState(caster);
+        for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {
+            const SpellInfo* c = data_->spellInfo(it->first);
+            if (c && c->family == 3 && c->school == 4 && c->id != s.id) it = st.cooldownEnd.erase(it);
+            else ++it;
+        }
+        emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);   // 0xF5: cooldowns cleared (the client's bar)
+        return true;
+    }
+    (void)nowMs;
+    return false;
+}
+
+// ---- after a spell landed (OnHit / OnSuccessfulFinish)
+void World::scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs) {
+    if (t && isPowerWordShield(s)) castSpell(caster, 6788, t->guid, nullptr, nowMs, true, 0);   // Weakened Soul
+    if (t && isBubble(s.id)) castSpell(caster, 25771, t->guid, nullptr, nowMs, true, 0);     // Forbearance
+    if (const uint32_t h = holyNovaHeal(s.id)) castSpell(caster, h, caster.guid, nullptr, nowMs, true, 0);
+    if (isConflagrate(s.id) && t)
+        if (UnitSpellState* ts = spellStateIfMutable(*t))
+            for (int i = 0; i < ts->auraCount; ++i) {
+                const SpellInfo* a = data_->spellInfo(ts->auras[i].spell);
+                if (a && a->name == "Immolate" && ts->auras[i].caster == caster.guid) { removeEngineAura(*t, i, false, nowMs); break; }
+            }
+}
+
+// ---- dummy aura procs (UnitAuraProcHandler): Seal of Righteousness
+bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs) {
+    const uint32_t dmgSpell = sorDamageSpell(s.id);
+    if (!dmgSpell || k != 0 || !victim.alive() || !engineChar(owner)) return false;
+    // min / max by the main-hand weapon's speed (1.5 - 4.0 s): amount / 87 .. amount / 25
+    const ItemTemplate* w = data_->item(profileOf(owner).equipment[15]);
+    const float speed = (w && w->delayMs ? w->delayMs : 2000) / 1000.0f;
+    const float amount = (float)a.amount[0];
+    const float minD = amount / 87.0f, maxD = amount / 25.0f;
+    float d = (maxD - minD) * ((std::min(4.0f, std::max(1.5f, speed)) - 1.5f) / 2.5f) + minD;
+    d = applySpellMod(owner, s, 8, d);   // Improved Seal of Righteousness (SPELLMOD_ALL_EFFECTS)
+    d += spellState(owner).dmgDone[1] * std::max(0.0f, s.bonusCoef[0]);
+    castCustom(owner, dmgSpell, victim.guid, std::max(1, (int32_t)std::lround(d)), nowMs);
+    return true;
+}
+
+// CastCustomSpell: a triggered spell whose first effect has this value
+void World::castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs) {
+    const uint32_t savedSpell = customBpSpell_;
+    const int32_t savedBp = customBp_;
+    customBpSpell_ = spell;
+    customBp_ = bp0;
+    castSpell(caster, spell, target, nullptr, nowMs, true, 0);
+    customBpSpell_ = savedSpell;
+    customBp_ = savedBp;
+}
+
+}  // namespace offline
+}  // namespace w3n

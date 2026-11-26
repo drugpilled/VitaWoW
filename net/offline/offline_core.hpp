@@ -324,6 +324,7 @@ struct MapInfo {
     std::string name;
 };
 struct GraveyardLink { uint32_t safeLoc = 0, zone = 0, faction = 0; };
+struct CreatureLevelRange { uint16_t maxLevel = 0; uint32_t hpMax = 0, manaMax = 0; };
 struct SafeLoc { uint32_t map = 0; float x = 0, y = 0, z = 0; };
 
 // WoWVita step 5: travel
@@ -464,6 +465,7 @@ struct WorldData {
     std::vector<GraveyardLink> graveyards;                              // game_graveyard_zone
     std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
     std::unordered_map<uint32_t, SafeLoc> safeLocs;
+    std::unordered_map<uint32_t, CreatureLevelRange> creatureLevels;   // parity pass (CRLV)
     bool loadSafeLocs(const char* path);
     // WoWVita: repair costs (DurabilityCosts.dbc: item level -> 29 multipliers; DurabilityQuality.dbc: id -> mod)
     std::unordered_map<uint32_t, std::array<uint32_t, 29>> durCosts;
@@ -681,6 +683,11 @@ struct UnitSpellState {
     uint32_t baseHp = 0, baseMana = 0;
     int32_t regenMp5 = 0, regenHp5 = 0;
     int32_t mp5Aura = 0;                    // the part from auras (drinks, Blessing of Wisdom, gear): not stopped by casting
+    // parity pass: the ranged weapon and the off hand (Player::UpdateDamagePhysical for RANGED / OFF_ATTACK)
+    float rangedDmgMin = 0, rangedDmgMax = 0, offDmgMin = 0, offDmgMax = 0;
+    uint32_t rangedAttackMs = 0, offAttackMs = 0, nextOffSwingMs = 0;
+    uint32_t autoRepeatSpell = 0, nextRangedMs = 0, lastMovedMs = 0;   // Auto Shot / Shoot / Throw
+    uint64_t autoRepeatTarget = 0;
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
@@ -923,6 +930,22 @@ public:
     }
     bool busyCasting(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st && (st->castSpell || st->channelSpell); }
     bool companionShoot(Entity& bot, Entity& target, uint32_t nowMs);   // the ranged weapon / wand (Auto Shot, Shoot)
+    void rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs);   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
+    bool isAutoRepeat(const SpellInfo& s) const;
+    static bool isBinarySpell(const SpellInfo& s);
+    float spellResistChance(const Entity& caster, const Entity& victim, uint8_t school, bool innate) const;
+    static float rollPartialResist(float chancePct, Rng& rng);
+    // the class spells the original scripts (offline_spell_scripts.cpp)
+    uint8_t scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target);
+    int32_t scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value);
+    bool scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs);
+    void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
+    bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
+    void castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs);
+    uint32_t killXp(const Entity& e, const CreatureTemplate& t) const;   // parity pass: vMaNGOS XP::Gain
+    uint32_t customBpSpell_ = 0;
+    int32_t customBp_ = 0;
+    void stopAutoRepeat(Entity& e);
     bool companionHasRanged(const Entity& bot) const;
     bool companionStartResurrect(Entity& bot, uint64_t target, uint32_t spell, uint32_t nowMs);
     bool companionResurrecting(const Entity& bot) const { return bot.botIndex >= 0 && bot.botIndex < kMaxParty && botRes_[(size_t)bot.botIndex].spell; }

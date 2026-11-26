@@ -701,6 +701,19 @@ bool readGraveyards(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// parity pass: level ranges (entry, max level, health / mana at it)
+bool readCreatureLevels(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 200000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        CreatureLevelRange r;
+        const uint32_t e = b.u32();
+        r.maxLevel = b.u16(); r.hpMax = b.u32(); r.manaMax = b.u32();
+        if (!b.bad) w.creatureLevels[e] = r;
+    }
+    return !b.bad;
+}
+
 bool readExploreQuests(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 100000) return false;
@@ -1291,6 +1304,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPT"): ok = readMapInfo(b, out); break;
             case fourcc("GYZN"): ok = readGraveyards(b, out); break;
             case fourcc("ATQR"): ok = readExploreQuests(b, out); break;
+            case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
             case fourcc("MAPS"): mapsBody = body; break;   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
             case fourcc("QLOT"): ok = readQuestLoot(b, out); break;

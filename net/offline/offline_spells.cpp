@@ -18,6 +18,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
+inline float frand01(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
 inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
 inline float d3(const Entity& a, const Entity& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 inline float frand(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
@@ -227,8 +228,10 @@ void World::recalcStats(Entity& e) {
     // ---- gear
     int32_t gearStat[5] = {}, gearResist[7] = {};
     int32_t gearHp = 0, gearMana = 0, gearAp = 0, gearRap = 0;
-    float wMin = 0, wMax = 0, rMin = 0, rMax = 0;
-    uint32_t wDelay = 0, rDelay = 0;
+    float wMin = 0, wMax = 0, rMin = 0, rMax = 0, oMin = 0, oMax = 0;
+    uint32_t wDelay = 0, rDelay = 0, oDelay = 0;
+    uint8_t rangedSub = 0;
+    if (pr) if (const ItemTemplate* ri = data_->item(pr->equipment[17])) rangedSub = (uint8_t)ri->subclass;
     if (pr)
         for (int slot = 0; slot < 19; ++slot) {
             const uint32_t entry = pr->equipment[(size_t)slot];
@@ -254,6 +257,7 @@ void World::recalcStats(Entity& e) {
             }
             if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin; wMax = it->dmgMax; wDelay = it->delayMs; }
             if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin; rMax = it->dmgMax; rDelay = it->delayMs; }
+            if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin; oMax = it->dmgMax; oDelay = it->delayMs; }
         }
     (void)gearAp; (void)gearRap;
     // ---- auras
@@ -417,7 +421,21 @@ void World::recalcStats(Entity& e) {
     e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus) * st.dmgDoneMult[0]);
     e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus) * st.dmgDoneMult[0]);
     e.armor = (uint32_t)std::max(0, st.resist[0]);
-    (void)rMin; (void)rMax; (void)rDelay;
+    // the ranged weapon: its damage + ranged attack power / 14 a second of its speed (wands: no attack power)
+    if (rDelay && rMax > 0 && !formActsShifted(form)) {
+        const float rap = rangedSub == 19 ? 0.0f : (float)std::max(0, st.rangedAttackPower + st.rapMods) / 14.0f * (rDelay / 1000.0f);
+        const float mult = rangedSub == 19 ? 1.0f : st.dmgDoneMult[0];
+        st.rangedDmgMin = std::max(1.0f, (rMin + rap) * mult);
+        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + rap) * mult);
+        st.rangedAttackMs = rDelay;
+    } else { st.rangedDmgMin = st.rangedDmgMax = 0; st.rangedAttackMs = 0; }
+    // the off hand: half its damage (+ attack power), its own speed (dual wield)
+    if (oDelay && oMax > 0 && !formActsShifted(form)) {
+        const float ohAp = apTotal / 14.0f * (oDelay / 1000.0f);
+        st.offDmgMin = std::max(1.0f, (oMin + ohAp) * 0.5f * st.dmgDoneMult[0]);
+        st.offDmgMax = std::max(st.offDmgMin, (oMax + ohAp) * 0.5f * st.dmgDoneMult[0]);
+        st.offAttackMs = (uint32_t)std::max(500.0f, oDelay / hasteMult);
+    } else { st.offDmgMin = st.offDmgMax = 0; st.offAttackMs = 0; }
     // crit / dodge / parry / block / spell crit: vMaNGOS Player::UpdateAllCritPercentages / UpdateDodgePercentage /
     // UpdateParryPercentage / UpdateBlockPercentage and Unit::GetSpellCritFromIntellect, with the per-level agility
     // rates of the pack (AGIR). Weapon and defense skills are at their maximum (their +-0.04% per point is 0).
@@ -532,6 +550,7 @@ void World::applyPassives(Entity& e) {
 
 // ---------------------------------------------------------------- spell values
 int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const {
+    if (customBpSpell_ == s.id && k == 0) return customBp_;   // (CastCustomSpell: the script's value)
     int32_t level = (int32_t)caster.level;
     if (s.maxLevel && level > (int32_t)s.maxLevel) level = (int32_t)s.maxLevel;
     level -= (int32_t)std::max(s.spellLevel, s.baseLevel);
@@ -542,7 +561,7 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
     if (dice > 1) v += 1 + (int32_t)const_cast<Rng&>(rng_).below((uint32_t)dice);
     else v += (int32_t)std::max<uint32_t>(s.baseDice[k], dice ? 1u : s.baseDice[k]);
     if (combo && s.pointsPerCombo[k] != 0.0f) v += (int32_t)(s.pointsPerCombo[k] * combo);
-    if (caster.self) {   // SPELLMOD_ALL_EFFECTS, SPELLMOD_EFFECT_PAST_FIRST (talents)
+    if (engineChar(caster)) {   // SPELLMOD_ALL_EFFECTS, SPELLMOD_EFFECT_PAST_FIRST (talents; step 8: companions too)
         World* self = const_cast<World*>(this);
         v = (int32_t)self->applySpellMod(caster, s, 8, (float)v);
         if (k > 0) v = (int32_t)self->applySpellMod(caster, s, 20, (float)v);
@@ -566,7 +585,8 @@ void World::rageFromDamage(Entity& e, int32_t damage, bool dealt) {
     // the 1.12 rage conversion: c = 0.0091107836 L^2 + 3.225598133 L + 4.2652911; dealt 7.5 d / c, taken 2.5 d / c
     const float L = (float)std::max<uint8_t>(1, e.level);
     const float c = 0.0091107836f * L * L + 3.225598133f * L + 4.2652911f;
-    const float r = (dealt ? 7.5f : 2.5f) * damage / c;
+    float r = (dealt ? 7.5f : 2.5f) * damage / c;
+    if (!dealt && hasAuraNamed(e, "Berserker Rage")) r *= 1.3f;   // (Player::RewardRage)
     e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max(1, (int32_t)(r + 0.5f)));
 }
 
@@ -586,10 +606,15 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         const float armor = (float)dst.armor;
         const float reduce = armor / (armor + 400.0f + 85.0f * src.level);
         dmg *= 1.0f - std::min(0.75f, reduce);
-    } else if (ds) {
-        const float res = (float)std::max(0, ds->resist[std::min<uint8_t>(school, 6)]);
-        const float avg = std::min(0.75f, res / (src.level * 5.0f) * 0.75f);
-        dmg *= 1.0f - avg;
+    } else {
+        // partial resists (vMaNGOS RollMagicResistanceMultiplierOutcomeAgainst): 0 / 25 / 50 / 75 % by the resistance table,
+        // DoTs a tenth as likely; binary spells are not partially resisted (their hit roll took the resistance)
+        const SpellInfo* rs = spell && data_ ? data_->spellInfo(spell) : nullptr;
+        if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1)))) {
+            float chance = spellResistChance(src, dst, school, true) * 100.0f;
+            if (periodic) chance *= 0.1f;
+            dmg *= 1.0f - rollPartialResist(chance, rng_);
+        }
     }
     int32_t d = std::max(1, (int32_t)(dmg + 0.5f));
     // absorbs (Power Word: Shield, Ice Barrier, Mana Shield ...)
@@ -630,7 +655,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
     dst.armor = savedArmor;
     for (int i = before; i < eventCount_; ++i)
         if (events_[i].type == SimEvent::Damage && events_[i].a == src.guid && events_[i].b == dst.guid) events_[i].flags |= evFlags;
-    rageFromDamage(src, d, true);
+    if (!spell) rageFromDamage(src, d, true);   // (parity pass: only white swings make rage for the attacker)
     rageFromDamage(dst, d, false);
     // channels and casts are pushed back / broken by damage (the player's)
     // (vMaNGOS Unit::DealDamage -> Spell::Delayed / DelayedChannel: 1.0, 0.8, 0.6, 0.4, then 0.2 s, never past the cast's length)
@@ -676,6 +701,24 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     const SpellInfo& s = *sp;
     UnitSpellState& st = spellState(caster);
     if (!caster.alive()) return 19;                              // CASTER_DEAD
+    // Auto Shot / Shoot / Throw (SPELL_ATTR_EX2_AUTOREPEAT_FLAG): the shots go on by themselves until cancelled
+    if (!triggered && isAutoRepeat(s) && engineChar(caster)) {
+        if (st.autoRepeatSpell == spellId && st.autoRepeatTarget == targetGuid) return 0;
+        const ItemTemplate* w = data_->item(profileOf(caster).equipment[17]);
+        if (!w || w->dmgMax <= 0) return 25;                     // EQUIPPED_ITEM (needs a ranged weapon)
+        Entity* t = targetGuid ? entity(targetGuid) : nullptr;
+        if (!t || !t->alive()) return 10;
+        if (!canAttack(caster, *t)) return 107;
+        const float d = d3(caster, *t);
+        const float maxR = std::max(5.0f, data_->rangeMax(s)) + t->boundingRadius + caster.boundingRadius;
+        if (d > maxR) return 89;
+        if (w->subclass != 19 && d < 8.0f) return 118;           // TOO_CLOSE (bows, guns, thrown)
+        st.autoRepeatSpell = spellId;
+        st.autoRepeatTarget = targetGuid;
+        st.nextRangedMs = std::max(st.nextRangedMs, nowMs + 500);   // (the first shot: half a second)
+        if (caster.victim) caster.victim = 0;   // (ranged and melee: one at a time)
+        return 0;
+    }
     if (!triggered) {
         if (caster.self && !castItem && !knowsWholeSpell(spellId)) return 56;   // NOT_KNOWN
         if (s.attributes & ATTR_PASSIVE) return 99;              // SPELL_UNAVAILABLE
@@ -698,6 +741,7 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
             return 70;                                           // NO_COMBO_POINTS
         // caster aura state: 1 dodged / parried / blocked (Overpower, Revenge, Riposte), 2 health under 20% (Execute)
         if (s.casterAuraState == 1 && nowMs > st.defenseStateUntil) return 18;
+        if (const uint8_t why = scriptCheckCast(caster, s, targetGuid ? entity(targetGuid) : nullptr)) return why;   // (parity pass)
         // reagents
         if (caster.self)
             for (int r = 0; r < 8; ++r)
@@ -717,6 +761,15 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     // the target
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     const bool positive = isPositiveSpell(s);
+    // casting anything (not a passive) ends what breaks on a cast (AURA_INTERRUPT_FLAG_CAST: stealth, Shadowmeld, food)
+    if (!triggered && !(s.attributes & ATTR_PASSIVE)) {
+        UnitSpellState& cst = spellState(caster);
+        for (int i = cst.auraCount - 1; i >= 0; --i) {
+            if (cst.auras[i].passive || cst.auras[i].spell == spellId) continue;
+            const SpellInfo* as = data_->spellInfo(cst.auras[i].spell);
+            if (as && (as->auraInterruptFlags & 0x2000u)) removeEngineAura(caster, i, false, nowMs);
+        }
+    }
     const bool trade = isTradeSpell(s);
     if (trade && !triggered) {   // step 4: objects, corpses, tools, foci, water (offline_professions.cpp)
         if (const uint8_t why = checkTradeCast(caster, s, target, dest)) return why;
@@ -853,11 +906,20 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     // hit / crit of the whole spell against its main target (harmful spells: the spell hit table)
     const bool harmful = !isPositiveSpell(s) && !isTradeSpell(s);
     bool missed = false;
-    if (harmful && target && target != &caster && !isWeaponStrike(s)) {
-        const int diff = (int)target->level - (int)caster.level;
-        float miss = diff <= 2 ? 4.0f + std::max(0, diff) : 4.0f + 2.0f + (diff - 2) * 11.0f;
-        miss = std::max(1.0f, miss - st.spellHit);
-        if (frand(rng_) * 100.0f < miss) missed = true;
+    if (harmful && target && target != &caster && !isWeaponStrike(s) && s.dmgClass != 2 && s.dmgClass != 3 &&
+        !(s.attrEx3 & 0x40000) && target->alive()) {
+        // vMaNGOS SpellCaster::MagicSpellHitChance: 96 % - the level difference, past +2 7 (players) / 11 (creatures) a
+        // level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...) are also resisted by
+        // the target's resistance
+        const int ld = (int)target->level - (int)caster.level;
+        const int lchance = engineChar(*target) ? 7 : 11;
+        float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
+        if (hit < 22.0f) hit = 22.0f;
+        hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
+        hit += st.spellHit;
+        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, *target, (uint8_t)std::min<uint32_t>(s.school, 6), false);
+        hit = std::max(1.0f, std::min(99.0f, hit));
+        if (frand(rng_) * 100.0f >= hit) missed = true;
     }
     if (missed) {
         emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x40);   // flags 0x40: resisted
@@ -971,6 +1033,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                 chainValue = (int32_t)(chainValue * s.dmgMultiplier[k]);
         }
     }
+    scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (data_->hasCreatureAI)
         for (uint64_t g : hitTargets)
             if (Entity* t = entity(g); t && (t->objType == 3 || caster.objType == 3)) aiSpellHit(*t, caster, s, nowMs);
@@ -991,8 +1054,16 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     UnitSpellState& st = spellState(caster);
     const uint8_t school = (uint8_t)std::min<uint32_t>(s.school, 6);
     const float coef = s.bonusCoef[k];
+    value = scriptEffectValue(caster, s, k, t, value);              // (parity pass: the original's spell scripts)
+    if ((s.effect[k] == E_DUMMY || s.effect[k] == E_SCRIPT) && scriptEffect(caster, s, k, t, value, nowMs)) return;
     switch (s.effect[k]) {
         case E_SCHOOL_DAMAGE: {
+            if (s.dmgClass == 2 || s.dmgClass == 3) {   // a melee / ranged ability's damage: the attack table (Bloodthirst, Execute ...)
+                float d = (float)value;
+                d = applySpellMod(caster, s, 0, d);
+                meleeHit(caster, *t, std::max(1, (int32_t)d), &s, school, nowMs);
+                break;
+            }
             float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
             d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE (Improved Shadow Bolt ...)
             if (crit) d += applySpellMod(caster, s, 15, d * 0.5f);   // the crit bonus (Ice Shards ...)
@@ -1020,15 +1091,18 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                     if (s.effect[j] == E_NORMALIZED_WEAPON) normalized = true;
                 }
             }
-            float base = (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
-            if (normalized && caster.attackMs) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
-                const ItemTemplate* w = caster.self ? data_->item(profiles_[0].equipment[15]) : nullptr;
+            // a ranged ability (Arcane Shot, Aimed Shot, Multi-Shot ...): the ranged weapon's damage (parity pass)
+            const bool ranged = (s.attributes & ATTR_RANGED) && engineChar(caster) && st.rangedDmgMax > 0;
+            float base = ranged ? st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin)
+                                : (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
+            if (normalized && caster.attackMs && !ranged) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
+                const ItemTemplate* w = engineChar(caster) ? data_->item(profileOf(caster).equipment[ranged ? 17 : 15]) : nullptr;
                 const float speed = w && w->subclass == 15 ? 1.7f : w && w->inventoryType == 17 ? 3.3f : 2.4f;
                 const float apSec = (float)std::max(0, st.attackPower + st.apMods) / 14.0f;
                 base = base - apSec * caster.attackMs / 1000.0f + apSec * speed;
             }
             float d = (base + bonus) * pct;
-            if (caster.self) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
+            if (engineChar(caster)) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
             meleeHit(caster, *t, std::max(1, (int32_t)d), &s, s.effect[last] == E_WEAPON_DAMAGE ? school : 0, nowMs);
             break;
         }
@@ -1462,6 +1536,107 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
     engineCastTick(e, nowMs);
     engineRegen(e, nowMs);
     if (st.defenseStateUntil && nowMs > st.defenseStateUntil) st.defenseStateUntil = 0;
+    // auto-repeat shots: not while casting or (the player) moving; the target gone or out of range stops them
+    if (st.autoRepeatSpell) {
+        Entity* t = entity(st.autoRepeatTarget);
+        if (!t || !t->alive() || !canAttack(e, *t)) stopAutoRepeat(e);
+        else if (!st.castSpell && !st.channelSpell && nowMs >= st.nextRangedMs && (!e.self || nowMs - st.lastMovedMs > 300)) {
+            const SpellInfo* as = data_->spellInfo(st.autoRepeatSpell);
+            const float d = d3(e, *t);
+            const ItemTemplate* w = data_->item(profileOf(e).equipment[17]);
+            if (as && w && d <= std::max(5.0f, data_->rangeMax(*as)) + t->boundingRadius + e.boundingRadius && (w->subclass == 19 || d >= 8.0f))
+                rangedShot(e, *t, st.autoRepeatSpell, nowMs);
+        }
+    }
+}
+
+// ---- parity pass: spell resistance (vMaNGOS SpellCaster::GetSpellResistChance, Unit::RollMagicResistanceMultiplier...)
+bool World::isBinarySpell(const SpellInfo& s) {
+    if (s.dmgClass != 1 || s.school == 0) return false;
+    for (int k = 0; k < 3; ++k) {
+        if (s.effect[k] == E_INTERRUPT || s.effect[k] == E_KNOCK_BACK) return true;
+        if (s.effect[k] == E_APPLY_AURA)
+            switch (s.aura[k]) {
+                case A_DECREASE_SPEED: case A_FEAR: case A_STUN: case A_PACIFY: case A_ROOT: case A_SILENCE: case 39: /*disarm*/
+                case A_RESISTANCE: case A_DAMAGE_TAKEN: return true;
+                default: break;
+            }
+    }
+    return false;
+}
+
+float World::spellResistChance(const Entity& caster, const Entity& victim, uint8_t school, bool innate) const {
+    if (school == 0 || school > 6) return 0.0f;
+    const UnitSpellState* vs = spellStateIf(victim);
+    float res = vs ? (float)vs->resist[school] : 0.0f;
+    if (res < 0.0f) return 0.0f;
+    const float lvl = (float)std::max<uint32_t>(1, caster.level);
+    if (innate && victim.objType == 3) res += (int32_t)(8.0f * ((int)victim.level - (int)caster.level) * lvl / 63.0f);
+    res *= 0.15f / lvl;
+    return std::max(0.0f, std::min(0.75f, res));
+}
+
+float World::rollPartialResist(float chancePct, Rng& rng) {
+    static const uint8_t kT[31][6] = {   // resist100, 75, 50, 25, 0, chance (vMaNGOS resistValues)
+        {0, 0, 0, 0, 100, 0}, {0, 0, 2, 6, 92, 3}, {0, 1, 4, 12, 84, 5}, {0, 1, 5, 18, 76, 8}, {0, 1, 7, 23, 69, 10},
+        {0, 2, 9, 28, 61, 13}, {0, 2, 11, 33, 54, 15}, {0, 2, 13, 37, 37, 18}, {0, 3, 15, 41, 41, 20}, {1, 3, 17, 46, 36, 23},
+        {1, 4, 19, 47, 29, 25}, {1, 5, 21, 48, 24, 28}, {1, 6, 24, 49, 20, 30}, {1, 8, 28, 47, 17, 33}, {1, 9, 33, 43, 14, 35},
+        {1, 11, 37, 39, 12, 38}, {1, 13, 41, 35, 10, 40}, {1, 16, 45, 30, 8, 43}, {1, 18, 48, 26, 7, 45}, {2, 20, 48, 24, 6, 48},
+        {4, 23, 48, 21, 4, 50}, {5, 25, 47, 19, 3, 53}, {7, 28, 45, 17, 2, 55}, {9, 31, 43, 16, 2, 58}, {11, 34, 40, 14, 1, 60},
+        {13, 37, 37, 12, 1, 62}, {15, 41, 33, 10, 1, 65}, {18, 44, 29, 8, 1, 68}, {20, 48, 25, 7, 1, 70}, {23, 51, 20, 5, 1, 73},
+        {25, 55, 16, 3, 1, 75}};
+    if (chancePct <= 0.0f) return 0.0f;
+    int i = 1;
+    while (i < 30 && kT[i][5] < chancePct) ++i;
+    const float c = std::min(1.0f, (chancePct - kT[i - 1][5]) / std::max(1.0f, (float)(kT[i][5] - kT[i - 1][5])));
+    auto lerp = [&](int col) { return kT[i - 1][col] + (kT[i][col] - kT[i - 1][col]) * c; };
+    const float r100 = lerp(0), r75 = lerp(1), r50 = lerp(2), r25 = lerp(3);
+    const float ran = (float)rng.below(100);
+    if (ran < r100 + r75) return 0.75f;   // (100 % counts as 75 %: players can't resist it all)
+    if (ran < r100 + r75 + r50) return 0.5f;
+    if (ran < r100 + r75 + r50 + r25) return 0.25f;
+    return 0.0f;
+}
+
+// ---------------------------------------------------------------- ranged attacks (parity pass)
+bool World::isAutoRepeat(const SpellInfo& s) const {
+    if (s.attrEx2 & 0x20) return true;   // SPELL_ATTR_EX2_AUTOREPEAT_FLAG
+    switch (s.id) { case 75: case 5019: case 2764: case 3018: case 2480: case 7918: case 7919: case 7920: return true; default: return false; }
+}
+
+void World::stopAutoRepeat(Entity& e) {
+    if (UnitSpellState* st = spellStateIfMutable(e)) { st->autoRepeatSpell = 0; st->autoRepeatTarget = 0; }
+}
+
+// One shot (vMaNGOS: the auto-repeat spell cast each ranged weapon speed). Bows, guns, crossbows, thrown: the ranged
+// attack table (no parry; dodge and block from the front), the ranged crit; wands: a spell of the wand's school.
+void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
+    UnitSpellState& st = spellState(a);
+    const ItemTemplate* w = data_->item(profileOf(a).equipment[17]);
+    if (!w || st.rangedDmgMax <= 0) { stopAutoRepeat(a); return; }
+    const uint32_t speed = st.rangedAttackMs ? st.rangedAttackMs : 2000;
+    st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.meleeHasteMult > 0 ? 1.0f : 1.0f));
+    a.o = std::atan2(t.y - a.y, t.x - a.x);
+    const SpellInfo* s = data_->spellInfo(spell);
+    emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
+    float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
+    if (w->subclass == 19) {   // a wand: its own school, the spell hit and crit
+        uint8_t school = 0;
+        if (const ItemStats* is = data_->itemStat(w->entry)) school = (uint8_t)std::min<uint32_t>(is->dmgType[0], 6);
+        const float miss = std::min(99.0f, std::max(1.0f, 4.0f + std::max(0, (int)t.level - (int)a.level) * 1.0f - st.spellHit));
+        if (frand01(rng_) * 100.0f < miss) { emit(SimEvent::Damage, a.guid, t.guid, spell, 0, school, 0x10); return; }
+        uint8_t flags = 0;
+        if (frand01(rng_) * 100.0f < st.spellCrit) { dmg *= 1.5f; flags = 2; }
+        if (s && engineChar(a)) dmg = applySpellMod(a, *s, 0, dmg);
+        engineDamage(a, t, std::max(1, (int32_t)dmg), spell, school, nowMs, flags, false);
+        if (t.objType == 3 && t.alive() && !t.victim) { t.victim = a.guid; t.target = a.guid; t.aiState = 1; }
+        return;
+    }
+    // the ranged crit: the attack table takes the melee crit, so swap it for the shot
+    const float savedCrit = st.crit;
+    st.crit = st.rangedCrit;
+    meleeHit(a, t, std::max(1, (int32_t)dmg), s, 0, nowMs);
+    st.crit = savedCrit;
 }
 
 }  // namespace offline

@@ -21,18 +21,19 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
-| approx | offline_spells.cpp `engineDamage` | Magic resistance uses an average partial resist (resistance / (level * 5) * 0.75) instead of the original's partial-resist roll (0/25/50/75/100%). | vMaNGOS Unit::CalcAbsorbResist's resist buckets. |
-| approx | offline_spells.cpp `executeSpell` | Spell hit uses a simplified level table (4% + 1/level, then 11/level past +2); vMaNGOS uses SpellCaster::MagicSpellHitResult (+ bosses, + spell hit, binary spells). | Port MagicSpellHitResult. |
+| approx | offline_spells.cpp `engineDamage` | Partial resists roll vMaNGOS's 0 / 25 / 50 / 75 % table (DoTs a tenth as likely; binary spells resisted whole by the hit roll instead). Creatures' innate resistance by level is in; their template resistances are not exported. | Creature resistances in the pack. |
+| approx | offline_spells.cpp `executeSpell` | Spell hit is vMaNGOS MagicSpellHitChance (96 % - level difference, 7 / 11 a level past +2, at least 22 %, spell hit, talents' hit mods, binary spells x resistance). Boss-specific rules are not. | Nothing usually. |
 | open | client (net/game_spells.cpp) | Pushback works on the server (vMaNGOS Spell::Delayed: 1.0 / 0.8 / 0.6 / 0.4 / 0.2 s, capped at the cast's length; channels lose time), but the client has no SMSG_SPELL_DELAYED handler, so its cast bar does not grow back. | Handle 0x1E2 in the client, send it from the server. |
-| approx | offline_professions.cpp `playerMoved` | Moving ends casts / channels / MOVE and NOT_SEATED auras. Other aura interrupt flags (attacking, casting, turning, talking, mounting, entering water) are not checked. | The rest of vMaNGOS RemoveAurasWithInterruptFlags calls. |
-| approx | offline_spells.cpp `rageFromDamage` | Rage from damage taken / done uses the 1.12 conversion; rage from a dodged / parried white swing (the original gives some) is not given. | vMaNGOS RewardRage. |
-| open | offline_spells.cpp `applyEffect` E_DUMMY | Dummy effects are scripted per spell in the original. Only Deep Wounds is scripted. Others (Execute's extra rage, Life Tap, Holy Shock-like class spells, Judgement, Seal effects, Conflagrate checks ...) do nothing. | Port vMaNGOS SpellEffects::EffectDummy cases one by one. |
+| approx | offline_professions.cpp `playerMoved` | Moving, attacking and casting end the auras that end on them (stealth, food, ...). Turning, talking, mounting and entering water are not checked. | The rest of vMaNGOS RemoveAurasWithInterruptFlags. |
+| approx | offline_spell_scripts.cpp | Class spell scripts (vMaNGOS src/scripts/spells) done: Execute, Bloodthirst, Shield Slam, Last Stand, Eviscerate, Ferocious Bite, Judgement, Seal of Righteousness, Flash of Light, Holy Shock, Judgement of Command, Forbearance, Weakened Soul, Holy Nova's heal, Life Tap, Conflagrate, Cold Snap (and Deep Wounds). Not yet: Ignite, Combustion, Preparation, Mana Tide, Flametongue, Wyvern Sting, Mongoose Bite / Counterattack checks, item and quest scripts. | Port the rest of the scripts. |
 | open | offline_spells.cpp | Spells with SPELL_AURA_MOD_SHAPESHIFT model swaps: the native / form display ids table in the server differs from nativeDisplayOf (two tables). | One table of the 1.12 display ids. |
 | open | offline_spells.cpp | Summons (pets, totems, Voidwalker, Water Elemental-like guardians), teleports (Hearthstone!), create-item from spells outside professions, resurrection of the player by others, mind control, duels: not done. | Pets / totems (step 8), teleports (step 5). |
 | approx | offline_talents.cpp `procEvent` | Procs: the flags, outcomes, chances, PPM, cooldowns and charges of spell_proc_event; but no PROC_EX "only once", no item procs on hit (weapon enchants, Crusader), no procs of companions / creatures. | Item spells with trigger 2 (chance on hit), the rest of vMaNGOS ProcDamageAndSpellFor. |
 | approx | offline_talents.cpp `procEvent` | The trigger target of a proc is guessed from the triggered spell's effects (harmful -> the other unit). vMaNGOS decides per aura (HandleProcTriggerSpell special cases). | Port the special cases. |
-| open | offline_talents.cpp `rollMelee` | Dual wield: the off hand does not swing (only the 19% miss penalty of white swings with an off-hand weapon is applied). | An off-hand swing timer, off-hand damage (50%), Dual Wield skill. |
-| open | offline_talents.cpp `rollMelee` | Ranged attacks (Auto Shot, wands, Shoot, thrown) are not done. | Ranged swing timer, ammo, the ranged attack table. |
+| approx | offline_spells.cpp `rangedShot` | Auto Shot, Shoot (wands) and Throw: auto-repeat every weapon speed, not while moving or casting, 8 yd minimum for bows / guns, the ranged table (no parry), the ranged crit. Ammo is not used up and adds no damage; no quiver haste. | Ammo. |
+| approx | offline_world.cpp | Experience for a kill is vMaNGOS XP::Gain by the level difference (gray 0, green less, +5 % a level above), elites x 2 (x 2.5 in dungeons). Not done: rested experience, and the group split with companions (on Microbot: not known). | Inns, the group rule. |
+| approx | offline_world.cpp `spawnCreature` | Creatures with a level range get a random level, health and mana between (vMaNGOS SelectLevel); their damage is the template's at any level. | Nothing usually. |
+| approx | offline_world.cpp `tickEntity` | The off hand swings on its own timer (half damage, +19 % miss) with Dual Wield. | Nothing. |
 | approx | offline_world.cpp `tickCreature` | Feared / confused creatures run in random 4-yard steps; the original runs away from the caster along paths. | Pathing (step 6). |
 | approx | offline_spells.cpp `executeSpell` E_CHARGE | Charge / leaps move straight to the target (no path, no speed, no stun on arrival unless the spell's own effect). | Pathing (step 6). |
 
@@ -42,7 +43,6 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 |---|---|---|---|
 | approx | offline_spells.cpp `recalcStats` | Health / mana regeneration per tick uses the classic per-class formulas (mana from spirit, health from spirit) without the in-combat health regen rules of vMaNGOS (OCTRegenHPPerSpirit with the 1.12 table values). | vMaNGOS Player::RegenerateHealth / OCTRegen tables. |
 | approx | offline_spells.cpp `recalcStats` | Druid forms: armor / health bonuses of bear form (dire bear armor x2.5 / +health) come only from the form spells' own auras; the original adds the form's built-in modifiers. | The form-specific bonuses. |
-| open | offline_spells.cpp `recalcStats` | Ranged damage (bows, guns, wands) is not computed (no ranged attacks yet). | With ranged attacks. |
 | approx | offline_spells.cpp `recalcStats` | Item set bonuses (item_template set id) are not applied. | itemset spells (ItemSet.dbc: client data). |
 
 ## Talents
@@ -56,9 +56,8 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
-| approx | offline_world.cpp `equipFromBag` | A one-hander always goes to the main hand (no off-hand equip by choice, no dual wield). | Off-hand placement with Dual Wield. |
+| approx | offline_world.cpp `equipFromBag` | With Dual Wield a one-hander goes to the off hand when the main hand is taken (vMaNGOS FindEquipSlot); dragging to a chosen slot (CMSG_SWAP_INV_ITEM) is not done. | Swap by slot. |
 | open | offline_server.cpp | Equip errors are chat lines, not SMSG_INVENTORY_CHANGE_FAILURE (the client's red error text and sound). | The packet with EQUIP_ERR codes. |
-| open | offline | Durability loss on death / in combat, repairs, broken items. | Durability per item in the save. |
 
 ## Professions (step 4)
 
@@ -81,10 +80,9 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 | data | login.cpp | Flights and ships need the converter's taxi.txt and transports.txt (TaxiPath / TaxiPathNode.dbc). Without them a flight master opens its map but every flight fails ("no such path") and no ship sails. | Nothing (the converter writes both). |
 | approx | offline_travel.cpp `taxiPathId` | taxi.txt has no TaxiPath ids, so a leg's path is the TaxiPathNode path whose first / last points are within 120 yd of the two nodes. A wrong match is possible where two paths share both ends. | Path ids in taxi.txt (converter). |
 | approx | offline_travel.cpp `flightPoint` | The server follows the flight path in straight lines between the points; the client draws the smooth (Catmull-Rom) curve. Both arrive at the same time, the server's place in between can be some yards off the drawn one. | The client's spline on the server. |
-| approx | offline_travel.cpp `activateTaxi` | No reputation discount on fares (no reputation yet: step 7). Flight masters that are also quest givers show their quests first; their map opens when there are none (vMaNGOS puts "Show me where I can fly" in the same menu). | Step 7; the taxi option in the quest giver's gossip. |
+| approx | offline_travel.cpp `activateTaxi` | Flight masters that are also quest givers show their quests first; their map opens when there are none (vMaNGOS puts "Show me where I can fly" in the same menu). | The taxi option in the quest menu. |
 | approx | offline_server.cpp `travelTick` | Ships run on the wall clock (where they would be on a realm), and are shown on their whole map like vMaNGOS. Their DB period is used for the cycle; a TaxiPathNode path much shorter than it would wait at the end. | Nothing. |
-| open | offline_travel.cpp `changeMap` | Changing continent clears the old continent's spawns: their respawn timers start over when the player comes back. | Keep spawn timers per map. |
-| open | offline | No death on another continent's graveyard yet (the corpse run uses the old place), no area triggers / instance portals (step 7), no taxi via spells (EffectSendTaxi: quest flights). | Step 7; SPELL_EFFECT_SEND_TAXI. |
+| open | offline | No taxi via spells (EffectSendTaxi: quest flights). | SPELL_EFFECT_SEND_TAXI. |
 | open | offline | No logout while flying (vMaNGOS continues the flight at login): a save during a flight puts the player where the flight was. | Save the route. |
 
 ## Creature AI (step 6)

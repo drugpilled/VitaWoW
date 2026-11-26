@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("CRLV", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -637,7 +637,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
-            tflags=int(num(g(t, "type_flags", "CreatureTypeFlags")))))
+            tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
+            hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
+            manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
 
     # ---- loot: one level of reference tables expanded, quest drops left out, max 64 entries per table
     by_entry = {}
@@ -1263,6 +1265,13 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         cb.u8(t["ctype"]); cb.u32(t["npc"]); cb.f32(t["scale"]); cb.f32(t["speed"]); cb.f32(t["aggro"])
         cb.f32(t["reach"]); cb.f32(t["bound"]); cb.u32(t["loot"]); cb.u8(0)
     sec["CREA"] = cb.b
+    # parity pass: creatures with a level range (vMaNGOS Creature::SelectLevel: a random level, health / mana between)
+    lv = Bin()
+    ranged = [t for t in crea if t["mx"] > t["mn"]]
+    lv.u32(len(ranged))
+    for t in ranged:
+        lv.u32(t["entry"]); lv.u16(t["mx"]); lv.u32(max(t["hp"], t["hpmax"])); lv.u32(max(t["power"], t["manamax"]))
+    sec["CRLV"] = lv.b
 
     sp = Bin()
     sp.u32(len(spawn_rows))

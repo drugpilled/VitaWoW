@@ -1239,6 +1239,7 @@ private:
     // to attack stayed on. inCombat() counts that wish, so the client then sat in the combat stance, with the combat
     // controls and the Combat tab, until a relog. The spell id waits here until the target is in reach (game.cpp update).
     uint32_t attackAfterCast_ = 0;
+    uint32_t autoRepeat_ = 0;   // parity pass: the Auto Shot / Shoot / Throw going on (pressed again: CMSG_CANCEL_AUTO_REPEAT_SPELL)
     uint32_t attackAfterCastMs_ = 0;   // when that deferral was made (it expires: the target may run away)
     bool followMoving_ = false;
     uint16_t attackError_ = 0;

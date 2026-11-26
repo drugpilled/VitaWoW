@@ -546,35 +546,13 @@ bool World::companionHasRanged(const Entity& bot) const {
 bool World::companionShoot(Entity& bot, Entity& t, uint32_t nowMs) {
     if (bot.botIndex < 0 || bot.botIndex >= kMaxParty || !t.alive()) return false;
     const ItemTemplate* w = data_ ? data_->item(profileOf(bot).equipment[17]) : nullptr;
-    if (!w || w->dmgMax <= 0) return false;
+    UnitSpellState& st = spellState(bot);
+    if (!w || st.rangedDmgMax <= 0) return false;
     const bool wand = w->subclass == 19;
     const float d = std::hypot(t.x - bot.x, t.y - bot.y);
     if (d > 35.0f || (!wand && d < 8.0f)) return false;
-    uint32_t& next = botNextShot_[(size_t)bot.botIndex];
-    if (nowMs < next) return true;   // (between shots: still shooting)
-    const uint32_t delay = std::max<uint32_t>(1000, w->delayMs ? w->delayMs : 2000);
-    next = nowMs + delay;
-    bot.o = std::atan2(t.y - bot.y, t.x - bot.x);
-    UnitSpellState& st = spellState(bot);
-    float dmg = w->dmgMin + frand01(rng_) * std::max(0.0f, w->dmgMax - w->dmgMin);
-    uint8_t school = 0;
-    if (wand) {
-        if (const ItemStats* is = data_->itemStat(w->entry)) school = (uint8_t)std::min<uint32_t>(is->dmgType[0], 6);
-    } else {
-        dmg += (float)std::max(0, st.rangedAttackPower + st.rapMods) / 14.0f * (delay / 1000.0f);
-    }
-    // the roll: 5 % miss (+1 % a level the target is above), the ranged (or spell) crit
-    const float miss = 5.0f + std::max(0, (int)t.level - (int)bot.level) * 1.0f;
-    if (frand01(rng_) * 100.0f < miss) {
-        emit(SimEvent::Damage, bot.guid, t.guid, wand ? 5019u : 0u, 0, school, (uint8_t)(wand ? 0x10 : 0));
-        return true;
-    }
-    const float crit = wand ? st.spellCrit : st.rangedCrit;
-    uint8_t flags = 0;
-    if (frand01(rng_) * 100.0f < crit) { dmg *= wand ? 1.5f : 2.0f; flags = 2; }
-    emit(SimEvent::CastFinished, bot.guid, t.guid, wand ? 5019u : 75u, 0, school);
-    engineDamage(bot, t, std::max(1, (int32_t)dmg), wand ? 5019u : 0u, school, nowMs, flags, false);
-    if (t.objType == 3 && t.alive() && !t.victim) { t.victim = bot.guid; t.target = bot.guid; t.aiState = 1; }
+    if (nowMs < st.nextRangedMs) return true;   // (between shots: still shooting)
+    rangedShot(bot, t, wand ? 5019u : w->subclass == 16 ? 2764u : 75u, nowMs);   // the same shot as the player's
     return true;
 }
 

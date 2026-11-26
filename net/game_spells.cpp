@@ -348,6 +348,15 @@ bool GameSession::castSpell(uint32_t spell, uint32_t nowMs) {
         if (attackWanted_) stopAttack(nowMs); else startAttack(nowMs);
         return true;
     }
+    // Auto Shot / Shoot / Throw: a toggle, as in the original (pressed again: CMSG_CANCEL_AUTO_REPEAT_SPELL)
+    if (spell == 75 || spell == 5019 || spell == 2764 || spell == 3018 || spell == 2480 || spell == 7918 || spell == 7919) {
+        if (autoRepeat_ == spell) {
+            send(0x26D, {}, nowMs);
+            autoRepeat_ = 0;
+            return true;
+        }
+        autoRepeat_ = spell;
+    }
     const bool corpse = corpseSpell(spell);   // 7.13: Cannibalize - the server finds the corpse, no unit target is sent
     if (!spells.empty() && !knowsSpell(spell)) {
         fail("You do not know " + spellNames.name(spell), nowMs);

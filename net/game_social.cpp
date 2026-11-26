@@ -524,6 +524,7 @@ void GameSession::setStandState(uint8_t state, uint32_t nowMs) {   // CMSG_STAND
 void GameSession::setTarget(uint64_t guid, uint32_t nowMs) {
     if (guid == target_) return;
     attackAfterCast_ = 0;   // 7.19: a pending charge attack belongs to the old target
+    autoRepeat_ = 0;        // (the server stops shooting at the old target by itself)
     // 6.87: as in the original, auto-attack follows the selection: a new enemy is attacked in turn (CMSG_ATTACKSWING at it),
     // anything else (a friend, nothing) ends it
     const bool follow = attackWanted_;

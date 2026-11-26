@@ -3914,7 +3914,13 @@ void OfflineSession::update(uint32_t nowMs) {
                 handleMovement(p.second, nowMs);
                 break;
             case CMSG_SET_ACTIVE_MOVER: break;
-            case CMSG_ATTACKSWING: handleAttack(p.second, nowMs); break;
+            case CMSG_ATTACKSWING:
+                if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);   // (melee ends the shooting)
+                handleAttack(p.second, nowMs);
+                break;
+            case 0x26D:   // CMSG_CANCEL_AUTO_REPEAT_SPELL (parity pass)
+                if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);
+                break;
             case CMSG_ATTACKSTOP:
                 if (Entity* pl = world_.player()) world_.stopAttack(*pl, nowMs);
                 break;

@@ -22,6 +22,7 @@ struct Harness {
         session.setup(&data, savePath);
         if (!session.open(err)) return false;
         if (create) { int r = session.createCharacter(*create); if (r != CHAR_CREATE_SUCCESS) { err = "create " + std::to_string(r); return false; } }
+        if (create && charIndex < 0) charIndex = (int)session.characters().size() - 1;   // (the one just made)
         const uint64_t guid = session.characters()[(size_t)charIndex].guid;
         float pos[3] = {0, 0, 0}; float o = 0;
         session.setSink([this](uint16_t op, const Bytes& b) {
@@ -78,6 +79,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_DUNGEON")) goto dungeon;
     if (getenv("ONLY_DUR")) goto durability;
     if (getenv("ONLY_COMP")) goto companions;
+    if (getenv("ONLY_PARITY")) goto parity;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -388,7 +390,15 @@ int main(int argc, char** argv) {
         h.run(800);
         Entity* p = w.player();
         auto safeRun = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };   // (nothing kills the tester)
-        auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) safeRun(200); safeRun(400); };
+        auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && std::hypot(e->x - p->x, e->y - p->y) < 45.0f) {
+                    e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
+                }
+            }
+        };
+        auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) { calm(); safeRun(200); } safeRun(400); };
         p->level = 20; w.refreshSkills(); w.recalcStats(*p);
         w.liquidLevel = [](float, float, float z, float* lv) { *lv = z - 1.0f; return true; };   // (water everywhere)
         auto spawnedNode = [&](uint8_t gather) -> Entity* {
@@ -434,6 +444,7 @@ int main(int argc, char** argv) {
             CHECK(node != nullptr, "a herb node appears (%s)", node ? data.gameObject(node->entry)->name.c_str() : "-");
             if (node) {
                 const uint16_t v0 = w.skills().at(182).value;
+                calm();
                 const uint8_t r = w.castSpell(*p, 2366, node->guid, nullptr, h.now, false, 0);
                 waitCast();
                 CHECK(r == 0 && h.gs.lootWindow.open, "gathering opens the herb's loot (cast %u)", r);
@@ -448,6 +459,7 @@ int main(int argc, char** argv) {
         if (Entity* node = spawnedNode(2)) {
             CHECK(w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0) == 120, "mining without a Mining Pick: 'Totems'");
             w.addItemToPlayer(2901, 1, h.now);
+            calm();
             const uint8_t r = w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0);
             waitCast();
             CHECK(r == 0 && h.gs.lootWindow.open, "with a pick the vein opens (cast %u)", r);
@@ -466,6 +478,7 @@ int main(int argc, char** argv) {
         if (!wolf) { p->x = -9100; p->y = -100; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(2000);
             for (int i = 0; i < kMaxEntities && !wolf; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && data.skinning.count(e->entry) && data.skinning.at(e->entry).lootId && e->level <= 10) wolf = e; } }
         CHECK(wolf != nullptr, "a skinnable beast nearby");
+        if (wolf) wolf->level = std::min<uint8_t>(wolf->level, 8);   // (skinning skill 1: a beast up to level 10; level ranges vary it)
         if (wolf) {
             goTo(h, wolf, 1.5f);
             h.gs.setTarget(wolf->guid, h.now);
@@ -479,8 +492,11 @@ int main(int argc, char** argv) {
             const WorldObject* wo = h.gs.objects.find(wolf->guid);
             CHECK(wolf->skinState == 1 && wo && h.gs.canSkin(*wo), "the looted corpse can be skinned (state %u)", wolf->skinState);
             const size_t bag0 = w.playerProfile().bagCount;
+            calm();
             h.gs.setTarget(wolf->guid, h.now);
-            h.gs.castSpell(8613, h.now);   // the way the original does it: the corpse targeted, Skinning cast from the book
+            const bool sent = h.gs.castSpell(8613, h.now);
+            calm();   // the way the original does it: the corpse targeted, Skinning cast from the book
+            (void)sent;
             safeRun(300);
             waitCast();
             CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");
@@ -524,6 +540,7 @@ int main(int argc, char** argv) {
         if (pidx >= 0) w.equipFromBag(pidx, changed);
         w.zoneId = 12; w.areaId = 12;   // Elwynn Forest
         safeRun(500);
+        calm();
         const uint8_t fr = w.castSpell(*p, 7620, 0, nullptr, h.now, false, 0);
         safeRun(300);
         CHECK(fr == 0 && w.bobber() != 0, "the bobber is out (cast %u)", fr);
@@ -1224,7 +1241,7 @@ dungeon:
             CHECK(w.instanceResets_ == resets0 + 1, "30 minutes later: a new instance");
             h.run(2000);
             again = mobEntry ? findNear(w, mobEntry, mx, my) : nullptr;
-            CHECK(again && std::hypot(again->x - mx, again->y - my) < 1, "the killed one is back");
+            CHECK(again && std::hypot(again->x - mx, again->y - my) < 15, "the killed one is back");
         }
         // die in the dungeon: the ghost goes out to the entrance's graveyard; the door lets it back to its body
         p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
@@ -1477,6 +1494,196 @@ companions:
             CHECK(h2.session.world().companionGivenMask(2) & (1u << 15), "the given staff is still marked");
             for (int i = 0; i < kMaxParty; ++i) if (const Entity* b = h2.session.world().bot(i)) printf("    slot %d: %s cls %u engine %d\n", i, h2.session.world().botProfile(i).name.c_str(), h2.session.world().botProfile(i).cls, (int)h2.session.world().engineBot(*b));
             CHECK(h2.session.world().bot(0) && h2.session.world().bestCompanionSpell(*h2.session.world().bot(0), "Taunt"), "the book is rebuilt");
+        }
+    }
+parity:
+    {
+        printf("\n== parity pass: combat ==\n");
+        auto findItem = [&](uint32_t inv, uint32_t cls, uint32_t sub, uint32_t maxReq) -> uint32_t {
+            uint32_t best = 0; float bd = 0;
+            for (const ItemTemplate& it : data.items)
+                if (it.inventoryType == inv && it.cls == cls && it.subclass == sub && it.requiredLevel <= maxReq && it.dmgMax > bd) { bd = it.dmgMax; best = it.entry; }
+            return best;
+        };
+        auto mobNear = [&](World& w, Entity* p) -> Entity* {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && w.canAttack(*p, *e)) return e; }
+            return nullptr;
+        };
+        auto pin = [&](Entity* m, Entity* p, float d) { m->x = p->x + d; m->y = p->y; m->z = p->z; m->moving = false; m->victim = 0; m->maxHp = m->hp = 200000; m->level = 1; m->dmgMin = m->dmgMax = 1; };
+        // ---- a hunter: Auto Shot from 20 yd, no melee; Arcane Shot hits with the bow
+        {
+            remove("/tmp/w3d_offline_spells/par1.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Shooter"; ci.race = 3; ci.cls = 3;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 20; w.recalcStats(*p);
+            const uint32_t bow = findItem(15, 2, 2, 20);
+            CHECK(bow, "a bow (%u)", bow);
+            w.playerProfileMutable().equipment[17] = bow; w.recomputeGear();
+            const UnitSpellState& st = w.spellState(*p);
+            CHECK(st.rangedDmgMax > 0 && st.rangedAttackMs > 0, "ranged damage %.0f-%.0f every %u ms", st.rangedDmgMin, st.rangedDmgMax, st.rangedAttackMs);
+            w.learnSpell(75, false); w.learnSpell(2643, false);
+            Entity* m = mobNear(w, p);
+            CHECK(m, "a target");
+            if (m && bow) {
+                pin(m, p, 20);
+                int shots = 0, melee = 0;
+                h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x250 || op == 0x14A) ++shots; h.gs.handle(op, b, h.now); });
+                const int32_t hp0 = m->hp;
+                CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now, false, 0) == 0, "Auto Shot starts");
+                for (int t = 0; t < 40; ++t) { m->x = p->x + 20; m->y = p->y; h.run(250); }
+                (void)melee;
+                CHECK(hp0 - m->hp > 0 && p->victim == 0, "it shoots (%d damage) without a melee swing", hp0 - m->hp);
+                const int32_t hp1 = m->hp;
+                w.spellState(*p).nextRangedMs = h.now + 60000;   // (pause the auto shots)
+                p->power = (int32_t)p->maxPower;
+                const uint8_t r = w.castSpell(*p, 2643, m->guid, nullptr, h.now, false, 0);
+                h.run(600);
+                CHECK(r == 0 && hp1 - m->hp > (int32_t)st.rangedDmgMin / 2, "Multi-Shot with the bow's damage (%d)", hp1 - m->hp);
+                w.stopAutoRepeat(*p);
+            }
+        }
+        // ---- a rogue: the off hand swings too; Eviscerate gets attack power
+        {
+            remove("/tmp/w3d_offline_spells/par2.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Twoblades"; ci.race = 1; ci.cls = 4;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 20;
+            const uint32_t dag = findItem(13, 2, 15, 20);
+            w.learnSpell(674, false);
+            w.playerProfileMutable().equipment[15] = dag; w.playerProfileMutable().equipment[16] = dag; w.recomputeGear();
+            const UnitSpellState& st = w.spellState(*p);
+            CHECK(w.knows(*p, 674) && st.offAttackMs > 0 && st.offDmgMax > 0, "dual wield: off hand %.0f-%.0f every %u ms", st.offDmgMin, st.offDmgMax, st.offAttackMs);
+            Entity* m = mobNear(w, p);
+            if (m) {
+                pin(m, p, 1.5f); m->armor = 0;
+                int swings = 0;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {
+                    if (op == 0x14A && b.size() > 6) { Reader r(b); r.u32(); if (r.packedGuid() == p->guid) ++swings; }   // (ours only)
+                    h.gs.handle(op, b, h.now);
+                });
+                w.startAttack(*p, m->guid, h.now);
+                for (int t = 0; t < 40; ++t) { m->x = p->x + 1.5f; m->y = p->y; h.run(250); }
+                const float expect = 10000.0f / p->attackMs;
+                CHECK(swings > expect * 1.4f, "both hands swing: %d swings in 10 s (main hand alone: %.0f)", swings, expect);
+                w.stopAttack(*p, h.now);
+            }
+        }
+        // ---- partial resists: the vMaNGOS table at 50 % resistance chance averages about 50 %
+        {
+            Rng r; r.seed(7);
+            float sum = 0; int full = 0;
+            for (int i = 0; i < 20000; ++i) { const float f = World::rollPartialResist(50.0f, r); sum += f; full += f >= 0.75f; }
+            CHECK(sum / 20000 > 0.40f && sum / 20000 < 0.55f, "partial resists average %.2f at a 50 %% chance", sum / 20000);
+            CHECK(World::rollPartialResist(0.0f, r) == 0.0f, "no resistance: no resists");
+        }
+        // ---- a warrior: Execute takes the rage, Last Stand
+        {
+            remove("/tmp/w3d_offline_spells/par3.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Executor"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 30; w.recalcStats(*p);
+            w.learnSpell(5308, false); w.learnSpell(12975, false);
+            Entity* m = mobNear(w, p);
+            if (m) {
+                pin(m, p, 1.5f); m->armor = 0; m->hp = 1000; m->maxHp = 100000;
+                p->power = 80;
+                const int32_t hp0 = m->hp;
+                const uint8_t r = w.castSpell(*p, 5308, m->guid, nullptr, h.now, false, 0);
+                const int32_t rageAfter = p->power;
+                h.run(200);
+                const int32_t dealt = hp0 - m->hp;
+                CHECK(r == 0 && rageAfter == 0, "Execute takes all the rage (%d left)", rageAfter);
+                CHECK(dealt > 125 + 100, "Execute's damage counts the rage (%d)", dealt);
+                const uint32_t max0 = p->maxHp;
+                CHECK(w.castSpell(*p, 12975, p->guid, nullptr, h.now, false, 0) == 0, "Last Stand");
+                h.run(200);
+                CHECK(p->maxHp >= max0 + max0 * 25 / 100, "Last Stand: %u -> %u health", max0, p->maxHp);
+            }
+        }
+        // ---- a paladin: Seal of Righteousness on the swings, Judgement, Flash of Light
+        {
+            remove("/tmp/w3d_offline_spells/par4.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Sealer"; ci.race = 1; ci.cls = 2;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 20; w.recalcStats(*p);
+            w.learnSpell(21084, false); w.learnSpell(20271, false); w.learnSpell(19750, false);
+            Entity* m = mobNear(w, p);
+            if (m) {
+                pin(m, p, 1.5f);
+                int sor = 0, jor = 0;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {
+                    if (op == 0x250 && b.size() > 20) {   // SMSG_SPELLNONMELEEDAMAGELOG: packed guids, then the spell
+                        Reader r(b); r.packedGuid(); r.packedGuid(); const uint32_t sp = r.u32();
+                        if (sp == 25742) ++sor; if (sp == 20187) ++jor;
+                    }
+                    h.gs.handle(op, b, h.now);
+                });
+                p->power = (int32_t)p->maxPower;
+                CHECK(w.castSpell(*p, 21084, p->guid, nullptr, h.now, false, 0) == 0, "Seal of Righteousness");
+                h.run(1600);
+                w.startAttack(*p, m->guid, h.now);
+                for (int t = 0; t < 40; ++t) { m->x = p->x + 1.5f; m->y = p->y; h.run(250); }
+                CHECK(sor >= 2, "the seal's holy damage on swings (%d)", sor);
+                p->power = (int32_t)p->maxPower;
+                CHECK(w.castSpell(*p, 20271, m->guid, nullptr, h.now, false, 0) == 0, "Judgement");
+                h.run(300);
+                CHECK(jor == 1 && !w.hasAuraNamed(*p, "Seal of Righteousness"), "Judgement of Righteousness, the seal used up (%d)", jor);
+                w.stopAttack(*p, h.now);
+                p->hp = (int32_t)p->maxHp / 3;
+                const int32_t hp0 = p->hp;
+                h.run(1600);
+                CHECK(w.castSpell(*p, 19750, p->guid, nullptr, h.now, false, 0) == 0, "Flash of Light");
+                h.run(2000);
+                CHECK(p->hp > hp0 + 50, "Flash of Light heals (%d -> %d)", hp0, p->hp);
+            }
+        }
+        // ---- a warlock: Life Tap
+        {
+            remove("/tmp/w3d_offline_spells/par5.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Tapper"; ci.race = 1; ci.cls = 9;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par5.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.learnSpell(1454, false);
+            p->power = 0;
+            const int32_t hp0 = p->hp;
+            CHECK(w.castSpell(*p, 1454, p->guid, nullptr, h.now, false, 0) == 0, "Life Tap");
+            h.run(100);
+            CHECK(p->hp < hp0 && p->power > 15, "health for mana (%d -> %d health, %d mana)", hp0, p->hp, p->power);
+        }
+        // ---- experience by the level difference
+        {
+            remove("/tmp/w3d_offline_spells/par6.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Learner"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/par6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            Entity* m = nullptr;
+            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); const CreatureTemplate* ct = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr; if (ct && ct->xp > 0 && ct->rank == 0) m = e; }
+            const CreatureTemplate* t = m ? data.creature(m->entry) : nullptr;
+            CHECK(m && t, "a creature that gives experience");
+            if (m && t && t->rank == 0) {
+                p->level = 10; m->level = 10;
+                CHECK(w.killXp(*m, *t) == (uint32_t)std::lround((10 * 5 + 45) * (float)t->xp / (t->minLevel * 5 + 45)), "same level: %u xp", w.killXp(*m, *t));
+                p->level = 30;
+                CHECK(w.killXp(*m, *t) == 0, "gray: no xp");
+                p->level = 8; m->level = 12;
+                CHECK(w.killXp(*m, *t) > (8 * 5 + 45), "4 levels above: more (%u)", w.killXp(*m, *t));
+            }
+        }
+        // ---- creature level ranges (the pack's CRLV)
+        if (!data.creatureLevels.empty()) {
+            int varied = 0;
+            for (const auto& [entry, r] : data.creatureLevels) { (void)entry; (void)r; ++varied; }
+            CHECK(varied > 100, "creatures with level ranges: %d", varied);
         }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

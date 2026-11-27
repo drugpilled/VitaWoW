@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_ENCH")) goto ench;
     if (getenv("ONLY_COMPD")) goto compd;
     if (getenv("ONLY_PETCARE")) goto petcare;
+    if (getenv("ONLY_BANKAH")) goto bankah;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3134,6 +3135,93 @@ petcare:
                     CHECK(!w.petOf(*p) && w.playerProfile().stabled[0].entry && !w.playerProfile().petEntry, "the pet is in the stable");
                     op(0x271, 2, true);    // unstable it
                     CHECK(w.petOf(*p) && w.playerProfile().petEntry && !w.playerProfile().stabled[0].entry, "and back out");
+                }
+            }
+        }
+    }
+bankah:
+    {
+        printf("\n== batch F: quests' letters, the bank, the auction house ==\n");
+        remove("/tmp/w3d_offline_spells/bank.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Merchant"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/bank.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->money = 5000000; w.playerProfileMutable().money = p->money;
+        Bytes last; uint16_t lastOp = 0; int listResults = 0;
+        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x25C) { ++listResults; last = b; } if (op == 0x25B) { lastOp = op; } h.gs.handle(op, b, h.now); });
+        OfflineSaveData& sv = h.session.saveForTest();
+        // a quest's reward letter
+        uint32_t qid = 0;
+        for (const auto& kv : data.questMail) if (data.quest(kv.first) && data.mailLoot.count(kv.second.mailTemplate)) { qid = kv.first; break; }
+        CHECK(qid, "a quest with a reward letter (%u)", qid);
+        if (qid) {
+            const size_t before = sv.rosterMail[(size_t)sv.active].size();
+            w.questRewarded(qid, 0, h.now);
+            h.run(300);
+            const auto& mail = sv.rosterMail[(size_t)sv.active];
+            CHECK(mail.size() > before && mail.back().mailTemplate == data.questMail.at(qid).mailTemplate, "it is in the mailbox (template %u, item %u)",
+                  mail.empty() ? 0 : mail.back().mailTemplate, mail.empty() ? 0 : mail.back().item);
+        }
+        auto summonNpc = [&](uint32_t flag) -> Entity* {
+            for (const CreatureTemplate& ct : data.creatures) if (ct.npcFlags & flag) { Entity* e = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now); if (e) return e; }
+            return nullptr;
+        };
+        auto guidBytes = [](uint64_t g) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(g >> (8 * i))); return b; };
+        // the bank
+        Entity* banker = summonNpc(0x100);
+        CHECK(banker, "a banker");
+        if (banker) {
+            w.addItemToPlayer(2589, 3, h.now);   // (Linen Cloth)
+            int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 2589) idx = i;
+            h.session.onClientPacket(0x283, Bytes{255, (uint8_t)(23 + idx)}, h.now); h.run(200);   // CMSG_AUTOBANK_ITEM
+            CHECK(w.playerProfile().bankCount == 1 && w.playerProfile().bank[0].entry == 2589 && !w.countPlayerItem(2589), "into the bank");
+            h.session.onClientPacket(0x282, Bytes{255, 39}, h.now); h.run(200);   // CMSG_AUTOSTORE_BANK_ITEM
+            CHECK(w.playerProfile().bankCount == 0 && w.countPlayerItem(2589) == 3, "and back out");
+        }
+        // the auction house: the bot's listings, a buyout, a sale of ours that runs out
+        Entity* ah = summonNpc(0x1000);
+        CHECK(ah, "an auctioneer");
+        if (ah) {
+            Bytes q = guidBytes(ah->guid);
+            for (int i = 0; i < 4; ++i) q.push_back(0);      // list from 0
+            q.push_back(0);                                   // name ""
+            q.push_back(0); q.push_back(0);                   // levels
+            for (int k = 0; k < 4; ++k) for (int i = 0; i < 4; ++i) q.push_back(0xFF);   // slot, class, subclass, quality: any
+            q.push_back(0);                                   // usable
+            h.session.onClientPacket(0x258, q, h.now); h.run(200);
+            const uint32_t count = last.size() >= 4 ? (uint32_t)(last[0] | last[1] << 8 | last[2] << 16 | last[3] << 24) : 0;
+            CHECK(listResults && count > 0, "the bot's auctions are listed (%u)", count);
+            if (count) {
+                auto u32at = [&](size_t o) { return (uint32_t)(last[o] | last[o + 1] << 8 | last[o + 2] << 16 | last[o + 3] << 24); };
+                const uint32_t id = u32at(4), item = u32at(8), buyout = u32at(4 + 4 * 7 + 8 + 8);
+                Bytes bid = guidBytes(ah->guid);
+                for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(id >> (8 * i)));
+                for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(buyout >> (8 * i)));
+                const uint32_t money0 = p->money;
+                const size_t mails = sv.rosterMail[(size_t)sv.active].size();
+                h.session.onClientPacket(0x25A, bid, h.now); h.run(200);
+                const auto& mail = sv.rosterMail[(size_t)sv.active];
+                CHECK(p->money + buyout == money0 && mail.size() > mails && mail.back().item == item && mail.back().type == 2, "a buyout: paid %u, the item comes by mail", buyout);
+            }
+            // ours: Linen Cloth for a while; it runs out unsold and comes back
+            int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 2589) idx = i;
+            if (idx >= 0) {
+                Bytes sell = guidBytes(ah->guid);
+                const uint64_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+                for (int i = 0; i < 8; ++i) sell.push_back((uint8_t)(g >> (8 * i)));
+                const uint32_t bidv = 900000, buy = 990000, mins = 120;   // (far over its worth: the bot won't buy it)
+                for (uint32_t v : {bidv, buy, mins}) for (int i = 0; i < 4; ++i) sell.push_back((uint8_t)(v >> (8 * i)));
+                h.session.onClientPacket(0x256, sell, h.now); h.run(200);
+                OfflineSaveData::Auction* mine = nullptr;
+                for (auto& a : sv.auctions) if (a.owner && a.item == 2589) mine = &a;
+                CHECK(mine && !w.countPlayerItem(2589), "our cloth is up for auction (deposit %u)", mine ? mine->deposit : 0);
+                if (mine) {
+                    mine->expireAt = 1;
+                    const size_t mails = sv.rosterMail[(size_t)sv.active].size();
+                    h.session.auctionTickForTest();
+                    const auto& mail = sv.rosterMail[(size_t)sv.active];
+                    CHECK(mail.size() > mails && mail.back().item == 2589 && mail.back().itemCount == 3, "unsold: it comes back by mail");
                 }
             }
         }

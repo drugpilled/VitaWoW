@@ -121,6 +121,23 @@ private:
     // batch B: the database's gossip menus (gossip_menu / _option, npc_text, conditions, gossip_scripts)
     bool dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs);
     void sendStableList(uint64_t npc);   // batch E
+    // batch F: the bank, the auction house (and its bot), quests' letters
+    void handleBank(uint16_t op, const Bytes& data, uint32_t nowMs);
+    void resendBankAndBag(uint8_t bagBefore, uint8_t bankBefore);
+    void handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs);
+    uint32_t auctionHouseOf(const Entity& npc) const;
+    uint32_t auctionValue(uint32_t item) const;
+    void writeAuction(Writer& w, const OfflineSaveData::Auction& a, uint32_t now);
+    void auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost = 0);
+    void auctionFinish(const OfflineSaveData::Auction& a, uint32_t now);
+    void auctionSeed(uint32_t market);
+    void auctionTick();
+    std::vector<uint32_t> auctionPool_;
+    uint32_t lastAuctionTick_ = 0;
+public:
+    OfflineSaveData& saveForTest() { return save_; }
+    void auctionTickForTest() { auctionTick(); }
+private:
     uint64_t stableNpc_ = 0;
     bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);
     bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);

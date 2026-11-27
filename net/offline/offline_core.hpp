@@ -547,6 +547,9 @@ struct WorldData {
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
+    struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
+    std::unordered_map<uint32_t, QuestMail> questMail;                      // batch F (QMAL)
+    std::unordered_map<uint32_t, std::vector<LootItem>> mailLoot;           // mail_loot_template by template
     const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
@@ -867,6 +870,8 @@ struct CharacterProfile {
     uint8_t stableSlots = 0;
     struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name; };
     std::array<StabledPet, 2> stabled{};
+    std::array<BagItem, 24> bank{};    // batch F: the bank's 24 slots (kept packed, like the backpack)
+    uint8_t bankCount = 0;
     // parity sweep 4 (save 12): the explored zones (PLAYER_EXPLORED_ZONES), rested XP, where it was rested, when it left
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
@@ -1230,6 +1235,11 @@ public:
     uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs);
     uint8_t buyStableSlot();
     uint32_t stableSlotPrice(uint8_t slot) const;
+    // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)
+    int bankFromBag(int bagIndex);     // the bank slot it went to, -1 none (full / nothing)
+    int bagFromBank(int bankIndex);
+    struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
+    std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)

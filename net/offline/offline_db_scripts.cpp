@@ -171,6 +171,20 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     if (!data_ || !player_) return;
     Entity* g = ender ? entity(ender) : nullptr;
     if (const QuestHooks* h = data_->hooksOf(id); h && h->complete) runDbScript(kScriptQuestEnd, h->complete, g, player_, nowMs);
+    // batch F: the quest's reward letter (Player::RewardQuest: RewMailTemplateId, its items, after RewMailDelaySecs)
+    if (auto qm = data_->questMail.find(id); qm != data_->questMail.end()) {
+        PendingMail m;
+        m.mailTemplate = qm->second.mailTemplate;
+        m.sender = g ? g->entry : 0;
+        m.money = qm->second.money;
+        m.delaySecs = qm->second.delaySecs;
+        if (auto ml = data_->mailLoot.find(m.mailTemplate); ml != data_->mailLoot.end()) {
+            const std::vector<uint8_t> drop = rollLootList(ml->second);
+            for (size_t k = 0; k < ml->second.size(); ++k)
+                if (drop[k]) m.items.push_back({ml->second[k].item, (uint32_t)rng_.range(ml->second[k].minCount, std::max(ml->second[k].minCount, ml->second[k].maxCount))});
+        }
+        pendingMail.push_back(std::move(m));
+    }
 }
 
 void World::failQuest(uint32_t id) {

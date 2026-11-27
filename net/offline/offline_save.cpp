@@ -215,6 +215,26 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
             payload.u8(s.hpPct); payload.u32((uint32_t)s.loyaltyPts); payload.cstr(s.name);
         }
     }
+    // version 17 (batch F): the bank, quest letters' templates, the auction houses
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        payload.u8(pr.bankCount);
+        for (int i = 0; i < pr.bankCount && i < 24; ++i) {
+            const BagItem& b = pr.bank[(size_t)i];
+            payload.u32(b.entry); payload.u16(b.count); payload.u16(b.durLost); payload.u8(b.flags);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+        }
+        uint32_t n = 0;
+        for (const auto& m : d.rosterMail[(size_t)c]) n += m.mailTemplate ? 1 : 0;
+        payload.u32(n);
+        for (const auto& m : d.rosterMail[(size_t)c]) if (m.mailTemplate) { payload.u32(m.id); payload.u32(m.mailTemplate); }
+    }
+    payload.u32(d.nextAuctionId);
+    payload.u32((uint32_t)d.auctions.size());
+    for (const auto& a : d.auctions) {
+        payload.u32(a.id); payload.u8(a.house); payload.u32(a.item); payload.u32(a.count); payload.u32(a.startBid); payload.u32(a.bid);
+        payload.u32(a.buyout); payload.u32(a.deposit); payload.u32(a.expireAt); payload.u8(a.owner); payload.u8(a.bidder); payload.u16(a.durLost);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -432,6 +452,31 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 s.hpPct = p.u8(); s.loyaltyPts = (int32_t)p.u32(); s.name = p.cstr();
             }
         }
+    if (ver >= 17) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            pr.bankCount = std::min<uint8_t>(p.u8(), 24);
+            for (int i = 0; i < pr.bankCount && !p.bad; ++i) {
+                BagItem& b = pr.bank[(size_t)i];
+                b.entry = p.u32(); b.count = p.u16(); b.durLost = p.u16(); b.flags = p.u8();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+                b.slot = (uint8_t)i;
+            }
+            const uint32_t n = p.u32();
+            for (uint32_t i = 0; i < n && i < 10000 && !p.bad; ++i) {
+                const uint32_t id = p.u32(), t = p.u32();
+                for (auto& m : d.rosterMail[(size_t)c]) if (m.id == id) m.mailTemplate = t;
+            }
+        }
+        d.nextAuctionId = p.u32();
+        const uint32_t na = p.u32();
+        for (uint32_t i = 0; i < na && i < 100000 && !p.bad; ++i) {
+            OfflineSaveData::Auction a;
+            a.id = p.u32(); a.house = p.u8(); a.item = p.u32(); a.count = p.u32(); a.startBid = p.u32(); a.bid = p.u32();
+            a.buyout = p.u32(); a.deposit = p.u32(); a.expireAt = p.u32(); a.owner = p.u8(); a.bidder = p.u8(); a.durLost = p.u16();
+            if (!p.bad) d.auctions.push_back(a);
+        }
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 16;   // 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 17;   // 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -65,11 +65,25 @@ struct OfflineSaveData {
         uint32_t item = 0, itemCount = 0, money = 0, cod = 0, flags = 0;   // flags: 1 read, 2 returned
         uint32_t deliverAt = 0, expireAt = 0;                              // unix seconds
         uint16_t itemDurLost = 0;                                          // version 8: the item's wear
+        uint32_t mailTemplate = 0;                                         // version 17: MailTemplate.dbc (a quest's letter)
     };
     std::array<std::vector<Letter>, 4> rosterMail{};
     // version 9: which of each companion's equipment slots hold an item the player traded it (it keeps those)
     std::array<uint32_t, kMaxParty> botGiven{};
     uint32_t nextMailId = 1;
+    // version 17 (batch F): the auction houses (the account's: the player's auctions and the auction house bot's)
+    struct Auction {
+        uint32_t id = 0;
+        uint8_t house = 1;                // AuctionHouse.dbc id (1-3 Alliance, 4-6 Horde, 7 neutral)
+        uint32_t item = 0, count = 1;
+        uint32_t startBid = 0, bid = 0, buyout = 0, deposit = 0;
+        uint32_t expireAt = 0;            // unix seconds
+        uint8_t owner = 0;                // 0 the bot, 1 + roster slot a character
+        uint8_t bidder = 0;               // 0 none, 1 + roster slot a character, 0xFF the bot
+        uint16_t durLost = 0;
+    };
+    std::vector<Auction> auctions;
+    uint32_t nextAuctionId = 1;
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);

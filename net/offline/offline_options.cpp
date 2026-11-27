@@ -41,6 +41,7 @@ Opt* table(int& n) {
         {"Group.XP", "Group XP", "Companions share kill XP like a group; off: full solo XP", &g_realm.groupXp, nullptr, nullptr, 0, 0, true},
         {"Companion.AutoGear", "Companion gear", "Companions equip upgrades by themselves", &g_realm.companionGear, nullptr, nullptr, 0, 0, true},
         {"Companion.Pets", "Companion pets", "Hunters and warlocks keep a pet, shamans drop totems", &g_realm.companionPets, nullptr, nullptr, 0, 0, true},
+        {"AuctionHouseBot", "Auction house bot", "Stocks the auction houses and buys fairly priced auctions", &g_realm.auctionBot, nullptr, nullptr, 0, 0, true},
         {"Companion.CrowdControl", "Companion crowd control", "Companions sheep, shackle, banish or trap a second enemy", &g_realm.companionCc, nullptr, nullptr, 0, 0, true},
         {"DeathSickness", "Res. sickness", "Spirit healer resurrection weakens you (level 11+)", &g_realm.deathSickness, nullptr, nullptr, 0, 0, true},
         {"Guards.Help", "Guards help", "Guards attack hostile mobs that attack you", &g_realm.guardsHelp, nullptr, nullptr, 0, 0, true},

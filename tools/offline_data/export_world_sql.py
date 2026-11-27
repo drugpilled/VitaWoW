@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1179,6 +1179,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             money=int(num(g(q, "RewOrReqMoney"))), moneyMax=int(num(g(q, "RewMoneyMaxLevel"))),
             rewSpell=int(num(g(q, "RewSpell"))), rewSpellCast=int(num(g(q, "RewSpellCast"))),
             spellCasts=spell_casts, startScript=int(num(g(q, "StartScript"))),
+            mail=(int(num(g(q, "RewMailTemplateId"))), int(num(g(q, "RewMailDelaySecs"))), int(num(g(q, "RewMailMoney")))),
             completeScript=int(num(g(q, "CompleteScript")))))
     quest_items = set()
     for q in quests_out:
@@ -1911,6 +1912,30 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for e, v in pp:
         eb.u32(e); eb.f32(v)
     sec["ENCH"] = eb.b
+    # batch F (QMAL): quests' reward letters (RewMailTemplateId: MailTemplate.dbc text, mail_loot_template items, delay, money)
+    qm = [(q["id"], q["mail"]) for q in quests_out if q.get("mail") and q["mail"][0]]
+    mlr = {}
+    for r in tables.get("mail_loot_template", []):
+        mlr.setdefault(int(num(g(r, "entry"))), []).append(r)
+    mb2 = Bin()
+    mb2.u32(len(qm))
+    for qid, (tpl, delay, money) in qm:
+        mb2.u32(qid); mb2.u32(tpl); mb2.u32(max(0, delay)); mb2.u32(max(0, money))
+    tpls = sorted({m[0] for _, m in qm})
+    mtabs = []
+    for t in tpls:
+        ents = [x for x in entries_of(mlr.get(t, [])) if x[0] in items_db]
+        mtabs.append((t, ents[:8]))
+    mb2.u32(len(mtabs))
+    for t, ents in mtabs:
+        gids = {}
+        mb2.u32(t); mb2.u8(len(ents))
+        for e in ents:
+            item, chance, mnc, mxc = e
+            grp = getattr(e, "grp", None)
+            gi = gids.setdefault(grp, len(gids) + 1) if grp else 0
+            mb2.u32(item); mb2.u16(max(1, min(10000, int(round(chance * 100))))); mb2.u8(min(255, mnc)); mb2.u8(min(255, mxc)); mb2.u8(min(255, gi))
+    sec["QMAL"] = mb2.b
     isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
     iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
     iset = [(e, st) for e, st in iset if st > 0]

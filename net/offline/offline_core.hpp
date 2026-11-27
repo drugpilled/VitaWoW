@@ -1086,6 +1086,12 @@ public:
         float groundX = 0, groundY = 0, groundZ = 0;   // (Onyxia: where she took off)
         // Blackwing Lair: Vaelastrasz's speech, Nefarius's drakonids
         int vaelStage = 0, nefStage = 0, drakesKilled = 0;
+        // Nefarian (boss_nefarian): his timers, the class calls, the drakonids' bones at 20 %
+        int nefLand = 0, nefCallsMade = 0;
+        bool nefPhase3 = false;
+        uint32_t nefT[7] = {};
+        std::vector<uint8_t> nefCalls;
+        std::vector<std::array<float, 3>> drakeBones;
         bool vaelHurt = false;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
@@ -1117,6 +1123,8 @@ public:
     void dungeonEventObject(Entity& go, uint32_t nowMs);
     void dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs);
     void tickDungeonEvents(uint32_t nowMs);
+    void tickNefarian(Entity& nf, uint32_t nowMs);
+    uint8_t memberClass(const Entity& e) const;
     bool scriptedBossLocked(uint32_t entry) const;
     bool runeBossDead(uint32_t entry) const;
     void summonMajordomo(bool inLair, uint32_t nowMs);

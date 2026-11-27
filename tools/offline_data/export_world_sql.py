@@ -459,6 +459,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({7566, 7612, 7561, 7567, 7568, 7657, 7636, 7662, 8572, 8288, 8290})   # batch H: offline_instances.cpp's lines
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
+    texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -981,7 +982,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     summon_entries.update(e for e in (10506, 11920, 10323, 2205, 2206, 6238, 6240, 11836) if e in templates)
     summon_entries.update(e for e in (11583, 14263, 14261, 14264, 14262, 14265, 14302) if e in templates)   # BWL: Nefarian, the drakonids
     summon_entries.update(e for e in (8925, 8926, 8927, 8928, 8932, 8933, 9027, 9028, 9029, 9030, 9031, 9032,   # the Ring of Law
-                                      10439, 11142, 11143, 15517, 15589) if e in templates)   # Ramstein, the Postmaster, Ouro, the Eye
+                                      10439, 11142, 11143, 15517, 15589,
+                                      14605, 14662, 14663, 14664, 14666, 14668) if e in templates)   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1614,6 +1616,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     except Exception:
         pass
     want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
+    want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
     for sid, r in spells_db.items():

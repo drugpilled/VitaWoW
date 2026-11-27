@@ -146,6 +146,15 @@ constexpr uint32_t kDrakes[5] = {14263, 14261, 14264, 14262, 14265};   // bronze
 constexpr int32_t SAY_VAEL_1 = 9886, SAY_VAEL_2 = 9887, SAY_VAEL_3 = 9888, SAY_GAMES_1 = 9907, SAY_GAMES_2 = 9845;
 constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513;
 constexpr float kDrakeSpawn[2][3] = {{-7599.32f, -1191.72f, 475.545f}, {-7526.27f, -1135.04f, 473.445f}};
+constexpr int32_t SAY_NEF_AGGRO = 9973, SAY_NEF_SHADOWFLAME = 9974, SAY_NEF_RAISE = 9883, SAY_NEF_SLAY = 9972, SAY_NEF_DEATH = 9971;
+constexpr uint32_t SPELL_SHADOWFLAME = 22539, SPELL_NEF_ROAR = 22686, SPELL_VEIL_OF_SHADOW = 22687, SPELL_NEF_CLEAVE = 20691,
+                   SPELL_TAIL_LASH = 23364, SPELL_SHADOWFLAME_PASSIVE = 22992, SPELL_POLYMORPH_WILD = 23603;
+constexpr uint32_t NPC_BONE_CONSTRUCT = 14605, NPC_CORRUPTED_INFERNAL = 14668;
+constexpr uint32_t kCorruptedTotems[4] = {14662, 14663, 14664, 14666};   // fire nova, stoneskin, healing stream, windfury
+// the class calls: class, yell, spell (boss_nefarian HandleClassCall)
+struct ClassCall { uint8_t cls; int32_t yell; uint32_t spell; };
+constexpr ClassCall kClassCalls[9] = {{1, 9855, 23397}, {2, 9853, 23418}, {3, 9849, 23436}, {4, 9856, 23414}, {5, 9848, 23401},
+                                      {7, 9854, 23425}, {8, 9850, 23410}, {9, 9852, 23427}, {11, 9851, 23398}};
 constexpr float kNefarianSpawn[3] = {-7515.644f, -1222.698f, 534.7169f}, kNefarianLand[3] = {-7502.002f, -1256.503f, 486.758f};
 }  // namespace
 
@@ -232,6 +241,8 @@ void World::tickBlackwingLair(uint32_t nowMs) {
                 if (Entity* t = raidVictim()) sendAt(*nf, *t);
             }
             inst_.nefStage = 3;
+            inst_.nefLand = 1;
+            inst_.nefMs = nowMs + 100;
             return;
         }
         if (nowMs >= inst_.nefMs) {
@@ -249,6 +260,113 @@ void World::tickBlackwingLair(uint32_t nowMs) {
         // a wipe: it all resets
         if (!raidVictim()) { inst_.nefStage = 0; if (Entity* n = entity(inst_.nefarius)) { setFactionOf(*n, 35); n->npcFlags = 1; emit(SimEvent::UnitField, n->guid, 0, 147, 1, 0, 0); } inst_.drakesKilled = 0; }
     }
+    if (inst_.nefStage == 3 && inst_.nefarian) {
+        Entity* nf = entity(inst_.nefarian);
+        if (nf && nf->alive()) {
+            if (!raidVictim()) {   // a wipe: he goes (EnterEvadeMode: DeleteLater), Nefarius on his throne again
+                nf->despawnMs = nowMs + 1;
+                inst_.nefarian = 0; inst_.nefStage = 0; inst_.drakesKilled = 0; inst_.drakeBones.clear(); inst_.nefPhase3 = false;
+                if (!entity(inst_.nefarius) || !entity(inst_.nefarius)->alive()) {
+                    for (uint32_t i = 0; data_ && i < data_->spawns.size(); ++i)
+                        if (data_->spawns[i].entry == NPC_NEFARIUS && data_->spawns[i].map == kMapBWL) {
+                            const Spawn& sp = data_->spawns[i];
+                            if (Entity* n = summonCreature(NPC_NEFARIUS, sp.x, sp.y, sp.z, sp.o, 0, nowMs)) inst_.nefarius = n->guid;
+                        }
+                }
+            } else tickNefarian(*nf, nowMs);
+        }
+    }
+}
+
+uint8_t World::memberClass(const Entity& e) const {
+    if (&e == player_) return profiles_[0].cls;
+    for (int i = 0; i < kMaxGroup; ++i) if (bots_[i] == &e) return profiles_[1 + i].cls;
+    return 0;
+}
+
+// boss_nefarianAI: he lands (Shadow Flame on the way), then his casts on their timers, a class call every 25-35 s,
+//   at 20 % the drakonids' bones rise (Raise Drakonids); a wipe - he goes and Nefarius waits again
+void World::tickNefarian(Entity& nf, uint32_t nowMs) {
+    Brain& b = brain(nf, nowMs);
+    if (inst_.nefLand && nowMs >= inst_.nefMs) {
+        if (inst_.nefLand == 1) {
+            aiSay(nf, SAY_NEF_AGGRO, -1, nullptr);
+            b.combatMovement = false;
+            inst_.nefLand = 2; inst_.nefMs = nowMs + 2500;
+        } else if (inst_.nefLand == 2) {
+            aiSay(nf, SAY_NEF_SHADOWFLAME, -1, nullptr);
+            inst_.nefLand = 3; inst_.nefMs = nowMs + 1000;
+        } else {
+            b.combatMovement = true;
+            if (Entity* t = raidVictim()) { sendAt(nf, *t); aiTryCast(nf, t, SPELL_SHADOWFLAME_PASSIVE, 0x2u, 100, nowMs); }
+            inst_.nefLand = 0;
+            inst_.nefT[0] = nowMs + 18000 + rng_.below(7000); inst_.nefT[1] = nowMs + 25000 + rng_.below(5000);
+            inst_.nefT[2] = nowMs + 15000; inst_.nefT[3] = nowMs + 7000 + rng_.below(3000); inst_.nefT[4] = nowMs + 10000;
+            inst_.nefT[5] = nowMs + 25000 + rng_.below(10000); inst_.nefT[6] = nowMs + 5000;
+            inst_.nefCalls.clear();
+            for (const ClassCall& c : kClassCalls) inst_.nefCalls.push_back(c.cls);
+        }
+        return;
+    }
+    if (inst_.nefLand || !nf.victim) return;
+    Entity* victim = entity(nf.victim);
+    auto due = [&](uint32_t& at, uint32_t lo, uint32_t hi, bool ok) { if (nowMs < at || !ok) return false; at = nowMs + lo + rng_.below(hi - lo + 1); return true; };
+    if (due(inst_.nefT[0], 18000, 25000, true)) aiTryCast(nf, &nf, SPELL_SHADOWFLAME, 0, 100, nowMs);
+    if (due(inst_.nefT[1], 25000, 30000, true)) aiTryCast(nf, &nf, SPELL_NEF_ROAR, 0, 100, nowMs);
+    if (victim && due(inst_.nefT[2], 10000, 15000, true)) aiTryCast(nf, victim, SPELL_VEIL_OF_SHADOW, 0, 100, nowMs);
+    if (victim && due(inst_.nefT[3], 7000, 10000, true)) aiTryCast(nf, victim, SPELL_NEF_CLEAVE, 0, 100, nowMs);
+    if (due(inst_.nefT[4], 4000, 8000, true)) aiTryCast(nf, &nf, SPELL_TAIL_LASH, 0, 100, nowMs);
+    // the class call: a random class of those not yet found missing; everyone of it takes its curse
+    if (nowMs >= inst_.nefT[5] && !inst_.nefCalls.empty()) {
+        const uint32_t k = rng_.below((uint32_t)inst_.nefCalls.size());
+        const uint8_t cls = inst_.nefCalls[k];
+        const ClassCall* cc = nullptr;
+        for (const ClassCall& c : kClassCalls) if (c.cls == cls) cc = &c;
+        std::vector<Entity*> hit;
+        if (player_ && player_->alive() && memberClass(*player_) == cls) hit.push_back(player_);
+        for (Entity* m : bots_) if (m && m->alive() && memberClass(*m) == cls) hit.push_back(m);
+        if (hit.empty() || !cc) { inst_.nefCalls.erase(inst_.nefCalls.begin() + k); }
+        else {
+            aiSay(nf, cc->yell, -1, nullptr);
+            ++inst_.nefCallsMade;
+            for (Entity* m : hit) {
+                if (cls == 4) {   // rogues: pulled to him (NefarianClassCallRogueScript), then paralyzed
+                    const float a = (float)rng_.below(628) / 100.0f;
+                    const float tx = nf.x + std::cos(a) * 5.0f, ty = nf.y + std::sin(a) * 5.0f;
+                    if (m == player_) teleport_ = Teleport{inst_.map, tx, ty, nf.z, a - 3.14159f, true};
+                    else setPosition(*m, tx, ty, nf.z, a - 3.14159f);
+                }
+                castSpell(*m, cc->spell, m->guid, nullptr, nowMs, true, 0);
+                if (cls == 9)   // warlocks: two Corrupted Infernals each (NefarianClassCallWarlockScript)
+                    for (int i = 0; i < 2; ++i)
+                        if (Entity* inf = summonCreature(NPC_CORRUPTED_INFERNAL, m->x + (i ? 2.0f : -2.0f), m->y, m->z, 0, 0, nowMs)) sendAt(*inf, *m);
+                if (cls == 7)   // shamans: a corrupted totem (NefarianCorruptedTotemsScript: one of four at random)
+                    summonCreature(kCorruptedTotems[rng_.below(4)], m->x + 1.5f, m->y, m->z, 0, 0, nowMs);
+            }
+            inst_.nefT[5] = nowMs + 25000 + rng_.below(10000);
+        }
+    }
+    // a mage's Wild Magic: every 5 s someone within 60 yd is polymorphed (NefarianClassCallMageAuraScript)
+    if (nowMs >= inst_.nefT[6]) {
+        inst_.nefT[6] = nowMs + 5000;
+        std::vector<Entity*> group;
+        if (player_ && player_->alive()) group.push_back(player_);
+        for (Entity* m : bots_) if (m && m->alive()) group.push_back(m);
+        for (Entity* mage : group) {
+            if (!hasAuraFrom(*mage, 23410) || hasAuraFrom(*mage, SPELL_POLYMORPH_WILD)) continue;
+            std::vector<Entity*> near;
+            for (Entity* t : group) if (!hasAuraFrom(*t, SPELL_POLYMORPH_WILD) && std::hypot(t->x - mage->x, t->y - mage->y) <= 60.0f) near.push_back(t);
+            if (!near.empty()) castSpell(*mage, SPELL_POLYMORPH_WILD, near[rng_.below((uint32_t)near.size())]->guid, nullptr, nowMs, true, 0);
+        }
+    }
+    if (!inst_.nefPhase3 && nf.hp < (int32_t)(nf.maxHp / 5)) {
+        inst_.nefPhase3 = true;
+        aiSay(nf, SAY_NEF_RAISE, -1, nullptr);
+        for (const auto& at : inst_.drakeBones)
+            if (Entity* bc = summonCreature(NPC_BONE_CONSTRUCT, at[0], at[1], at[2], 0, 0, nowMs))
+                if (Entity* t = raidVictim()) sendAt(*bc, *t);
+        inst_.drakeBones.clear();
+    }
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
@@ -257,8 +375,11 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         scriptedBossDied_ = NPC_NEFARIAN;
     }
     if (inst_.map == kMapBWL && inst_.nefStage == 2 && e.summoned &&
-        (e.entry == NPC_CHROMATIC || std::find(std::begin(kDrakes), std::end(kDrakes), e.entry) != std::end(kDrakes)))
+        (e.entry == NPC_CHROMATIC || std::find(std::begin(kDrakes), std::end(kDrakes), e.entry) != std::end(kDrakes))) {
         ++inst_.drakesKilled;
+        inst_.drakeBones.push_back({e.x, e.y, e.z});   // (their bones rise at Nefarian's 20 %)
+    }
+    if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) aiSay(e, SAY_NEF_DEATH, -1, nullptr);
     if (inst_.map == kMapMC) {
         if (std::find(std::begin(kRuneBosses), std::end(kRuneBosses), e.entry) != std::end(kRuneBosses) && !e.summoned) {
             if (++inst_.runeBossesDead >= 7 && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))

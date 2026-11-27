@@ -3388,6 +3388,20 @@ bwl:
                     CHECK(seen >= 40, "the drakonids came (%d killed)", w.inst_.drakesKilled);
                     Entity* nf = w.entity(w.inst_.nefarian);
                     CHECK(nf && nf->entry == 11583, "40 down: Nefarian comes");
+                    if (nf) {
+                        safe(5000);
+                        CHECK(w.inst_.nefLand == 0, "he lands and fights");
+                        bool called = false;
+                        for (int t = 0; t < 160 && !called; ++t) {
+                            safe(500);
+                            called = w.inst_.nefCallsMade > 0;
+                        }
+                        CHECK(called, "a class call (%d made, %zu classes left to call)", w.inst_.nefCallsMade, w.inst_.nefCalls.size());
+                        const size_t bones = w.inst_.drakeBones.size();
+                        nf->hp = (int32_t)nf->maxHp / 6; safe(1500);
+                        int bc = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->entry == 14605) ++bc; }
+                        CHECK(w.inst_.nefPhase3 && bones >= 40 && bc > 0, "20 %%: the drakonids' bones rise (%d of %zu)", bc, bones);
+                    }
                 }
             }
         }

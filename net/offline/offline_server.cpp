@@ -636,6 +636,10 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         world_.playerCorpseMap = corpse_.map;
     }
     if (world_.useSpellEngine() && !ghost_) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
+    applyRaidLocks(mapId_);
+    openLockedDoors();
+    if (mapId_ == 409 || mapId_ == 249) world_.instanceEnter(mapId_, nowMs);
+    if (!ghost_) raidAlliesForMap(mapId_, nowMs);   // batch H: logged in inside a raid - a fresh raid
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
     lastSave_ = nowMs;
@@ -946,6 +950,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
+            if (opt == 31000 && v && near && world_.majordomoGossip(*v)) {   // batch H: Majordomo summons Ragnaros
+                Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                world_.summonRagnaros(nowMs);
+                return;
+            }
             if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
                 const WorldData::QuestHook& hk = data_->cppQuestHooks[opt - 30000];
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
@@ -1012,6 +1021,16 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (innkeeper && op != CMSG_LIST_INVENTORY) {   // WoWVita: hire companions here, as on Microbot WoW
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 sendInnkeeperMenu(npc, 0);
+                return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.majordomoGossip(*v)) {   // batch H: "Summon Ragnaros"
+                Writer w;
+                w.u64(npc);
+                w.u32(kGreetingText);
+                w.u32(1);
+                w.u32(31000u); w.u8(0); w.u8(0); w.cstr("Tell me more.");
+                w.u32(0);
+                send(SMSG_GOSSIP_MESSAGE, w.b);
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch G: a C++ script's gossip option that completes a quest
@@ -1904,16 +1923,18 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
 
 void OfflineSession::sendPartyList() {
     Writer w;
-    w.u8(0);       // not a raid
+    const bool raid = world_.groupCount() > world_.botCount();   // batch H: raid allies with us - a raid group
+    w.u8(raid ? 1 : 0);
     w.u8(0);       // our subgroup / assistant
-    w.u32((uint32_t)world_.botCount());   // WoWVita: the companions in the world (hired / dismissed ones come and go)
-    for (int i = 0; i < kMaxParty; ++i) {
-        if (!world_.bot(i)) continue;
+    w.u32((uint32_t)world_.groupCount());   // WoWVita: the companions in the world (hired / dismissed ones come and go)
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* e = world_.bot(i);
+        if (!e) continue;
         const CharacterProfile& b = world_.botProfile(i);
         w.cstr(b.name);
         w.u64(b.guid);
         w.u8(1);   // online
-        w.u8(0);   // subgroup
+        w.u8((uint8_t)world_.subgroupOf(*e));
     }
     w.u64(playerGuid_);   // we are the leader
     w.u8(0);               // loot method: free for all
@@ -1924,7 +1945,7 @@ void OfflineSession::sendPartyList() {
 }
 
 void OfflineSession::sendPartyStats() {
-    for (int i = 0; i < kMaxParty; ++i) {
+    for (int i = 0; i < kMaxGroup; ++i) {
         const Entity* b = world_.bot(i);
         if (!b) continue;
         Writer w;
@@ -1979,7 +2000,7 @@ void OfflineSession::sendPlayerName(uint64_t guid) {
         const CharacterProfile& rp = save_.roster[(size_t)(guid - kRosterGuid)];
         name = rp.name; race = rp.race; gender = rp.gender; cls = rp.cls;
     } else {
-        for (int i = 0; i < kMaxParty; ++i)
+        for (int i = 0; i < kMaxGroup; ++i)
             if (world_.botProfile(i).guid == guid) {
                 name = world_.botProfile(i).name;
                 race = world_.botProfile(i).race;
@@ -2539,8 +2560,58 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     send(SMSG_TRAINER_LIST, w.b);
 }
 
+// batch H: Beast Training - the trainer window, the pet as the trainer (type 3): the teaching spells the hunter knows,
+// what each costs in the pet's training points (cost), greyed when it knows it, red when it can't yet
+void OfflineSession::sendBeastTraining() {
+    Entity* p = world_.player();
+    Entity* pet = p ? world_.petOf(*p) : nullptr;
+    if (!pet || !pet->petHunter) { errorLine("You do not have a pet.", 0); return; }
+    if (!data_) return;
+    Writer w;
+    w.u64(pet->guid);
+    w.u32(3);   // TRAINER_TYPE_PETS
+    std::vector<uint32_t> teach;
+    for (uint32_t id : world_.bookOf(*p)) {
+        auto it = data_->petTeach.find(id);
+        if (it != data_->petTeach.end() && world_.petCanLearn(*pet, it->second)) teach.push_back(id);
+    }
+    std::sort(teach.begin(), teach.end(), [&](uint32_t a, uint32_t b) {
+        const SpellInfo* x = data_->spellInfo(data_->petTeach.at(a));
+        const SpellInfo* y = data_->spellInfo(data_->petTeach.at(b));
+        return x && y ? (x->name != y->name ? x->name < y->name : x->spellLevel < y->spellLevel) : a < b;
+    });
+    const int32_t tp = world_.petTrainingPoints(*pet);
+    w.u32((uint32_t)teach.size());
+    for (uint32_t id : teach) {
+        const uint32_t learned = data_->petTeach.at(id);
+        const SpellInfo* ls = data_->spellInfo(learned);
+        const int32_t cost = std::max<int32_t>(0, world_.petTpCost(*pet, learned));
+        const uint8_t state = world_.petKnows(*pet, learned) ? 2
+                            : (ls && ls->spellLevel > pet->level) || cost > tp ? 1 : 0;
+        w.u32(id);
+        w.u8(state);
+        w.u32((uint32_t)cost);   // (training points, not money: the window shows "TP" for a pet)
+        w.u32(0); w.u32(0);
+        w.u8((uint8_t)(ls ? ls->spellLevel : 0));
+        w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0);
+    }
+    w.cstr("Training points: " + std::to_string(std::max<int32_t>(0, tp)));
+    send(SMSG_TRAINER_LIST, w.b);
+}
+
 void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
     Entity* p = world_.player();
+    if (Entity* pet = p ? world_.petOf(*p) : nullptr; pet && pet->guid == npc) {   // batch H: Beast Training
+        const uint8_t why = world_.petTeach(*pet, spell, nowMs);
+        Writer w;
+        w.u64(npc); w.u32(spell);
+        if (why) { w.u32(why == 121 ? 2u : 0u); send(SMSG_TRAINER_BUY_FAILED, w.b); }
+        else send(SMSG_TRAINER_BUY_SUCCEEDED, w.b);
+        if (!why) { saveSoon_ = true; const SpellInfo* li = data_->spellInfo(data_->petTeach.count(spell) ? data_->petTeach.at(spell) : spell);
+                     sendChat(0x0A, 0, "Your pet has learned " + (li ? li->name + (li->rank.empty() ? "" : " (" + li->rank + ")") : std::string("a new ability")) + "."); }
+        sendBeastTraining();
+        return;
+    }
     const Entity* v = world_.entity(npc);
     auto fail = [&](uint32_t why) {
         Writer w;
@@ -2623,7 +2694,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         addCreate(u, p->guid, 4, kUfSelf | kUfAll, p->x, p->y, p->z, p->o, f);
     }
     // ---- the companions
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i));
     // ---- nearby creatures
     float px = p->x, py = p->y;
@@ -2692,7 +2763,7 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         shipOffset_[0] = m.tx; shipOffset_[1] = m.ty; shipOffset_[2] = m.tz; shipOffset_[3] = m.to;
     } else if (onShip_) {
         onShip_ = 0;   // off the ship: the companions (who cannot ride yet) catch up
-        for (int i = 0; i < kMaxParty; ++i)
+        for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i)) {
                 const float d = std::hypot(b->x - m.x, b->y - m.y);
                 if (d > 30.0f) world_.setPosition(*b, m.x + std::cos((float)i * 1.57f) * 2.0f, m.y + std::sin((float)i * 1.57f) * 2.0f, m.z, o);
@@ -2741,6 +2812,13 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     if (!r.bad && (mask & 0x0002)) target = r.packedGuid();
     if (r.bad) return;
     if (spell == 6603) return;   // Attack is a toggle, never a cast (the client enforces this too)
+    if (spell == 5149 && world_.knows(*p, 5149)) { sendBeastTraining(); return; }   // batch H: Beast Training's window
+    if (data_ && data_->petTeach.count(spell) && world_.knows(*p, spell)) {   // a teaching spell cast straight: on the pet
+        Entity* pet = world_.petOf(*p);
+        const uint8_t why = pet ? world_.petTeach(*pet, spell, nowMs) : 12;
+        if (why) sendCastFailed(*p, spell, why); else saveSoon_ = true;
+        return;
+    }
     if (spell == 7266) {   // batch C2: Duel - on a companion it accepts; a countdown, then the fight
         const uint64_t who = target ? target : target_;
         const Entity* b = world_.entity(who);
@@ -3016,7 +3094,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         const unsigned at = ((unsigned)cls * 3u + (unsigned)slot + (unsigned)k) % 10u;
         const char* n = g ? kFemale[at] : kMale[at];
         bool taken = world_.playerProfile().name == n;
-        for (int i = 0; i < kMaxParty; ++i) taken = taken || (world_.bot(i) && world_.botProfile(i).name == n);
+        for (int i = 0; i < kMaxGroup; ++i) taken = taken || (world_.bot(i) && world_.botProfile(i).name == n);
         if (!taken) name = n;
     }
     if (name.empty()) name = "Companion";
@@ -3104,7 +3182,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     }
     if (c == "who") {
         if (!world_.botCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); say(companionStatus()); return; }
-        for (int i = 0; i < kMaxParty; ++i)
+        for (int i = 0; i < kMaxGroup; ++i)
             if (world_.bot(i)) say(companionLine(i));
         if (const Entity* f = world_.entity(world_.focusGuid)) say("Focus: " + std::string(f->alive() ? "" : "(dead) ") + creatureName(*f));
         if (const Entity* x = world_.entity(world_.ccGuid)) say("Crowd control: " + creatureName(*x));
@@ -3114,12 +3192,14 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     if (c == "help") {
         say("Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, "
             "set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. "
-            "Orders take a role or class: .z stay healer, .z come not tank.");
+            "Orders take a role or class: .z stay healer, .z come not tank. In a raid they reach the raid's allies too; "
+            ".z lockouts lists your raid lockouts.");
         return;
     }
+    if (c == "lockouts" || c == "lockout") { say(g_realm.raidLockouts ? raidLockText() : "Raid lockouts are off (Settings > Realm)."); return; }
     if (c == "transfer" || c == "untransfer") { say("Companions: single player has no other players to give them to."); return; }
     if (c == "toggle" && w.size() > 1 && (w[1] == "helm" || w[1] == "cloak")) { say("Companions: done."); return; }
-    if (!world_.botCount()) { say("Companions: you have none. Hire one at an innkeeper or with .z add <class> <role>."); return; }
+    if (!world_.groupCount()) { say("Companions: you have none. Hire one at an innkeeper or with .z add <class> <role>."); return; }
     // ---- behaviour
     if (c == "set") {
         const int r = w.size() > 1 ? (w[1] == "dps" ? -2 : roleByName(w[1])) : -1;
@@ -3189,7 +3269,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     const Entity* pl = world_.player();
     int n = 0;
     auto each = [&](auto fn) {
-        for (int i = 0; i < kMaxParty; ++i)
+        for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i))
                 if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; }
     };
@@ -3206,12 +3286,12 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         say("Companions: stopping (they follow and only defend themselves; .z start to fight again).");
     } else if (c == "pull") {
         const Entity* tank = nullptr;
-        for (int i = 0; i < kMaxParty && !tank; ++i)
+        for (int i = 0; i < kMaxGroup && !tank; ++i)
             if (world_.bot(i) && world_.bot(i)->botRole == (uint8_t)Role::Tank) tank = world_.bot(i);
         if (!hostileTarget) { say("Companions: target what to pull first."); return; }
         if (!tank) { say("Companions: you have no tank to pull."); return; }
         const uint32_t hold = (seconds ? seconds : 3) * 1000u;
-        for (int i = 0; i < kMaxParty; ++i)
+        for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i)) {
                 if (b == tank) { b->pausedUntilMs = 0; world_.setPartyCommand(i, 1, nowMs); world_.startAttack(*b, tgt->guid, nowMs); }
                 else b->pausedUntilMs = nowMs + hold;
@@ -3688,7 +3768,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     if (nowMs - lastAuctionTick_ >= 5000) { lastAuctionTick_ = nowMs; auctionTick(); }
     if (nowMs - lastCompanionFields_ < 250) return;
     lastCompanionFields_ = nowMs;
-    for (int i = 0; i < kMaxParty; ++i) {
+    for (int i = 0; i < kMaxGroup; ++i) {
         const Entity* b = world_.bot(i);
         if (!b) { compSent_[(size_t)i] = CompSent(); continue; }
         const CharacterProfile& pr = world_.botProfile(i);
@@ -3903,11 +3983,6 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         message(t.message.empty() ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter." : t.message);
         return;
     }
-    auto mi = data_->mapInfo.find(t.map);
-    if (!ghost_ && mi != data_->mapInfo.end() && mi->second.type == 2) {   // (a raid: the companions are no raid group)
-        message("You must be in a raid group to enter this instance.");
-        return;
-    }
     if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
     if (t.map == mapId_) ghostTeleport(t.x, t.y, t.z, nowMs);
     else transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
@@ -3940,7 +4015,7 @@ void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs)
         case CMSG_ITEM_QUERY_SINGLE: { uint32_t entry = r.u32(); sendItemQuery(entry); break; }
         case CMSG_REQUEST_PARTY_MEMBER_STATS: {
             const uint64_t g = r.u64();
-            for (int i = 0; i < kMaxParty; ++i) {
+            for (int i = 0; i < kMaxGroup; ++i) {
                 const Entity* b = world_.bot(i);
                 if (!b || b->guid != g) continue;
                 Writer w;
@@ -4090,6 +4165,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     sendChat(0x0A, 0, "You have died. Release your spirit, then reclaim your corpse.");
                 }
                 if (a->objType == 3) ++stats.kills;
+                if (a->objType == 3 && data_ && raidSizeFor(mapId_) && (a->guid >> 52) == 0xF13) {   // batch H: a raid boss's lockout
+                    const CreatureTemplate* ct = data_->creature(a->entry);
+                    const uint32_t idx = (uint32_t)(a->guid & 0xFFFFFF);
+                    if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
+                }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
@@ -4571,6 +4651,10 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
 void OfflineSession::update(uint32_t nowMs) {
     if (!inWorld_) return;
     ++stats.updates;
+    if (world_.scriptedBossDied_) {   // batch H: Majordomo / Ragnaros beaten - their lockout
+        raidBossDied(mapId_, 0x80000000u | world_.scriptedBossDied_);
+        world_.scriptedBossDied_ = 0;
+    }
     std::vector<std::pair<uint16_t, Bytes>> in;
     in.swap(incoming_);
     for (auto& p : in) {
@@ -4853,7 +4937,7 @@ void OfflineSession::update(uint32_t nowMs) {
     if (nowMs - lastPartyStats_ >= 1000) {
         lastPartyStats_ = nowMs;
         uint32_t h = 2166136261u;
-        for (int i = 0; i < kMaxParty; ++i) {
+        for (int i = 0; i < kMaxGroup; ++i) {
             const Entity* b = world_.bot(i);
             if (!b) continue;
             h = (h ^ (uint32_t)b->hp) * 16777619u;
@@ -5145,8 +5229,12 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
         else { w.f32(x); w.f32(y); w.f32(z); w.f32(o); }
         send(SMSG_NEW_WORLD, w.b);
     }
+    applyRaidLocks(map);
     world_.changeMap(map, x, y, z, o, nowMs);
     mapId_ = map;
+    openLockedDoors();
+    world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
+    raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);
     saveSoon_ = true;
     if (trace) {

@@ -17,6 +17,7 @@ spell subset only).
     python3 export_world_sql.py --sql ClassicDB_1_12_1.sql.gz --factions factions.txt --map 0 --out offline.w3do
 """
 import argparse
+import json
 import gzip
 import os
 import re
@@ -27,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -40,7 +41,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "spell_template", "spell_chain", "npc_trainer", "npc_trainer_template", "player_levelstats",
           "player_classlevelstats", "player_xp_for_level", "playercreateinfo", "playercreateinfo_spell",
           "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
-          "player_crit_per_agility", "player_dodge_per_agility",
+          "player_crit_per_agility", "player_dodge_per_agility", "pet_spell_data",
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
           "spell_affect", "spell_proc_event",
           # WoWVita step 4: professions
@@ -262,6 +263,15 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     events_by = {}
     for r in tables.get("creature_ai_events", []):
         events_by.setdefault(I(g(r, "creature_id")), []).append(r)
+    # batch H: ScriptDev's C++ creature scripts (extract_boss_scripts.py): their timed casts become a spell list, their
+    # health-share casts and lines EventAI events - for the creatures the database gives neither
+    try:
+        boss = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "boss_scripts.json")))
+    except Exception:
+        boss = {}
+    synth_lists, synth_events, synth_scripts = {}, [], []
+    synth_texts = set()
+    boss_used = 0
     cb = Bin()
     rows = [e for e in sorted(used_set) if e in templates]
     cb.u32(len(rows))
@@ -275,6 +285,41 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
             sl = 0
         ai = str(g(t, "ai_name", "AIName", default="") or "")
         ai_code = {"EventAI": 1, "NullAI": 2, "CritterAI": 3, "GuardAI": 4, "GuardEventAI": 5, "TotemAI": 6}.get(ai, 0)
+        bs = boss.get(str(g(t, "script_name", default="") or ""))
+        if bs and ai_code == 0:
+            used_any = False
+            if not sl:
+                ent = []
+                for (sid, tgt, imn, imx, rmn, rmx) in bs["spells"][:8]:
+                    if sid not in in_pack: continue
+                    if rmx <= 0: rmn = rmx = 600000   # (cast once: not again this fight)
+                    ent.append((sid, 100, tgt, 0, 0, 0, imn, imx, rmn, rmx))
+                if ent:
+                    sl = 0x40000000 + e
+                    synth_lists[sl] = ent
+                    list_ids.add(sl)
+                    used_any = True
+            evs_here = []
+            if not events_by.get(e):
+                for (pctv, sid, tgt, says) in bs["hp"]:
+                    if sid not in in_pack: continue
+                    evs_here.append((2, [pctv, 0, 0, 0], [(15, sid, 8 if tgt == 0 else tgt)] + [(0, x, 0) for x in says[:1]]))
+                for typ, key in ((4, "aggro"), (6, "death"), (5, "kill")):
+                    ids = bs[key][:4]
+                    if ids:
+                        evs_here.append((typ, [0, 0, 5000, 10000] if typ == 5 else [0, 0, 0, 0], [(0, ids, 0)]))
+            for (typ, prm, acts) in evs_here:
+                eid = 0x40000000 + len(synth_events) + 1
+                sid0 = 0x40000000 + len(synth_scripts) + 1
+                for k, (cmd, val, tgt) in enumerate(acts):
+                    synth_scripts.append((sid0, cmd, val, tgt))
+                    if cmd == 0:
+                        for x in (val if isinstance(val, list) else [val]): synth_texts.add(x)
+                synth_events.append((eid, e, typ, prm, sid0))
+                used_any = True
+            if evs_here:
+                ai_code = 1
+            boss_used += used_any
         auras = [I(x) for x in str(g(t, "auras", default="") or "").replace(",", " ").split() if I(x) in in_pack]
         cb.u32(e); cb.u32(sl); cb.u8(ai_code)
         cb.f32(F(g(t, "detection_range", default=20))); cb.f32(F(g(t, "call_for_help_range", default=0)))
@@ -299,6 +344,13 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     sb = Bin()
     sb.u32(len(list_ids))
     for lid in sorted(list_ids):
+        if lid in synth_lists:   # (batch H: a C++ script's timers, already in ms)
+            ent = synth_lists[lid]
+            sb.u32(lid); sb.u8(len(ent))
+            for (sid, pr, ct, p1, p2, cf, imn, imx, rmn, rmx) in ent:
+                sb.u32(sid); sb.u8(pr); sb.u8(ct); sb.u32(p1); sb.u32(p2); sb.u32(cf)
+                sb.u32(imn); sb.u32(imx); sb.u32(rmn); sb.u32(rmx)
+            continue
         r = lists[lid]
         ent = []
         for i in range(1, 9):
@@ -316,8 +368,13 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     # ---- EventAI events of the creatures in the pack, the scripts they run, the texts those say
     eb = Bin()
     evs = [r for e in sorted(used_set) for r in events_by.get(e, [])]
-    eb.u32(len(evs))
+    eb.u32(len(evs) + len(synth_events))
     script_ids = set()
+    for (eid, cid, typ, prm, sid0) in synth_events:   # batch H: the C++ scripts' events (chance 100, not repeatable)
+        eb.u32(eid); eb.u32(cid); eb.u32(0); eb.u8(typ); eb.u32(0); eb.u8(100); eb.u8(0)
+        for k in range(4):
+            eb.i32(prm[k])
+        eb.u32(sid0); eb.u32(0); eb.u32(0)
     for r in evs:
         acts = [I(g(r, f"action{k}_script")) for k in (1, 2, 3)]
         script_ids.update(a for a in acts if a)
@@ -350,8 +407,36 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         for r in generic.get(gid, []):
             rows.append((1, gid, r))
     sc = Bin()
-    sc.u32(len(rows))
-    texts = set()
+    sc.u32(len(rows) + len(synth_scripts))
+    texts = set(synth_texts)
+    for (sid0, cmd, val, tgt) in synth_scripts:   # batch H: cast (15) at a target type, or talk (0, up to four texts)
+        sc.u8(0); sc.u32(sid0); sc.u32(0); sc.u16(cmd)
+        sc.u32(val if cmd == 15 else 0); sc.u32(0); sc.u32(0); sc.u32(0)
+        sc.u32(0); sc.u32(0); sc.u8(tgt if cmd == 15 else 0)
+        sc.u32(0)
+        ids = (val if isinstance(val, list) else [val]) if cmd == 0 else []
+        for k in range(4):
+            sc.i32(ids[k] if k < len(ids) else 0)
+        for k in range(4):
+            sc.f32(0)
+        sc.u32(0)
+    dd = boss.get("__doors__", {})   # batch H: the doors a boss's death opens (the instance scripts)
+    door_of = {}
+    for k, v in dd.get("npc", {}).items():
+        if int(k) in used_set: door_of.setdefault(int(k), set()).update(v)
+    by_sn = {}
+    for e in used_set:
+        t = templates.get(e)
+        if t: by_sn.setdefault(str(g(t, "script_name", default="") or ""), []).append(e)
+    for sn, v in dd.get("script", {}).items():
+        for e in by_sn.get(sn, []): door_of.setdefault(e, set()).update(v)
+    db_ = Bin()
+    db_.u32(len(door_of))
+    for e, v in sorted(door_of.items()):
+        db_.u32(e); db_.u8(len(v))
+        for x in sorted(v): db_.u32(x)
+    sec["DOOR"] = db_.b
+    print("  C++ creature scripts (batch H): %d creatures get their casts / lines (%d spell lists, %d events)" % (boss_used, len(synth_lists), len(synth_events)))
     for (kind, sid, r) in rows:
         cmd = I(g(r, "command"))
         sc.u8(kind); sc.u32(sid); sc.u32(I(g(r, "delay"))); sc.u16(cmd)
@@ -371,6 +456,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     sec["EVSC"] = sc.b
     build_creature_ai.rows = rows
     texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
+    texts.update({7566, 7612, 7561, 7567, 7568, 7657, 7636, 7662, 8572, 8288, 8290})   # batch H: offline_instances.cpp's lines
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -878,6 +964,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for r in tables.get("petcreateinfo_spell", []):
         if int(num(g(r, "entry", default=0))) in templates:
             summon_entries.add(int(num(g(r, "entry"))))
+    # batch H: the creatures the hand-ported raid encounters summon (offline_instances.cpp): Majordomo, Ragnaros,
+    # the Flamewakers, the Sons of Flame, Onyxia's whelps
+    summon_entries.update(e for e in (12018, 11502, 11663, 11664, 12143, 11262) if e in templates)
     used = sorted(set(used) | summon_entries)
 
     # ---- creature templates
@@ -1389,6 +1478,57 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if (I(g(r, "attributes")) & 0x40) and 6 in (I(g(r, "effect1")), I(g(r, "effect2")), I(g(r, "effect3"))) and \
                 not I(g(r, "spellLevel")) and not I(g(r, "baseLevel")):
             want.add(sid)
+    try:   # batch H: what the C++ creature scripts cast (extract_boss_scripts.py)
+        for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "boss_scripts.json"))).items():
+            if k.startswith("__"): continue
+            want.update(x[0] for x in v["spells"])
+            want.update(x[1] for x in v["hp"])
+    except Exception:
+        pass
+    want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431})   # batch H: offline_instances.cpp
+    # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
+    pet_teach = {}
+    for sid, r in spells_db.items():
+        for k in (1, 2, 3):
+            if I(g(r, f"effect{k}")) == 57 and I(g(r, f"effectTriggerSpell{k}")):
+                pet_teach[sid] = I(g(r, f"effectTriggerSpell{k}"))
+    pet_tp = {}
+    for r in tables.get("skill_line_ability", []):
+        if I(g(r, "build", default=0)) > 5875: continue
+        tp = I(g(r, "req_train_points", default=0))
+        if tp and I(g(r, "spell_id")) in spells_db:
+            e_ = pet_tp.setdefault(I(g(r, "spell_id")), [tp, set()])
+            e_[1].add(I(g(r, "skill_id")))
+    # (hunter pets' teaching spells are LEARN_SPELL at the pet: effect 36, TARGET_PET)
+    for sid, r in spells_db.items():
+        for k in (1, 2, 3):
+            tr_ = I(g(r, f"effectTriggerSpell{k}"))
+            if I(g(r, f"effect{k}")) == 36 and I(g(r, f"effectImplicitTargetA{k}")) == 5 and tr_ in pet_tp:
+                pet_teach[sid] = tr_
+    pet_teach = {t: l for t, l in pet_teach.items() if l in spells_db}
+    want.update(pet_teach.keys()); want.update(pet_teach.values()); want.update(pet_tp.keys())
+    # a tameable beast's own abilities (vMaNGOS ObjectMgr::LoadPetCreateSpells: pet_spell_data by pet_spell_list_id, as
+    # the teaching spells): PETC rows for the beasts
+    psd = {}
+    for r in tables.get("pet_spell_data", []):
+        b_ = I(g(r, "build", default=0))
+        if b_ > 5875: continue
+        e_ = I(g(r, "entry"))
+        if e_ not in psd or b_ >= psd[e_][0]:
+            psd[e_] = (b_, [I(g(r, f"spell_id{k}")) for k in (1, 2, 3, 4)])
+    teach_of = {}
+    for t_, l_ in pet_teach.items(): teach_of.setdefault(l_, t_)
+    beast_create = {}
+    for e_ in set(used):
+        t_ = templates.get(e_)
+        if not t_ or not I(g(t_, "pet_family", default=0)): continue
+        lid = I(g(t_, "pet_spell_list_id", default=0))
+        if lid not in psd: continue
+        sp_ = [teach_of.get(x, x) for x in psd[lid][1] if x]
+        if sp_:
+            beast_create[e_] = sp_
+            want.update(sp_)
+    build_beast_create = beast_create
     want.discard(0)
     stack = list(want)
     while stack:   # learned / triggered spells too
@@ -1402,6 +1542,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                 stack.append(ts)
     spell_ids = sorted(x for x in want if x in spells_db)
     in_pack = set(spell_ids)
+    pt = Bin()   # batch H: PTRN - pet spells' training points and skill lines, teaching spell -> pet spell
+    pt.u32(len(pet_tp))
+    for sid, (tp, sk) in sorted(pet_tp.items()):
+        pt.u32(sid); pt.u16(tp); pt.u8(min(16, len(sk)))
+        for x in sorted(sk)[:16]: pt.u16(x)
+    pt.u32(len(pet_teach))
+    for t, l in sorted(pet_teach.items()):
+        pt.u32(t); pt.u32(l)
+    build_ptrn = pt.b
     # WoWVita step 3: which spells a spell modifier changes (spell_affect; else the spell's EffectItemType), what makes
     # an aura proc (spell_proc_event), which skill a spell belongs to (skill_line_ability)
     saff = Bin()
@@ -1659,10 +1808,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["PETL"] = pl.b
     pc = Bin()
     crow = [r for r in tables.get("petcreateinfo_spell", []) if int(num(g(r, "patch_min", default=0))) <= 10]
-    pc.u32(len(crow))
+    have_pc = {int(num(g(r, "entry"))) for r in crow}
+    beasts = [(e, v) for e, v in sorted(build_beast_create.items()) if e not in have_pc]   # batch H: tameable beasts' abilities
+    pc.u32(len(crow) + len(beasts))
     for r in crow:
         pc.u32(int(num(g(r, "entry"))))
         for k in (1, 2, 3, 4): pc.u32(int(num(g(r, f"spell{k}"))))
+    for e, v in beasts:
+        pc.u32(e)
+        for k in range(4): pc.u32(v[k] if k < len(v) else 0)
     sec["PETC"] = pc.b
 
     sp = Bin()
@@ -1829,6 +1983,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sec["SAFF"] = sec_saff
     sec["SPRC"] = sec_sprc
     sec["SKL2"] = sec_skla
+    sec["PTRN"] = build_ptrn   # batch H: Beast Training
     # ---- WoWVita step 5: flight masters' nodes (with the mounts' displays), teleport targets, ships, mount displays
     def display_of(entry):
         t = templates.get(entry)
@@ -1908,11 +2063,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     mb = Bin()
     mb.u32(len(spawn_maps))
     for m in spawn_maps:
-        mb.u8(m)
+        mb.u16(m)
     mb.u32(len(go_spawns))
     for sp in go_spawns:
-        mb.u8(sp["map"])
-    sec["MAPS"] = mb.b
+        mb.u16(sp["map"])
+    sec["MAP2"] = mb.b   # batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # crit / dodge per point of agility, per class and level (vMaNGOS player_crit_per_agility / player_dodge_per_agility)
     ab = Bin()
     agir_counts = {}

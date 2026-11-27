@@ -183,7 +183,20 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
     if (built == &d) return list;
     built = &d;
     std::unordered_set<uint32_t> s;
-    for (const LootTable& t : d.loot) for (const LootItem& li : t.items) s.insert(li.item);
+    // batch H: loot that only raid creatures drop is not "obtainable" for auto gear (companions and raid allies come in
+    // pre-raid gear, as before the raids were in the pack)
+    std::unordered_set<uint32_t> raidOnly, elsewhere;
+    for (const Spawn& sp : d.spawns) {
+        const CreatureTemplate* ct = d.creature(sp.entry);
+        if (!ct || !ct->lootId) continue;
+        auto mi = d.mapInfo.find(sp.map);
+        (mi != d.mapInfo.end() && mi->second.type == 2 ? raidOnly : elsewhere).insert(ct->lootId);
+    }
+    for (uint32_t l : elsewhere) raidOnly.erase(l);
+    for (const LootTable& t : d.loot) {
+        if (raidOnly.count(t.id)) continue;
+        for (const LootItem& li : t.items) s.insert(li.item);
+    }
     for (const auto& kv : d.goLoot) for (const LootItem& li : kv.second.items) s.insert(li.item);
     for (const QuestDef& q : d.quests) {
         for (uint32_t it : q.rewardItems) if (it) s.insert(it);
@@ -203,7 +216,7 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
 }  // namespace
 
 uint32_t World::bestCompanionSpell(const Entity& e, const char* name) const {
-    if (!e.bot || e.botIndex < 0 || e.botIndex >= kMaxParty) return 0;
+    if (!e.bot || e.botIndex < 0 || e.botIndex >= kMaxGroup) return 0;
     const auto& m = botBest_[(size_t)e.botIndex];
     auto it = m.find(name);
     return it == m.end() ? 0 : it->second;
@@ -211,7 +224,7 @@ uint32_t World::bestCompanionSpell(const Entity& e, const char* name) const {
 
 // ---------------------------------------------------------------- gear
 float World::companionItemScore(int slot, uint32_t entry) const {
-    if (!data_ || slot < 0 || slot >= kMaxParty) return -1;
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return -1;
     const CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
     if (!t) return -1;
@@ -272,7 +285,7 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 }  // namespace
 
 void World::companionAutoGear(int slot) {
-    if (!data_ || slot < 0 || slot >= kMaxParty) return;
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
     CharacterProfile& p = profiles_[1 + slot];
     if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
         for (uint32_t it : p.equipment) if (it) return;
@@ -367,7 +380,7 @@ void World::companionAutoGear(int slot) {
 int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut) {
     (void)durLost;
     if (returnedOut) *returnedOut = 0;
-    if (!data_ || slot < 0 || slot >= kMaxParty || !bots_[(size_t)slot]) return 1;
+    if (!data_ || slot < 0 || slot >= kMaxGroup || !bots_[(size_t)slot]) return 1;
     CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
     if (!t) return 1;
@@ -406,7 +419,7 @@ int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* r
 
 // ---------------------------------------------------------------- the whole companion
 void World::buildCompanion(int slot, bool regear) {
-    if (!data_ || slot < 0 || slot >= kMaxParty || !useSpellEngine()) return;
+    if (!data_ || slot < 0 || slot >= kMaxGroup || !useSpellEngine()) return;
     Entity* e = bots_[(size_t)slot];
     CharacterProfile& p = profiles_[1 + slot];
     if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
@@ -551,7 +564,7 @@ bool World::companionHasRanged(const Entity& bot) const {
 // Auto Shot / Shoot (wands): a shot every weapon speed. Bows, guns, crossbows and thrown: weapon damage + ranged attack
 // power / 14 per second of speed, physical, can't be used inside 8 yd; wands: their school, no attack power.
 bool World::companionShoot(Entity& bot, Entity& t, uint32_t nowMs) {
-    if (bot.botIndex < 0 || bot.botIndex >= kMaxParty || !t.alive()) return false;
+    if (bot.botIndex < 0 || bot.botIndex >= kMaxGroup || !t.alive()) return false;
     const ItemTemplate* w = data_ ? data_->item(profileOf(bot).equipment[17]) : nullptr;
     UnitSpellState& st = spellState(bot);
     if (!w || st.rangedDmgMax <= 0) return false;
@@ -565,7 +578,7 @@ bool World::companionShoot(Entity& bot, Entity& t, uint32_t nowMs) {
 
 // Resurrection, Redemption, Ancestral Spirit, Rebirth: the cast (its time, the cast bar), then the target comes back
 bool World::companionStartResurrect(Entity& bot, uint64_t target, uint32_t spell, uint32_t nowMs) {
-    if (bot.botIndex < 0 || bot.botIndex >= kMaxParty || !data_) return false;
+    if (bot.botIndex < 0 || bot.botIndex >= kMaxGroup || !data_) return false;
     const SpellInfo* s = data_->spellInfo(spell);
     if (!s) return false;
     uint32_t cost = s->manaCost + s->manaCostPerLevel * bot.level;
@@ -612,7 +625,7 @@ bool World::companionEat(Entity& bot, bool drink, uint32_t nowMs) {
 }
 
 void World::companionTick(Entity& bot, uint32_t nowMs) {
-    if (bot.botIndex < 0 || bot.botIndex >= kMaxParty) return;
+    if (bot.botIndex < 0 || bot.botIndex >= kMaxGroup) return;
     BotRes& r = botRes_[(size_t)bot.botIndex];
     if (!r.spell) return;
     if (!bot.alive() || bot.moving) { emit(SimEvent::CastFailed, bot.guid, 0, r.spell, 0, 0, 35); r = BotRes(); return; }

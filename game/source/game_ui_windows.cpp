@@ -307,7 +307,9 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
 // ------------------------------------------------------------------ trainer
 void GameUi::drawTrainer(w3n::GameSession& g) {
     const w3n::TrainerWindow& t = g.trainer;
+    const bool petTp = t.type == 3 && g.pet.active && t.npc == g.pet.guid;   // (batch H: Beast Training)
     std::vector<int> rows = trainerRows(g);
+    if (petTp && !t.greeting.empty()) list_.textRight(kTouchW - 58, kTop + 6, t.greeting, kGold, false, Font::Small);
     btn(2, kTop + 2, 110, 19, trainerAll_ ? tr("Show: all", "Показать: все") : tr("Show: learnable", "Показать: доступные"),
         Act::TrainerFilter, 0, Style::Toggle, Font::Small);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::TrainerClose, 0, Style::Normal, Font::Small);
@@ -324,10 +326,17 @@ void GameUi::drawTrainer(w3n::GameSession& g) {
         const bool sel = rows[k] == trainerSel_;
         list_.rect(2, y, kTouchW - 4, rowH - 2, sel ? kRowSel : r % 2 ? kRowAlt : kRow);
         if (sel) list_.outline(2, y, kTouchW - 4, rowH - 2, kGold);
-        uint32_t c = sp.state == 0 ? (sp.cost > g.money() ? kRed : kGreen) : sp.state == 1 ? kRed : kGrey;
+        uint32_t c = sp.state == 0 ? (!petTp && sp.cost > g.money() ? kRed : kGreen) : sp.state == 1 ? kRed : kGrey;
         iconBox(4, y + 1, 21, spellIcon(sp.spell), g.spellNames.name(sp.spell), kFrameDim, sp.state != 0);
-        int pw = sp.cost ? money(kTouchW - 6, y + 5, sp.cost, Font::Small) : HudList::width(tr("free", "даром"));
-        if (!sp.cost) list_.textRight(kTouchW - 6, y + 5, tr("free", "даром"), kGreen);
+        int pw = 0;
+        if (petTp) {   // WoWVita batch H: Beast Training - the cost is the pet's training points
+            const std::string tp = std::to_string(sp.cost) + " TP";
+            list_.textRight(kTouchW - 6, y + 5, tp, sp.state == 1 ? kRed : kGold);
+            pw = HudList::width(tp);
+        } else {
+            pw = sp.cost ? money(kTouchW - 6, y + 5, sp.cost, Font::Small) : HudList::width(tr("free", "даром"));
+            if (!sp.cost) list_.textRight(kTouchW - 6, y + 5, tr("free", "даром"), kGreen);
+        }
         std::string lvl = "L" + std::to_string(sp.reqLevel);
         list_.textRight(kTouchW - 12 - pw, y + 5, lvl, sp.state == 1 ? kRed : kGrey);
         list_.textFit(30, y + 4, spellLabel(g, sp.spell), kTouchW - 70 - pw, c, false, Font::Normal);
@@ -336,7 +345,7 @@ void GameUi::drawTrainer(w3n::GameSession& g) {
         b.infoId = sp.spell;
     }
     if (trainerSel_ >= 0 && trainerSel_ < (int)t.spells.size() && t.spells[trainerSel_].state == 0)
-        btn(2, by, 100, 22, tr("Train", "Обучиться"), Act::TrainerTrain, 0, Style::Primary, Font::Small);
+        btn(2, by, 100, 22, petTp ? tr("Teach", "Обучить") : tr("Train", "Обучиться"), Act::TrainerTrain, 0, Style::Primary, Font::Small);
     else
         list_.text(6, by + 6, trainerSel_ >= 0 ? tr("not available yet", "пока недоступно") : tr("tap a spell", "выберите заклинание"), kGrey);
     pager(by, page_, pages);

@@ -20,7 +20,7 @@ constexpr float kPi = 3.14159265f;
 const Entity* botAt(const World& w, int i) { return w.bot(i); }
 // WoWVita: by role (hired companions take any slot, like on Microbot); the first of the role leads
 const Entity* roleOf(const World& w, Role r) {
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (const Entity* b = w.bot(i))
             if (b->botRole == (uint8_t)r) return b;
     return nullptr;
@@ -35,7 +35,7 @@ float dist2d(float ax, float ay, float bx, float by) {
 
 int classOf(const World& w, const Entity& bot) {
     const WorldData* d = w.data();
-    if (!d || bot.botIndex < 0 || bot.botIndex >= kMaxParty) return 1;
+    if (!d || bot.botIndex < 0 || bot.botIndex >= kMaxGroup) return 1;
     return w.botProfile(bot.botIndex).cls;   // WoWVita: the companion's own class (a hired one is not the pack's)
 }
 
@@ -125,7 +125,7 @@ const Entity* lowestAliveAlly(const World& w, const Entity& except) {
         if (f < bestF) { bestF = f; best = e; }
     };
     consider(w.player());
-    for (int i = 0; i < kMaxParty; ++i) consider(botAt(w, i));
+    for (int i = 0; i < kMaxGroup; ++i) consider(botAt(w, i));
     return best;
 }
 
@@ -217,6 +217,16 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
     if (!p) { *x = bot.x; *y = bot.y; return; }
     const int role = bot.botRole;
     float back = 5.0f, side = 0.0f;
+    if (bot.botIndex >= kRaidAlly0) {   // batch H: a raid ally - its rank behind us (rows of five, by subgroup)
+        const int at = bot.botIndex - kRaidAlly0;
+        back = 8.0f + 2.5f * (float)(at / 5);
+        side = ((float)(at % 5) - 2.0f) * 2.2f;
+        if (role == (uint8_t)Role::Tank) back = -2.0f - 1.5f * (float)(at % 3);
+        const float c = std::cos(p->o), s = std::sin(p->o);
+        *x = p->x - c * back - s * side;
+        *y = p->y - s * back + c * side;
+        return;
+    }
     if (role == (uint8_t)Role::Tank) { back = -2.0f; side = 0.0f; }          // ahead
     else if (role == (uint8_t)Role::Healer) { back = 6.5f; side = 1.5f; }
     else if (bot.botIndex == 2) { back = 5.0f; side = -2.5f; }
@@ -265,7 +275,7 @@ void buildFeatures(const World& w, const Entity& bot, TacticalFeatures& f, uint3
     f.set(9, (float)[&] {
         int n = 0;
         if (w.player() && w.player()->victim) ++n;
-        for (int i = 0; i < kMaxParty; ++i) { const Entity* b = w.bot(i); if (b && b->alive() && b->victim) ++n; }
+        for (int i = 0; i < kMaxGroup; ++i) { const Entity* b = w.bot(i); if (b && b->alive() && b->victim) ++n; }
         return n;
     }() / 4.0f);
     f.set(10, enemyCasting ? 1.0f : 0.0f);
@@ -726,7 +736,7 @@ float powerOf(const Entity& e) {   // rage / energy points, mana in %
 }
 template <class F> void forParty(World& w, F f) {
     if (Entity* p = w.player()) f(*p);
-    for (int i = 0; i < kMaxParty; ++i) if (Entity* b = w.bot(i)) f(*b);
+    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) f(*b);
 }
 bool enemyOn(const World& w, const Entity& who) {
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -755,7 +765,7 @@ bool partyInCombat(World& w) {
     return c;
 }
 Entity* tankEntity(World& w) {
-    for (int i = 0; i < kMaxParty; ++i) if (Entity* b = w.bot(i)) if (b->alive() && b->botRole == (uint8_t)Role::Tank) return b;
+    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (b->alive() && b->botRole == (uint8_t)Role::Tank) return b;
     return w.player() && w.player()->alive() ? w.player() : nullptr;
 }
 
@@ -895,7 +905,7 @@ bool runRule(World& w, Entity& bot, const Rule& r, Entity* enemy, uint32_t nowMs
         }
         case Dead: {
             Entity* dead = nullptr;
-            for (int i = 0; i < kMaxParty && !dead; ++i)
+            for (int i = 0; i < kMaxGroup && !dead; ++i)
                 if (Entity* b = w.bot(i)) if (!b->alive() && b != &bot && dist2d(bot.x, bot.y, b->x, b->y) < 30.0f) dead = b;
             return dead && w.companionStartResurrect(bot, dead->guid, spell, nowMs);
         }
@@ -1035,7 +1045,7 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
     uint32_t res = 0;
     for (const char* n : kRes) if (!res) res = w.bestCompanionSpell(bot, n);
     if (res) {
-        for (int i = 0; i < kMaxParty; ++i) {
+        for (int i = 0; i < kMaxGroup; ++i) {
             Entity* b = w.bot(i);
             if (!b || b == &bot || b->alive()) continue;
             if (dist2d(bot.x, bot.y, b->x, b->y) > 28.0f) { w.moveEntity(bot, b->x, b->y, nowMs, 20.0f); return true; }

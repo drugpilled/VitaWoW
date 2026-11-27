@@ -235,6 +235,24 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u32(a.id); payload.u8(a.house); payload.u32(a.item); payload.u32(a.count); payload.u32(a.startBid); payload.u32(a.bid);
         payload.u32(a.buyout); payload.u32(a.deposit); payload.u32(a.expireAt); payload.u8(a.owner); payload.u8(a.bidder); payload.u16(a.durLost);
     }
+    // version 18 (batch H): Beast Training (the pet's spells and points, the stabled pets'), raid lockouts
+    for (int c = 0; c < 4; ++c) {
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        auto put = [&](bool trained, const std::vector<uint32_t>& taught, int32_t used) {
+            payload.u8(trained ? 1 : 0); payload.u32((uint32_t)used); payload.u8((uint8_t)std::min<size_t>(taught.size(), 32));
+            for (size_t i = 0; i < taught.size() && i < 32; ++i) payload.u32(taught[i]);
+        };
+        put(pr.petTrained, pr.petTaught, pr.petTpUsed);
+        for (const auto& st : pr.stabled) put(st.trained, st.taught, st.tpUsed);
+    }
+    for (int c = 0; c < 4; ++c) {
+        payload.u32((uint32_t)d.rosterLocks[(size_t)c].size());
+        for (const auto& l : d.rosterLocks[(size_t)c]) {
+            payload.u32(l.map); payload.u32((uint32_t)(l.resetAt & 0xFFFFFFFF)); payload.u32((uint32_t)((uint64_t)l.resetAt >> 32));
+            payload.u32((uint32_t)l.dead.size());
+            for (uint32_t x : l.dead) payload.u32(x);
+        }
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -475,6 +493,31 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             a.id = p.u32(); a.house = p.u8(); a.item = p.u32(); a.count = p.u32(); a.startBid = p.u32(); a.bid = p.u32();
             a.buyout = p.u32(); a.deposit = p.u32(); a.expireAt = p.u32(); a.owner = p.u8(); a.bidder = p.u8(); a.durLost = p.u16();
             if (!p.bad) d.auctions.push_back(a);
+        }
+    }
+    if (ver >= 18) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            auto get = [&](bool& trained, std::vector<uint32_t>& taught, int32_t& used) {
+                trained = p.u8() != 0; used = (int32_t)p.u32();
+                const uint8_t n = p.u8();
+                taught.clear();
+                for (uint8_t i = 0; i < n && i < 32 && !p.bad; ++i) taught.push_back(p.u32());
+            };
+            get(pr.petTrained, pr.petTaught, pr.petTpUsed);
+            for (auto& st : pr.stabled) get(st.trained, st.taught, st.tpUsed);
+        }
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint32_t n = p.u32();
+            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+                OfflineSaveData::RaidLock l;
+                l.map = p.u32();
+                const uint32_t lo = p.u32(), hi = p.u32();
+                l.resetAt = (int64_t)(((uint64_t)hi << 32) | lo);
+                const uint32_t nd = p.u32();
+                for (uint32_t k = 0; k < nd && k < 512 && !p.bad; ++k) l.dead.push_back(p.u32());
+                if (!p.bad) d.rosterLocks[(size_t)c].push_back(l);
+            }
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

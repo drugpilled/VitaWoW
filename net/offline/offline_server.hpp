@@ -219,7 +219,7 @@ private:
                    level == o.level && items == o.items;
         }
     };
-    std::array<CompSent, kMaxParty> compSent_{};
+    std::array<CompSent, kMaxGroup> compSent_{};
     bool durabilitySwitchSeen_ = true;
     bool itemSetsSeen_ = true;
     void sendGhostState(bool ghost);
@@ -243,6 +243,23 @@ private:
     void sendFlightSpline(uint32_t nowMs);
     void travelTick(uint32_t nowMs);                              // teleports, the mount, ships
     void sendWorldAfterTransfer(uint32_t nowMs);                  // after SMSG_NEW_WORLD: everything again
+public:
+    // batch H: raids (offline_raid.cpp)
+    int raidSizeFor(uint32_t map) const;
+    int fillRaidAllies(uint32_t map, uint32_t nowMs);
+    void releaseRaidAllies();
+    void raidAlliesForMap(uint32_t map, uint32_t nowMs);
+    uint32_t raidResetDays(uint32_t map) const;
+    int64_t raidResetTime(uint32_t map, int64_t now) const;
+    bool raidBossLocked(uint32_t map, uint32_t spawnIndex) const;
+    void raidBossDied(uint32_t map, uint32_t spawnIndex);
+    std::string raidLockText() const;
+    std::vector<OfflineSaveData::RaidLock>& locks();
+    const std::vector<OfflineSaveData::RaidLock>& locks() const;
+    void applyRaidLocks(uint32_t map);
+    void sendBeastTraining();
+    void openLockedDoors();
+private:
     void transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry = 0,
                     const float* shipOffset = nullptr);
     struct Ship {

@@ -38,7 +38,7 @@ bool clawFamily(uint8_t fam) { return fam == 2 || fam == 4 || fam == 7 || fam ==
 
 int World::ownerSlotOf(const Entity& owner) const {
     if (owner.self) return 0;
-    if (owner.bot && owner.botIndex >= 0 && owner.botIndex < kMaxParty) return 1 + owner.botIndex;
+    if (owner.bot && owner.botIndex >= 0 && owner.botIndex < kMaxGroup) return 1 + owner.botIndex;
     return -1;
 }
 
@@ -90,7 +90,27 @@ void World::petLearnSpells(Entity& p) {
     for (uint32_t& s : p.petSpells) s = 0;
     int n = 0;
     auto add = [&](uint32_t s) { if (s && n < 4 && data_ && data_->spellInfo(s)) p.petSpells[(size_t)n++] = s; };
-    if (p.petHunter) {
+    const Entity* owner = p.petOwner ? entity(p.petOwner) : nullptr;
+    if (p.petHunter && owner && owner->self && profiles_[0].petTrained) {   // batch H: Beast Training - what it was taught
+        std::vector<uint32_t> passives;
+        for (uint32_t sp : profiles_[0].petTaught) {
+            const SpellInfo* si = data_ ? data_->spellInfo(sp) : nullptr;
+            if (!si) continue;
+            if (si->attributes & 0x40u) passives.push_back(sp);   // SPELL_ATTR_PASSIVE: an aura it keeps
+            else add(sp);
+        }
+        if (!passives.empty() && useSpellEngine()) {
+            spellState(p);
+            for (uint32_t sp : passives) {
+                const SpellInfo& si = *data_->spellInfo(sp);
+                for (int k = 0; k < 3; ++k)
+                    if (si.effect[k] == 6 || si.effect[k] == 35) addEngineAura(p, p, si, k, effectValue(p, si, k, 0), now_);
+                UnitSpellState& st = spellState(p);
+                for (int i = 0; i < st.auraCount; ++i)
+                    if (st.auras[i].spell == sp) { st.auras[i].passive = true; st.auras[i].endMs = 0; }
+            }
+        }
+    } else if (p.petHunter) {
         const CreatureExtra* x = data_ ? data_->extraOf(p.entry) : nullptr;
         add(byLevel(kGrowl, 7, p.level));
         add(clawFamily(x ? x->family : 0) ? byLevel(kClaw, 8, p.level) : byLevel(kBite, 8, p.level));
@@ -187,7 +207,10 @@ void World::unsummonPet(Entity& owner, bool store, uint32_t nowMs) {
             pr.petHpPct = p->maxHp ? (uint8_t)std::min<uint32_t>(100, (uint32_t)std::max(0, p->hp) * 100 / p->maxHp) : 100;
             pr.petDead = !p->alive();
             pr.petHappiness = p->petHappiness; pr.petLoyalty = p->petLoyalty; pr.petLoyaltyPts = p->petLoyaltyPts;
-        } else { pr.petEntry = 0; pr.petLevel = 0; pr.petDead = false; pr.petName.clear(); pr.petHappiness = 0; pr.petLoyalty = 0; pr.petLoyaltyPts = 0; }
+        } else {
+            pr.petEntry = 0; pr.petLevel = 0; pr.petDead = false; pr.petName.clear(); pr.petHappiness = 0; pr.petLoyalty = 0; pr.petLoyaltyPts = 0;
+            pr.petTrained = false; pr.petTaught.clear(); pr.petTpUsed = 0;
+        }
     }
     despawnSummon(*p, nowMs);
 }
@@ -206,6 +229,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
     const CreatureTemplate* t = data_->creature(beast.entry);
     pr.petName = t ? t->name : std::string("Pet");
+    if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
     beast.respawnAtMs = nowMs + 300000;
     beast.dead = true; beast.hp = 0;   // (the wild one is gone: it comes back as a pet)
@@ -233,6 +257,7 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     p->hp = 0;
     petStatsForLevel(*p, lvl);
     p->hp = std::max<int32_t>(1, (int32_t)p->maxHp * std::max<int>(1, pr.petHpPct) / 100);
+    if (owner.self && !pr.petTrained && data_ && !data_->petTp.empty()) initPetTraining(pr, pr.petEntry, lvl, false);   // (batch H: an older save)
     petLearnSpells(*p);
     if (useSpellEngine()) spellState(*p);
     petDirty_ = true;
@@ -323,7 +348,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
                     const float d = d3(p, o);
                     if (d < bd) { bd = d; best = &o; }
                 }
-            if (best) castSpell(p, s->id, best->guid, nullptr, nowMs, false, 0);
+            if (best && castSpell(p, s->id, best->guid, nullptr, nowMs, false, 0) == 0) petCheckLearning(p, s->id);
         }
         return;
     }
@@ -354,7 +379,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
             const bool taunt = s->name == "Growl" || s->name == "Torment" || s->name == "Suffering";
             if (taunt && t->victim == p.guid) continue;
             if (spellIsPositive(*s)) { if (s->name == "Phase Shift" || s->name == "Fire Shield") continue; castSpell(p, s->id, owner->guid, nullptr, nowMs, false, 0); continue; }
-            if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
+            if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); break; }   // (batch H)
         }
         const bool caster = p.entry == 416;   // the Imp stays back and casts
         if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
@@ -418,7 +443,7 @@ void World::recordPet(Entity& owner) {
 }
 
 void World::stashPets(uint32_t nowMs) {
-    for (int s = 0; s <= kMaxParty; ++s) {
+    for (int s = 0; s <= kMaxGroup; ++s) {
         Entity* owner = s == 0 ? player_ : bots_[s - 1];
         if (!owner) continue;
         recordPet(*owner);
@@ -431,7 +456,7 @@ void World::stashPets(uint32_t nowMs) {
 }
 
 void World::restorePets(uint32_t nowMs) {
-    for (int s = 0; s <= kMaxParty; ++s) {
+    for (int s = 0; s <= kMaxGroup; ++s) {
         Entity* owner = s == 0 ? player_ : bots_[s - 1];
         if (!owner || !owner->alive() || petOf(*owner)) continue;   // (one already out stays as it is)
         CharacterProfile& pr = profileOfMutable(*owner);
@@ -498,6 +523,145 @@ bool World::companionTotems(Entity& b, Entity* target, uint32_t nowMs) {
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------- batch H: Beast Training (vMaNGOS Pet::GetTPForSpell,
+// Pet::InitPetCreateSpells, Pet::CheckLearning; Spell::EffectLearnPetSpell)
+namespace {
+// CreatureFamily -> its skill line (the pet spells of that family: SkillLineAbility's skill)
+uint16_t familySkill(uint8_t fam) {
+    static const uint16_t k[28] = {0, 208, 209, 203, 210, 211, 212, 213, 214, 215, 0, 217, 218, 0, 0, 0, 0, 0, 0, 0,
+                                   236, 251, 0, 0, 653, 654, 655, 656};
+    return fam < 28 ? k[fam] : 0;
+}
+bool familyLine(uint16_t sk) {
+    for (uint16_t s : {208, 209, 203, 210, 211, 212, 213, 214, 215, 217, 218, 236, 251, 653, 654, 655, 656}) if (sk == s) return true;
+    return false;
+}
+}  // namespace
+
+bool World::petCanLearn(const Entity& pet, uint32_t petSpell) const {
+    if (!data_) return false;
+    auto it = data_->petTp.find(petSpell);
+    if (it == data_->petTp.end()) return true;   // (no line: every pet)
+    const CreatureExtra* x = data_->extraOf(pet.entry);
+    const uint16_t mine = x ? familySkill(x->family) : 0;
+    bool anyFamily = false;
+    for (uint16_t sk : it->second.skills) {
+        if (sk == mine && mine) return true;
+        anyFamily = anyFamily || familyLine(sk);
+    }
+    return !anyFamily;   // general pet skills (Growl, resistances, Natural Armor ...): every pet
+}
+
+bool World::petKnows(const Entity& pet, uint32_t petSpell) const {
+    (void)pet;
+    if (!data_) return false;
+    auto first = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() && c->second.first ? c->second.first : s; };
+    auto rank = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() ? c->second.rank : (uint8_t)1; };
+    const uint32_t f = first(petSpell);
+    for (uint32_t k : profiles_[0].petTaught)
+        if (first(k) == f && rank(k) >= rank(petSpell)) return true;
+    return false;
+}
+
+int32_t World::petTpCost(const Entity& pet, uint32_t petSpell) const {
+    (void)pet;
+    if (!data_) return 0;
+    auto it = data_->petTp.find(petSpell);
+    if (it == data_->petTp.end()) return 0;
+    auto first = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() && c->second.first ? c->second.first : s; };
+    int32_t spent = 0;
+    const uint32_t f = first(petSpell);
+    for (uint32_t k : profiles_[0].petTaught)
+        if (first(k) == f) { auto t = data_->petTp.find(k); if (t != data_->petTp.end()) spent = std::max<int32_t>(spent, t->second.tp); }
+    return (int32_t)it->second.tp - spent;
+}
+
+int32_t World::petTrainingPoints(const Entity& pet) const {
+    const int32_t total = (int32_t)pet.level * std::max<int32_t>(0, (int32_t)pet.petLoyalty - 1);
+    return total - profiles_[0].petTpUsed;
+}
+
+// a teaching spell cast on the pet: SPELL_EFFECT_LEARN_PET_SPELL (the rank it replaces gives its points back)
+uint8_t World::petTeach(Entity& pet, uint32_t teachSpell, uint32_t nowMs) {
+    (void)nowMs;
+    if (!data_ || !pet.petHunter) return 12;   // SPELL_FAILED_BAD_TARGETS
+    auto tt = data_->petTeach.find(teachSpell);
+    if (tt == data_->petTeach.end()) return 12;
+    const uint32_t sp = tt->second;
+    if (!petCanLearn(pet, sp)) return 12;
+    if (petKnows(pet, sp)) return 12;
+    const SpellInfo* si = data_->spellInfo(sp);
+    if (si && si->spellLevel > pet.level) return 0x4F;   // SPELL_FAILED_LOWLEVEL
+    const int32_t cost = petTpCost(pet, sp);
+    if (cost > petTrainingPoints(pet)) return 121;   // SPELL_FAILED_TRAINING_POINTS
+    auto first = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() && c->second.first ? c->second.first : s; };
+    CharacterProfile& pr = profiles_[0];
+    const uint32_t f = first(sp);
+    pr.petTaught.erase(std::remove_if(pr.petTaught.begin(), pr.petTaught.end(), [&](uint32_t k) { return first(k) == f; }), pr.petTaught.end());
+    pr.petTaught.push_back(sp);
+    pr.petTpUsed += cost;
+    if (useSpellEngine()) {   // (the old rank's passive aura goes)
+        UnitSpellState& st = spellState(pet);
+        for (int i = st.auraCount - 1; i >= 0; --i)
+            if (st.auras[i].passive && first(st.auras[i].spell) == f) { st.auras[i] = st.auras[--st.auraCount]; st.auras[st.auraCount] = EAura(); }
+    }
+    petLearnSpells(pet);
+    petDirty_ = true;
+    return 0;
+}
+
+// a new pet (or an older save's): its abilities (petcreateinfo_spell: the teaching spells of the beast; else what it
+// casts), the points they take; the hunter learns the passive ones now, an active one as the pet uses it (10 %)
+void World::initPetTraining(CharacterProfile& pr, uint32_t beastEntry, uint32_t level, bool fromTame) {
+    pr.petTrained = true;
+    pr.petTaught.clear();
+    pr.petTpUsed = 0;
+    petTeachPending_.clear();
+    if (!data_) return;
+    std::vector<uint32_t> spells;
+    if (fromTame) {
+        if (auto it = data_->petCreateSpells.find(beastEntry); it != data_->petCreateSpells.end())
+            for (uint32_t s : it->second) {
+                auto t = data_->petTeach.find(s);
+                spells.push_back(t != data_->petTeach.end() ? t->second : s);
+                if (t != data_->petTeach.end()) {
+                    const SpellInfo* si = data_->spellInfo(t->second);
+                    if (si && (si->attributes & 0x40u)) learnSpell(s, true);
+                    else petTeachPending_[t->second] = s;
+                }
+            }
+        if (spells.empty()) if (const CreatureExtra* x = data_->extraOf(beastEntry)) for (uint32_t s : x->spells) if (s && data_->petTp.count(s)) spells.push_back(s);
+    } else {   // an older save's pet: what it knew (Growl, Claw / Bite at its level) - and the hunter can train those
+        const CreatureExtra* x = data_->extraOf(beastEntry);
+        spells.push_back(byLevel(kGrowl, 7, level));
+        spells.push_back(clawFamily(x ? x->family : 0) ? byLevel(kClaw, 8, level) : byLevel(kBite, 8, level));
+        for (uint32_t s : spells) if (auto t = data_->petTeachOf.find(s); t != data_->petTeachOf.end()) learnSpell(t->second, false);
+    }
+    if (std::find(spells.begin(), spells.end(), 2649u) == spells.end() && level >= 1) {   // every hunter pet growls (rank 1)
+        bool growl = false;
+        for (uint32_t s : spells) if (const SpellInfo* si = data_->spellInfo(s)) growl = growl || si->name == "Growl";
+        if (!growl) spells.push_back(2649);
+    }
+    for (uint32_t s : spells) {
+        if (!s || !data_->spellInfo(s)) continue;
+        if (std::find(pr.petTaught.begin(), pr.petTaught.end(), s) != pr.petTaught.end()) continue;
+        pr.petTaught.push_back(s);
+        if (auto t = data_->petTp.find(s); t != data_->petTp.end()) pr.petTpUsed += t->second.tp;
+    }
+}
+
+void World::petCheckLearning(Entity& pet, uint32_t spell) {
+    if (petTeachPending_.empty() || !pet.petHunter) return;
+    const Entity* owner = entity(pet.petOwner);
+    if (!owner || !owner->self) return;
+    auto it = petTeachPending_.find(spell);
+    if (it == petTeachPending_.end()) return;
+    if (rng_.below(100) < 10) {
+        learnSpell(it->second, true);
+        petTeachPending_.erase(it);
+    }
 }
 
 }  // namespace offline
@@ -650,8 +814,10 @@ uint8_t World::stablePet(uint32_t nowMs) {
     CharacterProfile::StabledPet& s = p.stabled[(size_t)slot];
     s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
     s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
+    s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
     p.petEntry = 0; p.petLevel = 0; p.petXp = 0; p.petName.clear(); p.petDead = false; p.petHpPct = 100;
     p.petHappiness = 0; p.petLoyalty = 0; p.petLoyaltyPts = 0;
+    p.petTrained = false; p.petTaught.clear(); p.petTpUsed = 0;
     petDirty_ = true;
     return 0;
 }
@@ -668,7 +834,9 @@ uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs) {
     if (p.petEntry) {   // (swap)
         s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
         s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
+        s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
     }
+    p.petTrained = taken.trained; p.petTaught = taken.taught; p.petTpUsed = taken.tpUsed;
     p.petEntry = taken.entry; p.petLevel = taken.level; p.petXp = taken.xp; p.petName = taken.name;
     p.petDead = taken.hpPct == 0; p.petHpPct = taken.hpPct ? taken.hpPct : 100;
     p.petHappiness = taken.happiness; p.petLoyalty = taken.loyalty; p.petLoyaltyPts = taken.loyaltyPts;

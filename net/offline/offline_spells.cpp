@@ -1045,17 +1045,18 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             for (Entity& o : pool_)
                 if (isEnemyOf(caster, o) && d2(cx, cy, o.x, o.y) <= r + o.boundingRadius) targets.push_back(&o);
         };
-        auto partyAround = [&](float cx, float cy, float r) {
+        auto partyAround = [&](float cx, float cy, float r, int group = -1) {   // batch H: group >= 0 - that raid subgroup only
             if (caster.objType == 3 && !caster.petOwner) {   // a creature's friends (a totem's: the party)
                 for (Entity& o : pool_)
                     if (isFriendOf(caster, o) && d2(cx, cy, o.x, o.y) <= r) targets.push_back(&o);
                 return;
             }
-            if (player_ && player_->alive() && d2(cx, cy, player_->x, player_->y) <= r) targets.push_back(player_);
+            auto inGroup = [&](const Entity& o) { return group < 0 || subgroupOf(o) == group; };
+            if (player_ && player_->alive() && d2(cx, cy, player_->x, player_->y) <= r && inGroup(*player_)) targets.push_back(player_);
             for (Entity* b : bots_)
-                if (b && b->alive() && d2(cx, cy, b->x, b->y) <= r) targets.push_back(b);
+                if (b && b->alive() && d2(cx, cy, b->x, b->y) <= r && inGroup(*b)) targets.push_back(b);
             for (uint64_t pg : petOf_)   // (pets are in the party for party spells)
-                if (Entity* pe = pg ? entity(pg) : nullptr) if (pe->alive() && d2(cx, cy, pe->x, pe->y) <= r) targets.push_back(pe);
+                if (Entity* pe = pg ? entity(pg) : nullptr) if (pe->alive() && d2(cx, cy, pe->x, pe->y) <= r && inGroup(*pe)) targets.push_back(pe);
         };
         if (ta == T_SELF && (tb == T_ALL_ENEMY_IN_AREA || tb == T_ALL_ENEMY_IN_AREA_INSTANT)) enemiesAround(caster.x, caster.y, rad);
         else if (ta == T_CASTER_COORDS || ta == T_ALL_ENEMY_IN_AREA_INSTANT || ta == T_ALL_ENEMY_IN_AREA ||
@@ -1080,7 +1081,10 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         } else if (ta == T_ALL_PARTY_AROUND_CASTER || ta == T_ALL_PARTY || ta == T_ALL_PARTY_AROUND_CASTER_2 || ta == T_AREA_PARTY ||
                    ta == T_ALL_RAID_AROUND_CASTER || ta == T_AREA_PARTY_AND_CLASS || ta == T_ALL_FRIENDLY_AROUND_CASTER ||
                    ta == T_ALL_FRIENDLY_IN_AREA) {
-            partyAround(caster.x, caster.y, rad > 0 ? rad : 30.0f);
+            // batch H: party spells reach the caster's raid subgroup (T_AREA_PARTY: the target's - Prayer of Fortitude ...)
+            const bool raidWide = ta == T_ALL_RAID_AROUND_CASTER || ta == T_ALL_FRIENDLY_AROUND_CASTER || ta == T_ALL_FRIENDLY_IN_AREA;
+            const Entity& centre = ta == T_AREA_PARTY && target ? *target : caster;
+            partyAround(centre.x, centre.y, rad > 0 ? rad : 30.0f, raidWide ? -1 : subgroupOf(centre));
         } else if (ta == T_SELF || ta == 0) {
             if (s.effect[k] == E_PERSISTENT_AREA) targets.push_back(&caster);
             else targets.push_back(&caster);

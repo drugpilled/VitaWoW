@@ -106,8 +106,29 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
     rows_.clear();
     list_.text(L, kTop + 2, tr("Group and nearby", "Группа и рядом"), kGold);
     int y = kTop + 14;
+    // WoWVita batch H: a raid - a compact grid, three to a row (name and a health bar), our subgroup first
+    if (g.party.raid && g.party.members.size() > 4) {
+        const int cw = LW / 3, ch = 13;
+        int k = 0;
+        for (const w3n::PartyMember& pm : g.party.members) {
+            const int cx = L + (k % 3) * cw, cy = y + (k / 3) * ch;
+            if (cy > limitY - ch - 26) break;
+            w3n::PartyMember v = g.memberView(pm);
+            const bool tgt = g.target() == pm.guid;
+            const bool dead = (pm.status & 0xC) || (v.statsKnown && v.maxHp && !v.hp);
+            list_.rect(cx, cy, cw - 1, ch - 1, tgt ? kRowSel : ((pm.subgroup & 0x7F) % 2 ? kRowAlt : kRow));
+            if (tgt) list_.outline(cx, cy, cw - 1, ch - 1, kGold);
+            list_.textFit(cx + 1, cy, pm.name, cw - 3, dead ? kGrey : kText, false, Font::Small);
+            if (!dead && v.maxHp) list_.bar(cx + 1, cy + ch - 3, cw - 3, 2, (float)v.hp / v.maxHp, hudRgba(30, 200, 30));
+            rows_.push_back(pm.guid);
+            region(cx, cy, cw - 1, ch - 1, Act::TargetUnit, (int)rows_.size() - 1);
+            ++k;
+        }
+        y += ((k + 2) / 3) * ch + 2;
+    }
     // party members first
     for (const w3n::PartyMember& pm : g.party.members) {
+        if (g.party.raid && g.party.members.size() > 4) break;
         if (y > limitY - 26) break;
         w3n::PartyMember v = g.memberView(pm);
         const bool tgt = g.target() == pm.guid;
@@ -1501,7 +1522,8 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
     for (int i = 0; i < 5; ++i)
         btn(2 + i * 63, kTop + 2, 61, 18, names[i], Act::SubView, i, subSocial_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
     if (subSocial_ == 4) { drawCompanions(g, in); return; }
-    const int top = kTop + 24, rowH = 24, per = 5, by = kTabY - 24;
+    const bool raidPages = subSocial_ == 0 && g.party.members.size() > 5;   // (batch H: a raid - shorter rows, page buttons under)
+    const int top = kTop + 24, rowH = raidPages ? 20 : 24, per = 5, by = kTabY - 24;
     auto row = [&](int k, bool sel) {
         const int y = top + k * rowH;
         list_.rect(2, y, kTouchW - 4, rowH - 2, sel ? kRowSel : k % 2 ? kRowAlt : kRow);
@@ -1511,10 +1533,15 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
     char b[96];
     if (subSocial_ == 0) {   // the group
         if (!g.party.inGroup) list_.text(8, top + 4, tr("You are not in a group.", "Вы не в группе."), kGrey, true, Font::Normal);
-        for (size_t i = 0; i < g.party.members.size() && (int)i < per; ++i) {
+        // WoWVita batch H: a raid pages five at a time (a page a subgroup)
+        const int gpages = std::max(1, ((int)g.party.members.size() + per - 1) / per);
+        if (page_ >= gpages) page_ = gpages - 1;
+        for (int k = 0; k < per; ++k) {
+            const size_t i = (size_t)(page_ * per + k);
+            if (i >= g.party.members.size()) break;
             const w3n::PartyMember& pm = g.party.members[i];
             w3n::PartyMember v = g.memberView(pm);
-            int y = row((int)i, socialSel_ == (int)i);
+            int y = row(k, socialSel_ == (int)i);
             list_.textFit(6, y + 1, (g.party.leader == pm.guid ? "◆ " : "") + pm.name, 150, pm.online() ? kText : kGrey, false, Font::Normal);
             snprintf(b, sizeof b, "L%u", (unsigned)v.level);
             list_.text(170, y + 3, b, kGold, false);
@@ -1530,6 +1557,13 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
                 btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small); x += 48;
                 btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small);
             }
+        }
+        if (gpages > 1) {   // (batch H: a raid's pages, a subgroup each)
+            const int py = top + per * rowH + 2;
+            btn(kTouchW - 120, py, 56, 20, tr("< Prev", "< Назад"), Act::PagePrev, 0, page_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(kTouchW - 60, py, 56, 20, tr("Next >", "Далее >"), Act::PageNext, 0, page_ + 1 < gpages ? Style::Normal : Style::Disabled, Font::Small);
+            snprintf(b, sizeof b, "%s %d/%d", tr("Group", "Группа"), page_ + 1, gpages);
+            list_.text(6, py + 5, b, kGrey, false, Font::Small);
         }
         return;
     }
@@ -2066,8 +2100,10 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         for (int i = 0; i < 3; ++i)
             btn(2 + i * 72, y, 70, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
         char b[40];
-        snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
-        list_.textRight(kTouchW - 6, y + 4, g.party.inGroup ? std::string(tr("party ", "группа ")) + b : tr("no party", "нет группы"),
+        if (g.party.raid) snprintf(b, sizeof b, "%d", (int)g.party.members.size() + 1);
+        else snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
+        list_.textRight(kTouchW - 6, y + 4, g.party.inGroup ? std::string(g.party.raid ? tr("raid ", "рейд ") : tr("party ", "группа ")) + b
+                                                           : tr("no party", "нет группы"),
                         kGrey, false, Font::Small);
         y += 24;
     }

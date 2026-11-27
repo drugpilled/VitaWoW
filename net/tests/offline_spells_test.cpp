@@ -1,3 +1,4 @@
+#include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
 #include <cmath>
 #include <cstdlib>
@@ -93,6 +94,8 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PETCARE")) goto petcare;
     if (getenv("ONLY_BANKAH")) goto bankah;
     if (getenv("ONLY_ESCORT2")) goto escort2;
+    if (getenv("ONLY_RAID")) goto raid;
+    if (getenv("ONLY_PETTRAIN")) goto pettrain;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3305,6 +3308,276 @@ escort2:
                 h.run(300);
                 CHECK(w.questComplete(hk.quest), "quest %u completes by its script's %s", hk.quest, hk.kind == 1 ? "area trigger" : "gossip option");
                 for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == hk.quest) { w.abandonQuest(i); break; }
+            }
+        }
+    }
+
+pettrain:
+    {
+        printf("\n== batch H: Beast Training - training points, teaching the pet ==\n");
+        printf("  %zu pet spells with training points, %zu teaching spells\n", data.petTp.size(), data.petTeach.size());
+        CHECK(data.petTp.size() > 50 && data.petTeach.size() > 50, "the pack has the pet training data");
+        remove("/tmp/w3d_offline_spells/pt.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Trainer"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/pt.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 30; w.recalcStats(*p);
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {   // a cat (Claw) with abilities of its own
+            const CreatureExtra* x = data.extraOf(ct.entry);
+            if (beast || !x || x->family != 2 || ct.minLevel < 18 || ct.minLevel > 28 || ct.rank) continue;
+            beast = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now);
+            if (beast) beast->summoned = false;
+        }
+        CHECK(beast, "a cat to tame");
+        { size_t beasts = 0; for (const auto& kv : data.petCreateSpells) { const CreatureExtra* x = data.extraOf(kv.first); beasts += x && x->family; } printf("  %zu beasts with their own abilities\n", beasts); }
+        if (beast) {
+            w.tamePet(*p, *beast, h.now); h.run(500);
+            Entity* pet = w.petOf(*p);
+            const CharacterProfile& pr = w.playerProfile();
+            CHECK(pet && pr.petTrained && !pr.petTaught.empty(), "the tamed cat knows its own abilities (%zu)", pr.petTaught.size());
+            if (pet) {
+                printf("  pet level %u, loyalty %u, points used %d, free %d\n", pet->level, pet->petLoyalty, pr.petTpUsed, w.petTrainingPoints(*pet));
+                CHECK(w.petTrainingPoints(*pet) <= 0, "a rebellious pet has no free training points");
+                pet->petLoyalty = 4;   // (loyal: level x 3)
+                const int32_t free0 = w.petTrainingPoints(*pet);
+                CHECK(free0 > 0, "loyal at %u: %d training points", pet->level, free0);
+                // Beast Training: the hunter's teaching spells in the trainer window
+                w.learnSpell(5149, false);
+                uint32_t teach = 0, learns = 0;   // a Claw rank above what it knows
+                for (const auto& [t, l] : data.petTeach) {
+                    const SpellInfo* si = data.spellInfo(l);
+                    if (!si || si->name != "Claw" || si->spellLevel > pet->level || w.petKnows(*pet, l) || !w.petCanLearn(*pet, l)) continue;
+                    if (w.petTpCost(*pet, l) > free0) continue;
+                    if (!teach || si->spellLevel > data.spellInfo(learns)->spellLevel) { teach = t; learns = l; }
+                }
+                if (!teach) for (const auto& [t, l] : data.petTeach) { const SpellInfo* si = data.spellInfo(l); if (si && si->name == "Claw") printf("  (claw %u -> %u lvl %u knows %d can %d cost %d)\n", t, l, si->spellLevel, (int)w.petKnows(*pet, l), (int)w.petCanLearn(*pet, l), w.petTpCost(*pet, l)); }
+                CHECK(teach, "a Claw rank to teach (%u -> %u)", teach, learns);
+                if (teach) w.learnSpell(teach, false);
+                {
+                    Bytes c; for (int i = 0; i < 4; ++i) c.push_back((uint8_t)(5149u >> (8 * i)));
+                    c.push_back(0); c.push_back(0);
+                    h.session.onClientPacket(0x12E, c, h.now); h.run(200);
+                }
+                CHECK(h.gs.trainer.open && h.gs.trainer.type == 3 && h.gs.trainer.npc == pet->guid, "Beast Training opens the pet's training window");
+                bool listed = false;
+                for (const auto& ts : h.gs.trainer.spells) listed = listed || (ts.spell == teach && ts.state == 0);
+                CHECK(listed, "the Claw rank is there, learnable (\"%s\")", h.gs.trainer.greeting.c_str());
+                if (teach) {
+                    const int32_t cost = w.petTpCost(*pet, learns);
+                    Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(pet->guid >> (8 * i)));
+                    for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(teach >> (8 * i)));
+                    h.session.onClientPacket(0x1B2, b, h.now); h.run(300);
+                    bool has = false; for (uint32_t sp2 : pet->petSpells) has = has || sp2 == learns;
+                    CHECK(has && w.petKnows(*pet, learns), "the pet knows the new Claw");
+                    CHECK(w.petTrainingPoints(*pet) == free0 - cost, "it took %d points (%d left)", cost, w.petTrainingPoints(*pet));
+                    // too few points: refused
+                    pet->petLoyalty = 1;
+                    uint32_t dear = 0;
+                    for (const auto& [t, l] : data.petTeach) if (w.petCanLearn(*pet, l) && !w.petKnows(*pet, l) && w.petTpCost(*pet, l) > 0) { dear = t; break; }
+                    if (dear) {
+                        w.learnSpell(dear, false);
+                        CHECK(w.petTeach(*pet, dear, h.now) != 0, "without the points it is refused");
+                    }
+                }
+                // the save keeps it
+                h.session.save();
+                OfflineSaveData sd; std::string e2;
+                CHECK(loadOffline("/tmp/w3d_offline_spells/pt.w3d", sd, e2) && sd.roster[sd.active].petTrained &&
+                      std::find(sd.roster[sd.active].petTaught.begin(), sd.roster[sd.active].petTaught.end(), learns) != sd.roster[sd.active].petTaught.end(),
+                      "the save keeps what the pet was taught (%s)", e2.c_str());
+            }
+        }
+    }
+
+raid:
+    {
+        printf("\n== batch H: raids - temporary raid allies, subgroups, lockouts ==\n");
+        uint32_t mcIn = 0, mcOut = 0;
+        for (const auto& [id, t] : data.areaTeleports) {
+            if (t.map == 409 && !mcIn) mcIn = id;
+            if (t.name == "Molten Core - Exit") mcOut = id;
+        }
+        CHECK(mcIn && data.hasMap(409), "Molten Core is in the pack (trigger %u, out %u)", mcIn, mcOut);
+        remove("/tmp/w3d_offline_spells/raid.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Raider"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/raid.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        const int comps = w.botCount();
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        auto trigger = [&](uint32_t id) { Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); };
+        if (mcIn) {
+            trigger(mcIn);
+            CHECK(h.session.currentMapForTest() == 409, "into Molten Core (no raid group needed)");
+            CHECK(w.botCount() == comps && w.groupCount() == 39, "the raid fills: %d companions, %d with us", w.botCount(), w.groupCount());
+            CHECK(h.gs.party.raid && h.gs.party.members.size() == 39, "the client sees a raid of %zu", h.gs.party.members.size());
+            int tanks = 0, heals = 0, groups[8] = {};
+            for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) {
+                tanks += b->botRole == (uint8_t)Role::Tank; heals += b->botRole == (uint8_t)Role::Healer;
+                ++groups[std::min(7, w.subgroupOf(*b))];
+            }
+            CHECK(tanks >= 4 && heals >= 9, "a raid's mix: %d tanks, %d healers", tanks, heals);
+            CHECK(groups[0] == comps && groups[1] == 5 && groups[7] == 5, "groups of five (%d %d .. %d)", groups[0], groups[1], groups[7]);
+            // a party spell reaches one group only: the player's Battle Shout
+            {
+                const uint32_t shout = 6673;
+                w.learnSpell(shout, true);
+                p->power = (int32_t)p->maxPower;
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) w.setPosition(*b, p->x + 1, p->y + 1, p->z, 0);
+                w.castSpell(*p, shout, 0, nullptr, h.now); h.run(600);
+                int withAura = 0, ally = 0;
+                for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) {
+                    const bool has = hasAura(h, b->guid, shout);
+                    if (w.subgroupOf(*b) == 0) withAura += has; else ally += has;
+                }
+                CHECK(hasAura(h, p->guid, shout) && withAura == comps && ally == 0, "Battle Shout: our group only (%d + %d others)", withAura, ally);
+            }
+            // how heavy 40 are: a minute of the world
+            {
+                auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < 240; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                printf("  a minute of a 40 raid: %.0f ms on this PC (%.2f ms a 250 ms step)\n", ms, ms / 240.0);
+            }
+            // a boss dies: with lockouts off it is back with the next instance; on, it stays dead until the reset
+            uint32_t bossIdx = 0; const Spawn* boss = nullptr;
+            for (uint32_t i = 0; i < data.spawns.size(); ++i) {
+                const Spawn& s = data.spawns[i];
+                const CreatureTemplate* ct = data.creature(s.entry);
+                if (s.map == 409 && ct && ct->rank == 3) { boss = &s; bossIdx = i; break; }
+            }
+            CHECK(boss, "a boss of Molten Core");
+            for (int pass = 0; pass < 2 && boss && mcOut; ++pass) {
+                g_realm.raidLockouts = pass == 1;
+                w.setPosition(*p, boss->x + 70, boss->y, boss->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { b->pausedUntilMs = 0xFFFFFFFFu; w.setPosition(*b, p->x, p->y, p->z, 0); }
+                safe(2000);
+                Entity* be = findNear(w, boss->entry, boss->x, boss->y);
+                CHECK(be, "the boss is there (pass %d)", pass);
+                if (!be) break;
+                w.applyDamage(*p, *be, be->hp + 10, 0, 1, h.now); h.run(250);
+                p->hp = (int32_t)p->maxHp; p->dead = false;
+                trigger(mcOut);
+                printf("  (out: map %u, alive %d, ghost %d)\n", h.session.currentMapForTest(), (int)p->alive(), (int)h.session.ghostForTest());
+                CHECK(w.groupCount() == w.botCount(), "out of the raid: the allies have gone (%d left)", w.groupCount());
+                h.now += 31u * 60u * 1000u; h.run(200);
+                p->hp = (int32_t)p->maxHp;
+                trigger(mcIn);
+                w.setPosition(*p, boss->x + 70, boss->y, boss->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(2000);
+                Entity* again = findNear(w, boss->entry, boss->x, boss->y);
+                if (pass == 0) CHECK(again && again->alive(), "lockouts off: the boss is back with a new instance");
+                else CHECK(!again || !again->alive(), "lockouts on: the boss stays dead (%s)", h.session.raidLockText().c_str());
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0;
+            }
+            g_realm.raidLockouts = false;
+            // ---- the bosses' C++ scripts: their casts as spell lists, Majordomo and Ragnaros, the doors
+            {
+                const CreatureAIInfo* luc = data.creatureAIInfo(12118);
+                CHECK(luc && luc->spellList && data.spellLists.count(luc->spellList), "Lucifron casts his script's spells (list %u)", luc ? luc->spellList : 0);
+                CHECK(data.creature(12018) && data.creature(11502), "Majordomo and Ragnaros are in the pack");
+                CHECK(!data.bossDoors.empty(), "the doors bosses open (%zu)", data.bossDoors.size());
+                static const uint32_t kRune[7] = {11982, 12259, 12057, 12264, 12056, 12098, 11988};
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+                int killed = 0;
+                for (uint32_t entry : kRune) {
+                    const Spawn* sp = nullptr;
+                    for (const Spawn& s2 : data.spawns) if (s2.entry == entry && s2.map == 409) { sp = &s2; break; }
+                    if (!sp) continue;
+                    w.setPosition(*p, sp->x + 70, sp->y, sp->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(1000);
+                    Entity* be = findNear(w, entry, sp->x, sp->y);
+                    if (be && be->alive()) {
+                        w.applyDamage(*p, *be, be->hp + 10, 0, 1, h.now); h.run(250);
+                        p->hp = (int32_t)p->maxHp; p->dead = false;
+                    }
+                    if (w.runeBossDead(entry)) ++killed; else printf("  (rune boss %u: %s)\n", entry, be ? "alive" : "not found");
+                }
+                CHECK(killed == 7, "the seven rune bosses dead (%d)", killed);
+                w.setPosition(*p, 700.0f, -1176.0f, -118.0f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1000);
+                Entity* domo = w.entity(w.inst_.domo);
+                CHECK(domo && domo->entry == 12018 && w.inst_.domoAdds.size() == 8, "Majordomo and his eight Flamewakers come");
+                if (domo) {
+                    w.applyDamage(*p, *domo, domo->hp + 10, 0, 1, h.now); h.run(250);
+                    CHECK(domo->alive(), "Majordomo does not die (%d hp)", domo->hp);
+                    for (uint64_t g : w.inst_.domoAdds) if (Entity* a = w.entity(g)) if (a->alive()) w.applyDamage(*p, *a, a->hp + 10, 0, 1, h.now);
+                    safe(1000);
+                    CHECK(domo->faction == 35 && w.inst_.stage >= 2, "his adds dead: he yields (stage %d)", w.inst_.stage);
+                    bool cache = false;
+                    for (int i = 0; i < kMaxGameObjects; ++i) if (const Entity* o = w.gameObjectAt(i)) cache = cache || o->entry == 179703;
+                    CHECK(cache, "the Cache of the Firelord appears");
+                    safe(36000);
+                    domo = w.entity(w.inst_.domo);
+                    if (!domo) { CHECK(false, "Majordomo in the lair"); goto onyxia; }
+                    CHECK(w.inst_.stage == 4 && std::hypot(domo->x - 847.1f, domo->y + 816.2f) < 2, "he waits in Ragnaros's lair (stage %d, %.0f %.0f, used %d entry %u)", w.inst_.stage, domo->x, domo->y, (int)domo->used, domo->entry);
+                    printf("  (player alive %d before the lair)\n", (int)p->alive());
+                    w.setPosition(*p, 850.0f, -820.0f, -229.0f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(500);
+                    Bytes gg; for (int i = 0; i < 8; ++i) gg.push_back((uint8_t)(domo->guid >> (8 * i)));
+                    h.session.onClientPacket(0x17B, gg, h.now); h.run(200);
+                    const bool opt = !h.gs.gossip.options.empty() && h.gs.gossip.options[0].index == 31000;
+                    if (!opt) printf("  (gossip: %zu options, first %u, npc flags %u, menu npc %llx, domo %llx, dist %.1f, gossip ok %d)\n", h.gs.gossip.options.size(), h.gs.gossip.options.empty() ? 0 : h.gs.gossip.options[0].index, domo->npcFlags, (unsigned long long)h.gs.gossip.npc, (unsigned long long)domo->guid, std::hypot(domo->x - p->x, domo->y - p->y), (int)w.majordomoGossip(*domo));
+                    CHECK(opt, "talked to: \"Tell me more\" (summon Ragnaros)");
+                    for (int i = 0; i < 4; ++i) gg.push_back((uint8_t)(31000u >> (8 * i)));
+                    h.session.onClientPacket(0x17C, gg, h.now); h.run(200);
+                    Entity* rag = w.entity(w.inst_.rag);
+                    CHECK(rag && rag->entry == 11502, "Ragnaros rises");
+                    safe(16000);
+                    CHECK(rag && !(rag->unitFlags & 0x02000000u), "Ragnaros can be fought");
+                    if (rag) {
+                        w.addThreat(*rag, p->guid, 100); rag->victim = p->guid;
+                        safe(1000);
+                        w.inst_.nextA = h.now;   // (straight to the submerge)
+                        safe(500);
+                        printf("  (rag: stage %d sub %d victim %llx flags %x now %u nextA %u, used %d)\n", w.inst_.stage, (int)w.inst_.submerged, (unsigned long long)rag->victim, rag->unitFlags, h.now, w.inst_.nextA, w.botCount());
+                        CHECK(w.inst_.submerged && w.inst_.sons.size() == 8, "he submerges: eight Sons of Flame (%zu)", w.inst_.sons.size());
+                        for (uint64_t g : w.inst_.sons) if (Entity* sn = w.entity(g)) if (sn->alive()) w.applyDamage(*p, *sn, sn->hp + 10, 0, 1, h.now);
+                        safe(500);
+                        CHECK(!w.inst_.submerged, "the Sons dead: he comes back up");
+                        w.applyDamage(*p, *rag, rag->hp + 10, 0, 1, h.now); h.run(500);
+                        CHECK(!rag->alive() && w.inst_.stage == 7, "Ragnaros dies");
+                    }
+                }
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0;
+            }
+            // ---- Onyxia's phases
+onyxia:
+            {
+                uint32_t onyIn = 0;
+                for (const auto& [id, t] : data.areaTeleports) if (t.map == 249) onyIn = id;
+                CHECK(onyIn, "Onyxia's Lair's door (%u)", onyIn);
+                if (!p->alive()) printf("  (the player died in the lair)\n");
+                trigger(mcOut);
+                p->hp = (int32_t)p->maxHp;
+                trigger(onyIn);
+                CHECK(h.session.currentMapForTest() == 249 && w.groupCount() == 39, "into Onyxia's Lair, a raid of 40 (%d, map %u, alive %d)", w.groupCount(), h.session.currentMapForTest(), (int)p->alive());
+                const Spawn* os = nullptr;
+                for (const Spawn& s2 : data.spawns) if (s2.entry == 10184) os = &s2;
+                if (os) {
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+                    w.setPosition(*p, os->x + 40, os->y, os->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(1000);
+                    Entity* ony = findNear(w, 10184, os->x, os->y);
+                    CHECK(ony, "Onyxia is there");
+                    if (ony) {
+                        const float z0 = ony->z;
+                        w.addThreat(*ony, p->guid, 100); ony->victim = p->guid;
+                        safe(1000);
+                        w.applyDamage(*p, *ony, ony->hp - (int32_t)(ony->maxHp * 6 / 10), 0, 1, h.now); safe(500);
+                        CHECK(w.inst_.onyPhase == 2 && ony->z > z0 + 5, "at 60 %%: she takes off (z +%.0f)", ony->z - z0);
+                        safe(31000);
+                        int whelps = 0;
+                        for (int i = 0; i < kMaxEntities; ++i) if (const Entity* e2 = w.byIndex(i)) whelps += e2->used && e2->entry == 11262 && e2->alive();
+                        CHECK(whelps >= 5, "whelps from the caves (%d)", whelps);
+                        w.applyDamage(*p, *ony, ony->hp - (int32_t)(ony->maxHp * 35 / 100), 0, 1, h.now); safe(500);
+                        CHECK(w.inst_.onyPhase == 3 && std::fabs(ony->z - z0) < 2, "at 35 %%: she lands (phase %d, hp %d/%u, z %.1f vs %.1f)", w.inst_.onyPhase, ony->hp, ony->maxHp, ony->z, z0);
+                    }
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0;
+                }
             }
         }
     }

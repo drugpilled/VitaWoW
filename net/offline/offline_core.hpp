@@ -32,14 +32,16 @@ namespace w3n {
 namespace offline {
 
 constexpr uint32_t kSimStepMs = 50;          // fixed simulation tick (20 Hz), independent of rendering
-constexpr int kMaxEntities = 160;            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
+constexpr int kMaxEntities = 256;   // (batch H: was 160; a raid's allies and their pets)            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
 constexpr int kMaxEvents = 512;              // up to 8 catch-up steps may be buffered before dispatch
 constexpr int kMaxThreat = 12;
 constexpr int kMaxAuras = 8;
 constexpr int kMaxCooldowns = 8;
 constexpr int kMaxLoot = 8;
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
-constexpr int kMaxParty = 4;
+constexpr int kMaxParty = 4;    // companions (hired, saved)
+constexpr int kMaxGroup = 39;   // batch H: the whole group - companion slots 0..3, then the raid's temporary allies 4..38
+constexpr int kRaidAlly0 = kMaxParty;
 constexpr int kMaxSpellsPerUnit = 12;
 
 // ---------------------------------------------------------------- deterministic RNG
@@ -437,6 +439,10 @@ struct WorldData {
     uint32_t mapId = 0, zoneId = 0;
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
     std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
+    std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
+    struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };
+    std::unordered_map<uint32_t, PetTp> petTp;                 // batch H (PTRN): a pet spell's training points, its skill line
+    std::unordered_map<uint32_t, uint32_t> petTeach, petTeachOf;   // teaching spell -> pet spell, and back
     bool hasMap(uint32_t m) const { return m == mapId || std::find(maps.begin(), maps.end(), m) != maps.end(); }
     std::vector<CreatureTemplate> creatures;
     std::vector<Spawn> spawns;
@@ -881,7 +887,12 @@ struct CharacterProfile {
     uint8_t petLoyalty = 0;
     int32_t petLoyaltyPts = 0;
     uint8_t stableSlots = 0;
-    struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name; };
+    // batch H: Beast Training - the pet's spells (taught or its own), the training points they took
+    bool petTrained = false;
+    std::vector<uint32_t> petTaught;
+    int32_t petTpUsed = 0;
+    struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name;
+                        bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0; };
     std::array<StabledPet, 2> stabled{};
     std::array<BagItem, 24> bank{};    // batch F: the bank's 24 slots (kept packed, like the backpack)
     uint8_t bankCount = 0;
@@ -949,7 +960,7 @@ public:
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
-    std::array<Trail, 1 + kMaxParty> trails_{};
+    std::array<Trail, 1 + kMaxGroup> trails_{};
     struct ChaseState {
         uint64_t target = 0; uint32_t nextMs = 0, seenNextMs = 0; bool direct = true, seen = true; float x = 0, y = 0;
         std::vector<std::pair<float, float>> path;   // batch G: a way round the walls (findPath), followed point by point
@@ -965,8 +976,8 @@ public:
     const Entity* entity(uint64_t guid) const;
     Entity* player() { return player_; }
     const Entity* player() const { return player_; }
-    Entity* bot(int i) { return (i >= 0 && i < kMaxParty) ? bots_[i] : nullptr; }
-    const Entity* bot(int i) const { return (i >= 0 && i < kMaxParty) ? bots_[i] : nullptr; }
+    Entity* bot(int i) { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
+    const Entity* bot(int i) const { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
     Entity* byIndex(int i) { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     const Entity* byIndex(int i) const { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     int entityCount() const { return kMaxEntities; }
@@ -1038,6 +1049,45 @@ public:
     bool dismissBot(int slot);
     int botSlotOf(uint64_t guid) const;
     int botCount() const;
+    int groupCount() const;
+    int subgroupOf(const Entity& e) const;
+    std::unordered_set<uint32_t> lockedSpawns;
+    void openBossDoors(uint32_t creatureEntry);
+    // batch H: Beast Training (offline_pets.cpp)
+    int32_t petTrainingPoints(const Entity& pet) const;   // free points: level x (loyalty - 1) - used
+    int32_t petTpCost(const Entity& pet, uint32_t petSpell) const;   // its points, less those of the rank it knows
+    bool petKnows(const Entity& pet, uint32_t petSpell) const;       // that one or a higher rank
+    uint8_t petTeach(Entity& pet, uint32_t teachSpell, uint32_t nowMs);   // 0 taught, else SPELL_FAILED_*
+    bool petCanLearn(const Entity& pet, uint32_t petSpell) const;    // its family's (or every pet's)
+    void petCheckLearning(Entity& pet, uint32_t spell);   // the hunter learns a tamed beast's ability as it uses it
+    void initPetTraining(CharacterProfile& pr, uint32_t beastEntry, uint32_t level, bool fromTame);
+    std::unordered_map<uint32_t, uint32_t> petTeachPending_;   // pet spell -> teaching spell the hunter may still learn from it
+    // batch H: hand-ported raid encounters (offline_instances.cpp): Majordomo / Ragnaros, Onyxia
+    struct InstanceRun {
+        uint32_t map = 0;
+        int stage = 0, runeBossesDead = 0, onyPhase = 1;
+        uint64_t domo = 0, rag = 0;
+        std::vector<uint64_t> domoAdds, sons;
+        uint32_t atMs = 0, nextA = 0, nextB = 0;
+        uint32_t t[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        bool domoAggro = false, submerged = false;
+        float groundX = 0, groundY = 0, groundZ = 0;   // (Onyxia: where she took off)
+        int flip = 0;
+    };
+    InstanceRun inst_;
+    std::vector<uint32_t> scriptedDone_;   // the scripted bosses beaten under a lockout (the session fills it from the save)
+    uint32_t scriptedBossDied_ = 0;        // one just beaten (the session takes it for the lockout)
+    std::unordered_map<uint32_t, std::vector<uint32_t>> instanceDone_;   // map -> scripted bosses beaten in this instance
+    void instanceEnter(uint32_t map, uint32_t nowMs);
+    void instanceTick(uint32_t nowMs);
+    void instanceDied(Entity& e, uint32_t nowMs);
+    bool summonRagnaros(uint32_t nowMs);
+    bool majordomoGossip(const Entity& e) const;
+    bool scriptedBossLocked(uint32_t entry) const;
+    bool runeBossDead(uint32_t entry) const;
+    void summonMajordomo(bool inLair, uint32_t nowMs);
+    void domoYielded(Entity& d, uint32_t nowMs, bool alreadyInLair);   // batch H: a boss died (or lies dead under a lockout): its doors open
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint8_t>> goEntryState_;   // map -> object entry -> state (doors left open)   // batch H: spawns that stay away (raid lockouts; the session sets them)
     void setBotsEnabled(bool on) { botsEnabled_ = on; }
     // ".z focusmark" / ".z ccmark": the unit the companions go for first / leave alone (single player: the player's target)
     uint64_t focusGuid = 0, ccGuid = 0;
@@ -1051,14 +1101,14 @@ public:
     CharacterProfile& playerProfileMutable() { return profiles_[0]; }
     // ---- WoWVita step 8: companions as whole characters (the spell engine; offline_companions.cpp)
     bool engineBot(const Entity& e) const {
-        return e.bot && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxParty &&
+        return e.bot && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxGroup &&
                (profiles_[(size_t)e.profileIndex].skinLook[0] == 1 || profiles_[(size_t)e.profileIndex].skinLook[0] == 3);   // 3: "Start with 4"
     }
     bool engineChar(const Entity& e) const { return e.self || engineBot(e); }
     const CharacterProfile& profileOf(const Entity& e) const { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
     CharacterProfile& profileOfMutable(const Entity& e) { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
     const std::vector<uint32_t>& bookOf(const Entity& e) const {
-        return e.bot && e.botIndex >= 0 && e.botIndex < kMaxParty ? botBook_[(size_t)e.botIndex] : spellBook_;
+        return e.bot && e.botIndex >= 0 && e.botIndex < kMaxGroup ? botBook_[(size_t)e.botIndex] : spellBook_;
     }
     bool knows(const Entity& e, uint32_t spell) const {
         const std::vector<uint32_t>& b = bookOf(e);
@@ -1067,8 +1117,8 @@ public:
     void buildCompanion(int slot, bool regear);            // its spell book, talents, gear, stats for its level and spec
     void companionAutoGear(int slot);                      // the best items it can find for its level (keeps better given ones)
     int companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut);   // a traded item: 0 worn, else why not
-    uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxParty ? givenMask_[(size_t)slot] : 0; }
-    void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxParty) givenMask_[(size_t)slot] = m; }
+    uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
+    void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;
     uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
     // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
@@ -1126,8 +1176,8 @@ public:
         const int s = ownerSlotOf(owner);
         return s >= 0 && slot >= 0 && slot < 4 ? entity(totemsOf_[(size_t)s][(size_t)slot]) : nullptr;
     }
-    std::array<uint64_t, 1 + kMaxParty> petOf_{};
-    std::array<std::array<uint64_t, 4>, 1 + kMaxParty> totemsOf_{};
+    std::array<uint64_t, 1 + kMaxGroup> petOf_{};
+    std::array<std::array<uint64_t, 4>, 1 + kMaxGroup> totemsOf_{};
     uint32_t petNumberCounter_ = 0;
     bool petDirty_ = false;   // (the server re-sends the pet bar / UNIT_FIELD_SUMMON)
     uint32_t customBpSpell_ = 0;
@@ -1135,7 +1185,7 @@ public:
     void stopAutoRepeat(Entity& e);
     bool companionHasRanged(const Entity& bot) const;
     bool companionStartResurrect(Entity& bot, uint64_t target, uint32_t spell, uint32_t nowMs);
-    bool companionResurrecting(const Entity& bot) const { return bot.botIndex >= 0 && bot.botIndex < kMaxParty && botRes_[(size_t)bot.botIndex].spell; }
+    bool companionResurrecting(const Entity& bot) const { return bot.botIndex >= 0 && bot.botIndex < kMaxGroup && botRes_[(size_t)bot.botIndex].spell; }
     void companionTick(Entity& bot, uint32_t nowMs);       // a resurrection it is casting, eating and drinking
     bool companionEat(Entity& bot, bool drink, uint32_t nowMs);
     bool companionSitting(const Entity& bot) const { return bot.standState == 1; }
@@ -1143,13 +1193,13 @@ public:
     bool playerGhost = false;                              // (the session: released, a ghost)
     struct ResOffer { uint64_t from = 0; uint32_t spell = 0; int pct = 0; float x = 0, y = 0, z = 0; };
     ResOffer playerResOffer;                               // a companion resurrected the player: the session asks it
-    std::array<bool, kMaxParty> companionGearDirty{};      // (the server re-sends its visible items)
+    std::array<bool, kMaxGroup> companionGearDirty{};      // (the server re-sends its visible items)
     std::vector<std::pair<int, uint32_t>> companionReturns;   // given items an upgrade replaced: mailed back (slot, entry)
     float playerCorpse[4] = {0, 0, 0, 0};                  // [3] = 1: the player's body lies there (the session sets it)
     bool playerCorpseSet = false;
     uint32_t playerCorpseMap = 0;
-    CharacterProfile& botProfile(int i) { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
-    const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxParty) ? 0 : i)]; }
+    CharacterProfile& botProfile(int i) { return profiles_[1 + ((i < 0 || i >= kMaxGroup) ? 0 : i)]; }
+    const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxGroup) ? 0 : i)]; }
     void syncProfileFromEntity(int index);   // 0 = player, 1..4 = bots
     // Quest state (accept / progress is tracked here; the packet flow lives in the server layer). offline_quests.cpp
     enum QuestBlock : uint8_t { QuestOk = 0, QuestLowLevel, QuestRaceClass, QuestPrev, QuestDone, QuestInLog, QuestLogFull };
@@ -1467,12 +1517,12 @@ private:
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's
-    std::array<std::vector<uint32_t>, kMaxParty> botBook_{};   // WoWVita step 8: each companion's
-    std::array<uint32_t, kMaxParty> givenMask_{};               // equipment slots holding an item the player gave
+    std::array<std::vector<uint32_t>, kMaxGroup> botBook_{};   // WoWVita step 8: each companion's
+    std::array<uint32_t, kMaxGroup> givenMask_{};               // equipment slots holding an item the player gave
     struct BotRes { uint32_t spell = 0, endMs = 0; uint64_t target = 0; };
-    std::array<BotRes, kMaxParty> botRes_{};
-    std::array<uint32_t, kMaxParty> botNextShot_{};
-    std::array<std::unordered_map<std::string, uint32_t>, kMaxParty> botBest_{};   // spell name -> its highest rank
+    std::array<BotRes, kMaxGroup> botRes_{};
+    std::array<uint32_t, kMaxGroup> botNextShot_{};
+    std::array<std::unordered_map<std::string, uint32_t>, kMaxGroup> botBest_{};   // spell name -> its highest rank
     void engineTick(Entity& e, uint32_t nowMs);   // casts, channels, auras, areas, regen (offline_spells.cpp)
     // step 3
     std::unordered_map<uint16_t, SkillValue> skills_;
@@ -1668,8 +1718,8 @@ private:
     const WorldData* data_ = nullptr;
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
-    Entity* bots_[kMaxParty] = {nullptr, nullptr, nullptr, nullptr};
-    CharacterProfile profiles_[kMaxParty + 1];
+    Entity* bots_[kMaxGroup] = {};
+    CharacterProfile profiles_[kMaxGroup + 1];
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);
@@ -1681,7 +1731,7 @@ private:
     int eventCount_ = 0;
     bool botsEnabled_ = true;
     uint32_t hires_ = 0;
-    uint32_t meleeBase_[kMaxParty][2] = {};
+    uint32_t meleeBase_[kMaxGroup][2] = {};
     Rng rng_;
     uint32_t seed_ = 1;
     uint32_t now_ = 0, lastStepMs_ = 0;

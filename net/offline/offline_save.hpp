@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 17;   // 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 18;   // 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -71,6 +71,9 @@ struct OfflineSaveData {
     // version 9: which of each companion's equipment slots hold an item the player traded it (it keeps those)
     std::array<uint32_t, kMaxParty> botGiven{};
     uint32_t nextMailId = 1;
+    // version 18 (batch H): each character's raid lockouts (Raid.Lockouts): the raid, when it resets, its dead bosses' spawns
+    struct RaidLock { uint32_t map = 0; int64_t resetAt = 0; std::vector<uint32_t> dead; };
+    std::array<std::vector<RaidLock>, 4> rosterLocks{};
     // version 17 (batch F): the auction houses (the account's: the player's auctions and the auction house bot's)
     struct Auction {
         uint32_t id = 0;

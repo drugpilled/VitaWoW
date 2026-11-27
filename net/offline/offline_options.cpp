@@ -16,6 +16,7 @@ namespace {
 constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
 constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
+constexpr float kRaidSize[] = {10.0f, 20.0f, 30.0f, 40.0f};
 
 struct Opt {
     const char* key;
@@ -52,6 +53,9 @@ Opt* table(int& n) {
         {"Rate.Rest", "Rested XP", "How fast rest builds up (inns, capitals, logged out); x0 = none", nullptr, &g_realm.rest, kRest, 5, 1.0f, false},
         {"Damage.Fall", "Fall damage", "Long falls hurt (Safe Fall and slow fall protect)", &g_realm.fallDamage, nullptr, nullptr, 0, 0, true},
         {"Drowning", "Drowning", "Breath under water, deep-water fatigue and lava hurt", &g_realm.drowning, nullptr, nullptr, 0, 0, true},
+        {"Raid.Allies", "Raid allies", "Entering a raid fills it with temporary allies; they leave with you", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
+        {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 4, 40.0f, false},
+        {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);
     return t;
@@ -86,7 +90,7 @@ const char* realmOptionValue(int i) {
     const Opt* o = at(i);
     if (!o) return "";
     if (o->b) return *o->b ? "On" : "Off";
-    std::snprintf(buf, sizeof buf, "x%g", (double)*o->f);
+    std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : "x%g", (double)*o->f);   // (a raid size is a head count)
     return buf;
 }
 

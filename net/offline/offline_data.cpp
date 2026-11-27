@@ -305,18 +305,18 @@ bool readQuests2(Bin& b, WorldData& w, bool v3 = false) {
 }
 
 // MAPS: the continent of each creature spawn and object spawn, in SPWN / GOBJ order
-bool readSpawnMaps(Bin& b, WorldData& w) {
+bool readSpawnMaps(Bin& b, WorldData& w, bool wide) {   // (batch H: MAP2 - u16 map ids)
     uint32_t n = b.u32();
     if (b.bad || n > 2000000) return false;
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
-        const uint8_t m = b.u8();
+        const uint16_t m = wide ? b.u16() : b.u8();
         if (i < w.spawns.size()) w.spawns[i].map = m;
         if (!w.hasMap(m)) w.maps.push_back(m);
     }
     n = b.u32();
     if (b.bad || n > 2000000) return false;
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
-        const uint8_t m = b.u8();
+        const uint16_t m = wide ? b.u16() : b.u8();
         if (i < w.goSpawns.size()) w.goSpawns[i].map = m;
         if (!w.hasMap(m)) w.maps.push_back(m);
     }
@@ -1516,6 +1516,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
     Bytes mapsBody, groupsBody;
+    bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
         Bytes body;
@@ -1587,7 +1588,38 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
-            case fourcc("MAPS"): mapsBody = body; break;
+            case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
+            case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
+            case fourcc("PTRN"): {   // batch H: Beast Training - pet spells' training points, teaching spells
+                Bin b(body.data(), body.size());
+                uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && i < 100000 && !b.bad; ++i) {
+                    const uint32_t sp = b.u32();
+                    WorldData::PetTp e;
+                    e.tp = b.u16();
+                    const uint8_t k = b.u8();
+                    for (uint8_t j = 0; j < k && !b.bad; ++j) e.skills.push_back(b.u16());
+                    if (!b.bad) out.petTp[sp] = std::move(e);
+                }
+                n = b.u32();
+                for (uint32_t i = 0; i < n && i < 100000 && !b.bad; ++i) {
+                    const uint32_t t = b.u32(), l = b.u32();
+                    if (!b.bad) { out.petTeach[t] = l; out.petTeachOf[l] = t; }
+                }
+                break;
+            }
+            case fourcc("DOOR"): {   // batch H: the doors a boss's death opens (ScriptDev's instance scripts)
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && i < 10000 && !b.bad; ++i) {
+                    const uint32_t e = b.u32();
+                    const uint8_t k = b.u8();
+                    std::vector<uint32_t> v;
+                    for (uint8_t j = 0; j < k && !b.bad; ++j) v.push_back(b.u32());
+                    if (!b.bad) out.bossDoors[e] = std::move(v);
+                }
+                break;
+            }
             case fourcc("LGRP"): groupsBody = body; break;
             case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
                 const uint32_t n = b.u32();
@@ -1650,7 +1682,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     if (!mapsBody.empty()) {
         Bin mb(mapsBody.data(), mapsBody.size());
-        if (!readSpawnMaps(mb, out)) { err = "malformed section"; return false; }
+        if (!readSpawnMaps(mb, out, mapsWide)) { err = "malformed section"; return false; }
     }
     out.formatVersion = version;
     addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")

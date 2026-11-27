@@ -34,6 +34,9 @@ struct RealmRules {
     float rest = 1.0f;          // Rate.Rest.* (0: no rested XP)
     bool fallDamage = true;     // Rate.Damage.Fall (on = x1)
     bool drowning = true;       // breath, deep-water fatigue, lava (MirrorTimer.*)
+    bool raidAllies = true;     // batch H: a raid fills with temporary allies when you enter it (they leave with you)
+    float raidSize = 40.0f;     // batch H: the most a raid holds here (the raid's own limit at most) - fewer is lighter on the Vita
+    bool raidLockouts = false;  // batch H: raid bosses stay dead until the raid's weekly / 5 / 3 day reset (off: like a dungeon)
 };
 inline RealmRules g_realm;
 

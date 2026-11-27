@@ -42,6 +42,7 @@ void World::buildGoCells() {
         if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != goCellsMap_) continue;   // WoWVita: only the player's continent (0xFFFF: the pack's)
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
+        if (sp.entry == 179703) goEnabled_[i] = 0;   // batch H: the Cache of the Firelord comes with Majordomo's defeat (offline_instances.cpp)
     }
     // a pool shows max_limit of its members at a time (which ones: the world seed)
     for (auto& [pool, members] : goPoolMembers_) {
@@ -106,6 +107,10 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.scale = t->size;
         e.goType = (uint8_t)t->type;
         e.goState = sp.state;
+        if (!goEntryState_.empty()) {   // batch H: a door a boss's death left open
+            auto m = goEntryState_.find(currentMap());
+            if (m != goEntryState_.end()) { auto st = m->second.find(e.entry); if (st != m->second.end()) e.goState = st->second; }
+        }
         e.goSpawn = (int32_t)c.idx;
         e.dead = true;   // (the loot code's "a corpse may be looted")
         goActive_[c.idx] = 1;

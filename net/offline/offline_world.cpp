@@ -155,6 +155,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         spawnBot(i, nowMs);
         if (bots_[(size_t)i]) botsEnabled_ = true;
     }
+    for (int i = kMaxParty; i < kMaxGroup; ++i) profiles_[1 + i] = CharacterProfile();   // batch H: raid allies come with a raid
 
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
     cellsFor_ = nullptr;
@@ -768,6 +769,10 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 }
 
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
+    if (e.objType == 3) {   // batch H: a creature that cannot die (a script's invincibility: Majordomo yields at 1 %)
+        auto bi = brains_.find(e.guid);
+        if (bi != brains_.end() && bi->second.invincibleHp) { e.hp = (int32_t)bi->second.invincibleHp; e.dead = false; return; }
+    }
     if (duelActive_ && duelPair(e, killer)) {   // batch C2: a duel ends at 1 health, not in death
         e.hp = 1;
         e.dead = false;
@@ -1482,6 +1487,7 @@ void World::step(uint32_t nowMs) {
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);
+        if (inst_.map) instanceTick(now_);   // batch H: the hand-ported raid encounters
         tickEnchants(now_);   // batch C2
         if (duelWith_) tickDuel(now_);
         ++steps;
@@ -1537,6 +1543,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         const float d = std::min(dist2d(e.x, e.y, px, py), dist2d(e.homeX, e.homeY, px, py));
         if (d <= kVanishDist) continue;
         if (!e.dead && e.victim) continue;
+        if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
             spawnRespawnAt_[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
@@ -1566,6 +1573,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             for (uint32_t idx : it->second) {
                 if (spawnActive_[idx]) continue;
                 if (spawnRespawnAt_[idx] && nowMs < spawnRespawnAt_[idx]) continue;
+                if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;   // batch H: a raid boss under a lockout
                 const Spawn& sp = data_->spawns[idx];
                 const float d = dist2d(sp.x, sp.y, px, py);
                 if (d <= kAppearDist) cands.push_back(Cand{d, idx});
@@ -1590,7 +1598,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
 
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)
 void World::spawnBot(int i, uint32_t nowMs) {
-    if (i < 0 || i >= kMaxParty || bots_[(size_t)i] || !player_) return;
+    if (i < 0 || i >= kMaxGroup || bots_[(size_t)i] || !player_) return;
     CharacterProfile& p = profiles_[1 + i];
     Entity& e = allocate(p.guid);
     if (!e.used) return;   // (the pool is full)
@@ -1641,7 +1649,7 @@ void World::spawnBot(int i, uint32_t nowMs) {
 }
 
 bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
-    if (slot < 0 || slot >= kMaxParty || bots_[(size_t)slot]) return false;
+    if (slot < 0 || slot >= kMaxGroup || bots_[(size_t)slot]) return false;
     CharacterProfile& p = profiles_[1 + slot];
     const uint64_t guid = 0x0000000000000B01ull + (uint64_t)slot + 0x100ull * (uint64_t)(++hires_ & 0xFF);
     p = profile;
@@ -1655,7 +1663,7 @@ bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
 }
 
 bool World::dismissBot(int slot) {
-    if (slot < 0 || slot >= kMaxParty || !bots_[(size_t)slot]) return false;
+    if (slot < 0 || slot >= kMaxGroup || !bots_[(size_t)slot]) return false;
     Entity* e = bots_[(size_t)slot];
     const uint64_t guid = e->guid;
     for (Entity& o : pool_)
@@ -1672,12 +1680,25 @@ bool World::dismissBot(int slot) {
 }
 
 int World::botSlotOf(uint64_t guid) const {
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (bots_[(size_t)i] && bots_[(size_t)i]->guid == guid) return i;
     return -1;
 }
 
-int World::botCount() const {
+int World::botCount() const {   // the companions (batch H: the raid's allies aside)
+    int n = 0;
+    for (int i = 0; i < kMaxParty; ++i) n += bots_[i] != nullptr;
+    return n;
+}
+
+int World::subgroupOf(const Entity& e) const {   // batch H: the raid subgroup - the player and companions 0, allies five a group
+    const Entity* o = &e;
+    if (e.petOwner) if (const Entity* ow = entity(e.petOwner)) o = ow;
+    if (o->bot && o->botIndex >= kRaidAlly0) return 1 + (o->botIndex - kRaidAlly0) / 5;
+    return 0;
+}
+
+int World::groupCount() const {   // batch H: everyone with the player - companions and raid allies
     int n = 0;
     for (const Entity* b : bots_) n += b != nullptr;
     return n;
@@ -1760,7 +1781,7 @@ void World::setPartyCommand(int botIndex, uint8_t mode, uint32_t nowMs) {
 }
 
 void World::setAllPartyCommands(uint8_t mode, uint32_t nowMs) {
-    for (int i = 0; i < kMaxParty; ++i) setPartyCommand(i, mode, nowMs);
+    for (int i = 0; i < kMaxGroup; ++i) setPartyCommand(i, mode, nowMs);
 }
 
 void World::handlePartyChat(const std::string& text, uint32_t nowMs) {

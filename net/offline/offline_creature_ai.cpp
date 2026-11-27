@@ -975,7 +975,7 @@ bool World::lineOfSight(const Entity& a, const Entity& b) const {
 }
 
 void World::recordTrail(const Entity& e) {
-    const int slot = e.self ? 0 : (e.bot && e.botIndex >= 0 && e.botIndex < kMaxParty) ? 1 + e.botIndex : -1;
+    const int slot = e.self ? 0 : (e.bot && e.botIndex >= 0 && e.botIndex < kMaxGroup) ? 1 + e.botIndex : -1;
     if (slot < 0) return;
     Trail& t = trails_[(size_t)slot];
     if (t.n) {
@@ -997,7 +997,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         cs.direct = cs.seen = lineOfSight(e, t);
         cs.x = t.x; cs.y = t.y;
         if (!cs.direct) {   // the newest footstep of the target it can see (the way the target came round the wall)
-            const int slot = t.self ? 0 : (t.bot && t.botIndex >= 0 && t.botIndex < kMaxParty) ? 1 + t.botIndex : -1;
+            const int slot = t.self ? 0 : (t.bot && t.botIndex >= 0 && t.botIndex < kMaxGroup) ? 1 + t.botIndex : -1;
             bool found = false;
             if (slot >= 0) {
                 const Trail& tr = trails_[(size_t)slot];
@@ -1177,7 +1177,18 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     aiEventsOf(e, b, EV_EVADE, nullptr, nowMs);
 }
 
+void World::openBossDoors(uint32_t creatureEntry) {
+    auto d = data_ ? data_->bossDoors.find(creatureEntry) : decltype(data_->bossDoors.end()){};
+    if (!data_ || d == data_->bossDoors.end()) return;
+    for (uint32_t go : d->second) {
+        goEntryState_[currentMap()][go] = 0;   // GO_STATE_ACTIVE: open
+        for (Entity& o : goPool_) if (o.used && o.entry == go && o.goState != 0) setObjectState(o, 0);
+    }
+}
+
 void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
+    if (data_ && !data_->bossDoors.empty() && data_->bossDoors.count(e.entry)) openBossDoors(e.entry);   // batch H
+    if (inst_.map) instanceDied(e, nowMs);
     auto it = brains_.find(e.guid);
     if (it == brains_.end()) return;
     Brain& b = it->second;

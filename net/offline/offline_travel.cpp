@@ -261,7 +261,7 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
     flightMount_ = 0;
     const Vec3f& end = flightPts_.back();
     setPosition(p, end.x, end.y, end.z, o);
-    for (int i = 0; i < kMaxParty; ++i)   // the companions are waiting where we land
+    for (int i = 0; i < kMaxGroup; ++i)   // the companions are waiting where we land
         if (Entity* b = bots_[i]) setPosition(*b, end.x + std::cos((float)i * 1.57f) * 2.0f, end.y + std::sin((float)i * 1.57f) * 2.0f, end.z, o);
     emit(SimEvent::Message, p.guid, 0, flightEndNode_, 0, 0, 0xF2);   // 0xF2: landed (flags off, unmounted)
     if (useSpellEngine()) restorePets(nowMs);
@@ -285,7 +285,7 @@ void World::teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t n
 }
 
 bool World::isCompanion(uint64_t guid) const {
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (bots_[i] && bots_[i]->guid == guid) return true;
     return false;
 }
@@ -294,7 +294,7 @@ void World::teleportPlayer(float x, float y, float z, float o) {
     if (!player_) return;
     setPosition(*player_, x, y, z, o);
     profiles_[0].x = x; profiles_[0].y = y; profiles_[0].z = z; profiles_[0].o = o;
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (Entity* b = bots_[i]) {
             setPosition(*b, x + std::cos((float)i * 1.57f) * 2.0f, y + std::sin((float)i * 1.57f) * 2.0f, z, o);
             b->victim = 0; b->target = 0; b->moving = false;
@@ -328,6 +328,8 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
                 if (data_->spawns[i].map == map) spawnRespawnAt_[i] = 0;   // a new instance: everything is back
             instanceResetAt_.erase(map);
             instanceResets_++;
+            goEntryState_.erase(map);   // (batch H: its doors shut again)
+            instanceDone_.erase(map);
         }
     }
     for (Entity& e : goPool_) e = Entity();
@@ -338,6 +340,8 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     updateActivation(nowMs, true);
     updateGoActivation(nowMs, true);
     restorePets(nowMs);
+    inst_ = InstanceRun();
+    if (map == 409 || map == 249) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
 }
 
 // ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards

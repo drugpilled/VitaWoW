@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_COMPD")) goto compd;
     if (getenv("ONLY_PETCARE")) goto petcare;
     if (getenv("ONLY_BANKAH")) goto bankah;
+    if (getenv("ONLY_ESCORT2")) goto escort2;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -2483,11 +2484,11 @@ los:
         p->level = 20; w.recalcStats(*p);
         // a made-up wall along x = X0, with a doorway between Y0 + 8 and Y0 + 12
         const float X0 = p->x + 10.0f, Y0 = p->y;
-        bool wallUp = true;
+        bool wallUp = true, doorOpen = true;
         auto blocks = [&](float x1, float y1, float x2, float y2) {
             if (!wallUp || (x1 - X0) * (x2 - X0) > 0) return false;
             const float f = (X0 - x1) / (x2 - x1), y = y1 + (y2 - y1) * f;
-            return !(y > Y0 + 8.0f && y < Y0 + 12.0f);
+            return !(doorOpen && y > Y0 + 8.0f && y < Y0 + 12.0f);
         };
         w.losFn = [&](float x1, float y1, float, float x2, float y2, float) { return !blocks(x1, y1, x2, y2); };
         w.wallFn = [&](float fx, float fy, float, float* tx, float* ty) {
@@ -2523,7 +2524,15 @@ los:
             walk(X0 - 4.0f, Y0);           // (back behind the wall)
             for (int i = 0; i < 60 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
             CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "it came round through the doorway (%.0f yd, x %.0f)", std::hypot(m->x - p->x, m->y - p->y), m->x - X0);
-            // unreachable: on the far side with no way to us - it gives up and goes home
+            // batch G: no footsteps to follow - it finds the way through the doorway itself (findPath)
+            w.setPosition(*m, X0 + 6.0f, Y0 - 6.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
+            w.setPosition(*p, X0 - 3.0f, Y0 - 6.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.trailsClearForTest();
+            m->victim = p->guid; w.addThreat(*m, p->guid, 100);
+            for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+            CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with no trail it paths round through the doorway (%.0f yd)", std::hypot(m->x - p->x, m->y - p->y));
+            // unreachable: the doorway shut - it gives up and goes home
+            doorOpen = false;
             w.setPosition(*m, X0 + 6.0f, Y0 - 20.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
             w.setPosition(*p, X0 - 3.0f, Y0 - 20.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             w.trailsClearForTest();
@@ -2999,6 +3008,8 @@ compd:
         if (rog && mag && pri && hun) {
             for (int i = 0; i < 80 && !w.profileOf(*rog).equipEnch[15].temp; ++i) h.run(250);
             CHECK(w.profileOf(*rog).equipEnch[15].temp != 0, "the rogue poisons its weapon (%u, %u charges)", w.profileOf(*rog).equipEnch[15].temp, w.profileOf(*rog).equipEnch[15].charges);
+            for (int i = 0; i < 40 && !(w.spellStateIf(*rog) && w.spellStateIf(*rog)->stealthed); ++i) h.run(250);
+            CHECK(w.spellStateIf(*rog) && w.spellStateIf(*rog)->stealthed, "the rogue sneaks along in Stealth (batch G)");
             // a debuff on the player the priest can dispel (a magic one from a creature spell)
             uint32_t magic = 0;
             for (const SpellInfo& si : data.spellInfos)
@@ -3223,6 +3234,77 @@ bankah:
                     const auto& mail = sv.rosterMail[(size_t)sv.active];
                     CHECK(mail.size() > mails && mail.back().item == 2589 && mail.back().itemCount == 3, "unsold: it comes back by mail");
                 }
+            }
+        }
+    }
+escort2:
+    {
+        printf("\n== batch G: escort scripts' lines, ambushes, completion ==\n");
+        size_t scripted = 0, ambush = 0;
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0; float best = 1e9f;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                if (!d.scripted()) continue;
+                ++scripted;
+                bool amb = false, say = false;
+                for (const EscortAction& a : d.actions) { amb = amb || a.kind == 2; say = say || a.kind == 1; }
+                ambush += amb;
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                uint32_t waits = 0; for (const auto& n : d.path) waits += n.waitMs;
+                if (say && data.quest(d.quest) && len < best && waits < 90000) { best = len; ed = &d; edEntry = kv.first; }
+            }
+        printf("  %zu scripted escorts (%zu with ambushes)\n", scripted, ambush);
+        CHECK(scripted >= 15, "the pack has the escort scripts");
+        CHECK(ed, "a scripted escort that talks");
+        if (ed) {
+            remove("/tmp/w3d_offline_spells/esc2.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Guardian"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/esc2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+            const QuestDef* q = data.quest(ed->quest);
+            printf("  escort: %s (%zu points, %zu actions)\n", q ? q->title.c_str() : "?", ed->path.size(), ed->actions.size());
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            h.run(1000);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            if (npc) {
+                npc->npcFlags |= 2;
+                w.forceQuestForTest(ed->quest);
+                const size_t chat0 = h.gs.chat.size();
+                w.questAccepted(ed->quest, npc->guid, h.now);
+                const uint64_t g = npc->guid;
+                for (int i = 0; i < 3600 && w.escortActive(g); ++i) {
+                    for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->objType == 3 && e->alive() && e != npc && !e->self && e->victim) { e->hp = 0; w.applyDamage(*p, *e, 1, 0, 0, h.now); } }   // (ambushes: dealt with)
+                    if (Entity* n2 = w.entity(g)) { w.setPosition(*p, n2->x - 2.0f, n2->y, n2->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); n2->hp = (int32_t)n2->maxHp; }
+                    p->hp = (int32_t)p->maxHp;
+                    h.run(250);
+                }
+                CHECK(h.gs.chat.size() > chat0, "it says its lines (%zu)", h.gs.chat.size() - chat0);
+                CHECK(w.questComplete(ed->quest), "the quest completes where the script says");
+            }
+            // the C++ scripts' other event quests: an area trigger, a gossip option
+            printf("  %zu C++ quest hooks\n", data.cppQuestHooks.size());
+            for (const auto& hk : data.cppQuestHooks) {
+                if (hk.kind == 3) continue;
+                w.forceQuestForTest(hk.quest);
+                if (hk.kind == 1) {
+                    Bytes b; for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(hk.id >> (8 * i)));
+                    h.session.onClientPacket(0x0B4, b, h.now);   // CMSG_AREATRIGGER
+                } else {
+                    Entity* n = w.summonCreature(hk.id, p->x + 2, p->y, p->z, 0, 0, h.now);
+                    if (!n) continue;
+                    n->npcFlags |= 1;
+                    Bytes g; for (int i = 0; i < 8; ++i) g.push_back((uint8_t)(n->guid >> (8 * i)));
+                    h.session.onClientPacket(0x17B, g, h.now); h.run(100);
+                    const uint32_t opt = h.gs.gossip.options.empty() ? 0 : h.gs.gossip.options[0].index;
+                    for (int i = 0; i < 4; ++i) g.push_back((uint8_t)(opt >> (8 * i)));
+                    h.session.onClientPacket(0x17C, g, h.now);
+                }
+                h.run(300);
+                CHECK(w.questComplete(hk.quest), "quest %u completes by its script's %s", hk.quest, hk.kind == 1 ? "area trigger" : "gossip option");
+                for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == hk.quest) { w.abandonQuest(i); break; }
             }
         }
     }

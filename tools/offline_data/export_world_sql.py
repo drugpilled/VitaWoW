@@ -27,7 +27,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -62,7 +62,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
           "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
-          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant"}
+          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant",
+          # batch G: the C++ scripts' area triggers
+          "scripted_areatrigger"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -586,15 +588,6 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             if b:
                 texts.add(b)
     sec["GOSP"] = gb.b
-    # ---- BTX2: the texts these use that BTXT does not have
-    have = getattr(build_creature_ai, "texts", set())
-    bt = Bin()
-    tr = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts and I(g(r, "entry")) not in have]
-    bt.u32(len(tr))
-    for r in tr:
-        bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
-        bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
-    sec["BTX2"] = bt.b
     # ---- SHOK: quests' start / complete scripts and spell casts; the object spawns' database guids (GOBJ order)
     hk = Bin()
     qh = [q for q in quests_out if q.get("startScript") or q.get("completeScript") or any(q.get("spellCasts", []))]
@@ -628,6 +621,78 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         for r in pts:
             eb.f32(F(g(r, "location_x"))); eb.f32(F(g(r, "location_y"))); eb.f32(F(g(r, "location_z"))); eb.u32(I(g(r, "waittime")))
     sec["ESCT"] = eb.b
+    # ---- ESC2 (batch G): the C++ escort scripts' waypoint actions (extract_escorts.py -> escort_scripts.json): lines,
+    # ambushes, the point the quest completes at, running; the start / aggro lines
+    import json as _json
+    jpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json")
+    escj = _json.load(open(jpath)) if os.path.exists(jpath) else {}
+    e2 = Bin()
+    rows2 = []
+    for e in sorted({e for e, _ in esc}):
+        t = templates.get(e)
+        sn = str(g(t, "script_name", default="") or "") if t else ""
+        info = escj.get(sn)
+        if not info:
+            continue
+        pts = sorted({I(g(r, "pointid")) for r in pts_by.get(e, [])})
+        rows2.append((e, info, pts))
+    e2.u32(len(rows2))
+    kinds = {"say": 1, "summon": 2, "complete": 3, "run": 4, "cast": 5}
+    for e, info, pts in rows2:
+        e2.u32(e); e2.u8(2 if info.get("run") is None else (1 if info["run"] else 0))
+        e2.u16(len(pts))
+        for pid in pts:
+            e2.u32(pid)
+        for lst in (info.get("start", []), info.get("aggro", [])):
+            e2.u8(min(8, len(lst)))
+            for x in lst[:8]:
+                e2.u32(x); texts.add(x)
+        acts = [(int(pid), a) for pid, al in info.get("points", {}).items() for a in al]
+        e2.u16(len(acts))
+        for pid, a in acts:
+            k = kinds.get(a[0], 0)
+            e2.u32(pid); e2.u8(k); e2.u32(int(a[1]))
+            xyz = a[2:6] if a[0] == "summon" else (0, 0, 0, 0)
+            for v in xyz:
+                e2.f32(float(v or 0))
+            if a[0] == "say":
+                texts.add(int(a[1]))
+    sec["ESC2"] = e2.b
+    # ---- HOOK (batch G): event quests the C++ scripts complete - 1 an area trigger, 2 a creature's gossip option, 3 an object
+    kept_q = {q["id"] for q in quests_out}
+    by_script_c, by_script_g, by_script_a = {}, {}, {}
+    for e, t in templates.items():
+        sn = str(g(t, "script_name", default="") or "")
+        if sn:
+            by_script_c.setdefault(sn, []).append(e)
+    for r in tables.get("gameobject_template", []):
+        sn = str(g(r, "script_name", "ScriptName", default="") or "")
+        if sn:
+            by_script_g.setdefault(sn, set()).add(I(g(r, "entry")))
+    for r in tables.get("scripted_areatrigger", []):
+        by_script_a.setdefault(str(g(r, "script_name", default="") or ""), []).append(I(g(r, "entry")))
+    hrows = []
+    for h in escj.get("__hooks__", []):
+        for qid in h.get("quests", []):
+            if qid not in kept_q:
+                continue
+            ids = (by_script_a if h["type"] == "at" else by_script_c if h["type"] == "gossip" else by_script_g).get(h["script"], [])
+            for x in sorted(ids):
+                hrows.append(({"at": 1, "gossip": 2, "go": 3}[h["type"]], x, qid, h.get("text") or ""))
+    hb2 = Bin()
+    hb2.u32(len(hrows))
+    for k, x, qid, text in hrows:
+        hb2.u8(k); hb2.u32(x); hb2.u32(qid); hb2.s(text[:200])
+    sec["HOOK"] = hb2.b
+    # ---- BTX2: the texts these use that BTXT does not have
+    have = getattr(build_creature_ai, "texts", set())
+    bt = Bin()
+    tr = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts and I(g(r, "entry")) not in have]
+    bt.u32(len(tr))
+    for r in tr:
+        bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
+        bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
+    sec["BTX2"] = bt.b
     report["counts_scripts2"] = dict(script_rows=len(rows), conditions=len(crows), waypoint_paths=len(wp),
                                      gossip_creatures=len(menu_of), gossip_menus=len(mrows), gossip_options=len(orows),
                                      npc_texts=len(trows), quest_hooks=len(qh), escorts=len(esc))
@@ -1106,6 +1171,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             if int(num(g(r, f"effect{k}"))) == 16:
                 event_done.add(int(num(g(r, f"effectMiscValue{k}"))))
     escort_entries = {int(num(g(r, "entry"))) for r in tables.get("script_waypoint", [])}
+    # batch G: those the C++ scripts complete at an area trigger, a gossip option or an object (extract_escorts.py)
+    import json as _json
+    _jp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json")
+    for h in (_json.load(open(_jp)).get("__hooks__", []) if os.path.exists(_jp) else []):
+        event_done.update(h.get("quests", []))
     for qid, gl in givers.items():
         if any(e in escort_entries for e in gl):
             event_done.add(qid)

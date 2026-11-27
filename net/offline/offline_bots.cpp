@@ -576,6 +576,7 @@ enum : uint32_t {
     Fresh = 1u << 25,      // the enemy is at full health (openers)
     HasAura = 1u << 26,    // I have p2's aura... (unused)
     NotTank = 1u << 27,    // I am not the party's tank (threat dumps)
+    Stealthed = 1u << 28,  // batch G: I am in Stealth (openers)
 };
 struct Rule { const char* spell; uint8_t tgt; uint32_t cond; int p; int p2; };
 struct Rotation { uint8_t cls; const char* spec; int role; std::vector<Rule> rules; };
@@ -624,6 +625,7 @@ const std::vector<Rotation>& rotations() {
             {"Concussive Shot", En, OnMe, 0, 0}, {"Mongoose Bite", En, Melee, 0, 0}, {"Wing Clip", En, Melee | OnMe | NoAura, 0, 0},
             {"Raptor Strike", En, Melee, 0, 0}}},
         {4, "", -1, {
+            {"Cheap Shot", En, Stealthed | Melee, 0, 0},   // (batch G: the opener from Stealth)
             {"Kick", En, Casting | Melee, 0, 0}, {"Evasion", Me, InCombat | OnMe | MyHpBelow, 0, 50},
             {"Adrenaline Rush", Me, InCombat | Big, 0, 0}, {"Blade Flurry", Me, InCombat | Aoe, 2, 0},
             {"Slice and Dice", Me, InCombat | NoAura | Combo, 2, 0}, {"Eviscerate", En, Combo | Melee, 5, 0},
@@ -843,6 +845,7 @@ bool condOk(World& w, Entity& bot, const Rule& r, Entity& t, uint32_t spell, uin
     if ((r.cond & Big) && !(t.maxHp >= bot.maxHp * 3)) return false;
     if ((r.cond & Near) && dist2d(bot.x, bot.y, t.x, t.y) > 10.0f) return false;
     if ((r.cond & Fresh) && t.hp < (int32_t)t.maxHp) return false;
+    if (r.cond & Stealthed) { const UnitSpellState* st = w.spellStateIf(bot); if (!st || !st->stealthed) return false; }
     return true;
 }
 
@@ -910,7 +913,7 @@ const CcRule kCc[] = {
     {11, "Hibernate", (1u << 0) | (1u << 1)},              // beasts, dragonkin
     {9, "Fear", 0},
 };
-const char* const kCcAuras[] = {"Polymorph", "Shackle Undead", "Banish", "Hibernate", "Fear", "Freezing Trap Effect", "Sap",
+const char* const kCcAuras[] = {"Polymorph", "Shackle Undead", "Banish", "Hibernate", "Fear", "Freezing Trap Effect", "Sap", "Gouge",
                                 "Polymorph: Pig", "Polymorph: Turtle", "Seduction"};
 bool crowdControlled(const World& w, const Entity& e) {
     for (const char* n : kCcAuras) if (w.hasAuraNamed(e, n)) return true;
@@ -1049,6 +1052,18 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
     w.companionPets(bot, nowMs);   // parity pass: a hunter's beast, a warlock's demon
     if (dispelParty(w, bot, nowMs)) return true;     // batch D
     if (weaponEnchant(w, bot, nowMs)) return true;
+    if (p.cls == 4) {   // batch G: a rogue sneaks along (Stealth), and Saps the ".z ccmark" one before the pull
+        const UnitSpellState* st = w.spellStateIf(bot);
+        const bool hidden = st && st->stealthed;
+        if (!hidden && !w.companionSitting(bot))
+            if (const uint32_t sp = w.bestCompanionSpell(bot, "Stealth")) if (tryCompanionCast(w, bot, sp, bot, nowMs)) return true;
+        if (hidden && w.ccGuid)
+            if (Entity* c = w.entity(w.ccGuid); c && c->alive() && !c->victim && c->creatureType == 7 && !w.ccHeld(*c))
+                if (const uint32_t sap = w.bestCompanionSpell(bot, "Sap")) {
+                    if (dist2d(bot.x, bot.y, c->x, c->y) > 5.0f) { w.moveEntity(bot, c->x, c->y, nowMs, 4.0f); return true; }
+                    if (tryCompanionCast(w, bot, sap, *c, nowMs)) return true;
+                }
+    }
     // buffs
     for (const BuffRule& b : kBuffs) {
         if (b.cls != p.cls) continue;

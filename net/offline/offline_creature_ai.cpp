@@ -1009,10 +1009,20 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                     }
                 }
             }
+            if (!found && wallFn) {   // batch G: no footstep it can see - a way round the walls (once a second)
+                if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathSearches_ < 2) {   // (two searches a world step at most)
+                    ++pathSearches_;
+                    cs.pathMs = nowMs + 1000;
+                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y);
+                    cs.pathAt = 0;
+                }
+                while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
+                if (cs.pathAt < cs.path.size()) { cs.x = cs.path[cs.pathAt].first; cs.y = cs.path[cs.pathAt].second; found = true; }
+            }
             if (!found) cs.direct = true;   // (nothing better: straight on, the walls slide it)
         }
     }
-    if (cs.direct) { cs.x = t.x; cs.y = t.y; }
+    if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
     const float bx = e.x, by = e.y;
     moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
     if (!creature) return;
@@ -1022,6 +1032,76 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     if (moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) b.stuckSinceMs = 0;
     else if (!b.stuckSinceMs) b.stuckSinceMs = nowMs;
     else if (nowMs - b.stuckSinceMs > 8000) { b.stuckSinceMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
+}
+
+// batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
+// collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
+std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
+    std::vector<std::pair<float, float>> out;
+    if (!wallFn) return out;
+    constexpr float kCell = 2.0f;
+    constexpr int kHalf = 16, kN = 2 * kHalf + 1;
+    const float cx = (sx + tx) * 0.5f, cy = (sy + ty) * 0.5f;
+    if (std::fabs(sx - tx) > kCell * kHalf * 2 || std::fabs(sy - ty) > kCell * kHalf * 2) return out;   // (too far for the grid)
+    auto cell = [&](float x, float y, int* ix, int* iy) {
+        *ix = (int)std::lround((x - cx) / kCell) + kHalf; *iy = (int)std::lround((y - cy) / kCell) + kHalf;
+        return *ix >= 0 && *ix < kN && *iy >= 0 && *iy < kN;
+    };
+    int s0x, s0y, t0x, t0y;
+    if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
+    auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
+    auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls
+        float x = bx, y = by;
+        return !wallFn(ax, ay, z, &x, &y) || std::hypot(x - bx, y - by) < 0.3f;
+    };
+    std::vector<float> g((size_t)kN * kN, 1e30f);
+    std::vector<int> from((size_t)kN * kN, -1);
+    std::vector<uint8_t> closed((size_t)kN * kN, 0);
+    auto idx = [&](int x, int y) { return y * kN + x; };
+    auto h = [&](int x, int y) { return std::hypot((float)(x - t0x), (float)(y - t0y)); };
+    std::vector<std::pair<float, int>> open;   // (f, cell) as a heap
+    auto cmp = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
+    g[(size_t)idx(s0x, s0y)] = 0;
+    open.push_back({h(s0x, s0y), idx(s0x, s0y)});
+    int expanded = 0, goal = -1;
+    while (!open.empty() && expanded < 600) {
+        std::pop_heap(open.begin(), open.end(), cmp);
+        const int c = open.back().second;
+        open.pop_back();
+        if (closed[(size_t)c]) continue;
+        closed[(size_t)c] = 1;
+        ++expanded;
+        const int x = c % kN, y = c / kN;
+        if (x == t0x && y == t0y) { goal = c; break; }
+        const auto here = (x == s0x && y == s0y) ? std::make_pair(sx, sy) : pos(x, y);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (!dx && !dy) continue;
+                const int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= kN || ny >= kN || closed[(size_t)idx(nx, ny)]) continue;
+                const auto there = pos(nx, ny);
+                if (!pass(here.first, here.second, there.first, there.second)) continue;
+                const float ng = g[(size_t)c] + ((dx && dy) ? 1.414f : 1.0f);
+                if (ng < g[(size_t)idx(nx, ny)]) {
+                    g[(size_t)idx(nx, ny)] = ng;
+                    from[(size_t)idx(nx, ny)] = c;
+                    open.push_back({ng + h(nx, ny), idx(nx, ny)});
+                    std::push_heap(open.begin(), open.end(), cmp);
+                }
+            }
+    }
+    if (goal < 0) return out;
+    for (int c = goal; c >= 0 && !(c % kN == s0x && c / kN == s0y); c = from[(size_t)c]) out.push_back(pos(c % kN, c / kN));
+    std::reverse(out.begin(), out.end());
+    // (straighten: skip points the one before can see past)
+    std::vector<std::pair<float, float>> slim;
+    float px = sx, py = sy;
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (i + 1 < out.size() && pass(px, py, out[i + 1].first, out[i + 1].second)) continue;
+        slim.push_back(out[i]);
+        px = out[i].first; py = out[i].second;
+    }
+    return slim;
 }
 
 // CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades
@@ -1237,8 +1317,14 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
             if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
             b.wpWaitUntil = nowMs + n.waitMs;
+            const int reached = b.wp % (int)b.path->size();
             b.wp = b.pathOnce ? b.wp + 1 : (b.wp + 1) % (int)b.path->size();
             e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z;   // (an evade comes back to the path)
+            if (b.escortQuest) {   // batch G: the escort script's actions at this point
+                const uint64_t self = e.guid;
+                escortPointReached(e, reached, nowMs);
+                if (!entity(self)) return;
+            }
             if (n.script) {   // batch B: creature_movement_scripts (source and target the creature)
                 const uint64_t self = e.guid;
                 runDbScript(kScriptWaypoint, n.script, &e, &e, nowMs);

@@ -1,0 +1,1679 @@
+{
+ "__hooks__": [
+  {
+   "quests": [
+    1265
+   ],
+   "script": "at_sentry_point",
+   "type": "at"
+  },
+  {
+   "quests": [
+    1950
+   ],
+   "script": "npc_plucky_johnson",
+   "text": "Please tell me the Phrase..",
+   "type": "gossip"
+  },
+  {
+   "quests": [
+    2936
+   ],
+   "script": "go_table_theka",
+   "type": "go"
+  },
+  {
+   "quests": [
+    273
+   ],
+   "script": "at_huldar_miran",
+   "type": "at"
+  }
+ ],
+ "celebras_spirit": {
+  "aggro": [],
+  "file": "boss_celebras_the_cursed.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     8953
+    ],
+    [
+     "run",
+     0
+    ]
+   ],
+   "3": [
+    [
+     "say",
+     8954
+    ]
+   ],
+   "5": [
+    [
+     "say",
+     8949
+    ]
+   ],
+   "6": [
+    [
+     "say",
+     8955
+    ]
+   ]
+  },
+  "quests": [
+   7046
+  ],
+  "run": null,
+  "start": []
+ },
+ "npc_AV_blood_collector": {
+  "aggro": [],
+  "file": "battleground_alterac.cpp",
+  "points": {
+   "2": [
+    [
+     "say",
+     8890
+    ]
+   ],
+   "43": [
+    [
+     "say",
+     8632
+    ]
+   ],
+   "49": [
+    [
+     "say",
+     8735
+    ]
+   ],
+   "5": [
+    [
+     "say",
+     8906
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_AV_troops_chief": {
+  "aggro": [],
+  "file": "battleground_alterac.cpp",
+  "points": {
+   "2": [
+    [
+     "say",
+     8906
+    ],
+    [
+     "say",
+     8890
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_ame01": {
+  "aggro": [
+   5158,
+   5159,
+   5157
+  ],
+  "file": "ungoro_crater.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     5062
+    ]
+   ],
+   "19": [
+    [
+     "say",
+     5063
+    ]
+   ],
+   "37": [
+    [
+     "say",
+     5156
+    ],
+    [
+     "complete",
+     4245
+    ]
+   ]
+  },
+  "quests": [
+   4245
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_arei": {
+  "aggro": [
+   5474,
+   5005
+  ],
+  "file": "felwood.cpp",
+  "points": {},
+  "quests": [
+   4261
+  ],
+  "run": false,
+  "start": [
+   5004
+  ]
+ },
+ "npc_belnistrasz": {
+  "aggro": [],
+  "file": "razorfen_downs.cpp",
+  "points": {},
+  "quests": [
+   3525
+  ],
+  "run": false,
+  "start": [
+   4493
+  ]
+ },
+ "npc_blastmaster_emi_shortfuse": {
+  "aggro": [],
+  "file": "gnomeregan.cpp",
+  "points": {
+   "15": [
+    [
+     "say",
+     4135
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_cavalry": {
+  "aggro": [],
+  "file": "battleground_alterac.cpp",
+  "points": {},
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_dalinda_malem": {
+  "aggro": [],
+  "file": "desolace.cpp",
+  "points": {},
+  "quests": [
+   1440
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_daphne_stilwell": {
+  "aggro": [],
+  "file": "westfall.cpp",
+  "points": {
+   "10": [
+    [
+     "run",
+     0
+    ]
+   ],
+   "11": [
+    [
+     "say",
+     3090
+    ]
+   ],
+   "17": [
+    [
+     "complete",
+     1651
+    ]
+   ],
+   "7": [
+    [
+     "summon",
+     6180,
+     -11450.836,
+     1569.755,
+     54.267,
+     4.23
+    ],
+    [
+     "summon",
+     6180,
+     -11449.697,
+     1569.124,
+     54.421,
+     4.206
+    ],
+    [
+     "summon",
+     6180,
+     -11448.237,
+     1568.307,
+     54.62,
+     4.206
+    ]
+   ],
+   "8": [
+    [
+     "summon",
+     6180,
+     -11450.836,
+     1569.755,
+     54.267,
+     4.23
+    ],
+    [
+     "summon",
+     6180,
+     -11449.697,
+     1569.124,
+     54.421,
+     4.206
+    ],
+    [
+     "summon",
+     6180,
+     -11448.237,
+     1568.307,
+     54.62,
+     4.206
+    ],
+    [
+     "summon",
+     6180,
+     -11448.037,
+     1570.213,
+     54.961,
+     4.283
+    ]
+   ],
+   "9": [
+    [
+     "summon",
+     6180,
+     -11450.836,
+     1569.755,
+     54.267,
+     4.23
+    ],
+    [
+     "summon",
+     6180,
+     -11449.697,
+     1569.124,
+     54.421,
+     4.206
+    ],
+    [
+     "summon",
+     6180,
+     -11448.237,
+     1568.307,
+     54.62,
+     4.206
+    ],
+    [
+     "summon",
+     6180,
+     -11448.037,
+     1570.213,
+     54.961,
+     4.283
+    ],
+    [
+     "summon",
+     6180,
+     -11449.018,
+     1570.738,
+     54.828,
+     4.22
+    ]
+   ]
+  },
+  "quests": [
+   1651
+  ],
+  "run": true,
+  "start": [
+   2360
+  ]
+ },
+ "npc_deathstalker_erland": {
+  "aggro": [
+   543,
+   544,
+   541
+  ],
+  "file": "silverpine_forest.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     482
+    ]
+   ],
+   "13": [
+    [
+     "say",
+     484
+    ],
+    [
+     "complete",
+     435
+    ]
+   ],
+   "15": [
+    [
+     "say",
+     535
+    ]
+   ],
+   "16": [
+    [
+     "say",
+     536
+    ]
+   ],
+   "24": [
+    [
+     "say",
+     537
+    ]
+   ],
+   "26": [
+    [
+     "say",
+     538
+    ]
+   ]
+  },
+  "quests": [
+   435
+  ],
+  "run": false,
+  "start": [
+   481
+  ]
+ },
+ "npc_disciple_of_naralex": {
+  "aggro": [],
+  "file": "wailing_caverns.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     1255
+    ]
+   ],
+   "26": [
+    [
+     "say",
+     1263
+    ]
+   ],
+   "7": [
+    [
+     "say",
+     1256
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_feero_ironhand": {
+  "aggro": [],
+  "file": "ashenvale.cpp",
+  "points": {
+   "14": [
+    [
+     "say",
+     1372
+    ]
+   ],
+   "20": [
+    [
+     "say",
+     1373
+    ]
+   ],
+   "29": [
+    [
+     "say",
+     1374
+    ]
+   ],
+   "30": [
+    [
+     "complete",
+     976
+    ]
+   ]
+  },
+  "quests": [
+   976
+  ],
+  "run": true,
+  "start": [
+   1292
+  ]
+ },
+ "npc_galen_goodward": {
+  "aggro": [],
+  "file": "swamp_of_sorrows.cpp",
+  "points": {
+   "20": [
+    [
+     "say",
+     1855
+    ],
+    [
+     "say",
+     2076
+    ],
+    [
+     "complete",
+     1393
+    ],
+    [
+     "run",
+     1
+    ]
+   ]
+  },
+  "quests": [
+   1393
+  ],
+  "run": false,
+  "start": [
+   1854
+  ]
+ },
+ "npc_gilthares": {
+  "aggro": [
+   1074,
+   1075,
+   1072,
+   1073
+  ],
+  "file": "the_barrens.cpp",
+  "points": {
+   "16": [
+    [
+     "say",
+     1066
+    ]
+   ],
+   "17": [
+    [
+     "say",
+     1067
+    ]
+   ],
+   "18": [
+    [
+     "say",
+     1068
+    ]
+   ],
+   "37": [
+    [
+     "say",
+     1069
+    ]
+   ],
+   "47": [
+    [
+     "say",
+     1070
+    ]
+   ],
+   "53": [
+    [
+     "say",
+     1071
+    ],
+    [
+     "complete",
+     898
+    ]
+   ]
+  },
+  "quests": [
+   898
+  ],
+  "run": false,
+  "start": [
+   1065
+  ]
+ },
+ "npc_grark_lorkrub": {
+  "aggro": [
+   4927
+  ],
+  "file": "burning_steppes.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     4903
+    ]
+   ],
+   "12": [
+    [
+     "say",
+     4905
+    ],
+    [
+     "summon",
+     9522,
+     -7844.3,
+     -1521.6,
+     139.2,
+     0.0
+    ],
+    [
+     "summon",
+     9522,
+     -7860.4,
+     -1507.8,
+     141.0,
+     6.0
+    ],
+    [
+     "summon",
+     9605,
+     -7845.6,
+     -1508.1,
+     138.8,
+     6.1
+    ],
+    [
+     "summon",
+     9605,
+     -7859.8,
+     -1521.8,
+     139.2,
+     6.2
+    ]
+   ],
+   "24": [
+    [
+     "say",
+     4907
+    ],
+    [
+     "summon",
+     9522,
+     -8035.3,
+     -1222.2,
+     135.5,
+     5.1
+    ],
+    [
+     "summon",
+     7042,
+     -8037.5,
+     -1216.9,
+     135.8,
+     5.1
+    ],
+    [
+     "summon",
+     9522,
+     -8009.5,
+     -1222.1,
+     139.2,
+     3.9
+    ],
+    [
+     "summon",
+     7042,
+     -8007.1,
+     -1219.4,
+     140.1,
+     3.9
+    ]
+   ],
+   "28": [
+    [
+     "summon",
+     7046,
+     -7900.1,
+     -1133.14,
+     193.98,
+     3.0
+    ],
+    [
+     "summon",
+     7046,
+     -7898.8,
+     -1125.1,
+     193.9,
+     3.0
+    ],
+    [
+     "summon",
+     7046,
+     -7895.6,
+     -1119.5,
+     194.5,
+     3.1
+    ]
+   ],
+   "30": [
+    [
+     "say",
+     4909
+    ]
+   ],
+   "36": [
+    [
+     "say",
+     4912
+    ]
+   ],
+   "45": [
+    [
+     "summon",
+     9538,
+     -7532.3,
+     -1029.4,
+     258.0,
+     2.7
+    ],
+    [
+     "summon",
+     9539,
+     -7532.8,
+     -1032.9,
+     258.2,
+     2.5
+    ]
+   ],
+   "7": [
+    [
+     "say",
+     4904
+    ]
+   ]
+  },
+  "quests": [
+   4121
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_grimstone": {
+  "aggro": [],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     5442
+    ]
+   ],
+   "1": [
+    [
+     "say",
+     5443
+    ]
+   ],
+   "4": [
+    [
+     "say",
+     5446
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_keeper_remulos": {
+  "aggro": [],
+  "file": "moonglade.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     11282
+    ]
+   ],
+   "1": [
+    [
+     "say",
+     11283
+    ]
+   ],
+   "13": [
+    [
+     "say",
+     11290
+    ]
+   ],
+   "14": [
+    [
+     "say",
+     11291
+    ]
+   ],
+   "15": [
+    [
+     "say",
+     11292
+    ]
+   ],
+   "16": [
+    [
+     "cast",
+     25813
+    ]
+   ],
+   "18": [
+    [
+     "say",
+     11293
+    ]
+   ],
+   "21": [
+    [
+     "say",
+     11295
+    ]
+   ],
+   "24": [
+    [
+     "say",
+     11300
+    ]
+   ],
+   "28": [
+    [
+     "say",
+     11301
+    ]
+   ],
+   "30": [
+    [
+     "say",
+     11302
+    ]
+   ]
+  },
+  "quests": [
+   8736,
+   8447
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_kinelory": {
+  "aggro": [
+   896,
+   897
+  ],
+  "file": "arathi_highlands.cpp",
+  "points": {
+   "16": [
+    [
+     "say",
+     818
+    ],
+    [
+     "say",
+     819
+    ]
+   ],
+   "17": [
+    [
+     "say",
+     821
+    ]
+   ],
+   "18": [
+    [
+     "say",
+     822
+    ],
+    [
+     "run",
+     1
+    ]
+   ],
+   "33": [
+    [
+     "say",
+     892
+    ],
+    [
+     "say",
+     891
+    ]
+   ],
+   "34": [
+    [
+     "complete",
+     660
+    ]
+   ],
+   "9": [
+    [
+     "say",
+     817
+    ]
+   ]
+  },
+  "quests": [
+   660
+  ],
+  "run": false,
+  "start": [
+   816
+  ]
+ },
+ "npc_lakota_windsong": {
+  "aggro": [],
+  "file": "thousand_needles.cpp",
+  "points": {
+   "14": [
+    [
+     "say",
+     5928
+    ]
+   ],
+   "21": [
+    [
+     "say",
+     5929
+    ]
+   ],
+   "45": [
+    [
+     "say",
+     5930
+    ],
+    [
+     "complete",
+     4904
+    ]
+   ],
+   "8": [
+    [
+     "say",
+     5927
+    ]
+   ]
+  },
+  "quests": [
+   4904
+  ],
+  "run": false,
+  "start": [
+   5926
+  ]
+ },
+ "npc_melizza_brimbuzzle": {
+  "aggro": [],
+  "file": "desolace.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     7540
+    ]
+   ]
+  },
+  "quests": [
+   6132
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_miran": {
+  "aggro": [],
+  "file": "loch_modan.cpp",
+  "points": {
+   "19": [
+    [
+     "say",
+     510
+    ]
+   ],
+   "23": [
+    [
+     "say",
+     498
+    ],
+    [
+     "complete",
+     309
+    ]
+   ]
+  },
+  "quests": [
+   309
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_paoka_swiftmountain": {
+  "aggro": [],
+  "file": "thousand_needles.cpp",
+  "points": {
+   "15": [
+    [
+     "say",
+     5654
+    ]
+   ],
+   "26": [
+    [
+     "say",
+     5683
+    ]
+   ],
+   "27": [
+    [
+     "complete",
+     4770
+    ]
+   ]
+  },
+  "quests": [
+   4770
+  ],
+  "run": false,
+  "start": [
+   5648
+  ]
+ },
+ "npc_plains_vision": {
+  "aggro": [],
+  "file": "mulgore.cpp",
+  "points": {},
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_professor_phizzlethorpe": {
+  "aggro": [
+   859
+  ],
+  "file": "arathi_highlands.cpp",
+  "points": {
+   "10": [
+    [
+     "say",
+     849
+    ]
+   ],
+   "11": [
+    [
+     "say",
+     850
+    ],
+    [
+     "run",
+     1
+    ]
+   ],
+   "19": [
+    [
+     "say",
+     851
+    ]
+   ],
+   "20": [
+    [
+     "say",
+     889
+    ],
+    [
+     "say",
+     890
+    ],
+    [
+     "complete",
+     665
+    ]
+   ],
+   "4": [
+    [
+     "say",
+     846
+    ]
+   ],
+   "5": [
+    [
+     "say",
+     847
+    ]
+   ],
+   "8": [
+    [
+     "say",
+     848
+    ]
+   ],
+   "9": [
+    [
+     "summon",
+     2776,
+     -2056.41,
+     -2144.01,
+     20.59,
+     5.7
+    ],
+    [
+     "summon",
+     2776,
+     -2050.17,
+     -2140.02,
+     19.54,
+     5.17
+    ]
+   ]
+  },
+  "quests": [
+   665
+  ],
+  "run": false,
+  "start": [
+   845
+  ]
+ },
+ "npc_prospector_remtravel": {
+  "aggro": [
+   941
+  ],
+  "file": "darkshore.cpp",
+  "points": {
+   "10": [
+    [
+     "summon",
+     2158,
+     4639.86,
+     631.96,
+     7.48,
+     4.7
+    ]
+   ],
+   "13": [
+    [
+     "say",
+     928
+    ]
+   ],
+   "18": [
+    [
+     "say",
+     929
+    ]
+   ],
+   "19": [
+    [
+     "say",
+     930
+    ]
+   ],
+   "30": [
+    [
+     "say",
+     931
+    ],
+    [
+     "say",
+     932
+    ]
+   ],
+   "31": [
+    [
+     "say",
+     933
+    ]
+   ],
+   "36": [
+    [
+     "say",
+     935
+    ]
+   ],
+   "37": [
+    [
+     "summon",
+     2159,
+     4564.11,
+     553.67,
+     5.21,
+     2.26
+    ],
+    [
+     "summon",
+     2160,
+     4569.33,
+     549.43,
+     5.61,
+     2.4
+    ]
+   ],
+   "47": [
+    [
+     "say",
+     936
+    ]
+   ],
+   "48": [
+    [
+     "say",
+     937
+    ],
+    [
+     "complete",
+     731
+    ]
+   ],
+   "5": [
+    [
+     "say",
+     926
+    ]
+   ],
+   "9": [
+    [
+     "say",
+     927
+    ]
+   ]
+  },
+  "quests": [
+   731
+  ],
+  "run": false,
+  "start": [
+   925
+  ]
+ },
+ "npc_rinji": {
+  "aggro": [
+   3827
+  ],
+  "file": "hinterlands.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     3787
+    ]
+   ],
+   "17": [
+    [
+     "say",
+     3790
+    ],
+    [
+     "complete",
+     2742
+    ],
+    [
+     "run",
+     1
+    ]
+   ]
+  },
+  "quests": [
+   2742
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_rocknot": {
+  "aggro": [],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "2": [
+    [
+     "say",
+     5167
+    ]
+   ],
+   "3": [
+    [
+     "say",
+     5168
+    ]
+   ],
+   "4": [
+    [
+     "say",
+     5168
+    ]
+   ],
+   "5": [
+    [
+     "say",
+     5167
+    ]
+   ],
+   "6": [
+    [
+     "cast",
+     14872
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_ruul_snowhoof": {
+  "aggro": [],
+  "file": "ashenvale.cpp",
+  "points": {
+   "13": [
+    [
+     "summon",
+     3922,
+     3449.218018,
+     -587.825073,
+     174.978867,
+     4.714445
+    ],
+    [
+     "summon",
+     3921,
+     3446.384521,
+     -587.830872,
+     175.186279,
+     4.714445
+    ],
+    [
+     "summon",
+     3926,
+     3444.218994,
+     -587.835327,
+     175.3806,
+     4.714445
+    ]
+   ],
+   "19": [
+    [
+     "summon",
+     3922,
+     3508.344482,
+     -492.024261,
+     186.929031,
+     4.145029
+    ],
+    [
+     "summon",
+     3921,
+     3506.265625,
+     -490.531006,
+     186.740128,
+     4.239277
+    ],
+    [
+     "summon",
+     3926,
+     3503.682373,
+     -489.393799,
+     186.629684,
+     4.349232
+    ]
+   ],
+   "25": [
+    [
+     "say",
+     8265
+    ],
+    [
+     "complete",
+     6482
+    ]
+   ]
+  },
+  "quests": [
+   6482
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_stinky_ignatz": {
+  "aggro": [
+   1630,
+   1631
+  ],
+  "file": "dustwallow_marsh.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     1610
+    ]
+   ],
+   "24": [
+    [
+     "say",
+     1618
+    ],
+    [
+     "complete",
+     1222
+    ],
+    [
+     "complete",
+     1270
+    ]
+   ],
+   "4": [
+    [
+     "say",
+     1611
+    ]
+   ],
+   "8": [
+    [
+     "say",
+     1612
+    ]
+   ]
+  },
+  "quests": [
+   1222,
+   1270
+  ],
+  "run": false,
+  "start": []
+ },
+ "npc_tapoke_slim_jahn": {
+  "aggro": [
+   5827
+  ],
+  "file": "wetlands.cpp",
+  "points": {
+   "3": [
+    [
+     "run",
+     1
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_therylune": {
+  "aggro": [],
+  "file": "darkshore.cpp",
+  "points": {
+   "17": [
+    [
+     "complete",
+     945
+    ]
+   ],
+   "19": [
+    [
+     "say",
+     1188
+    ],
+    [
+     "run",
+     1
+    ]
+   ]
+  },
+  "quests": [
+   945
+  ],
+  "run": false,
+  "start": [
+   1189
+  ]
+ },
+ "npc_torek": {
+  "aggro": [],
+  "file": "ashenvale.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     8278
+    ]
+   ],
+   "19": [
+    [
+     "summon",
+     12860,
+     1776.73,
+     -2049.06,
+     109.83,
+     1.54
+    ],
+    [
+     "summon",
+     12896,
+     1774.64,
+     -2049.41,
+     109.83,
+     1.4
+    ],
+    [
+     "summon",
+     12897,
+     1778.73,
+     -2049.5,
+     109.83,
+     1.67
+    ]
+   ],
+   "20": [
+    [
+     "say",
+     8280
+    ],
+    [
+     "complete",
+     6544
+    ]
+   ],
+   "21": [
+    [
+     "say",
+     8281
+    ]
+   ],
+   "8": [
+    [
+     "say",
+     8282
+    ]
+   ]
+  },
+  "quests": [
+   6544
+  ],
+  "run": true,
+  "start": [
+   8284
+  ]
+ },
+ "npc_volcor": {
+  "aggro": [
+   1251,
+   1252,
+   1253
+  ],
+  "file": "darkshore.cpp",
+  "points": {
+   "15": [
+    [
+     "complete",
+     994
+    ]
+   ],
+   "2": [
+    [
+     "say",
+     1237
+    ]
+   ],
+   "6": [
+    [
+     "say",
+     1250
+    ]
+   ]
+  },
+  "quests": [
+   994,
+   995
+  ],
+  "run": null,
+  "start": []
+ },
+ "npc_willix_the_importer": {
+  "aggro": [
+   1546,
+   1544,
+   1545,
+   1547
+  ],
+  "file": "razorfen_kraul.cpp",
+  "points": {
+   "14": [
+    [
+     "say",
+     1486
+    ]
+   ],
+   "2": [
+    [
+     "say",
+     1483
+    ]
+   ],
+   "25": [
+    [
+     "say",
+     1487
+    ]
+   ],
+   "33": [
+    [
+     "say",
+     1488
+    ]
+   ],
+   "44": [
+    [
+     "say",
+     1490
+    ]
+   ],
+   "45": [
+    [
+     "say",
+     1493
+    ],
+    [
+     "complete",
+     1144
+    ]
+   ],
+   "6": [
+    [
+     "say",
+     1484
+    ]
+   ],
+   "9": [
+    [
+     "say",
+     1485
+    ]
+   ]
+  },
+  "quests": [
+   1144
+  ],
+  "run": false,
+  "start": [
+   1482
+  ]
+ },
+ "npc_wizzlecranks_shredder": {
+  "aggro": [],
+  "file": "the_barrens.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     1039
+    ]
+   ],
+   "17": [
+    [
+     "summon",
+     3282,
+     1128.489,
+     -3037.611,
+     92.701,
+     1.472
+    ],
+    [
+     "summon",
+     3282,
+     1160.172,
+     -2980.168,
+     97.313,
+     3.69
+    ]
+   ],
+   "9": [
+    [
+     "run",
+     0
+    ]
+   ]
+  },
+  "quests": [
+   863
+  ],
+  "run": true,
+  "start": [
+   1031
+  ]
+ },
+ "npc_yehkinya": {
+  "aggro": [],
+  "file": "tanaris.cpp",
+  "points": {
+   "1": [
+    [
+     "cast",
+     24085
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ }
+}

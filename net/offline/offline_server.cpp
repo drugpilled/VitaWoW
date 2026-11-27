@@ -946,7 +946,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
-            if (opt >= 10000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
+            if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
+                const WorldData::QuestHook& hk = data_->cppQuestHooks[opt - 30000];
+                Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                if (hk.kind == 2 && hk.id == v->entry) { world_.cppQuestHook(2, v->entry); sendQuestLog(); }
+                return;
+            }
+            if (opt >= 10000 && opt < 30000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
                 if (Entity* mv = world_.entity(npc)) dbGossipSelect(npc, *mv, opt - 10000, nowMs);
                 return;
             }
@@ -1007,6 +1013,20 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 sendInnkeeperMenu(npc, 0);
                 return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch G: a C++ script's gossip option that completes a quest
+                for (size_t k = 0; k < data_->cppQuestHooks.size(); ++k) {
+                    const WorldData::QuestHook& hk = data_->cppQuestHooks[k];
+                    if (hk.kind != 2 || hk.id != v->entry || !world_.questInLog(hk.quest) || world_.questComplete(hk.quest)) continue;
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(1);
+                    w.u32(30000u + (uint32_t)k); w.u8(0); w.u8(0); w.cstr(hk.text.empty() ? std::string("Tell me more.") : hk.text);
+                    writeGossipQuests(w, *v, false);
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                    return;
+                }
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // batch B: a gossip menu with scripted options
                 if (Entity* mv = world_.entity(npc); mv && dbGossipHello(npc, *mv, nowMs)) return;
@@ -3861,7 +3881,7 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     const uint32_t id = r.u32();
     Entity* p = world_.player();
     if (r.bad || !p || !data_) return;
-    if (!ghost_ && p->alive()) world_.exploreTrigger(id);
+    if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); }   // (batch G: a C++ script's trigger)
     if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
         world_.restTrigger = id;
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }

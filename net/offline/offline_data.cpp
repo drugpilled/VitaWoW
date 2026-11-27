@@ -1110,6 +1110,41 @@ bool readQuestMail(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readEscortScripts(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t e = b.u32();
+        EscortDef x;
+        x.run = b.u8();
+        const uint16_t np = b.u16();
+        for (uint16_t k = 0; k < np && !b.bad; ++k) x.pointIds.push_back(b.u32());
+        for (auto* l : {&x.startTexts, &x.aggroTexts}) { const uint8_t c = b.u8(); for (uint8_t k = 0; k < c && !b.bad; ++k) l->push_back(b.u32()); }
+        const uint16_t na = b.u16();
+        for (uint16_t k = 0; k < na && !b.bad; ++k) {
+            EscortAction a;
+            a.point = b.u32(); a.kind = b.u8(); a.a = b.u32(); a.x = b.f32(); a.y = b.f32(); a.z = b.f32(); a.o = b.f32();
+            x.actions.push_back(a);
+        }
+        if (b.bad) break;
+        auto it = w.escorts.find(e);   // (ESCT came first: the same actions for each of its quests)
+        if (it != w.escorts.end())
+            for (EscortDef& d : it->second) { d.pointIds = x.pointIds; d.run = x.run; d.startTexts = x.startTexts; d.aggroTexts = x.aggroTexts; d.actions = x.actions; }
+    }
+    return !b.bad;
+}
+
+bool readCppHooks(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        WorldData::QuestHook h;
+        h.kind = b.u8(); h.id = b.u32(); h.quest = b.u32(); h.text = b.str();
+        if (!b.bad) w.cppQuestHooks.push_back(std::move(h));
+    }
+    return !b.bad;
+}
+
 bool readTexts(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 200000) return false;
@@ -1546,6 +1581,8 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("ITM3"): ok = readItems3(b, out); break;
             case fourcc("ENCH"): ok = readEnchantData(b, out); break;
             case fourcc("QMAL"): ok = readQuestMail(b, out); break;
+            case fourcc("ESC2"): ok = readEscortScripts(b, out); break;
+            case fourcc("HOOK"): ok = readCppHooks(b, out); break;
             case fourcc("CRLV"): ok = readCreatureLevels(b, out); break;
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;

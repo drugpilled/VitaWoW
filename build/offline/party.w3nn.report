@@ -1,0 +1,117 @@
+{
+  "samples": 20028,
+  "train": 17023,
+  "validation": 3005,
+  "float_accuracy": 0.9950083194675541,
+  "int8_accuracy": 0.9950083194675541,
+  "shifts": [
+    2,
+    1
+  ],
+  "seed": 7,
+  "epochs": 40,
+  "lr": 0.12,
+  "actions": [
+    "attack",
+    "ability",
+    "defensive",
+    "heal",
+    "interrupt",
+    "reposition",
+    "retreat",
+    "hold"
+  ],
+  "teacher_action_counts": [
+    3286,
+    5112,
+    2724,
+    2384,
+    42,
+    781,
+    1749,
+    945
+  ],
+  "confusion_teacher_rows": [
+    [
+      600,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      876,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      480,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      424,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      155,
+      0,
+      0
+    ],
+    [
+      4,
+      0,
+      6,
+      3,
+      0,
+      0,
+      290,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      159
+    ]
+  ],
+  "note": "The legal-action mask and emergency rules always override the model at runtime."
+}

@@ -296,7 +296,18 @@ struct GossipOptionDef {
     uint8_t boxCoded = 0;
 };
 struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
-struct EscortDef { uint32_t quest = 0, faction = 0; std::vector<WaypointNode> path; };
+struct EscortAction { uint32_t point = 0; uint8_t kind = 0; uint32_t a = 0; float x = 0, y = 0, z = 0, o = 0; };   // 1 say 2 summon 3 complete 4 run 5 cast
+struct EscortDef {
+    uint32_t quest = 0, faction = 0;
+    std::vector<WaypointNode> path;
+    // batch G (ESC2): the C++ script's actions - the path's point ids, run (2: not said), lines, waypoint actions
+    std::vector<uint32_t> pointIds;
+    uint8_t run = 2;
+    std::vector<uint32_t> startTexts, aggroTexts;
+    std::vector<EscortAction> actions;
+    bool scripted() const { return !actions.empty() || !startTexts.empty(); }
+    bool completesMidway() const { for (const EscortAction& a : actions) if (a.kind == 3) return true; return false; }
+};
 // batch C: what an item does beyond its stats (ITM3)
 struct EnchantDef { uint8_t type[3] = {0, 0, 0}; int32_t amount[3] = {0, 0, 0}; uint32_t spell[3] = {0, 0, 0}; };   // SpellItemEnchantment.dbc
 struct ItemExtra { uint32_t disenchant = 0, flags = 0, lock = 0; float ppm[5] = {0, 0, 0, 0, 0}; };
@@ -550,6 +561,8 @@ struct WorldData {
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
     std::unordered_map<uint32_t, QuestMail> questMail;                      // batch F (QMAL)
     std::unordered_map<uint32_t, std::vector<LootItem>> mailLoot;           // mail_loot_template by template
+    struct QuestHook { uint8_t kind = 0; uint32_t id = 0, quest = 0; std::string text; };   // batch G (HOOK): 1 trigger 2 gossip 3 object
+    std::vector<QuestHook> cppQuestHooks;
     const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
@@ -937,8 +950,16 @@ public:
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
     std::array<Trail, 1 + kMaxParty> trails_{};
-    struct ChaseState { uint64_t target = 0; uint32_t nextMs = 0, seenNextMs = 0; bool direct = true, seen = true; float x = 0, y = 0; };
+    struct ChaseState {
+        uint64_t target = 0; uint32_t nextMs = 0, seenNextMs = 0; bool direct = true, seen = true; float x = 0, y = 0;
+        std::vector<std::pair<float, float>> path;   // batch G: a way round the walls (findPath), followed point by point
+        size_t pathAt = 0;
+        uint32_t pathMs = 0;
+    };
+    // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
+    std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
+    int pathSearches_ = 0;   // batch G: findPath calls this world step
 
     Entity* entity(uint64_t guid);
     const Entity* entity(uint64_t guid) const;
@@ -1172,7 +1193,8 @@ public:
         for (const auto& kv : data_->questHooks) for (uint32_t s : kv.second.spellCast) if (s == spell) return true;
         return false;
     }
-    void objectScripts(Entity& go, uint32_t nowMs);                     // gameobject_scripts, a goober's / chest's event
+    void objectScripts(Entity& go, uint32_t nowMs);
+    void cppQuestHook(uint8_t kind, uint32_t id);                     // gameobject_scripts, a goober's / chest's event
     Entity* objectBySpawnGuid(uint32_t dbGuid);
     void setObjectState(Entity& go, uint8_t state);
     bool escortActive(uint64_t npc) const { for (const EscortRun& r : escorts_) if (r.npc == npc) return true; return false; }
@@ -1515,6 +1537,7 @@ private:
     struct EscortRun {
         uint64_t npc = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0;
+        bool completed = false, fighting = false;
         const EscortDef* def = nullptr;
         float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     };
@@ -1544,6 +1567,7 @@ private:
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);
     void endEscort(size_t i, bool success, uint32_t nowMs);
     void escortReachedEnd(Entity& npc, uint32_t nowMs);
+    void escortPointReached(Entity& npc, int index, uint32_t nowMs);   // batch G: the C++ script's actions there
     void tickEscorts(uint32_t nowMs);
     bool dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     uint32_t summonCounter_ = 0;

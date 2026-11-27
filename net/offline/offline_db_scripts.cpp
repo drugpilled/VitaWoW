@@ -246,8 +246,16 @@ bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, 
 }
 
 // ---------------------------------------------------------------- objects: gameobject_scripts, their events
+// batch G: an event quest a C++ script completes here (an area trigger, an object: HOOK)
+void World::cppQuestHook(uint8_t kind, uint32_t id) {
+    if (!data_) return;
+    for (const WorldData::QuestHook& h : data_->cppQuestHooks)
+        if (h.kind == kind && h.id == id && questInLog(h.quest) && !questComplete(h.quest)) questEventHappens(h.quest);
+}
+
 void World::objectScripts(Entity& go, uint32_t nowMs) {
     if (!data_ || !player_ || go.objType != 5) return;
+    cppQuestHook(3, go.entry);
     if (go.goSpawn >= 0 && (size_t)go.goSpawn < data_->goSpawnGuid.size())
         runDbScript(kScriptObject, data_->goSpawnGuid[(size_t)go.goSpawn], player_, &go, nowMs);
     const GoTemplate* t = data_->gameObject(go.entry);
@@ -321,14 +329,43 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     b.pathOnce = true;
     b.wpWaitUntil = nowMs + 1000;   // (m_uiDelayBeforeTheFirstWaypoint)
     b.escortQuest = d.quest;
+    b.pathRun = d.run == 1;
+    if (!d.startTexts.empty()) aiSay(npc, (int32_t)d.startTexts[0], -1, player_);   // (batch G: its first line)
+}
+
+// batch G: the C++ escort script's actions at this waypoint (npc_escortAI::WaypointReached): its lines, the ambush it
+// calls, the quest done here, a run, a spell
+void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
+    EscortRun* run = nullptr;
+    for (EscortRun& r : escorts_) if (r.npc == npc.guid) run = &r;
+    if (!run || !run->def) return;
+    const EscortDef& d = *run->def;
+    const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
+    const uint64_t self = npc.guid;
+    for (const EscortAction& a : d.actions) {
+        if (a.point != pid) continue;
+        switch (a.kind) {
+            case 1: aiSay(npc, (int32_t)a.a, -1, player_); break;
+            case 2: {   // an ambush: it comes for the escortee
+                Entity* m = summonCreature(a.a, a.x, a.y, a.z, a.o, 300000, nowMs);
+                if (m) { m->victim = m->target = npc.guid; addThreat(*m, npc.guid, 10); }
+                break;
+            }
+            case 3: if (questInLog(a.a) && !run->completed) { questEventHappens(a.a); run->completed = true; } break;
+            case 4: brain(npc, nowMs).pathRun = a.a != 0; break;
+            case 5: if (data_ && data_->spellInfo(a.a)) castSpell(npc, a.a, npc.guid, nullptr, nowMs, true, 0); break;
+            default: break;
+        }
+        if (!entity(self)) return;
+    }
 }
 
 void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
-    if (success) questEventHappens(r.quest);
-    else failQuest(r.quest);
+    if (success) { if (!r.completed) questEventHappens(r.quest); }
+    else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     Entity* npc = entity(r.npc);
     if (!npc) return;
     auto bit = brains_.find(npc->guid);
@@ -359,6 +396,9 @@ void World::tickEscorts(uint32_t nowMs) {
         if (!npc || !npc->alive() || !player_) { endEscort(i, false, nowMs); continue; }   // JustDied: GroupEventFailHappens
         if (!questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }                 // (abandoned)
         const bool fighting = npc->victim != 0;
+        if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
+            aiSay(*npc, (int32_t)r.def->aggroTexts[rng_.below((uint32_t)r.def->aggroTexts.size())], -1, entity(npc->victim));
+        r.fighting = fighting;
         if (!fighting) {
             // the party too far away (m_MaxPlayerDistance): it fails
             bool near = player_->alive() && d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;

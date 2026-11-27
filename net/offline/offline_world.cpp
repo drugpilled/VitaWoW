@@ -1476,6 +1476,7 @@ void World::step(uint32_t nowMs) {
         lastStepMs_ += kSimStepMs;
         now_ = lastStepMs_;
         ++tick_;
+        pathSearches_ = 0;
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
         updateThreatDecay(now_);

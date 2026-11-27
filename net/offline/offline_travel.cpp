@@ -130,7 +130,7 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
         if (e.used && !e.dead && e.objType == 3 && e.victim == p->guid) combat = true;
     if (combat) return ERR_TAXIPLAYERBUSY;
     for (uint32_t n : nodes)
-        if (!knowsTaxiNode(n)) return ERR_TAXINOTVISITED;
+        if (!knowsTaxiNode(n) && !resumingFlight_) return ERR_TAXINOTVISITED;
     UnitSpellState& st = spellState(*p);
     if (npc) {
         for (int i = 0; i < st.auraCount; ++i)
@@ -143,7 +143,8 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
     auto src = data_->taxiNodes.find(nodes[0]);
     if (src == data_->taxiNodes.end()) return ERR_TAXINOSUCHPATH;
     const TaxiNodeInfo& sn = src->second;
-    if (sn.x != 0 || sn.y != 0 || sn.z != 0) {
+    if (resumingFlight_) {
+    } else if (sn.x != 0 || sn.y != 0 || sn.z != 0) {
         const float dx = sn.x - p->x, dy = sn.y - p->y, dz = sn.z - p->z;
         const float lim = 2 * kInteractionDistance;
         if (sn.map != currentMap() || dx * dx + dy * dy + dz * dz > lim * lim * lim) return ERR_TAXITOOFARAWAY;
@@ -194,7 +195,7 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
     const bool horde = hordeRace(profiles_[0].race);
     const uint32_t display = horde ? sn.mountHorde : sn.mountAlliance;   // (the pack has the mount creatures' displays)
     if (!display) return ERR_TAXIUNSPECIFIEDSERVERERROR;
-    if (p->money < total) return ERR_TAXINOTENOUGHMONEY;
+    if (!resumingFlight_ && p->money < total) return ERR_TAXINOTENOUGHMONEY;
     // flight: combat ends, the mount / forms / casts go (the cast case of vMaNGOS does that; the flight master case
     // refused them above), stealth goes; the first leg is paid now, the others when the flight gets to them
     for (int i = st.auraCount - 1; i >= 0; --i) {
@@ -207,7 +208,7 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
         if (drop) removeAura(*p, i);
     }
     p->victim = 0;
-    p->money -= legs[0].cost;
+    if (!resumingFlight_) p->money -= legs[0].cost;   // (taken up again: that leg was paid)
     legs[0].paid = true;
     flightPts_ = std::move(pts);
     flightDist_.assign(flightPts_.size(), 0.0f);
@@ -216,6 +217,8 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
                                                     flightPts_[i - 1].y, flightPts_[i - 1].z);
     flightLegs_ = std::move(legs);
     flightEndNode_ = nodes.back();
+    flightPathId_ = 0;
+    if (resumingFlight_) trimFlightToPlayer();
     flightMount_ = display;
     flightStartMs_ = nowMs;
     flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
@@ -227,6 +230,109 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
         if (e.used && e.objType == 3 && e.victim == p->guid) { e.victim = 0; e.target = 0; e.aiState = 3; }
     emit(SimEvent::Message, p->guid, 0, 0, (int32_t)flightDurMs_, 0, 0xF3);   // 0xF3: the flight began (the server sends it)
     return ERR_TAXIOK;
+}
+
+uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
+    Entity* p = player_;
+    if (!p || !data_ || flightActive_) return ERR_TAXIPLAYERBUSY;
+    const auto* pn = data_->pathNodes.nodes(pathId);
+    if (!pn || pn->size() < 2) return ERR_TAXINOSUCHPATH;
+    std::vector<Vec3f> pts;
+    pts.push_back({p->x, p->y, p->z});
+    for (const auto& n : *pn) {
+        if (n.map != currentMap()) break;
+        pts.push_back({n.x, n.y, n.z});
+    }
+    if (pts.size() < 2) return ERR_TAXINOSUCHPATH;
+    // the mount: the nearest flight master node's (the path's own end nodes aren't in the client's tables)
+    const bool horde = hordeRace(profiles_[0].race);
+    uint32_t display = 0, endNode = 0;
+    float bd = 1e18f, be = 1e18f;
+    for (const auto& kv : data_->taxiNodes) {
+        const TaxiNodeInfo& n = kv.second;
+        if (n.map != currentMap()) continue;
+        const uint32_t d = horde ? n.mountHorde : n.mountAlliance;
+        const float ds = dist3(n.x, n.y, n.z, pts[1].x, pts[1].y, pts[1].z), de = dist3(n.x, n.y, n.z, pts.back().x, pts.back().y, pts.back().z);
+        if (d && ds < bd) { bd = ds; display = d; }
+        if (de < be) { be = de; endNode = n.id; }
+    }
+    if (!display) display = horde ? 295 : 1149;   // (wind rider / gryphon)
+    UnitSpellState& st = spellState(*p);
+    for (int i = st.auraCount - 1; i >= 0; --i) {
+        bool drop = false;
+        for (int k = 0; k < 3; ++k) {
+            const uint16_t t = st.auras[i].type[k];
+            if (t == kAuraMounted || t == kAuraStealth || (disallowedMountForm(st.form) && (t == kAuraShapeshift || t == kAuraTransform))) drop = true;
+        }
+        if (drop) removeAura(*p, i);
+    }
+    p->victim = 0;
+    flightPts_ = std::move(pts);
+    flightDist_.assign(flightPts_.size(), 0.0f);
+    for (size_t i = 1; i < flightPts_.size(); ++i)
+        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
+                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    flightLegs_.clear();
+    flightEndNode_ = be < 60.0f ? endNode : 0;
+    flightPathId_ = pathId;
+    if (resumingFlight_) trimFlightToPlayer();
+    flightMount_ = display;
+    flightStartMs_ = nowMs;
+    flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
+    flightActive_ = true;
+    p->flying = true;
+    if (useSpellEngine()) stashPets(nowMs);
+    p->moving = false;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.victim == p->guid) { e.victim = 0; e.target = 0; e.aiState = 3; }
+    emit(SimEvent::Message, p->guid, 0, 0, (int32_t)flightDurMs_, 0, 0xF3);
+    return ERR_TAXIOK;
+}
+
+// the flight starts at the route point nearest the character (the points before it dropped), the legs' points moved with it
+void World::trimFlightToPlayer() {
+    const Entity* p = player_;
+    if (!p || flightPts_.size() < 3) return;
+    size_t k = 1;
+    float bd = 1e18f;
+    for (size_t i = 1; i < flightPts_.size(); ++i) {
+        const float d = dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, p->x, p->y, p->z);
+        if (d < bd) { bd = d; k = i; }
+    }
+    if (k <= 1) return;
+    flightPts_.erase(flightPts_.begin() + 1, flightPts_.begin() + (long)k);
+    const uint32_t cut = (uint32_t)(k - 1);
+    for (FlightLeg& l : flightLegs_) l.point = l.point >= k ? l.point - cut : 0;
+    flightDist_.assign(flightPts_.size(), 0.0f);
+    for (size_t i = 1; i < flightPts_.size(); ++i)
+        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
+                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
+}
+
+std::vector<uint32_t> World::flightRoute() const {
+    std::vector<uint32_t> r;
+    if (!flightActive_) return r;
+    if (flightPathId_) return {0u, flightPathId_};
+    size_t cur = 0;   // the leg flown now: the last one paid
+    for (size_t i = 0; i < flightLegs_.size(); ++i) if (flightLegs_[i].paid) cur = i;
+    for (size_t i = cur; i < flightLegs_.size(); ++i) r.push_back(flightLegs_[i].node);
+    if (flightEndNode_) r.push_back(flightEndNode_);
+    return r.size() >= 2 ? r : std::vector<uint32_t>();
+}
+
+bool World::resumeFlight(const std::vector<uint32_t>& route, uint32_t nowMs) {
+    if (route.size() < 2 || !player_) return false;
+    resumingFlight_ = true;
+    const uint8_t r = route[0] == 0 ? activateTaxiPath(route[1], nowMs) : activateTaxi(route, nullptr, nowMs);
+    resumingFlight_ = false;
+    if (r == ERR_TAXIOK) return true;
+    // (vMaNGOS: a route it can't take up again - the character goes to its start node)
+    if (route[0] && data_) {
+        auto n = data_->taxiNodes.find(route[0]);
+        if (n != data_->taxiNodes.end() && n->second.map == currentMap()) setPosition(*player_, n->second.x, n->second.y, n->second.z, player_->o);
+    }
+    return false;
 }
 
 void World::flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const {

@@ -253,6 +253,10 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
             for (uint32_t x : l.dead) payload.u32(x);
         }
     }
+    for (int c = 0; c < 4; ++c) {   // version 19 (batch K)
+        payload.u8((uint8_t)std::min<size_t>(d.rosterFlight[(size_t)c].size(), 64));
+        for (size_t i = 0; i < d.rosterFlight[(size_t)c].size() && i < 64; ++i) payload.u32(d.rosterFlight[(size_t)c][i]);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -520,6 +524,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             }
         }
     }
+    if (ver >= 19)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint8_t n = p.u8();
+            for (uint8_t i = 0; i < n && !p.bad; ++i) d.rosterFlight[(size_t)c].push_back(p.u32());
+        }
     if (p.bad) { err = "malformed save payload"; return false; }
     out = std::move(d);
     err.clear();

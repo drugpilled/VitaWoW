@@ -801,6 +801,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         const float maxR = std::max(5.0f, data_->rangeMax(s)) + t->boundingRadius + caster.boundingRadius;
         if (d > maxR) return 89;
         if (w->subclass != 19 && d < 8.0f) return 118;           // TOO_CLOSE (bows, guns, thrown)
+        if (needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         if (!lineOfSight(caster, *t)) return 42;                 // LINE_OF_SIGHT (batch A)
         st.autoRepeatSpell = spellId;
         st.autoRepeatTarget = targetGuid;
@@ -820,6 +821,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (st.confused) return 22;                              // CONFUSED
         if (st.silenced && s.dmgClass == 1) return 96;           // SILENCED (magic)
         if (st.pacified && s.dmgClass != 1) return 90;           // PACIFIED (physical)
+        if ((s.attributes & ATTR_RANGED) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         auto cd = st.cooldownEnd.find(spellId);
         if (cd != st.cooldownEnd.end() && nowMs < cd->second) return 60;   // NOT_READY
         // (batch A: the target must be in sight - SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT spells excepted)
@@ -991,6 +993,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (caster.self)
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
+        shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
         // cooldowns
         if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
         if (s.category && s.categoryRecoveryTime) st.categoryEnd[s.category] = nowMs + s.categoryRecoveryTime;
@@ -1223,6 +1226,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             const bool ranged = (s.attributes & ATTR_RANGED) && engineChar(caster) && st.rangedDmgMax > 0;
             float base = ranged ? st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin)
                                 : (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
+            if (ranged && shotAmmoDps_ > 0) base += shotAmmoDps_ * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f * st.dmgDoneMult[0];
             if (normalized && caster.attackMs && !ranged) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
                 const ItemTemplate* w = engineChar(caster) ? data_->item(profileOf(caster).equipment[ranged ? 17 : 15]) : nullptr;
                 const float speed = w && w->subclass == 15 ? 1.7f : w && w->inventoryType == 17 ? 3.3f : 2.4f;
@@ -1353,6 +1357,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             break;
         case 95:   // SKINNING
             skinningEffect(caster, t, nowMs);
+            break;
+        case 123:   // SEND_TAXI (batch K): the target player flies that TaxiPath
+            if (t && t->self && s.miscValue[k] > 0) activateTaxiPath((uint32_t)s.miscValue[k], nowMs);
+            break;
+        case 71:   // PICKPOCKET (batch K)
+            pickpocketEffect(caster, t, nowMs);
             break;
         case 24:   // CREATE_ITEM
             createItemEffect(caster, s, k, value, nowMs);
@@ -1751,6 +1761,38 @@ void World::stopAutoRepeat(Entity& e) {
     if (UnitSpellState* st = spellStateIfMutable(e)) { st->autoRepeatSpell = 0; st->autoRepeatTarget = 0; }
 }
 
+// batch K: bows (2), crossbows (18) and guns (3) fire ammo - arrows (projectile subclass 2) or bullets (3); thrown
+// weapons and wands don't. Only the player keeps count (the companions are in-house: their quivers never run dry).
+bool World::needsAmmo(const Entity& a) const {
+    if (!a.self || !data_) return false;
+    const ItemTemplate* w = data_->item(profileOf(a).equipment[17]);
+    return w && w->cls == 2 && (w->subclass == 2 || w->subclass == 3 || w->subclass == 18);
+}
+
+const ItemTemplate* World::loadedAmmo(const Entity& a) const {
+    if (!needsAmmo(a)) return nullptr;
+    const ItemTemplate* w = data_->item(profileOf(a).equipment[17]);
+    uint8_t want = w->subclass == 3 ? 3 : 2;
+    if (const ItemStats* is = data_->itemStat(w->entry)) if (is->ammoType) want = is->ammoType;
+    const CharacterProfile& p = profileOf(a);
+    const ItemTemplate* best = nullptr;
+    for (uint8_t i = 0; i < p.bagCount; ++i) {
+        const ItemTemplate* it = data_->item(p.bag[i].entry);
+        if (!it || it->cls != 6 || it->subclass != want || it->requiredLevel > a.level) continue;
+        if (!best || it->dmgMin + it->dmgMax > best->dmgMin + best->dmgMax) best = it;
+    }
+    return best;
+}
+
+float World::takeAmmo(Entity& a) {
+    const ItemTemplate* am = loadedAmmo(a);
+    if (!am) return 0.0f;
+    const float dps = (am->dmgMin + am->dmgMax) * 0.5f;
+    removePlayerItems(am->entry, 1);
+    emit(SimEvent::ItemGained, a.guid, am->entry, 0, 0, 0, 0xFF);   // (a round used up)
+    return dps;
+}
+
 // One shot (vMaNGOS: the auto-repeat spell cast each ranged weapon speed). Bows, guns, crossbows, thrown: the ranged
 // attack table (no parry; dodge and block from the front), the ranged crit; wands: a spell of the wand's school.
 void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
@@ -1761,8 +1803,14 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.meleeHasteMult > 0 ? 1.0f : 1.0f));
     a.o = std::atan2(t.y - a.y, t.x - a.x);
     const SpellInfo* s = data_->spellInfo(spell);
+    float ammoDps = 0;
+    if (needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
+        if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
+        ammoDps = takeAmmo(a);
+    }
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
     float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
+    dmg += ammoDps * speed / 1000.0f * st.dmgDoneMult[0];   // (the ammo's damage a second, by the weapon's speed)
     if (w->subclass == 19) {   // a wand: its own school, the spell hit and crit
         uint8_t school = 0;
         if (const ItemStats* is = data_->itemStat(w->entry)) school = (uint8_t)std::min<uint32_t>(is->dmgType[0], 6);

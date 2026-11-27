@@ -73,6 +73,7 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
+    if (getenv("ONLY_PROF")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
     if (getenv("ONLY_REP")) goto reputation;   // (step 7 alone)
@@ -403,6 +404,7 @@ int main(int argc, char** argv) {
             }
         }
     }
+prof:
     // ================= 7. step 4: professions
     {
         remove("/tmp/w3d_offline_spells/pr.w3d");
@@ -524,6 +526,27 @@ int main(int argc, char** argv) {
             CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");
             lootAllOpen();
             CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
+        }
+        // batch K: Pick Pocket - a living humanoid's pockets once a life, in the pickpocketing loot window
+        {
+            Entity* mark = nullptr;
+            for (int i = 0; i < kMaxEntities && !mark; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && data.pickpocket.count(e->entry) && w.canAttack(*p, *e)) mark = e; }
+            CHECK(mark != nullptr, "a pickpocketable creature nearby");
+            if (mark) {
+                const uint32_t m0 = w.playerProfile().money;
+                calm();
+                const uint8_t pr = w.castSpell(*p, 921, mark->guid, nullptr, h.now, true, 0);
+                safeRun(300);
+                CHECK(pr == 0 && mark->pickpocketed && h.gs.lootWindow.open && mark->alive(), "pick pocket opens its pockets (cast %u)", pr);
+                lootAllOpen();
+                safeRun(300);
+                CHECK(w.playerProfile().money >= m0, "the coins taken");
+                const uint8_t before = mark->lootCount;
+                w.castSpell(*p, 921, mark->guid, nullptr, h.now, true, 0);
+                safeRun(300);
+                CHECK(mark->lootCount <= before && mark->skinState == 0, "picked once: nothing new, not skinnable");
+                lootAllOpen();
+            }
         }
         // first aid: a recipe, the cloth, the bandage; using it heals
         w.learnSpell(3273, true);
@@ -708,6 +731,12 @@ travel:
                 CHECK(w.activateTaxi(r245, dungar, h.now) == 0 && p->money == m0 - 150, "a two-leg flight: the first leg paid");
                 h.run(w.flightDurationMs() + 1500);
                 CHECK(!w.inFlight() && p->money == m0 - 350 && std::hypot(p->x - node(5)->x, p->y - node(5)->y) < 5, "Lakeshire, both legs paid (money %u)", p->money);
+                // batch K: SEND_TAXI - a spell's flight: that TaxiPath, free, from wherever it is cast
+                const uint32_t path = data.taxiPathId(5, 4);
+                const uint32_t m1 = p->money;
+                CHECK(path && w.activateTaxiPath(path, h.now) == 0 && w.inFlight() && p->money == m1, "a spell's flight (path %u): free", path);
+                h.run(w.flightDurationMs() + 1500);
+                CHECK(!w.inFlight() && std::hypot(p->x - node(4)->x, p->y - node(4)->y) < 30, "it lands at its path's end (%.0f %.0f)", p->x, p->y);
             }
         }
         // the inn: Goldshire's innkeeper makes it home; the hearthstone brings us back
@@ -800,6 +829,40 @@ travel:
         CHECK(h2.start(data, "/tmp/w3d_offline_spells/t.w3d", err), "reload");
         CHECK(h2.session.world().knowsTaxiNode(4) && h2.session.world().knowsTaxiNode(5), "flight paths kept");
         CHECK(h2.session.world().bind.set && std::hypot(h2.session.world().bind.x - innX, h2.session.world().bind.y - innY) < 5, "the bind point kept");
+    }
+    // batch K: logging out in the air - the flight goes on at the next login from where it was, not paid again
+    {
+        remove("/tmp/w3d_offline_spells/fl.w3d");
+        Harness h; h.party = false;
+        if (!h.start(data, "/tmp/w3d_offline_spells/fl.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const TaxiNodeInfo* a = data.taxiNodes.count(2) ? &data.taxiNodes.at(2) : nullptr;
+        const TaxiNodeInfo* b = data.taxiNodes.count(4) ? &data.taxiNodes.at(4) : nullptr;
+        CHECK(a && b, "Stormwind and Sentinel Hill nodes");
+        if (a && b) {
+            w.learnTaxiNode(2); w.learnTaxiNode(4);
+            p->money = 10000;
+            w.setPosition(*p, a->x - 2, a->y, a->z, 0); h.gs.mover.reset(a->x - 2, a->y, a->z, 0, h.now); h.run(600);
+            const uint8_t r = w.activateTaxi({2, 4}, nullptr, h.now);
+            CHECK(r == 0 && w.inFlight(), "flying to Sentinel Hill (%u)", r);
+            const uint32_t dur = w.flightDurationMs();
+            h.run(dur / 3);
+            const float mx = p->x, my = p->y;
+            const uint32_t money = p->money;
+            CHECK(w.flightRoute().size() == 2, "the route left: two nodes");
+            h.session.save();
+            h.session.leaveWorld();
+            Harness h3; h3.party = false;
+            CHECK(h3.start(data, "/tmp/w3d_offline_spells/fl.w3d", err), "log in again");
+            World& w3 = h3.session.world(); Entity* p3 = w3.player();
+            h3.run(2500);
+            CHECK(p3 && w3.inFlight() && std::hypot(p3->x - mx, p3->y - my) < 120 && p3->money == money,
+                  "the flight goes on from there (%.0f yd away), not paid again", p3 ? std::hypot(p3->x - mx, p3->y - my) : -1.0f);
+            const uint32_t left = w3.flightDurationMs();
+            CHECK(left < dur, "the rest of it (%u < %u ms)", left, dur);
+            h3.run(left + 1500);
+            CHECK(p3 && !w3.inFlight() && std::hypot(p3->x - b->x, p3->y - b->y) < 5, "landed at Sentinel Hill");
+        }
     }
     // ================= 9. WoWVita step 6: creature AI
 creatureai:
@@ -1548,6 +1611,7 @@ parity:
             const uint32_t bow = findItem(15, 2, 2, 20);
             CHECK(bow, "a bow (%u)", bow);
             w.playerProfileMutable().equipment[17] = bow; w.recomputeGear();
+            w.addItemToPlayer(2512, 200, h.now);   // Rough Arrow (a dwarf starts with a gun's bullets)
             const UnitSpellState& st = w.spellState(*p);
             CHECK(st.rangedDmgMax > 0 && st.rangedAttackMs > 0, "ranged damage %.0f-%.0f every %u ms", st.rangedDmgMin, st.rangedDmgMax, st.rangedAttackMs);
             w.learnSpell(75, false); w.learnSpell(2643, false);
@@ -1569,6 +1633,24 @@ parity:
                 h.run(600);
                 CHECK(r == 0 && hp1 - m->hp > (int32_t)st.rangedDmgMin / 2, "Multi-Shot with the bow's damage (%d)", hp1 - m->hp);
                 w.stopAutoRepeat(*p);
+                // batch K: the arrows - each shot fires one; none left: "Out of ammo"
+                const ItemTemplate* am = w.loadedAmmo(*p);
+                CHECK(am && am->cls == 6 && am->subclass == 2, "arrows loaded (%u)", am ? am->entry : 0);
+                if (am) {
+                    const uint32_t n0 = w.countPlayerItem(am->entry);
+                    w.spellState(*p).nextRangedMs = 0;
+                    CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now, false, 0) == 0, "Auto Shot again");
+                    for (int t = 0; t < 24; ++t) { m->x = p->x + 20; m->y = p->y; h.run(250); }
+                    w.stopAutoRepeat(*p);
+                    const uint32_t n1 = w.countPlayerItem(am->entry);
+                    CHECK(n1 < n0 && n0 - n1 <= 4, "arrows used (%u -> %u)", n0, n1);
+                    w.removePlayerItems(am->entry, n1);
+                    for (int g = 0; g < 4 && w.loadedAmmo(*p); ++g) w.removePlayerItems(w.loadedAmmo(*p)->entry, w.countPlayerItem(w.loadedAmmo(*p)->entry));
+                    CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now, false, 0) == 67, "no arrows: Out of ammo");
+                    p->power = (int32_t)p->maxPower;
+                    w.spellState(*p).cooldownEnd.clear();
+                    CHECK(w.castSpell(*p, 2643, m->guid, nullptr, h.now, false, 0) == 67, "Multi-Shot needs them too");
+                }
             }
         }
         // ---- a rogue: the off hand swings too; Eviscerate gets attack power
@@ -3524,8 +3606,26 @@ naxx:
         printf("  -- wave 2: the Military Quarter and the Frostwyrm Lair\n");
         if (Entity* r = goNear(16061)) {
             CHECK(count(16803) == 4, "Razuvious: four Death Knight Understudies (%d)", count(16803));
+            Entity* pri = nullptr;
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i); b && b->alive() && w.profileOf(*b).cls == 5) pri = b;
+            if (!pri) for (int i = 0; i < kMaxGroup && !pri; ++i) if (Entity* b = w.bot(i)) { if (!b->alive()) w.revive(*b, 100, h.now); w.profileOfMutable(*b).cls = 5; pri = b; }
+            printf("  (bots: %d%d%d%d)\n", w.bot(0) != nullptr, w.bot(1) != nullptr, w.bot(2) != nullptr, w.bot(3) != nullptr);   // (the test party has none: one becomes one)
+            if (pri) { pri->level = 60; if (!pri->alive()) w.revive(*pri, 100, h.now); }
+            CHECK(pri != nullptr, "a companion priest in the party");
             pull(r); safe(2000);
             CHECK(n.razOn, "Razuvious in the fight");
+            // batch K (in-house): the companion priest Mind Controls an understudy; it taunts him and tanks
+            if (pri) {
+                Entity* held = nullptr;
+                auto keep = [&](int ms) { for (int q = 0; q < ms; q += 250) { if (!pri->alive()) w.revive(*pri, 100, h.now); pri->maxHp = std::max<uint32_t>(pri->maxHp, 5000000); pri->hp = (int32_t)pri->maxHp; safe(250); } };
+                for (int t = 0; t < 40 && !held; ++t) { for (uint64_t ug : n.understudies) if (Entity* u = w.entity(ug); u && u->alive() && u->charmedBy == pri->guid) held = u; if (!held) keep(250); }
+                CHECK(held != nullptr, "the priest holds a Death Knight Understudy");
+                if (held) {
+                    held->maxHp = held->hp = 5000000;
+                    for (int t = 0; t < 40 && r->victim != held->guid; ++t) keep(250);
+                    CHECK(r->victim == held->guid, "it taunted: Razuvious on the understudy");
+                }
+            }
             kill(r);
         } else CHECK(false, "Razuvious");
         if (Entity* g = goNear(16060)) {

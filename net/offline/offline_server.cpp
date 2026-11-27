@@ -570,7 +570,9 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterTalentResets[(size_t)k] = save_.rosterTalentResets[(size_t)k + 1];
             save_.rosterTalentResetDay[(size_t)k] = save_.rosterTalentResetDay[(size_t)k + 1];
             save_.rosterBar[(size_t)k] = save_.rosterBar[(size_t)k + 1];
+            save_.rosterFlight[(size_t)k] = save_.rosterFlight[(size_t)k + 1];
         }
+        save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
         save_.roster[(size_t)(save_.rosterCount - 1)] = CharacterProfile();
         save_.rosterQuests[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterDone[(size_t)(save_.rosterCount - 1)].clear();
@@ -673,6 +675,7 @@ void OfflineSession::syncProfiles() {
             save_.rosterTalentResets[save_.active] = world_.talentResets;
             save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
             save_.rosterTaxi[save_.active] = world_.taxiMask;   // WoWVita step 5
+            save_.rosterFlight[save_.active] = world_.flightRoute();   // batch K (empty: on the ground)
             if (!data_->factionEntries.empty()) {   // WoWVita step 7
                 save_.rosterRepSet[save_.active] = true;
                 for (int i = 0; i < kRepListMax; ++i) {
@@ -755,6 +758,18 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
 }
 
 void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)nowMs; sendChat(0x0A, 0, text); }
+
+// batch K: Player::SendEquipError - SMSG_INVENTORY_CHANGE_FAILURE: u8 InventoryResult (CANT_EQUIP_LEVEL_I: u32 the level
+// first), u64 item, u64 item2, u8 0; the client shows it as the red error line
+void OfflineSession::equipError(uint8_t code, uint32_t level, uint64_t item) {
+    Writer w;
+    w.u8(code);
+    if (code == 1) w.u32(level);
+    w.u64(item);
+    w.u64(0);
+    w.u8(0);
+    send(0x112, w.b);
+}
 
 void OfflineSession::sendSelfFields() {
     Entity* p = world_.player();
@@ -1147,7 +1162,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             int why = 0;
             if (!world_.buyItem(item, n * g->buyCount, price * n, nowMs, &why)) {
                 if (why == 1) fail(2);           // BUY_ERR_NOT_ENOUGHT_MONEY
-                else errorLine("Inventory is full.", nowMs);
+                else equipError(50);             // EQUIP_ERR_INVENTORY_FULL (batch K)
                 return;
             }
             Writer w;
@@ -1191,7 +1206,7 @@ void OfflineSession::sendLootWindow(Entity& corpse) {
     ++stats.loots;
     Writer w;
     w.u64(corpse.guid);
-    w.u8(1);
+    w.u8(corpse.objType == 3 && corpse.alive() ? 2 : 1);   // LOOT_PICKPOCKETING for the living (batch K), else LOOT_CORPSE
     w.u32(corpse.lootMoney);
     uint8_t n = 0;
     for (uint8_t i = 0; i < corpse.lootCount; ++i)
@@ -2225,6 +2240,8 @@ void OfflineSession::setupEngineCharacter(int active) {
     world_.today = (uint32_t)std::max<int64_t>(0, ((int64_t)std::time(nullptr) - 1577836800) / 86400);   // days since 2020
     // WoWVita step 5: flight paths known (a new or older character: its race's first one) and the hearthstone's bind point
     world_.taxiMask = save_.rosterTaxi[(size_t)active];
+    pendingFlight_ = save_.rosterFlight[(size_t)active];   // batch K: taken up again once in the world
+    pendingFlightAt_ = 0;   // (set at the first update)
     {
         bool any = false;
         for (uint32_t m : world_.taxiMask) any = any || m;
@@ -2928,6 +2945,8 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
             w.u8(slot);
             send(SMSG_LOOT_REMOVED, w.b);
             sendInventory();
+        } else if (world_.lootFull_) {
+            equipError(50);   // batch K: "Inventory is full"
         }
         return;
     }
@@ -4708,6 +4727,12 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
 void OfflineSession::update(uint32_t nowMs) {
     if (!inWorld_) return;
     ++stats.updates;
+    if (!pendingFlight_.empty() && !pendingFlightAt_) pendingFlightAt_ = nowMs + 1500;
+    if (!pendingFlight_.empty() && (int32_t)(nowMs - pendingFlightAt_) >= 0) {   // batch K: logged out in the air
+        std::vector<uint32_t> route;
+        route.swap(pendingFlight_);
+        if (!world_.resumeFlight(route, nowMs)) { sendSelfFields(); saveSoon_ = true; }
+    }
     if (world_.scriptedBossDied_) {   // batch H: Majordomo / Ragnaros beaten - their lockout
         raidBossDied(mapId_, 0x80000000u | world_.scriptedBossDied_);
         world_.scriptedBossDied_ = 0;
@@ -4904,12 +4929,10 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint8_t before = world_.playerProfile().bagCount;
                 int changed[2];
                 const int why = world_.equipFromBag(index, changed);
-                if (why) {
-                    errorLine(why == 2 ? "You must reach a higher level to use that item."
-                              : why == 3 ? "Inventory is full."
-                              : why == 4 ? "You can never use that item."
-                              : why == 5 ? "You do not have the required proficiency for that item."
-                              : why == 6 ? "You don't have the required skill for that item." : "You can't equip that.", nowMs);
+                if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
+                    const ItemTemplate* bt = data_ && index < before ? data_->item(world_.playerProfile().bag[index].entry) : nullptr;
+                    equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : 20,
+                               bt ? bt->requiredLevel : 0, itemGuidFor(false, index));
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -5691,7 +5714,7 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
     if (fromBag && toBank) moved = world_.bankFromBag(from - 23);
     else if (fromBank && toBag) moved = world_.bagFromBank(from - 39);
     if ((fromBag && toBank) || (fromBank && toBag)) {
-        if (moved < 0) errorLine(toBank ? "Your bank is full." : "Your bags are full.", nowMs);
+        if (moved < 0) equipError(toBank ? 51 : 50);   // BANK_FULL / INVENTORY_FULL (batch K)
         else saveSoon_ = true;
     }
     resendBankAndBag(bagBefore, bankBefore);   // (anything else: the client's view goes back to ours)

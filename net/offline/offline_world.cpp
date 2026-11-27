@@ -923,6 +923,7 @@ uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uin
 void World::respawn(Entity& e, uint32_t nowMs) {
     (void)nowMs;
     e.dead = false;
+    e.pickpocketed = false;   // batch K: new pockets
     e.hp = (int32_t)e.maxHp;
     e.power = (int32_t)e.maxPower;
     e.auraCount = 0;
@@ -1022,16 +1023,29 @@ bool World::openLoot(Entity& corpse, uint32_t nowMs, std::string* why) {
     return true;
 }
 
+uint32_t World::roomFor(uint32_t entry) const {   // batch K: how many more of it the 16 backpack slots take
+    const CharacterProfile& p = profiles_[0];
+    const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
+    const uint32_t stackMax = it ? std::max<uint32_t>(1u, it->maxStack) : 1u;
+    uint32_t room = 0;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].entry == entry && p.bag[i].count < stackMax) room += stackMax - p.bag[i].count;
+    if (p.bagCount < 16) room += (16u - p.bagCount) * stackMax;
+    return room;
+}
+
 bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
+    lootFull_ = false;
     if (slot < 0 || slot >= corpse.lootCount) return false;
     LootSlotState& s = corpse.loot[(size_t)slot];
     if (s.taken) return false;
+    if (roomFor(s.item) < s.count) { lootFull_ = true; return false; }   // batch K: EQUIP_ERR_INVENTORY_FULL, it stays
     s.taken = true;
     addItemToPlayer(s.item, s.count, nowMs);
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
-    if (corpse.looted && corpse.objType == 3 && useSpellEngine()) markSkinnable(corpse);   // WoWVita step 4
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);   // WoWVita step 4
     return true;
 }
 
@@ -1042,7 +1056,7 @@ uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left) corpse.looted = true;
-    if (corpse.looted && corpse.objType == 3 && useSpellEngine()) markSkinnable(corpse);
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
     return m;
 }
 

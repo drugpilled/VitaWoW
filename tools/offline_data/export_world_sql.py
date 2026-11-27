@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -45,7 +45,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
           "spell_affect", "spell_proc_event",
           # WoWVita step 4: professions
-          "skinning_loot_template", "fishing_loot_template", "skill_fishing_base_level",
+          "skinning_loot_template", "pickpocketing_loot_template", "fishing_loot_template", "skill_fishing_base_level",
           # WoWVita step 5: travel
           "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions",
           # WoWVita step 6: creature AI
@@ -1076,6 +1076,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
+            pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
             manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
@@ -1263,6 +1264,17 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for r in tables.get("fishing_loot_template", []):
         fish_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
     skin_ids = sorted({t["skin"] for t in crea if t["skin"]})
+    # batch K: pick pocketing (pickpocketing_loot_template by the creature's pickpocket_loot_id)
+    pick_rows = {}
+    for r in tables.get("pickpocketing_loot_template", []):
+        pick_rows.setdefault(int(num(g(r, "entry"))), []).append(r)
+    pick_tables = []
+    for lid in sorted({t["pick"] for t in crea if t.get("pick")}):
+        ents = [x for x in entries_of(pick_rows.get(lid, [])) if x[0] in items_db]
+        ents.sort(key=lambda x: -x[1])
+        if ents:
+            pick_tables.append((lid, ents[:32]))
+            item_needed.update(x[0] for x in ents[:32])
     skin_tables, fish_tables = [], []
     for lid in skin_ids:
         ents = [x for x in entries_of(skin_rows.get(lid, [])) if x[0] in items_db]
@@ -1329,7 +1341,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                 droppable.add(int(num(g(q, k, default=0))))
     # batch I: the other ways an item comes - opened containers, disenchanting, skinning, fishing, letters, the database
     # scripts' CREATE_ITEM, and spells that create it (crafted, conjured, made by using another item)
-    for t_ in ("item_loot_template", "disenchant_loot_template", "skinning_loot_template", "fishing_loot_template", "mail_loot_template"):
+    for t_ in ("item_loot_template", "disenchant_loot_template", "skinning_loot_template", "pickpocketing_loot_template", "fishing_loot_template", "mail_loot_template"):
         for r in tables.get(t_, []):
             try: droppable.add(int(num(g(r, "item"))))
             except Exception: pass
@@ -1645,7 +1657,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                  29267, 29257, 29258, 29262, 29998, 29310, 30211, 29350, 30122, 30243, 29371, 29201, 29865, 29204, 30281, 29232, 28308, 27680, 28131,
                  32309, 28169, 28240, 28157, 28206, 28137, 26662, 25646, 28374, 28371, 29685, 28125, 28134, 28135, 28089, 28059, 28084, 28062, 28085,
                  29659, 29660, 28167, 28299, 26613, 29107, 29125, 28025, 28026, 28679, 29317, 28836, 28834, 28835, 28832, 28833, 28881, 28882,
-                 28884, 28883, 29061, 28529, 28542, 28534, 28547, 15847, 19983, 28522, 30101, 28524, 29327, 29328, 29423, 28478, 27810, 27819,
+                 28884, 28883, 29061, 29060, 28529, 28542, 28534, 28547, 15847, 19983, 28522, 30101, 28524, 29327, 29328, 29423, 28478, 27810, 27819,
                  28479, 27808, 28410, 785})   # Naxxramas (offline_naxx.cpp)   # the rest of Ahn'Qiraj (offline_aq.cpp)
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
@@ -2214,6 +2226,13 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         kb.u32(e); kb.u32(lid); kb.u32(fl)
     loot_bin(kb, skin_tables)
     sec["SKIN"] = kb.b
+    pb_ = Bin()   # batch K: PICK - u32 n, n x {u32 creature, u32 loot id}, then the loot tables
+    pk = [(t["entry"], t["pick"]) for t in crea if t.get("pick")]
+    pb_.u32(len(pk))
+    for e, lid in pk:
+        pb_.u32(e); pb_.u32(lid)
+    loot_bin(pb_, pick_tables)
+    sec["PICK"] = pb_.b
     fb = Bin()
     loot_bin(fb, fish_tables)
     fb.u32(len(fish_skill))

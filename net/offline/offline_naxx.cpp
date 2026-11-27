@@ -569,6 +569,33 @@ void World::tickNaxx2(uint32_t nowMs) {
         if (engaged(*r)) {
             if (!n.razOn) { n.razOn = true; n.rT[0] = nowMs + 30000; n.rT[1] = nowMs + 15000; n.rT[2] = nowMs + 40000; aiSay(*r, 13072 + (int32_t)rng_.below(3), -1, nullptr); }
             for (uint64_t ug : n.understudies) if (Entity* u = entity(ug); u && u->alive() && !u->victim) if (Entity* t = raidVictim()) sendAt(*u, *t);
+            // in-house (batch K): a companion priest Mind Controls a Death Knight Understudy - the vanilla way to tank him
+            // (Unbalancing Strike is for the understudies' shields) - and it taunts him, Bone Barrier when it gets low
+            Entity* held = nullptr;
+            for (uint64_t ug : n.understudies)
+                if (Entity* u = entity(ug); u && u->alive() && u->charmedBy)
+                    if (Entity* c = entity(u->charmedBy); c && c->bot) held = u;
+            if (!held && nowMs >= n.mcTryMs) {
+                n.mcTryMs = nowMs + 5000;
+                Entity* priest = nullptr;
+                for (Entity* m : group) if (m->bot && m->alive() && m->level >= 30 && profileOf(*m).cls == 5 && !charmOf(*m) && !m->turnedUntilMs) priest = m;
+                Entity* u = nullptr; float bd = 1e9f;
+                if (priest)
+                    for (uint64_t ug : n.understudies)
+                        if (Entity* c = entity(ug); c && c->alive() && !c->charmedBy && std::hypot(priest->x - c->x, priest->y - c->y) < 30.0f && std::hypot(priest->x - c->x, priest->y - c->y) < bd) { bd = std::hypot(priest->x - c->x, priest->y - c->y); u = c; }
+                if (priest && u) {
+                    const uint32_t mc = priest->level >= 58 ? 10912 : priest->level >= 44 ? 10911 : 605;
+                    forceHit_ = true;
+                    castSpell(*priest, mc, u->guid, nullptr, nowMs, true, 0);
+                    forceHit_ = false;
+                }
+            }
+            if (held) {
+                if (Entity* pr = entity(held->charmedBy); pr && spellState(*pr).channelSpell) { pr->pausedUntilMs = std::max(pr->pausedUntilMs, nowMs + 1500); pr->moving = false; }   // (it holds still: moving breaks the channel)
+                held->victim = held->target = r->guid;
+                if (r->victim != held->guid && nowMs >= n.tauntMs) { aiTryCast(*held, r, 29060, 0x2u | 0x4u, 100, nowMs); n.tauntMs = nowMs + 20000; }
+                if (held->hp < (int32_t)held->maxHp / 2 && nowMs >= n.boneMs) { aiTryCast(*held, held, 29061, 0x2u | 0x4u, 100, nowMs); n.boneMs = nowMs + 30000; }
+            }
             if (Entity* v = entity(r->victim); v && due(n.rT[0], 30000, 30000)) aiTryCast(*r, v, 26613, 0, 100, nowMs);
             if (due(n.rT[1], 25000, 25000)) aiTryCast(*r, r, 29107, 0, 100, nowMs);
             if (due(n.rT[2], 30000, 60000)) aiSay(*r, 13075 + (int32_t)rng_.below(4), -1, nullptr);   // SAY_COMMAND (to the understudies)

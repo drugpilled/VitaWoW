@@ -1546,6 +1546,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("SKL2"): ok = readSkillAbilities(b, out, true); haveSkl2 = true; break;
             case fourcc("STOT"): ok = readSpellTotems(b, out); break;
             case fourcc("SKIN"): ok = readSkinning(b, out); break;
+            case fourcc("PICK"): {   // batch K: pick pocketing
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.pickpocket[e] = b.u32(); }
+                ok = !b.bad && readLootTables(b, out.pickLoot);
+                break;
+            }
             case fourcc("FISH"): ok = readFishing(b, out); break;
             case fourcc("TAXI"): ok = readTaxiNodes(b, out); break;
             case fourcc("STPS"): ok = readSpellTargets(b, out); break;

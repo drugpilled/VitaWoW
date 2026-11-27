@@ -503,7 +503,8 @@ struct WorldData {
     // step 4: tools of spells, skinning, fishing, the game's locks.txt (Lock.dbc)
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> spellTotems;
     std::unordered_map<uint32_t, SkinInfo> skinning;
-    std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot;
+    std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot, pickLoot;
+    std::unordered_map<uint32_t, uint32_t> pickpocket;   // batch K: creature -> pickpocket loot id (PICK)
     std::unordered_map<uint32_t, int16_t> fishingSkill;    // area / zone -> the skill its fish need (-70 at the start zones)
     w3n::LockTable locks;
     // step 5: flight masters' nodes, teleport targets, ships, mount displays (pack); the game's taxi.txt / transports.txt
@@ -718,6 +719,7 @@ struct Entity {
     int32_t goSpawn = -1;
     bool goRolled = false;
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
+    bool pickpocketed = false;    // batch K: its pockets already picked (this life)
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
@@ -1160,6 +1162,7 @@ public:
             // wave 2
             bool razuvAdds = false, razOn = false, gothOn = false, gothGate = false, gothRight = true, horseOn = false, sapOn = false;
             std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds;
+            uint32_t mcTryMs = 0, tauntMs = 0, boneMs = 0;   // batch K: the companion priest's understudy
             uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
             int hoSW[4] = {}, gothSpeech = 0;
@@ -1283,7 +1286,13 @@ public:
     }
     bool busyCasting(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st && (st->castSpell || st->channelSpell); }
     bool companionShoot(Entity& bot, Entity& target, uint32_t nowMs);   // the ranged weapon / wand (Auto Shot, Shoot)
-    void rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs);   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
+    void rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs);
+    // batch K: ammo (Player::_ApplyAmmoBonuses / Spell::TakeAmmo / CheckItems NO_AMMO) - the player's bow, crossbow or gun
+    // fires the arrows / bullets in the bags (no paper-doll ammo slot in this client: the best usable stack is loaded)
+    bool needsAmmo(const Entity& a) const;
+    const ItemTemplate* loadedAmmo(const Entity& a) const;
+    float takeAmmo(Entity& a);   // one round used: its damage a second (0 = none)
+    float shotAmmoDps_ = 0;   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
     bool isAutoRepeat(const SpellInfo& s) const;
     static bool isBinarySpell(const SpellInfo& s);
     float spellResistChance(const Entity& caster, const Entity& victim, uint8_t school, bool innate) const;
@@ -1367,6 +1376,8 @@ public:
     uint32_t questXp(const QuestDef& q) const;
     uint32_t questXpBase(const QuestDef& q) const;
     uint32_t countPlayerItem(uint32_t entry) const;
+    uint32_t roomFor(uint32_t entry) const;   // batch K
+    bool lootFull_ = false;                    // batch K: the last takeLoot found the bags full
     bool removePlayerItems(uint32_t entry, uint32_t count);
     uint32_t freeBagSlots() const;
     bool questWantsItem(uint32_t itemEntry) const;               // an active quest still needs more of it (quest drops)
@@ -1555,6 +1566,15 @@ public:
     uint32_t nearestTaxiNode(const Entity& npc) const;    // the flight master's node (0: none)
     // vMaNGOS Player::ActivateTaxiPathTo: 0 = flying, else SMSG_ACTIVATETAXIREPLY's error (npc: at a flight master)
     uint8_t activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs);
+    // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
+    uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
+    // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and
+    // the flight taken up again from the nearest point of it (its current leg already paid)
+    std::vector<uint32_t> flightRoute() const;
+    bool resumeFlight(const std::vector<uint32_t>& route, uint32_t nowMs);
+    bool resumingFlight_ = false;
+    uint32_t flightPathId_ = 0;
+    void trimFlightToPlayer();
     bool inFlight() const { return flightActive_; }
     const std::vector<Vec3f>& flightPath() const { return flightPts_; }
     uint32_t flightMountDisplay() const { return flightMount_; }
@@ -1803,6 +1823,7 @@ private:
     uint32_t biteAtMs_ = 0;
     uint8_t checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest);
     void openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, uint32_t nowMs);
+    void pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs);
     void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);
     void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);

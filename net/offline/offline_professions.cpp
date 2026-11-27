@@ -223,6 +223,35 @@ void World::markSkinnable(Entity& corpse) {
     emit(SimEvent::Message, corpse.guid, corpse.guid, 0, 0, 0, 0xF6);   // 0xF6: UNIT_FLAG_SKINNABLE
 }
 
+// batch K: Spell::EffectPickPocket / Player::SendLoot(LOOT_PICKPOCKETING): a living, unfriendly creature's pockets - its
+// pickpocketing loot and 10 x (0..its level / 2 + 0..yours / 2) copper, once a life
+void World::pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs) {
+    (void)nowMs;
+    if (!caster.self || !t || t->objType != 3 || !t->alive() || !canAttack(caster, *t) || !data_) return;
+    if (!t->pickpocketed) {
+        t->pickpocketed = true;
+        t->lootCount = 0;
+        t->looted = false;
+        auto pi = data_->pickpocket.find(t->entry);
+        if (pi != data_->pickpocket.end()) {
+            auto lt = data_->pickLoot.find(pi->second);
+            if (lt != data_->pickLoot.end()) {
+                const std::vector<uint8_t> drop = rollLootList(lt->second);
+                for (size_t k = 0; k < lt->second.size() && t->lootCount < kMaxLoot; ++k) {
+                    if (!drop[k]) continue;
+                    LootSlotState& s = t->loot[t->lootCount++];
+                    s.item = lt->second[k].item;
+                    s.count = (uint16_t)rng_.range(lt->second[k].minCount, lt->second[k].maxCount);
+                    s.taken = false;
+                }
+            }
+        }
+        const uint32_t a = rng_.below(t->level / 2 + 1), b = rng_.below(caster.level / 2 + 1);
+        t->lootMoney = (uint32_t)((float)(10 * (a + b)) * g_realm.dropMoney);
+    }
+    emit(SimEvent::Message, caster.guid, t->guid, 0, 0, 0, 0xFA);   // (the loot window)
+}
+
 void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
     (void)nowMs;
     if (!c || c->skinState != 1 || !caster.self) return;

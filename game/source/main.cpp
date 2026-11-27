@@ -1081,6 +1081,12 @@ int main() {
     // Riding a ship or zeppelin (stage 5.21): offset on the transport; the world position is derived from it every frame.
     struct Ride { uint64_t guid = 0; float lx = 0, ly = 0, lz = 0, lo = 0, shipO = 0; } ride;
     uint32_t rideSeenStamp = 0;
+    // WoWVita: after a zeppelin / ship carried us to another map, the passenger is held at its offset on the transport
+    // until the transport's floor (its deck box, or its model's collision streamed in) is under the feet - the loading
+    // screen used to let go as soon as the transport had a position, and the walker fell through a zeppelin whose model
+    // had not loaded yet (into the sea below). netMs until which the hold lasts (0: off).
+    uint32_t rideHoldUntil = 0;
+    uint32_t rideHoldFrames = 0;
     // 7.24: a zeppelin that carries us to another continent sends the position ON the transport in SMSG_NEW_WORLD. The
     // transport object arrives in the new map a little later; until it does, the ride is parked here and the world waits.
     struct PendingTransport { bool active = false; uint32_t entry = 0; float lx = 0, ly = 0, lz = 0, lo = 0; uint64_t oldGuid = 0; } pendingTransport;
@@ -2024,6 +2030,8 @@ int main() {
                 ride = Ride{guid, lx, ly, lz, lo, pose->o};
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);   // forgets the old transport and queued packets
                 game->mover.setTransport(guid, lx, ly, lz, lo, netMs);
+                rideHoldUntil = netMs + 30000;   // (held on it until its floor is there)
+                rideHoldFrames = 0;
             } else {
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);
                 ride.guid = 0;
@@ -2072,8 +2080,14 @@ int main() {
             bool heldHere = false;   // (6.16: "keep the height" is not a floor to wait for)
             const bool groundOk = streamerFloorHeight(lp[0], lp[1], lp[2] + 0.5f, &gz, nullptr, &heldHere) && !heldHere &&
                                   std::fabs(gz - lp[2]) < 4.0f;
-            // 7.24: on a zeppelin the deck at the feet is the floor (the terrain may be the sea far below it)
-            const bool onDeck = ride.guid && game->objects.transportPose(ride.guid) != nullptr;
+            // 7.24: on a zeppelin the deck at the feet is the floor (the terrain may be the sea far below it) - WoWVita: once
+            // that floor is really there (its deck box, or its model's collision streamed in), not just its position
+            bool onDeck = false;
+            if (ride.guid && game->objects.transportPose(ride.guid)) {
+                float fz;
+                onDeck = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
+                         streamerObjFloorOf(ride.guid, lp[0], lp[1], lp[2] + 0.5f, 3.0f, &fz);
+            }
             if ((tileOk && collOk && (quiet || loadElapsed > 3.0f) && (groundOk || onDeck || loadElapsed > 10.0f)) || loadElapsed > 25.0f) {
                 loadingWorld = false;
                 portal.setProgress(1.0f);
@@ -2316,8 +2330,39 @@ int main() {
             } else {
                 wasServerMoveSent = false;
             }
+            auto rideHeldOnTransport = [&]() -> bool {
+                if (!onlineWalk || serverMoveNow || transportMapWait || !ride.guid || !rideHoldUntil) return false;
+                const w3n::TransportPose* tp = game->objects.transportPose(ride.guid);
+                if (!tp || netMs >= rideHoldUntil) {
+                    if (rideHoldUntil) perf::event("ride: hold after the transfer ends (%s) after %u frames", tp ? "timed out" : "no transport pose", (unsigned)rideHoldFrames);
+                    rideHoldUntil = 0;
+                    return false;
+                }
+                float w[3], wo, fz;
+                w3n::transportToWorld(*tp, ride.lx, ride.ly, ride.lz, ride.lo, w, &wo);
+                const bool floor = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
+                                   streamerObjFloorOf(ride.guid, w[0], w[1], w[2] + 0.5f, 3.0f, &fz);
+                if (floor) {
+                    perf::event("ride: the transport's floor is there after %u frames - walking on it", (unsigned)rideHoldFrames);
+                    rideHoldUntil = 0;
+                    return false;
+                }
+                if (rideHoldFrames++ == 0)
+                    perf::event("ride: transport %llx has no floor here yet (model loading) - holding the passenger at %.1f %.1f %.1f on it",
+                                (unsigned long long)ride.guid, ride.lx, ride.ly, ride.lz);
+                pl[0] = w[0]; pl[1] = w[1]; pl[2] = w[2];
+                charYaw += tp->o - ride.shipO;
+                ride.shipO = tp->o;
+                return true;
+            };
             if (serverMoveNow) {
                 // handled above
+            } else if (rideHeldOnTransport()) {
+                // WoWVita: carried to a new map on a zeppelin whose floor is not there yet - stay at the offset on it
+                // (moving with it), no falling, until the deck or the model's collision is under the feet
+                airborne = jumped = false;
+                plVz = 0;
+                heldDir = 0;
             } else if (transportMapWait) {
                 // A path changing continent is NOT permission to relocate the player. Wait for SMSG_NEW_WORLD,
                 // without falling through the now-hidden deck, clearing ONTRANSPORT, or sending remote-map XYZ

@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_BWL")) goto bwl;
     if (getenv("ONLY_DUNGEONS")) goto dungeons;
     if (getenv("ONLY_RAZORGORE")) goto razorgore;
+    if (getenv("ONLY_AQ")) goto aq;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3405,6 +3406,132 @@ bwl:
                     }
                 }
             }
+        }
+    }
+
+aq:
+    {
+        printf("\n== batch I: Ahn'Qiraj - Skeram, the Bug Trio, Fankriss, Viscidus, the Twin Emperors, Ouro ==\n");
+        uint32_t aqIn = 0;
+        for (const auto& [id, t] : data.areaTeleports) if (t.map == 531 && (!aqIn || id < aqIn)) aqIn = id;
+        remove("/tmp/w3d_offline_spells/aq.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Qirajislayer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/aq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
+        Writer tw; tw.u32(aqIn); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
+        CHECK(h.session.currentMapForTest() == 531, "into Ahn'Qiraj");
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+        auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 531) return &sp; return nullptr; };
+        auto goNear = [&](uint32_t e) -> Entity* {
+            const Spawn* sp = spawnOf(e);
+            if (!sp) return nullptr;
+            w.setPosition(*p, sp->x + 6, sp->y, sp->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1000);
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+            return nullptr;
+        };
+        auto count = [&](uint32_t e) { int n = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; } return n; };
+        auto hit = [&](Entity* x, int32_t d, uint8_t sch) { w.applyDamage(*p, *x, d, 0, sch, h.now); };
+        // Skeram
+        if (Entity* sk = goNear(15263)) {
+            hit(sk, 1, 0); safe(500);
+            hit(sk, (int32_t)sk->maxHp * 3 / 10, 1); safe(1000);
+            CHECK(count(15263) == 3 && w.inst_.aq.images.size() == 2, "Skeram at 70 %%: two images (%d Skerams)", count(15263));
+            if (w.inst_.aq.images.size() == 2) { Entity* im = w.entity(w.inst_.aq.images[0]); CHECK(im && im->maxHp < sk->maxHp / 5, "an image has a share of his health (%u of %u)", im ? im->maxHp : 0, sk->maxHp); }
+            hit(sk, sk->hp + 10, 1); safe(500);
+            CHECK(count(15263) == 0, "Skeram dies: the images with him");
+        } else CHECK(false, "Skeram");
+        // the Bug Trio
+        if (Entity* kri = goNear(15511)) {
+            Entity* yj = nullptr; Entity* vm = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive()) { if (x->entry == 15543) yj = x; if (x->entry == 15544) vm = x; } }
+            CHECK(yj && vm, "Princess Yauj and Vem are there");
+            hit(kri, 1, 0); if (yj) hit(yj, 1, 0); if (vm) hit(vm, 1, 0); safe(500);
+            if (yj) hit(yj, (int32_t)yj->maxHp / 2, 1);
+            hit(kri, kri->hp + 10, 1); safe(300);
+            CHECK(w.inst_.aq.devour.size() >= 1 && count(15933) == 1, "Kri dies: a poison cloud, the others devour him");
+            safe(5000);
+            CHECK(yj && yj->hp == (int32_t)yj->maxHp, "Yauj whole again after eating (%d / %u)", yj ? yj->hp : 0, yj ? yj->maxHp : 0);
+            CHECK(kri->lootCount == 0 && !kri->lootMoney, "a devoured bug drops nothing");
+            if (yj) { hit(yj, yj->hp + 10, 1); safe(500); }
+            CHECK(count(15621) >= 8, "Yauj dies: her brood (%d)", count(15621));
+            if (vm) { hit(vm, vm->hp + 10, 1); safe(500); }
+            CHECK(w.inst_.aq.bugsDead == 3, "the three down (%d)", w.inst_.aq.bugsDead);
+        } else CHECK(false, "Lord Kri");
+        // Fankriss
+        if (Entity* fk = goNear(15510)) {
+            hit(fk, 1, 0);
+            int worms = 0; bool webbed = false;
+            for (int t = 0; t < 120 && !(worms && webbed); ++t) { safe(500); worms = std::max(worms, count(15630)); webbed = webbed || !w.inst_.aq.hatchlings.empty(); }
+            CHECK(worms > 0, "Fankriss: his spawn come (%d)", worms);
+            CHECK(webbed && count(15962) >= 6, "Entangle: someone to a web, hatchlings at the three (%d)", count(15962));
+            hit(fk, fk->hp + 10, 1); safe(500);
+        } else CHECK(false, "Fankriss");
+        // Viscidus
+        if (Entity* vs = goNear(15299)) {
+            hit(vs, 1, 0); safe(500);
+            for (int i = 0; i < 200; ++i) hit(vs, 10, 4);
+            safe(500);
+            CHECK(w.inst_.aq.visc.phase == 1, "200 frost hits: Viscidus frozen");
+            for (int i = 0; i < 150; ++i) hit(vs, 10, 0);
+            safe(1000);
+            const size_t globs = w.inst_.aq.visc.globs.size();
+            CHECK(w.inst_.aq.visc.phase == 2 && globs >= 18, "150 blows: he shatters into globs (%zu)", globs);
+            const int32_t before = vs->hp;
+            int killed = 0;
+            for (uint64_t g : std::vector<uint64_t>(w.inst_.aq.visc.globs)) if (Entity* gl = w.entity(g); gl && killed < 4) { hit(gl, gl->hp + 10, 1); ++killed; }
+            safe(300);
+            CHECK(vs->hp < before - (int32_t)vs->maxHp / 20 * 3, "each glob killed takes 5 %% of him (%d -> %d)", before, vs->hp);
+            for (int t = 0; t < 120 && w.inst_.aq.visc.phase == 2; ++t) {
+                safe(500);
+            }
+            CHECK(w.inst_.aq.visc.phase == 0 && !(vs->unitFlags & 0x02000000u), "the rest crawl back: Viscidus again");
+            hit(vs, vs->hp + 10, 1); safe(500);
+        } else CHECK(false, "Viscidus");
+        // the Twin Emperors
+        if (Entity* vn = goNear(15275)) {
+            Entity* vl = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 15276) vl = x; }
+            CHECK(vl, "Vek'lor is there");
+            if (vl) {
+                hit(vn, 1, 0); safe(1000);
+                const int32_t l0 = vl->hp; hit(vl, 50000, 0); safe(250);
+                CHECK(vl->hp >= l0 - 1000, "Vek'lor: blows do nothing (%d -> %d)", l0, vl->hp);
+                const int32_t n0 = vn->hp; hit(vn, 50000, 5); safe(250);
+                CHECK(vn->hp >= n0 - 1000, "Vek'nilash: spells do nothing");
+                const int32_t a0 = vn->hp, b0 = vl->hp;
+                hit(vn, (int32_t)vn->maxHp / 10, 0); safe(100);
+                const float fa = (float)(a0 - vn->hp) / (float)vn->maxHp, fb = (float)(b0 - vl->hp) / (float)vl->maxHp;
+                CHECK(fa > 0.001f && std::fabs(fa - fb) < 0.002f, "one health: the same share off both (%.4f / %.4f)", fa, fb);
+                const float x0 = vn->x;
+                bool swapped = false;
+                for (int t = 0; t < 100 && !swapped; ++t) { safe(500); swapped = std::fabs(vn->x - x0) > 5.0f && w.inst_.aq.twinFrozen; }
+                CHECK(swapped, "every 30-40 s they swap places");
+                hit(vl, vl->hp * 4 + 10, 5); safe(500);
+                CHECK(count(15275) == 0 && count(15276) == 0, "one dies, both die");
+            }
+        } else CHECK(false, "the Twin Emperors");
+        // Ouro
+        {
+            const Spawn* sp = spawnOf(15957);
+            if (sp) {
+                w.setPosition(*p, sp->x + 10, sp->y, sp->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+                Entity* ou = w.entity(w.inst_.aq.ouro);
+                CHECK(ou && ou->alive(), "Ouro rises");
+                if (ou) {
+                    w.setPosition(*p, ou->x + 40, ou->y, ou->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    bool under = false;
+                    for (int t = 0; t < 60 && !under; ++t) { safe(500); under = w.inst_.aq.ouroUnder; }
+                    CHECK(under && count(15712) >= 5, "no one in reach: Ouro goes under, five mounds (%d)", count(15712));
+                    w.inst_.aq.ouroFollow = p->guid;   // (up by the player: the companions here are far off)
+                    for (int t = 0; t < 80 && w.inst_.aq.ouroUnder; ++t) safe(500);
+                    CHECK(!w.inst_.aq.ouroUnder && !(ou->unitFlags & 0x02000000u), "30 s later he is up again");
+                    hit(ou, ou->hp + 10, 1); safe(500);
+                    CHECK(!ou->alive(), "Ouro dies (%u %d, ouro %llx)", ou->entry, ou->hp, (unsigned long long)w.inst_.aq.ouro);
+                }
+            } else CHECK(false, "the Ouro Spawner");
         }
     }
 

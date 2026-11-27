@@ -1122,6 +1122,24 @@ public:
         std::vector<Belly> stomach;
         uint64_t grab = 0;
         uint32_t grabAt = 0;
+        bool ouroWiped = false;
+        // the rest of Ahn'Qiraj (offline_aq.cpp)
+        struct Timed { uint64_t guid = 0; uint32_t at = 0; };
+        struct AQ {
+            std::vector<uint64_t> images, noLoot, hatchlings, mounds;
+            int skeramNext = 75;
+            uint32_t skBlink = 0;
+            int bugsDead = 0;
+            std::vector<Timed> devour, worms, hatchDue;
+            uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
+            uint32_t wormAt = 0, webAt[3] = {};
+            int wormsLeft = 0, wormIndex = 0;
+            struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; } visc;
+            uint64_t veknilash = 0, veklor = 0, ouro = 0, ouroFollow = 0;
+            uint32_t twinFrozen = 0;
+            bool ouroUnder = false, ouroBerserk = false;
+            uint32_t ouroUpAt = 0, ouroSubmergeAt = 0, ouroNoMelee = 0, ouroGrace = 0;
+        } aq;
         std::vector<uint64_t> ringAdds;
         std::vector<uint32_t> postboxes;
         int flip = 0;
@@ -1148,6 +1166,18 @@ public:
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
+    // offline_aq.cpp
+    void tickAQ(uint32_t nowMs);
+    void aqDied(Entity& e, uint32_t nowMs);
+    bool aqDamage(Entity& src, Entity& dst, int32_t& dmg, uint32_t spell, uint8_t school, uint32_t nowMs);
+    void aqDamageTaken(Entity& dst, int32_t dmg, uint32_t nowMs);
+    static bool aqIsBoss(uint32_t entry);
+    void aqSetMaxHp(Entity& e, uint32_t maxHp, float pct);
+    void aqMove(Entity& e, float x, float y, float z, float o);
+    void aqResetThreat(Entity& e);
+    bool aqDue(uint32_t& at, uint32_t lo, uint32_t hi, uint32_t nowMs);
+    Entity* aqBossNear(uint32_t entry, float range);
+    Entity* forceSpawn(uint32_t entry, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
     void cthunAreaTrigger(uint32_t id, uint32_t nowMs);

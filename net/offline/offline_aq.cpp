@@ -1,0 +1,535 @@
+// offline_aq.cpp - Temple of Ahn'Qiraj's bosses, the parts vMaNGOS does in C++ (ScriptDev's temple_of_ahnqiraj/*.cpp):
+//   The Prophet Skeram (boss_skeram: blinks, and at 75 / 50 / 25 % two images of him, the three blinking apart),
+//   the Bug Trio (boss_bug_trio: Kri, Yauj and Vem's own casts; one dies - the others devour it and are whole again,
+//   only the last one counts and drops), Fankriss (boss_fankriss: the Spawn of Fankriss in waves, Entangle to the three
+//   webs with Vekniss Hatchlings), Viscidus (boss_viscidus: frost slows then freezes him, blows shatter him into globs
+//   that crawl back - each one killed takes 5 %), the Twin Emperors (boss_twinemperors: one health, Vek'lor proof
+//   against blows and Vek'nilash against spells, the heal between them, the swap every 30-40 s, the bugs they turn) and
+//   Ouro (boss_ouro: rooted, Sweep and Sand Blast, under the sand every 90 s or when no one is in reach, the mounds,
+//   berserk at 20 %).
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint32_t kMapAQ40 = 531;
+constexpr uint32_t UF_HEALTH = 22, UF_MAXHEALTH = 28, UF_FLAGS = 46;
+constexpr uint32_t FLAG_NOT_SELECTABLE = 0x02000000u, FLAG_PASSIVE = 0x2u;
+// Skeram
+constexpr uint32_t NPC_SKERAM = 15263;
+constexpr float kSkeramBlink[3][4] = {{-8330.1f, 2122.84f, 133.07f, 5.04f}, {-8306.33f, 2062.45f, 133.07f, 1.95f}, {-8349.43f, 2080.26f, 125.66f, 0.407f}};
+// the Bug Trio
+constexpr uint32_t NPC_KRI = 15511, NPC_YAUJ = 15543, NPC_VEM = 15544, NPC_YAUJ_BROOD = 15621, NPC_POISON_CLOUD = 15933;
+constexpr uint32_t SPELL_THRASH = 3391, SPELL_CLEAVE = 19983, SPELL_TOXIC_VOLLEY = 25812, SPELL_RAVAGE = 24213, SPELL_GREAT_HEAL = 25807,
+                   SPELL_PANIC = 19408, SPELL_BERSERKER_CHARGE = 26561, SPELL_KNOCK_AWAY = 18813, SPELL_KNOCKDOWN = 19128,
+                   SPELL_VENGEANCE = 25790;
+constexpr int32_t EMOTE_DEVOUR = 11115;
+// Fankriss
+constexpr uint32_t NPC_FANKRISS = 15510, NPC_SPAWN_FANKRISS = 15630, NPC_HATCHLING = 15962;
+constexpr uint32_t SPELL_MORTAL_WOUND = 25646, SPELL_SPAWN_ENRAGE = 26662;
+constexpr uint32_t kEntangle[3] = {720, 731, 1121};
+constexpr float kWebs[3][4] = {{-8043.01f, 1254.21f, -84.19f, 1.46f}, {-8003.0f, 1222.9f, -82.1f, 0.0f}, {-8022.68f, 1150.08f, -89.33f, 5.2f}};
+constexpr float kWormLocs[3][3] = {{-8076.53f, 1120.37f, -88.50f}, {-8150.18f, 1146.97f, -87.45f}, {-8023.31f, 1242.42f, -83.47f}};
+// Viscidus
+constexpr uint32_t NPC_VISCIDUS = 15299, NPC_GLOB = 15667, NPC_VISCIDUS_TRIGGER = 15922;
+constexpr uint32_t SPELL_POISON_SHOCK = 25993, SPELL_POISONBOLT_VOLLEY = 25991, SPELL_TOXIN_BOLT = 26601, SPELL_TOXIN = 26575,
+                   SPELL_TOXIN_CLOUD = 25989, SPELL_SLOWED = 26034, SPELL_SLOWED_MORE = 26036, SPELL_FREEZE = 25937;
+constexpr int32_t EMOTE_SLOW = 11343, EMOTE_FREEZE = 11345, EMOTE_FROZEN = 11695, EMOTE_CRACK = 11346, EMOTE_SHATTER = 11347;
+constexpr float kViscidusCenter[3] = {-7993.956f, 926.309f, -52.699f};
+// the Twin Emperors
+constexpr uint32_t NPC_VEKNILASH = 15275, NPC_VEKLOR = 15276, NPC_TWINS_SCARAB = 15316, NPC_TWINS_SCORPION = 15317;
+constexpr uint32_t SPELL_HEAL_BROTHER = 7393, SPELL_UPPERCUT = 26007, SPELL_UNBALANCING_STRIKE = 26613, SPELL_DOUBLE_ATTACK = 18943,
+                   SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804,
+                   SPELL_MUTATE_BUG = 802, SPELL_TWIN_TELEPORT_VISUAL = 26638;
+// Ouro
+constexpr uint32_t NPC_OURO = 15517, NPC_DIRT_MOUND = 15712, NPC_OURO_SCARAB = 15718;
+constexpr uint32_t SPELL_SWEEP = 26103, SPELL_SANDBLAST = 26102, SPELL_BOULDER = 26616, SPELL_OURO_BERSERK = 26615, SPELL_BIRTH = 26262,
+                   SPELL_GROUND_RUPTURE = 26100, SPELL_SUBMERGE_VISUAL = 26063;
+
+inline float pctOf(const Entity& e) { return e.maxHp ? 100.0f * (float)e.hp / (float)e.maxHp : 0.0f; }
+inline float dxy(const Entity& a, const Entity& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+}  // namespace
+
+// ---------------------------------------------------------------- helpers
+bool World::aqIsBoss(uint32_t entry) {
+    switch (entry) {
+        case NPC_SKERAM: case NPC_KRI: case NPC_YAUJ: case NPC_VEM: case NPC_FANKRISS: case NPC_VISCIDUS:
+        case NPC_VEKNILASH: case NPC_VEKLOR: case NPC_OURO: return true;
+        default: return false;
+    }
+}
+
+void World::aqSetMaxHp(Entity& e, uint32_t maxHp, float pct) {
+    e.maxHp = std::max<uint32_t>(1, maxHp);
+    e.hp = std::max<int32_t>(1, (int32_t)((float)e.maxHp * pct / 100.0f));
+    emit(SimEvent::UnitField, e.guid, 0, UF_MAXHEALTH, (int32_t)e.maxHp, 0, 0);
+    emit(SimEvent::UnitField, e.guid, 0, UF_HEALTH, e.hp, 0, 0);
+}
+
+void World::aqMove(Entity& e, float x, float y, float z, float o) {   // a creature put elsewhere (the client is told)
+    if (&e == player_) { teleport_ = Teleport{inst_.map, x, y, z, o, true}; return; }
+    setPosition(e, x, y, z, o);
+    e.netMoveState = 1;
+    e.moving = false;
+}
+
+void World::aqResetThreat(Entity& e) {
+    e.threatCount = 0;
+    e.victim = e.target = 0;
+    if (Entity* t = raidVictim()) sendAt(e, *t);
+}
+
+// the bosses' timed casts: by hand here (a ScriptDev boss no spell list covers)
+bool World::aqDue(uint32_t& at, uint32_t lo, uint32_t hi, uint32_t nowMs) {
+    if (!at) { at = nowMs + lo + rng_.below(hi - lo + 1); return false; }
+    if (nowMs < at) return false;
+    at = nowMs + lo + rng_.below(hi - lo + 1);
+    return true;
+}
+
+Entity* World::aqBossNear(uint32_t entry, float range) {   // the spawned one (not a summoned copy)
+    if (!player_) return nullptr;
+    Entity* best = nullptr; float bd = range;
+    for (Entity& o : pool_)
+        if (o.used && o.objType == 3 && o.alive() && o.entry == entry && !o.summoned) {
+            const float d = std::hypot(o.x - player_->x, o.y - player_->y);
+            if (d <= bd) { bd = d; best = &o; }
+        }
+    if (!best && (entry == NPC_OURO)) best = nearestAlive(entry, player_->x, player_->y, range);
+    return best;
+}
+
+// ---------------------------------------------------------------- damage (one health for the twins; Viscidus's hits)
+bool World::aqDamage(Entity& src, Entity& dst, int32_t& dmg, uint32_t spell, uint8_t school, uint32_t nowMs) {
+    if (dst.entry == NPC_VEKLOR && school == 0) { emit(SimEvent::Damage, src.guid, dst.guid, spell, 0, school, 0x10); return true; }   // immune: blows
+    if (dst.entry == NPC_VEKNILASH && school != 0) { emit(SimEvent::Damage, src.guid, dst.guid, spell, 0, school, 0x10); return true; } // immune: spells
+    if (dst.entry == NPC_VISCIDUS) {
+        auto& v = inst_.aq.visc;
+        if (v.phase == 0 && school == 4) {   // frost: slowed, slowed more, frozen (SpellHit)
+            ++v.hits;
+            if (v.hits == 100) aiSay(dst, EMOTE_SLOW, -1, nullptr);
+            if (v.hits >= 100 && v.hits < 150) aiTryCast(dst, &dst, SPELL_SLOWED, 0x2u, 100, nowMs);
+            if (v.hits == 150) { aiSay(dst, EMOTE_FREEZE, -1, nullptr); removeAurasOf(dst, SPELL_SLOWED, nowMs); }
+            if (v.hits >= 150 && v.hits < 200) aiTryCast(dst, &dst, SPELL_SLOWED_MORE, 0x2u, 100, nowMs);
+            if (v.hits >= 200) {
+                aiSay(dst, EMOTE_FROZEN, -1, nullptr);
+                removeAurasOf(dst, SPELL_SLOWED_MORE, nowMs);
+                aiTryCast(dst, &dst, SPELL_FREEZE, 0x2u, 100, nowMs);
+                v.phase = 1; v.hits = 0; v.frozenEnd = nowMs + 15000;
+            }
+        } else if (v.phase == 1 && school == 0) {   // frozen: blows crack him (UnitAuraProcHandler, Viscidus Freeze)
+            ++v.hits;
+            if (v.hits == 50) aiSay(dst, EMOTE_CRACK, -1, nullptr);
+            if (v.hits == 100) aiSay(dst, EMOTE_SHATTER, -1, nullptr);
+            if (v.hits >= 150) { v.shatter = true; }
+        } else if (v.phase == 2) {
+            dmg = 0;   // (gone into globs)
+            return true;
+        }
+    }
+    return false;
+}
+
+void World::aqDamageTaken(Entity& dst, int32_t dmg, uint32_t nowMs) {
+    (void)nowMs;
+    if (dst.entry != NPC_VEKLOR && dst.entry != NPC_VEKNILASH) return;   // DamageTaken: the brother loses the same share
+    Entity* other = entity(dst.entry == NPC_VEKLOR ? inst_.aq.veknilash : inst_.aq.veklor);
+    if (!other || !other->alive() || !dst.maxHp) return;
+    const int32_t share = (int32_t)((float)dmg / (float)dst.maxHp * (float)other->maxHp);
+    other->hp = std::max<int32_t>(1, other->hp - share);
+    emit(SimEvent::UnitField, other->guid, 0, UF_HEALTH, other->hp, 0, 0);
+}
+
+void World::aqDied(Entity& e, uint32_t nowMs) {
+    auto& a = inst_.aq;
+    // Skeram: an image goes (and its Fulfillment); he dies - the images with him
+    if (e.entry == NPC_SKERAM) {
+        if (std::find(a.images.begin(), a.images.end(), e.guid) != a.images.end()) { e.despawnMs = nowMs + 1; return; }
+        for (uint64_t g : a.images) if (Entity* i = entity(g); i && i->alive()) { i->hp = 0; i->dead = true; i->despawnMs = nowMs + 1; emit(SimEvent::Death, i->guid, 0, 0, 0); }
+        a.images.clear();
+        a.skeramNext = 75;
+    }
+    // the Bug Trio: not the last - devoured by the others, no loot
+    if (e.entry == NPC_KRI || e.entry == NPC_YAUJ || e.entry == NPC_VEM) {
+        ++a.bugsDead;
+        if (e.entry == NPC_KRI) if (Entity* c = summonCreature(NPC_POISON_CLOUD, e.x, e.y, e.z, 0, 60000, nowMs)) (void)c;   // SPELL_SUMMON_CLOUD
+        if (e.entry == NPC_YAUJ)
+            for (int i = 0; i < 10; ++i) {
+                const float ang = (float)rng_.below(628) / 100.0f, r = 5.0f + (float)rng_.below(30);
+                if (Entity* b = summonCreature(NPC_YAUJ_BROOD, e.x + std::cos(ang) * r, e.y + std::sin(ang) * r, e.z, 0, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*b, *t);
+            }
+        if (a.bugsDead < 3) {
+            a.noLoot.push_back(e.guid);
+            e.despawnMs = nowMs + 4000;
+            for (uint32_t id : {NPC_KRI, NPC_YAUJ, NPC_VEM}) {
+                Entity* o = nearestAlive(id, e.x, e.y, 200.0f);
+                if (!o) continue;
+                if (e.entry == NPC_VEM) aiTryCast(*o, o, SPELL_VENGEANCE, 0x2u, 100, nowMs);
+                a.devour.push_back({o->guid, nowMs + 4000});
+                moveToward(*o, e.x, e.y, nowMs, 1.0f);
+            }
+            aiSay(e, EMOTE_DEVOUR, -1, nullptr);
+        }
+    }
+    // the twins: one dies, both die
+    if (e.entry == NPC_VEKLOR || e.entry == NPC_VEKNILASH) {
+        Entity* other = entity(e.entry == NPC_VEKLOR ? a.veknilash : a.veklor);
+        if (other && other->alive()) applyDamage(*other, *other, other->hp + 1, 0, 6, nowMs);
+    }
+    // a Viscidus glob killed: 5 % of him
+    if (e.entry == NPC_GLOB) {
+        auto it = std::find(a.visc.globs.begin(), a.visc.globs.end(), e.guid);
+        if (it != a.visc.globs.end()) {
+            a.visc.globs.erase(it);
+            if (Entity* v = entity(a.visc.boss); v && v->alive()) {
+                v->hp = std::max<int32_t>(1, v->hp - (int32_t)(v->maxHp / 20));
+                emit(SimEvent::UnitField, v->guid, 0, UF_HEALTH, v->hp, 0, 0);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the tick
+void World::tickAQ(uint32_t nowMs) {
+    if (inst_.map != kMapAQ40 || !player_) return;
+    auto& a = inst_.aq;
+    // corpses that drop nothing (a bug devoured)
+    for (uint64_t g : a.noLoot) if (Entity* c = entity(g)) { c->lootCount = 0; c->lootMoney = 0; c->looted = true; }
+
+    // ---- The Prophet Skeram
+    if (Entity* sk = aqBossNear(NPC_SKERAM, 150.0f)) {
+        if (!sk->victim) { a.skeramNext = 75; a.skBlink = 0; }
+        else {
+            if (aqDue(a.skBlink, 10000, 18000, nowMs)) {
+                const auto& p = kSkeramBlink[rng_.below(3)];
+                aqMove(*sk, p[0], p[1], p[2], p[3]);
+                aqResetThreat(*sk);
+            }
+            if (pctOf(*sk) < (float)a.skeramNext && a.skeramNext > 0) {   // SPELL_SUMMON_IMAGES: two images, the three blink apart
+                const float pct = pctOf(*sk);
+                const float share = pct < 25.0f ? 0.50f : pct < 50.0f ? 0.20f : 0.10f;
+                a.skeramNext -= 25;
+                int order[3] = {0, 1, 2};
+                for (int i = 2; i > 0; --i) std::swap(order[i], order[rng_.below((uint32_t)i + 1)]);
+                std::vector<Entity*> three{sk};
+                for (int k = 0; k < 2; ++k)
+                    if (Entity* im = summonCreature(NPC_SKERAM, sk->x, sk->y, sk->z, sk->o, 0, nowMs)) {
+                        a.images.push_back(im->guid);
+                        aqSetMaxHp(*im, (uint32_t)((float)im->maxHp * share), pct);
+                        three.push_back(im);
+                    }
+                for (size_t k = 0; k < three.size(); ++k) {
+                    const auto& p = kSkeramBlink[order[k % 3]];
+                    aqMove(*three[k], p[0], p[1], p[2], p[3]);
+                    aqResetThreat(*three[k]);
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < a.images.size();) {   // images whose fight is over go
+        Entity* im = entity(a.images[i]);
+        if (!im || !im->alive()) { a.images.erase(a.images.begin() + (long)i); continue; }
+        if (!im->victim && !raidVictim()) im->despawnMs = nowMs + 1;
+        ++i;
+    }
+
+    // ---- the Bug Trio
+    for (size_t i = 0; i < a.devour.size();) {   // eating: whole again after 4 s
+        Entity* o = entity(a.devour[i].guid);
+        if (!o || !o->alive()) { a.devour.erase(a.devour.begin() + (long)i); continue; }
+        if (nowMs >= a.devour[i].at) {
+            o->hp = (int32_t)o->maxHp;
+            emit(SimEvent::UnitField, o->guid, 0, UF_HEALTH, o->hp, 0, 0);
+            aqResetThreat(*o);
+            a.devour.erase(a.devour.begin() + (long)i);
+            continue;
+        }
+        ++i;
+    }
+    auto eating = [&](const Entity& e) { for (const auto& d : a.devour) if (d.guid == e.guid) return true; return false; };
+    if (Entity* kri = aqBossNear(NPC_KRI, 150.0f); kri && kri->victim && !eating(*kri)) {
+        Entity* v = entity(kri->victim);
+        if (v && aqDue(a.kT[0], 5000, 12000, nowMs)) aiTryCast(*kri, v, SPELL_CLEAVE, 0, 100, nowMs);
+        if (aqDue(a.kT[1], 8000, 14000, nowMs)) aiTryCast(*kri, kri, SPELL_TOXIC_VOLLEY, 0, 100, nowMs);
+        if (aqDue(a.kT[2], 2000, 8000, nowMs)) aiTryCast(*kri, kri, SPELL_THRASH, 0, 100, nowMs);
+    }
+    if (Entity* yj = aqBossNear(NPC_YAUJ, 150.0f); yj && yj->victim && !eating(*yj)) {
+        Entity* v = entity(yj->victim);
+        if (aqDue(a.yT[0], 20000, 20000, nowMs)) { aiTryCast(*yj, yj, SPELL_PANIC, 0, 100, nowMs); aqResetThreat(*yj); }
+        if (aqDue(a.yT[1], 12000, 12000, nowMs)) {
+            Entity* low = yj;
+            if (pctOf(*yj) > 93.0f)
+                for (uint32_t id : {NPC_KRI, NPC_VEM}) if (Entity* o = nearestAlive(id, yj->x, yj->y, 100.0f); o && pctOf(*o) < pctOf(*low)) low = o;
+            if (pctOf(*low) < 100.0f) aiTryCast(*yj, low, SPELL_GREAT_HEAL, 0, 100, nowMs);
+        }
+        if (v && aqDue(a.yT[2], 12000, 20000, nowMs)) aiTryCast(*yj, v, SPELL_RAVAGE, 0, 100, nowMs);
+    }
+    if (Entity* vm = aqBossNear(NPC_VEM, 150.0f); vm && vm->victim && !eating(*vm)) {
+        Entity* v = entity(vm->victim);
+        if (aqDue(a.vT[0], 15000, 20000, nowMs)) {
+            if (Entity* t = raidVictim(); t && !inMeleeRange(*vm, *t)) aiTryCast(*vm, t, SPELL_BERSERKER_CHARGE, 0, 100, nowMs);
+        }
+        if (v && inMeleeRange(*vm, *v) && aqDue(a.vT[1], 10000, 14000, nowMs)) {
+            aiTryCast(*vm, v, SPELL_KNOCK_AWAY, 0, 100, nowMs);
+            for (int i = 0; i < vm->threatCount; ++i) if (vm->threat[i].who == v->guid) vm->threat[i].value = vm->threat[i].value / 5;   // (-80 %)
+        }
+        if (v && inMeleeRange(*vm, *v) && aqDue(a.vT[2], 15000, 20000, nowMs)) aiTryCast(*vm, v, SPELL_KNOCKDOWN, 0, 100, nowMs);
+    }
+    if (!aqBossNear(NPC_KRI, 300) && !aqBossNear(NPC_YAUJ, 300) && !aqBossNear(NPC_VEM, 300)) {}   // (all down)
+    else if (!raidVictim()) { a.bugsDead = 0; a.devour.clear(); }
+
+    // ---- Fankriss
+    if (Entity* fk = aqBossNear(NPC_FANKRISS, 200.0f); fk && fk->victim) {
+        Entity* v = entity(fk->victim);
+        if (v && aqDue(a.fT[0], 4000, 8000, nowMs)) aiTryCast(*fk, v, SPELL_MORTAL_WOUND, 0, 100, nowMs);
+        if (!a.wormAt) { a.wormAt = nowMs + 20000 + rng_.below(10000); a.wormsLeft = 1; }
+        if (nowMs >= a.wormAt) {   // a wave of 1-3 worms, 4-8 s apart; enraged 15 / 20 / 25 s later
+            const auto& p = kWormLocs[rng_.below(3)];
+            if (Entity* w = summonCreature(NPC_SPAWN_FANKRISS, p[0], p[1], p[2], 0, 0, nowMs)) {
+                if (Entity* t = raidVictim()) sendAt(*w, *t);
+                a.worms.push_back({w->guid, nowMs + 15000 + 5000 * (uint32_t)(a.wormIndex)});
+            }
+            ++a.wormIndex;
+            if (--a.wormsLeft > 0) a.wormAt = nowMs + 4000 + rng_.below(4000);
+            else {
+                const uint32_t n = 1 + rng_.below(3);
+                a.wormAt = nowMs + 18000 + (n - 1) * 7000 + rng_.below(5000);
+                a.wormsLeft = (int)n; a.wormIndex = 0;
+            }
+        }
+        for (int k = 0; k < 3; ++k) {   // the webs: someone to a web, hatchlings at all three
+            if (!a.webAt[k]) a.webAt[k] = nowMs + (k == 0 ? 10000 + rng_.below(16000) : k == 1 ? 23000 + rng_.below(13000) : 33000 + rng_.below(20000));
+            if (nowMs < a.webAt[k]) continue;
+            a.webAt[k] = nowMs + 45000 + rng_.below(10000);
+            Entity* t = raidVictim();
+            if (!t) continue;
+            aqMove(*t, kWebs[k][0], kWebs[k][1], kWebs[k][2], kWebs[k][3]);
+            castSpell(*fk, kEntangle[k], t->guid, nullptr, nowMs, true, 0);
+            int alive = 0;
+            for (uint64_t g : a.hatchlings) if (const Entity* h = entity(g); h && h->alive()) ++alive;
+            for (const auto& w : kWebs) {
+                const int n = std::min(4, 20 - alive);
+                const int m = n > 2 ? 2 + (int)rng_.below((uint32_t)n - 1) : n;
+                for (int i = 0; i < m; ++i)
+                    if (Entity* h = summonCreature(NPC_HATCHLING, w[0] + (float)i, w[1], w[2], 0, 65000, nowMs)) {
+                        a.hatchlings.push_back(h->guid); ++alive;
+                        a.hatchDue.push_back({h->guid, nowMs + 2500});
+                    }
+            }
+        }
+    } else if (fk || !raidVictim()) { a.wormAt = 0; a.webAt[0] = a.webAt[1] = a.webAt[2] = 0; }
+    for (size_t i = 0; i < a.worms.size();) {
+        Entity* w = entity(a.worms[i].guid);
+        if (!w || !w->alive()) { a.worms.erase(a.worms.begin() + (long)i); continue; }
+        if (a.worms[i].at && nowMs >= a.worms[i].at) { aiTryCast(*w, w, SPELL_SPAWN_ENRAGE, 0x2u, 100, nowMs); a.worms[i].at = 0; }
+        ++i;
+    }
+    for (size_t i = 0; i < a.hatchDue.size();) {   // 2.5 s, then the hatchlings go for the nearest
+        if (nowMs < a.hatchDue[i].at) { ++i; continue; }
+        if (Entity* h = entity(a.hatchDue[i].guid); h && h->alive() && !h->victim) {
+            Entity* best = nullptr; float bd = 200.0f;
+            std::vector<Entity*> g;
+            if (player_->alive()) g.push_back(player_);
+            for (Entity* b : bots_) if (b && b->alive()) g.push_back(b);
+            for (Entity* m : g) if (dxy(*m, *h) < bd) { bd = dxy(*m, *h); best = m; }
+            if (best) sendAt(*h, *best);
+        }
+        a.hatchDue.erase(a.hatchDue.begin() + (long)i);
+    }
+
+    // ---- Viscidus
+    if (Entity* vs = aqBossNear(NPC_VISCIDUS, 200.0f)) {
+        auto& v = a.visc;
+        v.boss = vs->guid;
+        if (!vs->victim && v.phase != 2) { v.phase = 0; v.hits = 0; }
+        if (vs->victim && v.phase == 0) {
+            if (aqDue(v.t[0], 7000, 12000, nowMs)) aiTryCast(*vs, vs, SPELL_POISON_SHOCK, 0, 100, nowMs);
+            if (aqDue(v.t[1], 10000, 15000, nowMs)) aiTryCast(*vs, vs, SPELL_POISONBOLT_VOLLEY, 0, 100, nowMs);
+            if (aqDue(v.t[2], 30000, 40000, nowMs))   // a toxin cloud where someone stands
+                if (Entity* t = raidVictim())
+                    if (Entity* tr = summonCreature(NPC_VISCIDUS_TRIGGER, t->x, t->y, t->z, 0, 180000, nowMs)) {
+                        aiTryCast(*vs, tr, SPELL_TOXIN_BOLT, 0x2u | 0x4u, 100, nowMs);
+                        tr->faction = 14;
+                        brain(*tr, nowMs).combatMovement = false;
+                        aiTryCast(*tr, tr, SPELL_TOXIN_CLOUD, 0x2u, 100, nowMs);
+                        aiTryCast(*tr, tr, SPELL_TOXIN, 0x2u, 100, nowMs);
+                    }
+        }
+        if (v.phase == 1 && !v.shatter && nowMs >= v.frozenEnd) { v.phase = 0; v.hits = 0; }   // the freeze wore off
+        if (v.phase == 1 && v.shatter) {   // Viscidus Explode: globs (one per 5 %), he is gone till they are dead or back
+            v.shatter = false;
+            removeAurasOf(*vs, SPELL_FREEZE, nowMs);
+            if (pctOf(*vs) < 5.0f) { applyDamage(*vs, *vs, vs->hp + 1, 0, 6, nowMs); }
+            else {
+                v.phase = 2; v.hits = 0; v.globSpeedAt = nowMs + 4000;
+                const int n = (int)(pctOf(*vs) / 5.0f);
+                for (int i = 0; i < n; ++i) {
+                    const float ang = 6.2831853f * (float)i / (float)n;
+                    if (Entity* g = summonCreature(NPC_GLOB, vs->x + std::cos(ang) * 25.0f, vs->y + std::sin(ang) * 25.0f, vs->z, 0, 0, nowMs)) {
+                        v.globs.push_back(g->guid);
+                        Brain& gb = brain(*g, nowMs); gb.meleeAttack = false; gb.combatMovement = false;
+                        g->speed = 1.0f;   // (slow, then faster: SPELL_GLOB_SPEED)
+                        moveToward(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
+                    }
+                }
+                vs->unitFlags |= FLAG_NOT_SELECTABLE | FLAG_PASSIVE;
+                emit(SimEvent::UnitField, vs->guid, 0, UF_FLAGS, (int32_t)vs->unitFlags, 0, 0);
+                brain(*vs, nowMs).meleeAttack = false;
+                aqMove(*vs, kViscidusCenter[0], kViscidusCenter[1], kViscidusCenter[2], 1.68f);
+            }
+        }
+        if (v.phase == 2) {
+            for (size_t i = 0; i < v.globs.size();) {   // a glob that reaches the middle rejoins him
+                Entity* g = entity(v.globs[i]);
+                if (!g || !g->alive()) { v.globs.erase(v.globs.begin() + (long)i); continue; }
+                if (std::hypot(g->x - kViscidusCenter[0], g->y - kViscidusCenter[1]) < 3.0f) { g->despawnMs = nowMs + 650; v.globs.erase(v.globs.begin() + (long)i); continue; }
+                g->victim = g->target = 0;
+                if (nowMs >= v.globSpeedAt) g->speed = std::min(7.0f, g->speed + 0.25f);
+                moveToward(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
+                ++i;
+            }
+            if (nowMs >= v.globSpeedAt) v.globSpeedAt = nowMs + 1000;
+            if (v.globs.empty()) {   // ResetViscidusState
+                v.phase = 0;
+                vs->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_PASSIVE);
+                emit(SimEvent::UnitField, vs->guid, 0, UF_FLAGS, (int32_t)vs->unitFlags, 0, 0);
+                brain(*vs, nowMs).meleeAttack = true;
+                aqResetThreat(*vs);
+            }
+        }
+    }
+
+    // ---- the Twin Emperors
+    Entity* vn = entity(a.veknilash); if (!vn || !vn->alive()) { vn = aqBossNear(NPC_VEKNILASH, 250.0f); a.veknilash = vn ? vn->guid : 0; }
+    Entity* vl = entity(a.veklor); if (!vl || !vl->alive()) { vl = aqBossNear(NPC_VEKLOR, 250.0f); a.veklor = vl ? vl->guid : 0; }
+    if ((vn && vn->victim && !vl) || (vl && vl->victim && !vn)) {   // Aggro: the brother comes too (from across the room)
+        if (!vl) { vl = forceSpawn(NPC_VEKLOR, nowMs); a.veklor = vl ? vl->guid : 0; }
+        if (!vn) { vn = forceSpawn(NPC_VEKNILASH, nowMs); a.veknilash = vn ? vn->guid : 0; }
+    }
+    if (vn && vl && (vn->victim || vl->victim)) {
+        if (!vn->victim) if (Entity* t = raidVictim()) sendAt(*vn, *t);   // (they come together)
+        if (!vl->victim) if (Entity* t = raidVictim()) sendAt(*vl, *t);
+        const bool frozen = nowMs < a.twinFrozen;
+        if (aqDue(a.tT[0], 30000, 40000, nowMs)) {   // the swap: each to the other's place, 2 s still, threat to the nearest
+            const float x = vn->x, y = vn->y, z = vn->z;
+            aqMove(*vn, vl->x, vl->y, vl->z, vn->o);
+            aqMove(*vl, x, y, z, vl->o);
+            aiTryCast(*vn, vn, SPELL_TWIN_TELEPORT_VISUAL, 0x2u, 100, nowMs);
+            aiTryCast(*vl, vl, SPELL_TWIN_TELEPORT_VISUAL, 0x2u, 100, nowMs);
+            for (Entity* e : {vn, vl}) {
+                e->threatCount = 0; e->victim = e->target = 0;
+                Entity* best = nullptr; float bd = 1e9f;
+                if (player_->alive()) { best = player_; bd = dxy(*player_, *e); }
+                for (Entity* b : bots_) if (b && b->alive() && dxy(*b, *e) < bd) { bd = dxy(*b, *e); best = b; }
+                if (best) { addThreat(*e, best->guid, 3000); sendAt(*e, *best); }
+            }
+            a.twinFrozen = nowMs + 2000;
+        }
+        if (!frozen) {
+            if (dxy(*vn, *vl) <= 60.0f && aqDue(a.tT[1], 1500, 1500, nowMs)) {   // Heal Brother, both ways
+                aiTryCast(*vl, vn, SPELL_HEAL_BROTHER, 0x2u, 100, nowMs);
+                aiTryCast(*vn, vl, SPELL_HEAL_BROTHER, 0x2u, 100, nowMs);
+            }
+            // Vek'nilash: Unbalancing Strike, Uppercut, Double Attack; Vek'lor: Shadow Bolt, Blizzard, Arcane Burst
+            if (!hasAuraFrom(*vn, SPELL_DOUBLE_ATTACK)) aiTryCast(*vn, vn, SPELL_DOUBLE_ATTACK, 0x2u, 100, nowMs);
+            if (Entity* v = entity(vn->victim)) {
+                if (aqDue(a.tT[2], 8000, 18000, nowMs)) aiTryCast(*vn, v, SPELL_UNBALANCING_STRIKE, 0, 100, nowMs);
+                if (inMeleeRange(*vn, *v) && aqDue(a.tT[3], 14000, 29000, nowMs)) aiTryCast(*vn, v, SPELL_UPPERCUT, 0, 100, nowMs);
+            }
+            if (Entity* v = entity(vl->victim)) {
+                if (aqDue(a.tT[4], 1800, 2500, nowMs)) aiTryCast(*vl, v, SPELL_SHADOWBOLT, 0, 100, nowMs);
+                if (aqDue(a.tT[5], 15000, 20000, nowMs)) if (Entity* t = raidVictim()) aiTryCast(*vl, t, SPELL_BLIZZARD, 0, 100, nowMs);
+                if (dxy(*vl, *v) < 10.0f && aqDue(a.tT[6], 5000, 10000, nowMs)) aiTryCast(*vl, vl, SPELL_ARCANE_BURST, 0, 100, nowMs);
+            }
+            // the bugs: Vek'nilash mutates one (10-15 s), Vek'lor makes one explode (7-10 s)
+            auto turnBug = [&](Entity& twin, uint32_t spell) {
+                std::vector<Entity*> bugs;
+                for (Entity& o : pool_)
+                    if (o.used && o.objType == 3 && o.alive() && (o.entry == NPC_TWINS_SCARAB || o.entry == NPC_TWINS_SCORPION) && dxy(o, twin) <= 20.0f &&
+                        !hasAuraFrom(o, SPELL_MUTATE_BUG) && !hasAuraFrom(o, SPELL_EXPLODE_BUG)) bugs.push_back(&o);
+                if (bugs.empty()) return;
+                Entity* b = bugs[rng_.below((uint32_t)bugs.size())];
+                aiTryCast(*b, b, spell, 0x2u, 100, nowMs);
+                b->faction = 14;
+                emit(SimEvent::UnitField, b->guid, 0, 35, (int32_t)b->faction, 0, 0);
+                if (spell == SPELL_MUTATE_BUG) { b->hp = (int32_t)b->maxHp; }
+                if (Entity* t = raidVictim()) sendAt(*b, *t);
+            };
+            if (aqDue(a.tT[7], 10000, 15000, nowMs)) turnBug(*vn, SPELL_MUTATE_BUG);
+            if (aqDue(a.tT[8], 7000, 10000, nowMs)) turnBug(*vl, SPELL_EXPLODE_BUG);
+        } else { vn->moving = vl->moving = false; }
+    } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; }
+
+    // ---- Ouro (rooted; Sweep, Sand Blast; under the sand every 90 s or when no one is in reach)
+    if (Entity* ou = entity(a.ouro); ou && ou->alive() && ou->entry == NPC_OURO) {
+        Brain& ob = brain(*ou, nowMs);
+        ob.combatMovement = false;
+        if (!a.ouroUnder && ou->victim) {
+            if (!a.ouroNoMelee) { a.ouroNoMelee = nowMs + 10000; a.ouroGrace = nowMs + 10000; }
+            Entity* v = entity(ou->victim);
+            if (aqDue(a.oT[0], 20500, 20500, nowMs)) aiTryCast(*ou, ou, SPELL_SWEEP, 0, 100, nowMs);
+            if (v && aqDue(a.oT[1], 20000, 25000, nowMs)) {
+                aiTryCast(*ou, v, SPELL_SANDBLAST, 0, 100, nowMs);
+                for (int i = 0; i < ou->threatCount; ++i) if (ou->threat[i].who == v->guid) ou->threat[i].value = 0;
+            }
+            if (!a.ouroBerserk && pctOf(*ou) < 20.0f) { aiTryCast(*ou, ou, SPELL_OURO_BERSERK, 0x2u, 100, nowMs); a.ouroBerserk = true; }
+            const bool reach = v && inMeleeRange(*ou, *v);
+            if (reach) a.ouroNoMelee = nowMs + std::max<uint32_t>(3000, a.ouroGrace > nowMs ? a.ouroGrace - nowMs : 0);
+            if (a.ouroBerserk) {
+                if (aqDue(a.oT[2], 10000, 10000, nowMs))
+                    if (Entity* t = raidVictim()) if (Entity* m = summonCreature(NPC_DIRT_MOUND, t->x, t->y, t->z, 0, 0, nowMs)) sendAt(*m, *t);
+                if (!reach && aqDue(a.oT[3], 2000, 2000, nowMs)) if (Entity* t = raidVictim()) aiTryCast(*ou, t, SPELL_BOULDER, 0, 100, nowMs);
+            } else if ((a.ouroSubmergeAt && nowMs >= a.ouroSubmergeAt) || (!reach && a.ouroNoMelee && nowMs >= a.ouroNoMelee)) {
+                // Submerge: five mounds, a trigger following someone; 30 s under
+                aiTryCast(*ou, ou, SPELL_SUBMERGE_VISUAL, 0x2u, 100, nowMs);
+                ou->unitFlags |= FLAG_NOT_SELECTABLE;
+                emit(SimEvent::UnitField, ou->guid, 0, UF_FLAGS, (int32_t)ou->unitFlags, 0, 0);
+                ob.meleeAttack = false;
+                for (int i = 0; i < 5; ++i)
+                    if (Entity* t = raidVictim()) if (Entity* m = summonCreature(NPC_DIRT_MOUND, t->x + (float)i, t->y, t->z, 0, 0, nowMs)) { a.mounds.push_back(m->guid); sendAt(*m, *t); }
+                a.ouroFollow = raidVictim() ? raidVictim()->guid : 0;
+                a.ouroUnder = true;
+                a.ouroUpAt = nowMs + 30000;
+            }
+            if (!a.ouroSubmergeAt) a.ouroSubmergeAt = nowMs + 90000;
+        } else if (a.ouroUnder && nowMs >= a.ouroUpAt) {   // up again by the one the trigger followed; Ground Rupture within 20 yd
+            Entity* t = entity(a.ouroFollow);
+            if (!t || !t->alive()) t = raidVictim();
+            if (t) aqMove(*ou, t->x, t->y, t->z, ou->o);
+            removeAurasOf(*ou, SPELL_SUBMERGE_VISUAL, nowMs);
+            ou->unitFlags &= ~FLAG_NOT_SELECTABLE;
+            emit(SimEvent::UnitField, ou->guid, 0, UF_FLAGS, (int32_t)ou->unitFlags, 0, 0);
+            ob.meleeAttack = true;
+            aiTryCast(*ou, ou, SPELL_BIRTH, 0x2u, 100, nowMs);
+            std::vector<Entity*> g;
+            if (player_->alive()) g.push_back(player_);
+            for (Entity* b : bots_) if (b && b->alive()) g.push_back(b);
+            for (Entity* m : g) if (dxy(*m, *ou) < 20.0f) aiTryCast(*ou, m, SPELL_GROUND_RUPTURE, 0x2u, 100, nowMs);
+            for (uint64_t m : a.mounds) if (Entity* me = entity(m)) me->despawnMs = nowMs + 1;
+            a.mounds.clear();
+            a.ouroUnder = false;
+            a.ouroSubmergeAt = nowMs + 90000;
+            a.ouroGrace = nowMs + 10000;
+            a.ouroNoMelee = nowMs + 10000;
+            a.oT[0] = a.oT[1] = 0;
+            aqResetThreat(*ou);
+        }
+        if (!raidVictim()) {   // a wipe: back under for good (JustReachedHome: it despawns, the spawner waits again)
+            for (uint64_t m : a.mounds) if (Entity* me = entity(m)) me->despawnMs = nowMs + 1;
+            a.mounds.clear();
+            ou->despawnMs = nowMs + 2000;
+            a.ouro = 0; a.ouroUnder = false; a.ouroBerserk = false; a.ouroSubmergeAt = 0;
+            inst_.ouroWiped = true;
+        }
+    }
+}
+
+}  // namespace offline
+}  // namespace w3n

@@ -537,6 +537,10 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 531) {
+        aqDied(e, nowMs);
+        if (e.entry == 15517 && e.summoned) { instanceDone_[inst_.map].push_back(15517); scriptedBossDied_ = 15517; }   // Ouro's lockout
+    }
     if (inst_.map == kMapBWL && e.entry == NPC_RAZORGORE && e.guid == inst_.raz) {
         if (inst_.razStage == 2) {   // the eggs broken: he is beaten
             aiSay(e, SAY_RAZ_DEATH, -1, nullptr);
@@ -815,14 +819,22 @@ void World::tickDungeonEvents(uint32_t nowMs) {
         return;
     }
     if (inst_.map == kMapAQ40 && player_) {
-        if (!instanceFlag(NPC_OURO))
+        if (inst_.ouroWiped) {   // RestoreOuroSpawnTrigger: the spawner waits again
+            inst_.ouroWiped = false;
+            auto& d = instanceDone_[inst_.map];
+            d.erase(std::remove(d.begin(), d.end(), NPC_OURO), d.end());
+        }
+        if (!instanceFlag(NPC_OURO) && !scriptedBossLocked(NPC_OURO) && !entity(inst_.aq.ouro))
             if (Entity* sp = nearestAlive(NPC_OURO_SPAWNER, player_->x, player_->y, 25.0f)) {
                 setInstanceFlag(NPC_OURO);
-                if (Entity* o = summonCreature(NPC_OURO, sp->x, sp->y, sp->z, sp->o, 0, nowMs))
+                if (Entity* o = summonCreature(NPC_OURO, sp->x, sp->y, sp->z, sp->o, 0, nowMs)) {
+                    inst_.aq.ouro = o->guid;
+                    aiTryCast(*o, o, 26262, 0x2u, 100, nowMs);   // Birth
                     if (Entity* t = raidVictim()) sendAt(*o, *t);
-                sp->despawnMs = nowMs + 1;
+                }
             }
         tickCthun(nowMs);
+        tickAQ(nowMs);
     }
 }
 

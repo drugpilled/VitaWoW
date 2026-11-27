@@ -703,7 +703,9 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     int32_t dmg = amount;
     if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
     if (dmg < 1) dmg = 1;
+    if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
     dst.hp -= dmg;
+    if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
     dst.lastDamageMs = nowMs;
     dst.incomingDamage = std::min<int32_t>(dst.incomingDamage + dmg, 100000);
     if (dst.powerType == 1 && dst.alive())   // rage from being hit
@@ -1597,6 +1599,28 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (!initial) emit(SimEvent::Appear, guid, 0, 0, 0);
     }
     updateGoActivation(nowMs, initial);   // WoWVita: world objects
+}
+
+// batch I: a spawn brought in out of the usual range (a boss's partner in a fight: the Twin Emperors)
+Entity* World::forceSpawn(uint32_t entry, uint32_t nowMs) {
+    if (!data_) return nullptr;
+    for (uint32_t idx = 0; idx < data_->spawns.size() && idx < spawnActive_.size(); ++idx) {
+        const Spawn& sp = data_->spawns[idx];
+        if (sp.entry != entry || sp.map != currentMap() || spawnActive_[idx]) continue;
+        if (spawnRespawnAt_[idx] && nowMs < spawnRespawnAt_[idx]) continue;
+        if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;
+        spawnCreature(sp, nowMs, (int)idx);
+        const CreatureTemplate* t = data_->creature(sp.entry);
+        if (!t) return nullptr;
+        const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(t->entry & 0xFFFFFF) << 24) | (uint64_t)(idx + 1);
+        Entity* e = entity(guid);
+        if (!e) return nullptr;
+        spawnActive_[idx] = 1;
+        spawnRespawnAt_[idx] = 0;
+        emit(SimEvent::Appear, guid, 0, 0, 0);
+        return e;
+    }
+    return nullptr;
 }
 
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)

@@ -286,6 +286,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         ai = str(g(t, "ai_name", "AIName", default="") or "")
         ai_code = {"EventAI": 1, "NullAI": 2, "CritterAI": 3, "GuardAI": 4, "GuardEventAI": 5, "TotemAI": 6}.get(ai, 0)
         bs = boss.get(str(g(t, "script_name", default="") or ""))
+        if str(g(t, "script_name", default="") or "") in ("boss_viscidus", "boss_ouro"): bs = None   # (offline_aq.cpp does them by hand)
         if bs and ai_code == 0:
             used_any = False
             if not sl:
@@ -462,6 +463,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
     texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
     texts.add(11476)   # C'Thun weakened
+    texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -987,7 +989,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       10439, 11142, 11143, 15517, 15589,
                                       14605, 14662, 14663, 14664, 14666, 14668,
                                       12416, 12420, 12422, 12435,
-                                      15725, 15726, 15728, 15334, 15802) if e in templates)   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
+                                      15725, 15726, 15728, 15334, 15802,
+                                      15621, 15933, 15630, 15962, 15667, 15922, 15712, 15718, 15717) if e in templates)   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1623,6 +1626,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
     want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles
+    want.update({3391, 19983, 25812, 24213, 25807, 19408, 26561, 18813, 19128, 25790, 25646, 26662, 720, 731, 1121, 25993, 25991, 26601,
+                 26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
+                 26616, 26615, 26262, 26100, 26063, 25786})   # the rest of Ahn'Qiraj (offline_aq.cpp)
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
     for sid, r in spells_db.items():

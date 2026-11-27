@@ -3491,7 +3491,7 @@ dungeons:
         if (!h.start(data, "/tmp/w3d_offline_spells/dg.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p);
-        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; if (p->dead && getenv("DGDBG")) printf("  (dead at %.0f %.0f %.0f)\n", p->x, p->y, p->z); p->dead = false; h.run(250); } };
         auto enter = [&](uint32_t map) {
             const uint32_t id = doorTo(map);
             if (!id) return false;
@@ -3565,8 +3565,43 @@ dungeons:
             put(-8577.27f + 30, 1986.94f, 100.4f); safe(1500);
             Entity* body = w.entity(w.inst_.cthun); Entity* eye = w.entity(w.inst_.eye);
             CHECK(body && eye && eye->entry == 15589 && (body->unitFlags & 0x2u), "the Eye of C'Thun first, the body out of reach");
-            if (eye) { w.applyDamage(*p, *eye, eye->hp + 10, 0, 1, h.now); safe(1500); }
-            CHECK(body && w.inst_.cthunAwake && !(body->unitFlags & 0x2u), "the Eye dead: C'Thun himself");
+            {
+                int claws = 0, eyes = 0;
+                for (int t = 0; t < 120 && !(claws && eyes); ++t) {
+                    safe(500);
+                    if (getenv("DGDBG")) { Entity* ee = w.entity(w.inst_.eye); printf("  eye %d hp %d pulled %d phase %d tents %zu\n", ee ? 1 : 0, ee ? ee->hp : 0, (int)w.inst_.cthunPulled, w.inst_.cthunPhase, w.inst_.tents.size()); }
+                    claws = eyes = 0;
+                    for (const auto& tn : w.inst_.tents) { claws += tn.entry == 15725; eyes += tn.entry == 15726; }
+                    for (const auto& tn : w.inst_.tents) if (Entity* x = w.entity(tn.guid); x && x->alive() && tn.entry == 15725) w.applyDamage(*p, *x, x->hp + 10, 0, 1, h.now);
+                }
+                printf("  (pulled %d phase %d eye %d tents %zu)\n", (int)w.inst_.cthunPulled, w.inst_.cthunPhase, eye && eye->alive() ? 1 : 0, w.inst_.tents.size());
+                CHECK(claws > 0 && eyes == 8, "phase 1: claw tentacles and a ring of eight eye tentacles (%d / %d)", claws, eyes);
+                for (int t = 0; t < 30 && !w.inst_.glareEnd; ++t) safe(500);
+                CHECK(w.inst_.glareEnd != 0, "Dark Glare after the green beams");
+            }
+            eye = w.entity(w.inst_.eye);
+            if (eye) { w.applyDamage(*p, *eye, eye->hp + 10, 0, 1, h.now); safe(13000); }
+            CHECK(body && w.inst_.cthunAwake && w.inst_.cthunPhase == 2 && !(body->unitFlags & 0x2u), "the Eye dead: C'Thun himself, under his Carapace");
+            if (body) {
+                const int32_t before = body->hp;
+                w.applyDamage(*p, *body, 100000, 0, 1, h.now); safe(500);
+                CHECK(body->hp >= before, "the Carapace: he cannot be hurt (%d -> %d)", before, body->hp);
+                CHECK(w.inst_.flesh.size() == 2, "two Flesh Tentacles in the stomach");
+                bool swallowed = false;
+                for (int t = 0; t < 60 && !swallowed; ++t) { safe(500); swallowed = !w.inst_.stomach.empty(); }
+                CHECK(swallowed, "someone is swallowed");
+                if (!w.inStomach(p->guid)) { w.inst_.grab = p->guid; w.inst_.grabAt = h.now; safe(750); }
+                CHECK(w.inStomach(p->guid) && p->z < 0, "the player swallowed: in the stomach (z %.0f)", p->z);
+                if (w.inStomach(p->guid)) {
+                    Writer at; at.u32(4033); h.session.onClientPacket(0x0B4, at.b, h.now); safe(4000);
+                    CHECK(!w.inStomach(p->guid), "out of the stomach by its floor");
+                }
+                for (uint64_t f : w.inst_.flesh) if (Entity* fe = w.entity(f)) w.applyDamage(*p, *fe, fe->hp + 10, 0, 1, h.now);
+                safe(1000);
+                CHECK(w.inst_.cthunPhase == 3, "both Flesh Tentacles dead: C'Thun weakened");
+                w.applyDamage(*p, *body, body->hp + 10, 0, 1, h.now); safe(1500);
+                CHECK(!body->alive() && w.inst_.tents.empty(), "C'Thun dies, his tentacles with him");
+            }
         }
     }
 

@@ -1108,6 +1108,20 @@ public:
         uint32_t ringMs = 0, ringMob = 0, checkMs = 0;
         uint64_t ringBoss = 0, cthun = 0, eye = 0;
         bool cthunAwake = false;
+        // C'Thun: 0 the Eye, 1 emerging, 2 under the Carapace, 3 weakened
+        int cthunPhase = 0;
+        bool cthunPulled = false;
+        uint32_t cT[6] = {};
+        float glareDir = 0;
+        int glareSign = 1;
+        uint32_t glareStart = 0, glareEnd = 0, glareTick = 0;
+        struct Tent { uint64_t guid = 0; uint32_t entry = 0, bornMs = 0, t1 = 0, t2 = 0, reachMs = 0; };
+        std::vector<Tent> tents;
+        std::vector<uint64_t> flesh;
+        struct Belly { uint64_t guid = 0; uint32_t inMs = 0, acidMs = 0, puntMs = 0; };
+        std::vector<Belly> stomach;
+        uint64_t grab = 0;
+        uint32_t grabAt = 0;
         std::vector<uint64_t> ringAdds;
         std::vector<uint32_t> postboxes;
         int flip = 0;
@@ -1133,6 +1147,14 @@ public:
     void tickDungeonEvents(uint32_t nowMs);
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
+    void tickCthun(uint32_t nowMs);
+    void cthunReset(uint32_t nowMs);
+    void cthunGrabTick(Entity& body, uint32_t nowMs);
+    void cthunAreaTrigger(uint32_t id, uint32_t nowMs);
+    void cthunTentacle(uint32_t entry, float x, float y, float z, Entity* at, uint32_t nowMs);
+    Entity* cthunVictim();
+    bool inStomach(uint64_t g) const;
+    void removeAurasOf(Entity& e, uint32_t spell, uint32_t nowMs);
     void razorgoreReset(uint32_t nowMs);
     bool razorgoreEggTick(Entity& raz, uint32_t nowMs);
     uint8_t razorgoreDestroyEgg(Entity& raz, uint32_t nowMs);

@@ -762,6 +762,7 @@ void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
 }
 
 void World::dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (inst_.map == kMapAQ40) { cthunAreaTrigger(id, nowMs); return; }
     if (id != AT_RING_OF_LAW || inst_.map != kMapBRD || inst_.ringStage || instanceFlag(kRingDone) || !player_ || !player_->alive()) return;
     inst_.ringStage = 1;
     inst_.ringMs = nowMs + 3000;
@@ -821,26 +822,282 @@ void World::tickDungeonEvents(uint32_t nowMs) {
                     if (Entity* t = raidVictim()) sendAt(*o, *t);
                 sp->despawnMs = nowMs + 1;
             }
-        Entity* body = entity(inst_.cthun);
-        if (!body) body = nearestAlive(NPC_CTHUN, player_->x, player_->y, 300.0f);
-        if (body && body->alive()) {
-            inst_.cthun = body->guid;
-            if (!inst_.eye) {   // the Eye first; the body out of reach
-                body->unitFlags |= 0x02000000u | 0x2u;
-                emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
-                brain(*body, nowMs).combatMovement = false;
-                if (Entity* e = summonCreature(NPC_EYE_OF_CTHUN, body->x, body->y, body->z, 3.44f, 0, nowMs)) {
-                    inst_.eye = e->guid;
-                    brain(*e, nowMs).combatMovement = false;
+        tickCthun(nowMs);
+    }
+}
+
+// ---- C'Thun (boss_cthun.cpp, instance_temple_of_ahnqiraj's stomach)
+//   Phase 1, the Eye: Eye Beam every 3 s on someone; every 45 s Dark Glare - 38 s of a beam sweeping round the room;
+//   a Claw Tentacle by someone every 5 s, a ring of eight Eye Tentacles every 45 s. The Eye dead: the body emerges
+//   (4 + 8 s) under its Carapace; Giant Claw / Giant Eye Tentacles every 60 s, the ring every 30 s, every 10 s someone
+//   swallowed (3.25 s, then the stomach: Digestive Acid stacking every 5 s, two Flesh Tentacles). Both Flesh Tentacles
+//   dead: weakened for 45 s (he can be hurt), then the Carapace again and two new Flesh Tentacles. Out of the stomach:
+//   the trigger on its floor throws you up to the middle of the room 3 s later.
+namespace {
+constexpr uint32_t NPC_EYE_TENTACLE = 15726, NPC_CLAW_TENTACLE = 15725, NPC_GIANT_CLAW = 15728, NPC_GIANT_EYE = 15334,
+                   NPC_FLESH_TENTACLE = 15802;
+constexpr uint32_t SPELL_EYE_BEAM = 26134, SPELL_DARK_GLARE = 26029, SPELL_MIND_FLAY_T = 26143, SPELL_HAMSTRING_T = 26141,
+                   SPELL_RUPTURE_PHYS = 26139, SPELL_RUPTURE_NATURE = 26478, SPELL_THRASH = 3391, SPELL_GROUND_TREMOR = 6524,
+                   SPELL_CTHUN_VULNERABLE = 26235, SPELL_DIGESTIVE_ACID = 26476, SPELL_EXIT_STOMACH = 26230;
+constexpr int32_t EMOTE_WEAKENED = 11476;
+constexpr uint32_t AT_STOMACH_GROUND = 4033, AT_STOMACH_AIR = 4034;
+constexpr float kStomachPort[4] = {-8562.0f, 2037.0f, -96.0f, 5.05f};
+constexpr float kCthunCenter[3] = {-8578.0f, 1986.8f, 100.4f};
+constexpr float kFleshPos[2][4] = {{-8571.0f, 1990.0f, -98.0f, 1.22f}, {-8525.0f, 1994.0f, -98.0f, 2.12f}};
+constexpr float kEyeTentaclePos[8][3] = {
+    {-8547.269531f, 1986.939941f, 100.490351f}, {-8556.047852f, 2008.144653f, 100.598129f}, {-8577.246094f, 2016.939941f, 100.320351f},
+    {-8598.457031f, 2008.178467f, 100.320351f}, {-8607.269531f, 1986.987671f, 100.490351f}, {-8598.525391f, 1965.769043f, 100.490351f},
+    {-8577.340820f, 1956.940063f, 100.536636f}, {-8556.115234f, 1965.667725f, 100.598129f}};
+}  // namespace
+
+void World::removeAurasOf(Entity& e, uint32_t spell, uint32_t nowMs) {
+    auto it = spellState_.find(e.guid);
+    if (it == spellState_.end()) return;
+    for (int i = it->second.auraCount - 1; i >= 0; --i) if (it->second.auras[i].spell == spell) removeEngineAura(e, i, false, nowMs);
+}
+
+bool World::inStomach(uint64_t g) const {
+    for (const auto& s : inst_.stomach) if (s.guid == g) return true;
+    return false;
+}
+
+Entity* World::cthunVictim() {   // SelectRandomAliveNotStomach
+    std::vector<Entity*> v;
+    if (player_ && player_->alive() && !inStomach(player_->guid)) v.push_back(player_);
+    for (Entity* b : bots_) if (b && b->alive() && !inStomach(b->guid)) v.push_back(b);
+    return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
+}
+
+void World::cthunTentacle(uint32_t entry, float x, float y, float z, Entity* at, uint32_t nowMs) {
+    Entity* t = summonCreature(entry, x, y, z, 0, 0, nowMs);
+    if (!t) return;
+    Brain& b = brain(*t, nowMs);
+    b.combatMovement = false;
+    const bool eye = entry == NPC_EYE_TENTACLE || entry == NPC_GIANT_EYE;
+    b.meleeAttack = !eye && entry != NPC_FLESH_TENTACLE;
+    InstanceRun::Tent tn;
+    tn.guid = t->guid; tn.entry = entry; tn.bornMs = nowMs; tn.t1 = nowMs + 3000; tn.t2 = nowMs + 3000 + rng_.below(6000);
+    tn.reachMs = nowMs + 5000;
+    inst_.tents.push_back(tn);
+    if (at) sendAt(*t, *at);
+    if (entry == NPC_CLAW_TENTACLE) aiTryCast(*t, t, SPELL_RUPTURE_PHYS, 0x2u, 100, nowMs);
+    if (entry == NPC_GIANT_CLAW) aiTryCast(*t, t, SPELL_RUPTURE_NATURE, 0x2u, 100, nowMs);
+}
+
+void World::cthunReset(uint32_t nowMs) {   // a wipe: the tentacles go, the Eye again, the body back under the ground
+    for (const auto& t : inst_.tents) if (Entity* e = entity(t.guid)) e->despawnMs = nowMs + 1;
+    for (uint64_t g : inst_.flesh) if (Entity* e = entity(g)) e->despawnMs = nowMs + 1;
+    if (Entity* e = entity(inst_.eye)) e->despawnMs = nowMs + 1;
+    if (Entity* body = entity(inst_.cthun)) { brain(*body, nowMs).invincibleHp = 0; body->hp = (int32_t)body->maxHp; body->victim = 0; }
+    inst_.tents.clear(); inst_.flesh.clear(); inst_.stomach.clear();
+    inst_.eye = 0; inst_.cthunAwake = false; inst_.cthunPhase = 0; inst_.cthunPulled = false; inst_.grab = 0;
+}
+
+void World::cthunGrabTick(Entity& body, uint32_t nowMs) {
+    if (inst_.grab && nowMs >= inst_.grabAt) {   // swallowed
+        if (Entity* m = entity(inst_.grab); m && m->alive()) {
+            if (m == player_) teleport_ = Teleport{inst_.map, kStomachPort[0], kStomachPort[1], kStomachPort[2], kStomachPort[3], true};
+            setPosition(*m, kStomachPort[0], kStomachPort[1], kStomachPort[2], kStomachPort[3]);
+            m->victim = 0;
+            InstanceRun::Belly bl; bl.guid = m->guid; bl.inMs = nowMs; bl.acidMs = nowMs;
+            inst_.stomach.push_back(bl);
+        }
+        inst_.grab = 0;
+    }
+    if (nowMs >= inst_.cT[5]) {
+        if (Entity* t = cthunVictim()) { inst_.grab = t->guid; inst_.grabAt = nowMs + 3250; if (t == player_) cancelCast(*t, 0, nowMs); }
+        inst_.cT[5] = nowMs + 10000;
+    }
+    // in the stomach: Digestive Acid every 5 s; out by the floor trigger (or, for a companion, after 15 s)
+    for (size_t i = 0; i < inst_.stomach.size();) {
+        auto& bl = inst_.stomach[i];
+        Entity* m = entity(bl.guid);
+        if (!m || !m->alive()) { inst_.stomach.erase(inst_.stomach.begin() + (long)i); continue; }
+        if (nowMs >= bl.acidMs) { aiTryCast(body, m, SPELL_DIGESTIVE_ACID, 0x2u | 0x4u, 100, nowMs); bl.acidMs = nowMs + 5000; }
+        if (m != player_ && !bl.puntMs && nowMs >= bl.inMs + 15000) bl.puntMs = nowMs;
+        if (m != player_ && !m->victim)
+            for (uint64_t f : inst_.flesh) if (Entity* fe = entity(f); fe && fe->alive()) { m->victim = m->target = f; break; }
+        if (bl.puntMs && nowMs >= bl.puntMs) {   // thrown out: the middle of the room, then the knockback
+            const float a = (float)rng_.below(628) / 100.0f;
+            const float x = kCthunCenter[0] + std::cos(a) * 0.1f, y = kCthunCenter[1] + std::sin(a) * 0.1f;
+            if (m == player_) teleport_ = Teleport{inst_.map, x, y, kCthunCenter[2], m->o, true};
+            setPosition(*m, x, y, kCthunCenter[2], m->o);
+            m->victim = 0;
+            removeAurasOf(*m, SPELL_DIGESTIVE_ACID, nowMs);
+            aiTryCast(body, &body, SPELL_EXIT_STOMACH, 0x2u, 100, nowMs);
+            inst_.stomach.erase(inst_.stomach.begin() + (long)i);
+            continue;
+        }
+        ++i;
+    }
+}
+
+void World::cthunAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (!player_) return;
+    for (auto& bl : inst_.stomach)
+        if (bl.guid == player_->guid) {
+            if (id == AT_STOMACH_GROUND && !bl.puntMs) bl.puntMs = nowMs + 3000;   // (PUNT_CAST_TIME)
+            if (id == AT_STOMACH_AIR) bl.puntMs = nowMs;
+        }
+}
+
+void World::tickCthun(uint32_t nowMs) {
+    Entity* body = entity(inst_.cthun);
+    if (!body) body = nearestAlive(NPC_CTHUN, player_->x, player_->y, 300.0f);
+    if (!body || !body->alive()) {
+        if (inst_.cthun && (!body || !body->alive()) && !inst_.tents.empty()) cthunReset(nowMs);   // (dead: his tentacles go with him)
+        return;
+    }
+    inst_.cthun = body->guid;
+    Brain& bb = brain(*body, nowMs);
+    bb.combatMovement = false;
+    if (!inst_.eye && inst_.cthunPhase == 0) {   // the Eye first; the body out of reach
+        body->unitFlags |= 0x02000000u | 0x2u;
+        emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
+        bb.meleeAttack = false;
+        if (Entity* e = summonCreature(NPC_EYE_OF_CTHUN, body->x, body->y, body->z, 3.44f, 0, nowMs)) {
+            inst_.eye = e->guid;
+            Brain& eb = brain(*e, nowMs);
+            eb.combatMovement = false; eb.meleeAttack = false;
+        }
+        return;
+    }
+    // a wipe (everyone dead or swallowed): the stomach kills, it all resets
+    if (inst_.cthunPulled && !cthunVictim()) {
+        for (auto& bl : inst_.stomach) if (Entity* m = entity(bl.guid); m && m->alive()) applyDamage(*body, *m, m->hp + 1, 0, 1, nowMs);
+        cthunReset(nowMs);
+        return;
+    }
+    auto ring = [&]() { for (const auto& p : kEyeTentaclePos) cthunTentacle(NPC_EYE_TENTACLE, p[0], p[1], p[2], cthunVictim(), nowMs); };
+    auto nearTarget = [&](uint32_t entry) {
+        if (Entity* t = cthunVictim()) {
+            const float a = (float)rng_.below(628) / 100.0f;
+            cthunTentacle(entry, t->x + std::cos(a) * 0.5f, t->y + std::sin(a) * 0.5f, t->z, t, nowMs);
+        }
+    };
+    Entity* eye = entity(inst_.eye);
+    if (inst_.cthunPhase == 0) {
+        if (!eye || !eye->alive()) {   // the Eye is dead: the transition
+            inst_.cthunPhase = 1;
+            inst_.cT[0] = nowMs + 12000;                       // he emerges
+            inst_.cT[1] = nowMs + 8000; inst_.cT[2] = nowMs + 38000; inst_.cT[3] = nowMs + 38000;   // giant claw, giant eye, ring
+            inst_.cT[5] = nowMs + 18000 - 3250;                // the first swallow
+            for (auto& t : inst_.tents) if (Entity* e = entity(t.guid); e && e->alive() && (t.entry == NPC_CLAW_TENTACLE || t.entry == NPC_EYE_TENTACLE)) e->despawnMs = nowMs + 1;
+            return;
+        }
+        if (!inst_.cthunPulled) {
+            bool pull = brain(*eye, nowMs).inCombat;
+            if (Entity* t = cthunVictim(); t && std::hypot(t->x - eye->x, t->y - eye->y) < 70.0f) pull = true;
+            if (!pull) return;
+            inst_.cthunPulled = true;
+            inst_.cT[0] = nowMs + 45000;   // the green-beam phase, then Dark Glare
+            inst_.cT[1] = nowMs + 5000;    // claw tentacle
+            inst_.cT[2] = nowMs + 45000;   // eye tentacles
+            inst_.cT[3] = nowMs;           // eye beam
+        }
+        if (nowMs >= inst_.cT[1]) { nearTarget(NPC_CLAW_TENTACLE); inst_.cT[1] = nowMs + 5000; }
+        if (nowMs >= inst_.cT[2]) { ring(); inst_.cT[2] = nowMs + 45000; }
+        if (!inst_.glareEnd && nowMs >= inst_.cT[0]) {   // Dark Glare: 3 s to start, then 38 s of a sweep
+            if (Entity* t = cthunVictim()) {
+                inst_.glareDir = std::atan2(t->y - eye->y, t->x - eye->x);
+                inst_.glareSign = rng_.below(2) ? 1 : -1;
+                inst_.glareStart = nowMs + 3000;
+                inst_.glareEnd = nowMs + 3000 + 38000;
+                inst_.glareTick = inst_.glareStart;
+                eye->o = inst_.glareDir;
+            }
+        }
+        if (inst_.glareEnd) {
+            if (nowMs >= inst_.glareEnd) { inst_.glareEnd = 0; inst_.cT[0] = nowMs + 1000 + 45000; inst_.cT[3] = nowMs + 1000; }
+            else if (nowMs >= inst_.glareTick) {
+                const float turned = 6.2831853f * (float)(nowMs - inst_.glareStart) / 38000.0f;
+                eye->o = inst_.glareDir + (float)inst_.glareSign * turned;
+                aiTryCast(*eye, eye, SPELL_DARK_GLARE, 0x2u, 100, nowMs);
+                inst_.glareTick = nowMs + 1000;
+            }
+        } else if (nowMs >= inst_.cT[3]) {
+            if (Entity* t = cthunVictim()) { aiTryCast(*eye, t, SPELL_EYE_BEAM, 0, 100, nowMs); eye->target = t->guid; }
+            inst_.cT[3] = nowMs + 3000;
+        }
+    } else {
+        // phase 2: tentacles, the swallowing, the Flesh Tentacles
+        if (nowMs >= inst_.cT[1]) { nearTarget(NPC_GIANT_CLAW); inst_.cT[1] = nowMs + 60000; }
+        if (nowMs >= inst_.cT[2]) { nearTarget(NPC_GIANT_EYE); inst_.cT[2] = nowMs + 60000; }
+        if (nowMs >= inst_.cT[3]) { ring(); inst_.cT[3] = nowMs + 30000; }
+        cthunGrabTick(*body, nowMs);
+        if (inst_.cthunPhase == 1 && nowMs >= inst_.cT[0]) {   // he is up, under the Carapace
+            inst_.cthunPhase = 2;
+            inst_.cthunAwake = true;
+            body->unitFlags &= ~(0x02000000u | 0x2u);
+            emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
+            bb.invincibleHp = (uint32_t)std::max<int32_t>(1, body->hp);
+            for (const auto& f : kFleshPos)
+                if (Entity* fe = summonCreature(NPC_FLESH_TENTACLE, f[0], f[1], f[2], f[3], 0, nowMs)) {
+                    inst_.flesh.push_back(fe->guid);
+                    Brain& fb = brain(*fe, nowMs); fb.combatMovement = false;
                 }
-            } else if (!inst_.cthunAwake) {
-                const Entity* e = entity(inst_.eye);
-                if (!e || !e->alive()) {   // the Eye is dead: C'Thun himself
-                    inst_.cthunAwake = true;
-                    body->unitFlags &= ~(0x02000000u | 0x2u);
-                    emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
-                    if (Entity* t = raidVictim()) sendAt(*body, *t);
+            if (Entity* t = cthunVictim()) sendAt(*body, *t);
+        }
+        if (inst_.cthunPhase == 2) {
+            bb.invincibleHp = (uint32_t)std::max<int32_t>(1, std::max<int32_t>(body->hp, (int32_t)bb.invincibleHp));
+            bool fleshUp = false;
+            for (uint64_t f : inst_.flesh) if (const Entity* fe = entity(f); fe && fe->alive()) fleshUp = true;
+            if (!fleshUp) {   // weakened
+                aiSay(*body, EMOTE_WEAKENED, -1, nullptr);
+                if (inst_.grab) inst_.grab = 0;
+                aiTryCast(*body, body, SPELL_CTHUN_VULNERABLE, 0x2u, 100, nowMs);
+                bb.invincibleHp = 0;
+                inst_.cthunPhase = 3;
+                inst_.cT[4] = nowMs + 45000;
+                inst_.flesh.clear();
+            }
+        } else if (inst_.cthunPhase == 3 && nowMs >= inst_.cT[4]) {   // the Carapace again, two new Flesh Tentacles
+            removeAurasOf(*body, SPELL_CTHUN_VULNERABLE, nowMs);
+            inst_.cthunPhase = 2;
+            bb.invincibleHp = (uint32_t)std::max<int32_t>(1, body->hp);
+            for (const auto& f : kFleshPos)
+                if (Entity* fe = summonCreature(NPC_FLESH_TENTACLE, f[0], f[1], f[2], f[3], 0, nowMs)) {
+                    inst_.flesh.push_back(fe->guid);
+                    brain(*fe, nowMs).combatMovement = false;
                 }
+        }
+        if (inst_.cthunPhase == 3) bb.invincibleHp = 0;
+    }
+    // the tentacles' own casts (eye_tentacleAI, claw_tentacleAI, giant_*_tentacleAI)
+    for (size_t i = 0; i < inst_.tents.size();) {
+        auto& tn = inst_.tents[i];
+        Entity* t = entity(tn.guid);
+        if (!t || !t->alive()) { inst_.tents.erase(inst_.tents.begin() + (long)i); continue; }
+        ++i;
+        if (nowMs < tn.bornMs + 3000) continue;   // (TENTACLE_BIRTH_DURATION)
+        Entity* v = t->victim ? entity(t->victim) : nullptr;
+        if (v && (!v->alive() || inStomach(v->guid))) { v = nullptr; t->victim = 0; }
+        if (tn.entry == NPC_EYE_TENTACLE) {
+            const UnitSpellState* ts = spellStateIf(*t);
+            if (nowMs >= tn.t1 && !(ts && (ts->castSpell || ts->channelSpell))) {
+                if (Entity* x = cthunVictim()) aiTryCast(*t, x, SPELL_MIND_FLAY_T, 0, 100, nowMs);
+                tn.t1 = nowMs + 1500;
+            }
+        } else if (tn.entry == NPC_GIANT_EYE) {
+            if (nowMs >= tn.t1) { if (Entity* x = cthunVictim()) aiTryCast(*t, x, SPELL_EYE_BEAM, 0, 100, nowMs); tn.t1 = nowMs + 2500; }
+        } else if (tn.entry == NPC_CLAW_TENTACLE || tn.entry == NPC_GIANT_CLAW) {
+            if (!v) if (Entity* x = cthunVictim()) { sendAt(*t, *x); v = x; }
+            if (v && inMeleeRange(*t, *v)) {
+                tn.reachMs = nowMs + 5000;
+                if (tn.entry == NPC_CLAW_TENTACLE && nowMs >= tn.t1) { aiTryCast(*t, v, SPELL_HAMSTRING_T, 0, 100, nowMs); tn.t1 = nowMs + 5000; }
+                if (tn.entry == NPC_GIANT_CLAW) {
+                    if (nowMs >= tn.t1) { aiTryCast(*t, t, SPELL_THRASH, 0, 100, nowMs); tn.t1 = nowMs + 6000 + rng_.below(6000); }
+                    if (nowMs >= tn.t2) { aiTryCast(*t, t, SPELL_GROUND_TREMOR, 0, 100, nowMs); tn.t2 = nowMs + 6000 + rng_.below(6000); }
+                }
+            } else if (nowMs >= tn.reachMs) {   // nobody in reach for 5 s: under the ground, up again by someone
+                if (Entity* x = cthunVictim()) {
+                    const float a = (float)rng_.below(628) / 100.0f;
+                    setPosition(*t, x->x + std::cos(a) * 0.5f, x->y + std::sin(a) * 0.5f, x->z, a);
+                    t->netMoveState = 1;
+                    sendAt(*t, *x);
+                    aiTryCast(*t, t, tn.entry == NPC_GIANT_CLAW ? SPELL_RUPTURE_NATURE : SPELL_RUPTURE_PHYS, 0x2u, 100, nowMs);
+                }
+                tn.reachMs = nowMs + 5000;
             }
         }
     }

@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "offline_core.hpp"
 
@@ -12,7 +14,7 @@ namespace offline {
 
 namespace {
 inline float dd2(const Entity& a, const Entity& b) { return std::hypot(a.x - b.x, a.y - b.y); }
-constexpr uint32_t kFieldFaction = 35, kFieldCharmedBy = 8;   // UNIT_FIELD_FACTIONTEMPLATE, UNIT_FIELD_CHARMEDBY (low)
+constexpr uint32_t kFieldFaction = 35, kFieldCharmedBy = 10;   // UNIT_FIELD_FACTIONTEMPLATE, UNIT_FIELD_CHARMEDBY (low; 8 is UNIT_FIELD_SUMMON)
 }  // namespace
 
 // ---------------------------------------------------------------- Mind Control
@@ -54,7 +56,13 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
 }
 
 // a charmed creature: the caster's target, or what attacks the caster; otherwise it follows
+Entity* World::charmOf(const Entity& owner) {
+    for (Entity& o : pool_) if (o.used && o.objType == 3 && o.alive() && o.charmedBy == owner.guid) return &o;
+    return nullptr;
+}
+
 void World::charmedTick(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 469 && e.guid == inst_.raz && razorgoreEggTick(e, nowMs)) return;   // (sent to an egg)
     Entity* owner = entity(e.charmedBy);
     if (!owner || !owner->alive() || dd2(e, *owner) > 100.0f) { charmBreak(e, nowMs); return; }
     Entity* t = e.victim ? entity(e.victim) : nullptr;

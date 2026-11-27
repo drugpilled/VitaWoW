@@ -3597,6 +3597,25 @@ void OfflineSession::sendPetSpells() {
     Entity* p = world_.player();
     Entity* pet = p ? world_.petOf(*p) : nullptr;
     Writer w;
+    if (Entity* ch = (!pet && p) ? world_.charmOf(*p) : nullptr) {   // a creature held (vMaNGOS Player::CharmSpellInitialize / PossessSpellInitialize)
+        const CreatureTemplate* t = data_ ? data_->creature(ch->entry) : nullptr;
+        uint32_t sp[4] = {};
+        int n = 0;
+        (void)t;
+        if (auto it = data_->charmSpells.find(ch->entry); it != data_->charmSpells.end())
+            for (uint32_t a : it->second) if (a && data_->spellInfo(a) && n < 4) sp[n++] = a;
+        w.u64(ch->guid);
+        w.u32(0);
+        w.u8(1); w.u8(1); w.u8(0); w.u8(0);
+        w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
+        for (int i = 0; i < 4; ++i) w.u32(sp[i] ? sp[i] | (0x81u << 24) : 0);
+        w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
+        w.u8((uint8_t)n);
+        for (int i = 0; i < n; ++i) w.u32(sp[i] | (0x81u << 24));
+        w.u16(0);
+        send(0x179, w.b);
+        return;
+    }
     if (!pet || pet->petKind != 1) { w.u64(0); send(0x179, w.b); return; }
     w.u64(pet->guid);
     w.u32(0);
@@ -3620,13 +3639,17 @@ void OfflineSession::petTick(uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p) return;
     Entity* pet = world_.petOf(*p);
-    const uint64_t g = pet ? pet->guid : 0;
+    Entity* held = pet ? nullptr : world_.charmOf(*p);
+    const uint64_t g = pet ? pet->guid : held ? held->guid : 0;
     if (g != petSent_ || world_.petDirty_) {
         world_.petDirty_ = false;
         petSent_ = g;
         FieldSet f;
-        f.set(UF::UNIT_FIELD_SUMMON, (uint32_t)g);
-        f.set((uint16_t)(UF::UNIT_FIELD_SUMMON + 1), (uint32_t)(g >> 32));
+        const uint64_t sg = held ? 0 : g, cg = held ? g : 0;   // a pet: UNIT_FIELD_SUMMON; a creature held: UNIT_FIELD_CHARM (6)
+        f.set(UF::UNIT_FIELD_SUMMON, (uint32_t)sg);
+        f.set((uint16_t)(UF::UNIT_FIELD_SUMMON + 1), (uint32_t)(sg >> 32));
+        f.set((uint16_t)6, (uint32_t)cg);
+        f.set((uint16_t)7, (uint32_t)(cg >> 32));
         UpdateBuilder u;
         addValues(u, p->guid, f);
         if (pet) {   // its level / health after a level-up
@@ -3664,6 +3687,7 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
     }
     const uint64_t g = r.u64();
     Entity* pet = world_.petOf(*p);
+    if (!pet) pet = world_.charmOf(*p);   // (a creature held: its bar)
     if (!pet || pet->guid != g) return;
     switch (op) {
         case 0x175: {   // CMSG_PET_ACTION: u32 action | type << 24, u64 target
@@ -3691,6 +3715,11 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             } else {   // a spell of its: cast at the target (or the owner for helpful ones)
                 const SpellInfo* s = data_->spellInfo(v);
                 if (!s) return;
+                if (v == 19873 && pet->entry == 12435) {   // Razorgore's Destroy Egg: the nearest egg (walked to)
+                    const uint8_t why = world_.razorgoreDestroyEgg(*pet, nowMs);
+                    if (why) { Writer w; w.u32(v); w.u8(2); w.u8(why); send(0x138, w.b); }
+                    return;
+                }
                 const uint64_t t = tg ? tg : (pet->victim ? pet->victim : pet->guid);
                 const uint8_t why = world_.castSpell(*pet, v, t, nullptr, nowMs, false, 0);
                 if (why) { Writer w; w.u32(v); w.u8(2); w.u8(why); send(0x138, w.b); }

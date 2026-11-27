@@ -1591,6 +1591,18 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
+            case fourcc("CHSP"): {   // batch I: creatures' own spells (a held creature's bar)
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t e = b.u32();
+                    const uint8_t k = b.u8();
+                    std::array<uint32_t, 4> sp{};
+                    for (uint8_t j = 0; j < k; ++j) { const uint32_t v = b.u32(); if (j < 4) sp[j] = v; }
+                    out.charmSpells[e] = sp;
+                }
+                break;
+            }
             case fourcc("PTRN"): {   // batch H: Beast Training - pet spells' training points, teaching spells
                 Bin b(body.data(), body.size());
                 uint32_t n = b.u32();

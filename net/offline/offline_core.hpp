@@ -514,6 +514,7 @@ struct WorldData {
     std::unordered_map<uint64_t, TaxiTransition> taxiTransitions;   // in_path << 32 | out_path
     // step 7: dungeons and graveyards (the pack), WorldSafeLocs.dbc (the game's safelocs.txt)
     std::unordered_map<uint32_t, AreaTeleport> areaTeleports;          // areatrigger_teleport
+    std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
     std::vector<GraveyardLink> graveyards;                              // game_graveyard_zone
     std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
@@ -1092,6 +1093,13 @@ public:
         uint32_t nefT[7] = {};
         std::vector<uint8_t> nefCalls;
         std::vector<std::array<float, 3>> drakeBones;
+        // Razorgore (boss_razorgore, trigger_orb_of_command, go_orb_of_domination, go_egg_raz)
+        int razStage = 0;                  // 0 waiting, 1 the eggs (adds every 15 s), 2 free and fighting, 3 done
+        uint64_t raz = 0, razPossessor = 0, eggTask = 0;
+        uint32_t razPopMs = 0, eggCastEnd = 0, razFailMs = 0, razT[4] = {};
+        int eggs = 0;
+        bool orbUse = false;
+        std::vector<uint64_t> razAdds;
         bool vaelHurt = false;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
@@ -1124,6 +1132,11 @@ public:
     void dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs);
     void tickDungeonEvents(uint32_t nowMs);
     void tickNefarian(Entity& nf, uint32_t nowMs);
+    void tickRazorgore(uint32_t nowMs);
+    void razorgoreReset(uint32_t nowMs);
+    bool razorgoreEggTick(Entity& raz, uint32_t nowMs);
+    uint8_t razorgoreDestroyEgg(Entity& raz, uint32_t nowMs);
+    void razorgoreOrb(uint32_t nowMs);
     uint8_t memberClass(const Entity& e) const;
     bool scriptedBossLocked(uint32_t entry) const;
     bool runeBossDead(uint32_t entry) const;
@@ -1196,6 +1209,7 @@ public:
     // pets, totems, guardians (offline_pets.cpp)
     int ownerSlotOf(const Entity& owner) const;
     Entity* petOf(const Entity& owner);
+    Entity* charmOf(const Entity& owner);   // a creature this one holds (Mind Control, Razorgore's possession)
     const Entity& sideOf(const Entity& e) const;   // a pet / totem acts for its owner (hostility, party spells)
     void petStatsForLevel(Entity& p, uint32_t level);
     void petLearnSpells(Entity& p);
@@ -1221,7 +1235,8 @@ public:
     std::array<uint64_t, 1 + kMaxGroup> petOf_{};
     std::array<std::array<uint64_t, 4>, 1 + kMaxGroup> totemsOf_{};
     uint32_t petNumberCounter_ = 0;
-    bool petDirty_ = false;   // (the server re-sends the pet bar / UNIT_FIELD_SUMMON)
+    bool petDirty_ = false;
+    bool forceHit_ = false;   // (a script's cast that cannot miss: the Orb of Domination's possession)   // (the server re-sends the pet bar / UNIT_FIELD_SUMMON)
     uint32_t customBpSpell_ = 0;
     int32_t customBp_ = 0;
     void stopAutoRepeat(Entity& e);

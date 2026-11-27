@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -460,6 +460,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
+    texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -983,7 +984,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     summon_entries.update(e for e in (11583, 14263, 14261, 14264, 14262, 14265, 14302) if e in templates)   # BWL: Nefarian, the drakonids
     summon_entries.update(e for e in (8925, 8926, 8927, 8928, 8932, 8933, 9027, 9028, 9029, 9030, 9031, 9032,   # the Ring of Law
                                       10439, 11142, 11143, 15517, 15589,
-                                      14605, 14662, 14663, 14664, 14666, 14668) if e in templates)   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
+                                      14605, 14662, 14663, 14664, 14666, 14668,
+                                      12416, 12420, 12422, 12435) if e in templates)   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1617,6 +1619,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         pass
     want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
+    want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
     for sid, r in spells_db.items():
@@ -2202,7 +2205,20 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     hb = Bin()
     hb.u32(len(hidden_spawns))
     for i_ in hidden_spawns: hb.u32(i_)
-    sec["SPWH"] = hb.b   # batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
+    sec["SPWH"] = hb.b
+    # batch I: a creature's own spells (creature_template spell_id1-4) - the bar of one held (charm / possess: Razorgore)
+    chb = Bin(); chs = []
+    crea_entries = {t["entry"] for t in crea}
+    for e in sorted(crea_entries):
+        t = templates.get(e, {})
+        sp = [I(g(t, f"spell_id{k}", default=0)) for k in (1, 2, 3, 4)]
+        sp = [x for x in sp if x and x in in_pack]
+        if sp: chs.append((e, sp))
+    chb.u32(len(chs))
+    for e, sp in chs:
+        chb.u32(e); chb.u8(len(sp))
+        for x in sp: chb.u32(x)
+    sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # crit / dodge per point of agility, per class and level (vMaNGOS player_crit_per_agility / player_dodge_per_agility)
     ab = Bin()
     agir_counts = {}

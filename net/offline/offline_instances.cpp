@@ -11,6 +11,8 @@
 //     lands and Bellowing Roars (and fights as on the ground before).
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstdio>
 
 #include "offline_core.hpp"
 
@@ -199,6 +201,7 @@ Entity* World::raidVictim() {   // a random member of the group that still stand
 }
 
 void World::tickBlackwingLair(uint32_t nowMs) {
+    tickRazorgore(nowMs);
     // Vaelastrasz: friendly and dying (30 %) until spoken to; then his lines, Essence of the Red and the fight
     if (inst_.vaelStage == 0 && !inst_.vaelHurt) {
         if (Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) {
@@ -276,6 +279,170 @@ void World::tickBlackwingLair(uint32_t nowMs) {
             } else tickNefarian(*nf, nowMs);
         }
     }
+}
+
+// ---- Razorgore the Untamed: the Orb of Domination puts him in your hands (possess: his bar, Destroy Egg); 30 eggs
+//   broken while Blackwing troops come every 15 s from four sides (the first after 45 s); then he is free, the troops
+//   flee and he fights; dead before the eggs are all broken - everyone dies (Explosion) and it all resets
+namespace {
+constexpr uint32_t NPC_RAZORGORE = 12435, NPC_GRETHOK = 12557, NPC_BW_GUARDSMAN = 14456, NPC_BW_LEGIONNAIRE = 12416,
+                   NPC_BW_MAGE = 12420, NPC_DT_DRAGONSPAWN = 12422, GO_EGG = 177807, GO_ORB = 177808;
+constexpr uint32_t SPELL_POSSESS = 19832, SPELL_MIND_EXHAUSTION = 23958, SPELL_DESTROY_EGG = 19873, SPELL_WARMING_FLAMES = 23040,
+                   SPELL_EXPLOSION = 20038, SPELL_RAZ_CLEAVE = 19632, SPELL_WARSTOMP = 24375, SPELL_FIREBALL_VOLLEY = 22425,
+                   SPELL_CONFLAGRATION = 23023;
+constexpr int32_t SAY_EGGS_BROKEN[3] = {9961, 9962, 9963}, SAY_RAZ_FREE = 7980, EMOTE_TROOPS_FLEE = 9592, SAY_RAZ_DEATH = 9591;
+constexpr int kEggsCount = 30;
+constexpr float kAddSpawn[4][2][3] = {
+    {{-7530.4072f, -1062.4177f, 407.2f}, {-7547.8886f, -1041.3544f, 407.206f}},
+    {{-7659.7128f, -1043.3569f, 407.2f}, {-7643.7973f, -1065.2515f, 407.207f}},
+    {{-7607.4643f, -1116.4702f, 407.2f}, {-7599.5878f, -1101.1846f, 407.207f}},
+    {{-7584.3247f, -990.5787f, 407.2f}, {-7593.3627f, -1003.9014f, 407.206f}}};
+}  // namespace
+
+void World::razorgoreOrb(uint32_t nowMs) {   // go_orb_of_domination
+    if (!player_ || !player_->alive() || hasAuraFrom(*player_, SPELL_MIND_EXHAUSTION) || inst_.razStage >= 2) return;
+    Entity* r = entity(inst_.raz);
+    if (!r) r = nearestAlive(NPC_RAZORGORE, player_->x, player_->y, 200.0f);
+    if (!r || !r->alive() || r->charmedBy) return;
+    inst_.raz = r->guid;
+    if (inst_.razStage != 1) return;   // (only once the fight is on: pCreature->IsInCombat())
+    castSpell(*player_, SPELL_MIND_EXHAUSTION, player_->guid, nullptr, nowMs, true, 0);
+    forceHit_ = true;
+    castSpell(*player_, SPELL_POSSESS, r->guid, nullptr, nowMs, true, 0);
+    forceHit_ = false;
+    if (r->charmedBy == player_->guid) { inst_.razPossessor = player_->guid; petDirty_ = true; }
+}
+
+uint8_t World::razorgoreDestroyEgg(Entity& raz, uint32_t nowMs) {   // his Destroy Egg: the nearest egg, walked to if need be
+    const Entity* best = nullptr; float bd = 1e9f;
+    for (const Entity& g : goPool_) {
+        if (!g.used || g.entry != GO_EGG) continue;
+        const float d = std::hypot(g.x - raz.x, g.y - raz.y);
+        if (d < bd) { bd = d; best = &g; }
+    }
+    if (!best || bd > 120.0f) return 12;   // SPELL_FAILED_BAD_TARGETS
+    inst_.eggTask = best->guid;
+    inst_.eggCastEnd = 0;
+    (void)nowMs;
+    return 0;
+}
+
+bool World::razorgoreEggTick(Entity& raz, uint32_t nowMs) {
+    if (!inst_.eggTask) return false;
+    Entity* egg = nullptr;
+    for (Entity& g : goPool_) if (g.used && g.guid == inst_.eggTask) egg = &g;
+    if (!egg) { inst_.eggTask = 0; return false; }
+    const float d = std::hypot(egg->x - raz.x, egg->y - raz.y);
+    if (d > 5.0f) { moveToward(raz, egg->x, egg->y, nowMs, 3.5f); return true; }
+    raz.moving = false;
+    if (!inst_.eggCastEnd) {
+        const SpellInfo* s = data_ ? data_->spellInfo(SPELL_DESTROY_EGG) : nullptr;
+        inst_.eggCastEnd = nowMs + (uint32_t)std::max<int32_t>(500, s ? data_->castTimeMs(*s, raz.level) : 3000);
+        raz.o = std::atan2(egg->y - raz.y, egg->x - raz.x);
+        return true;
+    }
+    if (nowMs < inst_.eggCastEnd) return true;
+    // go_egg_raz: the egg breaks (gone for this attempt)
+    const int32_t idx = egg->goSpawn;
+    if (idx >= 0 && (size_t)idx < goRespawnAt_.size()) { goActive_[(size_t)idx] = 0; goRespawnAt_[(size_t)idx] = 0xFFFFFFFFu; }
+    const uint64_t eg = egg->guid;
+    *egg = Entity();
+    emit(SimEvent::Vanish, eg, 0, 0, 0);
+    inst_.eggTask = 0; inst_.eggCastEnd = 0;
+    const uint32_t say = rng_.below(6);
+    if (say < 3) aiSay(raz, SAY_EGGS_BROKEN[say], -1, nullptr);
+    if (++inst_.eggs >= kEggsCount) {   // all broken: he is free (PhaseSwitch)
+        charmBreak(raz, nowMs);
+        if (auto it = spellState_.find(raz.guid); it != spellState_.end())   // (RemoveAllAuras)
+            for (int i = it->second.auraCount - 1; i >= 0; --i) removeEngineAura(raz, i, false, nowMs);
+        castSpell(raz, SPELL_WARMING_FLAMES, raz.guid, nullptr, nowMs, true, 0);
+        for (uint64_t g : inst_.razAdds)
+            if (Entity* a = entity(g); a && a->alive()) { aiSay(*a, EMOTE_TROOPS_FLEE, -1, nullptr); a->despawnMs = nowMs + 3000; a->victim = a->target = 0; }
+        inst_.razAdds.clear();
+        inst_.razStage = 2;
+        Brain& b = brain(raz, nowMs);
+        b.combatMovement = b.meleeAttack = true;
+        if (Entity* who = entity(inst_.razPossessor); who && who->alive()) { sendAt(raz, *who); addThreat(raz, who->guid, 1000000); }
+        else if (Entity* t = raidVictim()) sendAt(raz, *t);
+        inst_.razT[0] = nowMs + 9000; inst_.razT[1] = nowMs + 22000; inst_.razT[2] = nowMs + 7000; inst_.razT[3] = nowMs + 12000;
+    }
+    return true;
+}
+
+void World::razorgoreReset(uint32_t nowMs) {   // a wipe or a failure: the eggs back, the troops gone, the orb ready again
+    for (uint64_t g : inst_.razAdds) if (Entity* a = entity(g)) a->despawnMs = nowMs + 1;
+    inst_.razAdds.clear();
+    if (data_)
+        for (uint32_t i = 0; i < data_->goSpawns.size() && i < goRespawnAt_.size(); ++i)
+            if (data_->goSpawns[i].entry == GO_EGG && goRespawnAt_[i] == 0xFFFFFFFFu) goRespawnAt_[i] = 0;
+    if (Entity* r = entity(inst_.raz)) { if (r->charmedBy) charmBreak(*r, nowMs); Brain& b = brain(*r, nowMs); b.combatMovement = b.meleeAttack = true; }
+    inst_.razStage = 0; inst_.eggs = 0; inst_.eggTask = 0; inst_.razPossessor = 0; inst_.razFailMs = 0;
+    petDirty_ = true;
+}
+
+void World::tickRazorgore(uint32_t nowMs) {
+    if (inst_.razStage == 3 || !player_) return;
+    if (inst_.orbUse) { inst_.orbUse = false; razorgoreOrb(nowMs); }
+    Entity* r = entity(inst_.raz);
+    if (!r || r->entry != NPC_RAZORGORE) {
+        r = nearestAlive(NPC_RAZORGORE, player_->x, player_->y, 400.0f);
+        if (!r) return;
+        inst_.raz = r->guid;
+    }
+    if (inst_.razFailMs) {   // (Razorgore again, at his place, a moment after a failure)
+        if (nowMs < inst_.razFailMs) return;
+        razorgoreReset(nowMs);
+        return;
+    }
+    if (inst_.razStage == 0) {
+        // the room is pulled (him or his guards in a fight): the troops start coming
+        bool fight = r->alive() && brain(*r, nowMs).inCombat;
+        for (const Entity& o : pool_)
+            if (!fight && o.used && o.objType == 3 && o.alive() && (o.entry == NPC_GRETHOK || o.entry == NPC_BW_GUARDSMAN) && o.victim &&
+                std::hypot(o.x - r->x, o.y - r->y) < 150.0f) fight = true;
+        if (!fight) return;
+        inst_.razStage = 1;
+        inst_.razPopMs = nowMs + 45000;
+        if (r->alive() && !r->victim) if (Entity* t = raidVictim()) { addThreat(*r, t->guid, 1); r->victim = r->target = t->guid; }   // SetInCombatWithZone
+    }
+    if (inst_.razStage == 1) {
+        Brain& b = brain(*r, nowMs);
+        if (!r->charmedBy) {   // between possessions he stands over his eggs (held by the orb's channel) unless he was let go
+            const bool loose = inst_.razPossessor && entity(inst_.razPossessor) && entity(inst_.razPossessor)->alive();
+            b.combatMovement = b.meleeAttack = loose;
+            if (loose && !r->victim) if (Entity* who = entity(inst_.razPossessor)) sendAt(*r, *who);
+        }
+        if (nowMs >= inst_.razPopMs) {   // PopAdd for the four sides
+            int alive = 0;
+            for (uint64_t g : inst_.razAdds) if (const Entity* a = entity(g); a && a->alive()) ++alive;
+            for (int side = 0; side < 4 && alive < 12; ++side) {
+                const uint32_t kind = rng_.below(3);
+                const uint32_t id = kind == 0 ? NPC_BW_LEGIONNAIRE : kind == 1 ? NPC_BW_MAGE : NPC_DT_DRAGONSPAWN;
+                const int n = (kind < 2 && rng_.below(2)) ? 2 : 1;
+                const int first = n == 2 ? 0 : (int)rng_.below(2);
+                for (int k = 0; k < n; ++k) {
+                    const float* at = kAddSpawn[side][first + k];
+                    if (Entity* a = summonCreature(id, at[0], at[1], at[2], 0, 0, nowMs)) {
+                        inst_.razAdds.push_back(a->guid);
+                        ++alive;
+                        Entity* who = r->charmedBy ? entity(r->charmedBy) : nullptr;   // (the channeler takes Razorgore's threat)
+                        if (!who || !who->alive()) who = raidVictim();
+                        if (who) sendAt(*a, *who);
+                    }
+                }
+            }
+            inst_.razPopMs = nowMs + 15000;
+        }
+    }
+    if (inst_.razStage == 2 && r->alive() && r->victim) {
+        auto due = [&](uint32_t& at, uint32_t lo, uint32_t hi) { if (nowMs < at) return false; at = nowMs + lo + rng_.below(hi - lo + 1); return true; };
+        Entity* v = entity(r->victim);
+        if (v && due(inst_.razT[0], 5000, 10000)) aiTryCast(*r, v, SPELL_RAZ_CLEAVE, 0, 100, nowMs);
+        if (due(inst_.razT[1], 25000, 45000)) aiTryCast(*r, r, SPELL_WARSTOMP, 0, 100, nowMs);
+        if (due(inst_.razT[2], 15000, 20000)) aiTryCast(*r, r, SPELL_FIREBALL_VOLLEY, 0, 100, nowMs);
+        if (v && due(inst_.razT[3], 15000, 25000)) aiTryCast(*r, v, SPELL_CONFLAGRATION, 0, 100, nowMs);
+    }
+    if (inst_.razStage >= 1 && !raidVictim()) { razorgoreReset(nowMs); if (r->alive()) aiSay(*r, SAY_RAZ_FREE, -1, nullptr); }
 }
 
 uint8_t World::memberClass(const Entity& e) const {
@@ -370,6 +537,23 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == kMapBWL && e.entry == NPC_RAZORGORE && e.guid == inst_.raz) {
+        if (inst_.razStage == 2) {   // the eggs broken: he is beaten
+            aiSay(e, SAY_RAZ_DEATH, -1, nullptr);
+            inst_.razStage = 3;
+            if (e.summoned) { instanceDone_[inst_.map].push_back(NPC_RAZORGORE); scriptedBossDied_ = NPC_RAZORGORE; }
+        } else if (inst_.razStage == 1) {   // MortPhaseUn: dead too soon - everyone dies, and he is back
+            std::vector<Entity*> all;
+            if (player_ && player_->alive()) all.push_back(player_);
+            for (Entity* b : bots_) if (b && b->alive()) all.push_back(b);
+            for (Entity* m : all) castSpell(*m, SPELL_EXPLOSION, m->guid, nullptr, nowMs, true, 0);
+            if (data_)
+                for (const Spawn& sp : data_->spawns)
+                    if (sp.entry == NPC_RAZORGORE && sp.map == kMapBWL)
+                        if (Entity* nr = summonCreature(NPC_RAZORGORE, sp.x, sp.y, sp.z, sp.o, 0, nowMs)) inst_.raz = nr->guid;
+            inst_.razFailMs = nowMs + 1000;
+        }
+    }
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) {   // his lockout (a summon: by entry)
         instanceDone_[inst_.map].push_back(NPC_NEFARIAN);
         scriptedBossDied_ = NPC_NEFARIAN;
@@ -562,6 +746,7 @@ bool World::allSpawnsDead(uint32_t entry) const {
 }
 
 void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
+    if (inst_.map == 469 && go.entry == 177808) { inst_.orbUse = true; return; }   // the Orb of Domination (at the next tick: after the use itself)
     if (!player_ || inst_.map != kMapStrat) return;
     if (std::find(std::begin(kPostboxes), std::end(kPostboxes), go.entry) == std::end(kPostboxes) || instanceFlag(kPostmasterDone)) return;
     if (std::find(inst_.postboxes.begin(), inst_.postboxes.end(), go.entry) != inst_.postboxes.end()) return;

@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_QUESTS2")) goto quests2;
     if (getenv("ONLY_BWL")) goto bwl;
     if (getenv("ONLY_DUNGEONS")) goto dungeons;
+    if (getenv("ONLY_RAZORGORE")) goto razorgore;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3404,6 +3405,77 @@ bwl:
                     }
                 }
             }
+        }
+    }
+
+razorgore:
+    {
+        printf("\n== batch I: Razorgore - the Orb of Domination, his eggs, the troops, the fight ==\n");
+        uint32_t bwlIn = 0;
+        for (const auto& [id, t] : data.areaTeleports) if (t.map == 469 && (!bwlIn || id < bwlIn)) bwlIn = id;
+        const GoSpawn* orb = nullptr; int eggSpawns = 0;
+        for (const GoSpawn& g : data.goSpawns) { if (g.entry == 177808) orb = &g; if (g.entry == 177807) ++eggSpawns; }
+        CHECK(orb && eggSpawns == 30 && data.creature(12416) && data.creature(12435), "the orb, 30 eggs (%d), the troops", eggSpawns);
+        remove("/tmp/w3d_offline_spells/rz.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Eggbreaker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/rz.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
+        if (bwlIn && orb) {
+            Writer tw; tw.u32(bwlIn); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
+            CHECK(h.session.currentMapForTest() == 469, "into Blackwing Lair");
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+            w.setPosition(*p, orb->x + 2, orb->y, orb->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+            auto useOrb = [&]() {
+                const Entity* go = nullptr;
+                for (int k = 0; k < kMaxGameObjects; ++k) if (const Entity* e = w.gameObjectAt(k)) if (e->entry == 177808) go = e;
+                if (!go) return false;
+                Bytes u; for (int b = 0; b < 8; ++b) u.push_back((uint8_t)(go->guid >> (8 * b)));
+                h.session.onClientPacket(0x0B1, u, h.now); safe(500);
+                return true;
+            };
+            const Spawn* gs = nullptr; for (const Spawn& sp : data.spawns) if (sp.entry == 12557 && sp.map == 469) gs = &sp;   // Grethok: the pull
+            if (gs) { w.setPosition(*p, gs->x + 3, gs->y, gs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1000);
+                      if (Entity* g = findNear(w, 12557, gs->x, gs->y)) { w.applyDamage(*p, *g, g->hp + 10, 0, 1, h.now); } safe(1500); }
+            CHECK(w.inst_.razStage == 1, "the room pulled: the event is on");
+            w.setPosition(*p, orb->x + 2, orb->y, orb->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(500);
+            CHECK(useOrb(), "the Orb of Domination is there");
+            for (int t = 0; t < 48 && !w.charmOf(*p); ++t) safe(250);
+            Entity* raz = w.charmOf(*p);
+            printf("  (held: %u, t %u)\n", raz ? raz->entry : 0, h.now);
+            CHECK(raz && raz->entry == 12435, "Razorgore is ours (possessed)");
+            CHECK(raz && h.gs.pet.active && h.gs.pet.guid == raz->guid, "his bar comes up");
+            bool destroyOnBar = false;
+            for (uint32_t a : h.gs.pet.bar) destroyOnBar = destroyOnBar || (a & 0xFFFFFF) == 19873;
+            printf("  (bar:"); for (uint32_t a : h.gs.pet.bar) printf(" %x", a); printf(")\n");
+            CHECK(destroyOnBar, "Destroy Egg on it");
+            int again = 0; bool troops = false;
+            for (int t = 0; t < 2400 && w.inst_.eggs < 30; ++t) {
+                if (!w.inst_.razAdds.empty()) troops = true;
+                for (uint64_t g : w.inst_.razAdds) if (Entity* a = w.entity(g); a && a->alive()) w.applyDamage(*p, *a, a->hp + 10, 0, 1, h.now);
+                Entity* held = w.charmOf(*p);
+                if (!held) {   // the possession ran out: the orb again once Mind Exhaustion is gone
+                    w.setPosition(*p, orb->x + 2, orb->y, orb->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    if (useOrb()) { for (int k = 0; k < 48 && !w.charmOf(*p); ++k) safe(250); if (w.charmOf(*p)) ++again; }
+                    safe(500);
+                    continue;
+                }
+                if (!w.inst_.eggTask) {
+                    Writer pa; pa.u64(held->guid); pa.u32(19873u | (0x81u << 24)); pa.u64(0);
+                    h.session.onClientPacket(0x175, pa.b, h.now);
+                }
+                safe(500);
+            }
+            printf("  (the orb used again %d times)\n", again);
+            CHECK(w.inst_.eggs == 30, "the 30 eggs broken (%d)", w.inst_.eggs);
+            CHECK(troops, "the Blackwing troops came");
+            raz = w.entity(w.inst_.raz);
+            CHECK(w.inst_.razStage == 2 && raz && !raz->charmedBy && raz->victim, "he is free and fights");
+            CHECK(!h.gs.pet.active || h.gs.pet.guid != (raz ? raz->guid : 0), "his bar is gone");
+            if (raz) { w.applyDamage(*p, *raz, raz->hp + 10, 0, 1, h.now); safe(1000); }
+            CHECK(w.inst_.razStage == 3, "Razorgore the Untamed is beaten");
         }
     }
 

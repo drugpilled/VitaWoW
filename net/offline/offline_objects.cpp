@@ -184,6 +184,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
+    if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
     switch (go.goType) {
         case kGoQuestGiver:
             return GoQuestGiver;

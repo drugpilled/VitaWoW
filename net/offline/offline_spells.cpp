@@ -1012,7 +1012,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     const bool harmful = !isPositiveSpell(s) && !isTradeSpell(s);
     bool missed = false;
     if (harmful && target && target != &caster && !isWeaponStrike(s) && s.dmgClass != 2 && s.dmgClass != 3 &&
-        !(s.attrEx3 & 0x40000) && target->alive()) {
+        !(s.attrEx3 & 0x40000) && target->alive() && !forceHit_) {
         // vMaNGOS SpellCaster::MagicSpellHitChance: 96 % - the level difference, past +2 7 (players) / 11 (creatures) a
         // level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...) are also resisted by
         // the target's resistance

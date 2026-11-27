@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_ESCORT2")) goto escort2;
     if (getenv("ONLY_RAID")) goto raid;
     if (getenv("ONLY_PETTRAIN")) goto pettrain;
+    if (getenv("ONLY_QUESTS2")) goto quests2;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -563,17 +564,22 @@ int main(int argc, char** argv) {
         const WorldObject* bo = h.gs.objects.find(w.bobber());
         CHECK(bo && h.gs.fishingBobber() == w.bobber(), "the client sees its bobber");
         bool caught = false;
-        for (int t = 0; t < 120 && w.bobber(); ++t) {
-            if (h.gs.lootWindow.open) { caught = true; break; }   // (the client catches at the bite by itself)
-            safeRun(250);
-            if (h.gs.fishBiting(h.now)) {
-                Writer wu; wu.u64(w.bobber());
-                h.session.onClientPacket(0x0B1, wu.b, h.now);   // CMSG_GAMEOBJ_USE
-                safeRun(400);
-                caught = h.gs.lootWindow.open;
-                break;
+        for (int attempt = 0; attempt < 4 && !caught; ++attempt) {   // (at skill 1 a hooked fish can still get away: up to 4 casts)
+            if (attempt) { calm(); w.castSpell(*p, 7620, 0, nullptr, h.now, false, 0); safeRun(300); }
+            for (int t = 0; t < 120 && w.bobber(); ++t) {
+                if (h.gs.lootWindow.open) { caught = true; break; }   // (the client catches at the bite by itself)
+                safeRun(250);
+                if (h.gs.fishBiting(h.now)) {
+                    Writer wu; wu.u64(w.bobber());
+                    h.session.onClientPacket(0x0B1, wu.b, h.now);   // CMSG_GAMEOBJ_USE
+                    safeRun(400);
+                    caught = h.gs.lootWindow.open;
+                    break;
+                }
             }
+            if (!caught) safeRun(1500);
         }
+        if (!caught) { const UnitSpellState& fst = w.spellState(*p); printf("  (fishing: bobber %llx, channel %u, hp %d, loot open %d, chat tail: %s)\n", (unsigned long long)w.bobber(), fst.channelSpell, p->hp, (int)h.gs.lootWindow.open, h.gs.chat.empty() ? "" : h.gs.chat.back().text.c_str()); }
         CHECK(caught, "a fish bites and is caught in Elwynn at skill 1 (skill now %u)", w.skills().count(356) ? w.skills().at(356).value : 0);
         CHECK(caught && !h.gs.lootWindow.items.empty(), "the catch: %u", h.gs.lootWindow.items.empty() ? 0 : h.gs.lootWindow.items[0].itemId);
         if (caught) lootAllOpen();
@@ -2312,7 +2318,7 @@ edge:
                 // a totem-like summon and the map change: nothing left behind
                 int strays = 0;
                 w.changeMap(0, -8949.95f, -132.49f, 83.53f, 0, h.now); h.run(1000);
-                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petOwner && e->petOwner != w.player()->guid) ++strays; }
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->petOwner && e->petOwner != w.player()->guid && !w.entity(e->petOwner)) ++strays; }
                 CHECK(!strays && w.petOf(*w.player()), "back: the pet with us, no strays");
             }
         }
@@ -2718,44 +2724,51 @@ scripts:
                 CHECK(chats > 0, "the giver speaks its start script (%d lines)", chats);
             }
         }
-        // a gossip option whose script completes an event quest (gossip_scripts, command 7)
+        // a gossip option whose script completes an event quest (gossip_scripts, command 7): the candidates in entry order,
+        // the first that the option completes (some need more than talking - a summoned NPC, an item - and are passed over)
         {
-            uint32_t entry = 0, menu = 0, qid = 0;
+            struct Cand { uint32_t entry, menu, qid; };
+            std::vector<Cand> cands;
             for (const auto& kv : data.gossipMenuOf) {
                 auto it = data.gossipOptions.find(kv.second);
                 if (it == data.gossipOptions.end()) continue;
                 for (const GossipOptionDef& o : it->second) {
                     const auto* st = o.script ? data.dbScript(kScriptGossip, o.script) : nullptr;
                     if (!st || o.optionId != 1) continue;
+                    uint32_t qid = 0;
                     for (const ScriptStep& s : *st) if (s.command == 7 && data.quest(s.datalong[0]) && !s.condition) qid = s.datalong[0];
-                    if (qid) { entry = kv.first; menu = kv.second; break; }
-                }
-                if (qid) break;
-            }
-            CHECK(qid, "a gossip option that completes a quest");
-            if (qid) {
-                Entity* npc = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 0, h.now);
-                w.forceQuestForTest(qid);
-                if (npc) {
-                    npc->npcFlags |= 1;
-                    int menus = 0;
-                    const size_t gm = h.gs.gossipMenus;
-                    Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(npc->guid >> (8 * i)));
-                    h.session.onClientPacket(0x17B, b, h.now);   // CMSG_GOSSIP_HELLO
-                    h.run(200);
-                    menus = (int)(h.gs.gossipMenus - gm);
-                    printf("  gossip menu %u: %d menus shown, %zu options\n", menu, menus, h.gs.gossip.options.size());
-                    CHECK(menus > 0 && !h.gs.gossip.options.empty(), "the database menu opens with its options");
-                    // pick each scripted option in turn until the quest completes (some menus nest)
-                    for (int tries = 0; tries < 6 && !w.questComplete(qid) && !h.gs.gossip.options.empty(); ++tries) {
-                        const uint32_t opt = h.gs.gossip.options.back().index;
-                        Bytes sel = b; for (int i = 0; i < 4; ++i) sel.push_back((uint8_t)(opt >> (8 * i)));
-                        h.session.onClientPacket(0x17C, sel, h.now);   // CMSG_GOSSIP_SELECT_OPTION
-                        h.run(3000);
-                    }
-                    CHECK(w.questComplete(qid), "the gossip option's script completes quest %u", qid);
+                    if (qid) { cands.push_back({kv.first, kv.second, qid}); break; }
                 }
             }
+            std::sort(cands.begin(), cands.end(), [](const Cand& x, const Cand& y) { return x.entry < y.entry; });
+            CHECK(!cands.empty(), "a gossip option that completes a quest (%zu)", cands.size());
+            bool done = false, opened = false;
+            for (size_t c = 0; c < cands.size() && c < 6 && !done; ++c) {
+                const Cand& cd = cands[c];
+                Entity* npc = w.summonCreature(cd.entry, p->x + 2, p->y, p->z, 0, 0, h.now);
+                w.forceQuestForTest(cd.qid);
+                if (!npc) continue;
+                npc->npcFlags |= 1;
+                const size_t gm = h.gs.gossipMenus;
+                Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(npc->guid >> (8 * i)));
+                h.session.onClientPacket(0x17B, b, h.now);   // CMSG_GOSSIP_HELLO
+                h.run(200);
+                const int menus = (int)(h.gs.gossipMenus - gm);
+                printf("  gossip menu %u: %d menus shown, %zu options\n", cd.menu, menus, h.gs.gossip.options.size());
+                opened = opened || (menus > 0 && !h.gs.gossip.options.empty());
+                for (int tries = 0; tries < 6 && !w.questComplete(cd.qid) && !h.gs.gossip.options.empty(); ++tries) {
+                    const uint32_t opt = h.gs.gossip.options.back().index;
+                    Bytes sel = b; for (int i = 0; i < 4; ++i) sel.push_back((uint8_t)(opt >> (8 * i)));
+                    h.session.onClientPacket(0x17C, sel, h.now);   // CMSG_GOSSIP_SELECT_OPTION
+                    h.run(3000);
+                }
+                done = w.questComplete(cd.qid);
+                if (done) printf("  quest %u completed by its gossip option\n", cd.qid);
+                for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == cd.qid && !done) { w.abandonQuest(i); break; }
+                npc->despawnMs = h.now + 1;
+            }
+            CHECK(opened, "the database menu opens with its options");
+            CHECK(done, "a gossip option's script completes its quest");
         }
     }
 items:
@@ -3309,6 +3322,39 @@ escort2:
                 CHECK(w.questComplete(hk.quest), "quest %u completes by its script's %s", hk.quest, hk.kind == 1 ? "area trigger" : "gossip option");
                 for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == hk.quest) { w.abandonQuest(i); break; }
             }
+        }
+    }
+
+quests2:
+    {
+        printf("\n== batch I: quests the pack had left out - summoned targets, made items, quests an item begins ==\n");
+        printf("  %zu quests in the pack\n", data.quests.size());
+        CHECK(data.quests.size() > 3400, "the pack keeps the quests whose items and targets come other ways (%zu)", data.quests.size());
+        const QuestDef* binding = data.quest(1471);   // The Binding (a warlock's voidwalker, summoned at the circle)
+        CHECK(binding && data.creature(5676), "The Binding and its summoned voidwalker are in the pack");
+        uint32_t item = 0, qid = 0;   // an item that begins a quest, the quest in the pack, for any race / class
+        for (const auto& [e, st] : data.itemStats) {
+            if (!st.startQuest) continue;
+            const QuestDef* q = data.quest(st.startQuest);
+            if (q && !q->races && !q->classes && q->minLevel <= 10 && q->givers.empty() && q->goGivers.empty()) { item = e; qid = st.startQuest; break; }
+        }
+        CHECK(item && qid, "an item that begins a quest (%u -> %u)", item, qid);
+        if (item) {
+            remove("/tmp/w3d_offline_spells/q2.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Finder"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/q2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 20; w.recalcStats(*p);
+            w.addItemToPlayer(item, 1, h.now); h.run(200);
+            int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == item) idx = i;
+            const uint64_t ig = 0x40002000ull + (uint64_t)idx;
+            Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(ig >> (8 * i)));
+            for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(qid >> (8 * i)));
+            h.session.onClientPacket(0x186, b, h.now); h.run(200);   // CMSG_QUESTGIVER_QUERY_QUEST (item guid)
+            CHECK(h.gs.questDialog.open() && h.gs.questDialog.quest == qid, "the item shows its quest (%u)", h.gs.questDialog.quest);
+            h.session.onClientPacket(0x189, b, h.now); h.run(200);   // CMSG_QUESTGIVER_ACCEPT_QUEST
+            CHECK(w.questInLog(qid), "accepted from the item");
         }
     }
 

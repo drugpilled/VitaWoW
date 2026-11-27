@@ -1700,6 +1700,27 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
     const uint64_t npc = r.u64();
     const uint32_t id = r.u32();
     if (r.bad) return;
+    // batch I: "This Item Begins a Quest" - the client asks the item in the bags (its guid) for its quest
+    if ((npc & 0xFFFFFFFFFFFFF000ull) == 0x40002000ull && (op == CMSG_QUESTGIVER_QUERY_QUEST || op == CMSG_QUESTGIVER_ACCEPT_QUEST)) {
+        const QuestDef* q = data_->quest(id);
+        const int idx = (int)(npc & 0xFFF);
+        const CharacterProfile& pr = world_.playerProfile();
+        const ItemStats* is = idx < pr.bagCount ? data_->itemStat(pr.bag[(size_t)idx].entry) : nullptr;
+        if (!q || !is || is->startQuest != id) return;
+        if (op == CMSG_QUESTGIVER_QUERY_QUEST) {
+            if (!world_.questInLog(id) && !world_.questDone(id)) sendQuestDetails(npc, *q);
+            return;
+        }
+        uint8_t why = 0;
+        if (!world_.acceptQuest(id, nowMs, &why)) { invalid(why); return; }
+        Writer w;
+        send(SMSG_GOSSIP_COMPLETE, w.b);
+        world_.questAccepted(id, 0, nowMs);
+        sendQuestLog();
+        saveSoon_ = true;
+        if (trace) trace("quest accepted from an item: " + std::to_string(id) + " " + q->title);
+        return;
+    }
     bool inn = false;
     const Entity* v = questNpc(npc, &inn);
     const QuestDef* q = data_->quest(id);

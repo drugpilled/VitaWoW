@@ -967,6 +967,36 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # batch H: the creatures the hand-ported raid encounters summon (offline_instances.cpp): Majordomo, Ragnaros,
     # the Flamewakers, the Sons of Flame, Onyxia's whelps
     summon_entries.update(e for e in (12018, 11502, 11663, 11664, 12143, 11262) if e in templates)
+    # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
+    # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
+    script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
+                     "spell_scripts", "creature_ai_scripts", "creature_movement_scripts", "generic_scripts")
+    for t_ in script_tables:
+        for r in tables.get(t_, []):
+            try:
+                if int(num(g(r, "command", default=-1))) == 10 and int(num(g(r, "datalong", default=0))) in templates:
+                    summon_entries.add(int(num(g(r, "datalong"))))
+            except Exception:
+                pass
+    _SUMMON_ANY = {28, 41, 42, 56, 87, 88, 89, 90, 97, 112}
+    for r in tables.get("spell_template", []):
+        try:
+            if int(num(g(r, "build", default=0))) > 5875: continue
+            for k in (1, 2, 3):
+                if int(num(g(r, f"effect{k}", default=0))) in _SUMMON_ANY:
+                    e = int(num(g(r, f"effectMiscValue{k}", default=0)))
+                    if e in templates: summon_entries.add(e)
+        except Exception:
+            continue
+    try:   # escort ambushes (extract_escorts.py)
+        for k_, v_ in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json"))).items():
+            if k_.startswith("__"): continue
+            for d_ in v_ if isinstance(v_, list) else [v_]:
+                for a_ in (d_.get("actions", []) if isinstance(d_, dict) else []):
+                    if isinstance(a_, list) and a_ and a_[0] == "summon" and len(a_) > 1 and int(a_[1]) in templates:
+                        summon_entries.add(int(a_[1]))
+    except Exception:
+        pass
     used = sorted(set(used) | summon_entries)
 
     # ---- creature templates
@@ -1045,7 +1075,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             for r in rs:
                 chance = num(g(r, "ChanceOrQuestChance", "chance"))
                 if chance < 0:                                 # a quest drop: in QLOT (see the quests below)
-                    if lid is not None and depth == 0:
+                    if lid is not None:   # (batch I: a reference table's quest drops too)
                         mq = int(num(g(r, "mincountOrRef", "mincount", default=1)))
                         quest_drops.setdefault(lid, []).append((int(num(g(r, "item"))), -chance * scale, max(1, mq),
                                                                 max(1, mq, int(num(g(r, "maxcount", default=1))))))
@@ -1055,17 +1085,27 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                 mnc = int(num(g(r, "mincountOrRef", "mincount", default=1)))
                 if mnc < 0:
                     if depth < 2 and -mnc in refs:
-                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1, path=f"{path}/{gid}:{-mnc}")
+                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1, lid=lid, path=f"{path}/{gid}:{-mnc}")
                     continue
                 out.append(le((int(num(g(r, "item"))), chance * scale, max(1, mnc),
                                max(1, mnc, int(num(g(r, "maxcount", default=1))))), f"{path}/{gid}" if gid else None))
         return out
 
+    quest_items = set()   # batch I: items quests ask for stay in a table past its 64-entry cut
+    for q in tables.get("quest_template", []):
+        for k in (1, 2, 3, 4):
+            try:
+                it_ = int(num(g(q, f"ReqItemId{k}", default=0)))
+                if it_: quest_items.add(it_)
+            except Exception:
+                pass
     loot_tables, item_needed = [], set()
     for lid in sorted(loot_ids):
         ents = [e for e in entries_of(by_entry.get(lid, []), lid=lid) if e[0] in items_db]
+        ents.sort(key=lambda e: (e[0] not in quest_items, -e[1]))
+        keep_q = [e for e in ents if e[0] in quest_items]
+        ents = (keep_q + [e for e in ents if e[0] not in quest_items][:max(0, 64 - len(keep_q))])[:96]
         ents.sort(key=lambda e: -e[1])
-        ents = ents[:64]
         for e in ents:
             item_needed.add(e[0])
         lo, hi = money_by_loot.get(lid, (0, 0))
@@ -1238,14 +1278,69 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         droppable.update(goods)
     qrows_all = newest_patch(tables.get("quest_template", []), ("entry",))
     for q in qrows_all.values():   # items handed out by a quest count as obtainable (source items, rewards)
-        for k in ("SrcItemId",):
-            if int(num(g(q, k))):
-                droppable.add(int(num(g(q, k))))
+        for k in ("SrcItemId", "RewItemId1", "RewItemId2", "RewItemId3", "RewItemId4", "RewChoiceItemId1", "RewChoiceItemId2",
+                  "RewChoiceItemId3", "RewChoiceItemId4", "RewChoiceItemId5", "RewChoiceItemId6"):
+            if int(num(g(q, k, default=0))):
+                droppable.add(int(num(g(q, k, default=0))))
+    # batch I: the other ways an item comes - opened containers, disenchanting, skinning, fishing, letters, the database
+    # scripts' CREATE_ITEM, and spells that create it (crafted, conjured, made by using another item)
+    for t_ in ("item_loot_template", "disenchant_loot_template", "skinning_loot_template", "fishing_loot_template", "mail_loot_template"):
+        for r in tables.get(t_, []):
+            try: droppable.add(int(num(g(r, "item"))))
+            except Exception: pass
+    for t_ in ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
+               "spell_scripts", "creature_ai_scripts", "generic_scripts"):
+        for r in tables.get(t_, []):
+            try:
+                if int(num(g(r, "command", default=-1))) == 17: droppable.add(int(num(g(r, "datalong", default=0))))
+            except Exception:
+                pass
+    for r in tables.get("spell_template", []):
+        try:
+            if int(num(g(r, "build", default=0))) > 5875: continue
+            for k in (1, 2, 3):
+                if int(num(g(r, f"effect{k}", default=0))) in (24, 59):   # CREATE_ITEM, CREATE_RANDOM_ITEM
+                    droppable.add(int(num(g(r, f"effectItemType{k}", default=0))))
+        except Exception:
+            continue
+    droppable.discard(0)
     next_of = {}   # NextQuestId on A: A unlocks B (mangos adds A to B's previous quests)
     for qid, q in qrows_all.items():
         nq = int(num(g(q, "NextQuestId")))
         if nq > 0:
             next_of.setdefault(nq, []).append(qid)
+    if os.environ.get("W3D_QUEST_DEBUG"):   # (a debug pass: where the items quests need come from)
+        src = {}
+        def addsrc(tbl, col, tag):
+            for r in tables.get(tbl, []):
+                try: src.setdefault(int(num(g(r, col))), set()).add(tag)
+                except Exception: pass
+        for t_ in ("creature_loot_template", "reference_loot_template", "item_loot_template", "gameobject_loot_template",
+                   "skinning_loot_template", "fishing_loot_template", "pickpocketing_loot_template", "disenchant_loot_template", "mail_loot_template"):
+            addsrc(t_, "item", t_.replace("_loot_template", ""))
+        addsrc("npc_vendor", "item", "vendor")
+        for r in tables.get("spell_template", []):
+            for k in (1, 2, 3):
+                if int(num(g(r, f"effect{k}", default=0))) in (24, 59):
+                    src.setdefault(int(num(g(r, f"effectItemType{k}", default=0))), set()).add("spell")
+        for q in qrows_all.values():
+            for k in ("RewItemId1", "RewItemId2", "RewItemId3", "RewItemId4", "RewChoiceItemId1", "RewChoiceItemId2", "RewChoiceItemId3",
+                      "RewChoiceItemId4", "RewChoiceItemId5", "RewChoiceItemId6"):
+                try: src.setdefault(int(num(g(q, k, default=0))), set()).add("quest reward")
+                except Exception: pass
+        for t_ in ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts", "spell_scripts", "creature_ai_scripts", "generic_scripts"):
+            for r in tables.get(t_, []):
+                if int(num(g(r, "command", default=-1))) == 17: src.setdefault(int(num(g(r, "datalong", default=0))), set()).add("script:" + t_)
+        debug_item_src = src
+    else:
+        debug_item_src = None
+    item_givers = set()   # batch I: quests an obtainable item begins ("This Item Begins a Quest")
+    for r in tables.get("item_template", []):
+        try:
+            sq = int(num(g(r, "start_quest", "StartQuest", default=0)))
+            if sq and int(num(g(r, "entry"))) in droppable: item_givers.add(sq)
+        except Exception:
+            pass
     quests_out, skipped = [], {}
     # parity pass: an exploration / event quest is kept when something offline can complete it - an area trigger
     # (areatrigger_involvedrelation) or a script the pack runs (QUEST_EXPLORED, command 7)
@@ -1272,9 +1367,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     def skip(why):
         skipped[why] = skipped.get(why, 0) + 1
 
+    HOLIDAY_SORTS = {-21, -22, -364, -366, -369, -370, -374, -376, -1002, -1003}   # (game events never run offline)
     for qid in sorted(qrows_all):
         q = qrows_all[qid]
-        if (qid not in givers and qid not in go_givers) or (qid not in enders and qid not in go_enders):
+        if int(num(g(q, "ZoneOrSort", default=0))) in HOLIDAY_SORTS:
+            skip("holiday")
+            continue
+        if (qid not in givers and qid not in go_givers and qid not in item_givers) or (qid not in enders and qid not in go_enders):
+            if debug_item_src is not None:
+                print("  QDBG giver quest %d %s giver %d ender %d" % (qid, g(q, "Title", default=""), int(qid in givers or qid in go_givers), int(qid in enders or qid in go_enders)))
             skip("giver or ender not on this map")
             continue
         special = int(num(g(q, "SpecialFlags")))
@@ -1301,6 +1402,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             elif c and n:
                 if c not in spawned:
                     bad = "kill target not on this map"
+                    if os.environ.get("W3D_QUEST_DEBUG"): print("  QDBG kill %d quest %d %s" % (c, qid, g(q, "Title", default="")))
                 kills.append((c, min(n, 63), str(g(q, f"ObjectiveText{i}", default="") or "")))
             else:
                 kills.append((0, 0, str(g(q, f"ObjectiveText{i}", default="") or "")))
@@ -1311,6 +1413,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                     bad = "unknown item"
                 elif it not in droppable:
                     bad = "item not obtainable here"
+                    if debug_item_src is not None: print("  QDBG item %d quest %d %s <- %s" % (it, qid, g(q, "Title", default=""), ",".join(sorted(debug_item_src.get(it, {"none"})))))
                 items_req.append((it, min(ic, 65535)))
             else:
                 items_req.append((0, 0))

@@ -508,11 +508,26 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
                     for (int i = 0; i < 2; ++i)
                         if (Entity* inf = summonCreature(NPC_CORRUPTED_INFERNAL, m->x + (i ? 2.0f : -2.0f), m->y, m->z, 0, 0, nowMs)) sendAt(*inf, *m);
                 if (cls == 7)   // shamans: a corrupted totem (NefarianCorruptedTotemsScript: one of four at random)
-                    summonCreature(kCorruptedTotems[rng_.below(4)], m->x + 1.5f, m->y, m->z, 0, 0, nowMs);
+                    if (Entity* tt = summonCreature(kCorruptedTotems[rng_.below(4)], m->x + 1.5f, m->y, m->z, 0, 0, nowMs)) {
+                        Brain& tb = brain(*tt, nowMs); tb.combatMovement = false; tb.meleeAttack = false;
+                        aqSetMaxHp(*tt, 200 + rng_.below(1801), 100.0f);   // (npc_corrupted_totemAI: 200 - 2000 health)
+                        inst_.nefTotems.push_back(tt->guid);
+                    }
             }
             inst_.nefT[5] = nowMs + 25000 + rng_.below(10000);
         }
     }
+    // the corrupted totems: Fire Nova once (then gone); Stoneskin, Healing Stream, Windfury on Nefarian every second
+    for (size_t i = 0; i < inst_.nefTotems.size();) {
+        Entity* tt = entity(inst_.nefTotems[i]);
+        if (!tt || !tt->alive()) { inst_.nefTotems.erase(inst_.nefTotems.begin() + (long)i); continue; }
+        ++i;
+        if (tt->entry == 14662) { aiTryCast(*tt, tt, 11311, 0x2u, 100, nowMs); tt->despawnMs = nowMs + 500; continue; }
+        if (nowMs < inst_.nefTotemMs) continue;
+        const uint32_t aura = tt->entry == 14663 ? 10405 : tt->entry == 14664 ? 10461 : 10612;
+        if (std::hypot(tt->x - nf.x, tt->y - nf.y) < 30.0f && !hasAuraFrom(nf, aura)) aiTryCast(*tt, &nf, aura, 0x2u | 0x4u, 100, nowMs);
+    }
+    if (nowMs >= inst_.nefTotemMs) inst_.nefTotemMs = nowMs + 1000;
     // a mage's Wild Magic: every 5 s someone within 60 yd is polymorphed (NefarianClassCallMageAuraScript)
     if (nowMs >= inst_.nefT[6]) {
         inst_.nefT[6] = nowMs + 5000;
@@ -537,6 +552,7 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 533) naxxDied(e, nowMs);
     if (inst_.map == 531) {
         aqDied(e, nowMs);
         if (e.entry == 15517 && e.summoned) { instanceDone_[inst_.map].push_back(15517); scriptedBossDied_ = 15517; }   // Ouro's lockout
@@ -585,6 +601,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
     if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
+    if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
@@ -771,6 +788,14 @@ void World::dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs) {
     inst_.ringStage = 1;
     inst_.ringMs = nowMs + 3000;
     inst_.ringMob = kRingMob[rng_.below(6)];
+    // High Justice Grimstone on his balcony (npc_grimstone): his lines through the event
+    if (Entity* g = summonCreature(10096, 625.559f, -205.618f, -52.735f, 2.609f, 0, nowMs)) {
+        inst_.grimstone = g->guid;
+        g->faction = 35; g->npcFlags = 0;
+        g->unitFlags |= 0x2u;
+        brain(*g, nowMs).combatMovement = false; brain(*g, nowMs).meleeAttack = false;
+        aiSay(*g, 5441, -1, nullptr);   // SAY_GRIMSTONE_ARENA1
+    }
 }
 
 void World::tickDungeonEvents(uint32_t nowMs) {
@@ -788,6 +813,7 @@ void World::tickDungeonEvents(uint32_t nowMs) {
         static const uint32_t kGap[8] = {0, 3000, 4000, 12000, 3000, 4000, 3000, 0};
         if (inst_.ringStage >= 1 && inst_.ringStage <= 6) {
             if (inst_.ringStage == 4) inst_.ringMob = kRingMob[rng_.below(6)];
+            if (Entity* g = entity(inst_.grimstone)) { if (inst_.ringStage == 1) aiSay(*g, 5442, -1, nullptr); if (inst_.ringStage == 4) aiSay(*g, 5443, -1, nullptr); }
             mob(kWave[inst_.ringStage]);
             inst_.ringMs = nowMs + kGap[inst_.ringStage + 1 < 8 ? inst_.ringStage + 1 : 7];
             ++inst_.ringStage;
@@ -795,6 +821,7 @@ void World::tickDungeonEvents(uint32_t nowMs) {
         }
         if (inst_.ringStage == 7) {
             for (uint64_t g : inst_.ringAdds) if (const Entity* a = entity(g)) if (a->alive()) { inst_.ringMs = nowMs + 1000; return; }
+            if (Entity* g = entity(inst_.grimstone)) { aiSay(*g, 5444, -1, nullptr); aiSay(*g, 5445, -1, nullptr); }
             if (Entity* b = summonCreature(kRingBoss[rng_.below(6)], 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
                 inst_.ringBoss = b->guid;
                 if (Entity* t = raidVictim()) sendAt(*b, *t);
@@ -804,7 +831,10 @@ void World::tickDungeonEvents(uint32_t nowMs) {
             return;
         }
         const Entity* b = entity(inst_.ringBoss);
-        if (!b || !b->alive()) { setInstanceFlag(kRingDone); inst_.ringStage = 0; }
+        if (!b || !b->alive()) {
+            setInstanceFlag(kRingDone); inst_.ringStage = 0;
+            if (Entity* g = entity(inst_.grimstone)) { aiSay(*g, 5446, -1, nullptr); aiTryCast(*g, g, 6422, 0x2u, 100, nowMs); g->despawnMs = nowMs + 2000; }   // (he teleports away)
+        }
         else inst_.ringMs = nowMs + 1000;
         if (!raidVictim()) inst_.ringStage = 0;   // (a wipe: the arena again)
         return;

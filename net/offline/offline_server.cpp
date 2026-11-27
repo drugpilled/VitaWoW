@@ -639,7 +639,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     if (world_.useSpellEngine() && !ghost_) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
     applyRaidLocks(mapId_);
     openLockedDoors();
-    if (mapId_ == 409 || mapId_ == 249 || mapId_ == 469 || mapId_ == 230 || mapId_ == 329 || mapId_ == 531) world_.instanceEnter(mapId_, nowMs);
+    if (mapId_ == 409 || mapId_ == 249 || mapId_ == 469 || mapId_ == 230 || mapId_ == 329 || mapId_ == 531 || mapId_ == 533) world_.instanceEnter(mapId_, nowMs);
     if (!ghost_) raidAlliesForMap(mapId_, nowMs);   // batch H: logged in inside a raid - a fresh raid
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
@@ -5284,7 +5284,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
     world_.changeMap(map, x, y, z, o, nowMs);
     mapId_ = map;
     openLockedDoors();
-    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531)
+    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533)
         world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
     raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);

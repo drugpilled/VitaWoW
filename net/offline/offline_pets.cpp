@@ -283,6 +283,24 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             summonFor(caster, entry, 3, dur, (int)(eff - 87), nowMs);
             return true;
         case 28: case 41: case 42: case 112: {   // a guardian on the caster's side (Summon Wild, Guardian, Demon)
+            if (inst_.map && caster.objType == 3 && !caster.petOwner && !caster.charmedBy && entry) {   // (in a dungeon or raid)
+                // batch I: a creature's summon (Noth's skeletons, Maexxna's spiderlings ...): where the spell says, on its side
+                const int count = std::max(1, effectValue(caster, s, k, 0));
+                float cx = caster.x, cy = caster.y, cz = caster.z;
+                if (s.targetA[k] == 17 && data_) {
+                    auto it = data_->spellTargets.find(s.id);
+                    if (it != data_->spellTargets.end() && it->second.map == currentMap()) { cx = it->second.x; cy = it->second.y; cz = it->second.z; }
+                }
+                const float r = data_ ? std::max(1.0f, data_->radius(s, k)) : 3.0f;
+                for (int i = 0; i < std::min(count, 12); ++i) {
+                    const float a = (float)rng_.below(628) / 100.0f, d = (float)rng_.below(1000) / 1000.0f * r;
+                    if (Entity* m = summonCreature(entry, cx + std::cos(a) * d, cy + std::sin(a) * d, cz, a, dur, nowMs)) {
+                        m->faction = caster.faction;
+                        if (caster.victim) { if (Entity* v = entity(caster.victim)) sendAt(*m, *v); }
+                    }
+                }
+                return true;
+            }
             const int count = std::max(1, effectValue(caster, s, k, 0));
             for (int i = 0; i < std::min(count, 5); ++i) summonFor(caster, entry, 2, dur ? dur : 60000, -1, nowMs);
             return true;

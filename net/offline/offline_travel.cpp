@@ -269,6 +269,14 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
 
 void World::teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs) {
     (void)nowMs;
+    if (caster.objType == 3 && data_) {   // batch I: a creature's own teleport (Noth to his balcony ...): on this map, the client told
+        auto it = data_->spellTargets.find(s.id);
+        if (it == data_->spellTargets.end() || it->second.map != currentMap()) return;
+        setPosition(caster, it->second.x, it->second.y, it->second.z, it->second.o);
+        caster.netMoveState = 1;
+        caster.moving = false;
+        return;
+    }
     if (!caster.self) return;   // (companions follow the player)
     Teleport t;
     const uint32_t tb = s.targetB[k], ta = s.targetA[k];
@@ -341,7 +349,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     updateGoActivation(nowMs, true);
     restorePets(nowMs);
     inst_ = InstanceRun();
-    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
+    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
 }
 
 // ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards

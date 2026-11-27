@@ -1092,6 +1092,8 @@ public:
         bool nefPhase3 = false;
         uint32_t nefT[7] = {};
         std::vector<uint8_t> nefCalls;
+        std::vector<uint64_t> nefTotems;
+        uint32_t nefTotemMs = 0;
         std::vector<std::array<float, 3>> drakeBones;
         // Razorgore (boss_razorgore, trigger_orb_of_command, go_orb_of_domination, go_egg_raz)
         int razStage = 0;                  // 0 waiting, 1 the eggs (adds every 15 s), 2 free and fighting, 3 done
@@ -1106,7 +1108,7 @@ public:
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
         int ringStage = 0;
         uint32_t ringMs = 0, ringMob = 0, checkMs = 0;
-        uint64_t ringBoss = 0, cthun = 0, eye = 0;
+        uint64_t ringBoss = 0, cthun = 0, eye = 0, grimstone = 0;
         bool cthunAwake = false;
         // C'Thun: 0 the Eye, 1 emerging, 2 under the Carapace, 3 weakened
         int cthunPhase = 0;
@@ -1140,6 +1142,21 @@ public:
             bool ouroUnder = false, ouroBerserk = false;
             uint32_t ouroUpAt = 0, ouroSubmergeAt = 0, ouroNoMelee = 0, ouroGrace = 0;
         } aq;
+        // Naxxramas (offline_naxx.cpp)
+        struct NaxxTimed { uint64_t guid = 0, at64 = 0; uint32_t at = 0; };
+        struct Naxx {
+            bool anubOn = false, faerOn = false, maexOn = false, maexEnraged = false, nothOn = false, nothBalc = false, heigOn = false,
+                 heigDance = false, loaOn = false, patchOn = false, patchEnraged = false, grobOn = false, gluthOn = false;
+            std::vector<uint64_t> cryptGuards, zombies;
+            std::unordered_map<uint64_t, std::array<uint32_t, 4>> cgT;
+            uint32_t aT[2] = {}, fT[2] = {}, faerEnrage = 0, mT[5] = {}, nT[7] = {}, hT[6] = {}, lT[5] = {}, loaStart = 0, pT[3] = {}, gT[5] = {},
+                     uT[7] = {}, thadT[6] = {}, stT[2] = {}, feT[2] = {}, addDiedAt = 0;
+            int nothPhase = 0, heigPhase = 0, thadPhase = 0;
+            uint32_t sporeN = 0;
+            std::vector<NaxxTimed> wraps, injected;
+            uint64_t stalagg = 0, feugen = 0, reviveWho = 0;
+            std::unordered_map<uint64_t, int> charges;
+        } naxx;
         std::vector<uint64_t> ringAdds;
         std::vector<uint32_t> postboxes;
         int flip = 0;
@@ -1178,6 +1195,12 @@ public:
     bool aqDue(uint32_t& at, uint32_t lo, uint32_t hi, uint32_t nowMs);
     Entity* aqBossNear(uint32_t entry, float range);
     Entity* forceSpawn(uint32_t entry, uint32_t nowMs);
+    // offline_naxx.cpp
+    void tickNaxx(uint32_t nowMs);
+    void naxxDied(Entity& e, uint32_t nowMs);
+    std::vector<Entity*> naxxGroup();
+    Entity* naxxNotTank(Entity& boss);
+    void naxxZone(Entity& boss);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
     void cthunAreaTrigger(uint32_t id, uint32_t nowMs);

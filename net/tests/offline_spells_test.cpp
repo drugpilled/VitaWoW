@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_DUNGEONS")) goto dungeons;
     if (getenv("ONLY_RAZORGORE")) goto razorgore;
     if (getenv("ONLY_AQ")) goto aq;
+    if (getenv("ONLY_NAXX")) goto naxx;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3407,6 +3408,119 @@ bwl:
                 }
             }
         }
+    }
+
+naxx:
+    {
+        printf("\n== batch J: Naxxramas - the Arachnid, Plague and Construct Quarters ==\n");
+        auto it4055 = data.areaTeleports.find(4055);
+        CHECK(it4055 != data.areaTeleports.end() && it4055->second.map == 533, "the entrance to Naxxramas (area trigger 4055)");
+        remove("/tmp/w3d_offline_spells/nx.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Necrobane"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/nx.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0; h.run(250); } };
+        Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
+        CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+        auto& n = w.inst_.naxx;
+        auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 533) return &sp; return nullptr; };
+        auto bringBots = [&]() { int k = 0; for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { w.setPosition(*b, p->x + 2.0f + (float)(k++), p->y + 2.0f, p->z, 0); } };
+        auto goNear = [&](uint32_t e) -> Entity* {
+            const Spawn* sp = spawnOf(e);
+            if (!sp) return nullptr;
+            w.setPosition(*p, sp->x + 5, sp->y, sp->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(1000);
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+            return nullptr;
+        };
+        auto count = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++c; } return c; };
+        auto pull = [&](Entity* x) { w.applyDamage(*p, *x, 1, 0, 0, h.now); safe(500); };
+        auto kill = [&](Entity* x) { if (x && x->alive()) { w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); safe(500); } };
+        if (Entity* a = goNear(15956)) {
+            pull(a);
+            CHECK(n.anubOn && count(16573) >= 2, "Anub'Rekhan: two Crypt Guards at the pull (%d)", count(16573));
+            kill(a);
+        } else CHECK(false, "Anub'Rekhan");
+        if (Entity* f = goNear(15953)) {
+            pull(f); safe(61000);
+            CHECK(n.faerOn && n.faerEnrage > h.now + 50000, "Faerlina: enraged after 60 s (the next one a minute on)");
+            kill(f);
+        } else CHECK(false, "Faerlina");
+        if (Entity* m = goNear(15952)) {
+            pull(m); safe(21000);
+            CHECK(!n.wraps.empty() && count(16486) >= 1, "Maexxna: Web Wrap, someone in a wrap on the wall (%zu)", n.wraps.size());
+            safe(10000);
+            CHECK(count(17055) >= 1, "her spiderlings (%d)", count(17055));
+            kill(m);
+        } else CHECK(false, "Maexxna");
+        if (Entity* no = goNear(15954)) {
+            pull(no); safe(12000);
+            CHECK(count(16984) >= 1, "Noth: his warriors (%d)", count(16984));
+            safe(80000);
+            CHECK(n.nothBalc, "at 90 s Noth on his balcony");
+            safe(8000);
+            CHECK(count(16983) >= 1, "his champions come (%d)", count(16983));
+            safe(65000);
+            CHECK(!n.nothBalc && n.nothPhase == 1, "back on the ground");
+            kill(no);
+        } else CHECK(false, "Noth");
+        if (Entity* hg = goNear(15936)) {
+            pull(hg);
+            const int32_t hp0 = 0; (void)hp0;
+            safe(91000);
+            CHECK(n.heigDance, "Heigan: the dance at 90 s");
+            safe(46000);
+            CHECK(!n.heigDance && n.heigOn, "and back");
+            kill(hg);
+        } else CHECK(false, "Heigan");
+        if (Entity* l = goNear(16011)) {
+            pull(l); safe(14000);
+            CHECK(count(16286) >= 1, "Loatheb: a spore every 13 s (%d)", count(16286));
+            kill(l);
+        } else CHECK(false, "Loatheb");
+        if (Entity* pw = goNear(16028)) {
+            pull(pw); safe(2000);
+            CHECK(n.patchOn, "Patchwerk: Hateful Strike every 1.2 s");
+            kill(pw);
+        } else CHECK(false, "Patchwerk");
+        if (Entity* g = goNear(15931)) {
+            pull(g); safe(13000);
+            CHECK(!n.injected.empty(), "Grobbulus: Mutating Injection");
+            safe(11000);
+            CHECK(count(16363) >= 1, "its end: a poison cloud (%d)", count(16363));
+            kill(g);
+        } else CHECK(false, "Grobbulus");
+        if (Entity* gl = goNear(15932)) {
+            pull(gl); safe(7000);
+            CHECK(count(16360) >= 1, "Gluth: zombies to eat (%d)", count(16360));
+            safe(100000);
+            bool five = false;
+            for (uint64_t z : n.zombies) if (Entity* ze = w.entity(z); ze && ze->alive() && ze->hp <= (int32_t)ze->maxHp / 20 + 1) five = true;
+            CHECK(five, "Decimate: the zombies down to 5 %%");
+            kill(gl);
+        } else CHECK(false, "Gluth");
+        if (Entity* th = goNear(15928)) {
+            safe(500);
+            Entity* st = w.entity(n.stalagg); Entity* fe = w.entity(n.feugen);
+            CHECK(st && fe && (th->unitFlags & 0x02000000u), "Thaddius asleep, Stalagg and Feugen up");
+            if (st && fe) {
+                w.setPosition(*p, st->x + 3, st->y, st->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(500);
+                pull(st);
+                kill(st); safe(6000);
+                st = w.entity(n.stalagg);
+                CHECK(st && st->alive(), "Stalagg alone: he rises again");
+                kill(st);
+                fe = w.entity(n.feugen);
+                if (fe) { w.setPosition(*p, fe->x + 3, fe->y, fe->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(250); kill(fe); }
+                safe(11000);
+                CHECK(n.thadPhase == 3 && !(th->unitFlags & 0x02000000u), "both within 5 s: Thaddius wakes");
+                w.setPosition(*p, th->x + 3, th->y, th->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(14000);
+                CHECK(!n.charges.empty(), "Polarity Shift: everyone a charge (%zu)", n.charges.size());
+                kill(th);
+            }
+        } else CHECK(false, "Thaddius");
     }
 
 aq:

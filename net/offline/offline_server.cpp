@@ -639,7 +639,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     if (world_.useSpellEngine() && !ghost_) world_.restorePets(nowMs);   // parity pass: the pet that was out at logout
     applyRaidLocks(mapId_);
     openLockedDoors();
-    if (mapId_ == 409 || mapId_ == 249) world_.instanceEnter(mapId_, nowMs);
+    if (mapId_ == 409 || mapId_ == 249 || mapId_ == 469) world_.instanceEnter(mapId_, nowMs);
     if (!ghost_) raidAlliesForMap(mapId_, nowMs);   // batch H: logged in inside a raid - a fresh raid
     lastPartyStats_ = 0;
     lastMoveSend_ = 0;
@@ -951,9 +951,9 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
-            if (opt == 31000 && v && near && world_.majordomoGossip(*v)) {   // batch H: Majordomo summons Ragnaros
+            if (opt == 31000 && v && near && world_.instanceGossipText(*v)) {   // batch H: Majordomo summons Ragnaros, Vaelastrasz ...
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
-                world_.summonRagnaros(nowMs);
+                if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect(*mv, nowMs);
                 return;
             }
             if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
@@ -1024,12 +1024,12 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendInnkeeperMenu(npc, 0);
                 return;
             }
-            if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.majordomoGossip(*v)) {   // batch H: "Summon Ragnaros"
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
                 Writer w;
                 w.u64(npc);
                 w.u32(kGreetingText);
                 w.u32(1);
-                w.u32(31000u); w.u8(0); w.u8(0); w.cstr("Tell me more.");
+                w.u32(31000u); w.u8(0); w.u8(0); w.cstr(world_.instanceGossipText(*v));
                 w.u32(0);
                 send(SMSG_GOSSIP_MESSAGE, w.b);
                 return;

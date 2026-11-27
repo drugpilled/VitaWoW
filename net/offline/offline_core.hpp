@@ -1084,6 +1084,11 @@ public:
         uint32_t t[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         bool domoAggro = false, submerged = false;
         float groundX = 0, groundY = 0, groundZ = 0;   // (Onyxia: where she took off)
+        // Blackwing Lair: Vaelastrasz's speech, Nefarius's drakonids
+        int vaelStage = 0, nefStage = 0, drakesKilled = 0;
+        bool vaelHurt = false;
+        uint64_t vael = 0, nefarius = 0, nefarian = 0;
+        uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         int flip = 0;
     };
     InstanceRun inst_;
@@ -1095,6 +1100,10 @@ public:
     void instanceDied(Entity& e, uint32_t nowMs);
     bool summonRagnaros(uint32_t nowMs);
     bool majordomoGossip(const Entity& e) const;
+    const char* instanceGossipText(const Entity& e) const;   // a scripted encounter's gossip option (nullptr: none)
+    bool instanceGossipSelect(Entity& e, uint32_t nowMs);
+    Entity* raidVictim();
+    void tickBlackwingLair(uint32_t nowMs);
     bool scriptedBossLocked(uint32_t entry) const;
     bool runeBossDead(uint32_t entry) const;
     void summonMajordomo(bool inLair, uint32_t nowMs);

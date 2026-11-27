@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_RAID")) goto raid;
     if (getenv("ONLY_PETTRAIN")) goto pettrain;
     if (getenv("ONLY_QUESTS2")) goto quests2;
+    if (getenv("ONLY_BWL")) goto bwl;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3321,6 +3322,72 @@ escort2:
                 h.run(300);
                 CHECK(w.questComplete(hk.quest), "quest %u completes by its script's %s", hk.quest, hk.kind == 1 ? "area trigger" : "gossip option");
                 for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == hk.quest) { w.abandonQuest(i); break; }
+            }
+        }
+    }
+
+bwl:
+    {
+        printf("\n== batch I: Blackwing Lair - Vaelastrasz, Nefarius's drakonids, Nefarian ==\n");
+        uint32_t bwlIn = 0;
+        for (const auto& [id, t] : data.areaTeleports) if (t.map == 469 && !bwlIn) bwlIn = id;
+        CHECK(bwlIn && data.creature(11583), "Blackwing Lair's door (%u) and Nefarian", bwlIn);
+        remove("/tmp/w3d_offline_spells/bwl.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Dragonslayer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/bwl.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        if (bwlIn) {
+            Writer tw; tw.u32(bwlIn); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
+            CHECK(h.session.currentMapForTest() == 469, "into Blackwing Lair");
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+            auto talk = [&](Entity* n) {
+                Bytes g; for (int i = 0; i < 8; ++i) g.push_back((uint8_t)(n->guid >> (8 * i)));
+                h.session.onClientPacket(0x17B, g, h.now); h.run(200);
+                const bool opt = !h.gs.gossip.options.empty() && h.gs.gossip.options[0].index == 31000;
+                for (int i = 0; i < 4; ++i) g.push_back((uint8_t)(31000u >> (8 * i)));
+                h.session.onClientPacket(0x17C, g, h.now); h.run(200);
+                return opt;
+            };
+            const Spawn* vs = nullptr; const Spawn* ns = nullptr;
+            for (const Spawn& sp : data.spawns) { if (sp.entry == 13020) vs = &sp; if (sp.entry == 10162 && sp.map == 469) ns = &sp; }
+            CHECK(vs && ns, "Vaelastrasz and Nefarius are in Blackwing Lair");
+            if (vs) {
+                w.setPosition(*p, vs->x + 4, vs->y, vs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1500);
+                Entity* v = findNear(w, 13020, vs->x, vs->y);
+                CHECK(v && v->hp < (int32_t)v->maxHp / 2, "Vaelastrasz lies dying (%d / %u)", v ? v->hp : 0, v ? v->maxHp : 0);
+                if (v) {
+                    CHECK(talk(v), "\"Vaelastrasz, no!!!\"");
+                    safe(28000);
+                    CHECK(w.inst_.vaelStage == 3 && v->victim, "after his speech he fights");
+                    w.applyDamage(*p, *v, v->hp + 10, 0, 1, h.now); safe(500);
+                }
+            }
+            if (ns) {
+                w.setPosition(*p, ns->x + 4, ns->y, ns->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1500);
+                Entity* n = findNear(w, 10162, ns->x, ns->y);
+                CHECK(n, "Lord Victor Nefarius");
+                if (n) {
+                    CHECK(talk(n), "\"Let the games begin!\"");
+                    int seen = 0;
+                    for (int t = 0; t < 1200 && w.inst_.nefStage < 3; ++t) {
+                        for (int i = 0; i < kMaxEntities; ++i) {
+                            Entity* e = w.byIndex(i);
+                            if (e && e->used && e->alive() && e->summoned && ((e->entry >= 14261 && e->entry <= 14265) || e->entry == 14302)) {
+                                w.applyDamage(*p, *e, e->hp + 10, 0, 1, h.now); ++seen;
+                            }
+                        }
+                        safe(500);
+                        if (w.inst_.nefStage >= 3) break;
+                    }
+                    CHECK(seen >= 40, "the drakonids came (%d killed)", w.inst_.drakesKilled);
+                    Entity* nf = w.entity(w.inst_.nefarian);
+                    CHECK(nf && nf->entry == 11583, "40 down: Nefarian comes");
+                }
             }
         }
     }

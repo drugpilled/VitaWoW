@@ -56,6 +56,7 @@ bool World::scriptedBossLocked(uint32_t entry) const {
 void World::instanceEnter(uint32_t map, uint32_t nowMs) {
     inst_ = InstanceRun();
     inst_.map = map;
+    if (map == 469 && scriptedBossLocked(11583)) inst_.nefStage = 3;   // (Nefarian beaten here: no second event)
     if (map == kMapMC && !scriptedBossLocked(NPC_RAGNAROS)) {
         // the rune bosses already dead in this instance (or under a lockout): Majordomo is waiting
         int dead = 0;
@@ -137,7 +138,127 @@ bool World::majordomoGossip(const Entity& e) const {
     return e.entry == NPC_MAJORDOMO && e.guid == inst_.domo && inst_.stage == 4;
 }
 
+// ---------------------------------------------------------------- Blackwing Lair (boss_vaelastrasz, boss_victor_nefarius)
+namespace {
+constexpr uint32_t kMapBWL = 469;
+constexpr uint32_t NPC_VAEL = 13020, NPC_NEFARIUS = 10162, NPC_NEFARIAN = 11583, NPC_CHROMATIC = 14302;
+constexpr uint32_t kDrakes[5] = {14263, 14261, 14264, 14262, 14265};   // bronze, blue, red, green, black drakonids
+constexpr int32_t SAY_VAEL_1 = 9886, SAY_VAEL_2 = 9887, SAY_VAEL_3 = 9888, SAY_GAMES_1 = 9907, SAY_GAMES_2 = 9845;
+constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513;
+constexpr float kDrakeSpawn[2][3] = {{-7599.32f, -1191.72f, 475.545f}, {-7526.27f, -1135.04f, 473.445f}};
+constexpr float kNefarianSpawn[3] = {-7515.644f, -1222.698f, 534.7169f}, kNefarianLand[3] = {-7502.002f, -1256.503f, 486.758f};
+}  // namespace
+
+const char* World::instanceGossipText(const Entity& e) const {
+    if (majordomoGossip(e)) return "Tell me more.";
+    if (inst_.map == kMapBWL && e.entry == NPC_VAEL && e.alive() && inst_.vaelStage == 0) return "Vaelastrasz, no!!!";
+    if (inst_.map == kMapBWL && e.entry == NPC_NEFARIUS && e.alive() && inst_.nefStage == 0) return "Let the games begin!";
+    return nullptr;
+}
+
+bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
+    if (majordomoGossip(e)) return summonRagnaros(nowMs);
+    if (inst_.map != kMapBWL) return false;
+    if (e.entry == NPC_VAEL && inst_.vaelStage == 0) {   // his speech, then the fight
+        inst_.vael = e.guid;
+        e.npcFlags = 0;
+        emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
+        aiSay(e, SAY_VAEL_1, -1, nullptr);
+        inst_.vaelStage = 1;
+        inst_.vaelMs = nowMs + 16000;
+        return true;
+    }
+    if (e.entry == NPC_NEFARIUS && inst_.nefStage == 0) {
+        inst_.nefarius = e.guid;
+        e.npcFlags = 0;
+        emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
+        aiSay(e, SAY_GAMES_1, -1, nullptr);
+        inst_.nefStage = 1;
+        inst_.nefMs = nowMs + 5000;
+        inst_.drakeA = kDrakes[rng_.below(5)];
+        do inst_.drakeB = kDrakes[rng_.below(5)]; while (inst_.drakeB == inst_.drakeA);
+        return true;
+    }
+    return false;
+}
+
+Entity* World::raidVictim() {   // a random member of the group that still stands (the player otherwise)
+    std::vector<Entity*> v;
+    if (player_ && player_->alive()) v.push_back(player_);
+    for (Entity* b : bots_) if (b && b->alive()) v.push_back(b);
+    return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
+}
+
+void World::tickBlackwingLair(uint32_t nowMs) {
+    // Vaelastrasz: friendly and dying (30 %) until spoken to; then his lines, Essence of the Red and the fight
+    if (inst_.vaelStage == 0 && !inst_.vaelHurt) {
+        if (Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) {
+            v->hp = std::max<int32_t>(1, (int32_t)v->maxHp * 3 / 10);
+            inst_.vaelHurt = true;
+        }
+    }
+    if (inst_.vaelStage >= 1 && inst_.vaelStage < 3 && nowMs >= inst_.vaelMs) {
+        Entity* v = entity(inst_.vael);
+        if (!v || !v->alive()) { inst_.vaelStage = 3; }
+        else if (inst_.vaelStage == 1) { aiSay(*v, SAY_VAEL_2, -1, nullptr); inst_.vaelStage = 2; inst_.vaelMs = nowMs + 10000; }
+        else {
+            aiSay(*v, SAY_VAEL_3, -1, nullptr);
+            setFactionOf(*v, 14);   // FACTION_MONSTER
+            aiTryCast(*v, v, SPELL_ESSENCE_OF_THE_RED, 0x2u, 100, nowMs);
+            if (Entity* t = raidVictim()) sendAt(*v, *t);
+            inst_.vaelStage = 3;
+        }
+    }
+    // Lord Victor Nefarius: the drakonids from both sides (two kinds, a chromatic now and then); 40 down - Nefarian
+    if (inst_.nefStage == 1 && nowMs >= inst_.nefMs) {
+        Entity* n = entity(inst_.nefarius);
+        if (!n) { inst_.nefStage = 0; return; }
+        aiSay(*n, SAY_GAMES_2, -1, nullptr);
+        aiTryCast(*n, n, SPELL_NEFARIUS_BARRIER, 0x2u, 100, nowMs);
+        setFactionOf(*n, 14);
+        brain(*n, nowMs).combatMovement = false;
+        if (Entity* t = raidVictim()) sendAt(*n, *t);
+        inst_.nefStage = 2;
+        inst_.nefMs = nowMs + 2000;
+        inst_.chromaMs = nowMs + 35000;
+    }
+    if (inst_.nefStage == 2) {
+        if (inst_.drakesKilled >= 40) {   // Nefarian comes down; Nefarius goes
+            if (Entity* n = entity(inst_.nefarius)) { n->despawnMs = nowMs + 1; }
+            if (Entity* nf = summonCreature(NPC_NEFARIAN, kNefarianSpawn[0], kNefarianSpawn[1], kNefarianSpawn[2], 1.798f, 0, nowMs)) {
+                inst_.nefarian = nf->guid;
+                setPosition(*nf, kNefarianLand[0], kNefarianLand[1], kNefarianLand[2], 1.798f);
+                nf->netMoveState = 1;
+                if (Entity* t = raidVictim()) sendAt(*nf, *t);
+            }
+            inst_.nefStage = 3;
+            return;
+        }
+        if (nowMs >= inst_.nefMs) {
+            for (int k = 0; k < 2; ++k)
+                if (Entity* d = summonCreature(k ? inst_.drakeB : inst_.drakeA, kDrakeSpawn[k][0], kDrakeSpawn[k][1], kDrakeSpawn[k][2], 5.0f, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*d, *t);
+            inst_.nefMs = nowMs + 6000 + rng_.below(1000);
+        }
+        if (nowMs >= inst_.chromaMs) {
+            for (int k = 0; k < 2; ++k)
+                if (Entity* d = summonCreature(NPC_CHROMATIC, kDrakeSpawn[k][0], kDrakeSpawn[k][1], kDrakeSpawn[k][2], 5.0f, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*d, *t);
+            inst_.chromaMs = nowMs + 35000;
+        }
+        // a wipe: it all resets
+        if (!raidVictim()) { inst_.nefStage = 0; if (Entity* n = entity(inst_.nefarius)) { setFactionOf(*n, 35); n->npcFlags = 1; emit(SimEvent::UnitField, n->guid, 0, 147, 1, 0, 0); } inst_.drakesKilled = 0; }
+    }
+}
+
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) {   // his lockout (a summon: by entry)
+        instanceDone_[inst_.map].push_back(NPC_NEFARIAN);
+        scriptedBossDied_ = NPC_NEFARIAN;
+    }
+    if (inst_.map == kMapBWL && inst_.nefStage == 2 && e.summoned &&
+        (e.entry == NPC_CHROMATIC || std::find(std::begin(kDrakes), std::end(kDrakes), e.entry) != std::end(kDrakes)))
+        ++inst_.drakesKilled;
     if (inst_.map == kMapMC) {
         if (std::find(std::begin(kRuneBosses), std::end(kRuneBosses), e.entry) != std::end(kRuneBosses) && !e.summoned) {
             if (++inst_.runeBossesDead >= 7 && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
@@ -153,6 +274,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 }
 
 void World::instanceTick(uint32_t nowMs) {
+    if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
     if (inst_.map == kMapMC) {
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {

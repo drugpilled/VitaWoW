@@ -341,7 +341,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     updateGoActivation(nowMs, true);
     restorePets(nowMs);
     inst_ = InstanceRun();
-    if (map == 409 || map == 249) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
+    if (map == 409 || map == 249 || map == 469) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
 }
 
 // ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards

@@ -1551,6 +1551,9 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
         int x = 2;
         btn(x, by, 84, 22, tr("Invite", "Пригласить"), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 86;
         if (g.party.inGroup) { btn(x, by, 70, 22, tr("Leave", "Выйти"), Act::GroupLeave, 0, Style::Danger, Font::Small); x += 72; }
+        if (!(socialSel_ >= 0 && socialSel_ < (int)g.party.members.size()) && (!g.party.inGroup || g.isLeader())) {   // CMSG_RESET_INSTANCES
+            btn(x, by, 96, 22, tr("Reset dungeons", "Сброс подзем."), Act::ResetInstances, 0, Style::Normal, Font::Small); x += 98;
+        }
         if (socialSel_ >= 0 && socialSel_ < (int)g.party.members.size()) {
             btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 56;
             if (g.isLeader()) {

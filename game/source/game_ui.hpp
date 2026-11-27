@@ -137,7 +137,7 @@ public:
         MapMode, MapZoom, MapTap, MapUnits, MapQuests, ChatChannel, ChatWrite, ChatScroll, ChatPhrases, PhrasePick,
         TalentTree, TalentPick, TalentLearn,
         SkillPick, SkillHeader, SkillAbandon,   // 6.19: the skills page
-        SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, GroupKick,
+        SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, ResetInstances, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,
         BankPick, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
         TaxiPick, TaxiFly, TaxiClose,

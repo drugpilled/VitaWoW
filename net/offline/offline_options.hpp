@@ -36,6 +36,7 @@ struct RealmRules {
     bool drowning = true;       // breath, deep-water fatigue, lava (MirrorTimer.*)
     bool raidAllies = true;     // batch H: a raid fills with temporary allies when you enter it (they leave with you)
     float raidSize = 40.0f;     // batch H: the most a raid holds here (the raid's own limit at most) - fewer is lighter on the Vita
+    bool mcRunes = true;        // batch J: Molten Core's runes must be doused (Aqual Quintessence) for Majordomo (vMaNGOS go_rune_MC)
     bool raidLockouts = false;  // batch H: raid bosses stay dead until the raid's weekly / 5 / 3 day reset (off: like a dungeon)
 };
 inline RealmRules g_realm;

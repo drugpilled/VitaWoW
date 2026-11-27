@@ -253,7 +253,7 @@ std::vector<std::string> GameSession::commandHelp() {
         "Chat: /s /y /p /g /o /raid /rw /e text, /w Name text, /r text, /1 .. /9 text",
         "Channels: /join Name [password], /leave Name, /chatlist [N], /cinvite N Name, /ckick N Name, /cban N Name, /cmod N Name",
         "Info: /who [text], /roll [max], /emotes, /afk [text], /dnd [text]",
-        "Social: /friend Name, /unfriend Name, /ignore Name, /unignore Name, /invite Name, /uninvite Name, /leaveparty, /promote Name",
+        "Social: /friend Name, /unfriend Name, /ignore Name, /unignore Name, /invite Name, /uninvite Name, /leaveparty, /promote Name, /resetinstances",
         "Guild: /ginvite Name, /gquit, /groster. Other: /target Name, /duel, /sit /stand /sleep",
     };
 }
@@ -446,6 +446,7 @@ bool GameSession::sendTyped(const std::string& lineIn, uint32_t nowMs) {
     if (cmd == "inv" || cmd == "invite") { if (!need(!rest.empty(), "/invite Name")) return false; inviteToGroup(rest, nowMs); return true; }
     if (cmd == "kick" || cmd == "uninvite") { if (!need(!rest.empty(), "/uninvite Name")) return false; uninvite(rest, nowMs); return true; }
     if (cmd == "leaveparty" || cmd == "leavegroup") { leaveGroup(nowMs); return true; }
+    if (cmd == "resetinstances" || cmd == "resetdungeons") { resetInstances(nowMs); return true; }
     if (cmd == "promote") {
         for (const PartyMember& m : party.members)
             if (m.name == rest) { promoteLeader(m.guid, nowMs); return true; }

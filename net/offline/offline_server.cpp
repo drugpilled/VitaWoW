@@ -4524,6 +4524,12 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     }
                     break;
                 }
+                if (e.flags == 0xE5) {   // batch J: an object needs an item (SMSG_AREA_TRIGGER_MESSAGE "Requires ...")
+                    const ItemTemplate* it = data_ ? data_->item((uint32_t)e.value) : nullptr;
+                    const std::string text = "Requires " + (it ? it->name : std::string("an item"));
+                    Writer w; w.u32((uint32_t)text.size() + 1); w.cstr(text); send(0x2B8, w.b);
+                    break;
+                }
                 if (e.flags == 0xE6) {   // batch E: the pet ran away (SMSG_PET_BROKEN)
                     send(0x2AF);
                     saveSoon_ = true;
@@ -4932,6 +4938,18 @@ void OfflineSession::update(uint32_t nowMs) {
                 handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
                 break;
             case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
+            case 0x31D: {   // batch J: CMSG_RESET_INSTANCES - SMSG_INSTANCE_RESET (u32 map) each, a line naming it
+                if (data_ && data_->isInstance(mapId_)) {   // (inside one: that one cannot be)
+                    Writer w; w.u32(0); w.u32(mapId_); send(0x31F, w.b);
+                }
+                const auto maps = world_.resetInstances(!g_realm.raidLockouts, nowMs);
+                for (uint32_t m : maps) {
+                    auto mi = data_ ? data_->mapInfo.find(m) : decltype(data_->mapInfo.end()){};
+                    sendChat(0x0A, 0, (data_ && mi != data_->mapInfo.end() && !mi->second.name.empty() ? mi->second.name : std::string("An instance")) + " has been reset.");
+                }
+                if (maps.empty() && !(data_ && data_->isInstance(mapId_))) sendChat(0x0A, 0, "There are no instances to reset.");
+                break;
+            }
             case 0x2A8: handleRepair(p.second, nowMs); break;        // WoWVita: CMSG_REPAIR_ITEM
             case CMSG_NAME_QUERY: case CMSG_CREATURE_QUERY: case CMSG_GAMEOBJECT_QUERY:
             case CMSG_ITEM_QUERY_SINGLE: case CMSG_REQUEST_PARTY_MEMBER_STATS: case CMSG_SET_SELECTION:

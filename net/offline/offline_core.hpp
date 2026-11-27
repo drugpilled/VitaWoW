@@ -743,6 +743,7 @@ struct Entity {
     uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
+    uint32_t turnedUntilMs = 0;     // batch J: a companion mind-controlled by a boss (True Fulfillment, Chains of Kel'Thuzad): fights the group
     uint32_t trapArmMs = 0;            // batch D: a trap object springs from then on
     uint64_t charmedBy = 0;            // batch C2: Mind Control's caster (it fights for them)
     uint32_t charmFaction = 0;         // (its own faction meanwhile)
@@ -1130,7 +1131,7 @@ public:
         struct AQ {
             std::vector<uint64_t> images, noLoot, hatchlings, mounds;
             int skeramNext = 75;
-            uint32_t skBlink = 0;
+            uint32_t skBlink = 0, skTF = 0;
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
@@ -1159,7 +1160,7 @@ public:
             // wave 2
             bool razuvAdds = false, razOn = false, gothOn = false, gothGate = false, gothRight = true, horseOn = false, sapOn = false;
             std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds;
-            uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[7] = {}, ktStart = 0;
+            uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
             int hoSW[4] = {}, gothSpeech = 0;
             uint64_t horse[4] = {}, wingBuffet = 0;
@@ -1210,6 +1211,12 @@ public:
     Entity* naxxNotTank(Entity& boss);
     void naxxZone(Entity& boss);
     void tickNaxx2(uint32_t nowMs);
+    bool runesDoused() const;
+    bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
+    void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
+    void tickTurned(uint32_t nowMs);
+    std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
+    void mcRuneUsed(Entity& go, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
     void cthunAreaTrigger(uint32_t id, uint32_t nowMs);

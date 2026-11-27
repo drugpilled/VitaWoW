@@ -3545,6 +3545,9 @@ naxx:
             CHECK(n.horseOn && st >= 1, "the Four Horsemen: their marks (%d)", st);
             for (uint64_t hg : n.horse) if (Entity* e = w.entity(hg)) kill(e);
             CHECK(count(16775) >= 1, "Mograine dead: his spirit");
+            bool chest = false;
+            for (int k = 0; k < kMaxGameObjects; ++k) if (const Entity* e = w.gameObjectAt(k)) chest = chest || e->entry == 181366;
+            CHECK(chest, "the four down: the Four Horsemen Chest");
         } else CHECK(false, "the Four Horsemen");
         if (Entity* sp = goNear(15989)) {
             pull(sp); safe(41000);
@@ -3560,6 +3563,11 @@ naxx:
             CHECK(count(16427) >= 1, "Soldiers of the Frozen Wastes (%d)", count(16427));
             for (int t = 0; t < 700 && n.ktPhase == 1; ++t) { safe(500); for (uint64_t a : std::vector<uint64_t>(n.ktAdds)) if (Entity* x = w.entity(a); x && x->alive()) w.applyDamage(*p, *x, x->hp + 10, 0, 6, h.now); }
             CHECK(n.ktPhase == 2 && !(kt->unitFlags & 0x02000000u), "5 min 20 s on: Kel'Thuzad fights");
+            {
+                bool chained = false;
+                for (int t = 0; t < 130 && !chained; ++t) { safe(500); for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) chained = chained || w.turned(*b); }
+                CHECK(chained, "Chains of Kel'Thuzad: companions his for a while");
+            }
             w.applyDamage(*p, *kt, (int32_t)kt->maxHp * 7 / 10, 0, 6, h.now); safe(14000);
             CHECK(n.ktPhase == 3 && count(16441) >= 1, "40 %%: Guardians of Icecrown (%d)", count(16441));
             kill(kt);
@@ -3597,6 +3605,13 @@ aq:
             hit(sk, (int32_t)sk->maxHp * 3 / 10, 1); safe(1000);
             CHECK(count(15263) == 3 && w.inst_.aq.images.size() == 2, "Skeram at 70 %%: two images (%d Skerams)", count(15263));
             if (w.inst_.aq.images.size() == 2) { Entity* im = w.entity(w.inst_.aq.images[0]); CHECK(im && im->maxHp < sk->maxHp / 5, "an image has a share of his health (%u of %u)", im ? im->maxHp : 0, sk->maxHp); }
+            {   // True Fulfillment: a companion near him turns on us for 20 s
+                int k = 0; for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) w.setPosition(*b, sk->x + 3.0f + (float)(k++ % 5), sk->y + 2.0f, sk->z, 0);
+                Entity* tb = nullptr;
+                for (int t = 0; t < 60 && !tb; ++t) { safe(500); for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (w.turned(*b)) tb = b; }
+                CHECK(tb && w.canAttack(*p, *tb) && w.canAttack(*tb, *p), "True Fulfillment: a companion turns on the group");
+                if (tb) { safe(21000); CHECK(!w.turned(*tb) && !w.canAttack(*p, *tb), "20 s later: one of us again"); }
+            }
             hit(sk, sk->hp + 10, 1); safe(500);
             CHECK(count(15263) == 0, "Skeram dies: the images with him");
         } else CHECK(false, "Skeram");
@@ -3775,7 +3790,7 @@ dungeons:
         if (!h.start(data, "/tmp/w3d_offline_spells/dg.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p);
-        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; if (p->dead && getenv("DGDBG")) printf("  (dead at %.0f %.0f %.0f)\n", p->x, p->y, p->z); p->dead = false; h.run(250); } };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; for (int bi = 0; bi < kMaxGroup; ++bi) if (Entity* bb = w.bot(bi)) if (bb->alive()) bb->hp = (int32_t)bb->maxHp; h.run(250); } };
         auto enter = [&](uint32_t map) {
             const uint32_t id = doorTo(map);
             if (!id) return false;
@@ -3809,6 +3824,12 @@ dungeons:
         }
         // --- Stratholme: the postboxes and the Postmaster; Ramstein after the abominations
         CHECK(enter(329), "into Stratholme");
+        {   // CMSG_RESET_INSTANCES: Blackrock Depths (left behind) is new next time; Stratholme (we are in it) is not
+            const auto reset = w.resetInstances(true, h.now);
+            CHECK(std::find(reset.begin(), reset.end(), 230u) != reset.end() && std::find(reset.begin(), reset.end(), 329u) == reset.end(),
+                  "Reset all instances: the one left behind, not the one we are in (%zu)", reset.size());
+            Bytes none; h.session.onClientPacket(0x31D, none, h.now); h.run(100);
+        }
         if (h.session.currentMapForTest() == 329) {
             int boxes = 0, postmen = 0; bool malown = false;
             for (uint32_t i = 0; i < data.goSpawns.size() && boxes < 3; ++i) {
@@ -4149,6 +4170,23 @@ raid:
                     if (w.runeBossDead(entry)) ++killed; else printf("  (rune boss %u: %s)\n", entry, be ? "alive" : "not found");
                 }
                 CHECK(killed == 7, "the seven rune bosses dead (%d)", killed);
+                CHECK(!w.entity(w.inst_.domo), "the runes still burn: no Majordomo yet");
+                {   // go_rune_MC: each rune doused with Aqual Quintessence
+                    int doused = 0;
+                    for (const GoSpawn& g : data.goSpawns) {
+                        if (g.map != 409 || g.entry < 176951 || g.entry > 176957) continue;
+                        w.addItemToPlayer(17333, 1, h.now);
+                        w.setPosition(*p, g.x + 2, g.y, g.z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(800);
+                        const Entity* go = nullptr;
+                        for (int k = 0; k < kMaxGameObjects; ++k) if (const Entity* e = w.gameObjectAt(k)) if (e->entry == g.entry) go = e;
+                        if (!go) { printf("  (no rune %u)\n", g.entry); continue; }
+                        Bytes u; for (int b2 = 0; b2 < 8; ++b2) u.push_back((uint8_t)(go->guid >> (8 * b2)));
+                        h.session.onClientPacket(0x0B1, u, h.now); safe(300);
+                        p->dead = false; p->hp = (int32_t)p->maxHp;
+                        ++doused;
+                    }
+                    CHECK(doused == 7 && w.runesDoused(), "the seven runes doused (%d)", doused);
+                }
                 w.setPosition(*p, 700.0f, -1176.0f, -118.0f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
                 safe(1000);
                 Entity* domo = w.entity(w.inst_.domo);

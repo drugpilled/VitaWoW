@@ -55,6 +55,7 @@ Opt* table(int& n) {
         {"Drowning", "Drowning", "Breath under water, deep-water fatigue and lava hurt", &g_realm.drowning, nullptr, nullptr, 0, 0, true},
         {"Raid.Allies", "Raid allies", "Entering a raid fills it with temporary allies; they leave with you", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
         {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 4, 40.0f, false},
+        {"Raid.MCRunes", "Molten Core runes", "Majordomo comes only once the seven runes are doused with Aqual Quintessence", &g_realm.mcRunes, nullptr, nullptr, 0, 0, true},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);

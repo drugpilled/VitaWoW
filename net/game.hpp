@@ -976,6 +976,7 @@ public:
     void answerGroupInvite(bool accept, uint32_t nowMs);           // CMSG_GROUP_ACCEPT / _DECLINE
     void leaveGroup(uint32_t nowMs);                   // CMSG_GROUP_DISBAND
     void uninvite(const std::string& name, uint32_t nowMs);        // CMSG_GROUP_UNINVITE
+    void resetInstances(uint32_t nowMs);                            // CMSG_RESET_INSTANCES (the dungeons you were in, not the raids you are bound to)
     void promoteLeader(uint64_t guid, uint32_t nowMs); // CMSG_GROUP_SET_LEADER
     bool isLeader() const { return party.inGroup && party.leader == self_; }
     bool inParty(uint64_t guid) const;

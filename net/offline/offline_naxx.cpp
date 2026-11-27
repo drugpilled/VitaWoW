@@ -128,6 +128,17 @@ void World::naxxDied(Entity& e, uint32_t nowMs) {
         if (Entity* s = summonCreature(spirit, e.x, e.y, e.z, e.o, 0, nowMs)) { s->unitFlags |= FLAG_NOT_SELECTABLE | FLAG_PASSIVE; brain(*s, nowMs).combatMovement = false; brain(*s, nowMs).meleeAttack = false; }
         const int32_t death[4] = {13054, 13098, 13035, 13011};
         aiSay(e, death[e.entry - 16062], -1, nullptr);
+        int dead = 0;   // the four down: the Four Horsemen Chest (GO_CHEST_HORSEMEN_NORM, respawned at DONE)
+        for (uint32_t h : {16062u, 16063u, 16064u, 16065u}) {
+            bool d = false;
+            for (const Entity& o : pool_) if (o.used && o.objType == 3 && o.entry == h && !o.summoned && o.dead) d = true;
+            dead += d || scriptedBossLocked(h) ? 1 : 0;
+        }
+        if (dead >= 4) {
+            const GoSpawn* cs = nullptr;
+            for (const GoSpawn& g : data_->goSpawns) if (g.entry == 181366) cs = &g;
+            if (cs) summonObject(181366, cs->x, cs->y, cs->z, cs->o, 3600000, nowMs);
+        }
     }
     // Stalagg / Feugen: both within 5 s, or the other rises again
     if (e.entry == NPC_STALAGG || e.entry == NPC_FEUGEN) {
@@ -762,7 +773,7 @@ void World::tickNaxx2(uint32_t nowMs) {
                 aiSay(*kt, 12995 + (int32_t)rng_.below(3), -1, nullptr);
                 if (Entity* t = raidVictim()) sendAt(*kt, *t);
                 n.ktPhase = 2;
-                n.kT[1] = nowMs + 10000; n.kT[2] = nowMs + 14000; n.kT[3] = nowMs + 20000; n.kT[4] = nowMs + 30000; n.kT[5] = nowMs + 50000;
+                n.kT[1] = nowMs + 10000; n.kT[2] = nowMs + 14000; n.kT[3] = nowMs + 20000; n.kT[4] = nowMs + 30000; n.kT[5] = nowMs + 50000; n.kT[7] = nowMs + 60000;
             }
             if (group.empty()) {   // a wipe
                 for (uint64_t a : n.ktAdds) if (Entity* e = entity(a)) e->despawnMs = nowMs + 1;
@@ -780,6 +791,13 @@ void World::tickNaxx2(uint32_t nowMs) {
             }
             if (due(n.kT[4], 15000, 17000)) aiTryCast(*kt, kt, 28479, 0, 100, nowMs);
             if (due(n.kT[5], 30000, 60000)) if (Entity* t = raidVictim()) { aiTryCast(*kt, t, 27808, 0, 100, nowMs); aiSay(*kt, 13020, -1, nullptr); }
+            if (nowMs >= n.kT[7]) {   // Chains of Kel'Thuzad: up to three companions his for 20 s
+                std::vector<Entity*> c;
+                for (Entity* bt : bots_) if (bt && bt->alive() && !turned(*bt)) c.push_back(bt);
+                for (int i = 0; i < 3 && !c.empty(); ++i) { const uint32_t k = rng_.below((uint32_t)c.size()); turnCompanion(*c[k], 28410, 20000, nowMs); c.erase(c.begin() + k); }
+                aiSay(*kt, 13017 + (int32_t)rng_.below(2), -1, nullptr);
+                n.kT[7] = nowMs + 60000 + rng_.below(15000);
+            }
             if (n.ktPhase == 2 && pctOf(*kt) < 40.0f) { aiSay(*kt, 12998, -1, nullptr); n.ktPhase = 3; n.kT[6] = nowMs + 5000; }
             if (n.ktPhase == 3 && n.ktGuard < 5 && nowMs >= n.kT[6]) {
                 const auto& wp = kKtWindows[rng_.below(4)];

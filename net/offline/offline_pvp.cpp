@@ -96,6 +96,38 @@ void World::charmBreak(Entity& e, uint32_t nowMs) {
     if (e.charmedBy) charmRemoved(e, nowMs);
 }
 
+// ---------------------------------------------------------------- batch J: a companion mind-controlled by a boss
+void World::turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs) {
+    if (!b.bot || !b.alive()) return;
+    b.turnedUntilMs = nowMs + ms;
+    if (spell) emit(SimEvent::AuraApplied, b.guid, 0, spell, (int32_t)ms, 0, 0);
+    b.victim = b.target = 0;
+    for (Entity& o : pool_)   // (the creatures leave it be)
+        if (o.used && o.objType == 3 && o.victim == b.guid) { o.victim = o.target = 0; for (int i = 0; i < o.threatCount; ++i) if (o.threat[i].who == b.guid) o.threat[i].value = 0; }
+    emit(SimEvent::ThreatChanged, b.guid, 0, 0, 0);
+}
+
+void World::tickTurned(uint32_t nowMs) {
+    for (Entity* b : bots_) {
+        if (!b || !b->turnedUntilMs) continue;
+        if (!b->alive() || nowMs >= b->turnedUntilMs) {   // free again
+            b->turnedUntilMs = 0;
+            b->victim = b->target = 0;
+            for (Entity* o : bots_) if (o && o->victim == b->guid) { o->victim = o->target = 0; }
+            if (player_ && player_->victim == b->guid) stopAttack(*player_, nowMs);
+            emit(SimEvent::ThreatChanged, b->guid, 0, 0, 0);
+            continue;
+        }
+        Entity* v = b->victim ? entity(b->victim) : nullptr;
+        if (!v || !v->alive() || turned(*v)) {   // the nearest of the group
+            Entity* best = nullptr; float bd = 1e9f;
+            if (player_ && player_->alive()) { best = player_; bd = dd2(*b, *player_); }
+            for (Entity* o : bots_) if (o && o != b && o->alive() && !turned(*o) && dd2(*b, *o) < bd) { bd = dd2(*b, *o); best = o; }
+            if (best) startAttack(*b, best->guid, nowMs);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- duels with a companion
 bool World::duelPair(const Entity& a, const Entity& b) const {
     if (!duelActive_ || !duelWith_) return false;

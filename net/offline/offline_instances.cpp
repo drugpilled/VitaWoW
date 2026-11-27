@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"
 
 namespace w3n {
 namespace offline {
@@ -55,6 +56,30 @@ bool World::scriptedBossLocked(uint32_t entry) const {
     return it != instanceDone_.end() && std::find(it->second.begin(), it->second.end(), entry) != it->second.end();
 }
 
+// go_rune_MC: a rune, its boss dead, doused with Aqual Quintessence (used up) or Eternal Quintessence; all seven - Majordomo
+constexpr uint32_t kRunes[7] = {176956, 176957, 176955, 176953, 176952, 176951, 176954};   // (kRuneBosses' order: Kress .. Theri)
+constexpr uint32_t kRuneFlag = 0xF0000100u;
+bool World::runesDoused() const {
+    if (!g_realm.mcRunes) return true;
+    for (int i = 0; i < 7; ++i) if (!scriptedBossLocked(kRuneFlag + (uint32_t)i)) return false;
+    return true;
+}
+
+void World::mcRuneUsed(Entity& go, uint32_t nowMs) {
+    if (!player_) return;
+    int i = -1;
+    for (int k = 0; k < 7; ++k) if (kRunes[k] == go.entry) i = k;
+    if (i < 0 || scriptedBossLocked(kRuneFlag + (uint32_t)i)) return;
+    if (!runeBossDead(kRuneBosses[i])) return;   // (its guardian still lives: nothing happens)
+    const bool eternal = hasItemInBags(22754);
+    if (!eternal && !hasItemInBags(17333)) { emit(SimEvent::Message, player_->guid, 0, 0, 17333, 0, 0xE5); return; }   // (Requires Aqual Quintessence)
+    if (!eternal) removePlayerItems(17333, 1);
+    instanceDone_[inst_.map].push_back(kRuneFlag + (uint32_t)i);
+    setObjectState(go, 0);
+    if (inst_.runeBossesDead >= 7 && runesDoused() && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
+        summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
+}
+
 void World::instanceEnter(uint32_t map, uint32_t nowMs) {
     inst_ = InstanceRun();
     inst_.map = map;
@@ -64,7 +89,7 @@ void World::instanceEnter(uint32_t map, uint32_t nowMs) {
         int dead = 0;
         for (uint32_t b : kRuneBosses) dead += runeBossDead(b) ? 1 : 0;
         inst_.runeBossesDead = dead;
-        if (dead >= 7) summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
+        if (dead >= 7 && runesDoused()) summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
     }
 }
 
@@ -586,7 +611,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) aiSay(e, SAY_NEF_DEATH, -1, nullptr);
     if (inst_.map == kMapMC) {
         if (std::find(std::begin(kRuneBosses), std::end(kRuneBosses), e.entry) != std::end(kRuneBosses) && !e.summoned) {
-            if (++inst_.runeBossesDead >= 7 && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
+            if (++inst_.runeBossesDead >= 7 && runesDoused() && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
                 summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
         }
         if (e.entry == NPC_RAGNAROS && e.guid == inst_.rag) {
@@ -767,6 +792,7 @@ bool World::allSpawnsDead(uint32_t entry) const {
 }
 
 void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
+    if (inst_.map == kMapMC) { mcRuneUsed(go, nowMs); return; }
     if (inst_.map == 469 && go.entry == 177808) { inst_.orbUse = true; return; }   // the Orb of Domination (at the next tick: after the use itself)
     if (!player_ || inst_.map != kMapStrat) return;
     if (std::find(std::begin(kPostboxes), std::end(kPostboxes), go.entry) == std::end(kPostboxes) || instanceFlag(kPostmasterDone)) return;

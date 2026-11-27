@@ -352,6 +352,22 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
 }
 
+// batch J: CMSG_RESET_INSTANCES (vMaNGOS Player::ResetInstances): the instances left behind are new next time; not the
+// one we are in, not a raid that binds us
+std::vector<uint32_t> World::resetInstances(bool raidsToo, uint32_t nowMs) {
+    (void)nowMs;
+    std::vector<uint32_t> done;
+    for (auto it = instanceResetAt_.begin(); it != instanceResetAt_.end();) {
+        const uint32_t map = it->first;
+        const MapInfo* mi = data_ ? [&]() -> const MapInfo* { auto m = data_->mapInfo.find(map); return m == data_->mapInfo.end() ? nullptr : &m->second; }() : nullptr;
+        if (map == currentMap() || (mi && mi->type == 2 && !raidsToo)) { ++it; continue; }
+        done.push_back(map);
+        it->second = 0;   // (gone: the next entry is a new instance)
+        ++it;
+    }
+    return done;
+}
+
 // ---- WoWVita step 7: exploration (areatrigger_involvedrelation), graveyards
 bool World::questNeedsExplore(uint32_t quest) const {
     if (!data_ || data_->exploreQuests.empty()) return false;

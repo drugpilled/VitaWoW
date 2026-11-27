@@ -207,6 +207,11 @@ void World::tickAQ(uint32_t nowMs) {
     if (Entity* sk = aqBossNear(NPC_SKERAM, 150.0f)) {
         if (!sk->victim) { a.skeramNext = 75; a.skBlink = 0; }
         else {
+            if (aqDue(a.skTF, 20500, 25000, nowMs)) {   // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s
+                Entity* best = nullptr; float bd = 40.0f;
+                for (Entity* bt : bots_) if (bt && bt->alive() && !turned(*bt) && std::hypot(bt->x - sk->x, bt->y - sk->y) < bd) { bd = std::hypot(bt->x - sk->x, bt->y - sk->y); best = bt; }
+                if (best) { aiTryCast(*sk, best, 785, 0x2u | 0x4u, 100, nowMs); turnCompanion(*best, 785, 20000, nowMs); }
+            }
             if (aqDue(a.skBlink, 10000, 18000, nowMs)) {
                 const auto& p = kSkeramBlink[rng_.below(3)];
                 aqMove(*sk, p[0], p[1], p[2], p[3]);
@@ -286,7 +291,8 @@ void World::tickAQ(uint32_t nowMs) {
     else if (!raidVictim()) { a.bugsDead = 0; a.devour.clear(); }
 
     // ---- Fankriss
-    if (Entity* fk = aqBossNear(NPC_FANKRISS, 200.0f); fk && fk->victim) {
+    if (Entity* fk = aqBossNear(NPC_FANKRISS, 200.0f); fk && (fk->victim || fk->threatCount) && !brain(*fk, nowMs).evading) {
+        naxxZone(*fk);   // (SetInCombatWithZone)
         Entity* v = entity(fk->victim);
         if (v && aqDue(a.fT[0], 4000, 8000, nowMs)) aiTryCast(*fk, v, SPELL_MORTAL_WOUND, 0, 100, nowMs);
         if (!a.wormAt) { a.wormAt = nowMs + 20000 + rng_.below(10000); a.wormsLeft = 1; }
@@ -471,7 +477,8 @@ void World::tickAQ(uint32_t nowMs) {
     if (Entity* ou = entity(a.ouro); ou && ou->alive() && ou->entry == NPC_OURO) {
         Brain& ob = brain(*ou, nowMs);
         ob.combatMovement = false;
-        if (!a.ouroUnder && ou->victim) {
+        if (!a.ouroUnder && (ou->victim || ou->threatCount)) {
+            naxxZone(*ou);
             if (!a.ouroNoMelee) { a.ouroNoMelee = nowMs + 10000; a.ouroGrace = nowMs + 10000; }
             Entity* v = entity(ou->victim);
             if (aqDue(a.oT[0], 20500, 20500, nowMs)) aiTryCast(*ou, ou, SPELL_SWEEP, 0, 100, nowMs);

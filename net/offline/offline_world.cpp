@@ -256,6 +256,11 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
     if (duelActive_ && duelPair(a0, b0)) return true;   // batch C2: a duel with a companion
+    {   // batch J: a companion under a boss's mind control is the group's enemy (and nobody else's)
+        const Entity& sa = sideOf(a0); const Entity& sb = sideOf(b0);
+        const bool ta = turned(sa), tb = turned(sb);
+        if (ta || tb) return (sa.self || sa.bot) && (sb.self || sb.bot) && ta != tb;
+    }
     const Entity& a = sideOf(a0);   // (parity pass: a pet / totem is on its owner's side)
     const Entity& b = sideOf(b0);
     if (&a == &b) return false;
@@ -276,6 +281,11 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
     if (b0.hidden) return false;                  // batch I: an invisible trigger is nobody's target
     if (duelActive_ && duelPair(a0, b0) && a0.alive() && b0.alive()) return true;   // batch C2
+    {   // batch J: a mind-controlled companion
+        const Entity& sa = sideOf(a0); const Entity& sb = sideOf(b0);
+        const bool ta = turned(sa), tb = turned(sb);
+        if (ta || tb) return (sa.self || sa.bot) && (sb.self || sb.bot) && ta != tb && a0.alive() && b0.alive();
+    }
     if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a0, b0)) return true;
     const Entity& a = sideOf(a0);
@@ -1495,6 +1505,7 @@ void World::step(uint32_t nowMs) {
         if (affray_.active) tickQuestEvents(now_);   // batch I
         tickEnchants(now_);   // batch C2
         if (duelWith_) tickDuel(now_);
+        tickTurned(now_);
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

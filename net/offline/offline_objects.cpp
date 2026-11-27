@@ -42,7 +42,7 @@ void World::buildGoCells() {
         if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != goCellsMap_) continue;   // WoWVita: only the player's continent (0xFFFF: the pack's)
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
-        if (sp.entry == 179703) goEnabled_[i] = 0;   // batch H: the Cache of the Firelord comes with Majordomo's defeat (offline_instances.cpp)
+        if (sp.entry == 179703 || sp.entry == 181366) goEnabled_[i] = 0;   // (and the Four Horsemen Chest: offline_naxx.cpp)
     }
     // a pool shows max_limit of its members at a time (which ones: the world seed)
     for (auto& [pool, members] : goPoolMembers_) {

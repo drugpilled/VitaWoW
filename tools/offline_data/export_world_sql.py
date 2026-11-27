@@ -470,7 +470,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({5441, 5442, 5443, 5444, 5445, 5446})   # High Justice Grimstone
     texts.update({12857, 12858, 12859, 13061, 13062, 13063, 13067, 13041, 13042, 13043, 13049, 13068, 13069, 4428, 2384, 13086, 13087, 13088, 13090,
                   13072, 13073, 13074, 13075, 13076, 13077, 13078, 13029, 13031, 13032, 13033, 13028, 13051, 13052, 13053, 13097, 13034, 13010,
-                  13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020})   # Naxxramas (offline_naxx.cpp)
+                  13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020, 13017, 13018})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
@@ -1646,7 +1646,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                  32309, 28169, 28240, 28157, 28206, 28137, 26662, 25646, 28374, 28371, 29685, 28125, 28134, 28135, 28089, 28059, 28084, 28062, 28085,
                  29659, 29660, 28167, 28299, 26613, 29107, 29125, 28025, 28026, 28679, 29317, 28836, 28834, 28835, 28832, 28833, 28881, 28882,
                  28884, 28883, 29061, 28529, 28542, 28534, 28547, 15847, 19983, 28522, 30101, 28524, 29327, 29328, 29423, 28478, 27810, 27819,
-                 28479, 27808})   # Naxxramas (offline_naxx.cpp)   # the rest of Ahn'Qiraj (offline_aq.cpp)
+                 28479, 27808, 28410, 785})   # Naxxramas (offline_naxx.cpp)   # the rest of Ahn'Qiraj (offline_aq.cpp)
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
     for sid, r in spells_db.items():

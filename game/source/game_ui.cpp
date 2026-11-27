@@ -1647,6 +1647,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 g.leaveGroup(now);
             }
             break;
+        case Act::ResetInstances:
+            if (!confirmed_) { confirm(tr("Reset all your dungeons?", "Сбросить все подземелья?"), Act::ResetInstances, 0); break; }
+            g.resetInstances(now);
+            break;
         case Act::GroupKick:
             if (arg >= 0 && arg < (int)g.party.members.size()) g.uninvite(g.party.members[arg].name, now);
             break;

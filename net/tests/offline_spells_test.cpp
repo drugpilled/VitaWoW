@@ -3521,6 +3521,49 @@ naxx:
                 kill(th);
             }
         } else CHECK(false, "Thaddius");
+        printf("  -- wave 2: the Military Quarter and the Frostwyrm Lair\n");
+        if (Entity* r = goNear(16061)) {
+            CHECK(count(16803) == 4, "Razuvious: four Death Knight Understudies (%d)", count(16803));
+            pull(r); safe(2000);
+            CHECK(n.razOn, "Razuvious in the fight");
+            kill(r);
+        } else CHECK(false, "Razuvious");
+        if (Entity* g = goNear(16060)) {
+            w.setPosition(*p, 2692.0f, -3400.0f, 267.7f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(1500);
+            CHECK(n.gothOn && (g->unitFlags & 0x02000000u), "Gothik: on his balcony, out of reach");
+            safe(25000);
+            CHECK(count(16124) >= 1, "his trainees come (%d)", count(16124));
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16124) { kill(x); break; } }
+            CHECK(count(16127) >= 1, "a dead trainee rises on the other side (%d)", count(16127));
+            for (int t = 0; t < 600 && n.gothPhase == 0; ++t) safe(500);
+            CHECK(n.gothPhase == 1 && !(g->unitFlags & 0x02000000u), "the waves over: Gothik himself");
+            kill(g);
+        } else CHECK(false, "Gothik");
+        if (Entity* mo = goNear(16062)) {
+            pull(mo); safe(21000);
+            int st = 0; for (auto& [mk, mm] : n.marks) for (auto& [gg, c] : mm) st = std::max(st, c);
+            CHECK(n.horseOn && st >= 1, "the Four Horsemen: their marks (%d)", st);
+            for (uint64_t hg : n.horse) if (Entity* e = w.entity(hg)) kill(e);
+            CHECK(count(16775) >= 1, "Mograine dead: his spirit");
+        } else CHECK(false, "the Four Horsemen");
+        if (Entity* sp = goNear(15989)) {
+            pull(sp); safe(41000);
+            CHECK(n.sapAir == 1, "Sapphiron: up at 40 s");
+            safe(30000);
+            CHECK(n.sapAir == 0 && !n.iceBlocked.size(), "ice bolts, the breath, down again");
+            kill(sp);
+        } else CHECK(false, "Sapphiron");
+        if (Entity* kt = goNear(15990)) {
+            safe(500);
+            CHECK(n.ktPhase == 1 && (kt->unitFlags & 0x02000000u), "Kel'Thuzad: the minions' phase");
+            safe(25000);
+            CHECK(count(16427) >= 1, "Soldiers of the Frozen Wastes (%d)", count(16427));
+            for (int t = 0; t < 700 && n.ktPhase == 1; ++t) { safe(500); for (uint64_t a : std::vector<uint64_t>(n.ktAdds)) if (Entity* x = w.entity(a); x && x->alive()) w.applyDamage(*p, *x, x->hp + 10, 0, 6, h.now); }
+            CHECK(n.ktPhase == 2 && !(kt->unitFlags & 0x02000000u), "5 min 20 s on: Kel'Thuzad fights");
+            w.applyDamage(*p, *kt, (int32_t)kt->maxHp * 7 / 10, 0, 6, h.now); safe(14000);
+            CHECK(n.ktPhase == 3 && count(16441) >= 1, "40 %%: Guardians of Icecrown (%d)", count(16441));
+            kill(kt);
+        } else CHECK(false, "Kel'Thuzad");
     }
 
 aq:

@@ -288,7 +288,9 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         bs = boss.get(str(g(t, "script_name", default="") or ""))
         if str(g(t, "script_name", default="") or "") in ("boss_viscidus", "boss_ouro", "boss_faerlina", "boss_gluth", "boss_loatheb",
                                                                 "boss_thaddius", "boss_noth", "boss_patchwerk", "boss_maexxna",
-                                                                "boss_anubrekhan", "boss_grobbulus", "boss_heigan"): bs = None   # (offline_aq / offline_naxx.cpp do them by hand)
+                                                                "boss_anubrekhan", "boss_grobbulus", "boss_heigan", "boss_razuvious", "boss_gothik",
+                                                                "boss_highlord_mograine", "boss_sir_zeliek", "boss_thane_korthazz", "boss_lady_blaumeux",
+                                                                "boss_sapphiron", "boss_kelthuzad"): bs = None   # (offline_aq / offline_naxx.cpp do them by hand)
         if bs and ai_code == 0:
             used_any = False
             if not sl:
@@ -466,7 +468,9 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
     texts.add(11476)   # C'Thun weakened
     texts.update({5441, 5442, 5443, 5444, 5445, 5446})   # High Justice Grimstone
-    texts.update({12857, 12858, 12859, 13061, 13062, 13063, 13067, 13041, 13042, 13043, 13049, 13068, 13069, 4428, 2384, 13086, 13087, 13088, 13090})   # Naxxramas (offline_naxx.cpp)
+    texts.update({12857, 12858, 12859, 13061, 13062, 13063, 13067, 13041, 13042, 13043, 13049, 13068, 13069, 4428, 2384, 13086, 13087, 13088, 13090,
+                  13072, 13073, 13074, 13075, 13076, 13077, 13078, 13029, 13031, 13032, 13033, 13028, 13051, 13052, 13053, 13097, 13034, 13010,
+                  13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
@@ -996,7 +1000,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       15725, 15726, 15728, 15334, 15802,
                                       15621, 15933, 15630, 15962, 15667, 15922, 15712, 15718, 15717,
                                       16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360,
-                                      15929, 15930) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
+                                      15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
+                                      16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1639,7 +1644,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,
                  29267, 29257, 29258, 29262, 29998, 29310, 30211, 29350, 30122, 30243, 29371, 29201, 29865, 29204, 30281, 29232, 28308, 27680, 28131,
                  32309, 28169, 28240, 28157, 28206, 28137, 26662, 25646, 28374, 28371, 29685, 28125, 28134, 28135, 28089, 28059, 28084, 28062, 28085,
-                 29659, 29660, 28167, 28299})   # Naxxramas (offline_naxx.cpp)   # the rest of Ahn'Qiraj (offline_aq.cpp)
+                 29659, 29660, 28167, 28299, 26613, 29107, 29125, 28025, 28026, 28679, 29317, 28836, 28834, 28835, 28832, 28833, 28881, 28882,
+                 28884, 28883, 29061, 28529, 28542, 28534, 28547, 15847, 19983, 28522, 30101, 28524, 29327, 29328, 29423, 28478, 27810, 27819,
+                 28479, 27808})   # Naxxramas (offline_naxx.cpp)   # the rest of Ahn'Qiraj (offline_aq.cpp)
     # batch H: Beast Training - the hunter's teaching spells (SPELL_EFFECT_LEARN_PET_SPELL 57) and what they teach
     pet_teach = {}
     for sid, r in spells_db.items():

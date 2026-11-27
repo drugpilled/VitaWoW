@@ -1156,6 +1156,14 @@ public:
             std::vector<NaxxTimed> wraps, injected;
             uint64_t stalagg = 0, feugen = 0, reviveWho = 0;
             std::unordered_map<uint64_t, int> charges;
+            // wave 2
+            bool razuvAdds = false, razOn = false, gothOn = false, gothGate = false, gothRight = true, horseOn = false, sapOn = false;
+            std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds;
+            uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[7] = {}, ktStart = 0;
+            int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
+            int hoSW[4] = {}, gothSpeech = 0;
+            uint64_t horse[4] = {}, wingBuffet = 0;
+            std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;
         } naxx;
         std::vector<uint64_t> ringAdds;
         std::vector<uint32_t> postboxes;
@@ -1201,6 +1209,7 @@ public:
     std::vector<Entity*> naxxGroup();
     Entity* naxxNotTank(Entity& boss);
     void naxxZone(Entity& boss);
+    void tickNaxx2(uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
     void cthunAreaTrigger(uint32_t id, uint32_t nowMs);

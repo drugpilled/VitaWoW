@@ -980,6 +980,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # Big Will, the captured thistle bear)
     summon_entries.update(e for e in (10506, 11920, 10323, 2205, 2206, 6238, 6240, 11836) if e in templates)
     summon_entries.update(e for e in (11583, 14263, 14261, 14264, 14262, 14265, 14302) if e in templates)   # BWL: Nefarian, the drakonids
+    summon_entries.update(e for e in (8925, 8926, 8927, 8928, 8932, 8933, 9027, 9028, 9029, 9030, 9031, 9032,   # the Ring of Law
+                                      10439, 11142, 11143, 15517, 15589) if e in templates)   # Ramstein, the Postmaster, Ouro, the Eye
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",

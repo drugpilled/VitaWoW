@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PETTRAIN")) goto pettrain;
     if (getenv("ONLY_QUESTS2")) goto quests2;
     if (getenv("ONLY_BWL")) goto bwl;
+    if (getenv("ONLY_DUNGEONS")) goto dungeons;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -3389,6 +3390,97 @@ bwl:
                     CHECK(nf && nf->entry == 11583, "40 down: Nefarian comes");
                 }
             }
+        }
+    }
+
+dungeons:
+    {
+        printf("\n== batch I: the Ring of Law, Ramstein, the Postmaster, Ouro, C'Thun ==\n");
+        auto doorTo = [&](uint32_t map) { uint32_t id = 0; for (const auto& [i, t] : data.areaTeleports) if (t.map == map && (!id || i < id)) id = i; return id; };
+        CHECK(data.creature(9027) && data.creature(10439) && data.creature(11143) && data.creature(15589),
+              "the champions, Ramstein, the Postmaster and the Eye are in the pack");
+        remove("/tmp/w3d_offline_spells/dg.w3d");
+        Harness h;
+        CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/dg.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        auto enter = [&](uint32_t map) {
+            const uint32_t id = doorTo(map);
+            if (!id) return false;
+            Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+            return h.session.currentMapForTest() == map;
+        };
+        auto put = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1000); if (p->dead) { printf("  (died at %.0f %.0f %.0f)\n", x, y, z); for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->alive() && e->victim == p->guid) printf("    by %u %s\n", e->entry, data.creature(e->entry) ? data.creature(e->entry)->name.c_str() : "?"); } p->dead = false; } };
+        auto killSummoned = [&](auto pred) {
+            int n = 0;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->summoned && pred(e->entry)) { w.applyDamage(*p, *e, e->hp + 10, 0, 1, h.now); ++n; } }
+            return n;
+        };
+        // --- Blackrock Depths: the Ring of Law
+        CHECK(enter(230), "into Blackrock Depths");
+        if (h.session.currentMapForTest() == 230) {
+            put(612.0f, -220.0f, -52.9f);
+            Writer at; at.u32(1526); h.session.onClientPacket(0x0B4, at.b, h.now);
+            int beasts = 0; uint32_t champ = 0;
+            for (int t = 0; t < 400 && !champ; ++t) {
+                beasts += killSummoned([](uint32_t e) { return (e >= 8925 && e <= 8928) || e == 8932 || e == 8933; });
+                safe(500);
+                if (const Entity* b = w.entity(w.inst_.ringBoss)) champ = b->entry;
+            }
+            CHECK(beasts == 8, "the arena's waves: 1, 2, 1, then a new kind 1, 2, 1 (%d)", beasts);
+            CHECK(champ >= 9027 && champ <= 9032, "then a champion (%u)", champ);
+            killSummoned([](uint32_t e) { return e >= 9027 && e <= 9032; }); safe(2000);
+            CHECK(w.inst_.ringStage == 0 && w.instanceFlag(0xF0000001u), "the champion down: the Ring of Law is done");
+            Writer at2; at2.u32(1526); h.session.onClientPacket(0x0B4, at2.b, h.now); safe(2000);
+            CHECK(w.inst_.ringStage == 0, "and does not start again");
+        }
+        // --- Stratholme: the postboxes and the Postmaster; Ramstein after the abominations
+        CHECK(enter(329), "into Stratholme");
+        if (h.session.currentMapForTest() == 329) {
+            int boxes = 0, postmen = 0; bool malown = false;
+            for (uint32_t i = 0; i < data.goSpawns.size() && boxes < 3; ++i) {
+                const auto& g = data.goSpawns[i];
+                if (g.map != 329 || (g.entry != 176346 && (g.entry < 176349 || g.entry > 176353))) continue;
+                put(g.x + 2, g.y, g.z);
+                const Entity* go = nullptr;
+                for (int k = 0; k < kMaxGameObjects; ++k) if (const Entity* e = w.gameObjectAt(k)) if (e->entry == g.entry) go = e;
+                if (!go) { printf("  (no box %u near %.0f %.0f)\n", g.entry, g.x, g.y); continue; }
+                Bytes u; for (int b = 0; b < 8; ++b) u.push_back((uint8_t)(go->guid >> (8 * b)));
+                h.session.onClientPacket(0x0B1, u, h.now); safe(800);   // CMSG_GAMEOBJ_USE
+                ++boxes;
+                postmen += killSummoned([](uint32_t e) { return e == 11142; });
+                for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->alive() && e->entry == 11143) malown = true; }
+            }
+            CHECK(boxes == 3 && postmen == 9, "three postboxes, three postmen each (%d / %d)", boxes, postmen);
+            CHECK(malown, "the third box: Postmaster Malown");
+            int abom = 0;
+            for (uint32_t i = 0; i < data.spawns.size(); ++i) {
+                const Spawn& sp = data.spawns[i];
+                if (sp.map != 329 || (sp.entry != 10416 && sp.entry != 10417)) continue;
+                put(sp.x + 3, sp.y, sp.z);
+                if (Entity* e = findNear(w, sp.entry, sp.x, sp.y)) { w.applyDamage(*p, *e, e->hp + 10, 0, 1, h.now); ++abom; }
+                safe(300);
+            }
+            put(4032.35f, -3370.0f, 119.74f); safe(3000);
+            bool ram = false;
+            for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->alive() && e->entry == 10439) ram = true; }
+            CHECK(abom > 0 && ram, "the abominations dead (%d): Ramstein the Gorger", abom);
+        }
+        // --- Ahn'Qiraj: Ouro rises; C'Thun's Eye, then C'Thun
+        { const bool in = enter(531); CHECK(in, "into Ahn'Qiraj (door %u, map %u, alive %d hp %d, lvl %u)", doorTo(531), h.session.currentMapForTest(), (int)p->alive(), p->hp, p->level); }
+        if (h.session.currentMapForTest() == 531) {
+            put(-9188.45f + 20, 2091.56f, -64.17f); safe(1500);
+            bool ouro = false;
+            for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->alive() && e->entry == 15517) ouro = true; }
+            CHECK(ouro, "within 25 yd of the spawner: Ouro");
+            put(-8577.27f + 30, 1986.94f, 100.4f); safe(1500);
+            Entity* body = w.entity(w.inst_.cthun); Entity* eye = w.entity(w.inst_.eye);
+            CHECK(body && eye && eye->entry == 15589 && (body->unitFlags & 0x2u), "the Eye of C'Thun first, the body out of reach");
+            if (eye) { w.applyDamage(*p, *eye, eye->hp + 10, 0, 1, h.now); safe(1500); }
+            CHECK(body && w.inst_.cthunAwake && !(body->unitFlags & 0x2u), "the Eye dead: C'Thun himself");
         }
     }
 

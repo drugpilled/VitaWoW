@@ -54,6 +54,7 @@ void World::sendAt(Entity& e, Entity& who) {   // (a summon goes for the player)
 
 bool World::questEventObject(Entity& go, uint32_t nowMs) {
     if (!player_) return false;
+    if (inst_.map) dungeonEventObject(go, nowMs);   // (Stratholme's postboxes ...)
     if (go.entry == GO_BRAZIER_HERALD) {
         if (nearestAlive(NPC_KIRTONOS, go.x, go.y, 200.0f)) return true;
         summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);
@@ -69,6 +70,7 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
 
 void World::questEventAreaTrigger(uint32_t id, uint32_t nowMs) {
     if (!player_ || !player_->alive()) return;
+    if (inst_.map) dungeonEventAreaTrigger(id, nowMs);   // (the Ring of Law)
     if (id == AT_MURKDEEP && questInLog(QUEST_MURKDEEP) && !questComplete(QUEST_MURKDEEP)) {
         if (nearestAlive(NPC_MURKDEEP, 4984.772f, 596.975f, 120.0f)) return;
         if (Entity* m = summonCreature(NPC_MURKDEEP, 4984.772f, 596.975f, -1.172f, 0, 1800000, nowMs)) sendAt(*m, *player_);

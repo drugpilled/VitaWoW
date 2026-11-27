@@ -1089,6 +1089,13 @@ public:
         bool vaelHurt = false;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
+        // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
+        int ringStage = 0;
+        uint32_t ringMs = 0, ringMob = 0, checkMs = 0;
+        uint64_t ringBoss = 0, cthun = 0, eye = 0;
+        bool cthunAwake = false;
+        std::vector<uint64_t> ringAdds;
+        std::vector<uint32_t> postboxes;
         int flip = 0;
     };
     InstanceRun inst_;
@@ -1104,6 +1111,12 @@ public:
     bool instanceGossipSelect(Entity& e, uint32_t nowMs);
     Entity* raidVictim();
     void tickBlackwingLair(uint32_t nowMs);
+    bool instanceFlag(uint32_t f) const;
+    void setInstanceFlag(uint32_t f);
+    bool allSpawnsDead(uint32_t entry) const;
+    void dungeonEventObject(Entity& go, uint32_t nowMs);
+    void dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs);
+    void tickDungeonEvents(uint32_t nowMs);
     bool scriptedBossLocked(uint32_t entry) const;
     bool runeBossDead(uint32_t entry) const;
     void summonMajordomo(bool inLair, uint32_t nowMs);

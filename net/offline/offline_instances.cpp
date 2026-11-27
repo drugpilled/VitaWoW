@@ -275,6 +275,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 
 void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
+    if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
     if (inst_.map == kMapMC) {
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
@@ -402,6 +403,140 @@ void World::instanceTick(uint32_t nowMs) {
         if (victim && every(inst_.t[2], 10000, 20000)) aiTryCast(*o, victim, inst_.onyPhase == 1 ? SPELL_WINGBUFFET : SPELL_KNOCK_AWAY, 0, 100, nowMs);
         if (every(inst_.t[3], 10000, 15000)) aiTryCast(*o, o, SPELL_TAILSWEEP, 0, 100, nowMs);
         if (inst_.onyPhase == 3 && every(inst_.t[4], 15000, 30000)) aiTryCast(*o, o, SPELL_BELLOWING_ROAR, 0, 100, nowMs);
+    }
+}
+
+// ---------------------------------------------------------------- batch I: dungeon and AQ events (ScriptDev)
+//   Blackrock Depths' Ring of Law (at_ring_of_law, npc_grimstone): the arena, entered - waves of beasts, then one of six
+//     champions; Stratholme: Ramstein when the slaughterhouse's abominations are dead (instance_stratholme), the
+//     postboxes (go_stratholme_postbox: three postmen each, the Postmaster at the third); Ahn'Qiraj: the Ouro Spawner
+//     (npc_ouro_spawner: Ouro rises at 25 yd), C'Thun (the Eye first; the body, out of reach till then, fights after)
+namespace {
+constexpr uint32_t kMapBRD = 230, kMapStrat = 329, kMapAQ40 = 531;
+constexpr uint32_t AT_RING_OF_LAW = 1526;
+constexpr uint32_t kRingMob[6] = {8925, 8926, 8927, 8928, 8933, 8932}, kRingBoss[6] = {9027, 9028, 9029, 9030, 9031, 9032};
+constexpr uint32_t NPC_RAMSTEIN = 10439, NPC_BILE_SPEWER = 10416, NPC_VENOM_BELCHER = 10417, NPC_POSTMAN = 11142,
+                   NPC_MALOWN = 11143, NPC_OURO = 15517, NPC_OURO_SPAWNER = 15957, NPC_CTHUN = 15727, NPC_EYE_OF_CTHUN = 15589;
+constexpr uint32_t kPostboxes[6] = {176346, 176349, 176350, 176351, 176352, 176353};
+constexpr uint32_t kRingDone = 0xF0000001u, kPostmasterDone = 0xF0000002u;
+}  // namespace
+
+bool World::instanceFlag(uint32_t f) const { return scriptedBossLocked(f); }
+void World::setInstanceFlag(uint32_t f) { if (!instanceFlag(f)) instanceDone_[inst_.map].push_back(f); }
+
+bool World::allSpawnsDead(uint32_t entry) const {
+    if (!data_) return false;
+    bool any = false;
+    for (uint32_t i = 0; i < data_->spawns.size(); ++i) {
+        const Spawn& sp = data_->spawns[i];
+        if (sp.entry != entry || sp.map != inst_.map) continue;
+        any = true;
+        const bool deadNow = (i < spawnRespawnAt_.size() && spawnRespawnAt_[i] && now_ < spawnRespawnAt_[i]) || lockedSpawns.count(i);
+        if (deadNow) continue;
+        bool corpse = false;
+        for (const Entity& e : pool_) if (e.used && e.objType == 3 && !e.summoned && e.entry == entry && (e.guid & 0xFFFFFF) == i + 1) corpse = e.dead;
+        if (!corpse) return false;
+    }
+    return any;
+}
+
+void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
+    if (!player_ || inst_.map != kMapStrat) return;
+    if (std::find(std::begin(kPostboxes), std::end(kPostboxes), go.entry) == std::end(kPostboxes) || instanceFlag(kPostmasterDone)) return;
+    if (std::find(inst_.postboxes.begin(), inst_.postboxes.end(), go.entry) != inst_.postboxes.end()) return;
+    inst_.postboxes.push_back(go.entry);
+    for (int k = 0; k < 3; ++k) {
+        const float a = (float)k * 2.1f;
+        if (Entity* m = summonCreature(NPC_POSTMAN, player_->x + std::cos(a) * 5.0f, player_->y + std::sin(a) * 5.0f, player_->z, a, 0, nowMs)) sendAt(*m, *player_);
+    }
+    if (inst_.postboxes.size() >= 3) {
+        if (Entity* pm = summonCreature(NPC_MALOWN, 3681.64f, -3504.43f, 135.951f, 2.42968f, 0, nowMs)) sendAt(*pm, *player_);
+        setInstanceFlag(kPostmasterDone);
+    }
+}
+
+void World::dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (id != AT_RING_OF_LAW || inst_.map != kMapBRD || inst_.ringStage || instanceFlag(kRingDone) || !player_ || !player_->alive()) return;
+    inst_.ringStage = 1;
+    inst_.ringMs = nowMs + 3000;
+    inst_.ringMob = kRingMob[rng_.below(6)];
+}
+
+void World::tickDungeonEvents(uint32_t nowMs) {
+    if (inst_.map == kMapBRD && inst_.ringStage) {
+        if (nowMs < inst_.ringMs) return;
+        auto mob = [&](int n) {
+            for (int k = 0; k < n; ++k)
+                if (Entity* m = summonCreature(inst_.ringMob, 608.960f + (float)k, -235.322f, -53.907f, 1.857f, 0, nowMs)) {
+                    inst_.ringAdds.push_back(m->guid);
+                    if (Entity* t = raidVictim()) sendAt(*m, *t);
+                }
+        };
+        // the waves (npc_grimstone: 1, 2, 1, a new kind, 1, 2, 1), then the champion once they are all down
+        static const int kWave[8] = {0, 1, 2, 1, 1, 2, 1, 0};
+        static const uint32_t kGap[8] = {0, 3000, 4000, 12000, 3000, 4000, 3000, 0};
+        if (inst_.ringStage >= 1 && inst_.ringStage <= 6) {
+            if (inst_.ringStage == 4) inst_.ringMob = kRingMob[rng_.below(6)];
+            mob(kWave[inst_.ringStage]);
+            inst_.ringMs = nowMs + kGap[inst_.ringStage + 1 < 8 ? inst_.ringStage + 1 : 7];
+            ++inst_.ringStage;
+            return;
+        }
+        if (inst_.ringStage == 7) {
+            for (uint64_t g : inst_.ringAdds) if (const Entity* a = entity(g)) if (a->alive()) { inst_.ringMs = nowMs + 1000; return; }
+            if (Entity* b = summonCreature(kRingBoss[rng_.below(6)], 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
+                inst_.ringBoss = b->guid;
+                if (Entity* t = raidVictim()) sendAt(*b, *t);
+            }
+            inst_.ringStage = 8;
+            inst_.ringMs = nowMs + 1000;
+            return;
+        }
+        const Entity* b = entity(inst_.ringBoss);
+        if (!b || !b->alive()) { setInstanceFlag(kRingDone); inst_.ringStage = 0; }
+        else inst_.ringMs = nowMs + 1000;
+        if (!raidVictim()) inst_.ringStage = 0;   // (a wipe: the arena again)
+        return;
+    }
+    if (inst_.map == kMapStrat && nowMs >= inst_.checkMs) {
+        inst_.checkMs = nowMs + 2000;
+        if (!instanceFlag(NPC_RAMSTEIN) && allSpawnsDead(NPC_BILE_SPEWER) && allSpawnsDead(NPC_VENOM_BELCHER)) {
+            setInstanceFlag(NPC_RAMSTEIN);
+            if (Entity* r = summonCreature(NPC_RAMSTEIN, 4032.35f, -3380.567f, 119.739571f, 4.7614f, 0, nowMs))
+                if (Entity* t = raidVictim()) sendAt(*r, *t);
+        }
+        return;
+    }
+    if (inst_.map == kMapAQ40 && player_) {
+        if (!instanceFlag(NPC_OURO))
+            if (Entity* sp = nearestAlive(NPC_OURO_SPAWNER, player_->x, player_->y, 25.0f)) {
+                setInstanceFlag(NPC_OURO);
+                if (Entity* o = summonCreature(NPC_OURO, sp->x, sp->y, sp->z, sp->o, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*o, *t);
+                sp->despawnMs = nowMs + 1;
+            }
+        Entity* body = entity(inst_.cthun);
+        if (!body) body = nearestAlive(NPC_CTHUN, player_->x, player_->y, 300.0f);
+        if (body && body->alive()) {
+            inst_.cthun = body->guid;
+            if (!inst_.eye) {   // the Eye first; the body out of reach
+                body->unitFlags |= 0x02000000u | 0x2u;
+                emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
+                brain(*body, nowMs).combatMovement = false;
+                if (Entity* e = summonCreature(NPC_EYE_OF_CTHUN, body->x, body->y, body->z, 3.44f, 0, nowMs)) {
+                    inst_.eye = e->guid;
+                    brain(*e, nowMs).combatMovement = false;
+                }
+            } else if (!inst_.cthunAwake) {
+                const Entity* e = entity(inst_.eye);
+                if (!e || !e->alive()) {   // the Eye is dead: C'Thun himself
+                    inst_.cthunAwake = true;
+                    body->unitFlags &= ~(0x02000000u | 0x2u);
+                    emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
+                    if (Entity* t = raidVictim()) sendAt(*body, *t);
+                }
+            }
+        }
     }
 }
 

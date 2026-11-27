@@ -105,6 +105,7 @@ bool World::hasAuraFrom(const Entity& e, uint32_t spell) const {
 
 // Creature::GetAttackDistance: detection_range, minus the level difference (capped at 25 under), at least 5 yd
 float World::attackDistance(const Entity& c, const Entity& t) const {
+    if (c.hidden) return 0.0f;   // batch I: an invisible trigger never aggroes
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(c.entry) : nullptr;
     const float detection = ai ? ai->detection : 20.0f;
     if (detection < 1) return 0.0f;
@@ -1233,6 +1234,7 @@ void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
 }
 
 void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs) {
+    questEventSpellHit(target, caster, s.id, nowMs);   // batch I
     auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
     if (it != brains_.end()) {
         Brain& b = it->second;

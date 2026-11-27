@@ -183,6 +183,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
+    questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
     switch (go.goType) {
         case kGoQuestGiver:
             return GoQuestGiver;

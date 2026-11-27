@@ -240,6 +240,7 @@ uint8_t fillClassSpells(const WorldData* data, uint8_t cls, std::array<uint32_t,
 
 // WoWVita: one creature's create block (the login packets and a spawn that comes into range share it)
 void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
+    if (ent.hidden) return;   // batch I: an invisible trigger - the client never sees it
     const Entity* e = &ent;
     FieldSet f;
     f.set(UF::OBJECT_GUID, (uint32_t)e->guid);
@@ -3982,7 +3983,7 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     const uint32_t id = r.u32();
     Entity* p = world_.player();
     if (r.bad || !p || !data_) return;
-    if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); }   // (batch G: a C++ script's trigger)
+    if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); world_.questEventAreaTrigger(id, nowMs); }   // (batch G / I: a C++ script's trigger)
     if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
         world_.restTrigger = id;
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
@@ -4619,7 +4620,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
     lastMoveSend_ = nowMs;
     for (int i = 0; i < kMaxEntities; ++i) {
         Entity* e = world_.byIndex(i);
-        if (!e || !e->used || e->self) continue;
+        if (!e || !e->used || e->self || e->hidden) continue;
         if (!e->dead && e->moving) {
             // Companions and creatures use the same server spline: the client interpolates it and blends
             // from where the model was drawn. Player dead-reckoning from a 500 ms heartbeat made the

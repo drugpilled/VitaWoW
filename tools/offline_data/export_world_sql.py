@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -457,6 +457,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     build_creature_ai.rows = rows
     texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
     texts.update({7566, 7612, 7561, 7567, 7568, 7657, 7636, 7662, 8572, 8288, 8290})   # batch H: offline_instances.cpp's lines
+    texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -914,6 +915,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     spawn_maps = []
     spawn_extra = []   # WoWVita step 6: (db guid, wander distance, movement type) of each spawn, in spawn order
     skipped_invisible = 0
+    hidden_spawns = []   # batch I: SPWH - spawns of invisible triggers (server-side only)
     spawn_entry = {}   # CMaNGOS: id 0 = one of several entries (creature_spawn_entry); the spawn guid picks one
     for r in tables.get("creature_spawn_entry", []):
         spawn_entry.setdefault(int(num(g(r, "guid"))), []).append(int(num(g(r, "entry"))))
@@ -936,11 +938,17 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         extra = int(num(g(t, "ExtraFlags", "flags_extra")))
         name = str(g(t, "Name", "name", default=""))
         display = [int(num(g(t, f"ModelId{i}", f"display_id{i}", f"modelid_{i}"))) for i in (1, 2, 3, 4)]
+        hidden_ = 0
         if (not any(display) or unit_flags & 0x02000000 or extra & 0x80
                 or "trigger" in name.lower() or "(only gm" in name.lower() or name.startswith("[")):
-            skipped_invisible += 1
-            continue
+            # batch I: an invisible trigger / bunny (a quest's spell target, a script's caster) is kept as a server-side
+            # spawn the client never sees; GM-only and test creatures, and ones without a model, stay out
+            if not any(display) or "(only gm" in name.lower() or name.startswith("["):
+                skipped_invisible += 1
+                continue
+            hidden_ = 1
         respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", "spawntimesecsmax", default=300)))
+        if hidden_: hidden_spawns.append(len(spawn_rows))
         spawn_rows.append((entry, num(g(r, "position_x")), num(g(r, "position_y")), num(g(r, "position_z")),
                            num(g(r, "orientation")), max(5000, respawn * 1000)))
         spawn_maps.append(int(num(g(r, "map"))))
@@ -967,6 +975,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # batch H: the creatures the hand-ported raid encounters summon (offline_instances.cpp): Majordomo, Ragnaros,
     # the Flamewakers, the Sons of Flame, Onyxia's whelps
     summon_entries.update(e for e in (12018, 11502, 11663, 11664, 12143, 11262) if e in templates)
+    # batch I: offline_quest_events.cpp's (Kirtonos, Goggeroc, Murkdeep and his warriors, the Affray's challengers and
+    # Big Will, the captured thistle bear)
+    summon_entries.update(e for e in (10506, 11920, 10323, 2205, 2206, 6238, 6240, 11836) if e in templates)
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -974,8 +985,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for t_ in script_tables:
         for r in tables.get(t_, []):
             try:
-                if int(num(g(r, "command", default=-1))) == 10 and int(num(g(r, "datalong", default=0))) in templates:
-                    summon_entries.add(int(num(g(r, "datalong"))))
+                if int(num(g(r, "command", default=-1))) in (10, 27) and int(num(g(r, "datalong", default=0))) in templates:
+                    summon_entries.add(int(num(g(r, "datalong"))))   # SUMMON_CREATURE, UPDATE_ENTRY (a kodo tamed ...)
             except Exception:
                 pass
     _SUMMON_ANY = {28, 41, 42, 56, 87, 88, 89, 90, 97, 112}
@@ -1247,6 +1258,16 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
+    # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
+    # spawned (Kodo Roundup's tamed kodos ...)
+    for t_ in ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
+               "spell_scripts", "creature_ai_scripts", "creature_movement_scripts", "generic_scripts"):
+        for r in tables.get(t_, []):
+            try:
+                if int(num(g(r, "command", default=-1))) == 8: spawned.add(int(num(g(r, "datalong", default=0))))
+            except Exception:
+                pass
+
     givers, enders = {}, {}
     for r in tables.get("creature_questrelation", []):
         e, q = int(num(g(r, "id"))), int(num(g(r, "quest")))
@@ -2170,7 +2191,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     mb.u32(len(go_spawns))
     for sp in go_spawns:
         mb.u16(sp["map"])
-    sec["MAP2"] = mb.b   # batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
+    sec["MAP2"] = mb.b
+    hb = Bin()
+    hb.u32(len(hidden_spawns))
+    for i_ in hidden_spawns: hb.u32(i_)
+    sec["SPWH"] = hb.b   # batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # crit / dodge per point of agility, per class and level (vMaNGOS player_crit_per_agility / player_dodge_per_agility)
     ab = Bin()
     agir_counts = {}

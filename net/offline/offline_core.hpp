@@ -426,6 +426,7 @@ struct Spawn {
     uint32_t respawnMs = 25000;
     uint8_t elite = 0;
     uint16_t map = 0xFFFF;              // WoWVita: its continent (MAPS section; 0xFFFF = the pack's own map)
+    uint8_t hidden = 0;                 // batch I: an invisible trigger (SPWH): server-side only
 };
 
 struct HostilePair { uint32_t a = 0, b = 0; };
@@ -724,6 +725,7 @@ struct Entity {
     uint8_t standState = 0;
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
+    bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
@@ -1053,6 +1055,16 @@ public:
     int subgroupOf(const Entity& e) const;
     std::unordered_set<uint32_t> lockedSpawns;
     void openBossDoors(uint32_t creatureEntry);
+    // batch I: quest events only ScriptDev's C++ runs (offline_quest_events.cpp)
+    struct Affray { bool active = false; int stage = 0; uint64_t twiggy = 0, bigWill = 0; uint64_t challengers[6] = {0, 0, 0, 0, 0, 0}; uint32_t nextMs = 0, stageMs = 0; };
+    Affray affray_;
+    Entity* nearestAlive(uint32_t entry, float x, float y, float range);
+    void setFactionOf(Entity& e, uint32_t faction);
+    void sendAt(Entity& e, Entity& who);
+    bool questEventObject(Entity& go, uint32_t nowMs);
+    void questEventAreaTrigger(uint32_t id, uint32_t nowMs);
+    void questEventSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
+    void tickQuestEvents(uint32_t nowMs);
     // batch H: Beast Training (offline_pets.cpp)
     int32_t petTrainingPoints(const Entity& pet) const;   // free points: level x (loyalty - 1) - used
     int32_t petTpCost(const Entity& pet, uint32_t petSpell) const;   // its points, less those of the rank it knows

@@ -3355,6 +3355,48 @@ quests2:
             CHECK(h.gs.questDialog.open() && h.gs.questDialog.quest == qid, "the item shows its quest (%u)", h.gs.questDialog.quest);
             h.session.onClientPacket(0x189, b, h.now); h.run(200);   // CMSG_QUESTGIVER_ACCEPT_QUEST
             CHECK(w.questInLog(qid), "accepted from the item");
+            // invisible triggers: in the world, never shown, never a target
+            size_t hidden = 0; for (const Spawn& sp : data.spawns) hidden += sp.hidden;
+            CHECK(hidden > 1000, "the pack keeps the invisible triggers (%zu)", hidden);
+            const Spawn* hs = nullptr;
+            for (const Spawn& sp : data.spawns) if (sp.hidden && sp.map == 0 && !hs) hs = &sp;
+            if (hs) {
+                w.setPosition(*p, hs->x + 3, hs->y, hs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                for (int i = 0; i < 6; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
+                Entity* he = findNear(w, hs->entry, hs->x, hs->y);
+                CHECK(he && he->hidden, "a trigger is there (entry %u)", hs->entry);
+                if (he) {
+                    CHECK(!h.gs.objects.find(he->guid), "the client never sees it");
+                    CHECK(!w.canAttack(*p, *he) && he->victim == 0, "nobody's target, it attacks nobody");
+                }
+            }
+            // The Affray: the ring with the quest - challengers one by one, then Big Will
+            const Spawn* twig = nullptr;
+            for (const Spawn& sp : data.spawns) if (sp.entry == 6248) twig = &sp;
+            CHECK(twig && data.quest(1719), "Twiggy Flathead and The Affray");
+            if (twig) {
+                p->level = 30; w.recalcStats(*p);
+                w.forceQuestForTest(1719);
+                w.changeMap(1, -1680.0f, -4330.0f, 2.8f, 0, h.now); p = w.player(); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                for (int i = 0; i < 6; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
+                printf("  (twiggy %s)\n", findNear(w, 6248, twig->x, twig->y) ? "here" : "missing");
+                Bytes at; for (int i = 0; i < 4; ++i) at.push_back((uint8_t)(522u >> (8 * i)));
+                h.session.onClientPacket(0x0B4, at, h.now); h.run(500);
+                CHECK(w.affray_.active, "the ring: the Affray begins");
+                int fought = 0;
+                for (int t = 0; t < 600 && w.affray_.active; ++t) {
+                    p->hp = (int32_t)p->maxHp;
+                    for (int i = 0; i < kMaxEntities; ++i) {
+                        Entity* e = w.byIndex(i);
+                        if (e && e->used && e->alive() && (e->entry == 6240 || e->entry == 6238) && e->victim == p->guid) {
+                            w.applyDamage(*p, *e, e->hp + 10, 0, 1, h.now); ++fought;
+                        }
+                    }
+                    h.run(500);
+                }
+                CHECK(fought >= 7, "six challengers and Big Will came at us (%d)", fought);
+                CHECK(w.questComplete(1719), "The Affray is done");
+            }
         }
     }
 

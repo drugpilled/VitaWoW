@@ -1515,7 +1515,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody;
+    Bytes mapsBody, groupsBody, spwhBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1590,6 +1590,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
+            case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
             case fourcc("PTRN"): {   // batch H: Beast Training - pet spells' training points, teaching spells
                 Bin b(body.data(), body.size());
                 uint32_t n = b.u32();
@@ -1683,6 +1684,14 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     if (!mapsBody.empty()) {
         Bin mb(mapsBody.data(), mapsBody.size());
         if (!readSpawnMaps(mb, out, mapsWide)) { err = "malformed section"; return false; }
+    }
+    if (!spwhBody.empty()) {
+        Bin hb(spwhBody.data(), spwhBody.size());
+        const uint32_t n = hb.u32();
+        for (uint32_t i = 0; i < n && i < 2000000 && !hb.bad; ++i) {
+            const uint32_t k = hb.u32();
+            if (!hb.bad && k < out.spawns.size()) out.spawns[k].hidden = 1;
+        }
     }
     out.formatVersion = version;
     addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")

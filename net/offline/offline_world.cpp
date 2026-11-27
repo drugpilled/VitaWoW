@@ -175,6 +175,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     if (!e.used) return;
     e.objType = 3;
     e.entry = t->entry;
+    e.hidden = s.hidden != 0;   // batch I: an invisible trigger
     e.level = (uint8_t)std::max<uint16_t>(1, t->minLevel);
     e.hp = (int32_t)t->hp;
     e.maxHp = t->hp;
@@ -273,6 +274,7 @@ bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
 
 bool World::canAttack(const Entity& a0, const Entity& b0) const {
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
+    if (b0.hidden) return false;                  // batch I: an invisible trigger is nobody's target
     if (duelActive_ && duelPair(a0, b0) && a0.alive() && b0.alive()) return true;   // batch C2
     if (unitImmune(a0, b0) || unitImmune(b0, a0)) return false;   // WoWVita step 6: evading, IMMUNE_TO_PLAYER / NPC, not attackable
     if (hostileTowards(a0, b0)) return true;
@@ -1488,6 +1490,7 @@ void World::step(uint32_t nowMs) {
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);
         if (inst_.map) instanceTick(now_);   // batch H: the hand-ported raid encounters
+        if (affray_.active) tickQuestEvents(now_);   // batch I
         tickEnchants(now_);   // batch C2
         if (duelWith_) tickDuel(now_);
         ++steps;

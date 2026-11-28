@@ -71,7 +71,7 @@ constexpr float kBelSpawner[3][4] = {{2582.79f, 954.392f, 52.4821f, 3.78736f}, {
 constexpr uint32_t kHold = 0xFFFFFFF0u;   // an escort held at its point (the script resumes it)
 }  // namespace
 
-bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD || map == 209 || map == 349; }
+bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD || map == 209 || map == 349 || map == 429; }
 
 uint32_t World::instData(uint32_t type) const {
     auto m = instData_.find(inst_.map ? inst_.map : currentMap());
@@ -119,6 +119,36 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             instData(TYPE_SERPENTIS) == DONE && instData(TYPE_DISCIPLE) == NOT_STARTED) {
             instData_[map][TYPE_DISCIPLE] = SPECIAL;   // (the tick gives him his menu and his call, wherever he is)
         }
+    } else if (map == 429) {   // Dire Maul (instance_dire_maul::SetData)
+        if (type == 5 && value == DONE) kdOpenDoor(181496);   // TYPE_SPEAK_ECORCEFER: Old Ironbark opens the way to Alzzin
+        if (type == 6 && value == SPECIAL) {   // TYPE_GORDOK_TRIBUTE: a guard down (EventAI and the instance's own death hook)
+            --kd_.dmGuards;
+            instData_[map][6] = IN_PROGRESS;
+        }
+        if (type == 6 && value == DONE && !instData(102)) {   // the tribute: the chest appears (once)
+            instData_[map][102] = 1;
+            instData_[map][15] = (uint32_t)std::max(0, kd_.dmGuards);   // DATA_FINAL_GUARD_ALIVE_COUNT
+            if (data_ && goEnabled_.size() == data_->goSpawns.size())
+                for (size_t i = 0; i < data_->goSpawns.size(); ++i)
+                    if (data_->goSpawns[i].entry == 179564 && (data_->goSpawns[i].map == 0xFFFF ? data_->mapId : data_->goSpawns[i].map) == currentMap()) { goEnabled_[i] = 1; goRespawnAt_[i] = 0; }
+            updateGoActivation(nowMs, false);
+        }
+        if (type == 11 && value == SPECIAL) kdOpenDoor(177220);   // TYPE_ALZZIN: the Crumble Wall at 45 %
+        if (type == 11 && value == DONE) { kdOpenDoor(179502); }  // (and the corrupt vine at his death)
+        if (type == 1 && value == DONE) {   // TYPE_CRISTAL_EVENT: the force field down, Immol'thar free, his guardians on him
+            kdOpenDoor(179503); kdOpenDoor(179506);
+            Entity* im = nearestOfEntry(11496, player_ ? player_->x : 0, player_ ? player_->y : 0, 2000.0f);
+            if (im) { im->unitFlags &= ~0x02008000u; emit(SimEvent::UnitField, im->guid, 0, 46, im->unitFlags, 0, 0); }
+            bool yelled = false;
+            for (Entity& g : pool_) {
+                if (!g.used || g.objType != 3 || !g.alive() || g.entry != 11466 || !im || std::hypot(g.x - im->x, g.y - im->y) > 100.0f) continue;
+                g.faction = 100; emit(SimEvent::UnitField, g.guid, 0, 35, 100, 0, 0);
+                if (!yelled) { aiSay(g, 9364, -1, nullptr); yelled = true; }
+                sendAt(g, *im);
+                addThreat(*im, g.guid, 1);
+            }
+        }
+        // (TYPE_IMMOL_THAR DONE: Prince Tortheldrin turns on you - the tick, wherever he is)
     } else if (map == kMapRFK) {
         if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) kdOpenDoor(GO_AGATHELOS_WARD);   // (the last Ward Keeper)
     } else if (map == kMapRFD && type == DATA_GONG_WAVES) {
@@ -191,7 +221,52 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
 }
 
 void World::kdDied(Entity& e, uint32_t nowMs) {
-    (void)nowMs;
+    if (inst_.map == 429) {   // Dire Maul (instance_dire_maul::OnCreatureDeath, the bosses' JustDied)
+        switch (e.entry) {
+            case 11492: setInstData(11, DONE, nowMs); break;   // Alzzin
+            case 11496:   // Immol'thar
+                if (Entity* t = nearestOfEntry(11486, e.x, e.y, 2000.0f)) aiSay(*t, 9407, 14, nullptr);
+                setInstData(2, DONE, nowMs);
+                break;
+            case 14326: setInstData(10, DONE, nowMs); if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;   // Mol'dar
+            case 14321: case 14323: case 14325: case 14324: if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;
+            case 11501:   // King Gordok: Mizzle comes; Cho'Rush yields
+                if (Entity* m = summonCreature(14353, 693.44f, 480.806f, 28.175f, 0.02757f, 3000000, nowMs)) {
+                    kd_.dmMizzle = m->guid; kd_.dmMizzleStep = 1;
+                    m->npcFlags = 0; emit(SimEvent::UnitField, m->guid, 0, 147, 0, 0, 0);
+                    aiSay(*m, 9348, -1, nullptr);
+                    Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = 816.30f; b.idleY = 481.80f;
+                    m->homeX = 816.30f; m->homeY = 481.80f; m->homeZ = 37.30f;
+                }
+                if (Entity* c = nearestOfEntry(14324, e.x, e.y, 200.0f)) {
+                    c->faction = 35; emit(SimEvent::UnitField, c->guid, 0, 35, 35, 0, 0);
+                    c->victim = c->target = 0; c->threatCount = 0;
+                    kd_.dmChorushAt = nowMs + 5000;
+                }
+                break;
+            default: break;
+        }
+        // the crystals: the room's guardians all dead - its crystal goes out; all five - the force field (SetData64)
+        if ((e.entry == 11483 || e.entry == 11480) && instData(1) != DONE) {
+            if (!kd_.dmSorted) kdSortCrystals();
+            int left = 0;
+            static const uint32_t kCrystals[5] = {177259, 177257, 177258, 179504, 179505};
+            for (int i = 0; i < 5; ++i) {
+                auto& room = kd_.dmRoom[i];
+                if (room.empty() && instData(110 + (uint32_t)i)) continue;   // (out already)
+                room.erase(std::remove(room.begin(), room.end(), e.guid), room.end());
+                if (room.empty()) {
+                    if (!instData(110 + (uint32_t)i)) {
+                        instData_[inst_.map][110 + (uint32_t)i] = 1;
+                        for (Entity& o : goPool_) if (o.used && o.entry == kCrystals[i]) setObjectState(o, o.goState ? 0 : 1);
+                        goEntryState_[currentMap()][kCrystals[i]] = 0;
+                    }
+                } else ++left;
+            }
+            if (!left) setInstData(1, DONE, nowMs);
+        }
+        return;
+    }
     if (e.guid == kd_.disciple) {   // JustDied: his summons go; the event can begin again
         for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (a->alive()) a->despawnMs = nowMs + 1;
         kd_.attackers.clear();
@@ -359,6 +434,77 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
     if (inst_.map == kMapRFD && kd_.belnistrasz && kd_.ritual >= 0) tickBelnistrasz(nowMs);
     if (inst_.map == 209) tickZulFarrak(nowMs);
     if (inst_.map == 349) tickMaraudon(nowMs);
+    if (inst_.map == 429) tickDireMaul(nowMs);
+}
+
+// ---- Dire Maul
+void World::kdSortCrystals() {   // DoSortCristalsEventMobs: the Mana Remnants and Arcane Aberrations within 20 yd of each crystal
+    kd_.dmSorted = true;
+    if (!data_) return;
+    static const uint32_t kCrystals[5] = {177259, 177257, 177258, 179504, 179505};
+    for (int i = 0; i < 5; ++i) {
+        const GoSpawn* c = nullptr;
+        for (const GoSpawn& sp : data_->goSpawns) if (sp.entry == kCrystals[i] && (sp.map == 0xFFFF ? data_->mapId : sp.map) == currentMap()) { c = &sp; break; }
+        if (!c) continue;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && (e.entry == 11483 || e.entry == 11480) && std::hypot(e.x - c->x, e.y - c->y) < 20.0f && std::fabs(e.z - c->z) < 20.0f)
+                kd_.dmRoom[i].push_back(e.guid);
+        if (kd_.dmRoom[i].empty()) {   // (a room with no living guardian - already cleared, or not loaded: by the database's spawns)
+            for (uint32_t k = 0; k < data_->spawns.size(); ++k) {
+                const Spawn& sp = data_->spawns[k];
+                if ((sp.entry != 11483 && sp.entry != 11480) || sp.map != currentMap() || std::hypot(sp.x - c->x, sp.y - c->y) >= 20.0f) continue;
+                const bool dead = (k < spawnRespawnAt_.size() && spawnRespawnAt_[k] && now_ < spawnRespawnAt_[k]) || lockedSpawns.count(k);
+                if (!dead) kd_.dmRoom[i].push_back(0xF130000000000000ull | ((uint64_t)sp.entry << 24) | (uint64_t)(k + 1));
+            }
+        }
+    }
+}
+
+void World::tickDireMaul(uint32_t nowMs) {
+    if (!kd_.dmSorted && instData(1) != DONE && player_) {   // the crystals' rooms, once the player is in the west wing
+        for (Entity& e : pool_) if (e.used && e.objType == 3 && (e.entry == 11483 || e.entry == 11480)) { kdSortCrystals(); break; }
+    }
+    // Immol'thar unselectable until the force field is down
+    if (instData(1) != DONE)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == 11496 && !(e.unitFlags & 0x02000000u)) { e.unitFlags |= 0x02008000u; emit(SimEvent::UnitField, e.guid, 0, 46, e.unitFlags, 0, 0); }
+    // Immol'thar dead: Prince Tortheldrin hostile (wherever he is when he comes into reach)
+    if (instData(2) == DONE)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.entry == 11486 && e.faction != 14) {
+                e.unitFlags &= ~0x100u; emit(SimEvent::UnitField, e.guid, 0, 46, e.unitFlags, 0, 0);
+                e.faction = 14; emit(SimEvent::UnitField, e.guid, 0, 35, 14, 0, 0);
+            }
+    // Alzzin under 45 %: the wall crumbles, fifteen minions
+    if (!kd_.dmAlzzinAdds)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.entry == 11492 && e.victim && e.maxHp && e.hp < (int32_t)((uint64_t)e.maxHp * 45 / 100)) {
+                kd_.dmAlzzinAdds = true;
+                if (instData(11) != SPECIAL) setInstData(11, SPECIAL, nowMs);
+                static const float kMin[15][4] = {{258.87f, -356.773f, -106.255f, 4.93928f}, {261.65f, -358.587f, -105.996f, 5.88176f}, {260.443f, -357.273f, -106.288f, 3.56047f},
+                    {261.335f, -354.319f, -105.331f, 1.44862f}, {263.817f, -354.068f, -105.126f, 6.02139f}, {252.266f, -365.229f, -109.915f, 4.20624f},
+                    {254.409f, -365.498f, -109.99f, 1.8675f}, {253.869f, -362.235f, -108.675f, 0.331613f}, {255.764f, -362.91f, -108.83f, 5.09636f},
+                    {258.411f, -360.927f, -107.782f, 4.88692f}, {250.652f, -370.499f, -112.237f, 4.20624f}, {253.022f, -371.107f, -112.171f, 1.8675f},
+                    {250.207f, -372.675f, -112.839f, 0.331613f}, {252.79f, -372.777f, -112.676f, 5.09636f}, {251.389f, -374.372f, -113.371f, 4.88692f}};
+                Entity* v = entity(e.victim);
+                for (const auto& m : kMin) if (Entity* a = summonCreature(11460, m[0], m[1], m[2], m[3], 20000, nowMs)) if (v) sendAt(*a, *v);
+                break;
+            }
+    // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
+    if (kd_.dmMizzleStep == 1) {
+        Entity* m = entity(kd_.dmMizzle);
+        if (!m || !m->alive()) kd_.dmMizzleStep = 0;
+        else if (!brain(*m, nowMs).idleMoving) {
+            aiSay(*m, 9411, -1, nullptr);
+            m->npcFlags = 1; emit(SimEvent::UnitField, m->guid, 0, 147, 1, 0, 0);
+            m->o = 3.170f;
+            kd_.dmMizzleStep = 2;
+        }
+    }
+    if (kd_.dmChorushAt && nowMs >= kd_.dmChorushAt) {
+        kd_.dmChorushAt = 0;
+        if (Entity* c = nearestOfEntry(14324, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) aiSay(*c, 9472, -1, nullptr);
+    }
 }
 
 // ---- Zul'Farrak (instance_zulfarrak, npc_sergeant_bly, npc_weegli_blastfuse, ward_zumrah, at_zumrah)

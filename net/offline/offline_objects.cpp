@@ -43,7 +43,7 @@ void World::buildGoCells() {
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
         if (sp.entry == 179703 || sp.entry == 181366) goEnabled_[i] = 0;   // (and the Four Horsemen Chest: offline_naxx.cpp)
-        if (sp.entry == 20920) goEnabled_[i] = 0;   // (Kalimdor dungeons: a Blueleaf Tuber, until the Snufflenose Gopher finds it)
+        if (sp.state & 0x80) goEnabled_[i] = 0;   // (Kalimdor dungeons: despawned until a script respawns it - spawntimesecs < 0)
     }
     // a pool shows max_limit of its members at a time (which ones: the world seed)
     for (auto& [pool, members] : goPoolMembers_) {
@@ -107,7 +107,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.faction = t->faction;
         e.scale = t->size;
         e.goType = (uint8_t)t->type;
-        e.goState = sp.state;
+        e.goState = sp.state & 0x7F;
         if (!goEntryState_.empty()) {   // batch H: a door a boss's death left open
             auto m = goEntryState_.find(currentMap());
             if (m != goEntryState_.end()) { auto st = m->second.find(e.entry); if (st != m->second.end()) e.goState = st->second; }

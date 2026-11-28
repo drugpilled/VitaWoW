@@ -4889,6 +4889,45 @@ kdungeons:
                 }
             } else CHECK(false, "the two Celebras in the pack");
         } else CHECK(false, "into Maraudon");
+        // ---- Dire Maul
+        if (enter(429)) {
+            const GoSpawn* trib = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 179564 && sp.map == 429) { trib = &sp; break; }
+            CHECK(trib && (trib->state & 0x80), "the Gordok Tribute starts despawned");
+            static const uint32_t kCr[5] = {177259, 177257, 177258, 179504, 179505};
+            for (uint32_t c : kCr) {
+                const GoSpawn* cs = nullptr;
+                for (const GoSpawn& sp : data.goSpawns) if (sp.entry == c && sp.map == 429) { cs = &sp; break; }
+                if (!cs) { CHECK(false, "crystal %u", c); continue; }
+                goTo(cs->x + 3, cs->y, cs->z);
+                for (int k = 0; k < 3; ++k)
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 11483 || x->entry == 11480) && std::hypot(x->x - cs->x, x->y - cs->y) < 25) kill(x); }
+            }
+            CHECK(w.instData(1) == 3, "the five crystals out: the force field falls (%u)", w.instData(1));
+            if (const Spawn* is = spawnOf(11496, 429)) {
+                goTo(is->x + 5, is->y, is->z);
+                Entity* im = find(11496);
+                CHECK(im && !(im->unitFlags & 0x02000000u), "Immol'thar can be fought");
+                kill(im); safe(500);
+                Entity* t = nullptr;
+                if (const Spawn* ts = spawnOf(11486, 429)) { goTo(ts->x + 5, ts->y, ts->z); t = find(11486); }
+                CHECK(t && t->faction == 14, "Immol'thar dead: Prince Tortheldrin turns hostile");
+            }
+            if (const Spawn* ks = spawnOf(11501, 429)) {
+                goTo(ks->x + 4, ks->y, ks->z);
+                for (uint32_t g : {14326u, 14321u, 14323u}) if (const Spawn* gs = spawnOf(g, 429)) { goTo(gs->x + 3, gs->y, gs->z); kill(find(g)); }
+                CHECK(w.kd_.dmGuards == 3 && w.instData(6) == 1, "three guards down: three left to pay tribute (%d)", w.kd_.dmGuards);
+                goTo(ks->x + 4, ks->y, ks->z);
+                kill(find(11501)); safe(500);
+                Entity* mz = find(14353, true);
+                CHECK(mz != nullptr, "King Gordok dead: Mizzle the Crafty comes");
+                safe(40000);
+                CHECK(w.kd_.dmMizzleStep == 2 && mz && mz->npcFlags == 1, "at the throne he can be talked to");
+                w.setInstData(6, 3, h.now); safe(300);
+                if (trib) goTo(trib->x + 2, trib->y, trib->z);
+                CHECK(goObj(179564) != nullptr, "the tribute: the chest appears");
+            }
+        } else CHECK(false, "into Dire Maul");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

@@ -1218,6 +1218,8 @@ public:
     void tickBelnistrasz(uint32_t nowMs);
     void tickZulFarrak(uint32_t nowMs);
     void tickMaraudon(uint32_t nowMs);
+    void tickDireMaul(uint32_t nowMs);
+    void kdSortCrystals();
     const char* kdGossipText(const Entity& e) const;
     bool kdGossipSelect(Entity& e, uint32_t nowMs);
     void kdAreaTrigger(uint32_t id, uint32_t nowMs);
@@ -1251,6 +1253,12 @@ public:
         uint32_t celAt = 0;
         bool celRead = false, celShown = false;
         uint64_t celAura = 0;
+        // Dire Maul: the crystals' rooms, the tribute run, Alzzin, Mizzle
+        std::vector<uint64_t> dmRoom[5];
+        bool dmSorted = false, dmAlzzinAdds = false;
+        int dmGuards = 6;
+        uint64_t dmMizzle = 0;
+        uint32_t dmMizzleStep = 0, dmChorushAt = 0;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
     } kd_;

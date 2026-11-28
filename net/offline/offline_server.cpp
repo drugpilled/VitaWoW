@@ -4269,10 +4269,22 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (!a || !data_) break;
                 auto it = data_->texts.find(e.spell);
                 if (it == data_->texts.end()) break;
-                std::string text = it->second.male.empty() ? it->second.female : it->second.male;
+                // batch M: BroadcastText::GetText by the speaker's gender - a female creature says the female text
+                const bool femaleSpeaker = a->objType == 3 && data_->femaleCreatures.count(a->entry);
+                std::string text = (femaleSpeaker && !it->second.female.empty()) || it->second.male.empty() ? it->second.female : it->second.male;
                 const std::string name = creatureName(*a);
                 const Entity* tgt = e.b ? world_.entity(e.b) : nullptr;
                 const CharacterProfile& pr = world_.playerProfile();
+                {   // batch M: "$gmale:female;" by the target's gender (a player or companion; else the male word)
+                    const bool fem = tgt && (tgt->self || tgt->bot) && world_.profileOf(*tgt).gender == 1;
+                    for (size_t p0 = text.find('$'); p0 != std::string::npos && p0 + 1 < text.size(); p0 = text.find('$', p0 + 1)) {
+                        if (text[p0 + 1] != 'g' && text[p0 + 1] != 'G') continue;
+                        const size_t colon = text.find(':', p0 + 2), semi = colon == std::string::npos ? colon : text.find(';', colon + 1);
+                        if (semi == std::string::npos) break;
+                        const std::string pick = fem ? text.substr(colon + 1, semi - colon - 1) : text.substr(p0 + 2, colon - p0 - 2);
+                        text.replace(p0, semi - p0 + 1, pick);
+                    }
+                }
                 static const char* kClass[12] = {"", "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "", "Shaman", "Mage", "Warlock", "", "Druid"};
                 static const char* kRace[9] = {"", "Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll"};
                 auto subst = [&](const std::string& key, const std::string& val) {

@@ -1597,6 +1597,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
+            case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) out.femaleCreatures.insert(b.u32());
+                break;
+            }
             case fourcc("CHSP"): {   // batch I: creatures' own spells (a held creature's bar)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();

@@ -475,12 +475,19 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             }
             return nullptr;
         }
-        case 25: case 26: case 27: {   // the nearest (hostile / friendly) player
-            Entity* p = player_;
-            if (!p || !p->alive() || dist3e(src, *p) > (p1 ? (float)p1 : range)) return nullptr;
-            if (type == 26 && !hostileTowards(src, *p)) return nullptr;
-            if (type == 27 && hostileTowards(src, *p)) return nullptr;
-            return p;
+        case 25: case 26: case 27: {   // the nearest (hostile / friendly) player - batch M: companions are players too
+            Entity* best = nullptr;
+            float bd = p1 ? (float)p1 : range;
+            auto consider = [&](Entity* c) {
+                if (!c || !c->alive() || c->flying) return;
+                if (type == 26 && !hostileTowards(src, *c)) return;
+                if (type == 27 && hostileTowards(src, *c)) return;
+                const float d = dist3e(src, *c);
+                if (d <= bd) { bd = d; best = c; }
+            };
+            consider(player_);
+            for (Entity* b : bots_) consider(b);
+            return best;
         }
         case 13: case 29: {   // batch B: the nearest / a random object with the entry (p2: within)
             std::vector<Entity*> found;
@@ -615,8 +622,10 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         }
         case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
         case 7: case 8: case 83: {   // parity pass: QUEST_EXPLORED / KILL_CREDIT / QUEST_CREDIT (the player: the source or the target)
-            Entity* pl = target && target->self ? target : src && src->self ? src : nullptr;
-            Entity* obj = src && !src->self ? src : target && !target->self ? target : nullptr;
+            // (batch M: a companion picked as "the player" - its group's credit is the player's, GroupEventHappens)
+            auto pc = [](const Entity* x) { return x && (x->self || x->bot); };
+            Entity* pl = pc(target) || pc(src) ? player_ : nullptr;
+            Entity* obj = src && !pc(src) ? src : target && !pc(target) ? target : nullptr;
             if (!pl) return fail();
             if (s.command == 7) {
                 if (s.datalong[1] && obj && std::hypot(obj->x - pl->x, obj->y - pl->y) > (float)s.datalong[1]) return false;   // (out of range: vMaNGOS fails it)

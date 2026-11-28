@@ -46,8 +46,17 @@ public:
     bool loaded() const { return !lines_.empty(); }
     void add(const SkillLine& s) { lines_[s.id] = s; }
     const SkillLine* find(uint32_t id) const { auto it = lines_.find(id); return it == lines_.end() ? nullptr : &it->second; }
+    // batch M: SkillRaceClassInfo.dbc's flags for this race / class (0 = no row; 0x10 always at the maximum)
+    struct RaceClass { uint32_t skill = 0, raceMask = 0, classMask = 0, flags = 0; };
+    void addRaceClass(const RaceClass& r) { raceClass_.push_back(r); }
+    uint32_t raceClassFlags(uint32_t skill, uint32_t raceMask, uint32_t classMask) const {
+        for (const RaceClass& r : raceClass_)
+            if (r.skill == skill && (!r.raceMask || (r.raceMask & raceMask)) && (!r.classMask || (r.classMask & classMask))) return r.flags;
+        return 0;
+    }
 private:
     std::unordered_map<uint32_t, SkillLine> lines_;
+    std::vector<RaceClass> raceClass_;
 };
 // recipes.txt (6.38, converter texts.cpp exportRecipes): what the profession window lists. kind 0 creates 'item' ('count' of them),
 // 1 enchants an item. The difficulty colours follow the skill: orange below the middle of [minRank, low), yellow up to 'low',

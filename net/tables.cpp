@@ -56,6 +56,7 @@ bool SkillTable::load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) return false;
     lines_.clear();
+    raceClass_.clear();
     static char line[2048];   // (descriptions are long)
     while (fgets(line, sizeof line, f)) {
         std::vector<std::string> c = fields(line);
@@ -66,6 +67,9 @@ bool SkillTable::load(const char* path) {
             s.name = c[3];
             if (c.size() >= 5) s.description = c[4];
             if (s.id) lines_[s.id] = s;
+        } else if (c[0] == "R" && c.size() >= 5) {   // batch M: SkillRaceClassInfo
+            raceClass_.push_back({num(c[1]), (uint32_t)strtoul(c[2].c_str(), nullptr, 10), (uint32_t)strtoul(c[3].c_str(), nullptr, 10),
+                                  (uint32_t)strtoul(c[4].c_str(), nullptr, 10)});
         }
     }
     fclose(f);

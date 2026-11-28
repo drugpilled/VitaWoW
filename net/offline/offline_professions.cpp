@@ -493,11 +493,17 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs) {
         if (!s) return 28;
         uint64_t tg = target;
         if (!tg) tg = player_->guid;
+        itemToConsume_ = 0;
         const uint8_t r = castSpell(*player_, sp.spell, tg, nullptr, nowMs, false, entry);
         if (r) return r;
         if (sp.cooldown > 0) st.cooldownEnd[sp.spell] = nowMs + (uint32_t)sp.cooldown;
         if (sp.category && sp.categoryCooldown > 0) st.categoryEnd[0x80000000u | sp.category] = nowMs + (uint32_t)sp.categoryCooldown;
-        if (sp.charges < 0) removePlayerItems(entry, 1);   // a consumable (potions, food, bandages, scrolls)
+        // a consumable (potions, food, bandages, scrolls): batch M - Spell::TakeCastItem in Spell::cast, so an item with a
+        // cast time goes when the cast finishes (an interrupted one is kept); instant and channelled ones at once
+        if (sp.charges < 0) {
+            if (spellState(*player_).castSpell == sp.spell) itemToConsume_ = entry;
+            else removePlayerItems(entry, 1);
+        }
         return 0;
     }
     return 99;

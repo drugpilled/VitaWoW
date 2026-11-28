@@ -2690,6 +2690,8 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // batch M: female creatures (FGEN) say the female text; "nearest player" target types include companions
+        CHECK(data.femaleCreatures.size() > 100, "female creatures in the pack (%zu)", data.femaleCreatures.size());
         // batch L: /emotes reach the server - SMSG_TEXT_EMOTE back, and EventAI's RECEIVE_EMOTE (General Marcus Jonathan
         // answers a /salute)
         if (Entity* gm = w.summonCreature(466, p->x + 3, p->y, p->z, 3.14f, 60000, h.now)) {

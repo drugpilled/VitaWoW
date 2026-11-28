@@ -105,6 +105,7 @@ void World::grantSkillsOf(uint32_t spell) {
         else if (cat == 8 || cat == 7) { v.value = v.max = 1; }                     // armor, class lines
         else continue;                                                              // professions: step 4
         if (a.skill == 118) v.value = v.max = 1;                                    // Dual Wield
+        if (cat == 6 && (data_->skillLines.raceClassFlags(a.skill, raceMask, classMask) & 0x10u)) v.value = v.max;   // batch M: ALWAYS_MAX_VALUE
         skills_[a.skill] = v;
         skillsDirty = true;
     }
@@ -118,6 +119,11 @@ void World::refreshSkills() {
         if (skillCategory(kv.first) == 6 && kv.second.max > 1 && kv.second.max != lvlMax) {
             kv.second.max = lvlMax;
             kv.second.value = std::min(kv.second.value, lvlMax);
+            if (data_ && player_) {   // batch M: ALWAYS_MAX_VALUE skills follow the maximum
+                const CharacterProfile& pr = profiles_[0];
+                if (data_->skillLines.raceClassFlags(kv.first, pr.race ? 1u << (pr.race - 1) : 0, pr.cls ? 1u << (pr.cls - 1) : 0) & 0x10u)
+                    kv.second.value = lvlMax;
+            }
             skillsDirty = true;
         }
 }

@@ -932,6 +932,7 @@ void World::cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs) {
     UnitSpellState& st = spellState(caster);
     const uint32_t spell = st.castSpell ? st.castSpell : st.channelSpell;
     if (!spell) return;
+    if (caster.self && st.castSpell) itemToConsume_ = 0;   // (batch M: an item's cast interrupted - the item stays)
     st.castSpell = 0;
     if (st.channelSpell) {
         // the channel's auras on the target go with it
@@ -997,6 +998,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         // cooldowns
         if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
         if (s.category && s.categoryRecoveryTime) st.categoryEnd[s.category] = nowMs + s.categoryRecoveryTime;
+        if (castItem && caster.self && itemToConsume_ == castItem) { removePlayerItems(castItem, 1); itemToConsume_ = 0; }   // (batch M)
         if (castItem && caster.self) emit(SimEvent::ItemGained, caster.guid, castItem, 0, 0, 0, 0xFF);   // (an item was used up)
     }
     if (combo && (s.attrEx & ATTREX_REQ_COMBO_POINTS)) { st.comboPoints = 0; st.comboTarget = 0; }

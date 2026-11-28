@@ -78,8 +78,21 @@ bool exportSkills(const DataDir& data, const std::string& path, bool verbose) {
                firstLocale(t, r, 12, 20) + "\n";
         ++n;
     }
+    // batch M: "R skill raceMask classMask flags" per SkillRaceClassInfo.dbc row (1.12: ID 0, SkillID 1, RaceMask 2,
+    // ClassMask 3, Flags 4, MinLevel 5, SkillTierID 6, SkillCostIndex 7) - flag 0x10 SKILL_FLAG_ALWAYS_MAX_VALUE
+    size_t rc = 0;
+    {
+        DbcTable ri;
+        if (ri.load(data, "SkillRaceClassInfo.dbc") && ri.fields >= 5)
+            for (uint32_t r = 0; r < ri.records; ++r) {
+                if (!ri.u32(r, 1)) continue;
+                out += "R\t" + std::to_string(ri.u32(r, 1)) + "\t" + std::to_string(ri.u32(r, 2)) + "\t" + std::to_string(ri.u32(r, 3)) +
+                       "\t" + std::to_string(ri.u32(r, 4)) + "\n";
+                ++rc;
+            }
+    }
     if (!writeText(path, out)) return false;
-    std::printf("  skills: %zu skill lines written to %s\n", n, path.c_str());
+    std::printf("  skills: %zu skill lines, %zu race / class rows written to %s\n", n, rc, path.c_str());
     (void)verbose;
     return true;
 }

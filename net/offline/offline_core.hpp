@@ -504,7 +504,8 @@ struct WorldData {
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> spellTotems;
     std::unordered_map<uint32_t, SkinInfo> skinning;
     std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot, pickLoot;
-    std::unordered_map<uint32_t, uint32_t> pickpocket;   // batch K: creature -> pickpocket loot id (PICK)
+    std::unordered_map<uint32_t, uint32_t> pickpocket;
+    std::unordered_set<uint32_t> femaleCreatures;   // batch M (FGEN)   // batch K: creature -> pickpocket loot id (PICK)
     std::unordered_map<uint32_t, int16_t> fishingSkill;    // area / zone -> the skill its fish need (-70 at the start zones)
     w3n::LockTable locks;
     // step 5: flight masters' nodes, teleport targets, ships, mount displays (pack); the game's taxi.txt / transports.txt
@@ -1573,6 +1574,7 @@ public:
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);
     uint32_t heardEmote_ = 0, movedPoint_ = 0;
+    uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
     // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and

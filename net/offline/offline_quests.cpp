@@ -52,6 +52,8 @@ World::QuestBlock World::questBlock(const QuestDef& q) const {
     }
     if (player_->level < std::max<uint16_t>(1, q.minLevel)) return QuestLowLevel;
     if (!repAllowsQuest(q.id)) return QuestRaceClass;   // WoWVita step 7: RequiredMin / MaxRep (not offered)
+    if (auto sk = data_->questSkill.find(q.id); sk != data_->questSkill.end())   // Kalimdor audit: SatisfyQuestSkill
+        if (!skills_.count(sk->second.first) || skills_.at(sk->second.first).value < sk->second.second) return QuestRaceClass;
     if (questLog_.size() >= kQuestLogMax) return QuestLogFull;
     return QuestOk;
 }
@@ -166,6 +168,8 @@ void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
     }
     if (!e.explored && (questNeedsExplore(q.id) || (q.flags & kQuestEvent))) done = false;   // an exploration / event quest
     if (e.failed) done = false;   // (batch B: a failed escort)
+    if (auto rq = data_->questRep.find(q.id); rq != data_->questRep.end() && rq->second.objFaction &&   // Kalimdor audit:
+        reputationOf(rq->second.objFaction) < rq->second.objValue) done = false;                     // RepObjective
     if (done != e.complete) {
         e.complete = done;
         // value 1 = complete now, 0 = not any more (an item was sold / used)

@@ -1573,6 +1573,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("OKRP"): ok = readOnKillRep(b, out); break;
             case fourcc("RSPL"): ok = readRepSpillover(b, out); break;
             case fourcc("QREP"): ok = readQuestRep(b, out); break;
+            case fourcc("QSKL"): {   // Kalimdor audit: a quest's required skill
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint16_t sk = b.u16(), sv = b.u16(); out.questSkill[q] = {sk, sv}; }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("IREP"): ok = readItemRep(b, out); break;
             case fourcc("ATTP"): ok = readAreaTeleports(b, out); break;
             case fourcc("MAPT"): ok = readMapInfo(b, out); break;

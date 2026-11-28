@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -864,6 +864,12 @@ def build_reputation(tables, used, sec, report, I, F):
         qb.u32(I(g(r, "RequiredMaxRepFaction"))); qb.i32(I(g(r, "RequiredMaxRepValue")))
         qb.u32(I(g(r, "RepObjectiveFaction"))); qb.i32(I(g(r, "RepObjectiveValue")))
     sec["QREP"] = qb.b
+    kb_ = Bin()   # Kalimdor audit: QSKL - u32 n, {u32 quest, u16 skill, u16 value} (SatisfyQuestSkill)
+    sk_rows = [(k, I(g(r, "RequiredSkill")), I(g(r, "RequiredSkillValue"))) for k, r in sorted(qs.items()) if I(g(r, "RequiredSkill"))]
+    kb_.u32(len(sk_rows))
+    for k, sk, sv in sk_rows:
+        kb_.u32(k); kb_.u16(sk); kb_.u16(sv)
+    sec["QSKL"] = kb_.b
     ib = Bin()
     its = newest(tables.get("item_template", []), "entry", "patch")
     rows = [(k, r) for k, r in sorted(its.items()) if I(g(r, "required_reputation_faction"))]
@@ -1421,12 +1427,40 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if any(e in escort_entries for e in gl):
             event_done.add(qid)
 
+    # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
+    KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}
+    entry_maps = {}
+    for r in tables.get("creature", []):
+        try: entry_maps.setdefault(int(num(g(r, "id"))), set()).add(int(num(g(r, "map"))))
+        except Exception: pass
+    go_maps = {}
+    for r in tables.get("gameobject", []):
+        try: go_maps.setdefault(int(num(g(r, "id"))), set()).add(int(num(g(r, "map"))))
+        except Exception: pass
+    all_rel = {}
+    for t_, mp in (("creature_questrelation", entry_maps), ("creature_involvedrelation", entry_maps),
+                   ("gameobject_questrelation", go_maps), ("gameobject_involvedrelation", go_maps)):
+        for r in tables.get(t_, []):
+            all_rel.setdefault(int(num(g(r, "quest"))), set()).update(mp.get(int(num(g(r, "id"))), set()))
+    report.setdefault("quests_out_rows", [])
+    _cur_q = [0]
+
+    def continent(qid):
+        ms = all_rel.get(qid, set())
+        if not ms: return "?"
+        k = any(m in KALIMDOR_MAPS for m in ms); e = any(m not in KALIMDOR_MAPS for m in ms)
+        return "both" if k and e else "Kalimdor" if k else "EK"
+
     def skip(why):
         skipped[why] = skipped.get(why, 0) + 1
+        q_ = qrows_all.get(_cur_q[0], {})
+        report["quests_out_rows"].append((_cur_q[0], str(g(q_, "Title", default="")), int(num(g(q_, "QuestLevel", default=0))),
+                                         int(num(g(q_, "ZoneOrSort", default=0))), continent(_cur_q[0]), why))
 
     HOLIDAY_SORTS = {-21, -22, -364, -366, -369, -370, -374, -376, -1002, -1003}   # (game events never run offline)
     for qid in sorted(qrows_all):
         q = qrows_all[qid]
+        _cur_q[0] = qid
         if int(num(g(q, "ZoneOrSort", default=0))) in HOLIDAY_SORTS:
             skip("holiday")
             continue
@@ -1439,9 +1473,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if special & 2 and qid not in event_done:
             skip("exploration / event")
             continue
-        if int(num(g(q, "RequiredSkill"))) or int(num(g(q, "RepObjectiveFaction"))):
-            skip("profession / reputation")
-            continue
+        # (Kalimdor audit: profession quests - RequiredSkill / RequiredSkillValue, QSKL - and reputation objectives -
+        # RepObjectiveFaction / Value, QREP - are kept now; the server checks both)
         # batch B: a spell cast on a creature / object (Player::CastedCreatureOrGO), or a spell that completes it
         spell_casts = [int(num(g(q, f"ReqSpellCast{i}"))) for i in (1, 2, 3, 4)]
         if any(sc and not int(num(g(q, f"ReqCreatureOrGOId{i + 1}"))) and qid not in event_done
@@ -2420,6 +2453,11 @@ def main():
     mine = dict(report["counts"])
     validate_sections(back, report)
     report["counts"] = dict(mine, **{k: v for k, v in report.get("counts", {}).items() if k not in mine})
+    with open(args.out + ".quests_out.tsv", "w") as qf:   # (the Kalimdor audit: every quest left out, and why)
+        qf.write("id\ttitle\tlevel\tzone\tcontinent\treason\n")
+        for row in report.get("quests_out_rows", []):
+            qf.write("\t".join(str(x) for x in row) + "\n")
+    report.pop("quests_out_rows", None)
     errs = write_report(args.out + ".report.txt", report)
     print(f"wrote {args.out} ({os.path.getsize(args.out)} bytes): " +
           ", ".join(f"{k}={v}" for k, v in report["counts"].items()) +

@@ -536,7 +536,8 @@ struct WorldData {
     std::array<uint32_t, kRepListMax> factionByRepList{};               // reputation list id -> faction id
     std::unordered_map<uint32_t, OnKillRep> onKillRep;                  // by creature entry
     std::unordered_map<uint32_t, RepSpillover> repSpillover;            // by faction
-    std::unordered_map<uint32_t, QuestRep> questRep;                    // by quest
+    std::unordered_map<uint32_t, QuestRep> questRep;
+    std::unordered_map<uint32_t, std::pair<uint16_t, uint16_t>> questSkill;   // Kalimdor audit (QSKL): quest -> skill, value                    // by quest
     std::unordered_map<uint32_t, ItemRep> itemRep;                      // by item
     const FactionEntryInfo* factionEntry(uint32_t id) const { auto it = factionEntries.find(id); return it == factionEntries.end() ? nullptr : &it->second; }
     // step 6: creature AI

@@ -1151,6 +1151,50 @@ reputation:
         const FactionEntryInfo* sw = data.factionEntry(72);
         CHECK(sw && sw->repListId >= 0, "Stormwind has a reputation (list id %d)", sw ? sw->repListId : -1);
         CHECK(w.repRank(72) == 4 && h.gs.rep.initialized && sw && h.gs.rep.list[(size_t)sw->repListId].known, "a human starts friendly with Stormwind (%d), the client has the list", w.reputationOf(72));
+        // Kalimdor audit: profession quests (RequiredSkill) offered only with the skill; reputation objectives complete
+        // only at the standing
+        {
+            const CharacterProfile& pr = w.playerProfile();
+            const QuestDef* sq = nullptr; uint16_t sSkill = 0, sVal = 0;
+            for (const auto& kv : data.questSkill) {
+                const QuestDef* q = data.quest(kv.first);
+                if (!q || !q->prev.empty() || q->minLevel > 60 || (q->races && !(q->races & (1u << (pr.race - 1)))) || (q->classes && !(q->classes & (1u << (pr.cls - 1))))) continue;
+                sq = q; sSkill = kv.second.first; sVal = kv.second.second; break;
+            }
+            CHECK(data.questSkill.size() > 100 && sq, "profession quests in the pack (%zu)", data.questSkill.size());
+            if (sq) {
+                p->level = 60;
+                CHECK(w.questBlock(*sq) == World::QuestRaceClass, "'%s' needs skill %u at %u: not offered", sq->title.c_str(), sSkill, sVal);
+                std::vector<uint32_t> blob = w.skillsBlob();
+                blob.push_back(sSkill); blob.push_back((uint32_t)std::max<uint16_t>(1, sVal) | (300u << 16));
+                w.setSkills(blob);
+                CHECK(w.questBlock(*sq) != World::QuestRaceClass, "with the skill it is (block %d)", (int)w.questBlock(*sq));
+            }
+            const QuestDef* rq = nullptr; uint32_t rf = 0; int32_t rv = 0;
+            for (const auto& kv : data.questRep) {
+                if (!kv.second.objFaction) continue;
+                const QuestDef* q = data.quest(kv.first);
+                if (!q) continue;
+                bool plain = true;
+                for (int k = 0; k < 4; ++k) plain = plain && !q->killCount[(size_t)k] && !q->reqItem[(size_t)k];
+                if (!plain) continue;
+                const FactionEntryInfo* fe = data.factionEntry(kv.second.objFaction);
+                if (!fe || fe->repListId < 0) continue;
+                rq = q; rf = kv.second.objFaction; rv = kv.second.objValue; break;
+            }
+            CHECK(rq != nullptr, "a reputation-objective quest in the pack");
+            if (rq) {
+                w.forceQuestForTest(rq->id);
+                h.run(300);
+                CHECK(!w.questComplete(rq->id) || w.reputationOf(rf) >= rv, "'%s': not done below %d with faction %u (%d)", rq->title.c_str(), rv, rf, w.reputationOf(rf));
+                const FactionEntryInfo* fe = data.factionEntry(rf);
+                w.rep[(size_t)fe->repListId].known = true;
+                w.modifyReputation(rf, rv - w.reputationOf(rf) + 10, true);
+                h.run(300);
+                CHECK(w.questComplete(rq->id), "at the standing it is complete (%d / %d)", w.reputationOf(rf), rv);
+                for (size_t i = 0; i < w.questLog().size(); ++i) if (w.questLog()[i].id == rq->id) { w.abandonQuest((int)i); break; }
+            }
+        }
         // a creature that gives reputation when killed, near Elwynn
         uint32_t entry = 0, fac = 0; int32_t val = 0;
         float sx = 0, sy = 0, sz = 0;

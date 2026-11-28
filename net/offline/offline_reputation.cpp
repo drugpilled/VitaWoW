@@ -104,6 +104,7 @@ bool World::modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover
     }
     const bool r = one(*f, delta);
     if (r) emit(SimEvent::Message, player_ ? player_->guid : 0, 0, factionId, delta, 0, 0xF0);   // 0xF0: reputation changed
+    if (r) refreshQuestItems();   // (Kalimdor audit: a reputation objective may be met now)
     return r;
 }
 

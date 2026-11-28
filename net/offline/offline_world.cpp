@@ -794,6 +794,12 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         return;
     }
     if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
+    if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
+        for (int i = 0; i < it->second.auraCount; ++i)                                 // dying under it, the caster gets the item
+            for (int k = 0; k < 3; ++k)
+                if (it->second.auras[i].type[k] == 86 && it->second.auras[i].caster == player_->guid)
+                    if (const SpellInfo* si = data_ ? data_->spellInfo(it->second.auras[i].spell) : nullptr; si && si->itemType[k])
+                        addItemToPlayer(si->itemType[k], (uint16_t)std::max(1, it->second.auras[i].amount[k]), nowMs);
     if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the spell engine's state
         UnitSpellState& st = it->second;
         if (engineChar(e)) {   // (step 8: a companion keeps its passives like the player)
@@ -978,7 +984,7 @@ void World::rollLoot(Entity& e) {
     e.lootMoney = 0;
     e.looted = false;
     const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
-    if (!t || !t->lootId) return;
+    if (!t || !t->lootId || e.noLoot) return;
     static const LootTable kEmpty{};
     const LootTable* lt = data_->lootTable(t->lootId);
     if (!lt) lt = &kEmpty;   // (a table of quest drops only)
@@ -1526,6 +1532,7 @@ void World::step(uint32_t nowMs) {
         tickTurned(now_);
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
         if (!followers_.empty()) tickFollowers(now_);
+        if (grenka_.active || !magnets_.empty()) tickKalimdorSummons(now_);
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

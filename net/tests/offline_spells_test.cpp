@@ -4588,6 +4588,45 @@ kalimdor:
                 CHECK(w.questComplete(4285), "The Northern Pylon: done at the pylon");
             }
         }
+        // Test of Endurance: the Harpy Foodstuffs bring three waves of harpies, then Grenka
+        {
+            const GoSpawn* hf = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.map == 1 && sp.entry == 20447) { hf = &sp; break; }
+            CHECK(hf && data.quest(1150) && data.creature(4490), "the Harpy Foodstuffs, Test of Endurance and Grenka in the pack");
+            if (hf) {
+                w.setPosition(*p, hf->x - 2, hf->y, hf->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(2000);
+                uint64_t fg = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 20447) fg = g->guid; }
+                h.gs.useGameObject(fg, h.now); safe(6000);
+                auto count = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && x->summoned) ++c; } return c; };
+                CHECK(count(4100) >= 1 && w.grenka_.active, "a harpy comes, Grenka waits unseen");
+                safe(31000);
+                Entity* gr = near(4490, -5589.6f, -1575.9f);
+                CHECK(gr && !gr->hidden && gr->victim == p->guid, "the third wave: Grenka herself attacks");
+                if (gr) { w.applyDamage(*p, *gr, gr->hp + 10, 0, 6, h.now); safe(500); }
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 4100 && x->summoned) w.applyDamage(*p, *x, x->hp + 10, 0, 6, h.now); }
+                safe(500);
+            }
+        }
+        if (data.quest(2460)) {   // the Shattered Salute: a /salute to Shenthul
+            if (Entity* sh = w.summonCreature(3401, p->x + 2, p->y, p->z, 0, 30000, h.now)) {
+                w.forceQuestForTest(2460);
+                w.receiveEmote(*p, 78, sh->guid, h.now);
+                CHECK(w.questComplete(2460), "The Shattered Salute: done with a /salute");
+                sh->despawnMs = h.now + 1;
+            }
+        } else CHECK(false, "The Shattered Salute in the pack");
+        // Capture Spirit (SPELL_AURA_CHANNEL_DEATH_ITEM): the target dying under it gives the caster the item
+        {
+            Entity* tgt = nullptr;
+            for (int i = 0; i < kMaxEntities && !tgt; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->objType == 3 && w.canAttack(*p, *x) && std::hypot(x->x - p->x, x->y - p->y) < 60) tgt = x; }
+            if (tgt && data.spellInfo(7914)) {
+                const uint32_t n0 = w.countPlayerItem(6435);
+                w.castSpell(*p, 7914, tgt->guid, nullptr, h.now, true, 0); safe(300);
+                w.applyDamage(*p, *tgt, tgt->hp + 10, 0, 6, h.now); safe(500);
+                CHECK(w.countPlayerItem(6435) > n0, "Capture Spirit: an Infused Burning Gem when it dies");
+            } else CHECK(false, "a target for Capture Spirit");
+        }
         const Spawn* rs = spawnOf(9999);
         CHECK(rs != nullptr, "Ringo in the pack");
         if (rs) {

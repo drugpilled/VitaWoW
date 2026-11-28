@@ -344,6 +344,7 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
         if (st.channelSpell == s.id) st.channelEndMs = e.despawnMs;
     }
     emit(SimEvent::Appear, e.guid, 0, 0, 0);
+    kalimdorObjectSummoned(e, nowMs);   // (Kalimdor audit: the Ghost Magnet)
 }
 
 void World::tickSummonedObjects(uint32_t nowMs) {

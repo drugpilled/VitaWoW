@@ -731,6 +731,7 @@ struct Entity {
     uint8_t standState = 0;
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
+    bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
@@ -1600,6 +1601,14 @@ public:
     void followerSpell(Entity& caster, uint32_t spell, uint32_t nowMs);
     void tickFollowers(uint32_t nowMs);
     void kalimdorObjectUse(const Entity& go);                   // the Un'Goro pylons ...
+    Entity* nearestOfEntry(uint32_t entry, float x, float y, float r);
+    void kalimdorSummonUse(const Entity& go, uint32_t nowMs);    // Harpy Foodstuffs, the Hand of Iruxos Crystal
+    void kalimdorObjectSummoned(Entity& go, uint32_t nowMs);     // a Ghost Magnet set down
+    void kalimdorAreaTrigger(uint32_t id, uint32_t nowMs);       // the Twilight Grove
+    void tickKalimdorSummons(uint32_t nowMs);
+    struct GrenkaEvent { bool active = false, fled = false; uint64_t grenka = 0, player = 0; uint32_t nextMs = 0; int wave = 0; } grenka_;
+    struct GhostMagnet { uint64_t go = 0; uint32_t untilMs = 0, nextMs = 0; int left = 0; std::vector<uint64_t> spectres; };
+    std::vector<GhostMagnet> magnets_;
     // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);

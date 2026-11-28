@@ -71,6 +71,7 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
 void World::questEventAreaTrigger(uint32_t id, uint32_t nowMs) {
     if (!player_ || !player_->alive()) return;
     if (inst_.map) dungeonEventAreaTrigger(id, nowMs);   // (the Ring of Law)
+    kalimdorAreaTrigger(id, nowMs);   // (Kalimdor audit: the Twilight Grove)
     if (id == AT_MURKDEEP && questInLog(QUEST_MURKDEEP) && !questComplete(QUEST_MURKDEEP)) {
         if (nearestAlive(NPC_MURKDEEP, 4984.772f, 596.975f, 120.0f)) return;
         if (Entity* m = summonCreature(NPC_MURKDEEP, 4984.772f, 596.975f, -1.172f, 0, 1800000, nowMs)) sendAt(*m, *player_);

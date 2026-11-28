@@ -192,13 +192,14 @@ namespace offline {
 //   (darkshore.cpp npc_kerlonian: falls asleep until the Horn of Awakening; to Liladris). A follower that dies, or whose
 //   leader goes past 100 yd, fails the quest and goes home.
 namespace {
-enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN };
+enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN, F_MIST };
 struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist; };
 constexpr FollowerDef kFollowers[] = {
     {F_TOOGA, 5955, 1560, 6015, 5.0f, 2.5f},
     {F_SHAY, 7774, 2845, 7765, 20.0f, 5.0f},
     {F_RINGO, 9999, 4491, 9997, 5.0f, 2.5f},
     {F_KERLONIAN, 11218, 5321, 11219, 25.0f, 2.5f},
+    {F_MIST, 3568, 938, 3519, 10.0f, 2.5f},   // (npc_mist: to Sentinel Arynia Cloudsbreak)
 };
 constexpr uint32_t SPELL_SHAYS_BELL = 11402, SPELL_REVIVE_RINGO = 15591, SPELL_AWAKEN = 17536;
 template <size_t N> int32_t pick(Rng& r, const int32_t (&a)[N]) { return a[r.below((uint32_t)N)]; }
@@ -308,6 +309,7 @@ void World::tickFollowers(uint32_t nowMs) {
                 f.paused = false; f.wandering = false;
                 e->moving = false;
                 if (f.kind == F_KERLONIAN) { aiSay(*e, 6643, -1, nullptr); f.complete = true; f.endAt = nowMs + 5000; }
+                else if (f.kind == F_MIST) { f.complete = true; f.endAt = nowMs + 5000; }
                 else if (f.kind == F_SHAY) {
                     aiSay(*e, 3917, -1, nullptr); aiSay(*tgt, 3922, -1, nullptr);
                     f.complete = true; f.endAt = nowMs + 30000;
@@ -394,6 +396,7 @@ namespace offline {
 //   The Un'Goro crystal pylons (go_northern / eastern / western_crystal_pylon: GOHello -> AreaExploredOrEventHappens
 //   for The Northern / Eastern / Western Pylon while it is in the log).
 void World::kalimdorObjectUse(const Entity& go) {
+    kalimdorSummonUse(go, now_);
     uint32_t quest = 0;
     switch (go.entry) {
         case 164955: quest = 4285; break;   // Northern Crystal Pylon
@@ -402,6 +405,131 @@ void World::kalimdorObjectUse(const Entity& go) {
         default: return;
     }
     if (questInLog(quest) && !questComplete(quest)) questEventHappens(quest);
+}
+
+}  // namespace offline
+}  // namespace w3n
+
+namespace w3n {
+namespace offline {
+
+// ---------------------------------------------------------------- scripted summons for quest items
+//   Grenka Bloodscreech (thousand_needles.cpp event_test_of_endurance: the Harpy Foodstuffs used - three waves of
+//   Screeching Harpies 15 s apart, then Grenka herself, fleeing at 15 %), the Hand of Iruxos Crystal (desolace.cpp:
+//   a Demon Spirit), the Ghost Magnet (desolace.cpp go_ghost_magnetAI: for 2 min, eight Magrami Spectres drift to it
+//   and turn hostile there, each one killed replaced), the Twilight Grove (duskwood.cpp at_twilight_grove: the
+//   Twilight Corrupter for The Nightmare's Corruption).
+namespace {
+constexpr uint32_t NPC_GRENKA = 4490, NPC_SCREECHING_HARPY = 4100, NPC_DEMON_SPIRIT = 11876, NPC_MAGRAMI_SPECTRE = 11560,
+                   NPC_TWILIGHT_CORRUPTER = 15625;
+constexpr uint32_t GO_HARPY_FOODSTUFFS = 20447, GO_HAND_OF_IRUXOS = 176581, GO_GHOST_MAGNET = 177746;
+constexpr uint32_t AT_TWILIGHT_GROVE = 4017, QUEST_NIGHTMARE_CORRUPTION = 8735;
+constexpr float kHarpy[2][4] = {{-5587.69f, -1571.45f, 11.21f, 6.14f}, {-5589.63f, -1575.89f, 11.75f, 6.02f}};
+}  // namespace
+
+Entity* World::nearestOfEntry(uint32_t entry, float x, float y, float r) {
+    Entity* best = nullptr; float bd = r;
+    for (Entity& o : pool_)
+        if (o.used && o.objType == 3 && o.alive() && o.entry == entry) { const float d = std::hypot(o.x - x, o.y - y); if (d <= bd) { bd = d; best = &o; } }
+    return best;
+}
+
+void World::kalimdorSummonUse(const Entity& go, uint32_t nowMs) {
+    if (!player_) return;
+    if (go.entry == GO_HARPY_FOODSTUFFS && !grenka_.active && !nearestOfEntry(NPC_GRENKA, go.x, go.y, 100.0f)) {
+        if (Entity* g = summonCreature(NPC_GRENKA, kHarpy[1][0], kHarpy[1][1], kHarpy[1][2], kHarpy[1][3], 600000, nowMs)) {
+            g->reactState = 0;
+            g->hidden = true;   // (VISIBILITY_OFF until the third wave)
+            emit(SimEvent::Vanish, g->guid, 0, 0, 0);
+            grenka_ = GrenkaEvent();
+            grenka_.active = true; grenka_.grenka = g->guid; grenka_.player = player_->guid; grenka_.nextMs = nowMs + 5000;
+        }
+    } else if (go.entry == GO_HAND_OF_IRUXOS) {
+        if (Entity* d = summonCreature(NPC_DEMON_SPIRIT, -346.84f, 1765.13f, 138.39f, 5.91f, 120000, nowMs)) sendAt(*d, *player_);
+    }
+}
+
+void World::kalimdorObjectSummoned(Entity& go, uint32_t nowMs) {
+    if (go.entry != GO_GHOST_MAGNET) return;
+    for (const GhostMagnet& m : magnets_)   // (another magnet working within 30 yd: this one draws nothing)
+        if (const Entity* o = gameObject(m.go); o && o->used && std::hypot(o->x - go.x, o->y - go.y) < 30.0f && nowMs < m.untilMs) return;
+    GhostMagnet m;
+    m.go = go.guid; m.untilMs = nowMs + 120000; m.left = 8; m.nextMs = nowMs + 5000;
+    magnets_.push_back(m);
+}
+
+void World::kalimdorAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (id == AT_TWILIGHT_GROVE && player_ && questInLog(QUEST_NIGHTMARE_CORRUPTION) && !questComplete(QUEST_NIGHTMARE_CORRUPTION) &&
+        !nearestOfEntry(NPC_TWILIGHT_CORRUPTER, player_->x, player_->y, 350.0f))
+        summonCreature(NPC_TWILIGHT_CORRUPTER, -10335.9f, -489.051f, 50.6233f, 2.59373f, 0, nowMs);   // (TEMPSUMMON_DEAD_DESPAWN)
+}
+
+void World::tickKalimdorSummons(uint32_t nowMs) {
+    // Grenka's waves
+    if (grenka_.active) {
+        Entity* g = entity(grenka_.grenka);
+        Entity* pl = entity(grenka_.player);
+        if (!g || !g->alive()) { grenka_.active = false; }
+        else {
+            if (grenka_.wave < 3 && nowMs >= grenka_.nextMs) {
+                auto harpy = [&](int i) {
+                    if (Entity* h = summonCreature(NPC_SCREECHING_HARPY, kHarpy[i][0], kHarpy[i][1], kHarpy[i][2], kHarpy[i][3], 60000, nowMs)) {
+                        h->lootCount = 0; h->noLoot = true;   // (SummonedCreatureJustDied: loot.clear())
+                        if (pl && pl->alive()) sendAt(*h, *pl);
+                    }
+                };
+                if (grenka_.wave == 0) harpy(0);
+                else if (grenka_.wave == 1) { harpy(0); harpy(1); }
+                else {
+                    harpy(0);
+                    g->hidden = false;   // she shows herself and comes
+                    g->reactState = 2;
+                    emit(SimEvent::Appear, g->guid, 0, 0, 0);
+                    if (pl && pl->alive()) sendAt(*g, *pl);
+                }
+                ++grenka_.wave;
+                grenka_.nextMs = nowMs + 15000;
+            }
+            if (!grenka_.fled && g->victim && g->hp < (int32_t)g->maxHp * 15 / 100) {   // DoFlee at 15 %
+                grenka_.fled = true;
+                Brain& b = brain(*g, nowMs);
+                b.fleeUntilMs = nowMs + 8000;
+            }
+        }
+    }
+    // the ghost magnets
+    for (GhostMagnet& m : magnets_) {
+        const Entity* go = gameObject(m.go);
+        const bool on = go && go->used && nowMs < m.untilMs;
+        auto spawnSpectre = [&]() {
+            const float a = (float)rng_.below(628) / 100.0f, r = 10.0f + (float)rng_.below(3000) / 100.0f;
+            if (Entity* s = summonCreature(NPC_MAGRAMI_SPECTRE, go->x + std::cos(a) * r, go->y + std::sin(a) * r, go->z, 0, 120000, nowMs)) {
+                s->reactState = 0;   // (the blue aura: drifting, harmless)
+                Brain& b = brain(*s, nowMs);
+                b.idleMoving = true; b.idleX = go->x; b.idleY = go->y;
+                m.spectres.push_back(s->guid);
+            }
+        };
+        if (on && m.left > 0 && nowMs >= m.nextMs) { spawnSpectre(); --m.left; m.nextMs = nowMs + 3000 + rng_.below(5000); }
+        for (size_t i = 0; i < m.spectres.size();) {
+            Entity* s = entity(m.spectres[i]);
+            if (!s || !s->alive()) {   // MagramiSpectreDied: another comes while the magnet works
+                m.spectres.erase(m.spectres.begin() + (long)i);
+                if (on) { ++m.left; m.nextMs = std::max(m.nextMs, nowMs + 3000); }
+                continue;
+            }
+            if (s->reactState == 0 && go && std::hypot(s->x - go->x, s->y - go->y) < 4.0f) {   // turnGreen: at the magnet, hostile
+                s->reactState = 2;
+                s->faction = 14;
+                emit(SimEvent::UnitField, s->guid, 0, 35, 14, 0, 0);
+                s->homeX = s->x; s->homeY = s->y; s->homeZ = s->z;
+            }
+            ++i;
+        }
+    }
+    magnets_.erase(std::remove_if(magnets_.begin(), magnets_.end(), [&](const GhostMagnet& m) {
+        const Entity* go = gameObject(m.go);
+        return (!go || !go->used || nowMs >= m.untilMs) && m.spectres.empty(); }), magnets_.end());
 }
 
 }  // namespace offline

@@ -80,6 +80,14 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 19, 23}   # door, button, quest give
                                                       # goober, elevator, mailbox, meeting stone (traps, fishing: later)
 
 
+# Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
+# database rows): the option that completes the quest (their story pages are not reproduced - in-house)
+KALIMDOR_HOOKS = [
+    {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
+    {"quests": [3141, 2744], "script": "npc_loramus_thalipedes", "text": "Can you help me?", "type": "gossip"},
+    {"quests": [5929, 5930], "script": "npc_great_bear_spirit", "text": "What do you represent, spirit?", "type": "gossip"},
+]
+
 def long_s(b, text, limit=4000):
     """A quest text: u16 length, up to 4000 bytes (the pack's other strings stop at 500)."""
     raw = (text or "").encode("utf-8")[:limit]
@@ -731,6 +739,7 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     import json as _json
     jpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json")
     escj = _json.load(open(jpath)) if os.path.exists(jpath) else {}
+    escj["__hooks__"] = list(escj.get("__hooks__", [])) + KALIMDOR_HOOKS
     e2 = Bin()
     rows2 = []
     for e in sorted({e for e, _ in esc}):
@@ -1012,6 +1021,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360,
                                       15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
+    summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
@@ -1370,6 +1380,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             for k in (1, 2, 3):
                 if int(num(g(r, f"effect{k}", default=0))) in (24, 59):   # CREATE_ITEM, CREATE_RANDOM_ITEM
                     droppable.add(int(num(g(r, f"effectItemType{k}", default=0))))
+                elif int(num(g(r, f"effectApplyAuraName{k}", default=0))) == 86:   # CHANNEL_DEATH_ITEM (Capture Spirit ...)
+                    droppable.add(int(num(g(r, f"effectItemType{k}", default=0))))
         except Exception:
             continue
     droppable.discard(0)
@@ -1427,13 +1439,14 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # batch G: those the C++ scripts complete at an area trigger, a gossip option or an object (extract_escorts.py)
     import json as _json
     _jp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json")
-    for h in (_json.load(open(_jp)).get("__hooks__", []) if os.path.exists(_jp) else []):
+    for h in (_json.load(open(_jp)).get("__hooks__", []) if os.path.exists(_jp) else []) + KALIMDOR_HOOKS:
         event_done.update(h.get("quests", []))
     for qid, gl in givers.items():
         if any(e in escort_entries for e in gl):
             event_done.add(qid)
     event_done.update({1560, 2845, 4491, 5321})   # Kalimdor audit: the followers (offline_kalimdor.cpp)
     event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
+    event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
     KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}
@@ -1509,7 +1522,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             if it and ic:
                 if it not in items_db:
                     bad = "unknown item"
-                elif it not in droppable:
+                elif it not in droppable and it != int(num(g(q, "SrcItemId"))):   # (Kalimdor audit: or the quest gives it)
                     bad = "item not obtainable here"
                     if debug_item_src is not None: print("  QDBG item %d quest %d %s <- %s" % (it, qid, g(q, "Title", default=""), ",".join(sorted(debug_item_src.get(it, {"none"})))))
                 items_req.append((it, min(ic, 65535)))

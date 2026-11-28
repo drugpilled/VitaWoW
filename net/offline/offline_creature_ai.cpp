@@ -173,6 +173,8 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
 void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs) {
     Entity* c = target ? entity(target) : nullptr;
     if (!c || c->objType != 3 || !c->alive() || !textEmote) return;
+    // (Kalimdor audit: npc_shenthul - the Shattered Salute is a /salute to Shenthul)
+    if (c->entry == 3401 && textEmote == 78 && questInLog(2460) && !questComplete(2460)) questEventHappens(2460);
     heardEmote_ = textEmote;
     aiEventsOf(*c, brain(*c, nowMs), EV_RECEIVE_EMOTE, &who, nowMs);
     heardEmote_ = 0;

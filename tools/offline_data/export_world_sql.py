@@ -472,6 +472,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   13072, 13073, 13074, 13075, 13076, 13077, 13078, 13029, 13031, 13032, 13033, 13028, 13051, 13052, 13053, 13097, 13034, 13010,
                   13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020, 13017, 13018})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
+    texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -1008,6 +1009,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360,
                                       15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
+    summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
     script_tables = ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1300,6 +1302,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
+    spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
     # spawned (Kodo Roundup's tamed kodos ...)
     for t_ in ("event_scripts", "quest_start_scripts", "quest_end_scripts", "gossip_scripts", "gameobject_scripts",
@@ -1685,6 +1688,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     want.update({3391, 19983, 25812, 24213, 25807, 19408, 26561, 18813, 19128, 25790, 25646, 26662, 720, 731, 1121, 25993, 25991, 26601,
                  26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
                  26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612})
+    want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones
     want.update({28783, 28785, 28786, 28991, 28969, 26350, 28747, 28732, 28798, 28796, 28794, 28622, 29484, 28741, 28776, 29434, 29213, 29214, 29212, 29208,
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,
                  29267, 29257, 29258, 29262, 29998, 29310, 30211, 29350, 30122, 30243, 29371, 29201, 29865, 29204, 30281, 29232, 28308, 27680, 28131,

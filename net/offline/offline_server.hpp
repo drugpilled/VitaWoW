@@ -312,6 +312,7 @@ private:
     void dispatchEvents(uint32_t nowMs);
     void sendMovementToClient(uint32_t nowMs);
     void applyEventFieldUpdates(uint32_t nowMs);
+    uint64_t windStoneGuid_ = 0;   // Kalimdor audit: the wind stone whose menu is open
     std::vector<uint32_t> pendingFlight_;   // batch K: a flight to take up again
     uint32_t pendingFlightAt_ = 0;
     void equipError(uint8_t code, uint32_t level = 0, uint64_t item = 0);   // batch K: SMSG_INVENTORY_CHANGE_FAILURE

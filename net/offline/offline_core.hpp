@@ -1571,6 +1571,19 @@ public:
     uint8_t activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs);
     // batch L: SPELL_AURA_TRACK_CREATURES / TRACK_RESOURCES (HandleAuraTrackCreatures / Resources): the player's masks
     void trackMasks(uint32_t* creatures, uint32_t* resources) const;
+    // Kalimdor audit: the Silithus wind stones (offline_kalimdor.cpp)
+    struct StoneChoice { uint32_t spell = 0; const char* text = ""; };
+    int windStoneTier(uint32_t entry) const;                    // 0 lesser, 1 normal, 2 greater, -1 not one
+    bool wearsTwilightTrappings() const;
+    std::vector<StoneChoice> windStoneOptions(const Entity& stone) const;
+    bool windStonePunish(Entity& stone, uint32_t nowMs);
+    bool scriptCast_ = false;                                   // a script's cast by the player (no spell book check)                       // not dressed for it: Abyssal Punishment
+    uint8_t windStoneSelect(Entity& stone, uint32_t spell, uint32_t nowMs);
+    bool windStoneActivated(Entity& stone, uint32_t spell, const Entity& caster, uint32_t nowMs);
+    void tickWindSummons(uint32_t nowMs);
+    struct WindSummon { uint64_t guid = 0, caster = 0; uint32_t t0 = 0; uint8_t text = 0, stage = 0; };
+    std::vector<WindSummon> windSummons_;
+    void objectGone(Entity& go, uint32_t nowMs);                // a spawned object goes until its respawn time
     // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);

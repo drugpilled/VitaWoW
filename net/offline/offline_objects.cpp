@@ -221,7 +221,11 @@ void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
     bool left = go.lootMoney != 0;
     for (int i = 0; i < go.lootCount; ++i) left = left || !go.loot[(size_t)i].taken;
     if (left) return;
-    // empty: it goes, and comes back (or another of its pool does) after its respawn time
+    objectGone(go, nowMs);
+}
+
+// a spawned object goes, and comes back (or another of its pool does) after its respawn time
+void World::objectGone(Entity& go, uint32_t nowMs) {
     const int32_t idx = go.goSpawn;
     const uint64_t guid = go.guid;
     if (idx >= 0 && (size_t)idx < goActive_.size()) {

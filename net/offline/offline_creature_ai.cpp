@@ -1564,9 +1564,10 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const uint64_t top = highestThreatTarget(e);
         if (top) if (Entity* t = entity(top); t && t->alive() && !t->flying) { e.victim = e.target = top; }
     }
+    if (e.reactState == 0) { e.victim = e.target = 0; e.threatCount = 0; }   // (SET_REACT_STATE passive: it fights no one)
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!e.victim && !b.inCombat) {
-        const bool passive = ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3);
+        const bool passive = e.reactState != 2 || (ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3));
         auto consider = [&](Entity* p) {
             if (!p || !p->alive() || e.victim) return;
             const float d = dist2(e.x, e.y, p->x, p->y);

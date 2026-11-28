@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_RAZORGORE")) goto razorgore;
     if (getenv("ONLY_AQ")) goto aq;
     if (getenv("ONLY_NAXX")) goto naxx;
+    if (getenv("ONLY_KALIMDOR")) goto kalimdor;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -4497,6 +4498,54 @@ onyxia:
                         CHECK(w.inst_.onyPhase == 3 && std::fabs(ony->z - z0) < 2, "at 35 %%: she lands (phase %d, hp %d/%u, z %.1f vs %.1f)", w.inst_.onyPhase, ony->hp, ony->maxHp, ony->z, z0);
                     }
                     for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0;
+                }
+            }
+        }
+    }
+kalimdor:
+    if (data.hasMap(1)) {   // ================= the Kalimdor audit: the Silithus wind stones
+        printf("\n== Kalimdor audit: Silithus wind stones ==\n");
+        remove("/tmp/w3d_offline_spells/ka.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Cultist"; ci.race = 4; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/ka.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
+        const GoSpawn* ls = nullptr;
+        for (const GoSpawn& sp : data.goSpawns) if (sp.map == 1 && sp.entry == 180456) { ls = &sp; break; }
+        CHECK(ls != nullptr && data.creature(15209) && data.creature(15206), "a Lesser Wind Stone in Silithus, the Templars and Dukes in the pack");
+        if (ls) {
+            w.setPosition(*p, ls->x - 3, ls->y, ls->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(3000);
+            Entity* stone = nullptr;
+            for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == 180456 && std::hypot(g->x - ls->x, g->y - ls->y) < 1) stone = g; }
+            CHECK(stone != nullptr, "the stone is there");
+            if (stone) {
+                // not dressed as a cultist: Abyssal Punishment
+                p->maxHp = 10000; p->hp = 10000;
+                h.gs.useGameObject(stone->guid, h.now); h.run(600);
+                CHECK(p->hp < 10000, "no disguise: struck by Abyssal Punishment (%d)", p->hp);
+                // the Twilight Trappings worn, a Crest of Beckoning: Fire in the bags
+                CharacterProfile& pr = w.playerProfileMutable();
+                pr.equipment[0] = 20408; pr.equipment[2] = 20406; pr.equipment[4] = 20407; w.recomputeGear();
+                w.addItemToPlayer(20416, 1, h.now);
+                safe(300);
+                h.gs.useGameObject(stone->guid, h.now); h.run(600);
+                CHECK(h.gs.gossip.options.size() == 2, "the stone's menu: a random Templar and the Crimson Templar (%zu)", h.gs.gossip.options.size());
+                if (h.gs.gossip.options.size() == 2) {
+                    h.gs.selectGossip(1, h.now); safe(1500);
+                    Entity* tem = nullptr;
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->entry == 15209) tem = e; }
+                    CHECK(tem != nullptr, "the Crimson Templar rises");
+                    CHECK(!w.countPlayerItem(20416) && !w.countPlayerItem(20406) && !pr.equipment[0], "the crest and the Twilight Trappings are used up");
+                    const Entity* st2 = w.gameObject(stone->guid);
+                    CHECK(!st2 || !st2->used, "the stone is gone");
+                    if (tem) {
+                        CHECK(tem->victim == 0, "it waits");
+                        safe(8000);
+                        CHECK(tem->victim == p->guid, "8 s later it attacks");
+                        w.applyDamage(*p, *tem, tem->hp + 10, 0, 6, h.now); safe(500);
+                    }
                 }
             }
         }

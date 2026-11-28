@@ -813,8 +813,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     if (!triggered && caster.standState && caster.standState != 7 && (caster.self || caster.bot) && !(s.auraInterruptFlags & 0x40000u))
         setStandState(caster, 0);
     if (!triggered) {
-        if (caster.self && !castItem && !knowsWholeSpell(spellId)) return 56;   // NOT_KNOWN
-        if (s.attributes & ATTR_PASSIVE) return 99;              // SPELL_UNAVAILABLE
+        if (caster.self && !castItem && !scriptCast_ && !knowsWholeSpell(spellId)) return 56;   // NOT_KNOWN
+        if ((s.attributes & ATTR_PASSIVE) && !scriptCast_) return 99;              // SPELL_UNAVAILABLE
         if (st.castSpell || st.channelSpell) return 97;          // SPELL_IN_PROGRESS
         if (st.stunned) return 100;                              // STUNNED
         if (st.feared) return 30;                                // FLEEING
@@ -1142,7 +1142,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         int32_t chainValue = value;
         for (size_t ti = 0; ti < targets.size(); ++ti) {
             Entity* t = targets[ti];
-            if (!t || (!t->alive() && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
+            if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
             applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
             if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
             if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
@@ -1359,6 +1359,9 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             break;
         case 95:   // SKINNING
             skinningEffect(caster, t, nowMs);
+            break;
+        case 86:   // ACTIVATE_OBJECT (Kalimdor audit: the Silithus wind stones)
+            if (t && t->objType == 5) windStoneActivated(*t, s.id, caster, nowMs);
             break;
         case 123:   // SEND_TAXI (batch K): the target player flies that TaxiPath
             if (t && t->self && s.miscValue[k] > 0) activateTaxiPath((uint32_t)s.miscValue[k], nowMs);

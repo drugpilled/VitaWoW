@@ -966,6 +966,18 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
             if (r.bad) return;
+            if (opt >= 32000 && opt < 32016 && npc == windStoneGuid_) {   // Kalimdor audit: a wind stone's summon
+                Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                Entity* st = world_.gameObject(npc);
+                if (!st || std::hypot(st->x - p->x, st->y - p->y) > 10.0f) return;
+                const std::vector<World::StoneChoice> opts = world_.windStoneOptions(*st);
+                if (opt - 32000 >= opts.size()) return;
+                const uint8_t why = world_.windStoneSelect(*st, opts[opt - 32000].spell, nowMs);
+                sendInventory();
+                if (why) { Writer f; f.u32(opts[opt - 32000].spell); f.u8(2); f.u8(why); send(0x130, f.b); }   // SMSG_CAST_RESULT: failed
+                windStoneGuid_ = 0;
+                return;
+            }
             if (opt == 31000 && v && near && world_.instanceGossipText(*v)) {   // batch H: Majordomo summons Ragnaros, Vaelastrasz ...
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
                 if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect(*mv, nowMs);
@@ -1268,6 +1280,19 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
         else if (r == 1) send(0x1C9);   // SMSG_FISH_ESCAPED
         else if (r == 2) sendLootWindow(*go);
         if (trace) trace("fishing: bobber used -> " + std::to_string(r));
+        return;
+    }
+    if (world_.windStoneTier(go->entry) >= 0) {   // Kalimdor audit: a Silithus wind stone - its menu, or the punishment
+        if (world_.windStonePunish(*go, nowMs)) return;
+        const std::vector<World::StoneChoice> opts = world_.windStoneOptions(*go);
+        windStoneGuid_ = guid;
+        Writer w;
+        w.u64(guid);
+        w.u32(kGreetingText);
+        w.u32((uint32_t)opts.size());
+        for (size_t i = 0; i < opts.size(); ++i) { w.u32(32000u + (uint32_t)i); w.u8(0); w.u8(0); w.cstr(opts[i].text); }
+        w.u32(0);   // (no quests)
+        send(SMSG_GOSSIP_MESSAGE, w.b);
         return;
     }
     const GoTemplate* t = data_ ? data_->gameObject(go->entry) : nullptr;

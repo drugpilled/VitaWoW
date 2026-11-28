@@ -109,6 +109,9 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         }
         case 54: r = target && std::sqrt((target->x - (float)c.v[0]) * (target->x - (float)c.v[0]) + (target->y - (float)c.v[1]) * (target->y - (float)c.v[1]) +
                                          (target->z - (float)c.v[2]) * (target->z - (float)c.v[2])) <= (float)c.v[3]; break;
+        case 34:   // INSTANCE_DATA (value1 the type, value2 the value, value3: 0 equal, 1 at least, 2 at most) - the Kalimdor dungeons' scripts
+            if (kdMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
+            break;
         default: r = true; break;   // instance / map event data and the like: no gate offline
     }
     if (c.flags & 0x1) r = !r;   // CONDITION_FLAG_REVERSE_RESULT
@@ -329,7 +332,7 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     b.wp = 0;
     b.pathOnce = true;
     b.wpWaitUntil = nowMs + 1000;   // (m_uiDelayBeforeTheFirstWaypoint)
-    b.escortQuest = d.quest;
+    b.escortQuest = d.quest ? d.quest : 0xFFFFFFFFu;   // (Kalimdor dungeons: an escort no quest starts - the Disciple of Naralex)
     b.pathRun = d.run == 1;
     if (!d.startTexts.empty()) aiSay(npc, (int32_t)d.startTexts[0], -1, player_);   // (batch G: its first line)
 }
@@ -343,6 +346,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
     const EscortDef& d = *run->def;
     const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
     const uint64_t self = npc.guid;
+    if (kdMap(currentMap()) && kdEscortPoint(npc, pid, nowMs)) return;   // (Kalimdor dungeons: the script's own events there)
     for (const EscortAction& a : d.actions) {
         if (a.point != pid) continue;
         switch (a.kind) {
@@ -365,10 +369,12 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
-    if (success) { if (!r.completed) questEventHappens(r.quest); }
+    if (!r.quest) {}   // (no quest to complete or fail)
+    else if (success) { if (!r.completed) questEventHappens(r.quest); }
     else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     Entity* npc = entity(r.npc);
     if (!npc) return;
+    if (kdMap(currentMap())) kdEscortEnded(*npc, success);
     auto bit = brains_.find(npc->guid);
     if (bit != brains_.end()) { bit->second.path = nullptr; bit->second.pathOnce = false; bit->second.escortQuest = 0; }
     npc->faction = r.faction;
@@ -395,7 +401,7 @@ void World::tickEscorts(uint32_t nowMs) {
         EscortRun& r = escorts_[i];
         Entity* npc = entity(r.npc);
         if (!npc || !npc->alive() || !player_) { endEscort(i, false, nowMs); continue; }   // JustDied: GroupEventFailHappens
-        if (!questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }                 // (abandoned)
+        if (r.quest && !questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }      // (abandoned)
         const bool fighting = npc->victim != 0;
         if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
             aiSay(*npc, (int32_t)r.def->aggroTexts[rng_.below((uint32_t)r.def->aggroTexts.size())], -1, entity(npc->victim));
@@ -404,7 +410,7 @@ void World::tickEscorts(uint32_t nowMs) {
             // the party too far away (m_MaxPlayerDistance): it fails
             bool near = player_->alive() && d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
             for (Entity* b : bots_) near = near || (b && b->alive() && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
-            if (!near) { endEscort(i, false, nowMs); continue; }
+            if (!near && r.quest) { endEscort(i, false, nowMs); continue; }   // (without a quest: no out-of-range check)
             // AssistPlayerInCombat: what attacks the player within reach
             if (player_->alive())
                 for (Entity& o : pool_) {

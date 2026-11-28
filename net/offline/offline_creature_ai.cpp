@@ -917,7 +917,15 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 59: if (src && src->objType == 3) { src->reactState = (uint8_t)std::min<uint32_t>(s.datalong[0], 2); if (!src->reactState) { src->victim = src->target = 0; src->threatCount = 0; } } return false;   // SET_REACT_STATE (batch L)
-        case 19: case 36: case 37: case 61: case 66: case 68: case 69: case 82: case 85: case 86:
+        case 37:   // SET_INST_DATA (datalong the type, datalong2 the value, datalong3: 0 set, 1 add, 2 subtract) - the Kalimdor dungeons
+            if (kdMap(currentMap())) {
+                const uint32_t cur = instData(s.datalong[0]);
+                const uint32_t v = s.datalong[2] == 1 ? cur + s.datalong[1] : s.datalong[2] == 2 ? (cur > s.datalong[1] ? cur - s.datalong[1] : 0) : s.datalong[1];
+                setInstData(s.datalong[0], v, nowMs);
+            }
+            return false;
+        case 85: if (kdMap(currentMap())) kdScriptEvent(src, target, nowMs); return false;   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
+        case 19: case 36: case 61: case 66: case 68: case 69: case 82: case 86:
             return false;   // equipment (creatures show no weapons here), meeting stone, instance data, map events, PvP: not offline
         default:
             return false;   // (not ported: see PARITY_GAPS.md)

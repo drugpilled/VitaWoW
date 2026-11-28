@@ -83,6 +83,7 @@ void World::mcRuneUsed(Entity& go, uint32_t nowMs) {
 void World::instanceEnter(uint32_t map, uint32_t nowMs) {
     inst_ = InstanceRun();
     inst_.map = map;
+    if (kdMap(map)) { kdEnter(nowMs); return; }
     if (map == 469 && scriptedBossLocked(11583)) inst_.nefStage = 3;   // (Nefarian beaten here: no second event)
     if (map == kMapMC && !scriptedBossLocked(NPC_RAGNAROS)) {
         // the rune bosses already dead in this instance (or under a lockout): Majordomo is waiting
@@ -577,6 +578,7 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    if (kdMap(inst_.map)) { kdDied(e, nowMs); return; }
     if (inst_.map == 533) naxxDied(e, nowMs);
     if (inst_.map == 531) {
         aqDied(e, nowMs);
@@ -624,6 +626,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 }
 
 void World::instanceTick(uint32_t nowMs) {
+    if (kdMap(inst_.map)) { tickKalimdorDungeons(nowMs); return; }
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
     if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
@@ -792,6 +795,7 @@ bool World::allSpawnsDead(uint32_t entry) const {
 }
 
 void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
+    if (kdMap(inst_.map)) { kdObjectUse(go, nowMs); return; }
     if (inst_.map == kMapMC) { mcRuneUsed(go, nowMs); return; }
     if (inst_.map == 469 && go.entry == 177808) { inst_.orbUse = true; return; }   // the Orb of Domination (at the next tick: after the use itself)
     if (!player_ || inst_.map != kMapStrat) return;

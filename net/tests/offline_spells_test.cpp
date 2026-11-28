@@ -104,6 +104,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_AQ")) goto aq;
     if (getenv("ONLY_NAXX")) goto naxx;
     if (getenv("ONLY_KALIMDOR")) goto kalimdor;
+    if (getenv("ONLY_KDUNGEONS")) goto kdungeons;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -4652,6 +4653,169 @@ kalimdor:
                 }
             } else CHECK(false, "Ringo is there");
         }
+    }
+kdungeons:
+    {   // ================= the Kalimdor dungeons' events (offline_kalimdor_dungeons.cpp)
+        printf("\n== Kalimdor dungeons: Blackfathom Deeps, Wailing Caverns, Razorfen Kraul / Downs ==\n");
+        remove("/tmp/w3d_offline_spells/kd.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Delver"; ci.race = 4; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/kd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms, Entity* keep = nullptr) {
+            for (uint32_t t = 0; t < ms; t += 250) {
+                if (p->maxHp < 5000000) p->maxHp = 5000000;
+                p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+                if (keep && keep->used && keep->alive()) keep->hp = (int32_t)keep->maxHp;
+                h.run(250);
+            }
+        };
+        auto enter = [&](uint32_t map) {
+            for (const auto& [at, t] : data.areaTeleports)
+                if (t.map == map) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+            p = w.player();
+            return h.session.currentMapForTest() == map;
+        };
+        auto spawnOf = [&](uint32_t e, uint32_t map) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) return &sp; return nullptr; };
+        auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1200); };
+        auto find = [&](uint32_t e, bool summonedOnly = false) -> Entity* {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && (!summonedOnly || x->summoned)) return x; }
+            return nullptr;
+        };
+        auto count = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && x->summoned) ++c; } return c; };
+        auto kill = [&](Entity* x) { if (x && x->alive()) { w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); safe(300); } };
+        auto killAll = [&](uint32_t e) { for (int k = 0; k < 40; ++k) { Entity* x = find(e, true); if (!x) break; kill(x); } };
+        auto goObj = [&](uint32_t e) -> Entity* { for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == e) return g; } return nullptr; };
+        // ---- Blackfathom Deeps
+        if (enter(48)) {
+            const Spawn* ks = spawnOf(4832, 48);
+            CHECK(ks != nullptr, "Twilight Lord Kelris in the pack");
+            if (ks) {
+                goTo(ks->x + 4, ks->y, ks->z);
+                Entity* k = find(4832);
+                Entity* fire = goObj(21118);
+                if (fire) { h.gs.useGameObject(fire->guid, h.now); safe(4000); }
+                CHECK(count(4825) == 0, "a Fire of Aku'mai does nothing while Kelris lives");
+                kill(k); safe(500);
+                CHECK(w.instData(10) == 3, "Kelris dead: his instance data is DONE (SET_INST_DATA from his EventAI)");
+                for (uint32_t f = 21118; f <= 21121; ++f)
+                    for (const GoSpawn& sp : data.goSpawns)
+                        if (sp.entry == f && sp.map == 48) { goTo(sp.x + 2, sp.y, sp.z); if (Entity* g = goObj(f)) { h.gs.useGameObject(g->guid, h.now); safe(300); } break; }
+                safe(4000);
+                CHECK(count(4825) == 4 && count(4978) == 2 && count(4815) == 4 && count(4977) == 8, "four fires lit: the four waves (%d %d %d %d)",
+                      count(4825), count(4978), count(4815), count(4977));
+                Entity* door = goObj(21117);
+                CHECK(door && door->goState != 0, "the Portal of Aku'mai still shut");
+                for (uint32_t e : {4825u, 4978u, 4815u, 4977u}) killAll(e);
+                safe(2500);
+                door = goObj(21117);
+                CHECK(w.instData(11) == 3 && door && door->goState == 0, "the waves dead: the shrine done, the portal open");
+            }
+        } else CHECK(false, "into Blackfathom Deeps");
+        // ---- Wailing Caverns
+        if (enter(43)) {
+            for (uint32_t lord : {3671u, 3669u, 3670u}) {
+                const Spawn* ls = spawnOf(lord, 43);
+                if (!ls) { CHECK(false, "Fanglord %u in the pack", lord); continue; }
+                goTo(ls->x + 3, ls->y, ls->z); kill(find(lord));
+            }
+            const Spawn* dsp = spawnOf(3678, 43);
+            CHECK(w.instData(4) == 0, "three Fanglords: the Disciple waits");
+            if (const Spawn* ss = spawnOf(3673, 43)) { goTo(ss->x + 3, ss->y, ss->z); kill(find(3673)); }
+            CHECK(w.instData(4) == 4, "the four Fanglords dead: the Disciple's event may begin (SPECIAL)");
+            if (dsp) {
+                goTo(dsp->x + 2, dsp->y, dsp->z);
+                Entity* d = find(3678);
+                CHECK(d && w.gossipMenuOf(*d) == 202, "his menu: Let the event begin!");
+                CHECK(data.conditions.count(3678) && w.conditionMet(3678, p, d), "its condition (instance data) holds");
+                if (d) {
+                    w.kdScriptEvent(d, p, h.now); safe(300);
+                    CHECK(w.escortActive(d->guid) && w.kd_.disciple == d->guid, "the escort begins");
+                    // straight to Naralex's chamber (point 30)
+                    if (const Spawn* nsp = spawnOf(3679, 43)) { w.setPosition(*d, 114.6f, 236.9f, -96.0f, 0); goTo(116.0f, 238.0f, -96.0f); (void)nsp; }
+                    w.kdEscortPoint(*d, 30, h.now);
+                    safe(12000, d);
+                    CHECK(count(5762) == 3, "the ritual: three Deviate Moccasins (%d)", count(5762));
+                    killAll(5762);
+                    safe(40000, d); killAll(5762);
+                    CHECK(count(5763) == 7, "40 s later seven Nightmare Ectoplasms (%d)", count(5763));
+                    killAll(5763);
+                    safe(52000, d);
+                    Entity* m = find(3654, true);
+                    CHECK(m != nullptr, "then Mutanus the Devourer");
+                    killAll(5763);
+                    kill(m); safe(3000, d);
+                    CHECK(w.instData(5) == 3 && w.instData(4) == 3, "Mutanus dead: Naralex wakes (the event DONE) (%u %u phase %d)", w.instData(5), w.instData(4), w.kd_.phase);
+                    const uint64_t dg = d->guid;
+                    safe(30000, d);
+                    CHECK(!w.entity(dg), "the two leave");
+                }
+            }
+        } else CHECK(false, "into Wailing Caverns");
+        // ---- Razorfen Kraul
+        if (enter(47)) {
+            int tubersShown = 0;
+            for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 20920) ++tubersShown; }
+            CHECK(tubersShown == 0, "the Blueleaf Tubers are hidden (%d)", tubersShown);
+            const GoSpawn* tsp = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 20920 && sp.map == 47) { tsp = &sp; break; }
+            if (tsp) {
+                goTo(tsp->x + 6, tsp->y, tsp->z);
+                if (Entity* gph = w.summonCreature(4781, p->x + 1, p->y, p->z, 0, 60000, h.now)) {
+                    w.castSpell(*p, 8283, gph->guid, nullptr, h.now, true, 0); safe(500);
+                    Entity* t = goObj(20920);
+                    CHECK(t && std::hypot(t->x - tsp->x, t->y - tsp->y) < 1, "the Snufflenose Command: the gopher finds the nearest tuber");
+                }
+            } else CHECK(false, "a Blueleaf Tuber in Razorfen Kraul");
+            const Spawn* wk = spawnOf(4625, 47);
+            if (wk) {
+                for (const Spawn& sp : data.spawns) if (sp.entry == 4625 && sp.map == 47) { goTo(sp.x + 3, sp.y, sp.z); kill(find(4625)); }
+                Entity* ward = goObj(21099);
+                if (!ward) { goTo(wk->x, wk->y, wk->z); ward = goObj(21099); }
+                CHECK(ward && ward->goState == 0, "the Ward Keepers dead: Agathelos's ward opens");
+            } else CHECK(false, "the Ward Keepers in the pack");
+        } else CHECK(false, "into Razorfen Kraul");
+        // ---- Razorfen Downs
+        if (enter(129)) {
+            const GoSpawn* gsp = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 148917 && sp.map == 129) { gsp = &sp; break; }
+            if (gsp) {
+                goTo(gsp->x + 3, gsp->y, gsp->z);
+                Entity* gong = goObj(148917);
+                if (gong) { h.gs.useGameObject(gong->guid, h.now); safe(500); }
+                CHECK(count(7349) == 8, "the gong: eight Tomb Fiends (%d)", count(7349));
+                if (gong) { h.gs.useGameObject(gong->guid, h.now); safe(500); }
+                CHECK(count(7349) == 8 && w.instData(1) == 1, "rung again while they live: nothing");
+                killAll(7349);
+                CHECK(w.instData(1) == 9, "the fiends dead (%u)", w.instData(1));
+                if ((gong = goObj(148917))) { h.gs.useGameObject(gong->guid, h.now); safe(500); }
+                CHECK(count(7351) == 4, "then four Tomb Reavers (%d)", count(7351));
+                killAll(7351);
+                if ((gong = goObj(148917))) { h.gs.useGameObject(gong->guid, h.now); safe(500); }
+                CHECK(count(7355) == 1, "then Tuten'kash");
+                killAll(7355);
+            } else CHECK(false, "the gong in Razorfen Downs");
+            const Spawn* bs = spawnOf(8516, 129);
+            if (bs && data.quest(3525)) {
+                goTo(bs->x + 2, bs->y, bs->z);
+                Entity* bel = find(8516);
+                if (bel) {
+                    w.forceQuestForTest(3525);
+                    w.questAccepted(3525, bel->guid, h.now); safe(300);
+                    CHECK(w.escortActive(bel->guid), "Extinguishing the Idol: Belnistrasz sets off");
+                    w.setPosition(*bel, 2575.6f, 950.138f, 52.846f, 0); goTo(2573.0f, 948.0f, 52.8f);
+                    w.kdEscortPoint(*bel, 24, h.now);
+                    safe(45000, bel);
+                    CHECK(count(7333) + count(7329) + count(7335) >= 4, "the ritual: the quilboar come (%d)", count(7333) + count(7329) + count(7335));
+                    for (int k = 0; k < 10; ++k) { for (uint32_t e : {7333u, 7329u, 7335u, 7356u}) killAll(e); safe(20000, bel); }
+                    for (uint32_t e : {7333u, 7329u, 7335u, 7356u}) killAll(e);
+                    safe(25000, bel);
+                    CHECK(w.questComplete(3525), "four minutes on: the idol is out, the quest done");
+                    CHECK(goObj(152097) != nullptr, "Belnistrasz's Brazier stands there");
+                }
+            } else CHECK(false, "Belnistrasz and his quest in the pack");
+        } else CHECK(false, "into Razorfen Downs");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

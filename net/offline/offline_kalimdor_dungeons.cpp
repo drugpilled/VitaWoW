@@ -1,0 +1,478 @@
+// offline_kalimdor_dungeons.cpp - the Kalimdor dungeons' events, ported by hand from vMaNGOS's ScriptDev
+// (src/scripts/kalimdor/...), and the instance scripts' data their database scripts read and write:
+//   SET_INST_DATA (creature_ai_scripts / the other script tables, command 37) and CONDITION_INSTANCE_DATA (34) keep a
+//     value per type for the instance, until it resets.
+//   Blackfathom Deeps (instance_blackfathom_deeps, go_fire_of_akumai): Twilight Lord Kelris dead, each Fire of Aku'mai
+//     lit brings a wave 3 s later (snapjaws, servants, snapclaws, softshells, from both sides); all four lit and the
+//     waves dead - the Portal of Aku'mai opens.
+//   Wailing Caverns (instance_wailing_caverns, npc_disciple_of_naralex): the four Fanglords dead, the Disciple calls
+//     out and offers to begin; he walks to Naralex - the Mark of the Wild, raptors at the first turn, the vipers while
+//     he cleanses the circle, and at Naralex the moccasins, the ectoplasms 40 s later and Mutanus the Devourer; Mutanus
+//     dead, the nightmare's creatures go, Naralex wakes, the two speak and leave. The Evolving Ectoplasm (school
+//     immunity for 10 s after a spell of a school).
+//   Razorfen Kraul (instance_razorfen_kraul, npc_snufflenose_gopher): the Ward Keepers dead - Agathelos's ward opens;
+//     the Snufflenose Command at the gopher uncovers the nearest Blueleaf Tuber (hidden until then).
+//   Razorfen Downs (npc_belnistrasz, go_gong / instance_razorfen_downs): Extinguishing the Idol - at the idol
+//     Belnistrasz holds the ritual for 4 min while the quilboar come in waves (Plaguemaw the Rotting the last), then
+//     the fires go out, his brazier stands there and the quest is done; the gong - seven Tomb Fiends and one more,
+//     then (rung again) three Tomb Reavers and one, then Tuten'kash.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <algorithm>
+#include <cmath>
+
+#include "offline_core.hpp"
+
+namespace w3n {
+namespace offline {
+
+namespace {
+constexpr uint32_t kMapWC = 43, kMapRFK = 47, kMapBFD = 48, kMapRFD = 129;
+constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 3, SPECIAL = 4;
+// Blackfathom Deeps
+constexpr uint32_t TYPE_KELRIS = 10, TYPE_SHRINE = 11, NPC_KELRIS = 4832, GO_PORTAL_DOOR = 21117;
+constexpr uint32_t NPC_AKUMAI_SNAPJAW = 4825, NPC_AKUMAI_SERVANT = 4978, NPC_MURKSHALLOW_SNAPCLAW = 4815, NPC_MURKSHALLOW_SOFTSHELL = 4977;
+constexpr uint32_t SPELL_SUMMONED_DEMON = 7741;
+constexpr float kBfdSpawn[6][4] = {{-768.949f, -174.413f, -25.87f, 3.09f}, {-768.888f, -164.238f, -25.87f, 3.09f}, {-768.951f, -153.911f, -25.88f, 3.09f},
+                                   {-867.782f, -174.352f, -25.87f, 6.27f}, {-867.875f, -164.089f, -25.87f, 6.27f}, {-867.859f, -153.927f, -25.88f, 6.27f}};
+struct BfdWave { int wave; uint32_t entry; int count[3], pos[3]; };
+constexpr BfdWave kBfdWaves[] = {
+    {0, NPC_AKUMAI_SNAPJAW, {1, 1, 1}, {0, 1, 5}}, {0, NPC_AKUMAI_SNAPJAW, {1, 0, 0}, {4, 0, 0}},
+    {1, NPC_AKUMAI_SERVANT, {1, 1, 0}, {1, 4, 0}},
+    {2, NPC_MURKSHALLOW_SNAPCLAW, {1, 1, 0}, {0, 2, 0}}, {2, NPC_MURKSHALLOW_SNAPCLAW, {1, 1, 0}, {3, 4, 0}},
+    {3, NPC_MURKSHALLOW_SOFTSHELL, {2, 1, 1}, {0, 1, 2}}, {3, NPC_MURKSHALLOW_SOFTSHELL, {1, 1, 2}, {3, 4, 5}}};
+// Wailing Caverns
+constexpr uint32_t TYPE_ANACONDRA = 0, TYPE_COBRAHN = 1, TYPE_PYTHAS = 2, TYPE_SERPENTIS = 3, TYPE_DISCIPLE = 4, TYPE_MUTANUS = 5;
+constexpr uint32_t NPC_DISCIPLE = 3678, NPC_NARALEX = 3679, NPC_SERPENTIS = 3673, NPC_KRESH = 3653;
+constexpr uint32_t MOB_DEVIATE_RAPTOR = 3636, MOB_DEVIATE_VIPER = 5755, MOB_DEVIATE_MOCCASIN = 5762, MOB_NIGHTMARE_ECTOPLASM = 5763,
+                   MOB_MUTANUS = 3654, NPC_EVOLVING_ECTOPLASM = 3640;
+constexpr uint32_t SPELL_MARK = 5232, SPELL_SLEEP = 1090, SPELL_POTION = 8141, SPELL_CLEANSING = 6270, SPELL_AWAKENING = 6271, SPELL_SHAPESHIFT = 8153;
+constexpr int32_t SAY_CAST_MARK = 1255, SAY_1ST_WP = 1256, SAY_AFTER_1ST_TRASH = 1257, SAY_BEFORE_CIRCLE = 1258, SAY_AFTER_CIRCLE = 1259,
+                  SAY_BEFORE_CHAMBER = 1263, SAY_BEFORE_RITUAL = 1264, EMOTE_DISCIPLE_1 = 1265, EMOTE_NARALEX_1 = 1268, SAY_ATTACKED = 1273,
+                  EMOTE_NARALEX_2 = 1269, SAY_MUTANUS_SPAWNED = 1276, SAY_NARALEX_AWAKEN = 1271, SAY_DISCIPLE_FINAL = 1267,
+                  SAY_NARALEX_FINAL1 = 1272, SAY_NARALEX_FINAL2 = 2103, YELL_AFTER_GOSSIP = 2101, SERPENTIS_YELL = 2102;
+constexpr uint32_t GOSSIP_DISCIPLE_SPECIAL = 202;
+constexpr float kWcPos[10][3] = {{-52.9f, 269.8f, -92.8f}, {-58.5f, 279.8f, -92.8f}, {-49.6f, 278.2f, -92.8f}, {142.7f, 254.0f, -102.2f},
+                                 {140.5f, 219.8f, -102.4f}, {92.2f, 261.9f, -101.5f}, {100.3f, 268.6f, -102.2f}, {123.8f, 271.9f, -102.4f},
+                                 {151.9f, 234.3f, -102.5f}, {127.6f, 200.8f, -101.8f}};
+constexpr uint32_t kEctoTransform[4] = {7943, 7944, 7945, 7946}, kEctoImmune[4] = {7942, 7940, 7941, 7743};   // fire, frost, nature, shadow
+// Razorfen Kraul
+constexpr uint32_t TYPE_AGATHELOS = 1, NPC_WARD_KEEPER = 4625, GO_AGATHELOS_WARD = 21099, NPC_GOPHER = 4781, GO_BLUELEAF_TUBER = 20920,
+                   SPELL_SNUFFLENOSE_COMMAND = 8283;
+constexpr int32_t SAY_GOPHER_COMMAND = 1591, SAY_GOPHER_FOUND = 1592;
+// Razorfen Downs
+constexpr uint32_t DATA_GONG_WAVES = 1, GO_GONG = 148917, NPC_TOMB_FIEND = 7349, NPC_TOMB_REAVER = 7351, NPC_TUTEN_KASH = 7355;
+constexpr uint32_t NPC_BELNISTRASZ = 8516, QUEST_EXTINGUISHING_THE_IDOL = 3525, NPC_BATTLE_BOAR = 7333, NPC_QUILGUARD = 7329,
+                   NPC_GEOMANCER = 7335, NPC_PLAGUEMAW = 7356, GO_BRAZIER = 152097, GO_OVEN_FIRE = 151951, GO_MOUTH_FIRE = 151973,
+                   GO_CUP_FIRE = 151952, SPELL_IDOL_SHUTDOWN = 12774;
+constexpr int32_t SAY_BEL_START_RIT = 4501, SAY_BEL_AGGRO_1 = 9008, SAY_BEL_AGGRO_2 = 9007, SAY_BEL_3_MIN = 4504, SAY_BEL_2_MIN = 4505,
+                  SAY_BEL_1_MIN = 4506, SAY_BEL_FINISH = 4507;
+constexpr float kBelSpawner[3][4] = {{2582.79f, 954.392f, 52.4821f, 3.78736f}, {2569.42f, 956.380f, 52.2732f, 5.42797f}, {2570.62f, 942.393f, 53.7433f, 0.71558f}};
+constexpr uint32_t kHold = 0xFFFFFFF0u;   // an escort held at its point (the script resumes it)
+}  // namespace
+
+bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD; }
+
+uint32_t World::instData(uint32_t type) const {
+    auto m = instData_.find(inst_.map ? inst_.map : currentMap());
+    if (m == instData_.end()) return 0;
+    auto t = m->second.find(type);
+    return t == m->second.end() ? 0 : t->second;
+}
+
+void World::setInstData(uint32_t type, uint32_t value, uint32_t nowMs) {
+    instData_[inst_.map ? inst_.map : currentMap()][type] = value;
+    kdInstanceData(type, value, nowMs);
+}
+
+void World::kdOpenDoor(uint32_t goEntry) {
+    goEntryState_[currentMap()][goEntry] = 0;   // (open, and left open for this instance)
+    for (Entity& o : goPool_) if (o.used && o.entry == goEntry && o.goState != 0) setObjectState(o, 0);
+}
+
+void World::kdEnter(uint32_t nowMs) {
+    (void)nowMs;
+    kd_ = KDungeon();
+}
+
+// ---- what the instance scripts do when a type's value changes (SetData)
+void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
+    const uint32_t map = inst_.map;
+    if (map == kMapBFD) {
+        if ((type == TYPE_KELRIS || type == TYPE_SHRINE) && value == DONE && instData(TYPE_KELRIS) == DONE && instData(TYPE_SHRINE) == DONE)
+            kdOpenDoor(GO_PORTAL_DOOR);
+    } else if (map == kMapWC) {
+        if ((type == TYPE_ANACONDRA || type == TYPE_COBRAHN || type == TYPE_PYTHAS) && value == DONE && !instData(100)) {
+            instData_[map][100] = 1;   // (Assaulted: Serpentis's yell, once)
+            if (Entity* s = nearestOfEntry(NPC_SERPENTIS, player_ ? player_->x : 0, player_ ? player_->y : 0, 1000.0f)) aiSay(*s, SERPENTIS_YELL, -1, nullptr);
+        }
+        if (type == TYPE_MUTANUS && value == DONE) {   // the nightmare ends: its creatures go
+            for (Entity& e : pool_) {
+                if (!e.used || e.objType != 3 || e.self || e.bot || e.petOwner || e.faction == 35 || e.entry == NPC_KRESH || e.entry == MOB_MUTANUS ||
+                    e.entry == NPC_DISCIPLE || e.entry == NPC_NARALEX) continue;
+                const CreatureTemplate* c = data_ ? data_->creature(e.entry) : nullptr;
+                if (c && c->creatureType == 8) continue;   // (critters stay)
+                if (e.alive() || !e.lootCount) e.despawnMs = nowMs + 1;
+            }
+        }
+        if (type <= TYPE_SERPENTIS && instData(TYPE_ANACONDRA) == DONE && instData(TYPE_COBRAHN) == DONE && instData(TYPE_PYTHAS) == DONE &&
+            instData(TYPE_SERPENTIS) == DONE && instData(TYPE_DISCIPLE) == NOT_STARTED) {
+            instData_[map][TYPE_DISCIPLE] = SPECIAL;   // (the tick gives him his menu and his call, wherever he is)
+        }
+    } else if (map == kMapRFK) {
+        if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) kdOpenDoor(GO_AGATHELOS_WARD);   // (the last Ward Keeper)
+    } else if (map == kMapRFD && type == DATA_GONG_WAVES) {
+        if (value != 1 && value != 10 && value != 15) return;
+        const uint32_t entry = value == 1 ? NPC_TOMB_FIEND : value == 10 ? NPC_TOMB_REAVER : NPC_TUTEN_KASH;
+        const int extra = value == 1 ? 7 : value == 10 ? 3 : 0;
+        Entity* go = nullptr;
+        for (Entity& o : goPool_) if (o.used && o.entry == GO_GONG) go = &o;
+        Entity* first = summonCreature(entry, 2502.635f, 844.140f, 46.896f, 0.633f, 0, nowMs);
+        auto send = [&](Entity* m) {
+            if (!m) return;
+            Brain& b = brain(*m, nowMs);
+            b.idleMoving = true;
+            b.idleX = 2533.479f + (float)((int)rng_.below(11) - 5); b.idleY = 870.020f + (float)((int)rng_.below(11) - 5);
+            m->moveX = b.idleX; m->moveY = b.idleY;
+        };
+        for (int i = 0; i < extra && first; ++i) {
+            const bool a = i % 2 == 1;
+            send(summonCreature(entry, (a ? 2502.635f : 2546.33f) + (float)((int)rng_.below(11) - 5), (a ? 844.140f : 887.455f) + (float)((int)rng_.below(11) - 5),
+                                a ? 46.896f : 47.69f, 0.633f, 0, nowMs));
+        }
+        send(first);
+        (void)go;
+    }
+}
+
+// ---- a game object used (GOHello / GameObjectAI::OnUse)
+void World::kdObjectUse(Entity& go, uint32_t nowMs) {
+    if (inst_.map == kMapBFD && go.entry >= 21118 && go.entry <= 21121) {   // go_fire_of_akumai
+        if (instData(TYPE_KELRIS) != DONE) return;
+        if (std::find(kd_.litFires.begin(), kd_.litFires.end(), go.entry) != kd_.litFires.end() || kd_.firesLit >= 4) return;
+        kd_.litFires.push_back(go.entry);
+        setObjectState(go, 0);
+        kd_.waveAt[kd_.firesLit++] = nowMs + 3000;
+        kd_.checkMs = nowMs + 5000;
+        instData_[inst_.map][TYPE_SHRINE] = IN_PROGRESS;
+        return;
+    }
+    if (inst_.map == kMapRFD && go.entry == GO_GONG) {   // go_gong: usable at the start, after the fiends, after the reavers
+        const uint32_t w = instData(DATA_GONG_WAVES);
+        if (w == 0 || w == 9 || w == 14) setInstData(DATA_GONG_WAVES, w + 1, nowMs);
+    }
+}
+
+void World::kdDied(Entity& e, uint32_t nowMs) {
+    (void)nowMs;
+    if (e.guid == kd_.disciple) {   // JustDied: his summons go; the event can begin again
+        for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (a->alive()) a->despawnMs = nowMs + 1;
+        kd_.attackers.clear();
+        kd_.disciple = 0; kd_.point = -1; kd_.phase = 0; kd_.eventAt = 0;
+    }
+}
+
+// ---- SEND_SCRIPT_EVENT: "Let the event begin!" at the Disciple of Naralex (gossip_scripts 202)
+void World::kdScriptEvent(Entity* src, Entity* target, uint32_t nowMs) {
+    (void)target;
+    if (!src || src->entry != NPC_DISCIPLE || inst_.map != kMapWC || instData(TYPE_DISCIPLE) != SPECIAL || !data_ || !player_) return;
+    auto it = data_->escorts.find(NPC_DISCIPLE);
+    if (it == data_->escorts.end() || it->second.empty() || escortActive(src->guid)) return;
+    kd_.disciple = src->guid;
+    kd_.point = -1; kd_.phase = 0; kd_.eventAt = 0; kd_.yelled = false;
+    kd_.potionAt = nowMs + 5000;
+    startEscort(*src, it->second.front(), nowMs);
+}
+
+// ---- an escort at one of its points (npc_escortAI::WaypointReached)
+bool World::kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
+    Brain& b = brain(npc, nowMs);
+    if (npc.entry == NPC_DISCIPLE && inst_.map == kMapWC) {
+        switch (point) {
+            case 0: aiSay(npc, SAY_CAST_MARK, -1, nullptr); kd_.eventAt = nowMs + 5000; break;
+            case 7: aiSay(npc, SAY_1ST_WP, -1, nullptr); kd_.eventAt = nowMs + 6000; break;
+            case 15: kd_.eventAt = nowMs + 2000; break;
+            case 26: npc.o = 6.24f; aiSay(npc, SAY_BEFORE_CHAMBER, -1, nullptr); kd_.eventAt = nowMs + 2000; break;
+            case 30: {
+                if (Entity* n = nearestOfEntry(NPC_NARALEX, npc.x, npc.y, 100.0f)) { kd_.naralex = n->guid; npc.o = std::atan2(n->y - npc.y, n->x - npc.x); }
+                instData_[inst_.map][TYPE_DISCIPLE] = IN_PROGRESS;
+                kd_.eventAt = nowMs + 1000;
+                break;
+            }
+            default: return false;
+        }
+        kd_.point = (int)point; kd_.phase = 0;
+        b.wpWaitUntil = kHold;
+        return true;
+    }
+    if (npc.entry == NPC_BELNISTRASZ && inst_.map == kMapRFD && point == 24) {
+        aiSay(npc, SAY_BEL_START_RIT, -1, nullptr);
+        kd_.belnistrasz = npc.guid;
+        kd_.ritual = 0; kd_.ritualAt = nowMs + 1000;
+        b.wpWaitUntil = kHold;
+        return true;
+    }
+    return false;
+}
+
+void World::kdEscortEnded(Entity& npc, bool success) {
+    (void)success;
+    if (npc.guid == kd_.belnistrasz) { kd_.belnistrasz = 0; kd_.ritual = -1; }
+    if (npc.guid == kd_.disciple && !success) { kd_.disciple = 0; kd_.point = -1; }
+}
+
+// ---- spells: the Snufflenose Command at the gopher, the Evolving Ectoplasm's school immunity
+void World::kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, uint32_t nowMs) {
+    if (s.id == SPELL_SNUFFLENOSE_COMMAND && target && target->entry == NPC_GOPHER && inst_.map == kMapRFK && data_) {
+        aiSay(*target, SAY_GOPHER_COMMAND, -1, &caster);
+        // DoFindNewTuber: the nearest hidden tuber within 60 yd, 15 yd above or below, not one found before
+        if (goActive_.size() != data_->goSpawns.size()) return;
+        int best = -1; float bd = 60.0f;
+        for (size_t i = 0; i < data_->goSpawns.size(); ++i) {
+            const GoSpawn& sp = data_->goSpawns[i];
+            if (sp.entry != GO_BLUELEAF_TUBER || goEnabled_[i] || std::find(kd_.tubers.begin(), kd_.tubers.end(), (uint32_t)i) != kd_.tubers.end()) continue;
+            if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != currentMap() || std::fabs(sp.z - caster.z) > 15.0f) continue;
+            const float d = std::hypot(sp.x - target->x, sp.y - target->y);
+            if (d < bd) { bd = d; best = (int)i; }
+        }
+        if (best < 0) return;
+        aiSay(*target, SAY_GOPHER_FOUND, -1, nullptr);
+        kd_.tubers.push_back((uint32_t)best);
+        goEnabled_[(size_t)best] = 1;
+        goRespawnAt_[(size_t)best] = 0;
+        updateGoActivation(nowMs, false);
+        return;
+    }
+    if (target && target->entry == NPC_EVOLVING_ECTOPLASM && target->alive() && inst_.map == kMapWC) {
+        const int k = s.school == 2 ? 0 : s.school == 4 ? 1 : s.school == 3 ? 2 : s.school == 5 ? 3 : -1;
+        if (k < 0) return;
+        for (const auto& [g, until] : kd_.ecto) if (g == target->guid && nowMs < until) return;   // (already immune)
+        castSpell(*target, kEctoTransform[k], target->guid, nullptr, nowMs, true, 0);
+        castSpell(*target, kEctoImmune[k], target->guid, nullptr, nowMs, true, 0);
+        kd_.ecto.erase(std::remove_if(kd_.ecto.begin(), kd_.ecto.end(), [&](const std::pair<uint64_t, uint32_t>& p) { return p.first == target->guid; }), kd_.ecto.end());
+        kd_.ecto.push_back({target->guid, nowMs + 10000});
+    }
+}
+
+// ---- the events' timers
+void World::tickKalimdorDungeons(uint32_t nowMs) {
+    if (!player_) return;
+    // Blackfathom Deeps: the waves, and their end
+    if (inst_.map == kMapBFD && kd_.firesLit) {
+        for (int w = 0; w < 4; ++w) {
+            if (!kd_.waveAt[w] || nowMs < kd_.waveAt[w]) continue;
+            kd_.waveAt[w] = 0;
+            for (const BfdWave& bw : kBfdWaves) {
+                if (bw.wave != w) continue;
+                for (int j = 0; j < 3; ++j)
+                    for (int k = 0; k < bw.count[j]; ++k) {
+                        const float* p = kBfdSpawn[bw.pos[j]];
+                        float y = p[1];
+                        if (bw.count[j] > 1) y = y - 2.5f + (float)k * 5.0f / (float)bw.count[j];   // (INTERACTION_DISTANCE spread)
+                        if (Entity* m = summonCreature(bw.entry, p[0], y, p[2], p[3], 0, nowMs)) {
+                            castSpell(*m, SPELL_SUMMONED_DEMON, m->guid, nullptr, nowMs, true, 0);
+                            if (Entity* v = raidVictim()) sendAt(*m, *v);   // SetInCombatWithZone
+                            kd_.waveMobs.push_back(m->guid);
+                        }
+                    }
+            }
+        }
+        if (kd_.firesLit >= 4 && instData(TYPE_SHRINE) == IN_PROGRESS && nowMs >= kd_.checkMs) {
+            kd_.checkMs = nowMs + 1000;
+            bool alive = false;
+            for (int w = 0; w < 4; ++w) alive = alive || kd_.waveAt[w] != 0;
+            for (uint64_t g : kd_.waveMobs) if (Entity* m = entity(g)) alive = alive || m->alive();
+            if (!alive) setInstData(TYPE_SHRINE, DONE, nowMs);
+        }
+    }
+    // Wailing Caverns: the Disciple of Naralex
+    for (size_t i = 0; i < kd_.ecto.size();) {
+        if (nowMs < kd_.ecto[i].second) { ++i; continue; }
+        if (Entity* e = entity(kd_.ecto[i].first)) for (int k = 0; k < 4; ++k) { removeAurasOf(*e, kEctoTransform[k], nowMs); removeAurasOf(*e, kEctoImmune[k], nowMs); }
+        kd_.ecto.erase(kd_.ecto.begin() + (long)i);
+    }
+    if (inst_.map == kMapWC && instData(TYPE_DISCIPLE) == SPECIAL && !kd_.disciple && nowMs >= kd_.checkMs) {
+        kd_.checkMs = nowMs + 1000;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == NPC_DISCIPLE && e.alive() && gossipMenuOf(e) != GOSSIP_DISCIPLE_SPECIAL) {
+                setGossipMenu(e.guid, GOSSIP_DISCIPLE_SPECIAL);
+                if (!instData(101)) { instData_[inst_.map][101] = 1; aiSay(e, YELL_AFTER_GOSSIP, -1, nullptr); }
+            }
+    }
+    if (inst_.map == kMapWC && kd_.disciple) tickNaralex(nowMs);
+    if (inst_.map == kMapRFD && kd_.belnistrasz && kd_.ritual >= 0) tickBelnistrasz(nowMs);
+}
+
+void World::tickNaralex(uint32_t nowMs) {
+    Entity* d = entity(kd_.disciple);
+    if (!d || !d->alive()) return;
+    Entity* nx = entity(kd_.naralex);
+    if (!nx) if ((nx = nearestOfEntry(NPC_NARALEX, d->x, d->y, 300.0f))) kd_.naralex = nx->guid;
+    Brain& b = brain(*d, nowMs);
+    auto resume = [&]() { b.wpWaitUntil = nowMs; kd_.eventAt = 0; d->reactState = 2; };
+    auto summon = [&](uint32_t entry, float x, float y, float z) {
+        if (Entity* m = summonCreature(entry, x, y, z, 0, 0, nowMs)) { kd_.attackers.push_back(m->guid); sendAt(*m, *d); }
+    };
+    // the summons alive (SummonedCreatureJustDied keeps only those)
+    kd_.attackers.erase(std::remove_if(kd_.attackers.begin(), kd_.attackers.end(), [&](uint64_t g) { const Entity* a = entity(g); return !a || !a->alive(); }),
+                        kd_.attackers.end());
+    for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (!a->victim) sendAt(*a, *d);
+    // AttackedBy: his line, once per fight (not at Naralex)
+    if (d->victim && kd_.point != 30 && !kd_.yelled) { kd_.yelled = true; aiSay(*d, SAY_ATTACKED, -1, entity(d->victim)); }
+    if (!d->victim) kd_.yelled = false;
+    // the Druid's Potion under 80 % every 45 s; Sleep on someone in the fight every 30 s
+    if (nowMs >= kd_.potionAt) {
+        kd_.potionAt = nowMs + 45000;
+        if (d->maxHp && (float)d->hp / (float)d->maxHp < 0.8f) castSpell(*d, SPELL_POTION, d->guid, nullptr, nowMs, false, 0);
+    }
+    if (d->victim && nowMs >= kd_.sleepAt) {
+        kd_.sleepAt = nowMs + 30000;
+        for (uint64_t g : kd_.attackers) if (Entity* a = entity(g); a && a->guid != d->victim && a->alive()) { castSpell(*d, SPELL_SLEEP, a->guid, nullptr, nowMs, false, 0); break; }
+    }
+    if (!kd_.eventAt || nowMs < kd_.eventAt) return;
+    switch (kd_.point) {
+        case 0: {   // the Mark of the Wild on those within 30 yd
+            std::vector<Entity*> who;
+            if (player_->alive() && std::hypot(player_->x - d->x, player_->y - d->y) < 30.0f) who.push_back(player_);
+            for (Entity* bt : bots_) if (bt && bt->alive() && std::hypot(bt->x - d->x, bt->y - d->y) < 30.0f) who.push_back(bt);
+            for (Entity* w : who) castSpell(*d, SPELL_MARK, w->guid, nullptr, nowMs, true, 0);
+            resume();
+            break;
+        }
+        case 7:
+            if (kd_.phase == 0) {
+                d->o = 5.86f;
+                summon(MOB_DEVIATE_RAPTOR, -67.851196f, 214.383102f, -93.499001f);
+                summon(MOB_DEVIATE_RAPTOR, -69.769707f, 211.342804f, -93.450737f);
+                kd_.phase = 1; kd_.eventAt = nowMs + 2000;
+            } else if (kd_.phase == 1) {
+                if (kd_.attackers.empty()) { aiSay(*d, SAY_AFTER_1ST_TRASH, -1, nullptr); kd_.phase = 2; kd_.eventAt = nowMs + 5000; }
+                else kd_.eventAt = nowMs + 1000;
+            } else resume();
+            break;
+        case 15:
+            if (kd_.phase == 0) { aiSay(*d, SAY_BEFORE_CIRCLE, -1, nullptr); kd_.phase = 1; kd_.eventAt = nowMs + 2000; }
+            else if (kd_.phase == 1) {   // the cleansing: rooted, not fighting back
+                d->reactState = 0; d->victim = d->target = 0;
+                castSpell(*d, SPELL_CLEANSING, d->guid, nullptr, nowMs, false, 0);
+                kd_.castEnd = nowMs + 15000;
+                kd_.phase = 2; kd_.eventAt = nowMs + 15000;
+            } else if (kd_.phase == 2) {
+                for (int i = 0; i < 3; ++i) summon(MOB_DEVIATE_VIPER, kWcPos[i][0], kWcPos[i][1], kWcPos[i][2]);
+                kd_.phase = 3; kd_.eventAt = nowMs + 1000;
+            } else if (kd_.phase == 3) { d->reactState = 2; kd_.phase = 4; kd_.eventAt = nowMs + 1000; }
+            else if (kd_.phase == 4) {
+                if (!d->victim && !player_->victim && kd_.attackers.empty()) { aiSay(*d, SAY_AFTER_CIRCLE, -1, nullptr); kd_.phase = 5; }
+                kd_.eventAt = nowMs + 2000;
+            } else resume();
+            break;
+        case 26: resume(); break;
+        case 30: {
+            d->reactState = 0;   // (OnCastWaypoint: no attack)
+            d->victim = d->target = 0;
+            switch (kd_.phase) {
+                case 0: aiSay(*d, SAY_BEFORE_RITUAL, -1, nullptr); kd_.phase = 1; kd_.eventAt = nowMs + 2000; break;
+                case 1:
+                    castSpell(*d, SPELL_AWAKENING, d->guid, nullptr, nowMs, true, 0);
+                    aiSay(*d, EMOTE_DISCIPLE_1, -1, nullptr);
+                    kd_.phase = 2; kd_.eventAt = nowMs + 4000;
+                    break;
+                case 2: if (nx) aiSay(*nx, EMOTE_NARALEX_1, -1, nullptr); kd_.phase = 3; kd_.eventAt = nowMs + 5000; break;
+                case 3:
+                    for (int i = 7; i < 10; ++i) summon(MOB_DEVIATE_MOCCASIN, kWcPos[i][0], kWcPos[i][1], kWcPos[i][2]);
+                    kd_.phase = 4; kd_.eventAt = nowMs + 40000;
+                    break;
+                case 4:
+                    for (int i = 3; i < 10; ++i) summon(MOB_NIGHTMARE_ECTOPLASM, kWcPos[i][0], kWcPos[i][1], kWcPos[i][2]);
+                    kd_.phase = 5; kd_.eventAt = nowMs + 40000;
+                    break;
+                case 5: if (nx) aiSay(*nx, EMOTE_NARALEX_2, -1, nullptr); kd_.phase = 6; kd_.eventAt = nowMs + 10000; break;
+                case 6: summon(MOB_MUTANUS, kWcPos[3][0], kWcPos[3][1], kWcPos[3][2]); kd_.phase = 7; kd_.eventAt = nowMs + 2000; break;
+                case 7:
+                    if (Entity* m = nearestOfEntry(MOB_MUTANUS, nx ? nx->x : d->x, nx ? nx->y : d->y, 100.0f)) aiSay(*d, SAY_MUTANUS_SPAWNED, -1, m);
+                    kd_.phase = 8; kd_.eventAt = nowMs + 2000;
+                    break;
+                case 8:
+                    if (instData(TYPE_MUTANUS) == DONE) {
+                        if (nx) aiSay(*nx, SAY_NARALEX_AWAKEN, -1, nullptr);
+                        removeAurasOf(*d, SPELL_AWAKENING, nowMs);
+                        instData_[inst_.map][TYPE_DISCIPLE] = DONE;
+                        kd_.phase = 9;
+                    }
+                    kd_.eventAt = nowMs + 2000;
+                    break;
+                case 9: aiSay(*d, SAY_DISCIPLE_FINAL, -1, nullptr); kd_.phase = 10; kd_.eventAt = nowMs + 5000; break;
+                case 10: if (nx) aiSay(*nx, SAY_NARALEX_FINAL1, -1, nullptr); kd_.phase = 11; kd_.eventAt = nowMs + 8000; break;
+                case 11:
+                    if (nx) { aiSay(*nx, SAY_NARALEX_FINAL2, -1, nullptr); castSpell(*nx, SPELL_SHAPESHIFT, nx->guid, nullptr, nowMs, true, 0); }
+                    castSpell(*d, SPELL_SHAPESHIFT, d->guid, nullptr, nowMs, true, 0);
+                    kd_.phase = 12; kd_.eventAt = nowMs + 8000;
+                    break;
+                default: {   // they fly off and are gone (12 h)
+                    if (nx) nx->despawnMs = nowMs + 3000;
+                    const uint64_t dg = d->guid;
+                    for (size_t i = 0; i < escorts_.size(); ++i) if (escorts_[i].npc == dg) { escorts_.erase(escorts_.begin() + (long)i); break; }
+                    d->despawnMs = nowMs + 3000;
+                    kd_.disciple = 0; kd_.eventAt = 0;
+                    break;
+                }
+            }
+            break;
+        }
+        default: kd_.eventAt = 0; break;
+    }
+}
+
+void World::tickBelnistrasz(uint32_t nowMs) {
+    Entity* bel = entity(kd_.belnistrasz);
+    if (!bel || !bel->alive()) { kd_.belnistrasz = 0; kd_.ritual = -1; return; }
+    Brain& b = brain(*bel, nowMs);
+    // while the ritual goes on he does not fight back (AttackStart ignored, no combat movement); attacked: a line, once
+    b.combatMovement = false; b.meleeAttack = false;
+    if (bel->victim || [&]() { for (const Entity& o : pool_) if (o.used && o.objType == 3 && o.alive() && o.victim == bel->guid) return true; return false; }()) {
+        if (!kd_.belAggro) { kd_.belAggro = true; aiSay(*bel, rng_.below(2) ? SAY_BEL_AGGRO_1 : SAY_BEL_AGGRO_2, -1, nullptr); }
+    }
+    bel->victim = bel->target = 0;
+    if (nowMs < kd_.ritualAt) return;
+    auto wave = [&]() {   // DoSummonRandom: an Idol Room Spawner at one of three places, its quilboar about it
+        const float* p = kBelSpawner[rng_.below(3)];
+        auto add = [&](uint32_t entry) {
+            const float a = (float)rng_.below(628) / 100.0f;
+            if (Entity* m = summonCreature(entry, p[0] + std::cos(a) * 2.0f, p[1] + std::sin(a) * 2.0f, p[2], p[3], 60000, nowMs)) {
+                sendAt(*m, *bel);
+                kd_.ritualMobs.push_back(m->guid);
+            }
+        };
+        if (kd_.ritual > 7) { add(NPC_PLAGUEMAW); return; }
+        add(NPC_BATTLE_BOAR); add(NPC_BATTLE_BOAR); add(NPC_QUILGUARD); add(NPC_GEOMANCER);
+    };
+    switch (kd_.ritual) {
+        case 0: castSpell(*bel, SPELL_IDOL_SHUTDOWN, bel->guid, nullptr, nowMs, true, 0); kd_.ritualAt = nowMs + 1000; break;
+        case 1: wave(); kd_.ritualAt = nowMs + 39000; break;
+        case 2: wave(); kd_.ritualAt = nowMs + 20000; break;
+        case 3: aiSay(*bel, SAY_BEL_3_MIN, -1, bel); kd_.ritualAt = nowMs + 20000; break;
+        case 4: wave(); kd_.ritualAt = nowMs + 40000; break;
+        case 5: wave(); aiSay(*bel, SAY_BEL_2_MIN, -1, bel); kd_.ritualAt = nowMs + 40000; break;
+        case 6: wave(); kd_.ritualAt = nowMs + 20000; break;
+        case 7: aiSay(*bel, SAY_BEL_1_MIN, -1, bel); kd_.ritualAt = nowMs + 40000; break;
+        case 8: wave(); kd_.ritualAt = nowMs + 20000; break;
+        case 9: aiSay(*bel, SAY_BEL_FINISH, -1, bel); kd_.ritualAt = nowMs + 3000; break;
+        default: {   // the idol is out: the quest, his brazier, the fires gone; he walks on
+            for (EscortRun& r : escorts_)
+                if (r.npc == bel->guid && !r.completed) { if (questInLog(QUEST_EXTINGUISHING_THE_IDOL)) questEventHappens(QUEST_EXTINGUISHING_THE_IDOL); r.completed = true; }
+            removeAurasOf(*bel, SPELL_IDOL_SHUTDOWN, nowMs);
+            summonObject(GO_BRAZIER, 2577.196f, 947.0781f, 53.16757f, 2.356195f, 3600000, nowMs);
+            for (Entity& o : goPool_)
+                if (o.used && (o.entry == GO_OVEN_FIRE || o.entry == GO_MOUTH_FIRE || o.entry == GO_CUP_FIRE) && std::hypot(o.x - bel->x, o.y - bel->y) < 50.0f)
+                    objectGone(o, nowMs);
+            b.combatMovement = true; b.meleeAttack = true;
+            b.wpWaitUntil = nowMs;
+            kd_.ritual = -1; kd_.belnistrasz = 0;
+            return;
+        }
+    }
+    ++kd_.ritual;
+}
+
+}  // namespace offline
+}  // namespace w3n

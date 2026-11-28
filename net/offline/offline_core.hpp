@@ -1196,6 +1196,46 @@ public:
     void dungeonEventObject(Entity& go, uint32_t nowMs);
     void dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs);
     void tickDungeonEvents(uint32_t nowMs);
+    // Kalimdor dungeons (offline_kalimdor_dungeons.cpp): the instance scripts' data (SET_INST_DATA, CONDITION_INSTANCE_DATA)
+    // and their events - Blackfathom Deeps' Fires of Aku'mai, Wailing Caverns' Naralex, Razorfen Kraul's ward and the
+    // Snufflenose Gopher, Razorfen Downs' Belnistrasz and the gong
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> instData_;   // map -> type -> value (until the instance resets)
+    static bool kdMap(uint32_t map);
+    uint32_t instData(uint32_t type) const;
+    void setInstData(uint32_t type, uint32_t value, uint32_t nowMs);
+    void kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs);
+    void kdEnter(uint32_t nowMs);
+    void kdObjectUse(Entity& go, uint32_t nowMs);
+    void kdDied(Entity& e, uint32_t nowMs);
+    void kdScriptEvent(Entity* src, Entity* target, uint32_t nowMs);
+    bool kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // true: the script holds the escort here
+    void kdEscortEnded(Entity& npc, bool success);
+    void kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, uint32_t nowMs);
+    void kdOpenDoor(uint32_t goEntry);
+    void tickKalimdorDungeons(uint32_t nowMs);
+    void tickNaralex(uint32_t nowMs);
+    void tickBelnistrasz(uint32_t nowMs);
+    struct KDungeon {
+        // Blackfathom Deeps
+        int firesLit = 0;
+        uint32_t waveAt[4] = {}, checkMs = 0;
+        std::vector<uint32_t> litFires;
+        std::vector<uint64_t> waveMobs;
+        // Wailing Caverns: the Disciple of Naralex
+        uint64_t disciple = 0, naralex = 0;
+        int point = -1, phase = 0;
+        uint32_t eventAt = 0, potionAt = 0, sleepAt = 0, castEnd = 0;
+        bool yelled = false, belAggro = false;
+        std::vector<std::pair<uint64_t, uint32_t>> ecto;   // Evolving Ectoplasms immune until
+        std::vector<uint64_t> attackers;
+        // Razorfen Downs: Belnistrasz's ritual
+        uint64_t belnistrasz = 0;
+        int ritual = -1;
+        uint32_t ritualAt = 0;
+        std::vector<uint64_t> ritualMobs;
+        // Razorfen Kraul: tubers the gopher found
+        std::vector<uint32_t> tubers;
+    } kd_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);

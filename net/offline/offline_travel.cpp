@@ -107,6 +107,19 @@ uint32_t World::nearestTaxiNode(const Entity& npc) const {   // ObjectMgr::GetNe
     return best;
 }
 
+void World::trackMasks(uint32_t* creatures, uint32_t* resources) const {
+    *creatures = *resources = 0;
+    const UnitSpellState* st = player_ ? spellStateIf(*player_) : nullptr;
+    if (!st) return;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k) {
+            const int32_t m = st->auras[i].misc[k];
+            if (m < 1 || m > 32) continue;
+            if (st->auras[i].type[k] == 44) *creatures = 1u << (m - 1);   // (vMaNGOS sets, not ors: one tracking at a time)
+            if (st->auras[i].type[k] == 45) *resources = 1u << (m - 1);
+        }
+}
+
 uint32_t World::mountDisplay() const {
     if (!player_ || !data_) return 0;
     if (flightActive_) return flightMount_;

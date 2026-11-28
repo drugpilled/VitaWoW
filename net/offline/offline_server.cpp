@@ -2759,6 +2759,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         sendPartyStats();
     }
     mountSent_ = unitFlagsSent_ = 0xFFFFFFFFu;   // WoWVita step 5
+    trackSent_[0] = trackSent_[1] = 0;
     for (Ship& sh : ships_) sh.sent = false;
     corpseSent_ = false;
     sendCorpse();   // parity pass: the body, if it lies on this map
@@ -4868,6 +4869,22 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (!r.bad) world_.zoneId = z;
                 break;
             }
+            case 0x104: {   // batch L: CMSG_TEXT_EMOTE - SMSG_TEXT_EMOTE back, the target creature's AI hears it (ReceiveEmote)
+                Reader r(p.second);
+                const uint32_t te = r.u32(), num = r.u32();
+                const uint64_t tg = r.u64();
+                Entity* pl = world_.player();
+                if (r.bad || !pl) break;
+                const Entity* t = tg ? world_.entity(tg) : nullptr;
+                const std::string nm = t ? (t->self ? playerName_ : t->objType == 3 ? creatureName(*t) : std::string()) : std::string();
+                Writer w;
+                w.u64(pl->guid); w.u32(te); w.u32(num);
+                w.u32((uint32_t)nm.size() + 1);
+                w.raw(Bytes(nm.begin(), nm.end())); w.u8(0);
+                send(0x105, w.b);
+                world_.receiveEmote(*pl, te, tg, nowMs);
+                break;
+            }
             case 0x101: {   // CMSG_STANDSTATECHANGE: standing up ends what needs sitting (food, drink)
                 Reader r(p.second);
                 const uint32_t st = r.u32();
@@ -5354,6 +5371,19 @@ void OfflineSession::travelTick(uint32_t nowMs) {
             sendUpdateObject(u.finish());
             unitFlagsSent_ = flags;
             mountSent_ = mount;
+        }
+    }
+    {   // batch L: tracking (Find Herbs / Minerals / Treasure, Track Beasts ...): the client marks them on the minimap
+        uint32_t tc = 0, tr = 0;
+        world_.trackMasks(&tc, &tr);
+        if (tc != trackSent_[0] || tr != trackSent_[1]) {
+            FieldSet f;
+            f.set(UF::PLAYER_TRACK_CREATURES, tc);
+            f.set(UF::PLAYER_TRACK_RESOURCES, tr);
+            UpdateBuilder u;
+            addValues(u, p->guid, f);
+            sendUpdateObject(u.finish());
+            trackSent_[0] = tc; trackSent_[1] = tr;
         }
     }
     // a spell's teleport (the hearthstone, a mage's teleport)

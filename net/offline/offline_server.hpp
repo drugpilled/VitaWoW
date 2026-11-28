@@ -279,6 +279,7 @@ private:
     uint64_t onShip_ = 0;             // the transport the client stands on (its movement's ONTRANSPORT)
     float shipOffset_[4] = {0, 0, 0, 0};
     uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
+    uint32_t trackSent_[2] = {0, 0};   // batch L
 public:
     size_t shipCount() const { return ships_.size(); }
     uint64_t shipGuid(size_t i) const { return i < ships_.size() ? ships_[i].guid : 0; }

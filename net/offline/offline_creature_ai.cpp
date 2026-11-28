@@ -170,6 +170,14 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     return b;
 }
 
+void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs) {
+    Entity* c = target ? entity(target) : nullptr;
+    if (!c || c->objType != 3 || !c->alive() || !textEmote) return;
+    heardEmote_ = textEmote;
+    aiEventsOf(*c, brain(*c, nowMs), EV_RECEIVE_EMOTE, &who, nowMs);
+    heardEmote_ = 0;
+}
+
 // ---------------------------------------------------------------- EventAI
 bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs) {
     if (!h.enabled || h.time) return false;
@@ -202,8 +210,12 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[2], ev.p[3]);
             break;
         }
+        case EV_RECEIVE_EMOTE:   // batch L
+            if ((uint32_t)ev.p[0] != heardEmote_) return false;
+            if (ev.p[1] > 0 && !conditionMet((uint32_t)ev.p[1], invoker, &e)) return false;
+            break;
         case EV_AGGRO: case EV_DEATH: case EV_EVADE: case EV_LEAVE_COMBAT: case EV_SPAWNED: case EV_REACHED_HOME:
-        case EV_RECEIVE_EMOTE: case EV_SCRIPT: case EV_GROUP_MEMBER_DIED:
+        case EV_SCRIPT: case EV_GROUP_MEMBER_DIED:
             break;
         case EV_KILL:
             if (ev.p[2] && invoker && !invoker->self) return false;
@@ -861,8 +873,38 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 84: if (src && src->objType == 3) setGossipMenu(src->guid, s.datalong[0]); return false;   // SET_GOSSIP_MENU
-        case 19: case 30: case 36: case 37: case 61: case 66: case 68: case 69: case 82: case 85: case 86:
-            return false;   // equipment, taxi, meeting stone, instance data, map events, PvP: not offline
+        case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
+            if (!src || src->objType != 3 || !data_) return fail();
+            const CreatureTemplate* t = data_->creature(s.datalong[0]);
+            if (!t) return fail();
+            src->entry = t->entry;
+            src->displayId = t->displayId;
+            src->faction = t->faction;
+            src->npcFlags = t->npcFlags;
+            setField(*src, 3, src->entry);   // OBJECT_FIELD_ENTRY (the client asks for the new name)
+            setField(*src, kFieldDisplay, src->displayId);
+            setField(*src, kFieldFaction, src->faction);
+            setField(*src, kFieldNpcFlags, src->npcFlags);
+            return false;
+        }
+        case 30: {   // SEND_TAXI_PATH (batch L): the player flies that TaxiPath
+            Entity* pl = target && target->self ? target : src && src->self ? src : nullptr;
+            if (!pl) return fail();
+            activateTaxiPath(s.datalong[0], nowMs);
+            return false;
+        }
+        case 49: if (src && src->objType == 3 && src->alive()) { naxxZone(*src); if (!src->victim) if (Entity* v = entity(highestThreatTarget(*src))) src->victim = src->target = v->guid; } return false;   // ZONE_COMBAT_PULSE
+        case 57: case 58: {   // ADD_SPELL_COOLDOWN / REMOVE_SPELL_COOLDOWN (batch L; datalong spell, datalong2 seconds)
+            Entity* u = target ? target : src;
+            if (!u) return fail();
+            UnitSpellState& st = spellState(*u);
+            if (s.command == 57) st.cooldownEnd[s.datalong[0]] = nowMs + s.datalong[1] * 1000u;
+            else st.cooldownEnd.erase(s.datalong[0]);
+            return false;
+        }
+        case 59: if (src && src->objType == 3) { src->reactState = (uint8_t)std::min<uint32_t>(s.datalong[0], 2); if (!src->reactState) { src->victim = src->target = 0; src->threatCount = 0; } } return false;   // SET_REACT_STATE (batch L)
+        case 19: case 36: case 37: case 61: case 66: case 68: case 69: case 82: case 85: case 86:
+            return false;   // equipment (creatures show no weapons here), meeting stone, instance data, map events, PvP: not offline
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }

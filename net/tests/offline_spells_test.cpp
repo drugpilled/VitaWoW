@@ -548,6 +548,44 @@ prof:
                 lootAllOpen();
             }
         }
+        // batch L: a Basic Campfire (SUMMON_OBJECT) is a cooking fire: Roasted Boar Meat... a recipe that needs one
+        {
+            w.learnSpell(818, true); w.learnSpell(2550, true); w.learnSpell(2538, true);   // Basic Campfire, Cooking, Charred Wolf Meat
+            w.addItemToPlayer(4470, 1, h.now); w.addItemToPlayer(4471, 1, h.now); w.addItemToPlayer(2672, 1, h.now);   // Simple Wood, Flint and Tinder, Stringy Wolf Meat
+            w.spellState(*p).gcdEnd = 0;
+            const uint8_t cf = w.castSpell(*p, 818, p->guid, nullptr, h.now, false, 0);
+            waitCast(); safeRun(500);
+            bool fire = false;
+            for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 29784 && std::hypot(g->x - p->x, g->y - p->y) < 6) fire = true; }
+            CHECK(cf == 0 && fire, "Basic Campfire: a fire at our feet (cast %u)", cf);
+            w.spellState(*p).gcdEnd = 0;
+            const uint8_t ck = w.castSpell(*p, 2538, p->guid, nullptr, h.now, false, 0);
+            waitCast(); safeRun(300);
+            CHECK(ck == 0 && w.countPlayerItem(2679) >= 1, "Charred Wolf Meat cooked on it (cast %u)", ck);
+        }
+        {   // batch L: CREATE_ITEM outside the professions - a mage's Conjure Water
+            const uint32_t w0 = w.countPlayerItem(5350);
+            w.spellState(*p).gcdEnd = 0;
+            const uint8_t cw = w.castSpell(*p, 5504, p->guid, nullptr, h.now, true, 0);
+            waitCast(); safeRun(300);
+            CHECK(cw == 0 && w.countPlayerItem(5350) > w0, "Conjure Water: Conjured Water in the bags (%u -> %u)", w0, w.countPlayerItem(5350));
+        }
+        // batch L: tracking - Find Herbs / Find Minerals set PLAYER_TRACK_RESOURCES (one at a time)
+        {
+            auto selfField = [&](uint16_t f) -> uint32_t { for (auto& [g, o] : h.gs.objects.all()) if (o.self) return o.field(f); return 0xFFFFFFFFu; };
+            w.learnSpell(2383, true); w.learnSpell(2580, true);
+            calm();
+            const uint8_t r1 = w.castSpell(*p, 2383, p->guid, nullptr, h.now, false, 0);
+            safeRun(800);
+            CHECK(r1 == 0 && selfField(UF::PLAYER_TRACK_RESOURCES) == 2u, "Find Herbs: herbs on the minimap (cast %u, mask %u)", r1, selfField(UF::PLAYER_TRACK_RESOURCES));
+            w.spellState(*p).cooldownEnd.clear(); w.spellState(*p).categoryEnd.clear(); w.spellState(*p).gcdEnd = 0;
+            const uint8_t r2 = w.castSpell(*p, 2580, p->guid, nullptr, h.now, false, 0);
+            safeRun(800);
+            CHECK(r2 == 0 && selfField(UF::PLAYER_TRACK_RESOURCES) == 4u, "Find Minerals replaces it (cast %u, mask %u)", r2, selfField(UF::PLAYER_TRACK_RESOURCES));
+            int trackers = 0;
+            for (int i = 0; i < w.spellState(*p).auraCount; ++i) if (w.spellState(*p).auras[i].spell == 2383 || w.spellState(*p).auras[i].spell == 2580) ++trackers;
+            CHECK(trackers == 1, "one tracking aura (%d)", trackers);
+        }
         // first aid: a recipe, the cloth, the bandage; using it heals
         w.learnSpell(3273, true);
         w.learnSpell(3275, true);   // Linen Bandage
@@ -2652,6 +2690,52 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // batch L: /emotes reach the server - SMSG_TEXT_EMOTE back, and EventAI's RECEIVE_EMOTE (General Marcus Jonathan
+        // answers a /salute)
+        if (Entity* gm = w.summonCreature(466, p->x + 3, p->y, p->z, 3.14f, 60000, h.now)) {
+            h.run(600);
+            int textEmotes = 0, answers = 0;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                if (op == 0x105) ++textEmotes;
+                if (op == 0x103 && b.size() >= 12) { uint64_t g = 0; std::memcpy(&g, b.data() + 4, 8); if (g == gm->guid) ++answers; }   // SMSG_EMOTE: u32, u64
+                h.gs.handle(op, b, h.now);
+            });
+            h.gs.setTarget(gm->guid, h.now);
+            h.gs.textEmote(78, h.now);   // TEXTEMOTE_SALUTE
+            h.run(3000);
+            h.session.setSink([&](uint16_t op, const Bytes& b) { h.gs.handle(op, b, h.now); });
+            CHECK(textEmotes >= 1, "SMSG_TEXT_EMOTE: the emote comes back");
+            CHECK(answers >= 1, "the general answers the salute (%d)", answers);
+            gm->despawnMs = h.now + 1;
+        } else CHECK(false, "General Marcus Jonathan");
+        // batch L: more script commands - UPDATE_ENTRY, SET_REACT_STATE, spell cooldowns, SEND_TAXI_PATH
+        {
+            Entity* m = nullptr;
+            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->alive() && e->objType == 3 && !e->npcFlags && w.canAttack(*p, *e)) m = e; }
+            CHECK(m != nullptr, "a creature for the script commands");
+            if (m) {
+                const uint32_t other = m->entry == 6 ? 299 : 6;   // (a Kobold Vermin / a Young Wolf)
+                ScriptStep st; st.command = 27; st.datalong[0] = other;
+                w.aiCommandForTest(st, m, p, h.now);
+                h.run(400);
+                const WorldObject* wo = h.gs.objects.find(m->guid);
+                CHECK(m->entry == other && m->displayId == data.creature(other)->displayId && wo && wo->entry() == other, "UPDATE_ENTRY: now a %s", data.creature(other)->name.c_str());
+                ScriptStep rs; rs.command = 59; rs.datalong[0] = 0;
+                w.aiCommandForTest(rs, m, p, h.now);
+                w.setPosition(*m, p->x + 2, p->y, p->z, 0);
+                w.applyDamage(*p, *m, 1, 0, 0, h.now);
+                h.run(1500);
+                CHECK(m->reactState == 0 && m->victim == 0, "SET_REACT_STATE passive: it doesn't fight back");
+                ScriptStep cs; cs.command = 57; cs.datalong[0] = 78; cs.datalong[1] = 30;
+                w.aiCommandForTest(cs, m, p, h.now);
+                CHECK(w.spellState(*p).cooldownEnd.count(78) && w.spellState(*p).cooldownEnd[78] > h.now + 20000, "ADD_SPELL_COOLDOWN on the player");
+                cs.command = 58;
+                w.aiCommandForTest(cs, m, p, h.now);
+                CHECK(!w.spellState(*p).cooldownEnd.count(78), "REMOVE_SPELL_COOLDOWN");
+                w.applyDamage(*p, *m, m->hp + 10, 0, 6, h.now);
+                h.run(300);
+            }
+        }
         // conditions: rewarded / taken / level
         {
             uint32_t lvlCond = 0, takenCond = 0;

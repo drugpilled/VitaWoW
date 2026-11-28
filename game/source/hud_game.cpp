@@ -531,6 +531,33 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
         }
         if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGold);
     }
+    // batch L: tracking (PLAYER_TRACK_CREATURES / RESOURCES): tracked creatures as yellow dots, herbs green, ore and the
+    // other lock kinds (treasure ...) gold, like the original's minimap blips
+    uint32_t trackC = 0, trackR = 0;
+    for (auto& [guid, o] : g.objects.all())
+        if (o.self) { trackC = o.field(w3n::UF::PLAYER_TRACK_CREATURES); trackR = o.field(w3n::UF::PLAYER_TRACK_RESOURCES); break; }
+    if (trackC || trackR)
+        for (auto& [guid, o] : g.objects.all()) {
+            if (!o.hasPos || o.self) continue;
+            uint32_t color = 0;
+            if (trackC && o.type == w3n::ObjType::Unit && !o.dead() && o.creatureType >= 1 && o.creatureType <= 32 && (trackC & (1u << (o.creatureType - 1))))
+                color = hudRgba(255, 220, 40);
+            else if (trackR && o.type == w3n::ObjType::GameObject) {
+                const w3n::ObjectTable::GoInfo* gi = g.objects.goInfo(o.entry());
+                const std::vector<w3n::LockCase>* lk = gi && (gi->type == 3 || gi->type == 10) && gi->data[0] ? g.locks.lock(gi->data[0]) : nullptr;
+                if (lk)
+                    for (const w3n::LockCase& c : *lk)
+                        if (c.type == 2 && c.index >= 1 && c.index <= 32 && (trackR & (1u << (c.index - 1))))
+                            color = c.index == 2 ? hudRgba(90, 230, 90) : hudRgba(255, 200, 60);
+            }
+            if (!color) continue;
+            float p[3];
+            o.positionAt(in.nowMs, p);
+            float sx, sy;
+            if (!toMini(p[0], p[1], &sx, &sy)) continue;
+            l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+            l.quadF(sx - 1.25f, sy - 1.25f, sx + 1.25f, sy + 1.25f, 0, 0, 0, 0, color, ui::kTexNone, kHudFlat);
+        }
     for (const w3n::PartyMember& pm : g.party.members) {
         float wx = 0, wy = 0;
         const WorldObject* o = g.objects.find(pm.guid);

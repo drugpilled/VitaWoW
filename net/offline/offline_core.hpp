@@ -719,7 +719,8 @@ struct Entity {
     int32_t goSpawn = -1;
     bool goRolled = false;
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
-    bool pickpocketed = false;    // batch K: its pockets already picked (this life)
+    bool pickpocketed = false;
+    uint8_t reactState = 2;       // batch L: SET_REACT_STATE (0 passive, 1 defensive, 2 aggressive)    // batch K: its pockets already picked (this life)
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
@@ -1566,6 +1567,12 @@ public:
     uint32_t nearestTaxiNode(const Entity& npc) const;    // the flight master's node (0: none)
     // vMaNGOS Player::ActivateTaxiPathTo: 0 = flying, else SMSG_ACTIVATETAXIREPLY's error (npc: at a flight master)
     uint8_t activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs);
+    // batch L: SPELL_AURA_TRACK_CREATURES / TRACK_RESOURCES (HandleAuraTrackCreatures / Resources): the player's masks
+    void trackMasks(uint32_t* creatures, uint32_t* resources) const;
+    // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
+    // param2 a condition on the player)
+    void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);
+    uint32_t heardEmote_ = 0;
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
     // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and

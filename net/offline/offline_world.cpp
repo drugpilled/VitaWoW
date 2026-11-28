@@ -924,6 +924,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     (void)nowMs;
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
+    e.reactState = 2;
     e.hp = (int32_t)e.maxHp;
     e.power = (int32_t)e.maxPower;
     e.auraCount = 0;
@@ -1330,12 +1331,14 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- creature AI
 void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
+    if (e.reactState == 0) { e.victim = e.target = 0; return; }   // batch L: REACT_PASSIVE - it fights no one
     const uint64_t top = highestThreatTarget(e);
     if (top) {
         Entity* t = entity(top);
         if (t && t->alive()) { e.victim = top; e.target = top; return; }
     }
     // No threat: look for the nearest hostile party member inside the aggro radius.
+    if (e.reactState == 1) return;   // batch L: REACT_DEFENSIVE - only what attacks it
     const CreatureTemplate* c = data_ ? data_->creature(e.entry) : nullptr;
     const float aggro = c ? std::max(4.0f, c->aggroRange) : 10.0f;
     Entity* best = nullptr;

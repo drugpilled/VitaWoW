@@ -1418,6 +1418,14 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                     removeEngineAura(target, i, false, nowMs);
                     j = 3;
                 }
+    // batch L: SPELL_SPECIFIC_TRACKER - one tracking at a time (Find Herbs, Find Minerals, Track Beasts ...)
+    if (s.aura[k] == 44 || s.aura[k] == 45 || s.aura[k] == 151)
+        for (int i = ts.auraCount - 1; i >= 0; --i)
+            for (int j = 0; j < 3; ++j)
+                if ((ts.auras[i].effMask & (1 << j)) && (ts.auras[i].type[j] == 44 || ts.auras[i].type[j] == 45 || ts.auras[i].type[j] == 151) && ts.auras[i].spell != s.id) {
+                    removeEngineAura(target, i, false, nowMs);
+                    j = 3;
+                }
     // (parity pass, vMaNGOS Spell::cast: an aura that needs sitting - food, drink - sits the caster down)
     if ((s.auraInterruptFlags & 0x40000u) && &target == &caster && target.standState != 1 && target.standState != 3) setStandState(target, 1);
     if (idx < 0) {

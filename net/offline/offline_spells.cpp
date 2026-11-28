@@ -1150,6 +1150,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         }
     }
     scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
+    if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
     if (data_->hasCreatureAI)
         for (uint64_t g : hitTargets)
             if (Entity* t = entity(g); t && (t->objType == 3 || caster.objType == 3)) aiSpellHit(*t, caster, s, nowMs);

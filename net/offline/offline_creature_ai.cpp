@@ -1227,6 +1227,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.castingDelay = 0;
     e.aiState = 3;
+    if (followerOf(e.guid)) { b.evading = false; e.aiState = 0; }   // (a follower goes back to its leader, not home)
     emit(SimEvent::ThreatChanged, e.guid, 0, 0, 0);
     aiEventsOf(e, b, EV_LEAVE_COMBAT, nullptr, nowMs);
     aiEventsOf(e, b, EV_EVADE, nullptr, nowMs);
@@ -1341,6 +1342,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         e.speed = saved;
         return !e.moving;
     };
+    if (!followers_.empty() && followerMove(e, nowMs)) return;   // (Kalimdor audit: a follower follows its leader)
     if (b.idleMoving) {   // a script's / call for help's point
         if (stepTo(b.idleX, b.idleY, run, 0.5f)) {
             b.idleMoving = false;

@@ -472,6 +472,9 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   13072, 13073, 13074, 13075, 13076, 13077, 13078, 13029, 13031, 13032, 13033, 13028, 13051, 13052, 13053, 13097, 13034, 13010,
                   13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020, 13017, 13018})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
+    texts.update(set(range(2221, 2229)) | {2137, 2138, 2139, 2140, 2141, 2145, 3921, 3912, 3907, 3909, 3911, 3914, 3913, 3916, 3918, 3917, 3922,
+                  5391, 5392, 5396, 5397, 5394, 5395, 5400, 5399, 5398, 5401, 5402, 5405, 5403, 5393, 5404, 5406,
+                  6540, 6811, 6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643})   # Kalimdor audit: the followers
     texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
@@ -1429,6 +1432,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for qid, gl in givers.items():
         if any(e in escort_entries for e in gl):
             event_done.add(qid)
+    event_done.update({1560, 2845, 4491, 5321})   # Kalimdor audit: the followers (offline_kalimdor.cpp)
+    event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
     KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}
@@ -1688,6 +1693,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     want.update({3391, 19983, 25812, 24213, 25807, 19408, 26561, 18813, 19128, 25790, 25646, 26662, 720, 731, 1121, 25993, 25991, 26601,
                  26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
                  26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612})
+    want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
     want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones
     want.update({28783, 28785, 28786, 28991, 28969, 26350, 28747, 28732, 28798, 28796, 28794, 28622, 29484, 28741, 28776, 29434, 29213, 29214, 29212, 29208,
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,

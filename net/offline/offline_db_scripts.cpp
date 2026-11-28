@@ -159,6 +159,7 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     if (!data_ || !player_) return;
     Entity* g = giver ? entity(giver) : nullptr;
     if (const QuestHooks* h = data_->hooksOf(id); h && h->start) runDbScript(kScriptQuestStart, h->start, g, player_, nowMs);
+    followerQuestAccepted(id, g, nowMs);   // (Kalimdor audit: a follower)
     if (g && g->objType == 3 && g->alive()) {
         auto it = data_->escorts.find(g->entry);
         if (it != data_->escorts.end())

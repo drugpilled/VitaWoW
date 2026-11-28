@@ -1295,6 +1295,7 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
         send(SMSG_GOSSIP_MESSAGE, w.b);
         return;
     }
+    world_.kalimdorObjectUse(*go);   // (Kalimdor audit: the Un'Goro pylons ...)
     const GoTemplate* t = data_ ? data_->gameObject(go->entry) : nullptr;
     const World::GoUse what = world_.useGameObject(*go, nowMs);
     if (trace) {

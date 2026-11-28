@@ -4549,6 +4549,70 @@ kalimdor:
                 }
             }
         }
+
+        // followers: Tooga to Torta (the quest done when they meet, their talk); Ringo faints and the canteen revives him
+        auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 1) return &sp; return nullptr; };
+        auto near = [&](uint32_t e, float x, float y) -> Entity* { for (int i = 0; i < kMaxEntities; ++i) { Entity* c = w.byIndex(i); if (c && c->used && c->alive() && c->entry == e && std::hypot(c->x - x, c->y - y) < 60) return c; } return nullptr; };
+        const Spawn* ts = spawnOf(5955); const Spawn* tt = spawnOf(6015);
+        CHECK(ts && tt, "Tooga and Torta in the pack");
+        if (ts && tt) {
+            w.setPosition(*p, ts->x - 2, ts->y, ts->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+            Entity* tooga = near(5955, ts->x, ts->y);
+            CHECK(tooga != nullptr, "Tooga is there");
+            if (tooga) {
+                w.forceQuestForTest(1560);
+                w.questAccepted(1560, tooga->guid, h.now);
+                CHECK(w.followerOf(tooga->guid) && tooga->npcFlags == 0, "Tooga follows (no quest giver while he does)");
+                w.setPosition(*p, p->x + 15, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(4000);
+                CHECK(std::hypot(tooga->x - p->x, tooga->y - p->y) < 6, "he keeps up (%.1f yd)", std::hypot(tooga->x - p->x, tooga->y - p->y));
+                CHECK(!w.questComplete(1560), "not done on the way");
+                w.setPosition(*p, tt->x - 3, tt->y, tt->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                w.setPosition(*tooga, tt->x - 4, tt->y + 1, tt->z, 0);
+                safe(2000);
+                CHECK(w.questComplete(1560), "at Torta: the quest is done");
+                const uint64_t tg = tooga->guid;
+                safe(40000);
+                CHECK(!w.followerOf(tg), "after their talk he goes");
+            }
+        }
+        {   // the Un'Goro pylons: using one completes its quest
+            const GoSpawn* py = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.map == 1 && sp.entry == 164955) { py = &sp; break; }
+            CHECK(py && data.quest(4285), "the Northern Crystal Pylon and its quest in the pack");
+            if (py) {
+                w.setPosition(*p, py->x - 2, py->y, py->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(2000);
+                w.forceQuestForTest(4285);
+                uint64_t pg = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 164955) pg = g->guid; }
+                h.gs.useGameObject(pg, h.now); safe(600);
+                CHECK(w.questComplete(4285), "The Northern Pylon: done at the pylon");
+            }
+        }
+        const Spawn* rs = spawnOf(9999);
+        CHECK(rs != nullptr, "Ringo in the pack");
+        if (rs) {
+            w.setPosition(*p, rs->x - 2, rs->y, rs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+            Entity* ringo = near(9999, rs->x, rs->y);
+            if (ringo) {
+                w.forceQuestForTest(4491);
+                w.questAccepted(4491, ringo->guid, h.now);
+                World::FollowerRun* f = w.followerOf(ringo->guid);
+                CHECK(f != nullptr, "Ringo follows");
+                if (f) {
+                    f->timer = h.now;
+                    safe(500);
+                    f = w.followerOf(ringo->guid);
+                    CHECK(f && f->paused && ringo->standState == 3, "he faints");
+                    w.castSpell(*p, 15591, ringo->guid, nullptr, h.now, true, 0);
+                    safe(500);
+                    f = w.followerOf(ringo->guid);
+                    CHECK(f && !f->paused && ringo->standState == 0, "Spraggle's Canteen: up again");
+                    // the leader runs off: the quest fails
+                    w.setPosition(*p, p->x + 150, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1000);
+                    CHECK(!w.followerOf(ringo->guid), "left behind: he goes home and the quest fails");
+                }
+            } else CHECK(false, "Ringo is there");
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

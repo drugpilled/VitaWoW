@@ -1525,6 +1525,7 @@ void World::step(uint32_t nowMs) {
         if (duelWith_) tickDuel(now_);
         tickTurned(now_);
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
+        if (!followers_.empty()) tickFollowers(now_);
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.

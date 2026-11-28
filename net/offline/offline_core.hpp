@@ -1584,6 +1584,22 @@ public:
     struct WindSummon { uint64_t guid = 0, caster = 0; uint32_t t0 = 0; uint8_t text = 0, stage = 0; };
     std::vector<WindSummon> windSummons_;
     void objectGone(Entity& go, uint32_t nowMs);                // a spawned object goes until its respawn time
+    // Kalimdor audit: followers (ScriptedFollowerAI quests: Tooga, Shay Leafrunner, Ringo, Kerlonian)
+    struct FollowerRun {
+        uint64_t npc = 0, targetGuid = 0;
+        uint32_t quest = 0, faction = 0, npcFlags = 0, target = 0, timer = 0, step = 0, endAt = 0;
+        uint8_t kind = 0;
+        float reach = 5, followDist = 2.5f, wx = 0, wy = 0, moveX = 0, moveY = 0;
+        bool paused = false, complete = false, post = false, recalled = false, wandering = false;
+    };
+    std::vector<FollowerRun> followers_;
+    FollowerRun* followerOf(uint64_t guid);
+    void followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
+    void followerEnd(FollowerRun& f, bool failed);
+    bool followerMove(Entity& e, uint32_t nowMs);                // its out-of-combat movement (true: handled)
+    void followerSpell(Entity& caster, uint32_t spell, uint32_t nowMs);
+    void tickFollowers(uint32_t nowMs);
+    void kalimdorObjectUse(const Entity& go);                   // the Un'Goro pylons ...
     // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);

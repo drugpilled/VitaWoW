@@ -181,3 +181,228 @@ void World::tickWindSummons(uint32_t nowMs) {
 
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n {
+namespace offline {
+
+// ---------------------------------------------------------------- followers (ScriptedFollowerAI)
+//   Tooga (tanaris.cpp npc_tooga: to Torta, his lines on the way, their talk at the end), Shay Leafrunner (feralas.cpp
+//   npc_shay_leafrunner: wanders off every minute until Shay's Bell calls her back; to Rockbiter), Ringo (ungoro_crater.cpp
+//   npc_ringo: faints every 1-2 min until Spraggle's Canteen revives him; to Spraggle, their talk), Kerlonian Evershade
+//   (darkshore.cpp npc_kerlonian: falls asleep until the Horn of Awakening; to Liladris). A follower that dies, or whose
+//   leader goes past 100 yd, fails the quest and goes home.
+namespace {
+enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN };
+struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist; };
+constexpr FollowerDef kFollowers[] = {
+    {F_TOOGA, 5955, 1560, 6015, 5.0f, 2.5f},
+    {F_SHAY, 7774, 2845, 7765, 20.0f, 5.0f},
+    {F_RINGO, 9999, 4491, 9997, 5.0f, 2.5f},
+    {F_KERLONIAN, 11218, 5321, 11219, 25.0f, 2.5f},
+};
+constexpr uint32_t SPELL_SHAYS_BELL = 11402, SPELL_REVIVE_RINGO = 15591, SPELL_AWAKEN = 17536;
+template <size_t N> int32_t pick(Rng& r, const int32_t (&a)[N]) { return a[r.below((uint32_t)N)]; }
+}  // namespace
+
+World::FollowerRun* World::followerOf(uint64_t guid) {
+    for (FollowerRun& f : followers_) if (f.npc == guid) return &f;
+    return nullptr;
+}
+
+void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
+    if (!giver || giver->objType != 3 || !giver->alive() || !player_ || followerOf(giver->guid)) return;
+    for (const FollowerDef& d : kFollowers) {
+        if (d.quest != quest || d.npc != giver->entry) continue;
+        FollowerRun f;
+        f.npc = giver->guid; f.quest = quest; f.kind = d.kind; f.target = d.target; f.reach = d.reach; f.followDist = d.followDist;
+        f.faction = giver->faction; f.npcFlags = giver->npcFlags;
+        f.timer = nowMs + (d.kind == F_TOOGA ? 30000 + rng_.below(30000) : d.kind == F_SHAY ? 30000 : d.kind == F_RINGO ? 30000 + rng_.below(30000)
+                                                                                                    : 10000 + rng_.below(35000));
+        if (d.kind == F_SHAY) f.endAt = nowMs + 910000;   // (her despawn timer)
+        followers_.push_back(f);
+        giver->npcFlags = 0;
+        emit(SimEvent::UnitField, giver->guid, 0, 147, 0, 0, 0);
+        giver->faction = player_->faction;   // (FACTION_ESCORT_*_PASSIVE: on the party's side)
+        emit(SimEvent::UnitField, giver->guid, 0, 35, (int32_t)giver->faction, 0, 0);
+        if (giver->standState) setStandState(*giver, 0);
+        if (d.kind == F_SHAY) aiSay(*giver, 3921, -1, player_);
+        if (d.kind == F_KERLONIAN) aiSay(*giver, 6540, -1, player_);
+        return;
+    }
+}
+
+void World::followerEnd(FollowerRun& f, bool failed) {
+    Entity* e = entity(f.npc);
+    if (failed) failQuest(f.quest);
+    if (e) {   // (DisappearAndDie: it is back at its spawn, itself again)
+        e->faction = f.faction;
+        e->npcFlags = f.npcFlags;
+        emit(SimEvent::UnitField, e->guid, 0, 35, (int32_t)e->faction, 0, 0);
+        emit(SimEvent::UnitField, e->guid, 0, 147, (int32_t)e->npcFlags, 0, 0);
+        if (e->standState) setStandState(*e, 0);
+        if (e->alive()) { e->victim = e->target = 0; e->threatCount = 0; setPosition(*e, e->homeX, e->homeY, e->homeZ, e->homeO); e->netMoveState = 1; }
+    }
+    f.npc = 0;
+}
+
+bool World::followerMove(Entity& e, uint32_t nowMs) {
+    FollowerRun* f = followerOf(e.guid);
+    if (!f) return false;
+    if (f->wandering) { moveToward(e, f->wx, f->wy, nowMs, 0.5f); return true; }
+    if (f->moveX != 0 || f->moveY != 0) { moveToward(e, f->moveX, f->moveY, nowMs, 0.5f); return true; }
+    if (f->paused || f->complete || !player_) { e.moving = false; return true; }
+    const float d = f->followDist;
+    const float tx = player_->x - std::cos(player_->o + 0.785f) * d, ty = player_->y - std::sin(player_->o + 0.785f) * d;
+    if (std::hypot(e.x - tx, e.y - ty) > 1.5f) {
+        const float saved = e.speed;
+        e.speed = std::max(e.speed, player_->speed > 0 ? player_->speed : 7.0f);
+        moveToward(e, tx, ty, nowMs, 0.5f);
+        e.speed = saved;
+    } else e.moving = false;
+    return true;
+}
+
+void World::followerSpell(Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (!caster.self || (spell != SPELL_SHAYS_BELL && spell != SPELL_REVIVE_RINGO && spell != SPELL_AWAKEN)) return;
+    for (FollowerRun& f : followers_) {
+        Entity* e = f.npc ? entity(f.npc) : nullptr;
+        if (!e || !e->alive() || f.complete) continue;
+        if (spell == SPELL_SHAYS_BELL && f.kind == F_SHAY && f.paused) {   // ResumeFollowing
+            f.paused = false; f.wandering = false; f.recalled = true;
+        } else if (spell == SPELL_REVIVE_RINGO && f.kind == F_RINGO && f.paused && std::hypot(e->x - caster.x, e->y - caster.y) < 30) {
+            setStandState(*e, 0);   // ClearFaint
+            static const int32_t kWake[4] = {5400, 5399, 5398, 5401};
+            aiSay(*e, pick(rng_, kWake), -1, nullptr);
+            f.paused = false;
+        } else if (spell == SPELL_AWAKEN && f.kind == F_KERLONIAN && f.paused && std::hypot(e->x - caster.x, e->y - caster.y) < 30) {
+            removeAurasOf(*e, 25148, nowMs);   // ClearSleeping
+            setStandState(*e, 0);
+            e->faction = player_->faction;
+            emit(SimEvent::UnitField, e->guid, 0, 35, (int32_t)e->faction, 0, 0);
+            aiSay(*e, 6612, -1, nullptr);
+            f.paused = false;
+        }
+    }
+}
+
+void World::tickFollowers(uint32_t nowMs) {
+    for (FollowerRun& f : followers_) {
+        if (!f.npc) continue;
+        Entity* e = entity(f.npc);
+        if (!e || !e->alive()) { followerEnd(f, !f.complete); continue; }   // JustDied: the quest fails
+        if (!player_) continue;
+        const float dPlayer = std::hypot(e->x - player_->x, e->y - player_->y);
+        // (FollowerAI::UpdateAI: the leader too far, or the quest no longer in progress - it gives up)
+        if (!f.complete && (dPlayer > 100.0f || !questInLog(f.quest) || questComplete(f.quest))) {
+            if (questComplete(f.quest)) { f.complete = true; } else { followerEnd(f, dPlayer > 100.0f); continue; }
+        }
+        if (f.endAt && nowMs >= f.endAt) { followerEnd(f, !f.complete); continue; }
+        if (e->victim) continue;   // (fighting: the creature AI swings; it follows again after)
+        // the destination: the target creature within reach
+        if (!f.complete && !f.post) {
+            Entity* tgt = nullptr;
+            for (Entity& o : pool_) if (o.used && o.objType == 3 && o.alive() && o.entry == f.target && std::hypot(o.x - e->x, o.y - e->y) <= f.reach) { tgt = &o; break; }
+            if (tgt) {
+                f.targetGuid = tgt->guid;
+                questEventHappens(f.quest);   // GroupEventHappens
+                f.paused = false; f.wandering = false;
+                e->moving = false;
+                if (f.kind == F_KERLONIAN) { aiSay(*e, 6643, -1, nullptr); f.complete = true; f.endAt = nowMs + 5000; }
+                else if (f.kind == F_SHAY) {
+                    aiSay(*e, 3917, -1, nullptr); aiSay(*tgt, 3922, -1, nullptr);
+                    f.complete = true; f.endAt = nowMs + 30000;
+                    f.moveX = tgt->x; f.moveY = tgt->y;
+                } else { f.post = true; f.complete = true; f.step = 1; f.timer = nowMs + 1000; }
+                continue;
+            }
+        }
+        // the end talk
+        if (f.post && nowMs >= f.timer) {
+            Entity* tgt = entity(f.targetGuid);
+            if (!tgt || !tgt->alive()) { followerEnd(f, false); continue; }
+            if (f.kind == F_TOOGA) {
+                static const int32_t kTalk[6] = {2137, 2138, 2139, 2140, 2141, 2145};
+                if (f.step <= 6) aiSay(f.step % 2 ? *e : *tgt, kTalk[f.step - 1], -1, nullptr);
+                if (f.step == 6) { f.moveX = -7032.66f; f.moveY = -4906.20f; }   // (to the water)
+                f.timer = nowMs + 5000;
+                if (f.step == 7) { followerEnd(f, false); continue; }
+            } else if (f.kind == F_RINGO) {
+                switch (f.step) {
+                    case 1: aiSay(*e, 5402, -1, nullptr); f.timer = nowMs + 3000; break;
+                    case 2: aiSay(*tgt, 5405, -1, nullptr); f.timer = nowMs + 5000; break;
+                    case 3: aiSay(*e, 5403, -1, nullptr); f.timer = nowMs + 1000; break;
+                    case 4: aiSay(*e, 5393, -1, nullptr); setStandState(*e, 3); f.timer = nowMs + 9000; break;
+                    case 5: setStandState(*e, 0); f.timer = nowMs + 1000; break;
+                    case 6: aiSay(*e, 5404, -1, nullptr); f.timer = nowMs + 3000; break;
+                    case 7: aiSay(*tgt, 5406, -1, nullptr); f.timer = nowMs + 10000; break;
+                    case 8: f.timer = nowMs + 5000; break;
+                    default: followerEnd(f, false); continue;
+                }
+            }
+            ++f.step;
+            continue;
+        }
+        if (f.complete) continue;
+        // on the way: each one's habit
+        if (f.kind == F_TOOGA && nowMs >= f.timer) {
+            static const int32_t kRand[8] = {2221, 2222, 2223, 2224, 2225, 2226, 2227, 2228};
+            aiSay(*e, pick(rng_, kRand), -1, player_);
+            f.timer = nowMs + 30000 + rng_.below(30000);
+        } else if (f.kind == F_SHAY) {
+            if (f.recalled && dPlayer <= 5.0f) {   // back with the one who rang
+                static const int32_t kDone[3] = {3914, 3913, 3916};
+                aiSay(*e, pick(rng_, kDone), -1, nullptr);
+                f.recalled = false;
+                f.timer = nowMs + 60000;
+            } else if (!f.paused && !f.recalled && nowMs >= f.timer) {   // off she goes
+                f.paused = true; f.wandering = true;
+                aiSay(*e, 3918, -1, nullptr);
+                static const int32_t kWander[4] = {3912, 3907, 3909, 3911};
+                aiSay(*e, pick(rng_, kWander), -1, nullptr);
+                const float a = (float)rng_.below(628) / 100.0f, r = 25.0f + (float)rng_.below(1500) / 100.0f;
+                f.wx = e->x + std::cos(a) * r; f.wy = e->y + std::sin(a) * r;
+                f.timer = 0xFFFFFFFFu;
+            }
+        } else if (f.kind == F_RINGO && !f.paused && nowMs >= f.timer) {   // SetFaint
+            f.paused = true;
+            static const int32_t kFaint[4] = {5396, 5397, 5394, 5395};
+            aiSay(*e, pick(rng_, kFaint), -1, nullptr);
+            setStandState(*e, 3);
+            f.timer = nowMs + 60000 + rng_.below(60000);
+        } else if (f.kind == F_KERLONIAN && !f.paused && nowMs >= f.timer) {   // SetSleeping
+            f.paused = true;
+            static const int32_t kEmote[3] = {6811, 6542, 6541}, kSay[4] = {6813, 6543, 6544, 6545};
+            aiSay(*e, pick(rng_, kEmote), -1, nullptr);
+            aiSay(*e, pick(rng_, kSay), -1, nullptr);
+            setStandState(*e, 3);
+            e->faction = 35;   // (asleep: nobody's enemy)
+            emit(SimEvent::UnitField, e->guid, 0, 35, 35, 0, 0);
+            castSpell(*e, 25148, e->guid, nullptr, nowMs, true, 0);
+            f.timer = nowMs + 25000 + rng_.below(65000);
+        }
+    }
+    followers_.erase(std::remove_if(followers_.begin(), followers_.end(), [](const FollowerRun& f) { return !f.npc; }), followers_.end());
+}
+
+}  // namespace offline
+}  // namespace w3n
+
+namespace w3n {
+namespace offline {
+
+// ---------------------------------------------------------------- objects whose use completes a quest event
+//   The Un'Goro crystal pylons (go_northern / eastern / western_crystal_pylon: GOHello -> AreaExploredOrEventHappens
+//   for The Northern / Eastern / Western Pylon while it is in the log).
+void World::kalimdorObjectUse(const Entity& go) {
+    uint32_t quest = 0;
+    switch (go.entry) {
+        case 164955: quest = 4285; break;   // Northern Crystal Pylon
+        case 164957: quest = 4287; break;   // Eastern Crystal Pylon
+        case 164956: quest = 4288; break;   // Western Crystal Pylon
+        default: return;
+    }
+    if (questInLog(quest) && !questComplete(quest)) questEventHappens(quest);
+}
+
+}  // namespace offline
+}  // namespace w3n

@@ -4816,6 +4816,79 @@ kdungeons:
                 }
             } else CHECK(false, "Belnistrasz and his quest in the pack");
         } else CHECK(false, "into Razorfen Downs");
+        // ---- Zul'Farrak: the pyramid
+        if (enter(209)) {
+            const GoSpawn* cg = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 141070 && sp.map == 209) { cg = &sp; break; }
+            if (cg) {
+                goTo(cg->x + 2, cg->y - 3, cg->z);
+                Entity* cage = goObj(141070);
+                if (cage) { h.gs.useGameObject(cage->guid, h.now); safe(500); }
+                CHECK(w.instData(1) == 1, "a cage opened: Bly's crew is free");
+                safe(26000);
+                CHECK(w.instData(1) == 3, "Weegli at the stairs: the first wave (%u)", w.instData(1));
+                auto killWave = [&]() {
+                    for (int k = 0; k < 6; ++k) {
+                        for (uint32_t e : {7789u, 7787u, 7788u, 8876u, 8877u, 7275u, 7796u}) killAll(e);
+                        safe(2000);
+                    }
+                };
+                killWave();
+                CHECK(w.instData(1) >= 4, "wave 1 dead (%u)", w.instData(1));
+                safe(11000); killWave();
+                safe(7000); killWave(); safe(1500);
+                CHECK(w.instData(1) == 8, "all three waves dead (%u)", w.instData(1));
+                Entity* bly = find(7604);
+                CHECK(bly && w.kdGossipText(*bly), "Sergeant Bly's option");
+                if (bly) {
+                    w.kdGossipSelect(*bly, h.now); safe(11000);
+                    CHECK(bly->faction == 14 && bly->victim == p->guid, "his betrayal: the crew turns on you");
+                    for (uint32_t c : {7604u, 7605u, 7606u, 7608u}) if (Entity* x = find(c)) kill(x);
+                    safe(90000);
+                    Entity* door = goObj(146084);
+                    if (!door) { for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 146084 && sp.map == 209) { goTo(sp.x + 5, sp.y, sp.z); break; } door = goObj(146084); }
+                    CHECK(w.instData(3) == 3 && door && door->goState == 0, "Weegli blows the end door");
+                }
+            } else CHECK(false, "the troll cages in Zul'Farrak");
+            if (const Spawn* zs = spawnOf(7271, 209)) {
+                goTo(zs->x + 5, zs->y, zs->z);
+                w.kdAreaTrigger(962, h.now); safe(300);
+                Entity* z = find(7271);
+                CHECK(z && z->faction == 37, "Zum'rah's trigger: he turns hostile");
+            }
+        } else CHECK(false, "into Zul'Farrak");
+        // ---- Maraudon: Celebras
+        if (enter(349)) {
+            const Spawn* rs = spawnOf(13716, 349);
+            const Spawn* cs = spawnOf(12225, 349);
+            if (rs && cs) {
+                goTo(rs->x + 3, rs->y, rs->z);
+                Entity* red = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 13716) red = x; }
+                CHECK(red && red->hidden, "Celebras the Redeemed unseen while the Cursed lives");
+                goTo(cs->x + 3, cs->y, cs->z); kill(find(12225));
+                goTo(rs->x + 3, rs->y, rs->z); safe(1500);
+                red = find(13716);
+                CHECK(red && !red->hidden, "the Cursed dead: the Redeemed shows himself");
+                if (red && data.quest(7046)) {
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->objType == 3 && x != red && w.canAttack(*p, *x) && std::hypot(x->x - red->x, x->y - red->y) < 50) kill(x); }
+                    safe(500); red->victim = red->target = 0;
+                    w.forceQuestForTest(7046);
+                    w.questAccepted(7046, red->guid, h.now); safe(300);
+                    CHECK(w.escortActive(red->guid) && w.kd_.celPhase == 1, "The Scepter of Celebras: he sets off");
+                    safe(5500, red);
+                    w.kdEscortPoint(*red, 3, h.now); safe(300); w.kdEscortPoint(*red, 4, h.now);
+                    safe(7000, red);
+                    Entity* book = goObj(178965);
+                    CHECK(book != nullptr, "the Incantation of Celebras appears");
+                    if (book) { w.setPosition(*red, book->x + 3, book->y, book->z, 0); goTo(book->x + 2, book->y, book->z); book = goObj(178965); }
+                    if (book) { h.gs.useGameObject(book->guid, h.now); safe(3000, red); }
+                    CHECK(w.kd_.celRead && w.kd_.celPhase >= 7, "read: he goes on (%d)", w.kd_.celPhase);
+                    w.kdEscortPoint(*red, 13, h.now); safe(3500, red);
+                    CHECK(w.questComplete(7046), "at the end: the quest done");
+                }
+            } else CHECK(false, "the two Celebras in the pack");
+        } else CHECK(false, "into Maraudon");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

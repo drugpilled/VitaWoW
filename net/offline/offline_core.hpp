@@ -1210,11 +1210,17 @@ public:
     void kdScriptEvent(Entity* src, Entity* target, uint32_t nowMs);
     bool kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // true: the script holds the escort here
     void kdEscortEnded(Entity& npc, bool success);
+    void kdEscortStarted(Entity& npc, uint32_t nowMs);
     void kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, uint32_t nowMs);
     void kdOpenDoor(uint32_t goEntry);
     void tickKalimdorDungeons(uint32_t nowMs);
     void tickNaralex(uint32_t nowMs);
     void tickBelnistrasz(uint32_t nowMs);
+    void tickZulFarrak(uint32_t nowMs);
+    void tickMaraudon(uint32_t nowMs);
+    const char* kdGossipText(const Entity& e) const;
+    bool kdGossipSelect(Entity& e, uint32_t nowMs);
+    void kdAreaTrigger(uint32_t id, uint32_t nowMs);
     struct KDungeon {
         // Blackfathom Deeps
         int firesLit = 0;
@@ -1233,6 +1239,18 @@ public:
         int ritual = -1;
         uint32_t ritualAt = 0;
         std::vector<uint64_t> ritualMobs;
+        // Zul'Farrak: the pyramid (Sergeant Bly's crew, the troll waves), Weegli's charge, Zum'rah's wards, the graves
+        std::vector<uint64_t> zfBase, zfMoved;
+        uint32_t zfMajor = 0, zfMinor = 0, zfGroup = 0, zfCrewMs = 0, zfBlyAt = 0, zfWeegliMs = 0, zfWardMs = 0;
+        int zfBly = 0, zfWeegli = 0;
+        bool zfRegen = false;
+        std::vector<uint64_t> zfGraves;
+        // Maraudon: Celebras the Redeemed's walk
+        uint64_t celebras = 0;
+        int celPhase = 0;
+        uint32_t celAt = 0;
+        bool celRead = false, celShown = false;
+        uint64_t celAura = 0;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
     } kd_;

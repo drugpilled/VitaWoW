@@ -335,6 +335,7 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     b.escortQuest = d.quest ? d.quest : 0xFFFFFFFFu;   // (Kalimdor dungeons: an escort no quest starts - the Disciple of Naralex)
     b.pathRun = d.run == 1;
     if (!d.startTexts.empty()) aiSay(npc, (int32_t)d.startTexts[0], -1, player_);   // (batch G: its first line)
+    if (kdMap(currentMap())) kdEscortStarted(npc, nowMs);   // (Kalimdor dungeons: JustStartedEscort)
 }
 
 // batch G: the C++ escort script's actions at this waypoint (npc_escortAI::WaypointReached): its lines, the ambush it

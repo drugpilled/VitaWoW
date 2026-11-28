@@ -187,6 +187,7 @@ constexpr float kNefarianSpawn[3] = {-7515.644f, -1222.698f, 534.7169f}, kNefari
 }  // namespace
 
 const char* World::instanceGossipText(const Entity& e) const {
+    if (kdMap(inst_.map)) return kdGossipText(e);
     if (majordomoGossip(e)) return "Tell me more.";
     if (inst_.map == kMapBWL && e.entry == NPC_VAEL && e.alive() && inst_.vaelStage == 0) return "Vaelastrasz, no!!!";
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIUS && e.alive() && inst_.nefStage == 0) return "Let the games begin!";
@@ -194,6 +195,7 @@ const char* World::instanceGossipText(const Entity& e) const {
 }
 
 bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
+    if (kdMap(inst_.map)) return kdGossipSelect(e, nowMs);
     if (majordomoGossip(e)) return summonRagnaros(nowMs);
     if (inst_.map != kMapBWL) return false;
     if (e.entry == NPC_VAEL && inst_.vaelStage == 0) {   // his speech, then the fight
@@ -813,6 +815,7 @@ void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
 }
 
 void World::dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (kdMap(inst_.map)) { kdAreaTrigger(id, nowMs); return; }
     if (inst_.map == kMapAQ40) { cthunAreaTrigger(id, nowMs); return; }
     if (id != AT_RING_OF_LAW || inst_.map != kMapBRD || inst_.ringStage || instanceFlag(kRingDone) || !player_ || !player_->alive()) return;
     inst_.ringStage = 1;

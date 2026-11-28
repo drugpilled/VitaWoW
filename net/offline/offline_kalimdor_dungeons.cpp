@@ -71,7 +71,7 @@ constexpr float kBelSpawner[3][4] = {{2582.79f, 954.392f, 52.4821f, 3.78736f}, {
 constexpr uint32_t kHold = 0xFFFFFFF0u;   // an escort held at its point (the script resumes it)
 }  // namespace
 
-bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD; }
+bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD || map == 209 || map == 349; }
 
 uint32_t World::instData(uint32_t type) const {
     auto m = instData_.find(inst_.map ? inst_.map : currentMap());
@@ -157,6 +157,33 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
         instData_[inst_.map][TYPE_SHRINE] = IN_PROGRESS;
         return;
     }
+    if (inst_.map == 209 && go.entry >= 141070 && go.entry <= 141074 && instData(1) == 0) {   // go_troll_cage: Bly's crew freed
+        setInstData(1, 1, nowMs);   // PYRAMID_CAGES_OPEN
+        static const float kTo[5][4] = {{7604, 1887.17f, 1263.72f, 41.484f}, {7605, 1890.76f, 1265.82f, 41.43f}, {7606, 1883.3f, 1272.53f, 41.87f},
+                                        {7607, 1883.87f, 1263.49f, 41.55f}, {7608, 1886.48f, 1272.76f, 41.76f}};
+        for (const auto& t : kTo)
+            if (Entity* c = nearestOfEntry((uint32_t)t[0], go.x, go.y, 60.0f)) {
+                c->faction = player_ ? player_->faction : c->faction;   // (FACTION_FREED: on the party's side)
+                emit(SimEvent::UnitField, c->guid, 0, 35, c->faction, 0, 0);
+                c->homeX = t[1]; c->homeY = t[2]; c->homeZ = t[3];
+                Brain& b = brain(*c, nowMs); b.idleMoving = true; b.idleX = t[1]; b.idleY = t[2];
+            }
+        kd_.zfWeegliMs = nowMs + 25000;
+        return;
+    }
+    if (inst_.map == 209 && go.entry == 128403 && std::find(kd_.zfGraves.begin(), kd_.zfGraves.end(), go.guid) == kd_.zfGraves.end()) {
+        kd_.zfGraves.push_back(go.guid);   // go_shallow_grave, its first opening: a zombie (65 %) or a dead hero (10 %)
+        const uint32_t r = rng_.below(101);
+        const uint32_t e = r < 65 ? 7286u : r < 75 ? 7276u : 0u;
+        if (e) if (Entity* m = summonCreature(e, go.x, go.y, go.z, 0, 30000, nowMs)) if (player_) sendAt(*m, *player_);
+        return;
+    }
+    if (inst_.map == 349 && go.entry == 178965 && questInLog(7046) && !questComplete(7046)) {   // go_book_celebras: read
+        kd_.celRead = true;
+        if (kd_.celAt > nowMs + 1000) kd_.celAt = nowMs + 1000;
+        objectGone(go, nowMs);
+        return;
+    }
     if (inst_.map == kMapRFD && go.entry == GO_GONG) {   // go_gong: usable at the start, after the fiends, after the reavers
         const uint32_t w = instData(DATA_GONG_WAVES);
         if (w == 0 || w == 9 || w == 14) setInstData(DATA_GONG_WAVES, w + 1, nowMs);
@@ -205,6 +232,27 @@ bool World::kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
         b.wpWaitUntil = kHold;
         return true;
     }
+    if (npc.entry == 13716 && inst_.map == 349) {   // celebrasSpiritAI::WaypointReached
+        kd_.celebras = npc.guid;
+        switch (point) {
+            case 0: npc.o = 5.342044f; break;
+            case 1: aiSay(npc, 8953, -1, nullptr); b.pathRun = false; break;
+            case 3: aiSay(npc, 8954, -1, player_); kd_.celAt = nowMs + 4000; break;
+            case 4: npc.o = 3.009412f; b.wpWaitUntil = kHold; break;
+            case 5:
+                aiSay(npc, 8949, -1, nullptr);
+                if (Entity* a = summonObject(178964, 652.463013f, 74.085098f, -85.335297f, 3.054616f, 600000, nowMs)) kd_.celAura = a->guid;
+                break;
+            case 6:
+                aiSay(npc, 8955, -1, nullptr);
+                for (Entity& o : goPool_) if (o.used && o.entry == 178560 && std::hypot(o.x - npc.x, o.y - npc.y) < 40.0f) setObjectState(o, 0);
+                break;
+            case 9: if (Entity* a = gameObject(kd_.celAura)) objectGone(*a, nowMs); break;
+            case 13: b.wpWaitUntil = kHold; kd_.celAt = nowMs + 3000; break;
+            default: break;
+        }
+        return true;
+    }
     if (npc.entry == NPC_BELNISTRASZ && inst_.map == kMapRFD && point == 24) {
         aiSay(npc, SAY_BEL_START_RIT, -1, nullptr);
         kd_.belnistrasz = npc.guid;
@@ -213,6 +261,14 @@ bool World::kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
         return true;
     }
     return false;
+}
+
+void World::kdEscortStarted(Entity& npc, uint32_t nowMs) {
+    if (npc.entry == 13716 && inst_.map == 349) {   // celebrasSpiritAI: QuestAccepted / JustStartedEscort - his line, 5 s, then off
+        aiSay(npc, 8952, -1, nullptr);
+        kd_.celebras = npc.guid; kd_.celPhase = 1; kd_.celAt = nowMs + 5000; kd_.celRead = false;
+        brain(npc, nowMs).wpWaitUntil = kHold;
+    }
 }
 
 void World::kdEscortEnded(Entity& npc, bool success) {
@@ -301,6 +357,219 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
     }
     if (inst_.map == kMapWC && kd_.disciple) tickNaralex(nowMs);
     if (inst_.map == kMapRFD && kd_.belnistrasz && kd_.ritual >= 0) tickBelnistrasz(nowMs);
+    if (inst_.map == 209) tickZulFarrak(nowMs);
+    if (inst_.map == 349) tickMaraudon(nowMs);
+}
+
+// ---- Zul'Farrak (instance_zulfarrak, npc_sergeant_bly, npc_weegli_blastfuse, ward_zumrah, at_zumrah)
+namespace {
+constexpr uint32_t EVENT_PYRAMID = 1, EVENT_END_DOOR = 3, EVENT_ZUMRAH = 4;
+constexpr uint32_t PYR_NOT_STARTED = 0, PYR_CAGES_OPEN = 1, PYR_AT_STAIR = 2, PYR_WAVE_1 = 3, PYR_PRE_WAVE_2 = 4, PYR_WAVE_2 = 5, PYR_PRE_WAVE_3 = 6,
+                   PYR_WAVE_3 = 7, PYR_KILLED_ALL = 8;
+constexpr uint32_t ZF_BLY = 7604, ZF_RAVEN = 7605, ZF_ORO = 7606, ZF_WEEGLI = 7607, ZF_MURTA = 7608, ZF_UKORZ = 7267, ZF_ZUMRAH = 7271,
+                   ZF_WARD = 7785, GO_END_DOOR = 146084, GO_EXPLOSIVE = 144065;
+struct ZfSpawn { int wave; uint32_t entry; float x, y; };
+constexpr ZfSpawn kPyramid[] = {
+    {1, 7789, 1894.64f, 1206.29f}, {1, 7787, 1890.08f, 1218.68f}, {1, 8876, 1883.76f, 1222.3f}, {1, 7789, 1874.18f, 1221.24f}, {1, 7787, 1892.28f, 1225.49f},
+    {1, 7788, 1889.94f, 1212.21f}, {1, 7787, 1879.02f, 1223.06f}, {1, 7789, 1874.45f, 1204.44f}, {1, 8876, 1898.23f, 1217.97f}, {1, 7787, 1882.07f, 1225.7f},
+    {1, 8877, 1896.46f, 1205.62f}, {1, 7787, 1886.97f, 1225.86f}, {1, 7787, 1894.72f, 1221.91f}, {1, 7787, 1883.5f, 1218.25f}, {1, 7787, 1886.93f, 1221.4f},
+    {1, 8876, 1889.82f, 1222.51f}, {1, 7788, 1893.07f, 1215.26f}, {1, 7788, 1878.57f, 1214.16f}, {1, 7788, 1883.74f, 1212.35f}, {1, 8877, 1877.0f, 1207.27f},
+    {1, 8877, 1873.63f, 1204.65f}, {1, 8876, 1877.4f, 1216.41f}, {1, 8877, 1899.63f, 1202.52f},
+    {2, 7789, 1902.83f, 1223.41f}, {2, 8876, 1889.82f, 1222.51f}, {2, 7787, 1883.5f, 1218.25f}, {2, 7788, 1883.74f, 1212.35f}, {2, 8877, 1877.0f, 1207.27f},
+    {2, 7787, 1890.08f, 1218.68f}, {2, 7789, 1894.64f, 1206.29f}, {2, 8876, 1877.4f, 1216.41f}, {2, 7787, 1892.28f, 1225.49f}, {2, 7788, 1893.07f, 1215.26f},
+    {2, 8877, 1896.46f, 1205.62f}, {2, 7789, 1874.45f, 1204.44f}, {2, 7789, 1874.18f, 1221.24f}, {2, 7787, 1879.02f, 1223.06f}, {2, 8876, 1898.23f, 1217.97f},
+    {2, 7787, 1882.07f, 1225.7f}, {2, 8877, 1873.63f, 1204.65f}, {2, 7787, 1886.97f, 1225.86f}, {2, 7788, 1878.57f, 1214.16f}, {2, 7787, 1894.72f, 1221.91f},
+    {2, 7787, 1886.93f, 1221.4f}, {2, 8876, 1883.76f, 1222.3f}, {2, 7788, 1889.94f, 1212.21f}, {2, 8877, 1899.63f, 1202.52f},
+    {3, 7788, 1878.57f, 1214.16f}, {3, 7787, 1894.72f, 1221.91f}, {3, 7787, 1886.93f, 1221.4f}, {3, 8876, 1883.76f, 1222.3f}, {3, 7788, 1889.94f, 1212.21f},
+    {3, 7275, 1889.23f, 1207.72f}, {3, 7796, 1879.77f, 1207.96f}};
+}  // namespace
+
+const char* World::kdGossipText(const Entity& e) const {
+    if (inst_.map == 209 && instData(EVENT_PYRAMID) == PYR_KILLED_ALL) {
+        if (e.entry == ZF_BLY && !kd_.zfBly) return "That's it! I'm tired of helping you out.  It's time we settled things on the battlefield!";
+        if (e.entry == ZF_WEEGLI && !kd_.zfWeegli) return "Will you blow up that door now?";
+    }
+    return nullptr;
+}
+
+bool World::kdGossipSelect(Entity& e, uint32_t nowMs) {
+    if (inst_.map != 209) return false;
+    auto weegliGo = [&](Entity& w) {   // DestroyDoor: to the end door with his charge
+        if (kd_.zfWeegli || !w.alive()) return;
+        kd_.zfWeegli = 1;
+        w.faction = 35; emit(SimEvent::UnitField, w.guid, 0, 35, 35, 0, 0);
+        w.victim = w.target = 0;
+        Brain& b = brain(w, nowMs); b.idleMoving = true; b.idleX = 1858.57f; b.idleY = 1146.35f;
+        w.homeX = 1858.57f; w.homeY = 1146.35f; w.homeZ = 14.745f;
+        aiSay(w, 3785, -1, nullptr);   // SAY_WEEGLI_OK_I_GO
+    };
+    if (e.entry == ZF_BLY && !kd_.zfBly) { kd_.zfBly = 1; kd_.zfBlyAt = nowMs; return true; }
+    if (e.entry == ZF_WEEGLI) { weegliGo(e); return true; }
+    return false;
+}
+
+void World::kdAreaTrigger(uint32_t id, uint32_t nowMs) {
+    (void)nowMs;
+    if (inst_.map == 209 && id == 962 && player_) {   // at_zumrah: Zum'rah turns on you
+        Entity* z = nearestOfEntry(ZF_ZUMRAH, player_->x, player_->y, 30.0f);
+        if (!z || z->faction == 37) return;
+        instData_[inst_.map][EVENT_ZUMRAH] = IN_PROGRESS;
+        z->unitFlags &= ~0x100u;   // (UNIT_FLAG_IMMUNE_TO_PLAYER)
+        emit(SimEvent::UnitField, z->guid, 0, 46, z->unitFlags, 0, 0);
+        z->faction = 37; emit(SimEvent::UnitField, z->guid, 0, 35, 37, 0, 0);
+        aiSay(*z, 3622, -1, nullptr);
+    }
+}
+
+void World::tickZulFarrak(uint32_t nowMs) {
+    auto crew = [&](uint32_t entry) -> Entity* { return nearestOfEntry(entry, 1886.0f, 1230.0f, 400.0f); };
+    auto moveTo = [&](uint32_t entry, float x, float y, float z) {
+        if (Entity* c = crew(entry)) { Brain& b = brain(*c, nowMs); b.idleMoving = true; b.idleX = x; b.idleY = y; c->homeX = x; c->homeY = y; c->homeZ = z; }
+    };
+    auto allDead = [&]() {
+        for (uint64_t g : kd_.zfBase) if (Entity* a = entity(g)) if (a->alive()) return false;
+        for (uint64_t g : kd_.zfMoved) if (Entity* a = entity(g)) if (a->alive()) return false;
+        return true;
+    };
+    auto spawnWave = [&](int wave) {
+        for (const ZfSpawn& z : kPyramid)
+            if (z.wave == wave) if (Entity* m = summonCreature(z.entry, z.x, z.y, 8.87f, 0, 0, nowMs)) kd_.zfBase.push_back(m->guid);
+    };
+    auto sendUp = [&](uint32_t n) {   // SendAddsUpStairs: a few at a time run up the stairs
+        for (uint32_t k = 0; k < n && !kd_.zfBase.empty(); ++k) {
+            if (Entity* a = entity(kd_.zfBase.front()); a && a->alive()) {
+                Brain& b = brain(*a, nowMs); b.idleMoving = true; b.idleX = 1880.0f + (float)rng_.below(11); b.idleY = 1274.0f;
+                kd_.zfMoved.push_back(a->guid);
+            }
+            kd_.zfBase.erase(kd_.zfBase.begin());
+        }
+    };
+    const uint32_t ph = instData(EVENT_PYRAMID);
+    switch (ph) {
+        case PYR_CAGES_OPEN: {   // Weegli at the top of the stairs (MovementInform 1)
+            Entity* w = crew(ZF_WEEGLI);
+            if (w && (std::hypot(w->x - 1883.87f, w->y - 1263.49f) < 2.0f || nowMs >= kd_.zfWeegliMs)) {
+                setInstData(EVENT_PYRAMID, PYR_AT_STAIR, nowMs);
+                aiSay(*w, 3744, -1, nullptr);   // SAY_WEEGLI_OHNO
+                moveTo(ZF_WEEGLI, 1883.27f, 1268.72f, 41.73f);
+            }
+            break;
+        }
+        case PYR_AT_STAIR:
+            spawnWave(1);
+            setInstData(EVENT_PYRAMID, PYR_WAVE_1, nowMs);
+            kd_.zfMajor = nowMs + 120000; kd_.zfMinor = nowMs; kd_.zfGroup = 2;
+            break;
+        case PYR_WAVE_1: case PYR_WAVE_2:
+            if (allDead()) {
+                if (ph == PYR_WAVE_1) { setInstData(EVENT_PYRAMID, PYR_PRE_WAVE_2, nowMs); kd_.zfMajor = nowMs + 10000; }
+                else { spawnWave(3); setInstData(EVENT_PYRAMID, PYR_PRE_WAVE_3, nowMs); kd_.zfMajor = nowMs + 5000; }
+            } else if (nowMs >= kd_.zfMinor) { sendUp(kd_.zfGroup++); kd_.zfMinor = nowMs + 10000; }
+            break;
+        case PYR_PRE_WAVE_2:
+            if (nowMs >= kd_.zfMajor) { spawnWave(2); setInstData(EVENT_PYRAMID, PYR_WAVE_2, nowMs); kd_.zfMinor = nowMs; kd_.zfGroup = 2; }
+            break;
+        case PYR_PRE_WAVE_3:
+            if (nowMs >= kd_.zfMajor) {   // the crew down to the foot of the stairs
+                moveTo(ZF_BLY, 1887.92f, 1228.179f, 9.98f); moveTo(ZF_MURTA, 1891.57f, 1228.68f, 9.69f); moveTo(ZF_ORO, 1897.23f, 1228.34f, 9.43f);
+                moveTo(ZF_RAVEN, 1883.68f, 1227.95f, 9.543f); moveTo(ZF_WEEGLI, 1878.02f, 1227.65f, 9.485f);
+                setInstData(EVENT_PYRAMID, PYR_WAVE_3, nowMs);
+            }
+            break;
+        case PYR_WAVE_3:
+            if (allDead()) {
+                setInstData(EVENT_PYRAMID, PYR_KILLED_ALL, nowMs);
+                moveTo(ZF_BLY, 1883.82f, 1200.83f, 8.87f); moveTo(ZF_MURTA, 1891.83f, 1201.45f, 8.87f); moveTo(ZF_ORO, 1894.50f, 1204.40f, 8.87f);
+                moveTo(ZF_RAVEN, 1874.11f, 1206.17f, 8.87f); moveTo(ZF_WEEGLI, 1877.52f, 1199.63f, 8.87f);
+            }
+            break;
+        case PYR_KILLED_ALL:
+            if (!kd_.zfRegen) {   // (Weegli's regen: the crew whole again)
+                kd_.zfRegen = true;
+                for (uint32_t c : {ZF_BLY, ZF_RAVEN, ZF_ORO, ZF_WEEGLI, ZF_MURTA}) if (Entity* x = crew(c)) x->hp = (int32_t)x->maxHp;
+            }
+            break;
+        default: break;
+    }
+    // Sergeant Bly's betrayal: his two lines 5 s apart, then the crew turns hostile; Weegli goes for the door
+    if (kd_.zfBly >= 1 && kd_.zfBly <= 3 && nowMs >= kd_.zfBlyAt) {
+        Entity* bly = crew(ZF_BLY);
+        if (kd_.zfBly == 1 && bly) aiSay(*bly, 3882, -1, nullptr);
+        else if (kd_.zfBly == 2 && bly) aiSay(*bly, 3884, -1, nullptr);
+        else if (kd_.zfBly == 3) {
+            for (uint32_t c : {ZF_BLY, ZF_RAVEN, ZF_ORO, ZF_MURTA})
+                if (Entity* x = crew(c); x && x->alive()) {
+                    x->faction = 14; emit(SimEvent::UnitField, x->guid, 0, 35, 14, 0, 0);
+                    x->npcFlags = 0; emit(SimEvent::UnitField, x->guid, 0, 147, 0, 0, 0);
+                    if (player_ && player_->alive()) sendAt(*x, *player_);
+                }
+            if (Entity* w = crew(ZF_WEEGLI); w && w->alive() && !kd_.zfWeegli) { aiSay(*w, 3811, -1, nullptr); kdGossipSelect(*w, nowMs); }
+        }
+        ++kd_.zfBly;
+        kd_.zfBlyAt = nowMs + 5000;
+    }
+    // Weegli's charge: at the door - the charge; back off - it blows the door; then he runs off and is gone
+    if (kd_.zfWeegli && kd_.zfWeegli < 4) {
+        Entity* w = crew(ZF_WEEGLI);
+        if (!w || !w->alive()) kd_.zfWeegli = 4;
+        else if (!brain(*w, nowMs).idleMoving) {
+            Brain& b = brain(*w, nowMs);
+            if (kd_.zfWeegli == 1) {
+                summonObject(GO_EXPLOSIVE, 1856.314209f, 1144.990479f, 15.486275f, 5.6635f, 120000, nowMs);
+                b.idleMoving = true; b.idleX = 1863.77f; b.idleY = 1176.99f;
+                kd_.zfWeegli = 2;
+            } else if (kd_.zfWeegli == 2) {
+                for (Entity& o : goPool_) if (o.used && o.entry == GO_EXPLOSIVE) objectGone(o, nowMs);
+                kdOpenDoor(GO_END_DOOR);
+                setInstData(EVENT_END_DOOR, DONE, nowMs);
+                if (Entity* u = nearestOfEntry(ZF_UKORZ, w->x, w->y, 400.0f)) aiSay(*u, 6067, -1, nullptr);
+                b.idleMoving = true; b.idleX = 1827.1f; b.idleY = 1184.0f;
+                kd_.zfWeegli = 3;
+            } else { w->despawnMs = nowMs + 1; kd_.zfWeegli = 4; }
+        }
+    }
+    // the Wards of Zum'rah raise a skeleton every 5 s
+    if (nowMs >= kd_.zfWardMs) {
+        kd_.zfWardMs = nowMs + 5000;
+        for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == ZF_WARD) castSpell(e, 11088, e.guid, nullptr, nowMs, true, 0);
+    }
+}
+
+// ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)
+void World::tickMaraudon(uint32_t nowMs) {
+    const bool cursedDead = instData(1) == DONE || allSpawnsDead(12225);
+    if (cursedDead && instData(1) != DONE) instData_[inst_.map][1] = DONE;   // (TYPE_CELEBRAS)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || e.entry != 13716) continue;
+        if (!cursedDead && !e.hidden) { e.hidden = true; emit(SimEvent::Vanish, e.guid, 0, 0, 0); }
+        else if (cursedDead && e.hidden) { e.hidden = false; emit(SimEvent::Appear, e.guid, 0, 0, 0); }
+    }
+    Entity* c = entity(kd_.celebras);
+    if (!c || !c->alive() || !kd_.celAt || nowMs < kd_.celAt || c->victim) return;
+    Brain& b = brain(*c, nowMs);
+    kd_.celAt = 0;
+    switch (kd_.celPhase) {
+        case 1: b.wpWaitUntil = nowMs; break;   // (JustStartedEscort: 5 s, then off)
+        case 2: aiSay(*c, 8950, -1, nullptr); kd_.celAt = nowMs + 1000; break;
+        case 3: summonObject(178965, 652.431f, 74.7087f, -85.3355f, 6.16101f, 600000, nowMs); kd_.celAt = nowMs + 1000; break;
+        case 4: aiSay(*c, 8951, 16, nullptr); b.wpWaitUntil = kHold; kd_.celAt = nowMs + (kd_.celRead ? 1000 : 30000); break;
+        case 5:
+            if (!kd_.celRead) {   // ResetEscort: the book not read in time
+                for (size_t i = 0; i < escorts_.size(); ++i) if (escorts_[i].npc == c->guid) { endEscort(i, false, nowMs); break; }
+                for (Entity& o : goPool_) if (o.used && o.entry == 178965) objectGone(o, nowMs);
+                kd_.celebras = 0; kd_.celPhase = 0;
+                return;
+            }
+            aiSay(*c, 8948, -1, nullptr); kd_.celAt = nowMs + 1000;
+            break;
+        case 6: b.wpWaitUntil = nowMs; break;
+        case 7:
+            for (EscortRun& r : escorts_) if (r.npc == c->guid && !r.completed) { if (questInLog(7046)) questEventHappens(7046); r.completed = true; }
+            b.wpWaitUntil = nowMs;
+            break;
+        default: break;
+    }
+    ++kd_.celPhase;
 }
 
 void World::tickNaralex(uint32_t nowMs) {

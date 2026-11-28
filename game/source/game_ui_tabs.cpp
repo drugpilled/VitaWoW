@@ -445,8 +445,7 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
                         zoneToWorld(*zm, b.x, b.y, &wx, &wy);
                         rYards = (b.r / 10000.0f) * (zm->m->left - zm->m->right);
                     }
-                    toScreen(wx, wy, &sx, &sy);
-                    toScreen(wx, wy - rYards, &ex, &ey);
+                    if (!toScreen(wx, wy, &sx, &sy) || !toScreen(wx, wy - rYards, &ex, &ey)) continue;   // (off this map's picture)
                     const int r = std::clamp((int)lroundf(sqrtf((float)((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy)))), 2, 40);
                     disc(sx, sy, r, questSlotColor(slot, 85));
                     if (ob.kind != questdb::kKill || r <= 5) list_.rect(sx - 1, sy - 1, 3, 3, questSlotColor(slot));   // (a dot marks the middle)

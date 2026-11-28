@@ -210,6 +210,9 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[2], ev.p[3]);
             break;
         }
+        case EV_MOVEMENT_INFORM:   // batch M: a MOVE_TO point reached (POINT_MOTION_TYPE 8, the point id)
+            if ((uint32_t)ev.p[0] != 8 || (uint32_t)ev.p[1] != movedPoint_) return false;
+            break;
         case EV_RECEIVE_EMOTE:   // batch L
             if ((uint32_t)ev.p[0] != heardEmote_) return false;
             if (ev.p[1] > 0 && !conditionMet((uint32_t)ev.p[1], invoker, &e)) return false;
@@ -304,7 +307,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[0], ev.p[1]);
             break;
         }
-        case EV_HIT_BY_AURA: case EV_MOVEMENT_INFORM: repeat(ev.p[2], ev.p[3]); break;
+        case EV_HIT_BY_AURA: repeat(ev.p[2], ev.p[3]); break;
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }
@@ -607,7 +610,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         }
         case 3: {   // MOVE_TO (coordinates)
             if (!src || src->objType != 3) return fail();
-            if (s.x != 0 || s.y != 0) { src->moveX = s.x; src->moveY = s.y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = s.x; b.idleY = s.y; }
+            if (s.x != 0 || s.y != 0) { src->moveX = s.x; src->moveY = s.y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = s.x; b.idleY = s.y; b.movePoint = (uint32_t)std::max(0, s.dataint[0]); }
             return false;
         }
         case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
@@ -1330,7 +1333,15 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         return !e.moving;
     };
     if (b.idleMoving) {   // a script's / call for help's point
-        if (stepTo(b.idleX, b.idleY, run, 0.5f)) b.idleMoving = false;
+        if (stepTo(b.idleX, b.idleY, run, 0.5f)) {
+            b.idleMoving = false;
+            if (b.movePoint) {   // batch M: EVENT_T_MOVEMENT_INFORM (MovementInform(POINT_MOTION_TYPE, the point))
+                movedPoint_ = b.movePoint;
+                b.movePoint = 0;
+                aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs);
+                movedPoint_ = 0;
+            }
+        }
         return;
     }
     // a formation member follows its leader (creature_groups: dist / angle)

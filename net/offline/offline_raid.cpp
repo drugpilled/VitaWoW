@@ -78,9 +78,9 @@ int OfflineSession::fillRaidAllies(uint32_t map, uint32_t nowMs) {
     int k = 0;
     for (; tanks < wantTanks && have + (int)plan.size() < size; ++tanks) plan.push_back({(uint8_t)(k++ % 4 == 3 ? 11 : 1), Role::Tank});
     k = 0;
-    for (; heals < wantHeals && have + (int)plan.size() < size; ++heals) plan.push_back({(horde ? kHealH : kHealA)[k++ % 4], Role::Healer});
+    for (; heals < wantHeals && have + (int)plan.size() < size; ++heals) { const uint8_t c = horde ? kHealH[k % 4] : kHealA[k % 4]; ++k; plan.push_back({c, Role::Healer}); }
     k = 0;
-    for (; melee < wantMelee && have + (int)plan.size() < size; ++melee) plan.push_back({(horde ? kMeleeH : kMeleeA)[k++ % 5], Role::Dps});
+    for (; melee < wantMelee && have + (int)plan.size() < size; ++melee) { const uint8_t c = horde ? kMeleeH[k % 5] : kMeleeA[k % 5]; ++k; plan.push_back({c, Role::Dps}); }
     k = 0;
     while (have + (int)plan.size() < size) plan.push_back({kRanged[k++ % 5], Role::Caster});
     int made = 0, slot = kRaidAlly0;

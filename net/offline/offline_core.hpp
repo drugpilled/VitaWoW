@@ -1572,7 +1572,7 @@ public:
     // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);
-    uint32_t heardEmote_ = 0;
+    uint32_t heardEmote_ = 0, movedPoint_ = 0;
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
     // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and
@@ -1741,6 +1741,7 @@ private:
         uint32_t nextIdleMove = 0;
         bool idleMoving = false;
         float idleX = 0, idleY = 0;
+        uint32_t movePoint = 0;   // batch M: MOVE_TO's point id (MOVEMENT_INFORM when reached)
         const std::vector<WaypointNode>* path = nullptr;
         int wp = 0;
         uint32_t wpWaitUntil = 0;

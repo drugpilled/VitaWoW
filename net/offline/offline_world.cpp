@@ -293,9 +293,9 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
     if (&a == &b || ((a0.petOwner || b0.petOwner) && (a.self || a.bot) && (b.self || b.bot))) return false;   // (the party's pets)
     if (a.guid == b.guid || a.dead || b.dead) return false;
     // WoWVita step 7: by reputation, friendly and better cannot be attacked, neutral and worse can
-    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 3 && !(a.npcFlags & 3u); }
-    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 3 && !(b.npcFlags & 3u); }
-    if ((a.npcFlags & 3u) || (b.npcFlags & 3u)) return false;
+    // (batch M: vMaNGOS IsValidAttackTarget goes by the reaction alone - a neutral quest giver or vendor can be attacked)
+    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 3; }
+    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 3; }
     if (a.faction == 0 || b.faction == 0) return false;
     return data_ && data_->attackable(a.faction, b.faction);
 }
@@ -826,6 +826,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     }
     e.dead = true;
     e.hp = 0;
+    if (e.power) { e.power = 0; emit(SimEvent::PowerChanged, e.guid, 0, 0, 0); }   // (Unit::SetDeathState JUST_DIED: no rage / mana / energy left)
     e.victim = 0;
     e.target = 0;
     e.castSpell = 0;
@@ -1861,7 +1862,7 @@ void World::revive(Entity& e, int32_t hpPercent, uint32_t nowMs) {
     if (e.alive()) return;
     e.dead = false;
     e.hp = (int32_t)std::max<int32_t>(1, (int32_t)e.maxHp * std::max<int32_t>(1, std::min<int32_t>(100, hpPercent)) / 100);
-    e.power = (int32_t)e.maxPower;
+    e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower;   // (rage starts empty)
     e.victim = 0;
     e.target = 0;
     e.castSpell = 0;

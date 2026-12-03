@@ -22,11 +22,13 @@ bool g_open = false;
 std::vector<W3dHlodTile> g_tiles;    // sorted by (tx, ty)
 char g_status[256] = "no horizon";
 GpuTex* g_pal = nullptr;
+GpuTex* g_atlas = nullptr;            // v3 (WoWVita): the trees' pictures
+std::vector<Draw> g_cardDraws;
 uint32_t g_stamp = 0, g_frame = 0, g_gen = 0;
 std::vector<Draw> g_draws;
 
 // a tile's meshes in linear memory (the GPU reads them there)
-struct In { uint8_t* blob = nullptr; uint32_t size = 0; uint32_t gen = 0; };
+struct In { uint8_t* blob = nullptr; uint32_t size = 0; uint32_t gen = 0; const W3dHlodCards* cards = nullptr; };
 std::vector<uint8_t> g_state;        // per tile of the table: 0 not asked, 1 asked, 2 in, 3 failed
 std::unordered_map<uint32_t, In> g_in;   // by table index
 uint32_t g_bytesIn = 0;
@@ -105,6 +107,12 @@ void unload() {
     g_queue.clear();
     g_done.clear();
     g_draws.clear();
+    g_cardDraws.clear();
+    if (g_atlas) {
+        C3D_TexDelete(&g_atlas->tex);
+        delete g_atlas;
+        g_atlas = nullptr;
+    }
     if (g_pal) {
         C3D_TexDelete(&g_pal->tex);
         delete g_pal;
@@ -122,6 +130,8 @@ bool loaded() { return g_open; }
 const char* status() { return g_status; }
 const std::vector<Draw>& draws() { return g_draws; }
 GpuTex* palette() { return g_pal; }
+GpuTex* atlas() { return g_atlas; }
+const std::vector<Draw>& cardDraws() { return g_cardDraws; }
 
 bool coversTile(int tx, int ty) {
     if (!g_open) return false;
@@ -153,7 +163,9 @@ bool load(const char* packPath, uint32_t buildId) {
     g_fileSize = (uint32_t)n;
     W3dHlodHeader h;
     if (!readAt(0, &h, sizeof h)) return fail("cannot read");
-    if (h.magic != W3D_HLOD_MAGIC || h.version != W3D_HLOD_VERSION) return fail("not a horizon of this version (make it again with this w3docc)");
+    if (h.magic != W3D_HLOD_MAGIC || (h.version != W3D_HLOD_VERSION && h.version != W3D_HLOD_VERSION_V2))
+        return fail("not a horizon of this version (make it again with this w3docc)");
+    if (h.version == W3D_HLOD_VERSION_V2) h.atlasOff = h.atlasBytes = 0;   // (v2: padding there; no tree pictures)
     if (h.tileCount > 4096 || (uint64_t)h.tileTableOff + (uint64_t)h.tileCount * sizeof(W3dHlodTile) > (uint64_t)n ||
         h.palW != 256 || h.palH != 256 || h.palBytes != 256u * 256u * 2u || (uint64_t)h.palOff + h.palBytes > (uint64_t)n)
         return fail("damaged");
@@ -184,6 +196,34 @@ bool load(const char* packPath, uint32_t buildId) {
         t->state = AssetState::Ready;
         g_pal = t;
     }
+    // v3: the trees' pictures (RGBA5551, 2 MB at 1024 a side) - linear memory, linear filter; a damaged one only loses the trees
+    if (h.atlasBytes) {
+        uint32_t side = 8;
+        while (side * side * 2 < h.atlasBytes && side < 4096) side *= 2;
+        if (side * side * 2 == h.atlasBytes && (uint64_t)h.atlasOff + h.atlasBytes <= (uint64_t)n) {
+            std::vector<uint8_t> px(h.atlasBytes);
+            GpuTex* t = new GpuTex;
+            t->refs = 1;
+            C3D_TexInitParams p{};
+            p.width = (u16)side;
+            p.height = (u16)side;
+            p.maxLevel = 0;
+            p.format = GPU_RGBA5551;
+            p.type = GPU_TEX_2D;
+            p.onVram = false;
+            if (readAt(h.atlasOff, px.data(), h.atlasBytes) && C3D_TexInitWithParams(&t->tex, NULL, p)) {
+                C3D_TexLoadImage(&t->tex, px.data(), GPU_TEXFACE_2D, 0);
+                C3D_TexFlush(&t->tex);
+                C3D_TexSetFilter(&t->tex, GPU_LINEAR, GPU_LINEAR);
+                C3D_TexSetWrap(&t->tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+                t->bytes = h.atlasBytes;
+                t->state = AssetState::Ready;
+                g_atlas = t;
+            } else {
+                delete t;
+            }
+        }
+    }
     g_h = h;
     g_tiles.swap(tiles);
     g_state.assign(g_tiles.size(), 0);
@@ -201,14 +241,16 @@ bool load(const char* packPath, uint32_t buildId) {
     }
     if (!g_thread) return fail("no thread to read it");
     g_open = true;
-    std::snprintf(g_status, sizeof g_status, "%.120s: %lu tiles, %lu KB, switch %.0f yd (levels from %.0f / %.0f)", path,
-                  (unsigned long)h.tileCount, (unsigned long)(n / 1024), h.switchDist, h.levelDist[0], h.levelDist[1]);
+    std::snprintf(g_status, sizeof g_status, "%.110s: v%u, %lu tiles, %lu KB, switch %.0f yd (levels from %.0f / %.0f), trees %s", path,
+                  (unsigned)h.version, (unsigned long)h.tileCount, (unsigned long)(n / 1024), h.switchDist, h.levelDist[0], h.levelDist[1],
+                  g_atlas ? "as pictures" : h.atlasBytes ? "pictures damaged - not drawn" : "in the mesh");
     return true;
 }
 
 FrameInfo frame(const float cam[3], float reach, float switchDist, const std::vector<Tile*>& tiles, RenderSettings& rs) {
     FrameInfo fi;
     g_draws.clear();
+    g_cardDraws.clear();
     ++g_frame;
     rs.hlodStamp = 0;
     if (!g_open) return fi;
@@ -234,6 +276,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             in.blob = p;
             in.size = (uint32_t)d.data.size();
             in.gen = ++g_gen;
+            in.cards = g_h.version >= W3D_HLOD_VERSION ? w3d_hlod_cards(p, in.size) : nullptr;   // (checked once)
             g_in[d.index] = in;
             g_bytesIn += in.size;
             g_state[d.index] = 2;
@@ -333,6 +376,23 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             }
             if (rs.pvsOn && rs.pvsFarHidden && d > rs.pvsFarR) { ++fi.hidden; continue; }
             const int l = d < g_h.levelDist[0] ? 0 : d < g_h.levelDist[1] ? 1 : 2;
+            if (g_atlas)   // v3: the block's trees, as pictures (every level)
+                if (const W3dHlodCards* cs = in.cards)
+                    if (cs[b].idxCount) {
+                        Draw cd;
+                        cd.verts = (const W3dTerrainVertex*)(in.blob + cs[b].vertOff);
+                        cd.idx = (const uint16_t*)(in.blob + cs[b].idxOff);
+                        cd.count = cs[b].idxCount;
+                        float r2 = 0;
+                        for (int k = 0; k < 3; ++k) {
+                            cd.origin[k] = B.origin[k];
+                            cd.center[k] = 0.5f * (B.bmin[k] + B.bmax[k]);
+                            r2 += 0.25f * (B.bmax[k] - B.bmin[k]) * (B.bmax[k] - B.bmin[k]);
+                        }
+                        cd.radius = sqrtf(r2);
+                        g_cardDraws.push_back(cd);
+                        fi.cardTris += cd.count / 3;
+                    }
             if (!B.idxCount[l]) continue;
             Draw dr;
             dr.verts = (const W3dTerrainVertex*)(in.blob + B.vertOff[l]);

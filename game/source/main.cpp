@@ -407,24 +407,56 @@ static void collectDoorBoxes(w3n::GameSession& g, const CreatureView& view, cons
 // WoWVita: the deck of a moving transport. An elevator whose model gave the converter no rectangular deck (Undercity's display 462:
 // six of its nine lifts, the main ones among them - you fell through them) borrows the deck of another elevator in view: the
 // city's lifts are one size.
+// Lite hotfix (b93 still fell through them): a borrowed deck sits where the other model's floor is, which need not be where
+// this model's is. The deck is now measured on the elevator itself: its drawn model's bounds (CreatureView::bounds), placed
+// the way an elevator with a deck relates to its own bounds (the floor's height over the model's bottom, the rectangle's
+// margins inside the box); with no such elevator in view, the bounds shrunk by a tenth at the model's bottom. Before its
+// model is drawn it borrows as before. Each measured deck is logged once.
+static const CreatureView* g_deckView = nullptr;
 static const w3n::DeckInfo* transportDeck(w3n::GameSession& g, const w3n::WorldObject* go) {
     if (!go) return nullptr;
     if (const w3n::DeckInfo* d = g.objects.transports.deck(go->displayId())) return d;
     if (go->goType() != 11) return nullptr;
-    static std::map<uint32_t, uint32_t> borrowed;   // display -> the display whose deck it uses
-    auto b = borrowed.find(go->displayId());
-    if (b != borrowed.end()) return g.objects.transports.deck(b->second);
+    static std::map<uint32_t, w3n::DeckInfo> measured;   // display -> its deck from its own model
+    auto m = measured.find(go->displayId());
+    if (m != measured.end()) return &m->second;
+    float tmin[3], tmax[3];
+    const bool haveT = g_deckView && g_deckView->bounds(go->guid, tmin, tmax) && tmax[0] - tmin[0] > 1.0f && tmax[1] - tmin[1] > 1.0f;
+    const w3n::DeckInfo* sib = nullptr;
+    const w3n::WorldObject* sibObj = nullptr;
+    float smin[3], smax[3];
+    bool haveS = false;
     for (auto& [og, pose] : g.objects.transportPoses()) {
         const w3n::WorldObject* o = g.objects.find(og);
         if (!o || o == go || o->goType() != 11) continue;
         const w3n::DeckInfo* d = g.objects.transports.deck(o->displayId());
         if (!d) continue;
-        borrowed[go->displayId()] = o->displayId();
-        perf::event("ride: elevator display %u (entry %u) has no deck of its own: it uses display %u's (x %.1f..%.1f y %.1f..%.1f z %.1f)",
-                    (unsigned)go->displayId(), (unsigned)go->entry(), (unsigned)o->displayId(), d->x0, d->x1, d->y0, d->y1, d->z);
-        return d;
+        if (!sib) { sib = d; sibObj = o; }
+        if (haveT && g_deckView && g_deckView->bounds(o->guid, smin, smax)) { sib = d; sibObj = o; haveS = true; break; }
     }
-    return nullptr;
+    if (!haveT) return sib;   // (its model not drawn yet: the old borrow for now)
+    w3n::DeckInfo d;
+    if (haveS) {   // the sibling's deck relative to its own box, on this box
+        const float sw = smax[0] - smin[0], sh = smax[1] - smin[1], tw = tmax[0] - tmin[0], th = tmax[1] - tmin[1];
+        d.x0 = tmin[0] + (sib->x0 - smin[0]) / sw * tw;
+        d.x1 = tmin[0] + (sib->x1 - smin[0]) / sw * tw;
+        d.y0 = tmin[1] + (sib->y0 - smin[1]) / sh * th;
+        d.y1 = tmin[1] + (sib->y1 - smin[1]) / sh * th;
+        d.z = tmin[2] + (sib->z - smin[2]);
+    } else {
+        const float mx = (tmax[0] - tmin[0]) * 0.1f, my = (tmax[1] - tmin[1]) * 0.1f;
+        d.x0 = tmin[0] + mx; d.x1 = tmax[0] - mx; d.y0 = tmin[1] + my; d.y1 = tmax[1] - my;
+        d.z = tmin[2];
+    }
+    measured[go->displayId()] = d;
+    perf::event("ride: elevator display %u (entry %u) has no deck of its own: measured on its model %s%u - x %.1f..%.1f y %.1f..%.1f z %.2f "
+                "(its box x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f)",
+                (unsigned)go->displayId(), (unsigned)go->entry(), haveS ? "like display " : "alone", haveS ? (unsigned)sibObj->displayId() : 0u,
+                d.x0, d.x1, d.y0, d.y1, d.z, tmin[0], tmax[0], tmin[1], tmax[1], tmin[2], tmax[2]);
+    if (haveS)
+        perf::event("ride: (display %u: deck x %.1f..%.1f y %.1f..%.1f z %.2f, box x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f)",
+                    (unsigned)sibObj->displayId(), sib->x0, sib->x1, sib->y0, sib->y1, sib->z, smin[0], smax[0], smin[1], smax[1], smin[2], smax[2]);
+    return &measured[go->displayId()];
 }
 
 // WoWVita: the camera is in a building - the portal walk found it inside one last frame, or it is well under the terrain (Undercity's
@@ -808,6 +840,7 @@ extern "C" void compatLayoutSet(int mode);
 extern "C" void compatPanelOpen(int anchor);
 extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
+extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
 extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
@@ -1093,6 +1126,7 @@ int main() {
     std::vector<Marker> markers;
     markers.reserve(260);
     CreatureView creatureView;
+    g_deckView = &creatureView;   // (transportDeck: an elevator's deck from its model)
     // Stage 5.29: the 3D scene of the login screens (a GLUE entry: a static backdrop model, its camera and the character's
     // mark) and the character standing in it.
     struct GlueStage {
@@ -3546,7 +3580,7 @@ int main() {
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
-            fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
+            fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
         }
         {   // 6.42: the character's room (a yard above the feet) seeds the portal walk too
             const float viewer[3] = {pl[0], pl[1], pl[2] + 1.0f};
@@ -3921,6 +3955,17 @@ int main() {
             pc.vramPortraits = portrait::vramBytes();   // 6.98: what is really held (was the full size even when off)
             pc.cmdBufBytes = C3D_DEFAULT_CMDBUF_SIZE * 8;
             perf::second(pc);
+#if defined(W3D_COMPAT)
+            {   // Lite hotfix: the touch panel's state once a minute (platform_vita.cpp), for "the touch screen went dead"
+                static int touchDiagAge = 0;
+                if (++touchDiagAge >= 60) {
+                    touchDiagAge = 0;
+                    char tb[256];
+                    if (compatTouchDiag(tb, sizeof tb) > 0)
+                        perf::event("%s; layout %d panel %d", tb, compatLayoutMode(), compatPanelIsOpen());
+                }
+            }
+#endif
         }
     }
 

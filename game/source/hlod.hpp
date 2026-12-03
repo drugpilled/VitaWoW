@@ -33,6 +33,7 @@ struct FrameInfo {
     uint16_t hidden = 0;    // far blocks the PVS says cannot be seen (neither mesh nor members drawn)
     uint16_t nearByMember = 0;   // WoWVita: far blocks kept real because one of their members reaches near
     uint32_t tris = 0;      // triangles of the meshes drawn
+    uint32_t cardTris = 0;  // v3: triangles of the trees' pictures
     uint32_t bytes = 0;     // linear memory of the meshes
     bool read = false;      // a tile was asked for this frame
 };
@@ -41,7 +42,9 @@ struct FrameInfo {
 // horizon or the draw distance).
 FrameInfo frame(const float cam[3], float reach, float switchDist, const std::vector<Tile*>& tiles, RenderSettings& rs);
 const std::vector<Draw>& draws();   // this frame's meshes (frame() fills it)
-GpuTex* palette();                  // the colours (null until loaded)
+GpuTex* palette();                     // the colours (null until loaded)
+GpuTex* atlas();                       // v3 (WoWVita): the trees' pictures (null: none)
+const std::vector<Draw>& cardDraws();  // v3: the far blocks' trees this frame (drawn with the atlas, alpha-tested)
 bool coversTile(int tx, int ty);    // the tile's meshes are in: its far building shells (FARO) are not needed
 
 }  // namespace hlod

@@ -1049,3 +1049,6 @@ void vramWatch(const char* where) {   // (6.35b; out of the anonymous namespace:
 }
 
 }  // namespace perf
+
+// the platform layer's lines (platform_vita.cpp: the touch panel) in perf_events.txt
+extern "C" void compatLog(const char* msg) { perf::event("%s", msg); }

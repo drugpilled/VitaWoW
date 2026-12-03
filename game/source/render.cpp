@@ -749,6 +749,41 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             }
             C3D_CullFace(GPU_CULL_BACK_CCW);
         }
+        // WoWVita (horizon v3): the far blocks' trees as their pictures - two crossed quads each, alpha-tested, the light in the picture
+        const std::vector<hlod::Draw>& cd = hlod::cardDraws();
+        GpuTex* at = hlod::atlas();
+        if (!cd.empty() && at) {
+            envLayers = -1;   // (a stage set of its own: setTerrainEnv sets its own again next time)
+            C3D_TexEnv* env = C3D_GetTexEnv(0);
+            C3D_TexEnvInit(env);
+            C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+            C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+            resetStages(fogStage(1));
+            bc.bind(0, at, fc);
+            bc.bind(1, at, fc);
+            C3D_AlphaTest(true, GPU_GREATER, 0x80);
+            C3D_CullFace(GPU_CULL_NONE);
+            for (const hlod::Draw& d : cd) {
+                if (!fr.sphereFar(d.center, d.radius)) continue;
+                C3D_BufInfo* buf = C3D_GetBufInfo();
+                BufInfo_Init(buf);
+                BufInfo_Add(buf, d.verts, sizeof(W3dTerrainVertex), 3, 0x210);
+                C3D_Mtx mv;
+                camRelative(&mv, view, d.origin, cam.pos);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_terrainSh.uMV, &mv);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, W3D_HLOD_POS_UNIT, W3D_HLOD_POS_UNIT, W3D_HLOD_POS_UNIT, W3D_FAR_UV_SCALE);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uOffset, 0, 0, 0, 0);
+                drawFlush();
+                C3D_DrawElements(GPU_TRIANGLES, d.count, C3D_UNSIGNED_SHORT, d.idx);
+                ++fc.drawCalls;
+                fc.tris += d.count / 3;
+            }
+            C3D_AlphaTest(false, GPU_ALWAYS, 0);
+            C3D_CullFace(GPU_CULL_BACK_CCW);
+        }
     }
     for (Tile* t : streamerReadyTiles()) {
         if (tileBeyond(t->tx, t->ty, cam.pos, fr.maxDist)) continue;   // 6.34c: its far ground mesh is drawn instead (above)

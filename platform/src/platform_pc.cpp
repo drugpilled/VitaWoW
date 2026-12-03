@@ -258,3 +258,5 @@ SwkbdButton swkbdInputText(SwkbdState* swkbd, char* buf, size_t bufsize) {
 }
 
 }  // extern "C"
+
+extern "C" int compatTouchDiag(char* buf, int n) { if (n > 0) buf[0] = 0; return 0; }   // (the Vita's touch log)

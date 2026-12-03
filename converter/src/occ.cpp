@@ -36,6 +36,7 @@
 #include "stb_image_write.h"
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -1934,7 +1935,16 @@ struct SmallTex { bool ok = false; uint8_t px[16 * 16 * 4]; };
 uint32_t morton8(uint32_t x, uint32_t y) {
     return (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
 }
+bool smallFromRgba(const std::vector<uint8_t>& rgba, int w, int h, SmallTex& out);
+// WoWVita: the whole level 0 as RGBA (rows top first), for the trees' pictures
+bool decodeRgba(const std::vector<uint8_t>& b, int& w, int& h, std::vector<uint8_t>& rgba);
 bool decodeSmall(const std::vector<uint8_t>& b, SmallTex& out) {
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    if (!decodeRgba(b, w, h, rgba)) return false;
+    return smallFromRgba(rgba, w, h, out);
+}
+bool decodeRgba(const std::vector<uint8_t>& b, int& wOut, int& hOut, std::vector<uint8_t>& rgba) {
     if (b.size() < W3D_TEX_DATA_OFFSET) return false;
     W3dTexHeader t;
     std::memcpy(&t, b.data(), sizeof t);
@@ -1942,7 +1952,8 @@ bool decodeSmall(const std::vector<uint8_t>& b, SmallTex& out) {
     if (w < 8 || h < 8 || w > 1024 || h > 1024) return false;
     const uint8_t* d = b.data() + W3D_TEX_DATA_OFFSET;
     const size_t avail = b.size() - W3D_TEX_DATA_OFFSET;
-    std::vector<uint8_t> rgba((size_t)w * h * 4, 255);
+    rgba.assign((size_t)w * h * 4, 255);
+    wOut = w; hOut = h;
     if (W3D_TEX_IS_DXT(t.format)) {   // WoWVita
         if (avail < w3d_tex_level_size((uint32_t)w, (uint32_t)h, t.format)) return false;
         w3d_dxt_decode(d, w, h, t.format, rgba.data());
@@ -1980,6 +1991,9 @@ bool decodeSmall(const std::vector<uint8_t>& b, SmallTex& out) {
                 else { o[0] = (v >> 11) << 3; o[1] = ((v >> 5) & 63) << 2; o[2] = (v & 31) << 3; }
             }
     }
+    return true;
+}
+bool smallFromRgba(const std::vector<uint8_t>& rgba, int w, int h, SmallTex& out) {
     for (int y = 0; y < 16; ++y)
         for (int x = 0; x < 16; ++x) {
             const int x0 = x * w / 16, x1 = std::max(x0 + 1, (x + 1) * w / 16), y0 = y * h / 16, y1 = std::max(y0 + 1, (y + 1) * h / 16);
@@ -2093,6 +2107,127 @@ void flatColours(HMesh& m) {
     m = std::move(o);
 }
 
+// ------------------------------------------------------------------ WoWVita: trees on the horizon as pictures (HLOD v3)
+// A tree clustered into the block's mesh came out as a few boxes. Now each tree model gets two pictures - its silhouette seen along its
+// own y (x across) and along its own x (y across), with its leaves cut out by their textures' alpha and the light baked in - in the
+// horizon's atlas, and each placement is two crossed quads showing them (common/w3d_hlod.h W3dHlodCards).
+struct FullTex { bool ok = false; int w = 0, h = 0; std::vector<uint8_t> px; };
+bool isTreeModel(const ModelData& m) {
+    if (!m.h || m.building) return false;
+    for (uint32_t s = 0; s < m.h->submeshCount; ++s)
+        if (m.subs[s].blend == W3D_BLEND_ALPHAKEY && m.subs[s].indexCount >= 6) return true;
+    return false;
+}
+struct TreePic {
+    int cellX = 0, cellY = 0, cell = 0;     // where in the atlas (pixels), the cell's side; view 1 is the cell right of view 0
+    float h0[2] = {0, 0}, span[2] = {0, 0}; // per view: the quad's left edge on its axis and its side (model units)
+    float z0 = 0;                           // the quads' bottom (model units)
+    bool ok = false;
+};
+// Renders one view (0: x across, seen from -y; 1: y across, seen from +x) of the model into rgba (cell x cell, rows top first,
+// alpha 0 / 255). The quad: [h0, h0 + span] across, [z0, z0 + span] up.
+void renderTreeView(const ModelData& m, int view, int cell, const std::function<const FullTex*(uint32_t)>& texOf, float h0, float span, float z0,
+                    std::vector<uint8_t>& rgba) {
+    const int S = 4, R = cell * S;
+    std::vector<float> depth((size_t)R * R, 1e30f);
+    std::vector<uint8_t> hi((size_t)R * R * 4, 0);
+    const W3dModelHeader* h = m.h;
+    const uint32_t* texIds = h->texCount && (uint64_t)h->offTexIds + h->texCount * 4ull <= m.blob.size()
+                             ? reinterpret_cast<const uint32_t*>(m.blob.data() + h->offTexIds) : nullptr;
+    const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + h->offVertices);
+    const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + h->offIndices);
+    auto loc = [&](const W3dModelVertex& q, float o[3]) {
+        o[0] = q.x * h->posScale[0] + h->posOffset[0]; o[1] = q.y * h->posScale[1] + h->posOffset[1]; o[2] = q.z * h->posScale[2] + h->posOffset[2];
+    };
+    for (uint32_t si = 0; si < h->submeshCount; ++si) {
+        const W3dSubmesh& sm = m.subs[si];
+        if (sm.blend != W3D_BLEND_OPAQUE && sm.blend != W3D_BLEND_ALPHAKEY) continue;
+        const FullTex* tex = texIds && sm.tex != W3D_NO_TEXTURE && sm.tex < h->texCount ? texOf(texIds[sm.tex]) : nullptr;
+        for (uint32_t k = sm.firstIndex; k + 2 < sm.firstIndex + sm.indexCount; k += 3) {
+            float p[3][3], sx[3], sy[3], sd[3], u[3], v[3];
+            for (int q = 0; q < 3; ++q) {
+                const W3dModelVertex& x = mv[mi[k + q]];
+                loc(x, p[q]);
+                const float across = view == 0 ? p[q][0] : p[q][1], along = view == 0 ? p[q][1] : -p[q][0];
+                sx[q] = (across - h0) / span * R;
+                sy[q] = (z0 + span - p[q][2]) / span * R;
+                sd[q] = along;
+                u[q] = x.u * W3D_MODEL_UV_SCALE;
+                v[q] = 1.0f - x.v * W3D_MODEL_UV_SCALE;   // (back to the picture's rows: the pack's v is flipped for the GPU)
+            }
+            const float e1[3] = {p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]}, e2[3] = {p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]};
+            float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+            const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 1e-9f) continue;
+            for (float& c : n) c /= nl;
+            const float toViewer[3] = {view == 0 ? 0.0f : 1.0f, view == 0 ? -1.0f : 0.0f, 0.0f};
+            if (n[0] * toViewer[0] + n[1] * toViewer[1] < 0) for (float& c : n) c = -c;   // (two-sided: the side facing us)
+            const float light = std::clamp(0.55f + 0.55f * std::max(0.0f, n[0] * 0.30f + n[1] * -0.40f + n[2] * 0.866f), 0.0f, 1.0f);
+            const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+            if (std::fabs(area) < 1e-6f) continue;
+            const int x0 = std::max(0, (int)std::floor(std::min({sx[0], sx[1], sx[2]}))), x1 = std::min(R - 1, (int)std::ceil(std::max({sx[0], sx[1], sx[2]})));
+            const int y0 = std::max(0, (int)std::floor(std::min({sy[0], sy[1], sy[2]}))), y1 = std::min(R - 1, (int)std::ceil(std::max({sy[0], sy[1], sy[2]})));
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) {
+                    const float px = x + 0.5f, py = y + 0.5f;
+                    float w0 = ((sx[1] - px) * (sy[2] - py) - (sx[2] - px) * (sy[1] - py)) / area;
+                    float w1 = ((sx[2] - px) * (sy[0] - py) - (sx[0] - px) * (sy[2] - py)) / area;
+                    float w2 = 1.0f - w0 - w1;
+                    if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                    const float d = w0 * sd[0] + w1 * sd[1] + w2 * sd[2];
+                    const size_t o = (size_t)y * R + x;
+                    if (d >= depth[o]) continue;
+                    uint8_t c[4] = {150, 150, 150, 255};
+                    if (tex) {
+                        float fu = w0 * u[0] + w1 * u[1] + w2 * u[2], fv = w0 * v[0] + w1 * v[1] + w2 * v[2];
+                        fu -= std::floor(fu); fv -= std::floor(fv);
+                        const int tx = std::clamp((int)(fu * tex->w), 0, tex->w - 1), ty = std::clamp((int)(fv * tex->h), 0, tex->h - 1);
+                        std::memcpy(c, &tex->px[((size_t)ty * tex->w + tx) * 4], 4);
+                        if (sm.blend == W3D_BLEND_ALPHAKEY && c[3] < 128) continue;
+                    }
+                    depth[o] = d;
+                    for (int q = 0; q < 3; ++q) hi[o * 4 + q] = (uint8_t)std::clamp(c[q] * light, 0.0f, 255.0f);
+                    hi[o * 4 + 3] = 255;
+                }
+        }
+    }
+    // down to the cell: covered when half its samples are; the colour the mean of the covered ones
+    rgba.assign((size_t)cell * cell * 4, 0);
+    for (int y = 0; y < cell; ++y)
+        for (int x = 0; x < cell; ++x) {
+            int n = 0; int acc[3] = {0, 0, 0};
+            for (int j = 0; j < S; ++j)
+                for (int i = 0; i < S; ++i) {
+                    const uint8_t* q = &hi[(((size_t)y * S + j) * R + (size_t)x * S + i) * 4];
+                    if (!q[3]) continue;
+                    ++n; for (int k = 0; k < 3; ++k) acc[k] += q[k];
+                }
+            uint8_t* o = &rgba[((size_t)y * cell + x) * 4];
+            if (n) for (int k = 0; k < 3; ++k) o[k] = (uint8_t)(acc[k] / n);
+            o[3] = n * 2 >= S * S ? 255 : 0;
+        }
+    // the colours run out into the clear texels (no dark fringe where the GPU's filter mixes them in)
+    for (int pass = 0; pass < 4; ++pass) {
+        std::vector<uint8_t> nx = rgba;
+        for (int y = 0; y < cell; ++y)
+            for (int x = 0; x < cell; ++x) {
+                uint8_t* o = &nx[((size_t)y * cell + x) * 4];
+                if (rgba[((size_t)y * cell + x) * 4 + 3] || (o[0] | o[1] | o[2])) continue;
+                int n = 0, acc[3] = {0, 0, 0};
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const int xx = x + dx, yy = y + dy;
+                        if (xx < 0 || yy < 0 || xx >= cell || yy >= cell) continue;
+                        const uint8_t* q = &rgba[((size_t)yy * cell + xx) * 4];
+                        if (!(q[0] | q[1] | q[2])) continue;
+                        ++n; for (int k = 0; k < 3; ++k) acc[k] += q[k];
+                    }
+                if (n) for (int k = 0; k < 3; ++k) o[k] = (uint8_t)std::max(1, acc[k] / n);
+            }
+        rgba.swap(nx);
+    }
+}
+
 int buildHlod(int argc, char** argv) {
     if (argc < 3) {
         std::puts("usage: w3docc --hlod <map.w3dp> [--around x y radius ...] [--switch 160] [-o file.hlod]");
@@ -2153,11 +2288,90 @@ int buildHlod(int argc, char** argv) {
     struct TileOut { int tx, ty; std::vector<uint8_t> data; };
     std::vector<TileOut> outTiles;
     size_t nBlocks = 0, nMembers = 0, srcTris = 0, outTris[W3D_HLOD_LEVELS] = {0, 0, 0}, texMissing = 0, skippedTris = 0, coarsened = 0;
-    size_t nBldg = 0, nDood = 0;
+    size_t nBldg = 0, nDood = 0, outCards = 0;
     double chkBoth[W3D_HLOD_LEVELS] = {0, 0, 0}, chkEither[W3D_HLOD_LEVELS] = {0, 0, 0}, worstIoU[W3D_HLOD_LEVELS] = {1, 1, 1};
     size_t chkViews[W3D_HLOD_LEVELS] = {0, 0, 0};
     size_t chkSerial = 0, mixedTris = 0, allTris = 0;
     const size_t chkEvery = tiles.size() > 30 ? 8 : 1;
+    // WoWVita (v3): the trees' pictures. Which tree models are placed how often (a first look at every tile), the most placed get a
+    // place in the atlas - 96 at 64 px a view, 128 more at 32 px; the rest are clustered as before
+    constexpr int kAtlas = 1024;
+    std::map<uint32_t, TreePic> pics;
+    std::vector<uint8_t> atlasRgba((size_t)kAtlas * kAtlas * 4, 0);
+    size_t treeInst = 0, treeModels = 0;
+    {
+        std::map<uint32_t, size_t> uses;
+        for (const TileRef& tr : tiles) {
+            sc.tiles.clear(); sc.inst.clear(); sc.tb.clear();
+            if (!loadScene(packs, sc, tr.ox + 1, tr.oy + 1, tr.ox + kTile - 1, tr.oy + kTile - 1, 0.0f)) continue;
+            for (const Inst& in : sc.inst)
+                if (in.kind == kDoodad && in.radius >= doodadMinR && in.m && isTreeModel(*in.m)) ++uses[in.modelId];
+        }
+        std::vector<std::pair<size_t, uint32_t>> order;
+        for (auto& [id, n] : uses) order.push_back({n, id});
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+        treeModels = order.size();
+        std::map<uint32_t, FullTex> full;
+        auto texOf = [&](uint32_t id) -> const FullTex* {
+            auto it = full.find(id);
+            if (it == full.end()) {
+                FullTex ft;
+                int w = 0, h = 0;
+                std::vector<uint8_t> rgba;
+                if (packs.read(W3D_ENTRY_TEXTURE, id, buf) && decodeRgba(buf, w, h, rgba)) {
+                    int k = 1;   // (at most 256 a side: the pictures are small)
+                    while (w / k > 256 || h / k > 256) k *= 2;
+                    ft.w = w / k; ft.h = h / k;
+                    ft.px.resize((size_t)ft.w * ft.h * 4);
+                    for (int y = 0; y < ft.h; ++y)
+                        for (int x = 0; x < ft.w; ++x) std::memcpy(&ft.px[((size_t)y * ft.w + x) * 4], &rgba[(((size_t)y * k) * w + (size_t)x * k) * 4], 4);
+                    ft.ok = true;
+                }
+                it = full.emplace(id, std::move(ft)).first;
+            }
+            return it->second.ok ? &it->second : nullptr;
+        };
+        for (size_t r = 0; r < order.size() && r < 96 + 128; ++r) {
+            const ModelData& m = sc.models[order[r].second];
+            if (!m.ok || !m.h) continue;
+            TreePic tp;
+            tp.cell = r < 96 ? 64 : 32;
+            if (r < 96) { tp.cellX = (int)(r % 8) * 128; tp.cellY = (int)(r / 8) * 64; }
+            else { const size_t q = r - 96; tp.cellX = (int)(q % 16) * 64; tp.cellY = 768 + (int)(q / 16) * 32; }
+            // the model's extent (the parts drawn: opaque and cut-out)
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
+            const uint16_t* mi = reinterpret_cast<const uint16_t*>(m.blob.data() + m.h->offIndices);
+            for (uint32_t si = 0; si < m.h->submeshCount; ++si) {
+                const W3dSubmesh& sm = m.subs[si];
+                if (sm.blend != W3D_BLEND_OPAQUE && sm.blend != W3D_BLEND_ALPHAKEY) continue;
+                for (uint32_t k = sm.firstIndex; k < sm.firstIndex + sm.indexCount; ++k) {
+                    const W3dModelVertex& q = mv[mi[k]];
+                    const float l[3] = {q.x * m.h->posScale[0] + m.h->posOffset[0], q.y * m.h->posScale[1] + m.h->posOffset[1], q.z * m.h->posScale[2] + m.h->posOffset[2]};
+                    for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], l[a]); hi[a] = std::max(hi[a], l[a]); }
+                }
+            }
+            if (!(hi[2] > lo[2])) continue;
+            tp.z0 = lo[2];
+            for (int v = 0; v < 2; ++v) {
+                const float a0 = v == 0 ? lo[0] : lo[1], a1 = v == 0 ? hi[0] : hi[1];
+                tp.span[v] = std::max(a1 - a0, hi[2] - lo[2]) * 1.02f;
+                tp.h0[v] = 0.5f * (a0 + a1) - 0.5f * tp.span[v];
+            }
+            // (both views share the vertical: the larger span, so the two quads are one height)
+            const float sp = std::max(tp.span[0], tp.span[1]);
+            for (int v = 0; v < 2; ++v) { const float c = tp.h0[v] + 0.5f * tp.span[v]; tp.span[v] = sp; tp.h0[v] = c - 0.5f * sp; }
+            for (int v = 0; v < 2; ++v) {
+                std::vector<uint8_t> pic;
+                renderTreeView(m, v, tp.cell, texOf, tp.h0[v], tp.span[v], tp.z0, pic);
+                for (int y = 0; y < tp.cell; ++y)
+                    std::memcpy(&atlasRgba[(((size_t)tp.cellY + y) * kAtlas + tp.cellX + (size_t)v * tp.cell) * 4], &pic[(size_t)y * tp.cell * 4], (size_t)tp.cell * 4);
+            }
+            tp.ok = true;
+            pics[order[r].second] = tp;
+        }
+        std::printf("hlod: %zu tree models placed on the horizon, %zu as pictures\n", order.size(), pics.size());
+    }
     for (size_t ti = 0; ti < tiles.size(); ++ti) {
         const TileRef& tr = tiles[ti];
         sc.tiles.clear(); sc.inst.clear(); sc.tb.clear();
@@ -2167,6 +2381,7 @@ int buildHlod(int argc, char** argv) {
         for (size_t k = 0; k < sc.tiles.size(); ++k) if (sc.tiles[k].tx == tr.tx && sc.tiles[k].ty == tr.ty) own = (int)k;
         if (own < 0) continue;
         std::vector<HTri> src[16];
+        HMesh cards[16];   // v3: the trees' quads (pos: world; rgb: u, v in the atlas)
         std::vector<uint32_t> members[16];
         float bmin[16][3], bmax[16][3];
         for (int b = 0; b < 16; ++b) for (int k = 0; k < 3; ++k) { bmin[b][k] = 1e30f; bmax[b][k] = -1e30f; }
@@ -2178,6 +2393,32 @@ int buildHlod(int argc, char** argv) {
             const int by = std::clamp((int)std::floor((in.pos[1] - tr.oy) / (kTile / W3D_HLOD_BLOCKS)), 0, W3D_HLOD_BLOCKS - 1);
             const int bi = by * W3D_HLOD_BLOCKS + bx;
             const ModelData& m = *in.m;
+            if (in.kind == kDoodad) {   // v3: a tree with a picture - two crossed quads
+                auto pit = pics.find(in.modelId);
+                if (pit != pics.end() && pit->second.ok) {
+                    const TreePic& tp = pit->second;
+                    for (int v = 0; v < 2; ++v) {
+                        const uint32_t base = (uint32_t)(cards[bi].pos.size() / 3);
+                        const float cx0 = (float)(tp.cellX + v * tp.cell) + 0.5f, cx1 = cx0 + tp.cell - 1.0f;
+                        const float cy0 = (float)tp.cellY + 0.5f, cy1 = cy0 + tp.cell - 1.0f;
+                        for (int c = 0; c < 4; ++c) {
+                            const bool right = c == 1 || c == 2, top = c >= 2;
+                            const float a = tp.h0[v] + (right ? tp.span[v] : 0.0f), z = tp.z0 + (top ? tp.span[v] : 0.0f);
+                            const float l[3] = {v == 0 ? a : 0.0f, v == 0 ? 0.0f : a, z};
+                            float w[3];
+                            for (int r = 0; r < 3; ++r) w[r] = in.pos[r] + in.scale * (in.R[r][0] * l[0] + in.R[r][1] * l[1] + in.R[r][2] * l[2]);
+                            for (int k = 0; k < 3; ++k) { cards[bi].pos.push_back(w[k]); bmin[bi][k] = std::min(bmin[bi][k], w[k]); bmax[bi][k] = std::max(bmax[bi][k], w[k]); }
+                            cards[bi].rgb.push_back((right ? cx1 : cx0) / (float)kAtlas);
+                            cards[bi].rgb.push_back(1.0f - (top ? cy0 : cy1) / (float)kAtlas);
+                            cards[bi].rgb.push_back(0.0f);
+                        }
+                        cards[bi].idx.insert(cards[bi].idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+                    }
+                    members[bi].push_back(in.pl);
+                    ++nDood; ++treeInst;
+                    continue;
+                }
+            }
             const uint32_t* texIds = m.h->texCount && (uint64_t)m.h->offTexIds + m.h->texCount * 4ull <= m.blob.size()
                                      ? reinterpret_cast<const uint32_t*>(m.blob.data() + m.h->offTexIds) : nullptr;
             const W3dModelVertex* mv = reinterpret_cast<const W3dModelVertex*>(m.blob.data() + m.h->offVertices);
@@ -2231,8 +2472,11 @@ int buildHlod(int argc, char** argv) {
         std::vector<uint8_t> d(16, 0);
         std::vector<W3dHlodBlock> blocks;
         std::vector<std::vector<uint8_t>> payload;   // per block: its arrays (offsets fixed below)
+        std::vector<W3dHlodCards> cardOff;           // v3: per block (payload offsets until placed)
+        std::vector<int> blockOf;   // (v3: the cards of each written block)
         for (int bi = 0; bi < 16; ++bi) {
-            if (src[bi].empty()) continue;
+            if (src[bi].empty() && cards[bi].idx.empty()) continue;
+            blockOf.push_back(bi);
             W3dHlodBlock hb{};
             hb.bx = (uint8_t)(bi % W3D_HLOD_BLOCKS);
             hb.by = (uint8_t)(bi / W3D_HLOD_BLOCKS);
@@ -2279,6 +2523,26 @@ int buildHlod(int argc, char** argv) {
                 B.idxCount[l] = (uint32_t)mesh[l].idx.size();
                 for (uint32_t ix : mesh[l].idx) putPod(P, (uint16_t)ix);
             }
+            // v3: the trees' quads (offsets in cardOff, fixed when placed)
+            {
+                while (P.size() % 16) P.push_back(0);
+                cardOff.push_back({(uint32_t)P.size(), (uint32_t)(cards[bi].pos.size() / 3), 0, (uint32_t)cards[bi].idx.size()});
+                for (size_t v = 0; v < cards[bi].pos.size() / 3; ++v) {
+                    W3dTerrainVertex tv{};
+                    long q[3];
+                    for (int k = 0; k < 3; ++k) q[k] = std::lround((cards[bi].pos[v * 3 + k] - B.origin[k]) / W3D_HLOD_POS_UNIT);
+                    tv.x = (int16_t)std::clamp(q[0], -32767L, 32767L);
+                    tv.y = (int16_t)std::clamp(q[1], -32767L, 32767L);
+                    tv.z = (int16_t)std::clamp(q[2], -32767L, 32767L);
+                    tv.r = 255; tv.b = 255; tv.g = 0; tv.a = 0;
+                    tv.u = (int16_t)std::lround(cards[bi].rgb[v * 3] / W3D_FAR_UV_SCALE);
+                    tv.v = (int16_t)std::lround(cards[bi].rgb[v * 3 + 1] / W3D_FAR_UV_SCALE);
+                    putPod(P, tv);
+                }
+                cardOff.back().idxOff = (uint32_t)P.size();
+                for (uint32_t ix : cards[bi].idx) putPod(P, (uint16_t)ix);
+                outCards += cards[bi].idx.size() / 3;
+            }
             while (P.size() % 4) P.push_back(0);
             B.memberOff = (uint32_t)P.size();
             B.memberCount = (uint32_t)members[bi].size();
@@ -2286,19 +2550,28 @@ int buildHlod(int argc, char** argv) {
             nMembers += members[bi].size();
         }
         if (blocks.empty()) continue;
-        // layout: count, blocks, then each payload at a 16-aligned offset
+        // layout: count, cards offset, blocks, the cards table (v3), then each payload at a 16-aligned offset
         *(uint32_t*)d.data() = (uint32_t)blocks.size();
         d.resize(16 + blocks.size() * sizeof(W3dHlodBlock), 0);
+        while (d.size() % 16) d.push_back(0);
+        const uint32_t cardsAt = (uint32_t)d.size();
+        d.resize(d.size() + blocks.size() * sizeof(W3dHlodCards), 0);
         for (size_t b = 0; b < blocks.size(); ++b) {
             while (d.size() % 16) d.push_back(0);
             const uint32_t base = (uint32_t)d.size();
             W3dHlodBlock& B = blocks[b];
             for (int l = 0; l < W3D_HLOD_LEVELS; ++l) { B.vertOff[l] += base; B.idxOff[l] += base; }
             B.memberOff += base;
+            cardOff[b].vertOff += base; cardOff[b].idxOff += base;
             d.insert(d.end(), payload[b].begin(), payload[b].end());
         }
+        ((uint32_t*)d.data())[1] = cardsAt;
+        std::memcpy(d.data() + cardsAt, cardOff.data(), cardOff.size() * sizeof(W3dHlodCards));
         std::memcpy(d.data() + 16, blocks.data(), blocks.size() * sizeof(W3dHlodBlock));
-        if (!w3d_hlod_tile_valid(d.data(), (uint32_t)d.size())) { std::fprintf(stderr, "hlod: tile %d_%d: bad layout (a bug)\n", tr.tx, tr.ty); return 1; }
+        if (!w3d_hlod_tile_valid(d.data(), (uint32_t)d.size()) || !w3d_hlod_cards(d.data(), (uint32_t)d.size())) {
+            std::fprintf(stderr, "hlod: tile %d_%d: bad layout (a bug)\n", tr.tx, tr.ty);
+            return 1;
+        }
         {   // 6.57b: every triangle one palette cell (its corners' u / v equal)
             const W3dHlodBlock* wb = w3d_hlod_blocks(d.data());
             for (uint32_t b = 0; b < blocks.size(); ++b)
@@ -2387,6 +2660,31 @@ int buildHlod(int argc, char** argv) {
         f.insert(f.end(), pb, pb + hd.palBytes);
     }
     while (f.size() % 16) f.push_back(0);
+    if (!pics.empty()) {   // v3: the trees' pictures, RGBA5551 in the GPU's tiled layout (rows top first, as the palette)
+        hd.atlasOff = (uint32_t)f.size();
+        std::vector<uint16_t> at((size_t)kAtlas * kAtlas, 0);
+        for (int y = 0; y < kAtlas; ++y)
+            for (int x = 0; x < kAtlas; ++x) {
+                const uint8_t* c = &atlasRgba[((size_t)y * kAtlas + x) * 4];
+                const uint16_t v = (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 3) << 6 | (c[2] >> 3) << 1 | (c[3] >= 128 ? 1 : 0));
+                at[((size_t)(y >> 3) * (kAtlas >> 3) + (x >> 3)) * 64 + morton8(x & 7, y & 7)] = v;
+            }
+        hd.atlasBytes = (uint32_t)(at.size() * 2);
+        const uint8_t* ab = reinterpret_cast<const uint8_t*>(at.data());
+        f.insert(f.end(), ab, ab + hd.atlasBytes);
+        while (f.size() % 16) f.push_back(0);
+        if (const char* dump = std::getenv("W3D_HLOD_ATLAS_PPM")) {   // (a look at the pictures: a PPM on a grey ground)
+            if (FILE* pf = std::fopen(dump, "wb")) {
+                std::fprintf(pf, "P6 %d %d 255\n", kAtlas, kAtlas);
+                for (size_t i = 0; i < (size_t)kAtlas * kAtlas; ++i) {
+                    const uint8_t* c = &atlasRgba[i * 4];
+                    const uint8_t px[3] = {c[3] ? c[0] : (uint8_t)90, c[3] ? c[1] : (uint8_t)90, c[3] ? c[2] : (uint8_t)110};
+                    std::fwrite(px, 1, 3, pf);
+                }
+                std::fclose(pf);
+            }
+        }
+    }
     hd.tileTableOff = (uint32_t)f.size();
     hd.tileCount = (uint32_t)outTiles.size();
     f.resize(f.size() + outTiles.size() * sizeof(W3dHlodTile), 0);
@@ -2415,6 +2713,8 @@ int buildHlod(int argc, char** argv) {
         P("  check, level %d: %zu views of the blocks from %.0f yd (+ half the block) - the mesh covers the members' pixels: %.1f%% overlap (IoU), worst view %.1f%%",
           l, chkViews[l], levelFrom[l], chkEither[l] > 0 ? 100.0 * chkBoth[l] / chkEither[l] : 100.0, 100.0 * worstIoU[l]);
     P("  colours: %zu of %zu triangles with corners in different palette cells (must be 0: one colour a triangle)", mixedTris, allTris);
+    P("  trees (v3): %zu tree models on the horizon, %zu as pictures in a %dx%d atlas; %zu placements as crossed quads (%zu triangles)",
+      treeModels, pics.size(), kAtlas, kAtlas, treeInst, outCards);
     P("  built in %.0f s", secs());
     if (mixedTris) { std::fprintf(stderr, "hlod: triangles with mixed colours (a bug)\n"); return 1; }
     if (FILE* r = std::fopen((outPath + ".txt").c_str(), "wb")) { std::fwrite(rep.data(), 1, rep.size(), r); std::fclose(r); }

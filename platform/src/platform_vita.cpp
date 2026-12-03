@@ -21,7 +21,9 @@
 #include <psp2/touch.h>
 
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -53,6 +55,32 @@ int g_frontFingers = 0;
 bool g_multiLock = false;    // two fingers came down: no touch until all are up
 SceTouchPanelInfo g_front{}, g_rear{};
 u64 g_lastPowerTickUs = 0;
+
+// Touch hardening (Lite hotfix: "the touch screen goes dead until a restart"). Three things could leave the front panel
+// dead for good: a report that never lifts (a ghost: a grip or palm on the panel's edge, a stuck reading) made every real
+// finger a "second finger" and the two-finger lock never let go; touch sampling stopped by the system (a suspend, the
+// keyboard dialog) and never restarted; and the lock itself waiting for a "no fingers" frame that never came. Now a
+// report that has not moved for kGhostUs is a ghost and is not counted, the lock lets go once only ghosts are left,
+// and sampling is set again every 2 s. What happens is written to the log (compatLog, perf_events.txt).
+constexpr u64 kGhostUs = 4000000;
+struct FingerTrack { u8 id = 0; int x = 0, y = 0; u64 sinceUs = 0; bool ghost = false; bool used = false; };
+FingerTrack g_fingers[8];
+u64 g_lastSampleFixUs = 0, g_lastReportUs = 0, g_lockSinceUs = 0, g_lastDiagUs = 0;
+int g_sampleFixes = 0, g_ghosts = 0, g_lockReleases = 0, g_reports = 0;
+
+}  // namespace
+extern "C" __attribute__((weak)) void compatLog(const char* msg);
+namespace {
+void tlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+void tlog(const char* fmt, ...) {
+    if (!compatLog) return;
+    char b[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    compatLog(b);
+}
 
 // A Vita stick axis (0..255, 128 = centre) -> the 3DS Circle Pad's range (+-156), with a dead zone.
 int axis(int v) {
@@ -120,20 +148,66 @@ void readInput() {
 
     // front panel: the touch screen. One finger touches; a second finger cancels the touch (no tap, no layout switch -
     // the layout is a setting now) and nothing counts until every finger is up again.
+    const u64 nowUs = sceKernelGetProcessTimeWide();
+    if (nowUs - g_lastSampleFixUs > 2000000) {   // sampling on, always (a suspend or a system dialog can stop it)
+        g_lastSampleFixUs = nowUs;
+        SceTouchSamplingState st = SCE_TOUCH_SAMPLING_STATE_STOP;
+        sceTouchGetSamplingState(SCE_TOUCH_PORT_FRONT, &st);
+        if (st != SCE_TOUCH_SAMPLING_STATE_START) {
+            sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+            ++g_sampleFixes;
+            tlog("touch: front sampling was off (%d) - restarted (%d times)", (int)st, g_sampleFixes);
+        }
+        if (compat::l2r2Source() == 1) {
+            sceTouchGetSamplingState(SCE_TOUCH_PORT_BACK, &st);
+            if (st != SCE_TOUCH_SAMPLING_STATE_START) sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+        }
+    }
     SceTouchData front;
     memset(&front, 0, sizeof front);
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1);
-    const int fingers = (int)front.reportNum;
+    // track each report by its id: one that stays put for kGhostUs is a ghost and does not count
+    bool seen[8] = {};
+    int live = 0, liveIdx = -1;
+    for (int i = 0; i < (int)front.reportNum && i < 8; ++i) {
+        const SceTouchReport& r = front.report[i];
+        int slot = -1;
+        for (int k = 0; k < 8; ++k) if (g_fingers[k].used && g_fingers[k].id == r.id) { slot = k; break; }
+        if (slot < 0) for (int k = 0; k < 8; ++k) if (!g_fingers[k].used) { slot = k; g_fingers[k] = FingerTrack(); g_fingers[k].used = true;
+                                                                             g_fingers[k].id = r.id; g_fingers[k].x = r.x; g_fingers[k].y = r.y;
+                                                                             g_fingers[k].sinceUs = nowUs; break; }
+        if (slot < 0) continue;
+        FingerTrack& f = g_fingers[slot];
+        seen[slot] = true;
+        if (abs(r.x - f.x) > 12 || abs(r.y - f.y) > 12) { f.x = r.x; f.y = r.y; f.sinceUs = nowUs; f.ghost = false; }
+        else if (!f.ghost && nowUs - f.sinceUs > kGhostUs) {
+            f.ghost = true;
+            ++g_ghosts;
+            compat::layoutTouchCancel();   // (its "release" is no tap)
+            tlog("touch: report id %d still at %d,%d for %u ms - ignored as a ghost (%d ghosts)", (int)f.id, frontX(r.x), frontY(r.y),
+                 (unsigned)((nowUs - f.sinceUs) / 1000), g_ghosts);
+        }
+        if (!f.ghost) { ++live; liveIdx = i; }
+    }
+    for (int k = 0; k < 8; ++k) if (g_fingers[k].used && !seen[k]) g_fingers[k].used = false;
+    if (front.reportNum) { g_lastReportUs = nowUs; ++g_reports; }
+    const int fingers = live;
     if (fingers >= 2 && !g_multiLock) {
         g_multiLock = true;
+        g_lockSinceUs = nowUs;
         compat::layoutTouchCancel();
-    } else if (fingers == 0) {
+    } else if (fingers == 0 && g_multiLock) {
         g_multiLock = false;
+        if ((int)front.reportNum > 0) { ++g_lockReleases; tlog("touch: two-finger lock let go with only ghosts down (%d)", g_lockReleases); }
+    }
+    if (g_multiLock && nowUs - g_lockSinceUs > 10000000 && nowUs - g_lastDiagUs > 10000000) {
+        g_lastDiagUs = nowUs;
+        tlog("touch: two-finger lock held %u s - %d reports, %d live", (unsigned)((nowUs - g_lockSinceUs) / 1000000), (int)front.reportNum, live);
     }
     g_frontFingers = fingers;
     const bool one = fingers == 1 && !g_multiLock;
     int tx = 0, ty = 0;
-    g_touch = compat::layoutTouch(one, one ? frontX(front.report[0].x) : 0, one ? frontY(front.report[0].y) : 0, &tx, &ty);
+    g_touch = compat::layoutTouch(one, one ? frontX(front.report[liveIdx].x) : 0, one ? frontY(front.report[liveIdx].y) : 0, &tx, &ty);
     if (g_touch) {
         g_tx = tx;
         g_ty = ty;
@@ -406,6 +480,7 @@ SwkbdButton swkbdInputText(SwkbdState* swkbd, char* buf, size_t bufsize) {
         vglSwapBuffers(GL_TRUE);   // GL_TRUE: draw the common dialog over the frame
     }
     sceImeDialogTerm();
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);   // (the dialog may have stopped it)
     // the buttons held when the dialog closed must not reach the game as fresh presses
     readInput();
     g_prevHeld = g_held;
@@ -430,3 +505,11 @@ SwkbdButton swkbdInputText(SwkbdState* swkbd, char* buf, size_t bufsize) {
 }
 
 }  // extern "C"
+
+// the game's log, once a minute (main.cpp): what the front panel has done
+extern "C" int compatTouchDiag(char* buf, int n) {
+    const u64 nowUs = sceKernelGetProcessTimeWide();
+    return snprintf(buf, (size_t)n, "touch: %d report frames, fingers %d, lock %d, ghosts %d, lock let go %d, sampling restarts %d, last report %u ms ago",
+                    g_reports, g_frontFingers, (int)g_multiLock, g_ghosts, g_lockReleases, g_sampleFixes,
+                    g_lastReportUs ? (unsigned)((nowUs - g_lastReportUs) / 1000) : 0u);
+}

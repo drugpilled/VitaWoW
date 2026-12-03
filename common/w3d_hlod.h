@@ -20,7 +20,8 @@
 #include <stdint.h>
 
 #define W3D_HLOD_MAGIC 0x31444C48u   // "HLD1"
-#define W3D_HLOD_VERSION 2u          // v2 (6.57d): three levels, much coarser (v1 had 2100 triangles a block: more than the real ones)
+#define W3D_HLOD_VERSION 3u          // v3 (WoWVita): trees as crossed silhouette cards (an atlas of their pictures); v2 is still read
+#define W3D_HLOD_VERSION_V2 2u       // v2 (6.57d): three levels, much coarser (v1 had 2100 triangles a block: more than the real ones)
 #define W3D_HLOD_BLOCKS 4            // blocks per tile side
 #define W3D_HLOD_POS_UNIT (1.0f / 16.0f)   // yards per vertex unit (+-2048 yd around the block's origin)
 #define W3D_HLOD_LEVELS 3
@@ -33,8 +34,29 @@ typedef struct {
     uint32_t tileCount, tileTableOff;
     uint16_t palW, palH;
     uint32_t palOff, palBytes;
-    uint32_t pad[2];
+    uint32_t atlasOff, atlasBytes;   // v3: the trees' pictures - a square W3D_TEX_RGBA5551 picture in the GPU's tiled layout (its side:
+                                     // sqrt(atlasBytes / 2)); 0 bytes: none. (v2: zero padding)
 } W3dHlodHeader;                  // 64 bytes
+
+// v3 (WoWVita): a tile's data starts with uint32_t blockCount, cardsOff, pad[2]; at cardsOff (16-aligned) one W3dHlodCards per block
+// (in the blocks' order; cardsOff 0: none). A block's trees are not in its clustered mesh: each is two crossed quads (its picture seen
+// along its own y and along its x), drawn at every level with the atlas and an alpha test. Vertices as the mesh's (u / v into the atlas,
+// r = b = 255: the light is in the picture), uint16 indices.
+typedef struct {
+    uint32_t vertOff, vertCount, idxOff, idxCount;   // from the start of the tile's data
+} W3dHlodCards;                   // 16 bytes
+static inline const W3dHlodCards* w3d_hlod_cards(const uint8_t* d, uint32_t size) {
+    const uint32_t n = *(const uint32_t*)d, off = ((const uint32_t*)d)[1];
+    if (!off || (off & 15) || (uint64_t)off + n * 16ull > size) return 0;
+    const W3dHlodCards* c = (const W3dHlodCards*)(d + off);
+    for (uint32_t i = 0; i < n; ++i) {
+        if ((c[i].vertOff & 15) || (uint64_t)c[i].vertOff + c[i].vertCount * 16ull > size || c[i].vertCount > 65535) return 0;
+        if ((c[i].idxOff & 1) || (uint64_t)c[i].idxOff + c[i].idxCount * 2ull > size) return 0;
+        const uint16_t* ix = (const uint16_t*)(d + c[i].idxOff);
+        for (uint32_t k = 0; k < c[i].idxCount; ++k) if (ix[k] >= c[i].vertCount) return 0;
+    }
+    return c;
+}
 
 typedef struct {
     int32_t tx, ty;               // tile indices (as the pack's: tile id = w3d_tile_id(tx, ty))

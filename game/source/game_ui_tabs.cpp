@@ -1839,10 +1839,13 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Far meshes", "Дальние"));  // map.hlod: far buildings and big trees as one light mesh each
         opt(120, 96, c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"), c.hlod != 0, 261);
         y += 24;
-        label(tr("Light / fog", "Свет / туман"));   // WoWVita: lighting quality (cycles); the zone's own fog for the hour
-        const char* lq[4] = {tr("Light: Off", "Свет: выкл"), tr("Light: Low", "Свет: низк."), tr("Light: Med", "Свет: сред."), tr("Light: High", "Свет: выс.")};
-        opt(120, 96, lq[std::clamp(c.lighting, 0, 3)], c.lighting != 0, 262);
+        label(tr("Light / fog", "Свет / туман"));   // WoWVita: day and night on the world; the zone's own fog for the hour
+        opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
         opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
+        y += 24;
+        label(tr("Shadows", "Тени"));   // WoWVita: shadow quality (cycles)
+        const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
+        opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         y += 28;
         list_.textFit(6, y, tr("Speed-up files from make-horizon-and-pvs.cmd; off if something", "Файлы ускорения (make-horizon-and-pvs.cmd); выключите,"), 308, kGrey, false, Font::Small);
         list_.textFit(6, y + 12, tr("looks wrong there (it is drawn the slow, exact way then).", "если что-то выглядит неверно."), 308, kGrey, false, Font::Small);

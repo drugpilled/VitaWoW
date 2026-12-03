@@ -3331,7 +3331,7 @@ int main() {
                                             refOk ? "lit by the hour (noon reference read)" : "no light curves (sky.txt from an older w3dconv: noon light)");
                             }
                             float t[3] = {1, 1, 1};
-                            const bool lit = padCfg.lighting >= 1 && refOk && sc.haveLight;   // (Low and up)
+                            const bool lit = padCfg.dayLight && refOk && sc.haveLight;
                             if (lit) {
                                 t[0] = (sc.ambient.r + sc.diffuse.r) / refSum.r;
                                 t[1] = (sc.ambient.g + sc.diffuse.g) / refSum.g;

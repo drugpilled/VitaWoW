@@ -77,6 +77,8 @@ struct PadConfig {
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;
+    bool glare = true;               // WoWVita: the sun's glare, hidden by what stands in front of it (pad.txt 'glare')
+    bool godRays = true;             // WoWVita: god rays through trees and gaps (pad.txt 'godrays')
     bool weather = true;             // WoWVita: rain, snow and sandstorms (their light, fog and particles; pad.txt 'weather')
     bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)

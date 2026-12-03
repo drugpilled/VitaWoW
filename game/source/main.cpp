@@ -43,6 +43,7 @@
 #include "ui_assets.hpp"
 #include "ui_render.hpp"
 #include "fsr_scene.hpp"
+#include "godrays.hpp"
 #include "crash.hpp"
 #include "perflog.hpp"
 #include "pvs.hpp"
@@ -73,6 +74,7 @@
 #define TOP_BYTES_PER_PIXEL 6   // colour + depth
 // C3D_RenderTargetClear fills the colour with the low bytes of its value: an RGBA8 colour 0xRRGGBBAA becomes 0x00RRGGBB for RGB8
 static inline u32 topClearColor(u32 rgba) { return rgba >> 8; }
+static godrays::Params g_rays;   // WoWVita: the sun for the glare and the god rays (set with the sky, drawn after the scene)
 // The touch screen keeps the console's RGB565 framebuffer (login and debug pages print to it).
 #define BOTTOM_TRANSFER_FLAGS                                                                         \
     (GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |                  \
@@ -1026,6 +1028,7 @@ int main() {
     C3D_RenderTarget* top = C3D_RenderTargetCreate(240, 400, TOP_COLOR_FMT, TOP_DEPTH_FMT);
     C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
     rendererInit();
+    if (!godrays::init()) perf::event("god rays: could not start (no shader or buffers)");   // WoWVita
     // UI stages 1/7: the touch screen through the GPU while in the game; ui.w3dp (optional) gives the skin
     C3D_RenderTarget* bottomT = C3D_RenderTargetCreate(240, 320, GPU_RB_RGBA8, C3D_DEPTHTYPE(-1));
     if (bottomT) C3D_RenderTargetSetOutput(bottomT, GFX_BOTTOM, GFX_LEFT, BOTTOM_TRANSFER_FLAGS);
@@ -1052,6 +1055,7 @@ int main() {
     if (!ok) {
         fail(err);
         fsrScene::shutdown();
+    godrays::shutdown();
         rendererShutdown();
         C3D_Fini();
         romfsExit();
@@ -3290,6 +3294,8 @@ int main() {
                     if (h < 0.0f) h = 12.0f;
                     const sky::Body sn = sky::sun(h), mn = sky::moon(h);
                     rendererSetCelestial(sn.dir, sn.strength * (1.0f - 0.85f * ghostAmt), mn.dir, mn.strength * (1.0f - 0.5f * ghostAmt));
+                    for (int k = 0; k < 3; ++k) g_rays.sunDir[k] = sn.dir[k];
+                    g_rays.strength = sn.strength * (1.0f - ghostAmt);   // (the weather and the hour's light: below)
                 }
                 if (skyTab.opened()) {
                     if (game->mapId() != skyMap) {
@@ -3369,6 +3375,15 @@ int main() {
                                 for (float& v : t) v = std::clamp(v, 0.0f, 1.0f);
                             }
                             rendererSetWorldLight(t, lit);
+                            {   // WoWVita: the sun's colour for the glare and the rays: the hour's direct light, brightest channel 1
+                                float c[3] = {1.0f, 0.92f, 0.75f};
+                                if (sc.haveLight) {
+                                    const float m = std::max({sc.diffuse.r, sc.diffuse.g, sc.diffuse.b, 1.0f});
+                                    c[0] = sc.diffuse.r / m; c[1] = sc.diffuse.g / m; c[2] = sc.diffuse.b / m;
+                                }
+                                for (int k = 0; k < 3; ++k) g_rays.color[k] = c[k];
+                                g_rays.strength *= 1.0f - std::min(1.0f, wxStorm * 1.3f);   // (clouds: no sun)
+                            }
                             static int lastLogged = -1;
                             const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
                             if (lit && bucket != lastLogged) {
@@ -3756,7 +3771,12 @@ int main() {
                     C3D_RenderTargetClear(fsrScene::target(), C3D_CLEAR_ALL, clearRgba, 0);
                     fsrScene::beginPass();
                 } else {
+#if defined(W3D_COMPAT)
+                    // WoWVita: RGBA as it is (the GL target keeps alpha: the god rays' sky mask starts from the clear's 1)
+                    C3D_RenderTargetClear(t, C3D_CLEAR_ALL, loginUi ? topClearColor(clearRgba) : clearRgba, 0);
+#else
                     C3D_RenderTargetClear(t, C3D_CLEAR_ALL, topClearColor(clearRgba), 0);
+#endif
                     C3D_FrameDrawOn(t);
                 }
                 if (loginUi) {   // the login screens: their scene, then their frames
@@ -3771,7 +3791,27 @@ int main() {
                     uiDraw(g_login.glueTop(), kHudW);
                 } else {
                     perf::mark("rendererDraw");
+                    // WoWVita: the glare and the god rays - the sky mask only while they can show
+                    g_rays.glare = padCfg.glare;
+                    g_rays.rays = padCfg.godRays;
+                    for (int k = 0; k < 3; ++k) g_rays.camPos[k] = cam.pos[k];
+                    g_rays.yaw = cam.yaw;
+                    g_rays.pitch = cam.pitch;
+                    const bool raysNow = !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
+                    rendererSetSkyMask(raysNow);
+                    {
+                        static int raysWas = -1;
+                        if ((int)raysNow != raysWas) {
+                            raysWas = raysNow;
+                            perf::event("sun: glare / rays %s (sun strength %.2f, dir %.2f %.2f %.2f)", raysNow ? "on screen" : "off",
+                                        g_rays.strength, g_rays.sunDir[0], g_rays.sunDir[1], g_rays.sunDir[2]);
+                        }
+                    }
                     rendererDraw(fsrOn ? fsrScene::target() : t, cam, rs, fc, &markers, &creatures, &spellModels);
+                    if (raysNow) {
+                        perf::mark("god rays");
+                        godrays::draw(t, g_rays);
+                    }
                     if (fsrOn) {
                         perf::mark("FSR upscale");
                         C3D_FrameDrawOn(t);

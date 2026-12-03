@@ -461,6 +461,12 @@ int ghostStages(int stage) {
     return stage + 2;
 }
 
+// WoWVita: the god rays' sky mask in the top screen's alpha (rendererSetSkyMask; godrays.cpp)
+bool g_skyMask = false;
+#if defined(W3D_COMPAT)
+extern "C" void compatAlphaMode(int mode);
+#endif
+
 // WoWVita: the light of the hour (rendererSetWorldLight): one stage, rgb *= the hour's colour, while the main world is drawn (not
 // the portraits, the HUD, the login scenes) and not as a ghost (the spirit world is grey and lit as it is)
 bool g_worldPass = false;
@@ -2890,7 +2896,13 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
         pt = now; pd = fc.drawCalls; ptr = fc.tris;
     };
     perf::mark("draw: sky / terrain");
+#if defined(W3D_COMPAT)
+    if (g_skyMask) compatAlphaMode(1);   // WoWVita: the god rays' sky mask - the sky keeps the cleared alpha (1)...
+#endif
     if (!rs.underwater) { drawSky(view, fc); drawCelestial(view, fc); drawSkyModel(view, rs, fc); }
+#if defined(W3D_COMPAT)
+    if (g_skyMask) compatAlphaMode(2);   // ... the world writes 0
+#endif
     pass(FrameCounters::kSky);
     if (!(g_gtOff & kGtTerrain)) drawTerrain(cam, view, fr, rs, fc);
     pass(FrameCounters::kTerrain);
@@ -2914,8 +2926,14 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     if (alphaOn) drawModels(cam, view, rs, true, fc);
     pass(FrameCounters::kAlpha);
     perf::mark("draw: particles");
+#if defined(W3D_COMPAT)
+    if (g_skyMask) compatAlphaMode(1);   // (glows and rain do not hide the sun)
+#endif
     if (alphaOn) drawFx(cam, view, rs, fc, effects);
     if (alphaOn) drawWeather(cam, view, rs, fc);   // WoWVita
+#if defined(W3D_COMPAT)
+    compatAlphaMode(0);
+#endif
     pass(FrameCounters::kFx);
     // Drop per-frame instance pointers: tiles/models may be freed before the next frame (prepared: rendererEndFrame does,
     // after the last eye).
@@ -2931,6 +2949,8 @@ void rendererSetWorldLight(const float rgb[3], bool on) {
     auto b = [](float v) { return (u32)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
     g_worldLight = 0xFF000000u | b(rgb[0]) | (b(rgb[1]) << 8) | (b(rgb[2]) << 16);
 }
+
+void rendererSetSkyMask(bool on) { g_skyMask = on; }
 
 void rendererSetWeather(int type, float amount) {
     g_wxType = type >= 1 && type <= 3 ? type : 0;

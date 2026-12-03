@@ -1847,9 +1847,12 @@ void GameUi::drawSettings(const Input& in) {
         const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
-        y += 28;
-        list_.textFit(6, y, tr("Speed-up files from make-horizon-and-pvs.cmd; off if something", "Файлы ускорения (make-horizon-and-pvs.cmd); выключите,"), 308, kGrey, false, Font::Small);
-        list_.textFit(6, y + 12, tr("looks wrong there (it is drawn the slow, exact way then).", "если что-то выглядит неверно."), 308, kGrey, false, Font::Small);
+        y += 24;
+        label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
+        opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);
+        opt(220, 96, c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267);
+        y += 26;
+        list_.textFit(6, y, tr("City lists / far meshes: from make-horizon-and-pvs.cmd", "Города / дальние: из make-horizon-and-pvs.cmd"), 308, kGrey, false, Font::Small);
 #endif
     } else {
         y -= 4;

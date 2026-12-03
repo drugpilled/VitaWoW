@@ -688,6 +688,7 @@ struct State {
     C3D_BufInfo buf;
     C3D_TexEnv env[6];
     u32 envBufColor = 0;
+    int alphaMode = 0;   // WoWVita: compatAlphaMode - 0 as set, 1 keep the target's alpha, 2 write alpha 0 (the god rays' sky mask)
     // fragment ops
     bool alphaTest = false;
     GPU_TESTFUNC alphaFunc = GPU_ALWAYS;
@@ -1092,10 +1093,14 @@ void applyFragmentOps() {
         if (G.frontFace != ff) { glFrontFace(ff); glCullFace(GL_BACK); G.frontFace = ff; }
     }
     // blend
-    const bool noBlend = S.eqC == GPU_BLEND_ADD && S.eqA == GPU_BLEND_ADD && S.sC == GPU_ONE && S.dC == GPU_ZERO && S.sA == GPU_ONE && S.dA == GPU_ZERO;
+    // WoWVita: the alpha mode overrides the alpha factors (the sky keeps the cleared 1, the world writes 0: a sky mask in alpha)
+    const GPU_BLENDFACTOR sA = S.alphaMode == 1 ? GPU_ZERO : S.alphaMode == 2 ? GPU_ZERO : S.sA;
+    const GPU_BLENDFACTOR dA = S.alphaMode == 1 ? GPU_ONE : S.alphaMode == 2 ? GPU_ZERO : S.dA;
+    const GPU_BLENDEQUATION eqA = S.alphaMode ? GPU_BLEND_ADD : S.eqA;
+    const bool noBlend = S.eqC == GPU_BLEND_ADD && eqA == GPU_BLEND_ADD && S.sC == GPU_ONE && S.dC == GPU_ZERO && sA == GPU_ONE && dA == GPU_ZERO;
     setCap(GL_BLEND, !noBlend, G.blendEnabled);
     if (!noBlend) {
-        const GLenum b[6] = {glEq(S.eqC), glEq(S.eqA), glFactor(S.sC), glFactor(S.dC), glFactor(S.sA), glFactor(S.dA)};
+        const GLenum b[6] = {glEq(S.eqC), glEq(eqA), glFactor(S.sC), glFactor(S.dC), glFactor(sA), glFactor(dA)};
         if (memcmp(b, G.blend, sizeof b)) {
             glBlendEquationSeparate(b[0], b[1]);
             glBlendFuncSeparate(b[2], b[3], b[4], b[5]);
@@ -1389,7 +1394,35 @@ void compose() {
 // ================================================================== public citro3d API
 extern "C" {
 
-int compatDxtMode(void) { return g_dxtMode; }   // WoWVita (game/source/main.cpp logs it)
+int compatDxtMode(void) { return g_dxtMode; }
+
+// WoWVita: the god rays. compatAlphaMode: see State::alphaMode. compatTargetTexture: a C3D_Tex that samples a render target's colour
+// (the top screen's included - a GL texture here; on a 3DS this would be a display transfer), valid while the target lives
+void compatAlphaMode(int mode) { S.alphaMode = mode < 0 || mode > 2 ? 0 : mode; }
+int compatTargetTexture(C3D_RenderTarget* rt, C3D_Tex* out) {
+    if (!rt || !out) return 0;
+    Target* t = targetOf(&rt->frameBuf);
+    if (!t || !t->color) return 0;
+    const uintptr_t key = (uintptr_t)t | 1u;   // (an odd address: no linear allocation starts there)
+    {
+        std::lock_guard<std::mutex> g(g_texLock);
+        TexRec& r = g_texByData[key];
+        r.gl = t->color;
+        r.target = true;
+        r.dirty = false;
+        r.width = (u16)t->w;
+        r.height = (u16)t->h;
+        r.total = 1;
+    }
+    memset(out, 0, sizeof *out);
+    out->data = (void*)key;
+    out->width = (u16)t->w;
+    out->height = (u16)t->h;
+    out->fmt = GPU_RGBA8;
+    out->param = GPU_TEXTURE_MAG_FILTER(GPU_LINEAR) | GPU_TEXTURE_MIN_FILTER(GPU_LINEAR) | GPU_TEXTURE_WRAP_S(GPU_CLAMP_TO_EDGE) |
+                 GPU_TEXTURE_WRAP_T(GPU_CLAMP_TO_EDGE);
+    return 1;
+}   // WoWVita (game/source/main.cpp logs it)
 // WoWVita: textures put off for lack of GPU memory so far (count, bytes), and what the GPU library has free (KB)
 float compatMemAskMs() { return g_memAskMs; }   // WoWVita: how long the last GPU-memory question took
 

@@ -678,6 +678,8 @@ void rendererSetWorldLight(const float rgb[3], bool on);
 void rendererSetAtmosphere(float start, float end, float strength);
 // WoWVita: the weather's particles: type 0 none, 1 rain, 2 snow, 3 sand (a storm); amount 0..1
 void rendererSetWeather(int type, float amount);
+// WoWVita: the next frames keep a sky mask in the top screen's alpha (1 sky, 0 the world) for the god rays
+void rendererSetSkyMask(bool on);
 void rendererSetGhostFog(float share);   // 6.80: sight in the spirit world as a share of the zone's fog distance (0.25..1)
 void rendererSetGhost(float amount);   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 void rendererSetSkyModel(Model* m);   // 6.61: the zone's sky model over the dome (kept acquired by the caller), null: none

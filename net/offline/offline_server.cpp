@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include "../game.hpp"
 #include "../movement.hpp"
@@ -28,6 +29,7 @@ namespace {
 
 enum : uint16_t {
     SMSG_LOGIN_SETTIMESPEED = 0x042,
+    SMSG_GAMESPEED_SET = 0x047,
     CMSG_NAME_QUERY = 0x050, SMSG_NAME_QUERY_RESPONSE = 0x051,
     CMSG_ITEM_QUERY_SINGLE = 0x056, SMSG_ITEM_QUERY_SINGLE_RESPONSE = 0x058,
     CMSG_GAMEOBJECT_QUERY = 0x05E, SMSG_GAMEOBJECT_QUERY_RESPONSE = 0x05F,
@@ -2712,18 +2714,33 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- login
+// WoWVita: the time of day. A day of 'dayLength' real hours runs from the console's clock, so it goes on between sessions;
+// 24 h is the local wall clock (what vMaNGOS sends). Packed like the server's: minute bits 0-5, hour 6-10 (the date is not used).
+void OfflineSession::sendClock(uint16_t op) {
+    const float len = std::clamp(g_realm.dayLength, 0.25f, 24.0f);
+    const std::time_t now = std::time(nullptr);
+    uint32_t minuteOfDay;
+    if (len >= 23.99f) {
+        const std::tm* lt = std::localtime(&now);
+        minuteOfDay = lt ? (uint32_t)(lt->tm_hour * 60 + lt->tm_min) : 720u;
+    } else {
+        const double perSec = 1440.0 / ((double)len * 3600.0);
+        minuteOfDay = (uint32_t)std::fmod((double)now * perSec, 1440.0);
+    }
+    Writer w;
+    w.u32(((minuteOfDay / 60) << 6) | (minuteOfDay % 60));
+    w.f32(1440.0f / (len * 3600.0f));   // game minutes a second (1/60 at 24 h)
+    send(op, w.b);
+    clockDayLength_ = g_realm.dayLength;
+}
+
 void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     (void)nowMs;
     Entity* p = world_.player();
     if (!p || !data_) return;
 
-    // Server clock (the sky follows it): 12:00, normal speed.
-    if (!afterTransfer) {
-        Writer w;
-        w.u32((12u << 6) | 0u);
-        w.f32(1.0f / 60.0f);
-        send(SMSG_LOGIN_SETTIMESPEED, w.b);
-    }
+    // Server clock (the sky follows it): the realm's day length (Time.DayLength; 24 h = the console's own clock, like a realm)
+    if (!afterTransfer) sendClock(SMSG_LOGIN_SETTIMESPEED);
 
     UpdateBuilder u;
     // ---- self: full player fields
@@ -4766,6 +4783,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
 void OfflineSession::update(uint32_t nowMs) {
     if (!inWorld_) return;
     ++stats.updates;
+    if (g_realm.dayLength != clockDayLength_) sendClock(SMSG_GAMESPEED_SET);   // (the Realm page changed the day length)
     if (!pendingFlight_.empty() && !pendingFlightAt_) pendingFlightAt_ = nowMs + 1500;
     if (!pendingFlight_.empty() && (int32_t)(nowMs - pendingFlightAt_) >= 0) {   // batch K: logged out in the air
         std::vector<uint32_t> route;

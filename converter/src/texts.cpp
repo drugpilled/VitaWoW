@@ -8,6 +8,7 @@
 #include "conv.h"
 #include "../../common/w3d_transport_periods.h"
 
+#include <cmath>
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -611,6 +612,7 @@ bool exportEmotes(const DataDir& data, const std::string& path, bool verbose) {
 // Channels: 2 sky top, 3 sky middle, 4 sky band 1, 5 sky band 2, 7 fog (WoWee's LightParamsProfile). Lines:
 //   L map x y inner outer params     x, y in world yards (the tile grid's, as the liquids use them); outer 0 = the map's global light
 //   C params channel n t:rrggbb ...  n keys, t in half minutes of the day (0..2879)
+//   F params channel n t:value ...   WoWVita: fog end (yd) / start share over the day
 //   B params skybox                  6.61: the LightSkybox id of a parameter set (SKYB entry in the pool; absent: no sky model)
 bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     DbcTable light, ib;
@@ -654,7 +656,7 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     }
     size_t nc = 0;
     for (uint32_t params : used)
-        for (uint32_t ch : {2u, 3u, 4u, 5u, 7u}) {
+        for (uint32_t ch : {0u, 1u, 2u, 3u, 4u, 5u, 7u}) {   // WoWVita: + 0 ambient, 1 direct light
             auto it = row.find((params - 1) * 18 + ch + 1);
             if (it == row.end()) continue;
             const uint32_t n = std::min<uint32_t>(ib.u32(it->second, 1), 16);
@@ -668,9 +670,36 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
             out += "\n";
             ++nc;
         }
+    // WoWVita: the fog over the day (LightFloatBand: ID = (params - 1) * 6 + channel + 1; 0 = fog end in 36ths of a yard, 1 = the
+    // fog start as a share of the end):   F params channel n t:value ...   (the end written in yards)
+    size_t nf = 0;
+    {
+        DbcTable fb;
+        if (fb.load(data, "LightFloatBand.dbc") && fb.fields >= 34) {
+            std::unordered_map<uint32_t, uint32_t> frow;
+            for (uint32_t r = 0; r < fb.records; ++r) frow[fb.u32(r, 0)] = r;
+            for (uint32_t params : used)
+                for (uint32_t ch : {0u, 1u}) {
+                    auto it = frow.find((params - 1) * 6 + ch + 1);
+                    if (it == frow.end()) continue;
+                    const uint32_t n = std::min<uint32_t>(fb.u32(it->second, 1), 16);
+                    if (!n) continue;
+                    out += "F\t" + std::to_string(params) + "\t" + std::to_string(ch) + "\t" + std::to_string(n);
+                    for (uint32_t k = 0; k < n; ++k) {
+                        float v = fb.f32(it->second, 18 + k);
+                        if (!std::isfinite(v)) v = 0;
+                        if (ch == 0) v /= 36.0f;
+                        std::snprintf(buf, sizeof buf, "\t%u:%.3f", fb.u32(it->second, 2 + k), v);
+                        out += buf;
+                    }
+                    out += "\n";
+                    ++nf;
+                }
+        }
+    }
     if (!nl) return false;
     if (!writeText(path, out)) return false;
-    std::printf("  sky: %zu light volumes, %zu colour curves of %zu parameter sets written to %s (%zu with a sky model)\n", nl, nc, used.size(), path.c_str(), nb);
+    std::printf("  sky: %zu light volumes, %zu colour curves, %zu fog curves of %zu parameter sets written to %s (%zu with a sky model)\n", nl, nc, nf, used.size(), path.c_str(), nb);
     (void)verbose;
     return true;
 }

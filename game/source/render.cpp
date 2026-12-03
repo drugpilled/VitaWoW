@@ -461,8 +461,27 @@ int ghostStages(int stage) {
     return stage + 2;
 }
 
+// WoWVita: the light of the hour (rendererSetWorldLight): one stage, rgb *= the hour's colour, while the main world is drawn (not
+// the portraits, the HUD, the login scenes) and not as a ghost (the spirit world is grey and lit as it is)
+bool g_worldPass = false;
+bool g_worldLightOn = false;
+u32 g_worldLight = 0xFFFFFFFFu;
+float g_atmoStart = 0, g_atmoEnd = 0, g_atmoStrength = 1.0f;
+int worldLightStage(int stage) {
+    if (!g_worldPass || !g_worldLightOn || g_ghostPass) return stage;
+    C3D_TexEnv* env = C3D_GetTexEnv(stage);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    C3D_TexEnvColor(env, g_worldLight);
+    return stage + 1;
+}
+
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
 int fogStage(int stage, bool grey = true) {
+    stage = worldLightStage(stage);   // WoWVita (before the fog: the haze is not darkened twice - its colour is the sky's own)
     if (grey) stage = ghostStages(stage);
     C3D_TexEnv* env = C3D_GetTexEnv(stage);
     C3D_TexEnvInit(env);
@@ -2695,6 +2714,7 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     RenderSettings rs = rsIn;
     g_gtOff = rs.gpuTestOff;   // 6.46
     g_ghostPass = g_ghost > 0.5f;   // 6.77
+    g_worldPass = true;             // WoWVita: the hour's light on the main world
     if (rs.underwater) rs.fog = true;   // the water is never clear: the fog switch only concerns the open air
     float f[3];
     cam.forward(f);
@@ -2705,8 +2725,18 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     // Under the surface (stage 5.26): the water's colour all around, sight ends at its fog distance (Light.dbc underwater
     // parameters): no sky, and nothing farther than that is drawn at all.
     const float keepX = g_fogX, keepY = g_fogY;
-    if (g_ghostPass && !rs.underwater && keepX > 1e-6f) {   // 6.80: a ghost sees less: the fog comes in (start and end both pulled in), the far slabs melt into the haze
+    if (!rs.underwater && g_atmoEnd > 1.0f && g_atmoStrength > 0.0f && keepX > 1e-6f) {   // WoWVita: the zone's fog for the hour
         const float e = keepY / keepX, s0 = e - 1.0f / keepX;
+        const float want = std::max(std::min(e, g_atmoEnd), 90.0f);
+        const float e2 = e + (want - e) * g_atmoStrength;
+        // the start: the zone's (pulled in by its multiplier), never nearer than a third of the end - the Vita's sight is short
+        const float zs = std::max(g_atmoStart, e2 * 0.33f);
+        const float s2 = std::min(s0 + (std::min(s0, zs) - s0) * g_atmoStrength, e2 - 20.0f);
+        g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
+        g_fogY = e2 * g_fogX;
+    }
+    if (g_ghostPass && !rs.underwater && keepX > 1e-6f) {   // 6.80: a ghost sees less: the fog comes in (start and end both pulled in), the far slabs melt into the haze
+        const float e = g_fogY / g_fogX, s0 = e - 1.0f / g_fogX;
         const float e2 = std::max(e * g_ghostFogShare, 40.0f), s2 = std::max(s0 * g_ghostFogShare * 0.6f, 5.0f);
         g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
         g_fogY = e2 * g_fogX;
@@ -2764,6 +2794,19 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     g_fogX = keepX;
     g_fogY = keepY;
     g_ghostPass = false;
+    g_worldPass = false;
+}
+
+void rendererSetWorldLight(const float rgb[3], bool on) {
+    g_worldLightOn = on;
+    auto b = [](float v) { return (u32)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
+    g_worldLight = 0xFF000000u | b(rgb[0]) | (b(rgb[1]) << 8) | (b(rgb[2]) << 16);
+}
+
+void rendererSetAtmosphere(float start, float end, float strength) {
+    g_atmoStart = start;
+    g_atmoEnd = end;
+    g_atmoStrength = std::clamp(strength, 0.0f, 1.0f);
 }
 
 void rendererDrawScene(const Camera& cam, float vfovDeg, float nearZ, float farZ, const std::vector<SceneModel>& models,

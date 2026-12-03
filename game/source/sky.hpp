@@ -18,6 +18,11 @@ struct Rgb { float r = 0, g = 0, b = 0; };
 
 struct Colors {
     Rgb top, mid, band1, band2, fog;   // 0..255
+    // WoWVita: the light of the place and hour (LightIntBand 0 / 1; 0..255) and its fog (LightFloatBand 0 / 1); have* false: the
+    // sky.txt is older or the place has none (the caller keeps what it had)
+    Rgb ambient, diffuse;
+    float fogEnd = 0, fogStart = 0;   // yards; fogStart = fogEnd * the band's multiplier
+    bool haveLight = false, haveFog = false;
 };
 
 // A colour curve over the day: n keys (half minutes 0..2879), linear between, wrapping.
@@ -26,6 +31,13 @@ struct Curve {
     uint16_t t[16] = {};
     uint8_t rgb[16][3] = {};
     bool sample(float halfMinutes, Rgb* out) const;
+};
+// WoWVita: a number over the day (LightFloatBand), the same way
+struct FCurve {
+    uint8_t n = 0;
+    uint16_t t[16] = {};
+    float v[16] = {};
+    bool sample(float halfMinutes, float* out) const;
 };
 
 class SkyTable {
@@ -43,10 +55,12 @@ public:
     size_t volumes() const { return vols_.size(); }
     // The colours at world (x, y) (server yards) at 'hour' (0..24, the server's clock). false: nothing known for the spot.
     bool colors(float x, float y, float hour, Colors* out) const;
+    // WoWVita: the map's global light at noon (the reference the day's light is measured against); false: none
+    bool noonReference(Rgb* ambient, Rgb* diffuse) const;
 
 private:
     struct Vol { float x, y, inner, outer; uint32_t params; };
-    struct Set { uint32_t params; Curve c[5]; uint32_t skybox = 0; };   // top, middle, band 1, band 2, fog
+    struct Set { uint32_t params; Curve c[7]; FCurve f[2]; uint32_t skybox = 0; };   // top, middle, band 1, band 2, fog, ambient, diffuse; fog end, fog multiplier
     const Set* find(uint32_t params) const;
     std::string path_;
     uint32_t map_ = 0xFFFFFFFFu;

@@ -73,6 +73,8 @@ public:
 private:
     std::vector<uint16_t> unhandledSeen_;
     bool saveSoon_ = false, saveTraced_ = false;
+    float clockDayLength_ = -1.0f;   // WoWVita: the day length the client was last told
+    void sendClock(uint16_t op);
     bool partyEnabled_ = true;   // (the core and its tests: on; the game sets it from offline_party.txt)
     // ---- setup / profile
     void defaultPlayer();

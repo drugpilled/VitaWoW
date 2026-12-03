@@ -670,6 +670,12 @@ bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the 
 void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen
+// WoWVita: the light of the hour - the world (terrain, buildings, doodads, units, water, horizon) multiplied by this colour (0..1
+// each; white = as baked). off: no tint stage at all
+void rendererSetWorldLight(const float rgb[3], bool on);
+// WoWVita: the zone's fog for the hour (Light.dbc floats, yards): the fog ends no farther than 'end' and starts by 'start'; 0 = none.
+// 'strength' 0..1 how far towards it (pad.txt 'atmofog')
+void rendererSetAtmosphere(float start, float end, float strength);
 void rendererSetGhostFog(float share);   // 6.80: sight in the spirit world as a share of the zone's fog distance (0.25..1)
 void rendererSetGhost(float amount);   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 void rendererSetSkyModel(Model* m);   // 6.61: the zone's sky model over the dome (kept acquired by the caller), null: none

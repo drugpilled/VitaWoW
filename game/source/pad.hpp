@@ -72,6 +72,8 @@ struct PadConfig {
     int dbgBldg = 0;                 // 6.57e: a test - 1 no interior WMO groups at all (but the rooms the camera is in), 2 no outdoor ones,
                                      // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; not saved)
     float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; not saved)
+    bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
+    bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)
     bool interiorFar = true;         // 6.56d: interior WMO groups with portals from outside to the draw distance (pad.txt 'interiors';
                                      // the 6.56 key 'interiorfar' is ignored: it also drew the unreachable ones - inside-only scenery)

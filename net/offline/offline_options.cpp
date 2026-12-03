@@ -17,6 +17,7 @@ constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
 constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
 constexpr float kRaidSize[] = {10.0f, 20.0f, 30.0f, 40.0f};
+constexpr float kDayLength[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 12.0f, 24.0f};   // (hours; 24 = the real clock)
 
 struct Opt {
     const char* key;
@@ -56,6 +57,7 @@ Opt* table(int& n) {
         {"Raid.Allies", "Raid allies", "Entering a raid fills it with temporary allies; they leave with you", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
         {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 4, 40.0f, false},
         {"Raid.MCRunes", "Molten Core runes", "Majordomo comes only once the seven runes are doused with Aqual Quintessence", &g_realm.mcRunes, nullptr, nullptr, 0, 0, true},
+        {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);
@@ -91,7 +93,7 @@ const char* realmOptionValue(int i) {
     const Opt* o = at(i);
     if (!o) return "";
     if (o->b) return *o->b ? "On" : "Off";
-    std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : "x%g", (double)*o->f);   // (a raid size is a head count)
+    std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : o->choices == kDayLength ? "%g h" : "x%g", (double)*o->f);   // (a raid size is a head count)
     return buf;
 }
 

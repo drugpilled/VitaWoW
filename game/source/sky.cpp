@@ -36,6 +36,21 @@ bool Curve::sample(float hm, Rgb* out) const {
     return true;
 }
 
+bool FCurve::sample(float hm, float* out) const {
+    if (!n) return false;
+    if (n == 1) { *out = v[0]; return true; }
+    int a = -1;
+    for (int k = 0; k < n; ++k) if ((float)t[k] <= hm) a = k;
+    float t0, t1;
+    int ia, ib;
+    if (a < 0) { ia = n - 1; ib = 0; t0 = (float)t[ia] - 2880.0f; t1 = (float)t[ib]; }
+    else if (a == n - 1) { ia = a; ib = 0; t0 = (float)t[ia]; t1 = (float)t[ib] + 2880.0f; }
+    else { ia = a; ib = a + 1; t0 = (float)t[ia]; t1 = (float)t[ib]; }
+    const float f = std::clamp(t1 > t0 ? (hm - t0) / (t1 - t0) : 0.0f, 0.0f, 1.0f);
+    *out = v[ia] + (v[ib] - v[ia]) * f;
+    return true;
+}
+
 bool SkyTable::open(const char* path) {
     path_.clear();
     vols_.clear();
@@ -82,6 +97,37 @@ bool SkyTable::setMap(uint32_t map) {
                 for (Set& s : sets_) if (s.params == p2) s.skybox = box;
             continue;
         }
+        if (line[0] == 'F' && line[1] == '\t') {   // WoWVita: F params channel n t:value ... (LightFloatBand 0 fog end yd, 1 multiplier)
+            char* q = line + 2;
+            char* e = nullptr;
+            const unsigned params = (unsigned)std::strtoul(q, &e, 10);
+            if (e == q) continue;
+            Set* set = nullptr;
+            for (Set& s : sets_) if (s.params == params) set = &s;
+            if (!set) continue;
+            q = e;
+            const unsigned ch = (unsigned)std::strtoul(q, &e, 10);
+            if (e == q || ch > 1) continue;
+            q = e;
+            const unsigned n = (unsigned)std::strtoul(q, &e, 10);
+            if (e == q || !n || n > 16) continue;
+            q = e;
+            FCurve c;
+            for (unsigned k = 0; k < n; ++k) {
+                while (*q == '\t' || *q == ' ') ++q;
+                const unsigned t = (unsigned)std::strtoul(q, &e, 10);
+                if (e == q || *e != ':') { c.n = 0; break; }
+                q = e + 1;
+                const float v = std::strtof(q, &e);
+                if (e == q || !std::isfinite(v)) { c.n = 0; break; }
+                q = e;
+                c.t[k] = (uint16_t)std::min(t, 2879u);
+                c.v[k] = v;
+                c.n = (uint8_t)(k + 1);
+            }
+            if (c.n == n) set->f[ch] = c;
+            continue;
+        }
         if (line[0] != 'C' || line[1] != '\t') continue;
         char* p = line + 2;
         char* end = nullptr;
@@ -97,7 +143,7 @@ bool SkyTable::setMap(uint32_t map) {
         const unsigned n = (unsigned)std::strtoul(p, &end, 10);
         if (end == p || !n || n > 16) continue;
         p = end;
-        const int slot = ch == 2 ? 0 : ch == 3 ? 1 : ch == 4 ? 2 : ch == 5 ? 3 : ch == 7 ? 4 : -1;
+        const int slot = ch == 2 ? 0 : ch == 3 ? 1 : ch == 4 ? 2 : ch == 5 ? 3 : ch == 7 ? 4 : ch == 0 ? 5 : ch == 1 ? 6 : -1;
         if (slot < 0) continue;
         Curve c;
         for (unsigned k = 0; k < n; ++k) {
@@ -166,6 +212,7 @@ bool SkyTable::colors(float x, float y, float hour, Colors* out) const {
     Colors acc{};
     float rest = 1.0f;
     bool any = false;
+    float wLight = 0, wFog = 0;   // WoWVita: the light and the fog by their own weights (a set may lack them)
     auto add = [&](const Vol* v, float share) {
         const Set* s = find(v->params);
         if (!s) return;
@@ -173,6 +220,19 @@ bool SkyTable::colors(float x, float y, float hour, Colors* out) const {
         for (int k = 0; k < 5; ++k) if (!s->c[k].sample(hm, &c[k])) return;   // (a set without all five curves is no sky)
         Rgb* dst[5] = {&acc.top, &acc.mid, &acc.band1, &acc.band2, &acc.fog};
         for (int k = 0; k < 5; ++k) { dst[k]->r += c[k].r * share; dst[k]->g += c[k].g * share; dst[k]->b += c[k].b * share; }
+        Rgb am, di;
+        if (s->c[5].sample(hm, &am) && s->c[6].sample(hm, &di)) {
+            acc.ambient.r += am.r * share; acc.ambient.g += am.g * share; acc.ambient.b += am.b * share;
+            acc.diffuse.r += di.r * share; acc.diffuse.g += di.g * share; acc.diffuse.b += di.b * share;
+            wLight += share;
+        }
+        float fe, fm;
+        if (s->f[0].sample(hm, &fe) && fe > 1.0f) {
+            if (!s->f[1].sample(hm, &fm)) fm = 0.25f;
+            acc.fogEnd += fe * share;
+            acc.fogStart += fe * std::clamp(fm, 0.0f, 0.95f) * share;
+            wFog += share;
+        }
         rest -= share;
         any = true;
     };
@@ -187,8 +247,24 @@ bool SkyTable::colors(float x, float y, float hour, Colors* out) const {
         Rgb* dst[5] = {&acc.top, &acc.mid, &acc.band1, &acc.band2, &acc.fog};
         for (Rgb* d : dst) { d->r *= k; d->g *= k; d->b *= k; }
     }
+    if (wLight > 0.001f) {
+        const float k = 1.0f / wLight;
+        acc.ambient.r *= k; acc.ambient.g *= k; acc.ambient.b *= k;
+        acc.diffuse.r *= k; acc.diffuse.g *= k; acc.diffuse.b *= k;
+        acc.haveLight = true;
+    }
+    if (wFog > 0.001f) { acc.fogEnd /= wFog; acc.fogStart /= wFog; acc.haveFog = true; }
     *out = acc;
     return true;
+}
+
+bool SkyTable::noonReference(Rgb* ambient, Rgb* diffuse) const {
+    const Vol* g = nullptr;
+    for (const Vol& v : vols_) if (v.outer <= 0) { g = &v; break; }
+    if (!g) for (const Vol& v : vols_) if (!g || v.outer > g->outer) g = &v;   // (no global: the widest)
+    const Set* s = g ? find(g->params) : nullptr;
+    if (!s) return false;
+    return s->c[5].sample(1440.0f, ambient) && s->c[6].sample(1440.0f, diffuse);
 }
 
 static Body arcAt(float hour, float* elDeg) {

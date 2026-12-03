@@ -3317,6 +3317,40 @@ int main() {
                     sky::Colors sc;
                     if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc)) {
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
+                        {   // WoWVita: the hour's light on the world - (ambient + direct) now, against the map's global light at noon (what the
+                            // converter's baked light and the model shading were made for); a floor keeps the night playable
+                            static uint32_t refMap = 0xFFFFFFFFu;
+                            static bool refOk = false;
+                            static sky::Rgb refSum;
+                            if (refMap != skyMap) {
+                                refMap = skyMap;
+                                sky::Rgb a0, d0;
+                                refOk = skyTab.noonReference(&a0, &d0) && a0.r + d0.r > 8 && a0.g + d0.g > 8 && a0.b + d0.b > 8;
+                                if (refOk) refSum = {a0.r + d0.r, a0.g + d0.g, a0.b + d0.b};
+                                perf::event("light: map %lu %s", (unsigned long)skyMap,
+                                            refOk ? "lit by the hour (noon reference read)" : "no light curves (sky.txt from an older w3dconv: noon light)");
+                            }
+                            float t[3] = {1, 1, 1};
+                            const bool lit = padCfg.dayLight && refOk && sc.haveLight;
+                            if (lit) {
+                                t[0] = (sc.ambient.r + sc.diffuse.r) / refSum.r;
+                                t[1] = (sc.ambient.g + sc.diffuse.g) / refSum.g;
+                                t[2] = (sc.ambient.b + sc.diffuse.b) / refSum.b;
+                                const float lum = 0.30f * t[0] + 0.59f * t[1] + 0.11f * t[2], kFloor = 0.32f;
+                                if (lum < kFloor) { const float k = kFloor / std::max(lum, 0.01f); for (float& v : t) v *= k; }
+                                for (float& v : t) v = std::clamp(v, 0.0f, 1.0f);
+                            }
+                            rendererSetWorldLight(t, lit);
+                            static int lastLogged = -1;
+                            const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
+                            if (lit && bucket != lastLogged) {
+                                lastLogged = bucket;
+                                perf::event("light: hour %.1f tint %.2f %.2f %.2f, zone fog %s %.0f-%.0f yd", hour, t[0], t[1], t[2],
+                                            sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
+                            }
+                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart, sc.fogEnd, 1.0f);
+                            else rendererSetAtmosphere(0, 0, 0);
+                        }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {
                             skyHourShown = hour;
                             perf::event("sky: hour %.1f (%s)", hour, padCfg.skyHour >= 0.0f ? "pad.txt skyhour" : serverClock ? "server clock" : "no server clock yet");

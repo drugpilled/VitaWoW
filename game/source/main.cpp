@@ -3314,8 +3314,36 @@ int main() {
                     float hour = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
                     const bool serverClock = hour >= 0.0f;
                     if (!serverClock) hour = 12.0f;   // the server has not said yet
+                    // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
+                    // change blends over about 20 s, entering a zone jumps (the packet's 'instant')
+                    static float wxStorm = 0.0f, wxAmount = 0.0f;
+                    static uint32_t wxSeen = 0, wxLastMs = 0;
+                    {
+                        auto wn = game->weather;
+                        if (padCfg.weatherTest >= 0.0f) {   // (pad.txt weathertest: type.grade)
+                            wn.type = (uint32_t)padCfg.weatherTest;
+                            wn.grade = padCfg.weatherTest - (float)wn.type;
+                            wn.instant = true;
+                            wn.updates = 0x7FFFFFFFu;
+                        }
+                        const bool on = padCfg.weather && wn.type != 0;
+                        const float wantStorm = on ? std::clamp(0.25f + 0.75f * wn.grade, 0.0f, 1.0f) : 0.0f;
+                        const float wantAmount = on ? std::clamp(wn.grade, 0.15f, 1.0f) : 0.0f;
+                        const float dt = wxLastMs ? std::min((float)(nowS - wxLastMs) / 1000.0f, 2.0f) : 0.0f;
+                        wxLastMs = nowS;
+                        if (wn.updates != wxSeen) {
+                            wxSeen = wn.updates;
+                            perf::event("weather: type %lu grade %.2f%s%s", (unsigned long)wn.type, wn.grade, wn.instant ? " (at once)" : "",
+                                        padCfg.weather ? "" : " - the Weather switch is off");
+                            if (wn.instant) { wxStorm = wantStorm; wxAmount = wantAmount; }
+                        }
+                        const float step = dt / 20.0f;
+                        wxStorm += std::clamp(wantStorm - wxStorm, -step, step);
+                        wxAmount += std::clamp(wantAmount - wxAmount, -step, step);
+                        rendererSetWeather(wxAmount > 0.01f ? (int)wn.type : 0, wxAmount);
+                    }
                     sky::Colors sc;
-                    if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc)) {
+                    if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc, wxStorm)) {
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
                         {   // WoWVita: the hour's light on the world - (ambient + direct) now, against the map's global light at noon (what the
                             // converter's baked light and the model shading were made for); a floor keeps the night playable
@@ -3348,7 +3376,9 @@ int main() {
                                 perf::event("light: hour %.1f tint %.2f %.2f %.2f, zone fog %s %.0f-%.0f yd", hour, t[0], t[1], t[2],
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
-                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart, sc.fogEnd, 1.0f);
+                            // the weather closes the fog in a little more (sand most) - on top of the storm's own distances
+                            const float wxFog = 1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f);
+                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
                             else rendererSetAtmosphere(0, 0, 0);
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {

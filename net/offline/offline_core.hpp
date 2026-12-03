@@ -358,6 +358,7 @@ struct MapInfo {
     std::string name;
 };
 struct GraveyardLink { uint32_t safeLoc = 0, zone = 0, faction = 0; };
+struct ZoneWeather { uint8_t chance[4][3] = {}; };   // WoWVita: game_weather - [season spring..winter][rain, snow, storm] %
 struct CreatureLevelRange { uint16_t maxLevel = 0; uint32_t hpMax = 0, manaMax = 0; };
 struct CreatureExtra { uint8_t family = 0; uint32_t spells[4] = {0, 0, 0, 0}; int16_t resist[6] = {0, 0, 0, 0, 0, 0}; };   // PETX
 struct PetLevelStats { uint32_t hp = 0, mana = 0, armor = 0, str = 0, agi = 0, sta = 0, inte = 0, spi = 0; };            // PETL
@@ -519,6 +520,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
     std::vector<GraveyardLink> graveyards;                              // game_graveyard_zone
+    std::unordered_map<uint32_t, ZoneWeather> weather;                  // WoWVita: game_weather by zone (WTHR)
     std::unordered_map<uint32_t, std::vector<uint32_t>> exploreQuests;  // area trigger -> quests it explores
     std::unordered_map<uint32_t, SafeLoc> safeLocs;
     std::unordered_map<uint32_t, CreatureLevelRange> creatureLevels;   // parity pass (CRLV)

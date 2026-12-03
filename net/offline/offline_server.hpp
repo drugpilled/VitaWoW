@@ -75,6 +75,14 @@ private:
     bool saveSoon_ = false, saveTraced_ = false;
     float clockDayLength_ = -1.0f;   // WoWVita: the day length the client was last told
     void sendClock(uint16_t op);
+    // WoWVita: vMaNGOS Weather - one per zone with game_weather chances, regenerated every 10 minutes (ChangeWeatherInterval)
+    struct WeatherState { uint32_t type = 0; float grade = 0; uint32_t nextMs = 0; bool made = false; };
+    std::unordered_map<uint32_t, WeatherState> weather_;
+    uint32_t weatherZoneSent_ = 0xFFFFFFFFu;
+    Rng weatherRng_;
+    bool weatherRegenerate(uint32_t zone, WeatherState& w);
+    void weatherUpdate(uint32_t nowMs);
+    void sendWeather(const WeatherState& w, bool instant);
     bool partyEnabled_ = true;   // (the core and its tests: on; the game sets it from offline_party.txt)
     // ---- setup / profile
     void defaultPlayer();

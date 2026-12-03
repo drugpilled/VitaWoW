@@ -610,7 +610,7 @@ bool exportEmotes(const DataDir& data, const std::string& path, bool verbose) {
 // y 4 in 36ths of a yard on the tile grid's axes, falloff start 5, end 6, LightParams of clear weather 7) and, per LightParams, the
 // LightIntBand curves of the sky and fog channels (ID = (params - 1) * 18 + channel + 1; count 1; half-minute times 2..17; BGRA 18..33).
 // Channels: 2 sky top, 3 sky middle, 4 sky band 1, 5 sky band 2, 7 fog (WoWee's LightParamsProfile). Lines:
-//   L map x y inner outer params     x, y in world yards (the tile grid's, as the liquids use them); outer 0 = the map's global light
+//   L map x y inner outer params [storm]   x, y in world yards (the tile grid's, as the liquids use them); outer 0 = the map's global light
 //   C params channel n t:rrggbb ...  n keys, t in half minutes of the day (0..2879)
 //   F params channel n t:value ...   WoWVita: fog end (yd) / start share over the day
 //   B params skybox                  6.61: the LightSkybox id of a parameter set (SKYB entry in the pool; absent: no sky model)
@@ -633,9 +633,12 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
         float x = zp - light.f32(r, 4) / 36.0f, y = zp - light.f32(r, 2) / 36.0f;
         float inner = light.f32(r, 5) / 36.0f, outer = light.f32(r, 6) / 36.0f;
         if (light.f32(r, 2) == 0 && light.f32(r, 4) == 0 && outer <= 0) { x = y = 0; inner = outer = 0; }   // the map's global light
-        std::snprintf(buf, sizeof buf, "L\t%u\t%.1f\t%.1f\t%.1f\t%.1f\t%u\n", light.u32(r, 1), x, y, inner, outer, params);
+        // WoWVita: + the storm's parameters (field 9: rain, snow, sand), 0 when there are none
+        const uint32_t storm = light.fields >= 10 ? light.u32(r, 9) : 0;
+        std::snprintf(buf, sizeof buf, "L\t%u\t%.1f\t%.1f\t%.1f\t%.1f\t%u\t%u\n", light.u32(r, 1), x, y, inner, outer, params, storm);
         out += buf;
         used.insert(params);
+        if (storm) used.insert(storm);
         ++nl;
     }
     // 6.61: the sky model of each parameter set (LightParams column 2 -> LightSkybox.dbc id; the models are in the pool, SKYB)

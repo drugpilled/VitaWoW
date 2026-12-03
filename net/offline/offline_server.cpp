@@ -30,6 +30,7 @@ namespace {
 enum : uint16_t {
     SMSG_LOGIN_SETTIMESPEED = 0x042,
     SMSG_GAMESPEED_SET = 0x047,
+    SMSG_WEATHER = 0x2F4,
     CMSG_NAME_QUERY = 0x050, SMSG_NAME_QUERY_RESPONSE = 0x051,
     CMSG_ITEM_QUERY_SINGLE = 0x056, SMSG_ITEM_QUERY_SINGLE_RESPONSE = 0x058,
     CMSG_GAMEOBJECT_QUERY = 0x05E, SMSG_GAMEOBJECT_QUERY_RESPONSE = 0x05F,
@@ -2734,6 +2735,86 @@ void OfflineSession::sendClock(uint16_t op) {
     clockDayLength_ = g_realm.dayLength;
 }
 
+// ---------------------------------------------------------------- weather (WoWVita: vMaNGOS Weather.cpp)
+// The season from the console's date as vMaNGOS takes it from the server's: ((day of year - 78 + 365) / 91) % 4, spring first.
+bool OfflineSession::weatherRegenerate(uint32_t zone, WeatherState& w) {
+    if (!data_) { w.type = 0; w.grade = 0; return false; }
+    const auto it = data_->weather.find(zone);
+    if (it == data_->weather.end()) { w.type = 0; w.grade = 0; return false; }
+    const ZoneWeather& z = it->second;
+    auto urand = [&](uint32_t lo, uint32_t hi) { return lo + weatherRng_.below(hi - lo + 1); };
+    auto randNorm = [&]() { return (float)weatherRng_.below(1000000) / 1000000.0f; };
+    // 30% no change; 30% better (or a new type when fine); 30% worse; 10% a radical change
+    const uint32_t u = urand(0, 99);
+    if (u < 30) return false;
+    const uint32_t oldType = w.type;
+    const float oldGrade = w.grade;
+    const std::time_t now = std::time(nullptr);
+    const std::tm* lt = std::localtime(&now);
+    const uint32_t season = (uint32_t)((((lt ? lt->tm_yday : 0) - 78 + 365) / 91) % 4);
+    if (u < 60 && w.grade < 0.33333334f) { w.type = 0; w.grade = 0.0f; }     // get fair
+    if (u < 60 && w.type != 0) { w.grade -= 0.33333334f; return true; }        // get better
+    if (u < 90 && w.type != 0) { w.grade += 0.33333334f; return true; }        // get worse
+    if (w.type != 0) {
+        // radical change: light -> heavy; medium -> another type; heavy -> 50% light, 50% another type
+        if (w.grade < 0.33333334f) { w.grade = 0.9999f; return true; }
+        if (w.grade > 0.6666667f && urand(0, 99) < 50) { w.grade -= 0.6666667f; return true; }
+        w.type = 0;
+        w.grade = 0;
+    }
+    // only a fine zone with weather data is left: roll the type
+    const uint32_t c1 = z.chance[season][0], c2 = c1 + z.chance[season][1], c3 = c2 + z.chance[season][2];
+    const uint32_t rnd = urand(0, 99);
+    if (rnd <= c1) w.type = 1;
+    else if (rnd <= c2) w.type = 2;
+    else if (rnd <= c3) w.type = 3;
+    else w.type = 0;
+    if (w.type == 0) w.grade = 0.0f;
+    else if (u < 90) w.grade = randNorm() * 0.3333f;   // light
+    else w.grade = urand(0, 99) < 50 ? randNorm() * 0.3333f + 0.3334f : randNorm() * 0.3333f + 0.6667f;   // severe: medium or heavy
+    return w.type != oldType || w.grade != oldGrade;
+}
+
+// SMSG_WEATHER (1.12): u32 type (0 fine, 1 rain, 2 snow, 3 storm), f32 grade, u32 sound, u8 change (0 smooth, 1 instant)
+void OfflineSession::sendWeather(const WeatherState& w, bool instant) {
+    uint32_t sound = 0;   // vMaNGOS WeatherSounds
+    const int lvl = w.grade < 0.40f ? 0 : w.grade < 0.70f ? 1 : 2;
+    if (w.type == 1) sound = 8533 + lvl;
+    else if (w.type == 2) sound = 8536 + lvl;
+    else if (w.type == 3) sound = 8556 + lvl;
+    Writer o;
+    o.u32(w.type);
+    o.f32(w.type ? std::clamp(w.grade, 0.0f, 1.0f) : 0.0f);
+    o.u32(sound);
+    o.u8(instant ? 1 : 0);
+    send(SMSG_WEATHER, o.b);
+    if (trace) {
+        char b[96];
+        std::snprintf(b, sizeof b, "weather: zone %u type %u grade %.2f", (unsigned)world_.zoneId, (unsigned)w.type, (double)w.grade);
+        trace(b);
+    }
+}
+
+void OfflineSession::weatherUpdate(uint32_t nowMs) {
+    if (!data_ || !world_.zoneId) return;
+    static constexpr uint32_t kInterval = 10 * 60 * 1000;   // vMaNGOS ChangeWeatherInterval
+    const uint32_t zone = world_.zoneId;
+    WeatherState& w = weather_[zone];
+    bool changed = false;
+    if (!w.made) {   // a zone's weather is made when a player first comes (vMaNGOS WeatherMgr::AddWeather -> ReGenerate)
+        w.made = true;
+        if (weatherRng_.s == 0x9E3779B9u) weatherRng_.seed((uint32_t)std::time(nullptr) ^ 0xA5A5u);
+        weatherRegenerate(zone, w);
+        w.nextMs = nowMs + kInterval;
+        changed = true;
+    } else if ((int32_t)(nowMs - w.nextMs) >= 0) {
+        w.nextMs = nowMs + kInterval;
+        changed = weatherRegenerate(zone, w);
+    }
+    if (zone != weatherZoneSent_) { weatherZoneSent_ = zone; sendWeather(w, true); }   // entering: as it is there
+    else if (changed) sendWeather(w, false);
+}
+
 void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     (void)nowMs;
     Entity* p = world_.player();
@@ -2741,6 +2822,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
 
     // Server clock (the sky follows it): the realm's day length (Time.DayLength; 24 h = the console's own clock, like a realm)
     if (!afterTransfer) sendClock(SMSG_LOGIN_SETTIMESPEED);
+    weatherZoneSent_ = 0xFFFFFFFFu;   // WoWVita: the weather again once the client says its zone
 
     UpdateBuilder u;
     // ---- self: full player fields
@@ -4784,6 +4866,7 @@ void OfflineSession::update(uint32_t nowMs) {
     if (!inWorld_) return;
     ++stats.updates;
     if (g_realm.dayLength != clockDayLength_) sendClock(SMSG_GAMESPEED_SET);   // (the Realm page changed the day length)
+    weatherUpdate(nowMs);
     if (!pendingFlight_.empty() && !pendingFlightAt_) pendingFlightAt_ = nowMs + 1500;
     if (!pendingFlight_.empty() && (int32_t)(nowMs - pendingFlightAt_) >= 0) {   // batch K: logged out in the air
         std::vector<uint32_t> route;

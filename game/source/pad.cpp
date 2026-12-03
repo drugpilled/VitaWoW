@@ -81,8 +81,10 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
         else if (!strcmp(key, "dbgbldg") && v >= 0 && v <= 4) dbgBldg = (int)v;   // 6.57e (a test, not written back)
+        else if (!strcmp(key, "weathertest") && v >= 0.0f && v < 4.0f) weatherTest = v;   // WoWVita (a test, not written back)
         else if (!strcmp(key, "skyhour") && v >= 0.0f && v < 24.0f) skyHour = v;   // 6.60 (a test, not written back)
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
+        else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
         else if (!strcmp(key, "shadows") && v >= 0 && v <= 3) shadows = (int)v;   // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
         else if (!strcmp(key, "hlod") && (v == 0 || (v >= 80 && v <= 600))) hlod = (int)v;   // 6.57
@@ -102,8 +104,8 @@ std::string PadConfig::text() const {
             ambVol, topMode, fsr, effects, showStats ? 1 : 0, groundCast, perfLog ? 1 : 0, gpuKick ? 1 : 0, vsync ? 1 : 0, fadeIn ? 1 : 0, horizon,
             staticBatch ? 1 : 0, lodPixels, doodadRange, doodadWide, pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
-                                             dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
+                                             dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

@@ -598,6 +598,8 @@ public:
     } clock;
     // Hour of the server's day now (0..24), -1 until the server has said.
     float gameHour(uint32_t nowMs) const;
+    // WoWVita: SMSG_WEATHER (1.12): type 0 fine, 1 rain, 2 snow, 3 storm (sand); grade 0..1; instant = jump, not blend
+    struct WeatherNow { uint32_t type = 0; float grade = 0; uint32_t sound = 0; bool instant = true; uint32_t updates = 0; } weather;
     uint64_t selfGuid() const { return self_; }
     std::string selfName;               // from the character list (NPC texts say $N)
     // Our own player object: by GUID once attached, else the object the server flagged as SELF (replays).

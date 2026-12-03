@@ -701,6 +701,19 @@ bool readGraveyards(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// WoWVita: the weather chances of each zone (game_weather)
+bool readWeather(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t zone = b.u32();
+        ZoneWeather z;
+        for (auto& season : z.chance) for (uint8_t& c : season) c = b.u8();
+        if (!b.bad) w.weather[zone] = z;
+    }
+    return !b.bad;
+}
+
 // parity pass: level ranges (entry, max level, health / mana at it)
 bool readCreatureLevels(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
@@ -1583,6 +1596,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("ATTP"): ok = readAreaTeleports(b, out); break;
             case fourcc("MAPT"): ok = readMapInfo(b, out); break;
             case fourcc("GYZN"): ok = readGraveyards(b, out); break;
+            case fourcc("WTHR"): ok = readWeather(b, out); break;
             case fourcc("ATQR"): ok = readExploreQuests(b, out); break;
             case fourcc("SCR2"): ok = readScripts2(b, out); break;
             case fourcc("COND"): ok = readConditions(b, out); break;

@@ -676,6 +676,8 @@ void rendererSetWorldLight(const float rgb[3], bool on);
 // WoWVita: the zone's fog for the hour (Light.dbc floats, yards): the fog ends no farther than 'end' and starts by 'start'; 0 = none.
 // 'strength' 0..1 how far towards it (pad.txt 'atmofog')
 void rendererSetAtmosphere(float start, float end, float strength);
+// WoWVita: the weather's particles: type 0 none, 1 rain, 2 snow, 3 sand (a storm); amount 0..1
+void rendererSetWeather(int type, float amount);
 void rendererSetGhostFog(float share);   // 6.80: sight in the spirit world as a share of the zone's fog distance (0.25..1)
 void rendererSetGhost(float amount);   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 void rendererSetSkyModel(Model* m);   // 6.61: the zone's sky model over the dome (kept acquired by the caller), null: none

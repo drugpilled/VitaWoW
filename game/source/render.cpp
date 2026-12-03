@@ -2201,7 +2201,20 @@ uint32_t morton8(uint32_t x, uint32_t y) {
     return (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
 }
 
+// WoWVita: weather - rain streaks, snowflakes, blowing sand in a box around the camera (rendererSetWeather); the particles live in
+// world yards, wrapped into the box as the camera moves, and are drawn as view-space quads with the effects' shader and soft dot
+constexpr int kWxMax = 600, kWxBuffers = 4;
+FxVertex* g_wxVerts[kWxBuffers] = {};
+int g_wxRing = 0;
+struct WxDrop { float x, y, z, phase; };
+WxDrop g_wx[kWxMax];
+bool g_wxSeeded = false;
+int g_wxType = 0;          // 0 none, 1 rain, 2 snow, 3 sand
+float g_wxAmount = 0.0f;   // 0..1: how many of the particles fall
+uint32_t g_wxLastMs = 0;
+
 void buildFx() {
+    for (int i = 0; i < kWxBuffers; ++i) g_wxVerts[i] = (FxVertex*)linearAlloc(sizeof(FxVertex) * 4 * kWxMax);
     for (int i = 0; i < kFxBuffers; ++i) g_fxVerts[i] = (FxVertex*)linearAlloc(sizeof(FxVertex) * 4 * kFxMaxQuads);
     g_fxIdx = (uint16_t*)linearAlloc(sizeof(uint16_t) * 6 * kFxMaxQuads);
     if (g_fxIdx) {
@@ -2409,6 +2422,120 @@ void drawFx(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs, Fr
     fc.fxMs += ticksToMs(svcGetSystemTick() - t0);
 }
 
+// WoWVita: the weather's particles (see g_wx). One draw, alpha-blended, after the effects; not under water, not inside a building.
+void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
+    const uint32_t now = rs.nowMs;
+    const float dt = g_wxLastMs ? std::clamp((float)(now - g_wxLastMs) / 1000.0f, 0.0f, 0.1f) : 0.0f;
+    g_wxLastMs = now;
+    if (!g_wxType || g_wxAmount < 0.02f || rs.underwater || g_camInside || !g_wxVerts[0] || !g_fxIdx) return;
+    const float R = g_wxType == 2 ? 22.0f : 18.0f, zLo = -8.0f, zHi = 14.0f;   // the box around the camera (yd)
+    if (!g_wxSeeded) {
+        g_wxSeeded = true;
+        uint32_t h = 0x1234567u;
+        auto rnd = [&]() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (float)(h & 0xFFFFFF) / 16777216.0f; };
+        for (WxDrop& d : g_wx) { d.x = cam.pos[0] + (rnd() * 2 - 1) * R; d.y = cam.pos[1] + (rnd() * 2 - 1) * R; d.z = cam.pos[2] + zLo + rnd() * (zHi - zLo); d.phase = rnd() * 6.2832f; }
+    }
+    const int n = std::clamp((int)(kWxMax * g_wxAmount), 0, kWxMax);
+    // how they move (yd a second): rain falls fast with a little slant, snow drifts and sways, sand blows sideways
+    float vx = 0, vy = 0, vz = 0;
+    if (g_wxType == 1) { vx = 1.5f; vy = 0.8f; vz = -22.0f; }
+    else if (g_wxType == 2) { vx = 0.6f; vy = 0.3f; vz = -2.2f; }
+    else { vx = 14.0f; vy = 4.0f; vz = -0.6f; }
+    const float t = (float)now / 1000.0f;
+    // colour: the particle's own, darkened by the hour's light (a night storm is not bright white)
+    const float lr = g_worldLightOn ? (float)(g_worldLight & 255) / 255.0f : 1.0f, lg = g_worldLightOn ? (float)((g_worldLight >> 8) & 255) / 255.0f : 1.0f,
+                lb = g_worldLightOn ? (float)((g_worldLight >> 16) & 255) / 255.0f : 1.0f;
+    int cr, cg, cb, ca;
+    if (g_wxType == 1) { cr = 200; cg = 210; cb = 228; ca = 150; }
+    else if (g_wxType == 2) { cr = 245; cg = 245; cb = 255; ca = 220; }
+    else { cr = 196; cg = 158; cb = 110; ca = 70; }
+    const uint8_t r8 = (uint8_t)(cr * lr), g8 = (uint8_t)(cg * lg), b8 = (uint8_t)(cb * lb), a8 = (uint8_t)ca;
+    FxVertex* vb = g_wxVerts[g_wxRing];
+    g_wxRing = (g_wxRing + 1) % kWxBuffers;
+    int q = 0;
+    auto toView = [&](float wx, float wy, float wz, float out[3]) {
+        const C3D_FVec v = Mtx_MultiplyFVec4(&view, FVec4_New(wx - cam.pos[0], wy - cam.pos[1], wz - cam.pos[2], 1.0f));
+        out[0] = v.x; out[1] = v.y; out[2] = v.z;
+    };
+    for (int i = 0; i < n; ++i) {
+        WxDrop& d = g_wx[i];
+        float sx = 0, sy = 0;
+        if (g_wxType == 2) { sx = sinf(t * 0.9f + d.phase) * 0.8f; sy = cosf(t * 0.7f + d.phase) * 0.8f; }
+        d.x += (vx + sx) * dt; d.y += (vy + sy) * dt; d.z += vz * dt;
+        // wrap into the box around the camera
+        const float span = 2 * R;
+        while (d.x < cam.pos[0] - R) d.x += span;
+        while (d.x > cam.pos[0] + R) d.x -= span;
+        while (d.y < cam.pos[1] - R) d.y += span;
+        while (d.y > cam.pos[1] + R) d.y -= span;
+        while (d.z < cam.pos[2] + zLo) d.z += zHi - zLo;
+        while (d.z > cam.pos[2] + zHi) d.z -= zHi - zLo;
+        float a[3], b[3];
+        if (g_wxType == 1) {   // a streak along the fall (0.06 s of it)
+            toView(d.x, d.y, d.z, a);
+            toView(d.x - vx * 0.07f, d.y - vy * 0.07f, d.z - vz * 0.07f, b);
+        } else {
+            toView(d.x, d.y, d.z, a);
+            b[0] = a[0]; b[1] = a[1]; b[2] = a[2];
+        }
+        if (a[2] > -0.5f && b[2] > -0.5f) continue;   // (behind the eye: view space looks down -z)
+        {   // off the screen (the effects' own test)
+            const float z = -a[2];
+            if (fabsf(a[0]) > z * 1.0f + 1.0f || fabsf(a[1]) > z * 0.62f + 1.0f) continue;
+        }
+        FxVertex* v = vb + q * 4;
+        if (g_wxType == 1) {
+            // a thin quad from a to b, widened across the streak on screen
+            float dx = b[0] - a[0], dy = b[1] - a[1];
+            const float l = sqrtf(dx * dx + dy * dy);
+            if (l < 1e-4f) { dx = 0; dy = 1; } else { dx /= l; dy /= l; }
+            const float w = std::clamp(-a[2] * 0.0035f, 0.012f, 0.05f);   // (about a pixel and a half at any distance)
+            const float px = -dy * w, py = dx * w;
+            v[0] = {a[0] - px, a[1] - py, a[2], 0.0f, 0.5f, r8, g8, b8, a8};
+            v[1] = {a[0] + px, a[1] + py, a[2], 1.0f, 0.5f, r8, g8, b8, a8};
+            v[2] = {b[0] + px, b[1] + py, b[2], 1.0f, 0.5f, r8, g8, b8, 0};
+            v[3] = {b[0] - px, b[1] - py, b[2], 0.0f, 0.5f, r8, g8, b8, 0};
+        } else {
+            const float hs = g_wxType == 2 ? std::clamp(-a[2] * 0.006f, 0.05f, 0.11f) : 0.5f;
+            v[0] = {a[0] - hs, a[1] - hs, a[2], 0.0f, 0.0f, r8, g8, b8, a8};
+            v[1] = {a[0] + hs, a[1] - hs, a[2], 1.0f, 0.0f, r8, g8, b8, a8};
+            v[2] = {a[0] + hs, a[1] + hs, a[2], 1.0f, 1.0f, r8, g8, b8, a8};
+            v[3] = {a[0] - hs, a[1] + hs, a[2], 0.0f, 1.0f, r8, g8, b8, a8};
+        }
+        ++q;
+    }
+    // the rest of the box keeps moving while fewer fall, so they do not all start at once when it gets heavier
+    for (int i = n; i < kWxMax; ++i) g_wx[i].z += vz * dt;
+    if (!q) return;
+    GSPGPU_FlushDataCache(vb, sizeof(FxVertex) * 4 * (size_t)q);
+    bindProgram(g_fxSh);
+    C3D_SetAttrInfo(&g_fxAttr);
+    C3D_BufInfo* buf = C3D_GetBufInfo();
+    BufInfo_Init(buf);
+    BufInfo_Add(buf, vb, sizeof(FxVertex), 3, 0x210);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_fxSh.uProj, &g_proj);
+    if (rs.fog) C3D_FVUnifSet(GPU_VERTEX_SHADER, g_fxSh.uFog, g_fogX, g_fogY, 0, 0);
+    else C3D_FVUnifSet(GPU_VERTEX_SHADER, g_fxSh.uFog, 0.0f, 1.0f, 0, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_fxSh.uMask, 0, 0, 0, 1);
+    C3D_TexEnv* env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+    resetStages(1);
+    C3D_TexBind(0, &g_fxDot);
+    C3D_AlphaTest(true, GPU_GREATER, 2);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+    C3D_CullFace(GPU_CULL_NONE);
+    drawFlush();
+    C3D_DrawElements(GPU_TRIANGLES, q * 6, C3D_UNSIGNED_SHORT, g_fxIdx);
+    ++fc.drawCalls;
+    fc.tris += (u32)q * 2;
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+}
+
 }  // namespace
 
 // ================================================================== API
@@ -2457,6 +2584,7 @@ void rendererShutdown() {
     shaderProgramFree(&g_fxSh.prog);
     DVLB_Free(g_fxSh.dvlb);
     for (FxVertex*& v : g_fxVerts) { if (v) linearFree(v); v = nullptr; }
+    for (FxVertex*& v : g_wxVerts) { if (v) linearFree(v); v = nullptr; }
     if (g_fxIdx) linearFree(g_fxIdx);
     g_fxIdx = nullptr;
     if (g_fxDotOk) C3D_TexDelete(&g_fxDot);
@@ -2787,6 +2915,7 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     pass(FrameCounters::kAlpha);
     perf::mark("draw: particles");
     if (alphaOn) drawFx(cam, view, rs, fc, effects);
+    if (alphaOn) drawWeather(cam, view, rs, fc);   // WoWVita
     pass(FrameCounters::kFx);
     // Drop per-frame instance pointers: tiles/models may be freed before the next frame (prepared: rendererEndFrame does,
     // after the last eye).
@@ -2801,6 +2930,11 @@ void rendererSetWorldLight(const float rgb[3], bool on) {
     g_worldLightOn = on;
     auto b = [](float v) { return (u32)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
     g_worldLight = 0xFF000000u | b(rgb[0]) | (b(rgb[1]) << 8) | (b(rgb[2]) << 16);
+}
+
+void rendererSetWeather(int type, float amount) {
+    g_wxType = type >= 1 && type <= 3 ? type : 0;
+    g_wxAmount = std::clamp(amount, 0.0f, 1.0f);
 }
 
 void rendererSetAtmosphere(float start, float end, float strength) {

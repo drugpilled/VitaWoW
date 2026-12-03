@@ -209,7 +209,7 @@ namespace {
 
 // ------------------------------------------------------------------ colours (Light.dbc at noon)
 // Light (1.12, WoWee classic layout): ID 0, map 1, x 2, z 3, y 4 (36ths of a yard on the tile grid's axes), falloff
-// start 5, end 6, LightParams 7 (clear), 8 (rain), 9 (underwater). LightIntBand / LightFloatBand: ID = (params - 1) *
+// start 5, end 6, LightParams 7 (clear), 8 (clear, underwater), 9 (storm), 10 (storm, underwater), 11 (death). LightIntBand / LightFloatBand: ID = (params - 1) *
 // 18 (6) + channel + 1, count 1, times 2..17 (half minutes), values 18..33 (BGRA / float).
 // Colour channels: 7 fog, 14 / 15 ocean shallow / deep, 16 / 17 river shallow / deep (the last four of a block).
 // Float channel 0: fog end (36ths of a yard).
@@ -287,7 +287,7 @@ const LightDb& lightDb(const Options& o, const DataDir* data) {
         v.inner = light.f32(r, 5) / 36.0f;
         v.outer = light.f32(r, 6) / 36.0f;
         v.clear = light.u32(r, 7);
-        v.under = light.u32(r, 9);
+        v.under = light.u32(r, 8);   // WoWVita: 8 = clear weather under water (wowdev DB/Light; 9 is the storm's)
         if (dx == 0 && dy == 0 && v.outer <= 0) { v.x = v.y = 0; v.outer = 0; }   // the map's global light
         L.vols.push_back(v);
     }

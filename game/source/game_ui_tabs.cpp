@@ -1843,9 +1843,10 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
         opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
         y += 24;
-        label(tr("Shadows", "Тени"));   // WoWVita: shadow quality (cycles)
+        label(tr("Shadows / sky", "Тени / небо"));   // WoWVita: shadow quality (cycles); weather on / off
         const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
+        opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
         y += 28;
         list_.textFit(6, y, tr("Speed-up files from make-horizon-and-pvs.cmd; off if something", "Файлы ускорения (make-horizon-and-pvs.cmd); выключите,"), 308, kGrey, false, Font::Small);
         list_.textFit(6, y + 12, tr("looks wrong there (it is drawn the slow, exact way then).", "если что-то выглядит неверно."), 308, kGrey, false, Font::Small);

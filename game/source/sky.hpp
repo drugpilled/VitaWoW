@@ -54,12 +54,13 @@ public:
     uint32_t skyboxAt(float x, float y) const;
     size_t volumes() const { return vols_.size(); }
     // The colours at world (x, y) (server yards) at 'hour' (0..24, the server's clock). false: nothing known for the spot.
-    bool colors(float x, float y, float hour, Colors* out) const;
+    // storm 0..1: towards the volumes' storm parameters (rain, snow, sand), where they have them
+    bool colors(float x, float y, float hour, Colors* out, float storm = 0.0f) const;
     // WoWVita: the map's global light at noon (the reference the day's light is measured against); false: none
     bool noonReference(Rgb* ambient, Rgb* diffuse) const;
 
 private:
-    struct Vol { float x, y, inner, outer; uint32_t params; };
+    struct Vol { float x, y, inner, outer; uint32_t params, storm = 0; };
     struct Set { uint32_t params; Curve c[7]; FCurve f[2]; uint32_t skybox = 0; };   // top, middle, band 1, band 2, fog, ambient, diffuse; fog end, fog multiplier
     const Set* find(uint32_t params) const;
     std::string path_;

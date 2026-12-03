@@ -80,13 +80,18 @@ bool SkyTable::setMap(uint32_t map) {
     // pass 1: the volumes of this map
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] != 'L' || line[1] != '\t') continue;
-        unsigned m = 0, p = 0;
+        unsigned m = 0, p = 0, st = 0;
         float x = 0, y = 0, in = 0, out = 0;
-        if (std::sscanf(line + 2, "%u %f %f %f %f %u", &m, &x, &y, &in, &out, &p) != 6 || m != map || !p) continue;
-        vols_.push_back({x, y, in, out, p});
-        bool have = false;
-        for (const Set& s : sets_) have = have || s.params == p;
-        if (!have) { Set s; s.params = p; sets_.push_back(s); }
+        const int got = std::sscanf(line + 2, "%u %f %f %f %f %u %u", &m, &x, &y, &in, &out, &p, &st);
+        if (got < 6 || m != map || !p) continue;
+        if (got < 7) st = 0;
+        vols_.push_back({x, y, in, out, p, st});
+        for (unsigned want : {p, st}) {
+            if (!want) continue;
+            bool have = false;
+            for (const Set& s : sets_) have = have || s.params == want;
+            if (!have) { Set s; s.params = want; sets_.push_back(s); }
+        }
     }
     // pass 2: their curves (and sky models)
     std::rewind(f);
@@ -185,7 +190,7 @@ uint32_t SkyTable::skyboxAt(float x, float y) const {
     return s ? s->skybox : 0;
 }
 
-bool SkyTable::colors(float x, float y, float hour, Colors* out) const {
+bool SkyTable::colors(float x, float y, float hour, Colors* out, float storm) const {
     if (vols_.empty()) return false;
     float hm = std::fmod(hour, 24.0f) * 120.0f;
     if (hm < 0) hm += 2880.0f;
@@ -213,26 +218,39 @@ bool SkyTable::colors(float x, float y, float hour, Colors* out) const {
     float rest = 1.0f;
     bool any = false;
     float wLight = 0, wFog = 0;   // WoWVita: the light and the fog by their own weights (a set may lack them)
-    auto add = [&](const Vol* v, float share) {
-        const Set* s = find(v->params);
-        if (!s) return;
-        Rgb c[5];
-        for (int k = 0; k < 5; ++k) if (!s->c[k].sample(hm, &c[k])) return;   // (a set without all five curves is no sky)
-        Rgb* dst[5] = {&acc.top, &acc.mid, &acc.band1, &acc.band2, &acc.fog};
-        for (int k = 0; k < 5; ++k) { dst[k]->r += c[k].r * share; dst[k]->g += c[k].g * share; dst[k]->b += c[k].b * share; }
-        Rgb am, di;
-        if (s->c[5].sample(hm, &am) && s->c[6].sample(hm, &di)) {
-            acc.ambient.r += am.r * share; acc.ambient.g += am.g * share; acc.ambient.b += am.b * share;
-            acc.diffuse.r += di.r * share; acc.diffuse.g += di.g * share; acc.diffuse.b += di.b * share;
-            wLight += share;
-        }
+    // one parameter set's values at this hour; false: not a whole sky
+    struct One { Rgb c[5], am, di; float fe = 0, fs = 0; bool light = false, fog = false; };
+    auto sampleSet = [&](const Set* s, One& o) {
+        if (!s) return false;
+        for (int k = 0; k < 5; ++k) if (!s->c[k].sample(hm, &o.c[k])) return false;   // (a set without all five curves is no sky)
+        o.light = s->c[5].sample(hm, &o.am) && s->c[6].sample(hm, &o.di);
         float fe, fm;
         if (s->f[0].sample(hm, &fe) && fe > 1.0f) {
             if (!s->f[1].sample(hm, &fm)) fm = 0.25f;
-            acc.fogEnd += fe * share;
-            acc.fogStart += fe * std::clamp(fm, 0.0f, 0.95f) * share;
-            wFog += share;
+            o.fe = fe;
+            o.fs = fe * std::clamp(fm, 0.0f, 0.95f);
+            o.fog = true;
         }
+        return true;
+    };
+    auto mixRgb = [](Rgb a, const Rgb& b, float t) { a.r += (b.r - a.r) * t; a.g += (b.g - a.g) * t; a.b += (b.b - a.b) * t; return a; };
+    auto add = [&](const Vol* v, float share) {
+        One o;
+        if (!sampleSet(find(v->params), o)) return;
+        One w;   // WoWVita: the storm's set, mixed in by the weather
+        if (storm > 0.001f && v->storm && sampleSet(find(v->storm), w)) {
+            for (int k = 0; k < 5; ++k) o.c[k] = mixRgb(o.c[k], w.c[k], storm);
+            if (o.light && w.light) { o.am = mixRgb(o.am, w.am, storm); o.di = mixRgb(o.di, w.di, storm); }
+            if (o.fog && w.fog) { o.fe += (w.fe - o.fe) * storm; o.fs += (w.fs - o.fs) * storm; }
+        }
+        Rgb* dst[5] = {&acc.top, &acc.mid, &acc.band1, &acc.band2, &acc.fog};
+        for (int k = 0; k < 5; ++k) { dst[k]->r += o.c[k].r * share; dst[k]->g += o.c[k].g * share; dst[k]->b += o.c[k].b * share; }
+        if (o.light) {
+            acc.ambient.r += o.am.r * share; acc.ambient.g += o.am.g * share; acc.ambient.b += o.am.b * share;
+            acc.diffuse.r += o.di.r * share; acc.diffuse.g += o.di.g * share; acc.diffuse.b += o.di.b * share;
+            wLight += share;
+        }
+        if (o.fog) { acc.fogEnd += o.fe * share; acc.fogStart += o.fs * share; wFog += share; }
         rest -= share;
         any = true;
     };

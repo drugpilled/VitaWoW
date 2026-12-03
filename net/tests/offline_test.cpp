@@ -701,6 +701,35 @@ int main(int argc, char** argv) {
         remove("offline_quest.w3d.bak");
     }
 
+    {   // WoWVita: the weather - a zone with game_weather chances gets SMSG_WEATHER when the client names it (vMaNGOS Weather)
+        WorldData& wd = data;   // (not copyable: the sample's own, the zone added for this block)
+        ZoneWeather z;
+        for (auto& season : z.chance) { season[0] = 100; season[1] = 0; season[2] = 0; }
+        wd.weather[12] = z;
+        Harness wx;
+        std::string werr;
+        remove("offline_weather.w3d");
+        CHECK(wx.start(wd, "offline_weather.w3d", werr), "weather: login (%s)", werr.c_str());
+        wx.run(200);
+        const uint32_t before = wx.gs.weather.updates;
+        Writer zu;
+        zu.u32(12);
+        wx.wc.packetSink(0x1F4, zu.b);   // CMSG_ZONEUPDATE: Elwynn
+        wx.run(300);
+        CHECK(wx.gs.weather.updates > before && wx.gs.weather.instant, "weather: sent on entering the zone (%u updates)", (unsigned)wx.gs.weather.updates);
+        CHECK(wx.gs.weather.type == 0 || (wx.gs.weather.type == 1 && wx.gs.weather.grade > 0 && wx.gs.weather.grade <= 1.0f),
+              "weather: fine or rain only here (type %u grade %.2f)", (unsigned)wx.gs.weather.type, wx.gs.weather.grade);
+        zu.b.clear();
+        zu.u32(40);   // Westfall: no chances there - fine
+        wx.wc.packetSink(0x1F4, zu.b);
+        wx.run(300);
+        CHECK(wx.gs.weather.type == 0, "weather: a zone without chances is fine (type %u)", (unsigned)wx.gs.weather.type);
+        wx.session.leaveWorld();
+        remove("offline_weather.w3d");
+        remove("offline_weather.w3d.bak");
+        wd.weather.erase(12);
+    }
+
     h.session.leaveWorld();
     remove(savePath);
     remove("offline_test_save.w3d.bak");

@@ -54,7 +54,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 7: reputation, mail, dungeons
           "faction", "creature_onkill_reputation", "reputation_spillover_template", "mail_loot_template",
           "areatrigger_teleport", "areatrigger_template", "map_template", "game_graveyard_zone",
-          "areatrigger_involvedrelation",
+          "areatrigger_involvedrelation", "game_weather",
           # parity sweep 4: exploration XP, the inns (rested XP)
           "exploration_basexp", "areatrigger_tavern",
           # batch B: the database scripts (events, gossip, quest start / end, spells, objects, waypoints), escorts,
@@ -944,7 +944,16 @@ def build_dungeons(tables, sec, report, I, F):
     for r in aq:
         qb.u32(I(g(r, "id"))); qb.u32(I(g(r, "quest")))
     sec["ATQR"] = qb.b
-    report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq))
+    # WoWVita: the weather of each zone (vMaNGOS game_weather: rain / snow / storm chances per season, %)
+    wb = Bin()
+    wz = tables.get("game_weather", [])
+    wb.u32(len(wz))
+    cols = [f"{s}_{k}_chance" for s in ("spring", "summer", "fall", "winter") for k in ("rain", "snow", "storm")]
+    for r in sorted(wz, key=lambda r: I(g(r, "zone"))):
+        wb.u32(I(g(r, "zone")))
+        for c in cols: wb.u8(max(0, min(100, I(g(r, c)))))
+    sec["WTHR"] = wb.b
+    report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq), weather=len(wz))
 
 def build(tables, factions, map_id, report, player_faction=1, maps=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)

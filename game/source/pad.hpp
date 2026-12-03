@@ -71,11 +71,13 @@ struct PadConfig {
     bool staticBatch = true;         // 6.44: small static doodads drawn merged (pad.txt 'staticbatch')
     int dbgBldg = 0;                 // 6.57e: a test - 1 no interior WMO groups at all (but the rooms the camera is in), 2 no outdoor ones,
                                      // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; not saved)
+    float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; not saved)
     float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; not saved)
     bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;
+    bool weather = true;             // WoWVita: rain, snow and sandstorms (their light, fog and particles; pad.txt 'weather')
     bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)
     bool interiorFar = true;         // 6.56d: interior WMO groups with portals from outside to the draw distance (pad.txt 'interiors';

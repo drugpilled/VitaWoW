@@ -1357,6 +1357,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 261: in.cfg->hlod = in.cfg->hlod ? 0 : 160; out.graphicsChanged = true; break;   // WoWVita
                 case 262: in.cfg->dayLight = !in.cfg->dayLight; break;   // WoWVita (main.cpp reads both every frame)
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
+                case 265: in.cfg->weather = !in.cfg->weather; break;   // WoWVita
                 case 264: in.cfg->shadows = (in.cfg->shadows + 1) % 4; break;   // WoWVita: shadow quality
                 case 80: case 81: case 82: case 83: in.cfg->crowd = arg - 80; out.graphicsChanged = true; break;
                 case 95: case 96: case 97: in.cfg->topMode = arg - 95; out.graphicsChanged = true; break;

@@ -162,3 +162,6 @@ converter's safelocs.txt "A" lines: re-run the converter once for exploration an
 |---|---|---|---|
 | open | offline_test.cpp:410 | "no creature spline churn while idle" fails (6 -> 9 moves): idle creatures send more splines than the test expects. It failed before the spell work too. | Look at the idle wander timing. |
 | approx | offline_server.cpp | Characters of Kalimdor's races made before b36 stay in Northshire. | Nothing (new characters start right). |
+| done | offline_server.cpp | Weather: vMaNGOS Weather::ReGenerate 1:1 from game_weather (WTHR), every 10 min (ChangeWeatherInterval), sent on entering a zone; the season from the console's date. | - |
+| approx | offline_server.cpp | The time of day: the realm rule Time.DayLength (default 2 h; 24 h = the console's clock, as vMaNGOS sends the server's). | Nothing (a single-player choice). |
+| approx | offline_server.cpp | Weather sounds (8533-8558) are sent but the client plays no weather sound yet. | Play the SoundEntries loop in sound_world. |

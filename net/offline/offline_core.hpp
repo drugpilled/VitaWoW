@@ -1220,6 +1220,8 @@ public:
     void tickMaraudon(uint32_t nowMs);
     void tickDireMaul(uint32_t nowMs);
     void kdSortCrystals();
+    void tickRuinsAQ(uint32_t nowMs);
+    void aq20SpawnCrystals(int used, uint32_t nowMs);
     const char* kdGossipText(const Entity& e) const;
     bool kdGossipSelect(Entity& e, uint32_t nowMs);
     void kdAreaTrigger(uint32_t id, uint32_t nowMs);
@@ -1259,6 +1261,30 @@ public:
         int dmGuards = 6;
         uint64_t dmMizzle = 0;
         uint32_t dmMizzleStep = 0, dmChorushAt = 0;
+        // Ruins of Ahn'Qiraj
+        struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; };
+        std::vector<Trap> sandTraps;
+        uint32_t kurTrapAt = 0;
+        int moamStone = 0;   // 0 fighting, 1 stone
+        uint32_t moamStoneAt = 0, moamBackAt = 0, moamLastMs = 0;
+        int32_t moamPower = 0;
+        int moamStones = 0;   // (times he turned to stone this run)
+        uint64_t moamVictim = 0;
+        std::vector<uint64_t> fiends;
+        uint64_t buruEggs[6] = {};
+        uint32_t buruEggAt[6] = {}, buruSpeedAt = 0, buruPlagueAt = 0, buruTransformAt = 0;
+        int buruPhase = 0;   // 0 eggs, 1 transforming, 2 transformed
+        uint64_t buruFix = 0;
+        bool ayaGround = false, ayaFrenzy = false, ayaUp = false;
+        float ayaZ = 0;
+        uint32_t ayaParalyzeAt = 0, ayaSwarmAt = 0;
+        uint64_t ayaVictim = 0;
+        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; };
+        std::vector<Larva> larvae;
+        bool ossOn = false, ossStrong = true;
+        uint32_t ossStrengthAt = 0;
+        std::vector<uint64_t> tornadoes, crystals;
+        std::vector<int> crystalIdx, crystalHist;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
     } kd_;

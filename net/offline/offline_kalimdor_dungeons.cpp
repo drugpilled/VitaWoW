@@ -20,6 +20,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "offline_core.hpp"
 
@@ -68,10 +70,11 @@ constexpr uint32_t NPC_BELNISTRASZ = 8516, QUEST_EXTINGUISHING_THE_IDOL = 3525, 
 constexpr int32_t SAY_BEL_START_RIT = 4501, SAY_BEL_AGGRO_1 = 9008, SAY_BEL_AGGRO_2 = 9007, SAY_BEL_3_MIN = 4504, SAY_BEL_2_MIN = 4505,
                   SAY_BEL_1_MIN = 4506, SAY_BEL_FINISH = 4507;
 constexpr float kBelSpawner[3][4] = {{2582.79f, 954.392f, 52.4821f, 3.78736f}, {2569.42f, 956.380f, 52.2732f, 5.42797f}, {2570.62f, 942.393f, 53.7433f, 0.71558f}};
-constexpr uint32_t kHold = 0xFFFFFFF0u;   // an escort held at its point (the script resumes it)
+constexpr uint32_t kHold = 0xFFFFFFF0u;
+constexpr uint32_t kWeakness[5] = {25177, 25178, 25180, 25183, 25181};   // Ossirian's crystals: fire, frost, nature, shadow, arcane   // an escort held at its point (the script resumes it)
 }  // namespace
 
-bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD || map == 209 || map == 349 || map == 429; }
+bool World::kdMap(uint32_t map) { return map == kMapWC || map == kMapRFK || map == kMapBFD || map == kMapRFD || map == 209 || map == 349 || map == 429 || map == 509; }
 
 uint32_t World::instData(uint32_t type) const {
     auto m = instData_.find(inst_.map ? inst_.map : currentMap());
@@ -214,6 +217,22 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
         objectGone(go, nowMs);
         return;
     }
+    if (inst_.map == 509 && go.entry == 180619) {   // ossirian_crystal: a weakness on Ossirian (if he fights), two new crystals
+        auto it = std::find(kd_.crystals.begin(), kd_.crystals.end(), go.guid);
+        int used = 0;
+        if (it != kd_.crystals.end()) { const size_t k = (size_t)(it - kd_.crystals.begin()); used = k < kd_.crystalIdx.size() ? kd_.crystalIdx[k] : 0;
+                                         kd_.crystals.erase(it); if (k < kd_.crystalIdx.size()) kd_.crystalIdx.erase(kd_.crystalIdx.begin() + (long)k); }
+        const float gx = go.x, gy = go.y;   // (objectGone clears the object)
+        objectGone(go, nowMs);
+        aq20SpawnCrystals(used, nowMs);
+        Entity* o = nearestOfEntry(15339, gx, gy, 300.0f);
+        if (o && o->victim) {
+            castSpell(*o, kWeakness[rng_.below(5)], o->guid, nullptr, nowMs, true, 0);
+            removeAurasOf(*o, 25176, nowMs);   // (SpellHit: the Strength goes, back in 45 s)
+            kd_.ossStrong = false; kd_.ossStrengthAt = nowMs + 45000;
+        }
+        return;
+    }
     if (inst_.map == kMapRFD && go.entry == GO_GONG) {   // go_gong: usable at the start, after the fiends, after the reavers
         const uint32_t w = instData(DATA_GONG_WAVES);
         if (w == 0 || w == 9 || w == 14) setInstData(DATA_GONG_WAVES, w + 1, nowMs);
@@ -221,6 +240,41 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
 }
 
 void World::kdDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 509) {   // Ruins of Ahn'Qiraj
+        switch (e.entry) {
+            case 15348:   // Kurinnaxx: "the breach" (Ossirian's line, to the map)
+                if (Entity* o = nearestOfEntry(15339, e.x, e.y, 3000.0f)) aiSay(*o, 11720, 14, nullptr);
+                instData_[inst_.map][0] = DONE;
+                break;
+            case 15340: castSpell(e, 27631, e.guid, nullptr, nowMs, true, 0); for (uint64_t g : kd_.fiends) if (Entity* f = entity(g)) f->despawnMs = nowMs + 1; kd_.fiends.clear(); break;   // Moam: Drop Obsidian
+            case 15514: {   // a Buru Egg: Egg Explosion (players 100-500 by distance, Buru 15 % and his fixation dropped), a hatchling
+                Entity* buru = nearestOfEntry(15370, e.x, e.y, 25.0f);
+                std::vector<Entity*> hit;
+                if (player_ && player_->alive()) hit.push_back(player_);
+                for (Entity* b : bots_) if (b && b->alive()) hit.push_back(b);
+                for (Entity* t : hit) {
+                    const float d = std::hypot(t->x - e.x, t->y - e.y);
+                    if (d <= 25.0f) applyDamage(e, *t, (int32_t)(100.0f + (25.0f - d) / 25.0f * 400.0f), 5255, 3, nowMs);
+                }
+                if (buru && buru->alive() && kd_.buruPhase == 0) {
+                    applyDamage(e, *buru, std::max(1, buru->hp * 15 / 100), 5255, 3, nowMs);
+                    kd_.buruFix = 0; buru->threatCount = 0;   // (modifyThreatPercent -100: he picks someone new)
+                }
+                if (Entity* hch = summonCreature(15521, e.x, e.y, e.z, 0, 30000, nowMs)) if (Entity* v = raidVictim()) sendAt(*hch, *v);
+                break;
+            }
+            case 15370: for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; } break;
+            case 15339:   // Ossirian: his line, the tornadoes and crystals go
+                aiSay(e, 11451, -1, nullptr);
+                for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
+                for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
+                kd_.tornadoes.clear(); kd_.crystals.clear(); kd_.crystalIdx.clear();
+                kd_.ossOn = false;
+                break;
+            default: break;
+        }
+        return;
+    }
     if (inst_.map == 429) {   // Dire Maul (instance_dire_maul::OnCreatureDeath, the bosses' JustDied)
         switch (e.entry) {
             case 11492: setInstData(11, DONE, nowMs); break;   // Alzzin
@@ -435,6 +489,250 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
     if (inst_.map == 209) tickZulFarrak(nowMs);
     if (inst_.map == 349) tickMaraudon(nowMs);
     if (inst_.map == 429) tickDireMaul(nowMs);
+    if (inst_.map == 509) tickRuinsAQ(nowMs);
+}
+
+// ---- Ruins of Ahn'Qiraj (boss_kurinnaxx, boss_moam, boss_buru, boss_ayamiss, boss_ossirian, instance_ruins_of_ahnqiraj)
+namespace {
+constexpr float kBuruEggs[6][3] = {{-9312.73f, 1281.51f, -63.56f}, {-9300.03f, 1304.52f, -63.25f}, {-9263.38f, 1293.48f, -63.84f},
+                                   {-9245.11f, 1280.30f, -63.33f}, {-9234.96f, 1244.95f, -63.05f}, {-9267.78f, 1249.26f, -63.58f}};
+constexpr float kBuruPop[3][3] = {{-9312.0f, 1281.0f, -62.0f}, {-9268.0f, 1249.0f, -62.0f}, {-9263.0f, 1292.0f, -63.0f}};
+constexpr float kLarva[2][3] = {{-9700.200195f, 1567.980835f, 23.901463f}, {-9659.252930f, 1530.876587f, 22.336987f}};
+constexpr float kLarvaMove[4][3] = {{-9696.986328f, 1537.282959f, 21.444189f}, {-9703.679688f, 1530.602783f, 21.444435f},
+                                    {-9711.226562f, 1523.762695f, 27.463711f}, {-9715.258789f, 1519.577881f, 27.468229f}};
+constexpr float kCrystalSpawn[11][3] = {{-9407.164062f, 1959.240845f, 85.558998f}, {-9357.931641f, 1930.596802f, 85.556198f}, {-9383.113281f, 2011.042725f, 85.556389f},
+    {-9243.36f, 1979.04f, 85.556f}, {-9281.68f, 1886.66f, 85.5558f}, {-9241.8f, 1806.39f, 85.5557f}, {-9366.78f, 1781.76f, 85.5561f},
+    {-9297.668945f, 1747.256348f, 85.5566f}, {-9430.37f, 1786.86f, 85.557f}, {-9187.087891f, 1940.501099f, 85.5564f}, {-9406.73f, 1863.13f, 85.5558f}};
+}  // namespace
+
+// SpawnNewCrystals: two crystals near the last used one (not the same, a short history for variety)
+void World::aq20SpawnCrystals(int used, uint32_t nowMs) {
+    kd_.crystalHist.insert(kd_.crystalHist.begin(), used);
+    if (kd_.crystalHist.size() > 3) kd_.crystalHist.resize(3);
+    const float* prev = kCrystalSpawn[used];
+    float maxD = 100.0f, minD = 50.0f;   // (OSSIRIAN_CRYSTAL_INITIAL_DIST)
+    if (!kd_.crystalIdx.empty()) { maxD *= 0.75f; minD *= 0.75f; prev = kCrystalSpawn[kd_.crystalIdx.front()]; kd_.crystalHist.insert(kd_.crystalHist.begin(), kd_.crystalIdx.front()); }
+    std::vector<int> cand;
+    for (int i = 1; i < 11; ++i) {
+        if (std::find(kd_.crystalHist.begin(), kd_.crystalHist.end(), i) != kd_.crystalHist.end()) continue;
+        if (std::find(kd_.crystalIdx.begin(), kd_.crystalIdx.end(), i) != kd_.crystalIdx.end()) continue;
+        cand.push_back(i);
+    }
+    for (size_t k = cand.size(); k > 1; --k) std::swap(cand[k - 1], cand[rng_.below((uint32_t)k)]);
+    for (int attempt = 0; kd_.crystalIdx.size() < 2 && attempt < 40 && !cand.empty(); ++attempt) {
+        if (attempt >= 4) { minD *= 0.9f; maxD *= 1.1f; }
+        for (size_t k = 0; k < cand.size() && kd_.crystalIdx.size() < 2;) {
+            const float* c = kCrystalSpawn[cand[k]];
+            const float d = std::hypot(c[0] - prev[0], c[1] - prev[1]);
+            if (d > maxD || d < minD) { ++k; continue; }
+            if (Entity* g = summonObject(180619, c[0], c[1], c[2], 0, 3600000, nowMs)) { kd_.crystals.push_back(g->guid); kd_.crystalIdx.push_back(cand[k]); }
+            maxD *= 0.5f; minD *= 0.5f; prev = c;
+            cand.erase(cand.begin() + (long)k);
+        }
+    }
+}
+
+void World::tickRuinsAQ(uint32_t nowMs) {
+    auto boss = [&](uint32_t entry) -> Entity* {
+        for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == entry && !e.hidden) return &e;
+        return nullptr;
+    };
+    // Kurinnaxx's sand traps: at a random target every 8 s, sprung on whoever stands in it, gone after 5 s
+    if (Entity* k = boss(15348); k && k->victim) {
+        if (!kd_.kurTrapAt) kd_.kurTrapAt = nowMs + 8000;
+        if (nowMs >= kd_.kurTrapAt) {
+            kd_.kurTrapAt = nowMs + 8000;
+            if (Entity* t = raidVictim())
+                if (Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 5000, nowMs)) kd_.sandTraps.push_back({g->guid, nowMs + 500, nowMs + 5000});
+        }
+        for (auto& tr : kd_.sandTraps) {
+            Entity* g = gameObject(tr.go);
+            if (!g || !g->used || !tr.armAt || nowMs < tr.armAt) continue;
+            std::vector<Entity*> who;
+            if (player_ && player_->alive()) who.push_back(player_);
+            for (Entity* b : bots_) if (b && b->alive()) who.push_back(b);
+            for (Entity* w : who)
+                if (std::hypot(w->x - g->x, w->y - g->y) < 3.0f) { castSpell(*k, 25656, w->guid, nullptr, nowMs, true, 0); tr.armAt = 0; break; }
+        }
+    } else kd_.kurTrapAt = 0;
+    kd_.sandTraps.erase(std::remove_if(kd_.sandTraps.begin(), kd_.sandTraps.end(), [&](const KDungeon::Trap& t) { return nowMs >= t.until; }), kd_.sandTraps.end());
+    // Moam: Arcane Eruption at 25000 mana; every 90 s three Mana Fiends and stone (Energize) until full, 90 s, or the fiends are dead
+    if (Entity* m = boss(15340)) {
+        if (!m->victim && !m->threatCount && !kd_.moamStone) kd_.moamStoneAt = 0;   // (out of combat: Reset)
+        else {
+            if (!kd_.moamStoneAt) { kd_.moamStoneAt = nowMs + 90000; m->power = 0; }   // (Aggro: SPELL_RESET_MANA)
+            kd_.fiends.erase(std::remove_if(kd_.fiends.begin(), kd_.fiends.end(), [&](uint64_t g) { const Entity* f = entity(g); return !f || !f->alive(); }), kd_.fiends.end());
+            if (kd_.moamStone) {   // (stone: still in combat, not fighting; Energize - 500 mana a second)
+                Brain& mb = brain(*m, nowMs); mb.combatMovement = false; mb.meleeAttack = false;
+                const uint32_t dt = kd_.moamLastMs && nowMs > kd_.moamLastMs ? nowMs - kd_.moamLastMs : 0;
+                m->power = std::min<int32_t>((int32_t)m->maxPower, kd_.moamPower + (int32_t)(dt / 2));
+                kd_.moamPower = m->power;
+                if ((m->maxPower && m->power >= (int32_t)m->maxPower) || nowMs >= kd_.moamBackAt || kd_.fiends.empty()) {   // ExitStoneForm
+                    kd_.moamStone = 0;
+                    mb.combatMovement = true; mb.meleeAttack = true;
+                    removeAurasOf(*m, 25685, nowMs);
+                    if (Entity* v = entity(kd_.moamVictim); v && v->alive()) sendAt(*m, *v); else if (Entity* v2 = raidVictim()) sendAt(*m, *v2);
+                    kd_.moamStoneAt = nowMs + 90000;
+                }
+            } else {
+                if (m->power >= 25000) {
+                    castSpell(*m, 25672, m->victim, nullptr, nowMs, false, 0);
+                    aiSay(*m, 11473, 14, nullptr);
+                    m->power = 0;
+                }
+                if (nowMs >= kd_.moamStoneAt && m->victim) {
+                    for (int i = 0; i < 3; ++i) {
+                        const float a = m->o + (i == 0 ? 0.0f : i == 1 ? 1.5708f : -1.5708f);
+                        if (Entity* f = summonCreature(15527, m->x + std::cos(a) * 10.0f, m->y + std::sin(a) * 10.0f, m->z, a, 0, nowMs)) {
+                            kd_.fiends.push_back(f->guid);
+                            if (Entity* v = raidVictim()) sendAt(*f, *v);
+                        }
+                    }
+                    castSpell(*m, 25685, m->guid, nullptr, nowMs, true, 0);
+                    aiSay(*m, 11474, 14, nullptr);
+                    kd_.moamVictim = m->victim;
+                    kd_.moamPower = m->power;
+                    kd_.moamStone = 1; ++kd_.moamStones;
+                    kd_.moamBackAt = nowMs + 90000;
+                }
+            }
+        }
+    }
+    kd_.moamLastMs = nowMs;
+    // Buru: six eggs (each back 2 min after it breaks), a fixation on someone; under 20 % - the eggs gone, transformed
+    if (Entity* b = boss(15370)) {
+        if (kd_.buruPhase == 0)
+            for (int i = 0; i < 6; ++i) {
+                Entity* egg = entity(kd_.buruEggs[i]);
+                if (!egg || !egg->alive()) {
+                    if (!kd_.buruEggAt[i]) kd_.buruEggAt[i] = kd_.buruEggs[i] ? nowMs + 120000 : nowMs;
+                    if (nowMs >= kd_.buruEggAt[i]) {
+                        if (Entity* ne = summonCreature(15514, kBuruEggs[i][0], kBuruEggs[i][1], kBuruEggs[i][2], 0, 0, nowMs)) { kd_.buruEggs[i] = ne->guid; ne->reactState = 0; }
+                        kd_.buruEggAt[i] = 0;
+                    }
+                }
+            }
+        if (b->victim) {
+            if (!kd_.buruSpeedAt) kd_.buruSpeedAt = nowMs + 30000;
+            if (kd_.buruPhase == 0 && b->maxHp && b->hp < (int32_t)(b->maxHp / 5)) {   // the change
+                kd_.buruPhase = 1; kd_.buruTransformAt = nowMs + 200;
+                for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; }
+                removeAurasOf(*b, 1834, nowMs);
+                b->threatCount = 0;
+                brain(*b, nowMs).combatMovement = false; brain(*b, nowMs).meleeAttack = false;
+            }
+            if (kd_.buruPhase == 0) {
+                Entity* fx = entity(kd_.buruFix);
+                if (!fx || !fx->alive())
+                    if (Entity* t = raidVictim()) {   // EMOTE_TARGET: his eyes on someone
+                        kd_.buruFix = t->guid;
+                        aiSay(*b, 11074, -1, t);
+                        b->threatCount = 0; sendAt(*b, *t); addThreat(*b, t->guid, 1000000);
+                        removeAurasOf(*b, 1834, nowMs);
+                        kd_.buruSpeedAt = nowMs + 30000;
+                    }
+                if (Entity* f2 = entity(kd_.buruFix); f2 && f2->alive()) b->victim = b->target = f2->guid;
+            } else if (kd_.buruPhase == 1 && nowMs >= kd_.buruTransformAt) {
+                if (!kd_.buruPlagueAt) {   // RemoveAllAuras, Buru Transform, 5 s; then Full Speed and the fight again
+                    castSpell(*b, 24721, b->guid, nullptr, nowMs, true, 0);
+                    kd_.buruPlagueAt = nowMs + 5000; kd_.buruTransformAt = nowMs + 5000;
+                } else {
+                    castSpell(*b, 1557, b->guid, nullptr, nowMs, true, 0);
+                    brain(*b, nowMs).combatMovement = true; brain(*b, nowMs).meleeAttack = true;
+                    for (const auto& pp : kBuruPop) if (Entity* hch = summonCreature(15521, pp[0], pp[1], pp[2], 0, 30000, nowMs)) if (Entity* v = raidVictim()) sendAt(*hch, *v);
+                    kd_.buruPhase = 2;
+                    if (Entity* v = raidVictim()) sendAt(*b, *v);
+                }
+            } else if (kd_.buruPhase == 2 && nowMs >= kd_.buruPlagueAt) {
+                castSpell(*b, 20512, b->guid, nullptr, nowMs, true, 0);   // Creeping Plague every 6 s
+                kd_.buruPlagueAt = nowMs + 6000;
+            }
+            if (nowMs >= kd_.buruSpeedAt) { castSpell(*b, 1834, b->guid, nullptr, nowMs, true, 0); kd_.buruSpeedAt = nowMs + 30000; }
+        }
+    }
+    // Ayamiss: in the air until 70 % (out of reach, her stingers), Paralyze someone every 15 s for a larva to feed on at the
+    // altar, twenty swarmers every 60 s; at 70 % she lands (threat wiped); Frenzy at 20 %
+    if (Entity* a = boss(15369)) {
+        if (a->victim) {
+            if (!kd_.ayaParalyzeAt) { kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000; }
+            Brain& b = brain(*a, nowMs);
+            if (!kd_.ayaGround) {
+                b.combatMovement = false; b.meleeAttack = false;
+                kd_.ayaUp = true;   // (in the air: out of melee reach - inMeleeRange)
+                if (a->maxHp && a->hp <= (int32_t)(a->maxHp * 7 / 10)) {
+                    kd_.ayaGround = true; kd_.ayaUp = false;
+                    b.combatMovement = true; b.meleeAttack = true;
+                    a->threatCount = 0;
+                    if (Entity* v = raidVictim()) sendAt(*a, *v);
+                }
+            }
+            if (!kd_.ayaFrenzy && a->maxHp && a->hp <= (int32_t)(a->maxHp / 5)) { kd_.ayaFrenzy = true; castSpell(*a, 8269, a->guid, nullptr, nowMs, true, 0); aiSay(*a, 10645, -1, nullptr); }
+            if (nowMs >= kd_.ayaSwarmAt) {
+                kd_.ayaSwarmAt = nowMs + 60000;
+                for (int i = 0; i < 20; ++i)
+                    if (Entity* sw = summonCreature(15546, -9650.0f + (float)rng_.below(10), 1577.0f + (float)rng_.below(10), 47.0f, 0, 60000, nowMs))
+                        if (Entity* v = raidVictim()) sendAt(*sw, *v);
+            }
+            if (nowMs >= kd_.ayaParalyzeAt) {
+                if (Entity* t = raidVictim()) {
+                    castSpell(*a, 25725, t->guid, nullptr, nowMs, true, 0);   // (Paralyze: to the altar, held)
+                    const float* lp = kLarva[rng_.below(2)];
+                    if (Entity* l = summonCreature(15555, lp[0], lp[1], lp[2], 0, 15000, nowMs)) {
+                        l->reactState = 0;
+                        kd_.larvae.push_back({l->guid, t->guid, 0});
+                    }
+                    kd_.ayaParalyzeAt = nowMs + 15000;
+                }
+            }
+        } else { kd_.ayaParalyzeAt = 0; }
+    }
+    for (size_t i = 0; i < kd_.larvae.size();) {   // mob_zara_larvaAI: along the path to the altar, then Feed on the held one
+        auto& L = kd_.larvae[i];
+        Entity* l = entity(L.guid);
+        Entity* v = entity(L.victim);
+        if (!l || !l->alive() || !v || !v->alive() || !hasAuraFrom(*v, 25725)) { kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue; }
+        Brain& b = brain(*l, nowMs);
+        if (!b.idleMoving) {
+            if (L.wp < 4) { b.idleMoving = true; b.idleX = kLarvaMove[L.wp][0]; b.idleY = kLarvaMove[L.wp][1]; ++L.wp; }
+            else { castSpell(*l, 25721, v->guid, nullptr, nowMs, true, 0); kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue; }
+        }
+        ++i;
+    }
+    // Ossirian: the Strength of Ossirian until a crystal's weakness takes it (back 45 s later); two Sand Vortices; two crystals at
+    // a time - one used: a weakness on him, two more spawn near it
+    if (Entity* o = boss(15339)) {
+        if (o->victim && !kd_.ossOn) {   // Aggro
+            kd_.ossOn = true; kd_.ossStrong = true;
+            aiSay(*o, 11449, -1, nullptr);
+            castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0);
+            static const float kTornado[2][3] = {{-9444.0f, 1857.0f, 85.55f}, {-9352.0f, 2012.0f, 85.55f}};
+            for (const auto& tp : kTornado)
+                if (Entity* t = summonCreature(15428, tp[0], tp[1], tp[2], 0, 0, nowMs)) {
+                    castSpell(*t, 25160, t->guid, nullptr, nowMs, true, 0);
+                    t->unitFlags |= 0x02000000u;
+                    kd_.tornadoes.push_back(t->guid);
+                }
+            if (kd_.crystals.empty()) aq20SpawnCrystals(0, nowMs);
+        }
+        if (o->victim) {
+            if (!kd_.ossStrong && nowMs >= kd_.ossStrengthAt) { castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0); kd_.ossStrong = true; }
+            for (uint64_t g : kd_.tornadoes)   // generic_random_move: drift about, now and then at someone
+                if (Entity* t = entity(g)) {
+                    Brain& tb = brain(*t, nowMs);
+                    if (!tb.idleMoving && rng_.below(8) == 0) {
+                        if (rng_.below(3) == 0) { if (Entity* v = raidVictim()) { tb.idleX = v->x; tb.idleY = v->y; } }
+                        else { const float ang = (float)rng_.below(628) / 100.0f; tb.idleX = t->x + std::cos(ang) * 25.0f; tb.idleY = t->y + std::sin(ang) * 25.0f; }
+                        tb.idleMoving = true;
+                    }
+                    t->victim = t->target = 0;
+                }
+        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL)
+            kd_.ossOn = false;
+            for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
+            for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
+            kd_.tornadoes.clear(); kd_.crystals.clear(); kd_.crystalIdx.clear(); kd_.crystalHist.clear();
+        }
+    }
 }
 
 // ---- Dire Maul

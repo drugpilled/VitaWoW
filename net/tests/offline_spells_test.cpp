@@ -4928,6 +4928,59 @@ kdungeons:
                 CHECK(goObj(179564) != nullptr, "the tribute: the chest appears");
             }
         } else CHECK(false, "into Dire Maul");
+        // ---- Ruins of Ahn'Qiraj
+        if (enter(509)) {
+            auto pull = [&](Entity* x) { if (x) { w.applyDamage(*p, *x, 1, 0, 0, h.now); safe(300); } };
+            auto bossAt = [&](uint32_t e) -> Entity* { const Spawn* sp = spawnOf(e, 509); if (!sp) return nullptr; goTo(sp->x + 4, sp->y, sp->z); return find(e); };
+            if (Entity* k = bossAt(15348)) {
+                pull(k); safe(8500);
+                CHECK(goObj(180647) != nullptr, "Kurinnaxx: a Sand Trap under someone");
+                kill(k); safe(300);
+            } else CHECK(false, "Kurinnaxx");
+            if (Entity* m = bossAt(15340)) {
+                pull(m); safe(91000, m);
+                CHECK(w.kd_.moamStones == 1, "Moam: 90 s on - three Mana Fiends and stone (%d %d)", w.kd_.moamStone, count(15527));
+                killAll(15527); safe(1000, m);
+                CHECK(w.kd_.moamStone == 0, "the fiends dead: he wakes");
+                kill(m);
+            } else CHECK(false, "Moam");
+            if (Entity* b = bossAt(15370)) {
+                safe(1000);
+                CHECK(count(15514) == 6, "Buru: six eggs (%d)", count(15514));
+                pull(b); safe(600);
+                CHECK(w.kd_.buruFix != 0 && b->victim == w.kd_.buruFix, "his eyes on someone");
+                Entity* egg = nullptr; float bd = 1e9f;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 15514) { float d = std::hypot(x->x - b->x, x->y - b->y); if (d < bd) { bd = d; egg = x; } } }
+                if (egg) { w.setPosition(*b, egg->x + 1, egg->y, egg->z, 0); const int32_t hp0 = b->hp; kill(egg); CHECK(b->hp < hp0 && count(15521) >= 1, "an egg broken by him: 15 %% of his health, a hatchling"); }
+                b->hp = (int32_t)b->maxHp / 6; safe(6000);
+                CHECK(w.kd_.buruPhase == 2 && count(15514) == 0, "under 20 %%: the eggs gone, transformed (%d)", w.kd_.buruPhase);
+                kill(b); killAll(15521);
+            } else CHECK(false, "Buru");
+            if (Entity* a = bossAt(15369)) {
+                const float z0 = a->z;
+                pull(a); safe(600);
+                CHECK(w.kd_.ayaUp && !w.inMeleeRange(*p, *a), "Ayamiss in the air, out of reach");
+                safe(10500, a);
+                CHECK(count(15555) >= 1, "Paralyze: a larva comes for the held one");
+                a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
+                safe(3400);
+                { Entity* vv = w.entity(a->victim); CHECK(w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a), "at 70 %% she lands, in reach of her victim"); } (void)z0;
+                kill(a); killAll(15546); killAll(15555);
+            } else CHECK(false, "Ayamiss");
+            if (Entity* o = bossAt(15339)) {
+                pull(o); safe(600, o);
+                int crystals = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 180619) ++crystals; }
+                CHECK(w.kd_.tornadoes.size() == 2 && w.kd_.crystals.size() == 2 && w.engineHasAuraForTest(*o, 25176), "Ossirian: the Strength, two Sand Vortices, two crystals (%zu %zu)", w.kd_.tornadoes.size(), w.kd_.crystals.size());
+                if (!w.kd_.crystals.empty()) {
+                    Entity* c = w.gameObject(w.kd_.crystals.front());
+                    if (c) { w.kdObjectUse(*c, h.now); safe(300, o); }
+                    CHECK(!w.engineHasAuraForTest(*o, 25176) && w.kd_.crystals.size() == 2, "a crystal used: a weakness takes his Strength; two crystals again (%d %zu)", (int)w.engineHasAuraForTest(*o, 25176), w.kd_.crystals.size());
+                }
+                kill(o); safe(300);
+                CHECK(w.kd_.tornadoes.empty(), "dead: the vortices go");
+            } else CHECK(false, "Ossirian");
+        } else CHECK(false, "into the Ruins of Ahn'Qiraj");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

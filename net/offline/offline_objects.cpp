@@ -65,6 +65,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         if (!e.used) continue;
         ++used;
         if (d2(e.x, e.y, px, py) <= kGoVanish) continue;
+        if (e.goSpawn < 0 && e.despawnMs && !initial) continue;   // (a summoned object stays until its time: a script's crystal, a brazier)
         if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         e = Entity();

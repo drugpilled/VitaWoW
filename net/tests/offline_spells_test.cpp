@@ -4882,6 +4882,14 @@ kdungeons:
                 Entity* z = find(7271);
                 CHECK(z && z->faction == 37, "Zum'rah's trigger: he turns hostile");
             }
+            if (const Spawn* as = spawnOf(8127, 209)) {   // at_antusul
+                goTo(1811.05f, 700.98f, 15.29f);
+                if (std::hypot(as->x - p->x, as->y - p->y) > 100.0f) goTo(as->x + 30, as->y, as->z);
+                w.kdAreaTrigger(1447, h.now); safe(300);
+                CHECK(count(8138) == 4, "Antu'sul's trigger: four Sul'lithuz Broodlings hatch (%d)", count(8138));
+                w.kdAreaTrigger(1447, h.now); safe(300);
+                CHECK(count(8138) == 4, "once (%d)", count(8138));
+            } else CHECK(false, "Antu'sul");
         } else CHECK(false, "into Zul'Farrak");
         // ---- Maraudon: Celebras
         if (enter(349)) {

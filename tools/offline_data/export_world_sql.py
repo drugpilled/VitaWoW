@@ -513,7 +513,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   6540, 6811, 6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643})   # Kalimdor audit: the followers
     texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     texts.update({1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1268, 1273, 1269, 1276, 1271, 1267, 1272, 2103, 2101, 2102, 1591, 1592,
-                  4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 8953, 8954, 8949, 8955, 8952, 8950,
+                  4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 4166, 8953, 8954, 8949, 8955, 8952, 8950,
                   8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     bt = Bin()
@@ -1069,7 +1069,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360, 15989,
                                       15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
-    summon_entries.update(e for e in (4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
+    summon_entries.update(e for e in (8138, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords

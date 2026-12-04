@@ -855,7 +855,6 @@ bool World::kdGossipSelect(Entity& e, uint32_t nowMs) {
 }
 
 void World::kdAreaTrigger(uint32_t id, uint32_t nowMs) {
-    (void)nowMs;
     if (inst_.map == 209 && id == 962 && player_) {   // at_zumrah: Zum'rah turns on you
         Entity* z = nearestOfEntry(ZF_ZUMRAH, player_->x, player_->y, 30.0f);
         if (!z || z->faction == 37) return;
@@ -864,6 +863,17 @@ void World::kdAreaTrigger(uint32_t id, uint32_t nowMs) {
         emit(SimEvent::UnitField, z->guid, 0, 46, z->unitFlags, 0, 0);
         z->faction = 37; emit(SimEvent::UnitField, z->guid, 0, 35, 37, 0, 0);
         aiSay(*z, 3622, -1, nullptr);
+    }
+    if (inst_.map == 209 && id == 1447 && player_ && !instanceFlag(8138)) {   // at_antusul: the Sul'lithuz Broodlings hatch, Antu'sul comes down
+        Entity* a = nearestOfEntry(8127, player_->x, player_->y, 100.0f);
+        if (!a || !a->alive() || a->victim || brain(*a, nowMs).inCombat) return;
+        setInstanceFlag(8138);   // (EVENT_ANTUSUL IN_PROGRESS)
+        aiSay(*a, 4166, -1, nullptr);
+        static const float kBrood[4][4] = {{1823.415161f, 748.297485f, 20.794931f, 3.944444f}, {1786.019165f, 743.399048f, 15.481779f, 6.108652f},
+                                           {1827.460571f, 738.032410f, 19.131363f, 3.385939f}, {1810.196533f, 749.873230f, 17.597878f, 4.555309f}};
+        for (const auto& b : kBrood)   // (patch 1.12: four at a time)
+            if (Entity* s = summonCreature(8138, b[0], b[1], b[2], b[3], 0, nowMs)) sendAt(*s, *player_);
+        Brain& ab = brain(*a, nowMs); ab.idleMoving = true; ab.idleX = 1805.133667f; ab.idleY = 740.349304f;
     }
 }
 

@@ -1906,12 +1906,14 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
             d.radius = vb.radius;
             const Tile* t = loaded[k];
             // 6.34: the whole tile beyond the real buildings' distance (its nearest building centre farther than detailDist)
-            bool allBeyond = t != nullptr;
-            for (uint32_t i = 0; i < count && allBeyond; ++i) {
-                const W3dFarObject& o = objs[first + i];
+            // WoWVita: by the shell's nearest side, not its centre - Undercity's shell (the ruins' walls, gate and throne room are part
+            // of that one building) has its centre hundreds of yards from the gate, so it was "beyond" and stood in right in front of you
+            auto beyondOf = [&](const W3dFarObject& o) {
                 const float ox = o.pos[0] - cam[0], oy = o.pos[1] - cam[1], oz = o.pos[2] - cam[2];
-                allBeyond = ox * ox + oy * oy + oz * oz > detailDist * detailDist;
-            }
+                return sqrtf(ox * ox + oy * oy + oz * oz) - shells[o.shell].radius > detailDist;
+            };
+            bool allBeyond = t != nullptr;
+            for (uint32_t i = 0; i < count && allBeyond; ++i) allBeyond = beyondOf(objs[first + i]);
             if (!t || allBeyond) {   // the tile is not there (or all of it is beyond the real buildings): all of its buildings
                 if (hlod::coversTile(tx, ty)) continue;   // 6.57: the horizon's meshes stand for them
                 d.idx = vb.i;
@@ -1938,8 +1940,7 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
                 const W3dFarObject& o = objs[first + i];
                 bool open = false;
                 // 6.34: a building whose centre is beyond the real buildings' distance is a shell (overlap rather than a gap)
-                const float ox = o.pos[0] - cam[0], oy = o.pos[1] - cam[1], oz = o.pos[2] - cam[2];
-                const bool beyond = ox * ox + oy * oy + oz * oz > detailDist * detailDist;
+                const bool beyond = beyondOf(o);
                 for (const auto& [mid, m] : shown) {
                     if (beyond) break;
                     if (mid != o.groupModel) continue;

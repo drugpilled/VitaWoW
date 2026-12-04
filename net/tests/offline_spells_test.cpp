@@ -5149,6 +5149,35 @@ ekdungeons:
                 CHECK(w.questComplete(1249), "under 20 %%: he talks - the quest done");
             }
         } else CHECK(false, "Mikhail");
+        if (const Spawn* ms = spawnOf(1379, 0)) {   // Loch Modan: Resupplying the Excavation (the ambush), Protecting the Shipment
+            goTo(ms->x + 2, ms->y, ms->z);
+            Entity* mi = find(1379);
+            w.forceQuestForTest(309);
+            if (mi) {
+                w.questAccepted(309, mi->guid, h.now);
+                bool raid = false;
+                for (int t = 0; t < 1200 && !raid && w.escortActive(mi->guid); ++t) {
+                    mi->hp = (int32_t)mi->maxHp;
+                    w.setPosition(*p, mi->x + 3, mi->y, mi->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(500);
+                    raid = count(2149) == 2;
+                }
+                CHECK(raid, "Protecting the Shipment: two Dark Iron Raiders at the turn");
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 2149) kill(x); }
+                for (int t = 0; t < 200 && !w.questComplete(309) && w.escortActive(mi->guid); ++t) {
+                    mi->hp = (int32_t)mi->maxHp;
+                    w.setPosition(*p, mi->x + 3, mi->y, mi->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(500);
+                }
+                CHECK(w.questComplete(309), "the shipment safe: the quest done");
+            } else CHECK(false, "Miran");
+            goTo(-5763.0f, -3445.0f, 306.0f);
+            w.forceQuestForTest(273);
+            w.questEventAreaTrigger(171, h.now); safe(500);
+            const Entity* sa = find(1380);
+            CHECK(w.questComplete(273) && count(1981) == 2 && sa && sa->faction == 54, "at Huldar's: the quest done, Saean turns, two Dark Iron Ambushers (%d)", count(1981));
+            for (uint32_t e : {1981u, 1380u}) for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) kill(x); }
+        } else CHECK(false, "Miran's spawn");
         if (const Spawn* ss = spawnOf(268, 0)) {   // Wait for Sirra to Finish: Stitches walks to Darkshire
             goTo(ss->x + 2, ss->y, ss->z);
             Entity* sirra = find(268);
@@ -5515,9 +5544,10 @@ ekdungeons:
                 Entity* gy = find(10339, true);
                 CHECK(gy != nullptr, "Gyth");
                 if (gy) {
-                    gy->hp = (int32_t)gy->maxHp * 15 / 100; safe(2500);
+                    gy->hp = (int32_t)gy->maxHp * 15 / 100;
+                    for (int t = 0; t < 16 && !find(10429, true); ++t) safe(500);   // (his EventAI's health check)
                     CHECK(find(10429, true) != nullptr, "Rend jumps down");
-                    for (int k = 0; k < 3; ++k) { if (gy->alive()) kill(gy); if (Entity* r = find(10429, true)) kill(r); safe(1000); }
+                    for (int k = 0; k < 8 && w.instData(3) != 3; ++k) { if (gy->alive()) kill(gy); if (Entity* r = find(10429, true)) kill(r); safe(1000); }
                     safe(2500);
                 }
                 CHECK(w.instData(3) == 3, "both dead: the stadium done (%u)", w.instData(3));

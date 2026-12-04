@@ -146,6 +146,40 @@ void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
     }
 }
 
+// ---------------------------------------------------------------- Loch Modan (loch_modan.cpp)
+// npc_miran WaypointReached 19: two Dark Iron Raiders come for him (the first says its line); all dead - SAY_MIRAN_2
+bool World::ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
+    if (npc.entry == 1379 && point == 19) {
+        static const float kAmbush[2][4] = {{-5691.93f, -3745.91f, 319.159f, 2.21f}, {-5706.98f, -3745.39f, 318.728f, 1.04f}};
+        ekq_.miran = npc.guid; ekq_.miranRaiders.clear();
+        for (const auto& a : kAmbush)
+            if (Entity* r = summonCreature(2149, a[0], a[1], a[2], a[3], 0, nowMs)) {
+                if (ekq_.miranRaiders.empty()) aiSay(*r, 1936, -1, nullptr);
+                ekq_.miranRaiders.push_back(r->guid);
+                ekHostileTo(*r, npc);
+            }
+    }
+    return false;   // (its own lines: the escort's actions)
+}
+
+// at_huldar_miran (Resupplying the Excavation): the quest done; Saean turns, two Dark Iron Ambushers - all on Miran
+void World::ekAreaTriggerWorld(uint32_t id, uint32_t nowMs) {
+    if (id != 171 || !player_ || !questInLog(273) || questComplete(273)) return;
+    questEventHappens(273);   // (CompleteQuest: done even if they are not there)
+    Entity* huldar = nearestOfEntry(2057, player_->x, player_->y, 60.0f);
+    Entity* miran = nearestOfEntry(1379, player_->x, player_->y, 60.0f);
+    if (!huldar || !huldar->alive() || !miran || !miran->alive() || escortActive(miran->guid)) return;
+    if (miran->victim || huldar->victim) return;
+    Entity* saean = nearestOfEntry(1380, player_->x, player_->y, 60.0f);
+    if (!saean || !saean->alive() || nearestAlive(1981, saean->x, saean->y, 100.0f)) return;
+    setFactionOf(*saean, 54);
+    static const float kAmb[2][4] = {{-5759.852051f, -3441.279053f, 305.573212f, 2.174024f}, {-5757.629883f, -3437.680908f, 304.265106f, 2.610265f}};
+    for (const auto& a : kAmb) if (Entity* m = summonCreature(1981, a[0], a[1], a[2], a[3], 0, nowMs)) ekHostileTo(*m, *miran);
+    ekHostileTo(*saean, *miran);
+    ekHostileTo(*miran, *saean);
+    ekHostileTo(*huldar, *saean);
+}
+
 // ---------------------------------------------------------------- Stitches (duskwood.cpp)
 namespace {
 struct Watch { uint32_t entry; float x, y, z, o; };
@@ -278,6 +312,11 @@ void World::tickEkQuests(uint32_t nowMs) {
         }
     }
     if (ekq_.stitches) tickStitches(nowMs);
+    if (!ekq_.miranRaiders.empty()) {   // SummonedCreatureJustDied: the last raider down
+        bool up = false;
+        for (uint64_t g : ekq_.miranRaiders) if (Entity* r = entity(g)) up = up || r->alive();
+        if (!up) { if (Entity* m = entity(ekq_.miran)) if (m->alive()) aiSay(*m, 511, -1, nullptr); ekq_.miranRaiders.clear(); }
+    }
     if (ekq_.dashelPhase) tickDashel(nowMs);
     if (ekq_.tapokePhase) tickTapoke(nowMs);
     if (ekq_.doctor) tickTriage(nowMs);

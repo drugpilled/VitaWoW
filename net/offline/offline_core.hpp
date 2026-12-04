@@ -1382,6 +1382,8 @@ public:
     bool ekQuestObject(Entity& go, uint32_t nowMs);
     void tickUrok(uint32_t nowMs);
     void tickStitches(uint32_t nowMs);
+    bool ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // (EK audit: an escort script's summons)
+    void ekAreaTriggerWorld(uint32_t id, uint32_t nowMs);
     bool testUnkillable_ = false;   // (the tests only)
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
@@ -1424,6 +1426,8 @@ public:
         uint64_t stitches = 0, selkin = 0, dodds = 0; uint32_t stitchesFreeAt = 0, blombergSayAt = 0, stitchesRotAt = 0; int stitchesWp = 0;
         bool stitchesFought = false;
         std::vector<uint64_t> watchmen;
+        // Miran (Protecting the Shipment): the Dark Iron raiders at his point 19
+        uint64_t miran = 0; std::vector<uint64_t> miranRaiders;
     } ekq_;
     struct EKDungeon {
         // the Deadmines

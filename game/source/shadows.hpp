@@ -1,7 +1,7 @@
 // shadows.hpp — WoWVita: ground shadows (docs: the "WoWVita far tree shadows: design" doc, near mask).
 //
-// A top-down mask around the camera (white = lit) is stamped each frame before the scene: a soft disc under every unit, leaning away
-// from the sun (Low and up), and each tree's canopy (a leafy blot) and trunk, moved and stretched along the sun (Medium: 256 texels
+// A top-down mask around the camera (white = lit) is stamped each frame before the scene: a round dark disc straight under every
+// unit's feet, day and night (Low and up), and each tree's canopy (a leafy blot) and trunk, moved and stretched along the sun (Medium: 256 texels
 // over 160 yd; High: 512 over 220 yd). One draw for all of them, MIN-blended so overlaps stay one shadow deep, the casters fading
 // out towards the mask's edge. After the terrain is drawn, the ground batches inside the mask are drawn once more with shadow.v.pica,
 // multiplying the ground by 1 - k * darkness (k: the sun's height, the hour's direct light, the weather).

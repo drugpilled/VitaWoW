@@ -152,7 +152,8 @@ Stats& stats() { return s_stats; }
 void build(int level, const Camera& cam, const Sun& sun, const std::vector<CreatureInstance>& units) {
     s_active = false;
     s_stats = Stats();
-    if (!s_ok || level <= 0 || sun.k < 0.02f || sun.dir[2] < 0.03f) return;
+    if (!s_ok || level <= 0) return;
+    const bool sunUp = sun.k >= 0.02f && sun.dir[2] >= 0.03f;   // (the trees' shadows need the sun; the units' discs do not)
     // the mask: Low 256 over 64 yd (units only), Medium 256 over 160, High 512 over 220
     s_cur = level >= 3 ? 1 : 0;
     const int texels = level >= 3 ? kTexMax : 256;
@@ -161,7 +162,8 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
     // snapped to whole texels around the camera (no swimming as it moves)
     s_origin[0] = std::floor((cam.pos[0] - s_size * 0.5f) / texel) * texel;
     s_origin[1] = std::floor((cam.pos[1] - s_size * 0.5f) / texel) * texel;
-    s_k = sun.k;
+    // the darkness is in the mask itself (units: a fixed disc; trees: as strong as the sun), the overlay takes it whole
+    s_k = 1.0f;
     s_stats.size = s_size;
     // the sun: its ground direction (away from it) and how far shadows reach (1 / tan elevation, capped at about 12 degrees)
     float lx = sun.dir[0], ly = sun.dir[1];
@@ -184,7 +186,8 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
     std::vector<Vert> crowns;
     crowns.reserve(6 * 300);
     auto room = [&](int extra) { return (o - base) / 6 + (int)crowns.size() / 6 + extra <= kMaxQuads; };
-    // units: a disc under the body, moved away from the sun by half its height and stretched along it
+    // units: a round dark disc straight under the feet (a blob shadow, as the original had) - not moved by the sun, there by
+    // day and night alike
     for (const CreatureInstance& u : units) {
         if (!room(1)) break;
         const float s = std::clamp(u.scale, 0.3f, 6.0f);
@@ -192,16 +195,15 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
         if (std::fabs(x - cx) > half || std::fabs(y - cy) > half) continue;
         const float f = edgeFade(x, y) * std::clamp(u.fade, 0.0f, 1.0f);
         if (f < 0.02f) continue;
-        const float r = 0.55f * s, h = 1.9f * s;
-        const float off = reach * h * 0.45f;
+        const float r = 0.6f * s;
         float q[4][2];
-        oriented(q, x - lx * off - s_origin[0], y - ly * off - s_origin[1], -lx, -ly, r * (1.0f + (stretch - 1.0f) * 0.45f), r);
-        o = quad(o, q, 0.75f * f, 0, 0, 1);
+        oriented(q, x - s_origin[0], y - s_origin[1], 1.0f, 0.0f, r, r);
+        o = quad(o, q, 0.5f * f, 0, 0, 1);
         ++nDisc;
         ++s_stats.units;
     }
     // trees: the crown's blot moved away from the sun by its height and stretched, the trunk from the foot to under the crown
-    if (level >= 2) {
+    if (level >= 2 && sunUp) {
         for (Tile* t : streamerReadyTiles()) {
             if (!room(2)) break;
             for (const Instance& in : t->instances) {
@@ -210,7 +212,7 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
                 if (std::fabs(x - cx) > half + 10.0f || std::fabs(y - cy) > half + 10.0f) continue;
                 float h, r, cz;
                 if (!isTree(in.model, in.scale, &h, &r, &cz)) continue;
-                const float f = edgeFade(x, y);
+                const float f = edgeFade(x, y) * std::min(1.0f, sun.k);   // (as strong as the sun)
                 if (f < 0.02f) continue;
                 const float mx = x - s_origin[0], my = y - s_origin[1];
                 const float off = reach * cz;

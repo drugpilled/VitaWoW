@@ -1395,6 +1395,10 @@ public:
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;
         std::vector<uint64_t> brsRooms[7];
+        // Zul'Gurub
+        uint32_t zgPowerAt = 0;
+        int zgStacks = -1;
+        bool zgMarliPulled = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

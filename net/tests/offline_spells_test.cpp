@@ -5286,6 +5286,16 @@ ekdungeons:
                 (void)ns;
             } else CHECK(false, "Lord Victor Nefarius in Blackrock Spire");
         } else CHECK(false, "into Blackrock Spire");
+        // ---- Zul'Gurub: Hakkar's Power
+        if (enter(309)) {
+            if (Entity* hk = bossAt(14834, 309)) {
+                safe(2500);
+                CHECK(w.ek_.zgStacks == 5 && w.engineHasAuraForTest(*hk, 24692), "Hakkar's Power: five stacks while the priests live (%d)", w.ek_.zgStacks);
+                if (Entity* v = bossAt(14507, 309)) kill(v);
+                goTo(hk->x + 3, hk->y, hk->z); safe(2500);
+                CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
+            } else CHECK(false, "Hakkar");
+        } else CHECK(false, "into Zul'Gurub");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

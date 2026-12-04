@@ -3323,6 +3323,15 @@ int main() {
                     }
                     float hour = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
                     const bool serverClock = hour >= 0.0f;
+                    {   // each clock packet: the hour it set and how long a day it means (the realm's Time.DayLength offline)
+                        static uint32_t clockSeen = 0;
+                        if (game->clock.updates != clockSeen) {
+                            clockSeen = game->clock.updates;
+                            const float ms = game->clock.minutesPerSec;
+                            perf::event("clock: packet %lu sets hour %.2f, %.4f game minutes a second = a %.2f h day", (unsigned long)clockSeen,
+                                        game->clock.baseMinutes / 60.0f, ms, ms > 0 ? 1440.0f / (ms * 3600.0f) : 0.0f);
+                        }
+                    }
                     if (!serverClock) hour = 12.0f;   // the server has not said yet
                     // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
                     // change blends over about 20 s, entering a zone jumps (the packet's 'instant')

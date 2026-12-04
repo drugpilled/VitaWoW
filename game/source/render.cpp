@@ -6,6 +6,7 @@
 #include "w3d_farlod.h"
 #include "w3d_farobj.h"
 #include "world.h"
+#include "shadows.hpp"
 #include "hlod.hpp"
 #include "w3d_hlod.h"
 
@@ -26,6 +27,7 @@
 #include "vs_fold.hpp"
 #include "terrain_shbin.h"
 #include "fx_shbin.h"
+#include "shadow_shbin.h"
 #include "fx.hpp"
 #include "perflog.hpp"
 #include "static_batch.hpp"
@@ -52,6 +54,8 @@ struct Shader {
     int uMvp = -1;              // 6.70: the model shader's projection * modelView * T(offset) * S(scale)
 };
 Shader g_terrainSh, g_modelSh, g_skinSh, g_fxSh;
+Shader g_shadowSh;   // WoWVita: the ground shadows' overlay (shadow.v.pica)
+int g_uShadowUV = -1, g_uShadowBias = -1;
 C3D_AttrInfo g_terrainAttr, g_modelAttr, g_skinAttr, g_fxAttr;
 std::vector<W3dMat34> g_pose;   // scratch: bone matrices of the creature being drawn
 C3D_Mtx g_proj;
@@ -810,6 +814,13 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             C3D_CullFace(GPU_CULL_BACK_CCW);
         }
     }
+    // WoWVita: the ground batches under the shadow mask, drawn again with it after the ground (shadows.cpp)
+    struct ShadowDraw { const Tile* t; u32 batch; int lod; };
+    static std::vector<ShadowDraw> shadowDraws;
+    shadowDraws.clear();
+    float shO[2] = {0, 0}, shS = 0;
+    const bool shadowOn = shadows::active() && !g_ghostPass && !rs.underwater;
+    if (shadowOn) shadows::square(shO, &shS);
     for (Tile* t : streamerReadyTiles()) {
         if (tileBeyond(t->tx, t->ty, cam.pos, fr.maxDist)) continue;   // 6.34c: its far ground mesh is drawn instead (above)
         const W3dTerrainHeader* h = t->th;
@@ -864,7 +875,65 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             ++fc.visibleBatches;
             ++fc.lodBatches[lod];
             fc.tris += b.indexCount[lod] / 3;
+            if (shadowOn && c[0] + rad > shO[0] && c[0] - rad < shO[0] + shS && c[1] + rad > shO[1] && c[1] - rad < shO[1] + shS)
+                shadowDraws.push_back({t, i, lod});
         }
+    }
+    // WoWVita: the shadows - the same ground once more (shadow.v.pica: the same positions, a hair nearer), multiplied by
+    // 1 - k * (1 - mask); the depth test keeps it on the ground that was drawn, it writes no depth
+    if (shadowOn && !shadowDraws.empty() && g_shadowSh.dvlb) {
+        bindProgram(g_shadowSh);
+        C3D_SetAttrInfo(&g_terrainAttr);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_shadowSh.uProj, &g_proj);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uShadowBias, 0.9995f, 0, 0, 0);
+        const float k = std::clamp(shadows::strength(), 0.0f, 1.0f);
+        const u32 kb = (u32)std::lround(k * 255.0f);
+        C3D_TexEnv* env = C3D_GetTexEnv(0);   // k * (1 - mask)
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        C3D_TexEnvColor(env, 0xFF000000u | kb | (kb << 8) | (kb << 16));
+        env = C3D_GetTexEnv(1);               // 1 - that
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        resetStages(2);
+        envLayers = -1;
+        C3D_TexBind(0, shadows::texture());
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_DST_COLOR, GPU_ZERO, GPU_ZERO, GPU_ONE);
+        C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+        const Tile* boundT = nullptr;
+        const float inv = 1.0f / shS;
+        for (const ShadowDraw& d : shadowDraws) {
+            const W3dTerrainHeader* h = d.t->th;
+            if (d.t != boundT) {
+                boundT = d.t;
+                C3D_BufInfo* buf = C3D_GetBufInfo();
+                BufInfo_Init(buf);
+                BufInfo_Add(buf, d.t->terr + h->offVertices, sizeof(W3dTerrainVertex), 3, 0x210);
+                C3D_Mtx mv;
+                camRelative(&mv, view, h->origin, cam.pos);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_shadowSh.uMV, &mv);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_shadowSh.uScale, h->posScale[0], h->posScale[1], h->posScale[2], W3D_TERRAIN_UV_SCALE);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_shadowSh.uOffset, h->posOffset[0], h->posOffset[1], h->posOffset[2], 0);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uShadowUV, inv, inv, (h->origin[0] - shO[0]) * inv, (h->origin[1] - shO[1]) * inv);
+            }
+            const W3dTerrainBatch& b = d.t->batches[d.batch];
+            const uint16_t* idx = (const uint16_t*)(d.t->terr + h->offIndices);
+            drawFlush();
+            C3D_DrawElements(GPU_TRIANGLES, b.indexCount[d.lod], C3D_UNSIGNED_SHORT, idx + b.firstIndex[d.lod]);
+            ++fc.drawCalls;
+            fc.tris += b.indexCount[d.lod] / 3;
+        }
+        shadows::stats().batches = (int)shadowDraws.size();
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     }
 }
 
@@ -2556,6 +2625,9 @@ void rendererInit() {
     initShader(g_modelSh, model_shbin, model_shbin_size);
     initShader(g_skinSh, skin_shbin, skin_shbin_size);
     initShader(g_fxSh, fx_shbin, fx_shbin_size);
+    initShader(g_shadowSh, shadow_shbin, shadow_shbin_size);   // WoWVita
+    g_uShadowUV = shaderInstanceGetUniformLocation(g_shadowSh.prog.vertexShader, "shadowUV");
+    g_uShadowBias = shaderInstanceGetUniformLocation(g_shadowSh.prog.vertexShader, "shadowBias");
     AttrInfo_Init(&g_terrainAttr);
     AttrInfo_AddLoader(&g_terrainAttr, 0, GPU_SHORT, 4);
     AttrInfo_AddLoader(&g_terrainAttr, 1, GPU_UNSIGNED_BYTE, 4);
@@ -2588,6 +2660,8 @@ void rendererShutdown() {
     shaderProgramFree(&g_modelSh.prog);
     shaderProgramFree(&g_skinSh.prog);
     shaderProgramFree(&g_fxSh.prog);
+    shaderProgramFree(&g_shadowSh.prog);
+    DVLB_Free(g_shadowSh.dvlb);
     DVLB_Free(g_fxSh.dvlb);
     for (FxVertex*& v : g_fxVerts) { if (v) linearFree(v); v = nullptr; }
     for (FxVertex*& v : g_wxVerts) { if (v) linearFree(v); v = nullptr; }

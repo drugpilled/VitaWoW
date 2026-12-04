@@ -44,6 +44,7 @@
 #include "ui_render.hpp"
 #include "fsr_scene.hpp"
 #include "godrays.hpp"
+#include "shadows.hpp"
 #include "crash.hpp"
 #include "perflog.hpp"
 #include "pvs.hpp"
@@ -74,7 +75,8 @@
 #define TOP_BYTES_PER_PIXEL 6   // colour + depth
 // C3D_RenderTargetClear fills the colour with the low bytes of its value: an RGBA8 colour 0xRRGGBBAA becomes 0x00RRGGBB for RGB8
 static inline u32 topClearColor(u32 rgba) { return rgba >> 8; }
-static godrays::Params g_rays;   // WoWVita: the sun for the glare and the god rays (set with the sky, drawn after the scene)
+static godrays::Params g_rays;
+static shadows::Sun g_shadowSun;   // WoWVita: the sun for the ground shadows (set with the sky)   // WoWVita: the sun for the glare and the god rays (set with the sky, drawn after the scene)
 // The touch screen keeps the console's RGB565 framebuffer (login and debug pages print to it).
 #define BOTTOM_TRANSFER_FLAGS                                                                         \
     (GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |                  \
@@ -1029,6 +1031,7 @@ int main() {
     C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
     rendererInit();
     if (!godrays::init()) perf::event("god rays: could not start (no shader or buffers)");   // WoWVita
+    if (!shadows::init()) perf::event("shadows: could not start (no shader or buffers)");   // WoWVita
     // UI stages 1/7: the touch screen through the GPU while in the game; ui.w3dp (optional) gives the skin
     C3D_RenderTarget* bottomT = C3D_RenderTargetCreate(240, 320, GPU_RB_RGBA8, C3D_DEPTHTYPE(-1));
     if (bottomT) C3D_RenderTargetSetOutput(bottomT, GFX_BOTTOM, GFX_LEFT, BOTTOM_TRANSFER_FLAGS);
@@ -1056,6 +1059,7 @@ int main() {
         fail(err);
         fsrScene::shutdown();
     godrays::shutdown();
+    shadows::shutdown();
         rendererShutdown();
         C3D_Fini();
         romfsExit();
@@ -3383,6 +3387,9 @@ int main() {
                                 }
                                 for (int k = 0; k < 3; ++k) g_rays.color[k] = c[k];
                                 g_rays.strength *= 1.0f - std::min(1.0f, wxStorm * 1.3f);   // (clouds: no sun)
+                                // the ground shadows: as dark as the sun is strong (about half the light at noon), none under storms
+                                for (int k = 0; k < 3; ++k) g_shadowSun.dir[k] = g_rays.sunDir[k];
+                                g_shadowSun.k = 0.5f * g_rays.strength;
                             }
                             static int lastLogged = -1;
                             const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
@@ -3772,6 +3779,21 @@ int main() {
                     fsrScene::beginPass();
                 } else {
 #if defined(W3D_COMPAT)
+                    // WoWVita: the ground shadows' mask (its own target, before the screen's: one switch a frame)
+                    if (!loginUi && !stereo) {
+                        static int shadowsWas = -1;
+                        static uint32_t shadowsLogMs = 0;
+                        shadows::build(padCfg.shadows, cam, g_shadowSun, creatures);
+                        const int now = shadows::active() ? padCfg.shadows : 0;
+                        const uint32_t nowMs = streamerNowMs();
+                        if (now != shadowsWas || (now && (int32_t)(nowMs - shadowsLogMs) >= 60000)) {   // (and once a minute while on)
+                            shadowsWas = now;
+                            shadowsLogMs = nowMs;
+                            const shadows::Stats& ss = shadows::stats();
+                            perf::event("shadows: %s (level %d, %.0f yd mask, %d units, %d trees, sun k %.2f)", now ? "on" : "off", padCfg.shadows,
+                                        ss.size, ss.units, ss.trees, g_shadowSun.k);
+                        }
+                    }
                     // WoWVita: RGBA as it is (the GL target keeps alpha: the god rays' sky mask starts from the clear's 1)
                     C3D_RenderTargetClear(t, C3D_CLEAR_ALL, loginUi ? topClearColor(clearRgba) : clearRgba, 0);
 #else

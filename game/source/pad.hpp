@@ -160,7 +160,7 @@ private:
     bool yDown_ = false;              // Old 3DS: Y was held last frame (a real tap, not a stale key-up after a pause)
     uint32_t xHeldMs_ = 0;            // Old 3DS: how long X has been held (tap = next set, hold = target menu)
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set
-    bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X went down - its menu on release, a 2 s hold clears the target
+    bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X (Triangle) went down - the next enemy on release, a 0.5 s hold clears the target
     bool selectCombo_ = false;        // SELECT was used with the D-pad while held (no free camera on release)
     void selectKeys(const PadInput& in, PadOut& o);
     PadOut::Mode lastMode_ = PadOut::None;

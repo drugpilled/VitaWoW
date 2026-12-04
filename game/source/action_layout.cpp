@@ -15,7 +15,7 @@ const char* padFixedName(int button, bool old3ds) {
         }
     }
     switch (button) {
-        case 4: return "Menu";       // X (top): context menu of the target
+        case 4: return "Target";     // X (top): a tap the next enemy, held 0.5 s clear (WoWVita; the target menu: SELECT)
         case 5: return "Cancel";     // A (right)
         case 6: return "Jump";       // B (bottom)
         case 7: return "Use";        // Y (left): interact / attack

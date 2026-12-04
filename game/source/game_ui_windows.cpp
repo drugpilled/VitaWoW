@@ -179,32 +179,43 @@ void GameUi::drawGossip(w3n::GameSession& g) {
     window(4, kTop + 2, kTouchW - 8, kContentH - 4, true);
     const w3n::GossipMenu& m = g.gossip;
     int y = kTop + 8;
+    // WoWVita: the quests first, then the options (the original's gossip frame) - a guard's directions pushed its quests off the
+    // bottom. With many rows the text gets fewer lines and the rows get shorter, so everything fits.
+    const size_t rows = m.quests.size() + m.options.size();
     if (!m.text.empty()) {
+        const size_t maxLines = rows > 5 ? 2 : rows > 3 ? 3 : 4;
         std::vector<std::string> lines = paragraphs(m.text, kTouchW - 24, Font::Small);
-        for (size_t i = 0; i < lines.size() && i < 4; ++i) { list_.text(12, y, lines[i], kText); y += 12; }
+        for (size_t i = 0; i < lines.size() && i < maxLines; ++i) { list_.text(12, y, lines[i], kText); y += 12; }
         y += 4;
     }
-    for (size_t i = 0; i < m.options.size() && y + 22 <= kTabY - 30; ++i) {
-        const w3n::GossipOption& o = m.options[i];
-        list_.rect(10, y, kTouchW - 20, 22, kRow);
-        ui::Image ic = assets().sprite(("gossip_" + std::to_string(std::min<int>(o.icon, 9))).c_str());
-        if (ic.ok()) list_.image(13, y + 3, 16, 16, ic);
-        else list_.text(15, y + 5, "◆", kGold);
-        list_.textFit(34, y + 3, o.text, kTouchW - 50, kText, true, Font::Normal);
-        region(10, y, kTouchW - 20, 22, Act::GossipOption, (int)i);
-        y += 24;
-    }
-    for (size_t i = 0; i < m.quests.size() && y + 22 <= kTabY - 30; ++i) {
+    const int bottom = kTabY - 30;
+    const int step = rows ? std::clamp((bottom - y) / (int)rows, 16, 24) : 24;
+    const int rh = step - 2;
+    const Font f = step < 22 ? Font::Small : Font::Normal;
+    const int ty = step < 22 ? 2 : 3;
+    for (size_t i = 0; i < m.quests.size() && y + rh <= bottom; ++i) {
         const w3n::GossipQuest& q = m.quests[i];
-        list_.rect(10, y, kTouchW - 20, 22, kRow);
+        list_.rect(10, y, kTouchW - 20, rh, kRow);
         const bool grey = w3n::questMarkGrey(q.icon);
         const char* mark = w3n::questMarkGlyph(q.icon);
         ui::Image ic = assets().sprite(mark[0] == '?' ? "quest_done" : "quest_new");
-        if (ic.ok() && !grey) list_.image(13, y + 3, 16, 16, ic);
-        else list_.text(16, y + 2, mark[0] ? mark : "!", grey ? kGrey : kGold, true, Font::Normal);
-        list_.textFit(34, y + 3, q.title + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kYellow, true, Font::Normal);
-        region(10, y, kTouchW - 20, 22, Act::GossipQuest, (int)i);
-        y += 24;
+        const int is = std::min(16, rh - 4);
+        if (ic.ok() && !grey) list_.image(13, y + (rh - is) / 2, is, is, ic);
+        else list_.text(16, y + ty - 1, mark[0] ? mark : "!", grey ? kGrey : kGold, true, f);
+        list_.textFit(34, y + ty, q.title + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kYellow, true, f);
+        region(10, y, kTouchW - 20, rh, Act::GossipQuest, (int)i);
+        y += step;
+    }
+    for (size_t i = 0; i < m.options.size() && y + rh <= bottom; ++i) {
+        const w3n::GossipOption& o = m.options[i];
+        list_.rect(10, y, kTouchW - 20, rh, kRow);
+        ui::Image ic = assets().sprite(("gossip_" + std::to_string(std::min<int>(o.icon, 9))).c_str());
+        const int is = std::min(16, rh - 4);
+        if (ic.ok()) list_.image(13, y + (rh - is) / 2, is, is, ic);
+        else list_.text(15, y + ty + 2, "◆", kGold);
+        list_.textFit(34, y + ty, o.text, kTouchW - 50, kText, true, f);
+        region(10, y, kTouchW - 20, rh, Act::GossipOption, (int)i);
+        y += step;
     }
     btn(kTouchW - 110, kTabY - 28, 100, 24, tr("Goodbye", "До свидания"), Act::GossipClose, 0, Style::Normal, Font::Small);
 }

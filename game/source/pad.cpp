@@ -130,6 +130,8 @@ void Pad::selectKeys(const PadInput& in, PadOut& o) {
         if (in.down & KEY_DLEFT) { o.tabDelta = -1; selectCombo_ = true; }
         if (in.down & KEY_DRIGHT) { o.tabDelta = 1; selectCombo_ = true; }
     }
+    // WoWVita: a tap of SELECT (no D-pad with it) opens / closes the target's menu (Triangle's old job)
+    if ((in.up & KEY_SELECT) && !selectCombo_) o.context = true;
     // Stage 5.31: a tap no longer switches to the free camera (it went on by accident, the user asked for it gone).
     o.freeCamera = false;
 }
@@ -158,6 +160,7 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
     o.tabDelta = tabs.tabDelta;
     o.freeCamera = tabs.freeCamera;
+    if (cfg.scheme != PadScheme::Old3DS && tabs.context) o.context = true;   // WoWVita: SELECT (the Old 3DS keeps X held)
     return o;
 }
 
@@ -203,15 +206,16 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
             o.ascend = (in.held & KEY_B) != 0;
             o.cancel = pressed(KEY_A);
             o.interact = pressed(KEY_Y);
-            // WoWVita: Triangle - the target's menu when let go, the target cleared when held 2 s
+            // WoWVita: Triangle - a tap takes the next enemy (as L / R + Triangle cycle), held 0.5 s clears the target
+            // (the target's menu moved to SELECT)
             if (pressed(KEY_X)) { xArmed_ = true; xHeldMs_ = 0; }
         }
         if (xArmed_) {
             if (h & KEY_X) {
                 xHeldMs_ += (uint32_t)(dt * 1000.0f);
-                if (xHeldMs_ >= 2000) { o.clearTarget = true; xArmed_ = false; }
+                if (xHeldMs_ >= 500) { o.clearTarget = true; xArmed_ = false; }
             } else {
-                if (o.set == 0) o.context = true;
+                if (o.set == 0) o.cycle = true;
                 xArmed_ = false;
             }
         }

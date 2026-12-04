@@ -980,6 +980,28 @@ static bool g_fadeOn = true;
 // kPortalDist yards) or not (nothing is culled: the old rule, an interior group within its radius + 25 yards). Packs without portal
 // tables (older converters) always keep the old rule.
 static constexpr float kPortalDist = 70.0f;
+// WoWVita: building groups within kNearDiag yards (to their bounds) of the camera that were not drawn, by reason (perf_events)
+static constexpr float kNearDiag = 30.0f;
+static NearBldgDiag g_nearDiag, g_nearDiagNext;
+enum { kNdLoading, kNdClosed, kNdOwner, kNdHlod, kNdPortal, kNdBox, kNdPvs, kNdFar, kNdOff };
+static inline bool nearCam(const Instance& in, const float cam[3]) {
+    const float r = in.radius > 0 ? in.radius : (in.model && in.model->h ? in.model->h->radius * in.scale : 0.0f);
+    const float dx = in.pos[0] - cam[0], dy = in.pos[1] - cam[1], dz = in.pos[2] - cam[2];
+    const float lim = kNearDiag + r;
+    return dx * dx + dy * dy + dz * dz < lim * lim;
+}
+static inline void nearMiss(const Instance& in, const float cam[3], int why) {
+    int* c[] = {&g_nearDiagNext.loading, &g_nearDiagNext.closed, &g_nearDiagNext.ownerClosed, &g_nearDiagNext.hlod, &g_nearDiagNext.portal,
+                &g_nearDiagNext.box, &g_nearDiagNext.pvs, &g_nearDiagNext.far, &g_nearDiagNext.offscreen};
+    ++*c[why];
+    const float dx = in.pos[0] - cam[0], dy = in.pos[1] - cam[1], dz = in.pos[2] - cam[2];
+    const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (why != kNdOff && (g_nearDiagNext.exWhy < 0 || d < g_nearDiagNext.exD)) {
+        g_nearDiagNext.exWhy = why; g_nearDiagNext.exModel = in.model ? in.model->id : 0; g_nearDiagNext.exD = d;
+        memcpy(g_nearDiagNext.exPos, in.pos, sizeof g_nearDiagNext.exPos);
+    }
+}
+
 static uint32_t g_portalFrame = 0;
 static bool g_camInside = false, g_camInsideNext = false;   // WoWVita: the portal walk found the camera inside a building
 static bool g_haveViewer = false;
@@ -1204,19 +1226,22 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
 
 static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     Model* m = in.model;
-    if (!m->drawable || !m->h) return;   // stage 5.30: each model as soon as it and its textures are in
+    // WoWVita: a building group (or a placement of a building still being read) near the camera: why it is not drawn
+    const bool nd = (m->building || (in.bldg && !m->h)) && nearCam(in, fr.cam);
+#define ND_MISS(w) do { if (nd) nearMiss(in, fr.cam, (w)); return; } while (0)
+    if (!m->drawable || !m->h) ND_MISS(kNdLoading);   // stage 5.30: each model as soon as it and its textures are in
     if (m->meshHidden) return;           // 6.17: an emitter volume (its particles come from the tile's instances, not from here)
     const Tile::Bldg* bg = in.bldg && in.bldg <= t->bldgs.size() && m->building && !m->interior ? &t->bldgs[in.bldg - 1] : nullptr;
-    if (bg && !bg->open) return;         // stage 6.11: a building is shown whole (or when a lagging group is given up on)
+    if (bg && !bg->open) ND_MISS(kNdClosed);         // stage 6.11: a building is shown whole (or when a lagging group is given up on)
     // 6.33: a WMO's doodad only with its building (a building's own group that turned out a doodad-like model counts too)
     const Tile::Bldg* og = in.owner && in.owner <= t->bldgs.size() ? &t->bldgs[in.owner - 1] : nullptr;
-    if (og && !og->open) return;
+    if (og && !og->open) ND_MISS(kNdOwner);
     if (in.radius <= 0) in.radius = m->h->radius * in.scale;
     if (in.radius <= 0) return;
     if (!rs.doodads && !m->building) return;
     if ((g_gtOff & kGtBuildings) && m->building) return;   // 6.46: the GPU test
     // 6.57: its block is far: the horizon's mesh stands for it
-    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) { ++fc.hlodSkip; return; }
+    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) { ++fc.hlodSkip; ND_MISS(kNdHlod); }
     // Interior-only groups (rooms, Stormwind's halls and cellars) are drawn only when the camera is near them (radius + 25), or:
     // 6.42: in the building the camera is inside, when the portal walk reached them (to kPortalDist); 6.56: from outside, when the
     // walk from the building's outdoor groups through its openings reached them (to the draw distance, as the game).
@@ -1224,7 +1249,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (m->interior && m->portals && portalsReady(t, fr) && in.pnode >= 0) {
         const wmoportal::Node& pn = t->pnodes[in.pnode];
         if (t->pcomp != wmoportal::kNone && pn.comp == t->pcomp) {   // the camera is inside this building: only the rooms reached
-            if (pn.stamp != g_portalFrame) return;
+            if (pn.stamp != g_portalFrame) ND_MISS(kNdPortal);
             portalGated = true;
         } else outsideSeen = pn.ostamp == g_portalFrame;
         linked = pn.outdoorLinked;
@@ -1237,7 +1262,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         float l[3];
         wmoportal::unrotate(in.rot, d, l);
         for (int k = 0; k < 3; ++k)
-            if (l[k] < m->h->bmin[k] - 1.0f || l[k] > m->h->bmax[k] + 1.0f) return;
+            if (l[k] < m->h->bmin[k] - 1.0f || l[k] > m->h->bmax[k] + 1.0f) ND_MISS(kNdBox);
     }
     if (rs.dbgBldg && m->building) {   // 6.57e: the test of pad.txt 'dbgbldg'
         const int k = rs.dbgBldg;
@@ -1254,7 +1279,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (rs.pvsOn && t->pvsStamp == rs.pvsStamp && in.pvsStamp != rs.pvsStamp && !(farInterior && !rs.pvsInteriors)) {
         const float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
         const float lim = rs.pvsNear + in.radius;
-        if (dx * dx + dy * dy + dz * dz > lim * lim) { ++(m->building ? fc.pvsBldg : fc.pvsDood); return; }
+        if (dx * dx + dy * dy + dz * dz > lim * lim) { ++(m->building ? fc.pvsBldg : fc.pvsDood); ND_MISS(kNdPvs); }
     }
     if (in.sgroup >= 0 && rs.staticBatch && in.sgroup < (int32_t)t->sgroups.size()) {   // 6.44: merged with its cell's doodads?
         Tile::StaticGroup& g = t->sgroups[in.sgroup];
@@ -1268,8 +1293,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > maxD * maxD) return;
-    if (!fr.sphere(in.pos, in.radius)) return;
+    if (d2 > maxD * maxD) ND_MISS(kNdFar);
+    if (!fr.sphere(in.pos, in.radius)) ND_MISS(kNdOff);
     float fade = 1.0f;
     if (g_fadeOn && !m->interior && !m->fx && !m->fxAnim.a) {
         uint32_t born = laterMs(m->drawableMs, t->readyMs);
@@ -1298,6 +1323,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     m->visible.push_back(&in);
     if (m->building) ++fc.buildings;
     else ++fc.visibleInstances;
+    if (nd) ++g_nearDiagNext.drawn;
+#undef ND_MISS
 }
 
 // Stage 6.10: a chunk's largest radii, once every model in it is in (Tile::Chunk)
@@ -1323,6 +1350,13 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
 void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     ++g_portalFrame;
     g_camInside = g_camInsideNext;   // (the last frame's answer: main.cpp asks before this frame's walk)
+    g_nearDiag = g_nearDiagNext;
+    g_nearDiagNext = NearBldgDiag();
+    for (Tile* t : streamerReadyTiles()) {
+        ++g_nearDiagNext.tilesReady;
+        for (const Tile::Bldg& b : t->bldgs)
+            if (!b.open && !b.members.empty() && nearCam(t->instances[b.members[0]], fr.cam)) ++g_nearDiagNext.bldgsClosedNear;
+    }
     g_camInsideNext = false;
     g_activeBatches.clear();   // 6.44
     g_batchesSorted = false;
@@ -2723,6 +2757,7 @@ void rendererSetProjection(float drawDist) {
 }
 
 void rendererSetHorizon(float yards) { g_horizonWant = yards; }
+const NearBldgDiag& rendererNearBldgDiag() { return g_nearDiag; }
 bool rendererCameraInside() { return g_camInside; }   // WoWVita: (world.h)
 
 void rendererSetViewer(const float* p) {   // 6.42: the character's position for the portal walk

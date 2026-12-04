@@ -202,6 +202,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-far-objects") o.noFarObjects = true;
         else if (a == "--far-obj-min") o.farObjMin = (float)std::atof(next());
         else if (a == "--far-obj-tris") o.farObjTris = std::max(12, std::atoi(next()));
+        else if (a == "--ground-shadows" && i + 1 < argc) o.groundShadows = std::clamp((float)std::atof(argv[++i]), 0.0f, 0.9f);   // WoWVita
         else if (a == "--terrain-centers") o.terrainCenters = true;
         else if (a == "--no-terrain-centers") o.terrainCenters = false;
         else if (a == "--creatures") o.creatures = true;
@@ -556,6 +557,7 @@ int main(int argc, char** argv) {
                     st.itemModelTris, st.itemHelms, st.itemCapes);
     std::printf("  moving textures: %zu texture transforms baked into doodad models\n", st.uvAnims);
     std::printf("  winding: %zu M2 and %zu WMO submeshes flipped to match their normals\n", st.m2SubsFlipped, st.wmoSubsFlipped);
+    std::printf("  ground shadows: %zu chunks with the ADT's baked shadows (MCSH) in their light (--ground-shadows %.2f)\n", st.groundShadowChunks, (double)o.groundShadows);
     std::printf("  effects: %zu models with %zu particle emitters and %zu glow sprites (%zu animated), %zu emitters dropped (no rate / life)\n", st.fxModels, st.fxEmitters, st.fxGlows, st.fxAnimated, st.fxEmittersDropped);
     if (st.duplicatesSkipped) std::printf("  %zu duplicate placements skipped (same uniqueId listed by several tiles)\n", st.duplicatesSkipped);
     std::printf("  models: %zu ok, %zu failed, %zu tris total (unique)\n", st.modelsOk, st.modelsFailed, st.modelTrisTotal);

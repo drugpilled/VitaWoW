@@ -371,6 +371,56 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
     const float minX = (32.0f - (float)o.tileY - 1.0f) * TS;
     const float minY = (32.0f - (float)o.tileX - 1.0f) * TS;
 
+    // WoWVita: the ADT's own baked shadows (MCNK flag 1, MCSH: 64 x 64 bits a chunk, row by row, low bit first; 1 = shade), as the
+    // original client lays them over the ground - here into the vertices' baked light (a vertex: the mean of the bits within half a
+    // square around it). The chunks are found by walking the file's chunks (WoWee's loader does not keep them).
+    std::vector<std::array<uint8_t, 4096>> mcsh;   // [cy * 16 + cx][y * 64 + x] 0 / 1, empty: none
+    size_t mcshChunks = 0;
+    if (adtBytes && o.groundShadows > 0.0f) {
+        const std::vector<uint8_t>& b = *adtBytes;
+        mcsh.assign(256, {});
+        std::vector<bool> have(256, false);
+        auto u32at = [&](size_t p) { return p + 4 <= b.size() ? (uint32_t)b[p] | ((uint32_t)b[p + 1] << 8) | ((uint32_t)b[p + 2] << 16) | ((uint32_t)b[p + 3] << 24) : 0u; };
+        size_t p = 0;
+        while (p + 8 <= b.size()) {
+            const uint32_t id = u32at(p), sz = u32at(p + 4);
+            if (id == 0x4D434E4Bu /* 'MCNK' */ && p + 8 + 128 <= b.size()) {
+                const size_t c = p + 8;   // the header
+                const uint32_t flags = u32at(c), ix = u32at(c + 4), iy = u32at(c + 8), ofs = u32at(c + 44), len = u32at(c + 48);
+                // ofsShadow: from the MCNK chunk's start (wowdev); its sub-chunk has an 8-byte 'MCSH' header - found where it is
+                size_t d = p + ofs;
+                if (u32at(d) == 0x4D435348u /* 'MCSH' */) d += 8;
+                else if (u32at(p + 8 + ofs) == 0x4D435348u) d = p + 8 + ofs + 8;
+                if ((flags & 1) && ix < 16 && iy < 16 && ofs && len >= 512 && d + 512 <= b.size() && d + 512 <= p + 8 + sz) {
+                    auto& m = mcsh[iy * 16 + ix];
+                    for (int y = 0; y < 64; ++y)
+                        for (int x = 0; x < 64; ++x) m[(size_t)(y * 64 + x)] = (b[d + (size_t)y * 8 + (size_t)(x >> 3)] >> (x & 7)) & 1;
+                    have[iy * 16 + ix] = true;
+                    ++mcshChunks;
+                }
+            }
+            if (sz > b.size()) break;
+            p += 8 + (size_t)sz;
+        }
+        if (!mcshChunks) mcsh.clear();
+        else for (int i = 0; i < 256; ++i) if (!have[(size_t)i]) mcsh[(size_t)i].fill(0);
+    }
+    // the shade at a point of chunk (cx, cy): row / col in squares (0..8)
+    auto shadeAt = [&](int cx, int cy, float row, float col) -> float {
+        if (mcsh.empty()) return 0.0f;
+        const auto& m = mcsh[(size_t)(cy * 16 + cx)];
+        const int py = (int)std::lround(row * 8.0f), px = (int)std::lround(col * 8.0f);
+        int n = 0, on = 0;
+        for (int y = py - 4; y <= py + 4; ++y)
+            for (int x = px - 4; x <= px + 4; ++x) {
+                const int yy = std::clamp(y, 0, 63), xx = std::clamp(x, 0, 63);
+                on += m[(size_t)(yy * 64 + xx)];
+                ++n;
+            }
+        return (float)on / (float)n;
+    };
+    st.groundShadowChunks += mcshChunks;
+
     // ---- vertices + per-(region, texpair) index lists, one list per LOD
     const int g = o.grid;
     const int step = 8 / (g - 1);                      // outer-grid quads per vertex step
@@ -460,7 +510,11 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
                       nz = ch.normals[nidx * 3 + 2] / 127.0f;
                 float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
                 if (nl < 1e-4f) { nx = ny = 0; nz = 1; nl = 1; }
-                const uint8_t light = bakeLight(nx / nl, ny / nl, nz / nl);
+                uint8_t light = bakeLight(nx / nl, ny / nl, nz / nl);
+                if (!mcsh.empty()) {   // WoWVita: the ADT's baked shade
+                    const float sh = shadeAt(cx, cy, gridX - (float)cy * 8.0f, gridY - (float)cx * 8.0f);
+                    light = (uint8_t)std::lround((float)light * (1.0f - o.groundShadows * sh));
+                }
                 v.c[0] = v.c[2] = light;
                 v.c[1] = v.c[3] = 0;                           // g = second overlay weight, a = first overlay weight
                 {   // (5.50: the weights come from the splat, see harmonizeSplats)

@@ -80,6 +80,7 @@ struct Options {
     float farObjMin = 20.0f;    // 6.29: buildings at least this large (yards, the longest side) get a far shell (--far-obj-min)
     int farObjTris = 300;       // 6.29: triangle budget of a far shell (--far-obj-tris)
     bool exactGround = true;    // 6.18a: a GRND entry per tile (the ADT's 145 heights + holes: the walker's ground); --no-exact-ground
+    float groundShadows = 0.40f;   // WoWVita: how dark the ADTs' own baked shadows (MCSH) make the ground's light, 0 = left out; --ground-shadows
     bool terrainCenters = true;    // 6.18a: the squares' centre vertices in the drawn ground too (LOD 0; +50% triangles); --terrain-centers
     // Creatures (stage 5.3): every CreatureDisplayInfo row -> CDSP + CMDL (skinned, animated)
     bool creatures = false;
@@ -323,6 +324,7 @@ bool readFileFast(const std::string& path, std::vector<uint8_t>& out);
 struct ConvStats {
     size_t collOrphanTiles = 0;   // collision tiles dropped because the map has no terrain tile there
     size_t tiles = 0, waterTris = 0, wmoSkipped = 0;
+    size_t groundShadowChunks = 0;   // WoWVita: MCNK chunks whose baked shadows (MCSH) went into the ground's light
     size_t doodadsPosed = 0;   // 6.45: doodads standing in their Stand pose (not the bind pose)
     size_t wmoGroupsCut = 0, wmoChunks = 0;   // 6.48: big outside groups cut into pieces / pieces written
     size_t wmoPortals = 0, wmoPortalGroups = 0;   // 6.42: portals written (each counted in both groups) / groups that hold any

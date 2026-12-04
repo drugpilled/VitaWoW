@@ -362,6 +362,10 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                 }
                 if (memberNear) { ++fi.nearByMember; continue; }
             }
+            if (!t && d < switchDist) {   // WoWVita: drawn near only because its tile is not loaded (diagnostics)
+                ++fi.nearStandIns;
+                if (fi.nearTx < 0 || d < fi.nearDist) { fi.nearTx = (int8_t)ht.tx; fi.nearTy = (int8_t)ht.ty; fi.nearDist = d; }
+            }
             const int bi = B.by * W3D_HLOD_BLOCKS + B.bx;
             if (mapped) t->hlodFar[bi] = stamp;
             // the PVS: a covered tile's block whose members cannot be seen from here is not drawn at all

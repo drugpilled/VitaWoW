@@ -36,6 +36,11 @@ struct FrameInfo {
     uint32_t cardTris = 0;  // v3: triangles of the trees' pictures
     uint32_t bytes = 0;     // linear memory of the meshes
     bool read = false;      // a tile was asked for this frame
+    // WoWVita: stand-ins near the camera - a block drawn as its mesh within the switch distance because its ground tile is not
+    // loaded (perf_events.txt: the nearest one, its distance)
+    uint16_t nearStandIns = 0;
+    int8_t nearTx = -1, nearTy = -1;
+    float nearDist = 0;
 };
 // Decides which blocks are far this frame (after pvs::frame: it uses the PVS stamps): marks Tile::hlodFar for the loaded tiles' far
 // blocks and fills rs.hlodStamp; switchDist 0 = off (nothing far, no meshes). 'reach' = the farthest anything is drawn (the

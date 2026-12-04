@@ -3667,6 +3667,24 @@ int main() {
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
+            {   // WoWVita: a far mesh standing in close because its ground tile has not loaded - when, where, and how the loading is
+                // doing (once every 5 s while it lasts, and when it ends)
+                static uint32_t standInLogMs = 0;
+                static bool standInWas = false;
+                const uint32_t nowMs = streamerNowMs();
+                const bool now = hf.nearStandIns > 0;
+                if ((now && (!standInWas || (int32_t)(nowMs - standInLogMs) >= 5000)) || (!now && standInWas)) {
+                    standInLogMs = nowMs;
+                    const StreamStats& ss = streamerStats();
+                    if (now)
+                        perf::event("horizon: %u far meshes stand in within %d yd - nearest tile %d_%d at %.0f yd not loaded (tiles ready %d, "
+                                    "loading %d, slots %d/%d, queued reads %d, last tile %.0f ms, slowest %.0f ms, tex waiting for memory %d)",
+                                    (unsigned)hf.nearStandIns, padCfg.hlod, hf.nearTx, hf.nearTy, hf.nearDist, ss.tilesReady, ss.tilesLoading,
+                                    ss.slotsUsed, ss.slotsTotal, ss.jobsQueued, ss.lastTileMs, ss.maxTileMs, ss.texOom);
+                    else perf::event("horizon: no far mesh stands in near any more");
+                }
+                standInWas = now;
+            }
         }
         {   // 6.42: the character's room (a yard above the feet) seeds the portal walk too
             const float viewer[3] = {pl[0], pl[1], pl[2] + 1.0f};

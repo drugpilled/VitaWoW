@@ -1383,6 +1383,10 @@ public:
     void tickUrok(uint32_t nowMs);
     void tickStitches(uint32_t nowMs);
     void tickPiznik(uint32_t nowMs);
+    void tickDarrowshire(uint32_t nowMs);
+    void darrowDespawnAll(uint32_t nowMs);
+    void josephHello(Entity& j, uint32_t nowMs);
+    void tickJoseph(uint32_t nowMs);
     bool ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // (EK audit: an escort script's summons)
     void ekAreaTriggerWorld(uint32_t id, uint32_t nowMs);
     bool testUnkillable_ = false;   // (the tests only)
@@ -1431,6 +1435,10 @@ public:
         uint64_t miran = 0; std::vector<uint64_t> miranRaiders;
         // an escort's ambush (Feero Ironhand): what it summoned, the line when the last is down
         uint32_t landmarkFreeAt = 0;
+        // The Battle of Darrowshire (go_darrowshire_trigger), Joseph Redpath
+        bool dsOn = false; uint64_t dsTrigger = 0; uint32_t dsFaction = 0, dsStep = 0, dsPhaseAt = 0; uint32_t dsMob[7] = {};
+        std::vector<uint64_t> dsMobs; uint64_t dsMarduk = 0, dsRedpath = 0, dsCorrupted = 0, dsDavil = 0, dsHorgus = 0;
+        uint64_t josephGuid = 0; uint32_t josephStep = 0, josephAt = 0;
         uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;

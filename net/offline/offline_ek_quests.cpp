@@ -258,6 +258,233 @@ void World::ekAreaTriggerWorld(uint32_t id, uint32_t nowMs) {
     ekHostileTo(*huldar, *saean);
 }
 
+// ---------------------------------------------------------------- The Battle of Darrowshire (eastern_plaguelands.cpp)
+// go_darrowshire_trigger (the Relic Bundle at Darrowshire): the Scourge and Darrowshire's defenders fight on for about ten
+// minutes - Davil Lightfire against Horgus, Captain Redpath, Marduk the Black, Redpath the Corrupted; Joseph Redpath at the end
+namespace {
+constexpr float kDarrow[8][4] = {{1500.04f, -3662.67f, 82.832f, 3.70805f}, {1506.17f, -3686.72f, 82.8769f, 5.75945f},
+                                 {1512.81f, -3724.64f, 87.12099f, 1.64164f}, {1537.6f, -3677.1f, 88.7f, 3.14884f},
+                                 {1484.68f, -3668.74f, 80.6953f, 0.236567f}, {1493.53f, -3695.01f, 80.1347f, 0.264055f},
+                                 {1505.28f, -3718.83f, 83.343f, 1.36911f}, {1446.8f, -3694.27f, 76.5966f, 0.401503f}};
+constexpr uint32_t kScourge[6] = {10951, 10952, 10953, 10954, 10946, 10938};
+constexpr uint32_t kDefenders[5] = {10948, 10949, 10950, 10944, 10937};
+bool isOf(uint32_t e, const uint32_t* list, int n) { for (int i = 0; i < n; ++i) if (list[i] == e) return true; return false; }
+}
+
+void World::darrowDespawnAll(uint32_t nowMs) {
+    for (uint64_t g : ekq_.dsMobs)
+        if (Entity* c = entity(g)) if (c->alive() && c->entry != 10936 && c->entry != 10945) c->despawnMs = nowMs + 5000;
+    for (uint64_t* g : {&ekq_.dsMarduk, &ekq_.dsRedpath, &ekq_.dsCorrupted, &ekq_.dsDavil, &ekq_.dsHorgus}) {
+        if (Entity* c = entity(*g)) if (c->alive()) c->despawnMs = nowMs + 1;
+        *g = 0;
+    }
+    ekq_.dsMobs.clear();
+    for (Entity& g : goPool_) if (g.used && g.entry == 177526) g.despawnMs = nowMs + 1;
+    ekq_.dsOn = false;
+}
+
+void World::tickDarrowshire(uint32_t nowMs) {
+    // the trigger: a Relic Bundle put down
+    if (!ekq_.dsOn) {
+        for (Entity& g : goPool_)
+            if (g.used && g.entry == 177526 && g.guid != ekq_.dsTrigger) {
+                ekq_.dsTrigger = g.guid; ekq_.dsOn = true;
+                ekq_.dsFaction = 0;   // (the defenders: the player's own side, when the quest is on)
+                if (player_ && player_->alive() && std::hypot(player_->x - g.x, player_->y - g.y) < 20.0f && questInLog(5721) && !questComplete(5721))
+                    ekq_.dsFaction = player_->faction;
+                ekq_.dsStep = 0; ekq_.dsPhaseAt = nowMs + 6000;
+                for (uint32_t& t : ekq_.dsMob) t = 0;
+                ekq_.dsMob[0] = nowMs + 15000; ekq_.dsMob[1] = nowMs + 17000;
+                ekq_.dsMobs.clear();
+                break;
+            }
+        if (!ekq_.dsOn) return;
+    }
+    auto summon = [&](uint32_t entry, float x, float y, float z, float r) -> Entity* {
+        const float a = (float)rng_.below(6283) / 1000.0f, d = r * (float)rng_.below(1001) / 1000.0f;
+        Entity* c = summonCreature(entry, x + std::cos(a) * d, y + std::sin(a) * d, z, 0, 120000, nowMs);
+        if (!c) return nullptr;
+        c->keepFar = true;
+        ekq_.dsMobs.push_back(c->guid);
+        if (isOf(entry, kDefenders, 5) && ekq_.dsFaction) setFactionOf(*c, ekq_.dsFaction);
+        return c;
+    };
+    auto moveTo = [&](Entity* c, int i, bool home) {
+        if (!c) return;
+        Brain& b = brain(*c, nowMs); b.idleMoving = true; b.idleX = kDarrow[i][0]; b.idleY = kDarrow[i][1];
+        if (home) { c->homeX = kDarrow[i][0]; c->homeY = kDarrow[i][1]; c->homeZ = kDarrow[i][2]; }
+    };
+    auto defenderNear = [&]() -> Entity* {
+        Entity* best = nullptr; float bd = 100.0f;
+        for (uint64_t g : ekq_.dsMobs) if (Entity* c = entity(g)) if (c->alive() && c->entry == 10948) {
+            const float d = std::hypot(c->x - kDarrow[7][0], c->y - kDarrow[7][1]); if (d < bd) { bd = d; best = c; }
+        }
+        return best;
+    };
+    auto say = [&](int32_t text) { if (Entity* d = defenderNear()) aiSay(*d, text, -1, nullptr); };
+    // SummonedCreatureJustDied
+    Entity* horgus = entity(ekq_.dsHorgus); Entity* davil = entity(ekq_.dsDavil);
+    Entity* redpath = entity(ekq_.dsRedpath); Entity* corrupted = entity(ekq_.dsCorrupted);
+    if (ekq_.dsHorgus && (!horgus || !horgus->alive())) { say(7368); ekq_.dsHorgus = 0; ekq_.dsStep = 3; ekq_.dsPhaseAt = nowMs + 8000; }
+    if (ekq_.dsDavil && davil && !davil->alive() && ekq_.dsStep < 3) { say(7366); darrowDespawnAll(nowMs); return; }
+    if (ekq_.dsRedpath && redpath && !redpath->alive() && ekq_.dsStep < 5) { say(7369); darrowDespawnAll(nowMs); return; }
+    if (ekq_.dsCorrupted && corrupted && !corrupted->alive()) {   // the Scourge defeated: Joseph Redpath, Davil Crokford
+        say(7407);
+        if (Entity* j = summonCreature(10936, kDarrow[7][0], kDarrow[7][1], kDarrow[7][2], 0, 600000, nowMs)) ekq_.josephGuid = j->guid;
+        summonCreature(10945, 1465.43f, -3678.48f, 78.0816f, 0.0402176f, 120000, nowMs);
+        darrowDespawnAll(nowMs);
+        return;
+    }
+    // the battle: the Scourge and the defenders take each other on in reach
+    if (((nowMs / 250) & 3) == 0)
+        for (uint64_t g : ekq_.dsMobs) {
+            Entity* a = entity(g);
+            if (!a || !a->alive() || a->victim || !isOf(a->entry, kScourge, 6) || brain(*a, nowMs).inCombat) continue;
+            Entity* best = nullptr; float bd = 25.0f;
+            for (uint64_t h : ekq_.dsMobs) if (Entity* d = entity(h)) if (d->alive() && isOf(d->entry, kDefenders, 5)) {
+                const float dd = std::hypot(d->x - a->x, d->y - a->y); if (dd < bd) { bd = dd; best = d; }
+            }
+            if (best) { ekHostileTo(*a, *best); if (!best->victim) ekHostileTo(*best, *a); }
+        }
+    // the waves
+    for (int i = 0; i < 7; ++i) {
+        if (!ekq_.dsMob[i] || nowMs < ekq_.dsMob[i]) continue;
+        switch (i) {
+            case 0:   // the Marauding Corpses and Skeletons
+                for (int j = 0; j < 3; ++j) for (int k = 0, n = 1 + (int)rng_.below(2); k < n; ++k)
+                    summon(rng_.below(2) ? 10951 : 10952, kDarrow[j][0], kDarrow[j][1], kDarrow[j][2], 5.0f);
+                ekq_.dsMob[i] = nowMs + 25000; break;
+            case 1:   // the Darrowshire Defenders
+                for (int j = 4; j < 7; ++j) summon(10948, kDarrow[j][0], kDarrow[j][1], kDarrow[j][2], 5.0f);
+                ekq_.dsMob[i] = nowMs + 45000; break;
+            case 2:   // the Servants of Horgus (with Davil)
+                if (ekq_.dsStep != 2) { ekq_.dsMob[i] = 0; break; }
+                for (int j = 0; j < 3; ++j) for (int k = 0, n = 1 + (int)rng_.below(2); k < n; ++k) summon(10953, kDarrow[j][0], kDarrow[j][1], kDarrow[j][2], 5.0f);
+                ekq_.dsMob[i] = nowMs + 35000; break;
+            case 3:   // the Silverhand Disciples
+                if (ekq_.dsStep <= 2) { ekq_.dsMob[i] = 0; break; }
+                for (int j = 4; j < 7; ++j) summon(10949, kDarrow[j][0], kDarrow[j][1], kDarrow[j][2], 5.0f);
+                ekq_.dsMob[i] = nowMs + 45000; break;
+            case 4:   // the Bloodletters
+                for (int j = 0; j < 3; ++j) if (Entity* b = summon(10954, kDarrow[3][0], kDarrow[3][1], kDarrow[3][2], 5.0f)) moveTo(b, 5, true);
+                ekq_.dsMob[i] = nowMs + 35000; break;
+            case 5: {   // the Redpath Militia (one of them shouts)
+                if (ekq_.dsStep <= 4) { ekq_.dsMob[i] = 0; break; }
+                bool yelled = false;
+                for (int j = 4; j < 7; ++j) if (Entity* m = summon(10950, kDarrow[j][0], kDarrow[j][1], kDarrow[j][2], 6.0f)) if (!yelled) { aiSay(*m, 7347 + (int32_t)rng_.below(8), -1, nullptr); yelled = true; }
+                ekq_.dsMob[i] = nowMs + 45000; break;
+            }
+            case 6:   // Davil, Redpath, the Bloodletters patrol the village
+                for (uint64_t g : ekq_.dsMobs) if (Entity* c = entity(g))
+                    if ((c->entry == 10954 || c->entry == 10944 || c->entry == 10937) && c->alive() && !c->victim && !brain(*c, nowMs).idleMoving) {
+                        static const int kPts[4] = {5, 7, 4, 6};
+                        moveTo(c, kPts[rng_.below(4)], false);
+                    }
+                ekq_.dsMob[i] = nowMs + 5000; break;
+        }
+    }
+    // the phases
+    if (!ekq_.dsPhaseAt || nowMs < ekq_.dsPhaseAt) return;
+    switch (ekq_.dsStep) {
+        case 0:   // the first defender runs in
+            if (Entity* d = summon(10948, kDarrow[7][0], kDarrow[7][1], kDarrow[7][2], 0)) {
+                aiSay(*d, 7358, -1, nullptr);
+                moveTo(d, 4, true);
+                ekq_.dsPhaseAt = nowMs + 120000 + rng_.below(60001); ekq_.dsStep = 1;
+            }
+            break;
+        case 1:   // Davil Lightfire
+            if (Entity* d = summon(10944, kDarrow[7][0], kDarrow[7][1], kDarrow[7][2], 0)) {
+                aiSay(*d, 7343, -1, nullptr);
+                moveTo(d, 4, true);
+                ekq_.dsDavil = d->guid;
+                ekq_.dsPhaseAt = nowMs + 60000; ekq_.dsMob[2] = nowMs + 4000; ekq_.dsMob[3] = nowMs + 6000; ekq_.dsMob[6] = nowMs + 10000;
+                ekq_.dsStep = 2;
+            }
+            break;
+        case 2: {   // Horgus the Ravager comes for Davil
+            if (!davil) break;
+            if (horgus && horgus->alive()) { aiSay(*davil, 7346, -1, nullptr); ekq_.dsPhaseAt = 0; break; }
+            if (Entity* h = summon(10946, davil->x, davil->y, davil->z, 6.0f)) {
+                ekHostileTo(*h, *davil);
+                ekq_.dsHorgus = h->guid;
+                aiSay(*h, 7344, -1, nullptr);
+                ekq_.dsPhaseAt = nowMs + 3000;
+            }
+            break;
+        }
+        case 3:   // Horgus slain: Davil goes, Captain Redpath comes
+            if (davil && davil->alive()) {
+                aiSay(*davil, 7227, -1, nullptr);
+                davil->despawnMs = nowMs + 2000; ekq_.dsDavil = 0;
+                ekq_.dsPhaseAt = nowMs + 10000;
+                break;
+            }
+            if (Entity* r = summon(10937, kDarrow[7][0], kDarrow[7][1], kDarrow[7][2], 0)) {
+                aiSay(*r, 7355, -1, nullptr);
+                moveTo(r, 4, true);
+                ekq_.dsRedpath = r->guid;
+                ekq_.dsPhaseAt = nowMs + 300000 + rng_.below(50001); ekq_.dsStep = 4;
+                ekq_.dsMob[4] = nowMs + 4000; ekq_.dsMob[5] = nowMs + 6000;
+            }
+            break;
+        case 4: {   // Marduk the Black: Redpath falls - and rises corrupted
+            Entity* marduk = entity(ekq_.dsMarduk);
+            if (marduk && marduk->alive()) {
+                if (redpath && redpath->alive()) {
+                    ekq_.dsStep = 5; ekq_.dsPhaseAt = 0;
+                    applyDamage(*marduk, *redpath, redpath->hp + 10, 0, 1, nowMs);
+                    if (Entity* c = summon(10938, redpath->x, redpath->y, redpath->z, 0)) {
+                        aiSay(*c, 7357, -1, nullptr);
+                        ekq_.dsCorrupted = c->guid;
+                    }
+                }
+                break;
+            }
+            if (redpath && redpath->alive())
+                if (Entity* m = summon(10939, redpath->x, redpath->y, redpath->z, 10.0f)) {
+                    m->unitFlags |= 0x02000000u | 0x200u; emit(SimEvent::UnitField, m->guid, 0, 46, (int32_t)m->unitFlags, 0, 0);   // (not selectable, immune to NPCs)
+                    m->despawnMs = nowMs + 12000;
+                    aiSay(*m, 7471, -1, nullptr);
+                    ekq_.dsMarduk = m->guid;
+                    ekq_.dsPhaseAt = nowMs + 5000;
+                }
+            break;
+        }
+        default: break;
+    }
+}
+
+// npc_joseph_redpath: talked to - the quest's credit, and his last words with Pamela
+void World::josephHello(Entity& j, uint32_t nowMs) {
+    if (j.entry != 10936 || !questInLog(5721) || questComplete(5721)) return;
+    questCredit(10936, j.guid);
+    if (!ekq_.josephStep) { ekq_.josephGuid = j.guid; ekq_.josephStep = 1; ekq_.josephAt = nowMs + 30000; }
+}
+
+void World::tickJoseph(uint32_t nowMs) {
+    Entity* j = entity(ekq_.josephGuid);
+    if (!j || !j->alive()) { ekq_.josephStep = 0; return; }
+    if (!ekq_.josephStep || nowMs < ekq_.josephAt) return;
+    Entity* pam = nearestOfEntry(10926, j->x, j->y, 300.0f);
+    auto walk = [&](Entity* c, float x, float y) { if (!c) return; Brain& b = brain(*c, nowMs); b.idleMoving = true; b.idleX = x; b.idleY = y; };
+    switch (ekq_.josephStep++) {
+        case 1: j->npcFlags &= ~1u; emit(SimEvent::UnitField, j->guid, 0, 147, (int32_t)j->npcFlags, 0, 0); walk(j, 1431.501f, -3684.229f); ekq_.josephAt = nowMs + 8000; break;
+        case 2: walk(j, 1434.22f, -3668.756f); ekq_.josephAt = nowMs + 8000; break;
+        case 3: aiSay(*j, 7397, -1, nullptr); walk(j, 1438.526f, -3632.733f);
+                if (pam) { aiSay(*pam, 7399, -1, nullptr); walk(pam, 1450.733f, -3599.974f); }
+                ekq_.josephAt = nowMs + 12000; break;
+        case 4: if (pam) { aiSay(*pam, 7400, -1, nullptr); walk(j, pam->x - 1.0f, pam->y); } ekq_.josephAt = nowMs + 8000; break;
+        case 5: if (pam) aiSay(*pam, 7401, -1, nullptr); ekq_.josephAt = nowMs + 5000; break;
+        case 6: aiSay(*j, 7398, -1, nullptr); ekq_.josephAt = nowMs + 3000; break;
+        case 7: if (pam) aiSay(*pam, 7402, -1, nullptr); ekq_.josephAt = nowMs + 4000; break;
+        case 8: aiSay(*j, 7403, -1, nullptr); j->npcFlags |= 1u; emit(SimEvent::UnitField, j->guid, 0, 147, (int32_t)j->npcFlags, 0, 0);
+                j->despawnMs = nowMs + 6000; if (pam && pam->summoned) pam->despawnMs = nowMs + 4000;
+                ekq_.josephStep = 0; break;
+        default: ekq_.josephStep = 0; break;
+    }
+}
+
 // ---------------------------------------------------------------- Stitches (duskwood.cpp)
 namespace {
 struct Watch { uint32_t entry; float x, y, z, o; };
@@ -395,6 +622,8 @@ void World::tickEkQuests(uint32_t nowMs) {
     }
     if (ekq_.stitches) tickStitches(nowMs);
     if (ekq_.piznik) tickPiznik(nowMs);
+    if (!inst_.map && (ekq_.dsOn || ((nowMs / 500) & 1))) tickDarrowshire(nowMs);
+    if (ekq_.josephStep) tickJoseph(nowMs);
     if (!ekq_.ambush.empty()) {   // SummonedCreatureJustDied: the last of an ambush; AttackedBy Balizar: Feero's yell
         bool up = false;
         Entity* n = entity(ekq_.ambushNpc);

@@ -1054,6 +1054,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendInnkeeperMenu(npc, 0);
                 return;
             }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 10936)   // (EK audit: Joseph Redpath - GossipHello's credit)
+                if (Entity* jv = world_.entity(npc)) world_.josephHello(*jv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
                 Writer w;
                 w.u64(npc);

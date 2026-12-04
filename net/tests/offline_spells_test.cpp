@@ -5206,6 +5206,36 @@ ekdungeons:
                 CHECK(w.questComplete(1249), "under 20 %%: he talks - the quest done");
             }
         } else CHECK(false, "Mikhail");
+        {   // The Battle of Darrowshire: the Relic Bundle, the battle's phases, Joseph Redpath
+            goTo(1446.8f + 3, -3694.27f, 76.6f);
+            w.forceQuestForTest(5721);
+            w.castSpell(*p, 18987, p->guid, nullptr, h.now, true, 0); safe(300);
+            bool bundle = false; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 177526) bundle = true; }
+            CHECK(bundle, "Create Relic Bundle: the bundle on the ground");
+            safe(7000);
+            CHECK(w.ekq_.dsOn && count(10948) >= 1, "the Relic Bundle: the battle begins, a defender runs in");
+            auto keep = [&](uint64_t g) { if (Entity* c = w.entity(g)) if (c->alive()) c->hp = (int32_t)c->maxHp; };
+            auto advance = [&]() { w.ekq_.dsPhaseAt = h.now; for (int t = 0; t < 4; ++t) { keep(w.ekq_.dsDavil); keep(w.ekq_.dsRedpath); safe(500); } };
+            safe(12000);
+            CHECK(count(10951) + count(10952) >= 3, "the Scourge comes (%d)", count(10951) + count(10952));
+            advance();
+            CHECK(w.ekq_.dsDavil && count(10944) == 1, "Davil Lightfire");
+            advance();
+            Entity* hg = w.entity(w.ekq_.dsHorgus);
+            CHECK(hg && hg->victim == w.ekq_.dsDavil, "Horgus the Ravager comes for Davil");
+            if (hg) { w.applyDamage(*p, *hg, hg->hp + 10, 0, 1, h.now); }
+            for (int t = 0; t < 30 && !w.ekq_.dsRedpath; ++t) { keep(w.ekq_.dsDavil); safe(1000); }
+            CHECK(w.ekq_.dsRedpath && count(10944) == 0, "Horgus slain: Davil goes, Captain Redpath comes");
+            advance(); safe(5500);
+            Entity* cr = w.entity(w.ekq_.dsCorrupted);
+            CHECK(cr && cr->alive(), "Marduk the Black: Redpath the Corrupted");
+            if (cr) w.applyDamage(*p, *cr, cr->hp + 10, 0, 1, h.now);
+            safe(1000);
+            Entity* jo = find(10936, true);
+            CHECK(jo && !w.ekq_.dsOn, "the Scourge defeated: Joseph Redpath");
+            if (jo) { w.josephHello(*jo, h.now); safe(300); }
+            CHECK(w.questComplete(5721), "talked to Joseph: the quest done");
+        }
         {   // Helcular's Revenge: his remains rise from the grave
             goTo(-745.0f, -621.0f, 18.4f);
             w.ekQuestRewarded(553, nullptr, h.now); safe(300);

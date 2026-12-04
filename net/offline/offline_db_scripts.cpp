@@ -239,6 +239,7 @@ bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, 
         return true;
     }
     if (eff == 61) {   // SEND_EVENT: event_scripts (source the caster, target the object / unit it was cast on)
+        if (dreadsteedEvent((uint32_t)s.miscValue[k], nowMs)) return true;   // (scripted_event_id: the Dreadsteed ritual's two)
         runDbScript(kScriptEvent, (uint32_t)s.miscValue[k], &caster, t ? t : &caster, nowMs);
         return true;
     }

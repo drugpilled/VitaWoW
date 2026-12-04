@@ -182,6 +182,11 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
 
 // ---- a game object used (GOHello / GameObjectAI::OnUse)
 void World::kdObjectUse(Entity& go, uint32_t nowMs) {
+    if (inst_.map == 429 && go.entry >= 179672 && go.entry <= 179674) {   // go_ritual_node: up again (the use toggles it: ready first)
+        kd_.dsUp[go.entry - 179672] = true;
+        setObjectState(go, 1);
+        return;
+    }
     if (inst_.map == kMapBFD && go.entry >= 21118 && go.entry <= 21121) {   // go_fire_of_akumai
         if (instData(TYPE_KELRIS) != DONE) return;
         if (std::find(kd_.litFires.begin(), kd_.litFires.end(), go.entry) != kd_.litFires.end() || kd_.firesLit >= 4) return;
@@ -242,6 +247,8 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
 }
 
 void World::kdDied(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 429 && e.entry == 14502)   // boss_xorothian_dreadsteed JustDied: Summon Dreadsteed Spirit
+        summonCreature(14504, e.x, e.y, e.z, e.o, 0, nowMs);
     if (inst_.map == 509) {   // Ruins of Ahn'Qiraj
         switch (e.entry) {
             case 15348:   // Kurinnaxx: "the breach" (Ossirian's line, to the map)
@@ -760,7 +767,207 @@ void World::kdSortCrystals() {   // DoSortCristalsEventMobs: the Mana Remnants a
     }
 }
 
+// ---------------------------------------------------------------- Dire Maul: the Dreadsteed ritual (dreadsteed_ritual.cpp)
+namespace {
+constexpr float kPed[3] = {-38.94f, 812.86f, -29.53f};   // the Pedestal of Immol'thar
+constexpr uint32_t kNodes[3] = {179672, 179673, 179674};   // the wheel, the candle, the bell
+constexpr uint32_t kNodeAura[3] = {23120, 23226, 23117};
+// the glyphs, guid 99774 + i (GOBJ_RUNE_TYPE_3 - i % 3)
+constexpr float kGlyph[9][2] = {{-20.693f, 807.962f}, {-37.3899f, 793.225f}, {-28.8647f, 828.021f}, {-38.9241f, 831.486f}, {-21.8534f, 820.043f},
+                                {-57.1792f, 812.96f}, {-53.5593f, 801.216f}, {-50.8857f, 826.376f}, {-25.8848f, 798.921f}};
+constexpr float kJeevee[5][4] = {{-38.939999f, 812.849976f, -29.530002f, 3500}, {-27.768442f, 812.457703f, -29.535814f, 4000},
+                                 {-45.293509f, 822.046747f, -29.535671f, 3000}, {-44.074763f, 802.921135f, -29.535734f, 3000},
+                                 {-38.939999f, 812.849976f, -29.530002f, 4000}};
+}
+
+void World::dsDespawnObjects(uint32_t entry, float x, float y, float r) {
+    for (Entity& g : goPool_) {
+        if (!g.used || g.entry != entry || (r >= 0 && std::hypot(g.x - x, g.y - y) > r)) continue;
+        if (g.goSpawn >= 0 && (size_t)g.goSpawn < goEnabled_.size()) { goEnabled_[(size_t)g.goSpawn] = 0; goActive_[(size_t)g.goSpawn] = 0; }
+        emit(SimEvent::Vanish, g.guid, 0, 0, 0);
+        g = Entity();
+    }
+    if (!data_) return;
+    for (uint32_t i = 0; i < data_->goSpawns.size() && i < goEnabled_.size(); ++i) {
+        const GoSpawn& sp = data_->goSpawns[i];
+        if (sp.entry == entry && sp.map == 429 && (r < 0 || std::hypot(sp.x - x, sp.y - y) <= r)) goEnabled_[i] = 0;
+    }
+}
+
+// event_dreadsteed_ritual_start (Release J'eevee at the pedestal) and _second_part (the Xorothian Glyphs on the dark circle)
+bool World::dreadsteedEvent(uint32_t eventId, uint32_t nowMs) {
+    if (eventId != 8420 && eventId != 8428) return false;
+    if (inst_.map != 429 || !player_) return true;
+    if (eventId == 8420) {   // EventStart
+        if (kd_.dsPhase != 0) return true;
+        kd_.dsPhase = 1; kd_.dsGobjAt = nowMs + 9000; kd_.dsGobjStep = 0;
+        kd_.dsWaveStep = 0; kd_.dsWaveAt = 0;
+        const uint32_t nt = 15000 + rng_.below(15001);
+        kd_.dsNodeTrack = 390000 - (int64_t)nt; kd_.dsNodeNb = 0;
+        kd_.dsNodeAt = nt;   // (counted from the waves' start: the node timer runs in phase 2 only)
+        for (bool& u : kd_.dsUp) u = false;
+        if (Entity* j = summonCreature(14500, kJeevee[0][0], kJeevee[0][1], kJeevee[0][2], 4.890318f, 420000, nowMs)) {
+            aiSay(*j, 9705, -1, nullptr);   // SHOUT_J_EEVEE_FREEDOM
+            kd_.dsJeevee = j->guid; kd_.dsJeeveeAt = nowMs + (uint32_t)kJeevee[0][3]; kd_.dsJeeveeStep = 0;
+        }
+        return true;
+    }
+    if (kd_.dsPhase != 3) return true;   // EventSecondPartStart
+    kd_.dsPhase = 4; kd_.dsWaveAt = nowMs + 8000; kd_.dsWaveStep = 0;
+    dsDespawnObjects(179668, kPed[0], kPed[1], 30.0f);   // (the ritual circle)
+    ekRespawnObject(179681, kPed[0], kPed[1], 10.0f, nowMs);   // (the portal)
+    kd_.dsGobjAt = nowMs + 10000;
+    return true;
+}
+
+void World::dsEnd(bool success, uint32_t nowMs) {
+    dsDespawnObjects(179681, kPed[0], kPed[1], 80.0f);   // the fel fires (and the portal)
+    if (success) ekObjectState(179668, 0, kPed[0], kPed[1], 30.0f);
+    else {
+        for (uint32_t e = 179669; e <= 179671; ++e) dsDespawnObjects(e, kPed[0], kPed[1], 30.0f);
+        dsDespawnObjects(179668, kPed[0], kPed[1], 30.0f);
+        for (uint32_t e : kNodes) dsDespawnObjects(e, kPed[0], kPed[1], 30.0f);
+    }
+    for (Entity& e : pool_)   // the imps and the guards: SAY_DEMON_DESPAWN, gone
+        if (e.used && e.objType == 3 && (e.entry == 14482 || e.entry == 14483) && std::hypot(e.x - kPed[0], e.y - kPed[1]) < 30.0f) {
+            if (e.alive()) aiSay(e, 9768, -1, nullptr);
+            e.despawnMs = nowMs + 1;
+        }
+    if (success) kd_.dsPhase = 3;
+    else { kd_.dsPhase = 0; for (bool& u : kd_.dsUp) u = false; }
+}
+
+void World::tickDreadsteed(uint32_t nowMs) {
+    if (!player_ || !kd_.dsPhase) return;
+    // J'eevee: round the circle, an object at each point, then away
+    if (kd_.dsJeevee) {
+        Entity* j = entity(kd_.dsJeevee);
+        if (!j || !j->alive()) kd_.dsJeevee = 0;
+        else if (nowMs >= kd_.dsJeeveeAt) {
+            const uint32_t st = kd_.dsJeeveeStep;
+            if (st < 4) {
+                if (st < 3) aiSay(*j, 9702 + st, -1, nullptr);
+                ++kd_.dsJeeveeStep;
+                Brain& b = brain(*j, nowMs); b.idleMoving = true; b.idleX = kJeevee[st + 1][0]; b.idleY = kJeevee[st + 1][1];
+                kd_.dsJeeveeAt = nowMs + 3000 + (uint32_t)kJeevee[st + 1][3];
+                if (st == 3) aiSay(*j, 9706, -1, nullptr);
+            } else { j->despawnMs = nowMs + 1; kd_.dsJeevee = 0; }
+        }
+    }
+    // the nodes up: their auras on the ritual's player every 5 s
+    if (nowMs >= kd_.dsAuraAt) {
+        kd_.dsAuraAt = nowMs + 5000;
+        for (int i = 0; i < 3; ++i)
+            for (Entity& g : goPool_)
+                if (g.used && g.entry == kNodes[i] && g.goState == 0) { castSpell(*player_, kNodeAura[i], player_->guid, nullptr, nowMs, true, 0); break; }
+    }
+    auto summonDemon = [&](uint32_t entry, float x, float y, float z) {
+        if (Entity* c = summonCreature(entry, x, y, z, 0, 600000, nowMs)) {
+            c->homeX = kPed[0]; c->homeY = kPed[1]; c->homeZ = kPed[2];
+            Brain& b = brain(*c, nowMs); b.idleMoving = true; b.idleX = kPed[0]; b.idleY = kPed[1];
+        }
+    };
+    auto imp = [&]() { const uint32_t i = rng_.below(18); summonDemon(14482, kd_.dsPts[i][0], kd_.dsPts[i][1], -28.0f); };
+    auto guard = [&]() { const uint32_t i = rng_.below(18); summonDemon(14483, kd_.dsPts[i][0], kd_.dsPts[i][1], -28.0f); };
+    // gobjNextStep
+    if ((kd_.dsPhase == 1 || kd_.dsPhase == 2 || kd_.dsPhase == 4) && kd_.dsGobjAt && nowMs >= kd_.dsGobjAt) {
+        if (kd_.dsPhase == 1) {
+            static const int kOrder[3] = {2, 0, 1};   // the bell, the wheel, the candle
+            static const uint32_t kNext[3] = {5000, 6000, 7000};
+            if (kd_.dsGobjStep < 3) {
+                const int n = kOrder[kd_.dsGobjStep];
+                ekRespawnObject(kNodes[n], kPed[0], kPed[1], 30.0f, nowMs);
+                ekObjectState(kNodes[n], 0, kPed[0], kPed[1], 30.0f);
+                kd_.dsUp[n] = true;
+                kd_.dsGobjAt = nowMs + kNext[kd_.dsGobjStep++];
+            } else {   // phase 2 at once
+                kd_.dsPhase = 2; kd_.dsGobjStep = 0; kd_.dsGobjAt = nowMs; kd_.dsWaveAt = nowMs; kd_.dsNodeAt += nowMs;
+            }
+        } else if (kd_.dsPhase == 2) {
+            const uint32_t st = kd_.dsGobjStep;
+            if (st == 0) {   // the fel fires, the circle
+                for (int i = 1; i <= 18; ++i) {
+                    const float a = (float)(i * 2 * M_PI / 18) + 0.2f;
+                    summonObject(179681, kPed[0] + 56.7f * std::cos(a), kPed[1] + 56.7f * std::sin(a), -29.8f, 0, 480000, nowMs);
+                }
+                ekRespawnObject(179668, kPed[0], kPed[1], 30.0f, nowMs);
+                ekObjectState(179668, 1, kPed[0], kPed[1], 30.0f);
+                kd_.dsGobjAt = nowMs + 45000; ++kd_.dsGobjStep;
+            } else if (st <= 9) {   // a glyph every 45 s
+                const uint32_t i = st - 1;
+                ekRespawnObject(179671 - (i % 3), kGlyph[i][0], kGlyph[i][1], 1.0f, nowMs);
+                kd_.dsGobjAt = st == 9 ? nowMs : nowMs + 45000; ++kd_.dsGobjStep;
+            } else {   // all nine: success once the three nodes are up (checked every 20 s)
+                if (kd_.dsUp[0] && kd_.dsUp[1] && kd_.dsUp[2]) { dsEnd(true, nowMs); return; }
+                kd_.dsGobjAt = nowMs + 20000;
+            }
+        } else {   // phase 4: the portal goes
+            dsDespawnObjects(179681, kPed[0], kPed[1], 10.0f);
+            kd_.dsGobjAt = 0;
+        }
+    }
+    // WaveSpawn
+    if ((kd_.dsPhase == 2 || kd_.dsPhase == 4) && kd_.dsWaveAt && nowMs >= kd_.dsWaveAt) {
+        if (kd_.dsPhase == 2) {
+            // the 23 waves after the first (imps I, guards G; the next wave's delay)
+            static const char* kWaves[23] = {"IIG", "III", "IG", "III", "III", "IG", "II", "IIII", "G", "I", "I", "G", "III", "G", "I", "G", "I", "I", "IG", "IG", "I", "I", ""};
+            static const uint32_t kDelay[23] = {11000, 9000, 10000, 28000, 20000, 8000, 19000, 12000, 20000, 23000, 5000, 25000, 28000, 39000, 4000,
+                                                20000, 20000, 12000, 50000, 20000, 4000, 8000, 0};
+            if (kd_.dsWaveStep == 0) {   // eighteen imps round the circle (the original's points: x, y keep the last offset)
+                float x = kPed[0], y = kPed[1];
+                for (int i = 1; i <= 18; ++i) {
+                    const float a = (float)(i * 2 * M_PI / 18) + 0.2f;
+                    x += 63.0f * std::cos(a); y += 63.0f * std::sin(a);
+                    kd_.dsPts[i - 1][0] = x; kd_.dsPts[i - 1][1] = y;
+                    summonDemon(14482, x, y, -28.0f);
+                }
+                kd_.dsWaveAt = nowMs + 60000; kd_.dsWaveStep = 1;
+            } else if (kd_.dsWaveStep <= 23) {
+                const uint32_t w = kd_.dsWaveStep - 1;
+                for (const char* c = kWaves[w]; *c; ++c) { if (*c == 'I') imp(); else guard(); }
+                kd_.dsWaveAt = kDelay[w] ? nowMs + kDelay[w] : 0;
+                if (kDelay[w]) ++kd_.dsWaveStep;
+            }
+        } else {
+            if (kd_.dsWaveStep == 0) {   // the horse
+                summonCreature(14502, -39.0447f, 812.591f, -29.4525f, 1.39626f, 0, nowMs);
+                kd_.dsWaveAt = nowMs + 10000; kd_.dsWaveStep = 1;
+            } else if (kd_.dsWaveStep == 1) {   // Lord Hel'nurath (attackable 5 s later)
+                if (Entity* h = summonCreature(14506, -39.5763f, 812.786f, -29.4525f, 2.26893f, 0, nowMs)) {
+                    aiSay(*h, 9727, -1, nullptr);
+                    kd_.dsJeeveeStep = 100; kd_.dsJeeveeAt = nowMs + 5000; kd_.dsJeevee = 0;
+                    kd_.dsWaveAt = 0; kd_.dsWaveStep = 2;
+                }
+            }
+        }
+    }
+    if (kd_.dsPhase == 4 && kd_.dsJeeveeStep == 100 && nowMs >= kd_.dsJeeveeAt) {   // (UNIT_FLAG_IMMUNE_TO_PLAYER off)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == 14506 && e.alive()) { e.unitFlags &= ~0x100u; emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0); }
+        kd_.dsJeeveeStep = 101;
+    }
+    // BreakNode
+    if (kd_.dsPhase == 2 && nowMs >= kd_.dsNodeAt) {
+        int ok = 0; for (bool u : kd_.dsUp) ok += u;
+        if (ok < 2) { dsEnd(false, nowMs); return; }
+        uint32_t pick = rng_.below((uint32_t)ok), n = 0;
+        int which = -1;
+        for (int i = 0; i < 3; ++i) if (kd_.dsUp[i]) { if (n == pick) { which = i; break; } ++n; }
+        if (ok == 3) which = (int)pick;   // (the original: with three up, the index itself)
+        uint32_t next;
+        if (kd_.dsNodeNb < 4) next = 35000 + rng_.below(10001);
+        else if (kd_.dsNodeNb < 8) next = (kd_.dsNodeTrack > (int64_t)(7 - kd_.dsNodeNb) * 41000 + 71000 && rng_.below(2)) ? 70000 : 41000;
+        else next = 41000;
+        if (kd_.dsNodeNb < 8) kd_.dsNodeTrack -= next;
+        kd_.dsNodeAt = nowMs + next;
+        kd_.dsUp[which] = false;
+        ekObjectState(kNodes[which], 1, kPed[0], kPed[1], 30.0f);
+        ++kd_.dsNodeNb;
+    }
+}
+
 void World::tickDireMaul(uint32_t nowMs) {
+    tickDreadsteed(nowMs);
     if (!kd_.dmSorted && instData(1) != DONE && player_) {   // the crystals' rooms, once the player is in the west wing
         for (Entity& e : pool_) if (e.used && e.objType == 3 && (e.entry == 11483 || e.entry == 11480)) { kdSortCrystals(); break; }
     }

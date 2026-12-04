@@ -4961,6 +4961,33 @@ kdungeons:
                 if (trib) goTo(trib->x + 2, trib->y, trib->z);
                 CHECK(goObj(179564) != nullptr, "the tribute: the chest appears");
             }
+            {   // the Dreadsteed ritual: J'eevee's Jar at the pedestal, the nodes kept up through the waves, the glyphs
+                goTo(-38.94f + 6, 812.86f, -29.53f);
+                CHECK(goObj(179672) == nullptr && goObj(179668) == nullptr, "the ritual's nodes and circle start despawned");
+                w.dreadsteedEvent(8420, h.now); safe(1500);
+                CHECK(count(14500) == 1, "J'eevee is released");
+                safe(26500);
+                int up = 0; for (uint32_t e = 179672; e <= 179674; ++e) if (Entity* g = goObj(e)) up += g->goState == 0;
+                CHECK(up == 3 && w.kd_.dsPhase == 2, "the bell, the wheel, the candle: the waves begin (%d, %d)", up, w.kd_.dsPhase);
+                safe(1000);
+                CHECK(count(14482) >= 18 && goObj(179668) != nullptr, "eighteen imps, the ritual circle (%d)", count(14482));
+                int broke = 0;
+                for (int t = 0; t < 600 && w.kd_.dsPhase == 2; ++t) {   // ten minutes at most: the demons killed, the nodes put up again
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 14482 || x->entry == 14483)) kill(x); }
+                    for (uint32_t e = 179672; e <= 179674; ++e) if (Entity* g = goObj(e)) if (g->goState == 1) { ++broke; const float gx = g->x, gy = g->y, gz = g->z; const uint64_t gg = g->guid; goTo(gx + 1.5f, gy, gz); h.gs.useGameObject(gg, h.now); safe(250); goTo(-38.94f + 6, 812.86f, -29.53f); }
+                    safe(1000);
+                }
+                int glyphs = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry >= 179669 && g->entry <= 179671) ++glyphs; }
+                CHECK(w.kd_.dsPhase == 3 && glyphs == 9 && broke >= 4, "the nodes kept up: nine glyphs, the ritual done (%d, %d glyphs, %d broken)", w.kd_.dsPhase, glyphs, broke);
+                w.dreadsteedEvent(8428, h.now); safe(9000);
+                CHECK(count(14502) == 1, "the Xorothian Glyphs: the Dreadsteed");
+                safe(15000);
+                Entity* hn = find(14506, true);
+                CHECK(hn && !(hn->unitFlags & 0x100u), "Lord Hel'nurath, attackable");
+                kill(find(14502, true)); safe(500);
+                CHECK(count(14504) == 1, "the Dreadsteed dead: its spirit");
+                if (hn) kill(hn);
+            }
         } else CHECK(false, "into Dire Maul");
         // ---- Ruins of Ahn'Qiraj
         if (enter(509)) {

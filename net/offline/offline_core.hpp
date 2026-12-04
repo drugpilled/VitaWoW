@@ -1228,6 +1228,10 @@ public:
     void tickZulFarrak(uint32_t nowMs);
     void tickMaraudon(uint32_t nowMs);
     void tickDireMaul(uint32_t nowMs);
+    bool dreadsteedEvent(uint32_t eventId, uint32_t nowMs);
+    void tickDreadsteed(uint32_t nowMs);
+    void dsDespawnObjects(uint32_t entry, float x, float y, float r);
+    void dsEnd(bool success, uint32_t nowMs);
     void kdSortCrystals();
     void tickRuinsAQ(uint32_t nowMs);
     void aq20SpawnCrystals(int used, uint32_t nowMs);
@@ -1296,6 +1300,14 @@ public:
         std::vector<int> crystalIdx, crystalHist;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
+        // Dire Maul: the Dreadsteed ritual (go_pedestal_of_immol_thar) - 0 nothing, 1 J'eevee sets the nodes, 2 the demon waves,
+        // 3 waiting for the Xorothian Glyphs, 4 the Dreadsteed and his master
+        int dsPhase = 0;
+        uint32_t dsGobjAt = 0, dsGobjStep = 0, dsWaveAt = 0, dsWaveStep = 0, dsNodeAt = 0, dsNodeNb = 0, dsAuraAt = 0;
+        int64_t dsNodeTrack = 0;
+        bool dsUp[3] = {false, false, false};
+        float dsPts[18][2] = {};
+        uint64_t dsJeevee = 0; uint32_t dsJeeveeAt = 0, dsJeeveeStep = 0;
     } kd_;
     // Eastern Kingdoms dungeons (offline_ek_dungeons.cpp, offline_ek_dungeons2.cpp): the instance scripts' events
     static bool ekMap(uint32_t map);

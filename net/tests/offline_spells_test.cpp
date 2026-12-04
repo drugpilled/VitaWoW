@@ -5082,6 +5082,22 @@ ekdungeons:
                 CHECK(d->alive() && w.questComplete(1447), "at 20 %%: he yields, the thugs go - the quest done");
             }
         } else CHECK(false, "Dashel Stonefist");
+        if (const Spawn* ms = spawnOf(4963, 0)) {   // The Missing Diplomat 11: Tapoke "Slim" Jahn's run
+            goTo(ms->x + 2, ms->y, ms->z);
+            Entity* mk = find(4963); Entity* tp = find(4962);
+            w.forceQuestForTest(1249);
+            if (mk && tp) {
+                w.questAccepted(1249, mk->guid, h.now);
+                for (int t = 0; t < 40 && tp->faction != 189; ++t) safe(250);
+                CHECK(tp->faction == 189, "Slim Jahn slips out: past the mailbox, attackable (%u)", tp->faction);
+                goTo(tp->x + 2, tp->y, tp->z);
+                w.applyDamage(*p, *tp, 10, 0, 1, h.now); safe(1500);
+                CHECK(count(4971) == 1, "he calls a friend");
+                w.applyDamage(*p, *tp, tp->hp * 2, 0, 1, h.now);
+                for (int t = 0; t < 30 && !w.questComplete(1249); ++t) safe(500);
+                CHECK(w.questComplete(1249), "under 20 %%: he talks - the quest done");
+            }
+        } else CHECK(false, "Mikhail");
         if (const Spawn* gs = spawnOf(12920, 0)) {   // Triage at Hammerfall (Doctor Gregory Victor)
             goTo(gs->x + 2, gs->y, gs->z);
             Entity* doc = find(12920);
@@ -5344,6 +5360,20 @@ ekdungeons:
         } else CHECK(false, "into Blackrock Depths");
         // ---- Blackrock Spire
         if (enter(229)) {
+            {   // Urok Doomhowl: Omokk's Head on Urok's Tribute Pile - the Challenge, the ogres, Urok
+                goTo(-14.35f + 3, -395.83f, 48.5f);
+                w.castSpell(*p, 16447, 0, nullptr, h.now, true, 0); safe(4500);
+                int ogres = count(10601) + count(10602);
+                CHECK(goObj(175584) && ogres == 3, "Urok's challenge: the circles, three ogres (%d)", ogres);
+                for (int k = 0; k < 8; ++k) {
+                    Entity* o = find(10601, true); if (!o) o = find(10602, true);
+                    if (o) kill(o); safe(600);
+                }
+                Entity* u = find(10584, true);
+                CHECK(u != nullptr, "the eighth ogre dead: Urok Doomhowl comes");
+                if (u) kill(u);
+                killAll(10601); killAll(10602);
+            }
             if (Entity* em = bossAt(9816, 229)) {
                 safe(1500);
                 CHECK(w.ekFrozen(*em), "Pyroguard Emberseer in his cage");

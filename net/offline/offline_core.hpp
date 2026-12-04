@@ -1181,6 +1181,7 @@ public:
             uint64_t horse[4] = {}, wingBuffet = 0;
             std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;
         } naxx;
+        int theldren = 0;   // BRD's The Challenge: 1 the banner is down (DATA_THELDREN IN_PROGRESS), 2 done
         std::vector<uint64_t> ringAdds;
         std::vector<uint32_t> postboxes;
         int flip = 0;
@@ -1366,6 +1367,9 @@ public:
     void tickObsidion(uint32_t nowMs);
     void tickOozes(uint32_t nowMs);
     bool ekQuestObject(Entity& go, uint32_t nowMs);
+    void tickUrok(uint32_t nowMs);
+    void tickTapoke(uint32_t nowMs);
+    void tapokeHome(Entity& t, uint32_t nowMs);
     void ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
     struct EkQuests {
         uint32_t scanAt = 0;
@@ -1390,6 +1394,15 @@ public:
         uint32_t obsTalkAt = 0, obsSmashAt = 0, obsKnockAt = 0;
         bool obsRunning = false;
         uint32_t basketFreeAt = 0;   // Lard's Picnic Basket: in use for 5 minutes
+        // Urok Doomhowl (go_urok_challenge): the challenge's runes, the ogres, the dead ones
+        uint64_t urokChallenge = 0;
+        int urokStep = 0, urokDead = 0;
+        uint32_t urokAt = 0;
+        uint64_t urokRunes[6] = {}, urokOgres[3] = {};
+        // The Missing Diplomat 11 (npc_tapoke_slim_jahn): his run from the inn, his friend, his talk
+        uint64_t tapoke = 0, tapokeFriend = 0;
+        int tapokeWp = -1, tapokePhase = 0;   // waypoint; 1 running, 2 beaten (the talk), 3.. the talk's steps
+        uint32_t tapokeAt = 0;
     } ekq_;
     struct EKDungeon {
         // the Deadmines

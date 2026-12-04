@@ -863,7 +863,22 @@ void World::tickDungeonEvents(uint32_t nowMs) {
         if (inst_.ringStage == 7) {
             for (uint64_t g : inst_.ringAdds) if (const Entity* a = entity(g)) if (a->alive()) { inst_.ringMs = nowMs + 1000; return; }
             if (Entity* g = entity(inst_.grimstone)) { aiSay(*g, 5444, -1, nullptr); aiSay(*g, 5445, -1, nullptr); }
-            if (Entity* b = summonCreature(kRingBoss[rng_.below(6)], 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
+            if (inst_.theldren == 1) {   // SummonRingBoss with the Banner of Provocation down: Theldren, a healer and three more
+                static const uint32_t kHealers[2] = {16053, 16055}, kDps[6] = {16058, 16051, 16052, 16049, 16050, 16054};
+                if (Entity* hl = summonCreature(kHealers[rng_.below(2)], 644.300f + 3, -175.989f - 1, -53.739f - 1, 3.418f, 0, nowMs)) {
+                    inst_.ringAdds.push_back(hl->guid);
+                    if (Entity* t = raidVictim()) sendAt(*hl, *t);
+                }
+                for (int i = 0; i < 3; ++i)
+                    if (Entity* d = summonCreature(kDps[rng_.below(6)], 644.300f + 1.5f, -175.989f - 3 + 3 * i, -53.739f, 3.418f, 0, nowMs)) {
+                        inst_.ringAdds.push_back(d->guid);
+                        if (Entity* t = raidVictim()) sendAt(*d, *t);
+                    }
+                if (Entity* b = summonCreature(16059, 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
+                    inst_.ringBoss = b->guid;
+                    if (Entity* t = raidVictim()) sendAt(*b, *t);
+                }
+            } else if (Entity* b = summonCreature(kRingBoss[rng_.below(6)], 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
                 inst_.ringBoss = b->guid;
                 if (Entity* t = raidVictim()) sendAt(*b, *t);
             }
@@ -872,8 +887,16 @@ void World::tickDungeonEvents(uint32_t nowMs) {
             return;
         }
         const Entity* b = entity(inst_.ringBoss);
-        if (!b || !b->alive()) {
+        bool addsUp = false;
+        if (inst_.theldren == 1) for (uint64_t g : inst_.ringAdds) if (const Entity* a = entity(g)) addsUp = addsUp || a->alive();
+        if ((!b || !b->alive()) && !addsUp) {
             setInstanceFlag(kRingDone); inst_.ringStage = 0;
+            if (inst_.theldren == 1) {   // DATA_THELDREN DONE: the kill credit for The Challenge, the Arena Spoils
+                inst_.theldren = 2;
+                questCredit(16166, 0);
+                for (uint32_t i = 0; data_ && i < data_->goSpawns.size() && i < goEnabled_.size(); ++i)
+                    if (data_->goSpawns[i].entry == 181074 && data_->goSpawns[i].map == kMapBRD) goEnabled_[i] = 1;
+            }
             if (Entity* g = entity(inst_.grimstone)) { aiSay(*g, 5446, -1, nullptr); aiTryCast(*g, g, 6422, 0x2u, 100, nowMs); g->despawnMs = nowMs + 2000; }   // (he teleports away)
         }
         else inst_.ringMs = nowMs + 1000;

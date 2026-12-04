@@ -1191,6 +1191,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
     if (inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)
+    if (inst_.map == 230 && caster.self && s.id == 27517 && !inst_.theldren) inst_.theldren = 1;   // (the Banner of Provocation: BeginTheldrenEvent)
     if (data_->hasCreatureAI)
         for (uint64_t g : hitTargets)
             if (Entity* t = entity(g); t && (t->objType == 3 || caster.objType == 3)) aiSpellHit(*t, caster, s, nowMs);

@@ -17,6 +17,12 @@
 //     30 yd (else it is gone); at 5 yd they merge into a Gargantuan Ooze (its sample for the quest).
 //   Lard Lost His Lunch (go_lards_picnic_basket): the basket opened - three Vilebranch Kidnappers (one has the lunch); not
 //     again for five minutes.
+//   Urok Doomhowl (go_urok_challenge, Lower Blackrock Spire): Omokk's Head on Urok's Tribute Pile puts up the Challenge
+//     to Urok (event 4845, the database's); six summoning circles, then ogres three at a time - each one dead, another at
+//     the next circle - and after the eighth, Urok himself (Warosh's Mojo).
+//   The Missing Diplomat 11 (npc_mikhail, npc_tapoke_slim_jahn): the quest taken, Tapoke "Slim" Jahn slips out of the inn
+//     (Stealth), attackable from the mailbox on; in a fight he calls a friend; under 20 % he gives up, talks, and the quest
+//     is done; at the gate he is away - the quest failed.
 //   Dashel Stonefist (npc_dashel_stonefist, The Missing Diplomat part 8): two Old Town Thugs and him; at 20 % he yields,
 //     goes home, sends the thugs off, and the quest is done - his fight lost or left, the quest failed.
 //
@@ -54,6 +60,15 @@ constexpr float kAllianceRunTo[2] = {-3742.96f, -4531.52f}, kHordeRunTo[2] = {-1
 constexpr uint32_t QUEST_RISE_OBSIDION = 3566, NPC_DYING_ARCH = 8417, NPC_OBSIDION = 8400, NPC_DORIUS_OB = 8421, NPC_LATHORIC = 8391,
                    SPELL_GROUND_SMASH = 12734, SPELL_KNOCK_AWAY_OB = 10101;
 constexpr int32_t SAY_DORIUS1 = 4393, SAY_DORIUS6 = 4398, SAY_LATHORIC1 = 4391, SAY_LATHORIC2 = 4392;
+constexpr uint32_t GO_CHALLENGE_UROK = 175584, GO_UROK_CIRCLE = 175571, NPC_UROK = 10584, NPC_UROK_ENFORCER = 10601, NPC_UROK_MAGUS = 10602;
+constexpr float kUrokRunes[6][4] = {{-13.7275f, -384.816f, 48.9746f, 3.68265f}, {-27.8804f, -385.891f, 48.5067f, 3.7001f}, {-24.8824f, -369.619f, 49.7059f, 3.4034f},
+                                    {-12.3689f, -376.475f, 49.335f, 5.044f}, {-34.5437f, -370.233f, 50.3396f, 5.35816f}, {-47.9095f, -369.089f, 51.5425f, 1.37881f}};
+constexpr uint8_t kUrokRuneOrder[10] = {0, 2, 3, 1, 4, 5, 1, 2, 3, 5};
+constexpr uint32_t NPC_TAPOKE = 4962, NPC_MIKHAIL = 4963, NPC_SLIMS_FRIEND = 4971, QUEST_DIPLO_11 = 1249;
+constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.93f, -833.711f, 10.0823f}, {-3802.19f, -836.116f, 10.0776f},
+                                      {-3795.98f, -836.212f, 10.0776f}, {-3766.63f, -838.984f, 11.0411f}, {-3730.4f, -840.066f, 12.0595f},
+                                      {-3707.9f, -851.156f, 10.7113f}, {-3685.95f, -846.704f, 10.129f}, {-3663.17f, -837.297f, 9.89928f},
+                                      {-3659.13f, -839.593f, 9.89778f}};
 }  // namespace
 
 void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
@@ -79,6 +94,14 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
             ekq_.obsSmashAt = nowMs + 8000; ekq_.obsKnockAt = nowMs + 12000;
             Entity* d = summonCreature(NPC_DORIUS_OB, -6460.25f, -1244.86f, 180.36f, 3.04f, 180000, nowMs);
             ekq_.dorius = d ? d->guid : 0;
+        }
+    }
+    if (quest == QUEST_DIPLO_11 && giver->entry == NPC_MIKHAIL && !ekq_.tapokePhase) {   // QuestAccept_npc_mikhail: Start
+        if (Entity* t = nearestOfEntry(NPC_TAPOKE, giver->x, giver->y, 20.0f)) {
+            if (t->alive()) {
+                ekq_.tapoke = t->guid; ekq_.tapokeWp = 0; ekq_.tapokePhase = 1; ekq_.tapokeAt = nowMs + 750;
+                castSpell(*t, 6634, t->guid, nullptr, nowMs, true, 0);   // JustStartedEscort: Stealth
+            }
         }
     }
     if (quest == QUEST_DIPLO_8 && giver->entry == NPC_DASHEL && !ekq_.dashelPhase) {   // QuestAccept_npc_dashel_stonefist
@@ -133,9 +156,11 @@ void World::tickEkQuests(uint32_t nowMs) {
         }
     }
     if (ekq_.dashelPhase) tickDashel(nowMs);
+    if (ekq_.tapokePhase) tickTapoke(nowMs);
     if (ekq_.doctor) tickTriage(nowMs);
     tickObsidion(nowMs);
     tickOozes(nowMs);
+    if (currentMap() == 229) tickUrok(nowMs);
     if (nowMs < ekq_.scanAt) return;
     ekq_.scanAt = nowMs + 1000;
     // the Scourge Cauldrons
@@ -232,6 +257,59 @@ bool World::ekQuestObject(Entity& go, uint32_t nowMs) {
     return false;
 }
 
+// go_urok_challengeAI: the Challenge up - the six circles; 3 s later a magus and two enforcers; each dead one another (the
+// rune order), the eighth: Urok at the last circle, the circles gone
+void World::tickUrok(uint32_t nowMs) {
+    Entity* ch = ekq_.urokChallenge ? gameObject(ekq_.urokChallenge) : nullptr;
+    if (!ch) {
+        ekq_.urokChallenge = 0;
+        for (Entity& o : goPool_) if (o.used && o.entry == GO_CHALLENGE_UROK) { ch = &o; break; }
+        if (!ch) return;
+        ekq_.urokChallenge = ch->guid; ekq_.urokStep = 0; ekq_.urokDead = 0; ekq_.urokAt = nowMs;
+        for (auto& g : ekq_.urokOgres) g = 0;
+    }
+    auto attack = [&](Entity& c) { if (player_ && player_->alive()) ekHostileTo(c, *player_); };
+    auto atRune = [&](int rune, uint32_t entry) -> Entity* {
+        const float* r = kUrokRunes[rune];
+        Entity* c = summonCreature(entry, r[0], r[1], r[2], 0, entry == NPC_UROK ? 0 : 400000, nowMs);
+        if (c) attack(*c);
+        return c;
+    };
+    if (ekq_.urokStep == 0) {
+        for (int i = 0; i < 6; ++i) {
+            const float* r = kUrokRunes[i];
+            Entity* g = summonObject(GO_UROK_CIRCLE, r[0], r[1], r[2], r[3], 0, nowMs);
+            ekq_.urokRunes[i] = g ? g->guid : 0;
+        }
+        ekq_.urokStep = 1; ekq_.urokAt = nowMs + 3000;
+        return;
+    }
+    if (ekq_.urokStep == 1) {
+        if (nowMs < ekq_.urokAt) return;
+        const uint32_t first[3] = {NPC_UROK_MAGUS, NPC_UROK_ENFORCER, NPC_UROK_ENFORCER};
+        const int runes[3] = {0, 2, 3};
+        for (int i = 0; i < 3; ++i) { Entity* c = atRune(runes[i], first[i]); ekq_.urokOgres[i] = c ? c->guid : 0; }
+        ekq_.urokStep = 2;
+        return;
+    }
+    if (ekq_.urokStep == 2) {   // UrokUnderlingDied
+        for (int i = 0; i < 3; ++i) {
+            Entity* c = ekq_.urokOgres[i] ? entity(ekq_.urokOgres[i]) : nullptr;
+            if (!ekq_.urokOgres[i] || (c && c->alive())) continue;
+            ekq_.urokOgres[i] = 0;
+            ++ekq_.urokDead;
+            if (ekq_.urokDead < 8) {
+                Entity* n = atRune(kUrokRuneOrder[ekq_.urokDead + 2], rng_.below(2) ? NPC_UROK_MAGUS : NPC_UROK_ENFORCER);
+                ekq_.urokOgres[i] = n ? n->guid : 0;
+            } else if (ekq_.urokDead == 8) {   // SpawnBoss
+                atRune(5, NPC_UROK);
+                for (uint64_t g : ekq_.urokRunes) if (Entity* r = gameObject(g)) r->despawnMs = nowMs + 1;
+                ekq_.urokStep = 3;
+            }
+        }
+    }
+}
+
 // mob_captured_felwood_oozeAI: every 2 s to the nearest Primal Ooze (30 yd) - none: gone; within 5 yd: Merging Oozes
 // (Spell::EffectDummy 16032: a Gargantuan Ooze, both oozes gone)
 void World::tickOozes(uint32_t nowMs) {
@@ -322,6 +400,71 @@ void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t 
         b.idleMoving = true; b.idleX = (ally ? kAllianceRunTo : kHordeRunTo)[0]; b.idleY = (ally ? kAllianceRunTo : kHordeRunTo)[1];
         target.despawnMs = nowMs + 8000;
         break;
+    }
+}
+
+// (ForcedDespawn and back at the inn 2 s later - his own faction again: JustRespawned)
+void World::tapokeHome(Entity& t, uint32_t nowMs) {
+    emit(SimEvent::Vanish, t.guid, 0, 0, 0);
+    t.dead = true; t.hp = 0; t.respawnAtMs = nowMs + 2000;
+    if (const CreatureTemplate* ct = data_->creature(NPC_TAPOKE)) t.faction = ct->faction;
+    brain(t, nowMs).invincibleHp = 0;
+}
+
+// npc_tapoke_slim_jahnAI (an escort the other way: he runs, the player stops him)
+void World::tickTapoke(uint32_t nowMs) {
+    Entity* t = entity(ekq_.tapoke);
+    Entity* fr = ekq_.tapokeFriend ? entity(ekq_.tapokeFriend) : nullptr;
+    auto dropFriend = [&]() { if (fr) fr->despawnMs = nowMs + 1; ekq_.tapokeFriend = 0; };
+    auto stop = [&]() { dropFriend(); ekq_.tapokePhase = 0; ekq_.tapoke = 0; ekq_.tapokeWp = -1; };
+    if (!t || !t->alive()) { stop(); return; }   // (JustDied: the escort failed with him)
+    Brain& b = brain(*t, nowMs);
+    if (ekq_.tapokePhase == 1) {
+        if (!player_->alive() || std::hypot(player_->x - t->x, player_->y - t->y) > 100.0f) {   // (the escort's player gone)
+            failQuest(QUEST_DIPLO_11); stop(); return;
+        }
+        if (t->victim || b.inCombat) {
+            if (!fr && t->victim) {   // Aggro: he calls a friend (Call Friends - his guardian)
+                if (Entity* f = summonCreature(NPC_SLIMS_FRIEND, t->x + 1, t->y, t->z, t->o, 0, nowMs)) {
+                    ekq_.tapokeFriend = f->guid;
+                    if (Entity* v = entity(t->victim)) ekHostileTo(*f, *v);
+                    aiSay(*t, 5827, -1, nullptr);
+                }
+            }
+            if (t->hp <= (int32_t)(t->maxHp / 5) + 1) {   // DamageTaken: beaten
+                if (fr && fr->alive()) { fr->victim = fr->target = 0; fr->threatCount = 0; aiSay(*fr, 5828, -1, nullptr); fr->reactState = 0; }
+                setFactionOf(*t, 35);
+                t->victim = t->target = 0; t->threatCount = 0;
+                b.invincibleHp = 0; b.idleMoving = false;
+                ekq_.tapokePhase = 2; ekq_.tapokeAt = nowMs + 2000;
+            }
+            return;
+        }
+        if (nowMs < ekq_.tapokeAt || ekq_.tapokeWp < 0) return;
+        const float* w = kTapokePath[ekq_.tapokeWp];
+        if (std::hypot(t->x - w[0], t->y - w[1]) > 1.5f) { b.idleMoving = true; b.idleX = w[0]; b.idleY = w[1]; return; }
+        if (ekq_.tapokeWp == 3) {   // WAYPOINT_MAILBOX: he runs, attackable
+            setFactionOf(*t, 189);
+            b.invincibleHp = std::max<uint32_t>(1, t->maxHp / 5);
+        }
+        if (ekq_.tapokeWp == 9) {   // WAYPOINT_GATE: away
+            failQuest(QUEST_DIPLO_11);
+            tapokeHome(*t, nowMs);
+            stop(); return;
+        }
+        ++ekq_.tapokeWp;
+        return;
+    }
+    if (nowMs < ekq_.tapokeAt) return;
+    switch (ekq_.tapokePhase) {   // the talk
+        case 2: dropFriend(); aiSay(*t, 1743, -1, nullptr); ekq_.tapokePhase = 3; ekq_.tapokeAt = nowMs + 4000; break;
+        case 3: aiSay(*t, 1744, -1, nullptr); ekq_.tapokePhase = 4; ekq_.tapokeAt = nowMs + 6000; break;
+        case 4:   // GroupEventHappens; back at the inn (despawned, respawned 2 s on)
+            if (player_->alive()) questEventHappens(QUEST_DIPLO_11);
+            tapokeHome(*t, nowMs);
+            stop();
+            break;
+        default: stop(); break;
     }
 }
 

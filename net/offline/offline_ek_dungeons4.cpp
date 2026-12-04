@@ -178,6 +178,14 @@ void World::ekObjectUse4(Entity& go, uint32_t nowMs) {
 
 void World::ekDied4(Entity& e, uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    if (map == 229 && e.entry == 10220 && !instanceFlag(10268)) {   // boss_halycon JustDied: Gizrul the Slavener comes for you
+        setInstanceFlag(10268);
+        // (her emote is a literal in the script, no broadcast text: not shown)
+        if (Entity* gz = summonCreature(10268, -167.58f, -382.41f, 64.401f, 1.563f, 0, nowMs)) {
+            gz->homeX = -172.633f; gz->homeY = -324.253f; gz->homeZ = 64.401f; gz->homeO = 4.74f;
+            if (Entity* t = raidVictim()) sendAt(*gz, *t);
+        }
+    }
     if (map == kMapBRD) {
         if (e.entry == NPC_MAGMUS) setInstData(BRD_IRON_HALL, DONE, nowMs);
         if (e.entry == NPC_DOOMREL && instData(BRD_TOMB) == IN_PROGRESS) setInstData(BRD_TOMB, DONE, nowMs);

@@ -738,6 +738,7 @@ struct Entity {
     uint8_t standState = 0;
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
+    bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
@@ -1380,6 +1381,9 @@ public:
     void tickOozes(uint32_t nowMs);
     bool ekQuestObject(Entity& go, uint32_t nowMs);
     void tickUrok(uint32_t nowMs);
+    void tickStitches(uint32_t nowMs);
+    bool testUnkillable_ = false;   // (the tests only)
+    void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);
@@ -1416,6 +1420,10 @@ public:
         uint64_t tapoke = 0, tapokeFriend = 0;
         int tapokeWp = -1, tapokePhase = 0;   // waypoint; 1 running, 2 beaten (the talk), 3.. the talk's steps
         uint32_t tapokeAt = 0;
+        // Stitches (npc_sirra_vonindi / npc_stitches, Duskwood): his walk to Darkshire, the Night Watch against him
+        uint64_t stitches = 0, selkin = 0, dodds = 0; uint32_t stitchesFreeAt = 0, blombergSayAt = 0, stitchesRotAt = 0; int stitchesWp = 0;
+        bool stitchesFought = false;
+        std::vector<uint64_t> watchmen;
     } ekq_;
     struct EKDungeon {
         // the Deadmines

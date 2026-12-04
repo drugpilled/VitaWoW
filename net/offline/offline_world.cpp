@@ -718,6 +718,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
     dst.hp -= dmg;
+    if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
     if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
     dst.lastDamageMs = nowMs;
     dst.incomingDamage = std::min<int32_t>(dst.incomingDamage + dmg, 100000);
@@ -1591,6 +1592,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         const float d = std::min(dist2d(e.x, e.y, px, py), dist2d(e.homeX, e.homeY, px, py));
         if (d <= kVanishDist) continue;
         if (!e.dead && e.victim) continue;
+        if (e.keepFar && !e.dead) continue;
         if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {

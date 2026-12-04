@@ -125,12 +125,134 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
 }
 
 void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
+    if (quest == 401 && ender && ender->entry == 268 && data_) {   // QuestRewarded_npc_sirra_vonindi: SummonStitches
+        Entity* s = ekq_.stitches ? entity(ekq_.stitches) : nullptr;
+        auto it = data_->escorts.find(412);
+        if (!(s && s->alive()) && nowMs >= ekq_.stitchesFreeAt && it != data_->escorts.end() && !it->second.empty())
+            if (Entity* st = summonCreature(412, -10277.63f, 54.27f, 42.2f, 4.22f, 0, nowMs)) {
+                st->scale = 2.0f;   // (SetObjectScale: before the client sees him)
+                st->keepFar = true;
+                ekq_.stitches = st->guid; ekq_.stitchesWp = 0; ekq_.stitchesFought = false; ekq_.watchmen.clear();
+                Brain& b = brain(*st, nowMs);   // npc_escortAI::Start: his path, once
+                b.path = &it->second.front().path; b.wp = 0; b.pathOnce = true; b.wpWaitUntil = nowMs + 1000;
+                b.pathRun = false;
+            }
+    }
     if (quest == QUEST_STRANGLETHORN_FEVER && ender && ender->entry == NPC_UNBAGWA && !ekq_.unbagwaWave) {   // StartEvent
         ekq_.unbagwa = ender->guid;
         ekq_.unbagwaWave = 1;
         ekq_.unbagwaAt = nowMs + 10000;
         ekq_.apes.clear();
     }
+}
+
+// ---------------------------------------------------------------- Stitches (duskwood.cpp)
+namespace {
+struct Watch { uint32_t entry; float x, y, z, o; };
+constexpr Watch kWatchman[9] = {{1001, -10912.09f, -394.11f, 41.11f, 5.93f}, {1000, -10909.53f, -397.48f, 41.14f, 5.93f},
+                                {1436, -10910.27f, -519.03f, 52.99f, 5.93f}, {1100, -10618.22f, -1185.36f, 28.58f, 5.93f},
+                                {1099, -10618.90f, -1182.15f, 28.57f, 5.93f}, {1098, -10616.64f, -1181.67f, 28.49f, 5.93f},
+                                {1101, -10615.99f, -1184.56f, 28.46f, 5.93f}, {1203, -10574.31f, -1179.06f, 28.03f, 3.05f},
+                                {1204, -10575.13f, -1170.07f, 28.25f, 3.61f}};
+}
+
+void World::stitchesDied(Entity& s, uint32_t nowMs) {
+    (void)s;
+    if (Entity* c = nearestOfEntry(468, -10600.0f, -1100.0f, 3000.0f)) if (c->alive()) aiSay(*c, 93, 14, nullptr);   // TOWNCRIER_YELL_5
+    for (uint64_t g : ekq_.watchmen) if (Entity* w = entity(g)) if (w->summoned) w->despawnMs = nowMs + 1;   // DespawnWatchers
+    if (Entity* d = ekq_.dodds ? entity(ekq_.dodds) : nullptr) if (d->alive() && !d->victim && data_) {   // Blomberg gone: Dodds back
+        if (const CreatureTemplate* t = data_->creature(888)) { setFactionOf(*d, t->faction); d->npcFlags = t->npcFlags; emit(SimEvent::UnitField, d->guid, 0, 147, (int32_t)d->npcFlags, 0, 0); }
+    }
+    ekq_.watchmen.clear(); ekq_.stitches = 0; ekq_.selkin = 0; ekq_.dodds = 0; ekq_.blombergSayAt = 0;
+    ekq_.stitchesFreeAt = nowMs + 10u * 60000u;   // (Sirra: ten minutes before the next)
+}
+
+void World::tickStitches(uint32_t nowMs) {
+    Entity* s = entity(ekq_.stitches);
+    if (!s || !s->alive()) { if (s) stitchesDied(*s, nowMs); else { ekq_.stitches = 0; ekq_.watchmen.clear(); } return; }
+    auto crier = [&](int32_t text) { if (Entity* c = nearestOfEntry(468, -10600.0f, -1100.0f, 3000.0f)) if (c->alive()) aiSay(*c, text, 14, nullptr); };
+    auto summonWatch = [&](int i) -> Entity* {
+        const Watch& w = kWatchman[i];
+        Entity* m = summonCreature(w.entry, w.x, w.y, w.z, w.o, 0, nowMs);
+        if (m) { ekq_.watchmen.push_back(m->guid); m->keepFar = true; }   // (summoned as active objects, like him)
+        return m;
+    };
+    auto walkTo = [&](Entity* m, float x, float y, float z) {
+        if (!m) return;
+        Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = x; b.idleY = y;
+        m->homeX = x; m->homeY = y; m->homeZ = z;
+    };
+    Brain& sb = brain(*s, nowMs);
+    // his waypoints (WaypointReached)
+    while (sb.path && ekq_.stitchesWp < sb.wp) {
+        const auto it = data_->escorts.find(412);
+        const EscortDef& d = it->second.front();
+        const int idx = ekq_.stitchesWp++;
+        const uint32_t pid = (size_t)idx < d.pointIds.size() ? d.pointIds[(size_t)idx] : (uint32_t)idx;
+        switch (pid) {
+            case 10: case 29: aiSay(*s, 277, 14, nullptr); break;   // STITCHES_YELL_1
+            case 30: crier(89); break;
+            case 31: walkTo(summonWatch(0), -10905.52f, -374.1f, 39.88f);
+                     walkTo(summonWatch(1), -10902.211914f, -375.488495f, 40.000954f); ekq_.blombergSayAt = nowMs + 3000; break;
+            case 34: if (Entity* c = nearestOfEntry(1436, s->x, s->y, 300.0f)) {   // (Watcher Cutford, if there is one)
+                         ekq_.watchmen.push_back(c->guid);
+                         if (std::hypot(c->x - s->x, c->y - s->y) > 40.0f) walkTo(c, -10904.632f, -425.087f, 42.189217f);
+                         else ekHostileTo(*c, *s);
+                     }
+                     break;
+            case 35: crier(90); break;
+            case 39: {   // Watcher Selkin and his three, running his own path
+                Entity* l = summonWatch(3);
+                for (int i = 4; i <= 6; ++i) summonWatch(i);
+                if (l) {
+                    ekq_.selkin = l->guid;
+                    auto jt = data_->escorts.find(1100);
+                    if (jt != data_->escorts.end() && !jt->second.empty()) {
+                        Brain& lb = brain(*l, nowMs); lb.path = &jt->second.front().path; lb.wp = 0; lb.pathOnce = true; lb.pathRun = true;
+                    }
+                }
+                break;
+            }
+            case 61: aiSay(*s, 277, 14, nullptr); summonWatch(7); summonWatch(8); crier(92); break;
+            case 65: s->homeX = s->x; s->homeY = s->y; s->homeZ = s->z; s->o = 1.64f; sb.path = nullptr; break;   // Stop: he stays
+            default: break;
+        }
+        if (!sb.path) break;
+    }
+    // Watcher Blomberg: "Look alive!" - Dodds and Paige come
+    if (ekq_.blombergSayAt && nowMs >= ekq_.blombergSayAt) {
+        ekq_.blombergSayAt = 0;
+        for (uint64_t g : ekq_.watchmen) if (Entity* b = entity(g)) if (b->entry == 1000 && b->alive()) aiSay(*b, 16, -1, nullptr);
+        if (Entity* d = nearestOfEntry(888, -10903.0f, -377.5f, 200.0f)) {
+            d->npcFlags = 0; emit(SimEvent::UnitField, d->guid, 0, 147, 0, 0, 0);
+            setFactionOf(*d, 56);
+            walkTo(d, -10903.043945f, -377.539124f, 40.065773f);
+            ekq_.dodds = d->guid; ekq_.watchmen.push_back(d->guid);
+        }
+        if (Entity* pg = nearestOfEntry(499, -10906.0f, -376.0f, 200.0f)) { walkTo(pg, -10906.221680f, -375.957214f, 39.960278f); ekq_.watchmen.push_back(pg->guid); }
+    }
+    // Selkin's three in formation (4 yd behind him)
+    if (Entity* l = ekq_.selkin ? entity(ekq_.selkin) : nullptr) {
+        if (l->alive() && !l->victim) {
+            int k = 0;
+            for (uint64_t g : ekq_.watchmen)
+                if (Entity* m = entity(g)) if (m->alive() && !m->victim && m->entry >= 1098 && m->entry <= 1101 && m != l) {
+                    const float a = l->o + 3.14159f + (float)(k++ - 1) * 0.7f;
+                    walkTo(m, l->x + std::cos(a) * 4.0f, l->y + std::sin(a) * 4.0f, l->z);
+                }
+        } else if (!l->alive()) { crier(91); ekq_.selkin = 0; }   // KilledUnit (Watcher Selkin)
+    }
+    // the Night Watch and Stitches take each other on in reach
+    for (uint64_t g : ekq_.watchmen)
+        if (Entity* w = entity(g)) if (w->alive() && !w->victim && std::hypot(w->x - s->x, w->y - s->y) < 25.0f) {
+            ekHostileTo(*w, *s);
+            if (!s->victim) ekHostileTo(*s, *w);
+        }
+    // in a fight: the yell (one in four), Aura of Rot every 3 s
+    if (s->victim) {
+        if (!ekq_.stitchesFought) { ekq_.stitchesFought = true; if (rng_.below(4) == 0) aiSay(*s, 278, 14, nullptr); }
+        if (nowMs >= ekq_.stitchesRotAt) { ekq_.stitchesRotAt = nowMs + 3000; castSpell(*s, 3106, s->victim, nullptr, nowMs, false, 0); }
+    } else ekq_.stitchesFought = false;
 }
 
 void World::tickEkQuests(uint32_t nowMs) {
@@ -155,6 +277,7 @@ void World::tickEkQuests(uint32_t nowMs) {
             ekq_.bartleby = 0;
         }
     }
+    if (ekq_.stitches) tickStitches(nowMs);
     if (ekq_.dashelPhase) tickDashel(nowMs);
     if (ekq_.tapokePhase) tickTapoke(nowMs);
     if (ekq_.doctor) tickTriage(nowMs);

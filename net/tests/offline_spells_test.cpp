@@ -5149,6 +5149,31 @@ ekdungeons:
                 CHECK(w.questComplete(1249), "under 20 %%: he talks - the quest done");
             }
         } else CHECK(false, "Mikhail");
+        if (const Spawn* ss = spawnOf(268, 0)) {   // Wait for Sirra to Finish: Stitches walks to Darkshire
+            goTo(ss->x + 2, ss->y, ss->z);
+            Entity* sirra = find(268);
+            if (sirra) {
+                w.ekQuestRewarded(401, sirra, h.now); safe(500);
+                Entity* st = find(412, true);
+                CHECK(st && st->keepFar && st->scale > 1.9f, "Stitches comes (twice his size)");
+                goTo(-10990.0f, -390.0f, 45.0f);   // (off his road, in sight of Darkshire: he walks on without you)
+                bool watch = false, dodds = false, selkin = false;
+                for (int t = 0; t < 1500 && w.ekq_.stitches && !selkin; ++t) {
+                    if (Entity* s2 = w.entity(w.ekq_.stitches)) s2->hp = (int32_t)s2->maxHp;   // (he walks the whole way)
+                    safe(500);
+                    watch = watch || (count(1000) && count(1001));
+                    if (const Entity* d = find(888)) dodds = dodds || d->faction == 56;
+                    selkin = selkin || count(1100);
+                }
+                CHECK(watch && dodds, "at Darkshire: Hutchins and Blomberg; Dodds takes up arms (%d %d)", (int)watch, (int)dodds);
+                CHECK(selkin && count(1098) && count(1099) && count(1101), "further on: Watcher Selkin and his three (wp %d)", w.ekq_.stitchesWp);
+                if (Entity* s2 = find(412, true)) { goTo(s2->x + 3, s2->y, s2->z); kill(s2); }
+                safe(1000);
+                CHECK(w.ekq_.stitches == 0 && !count(1100) && !count(1000), "Stitches dead: the Night Watch goes home");
+                w.ekQuestRewarded(401, sirra, h.now); safe(300);
+                CHECK(!find(412, true), "and Sirra waits ten minutes for the next");
+            }
+        } else CHECK(false, "Sirra Von'Indi");
         if (const Spawn* gs = spawnOf(12920, 0)) {   // Triage at Hammerfall (Doctor Gregory Victor)
             goTo(gs->x + 2, gs->y, gs->z);
             Entity* doc = find(12920);
@@ -5511,8 +5536,10 @@ ekdungeons:
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
                     CHECK(count(15041) >= 4 && open >= 4, "Mar'li's pull: four eggs hatch (%d spawn, %d eggs)", count(15041), open);
-                    bool spider = false;   // (her blows: the test's hp kept up every 50 ms)
+                    bool spider = false;   // (her blows: the test's player cannot die)
+                    w.testUnkillable_ = true;
                     for (int t = 0; t < 800 && !spider; ++t) { p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(50); spider = w.engineHasAuraForTest(*m, 24084); }
+                    w.testUnkillable_ = false;
                     CHECK(spider, "35 s: her spider form");
                     CHECK(count(15041) >= 5, "more spawn on her timer (%d)", count(15041));
                     kill(m);

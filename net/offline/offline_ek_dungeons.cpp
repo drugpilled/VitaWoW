@@ -47,11 +47,7 @@ constexpr uint32_t SM_MOGRAINE_WHITE = 1;
 constexpr uint32_t ST_NOT_STARTED = 0, ST_IN_PROGRESS = 1, ST_DIED_ONCE = 2, ST_REVIVED = 3, ST_DONE = 4;
 constexpr uint32_t NPC_MOGRAINE = 3976, NPC_WHITEMANE = 3977, GO_INQUISITOR_DOOR = 104600;
 constexpr uint32_t kScarletHelpers[6] = {4299, 4300, 4301, 4302, 4303, 4540};   // chaplain, wizard, centurion, champion, abbot, monk
-constexpr int32_t SAY_MO_AGGRO = 2847, SAY_MO_KILL = 6197, SAY_MO_REVIVED = 6533, SAY_WH_INTRO = 2973, SAY_WH_AGGRO = 2626, SAY_WH_KILL = 6198,
-                  SAY_WH_RESURRECT = 6532;
-constexpr uint32_t SPELL_CRUSADER_STRIKE = 14518, SPELL_HAMMER_OF_JUSTICE = 5589, SPELL_RETRIBUTION_AURA = 8990, SPELL_LAY_ON_HANDS = 9257,
-                   SPELL_DEEP_SLEEP = 9256, SPELL_SCARLET_RESURRECTION = 9232, SPELL_HOLY_SMITE = 9481, SPELL_HEAL = 12039,
-                   SPELL_PW_SHIELD = 22187, SPELL_DOMINATE_MIND = 14515;
+constexpr int32_t SAY_WH_INTRO = 2973;
 // ---- Gnomeregan
 constexpr uint32_t GN_THERMAPLUGG = 1;
 constexpr uint32_t NPC_THERMAPLUGG = 7800, NPC_WALKING_BOMB = 7915, GO_FINAL_CHAMBER = 142207;
@@ -297,12 +293,26 @@ void World::tickDeadmines(uint32_t nowMs) {
     }
 }
 
-// ---------------------------------------------------------------- Scarlet Monastery: Mograine and Whitemane (in-house)
+// ---------------------------------------------------------------- Scarlet Monastery: Mograine and Whitemane
+// (instance_scarlet_monastery: the fight itself - his fall at 1 HP, her Deep Sleep at half health, the resurrection - is
+// the database's EventAI since 2023; this is the instance script's part of it)
 void World::smEventData(uint32_t value, uint32_t nowMs) {
     Entity* mo = entity(ek_.mograine);
     Entity* wh = entity(ek_.whitemane);
+    const uint32_t was = ek_.smState;
+    ek_.smState = value;
+    if (value == ST_NOT_STARTED && ((mo && !mo->alive()) || (wh && !wh->alive()))) {   // one of them already dead: no second go
+        for (Entity* x : {mo, wh}) if (x && x->alive()) { emit(SimEvent::Vanish, x->guid, 0, 0, 0); x->dead = true; x->respawnAtMs = 0; }
+        instData_[inst_.map][SM_MOGRAINE_WHITE] = ek_.smState = ST_DONE;
+        return;
+    }
     if (value == ST_IN_PROGRESS || value == ST_NOT_STARTED) {
         ekObjectState(GO_INQUISITOR_DOOR, 1);
+        if (value == ST_NOT_STARTED && was == ST_DIED_ONCE && wh && wh->alive()) {   // she was on her way to him: back to the start
+            wh->dead = true; wh->hp = 0;
+            respawn(*wh, nowMs);
+            brains_.erase(wh->guid); chase_.erase(wh->guid);
+        }
         if (value == ST_IN_PROGRESS && mo && mo->victim)   // the cathedral's Scarlets within 82 yd join him
             if (Entity* v = entity(mo->victim))
                 for (Entity& e : pool_)
@@ -311,105 +321,31 @@ void World::smEventData(uint32_t value, uint32_t nowMs) {
                         ekHostileTo(e, *v);
     } else if (value == ST_DIED_ONCE) {
         ekObjectState(GO_INQUISITOR_DOOR, 0);
-        if (wh && wh->alive()) {
+        if (wh && wh->alive()) {   // her yell, and she runs to him (MovePoint 100: her EventAI takes it from there)
             aiSay(*wh, SAY_WH_INTRO, -1, nullptr);
-            if (mo) { Brain& b = brain(*wh, nowMs); b.scriptMove = 1; b.scriptX = mo->x - 2.0f; b.scriptY = mo->y; }   // to him, then at you
-            ek_.whComing = true; ek_.whAt = nowMs + 8000;
+            if (mo) { Brain& b = brain(*wh, nowMs); b.idleMoving = true; b.idleX = mo->x; b.idleY = mo->y; b.movePoint = 100; }
         }
-    } else if (value == ST_REVIVED) {
-        if (mo && mo->alive() && !mo->victim) ekHostileTo(*mo, *player_);
-        if (wh && wh->alive() && !wh->victim) ekHostileTo(*wh, *player_);
+    } else if (value == ST_REVIVED) {   // SetInCombatWithZone
+        for (Entity* x : {mo, wh})
+            if (x && x->alive() && !x->victim && player_ && player_->alive()) { brain(*x, nowMs).evading = false; ekHostileTo(*x, *player_); }
     }
 }
 
+// InstanceData::GetData64 of a creature: Scarlet Monastery's DATA_MOGRAINE (2) / DATA_WHITEMANE (3); the scripts that ask
+// another instance by a creature's entry (Blackwing Lair's Nefarius) get the nearest of it
+Entity* World::instDataCreature(uint32_t id, const Entity& near) {
+    if (inst_.map == kMapSM && (id == 2 || id == 3)) {
+        tickScarletMonastery(0);
+        return entity(id == 2 ? ek_.mograine : ek_.whitemane);
+    }
+    if (id > 1000) return nearestOfEntry(id, near.x, near.y, 500.0f);
+    return nullptr;
+}
+
 void World::tickScarletMonastery(uint32_t nowMs) {
+    (void)nowMs;
     if (!ek_.mograine || !entity(ek_.mograine)) if (Entity* m = nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 400.0f)) ek_.mograine = m->guid;
     if (!ek_.whitemane || !entity(ek_.whitemane)) if (Entity* w = nearestOfEntry(NPC_WHITEMANE, 1202.1f, 1399.1f, 400.0f)) ek_.whitemane = w->guid;
-    Entity* mo = entity(ek_.mograine);
-    Entity* wh = entity(ek_.whitemane);
-    const uint32_t st = instData(SM_MOGRAINE_WHITE);
-    if (st == ST_DONE) return;
-    if (mo && mo->alive()) {
-        Brain& b = brain(*mo, nowMs);
-        if (st == ST_NOT_STARTED && mo->victim) {   // Aggro
-            aiSay(*mo, SAY_MO_AGGRO, -1, nullptr);
-            castSpell(*mo, SPELL_RETRIBUTION_AURA, mo->guid, nullptr, nowMs, true, 0);
-            b.invincibleHp = 1;   // (he falls, he does not die - the first time)
-            ek_.moStrikeAt = nowMs + 10000; ek_.moHammerAt = nowMs + 10000;
-            setInstData(SM_MOGRAINE_WHITE, ST_IN_PROGRESS, nowMs);
-        } else if (st == ST_IN_PROGRESS && mo->hp <= 1) {   // his fall: dead to the eye, the door opens
-            mo->victim = mo->target = 0; mo->threatCount = 0;
-            b.scriptMove = 2;
-            removeAurasOf(*mo, SPELL_RETRIBUTION_AURA, nowMs);
-            setStandState(*mo, 7);   // (dead)
-            mo->unitFlags |= FL_NOT_SELECTABLE | FL_PASSIVE;
-            emit(SimEvent::UnitField, mo->guid, 0, UF_FLAGS_, (int32_t)mo->unitFlags, 0, 0);
-            setInstData(SM_MOGRAINE_WHITE, ST_DIED_ONCE, nowMs);
-        } else if (st == ST_IN_PROGRESS && !mo->victim && !b.inCombat) {   // the party ran / died: back to the start
-            b.invincibleHp = 0;
-            mo->hp = (int32_t)mo->maxHp;
-            setInstData(SM_MOGRAINE_WHITE, ST_NOT_STARTED, nowMs);
-        } else if ((st == ST_IN_PROGRESS || st == ST_REVIVED) && mo->victim) {
-            if (nowMs >= ek_.moStrikeAt) { castSpell(*mo, SPELL_CRUSADER_STRIKE, mo->victim, nullptr, nowMs, false, 0); ek_.moStrikeAt = nowMs + 10000; }
-            if (nowMs >= ek_.moHammerAt) { castSpell(*mo, SPELL_HAMMER_OF_JUSTICE, mo->victim, nullptr, nowMs, false, 0); ek_.moHammerAt = nowMs + 60000; }
-            if (st == ST_REVIVED && !ek_.moLoh && wh && wh->alive() && wh->hp < (int32_t)wh->maxHp / 4) {   // Lay on Hands for his lady
-                ek_.moLoh = true;
-                castSpell(*mo, SPELL_LAY_ON_HANDS, wh->guid, nullptr, nowMs, true, 0);
-            }
-        }
-    }
-    if (!wh || !wh->alive()) return;
-    Brain& wb = brain(*wh, nowMs);
-    if (ek_.whComing) {   // at his side (or 8 s on): she turns on you
-        if (wb.scriptMove != 1 || nowMs >= ek_.whAt) {
-            ek_.whComing = false;
-            wb.scriptMove = 0;
-            wh->homeX = wh->x; wh->homeY = wh->y; wh->homeZ = wh->z;   // (her fight starts here: no leash back to her room)
-            wb.startX = wh->x; wb.startY = wh->y; wb.startZ = wh->z;
-            aiSay(*wh, SAY_WH_AGGRO, -1, nullptr);
-            ekHostileTo(*wh, *player_);
-            ek_.whSmiteAt = nowMs + 2000; ek_.whHealAt = nowMs + 10000;
-        }
-        return;
-    }
-    if (!wh->victim && (st == ST_DIED_ONCE || st == ST_REVIVED) && player_->alive() && std::hypot(wh->x - player_->x, wh->y - player_->y) < 60.0f) {
-        wb.evading = false;   // (the fight is hers until it ends: SetInCombatWithZone)
-        ekHostileTo(*wh, *player_);
-    }
-    if (!wh->victim) return;
-    if (ek_.whResStep == 0 && st == ST_DIED_ONCE && wh->hp <= (int32_t)wh->maxHp / 2) {   // Deep Sleep, then she raises him
-        castSpell(*wh, SPELL_DEEP_SLEEP, wh->guid, nullptr, nowMs, true, 0);
-        ek_.whResStep = 1; ek_.whAt = nowMs + 2000;
-        wb.scriptMove = 2;
-        return;
-    }
-    if (ek_.whResStep == 1 && nowMs >= ek_.whAt) {
-        ek_.whResStep = 2;
-        wb.scriptMove = 0;
-        if (mo && mo->alive()) {
-            castSpell(*wh, SPELL_SCARLET_RESURRECTION, mo->guid, nullptr, nowMs, true, 0);
-            aiSay(*wh, SAY_WH_RESURRECT, -1, nullptr);
-            Brain& b = brain(*mo, nowMs);
-            b.invincibleHp = 0; b.scriptMove = 0;
-            mo->hp = (int32_t)mo->maxHp;
-            mo->unitFlags &= ~(FL_NOT_SELECTABLE | FL_PASSIVE);
-            emit(SimEvent::UnitField, mo->guid, 0, UF_FLAGS_, (int32_t)mo->unitFlags, 0, 0);
-            setStandState(*mo, 0);
-            aiSay(*mo, SAY_MO_REVIVED, -1, nullptr);
-            castSpell(*mo, SPELL_RETRIBUTION_AURA, mo->guid, nullptr, nowMs, true, 0);
-            ek_.moStrikeAt = nowMs + 5000; ek_.moHammerAt = nowMs + 15000;
-            setInstData(SM_MOGRAINE_WHITE, ST_REVIVED, nowMs);
-        }
-        return;
-    }
-    if (nowMs >= ek_.whSmiteAt) { castSpell(*wh, SPELL_HOLY_SMITE, wh->victim, nullptr, nowMs, false, 0); ek_.whSmiteAt = nowMs + 6000; }
-    if (!ek_.whShield && wh->hp < (int32_t)wh->maxHp * 3 / 4) { ek_.whShield = true; castSpell(*wh, SPELL_PW_SHIELD, wh->guid, nullptr, nowMs, true, 0); }
-    if (nowMs >= ek_.whHealAt && wh->hp < (int32_t)wh->maxHp * 3 / 5) {
-        Entity* t = wh;
-        if (mo && mo->alive() && st == ST_REVIVED && mo->hp * 100 / (int32_t)std::max<uint32_t>(1, mo->maxHp) < wh->hp * 100 / (int32_t)std::max<uint32_t>(1, wh->maxHp)) t = mo;
-        castSpell(*wh, SPELL_HEAL, t->guid, nullptr, nowMs, false, 0);
-        ek_.whHealAt = nowMs + 13000;
-    }
 }
 
 // ---------------------------------------------------------------- Gnomeregan: Mekgineer Thermaplugg's bomb faces

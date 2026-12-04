@@ -55,6 +55,7 @@ void World::sendAt(Entity& e, Entity& who) {   // (a summon goes for the player)
 bool World::questEventObject(Entity& go, uint32_t nowMs) {
     if (!player_) return false;
     if (inst_.map) dungeonEventObject(go, nowMs);   // (Stratholme's postboxes ...)
+    if (ekQuestObject(go, nowMs)) return true;      // (the Eastern Kingdoms audit: Lard's Picnic Basket ...)
     if (go.entry == GO_BRAZIER_HERALD) {
         if (nearestAlive(NPC_KIRTONOS, go.x, go.y, 200.0f)) return true;
         summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);

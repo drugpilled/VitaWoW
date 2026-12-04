@@ -7,6 +7,18 @@
 //     three Enraged Silverbacks, then four and Konda, then five and Mokk the Savage (his heart for the quest), each wave
 //     10 s after the last is dead.
 //   Kernobee (npc_kernobee, A Fine Mess - offline_kalimdor.cpp's followers): he follows you out of the Clockwerk Run.
+//   Bartleby (npc_bartleby, Beat Bartleby): the quest taken, he fights; under 15 % he gives up (the quest done).
+//   Triage (npc_doctor, npc_injured_patient - Doctor Gregory Victor at Hammerfall, Doctor Gustaf VanHowzen at Theramore):
+//     the quest taken, a wounded soldier on a free bunk every 10 s (21 at most) losing 50 health a second; a Triage
+//     Bandage stands one up (15 saved: the quest done), six dead or the player gone off: failed.
+//   Rise, Obsidion! (npc_obsidion, npc_dying_archaeologist): the quest taken, Dorius comes to the broken golem and talks;
+//     Dorius is Lathoric the Black - his line, and Obsidion stands up and both fight (Ground Smash, Knock Away).
+//   Melding of Influences (mob_captured_felwood_ooze, Merging Oozes): the released Felwood ooze goes to a Primal Ooze within
+//     30 yd (else it is gone); at 5 yd they merge into a Gargantuan Ooze (its sample for the quest).
+//   Lard Lost His Lunch (go_lards_picnic_basket): the basket opened - three Vilebranch Kidnappers (one has the lunch); not
+//     again for five minutes.
+//   Dashel Stonefist (npc_dashel_stonefist, The Missing Diplomat part 8): two Old Town Thugs and him; at 20 % he yields,
+//     goes home, sends the thugs off, and the quest is done - his fight lost or left, the quest failed.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -24,7 +36,70 @@ struct Cauldron { uint32_t dbGuid, lord, questA, questB; };
 constexpr Cauldron kCauldrons[4] = {{45419, 11075, 5216, 5229}, {45420, 11076, 5222, 5233}, {45421, 11078, 5225, 5235}, {45422, 11077, 5219, 5231}};
 constexpr uint32_t NPC_UNBAGWA = 1449, NPC_SILVERBACK = 1511, NPC_KONDA = 1516, NPC_MOKK = 1514, QUEST_STRANGLETHORN_FEVER = 349;
 constexpr float kApes[4] = {-13773.6231f, -3.8856f, 41.5641f, 5.7f};
+constexpr uint32_t NPC_BARTLEBY = 6090, QUEST_BEAT = 1640, FACTION_BARTLEBY_ENEMY = 168;
+constexpr uint32_t NPC_DASHEL = 4961, NPC_THUG = 4969, QUEST_DIPLO_8 = 1447, FACTION_DASHEL = 122, FACTION_DASHEL_FIGHT = 189,
+                   FACTION_FRIENDLY_ALL = 35, UF_NPCFLAGS = 147;
+constexpr int32_t SAY_DAS_1 = 1961, SAY_DAS_2 = 1712, SAY_DAS_3 = 1713, SAY_THUG_4 = 1716, SAY_THUG_5 = 1715;
+constexpr float kThugSpawn[2][4] = {{-8676.075195f, 443.744019f, 99.632210f, 3.981758f}, {-8685.416992f, 443.130829f, 99.526917f, 5.759635f}};
+constexpr float kThugAway[2][3] = {{-8669.338867f, 448.362976f, 99.740005f}, {-8686.397461f, 447.595703f, 99.994408f}};
+constexpr uint32_t DOCTOR_ALLIANCE = 12939, DOCTOR_HORDE = 12920, QUEST_TRIAGE_H = 6622, QUEST_TRIAGE_A = 6624, SPELL_TRIAGE_BANDAGE = 20804;
+constexpr int32_t SAY_DOC[3] = {8355, 8359, 8361};
+constexpr float kAllianceBunks[7][4] = {{-3757.38f, -4533.05f, 14.16f, 3.62f}, {-3754.36f, -4539.13f, 14.16f, 5.13f}, {-3749.54f, -4540.25f, 14.28f, 3.34f},
+                                        {-3742.10f, -4536.85f, 14.28f, 3.64f}, {-3755.89f, -4529.07f, 14.05f, 0.57f}, {-3749.51f, -4527.08f, 14.07f, 5.26f},
+                                        {-3746.37f, -4525.35f, 14.16f, 5.22f}};
+constexpr float kHordeBunks[6][4] = {{-1013.75f, -3492.59f, 62.62f, 4.34f}, {-1017.72f, -3490.92f, 62.62f, 4.34f}, {-1015.77f, -3497.15f, 62.82f, 4.34f},
+                                     {-1019.51f, -3495.49f, 62.82f, 4.34f}, {-1017.25f, -3500.85f, 62.98f, 4.34f}, {-1020.95f, -3499.21f, 62.98f, 4.34f}};
+constexpr uint32_t kAllianceSoldiers[3] = {12938, 12936, 12937}, kHordeSoldiers[3] = {12923, 12924, 12925};
+constexpr float kAllianceRunTo[2] = {-3742.96f, -4531.52f}, kHordeRunTo[2] = {-1016.44f, -3508.48f};
+constexpr uint32_t QUEST_RISE_OBSIDION = 3566, NPC_DYING_ARCH = 8417, NPC_OBSIDION = 8400, NPC_DORIUS_OB = 8421, NPC_LATHORIC = 8391,
+                   SPELL_GROUND_SMASH = 12734, SPELL_KNOCK_AWAY_OB = 10101;
+constexpr int32_t SAY_DORIUS1 = 4393, SAY_DORIUS6 = 4398, SAY_LATHORIC1 = 4391, SAY_LATHORIC2 = 4392;
 }  // namespace
+
+void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
+    if (!giver || !player_ || giver->objType != 3 || !giver->alive()) return;
+    if (quest == QUEST_BEAT && giver->entry == NPC_BARTLEBY) {   // QuestAccept_npc_bartleby
+        ekq_.bartleby = giver->guid;
+        setFactionOf(*giver, FACTION_BARTLEBY_ENEMY);
+        brain(*giver, nowMs).invincibleHp = std::max<uint32_t>(1, giver->maxHp * 15 / 100);   // (DamageTaken: under 15 % - he gives up)
+        ekHostileTo(*giver, *player_);
+    }
+    if ((quest == QUEST_TRIAGE_H || quest == QUEST_TRIAGE_A) && (giver->entry == DOCTOR_ALLIANCE || giver->entry == DOCTOR_HORDE)) {   // BeginEvent
+        for (const auto& pt : ekq_.patients) if (Entity* e = entity(pt.guid)) e->despawnMs = nowMs + 1;
+        ekq_.patients.clear();
+        ekq_.doctor = giver->guid; ekq_.docQuest = quest;
+        ekq_.docSummonAt = nowMs + 10000; ekq_.docLastMs = nowMs;
+        ekq_.docSummoned = ekq_.docDied = ekq_.docSaved = 0;
+    }
+    if (quest == QUEST_RISE_OBSIDION && giver->entry == NPC_DYING_ARCH) {   // QuestAccept_npc_dying_archaeologist: StartEvent
+        Entity* ob = nearestOfEntry(NPC_OBSIDION, giver->x, giver->y, 100.0f);
+        if (ob && ob->alive() && !ekq_.obsRunning) {
+            ekq_.obsidion = ob->guid; ekq_.obsRunning = true;
+            ekq_.obsNext = SAY_DORIUS1; ekq_.obsTalkAt = nowMs + 5000;
+            ekq_.obsSmashAt = nowMs + 8000; ekq_.obsKnockAt = nowMs + 12000;
+            Entity* d = summonCreature(NPC_DORIUS_OB, -6460.25f, -1244.86f, 180.36f, 3.04f, 180000, nowMs);
+            ekq_.dorius = d ? d->guid : 0;
+        }
+    }
+    if (quest == QUEST_DIPLO_8 && giver->entry == NPC_DASHEL && !ekq_.dashelPhase) {   // QuestAccept_npc_dashel_stonefist
+        ekq_.dashel = giver->guid;
+        aiSay(*giver, SAY_DAS_1, -1, player_);
+        setFactionOf(*giver, FACTION_DASHEL_FIGHT);
+        giver->npcFlags &= ~2u;
+        emit(SimEvent::UnitField, giver->guid, 0, UF_NPCFLAGS, (int32_t)giver->npcFlags, 0, 0);
+        for (int i = 0; i < 2; ++i) {
+            ekq_.thugs[i] = 0;
+            if (Entity* t = summonCreature(NPC_THUG, kThugSpawn[i][0], kThugSpawn[i][1], kThugSpawn[i][2], kThugSpawn[i][3], 30000, nowMs)) {
+                ekq_.thugs[i] = t->guid;
+                t->unitFlags &= ~0x200u;   // (not IMMUNE_TO_NPC)
+                ekHostileTo(*t, *player_);
+            }
+        }
+        brain(*giver, nowMs).invincibleHp = std::max<uint32_t>(1, giver->maxHp / 5);   // (DamageTaken: under 20 % - he yields)
+        ekHostileTo(*giver, *player_);
+        ekq_.dashelPhase = 1;
+    }
+}
 
 void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
     if (quest == QUEST_STRANGLETHORN_FEVER && ender && ender->entry == NPC_UNBAGWA && !ekq_.unbagwaWave) {   // StartEvent
@@ -36,7 +111,32 @@ void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
 }
 
 void World::tickEkQuests(uint32_t nowMs) {
-    if (!player_ || !data_ || nowMs < ekq_.scanAt) return;
+    if (!player_ || !data_) return;
+    if (ekq_.basketFreeAt && nowMs >= ekq_.basketFreeAt) {   // (the basket ready again)
+        ekq_.basketFreeAt = 0;
+        for (Entity& o : goPool_) if (o.used && o.entry == 179910 && o.goState == 0) setObjectState(o, 1);
+    }
+    // Bartleby: under 15 % he gives up (AreaExploredOrEventHappens), evades, his faction back
+    if (Entity* b = ekq_.bartleby ? entity(ekq_.bartleby) : nullptr) {
+        if (!b->alive()) ekq_.bartleby = 0;
+        else if (b->hp <= (int32_t)(b->maxHp * 15 / 100) + 1) {
+            if (player_->alive()) questEventHappens(QUEST_BEAT);
+            Brain& bb = brain(*b, nowMs);
+            bb.invincibleHp = 0;
+            setFactionOf(*b, data_->creature(NPC_BARTLEBY) ? data_->creature(NPC_BARTLEBY)->faction : 12);
+            aiEnterEvade(*b, bb, nowMs);
+            ekq_.bartleby = 0;
+        } else if (!b->victim && !brain(*b, nowMs).inCombat) {   // (Reset: he lost his fight)
+            setFactionOf(*b, data_->creature(NPC_BARTLEBY) ? data_->creature(NPC_BARTLEBY)->faction : 12);
+            brain(*b, nowMs).invincibleHp = 0;
+            ekq_.bartleby = 0;
+        }
+    }
+    if (ekq_.dashelPhase) tickDashel(nowMs);
+    if (ekq_.doctor) tickTriage(nowMs);
+    tickObsidion(nowMs);
+    tickOozes(nowMs);
+    if (nowMs < ekq_.scanAt) return;
     ekq_.scanAt = nowMs + 1000;
     // the Scourge Cauldrons
     if (currentMap() == 0)
@@ -71,6 +171,230 @@ void World::tickEkQuests(uint32_t nowMs) {
         }
         ++ekq_.unbagwaWave;
         ekq_.unbagwaAt = nowMs + 10000;
+    }
+}
+
+// npc_obsidionAI: lying broken and out of reach until the event (Reset); Dorius's talk every 6 s, Dorius is Lathoric, his
+// line, then the fight
+void World::tickObsidion(uint32_t nowMs) {
+    if (currentMap() != 0) return;
+    Entity* ob = ekq_.obsidion ? entity(ekq_.obsidion) : nullptr;
+    if (!ob) {
+        if (std::hypot(player_->x + 6461.9f, player_->y + 1254.6f) > 150.0f) return;
+        ob = nearestOfEntry(NPC_OBSIDION, -6461.91f, -1254.6f, 30.0f);
+        if (!ob) return;
+        ekq_.obsidion = ob->guid;
+    }
+    Brain& b = brain(*ob, nowMs);
+    Entity* d = ekq_.dorius ? entity(ekq_.dorius) : nullptr;
+    if (!ob->alive()) { ekq_.obsRunning = false; return; }
+    if (!ekq_.obsRunning || (ekq_.obsRunning && !d && !ob->victim && !b.inCombat)) {   // Reset (and Lathoric gone, the fight not on)
+        ekq_.obsRunning = false;
+        if (d) d->despawnMs = nowMs + 1;
+        ekq_.dorius = 0;
+        if (!ob->victim && !b.inCombat) {
+            if (ob->standState != 7) setStandState(*ob, 7);
+            if (!(ob->unitFlags & 0x100u)) { ob->unitFlags |= 0x100u; emit(SimEvent::UnitField, ob->guid, 0, 46, (int32_t)ob->unitFlags, 0, 0); }
+        }
+        return;
+    }
+    if (!ob->victim && !b.inCombat) {   // the talk (out of combat only)
+        if (ekq_.obsNext == SAY_LATHORIC1 && d && d->entry != NPC_LATHORIC) ekUpdateEntry(*d, NPC_LATHORIC);
+        if (ekq_.obsNext >= SAY_LATHORIC1 && ekq_.obsNext <= SAY_DORIUS6 && nowMs >= ekq_.obsTalkAt) {
+            if (d) aiSay(*d, ekq_.obsNext, -1, nullptr);
+            ++ekq_.obsNext;
+            if (ekq_.obsNext > SAY_DORIUS6) ekq_.obsNext = SAY_LATHORIC1;
+            if (ekq_.obsNext == SAY_DORIUS1) ekq_.obsNext += 10;
+            ekq_.obsTalkAt = nowMs + 6000;
+        }
+        if (ekq_.obsNext == SAY_LATHORIC2 && player_->alive()) {   // the talk over: the fight
+            setStandState(*ob, 0);
+            ob->unitFlags &= ~0x100u; emit(SimEvent::UnitField, ob->guid, 0, 46, (int32_t)ob->unitFlags, 0, 0);
+            ekHostileTo(*ob, *player_);
+            if (d) { d->unitFlags &= ~0x100u; emit(SimEvent::UnitField, d->guid, 0, 46, (int32_t)d->unitFlags, 0, 0); ekHostileTo(*d, *player_); }
+        }
+        return;
+    }
+    if (!ob->victim) return;
+    if (nowMs >= ekq_.obsSmashAt) { castSpell(*ob, SPELL_GROUND_SMASH, ob->victim, nullptr, nowMs, false, 0); ekq_.obsSmashAt = nowMs + 8000; }
+    if (nowMs >= ekq_.obsKnockAt) { castSpell(*ob, SPELL_KNOCK_AWAY_OB, ob->victim, nullptr, nowMs, false, 0); ekq_.obsKnockAt = nowMs + 12000; }
+}
+
+bool World::ekQuestObject(Entity& go, uint32_t nowMs) {
+    if (go.entry == 179910) {   // GOHello_go_lards_picnic_basket
+        if (nowMs < ekq_.basketFreeAt || !player_) return true;
+        ekq_.basketFreeAt = nowMs + 300000;
+        setObjectState(go, 0);
+        for (int i = 0; i < 3; ++i)
+            if (Entity* k = summonCreature(14748, player_->x, player_->y, player_->z, 0, 30000, nowMs)) ekHostileTo(*k, *player_);
+        return true;
+    }
+    return false;
+}
+
+// mob_captured_felwood_oozeAI: every 2 s to the nearest Primal Ooze (30 yd) - none: gone; within 5 yd: Merging Oozes
+// (Spell::EffectDummy 16032: a Gargantuan Ooze, both oozes gone)
+void World::tickOozes(uint32_t nowMs) {
+    for (Entity& o : pool_) {
+        if (!o.used || o.objType != 3 || o.entry != 10290 || !o.alive() || !o.summoned) continue;
+        Entity* pr = nearestOfEntry(6557, o.x, o.y, 30.0f);
+        if (!pr || !pr->alive()) { if (o.despawnMs == 0 || o.despawnMs > nowMs + 500) o.despawnMs = nowMs + 1; continue; }
+        if (std::hypot(pr->x - o.x, pr->y - o.y) <= 5.0f) {
+            summonCreature(9621, o.x, o.y, o.z, o.o, 420000, nowMs);
+            o.despawnMs = nowMs + 1;
+            pr->hp = 0; pr->dead = true; pr->respawnAtMs = nowMs + 300000;
+            emit(SimEvent::Vanish, pr->guid, 0, 0, 0);
+            continue;
+        }
+        Brain& b = brain(o, nowMs);
+        b.idleMoving = true; b.idleX = pr->x; b.idleY = pr->y;
+    }
+}
+
+// Triage: npc_doctorAI::UpdateAI and npc_injured_patientAI
+void World::tickTriage(uint32_t nowMs) {
+    Entity* doc = entity(ekq_.doctor);
+    const bool ally = doc && doc->entry == DOCTOR_ALLIANCE;
+    auto end = [&](bool success) {   // EndEvent
+        if (questInLog(ekq_.docQuest) && !questComplete(ekq_.docQuest)) { if (success) questEventHappens(ekq_.docQuest); else failQuest(ekq_.docQuest); }
+        for (const auto& pt : ekq_.patients) if (Entity* e = entity(pt.guid)) if (!pt.saved) e->despawnMs = nowMs + 1;
+        ekq_.patients.clear();
+        ekq_.doctor = 0;
+    };
+    if (!doc || !doc->alive() || !player_->alive() || std::hypot(player_->x - doc->x, player_->y - doc->y) > 100.0f) { end(false); return; }
+    if (ekq_.docSummoned >= 21) { end(true); return; }   // (the worst case: 5 dead and 15 saved)
+    const uint32_t dt = nowMs > ekq_.docLastMs ? nowMs - ekq_.docLastMs : 0;
+    ekq_.docLastMs = nowMs;
+    // the wounded: 0.05 health a millisecond until they are bandaged or dead
+    for (size_t i = 0; i < ekq_.patients.size();) {
+        auto& pt = ekq_.patients[i];
+        Entity* e = entity(pt.guid);
+        if (!e) { ekq_.patients.erase(ekq_.patients.begin() + (long)i); continue; }
+        if (pt.saved) { ++i; continue; }
+        pt.hpLeft -= 0.05f * (float)dt;
+        e->hp = std::max<int32_t>(1, (int32_t)pt.hpLeft);
+        if (pt.hpLeft <= 1.0f) {   // PatientDied
+            e->hp = 0; e->dead = true; e->despawnMs = nowMs + 5000;
+            emit(SimEvent::Death, e->guid, 0, 0, 0);
+            ekq_.patients.erase(ekq_.patients.begin() + (long)i);
+            if (++ekq_.docDied > 5) { end(false); return; }
+            continue;
+        }
+        ++i;
+    }
+    if (nowMs < ekq_.docSummonAt) return;
+    ekq_.docSummonAt = nowMs + 10000;
+    std::vector<const float*> free;   // GetPatientSpawnPosition: a bunk no one lies on
+    const int nb = ally ? 7 : 6;
+    for (int k = 0; k < nb; ++k) {
+        const float* pos = ally ? kAllianceBunks[k] : kHordeBunks[k];
+        bool taken = false;
+        for (const auto& pt : ekq_.patients) if (const Entity* e = entity(pt.guid)) taken = taken || (!pt.saved && std::hypot(e->x - pos[0], e->y - pos[1]) < 1.0f);
+        if (!taken) free.push_back(pos);
+    }
+    if (free.empty()) return;
+    const float* pos = free[rng_.below((uint32_t)free.size())];
+    const uint32_t entry = (ally ? kAllianceSoldiers : kHordeSoldiers)[rng_.below(3)];
+    if (Entity* e = summonCreature(entry, pos[0], pos[1], pos[2], pos[3], 0, nowMs)) {
+        const float frac = (entry == 12923 || entry == 12938) ? 0.75f : (entry == 12924 || entry == 12936) ? 0.5f : 0.25f;
+        e->hp = (int32_t)((float)e->maxHp * frac);
+        e->reactState = 0;
+        setStandState(*e, 7);   // (face down)
+        ekq_.patients.push_back({e->guid, false, (float)e->hp});
+        ++ekq_.docSummoned;
+    }
+}
+
+void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (spell != SPELL_TRIAGE_BANDAGE || !caster.self || target.objType != 3 || !target.alive()) return;
+    for (auto& pt : ekq_.patients) {
+        if (pt.guid != target.guid || pt.saved) continue;
+        pt.saved = true;   // PatientSaved: up, a line, off to the door
+        if (questInLog(ekq_.docQuest) && !questComplete(ekq_.docQuest) && ++ekq_.docSaved >= 15) {
+            questEventHappens(ekq_.docQuest);
+            for (const auto& o : ekq_.patients) if (Entity* e = entity(o.guid)) if (!o.saved) e->despawnMs = nowMs + 1;
+            ekq_.doctor = 0;
+        }
+        setStandState(target, 0);
+        aiSay(target, SAY_DOC[rng_.below(3)], -1, nullptr);
+        const bool ally = target.entry == 12936 || target.entry == 12937 || target.entry == 12938;
+        Brain& b = brain(target, nowMs);
+        b.idleMoving = true; b.idleX = (ally ? kAllianceRunTo : kHordeRunTo)[0]; b.idleY = (ally ? kAllianceRunTo : kHordeRunTo)[1];
+        target.despawnMs = nowMs + 8000;
+        break;
+    }
+}
+
+// npc_dashel_stonefist: the fight (1); at 20 % he yields - friendly, home, the thugs too (2); at home the talk if the thugs
+// stand (3..6), then the quest (7) and he is himself again
+void World::tickDashel(uint32_t nowMs) {
+    Entity* d = entity(ekq_.dashel);
+    auto thug = [&](int i) { Entity* t = ekq_.thugs[i] ? entity(ekq_.thugs[i]) : nullptr; return t && t->alive() ? t : nullptr; };
+    auto reset = [&]() {
+        if (d) {
+            setFactionOf(*d, FACTION_DASHEL);
+            d->npcFlags |= 2u;
+            emit(SimEvent::UnitField, d->guid, 0, UF_NPCFLAGS, (int32_t)d->npcFlags, 0, 0);
+            brain(*d, nowMs).invincibleHp = 0;
+        }
+        ekq_.dashelPhase = 0; ekq_.dashel = 0;
+    };
+    if (!d || !d->alive()) {   // (JustDied: the thugs go)
+        for (int i = 0; i < 2; ++i) if (Entity* t = thug(i)) t->despawnMs = nowMs + 1;
+        ekq_.dashelPhase = 0; ekq_.dashel = 0;
+        return;
+    }
+    Brain& db = brain(*d, nowMs);
+    if (ekq_.dashelPhase == 1) {
+        if (d->hp <= (int32_t)(d->maxHp / 5) + 1) {   // DamageTaken: he yields
+            aiSay(*d, SAY_DAS_2, -1, nullptr);
+            setFactionOf(*d, FACTION_FRIENDLY_ALL);
+            d->victim = d->target = 0; d->threatCount = 0;
+            db.invincibleHp = 0;
+            aiEnterEvade(*d, db, nowMs);
+            ekq_.thugsAlive = false;
+            for (int i = 0; i < 2; ++i)
+                if (Entity* t = thug(i)) {
+                    setFactionOf(*t, FACTION_FRIENDLY_ALL);
+                    t->victim = t->target = 0; t->threatCount = 0;
+                    aiEnterEvade(*t, brain(*t, nowMs), nowMs);
+                    t->despawnMs = 0;
+                    ekq_.thugsAlive = true;
+                }
+            ekq_.dashelPhase = 2;
+        } else if (!d->victim && !db.inCombat) {   // Reset during the fight: the quest failed, the thugs go
+            failQuest(QUEST_DIPLO_8);
+            for (int i = 0; i < 2; ++i) if (Entity* t = thug(i)) t->despawnMs = nowMs + 1;
+            reset();
+        }
+        return;
+    }
+    if (ekq_.dashelPhase == 2) {   // JustReachedHome
+        if (db.evading || std::hypot(d->x - d->homeX, d->y - d->homeY) > 2.0f) return;
+        ekq_.dashelPhase = ekq_.thugsAlive ? 3 : 7;
+        ekq_.dashelAt = nowMs + (ekq_.thugsAlive ? 3000 : 1000);
+        return;
+    }
+    if (nowMs < ekq_.dashelAt) return;
+    switch (ekq_.dashelPhase) {
+        case 3: aiSay(*d, SAY_DAS_3, -1, nullptr); ekq_.dashelPhase = 4; ekq_.dashelAt = nowMs + 3000; break;
+        case 4: if (Entity* t = thug(0)) aiSay(*t, SAY_THUG_4, -1, nullptr); ekq_.dashelPhase = 5; ekq_.dashelAt = nowMs + 1500; break;
+        case 5: if (Entity* t = thug(1)) aiSay(*t, SAY_THUG_5, -1, nullptr); ekq_.dashelPhase = 6; ekq_.dashelAt = nowMs + 1000; break;
+        case 6: case 8: {   // the thugs walk off (1.5 s apart) and are gone 3 s later
+            const int i = ekq_.dashelPhase == 6 ? 0 : 1;
+            if (Entity* t = thug(i)) {
+                Brain& tb = brain(*t, nowMs);
+                tb.idleMoving = true; tb.idleX = kThugAway[i][0]; tb.idleY = kThugAway[i][1];
+                t->despawnMs = nowMs + 3000;
+            }
+            ekq_.dashelPhase = i == 0 ? 8 : 7; ekq_.dashelAt = nowMs + (i == 0 ? 1500 : 1000);
+            break;
+        }
+        case 7:   // the quest done (GroupEventHappens), and he is himself again
+            if (player_->alive()) questEventHappens(QUEST_DIPLO_8);
+            reset();
+            break;
+        default: break;
     }
 }
 

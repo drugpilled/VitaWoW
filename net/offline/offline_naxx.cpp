@@ -715,6 +715,18 @@ void World::tickNaxx2(uint32_t nowMs) {
         (void)spirits;
     }
 
+    // ---- Sapphiron's birth (sapphiron_birth, EVENT_SPAWN_SAPPHIRON): someone at his bones - TYPE_SAPPHIRON SPECIAL, and
+    // 22 s later he is there (the database's spawn of him went in 2023)
+    if (!n.sapOn && !n.sapBorn && !aqBossNear(NPC_SAPPHIRON, 400.0f)) {
+        constexpr float kSapp[4] = {3522.56f, -5236.76f, 137.626f, 4.4855f};
+        if (!n.sapBirthAt) {
+            for (Entity* g : group)
+                if (g && g->alive() && std::hypot(g->x - kSapp[0], g->y - kSapp[1]) < 30.0f) { n.sapBirthAt = nowMs + 22000; break; }
+        } else if (nowMs >= n.sapBirthAt) {
+            summonCreature(NPC_SAPPHIRON, kSapp[0], kSapp[1], kSapp[2], kSapp[3], 0, nowMs);
+            n.sapBirthAt = 0; n.sapBorn = true;
+        }
+    }
     // ---- Sapphiron: Life Drain, Blizzard, Tail Sweep, Cleave on the ground; in the air five Ice Bolts, then Frost Breath
     if (Entity* sp = aqBossNear(NPC_SAPPHIRON, 200.0f); sp && engaged(*sp)) {
         Brain& sb = brain(*sp, nowMs);

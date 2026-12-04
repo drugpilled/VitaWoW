@@ -3093,7 +3093,7 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
         }
         // WoWVita step 4: an emptied corpse is no longer lootable (UNIT_DYNAMIC_FLAGS), as on the original
         if (Entity* c = (lootGuid_ >> 48) != 0xF110 ? world_.entity(lootGuid_) : nullptr)
-            if (c->objType == 3 && c->dead && c->looted) {
+            if (c->objType == 3 && c->dead && (c->looted || (!c->lootMoney && std::all_of(c->loot, c->loot + c->lootCount, [](const LootSlotState& s) { return s.taken; })))) {   // (or it had nothing)
                 FieldSet f;
                 f.set(UF::UNIT_DYNAMIC_FLAGS, 0);
                 UpdateBuilder u;

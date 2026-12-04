@@ -517,6 +517,10 @@ struct WorldData {
     std::unordered_map<uint64_t, TaxiTransition> taxiTransitions;   // in_path << 32 | out_path
     // step 7: dungeons and graveyards (the pack), WorldSafeLocs.dbc (the game's safelocs.txt)
     std::unordered_map<uint32_t, AreaTeleport> areaTeleports;          // areatrigger_teleport
+    struct ScriptTarget { uint8_t type = 1; uint32_t entry = 0, condition = 0; };
+    std::unordered_map<uint32_t, std::vector<ScriptTarget>> scriptTargets;
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> staticFlags;   // CSTF: creature_template static_flags1 / 2
+    uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
     std::vector<GraveyardLink> graveyards;                              // game_graveyard_zone
@@ -730,6 +734,7 @@ struct Entity {
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
     // WoWVita step 6: what the creature AI changes on the wire, and its own switches
     uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
+    bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
@@ -1107,7 +1112,7 @@ public:
         // Razorgore (boss_razorgore, trigger_orb_of_command, go_orb_of_domination, go_egg_raz)
         int razStage = 0;                  // 0 waiting, 1 the eggs (adds every 15 s), 2 free and fighting, 3 done
         uint64_t raz = 0, razPossessor = 0, eggTask = 0;
-        uint32_t razPopMs = 0, eggCastEnd = 0, razFailMs = 0, razT[4] = {};
+        uint32_t razPopMs = 0, eggCastEnd = 0, razFailMs = 0, razT[4] = {}, razPullMs = 0;
         int eggs = 0;
         bool orbUse = false;
         std::vector<uint64_t> razAdds;
@@ -1172,6 +1177,7 @@ public:
             uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
             int hoSW[4] = {}, gothSpeech = 0;
+            uint32_t sapBirthAt = 0; bool sapBorn = false;   // (2023 on: he is no spawn - his bones, stepped on, raise him 22 s later)
             uint64_t horse[4] = {}, wingBuffet = 0;
             std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;
         } naxx;
@@ -1354,6 +1360,13 @@ public:
     // Eastern Kingdoms quest events (offline_ek_quests.cpp)
     void ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);
     void tickEkQuests(uint32_t nowMs);
+    void ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
+    void tickDashel(uint32_t nowMs);
+    void tickTriage(uint32_t nowMs);
+    void tickObsidion(uint32_t nowMs);
+    void tickOozes(uint32_t nowMs);
+    bool ekQuestObject(Entity& go, uint32_t nowMs);
+    void ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
     struct EkQuests {
         uint32_t scanAt = 0;
         std::unordered_map<uint32_t, uint32_t> cauldronAt;   // the cauldron's spawn guid -> when it may call its lord again
@@ -1361,6 +1374,22 @@ public:
         int unbagwaWave = 0;
         uint32_t unbagwaAt = 0;
         std::vector<uint64_t> apes;
+        uint64_t bartleby = 0, dashel = 0, thugs[2] = {0, 0};
+        int dashelPhase = 0;   // 1 the fight, 2 he yields and goes home, 3..7 the talk (npc_dashel_stonefist's phases)
+        uint32_t dashelAt = 0;
+        bool thugsAlive = false;
+        // Triage (npc_doctor / npc_injured_patient)
+        uint64_t doctor = 0;
+        uint32_t docQuest = 0, docSummonAt = 0, docLastMs = 0;
+        int docSummoned = 0, docDied = 0, docSaved = 0;
+        struct Patient { uint64_t guid = 0; bool saved = false; float hpLeft = 0; };
+        std::vector<Patient> patients;
+        // Rise, Obsidion! (npc_obsidion)
+        uint64_t obsidion = 0, dorius = 0;
+        int32_t obsNext = 0;
+        uint32_t obsTalkAt = 0, obsSmashAt = 0, obsKnockAt = 0;
+        bool obsRunning = false;
+        uint32_t basketFreeAt = 0;   // Lard's Picnic Basket: in use for 5 minutes
     } ekq_;
     struct EKDungeon {
         // the Deadmines
@@ -1371,9 +1400,7 @@ public:
         uint32_t smiteAt = 0, smiteSpellAt = 0;
         // Scarlet Monastery
         uint64_t mograine = 0, whitemane = 0;
-        bool whComing = false, whShield = false, moLoh = false;
-        int whResStep = 0;
-        uint32_t whAt = 0, whSmiteAt = 0, whHealAt = 0, moStrikeAt = 0, moHammerAt = 0;
+        uint32_t smState = 0;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
         // Gnomeregan
         uint64_t therm = 0;
         uint32_t gnFace[6] = {};
@@ -1817,6 +1844,9 @@ public:
     void tickFollowers(uint32_t nowMs);
     void kalimdorObjectUse(const Entity& go);                   // the Un'Goro pylons ...
     Entity* nearestOfEntry(uint32_t entry, float x, float y, float r);
+    Entity* scriptTargetOf(Entity& caster, const SpellInfo& s, int k, Entity* given);   // spell_script_target
+    void ekCreatureCreated(Entity& e);   // the Eastern Kingdoms dungeons' OnCreatureCreate
+    Entity* instDataCreature(uint32_t id, const Entity& near);   // InstanceData::GetData64 (TARGET_T_CREATURE_FROM_INSTANCE_DATA)
     void kalimdorSummonUse(const Entity& go, uint32_t nowMs);    // Harpy Foodstuffs, the Hand of Iruxos Crystal
     void kalimdorObjectSummoned(Entity& go, uint32_t nowMs);     // a Ghost Magnet set down
     void kalimdorAreaTrigger(uint32_t id, uint32_t nowMs);       // the Twilight Grove

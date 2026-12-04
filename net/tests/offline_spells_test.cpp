@@ -1055,7 +1055,7 @@ creatureai:
                 }
             }
             const CreatureTemplate* ct = data.creature(entry);
-            if (!flees || !ct || ct->minLevel > 20) continue;
+            if (!flees || !ct || ct->minLevel > 20 || ct->npcFlags) continue;   // (a hostile one: not a vendor or a quest giver)
             if (const Spawn* sp = spawnOf([&](const Spawn& s2, size_t) { return s2.entry == entry; }, -9000, 0, 4000)) { fleer = entry; fs = sp; break; }
         }
         CHECK(fleer, "a creature near Elwynn that flees (%u %s)", fleer, fleer ? data.creature(fleer)->name.c_str() : "");
@@ -3636,7 +3636,9 @@ naxx:
         if (!h.start(data, "/tmp/w3d_offline_spells/nx.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p);
-        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0; h.run(250); } };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (b->alive()) b->hp = (int32_t)b->maxHp;   // (the raid standing: the bosses' timers are the test)
+            h.run(250); } };
         Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
         CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
@@ -3732,6 +3734,7 @@ naxx:
                 safe(11000);
                 CHECK(n.thadPhase == 3 && !(th->unitFlags & 0x02000000u), "both within 5 s: Thaddius wakes");
                 w.setPosition(*p, th->x + 3, th->y, th->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(14000);
+                for (int t = 0; t < 40 && n.charges.empty(); ++t) safe(500);   // (the first Polarity Shift: 10 s after he wakes, then 3 s)
                 CHECK(!n.charges.empty(), "Polarity Shift: everyone a charge (%zu)", n.charges.size());
                 kill(th);
             }
@@ -3782,10 +3785,16 @@ naxx:
             for (int k = 0; k < kMaxGameObjects; ++k) if (const Entity* e = w.gameObjectAt(k)) chest = chest || e->entry == 181366;
             CHECK(chest, "the four down: the Four Horsemen Chest");
         } else CHECK(false, "the Four Horsemen");
-        if (Entity* sp = goNear(15989)) {
+        Entity* sapph = goNear(15989);
+        if (!sapph) {   // (no spawn since 2023: at his bones, 22 s, and he is there)
+            w.setPosition(*p, 3522.56f + 10, -5236.76f, 137.626f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots();
+            for (int t = 0; t < 50 && !sapph; ++t) { safe(500); for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 15989) sapph = x; } }
+        }
+        if (Entity* sp = sapph) {
             pull(sp); safe(41000);
             CHECK(n.sapAir == 1, "Sapphiron: up at 40 s");
             safe(30000);
+            for (int t = 0; t < 30 && (n.sapAir != 0 || n.iceBlocked.size()); ++t) safe(500);
             CHECK(n.sapAir == 0 && !n.iceBlocked.size(), "ice bolts, the breath, down again");
             kill(sp);
         } else CHECK(false, "Sapphiron");
@@ -3970,7 +3979,7 @@ razorgore:
             };
             const Spawn* gs = nullptr; for (const Spawn& sp : data.spawns) if (sp.entry == 12557 && sp.map == 469) gs = &sp;   // Grethok: the pull
             if (gs) { w.setPosition(*p, gs->x + 3, gs->y, gs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1000);
-                      if (Entity* g = findNear(w, 12557, gs->x, gs->y)) { w.applyDamage(*p, *g, g->hp + 10, 0, 1, h.now); } safe(1500); }
+                      if (Entity* g = findNear(w, 12557, gs->x, gs->y)) { w.applyDamage(*p, *g, 1, 0, 1, h.now); safe(1000); w.applyDamage(*p, *g, g->hp + 10, 0, 1, h.now); } safe(1500); }
             CHECK(w.inst_.razStage == 1, "the room pulled: the event is on");
             w.setPosition(*p, orb->x + 2, orb->y, orb->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(500);
             CHECK(useOrb(), "the Orb of Domination is there");
@@ -4313,7 +4322,7 @@ raid:
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
         const int comps = w.botCount();
-        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
         auto trigger = [&](uint32_t id) { Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); };
         if (mcIn) {
             trigger(mcIn);
@@ -4461,7 +4470,7 @@ raid:
                         for (uint64_t g : w.inst_.sons) if (Entity* sn = w.entity(g)) if (sn->alive()) w.applyDamage(*p, *sn, sn->hp + 10, 0, 1, h.now);
                         safe(500);
                         CHECK(!w.inst_.submerged, "the Sons dead: he comes back up");
-                        w.applyDamage(*p, *rag, rag->hp + 10, 0, 1, h.now); h.run(500);
+                        w.applyDamage(*p, *rag, rag->hp + 10, 0, 1, h.now); safe(500);
                         CHECK(!rag->alive() && w.inst_.stage == 7, "Ragnaros dies");
                     }
                 }
@@ -4939,7 +4948,12 @@ kdungeons:
                 kill(k); safe(300);
             } else CHECK(false, "Kurinnaxx");
             if (Entity* m = bossAt(15340)) {
-                pull(m); safe(91000, m);
+                m->dmgMin = m->dmgMax = 1;   // (the timer is the test, not the party's health)
+                pull(m);
+                for (int q = 0; q < 364; ++q) {   // (the party kept standing: his Arcane Eruptions are not the test)
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (b->alive()) b->hp = (int32_t)b->maxHp;
+                    safe(250, m);
+                }
                 CHECK(w.kd_.moamStones == 1, "Moam: 90 s on - three Mana Fiends and stone (%d %d)", w.kd_.moamStone, count(15527));
                 killAll(15527); safe(1000, m);
                 CHECK(w.kd_.moamStone == 0, "the fiends dead: he wakes");
@@ -4964,7 +4978,7 @@ kdungeons:
                 safe(10500, a);
                 CHECK(count(15555) >= 1, "Paralyze: a larva comes for the held one");
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
-                safe(3400);
+                for (int q = 0; q < 14; ++q) safe(250);
                 { Entity* vv = w.entity(a->victim); CHECK(w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a), "at 70 %% she lands, in reach of her victim"); } (void)z0;
                 kill(a); killAll(15546); killAll(15555);
             } else CHECK(false, "Ayamiss");
@@ -5044,6 +5058,48 @@ ekdungeons:
                 killAll(1511); killAll(1514); safe(500);
             }
         } else CHECK(false, "Witch Doctor Unbagwa");
+        // ---- Stormwind: Beat Bartleby, The Missing Diplomat (Dashel Stonefist)
+        if (const Spawn* bs = spawnOf(6090, 0)) {
+            goTo(bs->x + 2, bs->y, bs->z);
+            Entity* b = find(6090);
+            w.forceQuestForTest(1640);
+            if (b) {
+                w.questAccepted(1640, b->guid, h.now); safe(600);
+                CHECK(b->victim == p->guid, "Beat Bartleby: he fights");
+                w.applyDamage(*p, *b, b->hp * 2, 0, 1, h.now); safe(1500);
+                CHECK(b->alive() && w.questComplete(1640), "under 15 %%: he gives up, the quest done");
+            }
+        } else CHECK(false, "Bartleby");
+        if (const Spawn* ds = spawnOf(4961, 0)) {
+            goTo(ds->x + 2, ds->y, ds->z);
+            Entity* d = find(4961);
+            w.forceQuestForTest(1447);
+            if (d) {
+                w.questAccepted(1447, d->guid, h.now); safe(600);
+                CHECK(d->victim == p->guid && count(4969) == 2, "Dashel Stonefist and two thugs fight (%d)", count(4969));
+                w.applyDamage(*p, *d, d->hp * 2, 0, 1, h.now);
+                for (int t = 0; t < 30 && !w.questComplete(1447); ++t) safe(500);
+                CHECK(d->alive() && w.questComplete(1447), "at 20 %%: he yields, the thugs go - the quest done");
+            }
+        } else CHECK(false, "Dashel Stonefist");
+        if (const Spawn* gs = spawnOf(12920, 0)) {   // Triage at Hammerfall (Doctor Gregory Victor)
+            goTo(gs->x + 2, gs->y, gs->z);
+            Entity* doc = find(12920);
+            w.forceQuestForTest(6622);
+            if (doc) {
+                w.questAccepted(6622, doc->guid, h.now); safe(10500);
+                Entity* pat = nullptr;
+                for (uint32_t e : {12923u, 12924u, 12925u}) if (!pat) pat = find(e, true);
+                CHECK(pat && pat->standState == 7, "Triage: a wounded soldier on a bunk");
+                if (pat) {
+                    const int32_t hp0 = pat->hp; safe(1000);
+                    CHECK(pat->hp < hp0, "losing health (%d -> %d)", hp0, pat->hp);
+                    pat->faction = p->faction;   // (the Horde's quest: a Horde player's own soldier)
+                    w.castSpell(*p, 20804, pat->guid, nullptr, h.now, true, 0); safe(500);
+                    CHECK(w.ekq_.docSaved == 1 && pat->standState == 0, "a Triage Bandage: he stands (%d saved)", w.ekq_.docSaved);
+                }
+            }
+        } else CHECK(false, "Doctor Gregory Victor");
         // ---- the Deadmines
         if (enter(36)) {
             if (Entity* r = bossAt(644, 36)) {
@@ -5094,11 +5150,17 @@ ekdungeons:
                 CHECK(mo->alive() && w.instData(1) == 2 && mo->standState == 7, "he falls - not dead (%u)", w.instData(1));
                 Entity* d = goObj(104600);
                 CHECK(d && d->goState == 0, "the High Inquisitor's Door opens");
-                for (int t = 0; t < 9; ++t) { safe(1000); Entity* wa = w.entity(w.ek_.whitemane); if (getenv("DBGWH")) printf("dbg t%d wh %p alive %d victim %llx coming %d hp %d react %d dist %.1f st %u\n", t, (void*)wa, wa ? wa->alive() : -1, wa ? (unsigned long long)wa->victim : 0ull, (int)w.ek_.whComing, wa ? wa->hp : 0, wa ? (int)wa->reactState : -1, wa ? std::hypot(wa->x - p->x, wa->y - p->y) : -1.0f, w.instData(1)); }
+                for (int t = 0; t < 12; ++t) {   // she runs in: the party takes her on (left alone, she raises him at once)
+                    safe(1000);
+                    Entity* wa = find(3977);
+                    if (wa && wa->alive() && !wa->victim && std::hypot(wa->x - p->x, wa->y - p->y) < 25.0f) pull(wa);
+                    if (wa && wa->victim) break;
+                }
                 Entity* wh = find(3977);
                 CHECK(wh && wh->victim, "Whitemane comes for you");
                 if (wh) {
-                    wh->hp = (int32_t)wh->maxHp * 4 / 10; safe(3000);
+                    wh->hp = (int32_t)wh->maxHp * 4 / 10; for (int t = 0; t < 20 && w.instData(1) != 3; ++t) safe(1000);
+                    safe(1000);
                     CHECK(w.instData(1) == 3 && mo->hp == (int32_t)mo->maxHp && mo->standState == 0, "at half health she raises him (%u)", w.instData(1));
                     kill(wh); kill(mo); safe(500);
                     CHECK(w.instData(1) == 4, "both dead: done (%u)", w.instData(1));

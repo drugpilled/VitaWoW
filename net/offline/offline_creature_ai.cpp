@@ -142,7 +142,7 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
     const SpawnExtra* sx = (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
     const uint8_t moveType = sx ? sx->moveType : (ai ? ai->movementType : 0);
-    if (moveType == 2) {
+    if (moveType == 2 || moveType == 3) {   // (3: CYCLIC_MOTION_TYPE, a waypoint path that loops)
         auto wg = sx ? data_->waypointsByGuid.find(sx->guid) : data_->waypointsByGuid.end();
         if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) b.path = &wg->second;
         else if (auto we = data_->waypointsByEntry.find(e.entry); we != data_->waypointsByEntry.end() && !we->second.empty()) b.path = &we->second;
@@ -157,7 +157,16 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
             auras.insert(auras.end(), ad->second.auras.begin(), ad->second.auras.end());
         }
     }
-    if (ai) e.unitFlags = ai->unitFlags & ~0x00080000u;   // (not "in combat" from the template)
+    if (ai && !e.tmplFlags) e.unitFlags = ai->unitFlags & ~0x00080000u;   // (not "in combat" from the template)
+    e.tmplFlags = true;
+    // the static flags (Creature::SetDefaultValuesFromStaticFlags and the spawn's): UNKILLABLE - 1 HP at the least; SESSILE -
+    // it does not move; NO_MELEE; IGNORE_COMBAT - passive
+    if (const uint32_t sf1 = data_ ? data_->staticFlags1(e.entry) : 0) {
+        if (sf1 & 0x8u) b.invincibleHp = 1;
+        if (sf1 & 0x100u) b.combatMovement = false;
+        if (sf1 & 0x100000u) b.meleeAttack = false;
+        if (sf1 & 0x2000000u) e.reactState = 0;
+    }
     // (the client got the create block before this: the fields follow)
     if (e.unitFlags) emit(SimEvent::UnitField, e.guid, 0, kFieldUnitFlags, (int32_t)e.unitFlags, 0, 0);
     if (e.standState) emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, e.standState, 0, 0);
@@ -212,8 +221,9 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[2], ev.p[3]);
             break;
         }
-        case EV_MOVEMENT_INFORM:   // batch M: a MOVE_TO point reached (POINT_MOTION_TYPE 8, the point id)
-            if ((uint32_t)ev.p[0] != 8 || (uint32_t)ev.p[1] != movedPoint_) return false;
+        case EV_MOVEMENT_INFORM:   // batch M: a MOVE_TO point reached (POINT_MOTION_TYPE, the point id: 9 since vMaNGOS added
+            // CYCLIC_MOTION_TYPE 3 - 8 in the 2021 database)
+            if (((uint32_t)ev.p[0] != 9 && (uint32_t)ev.p[0] != 8) || (uint32_t)ev.p[1] != movedPoint_) return false;
             break;
         case EV_RECEIVE_EMOTE:   // batch L
             if ((uint32_t)ev.p[0] != heardEmote_) return false;
@@ -424,6 +434,7 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             return best;
         }
         case 8: return &src;
+        case 12: return instDataCreature(p1, src);   // CREATURE_FROM_INSTANCE_DATA (InstanceData::GetData64)
         case 10: case 28: {   // nearest / random creature with the entry
             std::vector<Entity*> found;
             Entity* best = nullptr;
@@ -617,9 +628,23 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             setField(*src, s.datalong[0], *field);
             return false;
         }
-        case 3: {   // MOVE_TO (coordinates)
-            if (!src || src->objType != 3) return fail();
-            if (s.x != 0 || s.y != 0) { src->moveX = s.x; src->moveY = s.y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = s.x; b.idleY = s.y; b.movePoint = (uint32_t)std::max(0, s.dataint[0]); }
+        case 3: {   // MOVE_TO (Map::ScriptCommand_MoveTo): datalong the coordinates' kind - 0 as given, 1 added to the target's,
+            // 2 x yd from the target (at an angle: o < 0 the target's angle to the mover, else a random one), 3 a random
+            // point within o yd of them; dataint the point id (EVENT_T_MOVEMENT_INFORM)
+            if (!src || src->objType != 3 || !src->alive()) return fail();
+            float x = s.x, y = s.y;
+            if (s.datalong[0] == 1 || s.datalong[0] == 2) {
+                if (!target) return fail();
+                if (s.datalong[0] == 1) { x += target->x; y += target->y; }
+                else {
+                    const float a = s.o < 0.0f ? std::atan2(src->y - target->y, src->x - target->x) : (float)rng_.below(6283) / 1000.0f;
+                    x = target->x + std::cos(a) * s.x; y = target->y + std::sin(a) * s.x;
+                }
+            } else if (s.datalong[0] == 3) {
+                const float a = (float)rng_.below(6283) / 1000.0f, d = (float)rng_.below((uint32_t)std::max(1.0f, s.o * 100.0f)) / 100.0f;
+                x += std::cos(a) * d; y += std::sin(a) * d;
+            }
+            if (x != 0 || y != 0) { src->moveX = x; src->moveY = y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = x; b.idleY = y; b.movePoint = (uint32_t)std::max(0, s.dataint[0]); }
             return false;
         }
         case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
@@ -918,7 +943,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         }
         case 59: if (src && src->objType == 3) { src->reactState = (uint8_t)std::min<uint32_t>(s.datalong[0], 2); if (!src->reactState) { src->victim = src->target = 0; src->threatCount = 0; } } return false;   // SET_REACT_STATE (batch L)
         case 37:   // SET_INST_DATA (datalong the type, datalong2 the value, datalong3: 0 set, 1 add, 2 subtract) - the Kalimdor dungeons
-            if (scriptedMap(currentMap())) {
+            if (scriptedMap(currentMap()) || currentMap() == 469) {   // (and Blackwing Lair's: Grethok starts Razorgore's event)
                 const uint32_t cur = instData(s.datalong[0]);
                 const uint32_t v = s.datalong[2] == 1 ? cur + s.datalong[1] : s.datalong[2] == 2 ? (cur > s.datalong[1] ? cur - s.datalong[1] : 0) : s.datalong[1];
                 setInstData(s.datalong[0], v, nowMs);
@@ -1300,6 +1325,7 @@ void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
 
 void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs) {
     questEventSpellHit(target, caster, s.id, nowMs);   // batch I
+    ekSpellHit(target, caster, s.id, nowMs);            // (the Eastern Kingdoms audit: Triage's bandages)
     auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
     if (it != brains_.end()) {
         Brain& b = it->second;
@@ -1638,7 +1664,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
     if (nowMs >= b.nextLeashCheck) {
         b.nextLeashCheck = nowMs + 3000;
-        const bool noLeash = ai && (ai->flagsExtra & EX_NO_LEASH_EVADE);
+        const bool noLeash = (ai && (ai->flagsExtra & EX_NO_LEASH_EVADE)) || inst_.map;   // (IsOutOfThreatArea: none in a dungeon)
         const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
         const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
         const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
@@ -1663,6 +1689,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.aiNoMelee = !b.meleeAttack || castingNow;
     e.o = std::atan2(t->y - e.y, t->x - e.x);
     if (castingNow) { e.moving = false; return; }
+    if (b.idleMoving && !b.combatMovement) {   // a script's MovePoint in a fight (its chase off): the point, then MovementInform
+        moveToward(e, b.idleX, b.idleY, nowMs, 0.5f);
+        if (!e.moving) {
+            b.idleMoving = false;
+            if (b.movePoint) { movedPoint_ = b.movePoint; b.movePoint = 0; aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs); movedPoint_ = 0; }
+        }
+        return;
+    }
     ChaseState& csee = chase_[e.guid];   // (batch A: a wall between: no swings, keep going round - looked at 4 times a second)
     if (nowMs >= csee.seenNextMs) { csee.seenNextMs = nowMs + 250; csee.seen = lineOfSight(e, *t); }
     const bool unseen = !csee.seen;

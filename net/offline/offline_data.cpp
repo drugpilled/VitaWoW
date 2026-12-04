@@ -1623,6 +1623,23 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; i < n && !b.bad; ++i) out.femaleCreatures.insert(b.u32());
                 break;
             }
+            case fourcc("CSTF"): {   // creature static flags
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(), f1 = b.u32(), f2 = b.u32(); out.staticFlags[e] = {f1, f2}; }
+                break;
+            }
+            case fourcc("SSTG"): {   // spell_script_target
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t sp = b.u32();
+                    WorldData::ScriptTarget t;
+                    t.type = b.u8(); t.entry = b.u32(); t.condition = b.u32();
+                    out.scriptTargets[sp].push_back(t);
+                }
+                break;
+            }
             case fourcc("CHSP"): {   // batch I: creatures' own spells (a held creature's bar)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();

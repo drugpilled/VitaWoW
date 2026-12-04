@@ -101,7 +101,7 @@ Entity* World::aqBossNear(uint32_t entry, float range) {   // the spawned one (n
             const float d = std::hypot(o.x - player_->x, o.y - player_->y);
             if (d <= bd) { bd = d; best = &o; }
         }
-    if (!best && (entry == NPC_OURO)) best = nearestAlive(entry, player_->x, player_->y, range);
+    if (!best && (entry == NPC_OURO || entry == 15989)) best = nearestAlive(entry, player_->x, player_->y, range);   // (Sapphiron: summoned since 2023)
     return best;
 }
 

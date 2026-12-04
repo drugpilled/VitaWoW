@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -65,7 +65,11 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant",
           # batch G: the C++ scripts' area triggers
-          "scripted_areatrigger"}
+          "scripted_areatrigger",
+          # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
+          "creature_classlevelstats", "creature_charm_spells",
+          # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
+          "spell_script_target"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -86,18 +90,21 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest 
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
-EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
+EK_TEXTS = {4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
             6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442,
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929}
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
-             27861, 27863, 27864, 27865, 17288, 24692}
+             27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031}
 EK_SUMMONS = {634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
-              11075, 11076, 11077, 11078, 1511, 1516, 1514}   # (EK audit: the cauldron lords, Unbagwa's apes)
+              11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
+              4969, 12923, 12924, 12925, 12936, 12937, 12938,   # Dashel's thugs, Triage's wounded,
+              8421, 8391, 10290, 9621, 14748}   # Dorius / Lathoric the Black, the Felwood and Gargantuan Oozes,
+                                               # the Vilebranch Kidnappers)
 EK_OBJECTS = {141979}   # summoned objects
-EK_EVENT_QUESTS = {8945, 2904}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee)
+EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage
 EK_DESPAWNED = {148883, 148937, 148838, 169243}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
@@ -995,6 +1002,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if pmax is not None and int(num(pmax)) < 10:
             continue
         entry = int(num(g(r, "id", "id1", "entry")))
+        alts = [x for x in (entry, int(num(g(r, "id2", default=0))), int(num(g(r, "id3", default=0))),
+                            int(num(g(r, "id4", default=0))), int(num(g(r, "id5", default=0)))) if x]
+        if len(alts) > 1:   # vMaNGOS: id2-id5 - the spawn is one of them (Creature::ChooseCreatureId); the guid picks
+            entry = alts[int(num(g(r, "guid"))) % len(alts)]
         if not entry:
             choices = sorted(spawn_entry.get(int(num(g(r, "guid"))), []))
             if choices:
@@ -1054,7 +1065,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       12416, 12420, 12422, 12435,
                                       15725, 15726, 15728, 15334, 15802,
                                       15621, 15933, 15630, 15962, 15667, 15922, 15712, 15718, 15717,
-                                      16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360,
+                                      16573, 16698, 16486, 17055, 16981, 16982, 16983, 16984, 17293, 16286, 16290, 16363, 16360, 15989,
                                       15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     summon_entries.update(e for e in (4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
@@ -2376,6 +2387,24 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for e, sp in chs:
         chb.u32(e); chb.u8(len(sp))
         for x in sp: chb.u32(x)
+    # the spells aimed by spell_script_target (Spell::CheckScriptTargeting): u32 n, then (spell, type 0 object / 1 creature
+    # / 2 corpse / 3 player, entry, condition)
+    stg = [r for r in tables.get("spell_script_target", []) if I(g(r, "build_min", default=0)) <= 5875 and
+           (I(g(r, "build_max", default=0)) == 0 or I(g(r, "build_max", default=0)) >= 5875) and I(g(r, "entry")) in in_pack]
+    sb = Bin(); sb.u32(len(stg))
+    for r in stg:
+        sb.u32(I(g(r, "entry"))); sb.u8(I(g(r, "type"))); sb.u32(I(g(r, "targetEntry"))); sb.u32(I(g(r, "conditionId", default=0)))
+    sec["SSTG"] = sb.b
+    # the 2026 creature static flags (CREATURE_STATIC_FLAG_*): u32 n, then (entry, flags1, flags2) of those with any
+    sfb = Bin(); sfr = []
+    for e in sorted(crea_entries):
+        t = templates.get(e, {})
+        f1, f2 = I(g(t, "static_flags1", default=0)), I(g(t, "static_flags2", default=0))
+        if str(g(t, "script_name", default="") or ""): f1 &= ~0x8   # (UNKILLABLE: a C++ script's creature - its port decides its death)
+        if f1 or f2: sfr.append((e, f1, f2))
+    sfb.u32(len(sfr))
+    for e, f1, f2 in sfr: sfb.u32(e); sfb.u32(f1); sfb.u32(f2)
+    sec["CSTF"] = sfb.b
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
     # use broadcast_text's female text (BroadcastText::GetText by the speaker's gender)
@@ -2502,6 +2531,92 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     return sec
 
 
+
+def modernize(tables):
+    """A dump of today's vMaNGOS world (the 2021 full dump plus sql/migrations) has a newer schema: rebuild the older
+    columns the rest of this exporter reads, the way the 2026 core derives them.
+      creature_template: health, mana, armor and damage are multipliers of creature_classlevelstats (by unit_class and
+        level; Creature::InitStatsForLevel); unit_flags, type_flags and regeneration are static_flags1/2
+        (Creature::ToggleUnitFlagsFromStaticFlags, CreatureInfo::GetTypeFlags); spell_id1-4 are creature_charm_spells.
+      scripted_areatrigger is areatrigger_template's script_name; creature_movement(_template) has extra paths
+        (path_id - the default is 0); transports have one row per client build; the agility rates ship in the dump."""
+    def I_(v):
+        try: return int(float(v))
+        except Exception: return 0
+
+    def F_(v):
+        try: return float(v)
+        except Exception: return 0.0
+    ct = tables.get("creature_template", [])
+    if ct and "health_min" not in ct[0] and "health_multiplier" in ct[0]:
+        cls = {(I_(r["class"]), I_(r["level"])): r for r in tables.get("creature_classlevelstats", [])}
+        top = {}
+        for (c, l) in cls: top[c] = max(top.get(c, 0), l)
+
+        def stats(c, l):
+            c = c if c in top else 1
+            return cls.get((c, max(1, min(l, top[c]))), {})
+        charm = {}
+        for r in sorted(tables.get("creature_charm_spells", []), key=lambda r: (I_(r.get("entry")), I_(r.get("slot")))):
+            if I_(r.get("patch_min", 0)) <= 10 and I_(r.get("patch_max", 10)) >= 10:
+                charm.setdefault(I_(r["entry"]), []).append(I_(r["spell_id"]))
+        for t in ct:
+            uc, mn = I_(t.get("unit_class")), max(1, I_(t.get("level_min")))
+            mx = max(mn, I_(t.get("level_max")))
+            lo, hi, mid = stats(uc, mn), stats(uc, mx), stats(uc, (mn + mx) // 2)
+            hm, mm, am = F_(t.get("health_multiplier", 1)), F_(t.get("mana_multiplier", 1)), F_(t.get("armor_multiplier", 1))
+            var = F_(t.get("damage_variance", 0.14))
+            t["health_min"] = max(1, round(F_(lo.get("health")) * hm)); t["health_max"] = max(1, round(F_(hi.get("health")) * hm))
+            t["mana_min"] = round(F_(lo.get("mana")) * mm); t["mana_max"] = round(F_(hi.get("mana")) * mm)
+            t["armor"] = round(F_(mid.get("armor")) * am)
+            avg, ravg = F_(mid.get("melee_damage")), F_(mid.get("ranged_damage"))
+            t["dmg_min"], t["dmg_max"] = avg * (1 - var), avg * (1 + var)   # (damage_multiplier: applied by build())
+            t["ranged_dmg_min"], t["ranged_dmg_max"] = ravg * (1 - var), ravg * (1 + var)
+            t["attack_power"], t["ranged_attack_power"] = I_(mid.get("attack_power")), I_(mid.get("ranged_attack_power"))
+            t["dmg_school"] = I_(t.get("damage_school")); t["dmg_multiplier"] = 1
+            sf1, sf2 = I_(t.get("static_flags1")), I_(t.get("static_flags2"))
+            uf = (0x100 if sf1 & 0x20 else 0) | (0x200 if sf1 & 0x40 else 0) | (0x2000000 if sf1 & 0x200 else 0) | (0x8000 if sf1 & 0x10000000 else 0)
+            t.setdefault("unit_flags", uf)
+            tf = 0
+            for bit, out in ((0x10, 1), (0x200000, 2), (0x10000, 4), (0x800000, 8), (0x1000000, 16), (0x40000000, 32)):
+                if sf1 & bit: tf |= out
+            if sf2 & 8: tf |= 64
+            t.setdefault("type_flags", tf)
+            t.setdefault("regeneration", 0 if sf1 & 0x400 else 3)
+            t.setdefault("dynamic_flags", 0)
+            sp = charm.get(I_(t.get("entry")), [])
+            if I_(t.get("totem_spell_id")): sp = [I_(t.get("totem_spell_id"))] + sp   # (a totem's spell was spell_id1)
+            for k in (1, 2, 3, 4):
+                t.setdefault(f"spell_id{k}", sp[k - 1] if k <= len(sp) else 0)
+    at = tables.get("areatrigger_template", [])
+    if at and "script_name" in at[0] and not any("entry" in r for r in tables.get("scripted_areatrigger", [])):
+        tables["scripted_areatrigger"] = [{"entry": r["id"], "script_name": r["script_name"]} for r in at if r.get("script_name")]
+    for tn in ("creature_movement", "creature_movement_template"):
+        rs = tables.get(tn, [])
+        if rs and "path_id" in rs[0]:
+            tables[tn] = [r for r in rs if I_(r.get("path_id")) == 0]
+    tr = tables.get("transports", [])
+    if tr and "build" in tr[0]:
+        best = {}
+        for r in tr:
+            b = I_(r.get("build"))
+            if b <= 5875 and (I_(r["entry"]) not in best or b >= I_(best[I_(r["entry"])].get("build"))): best[I_(r["entry"])] = r
+        tables["transports"] = list(best.values())
+    for tn in ("player_crit_per_agility", "player_dodge_per_agility"):
+        seen, out = set(), []
+        for r in tables.get(tn, []):
+            k = tuple(sorted((a, str(b)) for a, b in r.items() if a != "rate"))
+            if k not in seen: seen.add(k); out.append(r)
+        if out: tables[tn] = out
+    for tn, rs in tables.items():   # ScriptMgr::LoadScripts: ORDER BY id, delay, priority (the steps of one moment in order)
+        if rs and "priority" in rs[0] and "delay" in rs[0] and "command" in rs[0]:
+            rs.sort(key=lambda r: (I_(r.get("id")), I_(r.get("delay")), I_(r.get("priority"))))
+    gy = tables.get("game_graveyard_zone", [])
+    if gy and "patch_min" in gy[0]:
+        tables["game_graveyard_zone"] = [r for r in gy if I_(r.get("patch_min")) <= 10 and I_(r.get("patch_max", 10)) >= 10]
+    return tables
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sql", nargs="+", required=True, help="world dump(s): .sql or .sql.gz")
@@ -2517,7 +2632,7 @@ def main():
     print("reading the dump ...", flush=True)
     # the per-level agility rates (crit / dodge) are newer vMaNGOS tables than most dumps: they ship next to this script
     rates = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vmangos_agility_rates.sql")
-    tables = load_dump(list(args.sql) + ([rates] if os.path.exists(rates) else []))
+    tables = modernize(load_dump(list(args.sql) + ([rates] if os.path.exists(rates) else [])))
     print("  " + ", ".join(f"{k}: {len(v)}" for k, v in sorted(tables.items())), flush=True)
     for required in ("creature_template", "creature", "item_template"):
         if not tables.get(required):

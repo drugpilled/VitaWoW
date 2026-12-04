@@ -157,7 +157,7 @@ void World::ekInstanceData2(uint32_t type, uint32_t value, uint32_t nowMs) {
     if (map == kMapST) {
         if (type == ST_SECRET_CIRCLE && value == DONE) {   // the big lights, the idol; Atal'alarion is there
             ekRespawnObject(GO_ATALAI_LIGHT_BIG, -467.0f, 95.0f, 60.0f, nowMs);
-            ekRespawnObject(GO_IDOL_OF_HAKKAR, -480.966f, 97.1057f, 5.0f, nowMs);
+            ekRespawnObject(GO_IDOL_OF_HAKKAR, -478.0f, 96.0f, 30.0f, nowMs);   // (vMaNGOS moved it in 2023)
             if (Entity* a = nearestOfEntry(NPC_ATALARION, -473.182f, 96.5247f, 60.0f)) {
                 if (a->hidden) { a->hidden = false; emit(SimEvent::Appear, a->guid, 0, 0, 0); }
                 a->unitFlags &= ~FL_IMMUNE_TO_PLAYER; a->reactState = 2;
@@ -355,6 +355,16 @@ void World::tickUldaman(uint32_t nowMs) {
             if (m.entry == NPC_VAULT_WARDER && m.victim) castSpell(m, SPELL_TRAMPLE, m.victim, nullptr, nowMs, false, 0);
         }
     }
+}
+
+// instance_sunken_temple::OnCreatureCreate: an encounter already past - its creature's immunity off (the tick below keeps
+// the others out of reach until theirs)
+void World::ekCreatureCreated(Entity& e) {
+    if (inst_.map != kMapST) return;
+    const bool circle = instData(ST_SECRET_CIRCLE) == DONE, prot = instData(100) != 0, jam = instData(ST_JAMMALAN) == DONE;
+    const bool past = (e.entry == NPC_ATALARION && circle) || ((e.entry == NPC_JAMMALAN || e.entry == NPC_OGOM) && prot) ||
+                      ((e.entry == NPC_SHADE_OF_ERANIKUS || e.entry == NPC_DREAMSCYTH || e.entry == NPC_WEAVER) && jam);
+    if (past) e.unitFlags &= ~FL_IMMUNE_TO_PLAYER;
 }
 
 void World::tickSunkenTemple(uint32_t nowMs) {

@@ -973,6 +973,38 @@ void World::finishSpellCast(Entity& e, uint32_t nowMs) {
     curItemTarget_ = savedT; curItemTargetGuid_ = savedG; curItemTargetEntry_ = savedE;
 }
 
+// Spell::CheckScriptTargeting: the given target when spell_script_target lists its entry (and state), else the nearest that
+// fits, in the spell's range - each row's search narrowing the range for the next
+Entity* World::scriptTargetOf(Entity& caster, const SpellInfo& s, int k, Entity* given) {
+    auto it = data_->scriptTargets.find(s.id);
+    if (it == data_->scriptTargets.end()) return given && given != &caster ? given : nullptr;
+    float radius = std::max(5.0f, s.radiusIndex[k] ? data_->radius(s, k) : data_->rangeMax(s));   // (Spell::SetTargetMap's radius)
+    if (!data_->spellIndexLoaded) radius = std::max(radius, 100.0f);   // (without the client's tables: no guess that is too small)
+    Entity* best = nullptr;
+    for (const WorldData::ScriptTarget& r : it->second) {
+        if (r.type == 0) {   // a gameobject
+            for (Entity& o : goPool_) {
+                if (!o.used || o.entry != r.entry) continue;
+                const float d = std::hypot(o.x - caster.x, o.y - caster.y);
+                if (d <= radius && (!r.condition || conditionMet(r.condition, &o, &caster))) { best = &o; radius = d; }
+            }
+            continue;
+        }
+        auto fits = [&](const Entity& o) {
+            if (r.type == 3) return o.self || o.bot ? o.alive() : false;
+            if (o.objType != 3 || o.entry != r.entry) return false;
+            return r.type == 2 ? !o.alive() : o.alive();
+        };
+        if (given && fits(*given) && std::hypot(given->x - caster.x, given->y - caster.y) <= radius) return given;
+        for (Entity& o : pool_) {
+            if (!o.used || &o == &caster || !fits(o)) continue;
+            const float d = std::hypot(o.x - caster.x, o.y - caster.y);
+            if (d <= radius && (!r.condition || conditionMet(r.condition, &o, &caster))) { best = &o; radius = d; }
+        }
+    }
+    return best;
+}
+
 void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid, const float* dest, uint32_t nowMs,
                          uint32_t castItem, bool triggered) {
     UnitSpellState& st = spellState(caster);
@@ -1040,6 +1072,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)
         crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
     std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
+    float scriptDest[3] = {0, 0, 0};
     for (int k = 0; k < 3; ++k) {
         if (!s.effect[k]) continue;
         // the targets of this effect
@@ -1116,6 +1149,12 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                     last = best;
                 }
             }
+        } else if (ta == 38 || ta == 40 || ta == 46) {   // *_SCRIPT_NEAR_CASTER (Spell::CheckScriptTargeting): the given target
+            // when spell_script_target lists it, else the nearest that fits within the spell's range
+            if (Entity* st_ = scriptTargetOf(caster, s, k, target)) {
+                targets.push_back(st_);
+                if (ta == 46 && !dest) { scriptDest[0] = st_->x; scriptDest[1] = st_->y; scriptDest[2] = st_->z; dest = scriptDest; }
+            }
         } else if (ta == T_PET) {   // parity pass: Mend Pet, Dismiss Pet, Health Funnel ...
             if (Entity* pet = petOf(caster)) targets.push_back(pet);
         } else {
@@ -1175,6 +1214,20 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
     if (s.effect[k] == 101) { feedPetEffect(caster, nowMs); return; }   // batch E: FEED_PET
     if (!t) return;
+    // Creature::IsImmuneToSpell / IsImmuneToSpellEffect: creature_template's mechanic_immune_mask (the effect's mechanic, else
+    // the spell's) and school_immune_mask (a harmful spell of that school) - not for its own spells, nor SPELL_ATTR_NO_IMMUNITIES
+    if (t->objType == 3 && t != &caster && !(s.attributes & 0x20000000u) && data_) {
+        if (const CreatureAIInfo* ai = data_->creatureAIInfo(t->entry)) {
+            const uint32_t mech = s.effMechanic[k] ? s.effMechanic[k] : s.mechanic;
+            if ((mech && mech < 32 && (ai->mechanicImmune & (1u << (mech - 1)))) ||
+                (s.school < 32 && (ai->schoolImmune & (1u << s.school)) && !isPositiveSpell(s))) {
+                int first = 0;
+                while (first < 2 && !s.effect[first]) ++first;
+                if (k == first) emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x10);   // ("Immune")
+                return;
+            }
+        }
+    }
     if (caster.self && !t->self && data_) {
         int first = 0;
         while (first < 2 && !s.effect[first]) ++first;

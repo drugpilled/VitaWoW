@@ -102,6 +102,7 @@ void World::kdEnter(uint32_t nowMs) {
 void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
     if (ekMap(inst_.map)) { ekInstanceData(type, value, nowMs); return; }
     const uint32_t map = inst_.map;
+    if (map == 469 && type == 0 && value == 1 && inst_.razStage == 0) inst_.razPullMs = nowMs;   // (Grethok's pull: TYPE_RAZORGORE IN_PROGRESS)
     if (map == kMapBFD) {
         if ((type == TYPE_KELRIS || type == TYPE_SHRINE) && value == DONE && instData(TYPE_KELRIS) == DONE && instData(TYPE_SHRINE) == DONE)
             kdOpenDoor(GO_PORTAL_DOOR);
@@ -559,7 +560,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
     kd_.sandTraps.erase(std::remove_if(kd_.sandTraps.begin(), kd_.sandTraps.end(), [&](const KDungeon::Trap& t) { return nowMs >= t.until; }), kd_.sandTraps.end());
     // Moam: Arcane Eruption at 25000 mana; every 90 s three Mana Fiends and stone (Energize) until full, 90 s, or the fiends are dead
     if (Entity* m = boss(15340)) {
-        if (!m->victim && !m->threatCount && !kd_.moamStone) kd_.moamStoneAt = 0;   // (out of combat: Reset)
+        if (!m->victim && !m->threatCount && !kd_.moamStone && !brain(*m, nowMs).inCombat) kd_.moamStoneAt = 0;   // (out of combat: Reset)
         else {
             if (!kd_.moamStoneAt) { kd_.moamStoneAt = nowMs + 90000; m->power = 0; }   // (Aggro: SPELL_RESET_MANA)
             kd_.fiends.erase(std::remove_if(kd_.fiends.begin(), kd_.fiends.end(), [&](uint64_t g) { const Entity* f = entity(g); return !f || !f->alive(); }), kd_.fiends.end());

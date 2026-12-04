@@ -407,7 +407,7 @@ void World::razorgoreReset(uint32_t nowMs) {   // a wipe or a failure: the eggs 
         for (uint32_t i = 0; i < data_->goSpawns.size() && i < goRespawnAt_.size(); ++i)
             if (data_->goSpawns[i].entry == GO_EGG && goRespawnAt_[i] == 0xFFFFFFFFu) goRespawnAt_[i] = 0;
     if (Entity* r = entity(inst_.raz)) { if (r->charmedBy) charmBreak(*r, nowMs); Brain& b = brain(*r, nowMs); b.combatMovement = b.meleeAttack = true; }
-    inst_.razStage = 0; inst_.eggs = 0; inst_.eggTask = 0; inst_.razPossessor = 0; inst_.razFailMs = 0;
+    inst_.razStage = 0; inst_.eggs = 0; inst_.eggTask = 0; inst_.razPossessor = 0; inst_.razFailMs = 0; inst_.razPullMs = 0;
     petDirty_ = true;
 }
 
@@ -427,7 +427,7 @@ void World::tickRazorgore(uint32_t nowMs) {
     }
     if (inst_.razStage == 0) {
         // the room is pulled (him or his guards in a fight): the troops start coming
-        bool fight = r->alive() && brain(*r, nowMs).inCombat;
+        bool fight = (r->alive() && brain(*r, nowMs).inCombat) || inst_.razPullMs;
         for (const Entity& o : pool_)
             if (!fight && o.used && o.objType == 3 && o.alive() && (o.entry == NPC_GRETHOK || o.entry == NPC_BW_GUARDSMAN) && o.victim &&
                 std::hypot(o.x - r->x, o.y - r->y) < 150.0f) fight = true;
@@ -674,8 +674,9 @@ void World::instanceTick(uint32_t nowMs) {
             Brain& b = brain(*r, nowMs);
             if (r->unitFlags & FLAG_NOT_SELECTABLE && !inst_.submerged && nowMs >= inst_.atMs) {
                 aiSay(*r, SAY_ARRIVAL3_RAG, -1, nullptr);
-                r->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_PASSIVE);
+                r->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_PASSIVE | 0x100u);   // (and IMMUNE_TO_PLAYER, his static flag: Aggro)
                 emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, r->unitFlags, 0, 0);
+                if (!r->victim) if (Entity* t = raidVictim()) sendAt(*r, *t);   // (SetInCombatWithZone)
                 inst_.nextA = nowMs + 180000;   // (submerges three minutes in)
             }
             if (!inst_.submerged && ((!b.inCombat && !r->victim) || (r->unitFlags & FLAG_NOT_SELECTABLE))) return;

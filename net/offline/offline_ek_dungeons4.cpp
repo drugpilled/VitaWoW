@@ -82,7 +82,7 @@ void World::ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs) {
             if (value == IN_PROGRESS) ekObjectState(GO_TOMB_ENTER, 1);
             else if (value == FAIL) ekObjectState(GO_TOMB_ENTER, 0);
             else if (value == DONE) {
-                ekRespawnObject(GO_CHEST_SEVEN, 1274.9f, -284.02f, 5.0f, nowMs);
+                ekRespawnObject(GO_CHEST_SEVEN, 1270.0f, -284.5f, 20.0f, nowMs);   // (vMaNGOS moved it in 2023)
                 ekObjectState(GO_TOMB_EXIT, 0); ekObjectState(GO_TOMB_ENTER, 0);
             }
         }

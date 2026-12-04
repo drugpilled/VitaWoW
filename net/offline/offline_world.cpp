@@ -195,6 +195,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.dmgMax = t->dmgMax;
     e.attackMs = t->attackMs;
     e.armor = t->armor;
+    if (const CreatureAIInfo* ai_ = data_->creatureAIInfo(t->entry)) { e.unitFlags = ai_->unitFlags & ~0x00080000u; e.tmplFlags = true; }
     // a level between its template's (vMaNGOS SelectLevel): health and mana in proportion
     if (auto lr = data_->creatureLevels.find(t->entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t->minLevel) {
         const uint32_t span = lr->second.maxLevel - t->minLevel;
@@ -215,6 +216,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.lootCount = 0;
     e.dead = false;
     applyGround(e);
+    if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
 }
 
 // ---------------------------------------------------------------- events
@@ -932,6 +934,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     (void)nowMs;
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
+    e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
     e.hp = (int32_t)e.maxHp;
     e.power = (int32_t)e.maxPower;
@@ -1621,7 +1624,12 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
                 if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;   // batch H: a raid boss under a lockout
                 const Spawn& sp = data_->spawns[idx];
                 const float d = dist2d(sp.x, sp.y, px, py);
-                if (d <= kAppearDist) cands.push_back(Cand{d, idx});
+                if (d > kAppearDist) continue;
+                // the order while the pool has room: a boss first (a raid's 40 and a floor of whelps above must not
+                // crowd Razorgore out), then by distance - a floor above or below counting double
+                const float dz = std::fabs(sp.z - player_->z);
+                const CreatureTemplate* ct = data_->creature(sp.entry);
+                cands.push_back(Cand{(ct && ct->rank == 3 ? -1000.0f : 0.0f) + d + (dz > 15.0f ? dz * 2.0f : 0.0f), idx});
             }
         }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });

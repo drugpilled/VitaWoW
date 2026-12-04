@@ -283,6 +283,11 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             summonFor(caster, entry, 3, dur, (int)(eff - 87), nowMs);
             return true;
         case 28: case 41: case 42: case 112: {   // a guardian on the caster's side (Summon Wild, Guardian, Demon)
+            if (eff == 41 && entry == 10290) {   // (Releasing Corrupt Ooze: a wild Captured Felwood Ooze - offline_ek_quests.cpp)
+                const float a = caster.o;
+                summonCreature(entry, caster.x + std::cos(a) * 2.0f, caster.y + std::sin(a) * 2.0f, caster.z, a, dur ? dur : 60000, nowMs);
+                return true;
+            }
             if (inst_.map && caster.objType == 3 && !caster.petOwner && !caster.charmedBy && entry) {   // (in a dungeon or raid)
                 // batch I: a creature's summon (Noth's skeletons, Maexxna's spiderlings ...): where the spell says, on its side
                 const int count = std::max(1, effectValue(caster, s, k, 0));

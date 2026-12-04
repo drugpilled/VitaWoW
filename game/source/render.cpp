@@ -980,14 +980,15 @@ static bool g_fadeOn = true;
 // kPortalDist yards) or not (nothing is culled: the old rule, an interior group within its radius + 25 yards). Packs without portal
 // tables (older converters) always keep the old rule.
 static constexpr float kPortalDist = 70.0f;
-// WoWVita: building groups within kNearDiag yards (to their bounds) of the camera that were not drawn, by reason (perf_events)
-static constexpr float kNearDiag = 30.0f;
+// WoWVita: building groups in sight (within the draw distance of the camera, to their bounds) that were not drawn, by reason
+// (perf_events "buildings in sight")
+static float g_nearR = 150.0f;
 static NearBldgDiag g_nearDiag, g_nearDiagNext;
 enum { kNdLoading, kNdClosed, kNdOwner, kNdHlod, kNdPortal, kNdBox, kNdPvs, kNdFar, kNdOff };
 static inline bool nearCam(const Instance& in, const float cam[3]) {
     const float r = in.radius > 0 ? in.radius : (in.model && in.model->h ? in.model->h->radius * in.scale : 0.0f);
     const float dx = in.pos[0] - cam[0], dy = in.pos[1] - cam[1], dz = in.pos[2] - cam[2];
-    const float lim = kNearDiag + r;
+    const float lim = g_nearR + r;
     return dx * dx + dy * dy + dz * dz < lim * lim;
 }
 static inline void nearMiss(const Instance& in, const float cam[3], int why) {
@@ -1289,7 +1290,9 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     // Small doodads fade out long before the draw distance (bushes ~110 yd,
     // big trees reach the fog); this is what keeps draw calls in budget.
     // Buildings are kept to the draw distance.
-    float maxD = m->interior ? (farInterior ? fr.maxDist + in.radius : in.radius + (portalGated ? kPortalDist : 25.0f))
+    // WoWVita: a room the walk reached (the camera inside its building) is drawn to the draw distance like the rest of the view - capped at
+    // radius + kPortalDist, Undercity's far halls and canals in plain sight were left out and the sky showed through under the ground
+    float maxD = m->interior ? (farInterior || portalGated ? fr.maxDist + in.radius : in.radius + 25.0f)
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
@@ -1352,6 +1355,7 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
     g_camInside = g_camInsideNext;   // (the last frame's answer: main.cpp asks before this frame's walk)
     g_nearDiag = g_nearDiagNext;
     g_nearDiagNext = NearBldgDiag();
+    g_nearR = fr.maxDist;
     for (Tile* t : streamerReadyTiles()) {
         ++g_nearDiagNext.tilesReady;
         for (const Tile::Bldg& b : t->bldgs)

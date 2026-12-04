@@ -3676,7 +3676,7 @@ int main() {
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
-            {   // WoWVita: building groups within 30 yd of the camera that were not drawn last frame, and why (every 5 s while any is
+            {   // WoWVita: building groups in sight (draw distance) that were not drawn last frame, and why (every 5 s while any is
                 // missing, and when it ends) - plus whether the ground tiles around the camera are in
                 static uint32_t nearLogMs = 0;
                 static bool nearWas = false;
@@ -3696,17 +3696,17 @@ int main() {
                                                  "city list", "beyond its distance", "off screen"};
                     const StreamStats& ss = streamerStats();
                     if (now)
-                        perf::event("near buildings (30 yd) at %.1f %.1f %.1f%s: drawn %d, NOT drawn %d - loading %d, held back %d+%d, horizon %d, "
+                        perf::event("buildings in sight (draw distance %.0f yd) at %.1f %.1f %.1f%s: drawn %d, NOT drawn %d - loading %d, held back %d+%d, horizon %d, "
                                     "portal walk %d, box %d, city list %d, distance %d (off screen %d, fine); buildings waiting here %d; "
                                     "nearest missing: model %u at %.1f %.1f %.1f, %.0f yd (%s); ground tiles here %s, E %s W %s N %s S %s (ready %d, "
                                     "loading %d, slots %d/%d, queued reads %d)",
-                                    cam.pos[0], cam.pos[1], cam.pos[2], rendererCameraInside() ? " (inside)" : "", nd.drawn, missing, nd.loading,
+                                    cam.drawDist, cam.pos[0], cam.pos[1], cam.pos[2], rendererCameraInside() ? " (inside)" : "", nd.drawn, missing, nd.loading,
                                     nd.closed, nd.ownerClosed, nd.hlod, nd.portal, nd.box, nd.pvs, nd.far, nd.offscreen, nd.bldgsClosedNear,
                                     (unsigned)nd.exModel, nd.exPos[0], nd.exPos[1], nd.exPos[2], nd.exD, nd.exWhy >= 0 ? kWhy[nd.exWhy] : "-",
                                     tHere ? "in" : "NOT IN", tE ? "in" : "NOT IN", tW ? "in" : "NOT IN", tN ? "in" : "NOT IN", tS ? "in" : "NOT IN",
                                     ss.tilesReady, ss.tilesLoading, ss.slotsUsed, ss.slotsTotal, ss.jobsQueued);
                     else
-                        perf::event("near buildings: all drawn again (%d)", nd.drawn);
+                        perf::event("buildings in sight: all drawn again (%d)", nd.drawn);
                 }
                 nearWas = now;
             }

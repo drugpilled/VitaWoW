@@ -4063,6 +4063,22 @@ dungeons:
             CHECK(w.inst_.ringStage == 0 && w.instanceFlag(0xF0000001u), "the champion down: the Ring of Law is done");
             Writer at2; at2.u32(1526); h.session.onClientPacket(0x0B4, at2.b, h.now); safe(2000);
             CHECK(w.inst_.ringStage == 0, "and does not start again");
+            // The Challenge: the Banner of Provocation down - Theldren and his team at the end
+            auto& done = w.instanceDone_[230]; done.erase(std::remove(done.begin(), done.end(), 0xF0000001u), done.end());
+            w.inst_.theldren = 1; w.inst_.ringBoss = 0; w.inst_.ringAdds.clear();
+            Writer at3; at3.u32(1526); h.session.onClientPacket(0x0B4, at3.b, h.now);
+            uint32_t th = 0; bool malgen = false, gnash = false;
+            for (int t = 0; t < 400 && !th; ++t) {
+                killSummoned([](uint32_t e) { return (e >= 8925 && e <= 8928) || e == 8932 || e == 8933; });
+                safe(500);
+                if (const Entity* b = w.entity(w.inst_.ringBoss)) th = b->entry;
+            }
+            for (int i = 0; i < kMaxEntities; ++i) if (Entity* e = w.byIndex(i)) if (e->used && e->alive()) { malgen |= e->entry == 16052; gnash |= e->entry == 16095; }
+            int team = 0; for (uint64_t g : w.inst_.ringAdds) if (const Entity* a = w.entity(g)) team += a->entry >= 16049 && a->entry <= 16058;
+            CHECK(th == 16059 && team == 4, "Theldren and four of his (%u, %d)", th, team);
+            CHECK(malgen == gnash, "Malgen Longspear brings Gnashjaw (%d %d)", (int)malgen, (int)gnash);
+            killSummoned([](uint32_t e) { return e >= 16049 && e <= 16095; }); safe(2000);
+            CHECK(w.inst_.theldren == 2 && w.inst_.ringStage == 0, "the team down: The Challenge done");
         }
         // --- Stratholme: the postboxes and the Postmaster; Ramstein after the abominations
         CHECK(enter(329), "into Stratholme");

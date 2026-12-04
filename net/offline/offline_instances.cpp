@@ -873,6 +873,9 @@ void World::tickDungeonEvents(uint32_t nowMs) {
                     if (Entity* d = summonCreature(kDps[rng_.below(6)], 644.300f + 1.5f, -175.989f - 3 + 3 * i, -53.739f, 3.418f, 0, nowMs)) {
                         inst_.ringAdds.push_back(d->guid);
                         if (Entity* t = raidVictim()) sendAt(*d, *t);
+                        if (d->entry == 16052)   // npc_malgen_longspear EnterCombat: his pet, Gnashjaw
+                            if (Entity* pet = summonCreature(16095, d->x, d->y, d->z, 0, 0, nowMs))
+                                if (Entity* t = raidVictim()) sendAt(*pet, *t);
                     }
                 if (Entity* b = summonCreature(16059, 644.300f, -175.989f, -53.739f, 3.418f, 0, nowMs)) {
                     inst_.ringBoss = b->guid;

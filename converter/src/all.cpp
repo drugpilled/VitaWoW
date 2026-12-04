@@ -237,6 +237,8 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("  pool: %zu textures, %zu models, %zu creature models, %zu displays; %.1f MB; %zu name collisions resolved\n",
                 pool.count(W3D_ENTRY_TEXTURE), pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_CREATURE),
                 pool.count(W3D_ENTRY_DISPLAY), pool.storedBytes() / 1048576.0, pool.keyCollisions());
+    std::printf("  ground shadows: %zu chunks with the ADT's baked shadows (MCSH) in their light (--ground-shadows %.2f)\n", st.groundShadowChunks,
+                (double)oIn.groundShadows);   // WoWVita
     std::printf("  draw error (6.19b): %zu models kept more triangles than their budget to stay on their collision\n", g_errorBoundModels);
     std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
     std::printf("  M2 key ranges (6.43): %zu bone tracks of 1.12 models read again (held poses / closing keys WoWee dropped)\n",

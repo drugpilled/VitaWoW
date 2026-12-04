@@ -192,6 +192,37 @@ void World::ekTick3(uint32_t nowMs) {
 }
 
 void World::tickStratholme(uint32_t nowMs) {
+    // instance_stratholme::Update: the Unforgiven and his phantoms, the first time someone comes by
+    if (!ek_.strUnforgiven && player_ && player_->alive() && std::hypot(player_->x - 3712.607f, player_->y + 3429.338f) < 10.0f &&
+        std::fabs(player_->z - 131.0f) < 10.0f) {
+        ek_.strUnforgiven = true;
+        static const float kUnf[5][5] = {{10516, 3719.82f, -3426.25f, 131.844f, 3.3412f}, {10387, 3715.85f, -3428.25f, 131.442f, 3.57792f},
+                                         {10387, 3714.14f, -3423.75f, 131.673f, 3.61283f}, {10387, 3721.93f, -3429.88f, 131.844f, 3.33358f},
+                                         {10387, 3718.09f, -3432.27f, 131.306f, 4.3381f}};
+        for (const auto& u : kUnf) summonCreature((uint32_t)u[0], u[1], u[2], u[3], u[4], 0, nowMs);
+    }
+    // the gate traps (the Scarlet side, the undead side): both portcullises down, 30 plagued critters, up again in 20 s
+    static const float kTrap[2][3] = {{3612.29f, -3335.39f, 124.077f}, {3919.88f, -3547.34f, 134.269f}};
+    static const uint32_t kGates[2][2] = {{175351, 175350}, {175355, 175354}};
+    for (int i = 0; i < 2; ++i) {
+        uint32_t* tm = ek_.strTrap[i];
+        if (tm[0] && nowMs >= tm[0]) tm[0] = 0;
+        if (!tm[0] && player_ && player_->alive() && std::hypot(player_->x - kTrap[i][0], player_->y - kTrap[i][1]) < 5.5f) {   // DoGateTrap
+            for (uint32_t g : kGates[i]) ekObjectState(g, 1, kTrap[i][0], kTrap[i][1], 30.0f);
+            tm[0] = nowMs + 30u * 60000u; tm[1] = nowMs + 20000; tm[2] = nowMs + 2000;
+        }
+        if (tm[1] && nowMs >= tm[1]) { for (uint32_t g : kGates[i]) ekObjectState(g, 0, kTrap[i][0], kTrap[i][1], 30.0f); tm[1] = 0; }
+        if (tm[2] && nowMs >= tm[2]) {   // DoSpawnPlaguedCritters
+            tm[2] = 0;
+            static const uint32_t kCritters[3] = {10441, 10536, 10461};
+            const uint32_t entry = kCritters[rng_.below(3)];
+            for (int k = 0; k < 30; ++k) {
+                const float a = (float)rng_.below(6283) / 1000.0f, d = (float)rng_.below(800) / 100.0f;
+                if (Entity* c = summonCreature(entry, kTrap[i][0] + std::cos(a) * d, kTrap[i][1] + std::sin(a) * d, kTrap[i][2], a, 0, nowMs))
+                    if (player_ && player_->alive()) ekHostileTo(*c, *player_);
+            }
+        }
+    }
     // Ramstein (offline_instances.cpp summons him when the abominations are dead): the Baron's line, the ziggurat opens
     // and shuts behind him, his own line
     if (instanceFlag(NPC_RAMSTEIN) && !ek_.strRamsteinSeen) {

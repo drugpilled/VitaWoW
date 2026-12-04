@@ -5182,6 +5182,19 @@ ekdungeons:
                     CHECK(w.instData(1) == 4, "both dead: done (%u)", w.instData(1));
                 }
             } else CHECK(false, "Scarlet Commander Mograine");
+            if (Entity* hd = bossAt(3975, 189)) {   // Herod: his Myrmidons, the Trainees after him
+                pull(hd); safe(1000);
+                CHECK(count(4295) == 4, "Herod's pull: four Scarlet Myrmidons (%d)", count(4295));
+                kill(hd); safe(500);
+                CHECK(count(4295) == 0 && count(6575) == 20, "Herod dead: the Myrmidons gone, twenty Trainees (%d %d)", count(4295), count(6575));
+                Entity* d = goObj(101854);
+                CHECK(d && d->goState == 0, "the Armory door opens");
+                float x0 = 0; if (Entity* t = find(6575)) x0 = t->x;
+                safe(9000);
+                Entity* t = find(6575);
+                CHECK(t && std::fabs(t->x - x0) > 3.0f, "the Trainees march down the hall");
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 6575) kill(x); }
+            } else CHECK(false, "Herod");
         } else CHECK(false, "into Scarlet Monastery");
         // ---- Gnomeregan: Thermaplugg's faces (and Kernobee, A Fine Mess)
         if (enter(90)) {
@@ -5283,6 +5296,18 @@ ekdungeons:
         } else CHECK(false, "into Scholomance");
         // ---- Stratholme
         if (enter(329)) {
+            goTo(3712.6f, -3429.3f, 131.0f); safe(800);
+            CHECK(count(10516) == 1 && count(10387) == 4, "the Unforgiven and his four phantoms (%d %d)", count(10516), count(10387));
+            for (uint32_t e : {10516u, 10387u}) for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) kill(x); }
+            goTo(3612.29f, -3335.39f, 124.08f); safe(2500);
+            {
+                int c = count(10441) + count(10536) + count(10461);
+                Entity* g = goObj(175351);
+                CHECK(c == 30 && g && g->goState == 1, "the gate trap: the portcullis drops, thirty plagued critters (%d)", c);
+                for (uint32_t e : {10441u, 10536u, 10461u}) for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) kill(x); }
+                safe(19000);
+                CHECK(g && g->goState == 0, "20 s: up again");
+            }
             if (Entity* b = bossAt(10436, 329)) { kill(b); safe(300); }
             if (const GoSpawn* zs = goSpawn(175380, 329)) goTo(zs->x + 3, zs->y, zs->z);
             Entity* z1 = goObj(175380);
@@ -5325,6 +5350,19 @@ ekdungeons:
         if (enter(230)) {
             CHECK(use(174744, 230) && w.instData(4) == 1, "the first Shadowforge Brazier");
             CHECK(use(174745, 230) && w.instData(4) == 3, "both lit: the Lyceum done");
+            {   // the Dark Keeper Portrait: one of the six keepers, his nameplate by the vault
+                CHECK(use(164819, 230), "the Dark Keeper Portrait");
+                bool plate = false; for (uint32_t e = 164820; e <= 164825; ++e) plate |= goObj(e) != nullptr;
+                const uint32_t dk = w.ek_.darkKeeper;
+                CHECK(dk >= 1 && dk <= 6 && plate, "a Dark Keeper chosen, his nameplate (%u)", dk);
+                static const float kDk[6][3] = {{815.60f, -168.54f, -49.75f}, {846.66f, -317.18f, -50.29f}, {963.27f, -343.73f, -71.74f},
+                                                {545.49f, -162.49f, -35.46f}, {681.52f, -11.55f, -60.06f}, {803.64f, -248.00f, -43.30f}};
+                if (dk >= 1 && dk <= 6) { goTo(kDk[dk - 1][0] + 8, kDk[dk - 1][1], kDk[dk - 1][2]); safe(500); }
+                int k = 0; for (uint32_t e = 9437; e <= 9443; ++e) k += count(e);
+                CHECK(k == 1, "at his post (%d)", k);
+                for (uint32_t e = 9437; e <= 9443; ++e) if (Entity* x = find(e)) kill(x);
+                CHECK(use(164819, 230) && w.ek_.darkKeeper == 7, "only once");
+            }
             goTo(1389.5f + 3, -555.9f, -92.0f);
             Entity* gn = goObj(170573);
             CHECK(gn && gn->goState == 0, "the Iron Hall opens");
@@ -5418,6 +5456,16 @@ ekdungeons:
                 if (Entity* v = bossAt(14507, 309)) kill(v);
                 goTo(hk->x + 3, hk->y, hk->z); safe(2500);
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
+                if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
+                    pull(m); safe(1000);
+                    int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
+                    CHECK(count(15041) >= 4 && open >= 4, "Mar'li's pull: four eggs hatch (%d spawn, %d eggs)", count(15041), open);
+                    bool spider = false;   // (her blows: the test's hp kept up every 50 ms)
+                    for (int t = 0; t < 800 && !spider; ++t) { p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(50); spider = w.engineHasAuraForTest(*m, 24084); }
+                    CHECK(spider, "35 s: her spider form");
+                    CHECK(count(15041) >= 5, "more spawn on her timer (%d)", count(15041));
+                    kill(m);
+                } else CHECK(false, "Mar'li");
             } else CHECK(false, "Hakkar");
         } else CHECK(false, "into Zul'Gurub");
     }

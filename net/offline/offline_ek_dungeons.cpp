@@ -178,6 +178,16 @@ void World::ekDied(Entity& e, uint32_t nowMs) {
         return;
     }
     if (map == kMapSM) {
+        if (e.entry == 3975) {   // boss_herod JustDied: his idle Myrmidons go, 20 Trainees, the door open
+            for (uint64_t g : ek_.myrmidons) if (Entity* m = entity(g)) if (m->alive() && !m->victim) m->despawnMs = nowMs + 1;
+            ek_.myrmidons.clear();
+            for (int i = 0; i < 20; ++i)
+                if (Entity* t = summonCreature(6575, 1939.18f, -431.58f, 17.09f, 6.22f, 180000, nowMs)) {
+                    if (i == 0) aiSay(*t, 2842, -1, nullptr);   // SAY_TRAINEE_SPAWN
+                    ek_.trainees.push_back({t->guid, i < 10 ? 1 : 2, 0, nowMs + 1000 + rng_.below(5000)});
+                }
+            ekObjectState(101854, 0);
+        }
         if (e.entry == NPC_MOGRAINE || e.entry == NPC_WHITEMANE) {
             Entity* mo = entity(ek_.mograine);
             Entity* wh = entity(ek_.whitemane);
@@ -343,7 +353,42 @@ Entity* World::instDataCreature(uint32_t id, const Entity& near) {
 }
 
 void World::tickScarletMonastery(uint32_t nowMs) {
-    (void)nowMs;
+    // Herod: his Myrmidons on his pull (four, idle by the door); joining him once his target leaves the armory; gone again
+    // when he resets
+    Entity* hd = ek_.herod ? entity(ek_.herod) : nullptr;
+    if (!hd && player_) if (Entity* h = nearestOfEntry(3975, 1965.09f, -431.61f, 150.0f)) { hd = h; ek_.herod = h->guid; }
+    if (hd && hd->alive()) {
+        const bool fighting = hd->victim != 0;
+        if (fighting && ek_.myrmidons.empty())
+            for (int i = 0; i < 4; ++i)
+                if (Entity* m = summonCreature(4295, 1926.03f + ((float)rng_.below(600) - 300.0f) / 100.0f, -370.61f + ((float)rng_.below(600) - 300.0f) / 100.0f,
+                                               18.0f, 0.05f, 0, nowMs)) ek_.myrmidons.push_back(m->guid);
+        if (fighting) {
+            if (std::hypot(hd->x - 1965.09f, hd->y + 431.61f) > 32.0f)   // EngageMyrmidons
+                if (Entity* v = entity(hd->victim))
+                    for (uint64_t g : ek_.myrmidons) if (Entity* m = entity(g)) if (m->alive() && !m->victim) ekHostileTo(*m, *v);
+        } else if (!ek_.myrmidons.empty() && !brain(*hd, nowMs).inCombat) {   // EnterEvadeMode: DespawnMyrmidons
+            for (uint64_t g : ek_.myrmidons) if (Entity* m = entity(g)) if (m->alive() && !m->victim) m->despawnMs = nowMs + 1;
+            ek_.myrmidons.clear();
+        }
+    }
+    // the Trainees: 1-6 s, then down the hall (two files) - fighting what they meet
+    static const float kFile1[7][2] = {{1946.43f, -435.96f}, {1952.83f, -447.51f}, {1965.59f, -451.15f}, {1982.69f, -441.51f},
+                                       {1978.06f, -428.55f}, {1971.45f, -419.63f}, {1964.35f, -418.63f}};
+    static const float kFile2[7][2] = {{1940.26f, -434.45f}, {1953.06f, -416.11f}, {1965.37f, -412.15f}, {1980.91f, -421.01f},
+                                       {1979.14f, -434.86f}, {1972.04f, -442.57f}, {1964.69f, -444.22f}};
+    for (size_t i = 0; i < ek_.trainees.size();) {
+        auto& tr = ek_.trainees[i];
+        Entity* t = entity(tr.guid);
+        if (!t || !t->alive()) { ek_.trainees.erase(ek_.trainees.begin() + (long)i); continue; }
+        ++i;
+        if (nowMs < tr.startAt || t->victim || tr.step > 7) continue;
+        const float* pt = tr.step == 7 ? nullptr : (tr.group == 1 ? kFile1 : kFile2)[tr.step];
+        const float tx = pt ? pt[0] : 1965.04f, ty = pt ? pt[1] : -431.73f;
+        Brain& b = brain(*t, nowMs);
+        if (std::hypot(t->x - tx, t->y - ty) < 1.5f) { ++tr.step; continue; }
+        if (!b.idleMoving) { b.idleMoving = true; b.idleX = tx; b.idleY = ty; }
+    }
     if (!ek_.mograine || !entity(ek_.mograine)) if (Entity* m = nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 400.0f)) ek_.mograine = m->guid;
     if (!ek_.whitemane || !entity(ek_.whitemane)) if (Entity* w = nearestOfEntry(NPC_WHITEMANE, 1202.1f, 1399.1f, 400.0f)) ek_.whitemane = w->guid;
 }

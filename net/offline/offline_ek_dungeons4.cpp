@@ -119,6 +119,13 @@ void World::ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs) {
 
 void World::ekObjectUse4(Entity& go, uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    if (map == kMapBRD && go.entry == 164819 && !instanceFlag(9437)) {   // go_dark_keeper_portrait: one Dark Keeper (the vault's key), his nameplate
+        setInstanceFlag(9437);   // (TYPE_VAULT DONE)
+        ek_.darkKeeper = 1 + rng_.below(6);   // (summoned once you come near him: the world is kept around you)
+        const uint32_t k = ek_.darkKeeper - 1;
+        summonObject(164820 + k, 831.54f, -339.529f, -46.682f, 0.802851f, 0, nowMs);
+        return;
+    }
     if (map == kMapBRD) {
         if (go.entry == 174744 || go.entry == 174745) {   // go_shadowforge_brazier: the first lit - in progress, the second - done
             if (std::find(ek_.brdBraziers.begin(), ek_.brdBraziers.end(), go.entry) != ek_.brdBraziers.end()) return;
@@ -270,7 +277,21 @@ void World::ekAreaTrigger4(uint32_t id, uint32_t nowMs) {
     ekAreaTrigger5(id, nowMs);
 }
 
+namespace {
+const float kKeepers[6][5] = {{9437, 815.60f, -168.54f, -49.75f, 5.97f}, {9438, 846.66f, -317.18f, -50.29f, 3.90f},
+                              {9439, 963.27f, -343.73f, -71.74f, 2.22f}, {9441, 545.49f, -162.49f, -35.46f, 5.86f},
+                              {9442, 681.52f, -11.55f, -60.06f, 1.98f}, {9443, 803.64f, -248.00f, -43.30f, 2.60f}};
+}
+
 void World::tickBlackrockDepths(uint32_t nowMs) {
+    // the Dark Keeper the portrait chose: at his post until he dies
+    if (ek_.darkKeeper && ek_.darkKeeper < 7) {
+        const float* k = kKeepers[ek_.darkKeeper - 1];
+        Entity* dk = ek_.darkKeeperGuid ? entity(ek_.darkKeeperGuid) : nullptr;
+        if (dk && dk->dead) ek_.darkKeeper = 7;
+        else if (!dk && std::hypot(player_->x - k[1], player_->y - k[2]) < 100.0f)
+            if (Entity* n = summonCreature((uint32_t)k[0], k[1], k[2], k[3], k[4], 0, nowMs)) ek_.darkKeeperGuid = n->guid;
+    }
     // Magmus: his fight shuts the Iron Hall
     if (Entity* m = nearestOfEntry(NPC_MAGMUS, player_->x, player_->y, 120.0f)) {
         if (m->alive() && m->victim && instData(BRD_IRON_HALL) != IN_PROGRESS && instData(BRD_IRON_HALL) != DONE) setInstData(BRD_IRON_HALL, IN_PROGRESS, nowMs);

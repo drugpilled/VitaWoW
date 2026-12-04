@@ -1368,6 +1368,7 @@ public:
     void tickOozes(uint32_t nowMs);
     bool ekQuestObject(Entity& go, uint32_t nowMs);
     void tickUrok(uint32_t nowMs);
+    void tickMarli(Entity& m, uint32_t nowMs);
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);
     void ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
@@ -1413,7 +1414,18 @@ public:
         uint32_t smiteAt = 0, smiteSpellAt = 0;
         // Scarlet Monastery
         uint64_t mograine = 0, whitemane = 0;
-        uint32_t smState = 0;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
+        uint32_t smState = 0;
+        // Stratholme: the Unforgiven (once), the two rat-trap gates (reset 30 min, open again 20 s, the critters 2 s)
+        bool strUnforgiven = false;
+        // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
+        uint32_t darkKeeper = 0; uint64_t darkKeeperGuid = 0;   // (BRD: 1-6 the portrait's keeper, 7 dead)
+        bool marliHatched = false; uint32_t marliSpawnAt = 0, marliSpiderAt = 0, marliTrollAt = 0, marliWebAt = 0, marliChargeAt = 0;
+        uint32_t strTrap[2][3] = {};
+        // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
+        uint64_t herod = 0;
+        std::vector<uint64_t> myrmidons;
+        struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; };
+        std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
         // Gnomeregan
         uint64_t therm = 0;
         uint32_t gnFace[6] = {};

@@ -3369,7 +3369,16 @@ int main() {
                                             refOk ? "lit by the hour (noon reference read)" : "no light curves (sky.txt from an older w3dconv: noon light)");
                             }
                             float t[3] = {1, 1, 1};
-                            const bool lit = padCfg.dayLight && refOk && sc.haveLight;
+                            // WoWVita: indoors (inside a building's rooms, or well under the ground - Undercity) the outdoor light and fog
+                            // do not apply, as in the original: a building's rooms keep their own baked light, and the zone's fog for the
+                            // hour (Undercity's volume: a short, teal one) had swallowed the halls a few yards away
+                            const bool indoors = cameraIndoors(cam.pos);
+                            static int indoorsWas = -1;
+                            if ((int)indoors != indoorsWas) {
+                                indoorsWas = indoors;
+                                perf::event("light: %s", indoors ? "indoors - no hour light, no zone fog" : "outdoors - the hour's light and the zone's fog");
+                            }
+                            const bool lit = padCfg.dayLight && refOk && sc.haveLight && !indoors;
                             if (lit) {
                                 t[0] = (sc.ambient.r + sc.diffuse.r) / refSum.r;
                                 t[1] = (sc.ambient.g + sc.diffuse.g) / refSum.g;
@@ -3392,15 +3401,18 @@ int main() {
                                 g_shadowSun.k = 0.5f * g_rays.strength;
                             }
                             static int lastLogged = -1;
-                            const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
-                            if (lit && bucket != lastLogged) {
+                            static float lastFogEnd = 0;
+                            const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time, and when the zone's fog changes)
+                            const bool fogMoved = sc.haveFog && fabsf(sc.fogEnd - lastFogEnd) > 0.15f * std::max(lastFogEnd, 1.0f);
+                            if (lit && (bucket != lastLogged || fogMoved)) {
+                                lastFogEnd = sc.fogEnd;
                                 lastLogged = bucket;
                                 perf::event("light: hour %.1f tint %.2f %.2f %.2f, zone fog %s %.0f-%.0f yd", hour, t[0], t[1], t[2],
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
                             // the weather closes the fog in a little more (sand most) - on top of the storm's own distances
                             const float wxFog = 1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f);
-                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
+                            if (padCfg.zoneFog && sc.haveFog && !indoors) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
                             else rendererSetAtmosphere(0, 0, 0);
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {

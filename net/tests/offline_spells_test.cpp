@@ -5022,6 +5022,28 @@ ekdungeons:
         auto bossAt = [&](uint32_t e, uint32_t map) -> Entity* { const Spawn* sp = spawnOf(e, map); if (!sp) return nullptr; goTo(sp->x + 3, sp->y, sp->z); return find(e); };
         auto use = [&](uint32_t e, uint32_t map) { if (const GoSpawn* gs = goSpawn(e, map)) { goTo(gs->x + 1.5f, gs->y, gs->z); if (Entity* g = goObj(e)) { h.gs.useGameObject(g->guid, h.now); safe(300); return true; } } return false; };
         (void)count; (void)killAll;
+        // ---- EK audit: the Scourge Cauldrons, Unbagwa's apes (map 0, before the dungeons)
+        if (const Spawn* cs = [&]() -> const Spawn* { auto it = data.spawnByGuid.find(45419); return it == data.spawnByGuid.end() ? nullptr : &data.spawns[it->second]; }()) {
+            w.forceQuestForTest(5216);
+            goTo(cs->x + 25, cs->y, cs->z); safe(1500);
+            CHECK(!find(11075, true), "far from the Felstone cauldron: no lord");
+            goTo(cs->x + 5, cs->y, cs->z); safe(1500);
+            Entity* lord = find(11075, true);
+            CHECK(lord && lord->victim, "Target: Felstone Field - the cauldron calls Cauldron Lord Bilemaw");
+            if (lord) kill(lord);
+        } else CHECK(false, "the Felstone cauldron (45419)");
+        if (const Spawn* us = spawnOf(1449, 0)) {
+            goTo(us->x + 3, us->y, us->z);
+            Entity* u = find(1449);
+            if (u) {
+                w.questRewarded(349, u->guid, h.now);
+                safe(11000, u);
+                CHECK(count(1511) == 3, "Unbagwa: three silverbacks (%d)", count(1511));
+                for (int wv = 0; wv < 2; ++wv) { killAll(1511); killAll(1516); safe(11000, u); }
+                CHECK(find(1514, true) != nullptr, "the third wave: Mokk the Savage");
+                killAll(1511); killAll(1514); safe(500);
+            }
+        } else CHECK(false, "Witch Doctor Unbagwa");
         // ---- the Deadmines
         if (enter(36)) {
             if (Entity* r = bossAt(644, 36)) {
@@ -5072,7 +5094,7 @@ ekdungeons:
                 CHECK(mo->alive() && w.instData(1) == 2 && mo->standState == 7, "he falls - not dead (%u)", w.instData(1));
                 Entity* d = goObj(104600);
                 CHECK(d && d->goState == 0, "the High Inquisitor's Door opens");
-                safe(9000);
+                for (int t = 0; t < 9; ++t) { safe(1000); Entity* wa = w.entity(w.ek_.whitemane); if (getenv("DBGWH")) printf("dbg t%d wh %p alive %d victim %llx coming %d hp %d react %d dist %.1f st %u\n", t, (void*)wa, wa ? wa->alive() : -1, wa ? (unsigned long long)wa->victim : 0ull, (int)w.ek_.whComing, wa ? wa->hp : 0, wa ? (int)wa->reactState : -1, wa ? std::hypot(wa->x - p->x, wa->y - p->y) : -1.0f, w.instData(1)); }
                 Entity* wh = find(3977);
                 CHECK(wh && wh->victim, "Whitemane comes for you");
                 if (wh) {
@@ -5083,8 +5105,18 @@ ekdungeons:
                 }
             } else CHECK(false, "Scarlet Commander Mograine");
         } else CHECK(false, "into Scarlet Monastery");
-        // ---- Gnomeregan: Thermaplugg's faces
+        // ---- Gnomeregan: Thermaplugg's faces (and Kernobee, A Fine Mess)
         if (enter(90)) {
+            if (const Spawn* ks = spawnOf(7850, 90)) {
+                goTo(ks->x + 2, ks->y, ks->z);
+                if (Entity* k = find(7850)) {
+                    w.forceQuestForTest(2904);
+                    w.questAccepted(2904, k->guid, h.now); safe(500);
+                    CHECK(w.followerOf(k->guid) != nullptr, "Kernobee follows you");
+                    w.setPosition(*k, -331.0f, -3.5f, -152.85f, 0); goTo(-332.0f, -3.0f, -152.85f);
+                    CHECK(w.questComplete(2904), "out of the Clockwerk Run: A Fine Mess done");
+                }
+            } else CHECK(false, "Kernobee");
             if (Entity* t = bossAt(7800, 90)) {
                 pull(t); safe(600, t);
                 Entity* face = goObj(142209);

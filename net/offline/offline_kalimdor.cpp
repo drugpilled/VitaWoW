@@ -192,14 +192,15 @@ namespace offline {
 //   (darkshore.cpp npc_kerlonian: falls asleep until the Horn of Awakening; to Liladris). A follower that dies, or whose
 //   leader goes past 100 yd, fails the quest and goes home.
 namespace {
-enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN, F_MIST };
-struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist; };
+enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN, F_MIST, F_KERNOBEE };
+struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist, tx = 0, ty = 0; };   // (target 0: the point tx, ty)
 constexpr FollowerDef kFollowers[] = {
     {F_TOOGA, 5955, 1560, 6015, 5.0f, 2.5f},
     {F_SHAY, 7774, 2845, 7765, 20.0f, 5.0f},
     {F_RINGO, 9999, 4491, 9997, 5.0f, 2.5f},
     {F_KERLONIAN, 11218, 5321, 11219, 25.0f, 2.5f},
     {F_MIST, 3568, 938, 3519, 10.0f, 2.5f},   // (npc_mist: to Sentinel Arynia Cloudsbreak)
+    {F_KERNOBEE, 7850, 2904, 0, 6.0f, 2.5f, -330.92f, -3.03f},   // EK audit: Gnomeregan's npc_kernobee, out of the Clockwerk Run
 };
 constexpr uint32_t SPELL_SHAYS_BELL = 11402, SPELL_REVIVE_RINGO = 15591, SPELL_AWAKEN = 17536;
 template <size_t N> int32_t pick(Rng& r, const int32_t (&a)[N]) { return a[r.below((uint32_t)N)]; }
@@ -217,6 +218,7 @@ void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs)
         FollowerRun f;
         f.npc = giver->guid; f.quest = quest; f.kind = d.kind; f.target = d.target; f.reach = d.reach; f.followDist = d.followDist;
         f.faction = giver->faction; f.npcFlags = giver->npcFlags;
+        f.tx = d.tx; f.ty = d.ty;
         f.timer = nowMs + (d.kind == F_TOOGA ? 30000 + rng_.below(30000) : d.kind == F_SHAY ? 30000 : d.kind == F_RINGO ? 30000 + rng_.below(30000)
                                                                                                     : 10000 + rng_.below(35000));
         if (d.kind == F_SHAY) f.endAt = nowMs + 910000;   // (her despawn timer)
@@ -228,6 +230,7 @@ void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs)
         if (giver->standState) setStandState(*giver, 0);
         if (d.kind == F_SHAY) aiSay(*giver, 3921, -1, player_);
         if (d.kind == F_KERLONIAN) aiSay(*giver, 6540, -1, player_);
+        if (d.kind == F_KERNOBEE) aiSay(*giver, 3881, -1, player_);
         return;
     }
 }
@@ -302,7 +305,14 @@ void World::tickFollowers(uint32_t nowMs) {
         // the destination: the target creature within reach
         if (!f.complete && !f.post) {
             Entity* tgt = nullptr;
-            for (Entity& o : pool_) if (o.used && o.objType == 3 && o.alive() && o.entry == f.target && std::hypot(o.x - e->x, o.y - e->y) <= f.reach) { tgt = &o; break; }
+            for (Entity& o : pool_) if (f.target && o.used && o.objType == 3 && o.alive() && o.entry == f.target && std::hypot(o.x - e->x, o.y - e->y) <= f.reach) { tgt = &o; break; }
+            if (!f.target && std::hypot(f.tx - e->x, f.ty - e->y) <= f.reach) {   // (a point: Kernobee at the way out)
+                questEventHappens(f.quest);
+                aiSay(*e, 3929, -1, nullptr);
+                f.complete = true; f.endAt = nowMs + 5000;
+                f.moveX = -297.32f; f.moveY = -7.32f;
+                continue;
+            }
             if (tgt) {
                 f.targetGuid = tgt->guid;
                 questEventHappens(f.quest);   // GroupEventHappens

@@ -364,11 +364,17 @@ void World::tickScarletMonastery(uint32_t nowMs) {
         if (wb.scriptMove != 1 || nowMs >= ek_.whAt) {
             ek_.whComing = false;
             wb.scriptMove = 0;
+            wh->homeX = wh->x; wh->homeY = wh->y; wh->homeZ = wh->z;   // (her fight starts here: no leash back to her room)
+            wb.startX = wh->x; wb.startY = wh->y; wb.startZ = wh->z;
             aiSay(*wh, SAY_WH_AGGRO, -1, nullptr);
             ekHostileTo(*wh, *player_);
             ek_.whSmiteAt = nowMs + 2000; ek_.whHealAt = nowMs + 10000;
         }
         return;
+    }
+    if (!wh->victim && (st == ST_DIED_ONCE || st == ST_REVIVED) && player_->alive() && std::hypot(wh->x - player_->x, wh->y - player_->y) < 60.0f) {
+        wb.evading = false;   // (the fight is hers until it ends: SetInCombatWithZone)
+        ekHostileTo(*wh, *player_);
     }
     if (!wh->victim) return;
     if (ek_.whResStep == 0 && st == ST_DIED_ONCE && wh->hp <= (int32_t)wh->maxHp / 2) {   // Deep Sleep, then she raises him

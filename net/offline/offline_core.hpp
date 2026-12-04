@@ -1351,6 +1351,17 @@ public:
     void ekAreaTrigger5(uint32_t id, uint32_t nowMs);
     void tickBlackrockDepths(uint32_t nowMs);
     void tickBlackrockSpire(uint32_t nowMs);
+    // Eastern Kingdoms quest events (offline_ek_quests.cpp)
+    void ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);
+    void tickEkQuests(uint32_t nowMs);
+    struct EkQuests {
+        uint32_t scanAt = 0;
+        std::unordered_map<uint32_t, uint32_t> cauldronAt;   // the cauldron's spawn guid -> when it may call its lord again
+        uint64_t unbagwa = 0;
+        int unbagwaWave = 0;
+        uint32_t unbagwaAt = 0;
+        std::vector<uint64_t> apes;
+    } ekq_;
     struct EKDungeon {
         // the Deadmines
         int dmAlarm = 0;
@@ -1794,7 +1805,7 @@ public:
         uint64_t npc = 0, targetGuid = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0, target = 0, timer = 0, step = 0, endAt = 0;
         uint8_t kind = 0;
-        float reach = 5, followDist = 2.5f, wx = 0, wy = 0, moveX = 0, moveY = 0;
+        float reach = 5, followDist = 2.5f, wx = 0, wy = 0, moveX = 0, moveY = 0, tx = 0, ty = 0;
         bool paused = false, complete = false, post = false, recalled = false, wandering = false;
     };
     std::vector<FollowerRun> followers_;

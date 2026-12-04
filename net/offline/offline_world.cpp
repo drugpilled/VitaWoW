@@ -1533,6 +1533,7 @@ void World::step(uint32_t nowMs) {
         tickTurned(now_);
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
         if (!followers_.empty()) tickFollowers(now_);
+        tickEkQuests(now_);   // EK audit
         if (grenka_.active || !magnets_.empty()) tickKalimdorSummons(now_);
         ++steps;
     }

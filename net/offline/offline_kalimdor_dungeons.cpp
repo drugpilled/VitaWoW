@@ -100,6 +100,7 @@ void World::kdEnter(uint32_t nowMs) {
 
 // ---- what the instance scripts do when a type's value changes (SetData)
 void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
+    if (ekMap(inst_.map)) { ekInstanceData(type, value, nowMs); return; }
     const uint32_t map = inst_.map;
     if (map == kMapBFD) {
         if ((type == TYPE_KELRIS || type == TYPE_SHRINE) && value == DONE && instData(TYPE_KELRIS) == DONE && instData(TYPE_SHRINE) == DONE)

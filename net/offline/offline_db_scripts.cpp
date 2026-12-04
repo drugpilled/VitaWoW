@@ -110,7 +110,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         case 54: r = target && std::sqrt((target->x - (float)c.v[0]) * (target->x - (float)c.v[0]) + (target->y - (float)c.v[1]) * (target->y - (float)c.v[1]) +
                                          (target->z - (float)c.v[2]) * (target->z - (float)c.v[2])) <= (float)c.v[3]; break;
         case 34:   // INSTANCE_DATA (value1 the type, value2 the value, value3: 0 equal, 1 at least, 2 at most) - the Kalimdor dungeons' scripts
-            if (kdMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
+            if (scriptedMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
             break;
         default: r = true; break;   // instance / map event data and the like: no gate offline
     }

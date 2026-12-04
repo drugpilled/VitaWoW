@@ -105,6 +105,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_NAXX")) goto naxx;
     if (getenv("ONLY_KALIMDOR")) goto kalimdor;
     if (getenv("ONLY_KDUNGEONS")) goto kdungeons;
+    if (getenv("ONLY_EKDUNGEONS")) goto ekdungeons;
     // ================= 1. the warrior (the default Recruit)
     {
         remove("/tmp/w3d_offline_spells/w.w3d");
@@ -4981,6 +4982,124 @@ kdungeons:
                 CHECK(w.kd_.tornadoes.empty(), "dead: the vortices go");
             } else CHECK(false, "Ossirian");
         } else CHECK(false, "into the Ruins of Ahn'Qiraj");
+    }
+ekdungeons:
+    {   // ================= the Eastern Kingdoms dungeons' events (offline_ek_dungeons*.cpp)
+        printf("\n== Eastern Kingdoms dungeons ==\n");
+        remove("/tmp/w3d_offline_spells/ek.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/ek.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms, Entity* keep = nullptr) {
+            for (uint32_t t = 0; t < ms; t += 250) {
+                if (p->maxHp < 5000000) p->maxHp = 5000000;
+                p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+                if (keep && keep->used && keep->alive()) keep->hp = (int32_t)keep->maxHp;
+                h.run(250);
+            }
+        };
+        auto enter = [&](uint32_t map) {
+            for (const auto& [at, t] : data.areaTeleports)
+                if (t.map == map) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+            p = w.player();
+            return h.session.currentMapForTest() == map;
+        };
+        auto spawnOf = [&](uint32_t e, uint32_t map) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) return &sp; return nullptr; };
+        auto goSpawn = [&](uint32_t e, uint32_t map) -> const GoSpawn* { for (const GoSpawn& sp : data.goSpawns) if (sp.entry == e && sp.map == map) return &sp; return nullptr; };
+        auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1200); };
+        auto find = [&](uint32_t e, bool summonedOnly = false) -> Entity* {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && (!summonedOnly || x->summoned)) return x; }
+            return nullptr;
+        };
+        auto count = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && x->summoned) ++c; } return c; };
+        auto kill = [&](Entity* x) { if (x && x->alive()) { w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); safe(300); } };
+        auto killAll = [&](uint32_t e) { for (int k = 0; k < 40; ++k) { Entity* x = find(e, true); if (!x) break; kill(x); } };
+        auto goObj = [&](uint32_t e) -> Entity* { for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == e) return g; } return nullptr; };
+        auto goNear = [&](uint32_t e, float x, float y) -> Entity* { for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == e && std::hypot(g->x - x, g->y - y) < 3.0f) return g; } return nullptr; };
+        auto pull = [&](Entity* x) { if (x) { w.applyDamage(*p, *x, 1, 0, 0, h.now); safe(300); } };
+        auto bossAt = [&](uint32_t e, uint32_t map) -> Entity* { const Spawn* sp = spawnOf(e, map); if (!sp) return nullptr; goTo(sp->x + 3, sp->y, sp->z); return find(e); };
+        auto use = [&](uint32_t e, uint32_t map) { if (const GoSpawn* gs = goSpawn(e, map)) { goTo(gs->x + 1.5f, gs->y, gs->z); if (Entity* g = goObj(e)) { h.gs.useGameObject(g->guid, h.now); safe(300); return true; } } return false; };
+        (void)count; (void)killAll;
+        // ---- the Deadmines
+        if (enter(36)) {
+            if (Entity* r = bossAt(644, 36)) {
+                kill(r); safe(500);
+                goTo(-191.4f + 3, -457.4f, 54.4f);
+                Entity* d = goNear(13965, -191.4f, -457.4f);
+                CHECK(w.instData(0) == 3 && d && d->goState == 0, "Rhahk'zor dead: the Factory Door opens");
+            } else CHECK(false, "Rhahk'zor");
+            CHECK(use(16398, 36), "the Defias Cannon");
+            Entity* door = goNear(16397, -100.5f, -668.8f);
+            CHECK(w.instData(3) == 3 && door && door->goState == 0, "the cannon blows the Iron Clad Door");
+            safe(17000);
+            Entity* runner = w.ekCreatureByDbGuid(79289);
+            CHECK(runner && runner->victim == p->guid, "the alarm: the pirates at the door come for you");
+            CHECK(use(17155, 36) && find(634, true), "the gunpowder brings a Defias Overseer");
+            if (Entity* s = bossAt(646, 36)) {
+                pull(s); safe(500, nullptr);
+                s->hp = (int32_t)s->maxHp * 6 / 10; safe(600);
+                CHECK(w.ek_.smiteStep > 0, "Mr. Smite under 66 %%: War Stomp, to his chest (%d)", w.ek_.smiteStep);
+                safe(16000);
+                CHECK(w.ek_.smiteStep == 0 && w.engineHasAuraForTest(*s, 6440) && s->victim, "back with two axes (Dual Wield) and fighting (%d)", w.ek_.smiteStep);
+                s->hp = (int32_t)s->maxHp * 3 / 10; safe(17000);
+                CHECK(w.engineHasAuraForTest(*s, 6436) && w.ek_.smitePhase == 3, "under 33 %%: his hammer (phase %d)", w.ek_.smitePhase);
+                kill(s);
+            } else CHECK(false, "Mr. Smite");
+        } else CHECK(false, "into the Deadmines");
+        // ---- Shadowfang Keep
+        if (enter(33)) {
+            if (Entity* n = bossAt(3927, 33)) {
+                pull(n); kill(n); safe(500);
+                CHECK(w.instData(4) == 3, "Wolf Master Nandos dead: his instance data DONE (EventAI)");
+                if (const GoSpawn* gs = goSpawn(18971, 33)) goTo(gs->x + 3, gs->y, gs->z);
+                Entity* d = goObj(18971);
+                CHECK(d && d->goState == 0, "Arugal's Lair opens");
+            } else CHECK(false, "Wolf Master Nandos");
+            for (int k = 0; k < 4; ++k) w.setInstData(6, 3, h.now);
+            if (const GoSpawn* gs = goSpawn(18972, 33)) goTo(gs->x + 3, gs->y, gs->z);
+            Entity* g = goObj(18972);
+            CHECK(g && g->goState == 0, "four voidwalkers dead: the Sorcerer's Gate opens");
+        } else CHECK(false, "into Shadowfang Keep");
+        // ---- Scarlet Monastery: Mograine and Whitemane
+        if (enter(189)) {
+            Entity* mo = bossAt(3976, 189);
+            if (mo) {
+                pull(mo); safe(600);
+                CHECK(w.instData(1) == 1, "Mograine's fight begins (%u)", w.instData(1));
+                w.applyDamage(*p, *mo, mo->hp + 100, 0, 1, h.now); safe(800);
+                CHECK(mo->alive() && w.instData(1) == 2 && mo->standState == 7, "he falls - not dead (%u)", w.instData(1));
+                Entity* d = goObj(104600);
+                CHECK(d && d->goState == 0, "the High Inquisitor's Door opens");
+                safe(9000);
+                Entity* wh = find(3977);
+                CHECK(wh && wh->victim, "Whitemane comes for you");
+                if (wh) {
+                    wh->hp = (int32_t)wh->maxHp * 4 / 10; safe(3000);
+                    CHECK(w.instData(1) == 3 && mo->hp == (int32_t)mo->maxHp && mo->standState == 0, "at half health she raises him (%u)", w.instData(1));
+                    kill(wh); kill(mo); safe(500);
+                    CHECK(w.instData(1) == 4, "both dead: done (%u)", w.instData(1));
+                }
+            } else CHECK(false, "Scarlet Commander Mograine");
+        } else CHECK(false, "into Scarlet Monastery");
+        // ---- Gnomeregan: Thermaplugg's faces
+        if (enter(90)) {
+            if (Entity* t = bossAt(7800, 90)) {
+                pull(t); safe(600, t);
+                Entity* face = goObj(142209);
+                CHECK(w.instData(1) == 1 && face && face->goState == 0, "Thermaplugg: the fight, the third face open");
+                safe(3500, t);
+                CHECK(count(7915) >= 1, "a Walking Bomb drops in (%d)", count(7915));
+                if (const GoSpawn* bs = goSpawn(142216, 90)) {
+                    w.setPosition(*p, bs->x + 1, bs->y, bs->z, 0);
+                    if (Entity* btn = goObj(142216)) w.ekObjectUse(*btn, h.now);
+                }
+                CHECK(w.ek_.gnFace[2] == 0, "its button: the face stops");
+                kill(t); safe(500);
+                CHECK(w.instData(1) == 3 && count(7915) == 0, "dead: done, the bombs gone");
+            } else CHECK(false, "Mekgineer Thermaplugg");
+        } else CHECK(false, "into Gnomeregan");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

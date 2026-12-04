@@ -1290,6 +1290,56 @@ public:
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
     } kd_;
+    // Eastern Kingdoms dungeons (offline_ek_dungeons.cpp, offline_ek_dungeons2.cpp): the instance scripts' events
+    static bool ekMap(uint32_t map);
+    static bool ekMap2(uint32_t map);
+    static bool scriptedMap(uint32_t map);   // the Kalimdor or the Eastern Kingdoms dungeons' instance data
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint8_t>> goSpawnState_;   // map -> object spawn index -> state (until the reset)
+    Entity* ekCreatureByDbGuid(uint32_t dbGuid);
+    void ekObjectState(uint32_t goEntry, uint8_t state, float x = 0, float y = 0, float r = -1.0f);
+    Entity* ekObject(uint32_t goEntry, float x, float y, float r);
+    void ekHostileTo(Entity& e, Entity& who);
+    bool ekAllDead(uint32_t entry) const;
+    void ekEnter(uint32_t nowMs);
+    void ekInstanceData(uint32_t type, uint32_t value, uint32_t nowMs);
+    void ekInstanceData2(uint32_t type, uint32_t value, uint32_t nowMs);
+    void ekObjectUse(Entity& go, uint32_t nowMs);
+    void ekObjectUse2(Entity& go, uint32_t nowMs);
+    void ekDied(Entity& e, uint32_t nowMs);
+    void ekDied2(Entity& e, uint32_t nowMs);
+    void ekTick(uint32_t nowMs);
+    void ekTick2(uint32_t nowMs);
+    const char* ekGossipText(const Entity& e) const;
+    const char* ekGossipText2(const Entity& e) const;
+    bool ekGossipSelect(Entity& e, uint32_t nowMs);
+    bool ekGossipSelect2(Entity& e, uint32_t nowMs);
+    void ekAreaTrigger(uint32_t id, uint32_t nowMs);
+    void ekAreaTrigger2(uint32_t id, uint32_t nowMs);
+    void tickDeadmines(uint32_t nowMs);
+    void smEventData(uint32_t value, uint32_t nowMs);
+    void tickScarletMonastery(uint32_t nowMs);
+    void gnFace(int i, bool on, uint32_t nowMs);
+    void tickGnomeregan(uint32_t nowMs);
+    struct EKDungeon {
+        // the Deadmines
+        int dmAlarm = 0;
+        uint32_t dmAlarmAt = 0;
+        uint64_t smite = 0, smiteVictim = 0;
+        int smitePhase = 1, smiteStep = 0;
+        uint32_t smiteAt = 0, smiteSpellAt = 0;
+        // Scarlet Monastery
+        uint64_t mograine = 0, whitemane = 0;
+        bool whComing = false, whShield = false, moLoh = false;
+        int whResStep = 0;
+        uint32_t whAt = 0, whSmiteAt = 0, whHealAt = 0, moStrikeAt = 0, moHammerAt = 0;
+        // Gnomeregan
+        uint64_t therm = 0;
+        uint32_t gnFace[6] = {};
+        std::vector<uint64_t> gnBombs;
+        bool tpPhase2 = false;
+        uint32_t tpKnockAt = 0, tpBombAt = 0;
+        float tpX = 0, tpY = 0, tpZ = 0;
+    } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
@@ -1875,6 +1925,8 @@ private:
         float fleeX = 0, fleeY = 0;
         uint32_t nextIdleMove = 0;
         bool idleMoving = false;
+        uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile
+        float scriptX = 0, scriptY = 0;
         float idleX = 0, idleY = 0;
         uint32_t movePoint = 0;   // batch M: MOVE_TO's point id (MOVEMENT_INFORM when reached)
         const std::vector<WaypointNode>* path = nullptr;

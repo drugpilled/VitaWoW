@@ -456,6 +456,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
             instanceResetAt_.erase(map);
             instanceResets_++;
             goEntryState_.erase(map);   // (batch H: its doors shut again)
+            goSpawnState_.erase(map);
             instanceDone_.erase(map);
             instData_.erase(map);   // (Kalimdor dungeons: the instance script's data)
         }
@@ -469,7 +470,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     updateGoActivation(nowMs, true);
     restorePets(nowMs);
     inst_ = InstanceRun();
-    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533 || kdMap(map)) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
+    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533 || scriptedMap(map)) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
 }
 
 // batch J: CMSG_RESET_INSTANCES (vMaNGOS Player::ResetInstances): the instances left behind are new next time; not the

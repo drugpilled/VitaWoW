@@ -83,8 +83,12 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 19, 23}   # door, button, quest give
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
+HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
+# Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
+EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176}
+EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130}
+EK_SUMMONS = {634, 7915}
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -492,6 +496,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1268, 1273, 1269, 1276, 1271, 1267, 1272, 2103, 2101, 2102, 1591, 1592,
                   4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 8953, 8954, 8949, 8955, 8952, 8950,
                   8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
+    texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -1042,6 +1047,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                       15929, 15930, 16803, 16124, 16125, 16126, 16127, 16148, 16149, 16150, 16697, 16474, 17025,
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     summon_entries.update(e for e in (4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
+    summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
@@ -1738,6 +1744,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                  26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
                  26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612})
     want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
+    want.update(EK_SPELLS)   # the Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
                  27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 25176, 25177, 25178,
                  25180, 25183, 25181, 25160, 25656})   # the Kalimdor dungeons (offline_kalimdor_dungeons.cpp)

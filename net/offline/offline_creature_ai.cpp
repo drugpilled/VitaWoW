@@ -918,7 +918,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         }
         case 59: if (src && src->objType == 3) { src->reactState = (uint8_t)std::min<uint32_t>(s.datalong[0], 2); if (!src->reactState) { src->victim = src->target = 0; src->threatCount = 0; } } return false;   // SET_REACT_STATE (batch L)
         case 37:   // SET_INST_DATA (datalong the type, datalong2 the value, datalong3: 0 set, 1 add, 2 subtract) - the Kalimdor dungeons
-            if (kdMap(currentMap())) {
+            if (scriptedMap(currentMap())) {
                 const uint32_t cur = instData(s.datalong[0]);
                 const uint32_t v = s.datalong[2] == 1 ? cur + s.datalong[1] : s.datalong[2] == 2 ? (cur > s.datalong[1] ? cur - s.datalong[1] : 0) : s.datalong[1];
                 setInstData(s.datalong[0], v, nowMs);
@@ -1518,6 +1518,13 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             for (Brain::Holder& h : b.events)
                 if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }
         }
+        return;
+    }
+    // WoWVita EK dungeons: a script's point (Mr. Smite to his chest ...): there, it waits for the script
+    if (b.scriptMove) {
+        e.aiNoMelee = true;
+        if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
+        else e.moving = false;
         return;
     }
     // fleeing (a script's flee): away, or to a friend who then joins in

@@ -84,6 +84,7 @@ void World::instanceEnter(uint32_t map, uint32_t nowMs) {
     inst_ = InstanceRun();
     inst_.map = map;
     if (kdMap(map)) { kdEnter(nowMs); return; }
+    if (ekMap(map)) ekEnter(nowMs);   // (Eastern Kingdoms dungeons: BRD and Stratholme keep their own events below too)
     if (map == 469 && scriptedBossLocked(11583)) inst_.nefStage = 3;   // (Nefarian beaten here: no second event)
     if (map == kMapMC && !scriptedBossLocked(NPC_RAGNAROS)) {
         // the rune bosses already dead in this instance (or under a lockout): Majordomo is waiting
@@ -188,6 +189,7 @@ constexpr float kNefarianSpawn[3] = {-7515.644f, -1222.698f, 534.7169f}, kNefari
 
 const char* World::instanceGossipText(const Entity& e) const {
     if (kdMap(inst_.map)) return kdGossipText(e);
+    if (ekMap(inst_.map)) if (const char* t = ekGossipText(e)) return t;
     if (majordomoGossip(e)) return "Tell me more.";
     if (inst_.map == kMapBWL && e.entry == NPC_VAEL && e.alive() && inst_.vaelStage == 0) return "Vaelastrasz, no!!!";
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIUS && e.alive() && inst_.nefStage == 0) return "Let the games begin!";
@@ -196,6 +198,7 @@ const char* World::instanceGossipText(const Entity& e) const {
 
 bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
     if (kdMap(inst_.map)) return kdGossipSelect(e, nowMs);
+    if (ekMap(inst_.map) && ekGossipSelect(e, nowMs)) return true;
     if (majordomoGossip(e)) return summonRagnaros(nowMs);
     if (inst_.map != kMapBWL) return false;
     if (e.entry == NPC_VAEL && inst_.vaelStage == 0) {   // his speech, then the fight
@@ -581,6 +584,7 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
     if (kdMap(inst_.map)) { kdDied(e, nowMs); return; }
+    if (ekMap(inst_.map)) ekDied(e, nowMs);
     if (inst_.map == 533) naxxDied(e, nowMs);
     if (inst_.map == 531) {
         aqDied(e, nowMs);
@@ -629,6 +633,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 
 void World::instanceTick(uint32_t nowMs) {
     if (kdMap(inst_.map)) { tickKalimdorDungeons(nowMs); return; }
+    if (ekMap(inst_.map)) ekTick(nowMs);
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
     if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
@@ -798,6 +803,7 @@ bool World::allSpawnsDead(uint32_t entry) const {
 
 void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
     if (kdMap(inst_.map)) { kdObjectUse(go, nowMs); return; }
+    if (ekMap(inst_.map)) ekObjectUse(go, nowMs);
     if (inst_.map == kMapMC) { mcRuneUsed(go, nowMs); return; }
     if (inst_.map == 469 && go.entry == 177808) { inst_.orbUse = true; return; }   // the Orb of Domination (at the next tick: after the use itself)
     if (!player_ || inst_.map != kMapStrat) return;
@@ -816,6 +822,7 @@ void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
 
 void World::dungeonEventAreaTrigger(uint32_t id, uint32_t nowMs) {
     if (kdMap(inst_.map)) { kdAreaTrigger(id, nowMs); return; }
+    if (ekMap(inst_.map)) ekAreaTrigger(id, nowMs);
     if (inst_.map == kMapAQ40) { cthunAreaTrigger(id, nowMs); return; }
     if (id != AT_RING_OF_LAW || inst_.map != kMapBRD || inst_.ringStage || instanceFlag(kRingDone) || !player_ || !player_->alive()) return;
     inst_.ringStage = 1;

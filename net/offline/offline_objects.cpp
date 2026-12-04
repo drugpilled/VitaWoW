@@ -113,6 +113,10 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
             auto m = goEntryState_.find(currentMap());
             if (m != goEntryState_.end()) { auto st = m->second.find(e.entry); if (st != m->second.end()) e.goState = st->second; }
         }
+        if (!goSpawnState_.empty()) {   // (EK dungeons: one door of several of its kind)
+            auto m = goSpawnState_.find(currentMap());
+            if (m != goSpawnState_.end()) { auto st = m->second.find(c.idx); if (st != m->second.end()) e.goState = st->second; }
+        }
         e.goSpawn = (int32_t)c.idx;
         e.dead = true;   // (the loot code's "a corpse may be looted")
         goActive_[c.idx] = 1;

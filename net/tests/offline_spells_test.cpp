@@ -4721,6 +4721,37 @@ kalimdor:
                 CHECK(nsum(7899) + nsum(7901) + nsum(7902) == pir, "not again for ten minutes");
                 for (uint32_t e : {7899u, 7901u, 7902u}) killE(e);
             } else CHECK(false, "the Inconspicuous Landmark");
+            if (const Spawn* as = spawnOf(14531)) {   // Stave of the Ancients: Artorius the Amiable
+                goNear(as->x - 2, as->y, as->z);
+                if (Entity* ar = near(14531, as->x, as->y)) {
+                    w.playerProfileMutable().cls = 3;   // (a hunter: the demon's one opponent)
+                    w.staveBegin(*ar, h.now); safe(4000);
+                    CHECK(ar->entry == 14531 && ar->npcFlags == 0, "Artorius: a moment, the gossip gone");
+                    safe(7000);
+                    CHECK(ar->entry == 14535, "ten seconds: Artorius the Doombringer (%u)", ar->entry);
+                    w.setPosition(*p, ar->x - 3, ar->y, ar->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    w.applyDamage(*p, *ar, 1, 0, 0, h.now); safe(1500);
+                    CHECK(ar->entry == 14535 && ar->victim == p->guid, "a hunter alone: the Doombringer fights");
+                    w.playerProfileMutable().cls = 1;
+                    safe(1500);
+                    CHECK(ar->entry == 14531 && nsum(14503) == 1, "not a hunter: he goes, the Cleaner comes (%u, %d)", ar->entry, nsum(14503));
+                    killE(14503); safe(500);
+                } else CHECK(false, "Artorius is there");
+            } else CHECK(false, "Artorius the Amiable");
+            if (const Spawn* ss = spawnOf(14527)) {   // Simone the Inconspicuous: her gossip
+                goNear(ss->x - 2, ss->y, ss->z);
+                if (Entity* si = near(14527, ss->x, ss->y)) {
+                    CHECK(w.instanceGossipText(*si) == nullptr, "no Stave of the Ancients: no question for Simone");
+                    w.forceQuestForTest(7636);
+                    CHECK(w.instanceGossipText(*si) != nullptr, "the quest: \"Show me your real face, demon.\"");
+                    w.playerProfileMutable().cls = 3;
+                    w.instanceGossipSelect(*si, h.now); safe(10500);
+                    CHECK(nsum(14533) == 1 && nsum(14538) == 1 && si->hidden, "Simone the Seductress and Precious the Devourer (%d %d)", nsum(14533), nsum(14538));
+                    killE(14533); safe(1500);
+                    CHECK(!si->hidden && nsum(14538) == 0, "the demon dead: Simone and Precious back, the Devourer gone");
+                    w.playerProfileMutable().cls = 1;
+                } else CHECK(false, "Simone is there");
+            } else CHECK(false, "Simone the Inconspicuous");
             if (const Spawn* ps = spawnOf(4276)) {
                 goNear(ps->x - 2, ps->y, ps->z);
                 if (Entity* pz = near(4276, ps->x, ps->y)) {

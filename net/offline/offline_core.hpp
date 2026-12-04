@@ -1387,6 +1387,11 @@ public:
     void darrowDespawnAll(uint32_t nowMs);
     void josephHello(Entity& j, uint32_t nowMs);
     void tickJoseph(uint32_t nowMs);
+    const char* worldGossipText(const Entity& e) const;
+    bool worldGossipSelect(Entity& e, uint32_t nowMs);
+    void staveBegin(Entity& e, uint32_t nowMs);
+    void tickStave(uint32_t nowMs);
+    void staveSpellHit(Entity& t, uint32_t spell, uint32_t nowMs);
     bool ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // (EK audit: an escort script's summons)
     void ekAreaTriggerWorld(uint32_t id, uint32_t nowMs);
     bool testUnkillable_ = false;   // (the tests only)
@@ -1439,9 +1444,14 @@ public:
         bool dsOn = false; uint64_t dsTrigger = 0; uint32_t dsFaction = 0, dsStep = 0, dsPhaseAt = 0; uint32_t dsMob[7] = {};
         std::vector<uint64_t> dsMobs; uint64_t dsMarduk = 0, dsRedpath = 0, dsCorrupted = 0, dsDavil = 0, dsHorgus = 0;
         uint64_t josephGuid = 0; uint32_t josephStep = 0, josephAt = 0;
+        // Stave of the Ancients: a friendly face about to turn, or the demon
+        struct Stave { uint64_t guid = 0, hunter = 0, precious = 0, hiddenFriend = 0, hiddenPet = 0; uint32_t transformAt = 0, despawnAt = 0, t1 = 0, t2 = 0; };
+        std::vector<Stave> stave;
         uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;
+    void staveDespawn(EkQuests::Stave& s, Entity& d, bool cleaner, uint32_t nowMs);
+
     struct EKDungeon {
         // the Deadmines
         int dmAlarm = 0;

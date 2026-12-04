@@ -485,6 +485,126 @@ void World::tickJoseph(uint32_t nowMs) {
     }
 }
 
+// ---------------------------------------------------------------- Stave of the Ancients (the hunters' four demons)
+// npc_artorius (Winterspring), npc_solenor (Silithus), npc_klinfran (Burning Steppes), npc_simone_the_inconspicuous
+// (Un'Goro): asked to show its real face, the friendly one turns into the demon 10 s later. The demon fights one hunter
+// alone: anyone else on its threat list - it goes, and the Cleaner comes for them. 20 minutes idle: it goes
+namespace {
+struct StaveDemon { uint32_t friendly, demon; float hx, hy, hz, ho; };
+constexpr StaveDemon kStave[4] = {{14531, 14535, 7909.71f, -4598.67f, 710.008f, 0.606013f},   // Artorius
+                                  {14536, 14530, -7724.21f, 1676.43f, 7.0571f, 4.80044f},     // Nelson / Solenor
+                                  {14529, 14534, 0, 0, 0, 0},                                  // Franklin / Klinfran
+                                  {14527, 14533, 0, 0, 0, 0}};                                 // Simone
+const StaveDemon* staveOf(uint32_t entry) { for (const StaveDemon& d : kStave) if (d.friendly == entry || d.demon == entry) return &d; return nullptr; }
+}
+
+const char* World::worldGossipText(const Entity& e) const {
+    if ((e.entry == 14527 || e.entry == 14529) && questInLog(7636) && !questComplete(7636) && !e.victim) return "Show me your real face, demon.";
+    return nullptr;
+}
+
+bool World::worldGossipSelect(Entity& e, uint32_t nowMs) {
+    if (!worldGossipText(e)) return false;
+    staveBegin(e, nowMs);
+    return true;
+}
+
+void World::staveBegin(Entity& e, uint32_t nowMs) {   // BeginEvent: it stops, no more gossip; 10 s
+    const StaveDemon* d = staveOf(e.entry);
+    if (!d || e.entry != d->friendly || !player_) return;
+    for (const auto& s : ekq_.stave) if (s.guid == e.guid) return;
+    EkQuests::Stave s; s.guid = e.guid; s.transformAt = nowMs + 10000; s.hunter = player_->guid;
+    ekq_.stave.push_back(s);
+    e.npcFlags = 0; emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
+    Brain& b = brain(e, nowMs); b.wpWaitUntil = nowMs + 15000; b.idleMoving = false; e.moving = false;
+    if (e.entry == 14527) emit(SimEvent::Emote, e.guid, 0, 11, 0, 0, 0);   // (EMOTE_ONESHOT_LAUGH)
+}
+
+void World::staveDespawn(EkQuests::Stave& s, Entity& d, bool cleaner, uint32_t nowMs) {   // DemonDespawn
+    if (cleaner)
+        if (Entity* c = summonCreature(14503, d.x, d.y, d.z, d.o, 20u * 60000u, nowMs)) {
+            for (uint8_t i = 0; i < d.threatCount; ++i) if (Entity* u = entity(d.threat[i].who)) if (u->alive()) { addThreat(*c, u->guid, 1); if (!c->victim) ekHostileTo(*c, *u); }
+            if (Entity* pr = entity(s.precious)) for (uint8_t i = 0; i < pr->threatCount; ++i) if (Entity* u = entity(pr->threat[i].who)) if (u->alive()) addThreat(*c, u->guid, 1);
+        }
+    if (Entity* pr = entity(s.precious)) pr->despawnMs = nowMs + 1;
+    if (d.summoned) { d.despawnMs = nowMs + 1; return; }
+    // a spawn (Artorius, Nelson, Franklin): back to its friendly self at home (its 15 minutes' respawn, at once)
+    const StaveDemon* sd = staveOf(d.entry);
+    d.victim = d.target = 0; d.threatCount = 0;
+    if (sd) { ekUpdateEntry(d, sd->friendly); if (sd->hx != 0) { d.homeX = sd->hx; d.homeY = sd->hy; d.homeZ = sd->hz; } setPosition(d, d.homeX, d.homeY, d.homeZ, sd->ho); }
+    brains_.erase(d.guid); chase_.erase(d.guid);
+}
+
+void World::tickStave(uint32_t nowMs) {
+    for (size_t i = 0; i < ekq_.stave.size();) {
+        EkQuests::Stave& s = ekq_.stave[i];
+        Entity* e = entity(s.guid);
+        auto unhide = [&]() {   // (Simone and Precious back: their respawn, at once)
+            for (uint64_t g : {s.hiddenFriend, s.hiddenPet}) if (Entity* h = entity(g)) if (h->hidden) { h->hidden = false; h->npcFlags = data_->creature(h->entry) ? data_->creature(h->entry)->npcFlags : h->npcFlags; emit(SimEvent::Respawn, h->guid, 0, 0, 0); }
+        };
+        if (!e || !e->alive()) { if (Entity* pr = entity(s.precious)) if (pr->alive()) pr->despawnMs = nowMs + 1; unhide(); ekq_.stave.erase(ekq_.stave.begin() + (long)i); continue; }
+        const StaveDemon* d = staveOf(e->entry);
+        if (s.transformAt) {   // Transform
+            if (nowMs < s.transformAt) { ++i; continue; }
+            s.transformAt = 0;
+            if (e->entry == 14527) {   // Simone: the Seductress in her place, Precious the Devourer in his
+                Entity* dm = summonCreature(14533, e->x, e->y, e->z, e->o, 0, nowMs);
+                Entity* pc = nearestOfEntry(14528, e->x, e->y, 100.0f);
+                if (!pc) pc = summonCreature(14528, e->x + 1.5f, e->y, e->z, e->o, 0, nowMs);   // (her Reset: Precious at her side)
+                if (dm) {
+                    s.guid = dm->guid;
+                    if (pc) { if (Entity* dv = summonCreature(14538, pc->x, pc->y, pc->z, pc->o, 0, nowMs)) s.precious = dv->guid; if (pc->summoned) pc->despawnMs = nowMs + 1; else { pc->hidden = true; emit(SimEvent::Vanish, pc->guid, 0, 0, 0); s.hiddenPet = pc->guid; } }
+                    e->hidden = true; emit(SimEvent::Vanish, e->guid, 0, 0, 0); s.hiddenFriend = e->guid;
+                    e = dm;
+                }
+            } else if (d) {
+                ekUpdateEntry(*e, d->demon);
+                e->homeX = e->x; e->homeY = e->y; e->homeZ = e->z;
+                brains_.erase(e->guid);
+                if (e->entry == 14530) castSpell(*e, 23272, e->guid, nullptr, nowMs, true, 0);   // (Soul Flame)
+            }
+            s.despawnAt = nowMs + 20u * 60000u;
+            s.t1 = nowMs + 3000 + rng_.below(3001); s.t2 = nowMs + 3000 + rng_.below(3001);
+            if (e->entry == 14530) { s.t1 = nowMs + 3000 + rng_.below(3001); s.t2 = nowMs + 10000 + rng_.below(5001); }
+            ++i; continue;
+        }
+        // the demon
+        if (!e->victim && !brain(*e, nowMs).inCombat) {
+            if (nowMs >= s.despawnAt) { staveDespawn(s, *e, false, nowMs); unhide(); ekq_.stave.erase(ekq_.stave.begin() + (long)i); continue; }
+            ++i; continue;
+        }
+        Entity* v = entity(e->victim);
+        bool alone = e->threatCount <= 1 && (!v || (v->self && profiles_[0].cls == 3));
+        if (Entity* pr = entity(s.precious)) if (pr->threatCount > 1) alone = false;
+        if (!alone) { staveDespawn(s, *e, true, nowMs); unhide(); ekq_.stave.erase(ekq_.stave.begin() + (long)i); continue; }
+        if (Entity* pr = entity(s.precious)) if (pr->alive() && !pr->victim && v) ekHostileTo(*pr, *v);
+        if (e->entry == 14533 && v) {   // Simone the Seductress: Temptress' Kiss, Chain Lightning
+            if (nowMs >= s.t1) { castSpell(*e, 23205, v->guid, nullptr, nowMs, false, 0); s.t1 = nowMs + 45000; }
+            if (nowMs >= s.t2) { castSpell(*e, 23206, v->guid, nullptr, nowMs, false, 0); s.t2 = nowMs + 8000 + rng_.below(4001); }
+        } else if (e->entry == 14530 && v) {   // Solenor the Slayer: Creeping Doom, Dreadful Fright (beyond 5 yd)
+            if (nowMs >= s.t1) { castSpell(*e, 23589, e->guid, nullptr, nowMs, false, 0); s.t1 = nowMs + 15000; }
+            if (nowMs >= s.t2 && std::hypot(v->x - e->x, v->y - e->y) > 5.0f) { castSpell(*e, 23275, v->guid, nullptr, nowMs, false, 0); s.t2 = nowMs + 15000 + rng_.below(5001); }
+            if (hasAura(*e, 23272) && hasAura(*e, 13810)) removeAurasOf(*e, 23272, nowMs);   // (Frost Trap puts out the Soul Flame)
+        }
+        ++i;
+    }
+    // a demon that died comes back as its friendly self (Creature::Respawn: the spawn's own entry)
+    if (((nowMs / 1000) & 7) == 0)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && !e.summoned && e.alive() && (e.entry == 14535 || e.entry == 14530 || e.entry == 14534)) {
+                bool tracked = false; for (const auto& s : ekq_.stave) tracked = tracked || s.guid == e.guid;
+                if (!tracked) if (const StaveDemon* sd = staveOf(e.entry)) ekUpdateEntry(e, sd->friendly);
+            }
+}
+
+// the stings they answer: Serpent Sting (Artorius), Wing Clip (Solenor), Scorpid Sting (Klinfran), Viper Sting (Simone)
+void World::staveSpellHit(Entity& t, uint32_t spell, uint32_t nowMs) {
+    if (t.entry == 14535 && (spell == 13555 || spell == 25295)) { castSpell(t, 23299, t.guid, nullptr, nowMs, true, 0); aiSay(t, 9786, -1, nullptr); }
+    else if (t.entry == 14530 && spell == 14268) { castSpell(t, 23279, t.guid, nullptr, nowMs, true, 0); aiSay(t, 9785, -1, nullptr); }
+    else if (t.entry == 14534 && spell == 14277) { removeAurasOf(t, 23257, nowMs); castSpell(t, 23260, t.guid, nullptr, nowMs, true, 0); }
+    else if (t.entry == 14533 && spell == 14280) { castSpell(t, 23207, t.guid, nullptr, nowMs, true, 0); aiSay(t, 9762, -1, nullptr); }
+}
+
 // ---------------------------------------------------------------- Stitches (duskwood.cpp)
 namespace {
 struct Watch { uint32_t entry; float x, y, z, o; };
@@ -624,6 +744,7 @@ void World::tickEkQuests(uint32_t nowMs) {
     if (ekq_.piznik) tickPiznik(nowMs);
     if (!inst_.map && (ekq_.dsOn || ((nowMs / 500) & 1))) tickDarrowshire(nowMs);
     if (ekq_.josephStep) tickJoseph(nowMs);
+    tickStave(nowMs);
     if (!ekq_.ambush.empty()) {   // SummonedCreatureJustDied: the last of an ambush; AttackedBy Balizar: Feero's yell
         bool up = false;
         Entity* n = entity(ekq_.ambushNpc);
@@ -882,6 +1003,7 @@ void World::tickTriage(uint32_t nowMs) {
 }
 
 void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (target.objType == 3 && target.alive() && target.entry >= 14530 && target.entry <= 14535) staveSpellHit(target, spell, nowMs);
     if (spell != SPELL_TRIAGE_BANDAGE || !caster.self || target.objType != 3 || !target.alive()) return;
     for (auto& pt : ekq_.patients) {
         if (pt.guid != target.guid || pt.saved) continue;

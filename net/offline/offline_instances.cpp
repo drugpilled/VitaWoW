@@ -188,6 +188,7 @@ constexpr float kNefarianSpawn[3] = {-7515.644f, -1222.698f, 534.7169f}, kNefari
 }  // namespace
 
 const char* World::instanceGossipText(const Entity& e) const {
+    if (!inst_.map) return worldGossipText(e);   // (the open world's C++ gossip: Stave of the Ancients)
     if (kdMap(inst_.map)) return kdGossipText(e);
     if (ekMap(inst_.map)) if (const char* t = ekGossipText(e)) return t;
     if (majordomoGossip(e)) return "Tell me more.";
@@ -197,6 +198,7 @@ const char* World::instanceGossipText(const Entity& e) const {
 }
 
 bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
+    if (!inst_.map) return worldGossipSelect(e, nowMs);
     if (kdMap(inst_.map)) return kdGossipSelect(e, nowMs);
     if (ekMap(inst_.map) && ekGossipSelect(e, nowMs)) return true;
     if (majordomoGossip(e)) return summonRagnaros(nowMs);

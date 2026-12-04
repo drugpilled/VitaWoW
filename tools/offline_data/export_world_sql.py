@@ -88,14 +88,16 @@ QUESTLESS_ESCORTS = {"npc_disciple_of_naralex"}   # Kalimdor dungeons (offline_k
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
 EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
-            6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442}
+            6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442,
+            5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538}
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
              27861, 27863, 27864, 27865, 17288}
-EK_SUMMONS = {634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813}
+EK_SUMMONS = {634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
+              9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683}
 EK_OBJECTS = {141979}   # summoned objects
 EK_EVENT_QUESTS = {8945}   # Dead Man's Plea (the Baron run)
-EK_DESPAWNED = {148883, 148937, 148838}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
+EK_DESPAWNED = {148883, 148937, 148838, 169243}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},

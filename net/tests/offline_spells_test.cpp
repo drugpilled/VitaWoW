@@ -5211,6 +5211,81 @@ ekdungeons:
                 CHECK(count(10391) + count(10390) == 8, "his death raises the skeletons (%d)", count(10391) + count(10390));
             } else CHECK(false, "Grand Crusader Dathrohan");
         } else CHECK(false, "into Stratholme");
+        // ---- Blackrock Depths
+        if (enter(230)) {
+            CHECK(use(174744, 230) && w.instData(4) == 1, "the first Shadowforge Brazier");
+            CHECK(use(174745, 230) && w.instData(4) == 3, "both lit: the Lyceum done");
+            goTo(1389.5f + 3, -555.9f, -92.0f);
+            Entity* gn = goObj(170573);
+            CHECK(gn && gn->goState == 0, "the Iron Hall opens");
+            if (Entity* m = bossAt(9938, 230)) {
+                pull(m); safe(600, m);
+                CHECK(w.instData(5) == 1, "Magmus fights: the Iron Hall shuts");
+                kill(m); safe(400);
+                CHECK(w.instData(5) == 3, "Magmus dead: the throne room");
+            } else CHECK(false, "Magmus");
+            if (Entity* d = bossAt(9039, 230)) {
+                CHECK(w.instanceGossipText(*d) != nullptr, "Doom'rel's challenge");
+                w.instanceGossipSelect(*d, h.now); safe(500);
+                Entity* a = find(9035);
+                CHECK(w.instData(3) == 1 && a && a->victim, "the tomb shuts: Anger'rel comes");
+                for (uint32_t dw : {9035u, 9038u, 9040u, 9037u, 9036u, 9034u}) { if (Entity* x = find(dw)) kill(x); safe(30500); }
+                Entity* dm = find(9039);
+                CHECK(dm && dm->victim, "Doom'rel last");
+                kill(dm); safe(600);
+                CHECK(w.instData(3) == 3 && goObj(169243), "the Seven dead: their chest");
+            } else CHECK(false, "Doom'rel");
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 164911 && sp.map == 230) { goTo(sp.x + 1, sp.y, sp.z); for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == 164911 && std::hypot(g->x - sp.x, g->y - sp.y) < 1) w.ekObjectUse(*g, h.now); } }
+            safe(300);
+            goTo(856.0f, -149.7f, -49.7f);
+            CHECK(find(9537, true) != nullptr && count(9541) == 4, "three kegs broken: Hurley Blackbreath and his cronies");
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry >= 174554 && sp.entry <= 174566 && sp.entry != 174565 && sp.map == 230) {
+                goTo(sp.x + 1, sp.y, sp.z);
+                for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == sp.entry) w.ekObjectUse(*g, h.now); }
+            }
+            safe(300);
+            Entity* dg = find(9476, true);
+            CHECK(dg != nullptr, "twelve coffers: Watchman Doomgrip");
+            if (dg) { kill(dg); safe(300); Entity* sd = goObj(174553); CHECK(w.instData(8) == 3 && sd && sd->goState == 0, "Doomgrip dead: the Secret Door"); }
+        } else CHECK(false, "into Blackrock Depths");
+        // ---- Blackrock Spire
+        if (enter(229)) {
+            if (Entity* em = bossAt(9816, 229)) {
+                safe(1500);
+                CHECK(w.ekFrozen(*em), "Pyroguard Emberseer in his cage");
+                CHECK(use(175706, 229) && w.instData(1) == 1, "the Blackrock Altar");
+                for (int k = 0; k < 10; ++k) if (Entity* x = find(10316)) kill(x);
+                safe(1500, em);
+                CHECK(!w.ekFrozen(*em) && em->victim, "the incarcerators dead: Emberseer is free");
+                kill(em); safe(400);
+                CHECK(w.instData(1) == 3, "Emberseer dead");
+            } else CHECK(false, "Pyroguard Emberseer");
+            if (const GoSpawn* ff = goSpawn(175245, 229)) {
+                goTo(ff->x + 1, ff->y, ff->z);
+                if (Entity* g = goObj(175245)) w.ekObjectUse(*g, h.now);
+                CHECK(w.instData(6) == 1, "Father Flame");
+                for (int k = 0; k < 6; ++k) { safe(41000); killAll(10683); killAll(10258); }
+                CHECK(w.instData(6) == 3 && find(10264, true), "the rookery's waves, then Solakar Flamewreath");
+            } else CHECK(false, "Father Flame");
+            if (const Spawn* ns = spawnOf(10162, 229)) {
+                goTo(163.62f, -420.33f, 110.47f);
+                w.ekAreaTrigger(2026, h.now); safe(14000);
+                CHECK(w.instData(3) == 1 && count(10442) >= 2, "the stadium: the first wave (%d)", count(10442));
+                for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
+                for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e);
+                safe(40000);
+                Entity* gy = find(10339, true);
+                CHECK(gy != nullptr, "Gyth");
+                if (gy) {
+                    gy->hp = (int32_t)gy->maxHp * 15 / 100; safe(2500);
+                    CHECK(find(10429, true) != nullptr, "Rend jumps down");
+                    for (int k = 0; k < 3; ++k) { if (gy->alive()) kill(gy); if (Entity* r = find(10429, true)) kill(r); safe(1000); }
+                    safe(2500);
+                }
+                CHECK(w.instData(3) == 3, "both dead: the stadium done (%u)", w.instData(3));
+                (void)ns;
+            } else CHECK(false, "Lord Victor Nefarius in Blackrock Spire");
+        } else CHECK(false, "into Blackrock Spire");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

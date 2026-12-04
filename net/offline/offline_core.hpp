@@ -1338,6 +1338,19 @@ public:
     void ekUpdateEntry(Entity& e, uint32_t entry);
     bool ekIsSpawn(const Entity& e, uint32_t dbGuid) const;
     void tickStratholme(uint32_t nowMs);
+    static bool ekMap5(uint32_t map);
+    void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
+    void ekObjectUse5(Entity& go, uint32_t nowMs);
+    void ekDied5(Entity& e, uint32_t nowMs);
+    void ekTick5(uint32_t nowMs);
+    const char* ekGossipText4(const Entity& e) const;
+    const char* ekGossipText5(const Entity& e) const;
+    bool ekGossipSelect4(Entity& e, uint32_t nowMs);
+    bool ekGossipSelect5(Entity& e, uint32_t nowMs);
+    void ekAreaTrigger4(uint32_t id, uint32_t nowMs);
+    void ekAreaTrigger5(uint32_t id, uint32_t nowMs);
+    void tickBlackrockDepths(uint32_t nowMs);
+    void tickBlackrockSpire(uint32_t nowMs);
     struct EKDungeon {
         // the Deadmines
         int dmAlarm = 0;
@@ -1371,6 +1384,17 @@ public:
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;
+        // Blackrock Depths
+        std::vector<uint32_t> brdBraziers, brdCoffers;
+        std::vector<uint64_t> brdKegs;
+        int brdStolen = 0, brdSeven = 0;
+        uint32_t brdSevenAt = 0, brdSevenCheck = 0;
+        // Blackrock Spire
+        int brsStage = 0, brsWave = 0, brsDoorStep = 0, brsFlameWave = 0;
+        uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
+        uint64_t brsGyth = 0, brsRend = 0;
+        std::vector<uint64_t> brsMobs;
+        std::vector<uint64_t> brsRooms[7];
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

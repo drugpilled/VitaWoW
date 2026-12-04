@@ -90,7 +90,7 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest 
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,)}
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
-EK_TEXTS = {1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
+EK_TEXTS = {7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
             6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442,
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929}
@@ -100,14 +100,19 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
-              2149, 1981,   # Miran's raiders, the ambushers at Huldar's
+              2149, 1981, 3879, 3893, 3898, 3899, 3900,   # Feero Ironhand's ambushes,
+              7899, 7901, 7902,   # Cuergo's Gold's pirates
+              4659, 4660, 4655,   # Melizza's Maraudine
+              3998, 4001, 4003,   # the Venture Co. at Piznik's mine
+              2433,   # Helcular's Remains
+              # Miran's raiders, the ambushers at Huldar's
               412, 1000, 1001, 1098, 1099, 1100, 1101, 1203, 1204,   # Stitches and the Night Watch
               4969, 12923, 12924, 12925, 12936, 12937, 12938,   # Dashel's thugs, Triage's wounded,
               8421, 8391, 10290, 9621, 14748,   # Dorius / Lathoric the Black, the Felwood and Gargantuan Oozes,
               16059, 16053, 16055, 16058, 16051, 16052, 16049, 16050, 16054, 16166,   # Theldren's team, his credit,
               10584, 10601, 10602, 4971}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend)
 EK_OBJECTS = {141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
-EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage
+EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders (Piznik)
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
@@ -1100,7 +1105,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for k_, v_ in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "escort_scripts.json"))).items():
             if k_.startswith("__"): continue
             for d_ in v_ if isinstance(v_, list) else [v_]:
-                for a_ in (d_.get("actions", []) if isinstance(d_, dict) else []):
+                acts_ = list(d_.get("actions", [])) if isinstance(d_, dict) else []
+                if isinstance(d_, dict):   # (escort_scripts.json: {point: [actions]})
+                    for pa_ in (d_.get("points") or {}).values(): acts_ += pa_
+                for a_ in acts_:
                     if isinstance(a_, list) and a_ and a_[0] == "summon" and len(a_) > 1 and int(a_[1]) in templates:
                         summon_entries.add(int(a_[1]))
     except Exception:

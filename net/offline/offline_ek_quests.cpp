@@ -72,6 +72,15 @@ constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.9
 }  // namespace
 
 void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
+    if (quest == 1090 && giver && giver->entry == 4276 && !ekq_.piznik && player_) {   // QuestAccept_npc_piznik: StartEvent
+        ekq_.piznik = giver->guid; ekq_.piznikAt = nowMs; ekq_.piznikPhase = 1;
+        setFactionOf(*giver, player_->faction);   // (FACTION_ESCORT_N_FRIEND_ACTIVE)
+        for (const auto& w : {std::array<float, 5>{3998, 935.6930f, -262.0789f, -2.1552f, 0.5f}, std::array<float, 5>{4001, 931.6735f, -261.3967f, -2.0203f, 6.5f}})
+            if (Entity* m = summonCreature((uint32_t)w[0], w[1], w[2], w[3], w[4], 120000, nowMs)) {
+                Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = 959.93f; b.idleY = -261.39f;
+                m->homeX = 959.931335f; m->homeY = -261.39f; m->homeZ = -5.74659f;
+            }
+    }
     if (!giver || !player_ || giver->objType != 3 || !giver->alive()) return;
     if (quest == QUEST_BEAT && giver->entry == NPC_BARTLEBY) {   // QuestAccept_npc_bartleby
         ekq_.bartleby = giver->guid;
@@ -124,7 +133,36 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
     }
 }
 
+// npc_piznik (Gerenzo's Orders): three waves of Venture Co. against him for three minutes; his death fails it
+void World::tickPiznik(uint32_t nowMs) {
+    Entity* pz = entity(ekq_.piznik);
+    if (!pz || !pz->alive()) {
+        if (questInLog(1090) && !questComplete(1090)) failQuest(1090);
+        ekq_.piznik = 0; ekq_.piznikPhase = 0; return;
+    }
+    auto wave = [&](uint32_t e, float x, float y, float z, float o) {
+        if (Entity* m = summonCreature(e, x, y, z, o, 120000, nowMs)) {
+            Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = 959.93f; b.idleY = -261.39f;
+            m->homeX = 959.931335f; m->homeY = -261.39f; m->homeZ = -5.74659f;
+        }
+    };
+    const uint32_t t = nowMs - ekq_.piznikAt;
+    if (ekq_.piznikPhase == 1 && t > 60000) {
+        wave(3998, 935.6930f, -262.0789f, -2.1552f, 0.5f); wave(4001, 931.6735f, -261.3967f, -2.0203f, 6.5f); wave(3998, 930.4216f, -266.4603f, -1.6689f, 0.5f);
+        ekq_.piznikPhase = 2;
+    } else if (ekq_.piznikPhase == 2 && t > 120000) {
+        wave(3998, 935.6930f, -262.0789f, -2.1552f, 0.5f); wave(4001, 931.6735f, -261.3967f, -2.0203f, 6.5f); wave(4003, 930.4216f, -266.4603f, -1.6689f, 0.5f);
+        ekq_.piznikPhase = 3;
+    } else if (ekq_.piznikPhase == 3 && t > 180000) {
+        if (questInLog(1090)) questEventHappens(1090);
+        if (const CreatureTemplate* ct = data_->creature(4276)) setFactionOf(*pz, ct->faction);
+        ekq_.piznik = 0; ekq_.piznikPhase = 0;
+    }
+}
+
 void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
+    if (quest == 553 && player_ && !nearestAlive(2433, -741.982f, -621.186f, 300.0f))   // QuestRewarded_go_helcular_s_grave: Helcular's Remains
+        summonCreature(2433, -741.982f, -621.186f, 18.3853f, 2.05043f, 0, nowMs);
     if (quest == 401 && ender && ender->entry == 268 && data_) {   // QuestRewarded_npc_sirra_vonindi: SummonStitches
         Entity* s = ekq_.stitches ? entity(ekq_.stitches) : nullptr;
         auto it = data_->escorts.find(412);
@@ -158,6 +196,46 @@ bool World::ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
                 ekq_.miranRaiders.push_back(r->guid);
                 ekHostileTo(*r, npc);
             }
+    }
+    if (npc.entry == 4484 && (point == 14 || point == 20 || point == 29)) {   // npc_feero_ironhand: his three ambushes
+        auto come = [&](uint32_t entry, float x, float y, float z, float o) -> Entity* {
+            Entity* m = summonCreature(entry, x, y, z, o, 0, nowMs);
+            if (!m) return nullptr;
+            ekq_.ambush.push_back(m->guid);
+            if (player_ && player_->alive()) ekHostileTo(*m, *player_);
+            return m;
+        };
+        ekq_.ambushNpc = npc.guid; ekq_.ambush.clear();
+        if (point == 14) {   // DoSpawnMob: four Dark Strand Assassins, 30 yd away
+            for (int i = 0; i < 4; ++i) { const float a = 1.25f - 3.14159265f / 4 * (float)i; come(3879, npc.x + 30.0f * std::cos(a), npc.y + 30.0f * std::sin(a), npc.z, 0); }
+            ekq_.ambushEndText = 1294;
+        } else if (point == 20) {   // three Forsaken Scouts, 15 yd away (the second one speaks)
+            for (int i = 0; i < 3; ++i) {
+                const float a = 0.95f - 3.14159265f / 3 * (float)i;
+                if (Entity* m = come(3893, npc.x + 15.0f * std::cos(a), npc.y + 15.0f * std::sin(a), npc.z, 0)) if (i == 1) aiSay(*m, 1309, -1, &npc);
+            }
+            ekq_.ambushEndText = 1310;
+        } else {   // Balizar, Aligar, Caedakar
+            static const float kElite[3][4] = {{4243.12f, 108.22f, 38.12f, 3.62f}, {4240.95f, 114.04f, 38.35f, 3.56f}, {4235.78f, 118.09f, 38.08f, 4.12f}};
+            static const uint32_t kWho[3] = {3899, 3898, 3900};
+            for (int i = 0; i < 3; ++i) if (Entity* m = come(kWho[i], kElite[i][0], kElite[i][1], kElite[i][2], kElite[i][3])) if (i == 0) aiSay(*m, 1313, -1, nullptr);
+            ekq_.ambushEndText = 1315; ekq_.feeroYelled = false;
+        }
+    }
+    if (npc.entry == 12277) {   // npc_melizza_brimbuzzle: the Maraudine come; out of the camp, the quest done
+        auto near = [&](uint32_t entry, float x, float y, float z, float r) {
+            const float a = (float)rng_.below(6283) / 1000.0f, d = r * (float)rng_.below(1001) / 1000.0f;
+            if (Entity* m = summonCreature(entry, x + std::cos(a) * d, y + std::sin(a) * d, z, 0, 25000, nowMs)) ekHostileTo(*m, npc);
+        };
+        if (point == 4) {
+            static const float kMar[2][3] = {{-1291.492f, 2644.650f, 111.556f}, {-1306.730f, 2675.163f, 111.561f}};
+            for (const auto& p : kMar) for (int j = 0; j < 2; ++j) near(4659, p[0], p[1], p[2], 7.0f);
+        } else if (point == 9) {
+            for (int i = 0; i < 3; ++i) { near(4660, -1393.194f, 2429.465f, 88.689f, 10.0f); near(4655, -1393.194f, 2429.465f, 88.689f, 10.0f); }
+        } else if (point == 12 && questInLog(6132) && !questComplete(6132)) {
+            aiSay(npc, 7544, -1, player_);
+            questEventHappens(6132);
+        }
     }
     return false;   // (its own lines: the escort's actions)
 }
@@ -291,6 +369,10 @@ void World::tickStitches(uint32_t nowMs) {
 
 void World::tickEkQuests(uint32_t nowMs) {
     if (!player_ || !data_) return;
+    if (ekq_.landmarkFreeAt && nowMs >= ekq_.landmarkFreeAt) {   // (the landmark ready again)
+        ekq_.landmarkFreeAt = 0;
+        for (Entity& o : goPool_) if (o.used && o.entry == 142189 && o.goState == 0) setObjectState(o, 1);
+    }
     if (ekq_.basketFreeAt && nowMs >= ekq_.basketFreeAt) {   // (the basket ready again)
         ekq_.basketFreeAt = 0;
         for (Entity& o : goPool_) if (o.used && o.entry == 179910 && o.goState == 0) setObjectState(o, 1);
@@ -312,6 +394,16 @@ void World::tickEkQuests(uint32_t nowMs) {
         }
     }
     if (ekq_.stitches) tickStitches(nowMs);
+    if (ekq_.piznik) tickPiznik(nowMs);
+    if (!ekq_.ambush.empty()) {   // SummonedCreatureJustDied: the last of an ambush; AttackedBy Balizar: Feero's yell
+        bool up = false;
+        Entity* n = entity(ekq_.ambushNpc);
+        for (uint64_t g : ekq_.ambush) if (Entity* r = entity(g)) {
+            up = up || r->alive();
+            if (n && r->alive() && r->entry == 3899 && r->victim == n->guid && !ekq_.feeroYelled) { ekq_.feeroYelled = true; aiSay(*n, 1499, -1, nullptr); }
+        }
+        if (!up) { if (n && n->alive()) aiSay(*n, ekq_.ambushEndText, -1, nullptr); ekq_.ambush.clear(); }
+    }
     if (!ekq_.miranRaiders.empty()) {   // SummonedCreatureJustDied: the last raider down
         bool up = false;
         for (uint64_t g : ekq_.miranRaiders) if (Entity* r = entity(g)) up = up || r->alive();
@@ -408,6 +500,21 @@ void World::tickObsidion(uint32_t nowMs) {
 }
 
 bool World::ekQuestObject(Entity& go, uint32_t nowMs) {
+    if (go.entry == 142189) {   // GOHello_go_inconspicuous_landmark (Cuergo's Gold): the pirates come
+        if (nowMs < ekq_.landmarkFreeAt || !player_) return true;
+        ekq_.landmarkFreeAt = nowMs + 600000;
+        setObjectState(go, 0);
+        if (questInLog(2882) && !questComplete(2882)) {
+            static const uint32_t kPir[3] = {7899, 7901, 7902};
+            static const float kAt[5][4] = {{-10119.85f, -4068.36f, 4.55f, 1.35f}, {-10109.80f, -4054.45f, 5.64f, 3.17f}, {-10127.80f, -4047.04f, 4.50f, 5.07f},
+                                            {-10113.952148f, -4040.484375f, 5.174251f, 4.300828f}, {-10136.779297f, -4063.175049f, 4.787039f, 0.526417f}};
+            for (int i = 0; i < 5; ++i) {
+                const uint32_t e = i < 3 ? kPir[i] : kPir[rng_.below(3)];
+                if (Entity* m = summonCreature(e, kAt[i][0], kAt[i][1], kAt[i][2], kAt[i][3], 310000, nowMs)) ekHostileTo(*m, *player_);
+            }
+        }
+        return true;
+    }
     if (go.entry == 179910) {   // GOHello_go_lards_picnic_basket
         if (nowMs < ekq_.basketFreeAt || !player_) return true;
         ekq_.basketFreeAt = nowMs + 300000;

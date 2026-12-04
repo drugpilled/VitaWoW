@@ -1382,6 +1382,7 @@ public:
     bool ekQuestObject(Entity& go, uint32_t nowMs);
     void tickUrok(uint32_t nowMs);
     void tickStitches(uint32_t nowMs);
+    void tickPiznik(uint32_t nowMs);
     bool ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // (EK audit: an escort script's summons)
     void ekAreaTriggerWorld(uint32_t id, uint32_t nowMs);
     bool testUnkillable_ = false;   // (the tests only)
@@ -1428,6 +1429,10 @@ public:
         std::vector<uint64_t> watchmen;
         // Miran (Protecting the Shipment): the Dark Iron raiders at his point 19
         uint64_t miran = 0; std::vector<uint64_t> miranRaiders;
+        // an escort's ambush (Feero Ironhand): what it summoned, the line when the last is down
+        uint32_t landmarkFreeAt = 0;
+        uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
+        uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;
     struct EKDungeon {
         // the Deadmines

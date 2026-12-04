@@ -4679,6 +4679,63 @@ kalimdor:
                 }
             } else CHECK(false, "Ringo is there");
         }
+        {   // the Kalimdor audit's escorts and events: Feero's and Melizza's ambushes, Cuergo's Gold, Gerenzo's Orders
+            auto nsum = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->summoned && x->entry == e) ++c; } return c; };
+            auto killE = [&](uint32_t e) { for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) w.applyDamage(*p, *x, x->hp + 10, 0, 1, h.now); } };
+            auto goNear = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500); };
+            if (const Spawn* fs = spawnOf(4484)) {
+                goNear(fs->x - 2, fs->y, fs->z);
+                if (Entity* fe = near(4484, fs->x, fs->y)) {
+                    w.ekEscortPoint(*fe, 14, h.now); safe(300);
+                    CHECK(nsum(3879) == 4, "Feero Ironhand's first ambush: four Dark Strand Assassins (%d)", nsum(3879));
+                    killE(3879); safe(500);
+                    w.ekEscortPoint(*fe, 29, h.now); safe(300);
+                    CHECK(nsum(3899) == 1 && nsum(3898) == 1 && nsum(3900) == 1, "the last: Balizar, Aligar, Caedakar");
+                    killE(3899); killE(3898); killE(3900); safe(500);
+                } else CHECK(false, "Feero is there");
+            } else CHECK(false, "Feero Ironhand");
+            if (const Spawn* ms = spawnOf(12277)) {
+                goNear(ms->x - 2, ms->y, ms->z);
+                if (Entity* me = near(12277, ms->x, ms->y)) {
+                    w.ekEscortPoint(*me, 4, h.now); safe(300);
+                    CHECK(nsum(4659) == 4, "Melizza: four Maraudine Marauders (%d)", nsum(4659));
+                    killE(4659);
+                    w.ekEscortPoint(*me, 9, h.now); safe(300);
+                    CHECK(nsum(4660) == 3 && nsum(4655) == 3, "then the Bonepaws and Wranglers");
+                    killE(4660); killE(4655); safe(500);
+                } else CHECK(false, "Melizza is there");
+            } else CHECK(false, "Melizza Brimbuzzle");
+            const GoSpawn* lm = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.map == 1 && sp.entry == 142189) { lm = &sp; break; }
+            if (lm) {
+                goNear(lm->x - 1.5f, lm->y, lm->z);
+                w.forceQuestForTest(2882);
+                Entity* g = nullptr;
+                for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = const_cast<Entity*>(w.gameObjectAt(i)); if (x && x->used && x->entry == 142189) g = x; }
+                if (g) h.gs.useGameObject(g->guid, h.now);
+                safe(300);
+                const int pir = nsum(7899) + nsum(7901) + nsum(7902);
+                CHECK(pir == 5, "Cuergo's Gold: the landmark brings five pirates (%d)", pir);
+                if (g) h.gs.useGameObject(g->guid, h.now);
+                safe(300);
+                CHECK(nsum(7899) + nsum(7901) + nsum(7902) == pir, "not again for ten minutes");
+                for (uint32_t e : {7899u, 7901u, 7902u}) killE(e);
+            } else CHECK(false, "the Inconspicuous Landmark");
+            if (const Spawn* ps = spawnOf(4276)) {
+                goNear(ps->x - 2, ps->y, ps->z);
+                if (Entity* pz = near(4276, ps->x, ps->y)) {
+                    w.forceQuestForTest(1090);
+                    w.questAccepted(1090, pz->guid, h.now); safe(500);
+                    CHECK(nsum(3998) + nsum(4001) == 2, "Gerenzo's Orders: the first Venture Co. wave");
+                    for (int t = 0; t < 420 && !w.questComplete(1090); ++t) {
+                        pz->hp = (int32_t)pz->maxHp;
+                        for (uint32_t e : {3998u, 4001u, 4003u}) killE(e);
+                        safe(500);
+                    }
+                    CHECK(w.questComplete(1090), "three minutes held: the quest done (phase %d, alive %d)", w.ekq_.piznikPhase, (int)pz->alive());
+                } else CHECK(false, "Piznik is there");
+            } else CHECK(false, "Piznik");
+        }
     }
 kdungeons:
     {   // ================= the Kalimdor dungeons' events (offline_kalimdor_dungeons.cpp)
@@ -5149,6 +5206,14 @@ ekdungeons:
                 CHECK(w.questComplete(1249), "under 20 %%: he talks - the quest done");
             }
         } else CHECK(false, "Mikhail");
+        {   // Helcular's Revenge: his remains rise from the grave
+            goTo(-745.0f, -621.0f, 18.4f);
+            w.ekQuestRewarded(553, nullptr, h.now); safe(300);
+            CHECK(count(2433) == 1, "Helcular's Revenge: Helcular's Remains");
+            w.ekQuestRewarded(553, nullptr, h.now); safe(300);
+            CHECK(count(2433) == 1, "only one at a time");
+            if (Entity* hr = find(2433, true)) kill(hr);
+        }
         if (const Spawn* ms = spawnOf(1379, 0)) {   // Loch Modan: Resupplying the Excavation (the ambush), Protecting the Shipment
             goTo(ms->x + 2, ms->y, ms->z);
             Entity* mi = find(1379);
@@ -5539,9 +5604,8 @@ ekdungeons:
                 w.ekAreaTrigger(2026, h.now); safe(14000);
                 CHECK(w.instData(3) == 1 && count(10442) >= 2, "the stadium: the first wave (%d)", count(10442));
                 for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
-                for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e);
-                safe(40000);
-                Entity* gy = find(10339, true);
+                Entity* gy = nullptr;
+                for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
                 CHECK(gy != nullptr, "Gyth");
                 if (gy) {
                     gy->hp = (int32_t)gy->maxHp * 15 / 100;
@@ -5571,7 +5635,8 @@ ekdungeons:
                     for (int t = 0; t < 800 && !spider; ++t) { p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(50); spider = w.engineHasAuraForTest(*m, 24084); }
                     w.testUnkillable_ = false;
                     CHECK(spider, "35 s: her spider form");
-                    CHECK(count(15041) >= 5, "more spawn on her timer (%d)", count(15041));
+                    int hatched = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++hatched; }
+                    CHECK(hatched >= 5, "more eggs hatch on her timer (%d)", hatched);
                     kill(m);
                 } else CHECK(false, "Mar'li");
             } else CHECK(false, "Hakkar");

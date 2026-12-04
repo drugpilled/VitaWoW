@@ -1320,6 +1320,16 @@ public:
     void tickScarletMonastery(uint32_t nowMs);
     void gnFace(int i, bool on, uint32_t nowMs);
     void tickGnomeregan(uint32_t nowMs);
+    static bool ekMap3(uint32_t map);
+    void ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs);
+    void ekObjectUse3(Entity& go, uint32_t nowMs);
+    void ekDied3(Entity& e, uint32_t nowMs);
+    void ekTick3(uint32_t nowMs);
+    void ekRespawnObject(uint32_t goEntry, float x, float y, float r, uint32_t nowMs);
+    void ekFreeze(Entity& e, bool frozen, uint32_t nowMs);
+    bool ekFrozen(const Entity& e) const;
+    void tickUldaman(uint32_t nowMs);
+    void tickSunkenTemple(uint32_t nowMs);
     struct EKDungeon {
         // the Deadmines
         int dmAlarm = 0;
@@ -1339,6 +1349,15 @@ public:
         bool tpPhase2 = false;
         uint32_t tpKnockAt = 0, tpBombAt = 0;
         float tpX = 0, tpY = 0, tpZ = 0;
+        // Uldaman
+        uint32_t ulIronayaAt = 0, ulArchAt = 0, ulMinionAt = 0, ulTremorAt = 0, ulScanAt = 0, ulMinionSpellAt = 0;
+        uint64_t ulKeeper = 0, ulArch = 0;
+        bool ulArchOn = false, ulGuardians = false, ulWarders = false;
+        std::unordered_set<uint64_t> ulAwake;
+        std::vector<std::pair<uint64_t, uint32_t>> ulWaking;
+        // the Sunken Temple
+        uint32_t stScanAt = 0;
+        bool stDreamAggro = false, stAtalAggro = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

@@ -5100,6 +5100,66 @@ ekdungeons:
                 CHECK(w.instData(1) == 3 && count(7915) == 0, "dead: done, the bombs gone");
             } else CHECK(false, "Mekgineer Thermaplugg");
         } else CHECK(false, "into Gnomeregan");
+        // ---- Uldaman
+        if (enter(70)) {
+            if (const Spawn* ks = spawnOf(4857, 70)) {
+                goTo(ks->x + 4, ks->y, ks->z); safe(1200);
+                Entity* k0 = find(4857);
+                CHECK(k0 && w.ekFrozen(*k0), "the Stone Keepers stand frozen");
+                CHECK(use(130511, 70), "the Altar of the Keepers");
+                Entity* awake = w.entity(w.ek_.ulKeeper);
+                CHECK(awake && !w.ekFrozen(*awake) && awake->victim, "a Stone Keeper wakes and comes for you");
+                for (int k = 0; k < 6; ++k) { if (Entity* a = w.entity(w.ek_.ulKeeper)) { if (a->alive()) kill(a); } safe(600); }
+                CHECK(w.instData(1) == 3, "all the keepers dead: done (%u)", w.instData(1));
+                goTo(137.7f + 3, 288.1f, -26.4f);
+                Entity* d = goNear(124367, 137.7f, 288.1f);
+                CHECK(d && d->goState == 0, "the temple door opens");
+            } else CHECK(false, "the Stone Keepers");
+            if (const Spawn* as = spawnOf(2748, 70)) {
+                goTo(as->x + 6, as->y, as->z);
+                Entity* a = find(2748);
+                CHECK(a && w.ekFrozen(*a), "Archaedas stands in stone");
+                CHECK(use(133234, 70), "the Altar of Archaedas");
+                goTo(as->x + 6, as->y, as->z);
+                safe(4500, a);
+                CHECK(a && !w.ekFrozen(*a) && a->victim, "Archaedas wakes and fights");
+                safe(12000, a);
+                CHECK(!w.ek_.ulAwake.empty(), "a wall minion wakes (%zu)", w.ek_.ulAwake.size());
+                if (a) { a->hp = (int32_t)a->maxHp * 6 / 10; safe(600, nullptr); }
+                CHECK(w.ek_.ulGuardians, "at 66 %%: the Earthen Guardians");
+                if (a) kill(a);
+                safe(600);
+                CHECK(w.instData(2) == 3 && goObj(141979), "dead: done, the Ancient Treasure");
+            } else CHECK(false, "Archaedas");
+        } else CHECK(false, "into Uldaman");
+        // ---- the Sunken Temple
+        if (enter(109)) {
+            if (const Spawn* as = spawnOf(8580, 109)) {
+                goTo(as->x + 3, as->y, as->z); safe(1500);
+                Entity* a = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 8580) a = x; }
+                CHECK(a && a->hidden, "Atal'alarion is not there yet");
+                const uint32_t order[6] = {148830, 148831, 148832, 148833, 148834, 148835};
+                for (uint32_t st : order) use(st, 109);
+                CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
+                goTo(as->x + 3, as->y, as->z);
+                CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
+            } else CHECK(false, "Atal'alarion");
+            if (const Spawn* js = spawnOf(5710, 109)) {
+                goTo(js->x + 4, js->y, js->z);
+                Entity* j = find(5710);
+                CHECK(j && (j->unitFlags & 0x100), "Jammal'an behind his shield");
+                for (uint32_t pr : {5712u, 5713u, 5714u, 5715u, 5716u, 5717u}) if (const Spawn* ps = spawnOf(pr, 109)) { goTo(ps->x + 3, ps->y, ps->z); kill(find(pr)); }
+                safe(500);
+                goTo(js->x + 4, js->y, js->z);
+                Entity* bar = goObj(149431);
+                CHECK(j && !(j->unitFlags & 0x100) && bar && bar->goState == 0, "the six protectors dead: the forcefield falls");
+                if (j) { pull(j); kill(j); }
+                safe(600);
+                CHECK(w.instData(6) == 3, "Jammal'an dead (%u)", w.instData(6));
+                if (const Spawn* es = spawnOf(5709, 109)) { goTo(es->x + 4, es->y, es->z); Entity* e = find(5709); CHECK(e && !(e->unitFlags & 0x100), "the Shade of Eranikus wakes"); }
+            } else CHECK(false, "Jammal'an");
+        } else CHECK(false, "into the Sunken Temple");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

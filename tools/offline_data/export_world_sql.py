@@ -76,7 +76,7 @@ HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Sw
          "Wintersbite", "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom",
          "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus",
          "Bloodthistle"}
-GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 19, 23}   # door, button, quest giver, chest, generic, chair, spell focus, text,
+GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest giver, chest, generic, chair, spell focus, text, ritual (EK dungeons: the altars),
                                                       # goober, elevator, mailbox, meeting stone (traps, fishing: later)
 
 
@@ -86,9 +86,13 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 19, 23}   # door, button, quest give
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
-EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176}
-EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130}
+EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
+            3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485}
+EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130,
+             6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260}
 EK_SUMMONS = {634, 7915}
+EK_OBJECTS = {141979}   # summoned objects
+EK_DESPAWNED = {148883, 148937, 148838}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -1249,6 +1253,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             if int(num(g(s_, "command"))) == 9:
                 respawned_by_script.add(int(num(g(s_, "datalong"))))
     despawned_entries = {20920, 179564, 300400, 300401, 300402, 300403, 300404, 300405}   # tubers, the Gordok Tribute
+    despawned_entries |= EK_DESPAWNED
     for r in tables.get("gameobject", []):
         if int(num(g(r, "map"))) not in maps:
             continue
@@ -1269,6 +1274,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                               guid=int(num(g(r, "guid")))))
     # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
     summoned = {35591, 152097, 144065, 178964, 178965, 180619, 180647}   # (and Belnistrasz's Brazier, Weegli's charge, Celebras's aura and book: offline_kalimdor_dungeons.cpp)
+    summoned |= EK_OBJECTS
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):

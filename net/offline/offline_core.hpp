@@ -1330,6 +1330,14 @@ public:
     bool ekFrozen(const Entity& e) const;
     void tickUldaman(uint32_t nowMs);
     void tickSunkenTemple(uint32_t nowMs);
+    static bool ekMap4(uint32_t map);
+    void ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs);
+    void ekObjectUse4(Entity& go, uint32_t nowMs);
+    void ekDied4(Entity& e, uint32_t nowMs);
+    void ekTick4(uint32_t nowMs);
+    void ekUpdateEntry(Entity& e, uint32_t entry);
+    bool ekIsSpawn(const Entity& e, uint32_t dbGuid) const;
+    void tickStratholme(uint32_t nowMs);
     struct EKDungeon {
         // the Deadmines
         int dmAlarm = 0;
@@ -1358,6 +1366,11 @@ public:
         // the Sunken Temple
         uint32_t stScanAt = 0;
         bool stDreamAggro = false, stAtalAggro = false;
+        // Stratholme
+        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0;
+        int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
+        uint64_t ysida = 0, dathrohan = 0;
+        bool strRamsteinSeen = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

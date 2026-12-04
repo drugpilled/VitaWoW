@@ -1,4 +1,15 @@
-// offline_ek_dungeons3.cpp - the Eastern Kingdoms dungeons' events, part 3 (see offline_ek_dungeons.cpp)
+// offline_ek_dungeons3.cpp - the Eastern Kingdoms dungeons' events, part 3 (see offline_ek_dungeons.cpp):
+//   Scholomance (instance_scholomance): the six bosses of the rooms dead (Theolen, Malicia, Illucia and Alexei Barov,
+//     Polkelt, the Ravenian) - Darkmaster Gandling comes to his room.
+//   Stratholme (instance_stratholme, mobs_cristal_zuggurat, go_gauntlet_gate, npc_crimson_guardsman,
+//     boss_dathrohan_balnazzar; with offline_instances.cpp's Ramstein and postboxes): the Baroness, Nerub'enkan and Maleki
+//     open their ziggurats; each Ash'ari Crystal toppled is called out, all three open the gauntlet and the Slaughterhouse
+//     ports; the abominations dead bring Ramstein (the Baron's line, the ziggurat opens and shuts behind him); Ramstein
+//     dead - the Mindless Undead pour out, and a minute later five Black Guard Sentries and the way to the Baron; the
+//     sentries dead - the Baron's challenge. The Gauntlet Gate starts the Baron run: Ysida in her cage, the Baron's
+//     Ultimatum (45, 10, 5, 1 min) and his lines; the Baron dead in time - the cage opens, Dead Man's Plea is done and
+//     Ysida thanks you; too late - she dies. The Crimson Guardsman at the square's gate calls Timmy the Cruel when he
+//     falls; Grand Crusader Dathrohan turns into Balnazzar at 40 % and his death raises skeletons.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -11,14 +22,245 @@
 namespace w3n {
 namespace offline {
 
-bool World::ekMap3(uint32_t map) { (void)map; return false; }
-void World::ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs) { (void)type; (void)value; (void)nowMs; }
-void World::ekObjectUse3(Entity& go, uint32_t nowMs) { (void)go; (void)nowMs; }
-void World::ekDied3(Entity& e, uint32_t nowMs) { (void)e; (void)nowMs; }
-void World::ekTick3(uint32_t nowMs) { (void)nowMs; }
-const char* World::ekGossipText2(const Entity& e) const { (void)e; return nullptr; }
-bool World::ekGossipSelect2(Entity& e, uint32_t nowMs) { (void)e; (void)nowMs; return false; }
-void World::ekAreaTrigger2(uint32_t id, uint32_t nowMs) { (void)id; (void)nowMs; }
+namespace {
+constexpr uint32_t kMapScholo = 289, kMapStrat = 329;
+constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, FAIL = 2, DONE = 3, SPECIAL = 4;
+constexpr int kYell = 14;
+// ---- Scholomance
+constexpr uint32_t SC_GANDLING = 0, SC_THEOLEN = 1, SC_MALICIA = 2, SC_ILLUCIA = 3, SC_ALEXEI = 4, SC_POLKELT = 5, SC_RAVENIAN = 6;
+constexpr uint32_t NPC_GANDLING = 1853;
+struct ScholoBoss { uint32_t entry, type; };
+constexpr ScholoBoss kScholoBosses[6] = {{11261, SC_THEOLEN}, {10505, SC_MALICIA}, {10502, SC_ILLUCIA}, {10504, SC_ALEXEI},
+                                         {10901, SC_POLKELT}, {10507, SC_RAVENIAN}};
+// ---- Stratholme
+constexpr uint32_t STR_BARON_RUN = 0, STR_BARONESS = 1, STR_NERUB = 2, STR_PALLID = 3, STR_RAMSTEIN = 4, STR_BARON = 5, STR_CRYSTALS = 6;
+constexpr uint32_t NPC_CRYSTAL = 10415, NPC_BARON = 10440, NPC_YSIDA = 16031, NPC_TIMMY = 10808, NPC_DATHROHAN = 10812, NPC_BALNAZZAR = 10813,
+                   NPC_RAMSTEIN = 10439, NPC_BLACK_GUARD = 10394, NPC_MINDLESS_UNDEAD = 11030, NPC_SKEL_BERSERKER = 10391,
+                   NPC_SKEL_GUARDIAN = 10390;
+constexpr uint32_t GO_GAUNTLET_GATE = 175357, GO_ZIGGURAT1 = 175380, GO_ZIGGURAT2 = 175379, GO_ZIGGURAT3 = 175381, GO_ZIGGURAT4 = 175405,
+                   GO_ZIGGURAT5 = 175796, GO_PORT_GAUNTLET = 175374, GO_PORT_SLAUGHTER = 175373, GO_CAGE_YSIDA = 181071;
+constexpr int32_t SAY_CRYSTAL_DESTROYED = 6527, SAY_ALL_CRYSTALS_DESTROYED = 6289, RIVENDARE_YELL_45MIN = 11812, RIVENDARE_YELL_10MIN = 11813,
+                  RIVENDARE_YELL_5MIN = 11815, YSIDA_YELL_5MIN = 11816, RIVENDARE_YELL_FAILED = 11814, RIVENDARE_YELL_RAMMSTEIN = 6398,
+                  RAMMSTEIN_YELL_SPAWN = 6425, BLACKGUARD_YELL_SPAWN = 6415, RIVENDARE_YELL_READY = 6401, YSIDA_YELL_FAILED = 11817,
+                  YSIDA_SAY_REWARD = 11931, TIMMY_SAY_SPAWN = 6150, SAY_DATHROHAN_AGGRO = 6441, SAY_DATHROHAN_TRANSFORM = 6447,
+                  SAY_DATHROHAN_DEATH = 6442;
+constexpr uint32_t SPELL_ULTIMATUM_45 = 27861, SPELL_ULTIMATUM_10 = 27863, SPELL_ULTIMATUM_5 = 27864, SPELL_ULTIMATUM_1 = 27865,
+                   SPELL_BALNAZZAR_TRANSFORM = 17288;
+constexpr uint32_t QUEST_DEAD_MANS_PLEA = 8945, GUID_TIMMY_SPAWNER = 54070;
+constexpr uint32_t kRunMs = 45u * 60u * 1000u;
+}  // namespace
+
+bool World::ekMap3(uint32_t map) { return map == kMapScholo || map == kMapStrat || ekMap4(map); }
+
+// Creature::UpdateEntry (as the UPDATE_ENTRY script command): another template's name, model, faction
+void World::ekUpdateEntry(Entity& e, uint32_t entry) {
+    const CreatureTemplate* t = data_ ? data_->creature(entry) : nullptr;
+    if (!t) return;
+    e.entry = t->entry;
+    e.displayId = t->displayId;
+    e.faction = t->faction;
+    e.npcFlags = t->npcFlags;
+    emit(SimEvent::UnitField, e.guid, 0, 3, (int32_t)e.entry, 0, 0);   // OBJECT_FIELD_ENTRY (the client asks for the new name)
+    emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0);
+    emit(SimEvent::UnitField, e.guid, 0, 35, (int32_t)e.faction, 0, 0);
+    emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+}
+
+bool World::ekIsSpawn(const Entity& e, uint32_t dbGuid) const {
+    if (!data_ || e.summoned) return false;
+    auto it = data_->spawnByGuid.find(dbGuid);
+    return it != data_->spawnByGuid.end() && (e.guid & 0xFFFFFF) == (uint64_t)it->second + 1;
+}
+
+void World::ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs) {
+    const uint32_t map = inst_.map;
+    if (map == kMapScholo) {
+        if (type >= SC_THEOLEN && type <= SC_RAVENIAN && value == DONE && instData(SC_GANDLING) == NOT_STARTED) {
+            bool all = true;
+            for (const ScholoBoss& b : kScholoBosses) all = all && instData(b.type) == DONE;
+            if (all) {   // SummonGandlingIfPossible
+                instData_[map][SC_GANDLING] = IN_PROGRESS;
+                summonCreature(NPC_GANDLING, 180.771f, -5.4286f, 75.5702f, 1.29154f, 0, nowMs);
+            }
+        }
+        return;
+    }
+    if (map == kMapStrat) {
+        if (type == STR_BARONESS && value == DONE) ekObjectState(GO_ZIGGURAT1, 0);
+        if (type == STR_NERUB && value == DONE) ekObjectState(GO_ZIGGURAT2, 0);
+        if (type == STR_PALLID && value == DONE) ekObjectState(GO_ZIGGURAT3, 0);
+        if (type == STR_BARON) {   // (the Baron's EventAI: IN_PROGRESS on his pull, FAIL on his evade)
+            if (value == IN_PROGRESS) { ekObjectState(GO_ZIGGURAT4, 1); ekObjectState(GO_ZIGGURAT5, 1); }
+            else { ekObjectState(GO_ZIGGURAT4, 0); ekObjectState(GO_ZIGGURAT5, 0); }
+        }
+        return;
+    }
+    ekInstanceData4(type, value, nowMs);
+}
+
+void World::ekObjectUse3(Entity& go, uint32_t nowMs) {
+    if (inst_.map == kMapStrat) {
+        if (go.entry == GO_GAUNTLET_GATE && instData(STR_BARON_RUN) == NOT_STARTED) {   // go_gauntlet_gate: the Baron run
+            instData_[inst_.map][STR_BARON_RUN] = IN_PROGRESS;
+            ek_.strRunEnd = nowMs + kRunMs;
+            ek_.strRunPhase = 0;
+            ek_.ysida = 0;   // (she is summoned in her cage once you are near it: the world is kept around you)
+        }
+        return;
+    }
+    ekObjectUse4(go, nowMs);
+}
+
+void World::ekDied3(Entity& e, uint32_t nowMs) {
+    const uint32_t map = inst_.map;
+    if (map == kMapScholo) {
+        for (const ScholoBoss& b : kScholoBosses) if (e.entry == b.entry) setInstData(b.type, DONE, nowMs);
+        return;
+    }
+    if (map != kMapStrat) { ekDied4(e, nowMs); return; }
+    switch (e.entry) {
+        case 10436: setInstData(STR_BARONESS, DONE, nowMs); break;
+        case 10437: setInstData(STR_NERUB, DONE, nowMs); break;
+        case 10438: setInstData(STR_PALLID, DONE, nowMs); break;
+        case NPC_CRYSTAL: {   // the crystal is called out; all three - the Slaughterhouse is open to you
+            aiSay(e, SAY_CRYSTAL_DESTROYED, kYell, nullptr);
+            if (allSpawnsDead(NPC_CRYSTAL) && instData(STR_CRYSTALS) != DONE) {
+                instData_[map][STR_CRYSTALS] = DONE;
+                ekObjectState(GO_PORT_GAUNTLET, 0);
+                ekObjectState(GO_PORT_SLAUGHTER, 0);
+                aiSay(e, SAY_ALL_CRYSTALS_DESTROYED, kYell, nullptr);
+            }
+            break;
+        }
+        case NPC_RAMSTEIN:   // the Mindless Undead pour out; a minute later the sentries
+            if (!e.summoned) break;
+            instData_[map][STR_RAMSTEIN] = DONE;
+            for (int i = 0; i < 34; ++i) {
+                const float a = (float)rng_.below(628) / 100.0f, r = (float)rng_.below(1000) / 100.0f;
+                if (Entity* u = summonCreature(NPC_MINDLESS_UNDEAD, 3929.6f + (float)rng_.below(300) / 100.0f, -3384.3f + (float)rng_.below(300) / 100.0f,
+                                               120.0f, 4.88f, 1800000, nowMs)) {
+                    u->homeX = 4012.0f + std::cos(a) * r; u->homeY = -3418.92f + std::sin(a) * r; u->homeZ = 117.294f;
+                    Brain& b = brain(*u, nowMs); b.idleMoving = true; b.idleX = 3941.29f; b.idleY = -3394.84f;
+                }
+            }
+            ek_.strSentriesAt = nowMs + 60000;
+            break;
+        case NPC_BLACK_GUARD:
+            if (e.summoned && ++ek_.strGuardsDead == 5)
+                if (Entity* b = nearestOfEntry(NPC_BARON, 4032.8f, -3333.0f, 300.0f)) aiSay(*b, RIVENDARE_YELL_READY, kYell, nullptr);
+            break;
+        case NPC_BARON:   // the run: in time - Ysida is free
+            if (instData(STR_BARON_RUN) == IN_PROGRESS) {
+                for (uint32_t s : {SPELL_ULTIMATUM_45, SPELL_ULTIMATUM_10, SPELL_ULTIMATUM_5, SPELL_ULTIMATUM_1}) removeAurasOf(*player_, s, nowMs);
+                if (questInLog(QUEST_DEAD_MANS_PLEA) && !questComplete(QUEST_DEAD_MANS_PLEA)) questEventHappens(QUEST_DEAD_MANS_PLEA);
+                instData_[map][STR_BARON_RUN] = DONE;
+                ek_.strRunEnd = 0;
+                ekObjectState(GO_CAGE_YSIDA, 0);
+                if (Entity* y = entity(ek_.ysida)) {
+                    y->npcFlags = 0x1u | 0x2u; emit(SimEvent::UnitField, y->guid, 0, 147, (int32_t)y->npcFlags, 0, 0);
+                    Brain& b = brain(*y, nowMs); b.idleMoving = true; b.idleX = 4041.2f; b.idleY = -3339.0f;
+                    y->homeX = 4041.2f; y->homeY = -3339.0f; y->homeZ = 115.1f;
+                    y->despawnMs = 0;
+                }
+                ek_.strRewardAt = nowMs + 5000;
+            }
+            setInstData(STR_BARON, DONE, nowMs);
+            break;
+        case 10418:   // the Crimson Guardsman at the square's gate: Timmy
+            if (ekIsSpawn(e, GUID_TIMMY_SPAWNER) && !instData(100)) {
+                instData_[map][100] = 1;
+                if (Entity* t = summonCreature(NPC_TIMMY, 3614.7f, -3187.64f, 131.406f, 0, 0, nowMs)) aiSay(*t, TIMMY_SAY_SPAWN, kYell, nullptr);
+            }
+            break;
+        case NPC_BALNAZZAR: case NPC_DATHROHAN:   // his death: his line, the skeletons rise around him
+            aiSay(e, SAY_DATHROHAN_DEATH, -1, nullptr);
+            for (int i = 0; i < 8; ++i) {
+                const float a = (float)i * 0.785f;
+                if (Entity* s = summonCreature(i & 1 ? NPC_SKEL_GUARDIAN : NPC_SKEL_BERSERKER, e.x + std::cos(a) * 8.0f, e.y + std::sin(a) * 8.0f, e.z, a, 1800000, nowMs))
+                    if (player_) ekHostileTo(*s, *player_);
+            }
+            ek_.dathrohan = 0;
+            break;
+        default: break;
+    }
+}
+
+void World::ekTick3(uint32_t nowMs) {
+    const uint32_t map = inst_.map;
+    if (map == kMapStrat) { tickStratholme(nowMs); return; }
+    ekTick4(nowMs);
+}
+
+void World::tickStratholme(uint32_t nowMs) {
+    // Ramstein (offline_instances.cpp summons him when the abominations are dead): the Baron's line, the ziggurat opens
+    // and shuts behind him, his own line
+    if (instanceFlag(NPC_RAMSTEIN) && !ek_.strRamsteinSeen) {
+        ek_.strRamsteinSeen = true;
+        if (instData(STR_RAMSTEIN) != DONE) {
+            if (Entity* b = nearestOfEntry(NPC_BARON, 4032.8f, -3333.0f, 300.0f)) aiSay(*b, RIVENDARE_YELL_RAMMSTEIN, kYell, nullptr);
+            ekObjectState(GO_ZIGGURAT4, 0);
+            ek_.strRamsteinAt = nowMs + 5000;
+        }
+    }
+    if (ek_.strRamsteinAt && nowMs >= ek_.strRamsteinAt) {
+        ek_.strRamsteinAt = 0;
+        ekObjectState(GO_ZIGGURAT4, 1);
+        if (Entity* r = nearestOfEntry(NPC_RAMSTEIN, 4032.0f, -3400.0f, 200.0f)) aiSay(*r, RAMMSTEIN_YELL_SPAWN, kYell, nullptr);
+    }
+    if (ek_.strSentriesAt && nowMs >= ek_.strSentriesAt) {   // five Black Guard Sentries, the way to the Baron
+        ek_.strSentriesAt = 0;
+        ek_.strGuardsDead = 0;
+        for (int i = 0; i < 5; ++i)
+            if (Entity* g = summonCreature(NPC_BLACK_GUARD, 4032.84f + (float)rng_.below(3), -3380.567f + (float)rng_.below(3), 119.739571f, 4.7614f, 1800000, nowMs)) {
+                g->homeX = 4033.34f; g->homeY = -3419.75f; g->homeZ = 116.35f;
+                Brain& b = brain(*g, nowMs); b.idleMoving = true; b.idleX = g->homeX; b.idleY = g->homeY;
+                if (i == 0) aiSay(*g, BLACKGUARD_YELL_SPAWN, kYell, nullptr);
+            }
+        ekObjectState(GO_ZIGGURAT4, 0);
+        ekObjectState(GO_ZIGGURAT5, 0);
+    }
+    // Ysida in her cage (summoned when the run starts - here when you come near: the world is kept around you)
+    if (instData(STR_BARON_RUN) == IN_PROGRESS && !entity(ek_.ysida) && std::hypot(player_->x - 4044.163f, player_->y + 3334.2f) < 150.0f)
+        if (Entity* y = summonCreature(NPC_YSIDA, 4044.163f, -3334.2f, 115.0596f, 4.2f, 3600000, nowMs)) {
+            ek_.ysida = y->guid;
+            y->npcFlags = 0; emit(SimEvent::UnitField, y->guid, 0, 147, 0, 0, 0);
+        }
+    // the Baron run
+    if (ek_.strRunEnd && instData(STR_BARON_RUN) == IN_PROGRESS) {
+        const uint32_t left = ek_.strRunEnd > nowMs ? ek_.strRunEnd - nowMs : 0;
+        Entity* baron = nearestOfEntry(NPC_BARON, 4032.8f, -3333.0f, 400.0f);
+        auto ultimatum = [&](uint32_t spell) { if (player_ && !hasAura(*player_, spell)) castSpell(*player_, spell, player_->guid, nullptr, nowMs, true, 0); };
+        if (ek_.strRunPhase == 0) { ++ek_.strRunPhase; if (baron) aiSay(*baron, RIVENDARE_YELL_45MIN, kYell, nullptr); ultimatum(SPELL_ULTIMATUM_45); }
+        if (ek_.strRunPhase == 1 && left <= 10u * 60000u) { ++ek_.strRunPhase; if (baron) aiSay(*baron, RIVENDARE_YELL_10MIN, kYell, nullptr); ultimatum(SPELL_ULTIMATUM_10); }
+        if (ek_.strRunPhase == 2 && left <= 5u * 60000u) { ++ek_.strRunPhase; if (baron) aiSay(*baron, RIVENDARE_YELL_5MIN, kYell, nullptr); ultimatum(SPELL_ULTIMATUM_5); }
+        if (ek_.strRunPhase == 3 && left + 3000 <= 5u * 60000u) { ++ek_.strRunPhase; if (Entity* y = entity(ek_.ysida)) aiSay(*y, YSIDA_YELL_5MIN, kYell, nullptr); }
+        if (ek_.strRunPhase == 4 && left <= 60000u) { ++ek_.strRunPhase; ultimatum(SPELL_ULTIMATUM_1); }
+        if (!left) {   // too late: Ysida dies
+            ek_.strRunEnd = 0;
+            instData_[inst_.map][STR_BARON_RUN] = FAIL;
+            if (baron) aiSay(*baron, RIVENDARE_YELL_FAILED, kYell, nullptr);
+            ekObjectState(GO_CAGE_YSIDA, 0);
+            if (Entity* y = entity(ek_.ysida)) { aiSay(*y, YSIDA_YELL_FAILED, kYell, nullptr); applyDamage(*y, *y, y->hp + 10, 5, 0, nowMs); }
+        }
+    }
+    if (ek_.strRewardAt && nowMs >= ek_.strRewardAt) {
+        ek_.strRewardAt = 0;
+        if (Entity* y = entity(ek_.ysida)) aiSay(*y, YSIDA_SAY_REWARD, -1, nullptr);
+    }
+    // Grand Crusader Dathrohan: his line at the pull, Balnazzar at 40 %
+    Entity* d = ek_.dathrohan ? entity(ek_.dathrohan) : nullptr;
+    if (!d) { d = nearestOfEntry(NPC_DATHROHAN, player_->x, player_->y, 80.0f); if (d) { ek_.dathrohan = d->guid; ek_.dathPhase = 0; } }
+    if (d && d->alive() && d->victim) {
+        if (ek_.dathPhase == 0) { ek_.dathPhase = 1; aiSay(*d, SAY_DATHROHAN_AGGRO, -1, nullptr); }
+        if (ek_.dathPhase == 1 && d->entry == NPC_DATHROHAN && d->hp < (int32_t)d->maxHp * 2 / 5) {
+            ek_.dathPhase = 2;
+            castSpell(*d, SPELL_BALNAZZAR_TRANSFORM, d->guid, nullptr, nowMs, true, 0);
+            ekUpdateEntry(*d, NPC_BALNAZZAR);
+            d->hp = (int32_t)d->maxHp;
+            aiSay(*d, SAY_DATHROHAN_TRANSFORM, -1, nullptr);
+        }
+    }
+}
 
 }  // namespace offline
 }  // namespace w3n

@@ -83,15 +83,18 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest 
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
+HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,)}
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
 EK_TEXTS = {1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
-            3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485}
+            3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
+            6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442}
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130,
-             6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260}
-EK_SUMMONS = {634, 7915}
+             6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
+             27861, 27863, 27864, 27865, 17288}
+EK_SUMMONS = {634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813}
 EK_OBJECTS = {141979}   # summoned objects
+EK_EVENT_QUESTS = {8945}   # Dead Man's Plea (the Baron run)
 EK_DESPAWNED = {148883, 148937, 148838}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
@@ -329,6 +332,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
             if not events_by.get(e):
                 for (pctv, sid, tgt, says) in bs["hp"]:
                     if sid not in in_pack: continue
+                    if sid in HANDPORTED_CASTS.get(str(g(t, "script_name", default="") or ""), ()): continue   # (the engine's port: EK dungeons)
                     evs_here.append((2, [pctv, 0, 0, 0], [(15, sid, 8 if tgt == 0 else tgt)] + [(0, x, 0) for x in says[:1]]))
                 for typ, key in ((4, "aggro"), (6, "death"), (5, "kill")):
                     ids = bs[key][:4]
@@ -1358,6 +1362,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     # creatures of this map and gathering items its creatures drop or its vendors sell. Left out: exploration /
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
+    spawned.update(EK_SUMMONS)   # (Eastern Kingdoms dungeons: their summons give and take quests, and count as kills)
     spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
     # spawned (Kodo Roundup's tamed kodos ...)
@@ -1490,6 +1495,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     event_done.update({1560, 2845, 4491, 5321})   # Kalimdor audit: the followers (offline_kalimdor.cpp)
     event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
     event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
+    event_done.update(EK_EVENT_QUESTS)   # Eastern Kingdoms dungeons: quests their scripts complete (offline_ek_dungeons*.cpp)
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
     KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}

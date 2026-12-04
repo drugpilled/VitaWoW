@@ -5160,6 +5160,57 @@ ekdungeons:
                 if (const Spawn* es = spawnOf(5709, 109)) { goTo(es->x + 4, es->y, es->z); Entity* e = find(5709); CHECK(e && !(e->unitFlags & 0x100), "the Shade of Eranikus wakes"); }
             } else CHECK(false, "Jammal'an");
         } else CHECK(false, "into the Sunken Temple");
+        // ---- Scholomance: Gandling
+        if (enter(289)) {
+            const uint32_t six[6] = {11261, 10505, 10502, 10504, 10901, 10507};
+            for (int i = 0; i < 6; ++i) {
+                if (i == 5) CHECK(!find(1853), "five of the six: no Gandling yet");
+                if (Entity* b = bossAt(six[i], 289)) kill(b); else CHECK(false, "Scholomance boss %u", six[i]);
+            }
+            safe(500);
+            goTo(180.771f + 3, -5.4286f, 75.5702f);
+            CHECK(find(1853, true) != nullptr, "the six dead: Darkmaster Gandling comes");
+        } else CHECK(false, "into Scholomance");
+        // ---- Stratholme
+        if (enter(329)) {
+            if (Entity* b = bossAt(10436, 329)) { kill(b); safe(300); }
+            if (const GoSpawn* zs = goSpawn(175380, 329)) goTo(zs->x + 3, zs->y, zs->z);
+            Entity* z1 = goObj(175380);
+            CHECK(w.instData(1) == 3 && z1 && z1->goState == 0, "the Baroness dead: her ziggurat opens");
+            for (int k = 0; k < 3; ++k) {
+                Entity* c = nullptr;
+                for (const Spawn& sp : data.spawns) if (sp.entry == 10415 && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); c = find(10415); if (c) break; }
+                if (c) kill(c);
+            }
+            safe(500);
+            CHECK(w.instData(6) == 3, "the three crystals toppled: the Slaughterhouse is vulnerable (%u)", w.instData(6));
+            CHECK(use(175357, 329), "the Gauntlet Gate");
+            CHECK(w.instData(0) == 1, "the Baron run begins");
+            safe(1000);
+            CHECK(w.engineHasAuraForTest(*p, 27861), "the Baron's Ultimatum (45 min)");
+            if (Entity* baron = bossAt(10440, 329)) {
+                safe(500);
+                CHECK(find(16031, true) != nullptr, "Ysida in her cage");
+                kill(baron); safe(6000);
+                Entity* y = find(16031, true);
+                CHECK(w.instData(0) == 3 && y && (y->npcFlags & 2), "the Baron dead in time: Ysida is free (and gives her quest)");
+                CHECK(!w.engineHasAuraForTest(*p, 27861), "the Ultimatum gone");
+            } else CHECK(false, "Baron Rivendare");
+            if (const Spawn* ts = nullptr; true) {
+                (void)ts;
+                Entity* g = w.ekCreatureByDbGuid(54070);
+                if (!g) { if (const Spawn* gs = spawnOf(10418, 329)) { for (const Spawn& sp : data.spawns) if (sp.entry == 10418 && sp.map == 329) { goTo(sp.x + 3, sp.y, sp.z); g = w.ekCreatureByDbGuid(54070); if (g) break; } (void)gs; } }
+                if (g) { kill(g); safe(300); CHECK(find(10808, true) != nullptr, "the guardsman at the gate falls: Timmy the Cruel"); }
+                else CHECK(false, "the Crimson Guardsman (54070)");
+            }
+            if (Entity* d = bossAt(10812, 329)) {
+                pull(d); safe(300);
+                d->hp = (int32_t)d->maxHp * 3 / 10; safe(600);
+                CHECK(d->entry == 10813 && d->hp == (int32_t)d->maxHp, "Dathrohan at 40 %%: Balnazzar, whole again");
+                kill(d); safe(300);
+                CHECK(count(10391) + count(10390) == 8, "his death raises the skeletons (%d)", count(10391) + count(10390));
+            } else CHECK(false, "Grand Crusader Dathrohan");
+        } else CHECK(false, "into Stratholme");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

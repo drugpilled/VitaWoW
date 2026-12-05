@@ -740,6 +740,7 @@ struct Entity {
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
+    bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)

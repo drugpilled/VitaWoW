@@ -1554,8 +1554,19 @@ namespace {
 constexpr float kCellYards = 64.0f;
 constexpr float kAppearDist = 100.0f;   // a spawn this close to the player gets a creature
 constexpr float kVanishDist = 130.0f;   // a creature (and its home) this far away goes back to the list
+constexpr float kMapGridYards = 533.33333f; // vMaNGOS SIZE_OF_GRIDS (16 x 33.333 yd cells)
+constexpr float kMapGridActivationDist = 90.0f; // vMaNGOS default continent visibility / grid activation distance
 inline int64_t cellKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int cellOf(float v) { return (int)std::floor(v / kCellYards); }
+inline bool mapGridLoadedAt(float x, float y, float playerX, float playerY) {
+    auto grid = [](float v) { return (int)std::floor(v / kMapGridYards + 32.5f); };
+    const float half = kMapGridYards * 0.5f;
+    const float centerX = (grid(x) - 32) * kMapGridYards;
+    const float centerY = (grid(y) - 32) * kMapGridYards;
+    const float dx = std::max(0.0f, std::fabs(playerX - centerX) - half);
+    const float dy = std::max(0.0f, std::fabs(playerY - centerY) - half);
+    return dx * dx + dy * dy <= kMapGridActivationDist * kMapGridActivationDist;
+}
 }  // namespace
 
 void World::buildSpawnCells() {
@@ -1595,6 +1606,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (d <= kVanishDist) continue;
         if (!e.dead && e.victim) continue;
         if (e.keepFar && !e.dead) continue;
+        if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
         if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
@@ -1712,14 +1724,15 @@ bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
         Entity* creature = entity(guid);
         if (!creature) {
             if (spawnRespawnAt_[index] > nowMs && !respawnTogether) continue;
-            // LoadCreatureSpawn only succeeds for a loaded map grid. The offline world keeps
-            // grids within its active creature radius, so farther database rows remain unloaded.
-            if (!player_ || dist2d(sp.x, sp.y, player_->x, player_->y) > kVanishDist) continue;
+            // LoadCreatureSpawn requires the spawn's map grid to be resident. Track grid coverage
+            // separately from creature activation so distant spawns in the same loaded grid work.
+            if (!player_ || !mapGridLoadedAt(sp.x, sp.y, player_->x, player_->y)) continue;
             spawnCreature(sp, nowMs, (int)index);
             creature = entity(guid);
             if (!creature) continue;
             emit(SimEvent::Appear, guid, 0, 0, 0);
         }
+        creature->loadedByDbScript = true;
         spawnActive_[index] = 1;
         spawnRespawnAt_[index] = 0;
         if (index == first) loadedFirst = creature;

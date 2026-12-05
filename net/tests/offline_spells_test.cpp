@@ -2806,7 +2806,9 @@ scripts:
                     auto it = data.groups.find(ids[k]);
                     if (it != data.groups.end()) { hadGroup[k] = true; oldGroups[k] = it->second; }
                     data.spawns[indices[k]].map = (uint16_t)w.currentMap();
-                    data.spawns[indices[k]].x = p->x + 24.0f + k * 5.0f;
+                    const float gridCenterX = (std::floor(p->x / 533.33333f + 32.5f) - 32.0f) * 533.33333f;
+                    const float farX = p->x + (p->x >= gridCenterX ? -150.0f : 150.0f);
+                    data.spawns[indices[k]].x = farX + k * 3.0f;
                     data.spawns[indices[k]].y = p->y;
                 }
                 data.groups[ids[0]] = GroupMember{ids[0], 0, 0, 0};
@@ -2819,6 +2821,8 @@ scripts:
                 };
                 Entity* a = w.entity(guidAt(indices[0])); Entity* b = w.entity(guidAt(indices[1]));
                 CHECK(a && b, "LOAD_CREATURE_SPAWN materializes both database group members");
+                CHECK(std::fabs(a ? a->homeX - p->x : 0.0f) > 130.0f,
+                      "LOAD_CREATURE_SPAWN reaches a distant spawn in the player's loaded map grid");
                 if (a && b) {
                     a->faction = p->faction; b->faction = p->faction;
                     const uint32_t genericId = 0xFFFFFFFEu;
@@ -2834,6 +2838,9 @@ scripts:
                     CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
                     CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
                           "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
+                    w.step(h.now + 500);
+                    CHECK(w.entity(guidAt(indices[0])) == a,
+                          "a DB script loaded spawn stays active while its map grid remains loaded");
                     ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
                     CHECK(!w.aiCommandForTest(loadOne, p, nullptr, h.now) && w.entity(guidAt(indices[0])) == a,
                           "LOAD_CREATURE_SPAWN is idempotent for an already loaded spawn");

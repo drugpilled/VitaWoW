@@ -3120,6 +3120,15 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
         companionCommand(text.size() > 3 ? text.substr(3) : "", nowMs);
         return;
     }
+    // WoWVita: ".unstuck" - an invisible wall or a hole in the ground: lifted 6 yd and set 8 yd back (the position goes in the trace)
+    if (text == ".unstuck" || text == "/unstuck") {
+        if (Entity* pl = world_.player()) {
+            if (trace) { char b[160]; snprintf(b, sizeof b, ".unstuck map %u at %.1f %.1f %.1f", world_.currentMap(), pl->x, pl->y, pl->z); trace(b); }
+            const float o = pl->o;
+            world_.teleportPlayer(pl->x - 8.f * std::cos(o), pl->y - 8.f * std::sin(o), pl->z + 6.f, o);
+        }
+        return;
+    }
     if (type == 1) {   // party
         world_.handlePartyChat(text, nowMs);
         sendChat(0x01, playerGuid_, text);

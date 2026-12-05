@@ -1,5 +1,5 @@
 // offline_ek_dungeons5.cpp - the Eastern Kingdoms dungeons' events, part 5 (see offline_ek_dungeons.cpp):
-//   Zul'Gurub (instance_zulgurub, boss_marli): Hakkar carries a stack of Hakkar's Power for every High Priest(ess) still
+//   Zul'Gurub (instance_zulgurub, boss_thekal, boss_marli): Thekal and his Zealots feign and resurrect; Hakkar carries a stack of Hakkar's Power for every High Priest(ess) still
 //     alive - Jeklik, Venoxis, Mar'li, Thekal, Arlokk - and loses one with each death; Mar'li's pull brings the spiders
 //     and shadowcasters of her temple.
 //
@@ -18,6 +18,10 @@ namespace {
 constexpr uint32_t kMapZG = 309;
 constexpr uint32_t DONE = 3;
 constexpr uint32_t NPC_HAKKAR = 14834, NPC_MARLI = 14510, SPELL_HAKKAR_POWER = 24692;
+constexpr uint32_t NPC_THEKAL = 14509, NPC_LORKHAN = 11347, NPC_ZATH = 11348;
+constexpr uint32_t SPELL_PACIFY_SELF = 19951, SPELL_THEKAL_TIGER_FORM = 24169, SPELL_THEKAL_RESURRECT = 24173,
+                   SPELL_THEKAL_RESURRECT_VISUAL = 24171, SPELL_THEKAL_ENRAGE = 8269;
+constexpr uint32_t UF_FLAGS = 46, FLAG_NOT_SELECTABLE = 0x02000000u;
 struct ZgPriest { uint32_t entry, type; };
 constexpr ZgPriest kPriests[5] = {{14515, 1}, {14517, 2}, {14507, 3}, {14510, 4}, {14509, 6}};   // Arlokk, Jeklik, Venoxis, Mar'li, Thekal
 constexpr uint32_t kMarliTrash[4] = {14880, 14532, 11338, 11370};
@@ -28,14 +32,39 @@ void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) { (vo
 void World::ekObjectUse5(Entity& go, uint32_t nowMs) { (void)go; (void)nowMs; }
 
 void World::ekDied5(Entity& e, uint32_t nowMs) {
-    (void)nowMs;
     if (inst_.map != kMapZG) return;
+    if (e.entry == NPC_THEKAL && ek_.zgThekalTiger) ek_.zgThekalDone = true;
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && !e.summoned) instData_[kMapZG][p.type] = DONE;
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }
 
+bool World::ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs) {
+    if (e.objType != 3 || e.summoned || ek_.zgThekalDone) return false;
+    int index = e.entry == NPC_THEKAL ? 0 : e.entry == NPC_LORKHAN ? 1 : e.entry == NPC_ZATH ? 2 : -1;
+    if (index < 0 || (index == 0 && ek_.zgThekalTiger)) return false;
+    if (ek_.zgThekalFeigned[index]) { damage = 0; return true; }
+    if (damage < e.hp) return false;
+
+    // boss_thekalBaseAI::JustPreventedDeath: the lethal blow becomes a feign, not a death.
+    damage = std::max(0, e.hp - 1);
+    ek_.zgThekalGuid[index] = e.guid;
+    ek_.zgThekalFeigned[index] = true;
+    ek_.zgThekalReviveAt[index] = nowMs + 10000;
+    e.unitFlags |= FLAG_NOT_SELECTABLE;
+    emit(SimEvent::UnitField, e.guid, 0, UF_FLAGS, (int32_t)e.unitFlags, 0, 0);
+    setStandState(e, 7);   // UNIT_STAND_STATE_DEAD
+    castSpell(e, SPELL_PACIFY_SELF, e.guid, nullptr, nowMs, true, 0);
+    e.victim = e.target = 0;
+    e.threatCount = 0;
+    e.moving = false;
+    e.aiState = 0;
+    brain(e, nowMs).inCombat = false;
+    return true;
+}
+
 void World::ekTick5(uint32_t nowMs) {
     if (inst_.map != kMapZG || !player_) return;
+    tickThekal(nowMs);
     // Hakkar's Power: one stack per living priest (UpdateHakkarPowerStacks)
     if (nowMs >= ek_.zgPowerAt) {
         ek_.zgPowerAt = nowMs + 2000;
@@ -60,6 +89,73 @@ void World::ekTick5(uint32_t nowMs) {
                         ekHostileTo(e, *v);
         } else if (m->alive() && !m->victim && !brain(*m, nowMs).inCombat) ek_.zgMarliPulled = false;
         tickMarli(*m, nowMs);
+    }
+}
+
+void World::tickThekal(uint32_t nowMs) {
+    if (ek_.zgThekalDone) return;
+    bool allFeigning = true;
+    for (bool feigned : ek_.zgThekalFeigned) allFeigning = allFeigning && feigned;
+
+    if (ek_.zgThekalTigerPending && nowMs >= ek_.zgThekalTigerAt) {
+        Entity* thekal = entity(ek_.zgThekalGuid[0]);
+        if (thekal && thekal->alive()) {
+            thekal->unitFlags &= ~FLAG_NOT_SELECTABLE;
+            emit(SimEvent::UnitField, thekal->guid, 0, UF_FLAGS, (int32_t)thekal->unitFlags, 0, 0);
+            setStandState(*thekal, 0);
+            removeAurasOf(*thekal, SPELL_PACIFY_SELF, nowMs);
+            thekal->hp = (int32_t)thekal->maxHp;
+            castSpell(*thekal, SPELL_THEKAL_TIGER_FORM, thekal->guid, nullptr, nowMs, true, 0);
+            castSpell(*thekal, SPELL_THEKAL_RESURRECT, thekal->guid, nullptr, nowMs, true, 0);
+            ek_.zgThekalTiger = true;
+            ek_.zgThekalTigerPending = false;
+            ek_.zgThekalFeigned[0] = false;
+            ek_.zgThekalEnraged = false;
+            if (player_->alive()) ekHostileTo(*thekal, *player_);
+            else for (Entity* b : bots_) if (b && b->alive()) { ekHostileTo(*thekal, *b); break; }
+        }
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        if (!ek_.zgThekalFeigned[i] || !ek_.zgThekalReviveAt[i] || nowMs < ek_.zgThekalReviveAt[i]) continue;
+        if (allFeigning) {
+            // Both Zealots stay down; Thekal's resurrect timer begins his Tiger phase.
+            ek_.zgThekalReviveAt[i] = 0;
+            if (i == 0 && !ek_.zgThekalTigerPending && !ek_.zgThekalTiger) {
+                if (Entity* thekal = entity(ek_.zgThekalGuid[0]); thekal && thekal->alive()) {
+                    thekal->hp = (int32_t)thekal->maxHp;
+                    thekal->unitFlags |= FLAG_NOT_SELECTABLE;
+                    emit(SimEvent::UnitField, thekal->guid, 0, UF_FLAGS, (int32_t)thekal->unitFlags, 0, 0);
+                    setStandState(*thekal, 0);
+                    removeAurasOf(*thekal, SPELL_PACIFY_SELF, nowMs);
+                    castSpell(*thekal, SPELL_THEKAL_RESURRECT_VISUAL, thekal->guid, nullptr, nowMs, true, 0);
+                    ek_.zgThekalTigerPending = true;
+                    ek_.zgThekalTigerAt = nowMs + 5000;
+                }
+            }
+            continue;
+        }
+        Entity* unit = entity(ek_.zgThekalGuid[i]);
+        if (!unit || !unit->alive()) { ek_.zgThekalFeigned[i] = false; ek_.zgThekalReviveAt[i] = 0; continue; }
+        ek_.zgThekalFeigned[i] = false;
+        ek_.zgThekalReviveAt[i] = 0;
+        unit->unitFlags &= ~FLAG_NOT_SELECTABLE;
+        emit(SimEvent::UnitField, unit->guid, 0, UF_FLAGS, (int32_t)unit->unitFlags, 0, 0);
+        setStandState(*unit, 0);
+        removeAurasOf(*unit, SPELL_PACIFY_SELF, nowMs);
+        unit->hp = (int32_t)unit->maxHp;
+        unit->victim = unit->target = 0;
+        unit->threatCount = 0;
+        castSpell(*unit, SPELL_THEKAL_RESURRECT, unit->guid, nullptr, nowMs, true, 0);
+        if (player_->alive()) ekHostileTo(*unit, *player_);
+        else for (Entity* b : bots_) if (b && b->alive()) { ekHostileTo(*unit, *b); break; }
+    }
+
+    if (ek_.zgThekalTiger && !ek_.zgThekalEnraged) {
+        if (Entity* thekal = entity(ek_.zgThekalGuid[0]); thekal && thekal->alive() && thekal->hp * 100 < (int32_t)thekal->maxHp * 11) {
+            castSpell(*thekal, SPELL_THEKAL_ENRAGE, thekal->guid, nullptr, nowMs, true, 0);
+            ek_.zgThekalEnraged = true;
+        }
     }
 }
 

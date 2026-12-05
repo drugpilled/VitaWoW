@@ -5848,6 +5848,31 @@ ekdungeons:
                 if (Entity* v = bossAt(14507, 309)) kill(v);
                 goTo(hk->x + 3, hk->y, hk->z); safe(2500);
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
+                Entity* thekal = bossAt(14509, 309);
+                Entity* lorkhan = bossAt(11347, 309);
+                Entity* zath = bossAt(11348, 309);
+                if (thekal && lorkhan && zath) {
+                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
+                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u),
+                          "Thekal's lethal hit begins his feigned-death timer");
+                    safe(10000);
+                    CHECK(thekal->alive() && thekal->hp == (int32_t)thekal->maxHp && !(thekal->unitFlags & 0x02000000u),
+                          "Thekal resurrects to fight again when the Zealots are still standing");
+                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
+                    w.applyDamage(*p, *lorkhan, lorkhan->hp * 2, 0, 6, h.now);
+                    w.applyDamage(*p, *zath, zath->hp * 2, 0, 6, h.now);
+                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u) &&
+                          lorkhan->hp == 1 && zath->hp == 1,
+                          "Thekal and both Zealots feign instead of dying");
+                    safe(10500);
+                    CHECK(w.ek_.zgThekalTigerPending && lorkhan->hp == 1 && zath->hp == 1,
+                          "three feigned together: Zealots stay down for Thekal's transformation");
+                    safe(5000);
+                    CHECK(w.ek_.zgThekalTiger && !(thekal->unitFlags & 0x02000000u),
+                          "Thekal returns in Tiger form after the resurrection visual");
+                    kill(thekal);
+                    CHECK(!thekal->alive() && w.ek_.zgThekalDone, "Tiger Thekal can be killed normally");
+                } else CHECK(false, "Thekal and both Zealots in Zul'Gurub");
                 if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }

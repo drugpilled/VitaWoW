@@ -1365,7 +1365,9 @@ public:
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);
     void ekDied5(Entity& e, uint32_t nowMs);
+    bool ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs);
     void ekTick5(uint32_t nowMs);
+    void tickThekal(uint32_t nowMs);
     const char* ekGossipText4(const Entity& e) const;
     const char* ekGossipText5(const Entity& e) const;
     bool ekGossipSelect4(Entity& e, uint32_t nowMs);
@@ -1512,6 +1514,11 @@ public:
         uint32_t zgPowerAt = 0;
         int zgStacks = -1;
         bool zgMarliPulled = false;
+        uint64_t zgThekalGuid[3] = {};
+        uint32_t zgThekalReviveAt[3] = {};
+        bool zgThekalFeigned[3] = {};
+        uint32_t zgThekalTigerAt = 0;
+        bool zgThekalTigerPending = false, zgThekalTiger = false, zgThekalDone = false, zgThekalEnraged = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

@@ -972,6 +972,7 @@ std::vector<Model*> g_activeModels;   // models with visible instances this fram
 static inline uint32_t laterMs(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0 ? a : b; }
 static uint32_t g_nowMs = 0;
 static bool g_fadeOn = true;
+static const float kBldgFarBand = 24.0f;   // WoWVita: yards over which a building dissolves into the horizon
 
 // One instance: drawn this frame?
 // 6.42: which interior groups of the WMOs are seen (wmo_portals.hpp: WoWee's rules). The tile's building groups become a portal graph
@@ -1308,6 +1309,12 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         if (!m->building) {   // a small doodad dissolves over the last 25% of its distance instead of popping out
             const float lim = maxD * 0.75f;
             if (d2 > lim * lim) fade = std::min(fade, (maxD - sqrtf(d2)) / (maxD - lim));
+        }
+        else if (rs.hlodSwitch > 0.0f && rs.hlodSwitch + kBldgFarBand <= fr.maxDist) {
+            // WoWVita: a building dissolves over its last kBldgFarBand yd when the horizon already stands under it (the same
+            // place, simplified): it fades into its stand-in instead of popping out (and in)
+            const float lim = maxD - kBldgFarBand;
+            if (d2 > lim * lim) fade = std::min(fade, (maxD - sqrtf(d2)) / kBldgFarBand);
         }
         if (fade < 0.03f) return;
         if (fade >= 0.97f) fade = 1.0f;

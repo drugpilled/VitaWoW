@@ -640,6 +640,7 @@ struct RenderSettings {
     // them as such - with a v3 file the PVS leaves them alone
     bool interiorFar = true, pvsInteriors = false;
     int dbgBldg = 0;          // 6.57e: pad.txt 'dbgbldg' (a test: which kind of WMO group is it?)
+    float hlodSwitch = 0.0f;  // WoWVita: the horizon's switch distance this frame (0: no horizon under the buildings)
     uint32_t hlodStamp = 0;   // 6.57: Tile::hlodFar of the blocks drawn as their mesh this frame (0: no horizon)
 };
 // 6.47: the level of a building group whose levels carry their errors (Model::lodErr), at distance dn (yd) from its sphere

@@ -3528,7 +3528,23 @@ int main() {
                 perf::event("auto detail: %s (frame %.1f ms against %.1f)", autoDetail.level() > 0 ? "trimming starts" : "full detail again", autoDetail.cost(), target);
             streamDist = chosen;
         }
-        streamerUpdate(cam.pos, streamDist, true);   // (texture uploads: below, inside the frame)
+        {   // WoWVita: preload - the streamer is asked about a point ahead of the camera (3 s of the smoothed horizontal speed,
+            // at most 60 yd): the tiles and models in the direction of travel are wanted before they are needed
+            static float prevX = 0, prevY = 0, vx = 0, vy = 0;
+            static bool havePrev = false;
+            const float dx = cam.pos[0] - prevX, dy = cam.pos[1] - prevY;
+            if (!havePrev || dx * dx + dy * dy > 50.0f * 50.0f || frameMs < 1.0f) { vx = vy = 0; }   // (a teleport or a first frame: no direction)
+            else {
+                const float k = 0.1f, inv = 1000.0f / frameMs;   // yd per second, smoothed over ~10 frames
+                vx += (dx * inv - vx) * k; vy += (dy * inv - vy) * k;
+            }
+            prevX = cam.pos[0]; prevY = cam.pos[1]; havePrev = true;
+            float ax = vx * 3.0f, ay = vy * 3.0f;
+            const float len = sqrtf(ax * ax + ay * ay);
+            if (len > 60.0f) { ax *= 60.0f / len; ay *= 60.0f / len; }
+            const float ahead[3] = {cam.pos[0] + ax, cam.pos[1] + ay, cam.pos[2]};
+            streamerUpdate(ahead, streamDist, true);   // (texture uploads: below, inside the frame)
+        }
         if (!camPlaced && !loginUi && !walk) {   // 6.37: the offline flight starts 25 yd over the ground, once that tile is in
             float gz0 = 0;
             if (streamerGroundHeight(cam.pos[0], cam.pos[1], &gz0)) {
@@ -3674,6 +3690,7 @@ int main() {
             const bool inside = cameraIndoors(cam.pos);
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
+            rs.hlodSwitch = sw;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
             {   // WoWVita: building groups in sight (draw distance) that were not drawn last frame, and why (every 5 s while any is

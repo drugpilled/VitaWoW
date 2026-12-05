@@ -234,12 +234,20 @@ bool World::spellCastObjective(uint32_t quest, int k) const {
 bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
     if (!data_) return false;
     const uint32_t eff = s.effect[k];
+    if (s.id == 12639 && caster.entry == 8440 && currentMap() == 109) {   // Summon Hakkar: the Shade becomes the Avatar
+        ekUpdateEntry(caster, 8443);
+        ek_.stAvatarGuid = caster.guid;
+        ek_.stAvatarAt = ek_.stAvatarSuppressAt = ek_.stAvatarFailAt = 0;
+        for (Entity& go : goPool_) if (go.used && go.entry == 148998) objectGone(go, nowMs);
+        return true;
+    }
     if (eff == 16) {   // QUEST_COMPLETE (Player::AreaExploredOrEventHappens for the caster, or the player it hit)
         if (caster.self || (t && t->self)) questEventHappens((uint32_t)s.miscValue[k]);
         return true;
     }
     if (eff == 61) {   // SEND_EVENT: event_scripts (source the caster, target the object / unit it was cast on)
         if (dreadsteedEvent((uint32_t)s.miscValue[k], nowMs)) return true;   // (scripted_event_id: the Dreadsteed ritual's two)
+        if ((uint32_t)s.miscValue[k] == 8502) { sunkenTempleEvent(8502, nowMs); return true; }   // Eternal Flame: Avatar of Hakkar
         runDbScript(kScriptEvent, (uint32_t)s.miscValue[k], &caster, t ? t : &caster, nowMs);
         return true;
     }

@@ -1325,6 +1325,9 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
 // starts over)
 void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     if (!e.alive()) return;
+    if (currentMap() == 109 && instData(7) == 1 &&
+        (e.entry == 8440 || e.entry == 8443 || e.entry == 8437 || e.entry == 8438 || e.entry == 8497))
+        setInstData(7, 2, nowMs);   // any Avatar of Hakkar event creature evading resets the encounter
     e.victim = e.target = 0;
     e.threatCount = 0;
     e.aiNoMelee = false;

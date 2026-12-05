@@ -41,12 +41,15 @@ constexpr uint32_t SPELL_GROUND_TREMOR = 6524, SPELL_STONE_DWARF_AWAKEN = 10254,
 constexpr int32_t ARCH_SAY_AGGRO = 3400, ARCH_SAY_SUMMON = 6536, ARCH_SAY_SUMMON_2 = 6537;
 constexpr float kArchX = 104.338f, kArchY = 272.31f;
 // ---- the Sunken Temple
-constexpr uint32_t ST_SECRET_CIRCLE = 4, ST_PROTECTORS = 5, ST_JAMMALAN = 6, ST_ERANIKUS = 9;
+constexpr uint32_t ST_SECRET_CIRCLE = 4, ST_PROTECTORS = 5, ST_JAMMALAN = 6, ST_AVATAR = 7, ST_MALFURION = 8, ST_ERANIKUS = 9;
 constexpr uint32_t NPC_ATALARION = 8580, NPC_DREAMSCYTH = 5721, NPC_WEAVER = 5720, NPC_JAMMALAN = 5710, NPC_SHADE_OF_ERANIKUS = 5709,
                    NPC_OGOM = 5711;
+constexpr uint32_t NPC_SHADE_AVATAR = 8440, NPC_AVATAR = 8443, NPC_HAKKARI_MINION = 8437, NPC_HAKKARI_BLOODKEEPER = 8438, NPC_SUPPRESSOR = 8497;
 constexpr uint32_t kProtectors[6] = {5712, 5713, 5714, 5715, 5716, 5717};
 constexpr uint32_t kStatues[6] = {148830, 148831, 148832, 148833, 148834, 148835};   // (their order: S, N, SW, SE, NW, NE)
 constexpr uint32_t GO_IDOL_OF_HAKKAR = 148838, GO_ATALAI_LIGHT = 148883, GO_ATALAI_LIGHT_BIG = 148937, GO_JAMMALAN_BARRIER = 149431;
+constexpr uint32_t GO_ETERNAL_FLAMES[4] = {148418, 148419, 148420, 148421}, GO_EVIL_CIRCLE = 148998;
+constexpr uint32_t SPELL_AVATAR_SUMMON = 12639, SPELL_BLOODKEEPER_SUPPRESSION = 12623, SPELL_SPIRIT_SPAWN_IN = 17321;
 constexpr int32_t SAY_JAMMALAN_INTRO = 4490, SAY_DREAMSCYTHE_INTRO = 4364, SAY_DREAMSCYTHE_AGGRO = 6220, SAY_ATALALARION_AGGRO = 6216,
                   SAY_ATALALARION_SPAWN = 4485;
 }  // namespace
@@ -155,6 +158,51 @@ void World::ekInstanceData2(uint32_t type, uint32_t value, uint32_t nowMs) {
         return;
     }
     if (map == kMapST) {
+        if (type == ST_AVATAR) {
+            if (value == IN_PROGRESS && instData(ST_AVATAR) != DONE) {
+                instData_[map][ST_AVATAR] = IN_PROGRESS;
+                ek_.stAvatarFlames = 0; ek_.stAvatarUsedFlames.clear(); ek_.stAvatarBloodkeeper = false; ek_.stAvatarFirstWave = true;
+                ek_.stAvatarAt = nowMs + 3000; ek_.stAvatarSuppressAt = ek_.stAvatarFailAt = 0; ek_.stAvatarGuid = 0;
+                ekObjectState(149432, 1); ekObjectState(149433, 1);
+                ekRespawnObject(GO_EVIL_CIRCLE, 0, 0, -1, nowMs);
+                if (Entity* shade = summonCreature(NPC_SHADE_AVATAR, -466.8673f, 272.31204f, -90.7441f, 3.5255f, 0, nowMs))
+                    ek_.stAvatarGuid = shade->guid;
+            } else if (value == SPECIAL && instData(ST_AVATAR) == IN_PROGRESS) {
+                Entity* shade = entity(ek_.stAvatarGuid);
+                if (shade && hasAura(*shade, SPELL_BLOODKEEPER_SUPPRESSION)) {
+                    ek_.stAvatarFailAt = nowMs + 20000;
+                } else {
+                    ++ek_.stAvatarFlames;
+                    if (shade) aiSay(*shade, -1109005 - (int32_t)ek_.stAvatarFlames, -1, nullptr);
+                    if (ek_.stAvatarFlames < 4) {
+                        ek_.stAvatarSuppressAt = nowMs + 15000 + rng_.below(30001);
+                    } else if (shade) {
+                        castSpell(*shade, SPELL_AVATAR_SUMMON, shade->guid, nullptr, nowMs, true, 0);
+                        ek_.stAvatarAt = 0;
+                    }
+                }
+            } else if (value == DONE || value == FAIL) {
+                instData_[map][ST_AVATAR] = value;
+                ek_.stAvatarAt = ek_.stAvatarSuppressAt = ek_.stAvatarFailAt = 0;
+                ek_.stAvatarUsedFlames.clear();
+                ekObjectState(149432, 0); ekObjectState(149433, 0);
+                if (value == FAIL) {
+                    for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.summoned &&
+                        (e.entry == NPC_SHADE_AVATAR || e.entry == NPC_AVATAR)) e.despawnMs = nowMs + 1;
+                }
+                for (Entity& go : goPool_) if (go.used && go.entry == GO_EVIL_CIRCLE) objectGone(go, nowMs);
+            }
+            return;
+        }
+        if (type == ST_MALFURION && value == IN_PROGRESS) {
+            if (ek_.stMalfurionGuid) return;
+            if (Entity* malfurion = summonCreature(15362, -660.5277f, -16.7117f, -90.8357f, 1.6055f, 0, nowMs)) {
+                ek_.stMalfurionGuid = malfurion->guid; ek_.stMalfurionSpeech = 0; ek_.stMalfurionAt = nowMs + 3000;
+                malfurion->npcFlags &= ~2u; emit(SimEvent::UnitField, malfurion->guid, 0, 147, (int32_t)malfurion->npcFlags, 0, 0);
+                castSpell(*malfurion, SPELL_SPIRIT_SPAWN_IN, malfurion->guid, nullptr, nowMs, true, 0);
+            }
+            return;
+        }
         if (type == ST_SECRET_CIRCLE && value == DONE) {   // the big lights, the idol; Atal'alarion is there
             ekRespawnObject(GO_ATALAI_LIGHT_BIG, -467.0f, 95.0f, 60.0f, nowMs);
             ekRespawnObject(GO_IDOL_OF_HAKKAR, -478.0f, 96.0f, 30.0f, nowMs);   // (vMaNGOS moved it in 2023)
@@ -228,6 +276,17 @@ void World::ekObjectUse2(Entity& go, uint32_t nowMs) {
         return;
     }
     if (map == kMapST) {
+        for (uint32_t flame : GO_ETERNAL_FLAMES) if (go.entry == flame) {
+            if (instData(ST_AVATAR) != IN_PROGRESS) return;
+            if (Entity* shade = entity(ek_.stAvatarGuid); shade && hasAura(*shade, SPELL_BLOODKEEPER_SUPPRESSION)) {
+                ekInstanceData2(ST_AVATAR, SPECIAL, nowMs);
+                return;
+            }
+            if (std::find(ek_.stAvatarUsedFlames.begin(), ek_.stAvatarUsedFlames.end(), go.guid) != ek_.stAvatarUsedFlames.end()) return;
+            ek_.stAvatarUsedFlames.push_back(go.guid);
+            ekInstanceData2(ST_AVATAR, SPECIAL, nowMs);
+            return;
+        }
         int idx = -1;
         for (int i = 0; i < 6; ++i) if (go.entry == kStatues[i]) idx = i;
         if (idx < 0 || instData(ST_SECRET_CIRCLE) == DONE) return;
@@ -250,6 +309,12 @@ void World::ekDied2(Entity& e, uint32_t nowMs) {
         return;
     }
     if (map == kMapST) {
+        if (e.entry == NPC_AVATAR) ekInstanceData2(ST_AVATAR, DONE, nowMs);
+        if (e.entry == NPC_SUPPRESSOR && instData(ST_AVATAR) == IN_PROGRESS) {
+            ek_.stAvatarBloodkeeper = true;
+            if (Entity* shade = entity(ek_.stAvatarGuid)) removeAurasOf(*shade, SPELL_BLOODKEEPER_SUPPRESSION, nowMs);
+            ek_.stAvatarFailAt = 0;
+        }
         for (uint32_t p : kProtectors) if (e.entry == p && instData(ST_PROTECTORS) == DONE) ekInstanceData2(ST_PROTECTORS, DONE, nowMs);
         return;
     }
@@ -368,6 +433,25 @@ void World::ekCreatureCreated(Entity& e) {
 }
 
 void World::tickSunkenTemple(uint32_t nowMs) {
+    tickSunkenTempleAvatar(nowMs);
+    if (player_ && !ek_.stMalfurionSceneDone && !ek_.stMalfurionGuid && questDone(8555) && questInLog(8733) && !questDone(8733) &&
+        std::hypot(player_->x + 660.5277f, player_->y + 16.7117f) < 20.0f)
+        ekInstanceData2(ST_MALFURION, IN_PROGRESS, nowMs);
+    if (ek_.stMalfurionGuid && nowMs >= ek_.stMalfurionAt) {
+        Entity* m = entity(ek_.stMalfurionGuid);
+        if (!m || !m->alive()) { ek_.stMalfurionGuid = 0; ek_.stMalfurionSpeech = -1; ek_.stMalfurionSceneDone = true; }
+        else {
+            static const int32_t lines[] = {-1109001, -1109002, -1109003, -1109004};
+            if (ek_.stMalfurionSpeech < 4) {
+                aiSay(*m, lines[ek_.stMalfurionSpeech], -1, nullptr);
+                ++ek_.stMalfurionSpeech;
+                ek_.stMalfurionAt = nowMs + (ek_.stMalfurionSpeech == 1 ? 12000 : ek_.stMalfurionSpeech == 2 ? 12000 : ek_.stMalfurionSpeech == 3 ? 11000 : 4000);
+            } else {
+                m->npcFlags |= 2u; emit(SimEvent::UnitField, m->guid, 0, 147, (int32_t)m->npcFlags, 0, 0);
+                ek_.stMalfurionGuid = 0; ek_.stMalfurionSpeech = -1; ek_.stMalfurionSceneDone = true;
+            }
+        }
+    }
     if (nowMs < ek_.stScanAt) return;
     ek_.stScanAt = nowMs + 1000;
     const bool circle = instData(ST_SECRET_CIRCLE) == DONE, prot = instData(100) != 0, jam = instData(ST_JAMMALAN) == DONE;
@@ -389,6 +473,47 @@ void World::tickSunkenTemple(uint32_t nowMs) {
         if ((e.entry == NPC_DREAMSCYTH || e.entry == NPC_WEAVER) && !jam) { hide(true); immune(true); }
         if (e.entry == NPC_DREAMSCYTH && e.victim && !ek_.stDreamAggro) { ek_.stDreamAggro = true; aiSay(e, SAY_DREAMSCYTHE_AGGRO, -1, nullptr); }
         if (e.entry == NPC_ATALARION && e.victim && !ek_.stAtalAggro) { ek_.stAtalAggro = true; aiSay(e, SAY_ATALALARION_AGGRO, -1, nullptr); }
+    }
+}
+
+void World::sunkenTempleEvent(uint32_t eventId, uint32_t nowMs) {
+    if (inst_.map != kMapST || eventId != 8502) return;
+    if (instData(ST_AVATAR) != DONE && instData(ST_AVATAR) != IN_PROGRESS)
+        ekInstanceData2(ST_AVATAR, IN_PROGRESS, nowMs);
+}
+
+void World::tickSunkenTempleAvatar(uint32_t nowMs) {
+    if (instData(ST_AVATAR) != IN_PROGRESS) return;
+    Entity* shade = entity(ek_.stAvatarGuid);
+    if (ek_.stAvatarFailAt && nowMs >= ek_.stAvatarFailAt && shade && hasAura(*shade, SPELL_BLOODKEEPER_SUPPRESSION)) {
+        aiSay(*shade, -1109015, -1, nullptr);
+        ekInstanceData2(ST_AVATAR, FAIL, nowMs);
+        return;
+    }
+    if (ek_.stAvatarSuppressAt && nowMs >= ek_.stAvatarSuppressAt && ek_.stAvatarFlames > 0 && ek_.stAvatarFlames < 4) {
+        ek_.stAvatarSuppressAt = 0;
+        const bool left = rng_.below(2) != 0;
+        Entity* suppressor = summonCreature(NPC_SUPPRESSOR, left ? -420.629f : -512.015f, left ? 276.682f : 276.134f, -90.827f, 0, 0, nowMs);
+        if (suppressor && shade && shade->alive()) {
+            ekHostileTo(*suppressor, *player_);
+            castSpell(*suppressor, SPELL_BLOODKEEPER_SUPPRESSION, shade->guid, nullptr, nowMs, true, 0);
+        }
+    }
+    if (!ek_.stAvatarAt || nowMs < ek_.stAvatarAt || !shade || !shade->alive()) return;
+    ek_.stAvatarAt = nowMs + 50000;
+    std::vector<const Entity*> circles;
+    for (const Entity& go : goPool_) if (go.used && go.entry == GO_EVIL_CIRCLE) circles.push_back(&go);
+    if (circles.empty()) circles.push_back(nullptr);
+    for (size_t i = 0; i < circles.size(); ++i) {
+        const Entity* circle = circles[i];
+        const float x = circle ? circle->x : -466.8673f, y = circle ? circle->y : 272.31204f, z = circle ? circle->z : -90.7441f;
+        if (Entity* mob = summonCreature(NPC_HAKKARI_MINION, x, y, z, 0, 0, nowMs)) ekHostileTo(*mob, *player_);
+    }
+    if (ek_.stAvatarFirstWave || ek_.stAvatarBloodkeeper) {
+        const Entity* circle = circles[rng_.below((uint32_t)circles.size())];
+        if (Entity* mob = summonCreature(NPC_HAKKARI_BLOODKEEPER, circle ? circle->x : shade->x, circle ? circle->y : shade->y,
+                                         circle ? circle->z : shade->z, 0, 0, nowMs)) ekHostileTo(*mob, *player_);
+        ek_.stAvatarBloodkeeper = false; ek_.stAvatarFirstWave = false;
     }
 }
 

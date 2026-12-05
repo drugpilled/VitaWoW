@@ -5659,6 +5659,13 @@ ekdungeons:
                 CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
                 goTo(as->x + 3, as->y, as->z);
                 CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
+                w.sunkenTempleEvent(8502, h.now); safe(3500);
+                CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives");
+                for (uint32_t flame : {148418u, 148419u, 148420u, 148421u}) use(flame, 109);
+                Entity* avatar = find(8443, true);
+                CHECK(w.instData(7) == 1 && avatar, "four distinct Eternal Flames transform the Shade into the Avatar");
+                if (avatar) { kill(avatar); safe(500); }
+                CHECK(w.instData(7) == 3, "the Avatar's death completes its instance event");
             } else CHECK(false, "Atal'alarion");
             if (const Spawn* js = spawnOf(5710, 109)) {
                 goTo(js->x + 4, js->y, js->z);

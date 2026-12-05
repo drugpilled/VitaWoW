@@ -1353,6 +1353,8 @@ public:
     bool ekFrozen(const Entity& e) const;
     void tickUldaman(uint32_t nowMs);
     void tickSunkenTemple(uint32_t nowMs);
+    void sunkenTempleEvent(uint32_t eventId, uint32_t nowMs);
+    void tickSunkenTempleAvatar(uint32_t nowMs);
     static bool ekMap4(uint32_t map);
     void ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse4(Entity& go, uint32_t nowMs);
@@ -1494,6 +1496,15 @@ public:
         // the Sunken Temple
         uint32_t stScanAt = 0;
         bool stDreamAggro = false, stAtalAggro = false;
+        uint32_t stAvatarAt = 0, stAvatarSuppressAt = 0, stAvatarFailAt = 0;
+        uint64_t stAvatarGuid = 0;
+        uint32_t stAvatarFlames = 0;
+        bool stAvatarBloodkeeper = false, stAvatarFirstWave = false;
+        std::vector<uint64_t> stAvatarUsedFlames;
+        uint64_t stMalfurionGuid = 0;
+        uint32_t stMalfurionAt = 0;
+        int stMalfurionSpeech = -1;
+        bool stMalfurionSceneDone = false;
         // Stratholme
         uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;

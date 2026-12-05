@@ -9,6 +9,13 @@ Read this first, then `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
 - **Players must provide their own game data.** No Blizzard data may be included, shared or requested, in the repo, in issues, or in tests.
 - Repo: `drugpilled/VitaWoW`, public. Repo settings (visibility, topics) cannot be changed through the automation proxy; the owner does that by hand.
 
+## vMaNGOS references (the source of truth for behavior)
+
+- Core (script command definitions, spell and AI behavior): https://github.com/vmangos/core
+- Developer wiki (world database tables, setup): https://github.com/vmangos/wiki, world tables at https://github.com/vmangos/wiki/wiki/World-Database
+- World database dumps and migrations: https://github.com/brotalnia/database. The pack was built from `world_full_14_june_2021` plus the migrations after it; check that repo's releases and migrations folder for the exact files.
+- Do not use cMaNGOS or other mangos-zero databases: the single player must match vMaNGOS exactly.
+
 ## Where the work stands
 
 - Almost everything on the port list is done and tested. What is left is in `docs/PARITY_GAPS.md`:

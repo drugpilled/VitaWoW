@@ -1368,6 +1368,7 @@ public:
     void ekObjectUse5(Entity& go, uint32_t nowMs);
     void ekDied5(Entity& e, uint32_t nowMs);
     bool ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs);
+    void ekCreatureCreated5(Entity& e);
     void ekTick5(uint32_t nowMs);
     void tickThekal(uint32_t nowMs);
     const char* ekGossipText4(const Entity& e) const;
@@ -1525,6 +1526,9 @@ public:
         uint32_t zgPowerAt = 0;
         int zgStacks = -1;
         bool zgMarliPulled = false;
+        uint64_t zgGahzGuid = 0;
+        uint32_t zgGahzAt = 0, zgGahzSpellAt[3] = {};
+        bool zgGahzTriggered = false;
         uint64_t zgThekalGuid[3] = {};
         uint32_t zgThekalReviveAt[3] = {};
         bool zgThekalFeigned[3] = {};

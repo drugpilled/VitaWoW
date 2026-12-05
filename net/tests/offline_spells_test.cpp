@@ -5894,6 +5894,12 @@ ekdungeons:
                     kill(m);
                 } else CHECK(false, "Mar'li");
             } else CHECK(false, "Hakkar");
+            goTo(-11688.95f, -1777.21f, 12.593f);
+            w.setInstData(12, 1, h.now); safe(3500);
+            Entity* gz = find(15114);
+            CHECK(w.instData(12) == 1 && gz && !gz->hidden, "the Zul'Gurub lure event reveals Gahz'ranka");
+            if (gz) { pull(gz); CHECK(gz->victim != 0, "Gahz'ranka engages the lure's group"); kill(gz); }
+            CHECK(w.instData(12) == 3, "Gahz'ranka's death completes its instance event");
         } else CHECK(false, "into Zul'Gurub");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

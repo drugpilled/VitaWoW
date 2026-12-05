@@ -425,6 +425,7 @@ void World::tickUldaman(uint32_t nowMs) {
 // instance_sunken_temple::OnCreatureCreate: an encounter already past - its creature's immunity off (the tick below keeps
 // the others out of reach until theirs)
 void World::ekCreatureCreated(Entity& e) {
+    if (ekMap5(inst_.map)) { ekCreatureCreated5(e); return; }
     if (inst_.map != kMapST) return;
     const bool circle = instData(ST_SECRET_CIRCLE) == DONE, prot = instData(100) != 0, jam = instData(ST_JAMMALAN) == DONE;
     const bool past = (e.entry == NPC_ATALARION && circle) || ((e.entry == NPC_JAMMALAN || e.entry == NPC_OGOM) && prot) ||

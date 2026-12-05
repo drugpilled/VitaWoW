@@ -18,6 +18,8 @@ namespace {
 constexpr uint32_t kMapZG = 309;
 constexpr uint32_t DONE = 3;
 constexpr uint32_t NPC_HAKKAR = 14834, NPC_MARLI = 14510, SPELL_HAKKAR_POWER = 24692;
+constexpr uint32_t TYPE_GAHZRANKA = 12, NPC_GAHZRANKA = 15114;
+constexpr uint32_t SPELL_GAHZ_FROST_BREATH = 16099, SPELL_GAHZ_MASSIVE_GEYSER = 22421, SPELL_GAHZ_SLAM = 24326;
 constexpr uint32_t NPC_THEKAL = 14509, NPC_LORKHAN = 11347, NPC_ZATH = 11348;
 constexpr uint32_t SPELL_PACIFY_SELF = 19951, SPELL_THEKAL_TIGER_FORM = 24169, SPELL_THEKAL_RESURRECT = 24173,
                    SPELL_THEKAL_RESURRECT_VISUAL = 24171, SPELL_THEKAL_ENRAGE = 8269;
@@ -28,12 +30,32 @@ constexpr uint32_t kMarliTrash[4] = {14880, 14532, 11338, 11370};
 }  // namespace
 
 bool World::ekMap5(uint32_t map) { return map == kMapZG; }
-void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) { (void)type; (void)value; (void)nowMs; }
+void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) {
+    if (inst_.map != kMapZG || type != TYPE_GAHZRANKA) return;
+    if (value == 1 && !ek_.zgGahzTriggered) {   // TYPE_GAHZRANKA: event_scripts starts the lure encounter
+        ek_.zgGahzTriggered = true;
+        ek_.zgGahzAt = nowMs + 2500;   // let the database event respawn its configured creature first
+        ek_.zgGahzSpellAt[0] = nowMs + 8000;
+        ek_.zgGahzSpellAt[1] = nowMs + 25000;
+        ek_.zgGahzSpellAt[2] = nowMs + 17000;
+    } else if (value == DONE) {
+        ek_.zgGahzTriggered = true;
+        ek_.zgGahzAt = 0;
+    }
+}
 void World::ekObjectUse5(Entity& go, uint32_t nowMs) { (void)go; (void)nowMs; }
+
+void World::ekCreatureCreated5(Entity& e) {
+    if (e.entry != NPC_GAHZRANKA || e.summoned || ek_.zgGahzTriggered || instData(TYPE_GAHZRANKA) == 1) return;
+    e.hidden = true;
+    e.victim = e.target = 0;
+    e.threatCount = 0;
+}
 
 void World::ekDied5(Entity& e, uint32_t nowMs) {
     if (inst_.map != kMapZG) return;
     if (e.entry == NPC_THEKAL && ek_.zgThekalTiger) ek_.zgThekalDone = true;
+    if (e.entry == NPC_GAHZRANKA) { instData_[kMapZG][TYPE_GAHZRANKA] = DONE; ek_.zgGahzGuid = 0; ek_.zgGahzAt = 0; }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && !e.summoned) instData_[kMapZG][p.type] = DONE;
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }
@@ -65,6 +87,54 @@ bool World::ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs) {
 void World::ekTick5(uint32_t nowMs) {
     if (inst_.map != kMapZG || !player_) return;
     tickThekal(nowMs);
+    if (!ek_.zgGahzTriggered && instData(TYPE_GAHZRANKA) != DONE) {
+        if (Entity* g = nearestOfEntry(NPC_GAHZRANKA, -11709.35f, -1749.97f, 600.0f); g && g->alive() && !g->hidden) {
+            g->hidden = true; g->victim = g->target = 0; g->threatCount = 0;
+            emit(SimEvent::Vanish, g->guid, 0, 0, 0);
+        }
+    }
+    if (ek_.zgGahzTriggered && instData(TYPE_GAHZRANKA) != DONE) {
+        Entity* g = ek_.zgGahzGuid ? entity(ek_.zgGahzGuid) : nullptr;
+        if (!g || !g->alive()) {
+            g = nullptr;
+            for (Entity& candidate : pool_) if (candidate.used && candidate.objType == 3 && candidate.entry == NPC_GAHZRANKA && candidate.alive())
+                if (!candidate.hidden || candidate.summoned) { g = &candidate; break; }
+            if (!g && ek_.zgGahzAt && nowMs >= ek_.zgGahzAt) {
+                for (Entity& candidate : pool_) if (candidate.used && candidate.objType == 3 && candidate.entry == NPC_GAHZRANKA && candidate.alive()) { g = &candidate; break; }
+                if (!g) g = summonCreature(NPC_GAHZRANKA, -11709.3476f, -1749.965f, 8.733f, 5.3478f, 0, nowMs);
+                if (g) {
+                    g->homeX = -11688.95f; g->homeY = -1777.21f; g->homeZ = 12.593f;
+                    moveEntity(*g, g->homeX, g->homeY, nowMs);
+                }
+                ek_.zgGahzAt = 0;
+            }
+        }
+        if (g && g->alive()) {
+            if (ek_.zgGahzGuid != g->guid) {
+                g->homeX = -11688.95f; g->homeY = -1777.21f; g->homeZ = 12.593f;
+                if (std::hypot(g->x - g->homeX, g->y - g->homeY) > 2.0f) moveEntity(*g, g->homeX, g->homeY, nowMs);
+            }
+            ek_.zgGahzGuid = g->guid;
+            if (g->hidden) { g->hidden = false; emit(SimEvent::Appear, g->guid, 0, 0, 0); }
+            if (g->victim) {
+                if (nowMs >= ek_.zgGahzSpellAt[0]) {
+                    castSpell(*g, SPELL_GAHZ_FROST_BREATH, g->victim, nullptr, nowMs, false, 0);
+                    ek_.zgGahzSpellAt[0] = nowMs + 8000 + rng_.below(12001);
+                }
+                if (nowMs >= ek_.zgGahzSpellAt[1]) {
+                    if (Entity* t = raidVictim()) {
+                        castSpell(*g, SPELL_GAHZ_MASSIVE_GEYSER, t->guid, nullptr, nowMs, false, 0);
+                        g->threatCount = 0; ekHostileTo(*g, *t);
+                    }
+                    ek_.zgGahzSpellAt[1] = nowMs + 16000 + rng_.below(8001);
+                }
+                if (nowMs >= ek_.zgGahzSpellAt[2]) {
+                    castSpell(*g, SPELL_GAHZ_SLAM, g->victim, nullptr, nowMs, false, 0);
+                    ek_.zgGahzSpellAt[2] = nowMs + 12000 + rng_.below(8001);
+                }
+            }
+        }
+    }
     // Hakkar's Power: one stack per living priest (UpdateHakkarPowerStacks)
     if (nowMs >= ek_.zgPowerAt) {
         ek_.zgPowerAt = nowMs + 2000;

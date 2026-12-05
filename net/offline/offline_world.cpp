@@ -218,7 +218,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
     if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
-        castSpell(e, it->second, e.guid, nullptr, nowMs, true, 0);   // vMaNGOS: triggered on the creature itself at spawn
+        castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // vMaNGOS: normal self-cast from Map::Add
 }
 
 // ---------------------------------------------------------------- events
@@ -934,7 +934,6 @@ uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uin
 }
 
 void World::respawn(Entity& e, uint32_t nowMs) {
-    (void)nowMs;
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
@@ -962,6 +961,9 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.moving = false;
     applyGround(e);
     emit(SimEvent::Respawn, e.guid, 0, 0, 0);
+    if (e.objType == 3 && data_)
+        if (auto it = data_->creatureSpawnSpells.find(e.entry); it != data_->creatureSpawnSpells.end())
+            castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // Map::Add casts the template spawn spell on every respawn
 }
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries

@@ -2801,6 +2801,20 @@ scripts:
             if (indices[1] != UINT32_MAX) {
                 const uint32_t ids[2] = {data.spawnExtra[indices[0]].guid, data.spawnExtra[indices[1]].guid};
                 const Spawn oldSpawns[2] = {data.spawns[indices[0]], data.spawns[indices[1]]};
+                const uint32_t spawnEntry = data.spawns[indices[0]].entry;
+                const uint32_t testSpawnSpellId = 0xFFFFFFDDu;
+                auto oldSpawnSpellIt = data.creatureSpawnSpells.find(spawnEntry);
+                const bool hadSpawnSpell = oldSpawnSpellIt != data.creatureSpawnSpells.end();
+                const uint32_t oldSpawnSpell = hadSpawnSpell ? oldSpawnSpellIt->second : 0;
+                auto testSpellIt = data.spellInfoIndex.find(testSpawnSpellId);
+                const bool hadTestSpell = testSpellIt != data.spellInfoIndex.end();
+                const size_t testSpellIndex = hadTestSpell ? testSpellIt->second : data.spellInfos.size();
+                SpellInfo oldTestSpell;
+                if (hadTestSpell) oldTestSpell = data.spellInfos[testSpellIndex];
+                SpellInfo testSpell; testSpell.id = testSpawnSpellId; testSpell.castingTimeIndex = 3;
+                if (hadTestSpell) data.spellInfos[testSpellIndex] = testSpell;
+                else { data.spellInfoIndex[testSpawnSpellId] = data.spellInfos.size(); data.spellInfos.push_back(testSpell); }
+                data.creatureSpawnSpells[spawnEntry] = testSpawnSpellId;
                 bool hadGroup[2] = {false, false}; GroupMember oldGroups[2];
                 for (int k = 0; k < 2; ++k) {
                     auto it = data.groups.find(ids[k]);
@@ -2823,6 +2837,7 @@ scripts:
                 CHECK(a && b, "LOAD_CREATURE_SPAWN materializes both database group members");
                 CHECK(std::fabs(a ? a->homeX - p->x : 0.0f) > 130.0f,
                       "LOAD_CREATURE_SPAWN reaches a distant spawn in the player's loaded map grid");
+                CHECK(a && w.busyCasting(*a), "creature spawn spells use their normal cast time");
                 if (a && b) {
                     a->faction = p->faction; b->faction = p->faction;
                     const uint32_t genericId = 0xFFFFFFFEu;
@@ -2838,9 +2853,14 @@ scripts:
                     CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
                     CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
                           "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
-                    w.step(h.now + 500);
+                    h.run(512);
                     CHECK(w.entity(guidAt(indices[0])) == a,
                           "a DB script loaded spawn stays active while its map grid remains loaded");
+                    CHECK(!w.busyCasting(*a), "the timed spawn spell finishes normally");
+                    a->dead = true; a->hp = 0; a->respawnAtMs = h.now + 16;
+                    h.run(128);
+                    CHECK(a->alive() && w.busyCasting(*a), "the template spawn spell is cast again on respawn");
+                    h.run(512);
                     ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
                     CHECK(!w.aiCommandForTest(loadOne, p, nullptr, h.now) && w.entity(guidAt(indices[0])) == a,
                           "LOAD_CREATURE_SPAWN is idempotent for an already loaded spawn");
@@ -2850,6 +2870,9 @@ scripts:
                     data.spawns[indices[k]] = oldSpawns[k];
                     if (hadGroup[k]) data.groups[ids[k]] = oldGroups[k]; else data.groups.erase(ids[k]);
                 }
+                if (hadSpawnSpell) data.creatureSpawnSpells[spawnEntry] = oldSpawnSpell; else data.creatureSpawnSpells.erase(spawnEntry);
+                if (hadTestSpell) data.spellInfos[testSpellIndex] = oldTestSpell;
+                else { data.spellInfoIndex.erase(testSpawnSpellId); data.spellInfos.pop_back(); }
             }
         }
         // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.

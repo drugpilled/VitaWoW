@@ -8,7 +8,7 @@ Status: **open** (not done), **approx** (works, numbers or rules simplified), **
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
-| approx | tools/offline_data/export_world_sql.py, net/offline/offline_world.cpp | `creature_template.spawn_spell_id` is exported in CSPR and triggered on the creature itself at each spawn/respawn. vMaNGOS documents it as “Spell cast on spawn.” Spell ids absent from the build 5875 spell data are reported and omitted. | Recheck templates whose spawn spell depends on target selection or non-triggered cast timing. |
+| approx | tools/offline_data/export_world_sql.py, net/offline/offline_world.cpp | `creature_template.spawn_spell_id` is exported in CSPR and now uses a normal self-cast on initial spawn and respawn, including its cast time. Spell ids absent from build 5875 spell data are reported and omitted. The temporary `UNIT_FLAG_SPAWNING` flag is not modeled. | Match the temporary unit flag during cast start and completion. |
 | done | net/offline/offline_creature_ai.cpp, net/offline/offline_server.cpp | vMaNGOS DB script command 89, `PLAY_CUSTOM_ANIM`: send `SMSG_GAMEOBJECT_CUSTOM_ANIM` for the source or target gameobject with the selected animation id. | |
 | done | net/offline/offline_creature_ai.cpp, net/offline/offline_pets.cpp | vMaNGOS DB script command 88, `SET_COMMAND_STATE`: map `COMMAND_STAY`, `COMMAND_FOLLOW`, `COMMAND_ATTACK`, and `COMMAND_DISMISS` to the existing pet state, attack, and summon lifecycle. | |
 | done | net/offline/offline_creature_ai.cpp, net/offline/offline_core.hpp | vMaNGOS DB script command 93, `FOLLOW_ESCORT`: a regular creature follows a live friendly unit while idle, resumes following after combat, and clears the target when disabled or the target is no longer valid. | |

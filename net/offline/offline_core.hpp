@@ -854,7 +854,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26,
+        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)

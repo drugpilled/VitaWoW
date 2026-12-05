@@ -2737,6 +2737,29 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
+        CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
+        if (!data.goTemplates.empty()) {
+            Entity* go = w.summonObject(data.goTemplates.front().entry, p->x + 2, p->y, p->z, 0, 0, h.now);
+            CHECK(go, "a gameobject for PLAY_CUSTOM_ANIM");
+            if (go) {
+                int animPackets = 0; uint32_t animId = 0; uint64_t animGuid = 0;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {
+                    if (op == 0x0B3 && b.size() == 12) {
+                        ++animPackets;
+                        for (int i = 0; i < 8; ++i) animGuid |= (uint64_t)b[i] << (8 * i);
+                        animId = b[8] | ((uint32_t)b[9] << 8) | ((uint32_t)b[10] << 16) | ((uint32_t)b[11] << 24);
+                    }
+                    h.gs.handle(op, b, h.now);
+                });
+                ScriptStep anim; anim.command = 89; anim.datalong[0] = 7;
+                w.aiCommandForTest(anim, go, nullptr, h.now);
+                h.run(100);
+                h.session.setSink([&](uint16_t op, const Bytes& b) { h.gs.handle(op, b, h.now); });
+                CHECK(animPackets == 1 && animGuid == go->guid && animId == 7,
+                      "PLAY_CUSTOM_ANIM sends the gameobject guid and animation id (%d, %u)", animPackets, animId);
+            }
+        }
         // batch M: female creatures (FGEN) say the female text; "nearest player" target types include companions
         CHECK(data.femaleCreatures.size() > 100, "female creatures in the pack (%zu)", data.femaleCreatures.size());
         // batch L: /emotes reach the server - SMSG_TEXT_EMOTE back, and EventAI's RECEIVE_EMOTE (General Marcus Jonathan

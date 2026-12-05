@@ -912,6 +912,12 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 84: if (src && src->objType == 3) setGossipMenu(src->guid, s.datalong[0]); return false;   // SET_GOSSIP_MENU
+        case 89: {   // PLAY_CUSTOM_ANIM (vMaNGOS: prefer a GameObject target, else the source)
+            Entity* go = target && target->objType == 5 ? target : src && src->objType == 5 ? src : nullptr;
+            if (!go) return fail();
+            emit(SimEvent::GameObjectCustomAnim, go->guid, 0, s.datalong[0], 0, 0, 0);
+            return false;
+        }
         case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
             if (!src || src->objType != 3 || !data_) return fail();
             const CreatureTemplate* t = data_->creature(s.datalong[0]);

@@ -2042,6 +2042,7 @@ public:
 private:
     void spawnCreature(const Spawn& s, uint32_t nowMs, int index);
     void buildSpawnCells();
+    bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);
     std::unordered_map<int64_t, std::vector<uint32_t>> spawnCells_;   // 64-yard cells -> spawn indexes
     std::vector<uint32_t> spawnRespawnAt_;   // per spawn: the time a creature that vanished dead may come back
     std::vector<uint8_t> spawnActive_;       // per spawn: has an entity in the pool now

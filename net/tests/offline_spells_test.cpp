@@ -2785,6 +2785,66 @@ scripts:
                   "FOLLOW_ESCORT false clears the target");
             follower->despawnMs = h.now + 1;
         } else CHECK(false, "a creature for FOLLOW_ESCORT");
+        // Commands 90 and 91 share the pack's creature-group rows and generic-script queue.
+        {
+            uint32_t indices[2] = {UINT32_MAX, UINT32_MAX};
+            for (uint32_t i = 0; i < data.spawns.size() && indices[1] == UINT32_MAX; ++i) {
+                const Spawn& sp = data.spawns[i];
+                if ((sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap()) continue;
+                if (i >= data.spawnExtra.size() || !data.creature(sp.entry)) continue;
+                const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(i + 1);
+                if (w.entity(guid)) continue;
+                if (indices[0] == UINT32_MAX) indices[0] = i;
+                else indices[1] = i;
+            }
+            CHECK(indices[1] != UINT32_MAX, "two unloaded database spawns for LOAD_CREATURE_SPAWN");
+            if (indices[1] != UINT32_MAX) {
+                const uint32_t ids[2] = {data.spawnExtra[indices[0]].guid, data.spawnExtra[indices[1]].guid};
+                const Spawn oldSpawns[2] = {data.spawns[indices[0]], data.spawns[indices[1]]};
+                bool hadGroup[2] = {false, false}; GroupMember oldGroups[2];
+                for (int k = 0; k < 2; ++k) {
+                    auto it = data.groups.find(ids[k]);
+                    if (it != data.groups.end()) { hadGroup[k] = true; oldGroups[k] = it->second; }
+                    data.spawns[indices[k]].map = (uint16_t)w.currentMap();
+                    data.spawns[indices[k]].x = p->x + 24.0f + k * 5.0f;
+                    data.spawns[indices[k]].y = p->y;
+                }
+                data.groups[ids[0]] = GroupMember{ids[0], 0, 0, 0};
+                data.groups[ids[1]] = GroupMember{ids[0], 0, 0, 0};
+                ScriptStep loadGroup; loadGroup.command = 91; loadGroup.datalong[0] = ids[0]; loadGroup.datalong[1] = 1;
+                CHECK(!w.aiCommandForTest(loadGroup, p, nullptr, h.now), "LOAD_CREATURE_SPAWN loads its leader and group");
+                auto guidAt = [&](uint32_t idx) {
+                    const Spawn& sp = data.spawns[idx];
+                    return 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(idx + 1);
+                };
+                Entity* a = w.entity(guidAt(indices[0])); Entity* b = w.entity(guidAt(indices[1]));
+                CHECK(a && b, "LOAD_CREATURE_SPAWN materializes both database group members");
+                if (a && b) {
+                    a->faction = p->faction; b->faction = p->faction;
+                    const uint32_t genericId = 0xFFFFFFFEu;
+                    bool hadScript = data.genericScripts.count(genericId) != 0;
+                    std::vector<ScriptStep> oldScript;
+                    if (hadScript) oldScript = data.genericScripts[genericId];
+                    ScriptStep turn; turn.command = 35;
+                    data.genericScripts[genericId] = {turn};
+                    const float angleA = std::atan2(p->y - a->y, p->x - a->x);
+                    const float angleB = std::atan2(p->y - b->y, p->x - b->x);
+                    a->o = angleA + 1.0f; b->o = angleB + 1.0f;
+                    ScriptStep startGroup; startGroup.command = 90; startGroup.datalong[0] = genericId; startGroup.dataint[0] = 100;
+                    CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
+                    CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
+                          "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
+                    ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
+                    CHECK(!w.aiCommandForTest(loadOne, p, nullptr, h.now) && w.entity(guidAt(indices[0])) == a,
+                          "LOAD_CREATURE_SPAWN is idempotent for an already loaded spawn");
+                    if (hadScript) data.genericScripts[genericId] = std::move(oldScript); else data.genericScripts.erase(genericId);
+                }
+                for (int k = 0; k < 2; ++k) {
+                    data.spawns[indices[k]] = oldSpawns[k];
+                    if (hadGroup[k]) data.groups[ids[k]] = oldGroups[k]; else data.groups.erase(ids[k]);
+                }
+            }
+        }
         // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
         CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
         if (!data.goTemplates.empty()) {

@@ -1675,6 +1675,72 @@ Entity* World::forceSpawn(uint32_t entry, uint32_t nowMs) {
     return nullptr;
 }
 
+bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
+    if (!data_ || !dbGuid) return false;
+    if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size() || cellsMap_ != currentMap()) buildSpawnCells();
+    auto found = data_->spawnByGuid.find(dbGuid);
+    if (found == data_->spawnByGuid.end()) return false;
+    const uint32_t first = found->second;
+    if (first >= data_->spawns.size() || first >= spawnActive_.size()) return false;
+
+    std::vector<uint32_t> members{first};
+    uint32_t leaderGuid = dbGuid;
+    uint32_t groupFlags = 0;
+    if (withGroup && first < data_->spawnExtra.size()) {
+        const uint32_t sourceGuid = data_->spawnExtra[first].guid;
+        auto relation = data_->groups.find(sourceGuid);
+        if (relation != data_->groups.end() && relation->second.leader) leaderGuid = relation->second.leader;
+        for (const auto& entry : data_->groups) {
+            if (entry.first != leaderGuid && entry.second.leader != leaderGuid) continue;
+            if (entry.first != leaderGuid) groupFlags |= entry.second.flags;
+            auto index = data_->spawnByGuid.find(entry.first);
+            if (index != data_->spawnByGuid.end() && index->second < data_->spawns.size() &&
+                std::find(members.begin(), members.end(), index->second) == members.end())
+                members.push_back(index->second);
+        }
+    }
+    const bool respawnTogether = withGroup && (groupFlags & 0x008u) != 0;
+    Entity* loadedFirst = nullptr;
+    for (uint32_t index : members) {
+        if (index >= data_->spawns.size() || index >= spawnActive_.size() || index >= spawnRespawnAt_.size()) continue;
+        const Spawn& sp = data_->spawns[index];
+        const uint32_t spawnMap = sp.map == 0xFFFF ? data_->mapId : sp.map;
+        if (spawnMap != currentMap()) continue;
+        const CreatureTemplate* tmpl = data_->creature(sp.entry);
+        if (!tmpl) continue;
+        const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+        Entity* creature = entity(guid);
+        if (!creature) {
+            if (spawnRespawnAt_[index] > nowMs && !respawnTogether) continue;
+            // LoadCreatureSpawn only succeeds for a loaded map grid. The offline world keeps
+            // grids within its active creature radius, so farther database rows remain unloaded.
+            if (!player_ || dist2d(sp.x, sp.y, player_->x, player_->y) > kVanishDist) continue;
+            spawnCreature(sp, nowMs, (int)index);
+            creature = entity(guid);
+            if (!creature) continue;
+            emit(SimEvent::Appear, guid, 0, 0, 0);
+        }
+        spawnActive_[index] = 1;
+        spawnRespawnAt_[index] = 0;
+        if (index == first) loadedFirst = creature;
+    }
+    if (!loadedFirst) return false;
+
+    if (respawnTogether && loadedFirst->alive()) {
+        for (uint32_t index : members) {
+            if (index >= data_->spawns.size() || index >= spawnRespawnAt_.size()) continue;
+            const CreatureTemplate* tmpl = data_->creature(data_->spawns[index].entry);
+            if (!tmpl) continue;
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+            if (Entity* creature = entity(guid); creature && !creature->alive()) {
+                spawnRespawnAt_[index] = 0;
+                respawn(*creature, nowMs);
+            }
+        }
+    }
+    return true;
+}
+
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)
 void World::spawnBot(int i, uint32_t nowMs) {
     if (i < 0 || i >= kMaxGroup || bots_[(size_t)i] || !player_) return;

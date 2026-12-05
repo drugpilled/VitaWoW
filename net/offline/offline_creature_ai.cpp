@@ -942,6 +942,48 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             emit(SimEvent::GameObjectCustomAnim, go->guid, 0, s.datalong[0], 0, 0, 0);
             return false;
         }
+        case 90: {   // START_SCRIPT_ON_GROUP (one script id, run for source and its loaded group)
+            if (!src || !data_ || !(src->self || src->bot || src->objType == 3)) return fail();
+            const uint32_t roll = rng_.below(100) + 1;
+            uint64_t sum = 0;
+            uint32_t scriptId = 0;
+            for (int k = 0; k < 4; ++k) {
+                if (!s.datalong[k]) continue;
+                const uint32_t chance = (uint32_t)std::max(0, s.dataint[k]);
+                if (roll > sum && roll <= sum + chance) { scriptId = s.datalong[k]; break; }
+                sum += chance;
+            }
+            if (!scriptId) return fail();
+
+            std::vector<uint64_t> sources{src->guid};
+            if (src->objType == 3 && !src->summoned) {
+                const uint32_t index = (uint32_t)(src->guid & 0xFFFFFF);
+                if (index >= 1 && index <= data_->spawnExtra.size()) {
+                    const uint32_t sourceSpawnGuid = data_->spawnExtra[index - 1].guid;
+                    auto relation = data_->groups.find(sourceSpawnGuid);
+                    const uint32_t leader = relation == data_->groups.end() ? sourceSpawnGuid : relation->second.leader;
+                    for (Entity& member : pool_) {
+                        if (!member.used || member.objType != 3 || member.summoned || member.guid == src->guid) continue;
+                        const uint32_t memberIndex = (uint32_t)(member.guid & 0xFFFFFF);
+                        if (memberIndex < 1 || memberIndex > data_->spawnExtra.size()) continue;
+                        const uint32_t memberSpawnGuid = data_->spawnExtra[memberIndex - 1].guid;
+                        auto memberRelation = data_->groups.find(memberSpawnGuid);
+                        if (memberSpawnGuid == leader || (memberRelation != data_->groups.end() && memberRelation->second.leader == leader))
+                            sources.push_back(member.guid);
+                    }
+                }
+            } else if (src->self || src->bot) {
+                if (player_ && player_->guid != src->guid) sources.push_back(player_->guid);
+                for (Entity* member : bots_) if (member && member->guid != src->guid) sources.push_back(member->guid);
+            }
+            const uint64_t targetGuid = target ? target->guid : 0;
+            for (uint64_t guid : sources) {
+                Entity* member = entity(guid);
+                Entity* scriptTarget = targetGuid ? entity(targetGuid) : nullptr;
+                if (member) runDbScript(1, scriptId, member, scriptTarget, nowMs);
+            }
+            return false;
+        }
         case 93: {   // FOLLOW_ESCORT (vMaNGOS: a regular creature follows a non-hostile unit)
             if (!src || src->objType != 3 || src->petOwner || src->charmedBy) return fail();
             if (!s.datalong[0]) { src->scriptFollowTarget = 0; return false; }
@@ -950,6 +992,8 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             src->scriptFollowTarget = target->guid;
             return false;
         }
+        case 91:   // LOAD_CREATURE_SPAWN (datalong: database spawn guid, datalong2: include its creature group)
+            return loadCreatureSpawn(s.datalong[0], s.datalong[1] != 0, nowMs) ? false : fail();
         case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
             if (!src || src->objType != 3 || !data_) return fail();
             const CreatureTemplate* t = data_->creature(s.datalong[0]);

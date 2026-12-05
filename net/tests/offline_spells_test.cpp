@@ -2737,6 +2737,29 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // vMaNGOS command 88 delegates to HandlePetCommand: stay retains its victim,
+        // follow stops attacking, and attack without a target leaves the command unchanged.
+        if (!data.creatures.empty()) {
+            Entity* commandPet = w.summonCreature(data.creatures.front().entry, p->x + 2, p->y, p->z, 0, 60000, h.now);
+            CHECK(commandPet, "a creature for SET_COMMAND_STATE");
+            if (commandPet) {
+                commandPet->petOwner = p->guid;
+                commandPet->petCommand = 2;
+                commandPet->victim = p->guid;
+                ScriptStep command; command.command = 88; command.datalong[0] = 0;
+                w.aiCommandForTest(command, commandPet, p, h.now);
+                CHECK(commandPet->petCommand == 0 && commandPet->victim == p->guid, "SET_COMMAND_STATE stay");
+                command.datalong[0] = 1;
+                w.aiCommandForTest(command, commandPet, p, h.now);
+                CHECK(commandPet->petCommand == 1 && commandPet->victim == 0, "SET_COMMAND_STATE follow stops its attack");
+                command.datalong[0] = 2;
+                w.aiCommandForTest(command, commandPet, nullptr, h.now);
+                CHECK(commandPet->petCommand == 1, "SET_COMMAND_STATE attack without a target is ignored");
+                command.datalong[0] = 3;
+                w.aiCommandForTest(command, commandPet, nullptr, h.now);
+                CHECK(!commandPet->used, "SET_COMMAND_STATE dismiss removes a summoned pet");
+            }
+        }
         // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
         CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
         if (!data.goTemplates.empty()) {

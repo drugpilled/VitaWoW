@@ -912,6 +912,30 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 84: if (src && src->objType == 3) setGossipMenu(src->guid, s.datalong[0]); return false;   // SET_GOSSIP_MENU
+        case 88: {   // SET_COMMAND_STATE (vMaNGOS: Creature::HandlePetCommand)
+            if (!src || src->objType != 3 || !src->petOwner) return false;
+            Entity* owner = entity(src->petOwner);
+            if (!owner) return false;   // HandlePetCommand is inert without a charmer / owner.
+            switch (s.datalong[0]) {
+                case 0:   // COMMAND_STAY
+                    src->petCommand = 0;
+                    return false;
+                case 1:   // COMMAND_FOLLOW
+                    stopAttack(*src, nowMs);
+                    src->petCommand = 1;
+                    return false;
+                case 2:   // COMMAND_ATTACK
+                    if (!target || !target->alive() || !canAttack(*owner, *target) || !canAttack(*src, *target)) return false;
+                    src->petCommand = 2;
+                    startAttack(*src, target->guid, nowMs);
+                    return false;
+                case 3:   // COMMAND_DISMISS (hunter pets are dismissed by their cast-time spell)
+                    if (!src->petHunter) despawnSummon(*src, nowMs);
+                    return false;
+                default:
+                    return false;
+            }
+        }
         case 89: {   // PLAY_CUSTOM_ANIM (vMaNGOS: prefer a GameObject target, else the source)
             Entity* go = target && target->objType == 5 ? target : src && src->objType == 5 ? src : nullptr;
             if (!go) return fail();

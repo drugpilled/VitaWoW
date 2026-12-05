@@ -89,7 +89,8 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (VitaSDK, CMake; the converter 
 
 ## Credits
 
-- Based on **[WoW3DS](https://github.com/ponuno/WoW3DS)** by ponuno, with his permission.
+- Forked from **[WoWVita](https://github.com/Raizhald/WoWVita)** by Raizhald, the original PS Vita port.
+- Which is based on **[WoW3DS](https://github.com/ponuno/WoW3DS)** by ponuno, with his permission.
 - Single-player world data and scripts follow **[vMaNGOS](https://github.com/vmangos/core)** (GPL-2.0).
 - The converter uses **[WoWee](https://github.com/Kelsidavis/WoWee)** (MIT); quest data from
   **[Questie](https://github.com/Questie/Questie)** (GPL-3.0).
@@ -98,8 +99,8 @@ See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (VitaSDK, CMake; the converter 
 
 WoWVita is free and open source under the **[GNU General Public License v3.0](LICENSE)**: anyone may use, study,
 change and share it, as long as what they share stays open under the same license. (Its single-player code follows
-vMaNGOS, GPL-2.0-or-later, and its quest data comes from Questie, GPL-3.0.) The WoW3DS code it is built on is ponuno's,
-used with his permission.
+vMaNGOS, GPL-2.0-or-later, and its quest data comes from Questie, GPL-3.0.) The code it is built on belongs to Raizhald
+(WoWVita) and ponuno (WoW3DS).
 
 ## Legal
 

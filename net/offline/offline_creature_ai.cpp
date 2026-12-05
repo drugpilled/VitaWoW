@@ -942,6 +942,14 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             emit(SimEvent::GameObjectCustomAnim, go->guid, 0, s.datalong[0], 0, 0, 0);
             return false;
         }
+        case 93: {   // FOLLOW_ESCORT (vMaNGOS: a regular creature follows a non-hostile unit)
+            if (!src || src->objType != 3 || src->petOwner || src->charmedBy) return fail();
+            if (!s.datalong[0]) { src->scriptFollowTarget = 0; return false; }
+            if (!src->alive() || !target || !(target->self || target->bot || target->objType == 3) ||
+                target == src || !target->alive() || hostileTowards(*src, *target)) return fail();
+            src->scriptFollowTarget = target->guid;
+            return false;
+        }
         case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
             if (!src || src->objType != 3 || !data_) return fail();
             const CreatureTemplate* t = data_->creature(s.datalong[0]);
@@ -1415,6 +1423,18 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         e.speed = saved;
         return !e.moving;
     };
+    if (e.scriptFollowTarget) {
+        Entity* target = entity(e.scriptFollowTarget);
+        if (target && target->alive() && !hostileTowards(e, *target)) {
+            const float tx = target->x - std::cos(target->o) * 1.5f;
+            const float ty = target->y - std::sin(target->o) * 1.5f;
+            if (dist2(e.x, e.y, tx, ty) > 0.7f * 0.7f)
+                stepTo(tx, ty, target->moving ? std::max(walk, target->speed) : walk, 0.5f);
+            else { e.moving = false; e.o = target->o; }
+            return;
+        }
+        e.scriptFollowTarget = 0;   // a missing, dead, or hostile target ends the follow movement
+    }
     if (!followers_.empty() && followerMove(e, nowMs)) return;   // (Kalimdor audit: a follower follows its leader)
     if (b.idleMoving) {   // a script's / call for help's point
         if (stepTo(b.idleX, b.idleY, run, 0.5f)) {

@@ -2760,6 +2760,31 @@ scripts:
                 CHECK(!commandPet->used, "SET_COMMAND_STATE dismiss removes a summoned pet");
             }
         }
+        // vMaNGOS command 93 stores a friendly unit as the creature's follow target;
+        // it follows while idle and the false form clears the command without a target.
+        if (Entity* follower = w.summonCreature(466, p->x + 12, p->y, p->z, 0, 60000, h.now)) {
+            follower->faction = p->faction;
+            const float before = std::hypot(follower->x - p->x, follower->y - p->y);
+            ScriptStep follow; follow.command = 93; follow.datalong[0] = 1;
+            follow.dataFlags = SF_ABORT_ON_FAILURE;
+            follower->petOwner = p->guid;
+            CHECK(w.aiCommandForTest(follow, follower, p, h.now) && !follower->scriptFollowTarget,
+                  "FOLLOW_ESCORT rejects a pet source");
+            follower->petOwner = 0;
+            follow.dataFlags = 0;
+            CHECK(!w.aiCommandForTest(follow, follower, p, h.now) && follower->scriptFollowTarget == p->guid,
+                  "FOLLOW_ESCORT records the friendly target");
+            follow.dataFlags = SF_ABORT_ON_FAILURE;
+            CHECK(w.aiCommandForTest(follow, follower, nullptr, h.now) && follower->scriptFollowTarget == p->guid,
+                  "FOLLOW_ESCORT with no unit target fails without replacing its target");
+            h.run(2500);
+            CHECK(std::hypot(follower->x - p->x, follower->y - p->y) < before,
+                  "FOLLOW_ESCORT moves the idle creature toward its target");
+            follow.datalong[0] = 0;
+            CHECK(!w.aiCommandForTest(follow, follower, nullptr, h.now) && !follower->scriptFollowTarget,
+                  "FOLLOW_ESCORT false clears the target");
+            follower->despawnMs = h.now + 1;
+        } else CHECK(false, "a creature for FOLLOW_ESCORT");
         // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
         CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
         if (!data.goTemplates.empty()) {

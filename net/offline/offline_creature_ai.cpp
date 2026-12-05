@@ -949,6 +949,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 setInstData(s.datalong[0], v, nowMs);
             }
             return false;
+        case 92: {   // ADD_AURA_TO_ALL_IN_ZONE-style (datalong the spell, datalong2 the zone; 0 = anywhere): the player in that zone gets it
+            Entity* pl = player_;
+            if (pl && pl->alive() && (!s.datalong[1] || zoneId == s.datalong[1]) && s.datalong[0]) castSpell(*pl, s.datalong[0], pl->guid, nullptr, nowMs, true, 0);
+            return false;
+        }
         case 85: if (kdMap(currentMap())) kdScriptEvent(src, target, nowMs);   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
                  else if (!inst_.map && src && src->objType == 3 && (src->entry == 14531 || src->entry == 14536)) staveBegin(*src, nowMs);   // (Artorius, Nelson)
                  return false;   // SEND_SCRIPT_EVENT (OnScriptEventHappened)

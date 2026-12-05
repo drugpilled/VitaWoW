@@ -47,6 +47,7 @@ constexpr uint32_t NPC_NEFARIUS = 10162, NPC_REND = 10429, NPC_GYTH = 10339, NPC
                    NPC_ROOKERY_HATCHER = 10683, NPC_DRAKKISATH = 10363, NPC_THE_BEAST = 10430, NPC_CHROMATIC_WHELP = 10442,
                    NPC_CHROMATIC_DRAGON = 10447, NPC_BLACKHAND_HANDLER = 10742, NPC_EMBERSEER = 9816, NPC_INCARCERATOR = 10316,
                    NPC_BLACKHAND_SUMMONER = 9818, NPC_BLACKHAND_VETERAN = 9819;
+constexpr uint32_t NPC_BLACKHAND_ELITE = 10317;
 constexpr uint32_t GO_EMBERSEER_IN = 175244, GO_EMBERSEER_OUT = 175153, GO_GYTH_ENTRY_DOOR = 164726, GO_GYTH_COMBAT_DOOR = 175185,
                    GO_GYTH_EXIT_DOOR = 175186, GO_DRAKKISATH_DOOR1 = 175946, GO_DRAKKISATH_DOOR2 = 175947, GO_BLACKROCK_ALTAR = 175706,
                    GO_FATHER_FLAME = 175245, GO_DOOR_UBRS = 164725;
@@ -63,6 +64,20 @@ constexpr uint32_t kStadiumWaves[7][5] = {
     {NPC_CHROMATIC_WHELP, NPC_CHROMATIC_WHELP, NPC_CHROMATIC_WHELP, NPC_CHROMATIC_DRAGON, NPC_BLACKHAND_HANDLER},
     {NPC_CHROMATIC_WHELP, NPC_CHROMATIC_WHELP, NPC_CHROMATIC_DRAGON, NPC_CHROMATIC_DRAGON, NPC_BLACKHAND_HANDLER},
     {NPC_CHROMATIC_WHELP, NPC_CHROMATIC_WHELP, NPC_CHROMATIC_DRAGON, NPC_CHROMATIC_DRAGON, NPC_BLACKHAND_HANDLER}};
+struct StadiumSpectator { uint32_t entry; float sx, sy, sz, so, tx, ty, tz, to; };
+constexpr StadiumSpectator kStadiumSpectators[12] = {
+    {NPC_BLACKHAND_VETERAN, 163.3209f,-340.9818f,111.0216f,4.818223f,160.619f,-395.826f,121.9752f,-1.502597f},
+    {NPC_BLACKHAND_VETERAN, 164.2471f,-339.0313f,111.0368f,1.413717f,162.1428f,-395.1175f,121.9751f,-1.67753f},
+    {NPC_BLACKHAND_VETERAN, 161.124f,-339.5178f,111.0381f,3.001966f,158.6822f,-395.7097f,121.9753f,-1.787977f},
+    {NPC_BLACKHAND_ELITE, 162.5045f,-337.8101f,111.0367f,4.13643f,164.384f,-395.3787f,121.9751f,-1.502597f},
+    {NPC_BLACKHAND_VETERAN, 160.9896f,-337.7715f,111.0368f,1.117011f,156.9669f,-395.2188f,121.9752f,-1.678662f},
+    {NPC_BLACKHAND_VETERAN, 161.8347f,-335.7923f,111.0352f,2.286381f,166.2515f,-395.0366f,121.975f,-1.791467f},
+    {NPC_BLACKHAND_VETERAN, 113.9726f,-366.0805f,116.9195f,6.252025f,143.814f,-396.7092f,121.9753f,-1.40136f},
+    {NPC_BLACKHAND_VETERAN, 112.7245f,-368.9635f,116.9307f,4.677482f,145.3893f,-396.1959f,121.9752f,-1.419479f},
+    {NPC_BLACKHAND_VETERAN, 110.5757f,-368.2123f,116.9278f,4.310963f,142.1598f,-396.0284f,121.9752f,-1.661444f},
+    {NPC_BLACKHAND_ELITE, 109.3343f,-366.4785f,116.9261f,2.740167f,147.7274f,-396.3042f,121.9753f,-1.40136f},
+    {NPC_BLACKHAND_VETERAN, 110.1331f,-363.9824f,116.9272f,0.5235988f,139.9446f,-396.7277f,121.9753f,-1.428414f},
+    {NPC_BLACKHAND_VETERAN, 111.9971f,-363.0948f,116.929f,5.951573f,149.3754f,-395.7497f,121.9753f,-1.714769f}};
 }  // namespace
 
 bool World::ekMap4(uint32_t map) { return map == kMapBRS || map == kMapBRD || ekMap5(map); }
@@ -100,13 +115,18 @@ void World::ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs) {
             if (value == IN_PROGRESS) {
                 ekObjectState(GO_GYTH_ENTRY_DOOR, 1);
                 ek_.brsStage = 1; ek_.brsAt = nowMs + 1000; ek_.brsWave = 0; ek_.brsMobs.clear(); ek_.brsGyth = ek_.brsRend = 0; ek_.brsRendWait = 0;
+                ek_.brsSpectators.clear(); ek_.brsSpectatorsSpawned = false;
             } else if (value == DONE) {
                 ekObjectState(GO_GYTH_ENTRY_DOOR, 0); ekObjectState(GO_GYTH_EXIT_DOOR, 0);
+                for (uint64_t g : ek_.brsSpectators) if (Entity* s = entity(g)) s->despawnMs = nowMs + 1;
+                ek_.brsSpectators.clear();
                 ek_.brsStage = 0;
             } else if (value == FAIL) {   // a wipe: everyone summoned goes, the door opens again
                 ekObjectState(GO_GYTH_ENTRY_DOOR, 0);
                 for (uint64_t g : ek_.brsMobs) if (Entity* m = entity(g)) if (m->alive()) m->despawnMs = nowMs + 1;
                 for (uint64_t g : {ek_.brsGyth, ek_.brsRend}) if (Entity* m = entity(g)) m->despawnMs = nowMs + 1;
+                for (uint64_t g : ek_.brsSpectators) if (Entity* s = entity(g)) s->despawnMs = nowMs + 1;
+                ek_.brsSpectators.clear(); ek_.brsSpectatorsSpawned = false;
                 ek_.brsMobs.clear(); ek_.brsStage = 0;
                 instData_[map][BRS_STADIUM] = NOT_STARTED;
             }
@@ -377,6 +397,17 @@ void World::tickBlackrockSpire(uint32_t nowMs) {
         case 1: if (nef) aiSay(*nef, SAY_NEFARIUS_INTRO_1, kYell, nullptr); ek_.brsStage = 2; ek_.brsAt = nowMs + 7000; break;
         case 2: if (nef) aiSay(*nef, SAY_NEFARIUS_INTRO_2, kYell, nullptr); ek_.brsStage = 3; ek_.brsAt = nowMs + 5000; break;
         case 3:   // a wave a minute; after the seventh, all of them dead
+            if (!ek_.brsSpectatorsSpawned) {
+                ek_.brsSpectatorsSpawned = true;
+                for (const StadiumSpectator& spec : kStadiumSpectators) {
+                    if (Entity* s = summonCreature(spec.entry, spec.sx, spec.sy, spec.sz, spec.so, 0, nowMs)) {
+                        s->aggroRange = 1.0f;
+                        s->homeX = spec.tx; s->homeY = spec.ty; s->homeZ = spec.tz; s->homeO = spec.to;
+                        moveEntity(*s, spec.tx, spec.ty, nowMs);
+                        ek_.brsSpectators.push_back(s->guid);
+                    }
+                }
+            }
             if (ek_.brsWave < 7) {
                 if (ek_.brsWave == 0 || nowMs >= ek_.brsWaveSent + 60000) {
                     for (uint32_t entry : kStadiumWaves[ek_.brsWave]) {

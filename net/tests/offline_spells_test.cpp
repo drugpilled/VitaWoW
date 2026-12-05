@@ -5832,6 +5832,9 @@ ekdungeons:
                 goTo(163.62f, -420.33f, 110.47f);
                 w.ekAreaTrigger(2026, h.now); safe(14000);
                 CHECK(w.instData(3) == 1 && count(10442) >= 2, "the stadium: the first wave (%d)", count(10442));
+                int spectators = 0;
+                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
+                CHECK(spectators == 12, "the stadium summons its twelve balcony spectators (%d)", spectators);
                 for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
                 Entity* gy = nullptr;
                 for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
@@ -5844,6 +5847,10 @@ ekdungeons:
                     safe(2500);
                 }
                 CHECK(w.instData(3) == 3, "both dead: the stadium done (%u)", w.instData(3));
+                safe(1500);
+                spectators = 0;
+                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
+                CHECK(spectators == 0, "stadium spectators leave when the event ends (%d)", spectators);
                 (void)ns;
             } else CHECK(false, "Lord Victor Nefarius in Blackrock Spire");
         } else CHECK(false, "into Blackrock Spire");

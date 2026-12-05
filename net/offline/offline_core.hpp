@@ -1521,6 +1521,8 @@ public:
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;
+        std::vector<uint64_t> brsSpectators;
+        bool brsSpectatorsSpawned = false;
         std::vector<uint64_t> brsRooms[7];
         // Zul'Gurub
         uint32_t zgPowerAt = 0;

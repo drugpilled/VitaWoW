@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1160,6 +1160,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
             pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
+            spawn_spell=int(num(g(t, "spawn_spell_id", default=0))),
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
             manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
@@ -1725,6 +1726,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     want.update({8326, 20584, 15007})   # WoWVita step 7: Ghost, Wisp Spirit, Resurrection Sickness
     for q in quests_out:   # parity sweep 4: the spells quests teach or cast (their learn effects follow below)
         want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
+    want.update(t["spawn_spell"] for t in crea if t["spawn_spell"])
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))
@@ -2083,6 +2085,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         cb.u8(t["ctype"]); cb.u32(t["npc"]); cb.f32(t["scale"]); cb.f32(t["speed"]); cb.f32(t["aggro"])
         cb.f32(t["reach"]); cb.f32(t["bound"]); cb.u32(t["loot"]); cb.u8(0)
     sec["CREA"] = cb.b
+    cs = Bin()
+    spawn_spells = [(t["entry"], t["spawn_spell"]) for t in crea if t["spawn_spell"] and t["spawn_spell"] in in_pack]
+    for t in crea:
+        if t["spawn_spell"] and t["spawn_spell"] not in in_pack:
+            report["warn"].append(f"creature {t['entry']}: spawn_spell_id {t['spawn_spell']} is not available for build 5875")
+    cs.u32(len(spawn_spells))
+    for entry, spell_id in spawn_spells:
+        cs.u32(entry); cs.u32(spell_id)
+    sec["CSPR"] = cs.b
     # parity pass: creatures with a level range (vMaNGOS Creature::SelectLevel: a random level, health / mana between)
     lv = Bin()
     ranged = [t for t in crea if t["mx"] > t["mn"]]

@@ -1445,6 +1445,10 @@ std::vector<std::string> WorldData::validate() const {
         for (uint8_t i = 0; i < c.abilityCount; ++i)
             if (!spell(c.abilities[i])) err("CREA " + std::to_string(c.entry) + ": unknown ability " + std::to_string(c.abilities[i]));
     }
+    for (const auto& [entry, spellId] : creatureSpawnSpells) {
+        if (!creature(entry)) err("CSPR: unknown creature entry " + std::to_string(entry));
+        if (!spell(spellId)) err("CSPR " + std::to_string(entry) + ": unknown spell " + std::to_string(spellId));
+    }
     for (const Spawn& s : spawns)
         if (!creature(s.entry)) err("SPWN: unknown creature entry " + std::to_string(s.entry));
 
@@ -1614,6 +1618,15 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
+            case fourcc("CSPR"): {
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t entry = b.u32(), spellId = b.u32();
+                    if (!b.bad) out.creatureSpawnSpells[entry] = spellId;
+                }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)

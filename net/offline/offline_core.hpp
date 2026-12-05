@@ -442,6 +442,7 @@ struct WorldData {
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
     std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
     std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
+    std::unordered_map<uint32_t, uint32_t> creatureSpawnSpells;     // vMaNGOS creature_template.spawn_spell_id (CSPR)
     struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };
     std::unordered_map<uint32_t, PetTp> petTp;                 // batch H (PTRN): a pet spell's training points, its skill line
     std::unordered_map<uint32_t, uint32_t> petTeach, petTeachOf;   // teaching spell -> pet spell, and back

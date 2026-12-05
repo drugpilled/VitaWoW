@@ -5,3 +5,5 @@ build-pc/
 run/
 build-conv/
 build/offline/
+logs/
+build-pc-lite/

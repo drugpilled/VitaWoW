@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: WoWVita version
-      description: The release you installed (e.g. 0.1.0)
-      placeholder: "0.1.0"
+      description: The build you installed (the number in the VPK name, e.g. b147)
+      placeholder: "b147"
     validations:
       required: true
   - type: dropdown

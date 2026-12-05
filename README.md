@@ -1,70 +1,64 @@
 # WoWVita
 
-**World of Warcraft 1.12.1 (Vanilla) on the PS Vita** - a native Vita client that plays on private servers.
+**World of Warcraft 1.12.1 (Vanilla) on the PS Vita.** A native Vita client that plays online on 1.12.1 private
+servers and also has a full single-player world.
+
+> ## ⚠️ No game files are included. You must provide your own.
+>
+> WoWVita contains **no Blizzard game data**: no models, textures, maps, sounds, music or interface art.
+> To play, you need **your own copy of the World of Warcraft 1.12.1 client**. On your PC, you run the included
+> converter on that client's `Data` folder, which makes the files the Vita reads.
+>
+> **Do not share your converted files, and do not ask for them.** Issues asking for game files will be closed.
 
 ## What you need
 
-- A PS Vita with HENkaku / h-encore / Enso and VitaShell
-- Your own **WoW 1.12.1** game files (the `Data` folder with `terrain.MPQ`, `model.MPQ`, ...)
-- A Windows PC for converting the game files
-- A 1.12.1 private server **without Warden** anticheat (for example Microbot WoW, `logon.microbot-wow.net`)
+- A PS Vita (or PS TV) with custom firmware (HENkaku / h-encore / Enso) and **VitaShell**
+- **Your own WoW 1.12.1 client**: its `Data` folder with `terrain.MPQ`, `model.MPQ`, `texture.MPQ`, ...
+- A **Windows PC** to run the converter (once; a full conversion takes a few hours)
+- For online play: a 1.12.1 private server **without Warden** anticheat (for example Microbot WoW,
+  `logon.microbot-wow.net`). Single player needs no server.
 
-No game files are included. Do not share your converted files.
+## Download
+
+The latest builds are on the [`builds`](../../tree/builds) branch (each one is numbered, e.g. `WoWVita-b147.vpk`):
+
+- **`WoWVita-bN.vpk`**: the full game: online play **and** the single-player world
+- **`WoWVitaLite-bN.vpk`**: online play only (a smaller VPK; installs next to the full one and shares its data)
+
+The Windows converter is on the [`builds-converter`](../../tree/builds-converter) branch.
 
 ## Install
 
-1. Install **`WoWVita.vpk`** with VitaShell.
-2. Unpack the converter on your PC and drag your WoW **`Data`** folder onto **`convert-test.cmd`** (Elwynn Forest and
-   Northshire, tens of minutes) or **`convert-all.cmd`** (the whole world, hours).
-3. Copy everything from the `wowvita` folder it makes (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
-4. Start **WoWVita**; with the D-pad pick the server, account and password fields (✕ opens the keyboard), then **Login**.
+1. Install **`WoWVita-bN.vpk`** with VitaShell.
+2. On your PC, unpack the converter and drag **your own** WoW `Data` folder onto one of these:
+   - **`convert-test.cmd`**: Elwynn Forest and Northshire only (tens of minutes), to check that everything works
+   - **`convert-all.cmd`**: the whole world (a few hours)
+3. Optional, for better frame rates: drag the `wowvita` folder it made onto **`make-horizon-and-pvs.cmd`**. This adds
+   distant buildings and trees, and hides city buildings you can't see. Run it again after every conversion.
+4. Copy everything in the `wowvita` folder (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
+5. Start **WoWVita**. For online play, use the D-pad to choose the server, account and password fields
+   (✕ opens the keyboard), then **Login**. For single player, choose **Offline**.
 
-### Faster: the horizon and the city lists
+The first time you visit a place, the game compiles its shaders and stores them in `ux0:data/wowvita/shaders/`, so
+later visits load faster. To start over, delete that folder.
 
-After a conversion, drag the `wowvita` folder onto **`make-horizon-and-pvs.cmd`**. It writes `map0.hlod` / `map1.hlod`
-(far buildings and big trees as one light mesh) and `map0.pvs` / `map1.pvs` (city buildings hidden behind others are not
-drawn). Copy them to `ux0:data/wowvita/` too, and make them again after every conversion.
+## Single player
 
-The game keeps the shaders it compiles in `ux0:data/wowvita/shaders/` (the first visit to a place compiles them, later
-visits read them back; delete the folder to start over).
+**Offline** in the main menu plays without a server: both continents, made from the open-source
+[vMaNGOS](https://github.com/vmangos/core) world database. Its aim is to play like a vMaNGOS server:
 
-## WoWVita and WoWVita Lite
+- creatures, loot, vendors, quests (including escorts and scripted events), class trainers and talents
+- spells and combat: the attack table, auras, procs, stances and forms, pets
+- professions, gathering, fishing, the auction house, the bank and mail
+- travel: flight masters, inns and hearthstones, boats, zeppelins and mage portals
+- dungeons and raids with their bosses' scripts, from Ragefire Chasm to Naxxramas
+- **companions**: hire up to four allies at an innkeeper, as on Microbot WoW (**Social → Allies**)
 
-Every build makes two VPKs. **WoWVita** is the full game: online play and the single-player world (both continents,
-quests, spells, talents, professions, travel). **WoWVita Lite** (`WoWVitaLite-bN.vpk`, title WOWV00002) is online play
-with only the small built-in offline sample: no world pack in the VPK (about 3.9 MB smaller), it never reads
-`offline.w3do`, and its offline characters are its own (`offline/profile_lite.w3d`). The two install side by side and
-share the converted game data and settings in `ux0:data/wowvita/`. CI rebuilds Lite only when a commit message has
-`[lite]` or on a manual run (the builds branch keeps the last Lite VPK). Building Lite yourself: `-DW3D_LITE=ON`.
+The single-player world data is server-side information (creature, quest and item records from vMaNGOS's database).
+Like online play, it still needs **your own converted client files** to draw and play the world.
 
-## Offline (experimental)
-
-**Offline** in the main menu plays without a server. Without anything else it is a small Northshire sample; with
-**`offline.w3do`** in `ux0:data/wowvita/` it is the whole Eastern Kingdoms: creatures with their loot, red ones attack,
-yellow ones only fight back, 473 vendors (buy, sell, wear what you buy). Not there yet: quests, trainers, talents,
-most creature spells. The character saves every 20 s. How to make `offline.w3do`: [`docs/OFFLINE_WORLD.md`](docs/OFFLINE_WORLD.md).
-
-**Quests** work offline: the Eastern Kingdoms world in the VPK has 1 211 of them (quest givers' marks, the
-quest windows, the quest log, chains, rewards), with its world objects (chests, quest objects, wanted posters, doors,
-mailboxes; herbs and ore wait for the professions).
-
-**Spells and trainers** work offline for your character: whole spells from the vMaNGOS spell table (cast times, costs,
-cooldowns, stances and forms, auras and buffs, damage and heals over time, area spells), stats from the level tables and
-your gear, the real attack table, rage / energy / mana regeneration, class trainers. Re-run `update-texts-vita.cmd` once
-so the game has `spellidx.txt` (exact cast times and ranges).
-
-**Travel** works offline: flight masters (learn each one by talking to it, fly the game's own routes), inns ("Make
-this inn your home") and the hearthstone, mage teleports, both continents, and ships and zeppelins that carry you
-across. Flights need `taxi.txt` and `transports.txt` from the converter.
-
-**Companions** work like Microbot WoW's in both modes: **Social > Allies** has Orders (attack, stop, pull, come, come+stay,
-stay, move, pause, follow; a *Who* row sends an order to one role only), Hire (class, role, spec; dismiss or set the role of
-your target) and Marks. Single player follows Microbot's rules: hire at an innkeeper (talk to one, or Hire next to one),
-your own faction's classes only, a fee that grows with your level (1c at level 1; 1g-5g at 60), companions level with you
-and keep their spec between sessions. **The Basics I-IV** (from any innkeeper; II at 5, III at 10, IV at 14) raise how
-many you can lead, up to four (real quests in the quest log). Companions use their area spells on packs (*AoE on/off*, *AoE now*). Offline marks use
-your target: *Focus it* = they kill it first, *Leave it* = crowd control. *Start with 4* (Marks page) brings back the old
-fixed party of four with no Basics limit. `.z help` lists the chat commands.
+What is still missing compared with vMaNGOS: [`docs/PARITY_GAPS.md`](docs/PARITY_GAPS.md).
 
 ## Controls
 
@@ -73,27 +67,44 @@ fixed party of four with no Basics limit. `.z help` lists the chat commands.
 | Left stick | move |
 | Right stick | camera |
 | D-pad | action bar |
-| ✕ ○ □ △ | as shown on screen (✕ jump, ○ cancel, □ talk / loot / attack, △ target menu - **hold △ 2 s: clear the target**); with L2 / R2 on: more action bar slots |
-| L / R (held) | target friends / enemies (not with *L2 / R2 from L / R*, see below) |
-| **Tap a creature or NPC** | select it, tap again to interact (counts when you lift the finger; a slide or a second finger cancels it) |
-| **L2 / R2** | switch the action bar set - from the on-screen buttons above the bars, the rear touchpad (left / right half) or L / R: **Settings → Controls → L2 / R2** |
-| Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings - each opens as a window like on the PC; tap beside it, tap its button again or press cancel to close it. Vendors, loot and quest windows open by themselves |
-| △ with a window open | **menu buttons**: a gold frame on a button - D-pad moves it, ✕ presses, □ holds (item / spell info), ○ or △ leaves |
+| ✕ ○ □ △ | as shown on screen (✕ jump, ○ cancel, □ talk / loot / attack, △ target menu; **hold △ 2 s** to clear the target); with L2 / R2 on: more action bar slots |
+| L / R (held) | target friends / enemies |
+| **Tap a creature or NPC** | select it; tap again to interact |
+| **L2 / R2** | switch the action bar set: on-screen buttons, the rear touchpad or L / R (**Settings → Controls → L2 / R2**) |
+| Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings; each opens as a window like on PC |
+| △ with a window open | move between the window's buttons with the D-pad: ✕ presses, □ shows item / spell info, ○ or △ leaves |
 | START | menu |
 
-**Screen layout** (Settings → Graphics → Layout): **WoW** (default: the world fills the screen, menus open as windows),
-**Panel** (the touch screen as a preview in the corner), **Split** (world and touch screen side by side), **Corner** (a
-small touch screen over the world). In the WoW layout the login and character screens are worked with the D-pad and
-buttons (✕ on a field opens the keyboard); the other layouts show their touch screen there too.
+**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default: the world fills the screen), **Panel**,
+**Split** and **Corner** (variations with a touch panel).
+
+## Reporting bugs
+
+[Open an issue](../../issues/new/choose) and attach **`perf_events.txt`** from `ux0:data/wowvita/`. Please don't attach
+or link game files.
+
+## Building from source
+
+See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (VitaSDK, CMake; the converter builds with MinGW).
 
 ## Credits
 
-Based on **[WoW3DS](https://github.com/ponuno/WoW3DS)** by ponuno, used with permission.
-The converter uses [WoWee](https://github.com/Kelsidavis/WoWee) (MIT); quest data from Questie (GPL-3.0).
+- Based on **[WoW3DS](https://github.com/ponuno/WoW3DS)** by ponuno, with his permission.
+- Single-player world data and scripts follow **[vMaNGOS](https://github.com/vmangos/core)** (GPL-2.0).
+- The converter uses **[WoWee](https://github.com/Kelsidavis/WoWee)** (MIT); quest data from
+  **[Questie](https://github.com/Questie/Questie)** (GPL-3.0).
 
-Unofficial fan project, not affiliated with Blizzard Entertainment or Sony. World of Warcraft is a trademark of
-Blizzard Entertainment.
+## License
 
-**Found a bug?** [Report it here](../../issues/new/choose) - please attach `perf_events.txt` from `ux0:data/wowvita/`.
+WoWVita is free and open source under the **[GNU General Public License v3.0](LICENSE)**: anyone may use, study,
+change and share it, as long as what they share stays open under the same license. (Its single-player code follows
+vMaNGOS, GPL-2.0-or-later, and its quest data comes from Questie, GPL-3.0.) The WoW3DS code it is built on is ponuno's,
+used with his permission.
 
-Building from source: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+## Legal
+
+WoWVita is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by Blizzard Entertainment or
+Sony Interactive Entertainment. World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of
+Blizzard Entertainment, Inc. PlayStation and PS Vita are trademarks of Sony Interactive Entertainment Inc.
+
+No Blizzard game files are included or distributed. You need a legitimately obtained World of Warcraft 1.12.1 client.

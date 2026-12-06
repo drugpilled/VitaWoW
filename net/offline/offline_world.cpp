@@ -217,6 +217,8 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.dead = false;
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
+    // vMaNGOS Creature::spawn_spell_id is a triggered self-cast each time this creature is spawned.
+    if (t->spawnSpellId) castSpell(e, t->spawnSpellId, e.guid, nullptr, nowMs, true, 0);
 }
 
 // ---------------------------------------------------------------- events

@@ -5661,6 +5661,35 @@ ekdungeons:
                 for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 8580) a = x; }
                 CHECK(a && a->hidden, "Atal'alarion is not there yet");
                 const uint32_t order[6] = {148830, 148831, 148832, 148833, 148834, 148835};
+                const GoSpawn* wrongSpawn = nullptr;
+                for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 148831 && sp.map == 109) { wrongSpawn = &sp; break; }
+                if (a && wrongSpawn) {
+                    goTo(wrongSpawn->x + 1.5f, wrongSpawn->y, wrongSpawn->z);
+                    Entity* wrong = goObj(148831);
+                    const uint32_t trapEntries[3] = {177484, 177485, 148837};
+                    int trapIndex = -1; uint32_t trapSpell = 0;
+                    for (int i = 0; i < 3 && trapIndex < 0; ++i) {
+                        const uint32_t entry = trapEntries[i];
+                        const GoTemplate* t = data.gameObject(entry);
+                        if (!t || t->type != 6 || !t->data[3]) continue;
+                        bool near = false;
+                        for (int gi = 0; gi < kMaxGameObjects; ++gi) if (const Entity* g = w.gameObjectAt(gi))
+                            near |= g->entry == entry && std::hypot(g->x - wrongSpawn->x, g->y - wrongSpawn->y) <= 5.0f;
+                        if (near) { trapIndex = i; trapSpell = t->data[3]; }
+                    }
+                    if (wrong && trapIndex >= 0) {
+                        uint32_t seed = 1;
+                        for (;; ++seed) { Rng r; r.seed(seed); if (r.below(3) == (uint32_t)trapIndex) break; }
+                        w.rng().seed(seed); w.clearEvents(); w.ekObjectUse(*wrong, h.now);
+                        bool sprung = false;
+                        for (int i = 0; i < w.eventCount(); ++i) {
+                            const SimEvent& ev = w.events()[i];
+                            sprung |= (ev.type == SimEvent::CastStarted || ev.type == SimEvent::CastFinished || ev.type == SimEvent::CastFailed) &&
+                                      ev.a == a->guid && ev.spell == trapSpell;
+                        }
+                        CHECK(sprung, "a wrong Atal'ai statue fires its nearby trap at Atal'alarion");
+                    }
+                }
                 for (uint32_t st : order) use(st, 109);
                 CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
                 goTo(as->x + 3, as->y, as->z);

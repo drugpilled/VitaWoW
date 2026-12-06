@@ -9,8 +9,8 @@
 //   The Sunken Temple (instance_sunken_temple): the Atal'ai statues in their order (S, N, SW, SE, NW, NE) light up one by
 //     one; all six - the big lights and the Idol of Hakkar, and Atal'alarion is there. The six troll protectors dead -
 //     Jammal'an's forcefield falls and he and Ogom can be fought; Jammal'an dead - Dreamscythe and Weaver appear and the
-//     Shade of Eranikus wakes; the Atal'ai near Jammal'an and the Nightmare dragonkin near Eranikus join those fights.
-//     (In-house: a wrong statue springs no trap.)
+//     Shade of Eranikus wakes; the Atal'ai near Jammal'an and the Nightmare dragonkin near Eranikus join those fights;
+//     a wrong statue uses its nearby database trap against Atal'alarion.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -48,6 +48,7 @@ constexpr uint32_t NPC_SHADE_AVATAR = 8440, NPC_AVATAR = 8443, NPC_HAKKARI_MINIO
 constexpr uint32_t kProtectors[6] = {5712, 5713, 5714, 5715, 5716, 5717};
 constexpr uint32_t kStatues[6] = {148830, 148831, 148832, 148833, 148834, 148835};   // (their order: S, N, SW, SE, NW, NE)
 constexpr uint32_t GO_IDOL_OF_HAKKAR = 148838, GO_ATALAI_LIGHT = 148883, GO_ATALAI_LIGHT_BIG = 148937, GO_JAMMALAN_BARRIER = 149431;
+constexpr uint32_t kAtalaiTraps[3] = {177484, 177485, 148837};
 constexpr uint32_t GO_ETERNAL_FLAMES[4] = {148418, 148419, 148420, 148421}, GO_EVIL_CIRCLE = 148998;
 constexpr uint32_t SPELL_AVATAR_SUMMON = 12639, SPELL_BLOODKEEPER_SUPPRESSION = 12623, SPELL_SPIRIT_SPAWN_IN = 17321;
 constexpr int32_t SAY_JAMMALAN_INTRO = 4490, SAY_DREAMSCYTHE_INTRO = 4364, SAY_DREAMSCYTHE_AGGRO = 6220, SAY_ATALALARION_AGGRO = 6216,
@@ -295,6 +296,12 @@ void World::ekObjectUse2(Entity& go, uint32_t nowMs) {
             instData_[map][101] = (uint32_t)idx + 1;
             ekRespawnObject(GO_ATALAI_LIGHT, go.x, go.y, 5.0f, nowMs);
             if (idx + 1 == 6) setInstData(ST_SECRET_CIRCLE, DONE, nowMs);
+        } else if (Entity* atal = nearestOfEntry(NPC_ATALARION, go.x, go.y, 150.0f)) {
+            // ProcessStatueUsed: a randomly selected nearby trap is activated by Atal'alarion.
+            const uint32_t trapEntry = kAtalaiTraps[rng_.below(3)];
+            if (Entity* trap = ekObject(trapEntry, go.x, go.y, 5.0f))
+                if (const GoTemplate* t = data_ ? data_->gameObject(trap->entry) : nullptr; t && t->type == 6 && t->data[3])
+                    castSpell(*atal, t->data[3], atal->guid, nullptr, nowMs, true, 0);
         }
         return;
     }

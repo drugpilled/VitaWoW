@@ -1553,6 +1553,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         switch (sections[i].tag) {
             case fourcc("INFO"): ok = readInfo(b, out); haveInfo = true; break;
             case fourcc("CREA"): ok = readCreatures(b, out); haveCreatures = true; break;
+            case fourcc("SPSC"): ok = readCreatureSpawnSpells(b, out); break;
             case fourcc("SPWN"): ok = readSpawns(b, out); haveSpawns = true; break;
             case fourcc("LOOT"): ok = readLoot(b, out); break;
             case fourcc("ITEM"): ok = readItems(b, out); break;

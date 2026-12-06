@@ -33,7 +33,7 @@ case "$(uname -s)" in
 esac
 
 SRC="$N/client.cpp $N/crypto.cpp $N/socket.cpp $N/inflate.cpp $N/movement.cpp $N/objects.cpp $N/transport.cpp \
-$N/game.cpp $N/game_social.cpp $N/game_spells.cpp $N/game_items.cpp $N/game_life.cpp $N/result_text.cpp \
+$N/game.cpp $N/game_social.cpp $N/char_export.cpp $N/game_spells.cpp $N/game_items.cpp $N/game_life.cpp $N/result_text.cpp \
 $N/factions.cpp $N/game_factions.cpp $N/game_vendor.cpp $N/game_quests.cpp $N/game_group.cpp $N/game_pet.cpp \
 $N/game_friends.cpp $N/game_services.cpp $N/game_mail.cpp $N/game_auction.cpp $N/game_trade.cpp $N/game_water.cpp \
 $N/tables.cpp $N/offline/offline_data.cpp $N/offline/offline_world.cpp $N/offline/offline_bots.cpp $N/offline/offline_quests.cpp $N/offline/offline_objects.cpp $N/offline/offline_spells.cpp $N/offline/offline_talents.cpp $N/offline/offline_professions.cpp $N/offline/offline_travel.cpp $N/offline/offline_creature_ai.cpp $N/offline/offline_reputation.cpp $N/offline/offline_durability.cpp $N/offline/offline_companions.cpp $N/offline/offline_spell_scripts.cpp $N/offline/offline_pets.cpp $N/offline/offline_options.cpp $N/offline/offline_environment.cpp $N/offline/offline_db_scripts.cpp $N/offline/offline_items.cpp $N/offline/offline_pvp.cpp $N/offline/offline_bank.cpp $N/offline/offline_raid.cpp $N/offline/offline_instances.cpp $N/offline/offline_quest_events.cpp $N/offline/offline_aq.cpp $N/offline/offline_naxx.cpp $N/offline/offline_kalimdor.cpp $N/offline/offline_kalimdor_dungeons.cpp $N/offline/offline_ek_dungeons.cpp $N/offline/offline_ek_dungeons2.cpp $N/offline/offline_ek_dungeons3.cpp $N/offline/offline_ek_dungeons4.cpp $N/offline/offline_ek_dungeons5.cpp $N/offline/offline_ek_quests.cpp \

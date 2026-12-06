@@ -560,6 +560,138 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
     return CHAR_CREATE_SUCCESS;
 }
 
+int OfflineSession::importCharacter(const std::string& text, std::string* nameOut) {
+    if (save_.rosterCount >= 4) return 0x35;
+    CharacterProfile p;
+    std::vector<uint32_t> book, skills, bar(120, 0);
+    std::vector<QuestLogEntry> quests;
+    std::array<OfflineSaveData::Rep, 64> rep{};
+    bool anyRep = false, havePos = false;
+    uint32_t posMap = 0;
+    float px = 0, py = 0, pz = 0, po = 0;
+    size_t eqN = 0;
+    p.used = true;
+    p.level = 1;
+    const size_t slot = save_.rosterCount;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t e = text.find('\n', at);
+        if (e == std::string::npos) e = text.size();
+        std::string line = text.substr(at, e - at);
+        at = e + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        char key[16] = {0};
+        unsigned a = 0, b = 0, c = 0, d = 0, f = 0, g = 0;
+        int n = sscanf(line.c_str(), "%15s", key);
+        if (n != 1) continue;
+        const char* rest = line.c_str() + strlen(key);
+        const std::string k = key;
+        if (k == "name") { char nm[64] = {0}; if (sscanf(rest, " %63s", nm) == 1) p.name = nm; }
+        else if (k == "race") { sscanf(rest, " %u class %u gender %u", &a, &b, &c); p.race = (uint8_t)a; p.cls = (uint8_t)b; p.gender = (uint8_t)c; }
+        else if (k == "look") { if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5) { p.skin = (uint8_t)a; p.face = (uint8_t)b; p.hairStyle = (uint8_t)c; p.hairColor = (uint8_t)d; p.facialHair = (uint8_t)f; } }
+        else if (k == "level") { if (sscanf(rest, " %u", &a) == 1) p.level = (uint16_t)std::max(1u, std::min(60u, a)); }
+        else if (k == "xp") { if (sscanf(rest, " %u", &a) == 1) p.xp = a; }
+        else if (k == "money") { if (sscanf(rest, " %u", &a) == 1) p.money = a; }
+        else if (k == "pos") { float x, y, z, o; if (sscanf(rest, " %u %f %f %f %f", &a, &x, &y, &z, &o) == 5) { posMap = a; px = x; py = y; pz = z; po = o; havePos = true; } }
+        else if (k == "eq") {
+            if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5 && a < 19 && data_ && data_->item(b)) {
+                p.equipment[a] = b; p.durLost[a] = (uint16_t)std::min(c, 65535u); p.equipEnch[a].perm = d; p.equipEnch[a].temp = f; ++eqN;
+            }
+        }
+        else if (k == "bag" || k == "bank") {
+            if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5 && data_ && data_->item(a)) {
+                BagItem bi; bi.entry = a; bi.count = (uint16_t)std::max(1u, std::min(b, 65535u)); bi.durLost = (uint16_t)std::min(c, 65535u); bi.ench.perm = d; bi.ench.temp = f;
+                if (k == "bag") { if (p.bagCount < 20) { bi.slot = p.bagCount; p.bag[p.bagCount++] = bi; } }
+                else if (p.bankCount < p.bank.size()) { bi.slot = p.bankCount; p.bank[p.bankCount++] = bi; }
+            }
+        }
+        else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && data_->spell(a)) book.push_back(a); }
+        else if (k == "bar") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3 && a < 120) bar[a] = b | (c << 24); }
+        else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } }
+        else if (k == "rep") { int sd; if (sscanf(rest, " %u %d %u %u", &a, &sd, &c, &d) == 4 && a < 64) { rep[a].standing = sd; rep[a].flags = (uint8_t)((c & 0x7F) | (d ? 0x80 : 0)); anyRep = true; } }
+        else if (k == "quest") {
+            if (sscanf(rest, " %u %u %u %u %u %u", &a, &b, &c, &d, &f, &g) == 6) {
+                QuestLogEntry q; q.id = a; q.kills[0] = (uint16_t)b; q.kills[1] = (uint16_t)c; q.kills[2] = (uint16_t)d; q.kills[3] = (uint16_t)f; q.complete = g != 0;
+                quests.push_back(q);
+            }
+        }
+    }
+    if (p.name.size() < 2 || p.name.size() > 12) return 0x46;
+    for (char ch : p.name) if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) return 0x48;
+    for (uint8_t i = 0; i < save_.rosterCount; ++i)
+        if (save_.roster[i].used && caseInsensitiveEqual(save_.roster[i].name, p.name)) return 0x31;
+    if (!p.race || !p.cls) return 0x46;
+    (void)eqN;
+    p.guid = 0x0000000000000100ull + (uint64_t)slot;
+    p.powerType = p.cls == 1 ? 1 : (p.cls == 4 ? 3 : 0);
+    p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
+    p.mapId = data_ ? data_->mapId : 0; p.zoneId = data_ ? data_->zoneId : 0;
+    if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
+    if (havePos && data_ && posMap == data_->mapId) { p.x = px; p.y = py; p.z = pz; p.o = po; }   // where it stood, if that map is the loaded one
+    p.spellCount = 0;
+    for (uint32_t sid : book)
+        if (p.spellCount < p.spells.size()) p.spells[p.spellCount++] = sid;
+    save_.roster[slot] = p;
+    save_.rosterBook[slot] = book;
+    save_.rosterBar[slot] = bar;
+    save_.rosterSkills[slot] = skills;
+    save_.rosterTalentResets[slot] = 0;
+    save_.rosterTalentResetDay[slot] = 0;
+    save_.rosterQuests[slot] = quests;
+    save_.rosterDone[slot].clear();
+    save_.rosterRepSet[slot] = anyRep;
+    if (anyRep)
+        for (size_t i = 0; i < 64; ++i) save_.rosterRep[slot][i] = {rep[i].standing, rep[i].flags};
+    ++save_.rosterCount;
+    refreshCharacters();
+    if (nameOut) *nameOut = p.name;
+    return CHAR_CREATE_SUCCESS;
+}
+
+int OfflineSession::importExports(std::vector<std::string>* names) {
+    const std::string dir = "sdmc:/3ds/w3dproto/export/";
+    std::string idx;
+    if (FILE* r = fopen((dir + "index.txt").c_str(), "rb")) {
+        char buf[512];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx.append(buf, n);
+        fclose(r);
+    }
+    if (idx.empty()) return 0;
+    int done = 0;
+    std::string left;
+    size_t at = 0;
+    while (at < idx.size()) {
+        size_t e = idx.find('\n', at);
+        if (e == std::string::npos) e = idx.size();
+        std::string file = idx.substr(at, e - at);
+        at = e + 1;
+        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
+        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
+        std::string text;
+        if (FILE* r = fopen((dir + file).c_str(), "rb")) {
+            char buf[1024];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof buf, r)) > 0 && text.size() < (1u << 20)) text.append(buf, n);
+            fclose(r);
+        } else continue;   // gone: drop it from the index
+        std::string nm;
+        const int rc = importCharacter(text, &nm);
+        if (rc == CHAR_CREATE_SUCCESS) {
+            ++done;
+            if (names) names->push_back(nm);
+            rename((dir + file).c_str(), (dir + file + ".done").c_str());
+        } else if (rc == 0x35) {
+            left += file + "\n";   // the roster is full: wait for a free slot
+        } else {
+            rename((dir + file).c_str(), (dir + file + ".bad").c_str());
+        }
+    }
+    if (FILE* w = fopen((dir + "index.txt").c_str(), "wb")) { fwrite(left.data(), 1, left.size(), w); fclose(w); }
+    if (done) save(nullptr);
+    return done;
+}
+
 int OfflineSession::deleteCharacter(uint64_t guid) {
     if (save_.rosterCount <= 1) return 0x3A;   // cannot delete the only character
     for (uint8_t i = 0; i < save_.rosterCount; ++i) {

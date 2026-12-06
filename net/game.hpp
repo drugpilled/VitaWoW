@@ -1050,6 +1050,8 @@ public:
     // CMSG_LEARN_TALENT for the next rank; false + a line when it cannot be learned (points, tier, prerequisite).
     bool learnTalent(uint32_t talentId, uint32_t nowMs);
     uint32_t classId() const;                            // UNIT_BYTES_0 byte 1
+    // /export: the character as a file the offline mode imports (char_export.cpp); outName: the file's name
+    bool exportCharacter(std::string* outName, uint32_t nowMs);
     // ---- skills (stage 6.19): the skill page - weapon skills, professions, languages ... with their progress
     SkillTable skills;                                   // skills.txt
     RecipeTable recipes;                                 // recipes.txt (6.38): the profession window

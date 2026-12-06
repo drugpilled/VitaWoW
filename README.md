@@ -54,6 +54,7 @@ later visits load faster. To start over, delete that folder.
 - travel: flight masters, inns and hearthstones, boats, zeppelins and mage portals
 - dungeons and raids with their bosses' scripts, from Ragefire Chasm to Naxxramas
 - **companions**: hire up to four allies at an innkeeper, as on Microbot WoW (**Social → Allies**)
+- **bring your online character**: type `/export` in the chat while connected to a server; the next time you start Offline, that character is on the character screen with its gear, bags, spells, skills, reputation, quest log and bar (it keeps its look and level; completed quests, bound hearthstone and flight paths are not known to the client, so those start fresh)
 
 The single-player world data is server-side information (creature, quest and item records from vMaNGOS's database).
 Like online play, it still needs **your own converted client files** to draw and play the world.

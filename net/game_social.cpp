@@ -252,6 +252,7 @@ std::vector<std::string> GameSession::commandHelp() {
     return {
         "Chat: /s /y /p /g /o /raid /rw /e text, /w Name text, /r text, /1 .. /9 text",
         "Channels: /join Name [password], /leave Name, /chatlist [N], /cinvite N Name, /ckick N Name, /cban N Name, /cmod N Name",
+        "Offline: /export (save this character for the offline mode)",
         "Info: /who [text], /roll [max], /emotes, /afk [text], /dnd [text]",
         "Social: /friend Name, /unfriend Name, /ignore Name, /unignore Name, /invite Name, /uninvite Name, /leaveparty, /promote Name, /resetinstances",
         "Guild: /ginvite Name, /gquit, /groster. Other: /target Name, /duel, /sit /stand /sleep",
@@ -419,6 +420,7 @@ bool GameSession::sendTyped(const std::string& lineIn, uint32_t nowMs) {
         if (!row.empty()) addLocal(row, nowMs);
         return true;
     }
+    if (cmd == "export") { exportCharacter(nullptr, nowMs); return true; }
     if (cmd == "help" || cmd == "?") { for (const std::string& h : commandHelp()) addLocal(h, nowMs); return true; }
     // social lists
     auto byName = [&](const std::string& name, const std::vector<uint64_t>& guids) -> uint64_t {

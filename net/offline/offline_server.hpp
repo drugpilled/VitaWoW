@@ -47,6 +47,10 @@ public:
     // ---- local character selection (the glue screens' world_.characters() mirrors this list)
     const std::vector<Character>& characters() const { return chars_; }
     int createCharacter(const CharCreateInfo& c);     // returns a CHAR_CREATE_* code
+    // /export files (net/char_export.cpp): every character listed in export/index.txt becomes a roster slot (up to four);
+    // returns how many came in, their names in 'names'. A file that came in is renamed *.done and leaves the index.
+    int importExports(std::vector<std::string>* names = nullptr);
+    int importCharacter(const std::string& text, std::string* name = nullptr);   // one file's text: a CHAR_CREATE_* code
     int deleteCharacter(uint64_t guid);              // returns a CHAR_DELETE_* code
     bool enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient);
     void leaveWorld();                               // sync profiles, save, detach

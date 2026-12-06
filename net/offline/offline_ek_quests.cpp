@@ -65,6 +65,7 @@ constexpr float kUrokRunes[6][4] = {{-13.7275f, -384.816f, 48.9746f, 3.68265f}, 
                                     {-12.3689f, -376.475f, 49.335f, 5.044f}, {-34.5437f, -370.233f, 50.3396f, 5.35816f}, {-47.9095f, -369.089f, 51.5425f, 1.37881f}};
 constexpr uint8_t kUrokRuneOrder[10] = {0, 2, 3, 1, 4, 5, 1, 2, 3, 5};
 constexpr uint32_t NPC_TAPOKE = 4962, NPC_MIKHAIL = 4963, NPC_SLIMS_FRIEND = 4971, QUEST_DIPLO_11 = 1249;
+constexpr uint32_t NPC_MARSHAL_WINDSOR = 9023, QUEST_JAIL_BREAK = 4322, BRD_JAIL_QUEST_STATE = 38;
 constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.93f, -833.711f, 10.0823f}, {-3802.19f, -836.116f, 10.0776f},
                                       {-3795.98f, -836.212f, 10.0776f}, {-3766.63f, -838.984f, 11.0411f}, {-3730.4f, -840.066f, 12.0595f},
                                       {-3707.9f, -851.156f, 10.7113f}, {-3685.95f, -846.704f, 10.129f}, {-3663.17f, -837.297f, 9.89928f},
@@ -82,6 +83,10 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
             }
     }
     if (!giver || !player_ || giver->objType != 3 || !giver->alive()) return;
+    if (inst_.map == 230 && quest == QUEST_JAIL_BREAK && giver->entry == NPC_MARSHAL_WINDSOR &&
+        instData(BRD_JAIL_QUEST_STATE) == 0) {
+        setInstData(BRD_JAIL_QUEST_STATE, 1, nowMs);  // vMaNGOS TYPE_QUEST_JAIL_BREAK: IN_PROGRESS
+    }
     if (quest == QUEST_BEAT && giver->entry == NPC_BARTLEBY) {   // QuestAccept_npc_bartleby
         ekq_.bartleby = giver->guid;
         setFactionOf(*giver, FACTION_BARTLEBY_ENEMY);

@@ -336,7 +336,7 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
     // the escortee's faction: the player's own side (friendly to the party, hostile to what is hostile to it -
     // FACTION_ESCORT_*_PASSIVE; the pack's hostility table is the players' view, so script_escort_data's is not used)
-    npc.faction = player_->faction;
+    npc.faction = currentMap() == 230 && npc.entry == 9023 && d.quest == 4322 ? 11 : player_->faction;
     emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
     Brain& b = brain(npc, nowMs);
     b.path = &d.path;

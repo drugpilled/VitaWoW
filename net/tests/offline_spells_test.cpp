@@ -67,8 +67,11 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 }
 static bool testNavGround(float, float, float, float* z) { *z = 0.0f; return true; }
 static bool testNavLiquid(float x, float y, float, float* level, uint8_t* flags) {
-    if (x < 1.0f || x > 5.0f || std::fabs(y) > 1.0f) return false;
-    *level = 4.0f; *flags = 0; return true;
+    if (x < 1.0f || x > 5.0f) return false;
+    if (std::fabs(y) <= 1.0f) *flags = 0;          // water
+    else if (std::fabs(y - 6.0f) <= 1.0f) *flags = 2;  // magma
+    else return false;
+    *level = 4.0f; return true;
 }
 int main(int argc, char** argv) {
     WorldData data; std::string err;
@@ -2757,15 +2760,23 @@ los:
             const auto inhabitIt = data.creatureInhabitType.find(m->entry);
             const bool hadInhabit = inhabitIt != data.creatureInhabitType.end();
             const uint8_t oldInhabit = data.inhabitType(m->entry);
+            const auto aiIt = data.creatureAI.find(m->entry);
+            const bool hadAI = aiIt != data.creatureAI.end();
+            const uint32_t oldFlagsExtra = hadAI ? aiIt->second.flagsExtra : 0;
             data.creatureInhabitType[m->entry] = 1;
             w.setPosition(*m, 2.0f, 0.0f, 0.0f, 0.0f);
             w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
             CHECK(std::fabs(m->x - 2.0f) < 0.01f, "ground-only creature does not step into deep water");
             data.creatureInhabitType[m->entry] = 3;
             w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
+            CHECK(std::fabs(m->x - 2.0f) < 0.01f, "water inhabit mask without CAN_SWIM cannot use a swim path");
+            data.creatureAI[m->entry].flagsExtra |= 0x10000000u;
+            w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
             CHECK(m->x > 2.0f, "water-capable creature can enter deep water");
             if (hadInhabit) data.creatureInhabitType[m->entry] = oldInhabit;
             else data.creatureInhabitType.erase(m->entry);
+            if (hadAI) data.creatureAI[m->entry].flagsExtra = oldFlagsExtra;
+            else data.creatureAI.erase(m->entry);
         }
         const auto walker = w.findPath(0, 0, 0, 6, 0, true, false);
         const auto swimmer = w.findPath(0, 0, 0, 6, 0, true, true);
@@ -2773,6 +2784,10 @@ los:
         for (const auto& step : walker) walkedThroughWater |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second) <= 1.0f;
         CHECK(!walker.empty() && !walkedThroughWater, "ground-only route avoids deep water");
         CHECK(!swimmer.empty() && std::fabs(swimmer.back().second) < 0.1f, "swimmer route can cross deep water");
+        const auto lavaAvoiding = w.findPath(0, 6, 0, 6, 6, true, false);
+        bool walkedThroughMagma = false;
+        for (const auto& step : lavaAvoiding) walkedThroughMagma |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second - 6.0f) <= 1.0f;
+        CHECK(!lavaAvoiding.empty() && !walkedThroughMagma, "ground-only route avoids magma");
         w.wallFn = nullptr; w.liquidInfo = nullptr; w.setGroundQuery(nullptr);
     }
 scripts:

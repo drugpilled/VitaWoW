@@ -596,6 +596,10 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
     bool hasCreatureAI = false;
     const CreatureAIInfo* creatureAIInfo(uint32_t entry) const { auto it = creatureAI.find(entry); return it == creatureAI.end() ? nullptr : &it->second; }
+    bool canCreatureSwim(uint32_t entry) const {
+        const CreatureAIInfo* ai = creatureAIInfo(entry);
+        return (inhabitType(entry) & 2u) && ai && (ai->flagsExtra & 0x10000000u);   // CAN_SWIM sets UNIT_FLAG_USE_SWIM_ANIMATION
+    }
     const FactionTpl* factionTpl(uint32_t id) const { auto it = factionTemplates.find(id); return it == factionTemplates.end() ? nullptr : &it->second; }
     w3n::TaxiTable taxiPaths;                                // P from to cost
     // the TaxiPathNode path of from -> to (taxi.txt has no path ids: the path whose ends are at the two nodes), 0 = none
@@ -2289,6 +2293,7 @@ private:
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);
 
+    bool liquidBlocksGroundMove(float x, float y, float z, bool canWalk, bool canSwim) const;
     const WorldData* data_ = nullptr;
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;

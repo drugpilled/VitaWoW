@@ -1003,6 +1003,13 @@ void World::tickTriage(uint32_t nowMs) {
 }
 
 void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (inst_.map == 189 && spell == 28441 && caster.self && target.objType == 3 && target.entry == 3976 && target.alive() &&
+        instData(2) == 1 && !ek_.smAshStep) {   // instance_scarlet_monastery: SPELL_AB_EFFECT_000 on Mograine
+        ek_.mograine = target.guid;
+        ek_.smAshWielder = caster.guid;
+        ek_.smAshAt = nowMs + 20;
+        ek_.smAshStep = 1;
+    }
     if (target.objType == 3 && target.alive() && target.entry >= 14530 && target.entry <= 14535) staveSpellHit(target, spell, nowMs);
     if (spell != SPELL_TRIAGE_BANDAGE || !caster.self || target.objType != 3 || !target.alive()) return;
     for (auto& pt : ekq_.patients) {

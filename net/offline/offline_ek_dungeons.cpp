@@ -216,7 +216,15 @@ void World::ekTick(uint32_t nowMs) {
 
 const char* World::ekGossipText(const Entity& e) const { return ekGossipText2(e); }
 bool World::ekGossipSelect(Entity& e, uint32_t nowMs) { return ekGossipSelect2(e, nowMs); }
-void World::ekAreaTrigger(uint32_t id, uint32_t nowMs) { ekAreaTrigger2(id, nowMs); }
+void World::ekAreaTrigger(uint32_t id, uint32_t nowMs) {
+    if (inst_.map == kMapSM && id == 4089 && player_ && hasAura(*player_, 28282) && instData(2) == NOT_STARTED) {
+        setInstData(2, IN_PROGRESS, nowMs);   // at_cathedral_entrance: Call of the Ashbringer
+        if (Entity* mo = ek_.mograine ? entity(ek_.mograine) : nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 100.0f))
+            if (mo->alive()) aiSay(*mo, 12389, -1, player_);
+        return;
+    }
+    ekAreaTrigger2(id, nowMs);
+}
 
 // ---------------------------------------------------------------- the Deadmines
 void World::tickDeadmines(uint32_t nowMs) {
@@ -353,6 +361,60 @@ Entity* World::instDataCreature(uint32_t id, const Entity& near) {
 }
 
 void World::tickScarletMonastery(uint32_t nowMs) {
+    if (ek_.smAshStep && nowMs >= ek_.smAshAt) {
+        Entity* mo = entity(ek_.mograine);
+        Entity* highlord = entity(ek_.smAshHighlord);
+        switch (ek_.smAshStep) {
+            case 1:   // the player proc: kneel and summon Alexandros
+                if (mo && mo->alive()) setStandState(*mo, 8);
+                if (Entity* h = summonCreature(16062, 1034.9252f, 1399.0653f, 27.393204f, 6.257957f, 400000, nowMs)) {
+                    ek_.smAshHighlord = h->guid; highlord = h;
+                    setFactionOf(*h, 35); h->displayId = 16180;
+                    emit(SimEvent::UnitField, h->guid, 0, 131, 16180, 0, 0);
+                    castSpell(*h, 28688, h->guid, nullptr, nowMs, true, 0);
+                    h->homeX = 1150.3911f; h->homeY = 1398.723f; h->homeZ = 32.54613f;
+                    Brain& b = brain(*h, nowMs); b.idleMoving = true; b.idleX = h->homeX; b.idleY = h->homeY;
+                }
+                ek_.smAshAt = nowMs + 2500; ek_.smAshStep = 2; break;
+            case 2:
+                if (mo && mo->alive()) aiSay(*mo, 12390, -1, entity(ek_.smAshWielder));
+                ek_.smAshAt = nowMs + 46000; ek_.smAshStep = 3; break;
+            case 3:
+                if (highlord && highlord->alive()) aiSay(*highlord, 12469, -1, nullptr);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 4; break;
+            case 4:
+                if (mo && mo->alive()) setStandState(*mo, 0);
+                ek_.smAshAt = nowMs + 2000; ek_.smAshStep = 5; break;
+            case 5:
+                if (mo && mo->alive()) aiSay(*mo, 12470, -1, nullptr);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 6; break;
+            case 6:
+                if (highlord && highlord->alive()) aiSay(*highlord, 12471, -1, nullptr);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 7; break;
+            case 7:
+                if (highlord && highlord->alive()) emit(SimEvent::Emote, highlord->guid, 0, 6, 0, 0, 0);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 8; break;
+            case 8:
+                if (highlord && highlord->alive()) emit(SimEvent::Emote, highlord->guid, 0, 25, 0, 0, 0);
+                ek_.smAshAt = nowMs + 3000; ek_.smAshStep = 9; break;
+            case 9:
+                if (highlord && highlord->alive()) emit(SimEvent::Emote, highlord->guid, 0, 15, 0, 0, 0);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 10; break;
+            case 10:
+                if (mo && mo->alive()) aiSay(*mo, 12472, -1, nullptr);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 11; break;
+            case 11:
+                if (highlord && highlord->alive()) castSpell(*highlord, 28697, mo ? mo->guid : 0, nullptr, nowMs, true, 0);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 12; break;
+            case 12:
+                if (highlord && highlord->alive()) aiSay(*highlord, 12473, -1, nullptr);
+                ek_.smAshAt = nowMs + 4000; ek_.smAshStep = 13; break;
+            default:
+                if (highlord) highlord->despawnMs = nowMs + 1;
+                ek_.smAshHighlord = ek_.smAshWielder = 0; ek_.smAshAt = 0; ek_.smAshStep = 0;
+                break;
+        }
+    }
     // Herod: his Myrmidons on his pull (four, idle by the door); joining him once his target leaves the armory; gone again
     // when he resets
     Entity* hd = ek_.herod ? entity(ek_.herod) : nullptr;

@@ -1470,6 +1470,9 @@ public:
         // Scarlet Monastery
         uint64_t mograine = 0, whitemane = 0;
         uint32_t smState = 0;
+        uint64_t smAshWielder = 0, smAshHighlord = 0;
+        uint32_t smAshAt = 0;
+        uint8_t smAshStep = 0;
         // Stratholme: the Unforgiven (once), the two rat-trap gates (reset 30 min, open again 20 s, the critters 2 s)
         bool strUnforgiven = false;
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)

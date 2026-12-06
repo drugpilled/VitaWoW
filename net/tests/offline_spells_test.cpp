@@ -5552,6 +5552,12 @@ ekdungeons:
         if (enter(189)) {
             Entity* mo = bossAt(3976, 189);
             if (mo) {
+                w.setInstData(2, 1, h.now);   // the cathedral area trigger's Ashbringer aura gate
+                w.ekSpellHit(*mo, *p, 28441, h.now);
+                safe(4000);
+                CHECK(w.ek_.smAshStep > 0 && find(16062, true), "Call of the Ashbringer summons Highlord Mograine");
+                safe(92000);
+                CHECK(w.ek_.smAshStep == 0 && !find(16062, true), "the Ashbringer dialogue ends and Highlord Mograine departs");
                 pull(mo); safe(600);
                 CHECK(w.instData(1) == 1, "Mograine's fight begins (%u)", w.instData(1));
                 w.applyDamage(*p, *mo, mo->hp + 100, 0, 1, h.now); safe(800);

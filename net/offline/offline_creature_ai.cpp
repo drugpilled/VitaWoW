@@ -1173,7 +1173,15 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     if (nowMs >= cs.nextMs || cs.target != t.guid) {
         cs.nextMs = nowMs + 250;
         cs.target = t.guid;
-        cs.direct = cs.seen = lineOfSight(e, t);
+        auto movementClear = [&](float x, float y) {
+            if (!wallFn) return true;
+            float nx = x, ny = y;
+            return !wallFn(e.x, e.y, e.z, &nx, &ny) || std::hypot(nx - x, ny - y) < 0.3f;
+        };
+        cs.seen = lineOfSight(e, t);
+        // LOS is sampled above the ground; a visible target can still be behind a movement collision.
+        // Check both so a creature doesn't keep sliding into a wall when the target is visible over it.
+        cs.direct = cs.seen && movementClear(t.x, t.y);
         cs.x = t.x; cs.y = t.y;
         if (!cs.direct) {   // the newest footstep of the target it can see (the way the target came round the wall)
             const int slot = t.self ? 0 : (t.bot && t.botIndex >= 0 && t.botIndex < kMaxGroup) ? 1 + t.botIndex : -1;
@@ -1182,7 +1190,8 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                 const Trail& tr = trails_[(size_t)slot];
                 for (int k = 1; k <= tr.n && !found; ++k) {
                     const int i = (tr.head - k + 64) % 32;
-                    if (!losFn || losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) {
+                    if ((!losFn || losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) &&
+                        movementClear(tr.x[i], tr.y[i])) {
                         if (std::hypot(tr.x[i] - e.x, tr.y[i] - e.y) < 1.0f) break;   // (there already: straight on)
                         cs.x = tr.x[i]; cs.y = tr.y[i]; found = true;
                     }

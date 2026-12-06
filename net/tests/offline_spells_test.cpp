@@ -2712,8 +2712,18 @@ los:
             m->victim = p->guid; w.addThreat(*m, p->guid, 100);
             for (int i = 0; i < 80 && std::hypot(m->x - p->x, m->y - p->y) > 6.0f; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
             CHECK(std::hypot(m->x - p->x, m->y - p->y) <= 8.0f && m->x < X0, "with no trail it paths round through the doorway (%.0f yd)", std::hypot(m->x - p->x, m->y - p->y));
+            // LOS can pass above a collision that still blocks movement. It must take the doorway instead of
+            // repeatedly sliding into the wall just because the target is visible.
+            w.setPosition(*m, X0 + 6.0f, Y0 - 6.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
+            w.setPosition(*p, X0 - 14.0f, Y0 - 6.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.trailsClearForTest();
+            w.losFn = [](float, float, float, float, float, float) { return true; };
+            m->victim = p->guid; w.addThreat(*m, p->guid, 100);
+            for (int i = 0; i < 100 && m->x >= X0; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+            CHECK(m->x < X0 && m->y > Y0 + 6.0f, "visible target behind a movement wall: paths through the doorway (x %.0f, y %.0f)", m->x - X0, m->y - Y0);
             // unreachable: the doorway shut - it gives up and goes home
             doorOpen = false;
+            w.losFn = [&](float x1, float y1, float, float x2, float y2, float) { return !blocks(x1, y1, x2, y2); };
             w.setPosition(*m, X0 + 6.0f, Y0 - 20.0f, p->z, 0); m->homeX = m->x; m->homeY = m->y;
             w.setPosition(*p, X0 - 3.0f, Y0 - 20.0f, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             w.trailsClearForTest();

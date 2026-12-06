@@ -112,6 +112,7 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     c.moveFlags = self ? g.mover.info().flags : o.mv.flags;
     c.dead = o.dead();
     c.swimming = (c.moveFlags & MoveFlag::Swimming) != 0;
+    c.airborne = o.pathSmooth && !o.taxiFlight();
     const uint32_t flags = o.field(UF::UNIT_FLAGS);
     // 6.95: our own weapon comes out the moment we press attack / a melee skill (attackWanted is set on the press), not only when the
     // server's in-combat flag arrives with the first blow

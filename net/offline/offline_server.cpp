@@ -4834,7 +4834,12 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             w.f32(e->x); w.f32(e->y); w.f32(e->z);
             w.u32(nowMs);
             w.u8(0);                 // normal move
-            w.u32(0x100);            // run
+            uint32_t splineFlags = 0x100u;   // SPLINEFLAG_RUNMODE
+            if (e->objType == 3 && data_) {
+                const uint8_t inhabit = data_->inhabitType(e->entry);
+                if ((inhabit & 4u) && !(inhabit & 1u)) splineFlags |= 0x200u;   // air-only creatures use SPLINEFLAG_FLYING
+            }
+            w.u32(splineFlags);
             w.u32((uint32_t)durationMs);
             w.u32(1);
             w.f32(e->x + std::cos(e->o) * ahead);

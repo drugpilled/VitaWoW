@@ -93,6 +93,9 @@ static void stateMachine() {
     c.speed = 0; c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_SWIM_IDLE, "swim idle");
     c.swimming = false;
+    c.airborne = true; c.speed = 7;
+    CHECK(k.id(c) == W3D_ANIM_FLY, "air-only creature flies while moving");
+    c.airborne = false; c.speed = 0;
     // combat: ready stance by weapon, swings, off hand, reactions
     c.inCombat = true; c.weapon = CreatureWeapon::OneHand;
     CHECK(k.id(c) == W3D_ANIM_READY_1H, "ready 1H");

@@ -378,7 +378,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (s < 0) { s = findSeq(blob, {W3D_ANIM_DEAD, W3D_ANIM_STAND}); a.loop = true; }
     } else if (riding) {
         s = findSeq(blob, {W3D_ANIM_MOUNT, W3D_ANIM_SIT_GROUND, W3D_ANIM_STAND});
-    } else if (c.flying) {   // a taxi mount in the air
+    } else if (c.flying || c.airborne) {   // taxi flight or an offline air-only creature
         s = findSeq(blob, {W3D_ANIM_FLY, W3D_ANIM_RUN, W3D_ANIM_WALK, W3D_ANIM_STAND});
     } else if (c.stunned) {
         s = findSeq(blob, {W3D_ANIM_STUN, W3D_ANIM_STAND});

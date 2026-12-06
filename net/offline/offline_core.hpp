@@ -673,6 +673,7 @@ struct Entity {
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     float speed = 7.0f, combatReach = 1.5f, boundingRadius = 0.5f, scale = 1.0f;
+    float aggroRangeOverride = -1.0f;   // -1: use creature_template; encounter actors may override it per spawn
 
     int32_t hp = 1, power = 0;
     uint32_t maxHp = 1, maxPower = 0;

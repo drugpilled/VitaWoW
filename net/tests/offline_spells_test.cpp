@@ -975,6 +975,12 @@ creatureai:
             bool noticed60 = false;
             for (int t = 0; t < 10 && k; ++t) { place(k->x + 9, k->y, k->z); if (k->victim && !noticed60) printf("  noticed by %llx (player %llx) hp %d p.victim %llx\n", (unsigned long long)k->victim, (unsigned long long)p->guid, k->hp, (unsigned long long)p->victim); noticed60 = noticed60 || k->victim; }
             CHECK(k && !noticed60, "a level 60 at 9 yd: the kobold does not notice (attack distance %.1f)", k ? w.attackDistance(*k, *p) : -1.0f);
+            if (k) {
+                k->aggroRangeOverride = 1.0f; k->victim = k->target = 0; k->threatCount = 0;
+                place(k->x + 8.0f, k->y, k->z);
+                CHECK(!k->victim, "a per-spawn aggro range override is honored");
+                k->aggroRangeOverride = -1.0f;
+            }
             p->level = 1; w.recalcStats(*p);
             for (int t = 0; t < 4 && k && !k->victim; ++t) place(k->x + 8, k->y, k->z);
             if (k) { const CreatureAIInfo* ki = data.creatureAIInfo(k->entry); printf("  ai name %u civ %u extra %x det %.1f\n", ki->aiName, ki->civilian, ki->flagsExtra, ki->detection); }

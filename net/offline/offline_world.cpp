@@ -1378,7 +1378,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
     // No threat: look for the nearest hostile party member inside the aggro radius.
     if (e.reactState == 1) return;   // batch L: REACT_DEFENSIVE - only what attacks it
     const CreatureTemplate* c = data_ ? data_->creature(e.entry) : nullptr;
-    const float aggro = c ? std::max(4.0f, c->aggroRange) : 10.0f;
+    const float aggro = e.aggroRangeOverride >= 0.0f ? e.aggroRangeOverride : (c ? std::max(4.0f, c->aggroRange) : 10.0f);
     Entity* best = nullptr;
     float bestD = aggro;
     auto consider = [&](Entity* p) {

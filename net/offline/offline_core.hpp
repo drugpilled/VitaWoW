@@ -1510,7 +1510,7 @@ public:
         int stMalfurionSpeech = -1;
         bool stMalfurionSceneDone = false;
         // Stratholme
-        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0;
+        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0, strAuriusTriggerAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;

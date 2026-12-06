@@ -217,6 +217,15 @@ void World::ekTick(uint32_t nowMs) {
 const char* World::ekGossipText(const Entity& e) const { return ekGossipText2(e); }
 bool World::ekGossipSelect(Entity& e, uint32_t nowMs) { return ekGossipSelect2(e, nowMs); }
 void World::ekAreaTrigger(uint32_t id, uint32_t nowMs) {
+    // vMaNGOS area trigger 2187 runs areatrigger_scripts id 2187, whose START_SCRIPT
+    // command starts generic_scripts 1091702 on Aurius (entry 10917).
+    if (inst_.map == 329 && id == 2187 && player_ && nowMs >= ek_.strAuriusTriggerAt) {
+        if (Entity* aurius = nearestOfEntry(10917, player_->x, player_->y, 30.0f); aurius && aurius->alive()) {
+            ek_.strAuriusTriggerAt = nowMs + 30000;
+            runDbScript(1, 2187, aurius, player_, nowMs);
+        }
+        return;
+    }
     if (inst_.map == kMapSM && id == 4089 && player_ && hasAura(*player_, 28282) && instData(2) == NOT_STARTED) {
         setInstData(2, IN_PROGRESS, nowMs);   // at_cathedral_entrance: Call of the Ashbringer
         if (Entity* mo = ek_.mograine ? entity(ek_.mograine) : nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 100.0f))

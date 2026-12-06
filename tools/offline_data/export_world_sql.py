@@ -65,7 +65,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant",
           # batch G: the C++ scripts' area triggers
-          "scripted_areatrigger",
+          "scripted_areatrigger", "areatrigger_scripts",
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
           "creature_classlevelstats", "creature_charm_spells",
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
@@ -606,7 +606,8 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
 def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, in_pack, templates):
     """batch B: the database scripts the creature AI step left out (vMaNGOS ScriptMgr: event, gossip, quest start /
     end, spell, object and waypoint scripts), conditions, gossip menus, escorts (script_waypoint), quests' hooks."""
-    # ---- SCR2: the rows of each script table by kind (2 event .. 8 creature_movement), and the generic_scripts
+    # ---- SCR2: the rows of each script table by kind (2 event .. 8 creature_movement), area trigger scripts
+    # (kind 1, started by area trigger id), and the generic_scripts
     # (kind 1) they start that EVSC does not have; COND: the conditions
     have_generic = set()
     for (kind, sid, r) in getattr(build_creature_ai, "rows", []):
@@ -616,6 +617,8 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for r in tables.get("generic_scripts", []):
         generic.setdefault(I(g(r, "id")), []).append(r)
     rows = []
+    for r in tables.get("areatrigger_scripts", []):
+        rows.append((1, I(g(r, "id")), r))
     for kind, tab in enumerate(SCRIPT_TABLES, start=2):
         for r in tables.get(tab, []):
             rows.append((kind, I(g(r, "id")), r))

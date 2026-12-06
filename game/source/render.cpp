@@ -2149,6 +2149,9 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         const bool farSkel = unitLod >= W3D_MODEL_LODS && subLods && h->farPalette && h->farPalette <= h->paletteCount;
         for (u32 i = 0; i < h->submeshCount; ++i) {
             const W3dSkinSubmesh& m = sm[i];
+            // WoWVita: the Voidwalker's model (display 1132 / 1130) carries a second pair of bracers (parts 3 and 4, 153 indices
+            // each) that the game never shows - they hung over its head; skipped here so no re-conversion is needed
+            if (d->model && d->model->id == 2362184539u && (i == 3 || i == 4) && m.indexCount == 153) continue;
             if (d->d.geosetCount) {
                 bool on = false;
                 for (int k = 0; k < d->d.geosetCount && !on; ++k) on = d->d.geosets[k] == m.geoset;

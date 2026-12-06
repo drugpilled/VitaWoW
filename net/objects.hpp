@@ -62,6 +62,10 @@ enum : uint16_t {
 };
 }
 
+namespace UnitFlag {
+constexpr uint32_t UseSwimAnimation = 0x00008000u;   // Vanilla UNIT_FLAG_USE_SWIM_ANIMATION (UNK_15)
+}
+
 
 struct WorldObject {
     uint64_t guid = 0;

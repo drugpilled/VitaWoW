@@ -468,10 +468,23 @@ bool World::hasSwimmableWaterAt(float x, float y, float referenceZ) const {
 }
 
 void World::applyGround(Entity& e) {
+    const bool creature = e.objType == 3 && !e.bot && !e.self && data_;
+    const bool canSwim = creature && data_->canCreatureSwim(e.entry);
+    bool swimming = false;
+    if (canSwim && liquidInfo) {
+        float level = 0.0f;
+        uint8_t flags = 0xFF;
+        swimming = liquidInfo(e.x, e.y, e.z, &level, &flags) && flags != 0xFF &&
+                   (flags & 3u) < 2u && level - e.z > 0.45f;
+    }
+    if (canSwim && (((e.unitFlags & UnitFlag::UseSwimAnimation) != 0) != swimming)) {
+        if (swimming) e.unitFlags |= UnitFlag::UseSwimAnimation;
+        else e.unitFlags &= ~UnitFlag::UseSwimAnimation;
+        emit(SimEvent::UnitField, e.guid, 0, UF::UNIT_FLAGS, (int32_t)e.unitFlags, 0, 0);
+    }
     if (!groundFn_ || e.flying) return;
     if (e.objType == 3 && !e.bot && !e.self && !(data_ && data_->inhabitType(e.entry) & 1u)) return;
-    if (e.objType == 3 && !e.bot && !e.self && data_ && data_->canCreatureSwim(e.entry) &&
-        hasSwimmableWaterAt(e.x, e.y, e.z)) return;
+    if (canSwim && swimming) return;
     float z = e.z;
     if (groundFn_(e.x, e.y, e.z, &z)) e.z = z;
 }

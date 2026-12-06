@@ -2789,6 +2789,10 @@ los:
             data.creatureAI[m->entry].flagsExtra |= 0x10000000u;
             w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
             CHECK(m->x > 2.0f, "water-capable creature can enter deep water");
+            CHECK((m->unitFlags & UnitFlag::UseSwimAnimation) != 0, "swimming creature enables its swim-animation unit flag");
+            w.setPosition(*m, 6.0f, 0.0f, 0.0f, 0.0f);
+            w.moveToward(*m, 8.0f, 0.0f, h.now + 50u, 0.0f);
+            CHECK((m->unitFlags & UnitFlag::UseSwimAnimation) == 0, "creature clears its swim-animation flag after leaving water");
             if (hadInhabit) data.creatureInhabitType[m->entry] = oldInhabit;
             else data.creatureInhabitType.erase(m->entry);
             if (hadAI) data.creatureAI[m->entry].flagsExtra = oldFlagsExtra;

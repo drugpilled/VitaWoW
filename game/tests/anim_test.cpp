@@ -296,6 +296,16 @@ static void sessionSide(const char* log) {
     CHECK(c.swingMs != 0, "we swung at the wolf");
     fillUnitState(s, *wolf, now, c);
     CHECK(c.hitMs != 0 && c.hitReact >= 1, "the wolf was struck (%u)", c.hitReact);
+    {
+        WorldObject* mutableWolf = s.objects.find(wg);
+        if (mutableWolf) {
+            if (mutableWolf->fields.size() <= UF::UNIT_FLAGS) mutableWolf->fields.resize(UF::UNIT_FLAGS + 1);
+            mutableWolf->fields[UF::UNIT_FLAGS] |= UnitFlag::UseSwimAnimation;
+            fillUnitState(s, *mutableWolf, now, c);
+            CHECK(c.swimming, "UNIT_FLAG_USE_SWIM_ANIMATION drives the swim animation state");
+            mutableWolf->fields[UF::UNIT_FLAGS] &= ~UnitFlag::UseSwimAnimation;
+        }
+    }
     auto packed = [](Writer& w, uint64_t g) { w.packedGuid(g); };
     // SMSG_EMOTE: the wolf "talks" (1 = talk -> animation 60)
     {

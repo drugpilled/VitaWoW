@@ -35,6 +35,8 @@ constexpr uint32_t FL_IMMUNE_TO_PLAYER = 0x100u;
 // ---- Blackrock Depths
 constexpr uint32_t BRD_TOMB = 3, BRD_LYCEUM = 4, BRD_IRON_HALL = 5, BRD_THUNDERBREW = 6, BRD_RELIC = 7, BRD_DOOMGRIP = 8, BRD_PLUGGER = 34;
 constexpr uint32_t NPC_MAGMUS = 9938, NPC_DOOMREL = 9039, NPC_HURLEY = 9537, NPC_HURLEY_CRONY = 9541, NPC_DOOMGRIP = 9476, NPC_PLUGGER = 9499;
+constexpr uint32_t NPC_JAIL_DUGHAL = 9022, NPC_JAIL_TOBIAS = 9679, NPC_JAIL_OGRABISI = 9677, NPC_JAIL_SHILL = 9678,
+                   NPC_JAIL_CREST = 9680, NPC_JAIL_JAZ = 9681;
 constexpr uint32_t kSeven[7] = {9035, 9038, 9040, 9037, 9036, 9034, 9039};   // Anger'rel, Seeth'rel, Dope'rel, Gloom'rel, Vile'rel, Hate'rel, Doom'rel
 constexpr uint32_t kPatrons[3] = {9545, 9547, 9554};
 constexpr uint32_t GO_GOLEM_ROOM_N = 170573, GO_GOLEM_ROOM_S = 170574, GO_THRONE_ROOM = 170575, GO_TOMB_ENTER = 170576, GO_TOMB_EXIT = 170577,
@@ -139,6 +141,9 @@ void World::ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs) {
 
 void World::ekObjectUse4(Entity& go, uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    if (map == kMapBRD && instData(38) == 1 &&
+        (go.entry == 170562 || go.entry == 170566 || go.entry == 170567 || go.entry == 170568 || go.entry == 170569 || go.entry == 170561))
+        instData_[map][go.entry] = 1;   // Jailbreak: the clicked cell / supply door
     if (map == kMapBRD && go.entry == 164819 && !instanceFlag(9437)) {   // go_dark_keeper_portrait: one Dark Keeper (the vault's key), his nameplate
         setInstanceFlag(9437);   // (TYPE_VAULT DONE)
         ek_.darkKeeper = 1 + rng_.below(6);   // (summoned once you come near him: the world is kept around you)
@@ -214,6 +219,10 @@ void World::ekDied4(Entity& e, uint32_t nowMs) {
         }
     }
     if (map == kMapBRD) {
+        if ((e.entry == 9023 || e.entry == 9682) && instData(38) == 1) {
+            failQuest(4322);
+            setInstData(38, 2, nowMs);   // vMaNGOS FAIL
+        }
         if (e.entry == NPC_MAGMUS) setInstData(BRD_IRON_HALL, DONE, nowMs);
         if (e.entry == NPC_DOOMREL && instData(BRD_TOMB) == IN_PROGRESS) setInstData(BRD_TOMB, DONE, nowMs);
         if (e.entry == NPC_DOOMGRIP) setInstData(BRD_DOOMGRIP, DONE, nowMs);
@@ -258,12 +267,34 @@ bool World::ekGossipSelect2(Entity& e, uint32_t nowMs) { return ekGossipSelect4(
 void World::ekAreaTrigger2(uint32_t id, uint32_t nowMs) { ekAreaTrigger4(id, nowMs); }
 
 const char* World::ekGossipText4(const Entity& e) const {
+    if (inst_.map == kMapBRD && e.entry == NPC_JAIL_DUGHAL && e.alive() && instData(38) == 1 && instData(170562))
+        return "I will follow you out of this cell.";
+    if (inst_.map == kMapBRD && e.entry == NPC_JAIL_TOBIAS && e.alive() && instData(38) == 1 && instData(170566))
+        return "Come with us, Tobias.";
     if (inst_.map == kMapBRD && e.entry == NPC_DOOMREL && e.alive() && instData(BRD_TOMB) != IN_PROGRESS && instData(BRD_TOMB) != DONE)
         return "Your bondage is at an end, Doom'rel. I challenge you!";
     return ekGossipText5(e);
 }
 
 bool World::ekGossipSelect4(Entity& e, uint32_t nowMs) {
+    if (inst_.map == kMapBRD && e.entry == NPC_JAIL_DUGHAL && ekGossipText4(e)) {
+        if (!data_) return true;
+        auto it = data_->escorts.find(NPC_JAIL_DUGHAL);
+        if (it == data_->escorts.end() || it->second.empty()) return true;
+        e.npcFlags &= ~1u;
+        emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+        startEscort(e, it->second.front(), nowMs);
+        return true;
+    }
+    if (inst_.map == kMapBRD && e.entry == NPC_JAIL_TOBIAS && ekGossipText4(e)) {
+        if (!data_) return true;
+        auto it = data_->escorts.find(NPC_JAIL_TOBIAS);
+        if (it == data_->escorts.end() || it->second.empty()) return true;
+        e.npcFlags &= ~1u;
+        emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+        startEscort(e, it->second.front(), nowMs);
+        return true;
+    }
     if (inst_.map == kMapBRD && e.entry == NPC_DOOMREL && ekGossipText4(e)) {   // the Seven, one every 30 s
         setInstData(BRD_TOMB, IN_PROGRESS, nowMs);
         ek_.brdSeven = 0; ek_.brdSevenAt = nowMs; ek_.brdSevenCheck = nowMs + 25000;
@@ -311,6 +342,45 @@ void World::tickBlackrockDepths(uint32_t nowMs) {
         if (dk && dk->dead) ek_.darkKeeper = 7;
         else if (!dk && std::hypot(player_->x - k[1], player_->y - k[2]) < 100.0f)
             if (Entity* n = summonCreature((uint32_t)k[0], k[1], k[2], k[3], k[4], 0, nowMs)) ek_.darkKeeperGuid = n->guid;
+    }
+    if (instData(38) == 1 && ek_.brdJailWindsor) {
+        if (Entity* w = entity(ek_.brdJailWindsor)) {
+            Brain& b = brain(*w, nowMs);
+            if (b.wpWaitUntil == UINT32_MAX && instData(170562) && !ek_.brdJailDoorReacted) {
+                aiSay(*w, 5230, -1, nullptr);
+                ek_.brdJailDoorReacted = true;
+            }
+            if (b.wpWaitUntil == UINT32_MAX && instData(39) == 1) {
+                aiSay(*w, 5213, -1, player_);
+                b.wpWaitUntil = nowMs;
+            }
+        }
+    }
+    if (instData(38) == 1 && ek_.brdJailReginald) {
+        Entity* r = entity(ek_.brdJailReginald);
+        if (!r || !r->alive()) { ek_.brdJailReginaldPause = 0; }
+        else {
+            Brain& b = brain(*r, nowMs);
+            auto resume = [&]() { b.wpWaitUntil = nowMs; ek_.brdJailReginaldPause = 0; ek_.brdJailFightStarted = false; };
+            const uint32_t door = ek_.brdJailReginaldPause == 7 ? 170568 : ek_.brdJailReginaldPause == 11 ? 170569 : 170567;
+            if (ek_.brdJailReginaldPause == 23) {
+                if (instData(41) == 1) resume();
+            } else if (ek_.brdJailReginaldPause && b.wpWaitUntil == UINT32_MAX) {
+                Entity* a = nullptr; Entity* c = nullptr;
+                if (ek_.brdJailReginaldPause == 7) { a = nearestOfEntry(NPC_JAIL_JAZ, r->x, r->y, 200.0f); c = nearestOfEntry(NPC_JAIL_OGRABISI, r->x, r->y, 200.0f); }
+                else if (ek_.brdJailReginaldPause == 11) a = nearestOfEntry(NPC_JAIL_SHILL, r->x, r->y, 200.0f);
+                else if (ek_.brdJailReginaldPause == 20) a = nearestOfEntry(NPC_JAIL_CREST, r->x, r->y, 200.0f);
+                if (!ek_.brdJailFightStarted && instData(door)) {
+                    if (a && a->alive()) { setFactionOf(*a, FACTION_DARK_IRON); ekHostileTo(*a, *r); ekHostileTo(*r, *a); }
+                    if (c && c->alive()) { setFactionOf(*c, FACTION_DARK_IRON); ekHostileTo(*c, *r); ekHostileTo(*r, *c); aiSay(*c, 5199, kYell, nullptr); }
+                    if (ek_.brdJailReginaldPause == 11 && a && a->alive()) aiSay(*a, 5203, kYell, nullptr);
+                    if (ek_.brdJailReginaldPause == 20 && a && a->alive()) aiSay(*a, 5258, kYell, nullptr);
+                    instData_[inst_.map][door] = 0;
+                    ek_.brdJailFightStarted = true;
+                }
+                if (ek_.brdJailFightStarted && (!a || !a->alive()) && (!c || !c->alive())) resume();
+            }
+        }
     }
     // Magmus: his fight shuts the Iron Hall
     if (Entity* m = nearestOfEntry(NPC_MAGMUS, player_->x, player_->y, 120.0f)) {

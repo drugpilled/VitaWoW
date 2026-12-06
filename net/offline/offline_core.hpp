@@ -1517,6 +1517,9 @@ public:
         // Blackrock Depths
         std::vector<uint32_t> brdBraziers, brdCoffers;
         std::vector<uint64_t> brdKegs;
+        uint64_t brdJailWindsor = 0, brdJailReginald = 0;
+        uint8_t brdJailReginaldPause = 0;
+        bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
         uint32_t brdSevenAt = 0, brdSevenCheck = 0;
         // Blackrock Spire

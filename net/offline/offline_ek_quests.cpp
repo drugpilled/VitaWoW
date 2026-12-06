@@ -66,6 +66,13 @@ constexpr float kUrokRunes[6][4] = {{-13.7275f, -384.816f, 48.9746f, 3.68265f}, 
 constexpr uint8_t kUrokRuneOrder[10] = {0, 2, 3, 1, 4, 5, 1, 2, 3, 5};
 constexpr uint32_t NPC_TAPOKE = 4962, NPC_MIKHAIL = 4963, NPC_SLIMS_FRIEND = 4971, QUEST_DIPLO_11 = 1249;
 constexpr uint32_t NPC_MARSHAL_WINDSOR = 9023, QUEST_JAIL_BREAK = 4322, BRD_JAIL_QUEST_STATE = 38;
+constexpr uint32_t NPC_DUGHAL = 9022, NPC_REGINALD_WINDSOR = 9682, NPC_TOBIAS = 9679, GO_JAIL_SUPPLY_DOOR = 170561, GO_JAIL_SUPPLY_CRATE = 166872;
+constexpr int32_t SAY_DUGHAL_FREE = 5210, SAY_WINDSOR_1 = 5205, SAY_WINDSOR_4_1 = 5207, SAY_WINDSOR_4_2 = 5230,
+                  SAY_WINDSOR_4_3 = 5213, SAY_WINDSOR_6 = 5214, SAY_WINDSOR_9 = 5215, SAY_REGINALD_0_1 = 5216,
+                  SAY_REGINALD_0_2 = 5217, SAY_REGINALD_5_1 = 5222, SAY_REGINALD_5_2 = 5223, SAY_REGINALD_7_1 = 5224,
+                  SAY_REGINALD_7_2 = 5225, SAY_REGINALD_7_3 = 5227, SAY_REGINALD_13_1 = 5228, SAY_REGINALD_13_3 = 5229,
+                  SAY_REGINALD_14_1 = 5230, SAY_REGINALD_14_2 = 5221, SAY_REGINALD_20_1 = 5231, SAY_REGINALD_20_2 = 5232,
+                  SAY_TOBIAS_FREE = 5218, SAY_SHILL_DINGER = 5203, SAY_CREST_KILLER = 5258, SAY_OGRABISI = 5199;
 constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.93f, -833.711f, 10.0823f}, {-3802.19f, -836.116f, 10.0776f},
                                       {-3795.98f, -836.212f, 10.0776f}, {-3766.63f, -838.984f, 11.0411f}, {-3730.4f, -840.066f, 12.0595f},
                                       {-3707.9f, -851.156f, 10.7113f}, {-3685.95f, -846.704f, 10.129f}, {-3663.17f, -837.297f, 9.89928f},
@@ -192,6 +199,87 @@ void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
 // ---------------------------------------------------------------- Loch Modan (loch_modan.cpp)
 // npc_miran WaypointReached 19: two Dark Iron Raiders come for him (the first says its line); all dead - SAY_MIRAN_2
 bool World::ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
+    if (inst_.map == 230 && instData(BRD_JAIL_QUEST_STATE) == 1) {   // Blackrock Depths' Jailbreak
+        if (npc.entry == NPC_MARSHAL_WINDSOR) {
+            if (point == 1) aiSay(npc, SAY_WINDSOR_1, -1, nullptr);
+            if (point == 7) {
+                ek_.brdJailWindsor = npc.guid;
+                if (!instData(170562)) {
+                    aiSay(npc, SAY_WINDSOR_4_1, -1, player_);
+                    emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0);   // point
+                }
+                if (Entity* dughal = nearestOfEntry(NPC_DUGHAL, npc.x, npc.y, 200.0f)) {
+                    dughal->npcFlags |= 1;
+                    emit(SimEvent::UnitField, dughal->guid, 0, 147, (int32_t)dughal->npcFlags, 0, 0);
+                }
+                brain(npc, nowMs).wpWaitUntil = UINT32_MAX;   // waits for Dughal to begin his walk
+            }
+            if (point == 12) { aiSay(npc, SAY_WINDSOR_6, -1, player_); setInstData(40, 1, nowMs); }
+            if (point == 14 && !instData(GO_JAIL_SUPPLY_DOOR)) ekObjectState(GO_JAIL_SUPPLY_DOOR, 0);
+            if (point == 16) aiSay(npc, SAY_WINDSOR_9, -1, nullptr);
+            if (point == 18) if (Entity* crate = ekObject(GO_JAIL_SUPPLY_CRATE, npc.x, npc.y, 100.0f)) objectGone(*crate, nowMs);
+            if (point == 19) {
+                npc.hidden = true; emit(SimEvent::Vanish, npc.guid, 0, 0, 0);
+                npc.unitFlags |= 0x02000000u; emit(SimEvent::UnitField, npc.guid, 0, 46, (int32_t)npc.unitFlags, 0, 0);
+                if (Entity* reginald = summonCreature(NPC_REGINALD_WINDSOR, npc.x, npc.y, npc.z, 3.6f, 0, nowMs)) {
+                    setInstData(40, 3, nowMs);
+                    if (data_) {
+                        auto it = data_->escorts.find(NPC_REGINALD_WINDSOR);
+                        if (it != data_->escorts.end() && !it->second.empty()) startEscort(*reginald, it->second.front(), nowMs);
+                    }
+                }
+            }
+            return true;
+        }
+        if (npc.entry == NPC_DUGHAL) {
+            if (point == 0) aiSay(npc, SAY_DUGHAL_FREE, -1, player_);
+            if (point == 1) setInstData(39, 1, nowMs);
+            if (point == 2) setInstData(39, 3, nowMs);
+            return true;
+        }
+        if (npc.entry == NPC_TOBIAS) {
+            if (point == 0) aiSay(npc, SAY_TOBIAS_FREE, -1, nullptr);
+            if (point == 2) setInstData(41, 1, nowMs);
+            if (point == 4) setInstData(41, 3, nowMs);
+            return true;
+        }
+        if (npc.entry == NPC_REGINALD_WINDSOR) {
+            if (point == 0) aiSay(npc, SAY_REGINALD_0_1, -1, player_);
+            if (point == 1) aiSay(npc, SAY_REGINALD_0_2, -1, nullptr);
+            if (point == 7) {
+                if (!instData(170568)) { aiSay(npc, SAY_REGINALD_5_1, -1, nullptr); emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0); }
+                ek_.brdJailReginald = npc.guid; ek_.brdJailReginaldPause = 7; ek_.brdJailFightStarted = false;
+                brain(npc, nowMs).wpWaitUntil = UINT32_MAX;
+            }
+            if (point == 8) aiSay(npc, SAY_REGINALD_5_2, -1, nullptr);
+            if (point == 11) {
+                if (!instData(170569)) { aiSay(npc, SAY_REGINALD_7_1, -1, nullptr); emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0); }
+                ek_.brdJailReginald = npc.guid; ek_.brdJailReginaldPause = 11; ek_.brdJailFightStarted = false;
+                brain(npc, nowMs).wpWaitUntil = UINT32_MAX;
+            }
+            if (point == 12) aiSay(npc, SAY_REGINALD_7_2, -1, nullptr);
+            if (point == 13) aiSay(npc, SAY_REGINALD_7_3, -1, nullptr);
+            if (point == 20) {
+                if (!instData(170567)) { aiSay(npc, SAY_REGINALD_13_1, -1, nullptr); emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0); }
+                ek_.brdJailReginald = npc.guid; ek_.brdJailReginaldPause = 20; ek_.brdJailFightStarted = false;
+                brain(npc, nowMs).wpWaitUntil = UINT32_MAX;
+            }
+            if (point == 21) aiSay(npc, SAY_REGINALD_13_3, -1, nullptr);
+            if (point == 23) {
+                if (!instData(170566)) { aiSay(npc, SAY_REGINALD_14_1, -1, nullptr); emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0); }
+                if (Entity* tobias = nearestOfEntry(NPC_TOBIAS, npc.x, npc.y, 200.0f)) {
+                    tobias->npcFlags |= 1;
+                    emit(SimEvent::UnitField, tobias->guid, 0, 147, (int32_t)tobias->npcFlags, 0, 0);
+                }
+                ek_.brdJailReginald = npc.guid; ek_.brdJailReginaldPause = 23;
+                brain(npc, nowMs).wpWaitUntil = UINT32_MAX;
+            }
+            if (point == 24) aiSay(npc, SAY_REGINALD_14_2, -1, player_);
+            if (point == 31) aiSay(npc, SAY_REGINALD_20_1, -1, nullptr);
+            if (point == 32) { aiSay(npc, SAY_REGINALD_20_2, -1, nullptr); questEventHappens(QUEST_JAIL_BREAK); setInstData(BRD_JAIL_QUEST_STATE, 3, nowMs); }
+            return true;
+        }
+    }
     if (npc.entry == 1379 && point == 19) {
         static const float kAmbush[2][4] = {{-5691.93f, -3745.91f, 319.159f, 2.21f}, {-5706.98f, -3745.39f, 318.728f, 1.04f}};
         ekq_.miran = npc.guid; ekq_.miranRaiders.clear();

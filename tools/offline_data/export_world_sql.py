@@ -88,7 +88,8 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest 
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,)}
-QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
+QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
+                     "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
 EK_TEXTS = {9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
@@ -112,9 +113,9 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               4969, 12923, 12924, 12925, 12936, 12937, 12938,   # Dashel's thugs, Triage's wounded,
               8421, 8391, 10290, 9621, 14748,   # Dorius / Lathoric the Black, the Felwood and Gargantuan Oozes,
               16059, 16053, 16055, 16058, 16051, 16052, 16049, 16050, 16054, 16166,   # Theldren's team, his credit,
-              10584, 10601, 10602, 4971}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend)
+              10584, 10601, 10602, 4971, 9682}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
-EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders (Piznik)
+EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
@@ -771,7 +772,8 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     esc_faction = {I(g(r, "creature_id")): I(g(r, "escort_faction")) for r in tables.get("script_escort_data", [])}
     eb = Bin()
     esc = [(e, q) for e in sorted(pts_by) if e in used_set for q in sorted(quest_of.get(e, []))
-           if int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2]
+           if (int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2)
+           or (e == 9023 and q == 4322)]   # BRD's C++ QuestAccept starts Marshal Windsor's escort
     # (Kalimdor dungeons: escorts no quest starts - the C++ script starts them; quest 0)
     esc += [(e, 0) for e in sorted(pts_by) if e in used_set and str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS]
     eb.u32(len(esc))

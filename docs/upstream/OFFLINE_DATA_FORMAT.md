@@ -101,6 +101,16 @@ per row:
   u32 spellId                  triggered on the creature itself each time it spawns
 ```
 
+`INHB` (optional) stores the vMaNGOS `creature_template.inhabit_type` mask used by navigation. Older packs without
+this section use the database default, `3` (ground + water).
+
+```
+u32 count
+per row:
+  u32 creatureEntry
+  u8  inhabitType              bit 0 = ground, bit 1 = water, bit 2 = air
+```
+
 ### `SPWN` — spawn points
 
 ```
@@ -341,3 +351,4 @@ sdmc:/3ds/w3dproto/offline/party.w3nn    the optional trained policy
 
 The 3DS build also contains the Northshire sample compiled in, so *Offline* works before any file is
 copied. Map geometry/models still come from the normal `map*.w3dp`/`common*.w3dp` packs.
+

@@ -438,7 +438,8 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_) return;
+    if (!groundFn_ || e.flying) return;
+    if (e.objType == 3 && !e.bot && !e.self && !(data_ && data_->inhabitType(e.entry) & 1u)) return;
     float z = e.z;
     if (groundFn_(e.x, e.y, e.z, &z)) e.z = z;
 }
@@ -465,6 +466,9 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    if (slopeFn && (e.objType == 3 || e.bot) && !e.flying &&
+        (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
+        slopeFn(e.x, e.y, e.z, &nx, &ny);
     e.x = nx;
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
@@ -2003,3 +2007,4 @@ void World::syncProfileFromEntity(int index) {
 
 }  // namespace offline
 }  // namespace w3n
+

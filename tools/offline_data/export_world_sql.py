@@ -1166,6 +1166,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
             pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
             spawn_spell=int(num(g(t, "spawn_spell_id", default=0))),
+            inhabit=int(num(g(t, "inhabit_type", "InhabitType", default=3))) & 7,
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
             manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
@@ -2099,6 +2100,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for entry, spell_id in spawn_spells:
         cs.u32(entry); cs.u32(spell_id)
     sec["CSPR"] = cs.b
+    # vMaNGOS creature_template.inhabit_type: ground / water / air movement capabilities.
+    nav = Bin()
+    nav.u32(len(crea))
+    for t in crea:
+        nav.u32(t["entry"]); nav.u8(t["inhabit"])
+    sec["INHB"] = nav.b
     # parity pass: creatures with a level range (vMaNGOS Creature::SelectLevel: a random level, health / mana between)
     lv = Bin()
     ranged = [t for t in crea if t["mx"] > t["mn"]]
@@ -2690,3 +2697,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

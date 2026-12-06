@@ -530,9 +530,11 @@ struct WorldData {
     std::unordered_map<uint32_t, SafeLoc> safeLocs;
     std::unordered_map<uint32_t, CreatureLevelRange> creatureLevels;   // parity pass (CRLV)
     std::unordered_map<uint32_t, CreatureExtra> creatureExtra;         // parity pass: pet family, template spells, resistances
+    std::unordered_map<uint32_t, uint8_t> creatureInhabitType;          // INHB: creature_template.inhabit_type (ground / water / air)
     std::unordered_map<uint32_t, PetLevelStats> petLevelStats;         // (entry << 8) | level
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> petCreateSpells;
     const CreatureExtra* extraOf(uint32_t entry) const { auto it = creatureExtra.find(entry); return it == creatureExtra.end() ? nullptr : &it->second; }
+    uint8_t inhabitType(uint32_t entry) const { auto it = creatureInhabitType.find(entry); return it == creatureInhabitType.end() ? 3 : it->second; }
     bool loadSafeLocs(const char* path);
     // WoWVita: repair costs (DurabilityCosts.dbc: item level -> 29 multipliers; DurabilityQuality.dbc: id -> mod)
     std::unordered_map<uint32_t, std::array<uint32_t, 29>> durCosts;
@@ -976,6 +978,7 @@ public:
     // batch A: the client's collision - line of sight (terrain, buildings) and walls for moving creatures
     std::function<bool(float, float, float, float, float, float)> losFn;
     std::function<bool(float fromX, float fromY, float zFeet, float* toX, float* toY)> wallFn;
+    std::function<bool(float fromX, float fromY, float zFeet, float* toX, float* toY)> slopeFn;
     bool lineOfSight(const Entity& a, const Entity& b) const;   // vMaNGOS IsWithinLOSInMap (eyes 1.6 yd up)
     void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
@@ -989,7 +992,7 @@ public:
         uint32_t pathMs = 0;
     };
     // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
-    std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty) const;
+    std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty, bool canWalk = true) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
     int pathSearches_ = 0;   // batch G: findPath calls this world step
 
@@ -2321,3 +2324,4 @@ inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 
 
 }  // namespace offline
 }  // namespace w3n
+

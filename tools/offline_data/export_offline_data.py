@@ -36,7 +36,7 @@ import zlib
 
 MAGIC = b"W3DO"
 VERSION = 1
-TAGS = ("INFO", "CREA", "SPWN", "LOOT", "ITEM", "SPEL", "QUES", "BOTS", "HOST")
+TAGS = ("INFO", "CREA", "SPWN", "LOOT", "ITEM", "SPEL", "QUES", "BOTS", "HOST", "INHB")
 
 
 # --------------------------------------------------------------------------- binary writer
@@ -136,6 +136,11 @@ def build_sample():
         for a in abil:
             c.u32(a)
     sec["CREA"] = c.b
+    nav = Bin()
+    nav.u32(len(creatures))
+    for creature in creatures:
+        nav.u32(creature[0]); nav.u8(3)   # sample creatures can walk and swim; none are flight-only
+    sec["INHB"] = nav.b
 
     spawns = [(299, 9, 4, 0, 1.0), (299, 15, -3, 0, 2.0), (299, 21, 6, 0, 4.0), (299, 6, -9, 0, 0.5),
               (6, -10, 8, 0, 3.0), (6, -18, 2, 0, 5.0), (6, 2, -14, 0, 2.5),
@@ -605,6 +610,23 @@ def validate_sections(sec, report):
         abilities = [c.u32() for _ in range(ac)]
         creatures[entry] = dict(name=name, abilities=abilities, loot=loot_id)
 
+    if "INHB" in sec:
+        nav = Cur(sec["INHB"])
+        n = nav.u32()
+        seen_inhabit = set()
+        for _ in range(n):
+            entry = nav.u32()
+            inhabit = nav.u8()
+            if inhabit & ~7:
+                report["errors"].append(f"INHB: invalid inhabit mask {inhabit} for creature {entry}")
+            if entry not in creatures:
+                report["errors"].append(f"INHB: unknown creature {entry}")
+            if entry in seen_inhabit:
+                report["errors"].append(f"INHB: duplicate creature {entry}")
+            seen_inhabit.add(entry)
+        if nav.p != len(nav.b):
+            report["errors"].append("INHB: trailing or malformed data")
+
     spawns = 0
     loot_ids = set()
     sp = Cur(sec["SPWN"])
@@ -759,3 +781,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

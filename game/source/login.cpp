@@ -429,6 +429,10 @@ bool LoginFlow::startOffline() {
         return false;
     }
     offlineSession_.setup(&offlineData_, kOfflineSavePath);
+    // Keep offline creature and companion feet on the same terrain / building floors as the client.
+    offlineSession_.setGroundQuery([](float x, float y, float zFeet, float* z) {
+        return streamerFloorHeight(x, y, zFeet, z);
+    });
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
     offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {
         LiquidHere lq;
@@ -442,6 +446,9 @@ bool LoginFlow::startOffline() {
     };
     offlineSession_.world().wallFn = [](float fx, float fy, float z, float* tx, float* ty) {
         return streamerCollideMove(fx, fy, z, tx, ty);
+    };
+    offlineSession_.world().slopeFn = [](float fx, float fy, float z, float* tx, float* ty) {
+        return streamerSlopeMove(fx, fy, z, tx, ty);
     };
     // parity sweep 4: and its kind (breath, deep-water fatigue, lava)
     offlineSession_.world().liquidInfo = [](float x, float y, float z, float* level, uint8_t* flags) {
@@ -951,3 +958,4 @@ void LoginFlow::shutdown() {
     auth_.close();
     w3n::netShutdown();
 }
+

@@ -1,6 +1,9 @@
 // game_ui.cpp — the game logic behind the touch screen and the controller: windows by priority, touch (tap on
 // release, long press, drag), automatic tabs, confirmations, and every action a button or pad intent stands for.
 // Drawing: game_ui_widgets.cpp (frame, header, tab bar, widgets), game_ui_tabs.cpp, game_ui_windows.cpp.
+#include <cstdio>
+#include <cmath>
+#include <ctime>
 #include "game_ui.hpp"
 #include "ui_render.hpp"
 
@@ -1359,6 +1362,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 267: in.cfg->godRays = !in.cfg->godRays; break;   // WoWVita
+                case 268: {   // WoWVita: my own day length (real hours): realm's -> 24 h (the real clock) -> 12 -> 6 -> 4 -> 3 -> 2 -> 1 -> 0.5 -> realm's
+                    static const float kOwn[] = {0.0f, 24.0f, 12.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.0f, 0.5f};
+                    int k = 0;
+                    for (int j = 0; j < 9; ++j) if (std::fabs(kOwn[j] - in.cfg->dayOwn) < 0.01f) k = j;
+                    in.cfg->dayOwn = kOwn[(k + 1) % 9];
+                    break;
+                }
                 case 265: in.cfg->weather = !in.cfg->weather; break;   // WoWVita
                 case 264: in.cfg->shadows = (in.cfg->shadows + 1) % 4; break;   // WoWVita: shadow quality
                 case 80: case 81: case 82: case 83: in.cfg->crowd = arg - 80; out.graphicsChanged = true; break;

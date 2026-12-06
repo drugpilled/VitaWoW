@@ -12,6 +12,9 @@
 // Controls offline / free camera: Circle Pad move, C-Stick/D-Pad look, L/R down/up (fly), hold B fast,
 //           SELECT walk/fly, X draw distance, A doodads, ZR fog, ZL doodad detail, Y 40 s streaming benchmark,
 //           START quit. Online walking: the controller scheme of pad.hpp (New 3DS or Old 3DS, START menu).
+#include <cstdio>
+#include <cmath>
+#include <ctime>
 #include <unordered_map>
 #include "audio.hpp"
 #include "buttons.hpp"
@@ -3332,7 +3335,18 @@ int main() {
                                         game->clock.baseMinutes / 60.0f, ms, ms > 0 ? 1440.0f / (ms * 3600.0f) : 0.0f);
                         }
                     }
-                    if (!serverClock) hour = 12.0f;   // the server has not said yet
+                    bool serverClockOn = serverClock;
+                    if (padCfg.dayOwn > 0.0f) {   // WoWVita: my own day length (Options): the console's clock, the same formula the offline realm uses
+                        const std::time_t tn = std::time(nullptr);
+                        double minuteOfDay;
+                        if (padCfg.dayOwn >= 23.99f) {
+                            const std::tm* lt = std::localtime(&tn);
+                            minuteOfDay = lt ? (double)(lt->tm_hour * 60 + lt->tm_min) : 720.0;
+                        } else minuteOfDay = std::fmod((double)tn * (1440.0 / ((double)padCfg.dayOwn * 3600.0)), 1440.0);
+                        hour = (float)(minuteOfDay / 60.0);
+                        serverClockOn = true;
+                    }
+                    if (!serverClockOn) hour = 12.0f;   // the server has not said yet
                     // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
                     // change blends over about 20 s, entering a zone jumps (the packet's 'instant')
                     static float wxStorm = 0.0f, wxAmount = 0.0f;

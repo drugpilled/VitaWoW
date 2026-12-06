@@ -79,6 +79,7 @@ struct PadConfig {
     int shadows = 2;
     bool glare = true;               // WoWVita: the sun's glare, hidden by what stands in front of it (pad.txt 'glare')
     bool godRays = true;             // WoWVita: god rays through trees and gaps (pad.txt 'godrays')
+    float dayOwn = 0.0f;             // WoWVita: 0 = the realm's day length (online) / the Realm page's (offline); else my own, in real hours (pad.txt 'dayown')
     bool weather = true;             // WoWVita: rain, snow and sandstorms (their light, fog and particles; pad.txt 'weather')
     bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)

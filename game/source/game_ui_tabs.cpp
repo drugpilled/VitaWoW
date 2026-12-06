@@ -1,4 +1,7 @@
 // game_ui_tabs.cpp — the eight tabs of the touch screen (UI stages 3/4/6) and the START menu / target menu.
+#include <cstdio>
+#include <cmath>
+#include <ctime>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1847,6 +1850,15 @@ void GameUi::drawSettings(const Input& in) {
         const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
+        y += 24;
+        label(tr("Day length", "Длина дня"));   // WoWVita: the realm's day (online: the server's) or my own, in real hours
+        {
+            char dl[24];
+            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's", "Сервера"));
+            else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
+            else std::snprintf(dl, sizeof dl, "%g h", (double)c.dayOwn);
+            opt(120, 96, dl, c.dayOwn > 0.0f, 268);
+        }
         y += 24;
         label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
         opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);

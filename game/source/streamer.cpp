@@ -2951,7 +2951,14 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
             for (int i = 0; i < n; ++i) dup |= colls[i] == t->coll;
             if (!dup) colls[n++] = t->coll;
         }
+    // Silverpine, Fenris Isle (65.8, 26.1 on the zone map = world x 935.9, y 686.4): the wooden beams along the ramp have a
+    // collision box much bigger than their model and shut the way. Doodad walls are ignored around the ramp, floors stay.
+    {
+        const float ex = fromX - 935.9f, ey = fromY - 686.4f;
+        g_w3dWallSkipM2 = (ex * ex + ey * ey < 14.0f * 14.0f) ? 1 : 0;
+    }
     bool changed = n && w3d_collide_move(colls, n, fromX, fromY, zFeet, toX, toY, r) != 0;
+    g_w3dWallSkipM2 = 0;
     for (const objcoll::Placed& pl : g_objPlaced)   // 6.59: the walls of game objects that are buildings
         changed = objcoll::collideMove(pl, fromX, fromY, zFeet, r, toX, toY) || changed;
     return changed;

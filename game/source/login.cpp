@@ -489,6 +489,15 @@ bool LoginFlow::startOffline() {
     pending_ = Pending::None;
     wait_.clear();
     waitFixed_ = false;
+    {   // /export files from the online mode become characters
+        std::vector<std::string> imported;
+        if (offlineSession_.importExports(&imported) > 0) {
+            std::string m = tr("Imported from online: ", "Импортировано из онлайна: ");
+            for (size_t i = 0; i < imported.size(); ++i) m += (i ? ", " : "") + imported[i];
+            message(m);
+            lastChar_ = imported[0];
+        }
+    }
     world_.offlineSetCharacters(offlineSession_.characters());
     ui_.character = 0;
     selectByName(lastChar_);

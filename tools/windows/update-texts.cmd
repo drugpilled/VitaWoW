@@ -1,7 +1,7 @@
 @echo off
 rem WoWVita: re-makes only the small text files (spells.txt, spelldesc.bin, skills, talents, factions ...) from your WoW
 rem data - seconds, no maps. Use it when a new build needs newer text files (build 23: mana costs in spells.txt).
-rem   update-texts-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
+rem   update-texts.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
 rem Then copy the files it lists to ux0:data/wowvita/ on the Vita (replace the old ones). Packs are not touched.
 setlocal
 set "DATA=%~1"

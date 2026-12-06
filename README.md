@@ -32,8 +32,8 @@ The Windows converter is on the [`builds-converter`](../../tree/builds-converter
 
 1. Install **`WoWVita-bN.vpk`** with VitaShell.
 2. On your PC, unpack the converter and drag **your own** WoW `Data` folder onto one of these:
-   - **`convert-test.cmd`**: Elwynn Forest and Northshire only (tens of minutes), to check that everything works
-   - **`convert-all.cmd`**: the whole world (a few hours)
+   - **`convert-test.cmd`**: Elwynn Forest and Northshire only (a few minutes), to check that everything works
+   - **`convert-all.cmd`**: the whole world (minutes to an hour, depending on your PC; about 5 GB)
 3. Optional, for better frame rates: drag the `wowvita` folder it made onto **`make-horizon-and-pvs.cmd`**. This adds
    distant buildings and trees, and hides city buildings you can't see. Run it again after every conversion.
 4. Copy everything in the `wowvita` folder (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.

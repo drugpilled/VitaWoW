@@ -64,7 +64,7 @@ uses the attack table (miss, dodge, parry, glancing, crit), next-swing abilities
 and spirit regeneration with the five-second rule. New characters start with playercreateinfo's spells, gear, action bar
 and place (`PCRE`). Trainers (`TRNR`: npc_trainer + npc_trainer_template) teach for money, by level and previous rank.
 Cast times, durations, ranges and radii come from the game's own Spell*.dbc: the converter writes `spellidx.txt`
-(update-texts-vita.cmd copies it); without it the engine guesses them and perf_events.txt says so. Companions and
+(update-texts.cmd copies it); without it the engine guesses them and perf_events.txt says so. Companions and
 creatures still use the core's simpler spells; talents, professions and pets come later.
 
 Still missing (the offline core's own limits): traps, fishing, talents, professions, pets, pathfinding, travel between the continents, instances.

@@ -1,6 +1,7 @@
 @echo off
 setlocal
-rem WoWVita: converts your own WoW 1.12.1 game files for the PS Vita.
+rem WoWVita: converts your own WoW 1.12.1 game files for the PS Vita (Vita packs): sharper DXT textures and
+rem finer models. Needs WoWVita build 1 or newer.
 rem   convert-test.cmd ["<WoW Data folder>"] ["<output folder>"]
 rem You can also drag your WoW "Data" folder onto this file. Without it you are asked for the path.
 set "DATA=%~1"
@@ -25,7 +26,7 @@ w3dconv.exe --data "%DATA%" --ui -o "%OUT%\ui.w3dp" > "%OUT%\log_ui.txt" 2>&1 ||
 echo [2/3] Sound and music (a few minutes)...
 w3dconv.exe --data "%DATA%" --sound -o "%OUT%\sound" > "%OUT%\log_sound.txt" 2>&1 || goto fail
 echo [3/3] Elwynn Forest and Northshire with creatures and models (tens of minutes)...
-w3dconv.exe --data "%DATA%" --map Azeroth --tiles 30 46 34 50 --creatures --players --transports -o "%OUT%\test.w3dp" > "%OUT%\log_map.txt" 2>&1 || goto fail
+w3dconv.exe --data "%DATA%" --map Azeroth --tiles 30 46 34 50 --creatures --players --transports --vita -o "%OUT%\test.w3dp" > "%OUT%\log_map.txt" 2>&1 || goto fail
 echo.
 echo Done. Copy everything in "%OUT%" (except log_*.txt and preview) to ux0:data/wowvita/ on the Vita.
 pause

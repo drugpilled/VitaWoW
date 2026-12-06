@@ -1,7 +1,8 @@
 @echo off
 setlocal
-rem WoWVita: converts the WHOLE game (interface, sound, every map and dungeon) for the PS Vita.
-rem Takes HOURS and several GB.
+rem WoWVita: converts the WHOLE game (interface, sound, every map and dungeon) for the PS Vita (Vita packs):
+rem sharper DXT textures and finer models. Needs WoWVita build 1 or newer.
+rem takes a while and several GB.
 rem   convert-all.cmd ["<WoW Data folder>"] ["<output folder>"]
 rem You can also drag your WoW "Data" folder onto this file. Without it you are asked for the path.
 set "DATA=%~1"
@@ -21,8 +22,8 @@ if not exist "%OUT%" mkdir "%OUT%"
 echo Game data: %DATA%
 echo Output:    %OUT%
 echo.
-echo Converting the whole game (this takes hours) - log: "%OUT%\log_all.txt"
-w3dconv.exe --data "%DATA%" --all -o "%OUT%" > "%OUT%\log_all.txt" 2>&1 || goto fail
+echo Converting the whole game (this takes a while) - log: "%OUT%\log_all.txt"
+w3dconv.exe --data "%DATA%" --all --vita -o "%OUT%" > "%OUT%\log_all.txt" 2>&1 || goto fail
 echo.
 echo Done. Copy everything in "%OUT%" (except log_*.txt and preview) to ux0:data/wowvita/ on the Vita.
 pause

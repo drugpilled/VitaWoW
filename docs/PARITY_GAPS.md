@@ -25,7 +25,7 @@ converter's safelocs.txt "A" lines: re-run the converter once for exploration an
 
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
-| data | offline_data.cpp `castTimeMs` / `durationMs` / `rangeMax` / `radius` | Without the converter's spellidx.txt the cast times, durations, ranges and radii are guesses. | Nothing - re-run update-texts-vita.cmd once (perf_events.txt says "spell index MISSING" until then). |
+| data | offline_data.cpp `castTimeMs` / `durationMs` / `rangeMax` / `radius` | Without the converter's spellidx.txt the cast times, durations, ranges and radii are guesses. | Nothing - re-run update-texts.cmd once (perf_events.txt says "spell index MISSING" until then). |
 | data | offline_talents.cpp `skillCategory` | Without skills.txt the skill line categories come from a built-in list (weapons, armor, languages). Class skill lines need skills.txt. | Nothing (the converter writes skills.txt). |
 | approx | offline_talents.cpp `grantSkillsOf` | vMaNGOS decides which spells give a skill with SkillRaceClassInfo.dbc flags (always-max, mono). We use the skill_line_ability `learn_on_get_skill` flag and the skill category; batch M reads the always-max flag (below). | Mono-value skills. |
 | done | offline_talents.cpp `grantSkillsOf` | Batch M: new weapon / defense skills start at 1, or at the level's maximum where SkillRaceClassInfo.dbc says ALWAYS_MAX_VALUE for the race / class (and stay there as you level). Needs the converter run again (skills.txt R lines). | |

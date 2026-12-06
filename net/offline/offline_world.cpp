@@ -217,8 +217,8 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.dead = false;
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
-    // vMaNGOS Creature::spawn_spell_id is a triggered self-cast each time this creature is spawned.
-    if (t->spawnSpellId) castSpell(e, t->spawnSpellId, e.guid, nullptr, nowMs, true, 0);
+    if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
+        castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // vMaNGOS: normal self-cast from Map::Add
 }
 
 // ---------------------------------------------------------------- events
@@ -719,6 +719,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
+    const bool preventedByThekal = inst_.map == 309 && ekDamage5(dst, dmg, nowMs);
     dst.hp -= dmg;
     if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
     if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
@@ -727,6 +728,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.powerType == 1 && dst.alive())   // rage from being hit
         dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
+    if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
     if (dst.objType == 3) critterHit(dst, src, nowMs);
@@ -934,7 +936,6 @@ uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uin
 }
 
 void World::respawn(Entity& e, uint32_t nowMs) {
-    (void)nowMs;
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
@@ -962,6 +963,9 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.moving = false;
     applyGround(e);
     emit(SimEvent::Respawn, e.guid, 0, 0, 0);
+    if (e.objType == 3 && data_)
+        if (auto it = data_->creatureSpawnSpells.find(e.entry); it != data_->creatureSpawnSpells.end())
+            castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // Map::Add casts the template spawn spell on every respawn
 }
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
@@ -1554,8 +1558,19 @@ namespace {
 constexpr float kCellYards = 64.0f;
 constexpr float kAppearDist = 100.0f;   // a spawn this close to the player gets a creature
 constexpr float kVanishDist = 130.0f;   // a creature (and its home) this far away goes back to the list
+constexpr float kMapGridYards = 533.33333f; // vMaNGOS SIZE_OF_GRIDS (16 x 33.333 yd cells)
+constexpr float kMapGridActivationDist = 90.0f; // vMaNGOS default continent visibility / grid activation distance
 inline int64_t cellKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int cellOf(float v) { return (int)std::floor(v / kCellYards); }
+inline bool mapGridLoadedAt(float x, float y, float playerX, float playerY) {
+    auto grid = [](float v) { return (int)std::floor(v / kMapGridYards + 32.5f); };
+    const float half = kMapGridYards * 0.5f;
+    const float centerX = (grid(x) - 32) * kMapGridYards;
+    const float centerY = (grid(y) - 32) * kMapGridYards;
+    const float dx = std::max(0.0f, std::fabs(playerX - centerX) - half);
+    const float dy = std::max(0.0f, std::fabs(playerY - centerY) - half);
+    return dx * dx + dy * dy <= kMapGridActivationDist * kMapGridActivationDist;
+}
 }  // namespace
 
 void World::buildSpawnCells() {
@@ -1595,6 +1610,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (d <= kVanishDist) continue;
         if (!e.dead && e.victim) continue;
         if (e.keepFar && !e.dead) continue;
+        if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
         if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
@@ -1673,6 +1689,73 @@ Entity* World::forceSpawn(uint32_t entry, uint32_t nowMs) {
         return e;
     }
     return nullptr;
+}
+
+bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
+    if (!data_ || !dbGuid) return false;
+    if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size() || cellsMap_ != currentMap()) buildSpawnCells();
+    auto found = data_->spawnByGuid.find(dbGuid);
+    if (found == data_->spawnByGuid.end()) return false;
+    const uint32_t first = found->second;
+    if (first >= data_->spawns.size() || first >= spawnActive_.size()) return false;
+
+    std::vector<uint32_t> members{first};
+    uint32_t leaderGuid = dbGuid;
+    uint32_t groupFlags = 0;
+    if (withGroup && first < data_->spawnExtra.size()) {
+        const uint32_t sourceGuid = data_->spawnExtra[first].guid;
+        auto relation = data_->groups.find(sourceGuid);
+        if (relation != data_->groups.end() && relation->second.leader) leaderGuid = relation->second.leader;
+        for (const auto& entry : data_->groups) {
+            if (entry.first != leaderGuid && entry.second.leader != leaderGuid) continue;
+            if (entry.first != leaderGuid) groupFlags |= entry.second.flags;
+            auto index = data_->spawnByGuid.find(entry.first);
+            if (index != data_->spawnByGuid.end() && index->second < data_->spawns.size() &&
+                std::find(members.begin(), members.end(), index->second) == members.end())
+                members.push_back(index->second);
+        }
+    }
+    const bool respawnTogether = withGroup && (groupFlags & 0x008u) != 0;
+    Entity* loadedFirst = nullptr;
+    for (uint32_t index : members) {
+        if (index >= data_->spawns.size() || index >= spawnActive_.size() || index >= spawnRespawnAt_.size()) continue;
+        const Spawn& sp = data_->spawns[index];
+        const uint32_t spawnMap = sp.map == 0xFFFF ? data_->mapId : sp.map;
+        if (spawnMap != currentMap()) continue;
+        const CreatureTemplate* tmpl = data_->creature(sp.entry);
+        if (!tmpl) continue;
+        const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+        Entity* creature = entity(guid);
+        if (!creature) {
+            if (spawnRespawnAt_[index] > nowMs && !respawnTogether) continue;
+            // LoadCreatureSpawn requires the spawn's map grid to be resident. Track grid coverage
+            // separately from creature activation so distant spawns in the same loaded grid work.
+            if (!player_ || !mapGridLoadedAt(sp.x, sp.y, player_->x, player_->y)) continue;
+            spawnCreature(sp, nowMs, (int)index);
+            creature = entity(guid);
+            if (!creature) continue;
+            emit(SimEvent::Appear, guid, 0, 0, 0);
+        }
+        creature->loadedByDbScript = true;
+        spawnActive_[index] = 1;
+        spawnRespawnAt_[index] = 0;
+        if (index == first) loadedFirst = creature;
+    }
+    if (!loadedFirst) return false;
+
+    if (respawnTogether && loadedFirst->alive()) {
+        for (uint32_t index : members) {
+            if (index >= data_->spawns.size() || index >= spawnRespawnAt_.size()) continue;
+            const CreatureTemplate* tmpl = data_->creature(data_->spawns[index].entry);
+            if (!tmpl) continue;
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+            if (Entity* creature = entity(guid); creature && !creature->alive()) {
+                spawnRespawnAt_[index] = 0;
+                respawn(*creature, nowMs);
+            }
+        }
+    }
+    return true;
 }
 
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)

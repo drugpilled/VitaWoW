@@ -113,7 +113,6 @@ struct CreatureTemplate {
     float combatReach = 1.5f;
     float boundingRadius = 0.5f;
     uint32_t lootId = 0;
-    uint32_t spawnSpellId = 0;             // vMaNGOS creature_template.spawn_spell_id: triggered on each spawn
     std::array<uint32_t, 4> abilities{};   // spell ids the creature may use
     uint8_t abilityCount = 0;
 };
@@ -443,6 +442,7 @@ struct WorldData {
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
     std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
     std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
+    std::unordered_map<uint32_t, uint32_t> creatureSpawnSpells;     // vMaNGOS creature_template.spawn_spell_id (CSPR)
     struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };
     std::unordered_map<uint32_t, PetTp> petTp;                 // batch H (PTRN): a pet spell's training points, its skill line
     std::unordered_map<uint32_t, uint32_t> petTeach, petTeachOf;   // teaching spell -> pet spell, and back
@@ -740,10 +740,12 @@ struct Entity {
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
+    bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
+    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
     uint32_t petHappiness = 999000;   // batch E: POWER_HAPPINESS (333000 a state: unhappy / content / happy)
@@ -854,7 +856,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26,
+        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -1351,6 +1353,8 @@ public:
     bool ekFrozen(const Entity& e) const;
     void tickUldaman(uint32_t nowMs);
     void tickSunkenTemple(uint32_t nowMs);
+    void sunkenTempleEvent(uint32_t eventId, uint32_t nowMs);
+    void tickSunkenTempleAvatar(uint32_t nowMs);
     static bool ekMap4(uint32_t map);
     void ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse4(Entity& go, uint32_t nowMs);
@@ -1363,7 +1367,10 @@ public:
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);
     void ekDied5(Entity& e, uint32_t nowMs);
+    bool ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs);
+    void ekCreatureCreated5(Entity& e);
     void ekTick5(uint32_t nowMs);
+    void tickThekal(uint32_t nowMs);
     const char* ekGossipText4(const Entity& e) const;
     const char* ekGossipText5(const Entity& e) const;
     bool ekGossipSelect4(Entity& e, uint32_t nowMs);
@@ -1463,6 +1470,9 @@ public:
         // Scarlet Monastery
         uint64_t mograine = 0, whitemane = 0;
         uint32_t smState = 0;
+        uint64_t smAshWielder = 0, smAshHighlord = 0;
+        uint32_t smAshAt = 0;
+        uint8_t smAshStep = 0;
         // Stratholme: the Unforgiven (once), the two rat-trap gates (reset 30 min, open again 20 s, the critters 2 s)
         bool strUnforgiven = false;
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
@@ -1490,14 +1500,26 @@ public:
         // the Sunken Temple
         uint32_t stScanAt = 0;
         bool stDreamAggro = false, stAtalAggro = false;
+        uint32_t stAvatarAt = 0, stAvatarSuppressAt = 0, stAvatarFailAt = 0;
+        uint64_t stAvatarGuid = 0;
+        uint32_t stAvatarFlames = 0;
+        bool stAvatarBloodkeeper = false, stAvatarFirstWave = false;
+        std::vector<uint64_t> stAvatarUsedFlames;
+        uint64_t stMalfurionGuid = 0;
+        uint32_t stMalfurionAt = 0;
+        int stMalfurionSpeech = -1;
+        bool stMalfurionSceneDone = false;
         // Stratholme
-        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0;
+        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0, strAuriusTriggerAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;
         // Blackrock Depths
         std::vector<uint32_t> brdBraziers, brdCoffers;
         std::vector<uint64_t> brdKegs;
+        uint64_t brdJailWindsor = 0, brdJailReginald = 0;
+        uint8_t brdJailReginaldPause = 0;
+        bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
         uint32_t brdSevenAt = 0, brdSevenCheck = 0;
         // Blackrock Spire
@@ -1505,11 +1527,21 @@ public:
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;
+        std::vector<uint64_t> brsSpectators;
+        bool brsSpectatorsSpawned = false;
         std::vector<uint64_t> brsRooms[7];
         // Zul'Gurub
         uint32_t zgPowerAt = 0;
         int zgStacks = -1;
         bool zgMarliPulled = false;
+        uint64_t zgGahzGuid = 0;
+        uint32_t zgGahzAt = 0, zgGahzSpellAt[3] = {};
+        bool zgGahzTriggered = false;
+        uint64_t zgThekalGuid[3] = {};
+        uint32_t zgThekalReviveAt[3] = {};
+        bool zgThekalFeigned[3] = {};
+        uint32_t zgThekalTigerAt = 0;
+        bool zgThekalTigerPending = false, zgThekalTiger = false, zgThekalDone = false, zgThekalEnraged = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
@@ -2041,6 +2073,7 @@ public:
 private:
     void spawnCreature(const Spawn& s, uint32_t nowMs, int index);
     void buildSpawnCells();
+    bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);
     std::unordered_map<int64_t, std::vector<uint32_t>> spawnCells_;   // 64-yard cells -> spawn indexes
     std::vector<uint32_t> spawnRespawnAt_;   // per spawn: the time a creature that vanished dead may come back
     std::vector<uint8_t> spawnActive_;       // per spawn: has an entity in the pool now

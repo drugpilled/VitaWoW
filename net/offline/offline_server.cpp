@@ -3252,6 +3252,27 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
         companionCommand(text.size() > 3 ? text.substr(3) : "", nowMs);
         return;
     }
+    // WoWVita: ".rep" - what the offline rules see of this character (race, faction template, level, the reputations that matter)
+    if (text == ".rep" || text == "/rep") {
+        if (Entity* pl = world_.player()) {
+            char b[200];
+            snprintf(b, sizeof b, ".rep: race %u class %u level %u faction template %u hp %d/%d", world_.profileOf(*pl).race, world_.profileOf(*pl).cls,
+                     (unsigned)pl->level, (unsigned)pl->faction, (int)pl->hp, (int)pl->maxHp);
+            sendChat(0x0A, 0, b);
+            int shown = 0;
+            for (const auto& [id, f] : data_->factionEntries) {
+                if (f.repListId < 0 || f.repListId >= kRepListMax || shown >= 14) continue;
+                const World::RepState& r = world_.rep[(size_t)f.repListId];
+                const int32_t total = world_.baseReputation(f) + (r.known ? r.standing : 0);
+                const uint8_t rank = World::repRankOf(total);
+                if (r.standing == 0 && !(r.flags & 2) && rank >= 4) continue;
+                snprintf(b, sizeof b, "faction %u: total %d (rank %u) flags %u", id, (int)total, (unsigned)rank, (unsigned)r.flags);
+                sendChat(0x0A, 0, b);
+                ++shown;
+            }
+        }
+        return;
+    }
     if (type == 1) {   // party
         world_.handlePartyChat(text, nowMs);
         sendChat(0x01, playerGuid_, text);

@@ -359,7 +359,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
     const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
     const uint64_t self = npc.guid;
     if (kdMap(currentMap()) && kdEscortPoint(npc, pid, nowMs)) return;   // (Kalimdor dungeons: the script's own events there)
-    if (!inst_.map && ekEscortPoint(npc, pid, nowMs)) return;           // (EK audit: what the open world's escorts summon)
+    if ((!inst_.map || ekMap(inst_.map)) && ekEscortPoint(npc, pid, nowMs)) return; // (EK quest / dungeon escort scripts)
     for (const EscortAction& a : d.actions) {
         if (a.point != pid) continue;
         switch (a.kind) {

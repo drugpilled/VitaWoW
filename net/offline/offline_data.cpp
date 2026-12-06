@@ -124,6 +124,20 @@ bool readCreatures(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readCreatureSpawnSpells(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > kMaxCreatures) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t entry = b.u32();
+        const uint32_t spell = b.u32();
+        auto it = std::find_if(w.creatures.begin(), w.creatures.end(),
+                               [entry](const CreatureTemplate& c) { return c.entry == entry; });
+        if (it == w.creatures.end()) return false;
+        it->spawnSpellId = spell;
+    }
+    return !b.bad;
+}
+
 bool readSpawns(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
     if (b.bad || n > kMaxSpawns) return false;

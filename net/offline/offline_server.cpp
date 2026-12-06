@@ -4446,6 +4446,14 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(0x103, w.b);
                 break;
             }
+            case SimEvent::GameObjectCustomAnim: {   // SMSG_GAMEOBJECT_CUSTOM_ANIM: guid, animation id
+                if (!a || a->objType != 5) break;
+                Writer w;
+                w.u64(a->guid);
+                w.u32(e.spell);
+                send(SMSG_GAMEOBJECT_CUSTOM_ANIM, w.b);
+                break;
+            }
             case SimEvent::UnitField: {   // a script changed a field the client shows
                 if (!a) break;
                 FieldSet f;

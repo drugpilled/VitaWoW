@@ -2813,11 +2813,19 @@ los:
             const float oldSpeed = m->speed;
             w.pathSearches_ = 0; w.chase_.erase(m->guid);
             w.setPosition(*m, 0.0f, 0.0f, 0.0f, 0.0f); m->speed = 7.0f;
-            w.moveCreaturePathForTest(*m, 8.0f, 0.0f, h.now + 100, 0.5f);
+            w.moveEntityPathForTest(*m, 8.0f, 0.0f, h.now + 100, 0.5f);
             const auto& route = w.chase_[m->guid].path;
             bool routedOffAxis = false;
             for (const auto& point : route) routedOffAxis |= std::fabs(point.second) > 0.1f;
             CHECK(routedOffAxis && std::fabs(m->y) > 0.01f, "script and home movement follows a route around walls");
+            m->bot = true; w.pathSearches_ = 0; w.chase_.erase(m->guid);
+            w.setPosition(*m, 0.0f, 0.0f, 0.0f, 0.0f);
+            w.moveEntityPathForTest(*m, 8.0f, 0.0f, h.now + 200, 0.5f);
+            const auto& companionRoute = w.chase_[m->guid].path;
+            routedOffAxis = false;
+            for (const auto& point : companionRoute) routedOffAxis |= std::fabs(point.second) > 0.1f;
+            CHECK(routedOffAxis && std::fabs(m->y) > 0.01f, "companion movement follows a route around walls");
+            m->bot = false;
             m->speed = oldSpeed;
         }
         w.wallFn = nullptr; w.liquidInfo = nullptr; w.setGroundQuery(nullptr);

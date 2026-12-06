@@ -478,10 +478,10 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     if (slopeFn && (e.objType == 3 || e.bot) && !e.flying &&
         (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
         slopeFn(e.x, e.y, e.z, &nx, &ny);
-    if (e.objType == 3 && !e.bot && !e.self && !e.flying && data_ && groundFn_) {
+    if ((e.objType == 3 || e.bot) && !e.self && !e.flying && data_ && groundFn_) {
         float floor = e.z;
         if (groundFn_(nx, ny, e.z, &floor) &&
-            liquidBlocksGroundMove(nx, ny, floor, (data_->inhabitType(e.entry) & 1u) != 0, data_->canCreatureSwim(e.entry))) {
+            liquidBlocksGroundMove(nx, ny, floor, e.bot || (data_->inhabitType(e.entry) & 1u) != 0, !e.bot && data_->canCreatureSwim(e.entry))) {
             e.moving = false; return;
         }
     }
@@ -1444,14 +1444,14 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
     if (!e.victim) selectCreatureTarget(e, nowMs);
     if (!e.victim) {
         // wander home slowly if displaced
-        if (dist2d(e.x, e.y, e.homeX, e.homeY) > 1.0f) moveCreaturePath(e, e.homeX, e.homeY, nowMs, 0.5f);
+        if (dist2d(e.x, e.y, e.homeX, e.homeY) > 1.0f) moveEntityPath(e, e.homeX, e.homeY, nowMs, 0.5f);
         return;
     }
     Entity* t = entity(e.victim);
     if (!t || !t->alive()) { e.victim = e.target = 0; return; }
     e.o = angleTo(e.x, e.y, t->x, t->y);
     if (!inMeleeRange(e, *t)) {
-        moveCreaturePath(e, t->x, t->y, nowMs, kMeleeReach * 0.9f);
+        moveEntityPath(e, t->x, t->y, nowMs, kMeleeReach * 0.9f);
         if (e.castSpell) cancelCast(e, 35, nowMs);
         return;
     }
@@ -1509,7 +1509,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                     }
                 }
             }
-            moveToward(e, mx, my, nowMs, stop);
+            moveEntityPath(e, mx, my, nowMs, stop);
         }
     }
     // Auto-attack
@@ -1919,7 +1919,7 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
             e.comeStay = false;
             e.moving = false;
         } else {
-            moveToward(e, e.stayX, e.stayY, nowMs, 0.0f);
+            moveEntityPath(e, e.stayX, e.stayY, nowMs, 0.0f);
             return;
         }
     }
@@ -1928,7 +1928,7 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
         if (player_) {
             const float dx = e.x - player_->x, dy = e.y - player_->y;
             const float d = std::sqrt(dx * dx + dy * dy);
-            if (d < 14.0f) moveToward(e, e.x + (d > 0.1f ? dx / d : 1.0f) * 2.0f, e.y + (d > 0.1f ? dy / d : 0.0f) * 2.0f, nowMs, 0.0f);
+            if (d < 14.0f) moveEntityPath(e, e.x + (d > 0.1f ? dx / d : 1.0f) * 2.0f, e.y + (d > 0.1f ? dy / d : 0.0f) * 2.0f, nowMs, 0.0f);
         }
         return;
     }

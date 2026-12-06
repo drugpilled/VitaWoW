@@ -252,15 +252,15 @@ void World::followerEnd(FollowerRun& f, bool failed) {
 bool World::followerMove(Entity& e, uint32_t nowMs) {
     FollowerRun* f = followerOf(e.guid);
     if (!f) return false;
-    if (f->wandering) { moveCreaturePath(e, f->wx, f->wy, nowMs, 0.5f); return true; }
-    if (f->moveX != 0 || f->moveY != 0) { moveCreaturePath(e, f->moveX, f->moveY, nowMs, 0.5f); return true; }
+    if (f->wandering) { moveEntityPath(e, f->wx, f->wy, nowMs, 0.5f); return true; }
+    if (f->moveX != 0 || f->moveY != 0) { moveEntityPath(e, f->moveX, f->moveY, nowMs, 0.5f); return true; }
     if (f->paused || f->complete || !player_) { e.moving = false; return true; }
     const float d = f->followDist;
     const float tx = player_->x - std::cos(player_->o + 0.785f) * d, ty = player_->y - std::sin(player_->o + 0.785f) * d;
     if (std::hypot(e.x - tx, e.y - ty) > 1.5f) {
         const float saved = e.speed;
         e.speed = std::max(e.speed, player_->speed > 0 ? player_->speed : 7.0f);
-        moveCreaturePath(e, tx, ty, nowMs, 0.5f);
+        moveEntityPath(e, tx, ty, nowMs, 0.5f);
         e.speed = saved;
     } else e.moving = false;
     return true;

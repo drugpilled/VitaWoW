@@ -1319,8 +1319,8 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     return slim;
 }
 
-void World::moveCreaturePath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
-    if (e.objType != 3 || e.bot || e.self || e.flying || !wallFn) {
+void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
+    if ((!e.bot && e.objType != 3) || e.self || e.flying || !wallFn) {
         moveToward(e, tx, ty, nowMs, stopAt);
         return;
     }
@@ -1332,7 +1332,9 @@ void World::moveCreaturePath(Entity& e, float tx, float ty, uint32_t nowMs, floa
         if (pathSearches_ < 2) {
             ++pathSearches_;
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            route.path = findPath(e.x, e.y, e.z, tx, ty, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
+            const bool canWalk = e.bot || (inhabit & 1u) != 0;
+            const bool canSwim = !e.bot && data_ && data_->canCreatureSwim(e.entry);
+            route.path = findPath(e.x, e.y, e.z, tx, ty, canWalk, canSwim);
             route.pathAt = 0;
             route.pathMs = nowMs + 1000;
         } else {
@@ -1534,7 +1536,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     const float saved = e.speed;
     auto stepTo = [&](float tx, float ty, float speed, float stopAt) {
         e.speed = speed;
-        moveCreaturePath(e, tx, ty, nowMs, stopAt);
+        moveEntityPath(e, tx, ty, nowMs, stopAt);
         e.speed = saved;
         return !e.moving;
     };
@@ -1705,7 +1707,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {
         e.aiNoMelee = true;
-        moveCreaturePath(e, e.homeX, e.homeY, nowMs, 0.5f);
+        moveEntityPath(e, e.homeX, e.homeY, nowMs, 0.5f);
         if (!e.moving) {
             b.evading = false;
             e.aiState = 0;
@@ -1721,7 +1723,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // WoWVita EK dungeons: a script's point (Mr. Smite to his chest ...): there, it waits for the script
     if (b.scriptMove) {
         e.aiNoMelee = true;
-        if (b.scriptMove == 1) { moveCreaturePath(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
+        if (b.scriptMove == 1) { moveEntityPath(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
         else e.moving = false;
         return;
     }
@@ -1730,7 +1732,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (nowMs < b.fleeUntilMs) {
             e.aiNoMelee = true;
             const float saved = e.speed;
-            moveCreaturePath(e, b.fleeX, b.fleeY, nowMs, 1.5f);
+            moveEntityPath(e, b.fleeX, b.fleeY, nowMs, 1.5f);
             e.speed = saved;
             if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
                 const Entity* v = e.victim ? entity(e.victim) : nullptr;
@@ -1862,7 +1864,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.o = std::atan2(t->y - e.y, t->x - e.x);
     if (castingNow) { e.moving = false; return; }
     if (b.idleMoving && !b.combatMovement) {   // a script's MovePoint in a fight (its chase off): the point, then MovementInform
-        moveCreaturePath(e, b.idleX, b.idleY, nowMs, 0.5f);
+        moveEntityPath(e, b.idleX, b.idleY, nowMs, 0.5f);
         if (!e.moving) {
             b.idleMoving = false;
             if (b.movePoint) { movedPoint_ = b.movePoint; b.movePoint = 0; aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs); movedPoint_ = 0; }

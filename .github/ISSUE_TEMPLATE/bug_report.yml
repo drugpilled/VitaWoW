@@ -44,8 +44,8 @@ body:
     attributes:
       label: Converted game data
       options:
-        - convert-test.cmd (Elwynn Forest + Northshire)
-        - convert-all.cmd (the whole game)
+        - convert-test-vita.cmd (Elwynn Forest + Northshire)
+        - convert-all-vita.cmd (the whole game)
         - None (built-in test region)
   - type: textarea
     id: what

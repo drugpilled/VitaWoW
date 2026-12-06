@@ -866,6 +866,18 @@ bool readCreatureAI(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readCreatureInhabitType(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > kMaxCreatures) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t entry = b.u32();
+        const uint8_t inhabit = b.u8();
+        if (inhabit & ~7u) return false;
+        w.creatureInhabitType[entry] = inhabit;
+    }
+    return !b.bad;
+}
+
 bool readSpawnExtra(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 2000000) return false;
@@ -1627,6 +1639,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
+            case fourcc("INHB"): ok = readCreatureInhabitType(b, out); break;
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)

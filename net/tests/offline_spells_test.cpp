@@ -68,6 +68,9 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 int main(int argc, char** argv) {
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
+    CHECK(data.inhabitType(0xFFFFFFFFu) == 3, "creatures in older packs default to ground and water movement");
+    data.creatureInhabitType[0xFFFFFFFEu] = 4;
+    CHECK(data.inhabitType(0xFFFFFFFEu) == 4, "creature navigation reads the exported air capability mask");
     if (argc > 2 && argv[2][0]) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));
     const char* talentsPath = argc > 3 ? argv[3] : nullptr;   // a talents.txt (the converter's) for the talent checks
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
@@ -2734,6 +2737,13 @@ los:
             wallUp = false;
         }
         w.losFn = nullptr; w.wallFn = nullptr;
+        w.setGroundQuery([](float, float, float, float* z) { *z = 17.0f; return true; });
+        if (m && p) {
+            w.setPosition(*m, p->x + 12.0f, p->y, p->z, 0);
+            w.chaseTo(*m, *p, h.now, 1.0f);
+            CHECK(std::fabs(m->z - 17.0f) < 0.01f, "offline movement follows the queried floor height");
+        }
+        w.setGroundQuery(nullptr);
     }
 scripts:
     {

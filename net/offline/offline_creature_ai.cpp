@@ -1176,7 +1176,9 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         auto movementClear = [&](float x, float y) {
             if (!wallFn) return true;
             float nx = x, ny = y;
-            return !wallFn(e.x, e.y, e.z, &nx, &ny) || std::hypot(nx - x, ny - y) < 0.3f;
+            const bool wall = wallFn(e.x, e.y, e.z, &nx, &ny);
+            const bool slope = slopeFn && data_ && (data_->inhabitType(e.entry) & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
+            return (!wall && !slope) || std::hypot(nx - x, ny - y) < 0.3f;
         };
         cs.seen = lineOfSight(e, t);
         // LOS is sampled above the ground; a visible target can still be behind a movement collision.
@@ -1201,7 +1203,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                 if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathSearches_ < 2) {   // (two searches a world step at most)
                     ++pathSearches_;
                     cs.pathMs = nowMs + 1000;
-                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y);
+                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, !data_ || (data_->inhabitType(e.entry) & 1u));
                     cs.pathAt = 0;
                 }
                 while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
@@ -1224,7 +1226,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
 // collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
-std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
+std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty, bool canWalk) const {
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
@@ -1240,7 +1242,9 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
     auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls
         float x = bx, y = by;
-        return !wallFn(ax, ay, z, &x, &y) || std::hypot(x - bx, y - by) < 0.3f;
+        const bool wall = wallFn(ax, ay, z, &x, &y);
+        const bool slope = canWalk && slopeFn && slopeFn(ax, ay, z, &x, &y);
+        return (!wall && !slope) || std::hypot(x - bx, y - by) < 0.3f;
     };
     std::vector<float> g((size_t)kN * kN, 1e30f);
     std::vector<int> from((size_t)kN * kN, -1);
@@ -1670,8 +1674,35 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
             e.aiNoMelee = true;
+            // Flee and assistance movement use the same bounded local routes as chase movement.
+            // Replan at most once a second so moving goals and geometry changes are picked up.
+            ChaseState& route = chase_[e.guid];
+            const bool goalChanged = std::hypot(route.x - b.fleeX, route.y - b.fleeY) > 1.0f;
+            if (route.target || goalChanged || nowMs >= route.pathMs) {
+                route.target = 0;
+                if (!wallFn) {
+                    route.path.clear();
+                    route.pathAt = 0;
+                    route.x = b.fleeX; route.y = b.fleeY;
+                    route.pathMs = nowMs + 1000;
+                } else if (pathSearches_ < 2) {
+                    ++pathSearches_;
+                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, !data_ || (data_->inhabitType(e.entry) & 1u));
+                    route.pathAt = 0;
+                    route.x = b.fleeX; route.y = b.fleeY;
+                    route.pathMs = nowMs + 1000;
+                } else {
+                    route.x = b.fleeX; route.y = b.fleeY;
+                    route.pathMs = nowMs + 250;
+                }
+            }
+            while (route.pathAt < route.path.size() &&
+                   std::hypot(route.path[route.pathAt].first - e.x, route.path[route.pathAt].second - e.y) < 1.2f)
+                ++route.pathAt;
+            const float moveX = route.pathAt < route.path.size() ? route.path[route.pathAt].first : b.fleeX;
+            const float moveY = route.pathAt < route.path.size() ? route.path[route.pathAt].second : b.fleeY;
             const float saved = e.speed;
-            moveToward(e, b.fleeX, b.fleeY, nowMs, 1.5f);
+            moveToward(e, moveX, moveY, nowMs, 1.5f);
             e.speed = saved;
             if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
                 const Entity* v = e.victim ? entity(e.victim) : nullptr;

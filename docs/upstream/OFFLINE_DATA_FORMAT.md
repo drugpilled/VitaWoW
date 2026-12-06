@@ -101,6 +101,16 @@ per row:
   u32 spellId                  triggered on the creature itself each time it spawns
 ```
 
+`INHB` (optional) stores the vMaNGOS `creature_template.inhabit_type` mask used by navigation. Older packs without
+this section use the database default, `3` (ground + water).
+
+```
+u32 count
+per row:
+  u32 creatureEntry
+  u8  inhabitType              bit 0 = ground, bit 1 = water, bit 2 = air
+```
+
 ### `SPWN` — spawn points
 
 ```

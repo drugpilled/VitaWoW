@@ -2825,6 +2825,24 @@ los:
         for (const auto& step : waterRoute) waterWentAroundWall |= std::fabs(step.second) >= 1.9f;
         CHECK(!airRoute.empty() && airWentAroundWall, "air-only creature paths around streamed walls at flight height");
         CHECK(!waterRoute.empty() && waterWentAroundWall, "water-only creature paths around walls while staying in water");
+        w.wallFn = [](float fx, float fy, float z, float* tx, float* ty) {
+            if (z < 22.0f && fx < 3.0f && *tx >= 3.0f) {
+                const float f = (3.0f - fx) / (*tx - fx);
+                if (std::fabs(fy + (*ty - fy) * f) < 1.5f) { *tx = fx; *ty = fy; return true; }
+            }
+            return false;
+        };
+        const auto airClimbRoute = w.findPath(0, 0, 20, 6, 0, false, false, 24, true);
+        bool airClimbStaysStraight = !airClimbRoute.empty();
+        for (const auto& step : airClimbRoute) airClimbStaysStraight &= std::fabs(step.second) < 0.1f;
+        CHECK(airClimbStaysStraight, "air route can cross a wall after climbing above its streamed collision");
+        w.wallFn = [](float fx, float fy, float, float* tx, float* ty) {
+            if (fx < 3.0f && *tx >= 3.0f) {
+                const float f = (3.0f - fx) / (*tx - fx);
+                if (std::fabs(fy + (*ty - fy) * f) < 1.5f) { *tx = fx; *ty = fy; return true; }
+            }
+            return false;
+        };
         if (m) {
             const auto inhabitIt = data.creatureInhabitType.find(m->entry);
             const bool hadInhabit = inhabitIt != data.creatureInhabitType.end();

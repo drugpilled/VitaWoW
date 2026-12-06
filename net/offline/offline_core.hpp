@@ -1002,7 +1002,8 @@ public:
         uint32_t pathMs = 0;
     };
     // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
-    std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty, bool canWalk = true, bool canSwim = true) const;
+    std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty, bool canWalk = true, bool canSwim = true,
+                                                  float targetZ = 0.0f, bool trackZ = false) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
     int pathSearches_ = 0;   // batch G: findPath calls this world step
 

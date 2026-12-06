@@ -1210,7 +1210,10 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                     ++pathSearches_;
                     cs.pathMs = nowMs + 1000;
                     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
+                    const bool pathVertical = creature && !(inhabit & 1u) &&
+                                              ((inhabit & 4u) || (data_ && data_->canCreatureSwim(e.entry)));
+                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, (inhabit & 1u) != 0,
+                                       data_ && data_->canCreatureSwim(e.entry), t.z, pathVertical);
                     cs.pathAt = 0;
                 }
                 while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
@@ -1237,7 +1240,8 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
 // collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
-std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty, bool canWalk, bool canSwim) const {
+std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty, bool canWalk, bool canSwim,
+                                                      float targetZ, bool trackZ) const {
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
@@ -1251,17 +1255,41 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     int s0x, s0y, t0x, t0y;
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
     const bool swimOnly = canSwim && !canWalk;
+    const bool verticalRoute = trackZ && !canWalk;
     if (swimOnly && !hasSwimmableWaterAt(sx, sy, z)) return out;
     const bool targetInWater = !swimOnly || hasSwimmableWaterAt(tx, ty, z);
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
+    const float directLength = std::hypot(tx - sx, ty - sy);
+    auto profileZ = [&](float x, float y) {
+        if (!verticalRoute || directLength < 0.01f) return z;
+        const float progress = std::clamp(std::hypot(x - sx, y - sy) / directLength, 0.0f, 1.0f);
+        return z + (targetZ - z) * progress;
+    };
     auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
         float bz = az;
-        if (canSwim && !canWalk && !swimHeightAt(bx, by, az, az, &bz)) return false;
+        const float desiredZ = profileZ(bx, by);
+        if (canSwim && !canWalk && !swimHeightAt(bx, by, desiredZ, az, &bz)) return false;
+        else if (verticalRoute) {
+            bz = desiredZ;
+            if (!canSwim && groundFn_) {
+                float floor = bz;
+                if (groundFn_(bx, by, bz, &floor)) bz = std::max(bz, floor + 0.5f);
+            }
+        }
         if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
         if (canWalk && groundFn_ && liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
-        float wx = bx, wy = by;
-        const bool wall = wallFn(ax, ay, az, &wx, &wy);
-        if (wall && std::hypot(wx - bx, wy - by) >= 0.3f) return false;
+        auto wallBlocks = [&](float wallZ) {
+            float wx = bx, wy = by;
+            return wallFn(ax, ay, wallZ, &wx, &wy) && std::hypot(wx - bx, wy - by) >= 0.3f;
+        };
+        const bool blockedAtStart = wallBlocks(az);
+        if (!verticalRoute) {
+            if (blockedAtStart) return false;
+        } else {
+            const bool blockedMidway = wallBlocks((az + bz) * 0.5f);
+            const bool blockedAtEnd = wallBlocks(bz);
+            if (blockedAtStart && blockedMidway && blockedAtEnd) return false;
+        }
         float sx = bx, sy = by;
         const bool slope = canWalk && slopeFn && slopeFn(ax, ay, az, &sx, &sy);
         if (slope && std::hypot(sx - bx, sy - by) >= 0.3f) return false;
@@ -1356,7 +1384,7 @@ void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float 
     if (invalid || nowMs >= route.pathMs || (route.path.empty() && !route.pathMs)) {
         if (pathSearches_ < 2) {
             ++pathSearches_;
-            route.path = findPath(e.x, e.y, e.z, tx, ty, canWalk, canSwim);
+            route.path = findPath(e.x, e.y, e.z, tx, ty, canWalk, canSwim, targetZ, trackZ);
             route.pathAt = 0;
             route.pathMs = nowMs + 1000;
         } else {

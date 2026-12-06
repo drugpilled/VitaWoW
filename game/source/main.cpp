@@ -3288,6 +3288,18 @@ int main() {
             static float skyHourShown = -2.0f;
             static uint32_t skyBoxId = 0;
             static Model* skyBoxModel = nullptr;
+            // WoWVita: my own day length (Options > Day length): the console's clock, the same formula the offline realm uses; -1 = off.
+            // The sun, the moon, the sky and the light all take this one hour.
+            auto ownDayHour = [&]() -> float {
+                if (padCfg.dayOwn <= 0.0f) return -1.0f;
+                const std::time_t tn = std::time(nullptr);
+                double minuteOfDay;
+                if (padCfg.dayOwn >= 23.99f) {
+                    const std::tm* lt = std::localtime(&tn);
+                    minuteOfDay = lt ? (double)(lt->tm_hour * 60 + lt->tm_min) : 720.0;
+                } else minuteOfDay = std::fmod((double)tn * (1440.0 / ((double)padCfg.dayOwn * 3600.0)), 1440.0);
+                return (float)(minuteOfDay / 60.0);
+            };
             const uint32_t nowS = streamerNowMs();
             if (online && !loginUi && !rs.underwater && (int32_t)(nowS - skyNextMs) >= 0) {
                 skyNextMs = nowS + 500;
@@ -3297,7 +3309,8 @@ int main() {
                     perf::event("sky: %s", ok ? "sky.txt found" : "no sky.txt (the fixed sky; run w3dconv again)");
                 }
                 {   // 6.61: the sun and the moon follow the same hour whether or not there is a sky.txt
-                    float h = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
+                    float h = ownDayHour();   // (the Day length option, else the realm's clock)
+                    if (h < 0.0f) h = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
                     if (h < 0.0f) h = 12.0f;
                     const sky::Body sn = sky::sun(h), mn = sky::moon(h);
                     rendererSetCelestial(sn.dir, sn.strength * (1.0f - 0.85f * ghostAmt), mn.dir, mn.strength * (1.0f - 0.5f * ghostAmt));
@@ -3336,16 +3349,7 @@ int main() {
                         }
                     }
                     bool serverClockOn = serverClock;
-                    if (padCfg.dayOwn > 0.0f) {   // WoWVita: my own day length (Options): the console's clock, the same formula the offline realm uses
-                        const std::time_t tn = std::time(nullptr);
-                        double minuteOfDay;
-                        if (padCfg.dayOwn >= 23.99f) {
-                            const std::tm* lt = std::localtime(&tn);
-                            minuteOfDay = lt ? (double)(lt->tm_hour * 60 + lt->tm_min) : 720.0;
-                        } else minuteOfDay = std::fmod((double)tn * (1440.0 / ((double)padCfg.dayOwn * 3600.0)), 1440.0);
-                        hour = (float)(minuteOfDay / 60.0);
-                        serverClockOn = true;
-                    }
+                    if (padCfg.dayOwn > 0.0f) { hour = ownDayHour(); serverClockOn = true; }   // WoWVita: my own day length (Options)
                     if (!serverClockOn) hour = 12.0f;   // the server has not said yet
                     // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
                     // change blends over about 20 s, entering a zone jumps (the packet's 'instant')

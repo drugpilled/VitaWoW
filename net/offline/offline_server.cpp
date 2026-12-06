@@ -605,7 +605,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
                 else if (p.bankCount < p.bank.size()) { bi.slot = p.bankCount; p.bank[p.bankCount++] = bi; }
             }
         }
-        else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && data_->spell(a)) book.push_back(a); }
+        else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && (data_->spellInfo(a) || data_->spell(a)) && std::find(book.begin(), book.end(), a) == book.end()) book.push_back(a); }
         else if (k == "bar") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3 && a < 120) bar[a] = b | (c << 24); }
         else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } }
         else if (k == "rep") { int sd; if (sscanf(rest, " %u %d %u %u", &a, &sd, &c, &d) == 4 && a < 64) { rep[a].standing = sd; rep[a].flags = (uint8_t)((c & 0x7F) | (d ? 0x80 : 0)); anyRep = true; } }
@@ -630,7 +630,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     if (havePos && data_ && posMap == data_->mapId) { p.x = px; p.y = py; p.z = pz; p.o = po; }   // where it stood, if that map is the loaded one
     p.spellCount = 0;
     for (uint32_t sid : book)
-        if (p.spellCount < p.spells.size()) p.spells[p.spellCount++] = sid;
+        if (p.spellCount < p.spells.size() && data_ && data_->spell(sid)) p.spells[p.spellCount++] = sid;   // (the older short list)
     save_.roster[slot] = p;
     save_.rosterBook[slot] = book;
     save_.rosterBar[slot] = bar;

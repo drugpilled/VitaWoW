@@ -65,6 +65,11 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     for (const AuraView& a : h.gs.auras(*o, h.now)) if (a.spell == spell) return true;
     return false;
 }
+static bool testNavGround(float, float, float, float* z) { *z = 0.0f; return true; }
+static bool testNavLiquid(float x, float y, float, float* level, uint8_t* flags) {
+    if (x < 1.0f || x > 5.0f || std::fabs(y) > 1.0f) return false;
+    *level = 4.0f; *flags = 0; return true;
+}
 int main(int argc, char** argv) {
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
@@ -2744,6 +2749,31 @@ los:
             CHECK(std::fabs(m->z - 17.0f) < 0.01f, "offline movement follows the queried floor height");
         }
         w.setGroundQuery(nullptr);
+        // Ground-only creatures can route around deep streamed water; swimmers keep the direct route.
+        w.wallFn = [](float, float, float, float*, float*) { return false; };
+        w.liquidInfo = testNavLiquid;
+        w.setGroundQuery(testNavGround);
+        if (m) {
+            const auto inhabitIt = data.creatureInhabitType.find(m->entry);
+            const bool hadInhabit = inhabitIt != data.creatureInhabitType.end();
+            const uint8_t oldInhabit = data.inhabitType(m->entry);
+            data.creatureInhabitType[m->entry] = 1;
+            w.setPosition(*m, 2.0f, 0.0f, 0.0f, 0.0f);
+            w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
+            CHECK(std::fabs(m->x - 2.0f) < 0.01f, "ground-only creature does not step into deep water");
+            data.creatureInhabitType[m->entry] = 3;
+            w.moveToward(*m, 4.0f, 0.0f, h.now, 0.0f);
+            CHECK(m->x > 2.0f, "water-capable creature can enter deep water");
+            if (hadInhabit) data.creatureInhabitType[m->entry] = oldInhabit;
+            else data.creatureInhabitType.erase(m->entry);
+        }
+        const auto walker = w.findPath(0, 0, 0, 6, 0, true, false);
+        const auto swimmer = w.findPath(0, 0, 0, 6, 0, true, true);
+        bool walkedThroughWater = false;
+        for (const auto& step : walker) walkedThroughWater |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second) <= 1.0f;
+        CHECK(!walker.empty() && !walkedThroughWater, "ground-only route avoids deep water");
+        CHECK(!swimmer.empty() && std::fabs(swimmer.back().second) < 0.1f, "swimmer route can cross deep water");
+        w.wallFn = nullptr; w.liquidInfo = nullptr; w.setGroundQuery(nullptr);
     }
 scripts:
     {

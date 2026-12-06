@@ -1176,7 +1176,10 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         auto movementClear = [&](float x, float y) {
             if (!wallFn) return true;
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            if (liquidBlocksGroundMove(x, y, e.z, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry))) return false;
+            if ((inhabit & 1u) && data_ && !data_->canCreatureSwim(e.entry) && groundFn_) {
+                float floor = e.z;
+                if (groundFn_(x, y, e.z, &floor) && liquidBlocksGroundMove(x, y, floor, true, false)) return false;
+            }
             float nx = x, ny = y;
             const bool wall = wallFn(e.x, e.y, e.z, &nx, &ny);
             const bool slope = slopeFn && (inhabit & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
@@ -1202,7 +1205,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                 }
             }
             if (!found && wallFn) {   // batch G: no footstep it can see - a way round the walls (once a second)
-                if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathSearches_ < 2) {   // (two searches a world step at most)
+                if ((nowMs >= cs.pathMs || (cs.path.empty() && !cs.pathMs)) && pathSearches_ < 2) {   // (two searches a world step at most)
                     ++pathSearches_;
                     cs.pathMs = nowMs + 1000;
                     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
@@ -1246,7 +1249,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
         float bz = az;
         if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
-        if (liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
+        if (canWalk && groundFn_ && liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
         float wx = bx, wy = by;
         const bool wall = wallFn(ax, ay, az, &wx, &wy);
         if (wall && std::hypot(wx - bx, wy - by) >= 0.3f) return false;
@@ -1314,6 +1317,38 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
         pz = outZ[i];
     }
     return slim;
+}
+
+void World::moveCreaturePath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
+    if (e.objType != 3 || e.bot || e.self || e.flying || !wallFn) {
+        moveToward(e, tx, ty, nowMs, stopAt);
+        return;
+    }
+    ChaseState& route = chase_[e.guid];
+    const bool goalChanged = std::hypot(route.x - tx, route.y - ty) > 1.0f;
+    const bool invalid = route.target || goalChanged;
+    if (invalid) { route.path.clear(); route.pathAt = 0; route.target = 0; route.pathMs = 0; }
+    if (invalid || nowMs >= route.pathMs || (route.path.empty() && !route.pathMs)) {
+        if (pathSearches_ < 2) {
+            ++pathSearches_;
+            const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+            route.path = findPath(e.x, e.y, e.z, tx, ty, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
+            route.pathAt = 0;
+            route.pathMs = nowMs + 1000;
+        } else {
+            route.path.clear();
+            route.pathAt = 0;
+            route.pathMs = nowMs + 250;
+        }
+        route.x = tx; route.y = ty;
+    }
+    while (route.pathAt < route.path.size() &&
+           std::hypot(route.path[route.pathAt].first - e.x, route.path[route.pathAt].second - e.y) < 1.2f)
+        ++route.pathAt;
+    if (route.pathAt < route.path.size())
+        moveToward(e, route.path[route.pathAt].first, route.path[route.pathAt].second, nowMs, 0.5f);
+    else
+        moveToward(e, tx, ty, nowMs, stopAt);
 }
 
 // CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades
@@ -1499,7 +1534,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     const float saved = e.speed;
     auto stepTo = [&](float tx, float ty, float speed, float stopAt) {
         e.speed = speed;
-        moveToward(e, tx, ty, nowMs, stopAt);
+        moveCreaturePath(e, tx, ty, nowMs, stopAt);
         e.speed = saved;
         return !e.moving;
     };
@@ -1670,7 +1705,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {
         e.aiNoMelee = true;
-        moveToward(e, e.homeX, e.homeY, nowMs, 0.5f);
+        moveCreaturePath(e, e.homeX, e.homeY, nowMs, 0.5f);
         if (!e.moving) {
             b.evading = false;
             e.aiState = 0;
@@ -1686,7 +1721,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // WoWVita EK dungeons: a script's point (Mr. Smite to his chest ...): there, it waits for the script
     if (b.scriptMove) {
         e.aiNoMelee = true;
-        if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
+        if (b.scriptMove == 1) { moveCreaturePath(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
         else e.moving = false;
         return;
     }
@@ -1694,36 +1729,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
             e.aiNoMelee = true;
-            // Flee and assistance movement use the same bounded local routes as chase movement.
-            // Replan at most once a second so moving goals and geometry changes are picked up.
-            ChaseState& route = chase_[e.guid];
-            const bool goalChanged = std::hypot(route.x - b.fleeX, route.y - b.fleeY) > 1.0f;
-            if (route.target || goalChanged || nowMs >= route.pathMs) {
-                route.target = 0;
-                if (!wallFn) {
-                    route.path.clear();
-                    route.pathAt = 0;
-                    route.x = b.fleeX; route.y = b.fleeY;
-                    route.pathMs = nowMs + 1000;
-                } else if (pathSearches_ < 2) {
-                    ++pathSearches_;
-                    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
-                    route.pathAt = 0;
-                    route.x = b.fleeX; route.y = b.fleeY;
-                    route.pathMs = nowMs + 1000;
-                } else {
-                    route.x = b.fleeX; route.y = b.fleeY;
-                    route.pathMs = nowMs + 250;
-                }
-            }
-            while (route.pathAt < route.path.size() &&
-                   std::hypot(route.path[route.pathAt].first - e.x, route.path[route.pathAt].second - e.y) < 1.2f)
-                ++route.pathAt;
-            const float moveX = route.pathAt < route.path.size() ? route.path[route.pathAt].first : b.fleeX;
-            const float moveY = route.pathAt < route.path.size() ? route.path[route.pathAt].second : b.fleeY;
             const float saved = e.speed;
-            moveToward(e, moveX, moveY, nowMs, 1.5f);
+            moveCreaturePath(e, b.fleeX, b.fleeY, nowMs, 1.5f);
             e.speed = saved;
             if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
                 const Entity* v = e.victim ? entity(e.victim) : nullptr;
@@ -1855,7 +1862,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.o = std::atan2(t->y - e.y, t->x - e.x);
     if (castingNow) { e.moving = false; return; }
     if (b.idleMoving && !b.combatMovement) {   // a script's MovePoint in a fight (its chase off): the point, then MovementInform
-        moveToward(e, b.idleX, b.idleY, nowMs, 0.5f);
+        moveCreaturePath(e, b.idleX, b.idleY, nowMs, 0.5f);
         if (!e.moving) {
             b.idleMoving = false;
             if (b.movePoint) { movedPoint_ = b.movePoint; b.movePoint = 0; aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs); movedPoint_ = 0; }
@@ -1874,4 +1881,3 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
 
 }  // namespace offline
 }  // namespace w3n
-

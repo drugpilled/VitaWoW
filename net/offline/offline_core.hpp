@@ -987,6 +987,7 @@ public:
     void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
+    void moveCreaturePathForTest(Entity& e, float x, float y, uint32_t nowMs, float stopAt) { moveCreaturePath(e, x, y, nowMs, stopAt); }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
     std::array<Trail, 1 + kMaxGroup> trails_{};
     struct ChaseState {
@@ -2288,12 +2289,13 @@ private:
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }
     void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
+    void moveCreaturePath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
     void applyGround(Entity& e);
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);
 
-    bool liquidBlocksGroundMove(float x, float y, float z, bool canWalk, bool canSwim) const;
+    bool liquidBlocksGroundMove(float x, float y, float floorZ, bool canWalk, bool canSwim) const;
     const WorldData* data_ = nullptr;
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
@@ -2329,4 +2331,3 @@ inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 
 
 }  // namespace offline
 }  // namespace w3n
-

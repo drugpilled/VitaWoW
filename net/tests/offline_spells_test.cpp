@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 103139)
-Total output lines: 6028
+Warning: truncated output (original token count: 101875)
+Total output lines: 6046
 
 #include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
@@ -1548,7 +1548,50 @@ companions:
             data.talents.add(TalentTree{161, 1, 0, "Arms"});
             data.talents.add(TalentTree{163, 1, 2, "Protection"});
             Talent a; a.id = 9001; a.tree = 163; a.row = 0; a.col = 1; a.rankSpell[0] = 12298; a.rankSpell[1] = 12724; a.rankSpell[2] = 12725; a.rankSpell[3] = 12726; a.rankSpell[4] = 12727;
-            Talent b; b.id = 9002; b…53139 tokens truncated…
+            Talent b; b.id = 9002; b.tree = 163; b.row = 1; b.col = 1; b.rankSpell[0] = 12299; b.rankSpell[1] = 12761; b.rankSpell[2] = 12762; b.rankSpell[3] = 12763; b.rankSpell[4] = 12764;
+            Talent c; c.id = 9003; c.tree = 163; c.row = 2; c.col = 0; c.rankSpell[0] = 12975;
+            Talent d; d.id = 9004; d.tree = 161; d.row = 0; d.col = 0; d.rankSpell[0] = 12282; d.rankSpell[1] = 12663; d.rankSpell[2] = 12664;
+            data.talents.add(a); data.talents.add(b); data.talents.add(c); data.talents.add(d);
+        }
+        Harness h;
+        h.party = true;
+        h.session.setParty(true);
+        CharCreateInfo ci; ci.name = "Leader"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/comp.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+        h.run(200);
+        p->level = 40;
+        p->money = 1000000;
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive()) inn = e; }
+        CHECK(inn, "a creature to be the innkeeper");
+        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; };
+        keepInn();
+        h.session.trace = [](const std::string& t) { if (t.rfind("companion", 0) == 0) printf("  [srv] %s\n", t.c_s…51875 tokens truncated…lly = 0;
+                for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) {
+                    const bool has = hasAura(h, b->guid, shout);
+                    if (w.subgroupOf(*b) == 0) withAura += has; else ally += has;
+                }
+                CHECK(hasAura(h, p->guid, shout) && withAura == comps && ally == 0, "Battle Shout: our group only (%d + %d others)", withAura, ally);
+            }
+            // how heavy 40 are: a minute of the world
+            {
+                auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < 240; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); }
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                printf("  a minute of a 40 raid: %.0f ms on this PC (%.2f ms a 250 ms step)\n", ms, ms / 240.0);
+            }
+            // a boss dies: with lockouts off it is back with the next instance; on, it stays dead until the reset
+            uint32_t bossIdx = 0; const Spawn* boss = nullptr;
+            for (uint32_t i = 0; i < data.spawns.size(); ++i) {
+                const Spawn& s = data.spawns[i];
+                const CreatureTemplate* ct = data.creature(s.entry);
+                if (s.map == 409 && ct && ct->rank == 3) { boss = &s; bossIdx = i; break; }
+            }
+            CHECK(boss, "a boss of Molten Core");
             for (int pass = 0; pass < 2 && boss && mcOut; ++pass) {
                 g_realm.raidLockouts = pass == 1;
                 w.setPosition(*p, boss->x + 70, boss->y, boss->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
@@ -2954,4 +2997,3 @@ ekdungeons:
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
-

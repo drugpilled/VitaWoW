@@ -92,6 +92,15 @@ per template:
   u32 abilities[abilityCount] spell ids the creature may cast
 ```
 
+`CSPR` (optional) stores vMaNGOS `creature_template.spawn_spell_id` values independently of `CREA`:
+
+```
+u32 count
+per row:
+  u32 creatureEntry
+  u32 spellId                  triggered on the creature itself each time it spawns
+```
+
 ### `SPWN` — spawn points
 
 ```

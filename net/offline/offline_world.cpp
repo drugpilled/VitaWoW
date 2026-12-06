@@ -469,6 +469,13 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     if (slopeFn && (e.objType == 3 || e.bot) && !e.flying &&
         (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
         slopeFn(e.x, e.y, e.z, &nx, &ny);
+    if (e.objType == 3 && !e.bot && !e.self && !e.flying && data_ &&
+        (data_->inhabitType(e.entry) & 1u) && !(data_->inhabitType(e.entry) & 2u) && groundFn_ && liquidInfo) {
+        float floor = e.z, level = 0.0f;
+        uint8_t flags = 0xFF;
+        if (groundFn_(nx, ny, e.z, &floor) && liquidInfo(nx, ny, floor + 0.1f, &level, &flags) &&
+            flags != 0xFF && (flags & 3u) <= 1u && level - floor > 2.0f) { e.moving = false; return; }
+    }
     e.x = nx;
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);

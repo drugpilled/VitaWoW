@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 102197)
-Total output lines: 5970
+Warning: truncated output (original token count: 102487)
+Total output lines: 5986
 
 #include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
@@ -67,6 +67,11 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     if (!o) return false;
     for (const AuraView& a : h.gs.auras(*o, h.now)) if (a.spell == spell) return true;
     return false;
+}
+static bool testNavGround(float, float, float, float* z) { *z = 0.0f; return true; }
+static bool testNavLiquid(float x, float y, float, float* level, uint8_t* flags) {
+    if (x < 1.0f || x > 5.0f || std::fabs(y) > 1.0f) return false;
+    *level = 4.0f; *flags = 0; return true;
 }
 int main(int argc, char** argv) {
     WorldData data; std::string err;
@@ -1538,12 +1543,7 @@ companions:
             Talent a; a.id = 9001; a.tree = 163; a.row = 0; a.col = 1; a.rankSpell[0] = 12298; a.rankSpell[1] = 12724; a.rankSpell[2] = 12725; a.rankSpell[3] = 12726; a.rankSpell[4] = 12727;
             Talent b; b.id = 9002; b.tree = 163; b.row = 1; b.col = 1; b.rankSpell[0] = 12299; b.rankSpell[1] = 12761; b.rankSpell[2] = 12762; b.rankSpell[3] = 12763; b.rankSpell[4] = 12764;
             Talent c; c.id = 9003; c.tree = 163; c.row = 2; c.col = 0; c.rankSpell[0] = 12975;
-            Talent d; d.id = 9004; d.tree = 161; d.row = 0; d.col = 0; d.rankSpell[0] = 12282; d.rankSpell[1] = 12663; d.rankSpell[2] = 12664;
-            data.talents.add(a); data.talents.add(b); data.talents.add(c); data.talents.add(d);
-        }
-        Harness h;
-        h.party = true;
-        h.sessi…52197 tokens truncated…
+            Talent d; d.id…52487 tokens truncated…
             for (int pass = 0; pass < 2 && boss && mcOut; ++pass) {
                 g_realm.raidLockouts = pass == 1;
                 w.setPosition(*p, boss->x + 70, boss->y, boss->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);

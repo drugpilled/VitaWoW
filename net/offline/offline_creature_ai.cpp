@@ -1175,9 +1175,16 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         cs.target = t.guid;
         auto movementClear = [&](float x, float y) {
             if (!wallFn) return true;
+            const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+            if ((inhabit & 1u) && !(inhabit & 2u) && groundFn_ && liquidInfo) {
+                float floor = e.z, level = 0.0f;
+                uint8_t flags = 0xFF;
+                if (groundFn_(x, y, e.z, &floor) && liquidInfo(x, y, floor + 0.1f, &level, &flags) &&
+                    flags != 0xFF && (flags & 3u) <= 1u && level - floor > 2.0f) return false;
+            }
             float nx = x, ny = y;
             const bool wall = wallFn(e.x, e.y, e.z, &nx, &ny);
-            const bool slope = slopeFn && data_ && (data_->inhabitType(e.entry) & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
+            const bool slope = slopeFn && (inhabit & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
             return (!wall && !slope) || std::hypot(nx - x, ny - y) < 0.3f;
         };
         cs.seen = lineOfSight(e, t);
@@ -1203,7 +1210,8 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                 if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathSearches_ < 2) {   // (two searches a world step at most)
                     ++pathSearches_;
                     cs.pathMs = nowMs + 1000;
-                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, !data_ || (data_->inhabitType(e.entry) & 1u));
+                    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, (inhabit & 1u) != 0, (inhabit & 2u) != 0);
                     cs.pathAt = 0;
                 }
                 while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
@@ -1226,7 +1234,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
 // collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
-std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty, bool canWalk) const {
+std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty, bool canWalk, bool canSwim) const {
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
@@ -1240,7 +1248,13 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     int s0x, s0y, t0x, t0y;
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
-    auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls
+    auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls, slopes, and deep water for walkers that cannot swim
+        if (canWalk && !canSwim && groundFn_ && liquidInfo) {
+            float floor = z, level = 0.0f;
+            uint8_t flags = 0xFF;
+            if (groundFn_(bx, by, z, &floor) && liquidInfo(bx, by, floor + 0.1f, &level, &flags) &&
+                flags != 0xFF && (flags & 3u) <= 1u && level - floor > 2.0f) return false;
+        }
         float x = bx, y = by;
         const bool wall = wallFn(ax, ay, z, &x, &y);
         const bool slope = canWalk && slopeFn && slopeFn(ax, ay, z, &x, &y);
@@ -1687,7 +1701,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                     route.pathMs = nowMs + 1000;
                 } else if (pathSearches_ < 2) {
                     ++pathSearches_;
-                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, !data_ || (data_->inhabitType(e.entry) & 1u));
+                    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, (inhabit & 1u) != 0, (inhabit & 2u) != 0);
                     route.pathAt = 0;
                     route.x = b.fleeX; route.y = b.fleeY;
                     route.pathMs = nowMs + 1000;

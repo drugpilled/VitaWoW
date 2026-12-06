@@ -433,6 +433,9 @@ bool OfflineSession::open(std::string& err) {
         save_.active = 0;
         save_.seed = 0x57334F46u;
     }
+    for (uint8_t i = 1; i < save_.rosterCount; ++i)   // two characters with one guid (an older save): the later one gets its own
+        for (uint8_t j = 0; j < i; ++j)
+            if (save_.roster[i].guid == save_.roster[j].guid) { save_.roster[i].guid = freeGuid(); break; }
     // Refresh the four companion templates (names/roles/equipment may come from a newer pack) while
     // keeping the progression the player earned.
     for (int i = 0; i < kMaxParty; ++i) {
@@ -523,7 +526,7 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
         if (save_.roster[i].used && caseInsensitiveEqual(save_.roster[i].name, ci.name)) return 0x31;   // name in use
     CharacterProfile p;
     p.used = true;
-    p.guid = 0x0000000000000100ull + (uint64_t)save_.rosterCount;
+    p.guid = freeGuid();
     p.name = ci.name;
     p.race = ci.race; p.cls = ci.cls; p.gender = ci.gender;
     p.skin = ci.skin; p.face = ci.face; p.hairStyle = ci.hairStyle; p.hairColor = ci.hairColor; p.facialHair = ci.facialHair;
@@ -552,6 +555,7 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
         for (uint32_t sid : save_.rosterBook[(size_t)save_.rosterCount])
             if (p.spellCount < p.spells.size() && data_->spell(sid)) p.spells[p.spellCount++] = sid;
     }
+    clearSlotExtras((size_t)save_.rosterCount);
     save_.roster[(size_t)save_.rosterCount] = p;   // append: the roster never has gaps
     save_.rosterQuests[(size_t)save_.rosterCount].clear();   // WoWVita: a new character's quests
     save_.rosterDone[(size_t)save_.rosterCount].clear();
@@ -622,7 +626,8 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         if (save_.roster[i].used && caseInsensitiveEqual(save_.roster[i].name, p.name)) return 0x31;
     if (!p.race || !p.cls) return 0x46;
     (void)eqN;
-    p.guid = 0x0000000000000100ull + (uint64_t)slot;
+    p.guid = freeGuid();
+    clearSlotExtras(slot);
     p.powerType = p.cls == 1 ? 1 : (p.cls == 4 ? 3 : 0);
     p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
     p.mapId = data_ ? data_->mapId : 0; p.zoneId = data_ ? data_->zoneId : 0;
@@ -692,6 +697,27 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
     return done;
 }
 
+// WoWVita: the per-slot data a new character must not inherit from whoever was in the slot before (a deleted one), and a guid
+// no other roster character has (two characters with one guid load as the same one)
+void OfflineSession::clearSlotExtras(size_t slot) {
+    save_.rosterTaxi[slot] = {};
+    save_.rosterBind[slot] = OfflineSaveData::Bind();
+    save_.rosterRep[slot] = {};
+    save_.rosterRepSet[slot] = false;
+    save_.rosterMail[slot].clear();
+    save_.rosterLocks[slot].clear();
+    save_.rosterFlight[slot].clear();
+}
+
+uint64_t OfflineSession::freeGuid() const {
+    for (uint64_t g = 0x100;; ++g) {
+        bool used = false;
+        for (uint8_t i = 0; i < save_.rosterCount; ++i)
+            if (save_.roster[i].used && save_.roster[i].guid == g) used = true;
+        if (!used) return g;
+    }
+}
+
 int OfflineSession::deleteCharacter(uint64_t guid) {
     if (save_.rosterCount <= 1) return 0x3A;   // cannot delete the only character
     for (uint8_t i = 0; i < save_.rosterCount; ++i) {
@@ -706,7 +732,14 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterTalentResetDay[(size_t)k] = save_.rosterTalentResetDay[(size_t)k + 1];
             save_.rosterBar[(size_t)k] = save_.rosterBar[(size_t)k + 1];
             save_.rosterFlight[(size_t)k] = save_.rosterFlight[(size_t)k + 1];
+            save_.rosterTaxi[(size_t)k] = save_.rosterTaxi[(size_t)k + 1];
+            save_.rosterBind[(size_t)k] = save_.rosterBind[(size_t)k + 1];
+            save_.rosterRep[(size_t)k] = save_.rosterRep[(size_t)k + 1];
+            save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
+            save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
+            save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
         }
+        clearSlotExtras((size_t)(save_.rosterCount - 1));
         save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
         save_.roster[(size_t)(save_.rosterCount - 1)] = CharacterProfile();
         save_.rosterQuests[(size_t)(save_.rosterCount - 1)].clear();

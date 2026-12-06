@@ -51,7 +51,9 @@ public:
     // returns how many came in, their names in 'names'. A file that came in is renamed *.done and leaves the index.
     int importExports(std::vector<std::string>* names = nullptr);
     int importCharacter(const std::string& text, std::string* name = nullptr);   // one file's text: a CHAR_CREATE_* code
-    int deleteCharacter(uint64_t guid);              // returns a CHAR_DELETE_* code
+    int deleteCharacter(uint64_t guid);
+    void clearSlotExtras(size_t slot);   // a new character's slot: nothing left from a deleted one
+    uint64_t freeGuid() const;           // a roster guid nobody has              // returns a CHAR_DELETE_* code
     bool enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient);
     void leaveWorld();                               // sync profiles, save, detach
 

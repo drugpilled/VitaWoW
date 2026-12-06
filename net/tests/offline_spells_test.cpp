@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 103112)
-Total output lines: 6025
+Warning: truncated output (original token count: 103139)
+Total output lines: 6028
 
 #include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
@@ -1548,7 +1548,7 @@ companions:
             data.talents.add(TalentTree{161, 1, 0, "Arms"});
             data.talents.add(TalentTree{163, 1, 2, "Protection"});
             Talent a; a.id = 9001; a.tree = 163; a.row = 0; a.col = 1; a.rankSpell[0] = 12298; a.rankSpell[1] = 12724; a.rankSpell[2] = 12725; a.rankSpell[3] = 12726; a.rankSpell[4] = 12727;
-            Talent b; b.id = 9002; b…53112 tokens truncated…
+            Talent b; b.id = 9002; b…53139 tokens truncated…
             for (int pass = 0; pass < 2 && boss && mcOut; ++pass) {
                 g_realm.raidLockouts = pass == 1;
                 w.setPosition(*p, boss->x + 70, boss->y, boss->z + 2, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);

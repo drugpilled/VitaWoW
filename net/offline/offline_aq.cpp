@@ -173,7 +173,7 @@ void World::aqDied(Entity& e, uint32_t nowMs) {
                 if (!o) continue;
                 if (e.entry == NPC_VEM) aiTryCast(*o, o, SPELL_VENGEANCE, 0x2u, 100, nowMs);
                 a.devour.push_back({o->guid, nowMs + 4000});
-                moveToward(*o, e.x, e.y, nowMs, 1.0f);
+                moveEntityPath(*o, e.x, e.y, nowMs, 1.0f);
             }
             aiSay(e, EMOTE_DEVOUR, -1, nullptr);
         }
@@ -382,7 +382,7 @@ void World::tickAQ(uint32_t nowMs) {
                         v.globs.push_back(g->guid);
                         Brain& gb = brain(*g, nowMs); gb.meleeAttack = false; gb.combatMovement = false;
                         g->speed = 1.0f;   // (slow, then faster: SPELL_GLOB_SPEED)
-                        moveToward(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
+                        moveEntityPath(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
                     }
                 }
                 vs->unitFlags |= FLAG_NOT_SELECTABLE | FLAG_PASSIVE;
@@ -398,7 +398,7 @@ void World::tickAQ(uint32_t nowMs) {
                 if (std::hypot(g->x - kViscidusCenter[0], g->y - kViscidusCenter[1]) < 3.0f) { g->despawnMs = nowMs + 650; v.globs.erase(v.globs.begin() + (long)i); continue; }
                 g->victim = g->target = 0;
                 if (nowMs >= v.globSpeedAt) g->speed = std::min(7.0f, g->speed + 0.25f);
-                moveToward(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
+                moveEntityPath(*g, kViscidusCenter[0], kViscidusCenter[1], nowMs, 1.0f);
                 ++i;
             }
             if (nowMs >= v.globSpeedAt) v.globSpeedAt = nowMs + 1000;

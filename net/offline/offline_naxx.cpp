@@ -444,10 +444,10 @@ void World::tickNaxx(uint32_t nowMs) {
                     emit(SimEvent::UnitField, gl->guid, 0, UF_HEALTH, gl->hp, 0, 0);
                 }
             for (uint64_t z : n.zombies)   // the decimated walk to him
-                if (Entity* ze = entity(z); ze && ze->alive() && ze->faction == 35) moveToward(*ze, gl->x, gl->y, nowMs, 2.0f);
+                if (Entity* ze = entity(z); ze && ze->alive() && ze->faction == 35) moveEntityPath(*ze, gl->x, gl->y, nowMs, 2.0f);
             n.uT[6] = nowMs + 3000;
         }
-        for (uint64_t z : n.zombies) if (Entity* ze = entity(z); ze && ze->alive() && ze->faction == 35 && dxy(*ze, *gl) > 2.0f) moveToward(*ze, gl->x, gl->y, nowMs, 2.0f);
+        for (uint64_t z : n.zombies) if (Entity* ze = entity(z); ze && ze->alive() && ze->faction == 35 && dxy(*ze, *gl) > 2.0f) moveEntityPath(*ze, gl->x, gl->y, nowMs, 2.0f);
     } else if (n.gluthOn && group.empty()) { n.gluthOn = false; for (uint64_t z : n.zombies) if (Entity* ze = entity(z)) ze->despawnMs = nowMs + 1; n.zombies.clear(); }
 
     // ---- Thaddius: Stalagg and Feugen first (both within 5 s), then Thaddius - Polarity Shift, Chain Lightning, Ball Lightning

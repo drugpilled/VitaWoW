@@ -1444,14 +1444,14 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
     if (!e.victim) selectCreatureTarget(e, nowMs);
     if (!e.victim) {
         // wander home slowly if displaced
-        if (dist2d(e.x, e.y, e.homeX, e.homeY) > 1.0f) moveToward(e, e.homeX, e.homeY, nowMs, 0.5f);
+        if (dist2d(e.x, e.y, e.homeX, e.homeY) > 1.0f) moveCreaturePath(e, e.homeX, e.homeY, nowMs, 0.5f);
         return;
     }
     Entity* t = entity(e.victim);
     if (!t || !t->alive()) { e.victim = e.target = 0; return; }
     e.o = angleTo(e.x, e.y, t->x, t->y);
     if (!inMeleeRange(e, *t)) {
-        moveToward(e, t->x, t->y, nowMs, kMeleeReach * 0.9f);
+        moveCreaturePath(e, t->x, t->y, nowMs, kMeleeReach * 0.9f);
         if (e.castSpell) cancelCast(e, 35, nowMs);
         return;
     }

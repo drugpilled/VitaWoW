@@ -4,6 +4,7 @@ convert-test.cmd   Elwynn Forest + Northshire, interface and sound (a few minute
 convert-all.cmd    the whole game (minutes to an hour, depending on your PC; about 5 GB)
                    Both make Vita packs: WoW's own DXT textures at full size and finer models.
 update-texts.cmd   re-makes only the text files (spells, descriptions...) in seconds
+*-vita.cmd         the same three, under the names older instructions use (convert-all-vita.cmd etc.)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city
                    buildings skipped (faster; drag the wowvita folder onto it)

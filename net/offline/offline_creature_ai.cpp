@@ -1176,12 +1176,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         auto movementClear = [&](float x, float y) {
             if (!wallFn) return true;
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            if ((inhabit & 1u) && !(inhabit & 2u) && groundFn_ && liquidInfo) {
-                float floor = e.z, level = 0.0f;
-                uint8_t flags = 0xFF;
-                if (groundFn_(x, y, e.z, &floor) && liquidInfo(x, y, floor + 0.1f, &level, &flags) &&
-                    flags != 0xFF && (flags & 3u) <= 1u && level - floor > 2.0f) return false;
-            }
+            if (liquidBlocksGroundMove(x, y, e.z, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry))) return false;
             float nx = x, ny = y;
             const bool wall = wallFn(e.x, e.y, e.z, &nx, &ny);
             const bool slope = slopeFn && (inhabit & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
@@ -1211,7 +1206,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                     ++pathSearches_;
                     cs.pathMs = nowMs + 1000;
                     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, (inhabit & 1u) != 0, (inhabit & 2u) != 0);
+                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
                     cs.pathAt = 0;
                 }
                 while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
@@ -1249,12 +1244,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
     auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls, slopes, and deep water for walkers that cannot swim
-        if (canWalk && !canSwim && groundFn_ && liquidInfo) {
-            float floor = z, level = 0.0f;
-            uint8_t flags = 0xFF;
-            if (groundFn_(bx, by, z, &floor) && liquidInfo(bx, by, floor + 0.1f, &level, &flags) &&
-                flags != 0xFF && (flags & 3u) <= 1u && level - floor > 2.0f) return false;
-        }
+        if (liquidBlocksGroundMove(bx, by, z, canWalk, canSwim)) return false;
         float x = bx, y = by;
         const bool wall = wallFn(ax, ay, z, &x, &y);
         const bool slope = canWalk && slopeFn && slopeFn(ax, ay, z, &x, &y);
@@ -1702,7 +1692,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 } else if (pathSearches_ < 2) {
                     ++pathSearches_;
                     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, (inhabit & 1u) != 0, (inhabit & 2u) != 0);
+                    route.path = findPath(e.x, e.y, e.z, b.fleeX, b.fleeY, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry));
                     route.pathAt = 0;
                     route.x = b.fleeX; route.y = b.fleeY;
                     route.pathMs = nowMs + 1000;

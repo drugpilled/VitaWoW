@@ -113,6 +113,7 @@ struct CreatureTemplate {
     float combatReach = 1.5f;
     float boundingRadius = 0.5f;
     uint32_t lootId = 0;
+    uint32_t spawnSpellId = 0;             // vMaNGOS creature_template.spawn_spell_id: triggered on each spawn
     std::array<uint32_t, 4> abilities{};   // spell ids the creature may use
     uint8_t abilityCount = 0;
 };

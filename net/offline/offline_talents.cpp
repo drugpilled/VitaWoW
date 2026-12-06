@@ -424,6 +424,11 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     uint32_t procEx = 0;
     uint8_t flags = 0;
     int32_t d = damage;
+    if (!s && hasAuraTypeRaw(a, 67)) d = std::max(1, d / 10);   // SPELL_AURA_MOD_DISARM: the weapon is gone (fists)
+    if (d > 0 && a.objType != 0 && b.creatureType) {   // MOD_DAMAGE_DONE_VERSUS: Humanoid / Beast / ... Slaying, as a percent
+        const float vs = auraTypeSum(a, 168, 1 << (b.creatureType - 1));
+        if (vs != 0) d = std::max(1, (int32_t)(d * (1.0f + vs / 100.0f)));
+    }
     switch (o) {
         case MeleeMiss: procEx = 0x4; break;
         case MeleeDodge: procEx = 0x10; break;
@@ -559,7 +564,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         bool fireDummy = false;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
-            if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
+            if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
+                fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
+                used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
                 bool positive = true;
                 if (t)

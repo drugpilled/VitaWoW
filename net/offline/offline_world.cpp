@@ -261,6 +261,7 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
     if (duelActive_ && duelPair(a0, b0)) return true;   // batch C2: a duel with a companion
+    if (b0.standState == 7 && a0.objType == 3 && (b0.self || b0.bot)) return false;   // feigning death: no enemy sees it
     {   // batch J: a companion under a boss's mind control is the group's enemy (and nobody else's)
         const Entity& sa = sideOf(a0); const Entity& sb = sideOf(b0);
         const bool ta = turned(sa), tb = turned(sb);
@@ -1514,7 +1515,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
                     st.nextOffSwingMs = nowMs + st.offAttackMs;
                     const int32_t lo = (int32_t)st.offDmgMin, hi = (int32_t)std::max(st.offDmgMin, st.offDmgMax);
-                    meleeHit(e, *t, std::max(1, (int32_t)rng_.range(lo, hi)), nullptr, 0, nowMs);
+                    meleeHit(e, *t, std::max(1, (int32_t)(rng_.range(lo, hi) * (1.0f + auraTypeSum(e, 122) / 100.0f))), nullptr, 0, nowMs);   // MOD_OFFHAND_DAMAGE_PCT (Dual Wield Specialization)
                 }
             }
         }

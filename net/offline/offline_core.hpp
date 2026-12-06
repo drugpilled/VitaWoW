@@ -1738,6 +1738,11 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
+    void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
+    void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
+    void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
+    void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now) { applyEffect(c, s, k, t, nullptr, now, false, 100); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
@@ -2247,6 +2252,14 @@ private:
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
     void engineAuraTick(Entity& e, uint32_t nowMs);
     bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)
+    // Unit::IsImmuneToSpell / IsImmuneToDamage by auras: SPELL_AURA_SCHOOL_IMMUNITY (39, misc = school mask), MECHANIC_IMMUNITY (77),
+    // EFFECT_IMMUNITY (37), STATE_IMMUNITY (38), DISPEL_IMMUNITY (41) - Divine Shield, Ice Block, Blessing of Protection, Cat Form ...
+    bool unitSchoolImmune(const Entity& dst, uint32_t schoolMask) const;
+    float auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask = -1) const;   // the amounts of an aura type (misc & mask, or all)
+    bool hasAuraOfType(const Entity& e, uint16_t type) const { return auraTypeSum(e, type) != 0 || hasAuraTypeRaw(e, type); }
+    bool hasAuraTypeRaw(const Entity& e, uint16_t type) const;
+    void dropAggroOn(Entity& target);   // SPELL_EFFECT_SANCTUARY / Feign Death: whatever fights it lets go (HostileRefManager::deleteReferences)
+    bool unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k) const;
     void engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                       uint8_t flags, bool periodic);
     void engineHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs, bool crit, bool periodic);
@@ -2299,6 +2312,7 @@ private:
     void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
     void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
     PartyCommandState commands_;
+    uint8_t curCombo_ = 0;   // the combo points the spell being executed spent (aura durations scale with them)
     SimEvent events_[kMaxEvents];
     int eventCount_ = 0;
     bool botsEnabled_ = true;

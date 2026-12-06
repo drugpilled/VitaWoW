@@ -651,9 +651,78 @@ void World::rageFromDamage(Entity& e, int32_t damage, bool dealt) {
 // ---------------------------------------------------------------- damage / heal with the engine's modifiers
 bool World::spellIsPositive(const SpellInfo& s) { return isPositiveSpell(s); }
 
+float World::auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask) const {
+    const UnitSpellState* st = spellStateIf(e);
+    float sum = 0;
+    if (!st) return 0;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == type && (miscMask < 0 || (st->auras[i].misc[k] & miscMask)))
+                sum += (float)st->auras[i].amount[k] * (float)std::max<uint8_t>(1, st->auras[i].stacks);
+    return sum;
+}
+bool World::hasAuraTypeRaw(const Entity& e, uint16_t type) const {
+    const UnitSpellState* st = spellStateIf(e);
+    if (!st) return false;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == type) return true;
+    return false;
+}
+
+void World::dropAggroOn(Entity& target) {
+    for (Entity& o : pool_) {
+        if (!o.used || &o == &target || o.dead) continue;
+        for (int i = 0; i < o.threatCount; ++i)
+            if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; break; }
+        if (o.victim == target.guid) o.victim = o.target = 0;
+    }
+    emit(SimEvent::ThreatChanged, target.guid, 0, 0, 0);
+}
+
+bool World::unitSchoolImmune(const Entity& dst, uint32_t schoolMask) const {
+    const UnitSpellState* ds = spellStateIf(dst);
+    if (!ds) return false;
+    for (int i = 0; i < ds->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((ds->auras[i].effMask & (1 << k)) && (ds->auras[i].type[k] == 39 || ds->auras[i].type[k] == 40) &&
+                ((uint32_t)ds->auras[i].misc[k] & schoolMask))
+                return true;
+    return false;
+}
+
+bool World::unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k) const {
+    if (s.attributes & 0x20000000u) return false;   // (no immunities)
+    const UnitSpellState* ds = spellStateIf(dst);
+    if (!ds) return false;
+    const bool positive = isPositiveSpell(s);
+    const uint32_t mech = s.effMechanic[k] ? s.effMechanic[k] : s.mechanic;
+    for (int i = 0; i < ds->auraCount; ++i) {
+        const EAura& a = ds->auras[i];
+        if (a.spell == s.id) continue;
+        for (int j = 0; j < 3; ++j) {
+            if (!(a.effMask & (1 << j))) continue;
+            const int32_t m = a.misc[j];
+            switch (a.type[j]) {
+                case 39: if (!positive && s.school < 32 && (m & (1 << s.school))) return true; break;   // school
+                case 77: if (mech && m == (int32_t)mech && !positive) return true; break;                // mechanic
+                case 37: if (!positive && m == (int32_t)s.effect[k]) return true; break;               // effect
+                case 38: if (!positive && s.effect[k] == E_APPLY_AURA && m == (int32_t)s.aura[k]) return true; break;   // aura state
+                case 41: if (!positive && s.dispel && m == (int32_t)s.dispel) return true; break;      // dispel type
+                default: break;
+            }
+        }
+    }
+    return false;
+}
+
 void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                          uint8_t flags, bool periodic) {
     if (!dst.alive() || amount <= 0) return;
+    if (&src != &dst && unitSchoolImmune(dst, 1u << std::min<uint32_t>(school, 6))) {   // Divine Shield, Ice Block, Blessing of Protection ...
+        emit(SimEvent::Damage, src.guid, dst.guid, spell, 0, school, (uint8_t)(flags | 0x10));   // ("Immune")
+        return;
+    }
     float dmg = (float)amount;
     if (src.petHunter && !periodic) dmg *= petHappinessDamage(src);   // batch E: a happy pet hits 25 % harder, an unhappy one less
     if (UnitSpellState* ss = spellState_.count(src.guid) ? &spellState_[src.guid] : nullptr)
@@ -726,7 +795,8 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
             const SpellInfo* cs_s = data_ ? data_->spellInfo(cs->castSpell) : nullptr;
             if (cs_s && (cs_s->interruptFlags & 0x10)) cancelSpellCast(dst, 35, nowMs);      // DAMAGE_CANCELS
             else if (cs_s && (cs_s->interruptFlags & 0x02)) {                                 // DAMAGE_PUSHBACK
-                const uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                delay = (uint32_t)(delay * (100.0f - std::min(100.0f, std::max(0.0f, auraTypeSum(dst, 149)))) / 100.0f);   // RESIST_PUSHBACK (Concentration Aura, Barkskin)
                 const uint32_t total = cs->castEndMs > cs->castStartMs ? cs->castEndMs - cs->castStartMs : 0;
                 const uint32_t left = cs->castEndMs > nowMs ? cs->castEndMs - nowMs : 0;
                 cs->castEndMs = nowMs + std::min(total, left + delay);
@@ -750,6 +820,10 @@ void World::engineHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell,
     float h = (float)amount;
     if (const UnitSpellState* ss = spellStateIf(src)) h *= ss->healDoneMult;
     if (const UnitSpellState* ds = spellStateIf(dst)) h *= ds->healTakenMult;
+    if (const SpellInfo* hs = spell && data_ ? data_->spellInfo(spell) : nullptr; hs && hs->family == 11 && (hs->familyFlags & 0x40))   // Healing Way: a Healing Wave heals more
+        if (const UnitSpellState* ds = spellStateIf(dst))
+            for (int i = 0; i < ds->auraCount; ++i)
+                if (ds->auras[i].spell == 29203) h *= 1.0f + ds->auras[i].amount[0] * (float)std::max<uint8_t>(1, ds->auras[i].stacks) / 100.0f;
     const int before = eventCount_;
     applyHeal(src, dst, std::max(1, (int32_t)(h + 0.5f)), spell, nowMs);
     for (int i = before; i < eventCount_; ++i)
@@ -1011,6 +1085,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     // costs: power, reagents, combo points (taken now; the effects read the points first)
     uint8_t combo = 0;
     if (usesComboPoints(s) && st.comboTarget == targetGuid) combo = st.comboPoints;
+    struct ComboScope { uint8_t& ref; uint8_t saved; ComboScope(uint8_t& r, uint8_t v) : ref(r), saved(r) { ref = v; } ~ComboScope() { ref = saved; } } comboScope(curCombo_, combo);
     if (!triggered) {
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
@@ -1069,8 +1144,28 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         return;
     }
     bool crit = false;
-    if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)
-        crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
+    if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)    {
+        float chance = applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
+        if (target) {
+            chance += auraTypeSum(*target, 179, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_CRIT_CHANCE (Winter's Chill)
+            if (const UnitSpellState* cs = spellStateIf(caster); cs && s.dmgClass == 1) {   // Shatter (class script 849 / 910 .. 913): a frozen target
+                bool frozen = false;
+                if (const UnitSpellState* ts = spellStateIf(*target))
+                    for (int i = 0; i < ts->auraCount && !frozen; ++i)
+                        for (int j = 0; j < 3 && !frozen; ++j)
+                            if ((ts->auras[i].effMask & (1 << j)) && (ts->auras[i].type[j] == A_ROOT || ts->auras[i].type[j] == A_STUN))
+                                if (const SpellInfo* fs = data_->spellInfo(ts->auras[i].spell)) frozen = fs->school == 4;
+                if (frozen)
+                    for (int i = 0; i < cs->auraCount; ++i)
+                        for (int j = 0; j < 3; ++j)
+                            if ((cs->auras[i].effMask & (1 << j)) && cs->auras[i].type[j] == 112) {
+                                const int32_t m = cs->auras[i].misc[j];
+                                chance += m == 849 ? 10.0f : m == 910 ? 20.0f : m == 911 ? 30.0f : m == 912 ? 40.0f : m == 913 ? 50.0f : 0.0f;
+                            }
+            }
+        }
+        crit = frand(rng_) * 100.0f < chance;
+    }
     std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
     float scriptDest[3] = {0, 0, 0};
     for (int k = 0; k < 3; ++k) {
@@ -1229,6 +1324,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
         }
     }
+    if (t != &caster && data_ && unitImmuneToSpellEffect(*t, s, k)) {   // an aura's immunity (Divine Shield, Ice Block, Freedom ...)
+        int first = 0;
+        while (first < 2 && !s.effect[first]) ++first;
+        if (k == first) emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x10);
+        return;
+    }
     if (caster.self && !t->self && data_) {
         int first = 0;
         while (first < 2 && !s.effect[first]) ++first;
@@ -1285,6 +1386,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             float base = ranged ? st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin)
                                 : (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
             if (ranged && shotAmmoDps_ > 0) base += shotAmmoDps_ * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f * st.dmgDoneMult[0];
+            if (ranged) base += auraTypeSum(*t, 127) / 14.0f * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f;   // Hunter's Mark: the target's RANGED_ATTACK_POWER_ATTACKER_BONUS
             if (normalized && caster.attackMs && !ranged) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
                 const ItemTemplate* w = engineChar(caster) ? data_->item(profileOf(caster).equipment[ranged ? 17 : 15]) : nullptr;
                 const float speed = w && w->subclass == 15 ? 1.7f : w && w->inventoryType == 17 ? 3.3f : 2.4f;
@@ -1442,6 +1544,18 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 for (uint8_t i = 0; i < t->threatCount; ++i)
                     if (t->threat[i].who == caster.guid) t->threat[i].value = t->threat[i].value * (100 + value) / 100;
             break;
+        case 79:   // SPELL_EFFECT_SANCTUARY (Vanish, Divine Intervention): the enemies drop it
+            dropAggroOn(*t);
+            if (t->self || t->bot) stopAttack(*t, nowMs);
+            break;
+        case 113:   // SPELL_EFFECT_RESURRECT_NEW (Resurrection, Redemption, Ancestral Spirit, Rebirth): that many health and mana
+            if (!t->alive() && t->bot) {
+                t->dead = false;
+                t->hp = std::max(1, std::min<int32_t>((int32_t)t->maxHp, value));
+                if (t->maxPower && s.miscValue[k] > 0) t->power = std::min<int32_t>((int32_t)t->maxPower, s.miscValue[k]);
+                emit(SimEvent::Respawn, t->guid, 0, 0, 0);
+            }
+            break;
         case E_RESURRECT:
             if (!t->alive() && t->bot) {
                 t->dead = false;
@@ -1450,6 +1564,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             break;
         default:
+            if (dbgUnhandled_ && s.effect[k] < 256) dbgUnhandled_[s.effect[k]] = s.id;   // (tests: an effect nothing handled)
             break;   // the rest come with their steps (summons, items, teleports, scripted effects)
     }
 }
@@ -1527,6 +1642,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     a.period[k] = s.amplitude[k];
     a.nextTick[k] = s.amplitude[k] ? nowMs + s.amplitude[k] : 0;
     int32_t dur = data_->durationMs(s, caster.level);
+    if (dur > 0 && curCombo_ && usesComboPoints(s)) {   // Unit::CalculateSpellDuration: the combo points stretch it up to the maximum (Rupture, Kidney Shot, Slice and Dice ...)
+        auto row = data_->durations.find(s.durationIndex);
+        if (row != data_->durations.end() && row->second.maximum > dur) dur += (int32_t)((row->second.maximum - dur) * curCombo_ / 5);
+    }
     if (dur > 0) dur = (int32_t)applySpellMod(caster, s, 1, (float)dur);   // SPELLMOD_DURATION
     a.durationMs = dur > 0 ? (uint32_t)dur : 0;
     a.endMs = dur > 0 ? nowMs + (uint32_t)dur : 0;
@@ -1535,6 +1654,20 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if (s.aura[k] == A_STUN || s.aura[k] == A_ROOT) target.moving = false;
     if ((s.aura[k] == A_STUN || s.aura[k] == A_FEAR || s.aura[k] == A_CONFUSE) && target.castSpell) cancelCast(target, 100, nowMs);
     if (s.aura[k] == A_STUN && target.objType == 3) target.stunnedUntilMs = a.endMs ? a.endMs : nowMs + 3000;
+    if (s.aura[k] == 66) {   // SPELL_AURA_FEIGN_DEATH: the enemies let go and lose interest, the unit lies down
+        dropAggroOn(target);
+        if (target.self || target.bot) { stopAttack(target, nowMs); setStandState(target, 7); }
+    }
+    if (s.aura[k] == 77 && s.miscValue[k] > 0) {   // MECHANIC_IMMUNITY: what it makes immune and is already on the target goes (Cat Form frees from roots and snares)
+        for (int i = ts.auraCount - 1; i >= 0; --i) {
+            if (ts.auras[i].spell == s.id) continue;
+            const SpellInfo* os = data_->spellInfo(ts.auras[i].spell);
+            if (!os || isPositiveSpell(*os) || ts.auras[i].passive) continue;
+            bool hit = os->mechanic == (uint32_t)s.miscValue[k];
+            for (int j = 0; j < 3 && !hit; ++j) hit = (ts.auras[i].effMask & (1 << j)) && os->effMechanic[j] == (uint32_t)s.miscValue[k];
+            if (hit) removeEngineAura(target, i, false, nowMs);
+        }
+    }
     if (s.aura[k] == A_TAUNT && target.objType == 3) { target.victim = caster.guid; target.target = caster.guid; addThreat(target, caster.guid, 200); }
     if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_SHAPESHIFT && target.self) {
@@ -1555,6 +1688,8 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_STUN && e.objType == 3) e.stunnedUntilMs = 0;
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && (gone.type[k] == 6 || gone.type[k] == 2) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
     st.auraFieldsDirty = true;
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
@@ -1731,6 +1866,14 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
                     const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, s->bonusCoef[k]));
                     if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0)
                         engineDamage(e, o, v, s->id, (uint8_t)std::min<uint32_t>(s->school, 6), nowMs, 0, true);
+                    if (s->family == 3 && s->school == 4 && (s->familyFlags & 0x80) && o.alive())   // Improved Blizzard (class script 836 / 988 / 989): Chilled by rank
+                        for (int ai = 0; ai < st.auraCount; ++ai)
+                            for (int aj = 0; aj < 3; ++aj)
+                                if ((st.auras[ai].effMask & (1 << aj)) && st.auras[ai].type[aj] == 112) {
+                                    const int32_t m = st.auras[ai].misc[aj];
+                                    const uint32_t chill = m == 836 ? 12484 : m == 988 ? 12485 : m == 989 ? 12486 : 0;
+                                    if (chill) castSpell(e, chill, o.guid, nullptr, nowMs, true, 0);
+                                }
                     else if (s->aura[k] == A_DECREASE_SPEED || s->aura[k] == A_STUN || s->aura[k] == A_ROOT)
                         addEngineAura(e, o, *s, k, v, nowMs);
                     if (o.objType == 3 && !o.victim) { o.victim = e.guid; o.target = e.guid; o.aiState = 1; addThreat(o, e.guid, v); }

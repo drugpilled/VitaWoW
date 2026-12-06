@@ -133,6 +133,39 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
         castCustom(caster, 19993, t->guid, value, nowMs);
         return true;
     }
+    if (s.effect[k] == 77 && s.name == "Holy Light" && t && t->alive()) {   // its heal (19968 with the rank's value) and Blessing of Light's flat bonus
+        int32_t v = value;
+        if (const UnitSpellState* ts = spellStateIf(*t))
+            for (int i = 0; i < ts->auraCount; ++i)
+                if (const SpellInfo* bl = data_->spellInfo(ts->auras[i].spell); bl && bl->name.find("Blessing of Light") != std::string::npos) v += ts->auras[i].amount[0];
+        castCustom(caster, 19968, t->guid, v, nowMs);
+        return true;
+    }
+    if (s.effect[k] == 77 && s.name.rfind("Create Healthstone", 0) == 0 && caster.self) {   // the stone by rank, bigger with Improved Healthstone
+        static const struct { const char* tag; uint32_t item, better[2]; } kStones[] = {
+            {"(Minor)", 5512, {19004, 19005}}, {"(Lesser)", 5511, {19006, 19007}}, {"(Greater)", 5510, {19010, 19011}},
+            {"(Major)", 9421, {19012, 19013}}, {"", 5509, {19008, 19009}}};
+        for (const auto& st : kStones) {
+            if (*st.tag ? s.name.find(st.tag) == std::string::npos : s.name != "Create Healthstone") continue;
+            uint32_t item = st.item;
+            if (knows(caster, 18693)) item = st.better[1];
+            else if (knows(caster, 18692)) item = st.better[0];
+            addItemToPlayer(item, 1, nowMs);
+            break;
+        }
+        return true;
+    }
+    if (s.name == "Readiness" && k == 0) {   // the hunter's cooldowns end (all but its own)
+        UnitSpellState& st = spellState(caster);
+        for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {
+            const SpellInfo* c = data_->spellInfo(it->first);
+            if (c && c->family == 9 && c->id != s.id) it = st.cooldownEnd.erase(it);
+            else ++it;
+        }
+        st.categoryEnd.clear();
+        emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);
+        return true;
+    }
     if (k == 0 && isLifeTap(s.id)) {   // health -> mana (Improved Life Tap: its dummy aura's percent more)
         UnitSpellState& st = spellState(caster);
         const int32_t dmg = std::max(0, value + (int32_t)(st.dmgDone[5] * s.bonusCoef[0]));

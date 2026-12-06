@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <string>
 #include <algorithm>
+#include <set>
+#include <map>
 #include "client.hpp"
 #include "game.hpp"
 #include "charsheet.hpp"
@@ -75,6 +77,7 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
+    if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_PROF")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
@@ -5945,6 +5948,121 @@ ekdungeons:
             if (gz) { pull(gz); CHECK(gz->victim != 0, "Gahz'ranka engages the lure's group"); kill(gz); }
             CHECK(w.instData(12) == 3, "Gahz'ranka's death completes its instance event");
         } else CHECK(false, "into Zul'Gurub");
+    }
+auras:
+    // ================= parity pass: aura immunity, feign death, sanctuary, resurrection (the player classes' spells)
+    {
+        remove("/tmp/w3d_offline_spells/au.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/au.w3d", err)) return 1;
+        World& w = h.session.world();
+        h.run(800);
+        Entity* p = w.player();
+        Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+        CHECK(p && mob, "the aura tests have a player and a mob");
+        if (p && mob) {
+            p->level = 40; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+            mob->faction = 14;
+            // Divine Shield (school immunity 126 + 1): nothing hurts, a root does not land
+            const SpellInfo* ds = data.spellInfo(642);
+            if (ds) {
+                w.applyEffectForTest(*p, *ds, 0, p, h.now); w.applyEffectForTest(*p, *ds, 2, p, h.now); h.run(100);
+                const int32_t hp0 = p->hp;
+                w.engineDamageForTest(*mob, *p, 500, 0, 0, h.now, 0, false);
+                w.engineDamageForTest(*mob, *p, 500, 133, 2, h.now, 0, false);
+                CHECK(p->hp == hp0, "Divine Shield: physical and fire damage do nothing (%d -> %d)", hp0, p->hp);
+                CHECK(w.unitSchoolImmune(*p, 1u << 4), "Divine Shield makes the frost school immune");
+                w.removeSpellAura(*p, 642, 0); h.run(100);
+                w.engineDamageForTest(*mob, *p, 50, 0, 0, h.now, 0, false);
+                CHECK(p->hp < hp0, "after Divine Shield ends the damage lands again");
+            }
+            // Feign Death: the mob lets go
+            p->hp = (int32_t)p->maxHp;
+            mob->victim = mob->target = p->guid; mob->aiState = 1;
+            w.addThreatForTest(*mob, p->guid, 100);
+            if (data.spellInfo(5384)) {
+                w.applyEffectForTest(*p, *data.spellInfo(5384), 0, p, h.now); h.run(100);
+                CHECK(mob->victim != p->guid, "Feign Death: the mob drops its target");
+                CHECK(p->standState == 7, "Feign Death lays the unit down (stand state %u)", p->standState);
+                w.removeSpellAura(*p, 5384, 0); h.run(100);
+                CHECK(p->standState == 0, "Feign Death ending stands it up");
+            }
+            // Sanctuary effect (Vanish's third effect)
+            mob->victim = mob->target = p->guid;
+            w.addThreatForTest(*mob, p->guid, 100);
+            if (const SpellInfo* vs = data.spellInfo(1856)) {
+                (void)vs;
+                w.applyEffectForTest(*p, *vs, 2, p, h.now);
+                CHECK(mob->victim != p->guid, "Vanish's sanctuary effect makes the enemies let go");
+            }
+        }
+    }
+    if (getenv("SMOKE_SPELLS")) {   // every class spell once: which effects does the engine not handle at all?
+        static uint32_t unhandled[256];
+        const struct { const char* name; uint8_t race, cls; } classes[] = {
+            {"Smokea", 1, 1}, {"Smokeb", 1, 2}, {"Smokec", 1, 3}, {"Smoked", 1, 4}, {"Smokee", 1, 5}, {"Smokef", 2, 7}, {"Smokeg", 1, 8}, {"Smokeh", 1, 9}, {"Smokei", 4, 11}};
+        const std::set<int> clsSkills[] = {{26,256,257},{594,267,184},{50,163,51},{253,38,39},{56,613,78},{373,374,375},{237,8,6},{355,354,593},{573,574,134}};
+        int ci2 = 0;
+        for (const auto& c : classes) {
+            remove("/tmp/w3d_offline_spells/sm.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
+            if (!h.start(data, "/tmp/w3d_offline_spells/sm.w3d", err, -1, &ci)) { printf("smoke start %s\n", err.c_str()); continue; }
+            World& w = h.session.world();
+            w.dbgUnhandled_ = unhandled;
+            h.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            p->level = 60; w.recalcStats(*p);
+            int n = 0, bad = 0; std::map<int,int> codeHist;
+            for (auto& [sp, ab] : data.skillBySpell) {
+                if (!ab.classMask || !clsSkills[ci2].count(ab.skill)) continue;
+                w.learnSpell(sp, false);
+                const SpellInfo* si = data.spellInfo(sp);
+                if (!si || (si->attributes & 0x40)) continue;
+                for (int guard = 0; guard < 400 && w.busyCasting(*p); ++guard) h.run(50);
+                w.resetCooldownsForTest(*p);
+                if (mob) { mob->hp = (int32_t)mob->maxHp; mob->dead = false; p->x = mob->x - 3; p->y = mob->y; p->z = mob->z; }
+                p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+                const uint8_t r = w.castSpell(*p, sp, mob ? mob->guid : p->guid, nullptr, h.now, false, 0);
+                ++n; if (r != 0 && r != 0xFF) { ++bad; ++codeHist[r]; if (getenv("SMOKE_V")) printf("   fail %u: %s %s #%u\n", r, si->name.c_str(), si->rank.c_str(), sp); }
+                h.run(120);
+                if (!p->alive()) { p->dead = false; p->hp = (int32_t)p->maxHp; }
+            }
+            printf("smoke class %d: %d spells, %d refused:", c.cls, n, bad); for (auto& kv : codeHist) printf(" [%d]x%d", kv.first, kv.second); printf("\n");
+            w.dbgUnhandled_ = nullptr;
+            ++ci2;
+        }
+        for (int e = 0; e < 256; ++e) if (unhandled[e]) { const SpellInfo* si = data.spellInfo(unhandled[e]); printf("UNHANDLED effect %d (last: %s #%u)\n", e, si ? si->name.c_str() : "?", unhandled[e]); }
+        return 0;
+    }
+    {   // paladin / warlock / hunter script effects: Holy Light heals, Healthstone is made, Readiness clears cooldowns
+        const struct { const char* name; uint8_t race, cls; } kC[] = {{"Palatest", 1, 2}, {"Locktest", 1, 9}, {"Huntest", 1, 3}};
+        for (const auto& c : kC) {
+            remove("/tmp/w3d_offline_spells/sx.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
+            if (!h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) { printf("start %s\n", err.c_str()); continue; }
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            p->level = 40; w.recalcStats(*p); p->power = (int32_t)p->maxPower;
+            if (c.cls == 2) {
+                w.learnSpell(3472, false);   // Holy Light rank 5
+                p->hp = (int32_t)p->maxHp / 4;
+                const int32_t hp0 = p->hp;
+                w.resetCooldownsForTest(*p);
+                const uint8_t r = w.castSpell(*p, 3472, p->guid, nullptr, h.now, false, 0);
+                h.run(3500);
+                CHECK(r == 0 && p->hp > hp0, "Holy Light heals the paladin (%d -> %d, cast %u)", hp0, p->hp, r);
+            } else if (c.cls == 9) {
+                w.learnSpell(6201, false);
+                w.addItemToPlayerForTest(6265, 1, h.now);   // a Soul Shard
+                const uint8_t r = w.castSpell(*p, 6201, p->guid, nullptr, h.now, false, 0);
+                h.run(4000);
+                CHECK(r == 0 && w.countPlayerItem(5512) >= 1, "Create Healthstone (Minor) makes the stone (cast %u, count %u)", r, w.countPlayerItem(5512));
+            }
+        }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;

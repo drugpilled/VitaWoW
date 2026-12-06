@@ -234,12 +234,20 @@ bool World::spellCastObjective(uint32_t quest, int k) const {
 bool World::dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
     if (!data_) return false;
     const uint32_t eff = s.effect[k];
+    if (s.id == 12639 && caster.entry == 8440 && currentMap() == 109) {   // Summon Hakkar: the Shade becomes the Avatar
+        ekUpdateEntry(caster, 8443);
+        ek_.stAvatarGuid = caster.guid;
+        ek_.stAvatarAt = ek_.stAvatarSuppressAt = ek_.stAvatarFailAt = 0;
+        for (Entity& go : goPool_) if (go.used && go.entry == 148998) objectGone(go, nowMs);
+        return true;
+    }
     if (eff == 16) {   // QUEST_COMPLETE (Player::AreaExploredOrEventHappens for the caster, or the player it hit)
         if (caster.self || (t && t->self)) questEventHappens((uint32_t)s.miscValue[k]);
         return true;
     }
     if (eff == 61) {   // SEND_EVENT: event_scripts (source the caster, target the object / unit it was cast on)
         if (dreadsteedEvent((uint32_t)s.miscValue[k], nowMs)) return true;   // (scripted_event_id: the Dreadsteed ritual's two)
+        if ((uint32_t)s.miscValue[k] == 8502) { sunkenTempleEvent(8502, nowMs); return true; }   // Eternal Flame: Avatar of Hakkar
         runDbScript(kScriptEvent, (uint32_t)s.miscValue[k], &caster, t ? t : &caster, nowMs);
         return true;
     }
@@ -328,7 +336,8 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
     // the escortee's faction: the player's own side (friendly to the party, hostile to what is hostile to it -
     // FACTION_ESCORT_*_PASSIVE; the pack's hostility table is the players' view, so script_escort_data's is not used)
-    npc.faction = player_->faction;
+    npc.faction = currentMap() == 230 && (npc.entry == 9023 || npc.entry == 9682) && (d.quest == 4322 || d.quest == 0)
+        ? 11 : player_->faction;
     emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
     Brain& b = brain(npc, nowMs);
     b.path = &d.path;
@@ -351,7 +360,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
     const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
     const uint64_t self = npc.guid;
     if (kdMap(currentMap()) && kdEscortPoint(npc, pid, nowMs)) return;   // (Kalimdor dungeons: the script's own events there)
-    if (!inst_.map && ekEscortPoint(npc, pid, nowMs)) return;           // (EK audit: what the open world's escorts summon)
+    if ((!inst_.map || ekMap(inst_.map)) && ekEscortPoint(npc, pid, nowMs)) return; // (EK quest / dungeon escort scripts)
     for (const EscortAction& a : d.actions) {
         if (a.point != pid) continue;
         switch (a.kind) {

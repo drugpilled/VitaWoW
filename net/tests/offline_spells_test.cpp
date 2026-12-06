@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 101875)
-Total output lines: 6046
+Warning: truncated output (original token count: 102010)
+Total output lines: 6054
 
 #include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
@@ -1570,7 +1570,7 @@ companions:
         CHECK(inn, "a creature to be the innkeeper");
         auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; };
         keepInn();
-        h.session.trace = [](const std::string& t) { if (t.rfind("companion", 0) == 0) printf("  [srv] %s\n", t.c_s…51875 tokens truncated…lly = 0;
+        h.session.trace = [](const std::string& t) { if (t.rfind("companion", 0) == 0) printf("  [srv] %s\n", t.c_s…52010 tokens truncated…lly = 0;
                 for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) {
                     const bool has = hasAura(h, b->guid, shout);
                     if (w.subgroupOf(*b) == 0) withAura += has; else ally += has;

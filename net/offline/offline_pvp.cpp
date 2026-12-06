@@ -73,7 +73,7 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
             if (o.used && o.objType == 3 && o.alive() && &o != &e && (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
     if (t) {
         e.victim = e.target = t->guid;
-        if (!inMeleeRange(e, *t)) moveToward(e, t->x, t->y, nowMs, std::max(1.0f, e.combatReach));
+        if (!inMeleeRange(e, *t)) moveEntityPath(e, t->x, t->y, nowMs, std::max(1.0f, e.combatReach));
         else {
             e.moving = false;
             if (nowMs >= e.nextSwingMs) resolveSwing(e, *t, nowMs);
@@ -82,7 +82,7 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     }
     e.victim = e.target = 0;
     const float fx = owner->x - std::cos(owner->o) * 2.5f, fy = owner->y - std::sin(owner->o) * 2.5f;
-    if (std::hypot(e.x - fx, e.y - fy) > 3.0f) moveToward(e, fx, fy, nowMs, 0.5f);
+    if (std::hypot(e.x - fx, e.y - fy) > 3.0f) moveEntityPath(e, fx, fy, nowMs, 0.5f);
     else e.moving = false;
 }
 

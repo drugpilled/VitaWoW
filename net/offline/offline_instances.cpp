@@ -366,7 +366,7 @@ bool World::razorgoreEggTick(Entity& raz, uint32_t nowMs) {
     for (Entity& g : goPool_) if (g.used && g.guid == inst_.eggTask) egg = &g;
     if (!egg) { inst_.eggTask = 0; return false; }
     const float d = std::hypot(egg->x - raz.x, egg->y - raz.y);
-    if (d > 5.0f) { moveToward(raz, egg->x, egg->y, nowMs, 3.5f); return true; }
+    if (d > 5.0f) { moveEntityPath(raz, egg->x, egg->y, nowMs, 3.5f); return true; }
     raz.moving = false;
     if (!inst_.eggCastEnd) {
         const SpellInfo* s = data_ ? data_->spellInfo(SPELL_DESTROY_EGG) : nullptr;

@@ -405,8 +405,8 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
             if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); break; }   // (batch H)
         }
         const bool caster = p.entry == 416;   // the Imp stays back and casts
-        if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
-        else if (!inMeleeRange(p, *t)) moveToward(p, t->x, t->y, nowMs, std::max(1.0f, p.combatReach));
+        if (caster) { if (d3(p, *t) > 28.0f) moveEntityPath(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
+        else if (!inMeleeRange(p, *t)) moveEntityPath(p, t->x, t->y, nowMs, std::max(1.0f, p.combatReach));
         else p.moving = false;
         return;
     }
@@ -415,7 +415,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (p.petCommand == 1) {
         const float fx = owner->x - std::cos(owner->o) * 2.0f, fy = owner->y - std::sin(owner->o) * 2.0f;
         if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; }
-        else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveToward(p, fx, fy, nowMs, 0.5f); }
+        else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveEntityPath(p, fx, fy, nowMs, 0.5f); }
         else p.moving = false;
     } else p.moving = false;
 }

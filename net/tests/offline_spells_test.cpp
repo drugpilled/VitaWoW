@@ -2801,6 +2801,25 @@ los:
         bool crossedRidge = false;
         for (const auto& step : ridgeAvoiding) crossedRidge |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second) <= 1.0f;
         CHECK(!ridgeAvoiding.empty() && !crossedRidge, "path cost uses the queried floor height");
+        w.liquidInfo = nullptr;
+        w.wallFn = [](float fx, float fy, float, float* tx, float* ty) {
+            if (fx < 4.0f && *tx >= 4.0f) {
+                const float f = (4.0f - fx) / (*tx - fx);
+                if (std::fabs(fy + (*ty - fy) * f) < 1.5f) { *tx = fx; *ty = fy; return true; }
+            }
+            return false;
+        };
+        if (m) {
+            const float oldSpeed = m->speed;
+            w.pathSearches_ = 0; w.chase_.erase(m->guid);
+            w.setPosition(*m, 0.0f, 0.0f, 0.0f, 0.0f); m->speed = 7.0f;
+            w.moveCreaturePathForTest(*m, 8.0f, 0.0f, h.now + 100, 0.5f);
+            const auto& route = w.chase_[m->guid].path;
+            bool routedOffAxis = false;
+            for (const auto& point : route) routedOffAxis |= std::fabs(point.second) > 0.1f;
+            CHECK(routedOffAxis && std::fabs(m->y) > 0.01f, "script and home movement follows a route around walls");
+            m->speed = oldSpeed;
+        }
         w.wallFn = nullptr; w.liquidInfo = nullptr; w.setGroundQuery(nullptr);
     }
 scripts:

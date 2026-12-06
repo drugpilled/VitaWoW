@@ -1158,7 +1158,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             aggro=min(45.0, num(g(t, "detection_range", "Detection", default=20.0)) or 20.0) if faction else 0.0,
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
-            loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
+            loot=loot, spawn_spell_id=int(num(g(t, "spawn_spell_id", "SpawnSpellId"))),
+            skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
             pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
@@ -1722,6 +1723,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for r in tables.get("creature_spells", []):
         for i in range(1, 9):
             want.add(I(g(r, f"spellId_{i}")))
+    for e in used_set:
+        want.add(I(g(templates.get(e, {}), "spawn_spell_id", "SpawnSpellId")))
     want.update({8326, 20584, 15007})   # WoWVita step 7: Ghost, Wisp Spirit, Resurrection Sickness
     for q in quests_out:   # parity sweep 4: the spells quests teach or cast (their learn effects follow below)
         want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
@@ -2083,6 +2086,13 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         cb.u8(t["ctype"]); cb.u32(t["npc"]); cb.f32(t["scale"]); cb.f32(t["speed"]); cb.f32(t["aggro"])
         cb.f32(t["reach"]); cb.f32(t["bound"]); cb.u32(t["loot"]); cb.u8(0)
     sec["CREA"] = cb.b
+    # vMaNGOS creature_template.spawn_spell_id, separate to keep old CREA readers compatible.
+    sb = Bin()
+    spawn_spells = [(t["entry"], t["spawn_spell_id"]) for t in crea if t.get("spawn_spell_id")]
+    sb.u32(len(spawn_spells))
+    for entry, spell in spawn_spells:
+        sb.u32(entry); sb.u32(spell)
+    sec["SPSC"] = sb.b
     # parity pass: creatures with a level range (vMaNGOS Creature::SelectLevel: a random level, health / mana between)
     lv = Bin()
     ranged = [t for t in crea if t["mx"] > t["mn"]]

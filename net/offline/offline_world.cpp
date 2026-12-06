@@ -734,7 +734,11 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
     if (dst.objType == 3) critterHit(dst, src, nowMs);
     if (dst.objType == 3 && src.guid) {
-        addThreat(dst, src.guid, dmg);
+        float threat = (float)dmg;   // the attacker's threat modifiers: stance / form / aura by school, then the spell's SPELLMOD_THREAT
+        if (const UnitSpellState* ts = spellStateIf(src)) threat *= ts->threatSchool[std::min<uint8_t>(school, 6)];
+        if (spell && engineChar(src))
+            if (const SpellInfo* si = data_ ? data_->spellInfo(spell) : nullptr) threat = applySpellMod(src, *si, 2, threat);
+        addThreat(dst, src.guid, std::max(1, (int32_t)threat));
         if (!dst.victim && canAttack(dst, src)) {
             dst.victim = src.guid;
             dst.target = src.guid;

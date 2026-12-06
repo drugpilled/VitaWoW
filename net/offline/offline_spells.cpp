@@ -302,6 +302,7 @@ void World::recalcStats(Entity& e) {
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, castMult = 1, threat = 1;
+    float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
     int32_t mp5 = 0, hp5 = 0;
     float castingRegen = 0;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
@@ -353,10 +354,13 @@ void World::recalcStats(Entity& e) {
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
                 case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
                 case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
-                case A_TOTAL_THREAT: case A_THREAT: threat *= 1.0f + v / 100.0f; break;
+                case A_TOTAL_THREAT: case A_THREAT:
+                    threat *= 1.0f + v / 100.0f;
+                    for (int s = 0; s < 7; ++s) if (m == 0 || (m & (1 << s))) threatS[s] *= 1.0f + v / 100.0f;
+                    break;
                 case A_POWER_REGEN: mp5 += v; break;
                 case A_REGEN: hp5 += v; break;
-                case A_REGEN_IN_COMBAT: castingRegen += v / 100.0f; break;
+                case A_REGEN_IN_COMBAT: case A_MANA_REGEN_INTERRUPT: castingRegen += v / 100.0f; break;   // (134: Meditation, Mage Armor - the share of spirit regen kept while casting)
                 case A_STUN: ++st.stunned; break;
                 case A_ROOT: ++st.rooted; break;
                 case A_FEAR: ++st.feared; break;
@@ -391,6 +395,7 @@ void World::recalcStats(Entity& e) {
         st.resist[0] = (int32_t)e.armor;
         st.crit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.castSpeedMult = castMult; st.threatMult = threat;
+        for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
         if (st.rooted || st.stunned) e.moving = false;
         return;
     }
@@ -508,6 +513,7 @@ void World::recalcStats(Entity& e) {
     st.meleeHasteMult = hasteMult;
     st.castSpeedMult = castMult;
     st.threatMult = threat;
+    for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
     // regeneration: spirit (mana per 2 s, Player::OCTRegenMPPerSpirit) and health out of combat
     float mpPerTick = 0;
     switch (cls) {
@@ -623,6 +629,7 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
         World* self = const_cast<World*>(this);
         v = (int32_t)self->applySpellMod(caster, s, 8, (float)v);
         if (k > 0) v = (int32_t)self->applySpellMod(caster, s, 20, (float)v);
+        v = (int32_t)self->applySpellMod(caster, s, k == 0 ? 3 : k == 1 ? 12 : 23, (float)v);   // SPELLMOD_EFFECT1 / 2 / 3
     }
     return v;
 }
@@ -794,7 +801,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         if (cs->castSpell) {
             const SpellInfo* cs_s = data_ ? data_->spellInfo(cs->castSpell) : nullptr;
             if (cs_s && (cs_s->interruptFlags & 0x10)) cancelSpellCast(dst, 35, nowMs);      // DAMAGE_CANCELS
-            else if (cs_s && (cs_s->interruptFlags & 0x02)) {                                 // DAMAGE_PUSHBACK
+            else if (cs_s && (cs_s->interruptFlags & 0x02) && !(frand01(rng_) * 100.0f < applySpellMod(dst, *cs_s, 9, 0.0f))) {   // DAMAGE_PUSHBACK (not with SPELLMOD_NOT_LOSE_CASTING_TIME: Focused Casting, Burning Soul)
                 uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
                 delay = (uint32_t)(delay * (100.0f - std::min(100.0f, std::max(0.0f, auraTypeSum(dst, 149)))) / 100.0f);   // RESIST_PUSHBACK (Concentration Aura, Barkskin)
                 const uint32_t total = cs->castEndMs > cs->castStartMs ? cs->castEndMs - cs->castStartMs : 0;
@@ -1866,6 +1873,8 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
                     const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, s->bonusCoef[k]));
                     if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0)
                         engineDamage(e, o, v, s->id, (uint8_t)std::min<uint32_t>(s->school, 6), nowMs, 0, true);
+                    else if (s->aura[k] == A_DECREASE_SPEED || s->aura[k] == A_STUN || s->aura[k] == A_ROOT)
+                        addEngineAura(e, o, *s, k, v, nowMs);
                     if (s->family == 3 && s->school == 4 && (s->familyFlags & 0x80) && o.alive())   // Improved Blizzard (class script 836 / 988 / 989): Chilled by rank
                         for (int ai = 0; ai < st.auraCount; ++ai)
                             for (int aj = 0; aj < 3; ++aj)
@@ -1874,8 +1883,6 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
                                     const uint32_t chill = m == 836 ? 12484 : m == 988 ? 12485 : m == 989 ? 12486 : 0;
                                     if (chill) castSpell(e, chill, o.guid, nullptr, nowMs, true, 0);
                                 }
-                    else if (s->aura[k] == A_DECREASE_SPEED || s->aura[k] == A_STUN || s->aura[k] == A_ROOT)
-                        addEngineAura(e, o, *s, k, v, nowMs);
                     if (o.objType == 3 && !o.victim) { o.victim = e.guid; o.target = e.guid; o.aiState = 1; addThreat(o, e.guid, v); }
                 }
             }

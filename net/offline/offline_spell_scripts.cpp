@@ -212,6 +212,28 @@ void World::scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32
 
 // ---- dummy aura procs (UnitAuraProcHandler): Seal of Righteousness
 bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs) {
+    // (owner: the unit whose aura it is; victim: the other side of the hit)
+    if (s.id == 20230 && victim.alive() && owner.alive()) {   // Retaliation: the blow is answered (22858)
+        castSpell(owner, 22858, victim.guid, nullptr, nowMs, true, 0);
+        return true;
+    }
+    if (s.name == "Vampiric Embrace" && curProcSpell_ && curProcSpell_->school == 5 && curProcAmount_ > 0 && victim.alive()) {   // damage taken by the target heals the priest (and the party)
+        const int32_t pct = a.amount[0] > 0 ? a.amount[0] : 20;
+        engineHeal(victim, victim, std::max(1, curProcAmount_ * pct / 100), s.id, nowMs, false, false);
+        return true;
+    }
+    if (s.name == "Combustion" && s.aura[k] == 4 && curProcSpell_ && curProcSpell_->school == 2 && owner.alive()) {   // fire spells stack 10 % crit; a crit ends it
+        if (curProcEx_ & 0x2) { removeSpellAura(owner, 28682, 0); removeSpellAura(owner, s.id, 0); }
+        else castSpell(owner, 28682, owner.guid, nullptr, nowMs, true, 0);
+        return true;
+    }
+    if (s.name.rfind("Master of Elements", 0) == 0 && (curProcEx_ & 0x2) && curProcSpell_ && (curProcSpell_->school == 2 || curProcSpell_->school == 4) && owner.powerType == 0) {   // a crit gives mana back
+        const int32_t pct = a.amount[0] > 0 ? a.amount[0] : 10;
+        const int32_t cost = (int32_t)curProcSpell_->manaCost + (int32_t)(spellState(owner).baseMana * curProcSpell_->manaCostPct / 100);
+        owner.power = std::min<int32_t>((int32_t)owner.maxPower, owner.power + cost * pct / 100);
+        emit(SimEvent::PowerChanged, owner.guid, 0, 0, owner.power);
+        return true;
+    }
     const uint32_t dmgSpell = sorDamageSpell(s.id);
     if (!dmgSpell || k != 0 || !victim.alive() || !engineChar(owner)) return false;
     // min / max by the main-hand weapon's speed (1.5 - 4.0 s): amount / 87 .. amount / 25

@@ -463,6 +463,19 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         if (b.objType == 3 && !b.victim) { b.victim = a.guid; b.target = a.guid; b.aiState = 1; }
     } else {
         engineDamage(a, b, d, spell, school, nowMs, flags, false);
+        if (d > 0 && a.alive() && &a != &b)   // SPELL_AURA_DAMAGE_SHIELD (Thorns, Retribution Aura): the attacker takes it back
+            if (const UnitSpellState* bs = spellStateIf(b)) {
+                struct Back { uint32_t spell; int32_t amount; uint8_t school; };
+                Back back[8]; int nb = 0;
+                for (int i = 0; i < bs->auraCount && nb < 8; ++i)
+                    for (int k = 0; k < 3 && nb < 8; ++k)
+                        if ((bs->auras[i].effMask & (1 << k)) && bs->auras[i].type[k] == 15 && bs->auras[i].amount[k] > 0) {
+                            const uint32_t mask = (uint32_t)bs->auras[i].misc[k];
+                            uint8_t sch = 0; while (sch < 6 && !(mask & (1u << sch))) ++sch;
+                            back[nb++] = {bs->auras[i].spell, bs->auras[i].amount[k] * std::max<uint8_t>(1, bs->auras[i].stacks), sch};
+                        }
+                for (int i = 0; i < nb && a.alive(); ++i) engineDamage(b, a, back[i].amount, back[i].spell, back[i].school, nowMs, 0, false);
+            }
     }
     // weapon and defense skills, procs (attacker: done melee (spell) hit, victim: taken)
     if (a.self) combatSkillGain(a, b, false);
@@ -592,6 +605,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         }
         (void)used;
     }
+    curProcEx_ = procEx; curProcSpell_ = procSpell; curProcAmount_ = amount;
     for (const auto& [i, k] : dummyProcs) {
         if (!actor.alive() || !other || i >= st.auraCount) break;
         const EAura a = st.auras[i];

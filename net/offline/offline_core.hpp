@@ -799,6 +799,7 @@ struct UnitSpellState {
     EAura auras[kMaxAuras];
     int auraCount = 0;
     bool auraFieldsDirty = true, statsDirty = true;
+    float threatSchool[7] = {1, 1, 1, 1, 1, 1, 1};   // the threat multiplier by school (Defensive Stance, Righteous Fury ...)
     // the totals the client shows (UNIT_FIELD_STAT0.. / RESISTANCES / ATTACK_POWER / PLAYER_*_PERCENTAGE)
     int32_t baseStat[5] = {}, stat[5] = {}, posStat[5] = {}, negStat[5] = {};
     int32_t resist[7] = {};                 // armor, holy, fire, nature, frost, shadow, arcane
@@ -1741,8 +1742,10 @@ public:
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
     void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
     void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
+    void clearAurasForTest(Entity& e) { UnitSpellState& st = spellState(e); for (int i = st.auraCount - 1; i >= 0; --i) if (!st.auras[i].passive) removeEngineAura(e, i, false, now_); setStandState(e, 0); }
+    int auraCountForTest(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->auraCount : 0; }
     void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
-    void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now) { applyEffect(c, s, k, t, nullptr, now, false, 100); }
+    void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
@@ -2312,6 +2315,7 @@ private:
     void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
     void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
     PartyCommandState commands_;
+    uint32_t curProcEx_ = 0; const SpellInfo* curProcSpell_ = nullptr; int32_t curProcAmount_ = 0;   // the proc being handled (dummy aura scripts read them)
     uint8_t curCombo_ = 0;   // the combo points the spell being executed spent (aura durations scale with them)
     SimEvent events_[kMaxEvents];
     int eventCount_ = 0;

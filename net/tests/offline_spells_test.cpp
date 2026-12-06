@@ -5953,7 +5953,7 @@ auras:
     // ================= parity pass: aura immunity, feign death, sanctuary, resurrection (the player classes' spells)
     {
         remove("/tmp/w3d_offline_spells/au.w3d");
-        Harness h;
+        Harness h; h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/au.w3d", err)) return 1;
         World& w = h.session.world();
         h.run(800);
@@ -5987,6 +5987,17 @@ auras:
                 w.removeSpellAura(*p, 5384, 0); h.run(100);
                 CHECK(p->standState == 0, "Feign Death ending stands it up");
             }
+            // Thorns (damage shield): a mob that hits the player is hurt by it
+            if (const SpellInfo* th = data.spellInfo(467)) {
+                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->x = p->x + 1; mob->y = p->y; mob->z = p->z;
+                w.applyEffectForTest(*p, *th, 0, p, h.now, 3); h.run(20);
+                const int32_t mhp0 = mob->hp;
+                mob->victim = mob->target = p->guid; mob->aiState = 1;
+                w.addThreatForTest(*mob, p->guid, 100);
+                h.run(9000);
+                CHECK(mob->hp < mhp0, "Thorns hurts the mob that hits the player (%d -> %d)", mhp0, mob->hp);
+                w.clearAurasForTest(*p); mob->dead = false; mob->hp = (int32_t)mob->maxHp; p->hp = (int32_t)p->maxHp; mob->victim = mob->target = 0; mob->threatCount = 0;
+            }
             // Sanctuary effect (Vanish's third effect)
             mob->victim = mob->target = p->guid;
             w.addThreatForTest(*mob, p->guid, 100);
@@ -6014,7 +6025,7 @@ auras:
             Entity* p = w.player();
             Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
             p->level = 60; w.recalcStats(*p);
-            int n = 0, bad = 0; std::map<int,int> codeHist;
+            int n = 0, bad = 0, noop = 0; std::map<int,int> codeHist;
             for (auto& [sp, ab] : data.skillBySpell) {
                 if (!ab.classMask || !clsSkills[ci2].count(ab.skill)) continue;
                 w.learnSpell(sp, false);
@@ -6024,12 +6035,24 @@ auras:
                 w.resetCooldownsForTest(*p);
                 if (mob) { mob->hp = (int32_t)mob->maxHp; mob->dead = false; p->x = mob->x - 3; p->y = mob->y; p->z = mob->z; }
                 p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+                w.clearAurasForTest(*p); if (mob) w.clearAurasForTest(*mob);
+                struct Snap { int32_t php, ppow, mhp, pa, ma; uint32_t ents; float x, y; uint32_t money; };
+                auto snap = [&]() { Snap sn{p->hp, p->power, mob ? mob->hp : 0, w.auraCountForTest(*p), mob ? w.auraCountForTest(*mob) : 0, 0, p->x, p->y, p->money};
+                                    for (int ei = 0; ei < kMaxEntities; ++ei) if (Entity* en = w.byIndex(ei); en && en->used) ++sn.ents; return sn; };
+                const Snap before = snap();
                 const uint8_t r = w.castSpell(*p, sp, mob ? mob->guid : p->guid, nullptr, h.now, false, 0);
+                if (r == 0 || r == 0xFF) { for (int guard = 0; guard < 60 && w.busyCasting(*p); ++guard) h.run(100); h.run(150);
+                    const Snap after = snap();
+                    if (after.php == before.php && after.ppow == before.ppow && after.mhp == before.mhp && after.pa == before.pa && after.ma == before.ma &&
+                        after.ents == before.ents && after.money == before.money && std::fabs(after.x - before.x) < 0.01f && std::fabs(after.y - before.y) < 0.01f) {
+                        ++noop; if (getenv("SMOKE_V")) printf("   NOOP: %s %s #%u\n", si->name.c_str(), si->rank.c_str(), sp);
+                    }
+                }
                 ++n; if (r != 0 && r != 0xFF) { ++bad; ++codeHist[r]; if (getenv("SMOKE_V")) printf("   fail %u: %s %s #%u\n", r, si->name.c_str(), si->rank.c_str(), sp); }
                 h.run(120);
                 if (!p->alive()) { p->dead = false; p->hp = (int32_t)p->maxHp; }
             }
-            printf("smoke class %d: %d spells, %d refused:", c.cls, n, bad); for (auto& kv : codeHist) printf(" [%d]x%d", kv.first, kv.second); printf("\n");
+            printf("smoke class %d: %d spells, %d refused, %d with no visible effect:", c.cls, n, bad, noop); for (auto& kv : codeHist) printf(" [%d]x%d", kv.first, kv.second); printf("\n");
             w.dbgUnhandled_ = nullptr;
             ++ci2;
         }
@@ -6037,7 +6060,7 @@ auras:
         return 0;
     }
     {   // paladin / warlock / hunter script effects: Holy Light heals, Healthstone is made, Readiness clears cooldowns
-        const struct { const char* name; uint8_t race, cls; } kC[] = {{"Palatest", 1, 2}, {"Locktest", 1, 9}, {"Huntest", 1, 3}};
+        const struct { const char* name; uint8_t race, cls; } kC[] = {{"Palatest", 1, 2}, {"Locktest", 1, 9}, {"Huntest", 1, 3}, {"Magetest", 1, 8}};
         for (const auto& c : kC) {
             remove("/tmp/w3d_offline_spells/sx.w3d");
             Harness h; h.party = false;
@@ -6055,6 +6078,12 @@ auras:
                 const uint8_t r = w.castSpell(*p, 3472, p->guid, nullptr, h.now, false, 0);
                 h.run(3500);
                 CHECK(r == 0 && p->hp > hp0, "Holy Light heals the paladin (%d -> %d, cast %u)", hp0, p->hp, r);
+            } else if (c.cls == 8) {
+                w.learnSpell(11129, false);
+                w.resetCooldownsForTest(*p);
+                const uint8_t r = w.castSpell(*p, 11129, p->guid, nullptr, h.now, false, 0);
+                h.run(300);
+                CHECK(r == 0 && w.engineHasAuraForTest(*p, 11129), "Combustion applies its aura (cast %u)", r);
             } else if (c.cls == 9) {
                 w.learnSpell(6201, false);
                 w.addItemToPlayerForTest(6265, 1, h.now);   // a Soul Shard

@@ -2761,6 +2761,8 @@ los:
         w.liquidInfo = testNavLiquid;
         w.setGroundQuery(testNavGround);
         if (m) {
+            const float oldSpeed = m->speed;
+            m->speed = 7.0f;
             const auto inhabitIt = data.creatureInhabitType.find(m->entry);
             const bool hadInhabit = inhabitIt != data.creatureInhabitType.end();
             const uint8_t oldInhabit = data.inhabitType(m->entry);
@@ -2781,6 +2783,7 @@ los:
             else data.creatureInhabitType.erase(m->entry);
             if (hadAI) data.creatureAI[m->entry].flagsExtra = oldFlagsExtra;
             else data.creatureAI.erase(m->entry);
+            m->speed = oldSpeed;
         }
         const auto walker = w.findPath(0, 0, 0, 6, 0, true, false);
         const auto swimmer = w.findPath(0, 0, 0, 6, 0, true, true);

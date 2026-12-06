@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 102010)
-Total output lines: 6054
+Warning: truncated output (original token count: 102086)
+Total output lines: 6060
 
 #include <chrono>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
@@ -978,6 +978,12 @@ creatureai:
             bool noticed60 = false;
             for (int t = 0; t < 10 && k; ++t) { place(k->x + 9, k->y, k->z); if (k->victim && !noticed60) printf("  noticed by %llx (player %llx) hp %d p.victim %llx\n", (unsigned long long)k->victim, (unsigned long long)p->guid, k->hp, (unsigned long long)p->victim); noticed60 = noticed60 || k->victim; }
             CHECK(k && !noticed60, "a level 60 at 9 yd: the kobold does not notice (attack distance %.1f)", k ? w.attackDistance(*k, *p) : -1.0f);
+            if (k) {
+                k->aggroRangeOverride = 1.0f; k->victim = k->target = 0; k->threatCount = 0;
+                place(k->x + 8.0f, k->y, k->z);
+                CHECK(!k->victim, "a per-spawn aggro range override is honored");
+                k->aggroRangeOverride = -1.0f;
+            }
             p->level = 1; w.recalcStats(*p);
             for (int t = 0; t < 4 && k && !k->victim; ++t) place(k->x + 8, k->y, k->z);
             if (k) { const CreatureAIInfo* ki = data.creatureAIInfo(k->entry); printf("  ai name %u civ %u extra %x det %.1f\n", ki->aiName, ki->civilian, ki->flagsExtra, ki->detection); }
@@ -1567,10 +1573,7 @@ companions:
         p->money = 1000000;
         Entity* inn = nullptr;
         for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive()) inn = e; }
-        CHECK(inn, "a creature to be the innkeeper");
-        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; };
-        keepInn();
-        h.session.trace = [](const std::string& t) { if (t.rfind("companion", 0) == 0) printf("  [srv] %s\n", t.c_s…52010 tokens truncated…lly = 0;
+        CHECK(inn, "a creat…52086 tokens truncated…lly = 0;
                 for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) {
                     const bool has = hasAura(h, b->guid, shout);
                     if (w.subgroupOf(*b) == 0) withAura += has; else ally += has;

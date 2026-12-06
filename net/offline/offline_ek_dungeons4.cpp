@@ -471,7 +471,7 @@ void World::tickBlackrockSpire(uint32_t nowMs) {
                 ek_.brsSpectatorsSpawned = true;
                 for (const StadiumSpectator& spec : kStadiumSpectators) {
                     if (Entity* s = summonCreature(spec.entry, spec.sx, spec.sy, spec.sz, spec.so, 0, nowMs)) {
-                        s->aggroRange = 1.0f;
+                        s->aggroRangeOverride = 1.0f;
                         s->homeX = spec.tx; s->homeY = spec.ty; s->homeZ = spec.tz; s->homeO = spec.to;
                         moveEntity(*s, spec.tx, spec.ty, nowMs);
                         ek_.brsSpectators.push_back(s->guid);

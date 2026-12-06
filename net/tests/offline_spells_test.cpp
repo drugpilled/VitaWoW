@@ -77,6 +77,10 @@ static bool testNavLiquid(float x, float y, float, float* level, uint8_t* flags)
     else return false;
     *level = 4.0f; return true;
 }
+static bool testNavWaterField(float x, float y, float, float* level, uint8_t* flags) {
+    if (x < -4.0f || x > 10.0f || y < -6.0f || y > 6.0f) return false;
+    *level = 5.0f; *flags = 0; return true;
+}
 int main(int argc, char** argv) {
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
@@ -2797,6 +2801,56 @@ los:
         for (const auto& step : walker) walkedThroughWater |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second) <= 1.0f;
         CHECK(!walker.empty() && !walkedThroughWater, "ground-only route avoids deep water");
         CHECK(!swimmer.empty() && std::fabs(swimmer.back().second) < 0.1f, "swimmer route can cross deep water");
+        w.liquidInfo = testNavLiquid;
+        const auto aquatic = w.findPath(2, 0, 0, 4, 0, false, true);
+        const auto aquaticToLand = w.findPath(2, 3, 0, 4, 3, false, true);
+        const auto aquaticShore = w.findPath(2, 0, 0, 4, 3, false, true);
+        bool aquaticLeftWater = false;
+        for (const auto& step : aquaticShore)
+            aquaticLeftWater |= step.first < 1.0f || step.first > 5.0f || std::fabs(step.second) > 1.0f;
+        CHECK(!aquatic.empty() && aquaticToLand.empty(), "water-only path stays in swimmable liquid");
+        CHECK(!aquaticShore.empty() && !aquaticLeftWater, "water-only path approaches land by routing to shore");
+        w.liquidInfo = testNavWaterField;
+        w.wallFn = [](float fx, float fy, float, float* tx, float* ty) {
+            if (fx < 3.0f && *tx >= 3.0f) {
+                const float f = (3.0f - fx) / (*tx - fx);
+                if (std::fabs(fy + (*ty - fy) * f) < 1.5f) { *tx = fx; *ty = fy; return true; }
+            }
+            return false;
+        };
+        const auto airRoute = w.findPath(0, 0, 20, 6, 0, false, false);
+        const auto waterRoute = w.findPath(0, 0, 0, 6, 0, false, true);
+        bool airWentAroundWall = false, waterWentAroundWall = false;
+        for (const auto& step : airRoute) airWentAroundWall |= std::fabs(step.second) >= 1.9f;
+        for (const auto& step : waterRoute) waterWentAroundWall |= std::fabs(step.second) >= 1.9f;
+        CHECK(!airRoute.empty() && airWentAroundWall, "air-only creature paths around streamed walls at flight height");
+        CHECK(!waterRoute.empty() && waterWentAroundWall, "water-only creature paths around walls while staying in water");
+        if (m) {
+            const auto inhabitIt = data.creatureInhabitType.find(m->entry);
+            const bool hadInhabit = inhabitIt != data.creatureInhabitType.end();
+            const uint8_t oldInhabit = data.inhabitType(m->entry);
+            const auto aiIt = data.creatureAI.find(m->entry);
+            const bool hadAI = aiIt != data.creatureAI.end();
+            const uint32_t oldFlagsExtra = hadAI ? aiIt->second.flagsExtra : 0;
+            data.creatureInhabitType[m->entry] = 4;
+            w.setPosition(*m, 0.0f, 0.0f, 20.0f, 0.0f);
+            w.pathSearches_ = 0; w.chase_.erase(m->guid);
+            for (int i = 0; i < 40; ++i) w.moveEntityPathForTest(*m, 6.0f, 0.0f, h.now + (uint32_t)i * 50u, 0.0f);
+            CHECK(m->y > 0.01f, "air-only creature follows its collision-avoiding route");
+            data.creatureInhabitType[m->entry] = 2;
+            data.creatureAI[m->entry].flagsExtra |= 0x10000000u;
+            w.setPosition(*m, 2.0f, 0.0f, 0.0f, 0.0f);
+            w.pathSearches_ = 0; w.chase_.erase(m->guid);
+            for (int i = 0; i < 40; ++i) w.moveEntityPathForTest(*m, 6.0f, 0.0f, h.now + (uint32_t)i * 50u, 0.0f);
+            CHECK(m->y > 0.01f, "water-only creature follows its water route around collision");
+            w.setPosition(*m, 2.0f, 0.0f, 0.0f, 0.0f);
+            for (int i = 0; i < 50; ++i) w.moveToward(*m, 2.0f, 8.0f, h.now + (uint32_t)i * 50u, 0.0f);
+            CHECK(m->y < 6.0f, "water-only creature stops at dry ground");
+            if (hadInhabit) data.creatureInhabitType[m->entry] = oldInhabit;
+            else data.creatureInhabitType.erase(m->entry);
+            if (hadAI) data.creatureAI[m->entry].flagsExtra = oldFlagsExtra;
+            else data.creatureAI.erase(m->entry);
+        }
         const auto lavaAvoiding = w.findPath(0, 6, 0, 6, 6, true, false);
         bool walkedThroughMagma = false;
         for (const auto& step : lavaAvoiding) walkedThroughMagma |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second - 6.0f) <= 1.0f;

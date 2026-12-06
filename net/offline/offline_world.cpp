@@ -446,6 +446,15 @@ bool World::liquidBlocksGroundMove(float x, float y, float floorZ, bool canWalk,
     return kind >= 2u || level - floorZ > 2.0f;
 }
 
+bool World::liquidAllowsSwimming(float x, float y, float z) const {
+    if (!liquidInfo) return false;
+    float level = 0.0f;
+    uint8_t flags = 0xFF;
+    if (!liquidInfo(x, y, z, &level, &flags) || flags == 0xFF) return false;
+    const uint8_t kind = flags & 3u;
+    return kind < 2u && level >= z - 0.1f;   // water / ocean; no land, magma, or slime for pure swimmers
+}
+
 void World::applyGround(Entity& e) {
     if (!groundFn_ || e.flying) return;
     if (e.objType == 3 && !e.bot && !e.self && !(data_ && data_->inhabitType(e.entry) & 1u)) return;
@@ -474,7 +483,10 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float step = e.speed * ((float)kSimStepMs / 1000.0f);
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
+    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+    const bool swimOnly = e.objType == 3 && !e.bot && !e.self && data_ && !(inhabit & 1u) && data_->canCreatureSwim(e.entry);
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    if (swimOnly && !liquidAllowsSwimming(nx, ny, e.z)) { e.moving = false; return; }
     if (slopeFn && (e.objType == 3 || e.bot) && !e.flying &&
         (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
         slopeFn(e.x, e.y, e.z, &nx, &ny);

@@ -1174,8 +1174,9 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         cs.nextMs = nowMs + 250;
         cs.target = t.guid;
         auto movementClear = [&](float x, float y) {
-            if (!wallFn) return true;
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+            if (!(inhabit & 1u) && data_ && data_->canCreatureSwim(e.entry) && !liquidAllowsSwimming(x, y, e.z)) return false;
+            if (!wallFn) return true;
             if ((inhabit & 1u) && data_ && !data_->canCreatureSwim(e.entry) && groundFn_) {
                 float floor = e.z;
                 if (groundFn_(x, y, e.z, &floor) && liquidBlocksGroundMove(x, y, floor, true, false)) return false;
@@ -1245,8 +1246,12 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     };
     int s0x, s0y, t0x, t0y;
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
+    const bool swimOnly = canSwim && !canWalk;
+    if (swimOnly && !liquidAllowsSwimming(sx, sy, z)) return out;
+    const bool targetInWater = !swimOnly || liquidAllowsSwimming(tx, ty, z);
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
     auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
+        if (canSwim && !canWalk && !liquidAllowsSwimming(bx, by, az)) return false;
         float bz = az;
         if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
         if (canWalk && groundFn_ && liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
@@ -1270,6 +1275,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     g[(size_t)idx(s0x, s0y)] = 0;
     open.push_back({h(s0x, s0y), idx(s0x, s0y)});
     int expanded = 0, goal = -1;
+    float shoreDistance = 1e30f;
     while (!open.empty() && expanded < 600) {
         std::pop_heap(open.begin(), open.end(), cmp);
         const int c = open.back().second;
@@ -1278,7 +1284,11 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
         closed[(size_t)c] = 1;
         ++expanded;
         const int x = c % kN, y = c / kN;
-        if (x == t0x && y == t0y) { goal = c; break; }
+        if (swimOnly && !targetInWater) {
+            const auto p = (x == s0x && y == s0y) ? std::make_pair(sx, sy) : pos(x, y);
+            const float d = std::hypot(p.first - tx, p.second - ty);
+            if (d < shoreDistance) { shoreDistance = d; goal = c; }
+        } else if (x == t0x && y == t0y) { goal = c; break; }
         const auto here = (x == s0x && y == s0y) ? std::make_pair(sx, sy) : pos(x, y);
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
@@ -1299,7 +1309,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
                 }
             }
     }
-    if (goal < 0) return out;
+    if (goal < 0 || (swimOnly && !targetInWater && goal == idx(s0x, s0y))) return out;
     std::vector<float> outZ;
     for (int c = goal; c >= 0 && !(c % kN == s0x && c / kN == s0y); c = from[(size_t)c]) {
         out.push_back(pos(c % kN, c / kN));
@@ -1324,6 +1334,10 @@ void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float 
         moveToward(e, tx, ty, nowMs, stopAt);
         return;
     }
+    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+    const bool canWalk = e.bot || (inhabit & 1u) != 0;
+    const bool canSwim = !e.bot && data_ && data_->canCreatureSwim(e.entry);
+    const bool swimOnly = !e.bot && e.objType == 3 && !canWalk && canSwim;
     ChaseState& route = chase_[e.guid];
     const bool goalChanged = std::hypot(route.x - tx, route.y - ty) > 1.0f;
     const bool invalid = route.target || goalChanged;
@@ -1331,9 +1345,6 @@ void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float 
     if (invalid || nowMs >= route.pathMs || (route.path.empty() && !route.pathMs)) {
         if (pathSearches_ < 2) {
             ++pathSearches_;
-            const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            const bool canWalk = e.bot || (inhabit & 1u) != 0;
-            const bool canSwim = !e.bot && data_ && data_->canCreatureSwim(e.entry);
             route.path = findPath(e.x, e.y, e.z, tx, ty, canWalk, canSwim);
             route.pathAt = 0;
             route.pathMs = nowMs + 1000;
@@ -1349,6 +1360,8 @@ void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float 
         ++route.pathAt;
     if (route.pathAt < route.path.size())
         moveToward(e, route.path[route.pathAt].first, route.path[route.pathAt].second, nowMs, 0.5f);
+    else if (swimOnly && !liquidAllowsSwimming(tx, ty, e.z))
+        e.moving = false;   // a water-only creature stops at the closest streamed shoreline
     else
         moveToward(e, tx, ty, nowMs, stopAt);
 }

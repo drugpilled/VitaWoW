@@ -2836,6 +2836,10 @@ los:
         bool airClimbStaysStraight = !airClimbRoute.empty();
         for (const auto& step : airClimbRoute) airClimbStaysStraight &= std::fabs(step.second) < 0.1f;
         CHECK(airClimbStaysStraight, "air route can cross a wall after climbing above its streamed collision");
+        const auto mixedFlightRoute = w.findPath(0, 0, 20, 6, 0, true, false, 24, true, true);
+        bool mixedFlightStaysStraight = !mixedFlightRoute.empty();
+        for (const auto& step : mixedFlightRoute) mixedFlightStaysStraight &= std::fabs(step.second) < 0.1f;
+        CHECK(mixedFlightStaysStraight, "ground-and-air route can climb over streamed collision");
         w.wallFn = [](float fx, float fy, float, float* tx, float* ty) {
             if (fx < 3.0f && *tx >= 3.0f) {
                 const float f = (3.0f - fx) / (*tx - fx);
@@ -2868,6 +2872,13 @@ los:
             w.setPosition(*m, 2.0f, 0.0f, 20.0f, 0.0f);
             for (int i = 0; i < 16; ++i) w.moveToward(*m, 2.0f, 0.0f, h.now + (uint32_t)i * 50u, 0.0f, 24.0f, true);
             CHECK(m->z > 23.0f, "air-only creature climbs toward its target altitude");
+            data.creatureInhabitType[m->entry] = 5;
+            w.setPosition(*m, 0.0f, 0.0f, 20.0f, 0.0f);
+            for (int i = 0; i < 40; ++i) w.moveToward(*m, 6.0f, 0.0f, h.now + (uint32_t)i * 50u, 0.0f, 24.0f, true);
+            CHECK(m->x > 3.0f && m->z > 23.0f && m->moveFlying, "ground-and-air creature flies toward an elevated target through streamed collision");
+            w.setPosition(*m, 0.0f, 0.0f, 20.0f, 0.0f);
+            w.moveToward(*m, 6.0f, 0.0f, h.now + 2050u, 0.0f);
+            CHECK(!m->moveFlying && std::fabs(m->z - 20.0f) < 0.01f, "ground-and-air creature stays in ground mode for same-level movement");
             data.creatureInhabitType[m->entry] = 2;
             w.setPosition(*m, 2.0f, 0.0f, 1.0f, 0.0f);
             for (int i = 0; i < 16; ++i) w.moveToward(*m, 2.0f, 0.0f, h.now + (uint32_t)i * 50u, 0.0f, 3.0f, true);

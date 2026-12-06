@@ -486,6 +486,7 @@ void World::moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.moveX = tx;
     e.moveY = ty;
     e.moveZValid = false;
+    e.moveFlying = false;
     e.moveStopAt = stopAt;
     e.moving = true;
     e.moveTargetValidUntil = now_ + 2000;
@@ -496,7 +497,7 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float horizontal = std::sqrt(dx * dx + dy * dy);
     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
     const bool creature = e.objType == 3 && !e.bot && !e.self && data_;
-    const bool airOnly = creature && (inhabit & 4u) && !(inhabit & 1u);
+    const bool canFly = creature && (inhabit & 4u);
     const bool swimOnly = creature && !(inhabit & 1u) && data_->canCreatureSwim(e.entry);
     const bool swimCapable = creature && (inhabit & 2u) && data_->canCreatureSwim(e.entry);
     float probeX = e.x, probeY = e.y;
@@ -505,13 +506,14 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
         probeX += dx * probe; probeY += dy * probe;
     }
     const bool swimMode = swimCapable && hasSwimmableWaterAt(probeX, probeY, e.z);
-    if (swimOnly && !swimMode) { e.moving = false; e.moveZValid = false; return; }
-    const bool vertical = swimMode || (trackZ && airOnly);
+    if (swimOnly && !swimMode) { e.moving = false; e.moveZValid = false; e.moveFlying = false; return; }
+    const bool vertical = swimMode || (trackZ && canFly);
+    const bool airMode = vertical && canFly;
     float goalZ = vertical && trackZ ? targetZ : e.z;
-    if (swimMode && !swimHeightAt(probeX, probeY, goalZ, e.z, &goalZ)) { e.moving = false; e.moveZValid = false; return; }
+    if (swimMode && !swimHeightAt(probeX, probeY, goalZ, e.z, &goalZ)) { e.moving = false; e.moveZValid = false; e.moveFlying = false; return; }
     const float dz = goalZ - e.z;
     const float d = std::sqrt(horizontal * horizontal + dz * dz);
-    if (d <= stopAt || d < 0.01f) { e.moving = false; e.moveZValid = false; return; }
+    if (d <= stopAt || d < 0.01f) { e.moving = false; e.moveZValid = false; e.moveFlying = false; return; }
     const float step = e.speed * ((float)kSimStepMs / 1000.0f);
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
@@ -529,25 +531,26 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
         clipAt(e.z);
         if (vertical) clipAt(nz);
     }
-    if (swimMode && !swimHeightAt(nx, ny, nz, e.z, &nz)) { e.moving = false; e.moveZValid = false; return; }
-    if (airOnly && vertical && groundFn_) {
+    if (swimMode && !swimHeightAt(nx, ny, nz, e.z, &nz)) { e.moving = false; e.moveZValid = false; e.moveFlying = false; return; }
+    if (canFly && vertical && groundFn_) {
         float floor = nz;
         if (groundFn_(nx, ny, nz, &floor)) nz = std::max(nz, floor + 0.5f);
     }
-    if (slopeFn && (e.objType == 3 || e.bot) && !e.flying && !swimMode &&
+    if (slopeFn && (e.objType == 3 || e.bot) && !e.flying && !swimMode && !airMode &&
         (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
         slopeFn(e.x, e.y, e.z, &nx, &ny);
-    if ((e.objType == 3 || e.bot) && !e.self && !e.flying && data_ && groundFn_) {
+    if ((e.objType == 3 || e.bot) && !e.self && !e.flying && !airMode && data_ && groundFn_) {
         float floor = e.z;
         if (groundFn_(nx, ny, e.z, &floor) &&
             liquidBlocksGroundMove(nx, ny, floor, e.bot || (data_->inhabitType(e.entry) & 1u) != 0, !e.bot && data_->canCreatureSwim(e.entry))) {
-            e.moving = false; e.moveZValid = false; return;
+            e.moving = false; e.moveZValid = false; e.moveFlying = false; return;
         }
     }
     e.x = nx;
     e.y = ny;
     e.z = nz;
     e.moveX = tx; e.moveY = ty; e.moveZ = goalZ; e.moveZValid = vertical;
+    e.moveFlying = vertical && canFly && !swimMode;
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
     (void)nowMs;

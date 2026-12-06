@@ -726,6 +726,7 @@ struct Entity {
     float moveX = 0, moveY = 0;
     float moveZ = 0;
     bool moveZValid = false;
+    bool moveFlying = false;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
     uint32_t lastMoveSendMs = 0;
@@ -1003,7 +1004,7 @@ public:
     };
     // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
     std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty, bool canWalk = true, bool canSwim = true,
-                                                  float targetZ = 0.0f, bool trackZ = false) const;
+                                                  float targetZ = 0.0f, bool trackZ = false, bool canFly = false) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
     int pathSearches_ = 0;   // batch G: findPath calls this world step
 

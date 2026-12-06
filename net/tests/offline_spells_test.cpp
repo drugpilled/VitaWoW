@@ -66,6 +66,10 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     return false;
 }
 static bool testNavGround(float, float, float, float* z) { *z = 0.0f; return true; }
+static bool testNavRidgeGround(float x, float y, float, float* z) {
+    *z = x >= 1.0f && x <= 5.0f && std::fabs(y) <= 1.0f ? 10.0f : 0.0f;
+    return true;
+}
 static bool testNavLiquid(float x, float y, float, float* level, uint8_t* flags) {
     if (x < 1.0f || x > 5.0f) return false;
     if (std::fabs(y) <= 1.0f) *flags = 0;          // water
@@ -2788,6 +2792,12 @@ los:
         bool walkedThroughMagma = false;
         for (const auto& step : lavaAvoiding) walkedThroughMagma |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second - 6.0f) <= 1.0f;
         CHECK(!lavaAvoiding.empty() && !walkedThroughMagma, "ground-only route avoids magma");
+        w.liquidInfo = nullptr;
+        w.setGroundQuery(testNavRidgeGround);
+        const auto ridgeAvoiding = w.findPath(0, 0, 0, 6, 0, true, true);
+        bool crossedRidge = false;
+        for (const auto& step : ridgeAvoiding) crossedRidge |= step.first >= 1.0f && step.first <= 5.0f && std::fabs(step.second) <= 1.0f;
+        CHECK(!ridgeAvoiding.empty() && !crossedRidge, "path cost uses the queried floor height");
         w.wallFn = nullptr; w.liquidInfo = nullptr; w.setGroundQuery(nullptr);
     }
 scripts:

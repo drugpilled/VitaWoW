@@ -1243,14 +1243,21 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     int s0x, s0y, t0x, t0y;
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
-    auto pass = [&](float ax, float ay, float bx, float by) {   // a step free of walls, slopes, and deep water for walkers that cannot swim
-        if (liquidBlocksGroundMove(bx, by, z, canWalk, canSwim)) return false;
-        float x = bx, y = by;
-        const bool wall = wallFn(ax, ay, z, &x, &y);
-        const bool slope = canWalk && slopeFn && slopeFn(ax, ay, z, &x, &y);
-        return (!wall && !slope) || std::hypot(x - bx, y - by) < 0.3f;
+    auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
+        float bz = az;
+        if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
+        if (liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
+        float wx = bx, wy = by;
+        const bool wall = wallFn(ax, ay, az, &wx, &wy);
+        if (wall && std::hypot(wx - bx, wy - by) >= 0.3f) return false;
+        float sx = bx, sy = by;
+        const bool slope = canWalk && slopeFn && slopeFn(ax, ay, az, &sx, &sy);
+        if (slope && std::hypot(sx - bx, sy - by) >= 0.3f) return false;
+        if (endZ) *endZ = bz;
+        return true;
     };
     std::vector<float> g((size_t)kN * kN, 1e30f);
+    std::vector<float> nodeZ((size_t)kN * kN, z);
     std::vector<int> from((size_t)kN * kN, -1);
     std::vector<uint8_t> closed((size_t)kN * kN, 0);
     auto idx = [&](int x, int y) { return y * kN + x; };
@@ -1276,10 +1283,13 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
                 const int nx = x + dx, ny = y + dy;
                 if (nx < 0 || ny < 0 || nx >= kN || ny >= kN || closed[(size_t)idx(nx, ny)]) continue;
                 const auto there = pos(nx, ny);
-                if (!pass(here.first, here.second, there.first, there.second)) continue;
-                const float ng = g[(size_t)c] + ((dx && dy) ? 1.414f : 1.0f);
+                float nextZ = nodeZ[(size_t)c];
+                if (!pass(here.first, here.second, nodeZ[(size_t)c], there.first, there.second, &nextZ)) continue;
+                const float dz = nextZ - nodeZ[(size_t)c];
+                const float ng = g[(size_t)c] + std::sqrt((dx ? kCell * kCell : 0.0f) + (dy ? kCell * kCell : 0.0f) + dz * dz) / kCell;
                 if (ng < g[(size_t)idx(nx, ny)]) {
                     g[(size_t)idx(nx, ny)] = ng;
+                    nodeZ[(size_t)idx(nx, ny)] = nextZ;
                     from[(size_t)idx(nx, ny)] = c;
                     open.push_back({ng + h(nx, ny), idx(nx, ny)});
                     std::push_heap(open.begin(), open.end(), cmp);
@@ -1287,15 +1297,21 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
             }
     }
     if (goal < 0) return out;
-    for (int c = goal; c >= 0 && !(c % kN == s0x && c / kN == s0y); c = from[(size_t)c]) out.push_back(pos(c % kN, c / kN));
+    std::vector<float> outZ;
+    for (int c = goal; c >= 0 && !(c % kN == s0x && c / kN == s0y); c = from[(size_t)c]) {
+        out.push_back(pos(c % kN, c / kN));
+        outZ.push_back(nodeZ[(size_t)c]);
+    }
     std::reverse(out.begin(), out.end());
+    std::reverse(outZ.begin(), outZ.end());
     // (straighten: skip points the one before can see past)
     std::vector<std::pair<float, float>> slim;
-    float px = sx, py = sy;
+    float px = sx, py = sy, pz = z;
     for (size_t i = 0; i < out.size(); ++i) {
-        if (i + 1 < out.size() && pass(px, py, out[i + 1].first, out[i + 1].second)) continue;
+        if (i + 1 < out.size() && pass(px, py, pz, out[i + 1].first, out[i + 1].second, nullptr)) continue;
         slim.push_back(out[i]);
         px = out[i].first; py = out[i].second;
+        pz = outZ[i];
     }
     return slim;
 }

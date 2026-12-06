@@ -724,6 +724,8 @@ struct Entity {
     uint8_t lastAction = 7;            // previous action category (feature 24)
     uint32_t moveTargetValidUntil = 0;
     float moveX = 0, moveY = 0;
+    float moveZ = 0;
+    bool moveZValid = false;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
     uint32_t lastMoveSendMs = 0;
@@ -988,7 +990,9 @@ public:
     void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
-    void moveEntityPathForTest(Entity& e, float x, float y, uint32_t nowMs, float stopAt) { moveEntityPath(e, x, y, nowMs, stopAt); }
+    void moveEntityPathForTest(Entity& e, float x, float y, uint32_t nowMs, float stopAt, float targetZ = 0.0f, bool trackZ = false) {
+        moveEntityPath(e, x, y, nowMs, stopAt, targetZ, trackZ);
+    }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
     std::array<Trail, 1 + kMaxGroup> trails_{};
     struct ChaseState {
@@ -2289,15 +2293,16 @@ private:
     void rollLoot(Entity& e);
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }
-    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
-    void moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
+    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt, float targetZ = 0.0f, bool trackZ = false);
+    void moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt, float targetZ = 0.0f, bool trackZ = false);
     void applyGround(Entity& e);
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);
 
     bool liquidBlocksGroundMove(float x, float y, float floorZ, bool canWalk, bool canSwim) const;
-    bool liquidAllowsSwimming(float x, float y, float z) const;
+    bool swimHeightAt(float x, float y, float preferredZ, float referenceZ, float* outZ) const;
+    bool hasSwimmableWaterAt(float x, float y, float referenceZ) const;
     const WorldData* data_ = nullptr;
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;

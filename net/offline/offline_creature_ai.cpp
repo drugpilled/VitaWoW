@@ -1175,7 +1175,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         cs.target = t.guid;
         auto movementClear = [&](float x, float y) {
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            if (!(inhabit & 1u) && data_ && data_->canCreatureSwim(e.entry) && !liquidAllowsSwimming(x, y, e.z)) return false;
+            if (!(inhabit & 1u) && data_ && data_->canCreatureSwim(e.entry) && !hasSwimmableWaterAt(x, y, e.z)) return false;
             if (!wallFn) return true;
             if ((inhabit & 1u) && data_ && !data_->canCreatureSwim(e.entry) && groundFn_) {
                 float floor = e.z;
@@ -1221,7 +1221,11 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     }
     if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
     const float bx = e.x, by = e.y;
-    moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
+    const bool verticalFlight = creature && !(inhabit & 1u) && (inhabit & 4u);
+    const bool verticalSwim = creature && data_ && data_->canCreatureSwim(e.entry) && hasSwimmableWaterAt(cs.x, cs.y, e.z);
+    const bool vertical = verticalFlight || verticalSwim;
+    moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f, t.z, vertical);
     if (!creature) return;
     // unreachable (vMaNGOS evades a target it cannot get to): no progress for 8 s while away from it
     Brain& b = brain(e, nowMs);
@@ -1247,12 +1251,12 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     int s0x, s0y, t0x, t0y;
     if (!cell(sx, sy, &s0x, &s0y) || !cell(tx, ty, &t0x, &t0y)) return out;
     const bool swimOnly = canSwim && !canWalk;
-    if (swimOnly && !liquidAllowsSwimming(sx, sy, z)) return out;
-    const bool targetInWater = !swimOnly || liquidAllowsSwimming(tx, ty, z);
+    if (swimOnly && !hasSwimmableWaterAt(sx, sy, z)) return out;
+    const bool targetInWater = !swimOnly || hasSwimmableWaterAt(tx, ty, z);
     auto pos = [&](int ix, int iy) { return std::make_pair(cx + (float)(ix - kHalf) * kCell, cy + (float)(iy - kHalf) * kCell); };
     auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
-        if (canSwim && !canWalk && !liquidAllowsSwimming(bx, by, az)) return false;
         float bz = az;
+        if (canSwim && !canWalk && !swimHeightAt(bx, by, az, az, &bz)) return false;
         if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
         if (canWalk && groundFn_ && liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
         float wx = bx, wy = by;
@@ -1329,15 +1333,22 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     return slim;
 }
 
-void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
-    if ((!e.bot && e.objType != 3) || e.self || e.flying || !wallFn) {
-        moveToward(e, tx, ty, nowMs, stopAt);
-        return;
-    }
+void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt, float targetZ, bool trackZ) {
     const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
     const bool canWalk = e.bot || (inhabit & 1u) != 0;
     const bool canSwim = !e.bot && data_ && data_->canCreatureSwim(e.entry);
     const bool swimOnly = !e.bot && e.objType == 3 && !canWalk && canSwim;
+    const bool airOnly = !e.bot && e.objType == 3 && data_ && (inhabit & 4u) && !(inhabit & 1u);
+    const bool swimmingTarget = canSwim && hasSwimmableWaterAt(tx, ty, e.z);
+    if (!trackZ && (airOnly || swimOnly || swimmingTarget)) {
+        targetZ = e.homeZ;
+        if (Entity* target = entity(e.victim)) targetZ = target->z;
+        trackZ = true;
+    }
+    if ((!e.bot && e.objType != 3) || e.self || e.flying || !wallFn) {
+        moveToward(e, tx, ty, nowMs, stopAt, targetZ, trackZ);
+        return;
+    }
     ChaseState& route = chase_[e.guid];
     const bool goalChanged = std::hypot(route.x - tx, route.y - ty) > 1.0f;
     const bool invalid = route.target || goalChanged;
@@ -1359,11 +1370,12 @@ void World::moveEntityPath(Entity& e, float tx, float ty, uint32_t nowMs, float 
            std::hypot(route.path[route.pathAt].first - e.x, route.path[route.pathAt].second - e.y) < 1.2f)
         ++route.pathAt;
     if (route.pathAt < route.path.size())
-        moveToward(e, route.path[route.pathAt].first, route.path[route.pathAt].second, nowMs, 0.5f);
-    else if (swimOnly && !liquidAllowsSwimming(tx, ty, e.z))
-        e.moving = false;   // a water-only creature stops at the closest streamed shoreline
+        moveToward(e, route.path[route.pathAt].first, route.path[route.pathAt].second, nowMs, 0.5f, targetZ, trackZ);
+    else if (swimOnly && !hasSwimmableWaterAt(tx, ty, e.z)) {
+        e.moving = false; e.moveZValid = false;   // a water-only creature stops at the closest streamed shoreline
+    }
     else
-        moveToward(e, tx, ty, nowMs, stopAt);
+        moveToward(e, tx, ty, nowMs, stopAt, targetZ, trackZ);
 }
 
 // CritterAI (creature type critter / AIName CritterAI): hurt, it runs from the attacker for 30 s (TIMED_FLEEING), then evades

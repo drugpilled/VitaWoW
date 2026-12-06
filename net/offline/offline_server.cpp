@@ -4829,6 +4829,18 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             // companions snap around corners, so it is not used any more.
             const float durationMs = 450.0f;
             const float ahead = std::max(0.5f, e->speed * durationMs / 1000.0f);
+            float endX = e->x + std::cos(e->o) * ahead;
+            float endY = e->y + std::sin(e->o) * ahead;
+            float endZ = e->z;
+            if (e->moveZValid) {
+                const float dx = e->moveX - e->x, dy = e->moveY - e->y, dz = e->moveZ - e->z;
+                const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > 0.01f) {
+                    const float travel = std::min(ahead, distance);
+                    const float scale = travel / distance;
+                    endX = e->x + dx * scale; endY = e->y + dy * scale; endZ = e->z + dz * scale;
+                }
+            }
             Writer w;
             w.packedGuid(e->guid);
             w.f32(e->x); w.f32(e->y); w.f32(e->z);
@@ -4842,9 +4854,9 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             w.u32(splineFlags);
             w.u32((uint32_t)durationMs);
             w.u32(1);
-            w.f32(e->x + std::cos(e->o) * ahead);
-            w.f32(e->y + std::sin(e->o) * ahead);
-            w.f32(e->z);
+            w.f32(endX);
+            w.f32(endY);
+            w.f32(endZ);
             send(0x0DD, w.b);
             e->netMoveState = 1;
             e->netO = e->o;

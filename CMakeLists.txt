@@ -79,7 +79,7 @@ if(VITA)
   # vita-elf-create appends its SCE module data after segment 0 (the code); when the code happens to end just before the
   # data segment's 64 KB boundary there is no room ("Cannot allocate ... segment 1 overlaps", a crash). The pad (read-only
   # data, at the end of the code segment) moves that end; change W3D_ELF_PAD if the error ever comes back.
-  set(W3D_ELF_PAD "40960" CACHE STRING "bytes of read-only padding at the end of the code segment")
+  set(W3D_ELF_PAD "61440" CACHE STRING "bytes of read-only padding at the end of the code segment")
   target_compile_definitions(${EXE} PRIVATE W3D_ELF_PAD=${W3D_ELF_PAD})
   # WoWVita: -O3 on the Vita (the 3DS build's level; the game is CPU-bound there too)
   target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon -O3)

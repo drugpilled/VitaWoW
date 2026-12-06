@@ -912,6 +912,88 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         case 84: if (src && src->objType == 3) setGossipMenu(src->guid, s.datalong[0]); return false;   // SET_GOSSIP_MENU
+        case 88: {   // SET_COMMAND_STATE (vMaNGOS: Creature::HandlePetCommand)
+            if (!src || src->objType != 3 || !src->petOwner) return false;
+            Entity* owner = entity(src->petOwner);
+            if (!owner) return false;   // HandlePetCommand is inert without a charmer / owner.
+            switch (s.datalong[0]) {
+                case 0:   // COMMAND_STAY
+                    src->petCommand = 0;
+                    return false;
+                case 1:   // COMMAND_FOLLOW
+                    stopAttack(*src, nowMs);
+                    src->petCommand = 1;
+                    return false;
+                case 2:   // COMMAND_ATTACK
+                    if (!target || !target->alive() || !canAttack(*owner, *target) || !canAttack(*src, *target)) return false;
+                    src->petCommand = 2;
+                    startAttack(*src, target->guid, nowMs);
+                    return false;
+                case 3:   // COMMAND_DISMISS (hunter pets are dismissed by their cast-time spell)
+                    if (!src->petHunter) despawnSummon(*src, nowMs);
+                    return false;
+                default:
+                    return false;
+            }
+        }
+        case 89: {   // PLAY_CUSTOM_ANIM (vMaNGOS: prefer a GameObject target, else the source)
+            Entity* go = target && target->objType == 5 ? target : src && src->objType == 5 ? src : nullptr;
+            if (!go) return fail();
+            emit(SimEvent::GameObjectCustomAnim, go->guid, 0, s.datalong[0], 0, 0, 0);
+            return false;
+        }
+        case 90: {   // START_SCRIPT_ON_GROUP (one script id, run for source and its loaded group)
+            if (!src || !data_ || !(src->self || src->bot || src->objType == 3)) return fail();
+            const uint32_t roll = rng_.below(100) + 1;
+            uint64_t sum = 0;
+            uint32_t scriptId = 0;
+            for (int k = 0; k < 4; ++k) {
+                if (!s.datalong[k]) continue;
+                const uint32_t chance = (uint32_t)std::max(0, s.dataint[k]);
+                if (roll > sum && roll <= sum + chance) { scriptId = s.datalong[k]; break; }
+                sum += chance;
+            }
+            if (!scriptId) return fail();
+
+            std::vector<uint64_t> sources{src->guid};
+            if (src->objType == 3 && !src->summoned) {
+                const uint32_t index = (uint32_t)(src->guid & 0xFFFFFF);
+                if (index >= 1 && index <= data_->spawnExtra.size()) {
+                    const uint32_t sourceSpawnGuid = data_->spawnExtra[index - 1].guid;
+                    auto relation = data_->groups.find(sourceSpawnGuid);
+                    const uint32_t leader = relation == data_->groups.end() ? sourceSpawnGuid : relation->second.leader;
+                    for (Entity& member : pool_) {
+                        if (!member.used || member.objType != 3 || member.summoned || member.guid == src->guid) continue;
+                        const uint32_t memberIndex = (uint32_t)(member.guid & 0xFFFFFF);
+                        if (memberIndex < 1 || memberIndex > data_->spawnExtra.size()) continue;
+                        const uint32_t memberSpawnGuid = data_->spawnExtra[memberIndex - 1].guid;
+                        auto memberRelation = data_->groups.find(memberSpawnGuid);
+                        if (memberSpawnGuid == leader || (memberRelation != data_->groups.end() && memberRelation->second.leader == leader))
+                            sources.push_back(member.guid);
+                    }
+                }
+            } else if (src->self || src->bot) {
+                if (player_ && player_->guid != src->guid) sources.push_back(player_->guid);
+                for (Entity* member : bots_) if (member && member->guid != src->guid) sources.push_back(member->guid);
+            }
+            const uint64_t targetGuid = target ? target->guid : 0;
+            for (uint64_t guid : sources) {
+                Entity* member = entity(guid);
+                Entity* scriptTarget = targetGuid ? entity(targetGuid) : nullptr;
+                if (member) runDbScript(1, scriptId, member, scriptTarget, nowMs);
+            }
+            return false;
+        }
+        case 93: {   // FOLLOW_ESCORT (vMaNGOS: a regular creature follows a non-hostile unit)
+            if (!src || src->objType != 3 || src->petOwner || src->charmedBy) return fail();
+            if (!s.datalong[0]) { src->scriptFollowTarget = 0; return false; }
+            if (!src->alive() || !target || !(target->self || target->bot || target->objType == 3) ||
+                target == src || !target->alive() || hostileTowards(*src, *target)) return fail();
+            src->scriptFollowTarget = target->guid;
+            return false;
+        }
+        case 91:   // LOAD_CREATURE_SPAWN (datalong: database spawn guid, datalong2: include its creature group)
+            return loadCreatureSpawn(s.datalong[0], s.datalong[1] != 0, nowMs) ? false : fail();
         case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
             if (!src || src->objType != 3 || !data_) return fail();
             const CreatureTemplate* t = data_->creature(s.datalong[0]);
@@ -1243,6 +1325,9 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
 // starts over)
 void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     if (!e.alive()) return;
+    if (currentMap() == 109 && instData(7) == 1 &&
+        (e.entry == 8440 || e.entry == 8443 || e.entry == 8437 || e.entry == 8438 || e.entry == 8497))
+        setInstData(7, 2, nowMs);   // any Avatar of Hakkar event creature evading resets the encounter
     e.victim = e.target = 0;
     e.threatCount = 0;
     e.aiNoMelee = false;
@@ -1385,6 +1470,18 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         e.speed = saved;
         return !e.moving;
     };
+    if (e.scriptFollowTarget) {
+        Entity* target = entity(e.scriptFollowTarget);
+        if (target && target->alive() && !hostileTowards(e, *target)) {
+            const float tx = target->x - std::cos(target->o) * 1.5f;
+            const float ty = target->y - std::sin(target->o) * 1.5f;
+            if (dist2(e.x, e.y, tx, ty) > 0.7f * 0.7f)
+                stepTo(tx, ty, target->moving ? std::max(walk, target->speed) : walk, 0.5f);
+            else { e.moving = false; e.o = target->o; }
+            return;
+        }
+        e.scriptFollowTarget = 0;   // a missing, dead, or hostile target ends the follow movement
+    }
     if (!followers_.empty() && followerMove(e, nowMs)) return;   // (Kalimdor audit: a follower follows its leader)
     if (b.idleMoving) {   // a script's / call for help's point
         if (stepTo(b.idleX, b.idleY, run, 0.5f)) {

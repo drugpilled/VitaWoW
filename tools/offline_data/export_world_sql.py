@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -65,7 +65,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant",
           # batch G: the C++ scripts' area triggers
-          "scripted_areatrigger",
+          "scripted_areatrigger", "areatrigger_scripts",
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
           "creature_classlevelstats", "creature_charm_spells",
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
@@ -88,7 +88,8 @@ GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest 
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,)}
-QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin"}   # Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
+QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
+                     "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
 EK_TEXTS = {9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
@@ -112,9 +113,9 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               4969, 12923, 12924, 12925, 12936, 12937, 12938,   # Dashel's thugs, Triage's wounded,
               8421, 8391, 10290, 9621, 14748,   # Dorius / Lathoric the Black, the Felwood and Gargantuan Oozes,
               16059, 16053, 16055, 16058, 16051, 16052, 16049, 16050, 16054, 16166,   # Theldren's team, his credit,
-              10584, 10601, 10602, 4971}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend)
+              10584, 10601, 10602, 4971, 9682}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
-EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders (Piznik)
+EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [
@@ -606,7 +607,8 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
 def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, in_pack, templates):
     """batch B: the database scripts the creature AI step left out (vMaNGOS ScriptMgr: event, gossip, quest start /
     end, spell, object and waypoint scripts), conditions, gossip menus, escorts (script_waypoint), quests' hooks."""
-    # ---- SCR2: the rows of each script table by kind (2 event .. 8 creature_movement), and the generic_scripts
+    # ---- SCR2: the rows of each script table by kind (2 event .. 8 creature_movement), area trigger scripts
+    # (kind 1, started by area trigger id), and the generic_scripts
     # (kind 1) they start that EVSC does not have; COND: the conditions
     have_generic = set()
     for (kind, sid, r) in getattr(build_creature_ai, "rows", []):
@@ -616,6 +618,8 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for r in tables.get("generic_scripts", []):
         generic.setdefault(I(g(r, "id")), []).append(r)
     rows = []
+    for r in tables.get("areatrigger_scripts", []):
+        rows.append((1, I(g(r, "id")), r))
     for kind, tab in enumerate(SCRIPT_TABLES, start=2):
         for r in tables.get(tab, []):
             rows.append((kind, I(g(r, "id")), r))
@@ -768,7 +772,8 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     esc_faction = {I(g(r, "creature_id")): I(g(r, "escort_faction")) for r in tables.get("script_escort_data", [])}
     eb = Bin()
     esc = [(e, q) for e in sorted(pts_by) if e in used_set for q in sorted(quest_of.get(e, []))
-           if int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2]
+           if (int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2)
+           or (e == 9023 and q == 4322)]   # BRD's C++ QuestAccept starts Marshal Windsor's escort
     # (Kalimdor dungeons: escorts no quest starts - the C++ script starts them; quest 0)
     esc += [(e, 0) for e in sorted(pts_by) if e in used_set and str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS]
     eb.u32(len(esc))
@@ -1160,6 +1165,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
             loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
             pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
+            spawn_spell=int(num(g(t, "spawn_spell_id", default=0))),
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
             manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
@@ -1725,6 +1731,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     want.update({8326, 20584, 15007})   # WoWVita step 7: Ghost, Wisp Spirit, Resurrection Sickness
     for q in quests_out:   # parity sweep 4: the spells quests teach or cast (their learn effects follow below)
         want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
+    want.update(t["spawn_spell"] for t in crea if t["spawn_spell"])
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))
@@ -2083,6 +2090,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         cb.u8(t["ctype"]); cb.u32(t["npc"]); cb.f32(t["scale"]); cb.f32(t["speed"]); cb.f32(t["aggro"])
         cb.f32(t["reach"]); cb.f32(t["bound"]); cb.u32(t["loot"]); cb.u8(0)
     sec["CREA"] = cb.b
+    cs = Bin()
+    spawn_spells = [(t["entry"], t["spawn_spell"]) for t in crea if t["spawn_spell"] and t["spawn_spell"] in in_pack]
+    for t in crea:
+        if t["spawn_spell"] and t["spawn_spell"] not in in_pack:
+            report["warn"].append(f"creature {t['entry']}: spawn_spell_id {t['spawn_spell']} is not available for build 5875")
+    cs.u32(len(spawn_spells))
+    for entry, spell_id in spawn_spells:
+        cs.u32(entry); cs.u32(spell_id)
+    sec["CSPR"] = cs.b
     # parity pass: creatures with a level range (vMaNGOS Creature::SelectLevel: a random level, health / mana between)
     lv = Bin()
     ranged = [t for t in crea if t["mx"] > t["mn"]]

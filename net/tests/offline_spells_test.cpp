@@ -2737,6 +2737,167 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        // vMaNGOS command 88 delegates to HandlePetCommand: stay retains its victim,
+        // follow stops attacking, and attack without a target leaves the command unchanged.
+        if (!data.creatures.empty()) {
+            Entity* commandPet = w.summonCreature(data.creatures.front().entry, p->x + 2, p->y, p->z, 0, 60000, h.now);
+            CHECK(commandPet, "a creature for SET_COMMAND_STATE");
+            if (commandPet) {
+                commandPet->petOwner = p->guid;
+                commandPet->petCommand = 2;
+                commandPet->victim = p->guid;
+                ScriptStep command; command.command = 88; command.datalong[0] = 0;
+                w.aiCommandForTest(command, commandPet, p, h.now);
+                CHECK(commandPet->petCommand == 0 && commandPet->victim == p->guid, "SET_COMMAND_STATE stay");
+                command.datalong[0] = 1;
+                w.aiCommandForTest(command, commandPet, p, h.now);
+                CHECK(commandPet->petCommand == 1 && commandPet->victim == 0, "SET_COMMAND_STATE follow stops its attack");
+                command.datalong[0] = 2;
+                w.aiCommandForTest(command, commandPet, nullptr, h.now);
+                CHECK(commandPet->petCommand == 1, "SET_COMMAND_STATE attack without a target is ignored");
+                command.datalong[0] = 3;
+                w.aiCommandForTest(command, commandPet, nullptr, h.now);
+                CHECK(!commandPet->used, "SET_COMMAND_STATE dismiss removes a summoned pet");
+            }
+        }
+        // vMaNGOS command 93 stores a friendly unit as the creature's follow target;
+        // it follows while idle and the false form clears the command without a target.
+        if (Entity* follower = w.summonCreature(466, p->x + 12, p->y, p->z, 0, 60000, h.now)) {
+            follower->faction = p->faction;
+            const float before = std::hypot(follower->x - p->x, follower->y - p->y);
+            ScriptStep follow; follow.command = 93; follow.datalong[0] = 1;
+            follow.dataFlags = SF_ABORT_ON_FAILURE;
+            follower->petOwner = p->guid;
+            CHECK(w.aiCommandForTest(follow, follower, p, h.now) && !follower->scriptFollowTarget,
+                  "FOLLOW_ESCORT rejects a pet source");
+            follower->petOwner = 0;
+            follow.dataFlags = 0;
+            CHECK(!w.aiCommandForTest(follow, follower, p, h.now) && follower->scriptFollowTarget == p->guid,
+                  "FOLLOW_ESCORT records the friendly target");
+            follow.dataFlags = SF_ABORT_ON_FAILURE;
+            CHECK(w.aiCommandForTest(follow, follower, nullptr, h.now) && follower->scriptFollowTarget == p->guid,
+                  "FOLLOW_ESCORT with no unit target fails without replacing its target");
+            h.run(2500);
+            CHECK(std::hypot(follower->x - p->x, follower->y - p->y) < before,
+                  "FOLLOW_ESCORT moves the idle creature toward its target");
+            follow.datalong[0] = 0;
+            CHECK(!w.aiCommandForTest(follow, follower, nullptr, h.now) && !follower->scriptFollowTarget,
+                  "FOLLOW_ESCORT false clears the target");
+            follower->despawnMs = h.now + 1;
+        } else CHECK(false, "a creature for FOLLOW_ESCORT");
+        // Commands 90 and 91 share the pack's creature-group rows and generic-script queue.
+        {
+            uint32_t indices[2] = {UINT32_MAX, UINT32_MAX};
+            for (uint32_t i = 0; i < data.spawns.size() && indices[1] == UINT32_MAX; ++i) {
+                const Spawn& sp = data.spawns[i];
+                if ((sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap()) continue;
+                if (i >= data.spawnExtra.size() || !data.creature(sp.entry)) continue;
+                const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(i + 1);
+                if (w.entity(guid)) continue;
+                if (indices[0] == UINT32_MAX) indices[0] = i;
+                else indices[1] = i;
+            }
+            CHECK(indices[1] != UINT32_MAX, "two unloaded database spawns for LOAD_CREATURE_SPAWN");
+            if (indices[1] != UINT32_MAX) {
+                const uint32_t ids[2] = {data.spawnExtra[indices[0]].guid, data.spawnExtra[indices[1]].guid};
+                const Spawn oldSpawns[2] = {data.spawns[indices[0]], data.spawns[indices[1]]};
+                const uint32_t spawnEntry = data.spawns[indices[0]].entry;
+                const uint32_t testSpawnSpellId = 0xFFFFFFDDu;
+                auto oldSpawnSpellIt = data.creatureSpawnSpells.find(spawnEntry);
+                const bool hadSpawnSpell = oldSpawnSpellIt != data.creatureSpawnSpells.end();
+                const uint32_t oldSpawnSpell = hadSpawnSpell ? oldSpawnSpellIt->second : 0;
+                auto testSpellIt = data.spellInfoIndex.find(testSpawnSpellId);
+                const bool hadTestSpell = testSpellIt != data.spellInfoIndex.end();
+                const size_t testSpellIndex = hadTestSpell ? testSpellIt->second : data.spellInfos.size();
+                SpellInfo oldTestSpell;
+                if (hadTestSpell) oldTestSpell = data.spellInfos[testSpellIndex];
+                SpellInfo testSpell; testSpell.id = testSpawnSpellId; testSpell.castingTimeIndex = 3;
+                if (hadTestSpell) data.spellInfos[testSpellIndex] = testSpell;
+                else { data.spellInfoIndex[testSpawnSpellId] = data.spellInfos.size(); data.spellInfos.push_back(testSpell); }
+                data.creatureSpawnSpells[spawnEntry] = testSpawnSpellId;
+                bool hadGroup[2] = {false, false}; GroupMember oldGroups[2];
+                for (int k = 0; k < 2; ++k) {
+                    auto it = data.groups.find(ids[k]);
+                    if (it != data.groups.end()) { hadGroup[k] = true; oldGroups[k] = it->second; }
+                    data.spawns[indices[k]].map = (uint16_t)w.currentMap();
+                    const float gridCenterX = (std::floor(p->x / 533.33333f + 32.5f) - 32.0f) * 533.33333f;
+                    const float farX = p->x + (p->x >= gridCenterX ? -150.0f : 150.0f);
+                    data.spawns[indices[k]].x = farX + k * 3.0f;
+                    data.spawns[indices[k]].y = p->y;
+                }
+                data.groups[ids[0]] = GroupMember{ids[0], 0, 0, 0};
+                data.groups[ids[1]] = GroupMember{ids[0], 0, 0, 0};
+                ScriptStep loadGroup; loadGroup.command = 91; loadGroup.datalong[0] = ids[0]; loadGroup.datalong[1] = 1;
+                CHECK(!w.aiCommandForTest(loadGroup, p, nullptr, h.now), "LOAD_CREATURE_SPAWN loads its leader and group");
+                auto guidAt = [&](uint32_t idx) {
+                    const Spawn& sp = data.spawns[idx];
+                    return 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(idx + 1);
+                };
+                Entity* a = w.entity(guidAt(indices[0])); Entity* b = w.entity(guidAt(indices[1]));
+                CHECK(a && b, "LOAD_CREATURE_SPAWN materializes both database group members");
+                CHECK(std::fabs(a ? a->homeX - p->x : 0.0f) > 130.0f,
+                      "LOAD_CREATURE_SPAWN reaches a distant spawn in the player's loaded map grid");
+                CHECK(a && w.busyCasting(*a), "creature spawn spells use their normal cast time");
+                if (a && b) {
+                    a->faction = p->faction; b->faction = p->faction;
+                    const uint32_t genericId = 0xFFFFFFFEu;
+                    bool hadScript = data.genericScripts.count(genericId) != 0;
+                    std::vector<ScriptStep> oldScript;
+                    if (hadScript) oldScript = data.genericScripts[genericId];
+                    ScriptStep turn; turn.command = 35;
+                    data.genericScripts[genericId] = {turn};
+                    const float angleA = std::atan2(p->y - a->y, p->x - a->x);
+                    const float angleB = std::atan2(p->y - b->y, p->x - b->x);
+                    a->o = angleA + 1.0f; b->o = angleB + 1.0f;
+                    ScriptStep startGroup; startGroup.command = 90; startGroup.datalong[0] = genericId; startGroup.dataint[0] = 100;
+                    CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
+                    CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
+                          "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
+                    h.run(512);
+                    CHECK(w.entity(guidAt(indices[0])) == a,
+                          "a DB script loaded spawn stays active while its map grid remains loaded");
+                    CHECK(!w.busyCasting(*a), "the timed spawn spell finishes normally");
+                    a->dead = true; a->hp = 0; a->respawnAtMs = h.now + 16;
+                    h.run(128);
+                    CHECK(a->alive() && w.busyCasting(*a), "the template spawn spell is cast again on respawn");
+                    h.run(512);
+                    ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
+                    CHECK(!w.aiCommandForTest(loadOne, p, nullptr, h.now) && w.entity(guidAt(indices[0])) == a,
+                          "LOAD_CREATURE_SPAWN is idempotent for an already loaded spawn");
+                    if (hadScript) data.genericScripts[genericId] = std::move(oldScript); else data.genericScripts.erase(genericId);
+                }
+                for (int k = 0; k < 2; ++k) {
+                    data.spawns[indices[k]] = oldSpawns[k];
+                    if (hadGroup[k]) data.groups[ids[k]] = oldGroups[k]; else data.groups.erase(ids[k]);
+                }
+                if (hadSpawnSpell) data.creatureSpawnSpells[spawnEntry] = oldSpawnSpell; else data.creatureSpawnSpells.erase(spawnEntry);
+                if (hadTestSpell) data.spellInfos[testSpellIndex] = oldTestSpell;
+                else { data.spellInfoIndex.erase(testSpawnSpellId); data.spellInfos.pop_back(); }
+            }
+        }
+        // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
+        CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
+        if (!data.goTemplates.empty()) {
+            Entity* go = w.summonObject(data.goTemplates.front().entry, p->x + 2, p->y, p->z, 0, 0, h.now);
+            CHECK(go, "a gameobject for PLAY_CUSTOM_ANIM");
+            if (go) {
+                int animPackets = 0; uint32_t animId = 0; uint64_t animGuid = 0;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {
+                    if (op == 0x0B3 && b.size() == 12) {
+                        ++animPackets;
+                        for (int i = 0; i < 8; ++i) animGuid |= (uint64_t)b[i] << (8 * i);
+                        animId = b[8] | ((uint32_t)b[9] << 8) | ((uint32_t)b[10] << 16) | ((uint32_t)b[11] << 24);
+                    }
+                    h.gs.handle(op, b, h.now);
+                });
+                ScriptStep anim; anim.command = 89; anim.datalong[0] = 7;
+                w.aiCommandForTest(anim, go, nullptr, h.now);
+                h.run(100);
+                h.session.setSink([&](uint16_t op, const Bytes& b) { h.gs.handle(op, b, h.now); });
+                CHECK(animPackets == 1 && animGuid == go->guid && animId == 7,
+                      "PLAY_CUSTOM_ANIM sends the gameobject guid and animation id (%d, %u)", animPackets, animId);
+            }
+        }
         // batch M: female creatures (FGEN) say the female text; "nearest player" target types include companions
         CHECK(data.femaleCreatures.size() > 100, "female creatures in the pack (%zu)", data.femaleCreatures.size());
         // batch L: /emotes reach the server - SMSG_TEXT_EMOTE back, and EventAI's RECEIVE_EMOTE (General Marcus Jonathan
@@ -5391,6 +5552,12 @@ ekdungeons:
         if (enter(189)) {
             Entity* mo = bossAt(3976, 189);
             if (mo) {
+                w.setInstData(2, 1, h.now);   // the cathedral area trigger's Ashbringer aura gate
+                w.ekSpellHit(*mo, *p, 28441, h.now);
+                safe(4000);
+                CHECK(w.ek_.smAshStep > 0 && find(16062, true), "Call of the Ashbringer summons Highlord Mograine");
+                safe(92000);
+                CHECK(w.ek_.smAshStep == 0 && !find(16062, true), "the Ashbringer dialogue ends and Highlord Mograine departs");
                 pull(mo); safe(600);
                 CHECK(w.instData(1) == 1, "Mograine's fight begins (%u)", w.instData(1));
                 w.applyDamage(*p, *mo, mo->hp + 100, 0, 1, h.now); safe(800);
@@ -5494,10 +5661,46 @@ ekdungeons:
                 for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 8580) a = x; }
                 CHECK(a && a->hidden, "Atal'alarion is not there yet");
                 const uint32_t order[6] = {148830, 148831, 148832, 148833, 148834, 148835};
+                const GoSpawn* wrongSpawn = nullptr;
+                for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 148831 && sp.map == 109) { wrongSpawn = &sp; break; }
+                if (a && wrongSpawn) {
+                    goTo(wrongSpawn->x + 1.5f, wrongSpawn->y, wrongSpawn->z);
+                    Entity* wrong = goObj(148831);
+                    const uint32_t trapEntries[3] = {177484, 177485, 148837};
+                    int trapIndex = -1; uint32_t trapSpell = 0;
+                    for (int i = 0; i < 3 && trapIndex < 0; ++i) {
+                        const uint32_t entry = trapEntries[i];
+                        const GoTemplate* t = data.gameObject(entry);
+                        if (!t || t->type != 6 || !t->data[3]) continue;
+                        bool near = false;
+                        for (int gi = 0; gi < kMaxGameObjects; ++gi) if (const Entity* g = w.gameObjectAt(gi))
+                            near |= g->entry == entry && std::hypot(g->x - wrongSpawn->x, g->y - wrongSpawn->y) <= 5.0f;
+                        if (near) { trapIndex = i; trapSpell = t->data[3]; }
+                    }
+                    if (wrong && trapIndex >= 0) {
+                        uint32_t seed = 1;
+                        for (;; ++seed) { Rng r; r.seed(seed); if (r.below(3) == (uint32_t)trapIndex) break; }
+                        w.rng().seed(seed); w.clearEvents(); w.ekObjectUse(*wrong, h.now);
+                        bool sprung = false;
+                        for (int i = 0; i < w.eventCount(); ++i) {
+                            const SimEvent& ev = w.events()[i];
+                            sprung |= (ev.type == SimEvent::CastStarted || ev.type == SimEvent::CastFinished || ev.type == SimEvent::CastFailed) &&
+                                      ev.a == a->guid && ev.spell == trapSpell;
+                        }
+                        CHECK(sprung, "a wrong Atal'ai statue fires its nearby trap at Atal'alarion");
+                    }
+                }
                 for (uint32_t st : order) use(st, 109);
                 CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
                 goTo(as->x + 3, as->y, as->z);
                 CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
+                w.sunkenTempleEvent(8502, h.now); safe(3500);
+                CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives");
+                for (uint32_t flame : {148418u, 148419u, 148420u, 148421u}) use(flame, 109);
+                Entity* avatar = find(8443, true);
+                CHECK(w.instData(7) == 1 && avatar, "four distinct Eternal Flames transform the Shade into the Avatar");
+                if (avatar) { kill(avatar); safe(500); }
+                CHECK(w.instData(7) == 3, "the Avatar's death completes its instance event");
             } else CHECK(false, "Atal'alarion");
             if (const Spawn* js = spawnOf(5710, 109)) {
                 goTo(js->x + 4, js->y, js->z);
@@ -5664,6 +5867,9 @@ ekdungeons:
                 goTo(163.62f, -420.33f, 110.47f);
                 w.ekAreaTrigger(2026, h.now); safe(14000);
                 CHECK(w.instData(3) == 1 && count(10442) >= 2, "the stadium: the first wave (%d)", count(10442));
+                int spectators = 0;
+                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
+                CHECK(spectators == 12, "the stadium summons its twelve balcony spectators (%d)", spectators);
                 for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
                 Entity* gy = nullptr;
                 for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
@@ -5676,6 +5882,10 @@ ekdungeons:
                     safe(2500);
                 }
                 CHECK(w.instData(3) == 3, "both dead: the stadium done (%u)", w.instData(3));
+                safe(1500);
+                spectators = 0;
+                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
+                CHECK(spectators == 0, "stadium spectators leave when the event ends (%d)", spectators);
                 (void)ns;
             } else CHECK(false, "Lord Victor Nefarius in Blackrock Spire");
         } else CHECK(false, "into Blackrock Spire");
@@ -5687,6 +5897,31 @@ ekdungeons:
                 if (Entity* v = bossAt(14507, 309)) kill(v);
                 goTo(hk->x + 3, hk->y, hk->z); safe(2500);
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
+                Entity* thekal = bossAt(14509, 309);
+                Entity* lorkhan = bossAt(11347, 309);
+                Entity* zath = bossAt(11348, 309);
+                if (thekal && lorkhan && zath) {
+                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
+                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u),
+                          "Thekal's lethal hit begins his feigned-death timer");
+                    safe(10000);
+                    CHECK(thekal->alive() && thekal->hp == (int32_t)thekal->maxHp && !(thekal->unitFlags & 0x02000000u),
+                          "Thekal resurrects to fight again when the Zealots are still standing");
+                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
+                    w.applyDamage(*p, *lorkhan, lorkhan->hp * 2, 0, 6, h.now);
+                    w.applyDamage(*p, *zath, zath->hp * 2, 0, 6, h.now);
+                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u) &&
+                          lorkhan->hp == 1 && zath->hp == 1,
+                          "Thekal and both Zealots feign instead of dying");
+                    safe(10500);
+                    CHECK(w.ek_.zgThekalTigerPending && lorkhan->hp == 1 && zath->hp == 1,
+                          "three feigned together: Zealots stay down for Thekal's transformation");
+                    safe(5000);
+                    CHECK(w.ek_.zgThekalTiger && !(thekal->unitFlags & 0x02000000u),
+                          "Thekal returns in Tiger form after the resurrection visual");
+                    kill(thekal);
+                    CHECK(!thekal->alive() && w.ek_.zgThekalDone, "Tiger Thekal can be killed normally");
+                } else CHECK(false, "Thekal and both Zealots in Zul'Gurub");
                 if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
@@ -5701,6 +5936,12 @@ ekdungeons:
                     kill(m);
                 } else CHECK(false, "Mar'li");
             } else CHECK(false, "Hakkar");
+            goTo(-11688.95f, -1777.21f, 12.593f);
+            w.setInstData(12, 1, h.now); safe(3500);
+            Entity* gz = find(15114);
+            CHECK(w.instData(12) == 1 && gz && !gz->hidden, "the Zul'Gurub lure event reveals Gahz'ranka");
+            if (gz) { pull(gz); CHECK(gz->victim != 0, "Gahz'ranka engages the lure's group"); kill(gz); }
+            CHECK(w.instData(12) == 3, "Gahz'ranka's death completes its instance event");
         } else CHECK(false, "into Zul'Gurub");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

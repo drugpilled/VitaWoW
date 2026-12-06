@@ -2293,7 +2293,7 @@ private:
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);
 
-    bool liquidBlocksGroundMove(float x, float y, float z, bool canWalk, bool canSwim) const;
+    bool liquidBlocksGroundMove(float x, float y, float floorZ, bool canWalk, bool canSwim) const;
     const WorldData* data_ = nullptr;
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;

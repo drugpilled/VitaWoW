@@ -437,13 +437,13 @@ void World::updateThreatDecay(uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- position
-bool World::liquidBlocksGroundMove(float x, float y, float z, bool canWalk, bool canSwim) const {
-    if (!canWalk || canSwim || !groundFn_ || !liquidInfo) return false;
-    float floor = z, level = 0.0f;
+bool World::liquidBlocksGroundMove(float x, float y, float floorZ, bool canWalk, bool canSwim) const {
+    if (!canWalk || canSwim || !liquidInfo) return false;
+    float level = 0.0f;
     uint8_t flags = 0xFF;
-    if (!groundFn_(x, y, z, &floor) || !liquidInfo(x, y, floor + 0.1f, &level, &flags) || flags == 0xFF) return false;
+    if (!liquidInfo(x, y, floorZ + 0.1f, &level, &flags) || flags == 0xFF) return false;
     const uint8_t kind = flags & 3u;   // 0 water, 1 ocean, 2 magma, 3 slime
-    return kind >= 2u || level - floor > 2.0f;
+    return kind >= 2u || level - floorZ > 2.0f;
 }
 
 void World::applyGround(Entity& e) {
@@ -478,9 +478,12 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     if (slopeFn && (e.objType == 3 || e.bot) && !e.flying &&
         (e.objType != 3 || e.bot || e.self || !data_ || (data_->inhabitType(e.entry) & 1u)))
         slopeFn(e.x, e.y, e.z, &nx, &ny);
-    if (e.objType == 3 && !e.bot && !e.self && !e.flying && data_ &&
-        liquidBlocksGroundMove(nx, ny, e.z, (data_->inhabitType(e.entry) & 1u) != 0, data_->canCreatureSwim(e.entry))) {
-        e.moving = false; return;
+    if (e.objType == 3 && !e.bot && !e.self && !e.flying && data_ && groundFn_) {
+        float floor = e.z;
+        if (groundFn_(nx, ny, e.z, &floor) &&
+            liquidBlocksGroundMove(nx, ny, floor, (data_->inhabitType(e.entry) & 1u) != 0, data_->canCreatureSwim(e.entry))) {
+            e.moving = false; return;
+        }
     }
     e.x = nx;
     e.y = ny;

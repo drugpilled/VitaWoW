@@ -1176,7 +1176,10 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
         auto movementClear = [&](float x, float y) {
             if (!wallFn) return true;
             const uint8_t inhabit = data_ ? data_->inhabitType(e.entry) : 3;
-            if (liquidBlocksGroundMove(x, y, e.z, (inhabit & 1u) != 0, data_ && data_->canCreatureSwim(e.entry))) return false;
+            if ((inhabit & 1u) && data_ && !data_->canCreatureSwim(e.entry) && groundFn_) {
+                float floor = e.z;
+                if (groundFn_(x, y, e.z, &floor) && liquidBlocksGroundMove(x, y, floor, true, false)) return false;
+            }
             float nx = x, ny = y;
             const bool wall = wallFn(e.x, e.y, e.z, &nx, &ny);
             const bool slope = slopeFn && (inhabit & 1u) && slopeFn(e.x, e.y, e.z, &nx, &ny);
@@ -1246,7 +1249,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     auto pass = [&](float ax, float ay, float az, float bx, float by, float* endZ) {
         float bz = az;
         if (canWalk && groundFn_) groundFn_(bx, by, az, &bz);
-        if (liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
+        if (canWalk && groundFn_ && liquidBlocksGroundMove(bx, by, bz, canWalk, canSwim)) return false;
         float wx = bx, wy = by;
         const bool wall = wallFn(ax, ay, az, &wx, &wy);
         if (wall && std::hypot(wx - bx, wy - by) >= 0.3f) return false;

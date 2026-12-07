@@ -2972,9 +2972,10 @@ int main() {
                 eye[2] = airborne ? target : eye[2] + (target - eye[2]) * std::min(1.0f, dt * 12.0f);
                 float d = camDist < 0.8f ? 0.0f : camDist;
                 float fw[3] = {cosf(cam.pitch) * cosf(cam.yaw), cosf(cam.pitch) * sinf(cam.yaw), sinf(cam.pitch)};
-                // (WoWVita: the orbit turns about the middle of the body, not the head: the body is centred in view, not cut off)
-                const float pivZ = d > 0 ? pl[2] + 0.9f : eye[2];
-                float cp3[3] = {eye[0] - fw[0] * d, eye[1] - fw[1] * d, pivZ - fw[2] * d};
+                // (WoWVita: the closest third-person stop - up to 2 yd - turns about the waist, so the body is centred; the others as before)
+                const bool waistStop = d > 0 && d <= 2.0f;
+                const float pivZ = waistStop ? pl[2] + 0.9f : eye[2];
+                float cp3[3] = {eye[0] - fw[0] * d, eye[1] - fw[1] * d, pivZ - fw[2] * d + (d > 0 && !waistStop ? 0.4f : 0.0f)};
                 if (d > 0) {
                     // Not through walls (the camera slides along them like a walker at head height)
                     // and never under the ground.

@@ -103,7 +103,7 @@ std::string auraInitials(const std::string& name) {
 // u = 24 of the 256 x 128 texture) is laid out the target's way round - portrait on the right, name and bars on the left;
 // the player's frame is its mirror. Positions below are pixels of that texture (PlayerFrame.xml / TargetFrame.xml), drawn
 // at kFrameScale. Without the sprite (the stub skin) the same layout is drawn with flat shapes.
-constexpr int kZoomX = 180, kZoomY = 76;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
+constexpr int kZoomX = 22, kZoomY = 42;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
 constexpr float kFrameScale = 0.55f;   // (0.72 was too big on the 3DS screen)
 constexpr int kPlayerFrameX = -9, kTargetFrameX = 124, kFrameY = -3;
 constexpr float kPortraitCx = 182, kPortraitCy = 44, kPortraitR = 31;   // the round hole of the portrait

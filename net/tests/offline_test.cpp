@@ -186,6 +186,19 @@ int main(int argc, char** argv) {
         const uint64_t created = h.session.characters().back().guid;
         CHECK(h.session.deleteCharacter(created) == CHAR_DELETE_SUCCESS, "delete character");
         CHECK(h.session.characters().size() == 1, "roster back to one");
+        {   // the deletion is on disk at once: a fresh session reading the file does not see the character again
+            OfflineSession again;
+            again.setup(&data, savePath);
+            std::string e2;
+            CHECK(again.open(e2) && again.characters().size() == 1, "a deleted character stays deleted after a reload (%zu)", again.characters().size());
+        }
+        // an export with the name of an existing character replaces it
+        const std::string exp = "name Tester\nrace 1 class 8 gender 1\nlevel 5\n";
+        CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "create again");
+        std::string nm;
+        CHECK(h.session.importCharacter(exp, &nm) == CHAR_CREATE_SUCCESS && h.session.characters().size() == 2, "an export replaces the character of its name");
+        CHECK(h.session.characters().back().level == 5, "...with the exported level (%u)", (unsigned)h.session.characters().back().level);
+        CHECK(h.session.deleteCharacter(h.session.characters().back().guid) == CHAR_DELETE_SUCCESS, "delete it again");
     }
 
     // Party command round-trip through the real chat packet.

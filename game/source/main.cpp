@@ -1691,6 +1691,8 @@ int main() {
                 } else if (worldTap && padCfg.minimap && compatLayoutMode() >= 2 && hudMinimapHit(worldTapX, worldTapY)) {
                     gameUi.openTab(GameUi::Tab::Map);   // WoWVita: a tap on the minimap opens the map
                     compatPanelOpen(1);
+                } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
+                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons
                 } else if (wowLayout && worldTap && compatPanelIsOpen()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {

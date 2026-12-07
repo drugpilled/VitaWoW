@@ -941,11 +941,6 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             }
             l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
             if (a.stacks > 1) l.textRight(x + 12, y + 4, std::to_string(a.stacks), hudRgba(255, 230, 40));
-            if (a.leftMs) {
-                unsigned sec = (unsigned)((a.leftMs + 999) / 1000);
-                std::string t = sec >= 3600 ? std::to_string(sec / 3600) + "h" : sec >= 60 ? std::to_string(sec / 60) + "m" : std::to_string(sec);
-                l.textCentered(x + 6, y + 12, t, sec <= 10 ? hudRgba(255, 90, 90) : kWhite, false);   // (the smallest font, no shadow: fits under the 12 px tile)
-            }
         }
     }
     // UI stage 12: cooldowns of actions that are not on the crossbars shown now, under the player frame: icon, clock, time

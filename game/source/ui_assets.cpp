@@ -94,9 +94,58 @@ void Assets::builtinFonts() {
     }
 }
 
+bool Assets::openMaps(const char* path) {
+    if (!loaded_) return false;
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    W3dPackHeader ph{};
+    bool ok = fread(&ph, sizeof ph, 1, f) == 1 && ph.magic == W3DP_MAGIC && ph.entryCount < 100000;
+    std::vector<W3dEntry> idx;
+    if (ok) {
+        idx.resize(ph.entryCount);
+        ok = fseek(f, (long)ph.indexOffset, SEEK_SET) == 0 && fread(idx.data(), sizeof(W3dEntry), idx.size(), f) == idx.size();
+    }
+    const W3dEntry* dirE = nullptr;
+    if (ok)
+        for (const W3dEntry& e : idx)
+            if (e.type == W3D_ENTRY_UI_DIR && e.id == 0) dirE = &e;
+    std::vector<uint8_t> d;
+    if (ok && dirE && dirE->size >= sizeof(W3dUiDir) && dirE->size < (8u << 20)) {
+        d.resize(dirE->size);
+        ok = fseek(f, (long)dirE->offset, SEEK_SET) == 0 && fread(d.data(), 1, d.size(), f) == d.size();
+    } else {
+        ok = false;
+    }
+    fclose(f);
+    if (!ok) return false;
+    W3dUiDir h{};
+    memcpy(&h, d.data(), sizeof h);
+    if (h.magic != W3DU_MAGIC || h.version != W3DU_VERSION) return false;
+    std::vector<W3dUiTex> tex;
+    std::vector<W3dUiMap> maps;
+    std::vector<W3dUiLoading> loading;
+    ok = copyTable(d, h.offTex, h.texCount, tex) && copyTable(d, h.offMaps, h.mapCount, maps) &&
+         (h.loadCount == 0 || copyTable(d, h.offLoading, h.loadCount, loading)) && (uint64_t)h.offStrings + h.strSize <= d.size();
+    if (!ok || maps.empty()) return false;
+    const uint16_t base = (uint16_t)tex_.size();
+    const uint32_t strBase = (uint32_t)strings_.size();
+    for (const W3dUiTex& t : tex) tex_.push_back(t);
+    texLoc_.resize(tex_.size());
+    for (const W3dEntry& e : idx)
+        if (e.type == W3D_ENTRY_UI_TEX && e.id < tex.size()) texLoc_[base + e.id] = {e.offset, e.size, 1};
+    strings_.append((const char*)d.data() + h.offStrings, h.strSize);
+    for (W3dUiMap& m : maps) { m.tex = (uint16_t)(m.tex + base); m.nameOff += strBase; }
+    for (W3dUiLoading& l : loading) l.tex = (uint16_t)(l.tex + base);
+    maps_ = maps;
+    if (!loading.empty()) loading_ = loading;
+    mapsPath_ = path;
+    return true;
+}
+
 void Assets::close() {
     loaded_ = false;
     path_.clear();
+    mapsPath_.clear();
     dir_.clear();
     tex_.clear();
     texLoc_.clear();
@@ -260,7 +309,7 @@ bool Assets::readTexture(uint16_t id, std::vector<uint8_t>& blob) const {
     if (!loaded_ || id < kTexPack0 || id - kTexPack0 >= (int)texLoc_.size()) return false;
     const TexLoc& l = texLoc_[id - kTexPack0];
     if (!l.size || l.size > (4u << 20)) return false;
-    FILE* f = fopen(path_.c_str(), "rb");
+    FILE* f = fopen((l.file ? mapsPath_ : path_).c_str(), "rb");
     if (!f) return false;
     blob.resize(l.size);
     bool ok = fseek(f, (long)l.offset, SEEK_SET) == 0 && fread(blob.data(), 1, blob.size(), f) == blob.size();

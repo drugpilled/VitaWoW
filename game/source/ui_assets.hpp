@@ -53,6 +53,8 @@ class Assets {
 public:
     // Opens ui.w3dp (the tables; textures stay in the file). False (and the stub skin) when missing / broken.
     bool open(const char* path, char* err = nullptr, size_t errLen = 0);
+    // WoWVita: ui_maps.w3dp (w3dconv --ui-maps-only) lays its maps + loading screens over the ones of ui.w3dp. False when missing / unusable.
+    bool openMaps(const char* path);
     void close();
     bool loaded() const { return loaded_; }
     const std::string& path() const { return path_; }
@@ -93,11 +95,11 @@ public:
 private:
     MapView view(const W3dUiMap& m) const;
     bool loaded_ = false;
-    std::string path_;
+    std::string path_, mapsPath_;
     std::vector<uint8_t> dir_;               // the UIDR blob
     W3dUiDir hdr_{};
     std::vector<W3dUiTex> tex_;
-    struct TexLoc { uint32_t offset = 0, size = 0; };
+    struct TexLoc { uint32_t offset = 0, size = 0; uint8_t file = 0; };   // file 1 = the maps pack
     std::vector<TexLoc> texLoc_;
     std::vector<W3dUiSprite> sprites_;
     std::vector<W3dUiIcon> icons_;

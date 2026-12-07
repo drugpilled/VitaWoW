@@ -107,7 +107,9 @@ static void usage() {
         "  --ui-icon N           icon size in the atlas, 16..64 (default 40)\n"
         "  --ui-font-scale N     render the fonts N times larger for sharp text on the Vita (default 3; 1 = 3DS fonts)\n"
         "  --ui-map-width N      map picture width (default 384)\n"
-        "  --ui-no-maps / --ui-no-icons");
+        "  --ui-no-maps / --ui-no-icons\n"
+        "  --ui-maps-only        only the maps + loading screens, for -o ui_maps.w3dp next to ui.w3dp (the game lays it over the maps\n"
+        "                        of ui.w3dp): update the maps without converting anything else");
 }
 
 static bool pow2ok(int v) { return v >= 8 && v <= 1024 && (v & (v - 1)) == 0; }
@@ -278,6 +280,7 @@ int main(int argc, char** argv) {
         else if (a == "--ui-map-width") uo.mapWidth = std::atoi(next());
         else if (a == "--ui-no-maps") uo.maps = false;
         else if (a == "--ui-no-icons") uo.icons = false;
+        else if (a == "--ui-maps-only") { uo.mapsOnly = true; uo.icons = false; }
         else if (a == "-v") o.verbose = true;
         else { usage(); return 1; }
     }
@@ -359,9 +362,13 @@ int main(int argc, char** argv) {
     }
     if (uiMode) {   // UI stage 7: the interface pack (and the text files beside it)
         if (o.synthetic) { std::fputs("--ui needs --data\n", stderr); return 1; }
-        uo.out = o.out == "test.w3dp" ? std::string("ui.w3dp") : o.out;
+        uo.out = o.out == "test.w3dp" ? std::string(uo.mapsOnly ? "ui_maps.w3dp" : "ui.w3dp") : o.out;
         o.out = uo.out;
         bool ok = convertUi(uo, data, o.verbose);
+        if (uo.mapsOnly) {   // the maps pack only: no text files
+            std::printf("done in %.0f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            return ok ? 0 : 4;
+        }
         exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);

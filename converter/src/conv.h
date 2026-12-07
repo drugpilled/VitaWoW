@@ -483,6 +483,7 @@ struct UiOptions {
     int normalPx = 12, largePx = 16, smallPx = 9;
     int fontScale = 3;               // WoWVita: glyphs rendered 3x (HD text; --ui-font-scale 1 = the 3DS fonts)
     bool maps = true, icons = true;
+    bool mapsOnly = false;           // WoWVita: --ui-maps-only: ui_maps.w3dp with just the maps + loading screens (the game lays it over ui.w3dp)
     int mapWidth = 1002;             // map pictures: mapWidth x mapWidth*2/3 (WoWVita: full resolution)
     // UI stage 11: the user's own copy of the ConsolePort addon (github.com/seblindfors/ConsolePort, Artistic License 2.0):
     // skin lines with "CP:" paths take its pictures (round crossbar buttons, the targeting icons, button glyphs, the

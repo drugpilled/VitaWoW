@@ -503,6 +503,7 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
 
     // ---------------------------------------------------------------- skin atlas (RGBA4, 256 wide, shelves)
     size_t skinPages = 0;
+    if (uo.mapsOnly) sprites.clear();   // WoWVita: the maps pack carries only the maps and the loading screens
     {
         std::vector<size_t> order(sprites.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -641,7 +642,7 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
     std::vector<W3dUiFont> fonts(3);
     std::vector<W3dUiGlyph> glyphs;
     std::string fontNote = "built-in";
-    {
+    if (!uo.mapsOnly) {
         std::vector<std::vector<uint8_t>> ttfs;
         std::vector<uint8_t> main;
         std::string mainName = uo.font.empty() ? "Fonts\\FRIZQT__.TTF (client)" : uo.font;

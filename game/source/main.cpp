@@ -1067,6 +1067,8 @@ int main() {
         char uiPath[96];
         snprintf(uiPath, sizeof uiPath, "%s/ui.w3dp", kOutDir);
         ui::assets().open(uiPath);
+        snprintf(uiPath, sizeof uiPath, "%s/ui_maps.w3dp", kOutDir);   // WoWVita: the maps alone, converted again without the rest
+        ui::assets().openMaps(uiPath);
     }
     bool bottomGpu = false;   // the GPU drew the touch screen last (the console must clear it before printing)
 

@@ -1693,7 +1693,7 @@ int main() {
                     gameUi.openTab(GameUi::Tab::Map);   // WoWVita: a tap on the minimap opens the map
                     compatPanelOpen(1);
                 } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
-                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons
+                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 2.0f, 15.0f);   // (closest: the character centred, 2 yd back)   // WoWVita: the camera zoom buttons
                 } else if (wowLayout && worldTap && compatPanelIsOpen()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
@@ -2301,7 +2301,7 @@ int main() {
                     cam.yaw += po.camYaw;
                     cam.pitch = std::clamp(cam.pitch + po.camPitch, -1.4f, 1.4f);
                 }
-                if (po.zoom) camDist = std::clamp(camDist + po.zoom * 8.0f * dt, 0.0f, 15.0f);
+                if (po.zoom) camDist = std::clamp(camDist + po.zoom * 8.0f * dt, 2.0f, 15.0f);   // closest stop: the character centred, 2 yd back
                 if (po.centerCamera) { cam.yaw = charYaw; cam.pitch = -0.1f; }
                 if (padCfg.scheme == PadScheme::Old3DS) {
                     charYaw = cam.yaw;                       // the camera is the character

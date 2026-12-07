@@ -1060,6 +1060,11 @@ public:
     uint32_t itemCount(uint32_t entry) const;            // how many of an item the bags hold (the backpack and the bags, not worn)
     // An enchant: CMSG_CAST_SPELL with TARGET_FLAG_ITEM and the item's guid; same checks as castSpell.
     bool castSpellOnItem(uint32_t spell, uint64_t itemGuid, uint32_t nowMs);
+    // A spell that goes on an item (Disenchant, Pick Lock, a main-hand imbue): castSpell does not send it, it asks the UI
+    // for the item (takeItemPick); spellItemTargets lists the bag / worn items it may go on.
+    std::vector<InvItem> spellItemTargets(uint32_t spell) const;
+    uint32_t takeItemPick() { const uint32_t s = itemPick_; itemPick_ = 0; return s; }
+    uint32_t itemPick_ = 0;
     SpellDescTable spellDesc;                            // spelldesc.bin (6.20): descriptions of spells, numbers filled in
     struct SkillState { uint32_t id = 0; uint16_t value = 0, max = 0; int16_t tempBonus = 0, permBonus = 0; };
     std::vector<SkillState> playerSkills() const;        // the 128 skill slots of the player's fields, empty ones left out

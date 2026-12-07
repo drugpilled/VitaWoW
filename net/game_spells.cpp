@@ -363,6 +363,7 @@ bool GameSession::castSpell(uint32_t spell, uint32_t nowMs) {
         fail("You do not know " + spellNames.name(spell), nowMs);
         return false;
     }
+    if (spellNames.itemTarget(spell)) { itemPick_ = spell; return true; }   // an item spell: the UI asks which item (Disenchant ...)
     if (cast.active && (cast.durMs == 0 ? nowMs - cast.startMs < 400 : nowMs - cast.startMs < cast.durMs)) {
         error("Another action is in progress", Vocal::None, nowMs, "Already casting");
         return false;

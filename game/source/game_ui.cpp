@@ -56,7 +56,7 @@ void GameUi::reset() {
     selected_ = page_ = 0;
     selTapped_ = false;
     bindArmed_ = false;
-    useOnPick_ = false;
+    useOnPick_ = false; useOnSpell_ = 0;
     aim_ = lastHostile_ = 0;
     vendorMode_ = 0; vendorSel_ = -1; vendorPage_ = 0; vendorNpc_ = 0;
     trainerSel_ = -1;
@@ -115,7 +115,7 @@ void GameUi::setTab(Tab t) {
         phrases_ = false;
         socialSel_ = -1;
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
-        useOnPick_ = false;
+        useOnPick_ = false; useOnSpell_ = 0;
         drag_ = Drag();
     }
     if (t == Tab::Gear) { tab_ = Tab::Bags; subBags_ = 1; }
@@ -376,7 +376,7 @@ void GameUi::useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Inp
         setTab(Tab::Bags);
         subBags_ = 0;
         useOnFrom_ = it;
-        useOnPick_ = true;
+        useOnPick_ = true; useOnSpell_ = 0;
         page_ = 0;
         dirty_ = true;
         return;
@@ -836,6 +836,12 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
+    if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
+        const std::vector<w3n::InvItem> ts = g.spellItemTargets(isp);
+        if (ts.empty()) refuse(g, tr("No item to use this on.", "Не на что применить."), in.nowMs);
+        else if (ts.size() == 1) g.castSpellOnItem(isp, ts[0].guid, in.nowMs);
+        else { setTab(Tab::Bags); subBags_ = 0; useOnSpell_ = isp; useOnPick_ = true; page_ = 0; dirty_ = true; }
+    }
     if (!gamePage_) {   // the debug page (console): the top-right corner comes back
         if (in.touched && in.touchY < 16 && in.touchX >= 260) { gamePage_ = true; dirty_ = true; }
         return out;
@@ -1003,7 +1009,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
         case Act::SubView:
             bindArmed_ = false;
-            useOnPick_ = false;
+            useOnPick_ = false; useOnSpell_ = 0;
             if (tab_ == Tab::Bags && arg == 10) cycleBagFilter(g);   // 6.95: the bag chip
             else if (tab_ == Tab::Bags) { subBags_ = arg; selected_ = page_ = 0; }
             else if (tab_ == Tab::Spells) { subSpells_ = arg; page_ = 0; talentSel_ = -1; skillSel_ = 0; craftPick_ = false; }
@@ -1530,12 +1536,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         // 7.16: the item chosen for a use-on-item spell (a lure on the fishing pole, a weapon oil on a weapon)
         case Act::UseOnItem: {
-            std::vector<w3n::InvItem> targets = g.itemOnItemTargets(useOnFrom_);
-            if (arg >= 0 && arg < (int)targets.size()) g.useItemOnItem(useOnFrom_, targets[arg].guid, now);
-            useOnPick_ = false;
+            std::vector<w3n::InvItem> targets = useOnSpell_ ? g.spellItemTargets(useOnSpell_) : g.itemOnItemTargets(useOnFrom_);
+            if (arg >= 0 && arg < (int)targets.size()) {
+                if (useOnSpell_) g.castSpellOnItem(useOnSpell_, targets[arg].guid, now);
+                else g.useItemOnItem(useOnFrom_, targets[arg].guid, now);
+            }
+            useOnPick_ = false; useOnSpell_ = 0;
+            useOnSpell_ = 0;
             break;
         }
-        case Act::UseOnBack: useOnPick_ = false; break;
+        case Act::UseOnBack: useOnPick_ = false; useOnSpell_ = 0; break;
         // ---- chat (UI stage 3)
         case Act::ChatChannel: {
             chatChannel_ = arg;

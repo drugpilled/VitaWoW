@@ -368,6 +368,7 @@ private:
     ActionSlot bindWhat_;
     // 7.16: "Use" on an item that goes on another one (a lure, a weapon oil): the picker of the items it fits
     bool useOnPick_ = false;
+    uint32_t useOnSpell_ = 0;   // the picker is for this spell-book spell (Disenchant), not for an item's use
     w3n::InvItem useOnFrom_;
     int shownSet_ = 0;                // the hotbar set on the bars (PadOut::set of both schemes)
     uint64_t aim_ = 0, lastHostile_ = 0;

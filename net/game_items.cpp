@@ -334,6 +334,29 @@ std::vector<InvItem> GameSession::itemOnItemTargets(const InvItem& source) const
     return out;
 }
 
+// The items a spell from the spell book may go on. Disenchant: worn-out-able weapons and armour of green quality up (not worn);
+// Pick Lock: the locked boxes in the bags; the rest (an imbue, a poison) by the spell's own class / slot mask.
+std::vector<InvItem> GameSession::spellItemTargets(uint32_t spell) const {
+    std::vector<InvItem> out;
+    const SpellNames::ItemTarget* fit = spellNames.itemTarget(spell);
+    if (!fit) return out;
+    const std::string nm = spellNames.name(spell);
+    const bool lock = nm == "Pick Lock", dis = nm == "Disenchant";
+    for (const InvItem& it : inventory()) {
+        if (!it.guid) continue;
+        const ItemInfo* info = itemInfoIfKnown(it.entry);
+        if (lock) { if (info && info->lockId && !it.equipped()) out.push_back(it); continue; }
+        if (dis) {
+            if (info && !it.equipped() && info->equippable() && (info->cls == 2 || info->cls == 4) && info->quality >= 2 && info->quality <= 4 &&
+                info->inventoryType != 18 && info->inventoryType != 24)
+                out.push_back(it);
+            continue;
+        }
+        if (fitsOnItem(*fit, info, it)) out.push_back(it);
+    }
+    return out;
+}
+
 bool GameSession::itemOnItemTarget(const InvItem& source, InvItem* out) const {
     const uint32_t sp = itemOnItemSpell(source.entry);
     const SpellNames::ItemTarget* fit = sp ? spellNames.itemTarget(sp) : nullptr;

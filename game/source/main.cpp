@@ -636,6 +636,16 @@ static uint32_t zoneAtPoint(uint32_t mapId, float x, float y) {
     return a;
 }
 
+// WoWVita: Undercity lies far UNDER Tirisfal Glades; the area grid is the terrain's, so down there it still says Tirisfal. Feet more than
+// 20 yd below the terrain of Tirisfal (zone 85, Eastern Kingdoms) are in Undercity (zone 1497): its map, its name.
+static uint32_t undercityFix(uint32_t mapId, uint32_t zone, const float p[3]) {
+    if (mapId != 0 || zone != 85) return zone;
+    float tz = 0;
+    bool hole = false;
+    if (streamerGroundHeightEx(p[0], p[1], &tz, &hole) && tz - p[2] > 20.0f) return 1497;
+    return zone;
+}
+
 static const char* findPack() {
     // map0.w3dp: the Eastern Kingdoms of 'w3dconv --all' (stage 5.27, with the shared pool common*.w3dp); test.w3dp: a region
     static const char* candidates[] = {"sdmc:/3ds/w3dproto/map0.w3dp", "sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp",
@@ -1841,6 +1851,7 @@ int main() {
                     if (!p || p == zone) break;
                     zone = p;
                 }
+                zone = undercityFix(g_login.mapId(), zone, pl);
                 uiIn.zone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
                 {   // WoWVita step 4: the server hears of the zone (CMSG_ZONEUPDATE, as the stock client does); offline also of the area
@@ -3241,6 +3252,9 @@ int main() {
                     if (!p || p == zone) break;
                     zone = p;
                 }
+                const uint32_t zoneUp = zone;
+                zone = undercityFix(g_login.mapId(), zone, pl);
+                if (zone != zoneUp) sub = zoneNameOf(zone);   // (Undercity, not the area of the ruins above)
                 hi.zone = zone;
                 hi.zoneName = !sub.empty() ? sub : zone ? zoneNameOf(zone) : std::string();
             }

@@ -1307,6 +1307,34 @@ void initBlit() {
     g_blitTex = glGetUniformLocation(g_blitProg, "tex0");
 }
 
+// A flat colour (with alpha) onto a display rect: the folded window's see-through bar
+GLuint g_solidProg = 0;
+GLint g_solidCol = -1;
+
+void initSolid() {
+#if W3D_GL_CG
+    const char* vs =
+        "void main(float2 a0, float2 a1, float4 out vgl_Position : POSITION, float2 out vtc0 : TEXCOORD0) {\n"
+        "  vgl_Position = float4(a0, 0.0, 1.0);\n  vtc0 = a1;\n}\n";
+    const char* fs = "float4 main(float2 vtc0 : TEXCOORD0, uniform float4 col) : COLOR {\n  return col;\n}\n";
+#else
+    const char* vs =
+        "#version 100\nattribute vec2 a0;\nattribute vec2 a1;\nvarying vec2 vtc0;\n"
+        "void main() {\n  gl_Position = vec4(a0, 0.0, 1.0);\n  vtc0 = a1;\n}\n";
+    const char* fs = "#version 100\nprecision mediump float;\nvarying vec2 vtc0;\nuniform vec4 col;\n"
+                     "void main() {\n  gl_FragColor = col;\n}\n";
+#endif
+    GLuint v = compileShader(GL_VERTEX_SHADER, vs, "solid vertex");
+    GLuint f = compileShader(GL_FRAGMENT_SHADER, fs, "solid fragment");
+    g_solidProg = glCreateProgram();
+    glAttachShader(g_solidProg, v);
+    glAttachShader(g_solidProg, f);
+    glBindAttribLocation(g_solidProg, 0, "a0");
+    glBindAttribLocation(g_solidProg, 1, "a1");
+    glLinkProgram(g_solidProg);
+    g_solidCol = glGetUniformLocation(g_solidProg, "col");
+}
+
 // A texture onto a display rect. Render targets have their row 0 at the bottom (GL), the console's at the top.
 void blitTex(GLuint tex, compat::Rect r, bool rowZeroTop) {
     const float W = (float)compat::displayWidth(), H = (float)compat::displayHeight();
@@ -1372,10 +1400,8 @@ void compose() {
         bool hid = false;
         if (compat::layoutPanelBar(&bar, &hb, &hid)) {
             const int H = compat::displayHeight();
-            // a folded window's bar is see-through (the setting's percent): a 1x1 texture of the colour, blended
+            // a folded window's bar is see-through (the setting's percent)
             const float alpha = hid ? compat::layoutBarOpacity() / 100.0f : 1.0f;
-            static GLuint solid[8];
-            static unsigned solidKey[8];
             auto fill = [&](int x, int y, int w, int h, float r, float g, float b) {
                 if (alpha >= 0.999f) {
                     glEnable(GL_SCISSOR_TEST);
@@ -1385,23 +1411,19 @@ void compose() {
                     glDisable(GL_SCISSOR_TEST);
                     return;
                 }
-                const unsigned key = ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) | (unsigned)(b * 255.0f + 0.5f) | 0x1000000u;
-                int slot = -1;
-                for (int i = 0; i < 8 && slot < 0; ++i) if (solid[i] && solidKey[i] == key) slot = i;
-                if (slot < 0) {
-                    for (int i = 0; i < 8 && slot < 0; ++i) if (!solid[i]) slot = i;
-                    if (slot < 0) slot = 0;
-                    if (!solid[slot]) glGenTextures(1, &solid[slot]);
-                    solidKey[slot] = key;
-                    const unsigned char px[4] = {(unsigned char)(key >> 16), (unsigned char)(key >> 8), (unsigned char)key, 255};
-                    glBindTexture(GL_TEXTURE_2D, solid[slot]);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                }
+                if (!g_solidProg) initSolid();
+                const float W = (float)compat::displayWidth(), Hf = (float)H;
+                const float x0 = x / W * 2 - 1, x1 = (x + w) / W * 2 - 1, y0 = 1 - (y + h) / Hf * 2, y1 = 1 - y / Hf * 2;
+                const float v[] = {x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y1, 1, 1};
+                glUseProgram(g_solidProg);
+                glUniform4f(g_solidCol, r, g, b, alpha);
                 glEnable(GL_BLEND);
-                glBlendColor(0, 0, 0, alpha);
-                glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
-                blitTex(solid[slot], {x, y, w, h}, false);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
+                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 glDisable(GL_BLEND);
+                glUseProgram(g_blitProg);
             };
             fill(bar.x - 3, bar.y - 2, bar.w + 6, bar.h + 2, 0.55f, 0.42f, 0.16f);
             fill(bar.x, bar.y, bar.w, bar.h, 0.16f, 0.12f, 0.06f);

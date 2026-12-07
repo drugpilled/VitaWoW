@@ -1816,7 +1816,6 @@ void GameUi::drawSettings(const Input& in) {
         snprintf(b, sizeof b, "%s %d%%", tr("Bar", "Полоса"), c.barOpacity);
         list_.textCentered(263, y + 4, b, kText);
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
-        btn(322, y, 70, bh, tr("Unstuck", "Выйти"), Act::Setting, 272, Style::Danger, Font::Small);   // WoWVita: back to the last solid ground
 #endif
         y += 20;
 #if defined(W3D_COMPAT)

@@ -921,19 +921,20 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
             const w3n::AuraView& a = av[i];
-            int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 27, y = 4 + (int)(i / 2) * 31;   // (WoWVita: left of the minimap)
+            // WoWVita: half-size tiles (12 px), left of the minimap
+            int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 15, y = 4 + (int)(i / 2) * 15;
             ui::Image ic = ui::assets().spellIcon(a.spell);
-            if (ic.ok()) l.image(x, y, 24, 24, ic);
+            if (ic.ok()) l.image(x, y, 12, 12, ic);
             else {
-                l.rect(x, y, 24, 24, hudRgba(20, 20, 30, 220));
-                l.textCentered(x + 12, y + 7, auraInitials(g.spellNames.name(a.spell)), kWhite, false);
+                l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 220));
+                l.textCentered(x + 6, y + 2, auraInitials(g.spellNames.name(a.spell)), kWhite, false);
             }
-            l.outline(x - 1, y - 1, 26, 26, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
-            if (a.stacks > 1) l.textRight(x + 24, y + 13, std::to_string(a.stacks), hudRgba(255, 230, 40));
+            l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
+            if (a.stacks > 1) l.textRight(x + 12, y + 4, std::to_string(a.stacks), hudRgba(255, 230, 40));
             if (a.leftMs) {
                 unsigned sec = (unsigned)((a.leftMs + 999) / 1000);
                 std::string t = sec >= 3600 ? std::to_string(sec / 3600) + "h" : sec >= 60 ? std::to_string(sec / 60) + "m" : std::to_string(sec);
-                l.textCentered(x + 12, y + 24, t, sec <= 10 ? hudRgba(255, 90, 90) : kWhite);
+                l.textCentered(x + 6, y + 13, t, sec <= 10 ? hudRgba(255, 90, 90) : kWhite);
             }
         }
     }
@@ -999,7 +1000,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         size_t buffs = 0;
         if (me) buffs = std::min<size_t>(g.auras(*me, now).size(), 8);
         const int x = kHudW - 128, yMax = kHudH - 92;
-        int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 31 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
+        int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 15 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
         for (uint32_t qid : *in.followed) {
             const w3n::QuestLogEntry* ep = nullptr;
             for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { ep = &e; break; }
@@ -1284,7 +1285,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (in.pingMs) snprintf(t, sizeof t, "%.0f FPS  %lu ms", in.fps, (unsigned long)in.pingMs);
         else snprintf(t, sizeof t, "%.0f FPS  -- ms", in.fps);
         const int w = HudList::width(t), h = HudList::lineHeight();
-        const int y = kHudH - h - (in.xpBar ? 9 : 2);
+        const int y = 2;   // WoWVita: top centre, between the frames (was at the bottom, under the bars)
         l.rect(kHudW / 2 - w / 2 - 3, y - 1, w + 6, h + 2, hudRgba(0, 0, 0, 110));
         const uint32_t pc = !in.pingMs ? kGrey : in.pingMs < 120 ? hudRgba(120, 230, 120) : in.pingMs < 250 ? hudRgba(240, 210, 80)
                                                                                                    : hudRgba(255, 90, 80);

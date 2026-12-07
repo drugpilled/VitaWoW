@@ -2767,6 +2767,14 @@ int main() {
                         if (sendLand) game->mover.land(ground, netMs);   // (6.18d: a fall off a ledge too)
                         if (sendLand && fallFromZ - ground > 8.0f)
                             perf::event("land: fell %.1f yd (z %.1f -> %.1f), FALL_LAND sent", fallFromZ - ground, fallFromZ, ground);
+                        if (fallFromZ - ground > 8.0f) {   // WoWVita: where a long fall ended - on a floor or on the terrain, and what floors were there (the fell-through-the-floor reports)
+                            float fz2[8]; uint16_t ff2[8];
+                            const int nf2 = streamerFloorsAt(pl[0], pl[1], 8, fz2, ff2);
+                            char fb2[200]; int o2 = 0;
+                            for (int i = 0; i < nf2 && o2 < 170; ++i) o2 += snprintf(fb2 + o2, sizeof fb2 - o2, " %.1f%s", fz2[i], (ff2[i] & W3D_COLL_M2) ? "(doodad)" : "(building)");
+                            perf::event("land: ended on %s at %.1f %.1f z %.2f, collision %s, floors here:%s", onFloor ? "a floor" : "the terrain",
+                                        pl[0], pl[1], ground, streamerCollisionReadyAt(pl[0], pl[1]) ? "ready" : "not ready", nf2 ? fb2 : " none");
+                        }
                         jumped = false;
                     }
                 } else if (haveGround && !holdLedge) {

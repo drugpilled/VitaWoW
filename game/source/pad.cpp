@@ -43,6 +43,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "face")) faceMovement = v != 0;
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
         else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
+        else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
@@ -109,6 +110,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "baropacity %d\n", barOpacity);
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

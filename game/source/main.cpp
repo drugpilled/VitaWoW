@@ -849,6 +849,7 @@ extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
 extern "C" void compatSetL2R2(int source);
+extern "C" void compatSetBarOpacity(int percent);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
 extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
@@ -1189,6 +1190,7 @@ int main() {
     snprintf(padPath, sizeof padPath, "%s/pad.txt", kOutDir);
     padCfg.load(padPath);
 #if defined(W3D_COMPAT)
+    compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
@@ -1931,6 +1933,7 @@ int main() {
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
+                compatSetBarOpacity(padCfg.barOpacity);
                 if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
                     compatLayoutSet(padCfg.layout);
                     if (padCfg.layout >= 2) compatPanelOpen(1);   // (stay in Settings, in the new layout's window)

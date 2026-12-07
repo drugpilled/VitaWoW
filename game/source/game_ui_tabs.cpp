@@ -1810,7 +1810,13 @@ void GameUi::drawSettings(const Input& in) {
         opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), c.chatBubbles, 121);   // 6.67
         y += 20;
         label(tr("Auto tabs", "Автовкладки"));
-        opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
+        opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
+#if defined(W3D_COMPAT)
+        btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
+        snprintf(b, sizeof b, "%s %d%%", tr("Bar", "Полоса"), c.barOpacity);
+        list_.textCentered(263, y + 4, b, kText);
+        btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
+#endif
         y += 20;
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own

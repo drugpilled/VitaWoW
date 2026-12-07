@@ -25,6 +25,7 @@
 namespace compat {
 
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden);
+int layoutBarOpacity();
 
 namespace {
 
@@ -143,6 +144,9 @@ bool layoutToTouch(int dx, int dy, int* tx, int* ty) {
 
 void layoutTouchCancel() { g_tapPending = false; }
 
+int g_barOpacityPct = 75;
+int layoutBarOpacity() { return g_barOpacityPct; }
+
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden) {
     if (eff() != 3 || !g_panel) return false;
     const Rect r = panelRect();
@@ -225,6 +229,7 @@ extern "C" int compatLayoutMode(void) { return compat::layoutMode(); }
 extern "C" void compatLayoutSet(int mode) {
     if (mode != compat::layoutMode()) compat::layoutSetMode(mode);
 }
+extern "C" void compatSetBarOpacity(int percent) { compat::g_barOpacityPct = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
 extern "C" void compatPanelOpen(int anchor) {
     if (compat::eff() < 2) return;
     compat::g_hidden = false;

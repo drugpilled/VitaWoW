@@ -1372,12 +1372,36 @@ void compose() {
         bool hid = false;
         if (compat::layoutPanelBar(&bar, &hb, &hid)) {
             const int H = compat::displayHeight();
+            // a folded window's bar is see-through (the setting's percent): a 1x1 texture of the colour, blended
+            const float alpha = hid ? compat::layoutBarOpacity() / 100.0f : 1.0f;
+            static GLuint solid[8];
+            static unsigned solidKey[8];
             auto fill = [&](int x, int y, int w, int h, float r, float g, float b) {
-                glEnable(GL_SCISSOR_TEST);
-                glScissor(x, H - (y + h), w, h);
-                glClearColor(r, g, b, 1);
-                glClear(GL_COLOR_BUFFER_BIT);
-                glDisable(GL_SCISSOR_TEST);
+                if (alpha >= 0.999f) {
+                    glEnable(GL_SCISSOR_TEST);
+                    glScissor(x, H - (y + h), w, h);
+                    glClearColor(r, g, b, 1);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glDisable(GL_SCISSOR_TEST);
+                    return;
+                }
+                const unsigned key = ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) | (unsigned)(b * 255.0f + 0.5f) | 0x1000000u;
+                int slot = -1;
+                for (int i = 0; i < 8 && slot < 0; ++i) if (solid[i] && solidKey[i] == key) slot = i;
+                if (slot < 0) {
+                    for (int i = 0; i < 8 && slot < 0; ++i) if (!solid[i]) slot = i;
+                    if (slot < 0) slot = 0;
+                    if (!solid[slot]) glGenTextures(1, &solid[slot]);
+                    solidKey[slot] = key;
+                    const unsigned char px[4] = {(unsigned char)(key >> 16), (unsigned char)(key >> 8), (unsigned char)key, 255};
+                    glBindTexture(GL_TEXTURE_2D, solid[slot]);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                }
+                glEnable(GL_BLEND);
+                glBlendColor(0, 0, 0, alpha);
+                glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+                blitTex(solid[slot], {x, y, w, h}, false);
+                glDisable(GL_BLEND);
             };
             fill(bar.x - 3, bar.y - 2, bar.w + 6, bar.h + 2, 0.55f, 0.42f, 0.16f);
             fill(bar.x, bar.y, bar.w, bar.h, 0.16f, 0.12f, 0.06f);

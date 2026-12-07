@@ -162,6 +162,7 @@ extern "C" void gxCmdQueueInterrupt(GSPGPU_Event irq);
 extern "C" {
 extern u32 __ctru_heap_size, __ctru_linear_heap_size;   // (source/heaps.cpp)
 }   // libctru gxqueue.c (not in its headers): what a GX "done" does
+extern bool g_unstuckRequest;   // WoWVita: game_ui.cpp - the Setup's Unstuck
 static bool g_kickBroken = false;   // stage 6.7: the GPU queue got stuck with the early kick on (see the wait in the loop)
 static const SpellView* g_spellViewPtr = nullptr;   // stage 5.33: for report.txt
 static LoginFlow g_login;
@@ -2794,6 +2795,19 @@ int main() {
                     if (groundedFor >= 0.4f) { memcpy(safePos, pl, sizeof safePos); safeValid = true; }
                 } else {
                     groundedFor = 0;
+                }
+                if (g_unstuckRequest) {   // WoWVita: the Setup's Unstuck - the last solid ground, else 15 yards up from here
+                    g_unstuckRequest = false;
+                    if (!ride.guid && !loadingWorld) {
+                        if (safeValid) memcpy(pl, safePos, sizeof pl), pl[2] += 0.1f;
+                        else pl[2] += 15.0f;
+                        airborne = jumped = false;
+                        plVz = 0;
+                        heldDir = 0;
+                        eyeValid = false;
+                        groundedFor = 0;
+                        perf::event("unstuck: moved to %.1f %.1f %.1f (%s)", pl[0], pl[1], pl[2], safeValid ? "last solid ground" : "15 yd up");
+                    }
                 }
                 // (an instance map has a stand-in terrain 300 yards below its building: landing on that is no landing either)
                 if (airborne && (!haveGround || (!onFloor && streamerGroundIsStandIn(pl[0], pl[1]))) && !ride.guid && !loadingWorld &&

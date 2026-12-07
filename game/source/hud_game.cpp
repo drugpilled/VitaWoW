@@ -103,7 +103,7 @@ std::string auraInitials(const std::string& name) {
 // u = 24 of the 256 x 128 texture) is laid out the target's way round - portrait on the right, name and bars on the left;
 // the player's frame is its mirror. Positions below are pixels of that texture (PlayerFrame.xml / TargetFrame.xml), drawn
 // at kFrameScale. Without the sprite (the stub skin) the same layout is drawn with flat shapes.
-constexpr int kZoomX = 99, kZoomY = 5;   // WoWVita: the camera zoom buttons (right of the player frame's portrait)
+constexpr int kZoomX = 180, kZoomY = 76;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
 constexpr float kFrameScale = 0.55f;   // (0.72 was too big on the 3DS screen)
 constexpr int kPlayerFrameX = -9, kTargetFrameX = 124, kFrameY = -3;
 constexpr float kPortraitCx = 182, kPortraitCy = 44, kPortraitR = 31;   // the round hole of the portrait
@@ -912,10 +912,10 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     l.fade = rest ? 150 : 255;
     if (me) {
         unitFrame(l, in, *me, true, kPlayerFrameX, kFrameY);
-        for (int k = 0; k < 2; ++k) {   // WoWVita: camera zoom, beside the player frame (a tap: main.cpp via hudZoomHit)
-            l.rect(kZoomX, kZoomY + k * 17, 14, 14, hudRgba(0, 0, 0, 150));
-            l.outline(kZoomX, kZoomY + k * 17, 14, 14, hudRgba(200, 170, 60, 220));
-            l.textCentered(kZoomX + 7, kZoomY + k * 17 + 2, k ? "-" : "+", kGold, false);
+        for (int k = 0; k < 2; ++k) {   // WoWVita: camera zoom, under the player frame, left of the target bar (a tap: main.cpp via hudZoomHit)
+            l.rect(kZoomX + k * 17, kZoomY, 14, 14, hudRgba(0, 0, 0, 150));
+            l.outline(kZoomX + k * 17, kZoomY, 14, 14, hudRgba(200, 170, 60, 220));
+            l.textCentered(kZoomX + k * 17 + 7, kZoomY + 2, k ? "-" : "+", kGold, false);
         }
         std::vector<w3n::AuraView> av = g.auras(*me, now);
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
@@ -1353,8 +1353,8 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
 }
 
 int hudZoomHit(int x, int y) {
-    if (x < kZoomX - 4 || x >= kZoomX + 18 || y < kZoomY - 3 || y >= kZoomY + 34) return 0;
-    return y < kZoomY + 15 ? 1 : -1;
+    if (x < kZoomX - 3 || x >= kZoomX + 34 || y < kZoomY - 3 || y >= kZoomY + 17) return 0;
+    return x < kZoomX + 15 ? 1 : -1;
 }
 
 bool hudMinimapHit(int x, int y) {

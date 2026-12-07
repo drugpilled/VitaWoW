@@ -1757,6 +1757,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::StablePick: stableSel_ = arg; break;
+        case Act::CraftChips: craftChipOff_ = std::max(0, arg); break;
         case Act::CraftSkill: craftSkill_ = (uint32_t)arg; craftSel_ = 0; craftPick_ = false; craftLeft_ = 0; page_ = 0; break;
         case Act::CraftPick:
             if (arg == 0) { craftPick_ = false; page_ = 0; }

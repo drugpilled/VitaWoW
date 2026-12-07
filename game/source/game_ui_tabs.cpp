@@ -1243,13 +1243,23 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
     for (const auto& s : lines) have = have || s.id == craftSkill_;
     if (!have) { craftSkill_ = lines[0].id; craftSel_ = 0; page_ = 0; }
     const w3n::GameSession::SkillState* sk = nullptr;
-    const int chipW = (kTouchW - 4) / (int)std::min<size_t>(lines.size(), 5);
-    for (size_t i = 0; i < lines.size() && i < 5; ++i) {
-        const w3n::SkillLine* l = g.skills.find(lines[i].id);
-        const bool on = lines[i].id == craftSkill_;
-        if (on) sk = &lines[i];
-        btn(2 + (int)i * chipW, kTop + 22, chipW - 2, 18, l ? l->name : std::to_string(lines[i].id), Act::CraftSkill, (int)lines[i].id,
-            on ? Style::ToggleOn : Style::Toggle, Font::Small);
+    // more than five professions: the chips scroll, one step with the arrows at the ends
+    const int nLines = (int)lines.size(), shown = std::min(nLines, 5);
+    const bool arrows = nLines > shown;
+    craftChipOff_ = std::max(0, std::min(craftChipOff_, nLines - shown));
+    const int x0 = arrows ? 20 : 2, areaW = arrows ? kTouchW - 40 : kTouchW - 4;
+    const int chipW = areaW / shown;
+    if (arrows) {
+        btn(2, kTop + 22, 16, 18, "<", Act::CraftChips, craftChipOff_ - 1, craftChipOff_ > 0 ? Style::Toggle : Style::Toggle, Font::Small);
+        btn(kTouchW - 18, kTop + 22, 16, 18, ">", Act::CraftChips, craftChipOff_ + 1, Style::Toggle, Font::Small);
+    }
+    for (int i = 0; i < nLines; ++i) {
+        const bool on = lines[(size_t)i].id == craftSkill_;
+        if (on) sk = &lines[(size_t)i];
+        if (i < craftChipOff_ || i >= craftChipOff_ + shown) continue;
+        const w3n::SkillLine* l = g.skills.find(lines[(size_t)i].id);
+        btn(x0 + (i - craftChipOff_) * chipW, kTop + 22, chipW - 2, 18, l ? l->name : std::to_string(lines[(size_t)i].id), Act::CraftSkill,
+            (int)lines[(size_t)i].id, on ? Style::ToggleOn : Style::Toggle, Font::Small);
     }
     if (!sk) return;
     const uint32_t skillValue = sk->value + (uint32_t)std::max<int>(0, sk->tempBonus + sk->permBonus);
@@ -1835,22 +1845,22 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("City lists", "Города"));   // map.pvs: city buildings hidden behind others are not drawn
         opt(120, 96, c.pvs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.pvs, 260);
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Far meshes", "Дальние"));  // map.hlod: far buildings and big trees as one light mesh each
         opt(120, 96, c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"), c.hlod != 0, 261);
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Light / fog", "Свет / туман"));   // WoWVita: day and night on the world; the zone's own fog for the hour
         opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
         opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Shadows / sky", "Тени / небо"));   // WoWVita: shadow quality (cycles); weather on / off
         const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Day length", "Длина дня"));   // WoWVita: the realm's day (online: the server's) or my own, in real hours
         {
             char dl[24];
@@ -1859,11 +1869,11 @@ void GameUi::drawSettings(const Input& in) {
             else std::snprintf(dl, sizeof dl, "%g h", (double)c.dayOwn);
             opt(120, 96, dl, c.dayOwn > 0.0f, 268);
         }
-        y += 24;
+        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
         opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);
         opt(220, 96, c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267);
-        y += 26;
+        y += 22;
         list_.textFit(6, y, tr("City lists / far meshes: from make-horizon-and-pvs.cmd", "Города / дальние: из make-horizon-and-pvs.cmd"), 308, kGrey, false, Font::Small);
 #endif
     } else {

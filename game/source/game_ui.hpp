@@ -158,7 +158,7 @@ public:
         PetRename, PetDismiss, PetSendAway, PetFeed, PetFeedPick,
         StablePick, StableStable, StableUnstable, StableBuy, StableClose,
         // 6.38: the profession window (Spells tab, Craft)
-        CraftSkill, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
+        CraftSkill, CraftChips, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
         CraftHaveMats,   // 6.90: the "have materials" filter
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
@@ -429,6 +429,7 @@ private:
     uint32_t skillSel_ = 0;          // 6.19: the selected skill line; skillFolded_: bit per category (5..11) folded away
     uint32_t skillFolded_ = 0;
     // 6.38: the profession window - the chosen skill line and recipe, the pieces still to make, the item picker of an enchant
+    int craftChipOff_ = 0;   // the first profession chip shown (more than five professions: arrows)
     uint32_t craftSkill_ = 0, craftSel_ = 0, craftCastMs_ = 0, craftLastMs_ = 0;
     int craftLeft_ = 0;
     bool craftPick_ = false;

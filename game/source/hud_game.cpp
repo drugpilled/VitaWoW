@@ -922,7 +922,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
             const w3n::AuraView& a = av[i];
             // WoWVita: half-size tiles (12 px), left of the minimap
-            int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 15, y = 4 + (int)(i / 2) * 15;
+            int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 15, y = 4 + (int)(i / 2) * 22;
             ui::Image ic = ui::assets().spellIcon(a.spell);
             if (ic.ok()) l.image(x, y, 12, 12, ic);
             else {
@@ -934,7 +934,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             if (a.leftMs) {
                 unsigned sec = (unsigned)((a.leftMs + 999) / 1000);
                 std::string t = sec >= 3600 ? std::to_string(sec / 3600) + "h" : sec >= 60 ? std::to_string(sec / 60) + "m" : std::to_string(sec);
-                l.textCentered(x + 6, y + 13, t, sec <= 10 ? hudRgba(255, 90, 90) : kWhite);
+                l.textCentered(x + 6, y + 12, t, sec <= 10 ? hudRgba(255, 90, 90) : kWhite, false);   // (the smallest font, no shadow: fits under the 12 px tile)
             }
         }
     }
@@ -1000,7 +1000,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         size_t buffs = 0;
         if (me) buffs = std::min<size_t>(g.auras(*me, now).size(), 8);
         const int x = kHudW - 128, yMax = kHudH - 92;
-        int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 15 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
+        int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 22 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
         for (uint32_t qid : *in.followed) {
             const w3n::QuestLogEntry* ep = nullptr;
             for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { ep = &e; break; }

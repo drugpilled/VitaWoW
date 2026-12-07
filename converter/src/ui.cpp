@@ -8,7 +8,7 @@
 //   fonts    the client's Fonts\FRIZQT__.TTF (or --ui-font) at the normal / large sizes, missing glyphs (Cyrillic)
 //            from fallback fonts, an A8 atlas; the small size stays the 3DS built-in font unless --ui-font-small
 //   maps     every WorldMapArea zone / continent: the 12 tiles of Interface\WorldMap\<name>\ with all overlays
-//            ("explored"), cropped to 1002x668 and resampled to mapWidth x 2/3 in a 512x256 ETC1 texture
+//            ("explored"), cropped to 1002x668 and resampled to mapWidth x 2/3 (1002 x 668 by default) in a power-of-two ETC1 texture
 // Format: common/w3d_ui.h. The skin config format: converter/ui_skin.txt (the built-in default is the same text).
 #include "conv.h"
 
@@ -737,7 +737,7 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
         DbcTable wma, wmo;
         bool haveOv = wmo.load(data, "WorldMapOverlay.dbc") && wmo.fields >= 13;
         if (wma.load(data, "WorldMapArea.dbc") && wma.fields >= 8) {
-            const int mw = std::clamp(uo.mapWidth - uo.mapWidth % 8, 64, 512), mh = mw * 2 / 3;
+            const int mw = std::clamp(uo.mapWidth - uo.mapWidth % 8, 64, 1024), mh = mw * 2 / 3;   // WoWVita: full resolution (the crop is 1002 wide)
             // 6.69: one more picture after the table's rows: Interface\\WorldMap\\World (both continents) for the "World" view of the
             // map; it has no row (mapId / areaId are all ones, no bounds)
             for (uint32_t r = 0; r <= wma.records; ++r) {

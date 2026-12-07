@@ -1,3 +1,4 @@
+#include <map>
 #include <string.h>
 #include "hud_game.hpp"
 #include "buttons.hpp"
@@ -77,6 +78,8 @@ Power powerOf(const WorldObject& o) {
     if (p.type == 1) { p.cur /= 10; p.max /= 10; }
     return p;
 }
+
+static std::map<uint64_t, uint32_t> auraTop_;   // WoWVita: per buff, the longest time seen (for the sand glass fill)
 
 // Buffs / debuffs (stage 5.16) as small tiles: initials of the spell name, gold border for buffs, red for debuffs,
 // stacks in the corner, seconds left (ours only) under the tile.
@@ -921,12 +924,19 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
             const w3n::AuraView& a = av[i];
-            // WoWVita: half-size tiles (12 px), left of the minimap
+            // WoWVita: half-size tiles (12 px), left of the minimap. The icon is see-through, and it fills up again as the
+            // time runs out: a sand glass - the solid part drains from the top down
             int x = kHudW - (in.minimap ? 132 : 56) + (int)(i % 2) * 15, y = 4 + (int)(i / 2) * 22;
             ui::Image ic = ui::assets().spellIcon(a.spell);
-            if (ic.ok()) l.image(x, y, 12, 12, ic);
-            else {
-                l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 220));
+            const uint64_t key = ((uint64_t)a.slot << 32) | a.spell;
+            uint32_t& top = auraTop_[key];   // the longest time seen for this aura (its full length, near enough)
+            if (a.leftMs > top) top = a.leftMs;
+            const float frac = a.leftMs && top ? std::min(1.0f, (float)a.leftMs / (float)top) : 1.0f;
+            if (ic.ok()) {
+                l.image(x, y, 12, 12, ic, 0x55FFFFFFu);   // see-through
+                if (frac > 0.0f) l.imagePart(x, y + 12 - (int)(12 * frac + 0.5f), 12, (int)(12 * frac + 0.5f), ic, 0, 1.0f - frac, 1, 1);   // solid, draining
+            } else {
+                l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 120));
                 l.textCentered(x + 6, y + 2, auraInitials(g.spellNames.name(a.spell)), kWhite, false);
             }
             l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));

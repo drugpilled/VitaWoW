@@ -1693,7 +1693,7 @@ int main() {
                     gameUi.openTab(GameUi::Tab::Map);   // WoWVita: a tap on the minimap opens the map
                     compatPanelOpen(1);
                 } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
-                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 2.0f, 15.0f);   // (closest: the character centred, 2 yd back)   // WoWVita: the camera zoom buttons
+                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons   // WoWVita: the camera zoom buttons
                 } else if (wowLayout && worldTap && compatPanelIsOpen()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
@@ -2301,7 +2301,7 @@ int main() {
                     cam.yaw += po.camYaw;
                     cam.pitch = std::clamp(cam.pitch + po.camPitch, -1.4f, 1.4f);
                 }
-                if (po.zoom) camDist = std::clamp(camDist + po.zoom * 8.0f * dt, 2.0f, 15.0f);   // closest stop: the character centred, 2 yd back
+                if (po.zoom) camDist = std::clamp(camDist + po.zoom * 8.0f * dt, 0.0f, 15.0f);
                 if (po.centerCamera) { cam.yaw = charYaw; cam.pitch = -0.1f; }
                 if (padCfg.scheme == PadScheme::Old3DS) {
                     charYaw = cam.yaw;                       // the camera is the character
@@ -2970,7 +2970,9 @@ int main() {
                 eye[2] = airborne ? target : eye[2] + (target - eye[2]) * std::min(1.0f, dt * 12.0f);
                 float d = camDist < 0.8f ? 0.0f : camDist;
                 float fw[3] = {cosf(cam.pitch) * cosf(cam.yaw), cosf(cam.pitch) * sinf(cam.yaw), sinf(cam.pitch)};
-                float cp3[3] = {eye[0] - fw[0] * d, eye[1] - fw[1] * d, eye[2] - fw[2] * d + (d > 0 ? 0.4f : 0.0f)};
+                // (WoWVita: the orbit turns about the middle of the body, not the head: the body is centred in view, not cut off)
+                const float pivZ = d > 0 ? pl[2] + 0.9f : eye[2];
+                float cp3[3] = {eye[0] - fw[0] * d, eye[1] - fw[1] * d, pivZ - fw[2] * d};
                 if (d > 0) {
                     // Not through walls (the camera slides along them like a walker at head height)
                     // and never under the ground.

@@ -2799,14 +2799,31 @@ int main() {
                 if (g_unstuckRequest) {   // WoWVita: the Setup's Unstuck - the last solid ground, else 15 yards up from here
                     g_unstuckRequest = false;
                     if (!ride.guid && !loadingWorld) {
-                        if (safeValid) memcpy(pl, safePos, sizeof pl), pl[2] += 0.1f;
-                        else pl[2] += 15.0f;
+                        // 1. the highest walkable surface at this spot (terrain or a floor), 1.5 yd (5 ft) above it
+                        float fz[8];
+                        uint16_t ff[8];
+                        const int nf = streamerFloorsAt(pl[0], pl[1], 8, fz, ff);
+                        float top = 0;
+                        bool haveTop = false;
+                        for (int i = 0; i < nf; ++i)
+                            if (!haveTop || fz[i] > top) { top = fz[i]; haveTop = true; }
+                        float tz = 0;
+                        bool th = false;
+                        if (streamerGroundHeightEx(pl[0], pl[1], &tz, &th) && (!haveTop || tz > top)) { top = tz; haveTop = true; }
+                        if (haveTop) {
+                            pl[2] = top + 1.5f;
+                            perf::event("unstuck: lifted to %.1f %.1f %.1f (5 ft above the highest surface %.1f)", pl[0], pl[1], pl[2], top);
+                        } else {
+                            // 2. nothing there at all: the safe place of the fall rescue, else the hearthstone (online), else 15 yd up
+                            if (safeValid) { memcpy(pl, safePos, sizeof pl); pl[2] += 0.1f; }
+                            else pl[2] += 15.0f;
+                            perf::event("unstuck: no surface here - moved to %.1f %.1f %.1f", pl[0], pl[1], pl[2]);
+                        }
                         airborne = jumped = false;
                         plVz = 0;
                         heldDir = 0;
                         eyeValid = false;
                         groundedFor = 0;
-                        perf::event("unstuck: moved to %.1f %.1f %.1f (%s)", pl[0], pl[1], pl[2], safeValid ? "last solid ground" : "15 yd up");
                     }
                 }
                 // (an instance map has a stand-in terrain 300 yards below its building: landing on that is no landing either)

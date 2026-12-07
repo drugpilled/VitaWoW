@@ -793,7 +793,10 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 cast = CastState();
                 lastCastFail = res;
                 lastCastFailMs = nowMs;
-                error("Interrupted", Vocal::None, nowMs, spellNames.name(spell) + ": interrupted");
+                {   // the code says why: 35/36 interrupted, but also "Skill not high enough", "Item is already enchanted" ...
+                    const std::string why = (res == 35 || res == 36) ? std::string("Interrupted") : castResultText(res);
+                    error(why, Vocal::None, nowMs, spellNames.name(spell) + ": " + why);
+                }
             }
             return true;
         }

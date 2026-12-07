@@ -638,8 +638,16 @@ static uint32_t zoneAtPoint(uint32_t mapId, float x, float y) {
 
 // WoWVita: Undercity lies far UNDER Tirisfal Glades; the area grid is the terrain's, so down there it still says Tirisfal. Feet more than
 // 20 yd below the terrain of Tirisfal (zone 85, Eastern Kingdoms) are in Undercity (zone 1497): its map, its name.
-static uint32_t undercityFix(uint32_t mapId, uint32_t zone, const float p[3]) {
+static uint32_t undercityFix(uint32_t mapId, uint32_t zone, const float p[3], uint32_t rawArea = 0) {
     if (mapId != 0 || zone != 85) return zone;
+    // the Undercity map covers the Ruins of Lordaeron above and the tunnel out as well: those areas (by name, through their parents)
+    for (uint32_t a = rawArea, i = 0; a && i < 4; ++i) {
+        const std::string n = zoneNameOf(a);
+        if (n.find("Lordaeron") != std::string::npos || n.find("Undercity") != std::string::npos) return 1497;
+        const uint32_t par = zoneParentOf(a);
+        if (!par || par == a) break;
+        a = par;
+    }
     float tz = 0;
     bool hole = false;
     if (streamerGroundHeightEx(p[0], p[1], &tz, &hole) && tz - p[2] > 20.0f) return 1497;
@@ -1851,7 +1859,7 @@ int main() {
                     if (!p || p == zone) break;
                     zone = p;
                 }
-                zone = undercityFix(g_login.mapId(), zone, pl);
+                zone = undercityFix(g_login.mapId(), zone, pl, audio::area() == ~0u ? 0 : audio::area());
                 uiIn.zone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
                 {   // WoWVita step 4: the server hears of the zone (CMSG_ZONEUPDATE, as the stock client does); offline also of the area
@@ -3246,6 +3254,7 @@ int main() {
             {
                 uint32_t zone = audio::area();
                 if (zone == ~0u) zone = 0;
+                const uint32_t rawArea = zone;
                 std::string sub = zone ? zoneNameOf(zone) : std::string();
                 for (int i = 0; zone && i < 3; ++i) {   // the zone (top parent) for the map; the name of where we stand
                     const uint32_t p = zoneParentOf(zone);
@@ -3253,7 +3262,7 @@ int main() {
                     zone = p;
                 }
                 const uint32_t zoneUp = zone;
-                zone = undercityFix(g_login.mapId(), zone, pl);
+                zone = undercityFix(g_login.mapId(), zone, pl, rawArea);
                 if (zone != zoneUp) sub = zoneNameOf(zone);   // (Undercity, not the area of the ruins above)
                 hi.zone = zone;
                 hi.zoneName = !sub.empty() ? sub : zone ? zoneNameOf(zone) : std::string();

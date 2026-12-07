@@ -361,6 +361,15 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (t && (!t->alive() || !canAttack(p, *t))) { t = nullptr; p.victim = 0; }
     if (p.petKind == 3) {   // a totem: attack totems cast at the nearest enemy in range
         if (!think) return;
+        if (nowMs >= p.totemPulseMs) {   // the weapon-buff totems (Flametongue, Windfury): every 2 s, for the owner's party in 20 yd
+            p.totemPulseMs = nowMs + 2000;
+            for (int i = 0; i < 4; ++i) {
+                const SpellInfo* s = p.petSpells[i] && data_ ? data_->spellInfo(p.petSpells[i]) : nullptr;
+                if (!s) continue;
+                for (int k = 0; k < 3; ++k)
+                    if (s->effect[k] == 92 && player_ && player_->alive() && d3(p, *player_) <= 20.0f) applyEffect(p, *s, k, player_, nullptr, nowMs, false, 0);
+            }
+        }
         for (int i = 0; i < 4; ++i) {
             const SpellInfo* s = p.petSpells[i] && data_ ? data_->spellInfo(p.petSpells[i]) : nullptr;
             if (!s || spellIsPositive(*s)) continue;

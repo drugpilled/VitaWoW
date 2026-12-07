@@ -720,6 +720,24 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
+    if (UnitSpellState* ss = spellStateIf(dst) ? &spellState(dst) : nullptr) {   // SPLIT_DAMAGE_FLAT (Blessing of Sacrifice): the paladin takes it instead
+        for (int i = 0; i < ss->auraCount && dmg > 0; ++i)
+            for (int k = 0; k < 3 && dmg > 0; ++k) {
+                EAura& a = ss->auras[i];
+                if (!(a.effMask & (1 << k)) || a.type[k] != 153 || !(a.misc[k] & (1 << std::min<uint8_t>(school, 6))) || a.amount[k] <= 0) continue;
+                Entity* cs = entity(a.caster);
+                if (!cs || cs == &dst || !cs->alive()) continue;
+                const int32_t sp = std::min(dmg, a.amount[k]);
+                a.amount[k] -= sp;
+                dmg -= sp;
+                if (a.amount[k] <= 0) a.endMs = nowMs;
+                cs->hp -= sp;
+                emit(SimEvent::Damage, src.guid, cs->guid, spell, sp, school);
+                if (cs->hp <= 0) { cs->hp = 0; onDeath(*cs, src, nowMs); }
+            }
+        if (dmg <= 0) return;
+    }
+    if (dst.distractMs) { if (dst.stunnedUntilMs == dst.distractMs) dst.stunnedUntilMs = 0; dst.distractMs = 0; }   // (a distracted creature that is hit)
     const bool preventedByThekal = inst_.map == 309 && ekDamage5(dst, dmg, nowMs);
     dst.hp -= dmg;
     if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
@@ -807,6 +825,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         return;
     }
     if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
+    if ((e.self || e.bot) && trySelfResurrect(e, nowMs)) return;
     if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
         for (int i = 0; i < it->second.auraCount; ++i)                                 // dying under it, the caster gets the item
             for (int k = 0; k < 3; ++k)
@@ -1365,11 +1384,12 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
     const CreatureTemplate* c = data_ ? data_->creature(e.entry) : nullptr;
     const float aggro = e.aggroOverride > 0.0f ? e.aggroOverride : c ? std::max(4.0f, c->aggroRange) : 10.0f;
     Entity* best = nullptr;
-    float bestD = aggro;
+    float bestD = aggro + 40.0f;
     auto consider = [&](Entity* p) {
         if (!p || !p->alive() || !hostileTowards(e, *p)) return;
         const float d = dist2d(e.x, e.y, p->x, p->y);
-        if (d < bestD) { bestD = d; best = p; }
+        const float range = std::max(0.0f, aggro + auraTypeSum(*p, 91));   // MOD_DETECT_RANGE (Soothe Animal, Mind Soothe)
+        if (d < range && d < bestD) { bestD = d; best = p; }
     };
     consider(player_);
     for (Entity* b : bots_) consider(b);

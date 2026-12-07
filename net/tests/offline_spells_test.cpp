@@ -5998,6 +5998,48 @@ auras:
                 CHECK(mob->hp < mhp0, "Thorns hurts the mob that hits the player (%d -> %d)", mhp0, mob->hp);
                 w.clearAurasForTest(*p); mob->dead = false; mob->hp = (int32_t)mob->maxHp; p->hp = (int32_t)p->maxHp; mob->victim = mob->target = 0; mob->threatCount = 0;
             }
+            // Soulstone Resurrection: the death does not happen
+            if (const SpellInfo* ss = data.spellInfo(20707)) {
+                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->victim = mob->target = 0; mob->threatCount = 0;
+                w.applyEffectForTest(*p, *ss, 0, p, h.now);
+                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
+                CHECK(p->alive() && p->hp > 0, "Soulstone Resurrection: the player stands up (%d health)", p->hp);
+                w.clearAurasForTest(*p); p->hp = (int32_t)p->maxHp;
+            }
+            // Reincarnation: an Ankh in the bag, and the shaman does not die
+            if (data.spellInfo(20608)) {
+                w.learnSpell(20608, false);
+                w.addItemToPlayerForTest(17030, 1, h.now);
+                p->hp = (int32_t)p->maxHp;
+                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
+                CHECK(p->alive() && p->hp >= (int32_t)p->maxHp / 10, "Reincarnation: the player stands up (%d of %u)", p->hp, p->maxHp);
+                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
+                CHECK(!p->alive(), "Reincarnation is on cooldown: the second death is real");
+                w.revive(*p, 100, h.now); w.clearAurasForTest(*p);
+            }
+            // Blessing of Sacrifice: the damage goes to the caster (here: the mob)
+            if (const SpellInfo* bs = data.spellInfo(6940)) {
+                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->victim = mob->target = 0;
+                w.applyEffectForTest(*mob, *bs, 0, p, h.now);
+                const int32_t mh = mob->hp, ph = p->hp;
+                w.engineDamageForTest(*p, *p, 30, 0, 0, h.now, 0, false);
+                CHECK(mob->hp < mh && p->hp > ph - 30, "Blessing of Sacrifice splits the damage (mob %d -> %d, player %d -> %d)", mh, mob->hp, ph, p->hp);
+                w.clearAurasForTest(*p); p->hp = (int32_t)p->maxHp; mob->hp = (int32_t)mob->maxHp;
+            }
+            // Distract: an idle creature turns and stands still
+            if (const SpellInfo* ds = data.spellInfo(1725)) {
+                mob->victim = mob->target = 0; mob->stunnedUntilMs = 0;
+                w.applyEffectForTest(*p, *ds, 0, mob, h.now);
+                CHECK(mob->stunnedUntilMs > h.now, "Distract holds the creature (%u > %u)", mob->stunnedUntilMs, h.now);
+                mob->stunnedUntilMs = 0; mob->distractMs = 0;
+            }
+            // Enrage (bear): its armor penalty comes with it
+            if (const SpellInfo* en = data.spellInfo(5229)) {
+                const int before = w.auraCountForTest(*p);
+                w.applyEffectForTest(*p, *en, 0, p, h.now);
+                CHECK(w.auraCountForTest(*p) >= before + 2, "Enrage also puts on its armor penalty (%d -> %d auras)", before, w.auraCountForTest(*p));
+                w.clearAurasForTest(*p);
+            }
             // Sanctuary effect (Vanish's third effect)
             mob->victim = mob->target = p->guid;
             w.addThreatForTest(*mob, p->guid, 100);

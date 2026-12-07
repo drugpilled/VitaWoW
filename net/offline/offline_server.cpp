@@ -565,7 +565,6 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
 }
 
 int OfflineSession::importCharacter(const std::string& text, std::string* nameOut) {
-    if (save_.rosterCount >= 4) return 0x35;
     CharacterProfile p;
     std::vector<uint32_t> book, skills, bar(120, 0);
     std::vector<QuestLogEntry> quests;
@@ -576,7 +575,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     size_t eqN = 0;
     p.used = true;
     p.level = 1;
-    const size_t slot = save_.rosterCount;
+    size_t slot = save_.rosterCount;
     size_t at = 0;
     while (at < text.size()) {
         size_t e = text.find('\n', at);
@@ -622,11 +621,13 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     }
     if (p.name.size() < 2 || p.name.size() > 12) return 0x46;
     for (char ch : p.name) if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) return 0x48;
+    bool replacing = false;   // WoWVita: a character of that name is replaced by the export (a broken one gets fixed this way)
     for (uint8_t i = 0; i < save_.rosterCount; ++i)
-        if (save_.roster[i].used && caseInsensitiveEqual(save_.roster[i].name, p.name)) return 0x31;
+        if (save_.roster[i].used && caseInsensitiveEqual(save_.roster[i].name, p.name)) { slot = i; replacing = true; break; }
+    if (!replacing && save_.rosterCount >= 4) return 0x35;
     if (!p.race || !p.cls) return 0x46;
     (void)eqN;
-    p.guid = freeGuid();
+    p.guid = replacing ? save_.roster[slot].guid : freeGuid();
     clearSlotExtras(slot);
     p.powerType = p.cls == 1 ? 1 : (p.cls == 4 ? 3 : 0);
     p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
@@ -647,7 +648,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     save_.rosterRepSet[slot] = anyRep;
     if (anyRep)
         for (size_t i = 0; i < 64; ++i) save_.rosterRep[slot][i] = {rep[i].standing, rep[i].flags};
-    ++save_.rosterCount;
+    if (!replacing) ++save_.rosterCount;
     refreshCharacters();
     if (nameOut) *nameOut = p.name;
     return CHAR_CREATE_SUCCESS;
@@ -719,7 +720,6 @@ uint64_t OfflineSession::freeGuid() const {
 }
 
 int OfflineSession::deleteCharacter(uint64_t guid) {
-    if (save_.rosterCount <= 1) return 0x3A;   // cannot delete the only character
     for (uint8_t i = 0; i < save_.rosterCount; ++i) {
         if (!save_.roster[i].used || save_.roster[i].guid != guid) continue;
         for (uint8_t k = i; k + 1 < save_.rosterCount; ++k) {
@@ -752,6 +752,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
         if (i < save_.active) --save_.active;
         if (save_.active >= save_.rosterCount) save_.active = 0;
         refreshCharacters();
+        save(nullptr);   // (it stays deleted)
         return CHAR_DELETE_SUCCESS;
     }
     return 0x3A;

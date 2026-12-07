@@ -444,6 +444,7 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         case MeleeCrit: {
             float bonus = (float)d;   // melee crits double
             if (s && engineChar(a)) bonus = applySpellMod(a, *s, 15, bonus);   // SPELLMOD_CRIT_DAMAGE_BONUS
+            if (b.creatureType) bonus *= 1.0f + auraTypeSum(a, 169, 1 << (b.creatureType - 1)) / 100.0f;   // MOD_CRIT_DAMAGE_BONUS_CREATURE (Slaying)
             d += (int32_t)bonus;
             flags |= 2;
             procEx = 0x2;

@@ -234,6 +234,15 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         emit(SimEvent::PowerChanged, owner.guid, 0, 0, owner.power);
         return true;
     }
+    if (s.name == "Eye for an Eye" && k == 0 && (curProcEx_ & 0x2) && curProcAmount_ > 0 && victim.alive() && owner.alive()) {   // a crit spell taken is answered with a share of its damage
+        engineDamage(owner, victim, std::max(1, curProcAmount_ * a.amount[0] / 100), 25997, 2, nowMs, 0, false);
+        return true;
+    }
+    if (s.name.rfind("Magic Absorption", 0) == 0 && k == 0 && owner.powerType == 0 && owner.alive() && owner.maxPower) {   // a harmful spell taken gives mana back
+        owner.power = std::min<int32_t>((int32_t)owner.maxPower, owner.power + std::max(1, (int32_t)owner.maxPower * std::max(1, a.amount[0]) / 100));
+        emit(SimEvent::PowerChanged, owner.guid, 0, 0, owner.power);
+        return true;
+    }
     const uint32_t dmgSpell = sorDamageSpell(s.id);
     if (!dmgSpell || k != 0 || !victim.alive() || !engineChar(owner)) return false;
     // min / max by the main-hand weapon's speed (1.5 - 4.0 s): amount / 87 .. amount / 25

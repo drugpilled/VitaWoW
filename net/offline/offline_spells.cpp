@@ -304,6 +304,7 @@ void World::recalcStats(Entity& e) {
     float speedUp = 0, speedDown = 0, hasteMult = 1, castMult = 1, threat = 1;
     float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
     int32_t mp5 = 0, hp5 = 0;
+    int32_t resOfInt[7] = {};   // aura 182: a percent of intellect as resistance (Arcane Resilience: armor)
     float castingRegen = 0;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
     uint8_t form = 0;
@@ -350,7 +351,8 @@ void World::recalcStats(Entity& e) {
                 case A_BLOCK_PCT: blockMod += (float)v; break;
                 case A_HIT_CHANCE: hitMod += (float)v; break;
                 case A_SPELL_HIT: spellHitMod += (float)v; break;
-                case A_INCREASE_SPEED: case A_SPEED_ALWAYS: case A_MOUNTED_SPEED: speedUp = std::max(speedUp, v / 100.0f); break;
+                case 182: for (int sc = 0; sc < 7; ++sc) if (m & (1 << sc)) resOfInt[sc] += v; break;
+                case A_INCREASE_SPEED: case A_SPEED_ALWAYS: case A_MOUNTED_SPEED: case 172: speedUp = std::max(speedUp, v / 100.0f); break;
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
                 case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
                 case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
@@ -410,6 +412,7 @@ void World::recalcStats(Entity& e) {
     const int32_t str = st.stat[0], agi = st.stat[1], sta = st.stat[2], intel = st.stat[3], spi = st.stat[4];
     for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((gearResist[i] + auraResist[i]) * resistPct[i]);
     st.resist[0] += agi * 2;   // armor from agility
+    for (int i = 0; i < 7; ++i) if (resOfInt[i]) st.resist[i] += intel * resOfInt[i] / 100;
     st.form = form;
     // health / mana: the first 20 points of stamina / intellect give 1 each, the rest 10 / 15
     const int32_t hpFromSta = std::min(sta, 20) + std::max(0, sta - 20) * 10;
@@ -736,6 +739,10 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         dmg *= ss->dmgDoneMult[std::min<uint8_t>(school, 6)];
     UnitSpellState* ds = spellState_.count(dst.guid) ? &spellState_[dst.guid] : nullptr;
     if (ds) dmg *= ds->dmgTakenMult[std::min<uint8_t>(school, 6)];
+    if (school == 0 && spell && ds) {   // MOD_RANGED_DAMAGE_TAKEN (Elune's Grace): flat, off ranged attacks
+        const SpellInfo* rs0 = data_ ? data_->spellInfo(spell) : nullptr;
+        if (rs0 && rs0->dmgClass == 3) dmg = std::max(1.0f, dmg + auraTypeSum(dst, 113));
+    }
     // armor (physical) / resistance (magic, an average partial resist)
     if (school == 0) {
         const float armor = (float)dst.armor;
@@ -1142,8 +1149,33 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         hit += st.spellHit;
         if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, *target, (uint8_t)std::min<uint32_t>(s.school, 6), false);
+        {   // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root): a share of such spells never lands
+            const uint32_t mech = s.mechanic;
+            if (mech) if (const UnitSpellState* ts = spellStateIf(*target))
+                for (int i = 0; i < ts->auraCount; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        if ((ts->auras[i].effMask & (1 << j)) && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)mech) hit -= (float)ts->auras[i].amount[j];
+        }
         hit = std::max(1.0f, std::min(99.0f, hit));
         if (frand(rng_) * 100.0f >= hit) missed = true;
+    }
+    if (!missed && harmful && target && target != &caster && target->alive() && !forceHit_ && s.dmgClass != 2 && s.dmgClass != 3 && !reflecting_) {
+        // MOD_REFLECT_SPELLS_SCHOOL (Fire / Frost Ward): the amount is the chance, only the Frost Warding talent gives it any
+        if (const UnitSpellState* ts = spellStateIf(*target))
+            for (int i = 0; i < ts->auraCount && !missed; ++i)
+                for (int j = 0; j < 3 && !missed; ++j)
+                    if ((ts->auras[i].effMask & (1 << j)) && ts->auras[i].type[j] == 74 && (ts->auras[i].misc[j] & (1 << std::min<uint32_t>(s.school, 6)))) {
+                        const SpellInfo* as = data_->spellInfo(ts->auras[i].spell);
+                        float chance = (float)ts->auras[i].amount[j];
+                        if (as) chance = applySpellMod(*target, *as, 16, chance);
+                        if (chance > 0 && frand(rng_) * 100.0f < chance) {
+                            missed = true;
+                            emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x80);   // reflected
+                            reflecting_ = true;
+                            castSpell(*target, s.id, caster.guid, nullptr, nowMs, true, 0);
+                            reflecting_ = false;
+                        }
+                    }
     }
     if (missed) {
         emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x40);   // flags 0x40: resisted
@@ -1198,7 +1230,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             for (uint64_t pg : petOf_)   // (pets are in the party for party spells)
                 if (Entity* pe = pg ? entity(pg) : nullptr) if (pe->alive() && d2(cx, cy, pe->x, pe->y) <= r && inGroup(*pe)) targets.push_back(pe);
         };
-        if (ta == T_SELF && (tb == T_ALL_ENEMY_IN_AREA || tb == T_ALL_ENEMY_IN_AREA_INSTANT)) enemiesAround(caster.x, caster.y, rad);
+        if (s.effect[k] == 69) {   // Distract: the idle creatures around the point (or the target)
+            const float cx = dest ? dest[0] : target ? target->x : caster.x, cy = dest ? dest[1] : target ? target->y : caster.y;
+            enemiesAround(cx, cy, std::max(rad, 5.0f));
+            if (target && std::find(targets.begin(), targets.end(), target) == targets.end() && !dest) targets.push_back(target);
+        } else if (ta == T_SELF && (tb == T_ALL_ENEMY_IN_AREA || tb == T_ALL_ENEMY_IN_AREA_INSTANT)) enemiesAround(caster.x, caster.y, rad);
         else if (ta == T_CASTER_COORDS || ta == T_ALL_ENEMY_IN_AREA_INSTANT || ta == T_ALL_ENEMY_IN_AREA ||
                  ta == T_ALL_ENEMY_IN_AREA_CHANNELED || ta == T_AREA_INSTANT || ta == T_AREA_CUSTOM) {
             float cx = caster.x, cy = caster.y;
@@ -1364,6 +1400,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
             d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE (Improved Shadow Bolt ...)
             if (crit) d += applySpellMod(caster, s, 15, d * 0.5f);   // the crit bonus (Ice Shards ...)
+            if (crit && t->creatureType) d *= 1.0f + auraTypeSum(caster, 169, 1 << (t->creatureType - 1)) / 100.0f;   // Slaying
             engineDamage(caster, *t, (int32_t)d, s.id, school, nowMs, crit ? 2 : 0, false);
             procEvent(caster, t, 0x10000, crit ? 0x2 : 0x1, &s, (int32_t)d, nowMs);   // SUCCESSFUL_NEGATIVE_SPELL_HIT
             if (t->alive()) procEvent(*t, &caster, 0x20000, crit ? 0x2 : 0x1, &s, (int32_t)d, nowMs);
@@ -1440,7 +1477,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             else if (caster.powerType == 0) caster.power = std::min<int32_t>((int32_t)caster.maxPower, caster.power + take);
             break;
         }
-        case E_APPLY_AURA: case E_AREA_AURA_PARTY:
+        case E_APPLY_AURA: case E_AREA_AURA_PARTY: case 119:   // (119: SPELL_EFFECT_APPLY_AREA_AURA_PET - Master Demonologist, Spirit Bond)
             addEngineAura(caster, *t, s, k, value, nowMs);
             break;
         case E_ADD_COMBO: {
@@ -1550,6 +1587,31 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             if (t->objType == 3)
                 for (uint8_t i = 0; i < t->threatCount; ++i)
                     if (t->threat[i].who == caster.guid) t->threat[i].value = t->threat[i].value * (100 + value) / 100;
+            break;
+        case 92:   // SPELL_EFFECT_ENCHANT_HELD_ITEM (Flametongue / Windfury Totem effects): a short enchant on the main hand
+            if (t->self && engineChar(*t)) {
+                CharacterProfile& pr = profileOfMutable(*t);
+                const uint32_t id = (uint32_t)s.miscValue[k];
+                if (pr.equipment[15] && id) {
+                    ItemEnchants& en = pr.equipEnch[15];
+                    if (!en.temp || en.temp == id) {   // (a weapon imbue is not replaced)
+                        const bool changed = en.temp != id;
+                        const int32_t dur = data_->durationMs(s, caster.level);
+                        en.temp = id;
+                        en.tempMs = (uint32_t)std::max(2500, std::min(10000, dur > 0 ? dur : 2500));
+                        if (changed) { recalcStats(*t); applyPassives(*t); }
+                    }
+                }
+            }
+            break;
+        case 69:   // SPELL_EFFECT_DISTRACT: an idle creature turns to the point and stays there for the duration
+            if (t->objType == 3 && t->alive() && !t->victim && !t->petOwner) {
+                const float px = dest ? dest[0] : caster.x, py = dest ? dest[1] : caster.y;
+                t->o = std::atan2(py - t->y, px - t->x);
+                t->moving = false;
+                t->stunnedUntilMs = nowMs + (uint32_t)std::max(1, value) * 1000u;
+                t->distractMs = t->stunnedUntilMs;
+            }
             break;
         case 79:   // SPELL_EFFECT_SANCTUARY (Vanish, Divine Intervention): the enemies drop it
             dropAggroOn(*t);
@@ -1682,6 +1744,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
+    if (s.id == 5229 && k == 0) castSpell(caster, 25503, target.guid, nullptr, nowMs, true, 0);   // Enrage (bear): the armor it costs
     emit(SimEvent::AuraApplied, target.guid, caster.guid, s.id, (int32_t)a.durationMs, (uint8_t)s.school, 0xFF);   // 0xFF: the engine's
 }
 
@@ -1698,6 +1761,7 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
     st.auraFieldsDirty = true;
+    if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
 }
@@ -1754,6 +1818,9 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                 }
                 case A_PERIODIC_HEAL:
                     engineHeal(src, e, v, a.spell, nowMs, false, true);
+                    break;
+                case 20:   // OBS_MOD_HEALTH (Spirit Bond): a percent of the maximum
+                    engineHeal(src, e, std::max(1, (int32_t)e.maxHp * v / 100), a.spell, nowMs, false, true);
                     break;
                 case A_PERIODIC_ENERGIZE: {
                     const int32_t pt = a.misc[k];
@@ -1839,11 +1906,15 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     if (!combat && e.hp < (int32_t)e.maxHp) {
         const int32_t tick = std::max(1, (int32_t)(st.regenHp5 / 2.5f));
         e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + tick);
+    } else if (combat && e.hp < (int32_t)e.maxHp && e.alive()) {   // MOD_HEALTH_REGEN_IN_COMBAT (Demon Armor / Skin)
+        const float c = auraTypeSum(e, 161);
+        if (c > 0) e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + std::max(1, (int32_t)(c / 2.5f)));
     }
 }
 
 void World::engineCastTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
+    if ((e.self || e.bot) && e.alive()) refreshPetAuras(e, nowMs);
     if (st.castSpell && nowMs >= st.castEndMs) finishSpellCast(e, nowMs);
     if (st.channelSpell && nowMs >= st.channelEndMs) {
         // batch B: a taming rod's channel ran its course (Aura::HandleAuraDummy, SPECIAL_TAMING_FLAG): the tame spell,
@@ -1937,10 +2008,100 @@ bool World::isBinarySpell(const SpellInfo& s) {
     return false;
 }
 
+// ---------------------------------------------------------------- auras that follow a talent
+// vMaNGOS pet_auras (Master Demonologist, Spirit Bond: SPELL_EFFECT_APPLY_AREA_AURA_PET) and Leader of the Pack's
+// party aura: kept up while their condition holds (checked once a second)
+void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
+    if (!data_ || !engineChar(o)) return;
+    UnitSpellState& st = spellState(o);
+    if (nowMs < st.petAuraMs) return;
+    st.petAuraMs = nowMs + 1000;
+    auto has = [&](Entity& t, uint32_t sp) {
+        const UnitSpellState* ts = spellStateIf(t);
+        if (!ts) return false;
+        for (int i = 0; i < ts->auraCount; ++i) if (ts->auras[i].spell == sp) return true;
+        return false;
+    };
+    auto give = [&](Entity& t, uint32_t sp) {
+        if (has(t, sp)) return;
+        const SpellInfo* si = data_->spellInfo(sp);
+        if (!si) return;
+        for (int k = 0; k < 3; ++k)
+            if (si->effect[k] == 119 || si->effect[k] == E_APPLY_AURA || si->effect[k] == E_AREA_AURA_PARTY)
+                addEngineAura(o, t, *si, k, effectValue(o, *si, k, 0), nowMs);
+    };
+    Entity* pet = petOf(o);
+    if (pet && pet->alive()) {
+        // Master Demonologist: the rank (talent spell) and the demon decide which aura the pet gets
+        static const uint32_t kRank[5] = {23785, 23822, 23823, 23824, 23825};
+        struct Dem { uint32_t entry; uint32_t aura[5]; };
+        static const Dem kDem[4] = {
+            {416, {23759, 23826, 23827, 23828, 23829}},     // Imp
+            {1860, {23760, 23841, 23842, 23843, 23844}},    // Voidwalker
+            {1863, {23761, 23833, 23834, 23835, 23836}},    // Succubus
+            {417, {23762, 23837, 23838, 23839, 23840}}};    // Felhunter
+        for (int r = 4; r >= 0; --r)
+            if (knows(o, kRank[r])) {
+                for (const Dem& d : kDem) if (d.entry == pet->entry) give(*pet, d.aura[r]);
+                break;
+            }
+        // Spirit Bond: the hunter and the pet regenerate
+        if (knows(o, 20895)) { give(*pet, 24529); give(o, 24529); }
+        else if (knows(o, 19578)) { give(*pet, 19579); give(o, 19579); }
+    }
+    // Leader of the Pack: a druid in cat or bear form gives the party +3 % crit
+    if (knows(o, 17007)) {
+        const bool on = st.form == 1 || st.form == 5 || st.form == 8;
+        auto each = [&](Entity* m) {
+            if (!m || !m->alive()) return;
+            if (on && d2(o.x, o.y, m->x, m->y) < 45.0f) give(*m, 24932);
+            else if (has(*m, 24932)) removeSpellAura(*m, 24932, o.guid);
+        };
+        each(player_);
+        for (Entity* b : bots_) each(b);
+    }
+}
+
+// ---------------------------------------------------------------- self-resurrection
+// Soulstone Resurrection (the aura on the unit) and Reincarnation (a shaman with an Ankh): the death does not happen;
+// the unit stands up with its share of health and mana (Reincarnation 20 %, Improved Reincarnation more)
+bool World::trySelfResurrect(Entity& e, uint32_t nowMs) {
+    if (!data_ || !engineChar(e)) return false;
+    UnitSpellState& st = spellState(e);
+    static const uint32_t kSs[5] = {20707, 20762, 20763, 20764, 20765};
+    static const int32_t kSsHp[5] = {400, 750, 1200, 1700, 2200}, kSsMana[5] = {700, 1200, 1800, 2400, 3000};
+    auto standUp = [&](int32_t hp, int32_t pw) {
+        for (int i = st.auraCount - 1; i >= 0; --i)
+            if (!st.auras[i].passive) removeEngineAura(e, i, false, nowMs);
+        e.hp = std::max(1, std::min<int32_t>((int32_t)e.maxHp, hp));
+        if (e.powerType == 0) e.power = std::min<int32_t>((int32_t)e.maxPower, std::max(0, pw));
+        emit(SimEvent::PowerChanged, e.guid, 0, 0, e.power);
+        emit(SimEvent::Respawn, e.guid, 0, 0, 0);
+        recalcStats(e);
+    };
+    for (int i = 0; i < st.auraCount; ++i)
+        for (int j = 0; j < 5; ++j)
+            if (st.auras[i].spell == kSs[j]) { standUp(kSsHp[j], kSsMana[j]); return true; }
+    if (e.self && knows(e, 20608) && countPlayerItem(17030) >= 1) {   // Reincarnation: an Ankh, and its cooldown
+        const SpellInfo* rs = data_->spellInfo(20608);
+        const SpellInfo* es = data_->spellInfo(21169);
+        auto cd = st.cooldownEnd.find(20608);
+        if (rs && es && (cd == st.cooldownEnd.end() || cd->second <= nowMs)) {
+            const float pct = std::max(1.0f, (float)effectValue(e, *es, 0, 0));   // (Improved Reincarnation raises it: SPELLMOD_ALL_EFFECTS)
+            removePlayerItems(17030, 1);
+            st.cooldownEnd[20608] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(e, *rs, 11, 3600000.0f));
+            standUp((int32_t)(e.maxHp * pct / 100.0f), (int32_t)(e.maxPower * pct / 100.0f));
+            return true;
+        }
+    }
+    return false;
+}
+
 float World::spellResistChance(const Entity& caster, const Entity& victim, uint8_t school, bool innate) const {
     if (school == 0 || school > 6) return 0.0f;
     const UnitSpellState* vs = spellStateIf(victim);
     float res = vs ? (float)vs->resist[school] : 0.0f;
+    res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
     if (res < 0.0f) return 0.0f;
     const float lvl = (float)std::max<uint32_t>(1, caster.level);
     if (innate && victim.objType == 3) res += (int32_t)(8.0f * ((int)victim.level - (int)caster.level) * lvl / 63.0f);

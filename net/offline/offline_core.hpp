@@ -709,6 +709,7 @@ struct Entity {
     uint8_t aiState = 0;               // 0 idle, 1 chase, 2 combat, 3 evade, 4 dead
     uint32_t nextAbilityMs = 0;
     uint32_t stunnedUntilMs = 0;
+    uint32_t distractMs = 0;   // (Distract: stunnedUntilMs's share of it, cleared by damage)
 
     // Bot state (filled by offline_bots.cpp).
     uint8_t botRole = 0;
@@ -758,7 +759,7 @@ struct Entity {
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;
-    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
+    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     uint32_t turnedUntilMs = 0;     // batch J: a companion mind-controlled by a boss (True Fulfillment, Chains of Kel'Thuzad): fights the group
@@ -838,6 +839,7 @@ struct UnitSpellState {
     uint32_t channelSpell = 0, channelEndMs = 0;
     uint64_t channelTarget = 0;
     std::unordered_map<uint32_t, uint32_t> cooldownEnd, categoryEnd;
+    uint32_t petAuraMs = 0;   // (refreshPetAuras: next check)
     uint32_t gcdEnd = 0;
     // persistent areas this unit placed (Blizzard, Consecration, Rain of Fire): spell, centre, radius, ticks
     struct Area { uint32_t spell = 0; float x = 0, y = 0, z = 0, radius = 0; uint32_t endMs = 0, period = 0, nextTick = 0; int effect = 0; };
@@ -1739,6 +1741,9 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
+    bool trySelfResurrect(Entity& e, uint32_t nowMs);   // Soulstone Resurrection, Reincarnation: death that does not happen
+    void refreshPetAuras(Entity& owner, uint32_t nowMs); // Master Demonologist, Spirit Bond (effect 119); Leader of the Pack
+    bool reflecting_ = false;   // (a reflected spell is not reflected again)
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
     void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
     void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }

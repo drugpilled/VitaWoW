@@ -1005,7 +1005,15 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
     const uint32_t now = in.nowMs;
     dirty_ = true;
     switch (act) {
-        case Act::Tab: setTab((Tab)arg); break;
+        case Act::Tab:   // a tab pressed over an NPC window: the window closes and the tab opens (it only changed the tab underneath before)
+            for (int i = 0; i < 3; ++i) {
+                const Panel pp = panel(g);
+                if (pp != Panel::Gossip && pp != Panel::Vendor && pp != Panel::Trainer && pp != Panel::Quest && pp != Panel::Bank &&
+                    pp != Panel::Taxi && pp != Panel::Mail && pp != Panel::Auction && pp != Panel::Stable) break;
+                cancelAction(g, in);
+            }
+            setTab((Tab)arg);
+            break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
         case Act::SubView:

@@ -1060,6 +1060,11 @@ public:
     uint32_t itemCount(uint32_t entry) const;            // how many of an item the bags hold (the backpack and the bags, not worn)
     // An enchant: CMSG_CAST_SPELL with TARGET_FLAG_ITEM and the item's guid; same checks as castSpell.
     bool castSpellOnItem(uint32_t spell, uint64_t itemGuid, uint32_t nowMs);
+    // Moving an item between bags: CMSG_SWAP_ITEM / CMSG_SWAP_INV_ITEM into the first free slot of the chosen bag
+    // (kBagSelf = the backpack, 19..22 = the bag in that slot).
+    struct BagSpace { uint8_t bag = kBagSelf; uint32_t capacity = 0, freeSlots = 0; };
+    std::vector<BagSpace> bagSpaces() const;
+    bool moveItemToBag(const InvItem& it, uint8_t dstBag, uint32_t nowMs);
     // A spell that goes on an item (Disenchant, Pick Lock, a main-hand imbue): castSpell does not send it, it asks the UI
     // for the item (takeItemPick); spellItemTargets lists the bag / worn items it may go on.
     std::vector<InvItem> spellItemTargets(uint32_t spell) const;

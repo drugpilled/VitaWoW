@@ -114,6 +114,7 @@ void GameUi::setTab(Tab t) {
         chatScroll_ = 0;
         phrases_ = false;
         socialSel_ = -1;
+        moveOpen_ = false;
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
         useOnPick_ = false; useOnSpell_ = 0;
         drag_ = Drag();
@@ -1223,10 +1224,18 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             logView_ = 0;
             break;
         }
+        case Act::MoveItem: moveOpen_ = !moveOpen_; break;
+        case Act::MoveTo: {
+            std::vector<w3n::InvItem> items = listed(g);
+            if (selected_ >= 0 && selected_ < (int)items.size()) g.moveItemToBag(items[selected_], (uint8_t)arg, now);
+            moveOpen_ = false;
+            break;
+        }
         case Act::SelectItem:   // a second tap on the selected item shows its tooltip (stage 5.15)
             if (arg == selected_ && selTapped_) doAction(g, in, Act::ItemInfo, 0, out);
             selected_ = arg;
             selTapped_ = true;
+            moveOpen_ = false;
             break;
         case Act::PagePrev:
             if (panel(g) == Panel::Vendor) vendorPage_ = std::max(0, vendorPage_ - 1);

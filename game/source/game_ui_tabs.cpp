@@ -825,17 +825,33 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     const int by = kTabY - 24;
     const w3n::ItemInfo* info = sel ? g.itemInfoIfKnown(sel->entry) : nullptr;
     int x = 2;
+    const std::vector<w3n::GameSession::BagSpace> spaces = g.bagSpaces();
+    const bool canMove = sel && spaces.size() > 1 && !sel->equipped() && !sel->isBagSlot();   // (only with a bag besides the backpack)
+    if (moveOpen_ && canMove) {   // which bag? the backpack and the bags with their free slots
+        list_.text(x, by + 6, tr("Move to:", "В:"), kGrey, false, Font::Small);
+        x += 44;
+        const int w = std::max(34, std::min(52, (kTouchW - 6 - x - 44) / (int)spaces.size()));
+        for (const w3n::GameSession::BagSpace& s : spaces) {
+            char b[24];
+            snprintf(b, sizeof b, "%s %u", s.bag == w3n::kBagSelf ? tr("Pack", "Рюкз") : (std::string("B") + std::to_string(s.bag - w3n::kSlotBagFirst + 1)).c_str(), (unsigned)s.freeSlots);
+            btn(x, by, w - 2, 22, b, Act::MoveTo, (int)s.bag, s.bag == sel->bag || s.freeSlots == 0 ? Style::Disabled : Style::Normal, Font::Small);
+            x += w;
+        }
+        btn(kTouchW - 42, by, 40, 22, tr("Back", "Назад"), Act::MoveItem, 0, Style::Normal, Font::Small);
+        return;
+    }
     if (sel && info && info->usable()) {
-        btn(x, by, 50, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 52;
-        btn(x, by, 50, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 52;
+        btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 46;
+        btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 46;
     } else if (sel && info && info->openable() && !info->lockId) {
-        btn(x, by, 50, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 52;
+        btn(x, by, 44, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 46;
     }
     if (sel && info && info->readable() && !info->usable()) {   // WoWVita: books and letters
-        btn(x, by, 50, 22, tr("Read", "Читать"), Act::ReadItem, 0, Style::Primary, Font::Small); x += 52;
+        btn(x, by, 44, 22, tr("Read", "Читать"), Act::ReadItem, 0, Style::Primary, Font::Small); x += 46;
     }
-    if (sel && info && info->equippable()) { btn(x, by, 54, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 56; }
-    if (sel) btn(x, by, 46, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
+    if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 48; }
+    if (canMove) { btn(x, by, 40, 22, tr("Move", "Пер."), Act::MoveItem, 0, Style::Normal, Font::Small); x += 42; }
+    if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
     if (pages > 1) pager(by, page_, pages);
     else {
         char b[32];

@@ -518,6 +518,63 @@ void GameSession::equipItem(const InvItem& it, uint32_t nowMs) {
     sound("equip");
 }
 
+std::vector<GameSession::BagSpace> GameSession::bagSpaces() const {
+    std::vector<BagSpace> out;
+    const WorldObject* me = selfObject();
+    if (!me) return out;
+    const std::vector<InvItem> inv = inventory();
+    BagSpace pack;
+    pack.bag = kBagSelf;
+    pack.capacity = kSlotBackpackEnd - kSlotBackpackFirst;
+    uint32_t used = 0;
+    for (const InvItem& it : inv) if (it.bag == kBagSelf && it.slot >= kSlotBackpackFirst) ++used;
+    pack.freeSlots = pack.capacity > used ? pack.capacity - used : 0;
+    out.push_back(pack);
+    for (uint8_t b = kSlotBagFirst; b < kSlotBackpackFirst; ++b) {
+        uint64_t g = (uint64_t)me->field((uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * b)) |
+                     ((uint64_t)me->field((uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * b + 1)) << 32);
+        const WorldObject* bag = g ? objects.find(g) : nullptr;
+        if (!bag || bag->type != ObjType::Container) continue;
+        BagSpace s;
+        s.bag = b;
+        s.capacity = std::min<uint32_t>(bag->field(UF::CONTAINER_FIELD_NUM_SLOTS), 36);
+        uint32_t u = 0;
+        for (const InvItem& it : inv) if (it.bag == b) ++u;
+        s.freeSlots = s.capacity > u ? s.capacity - u : 0;
+        out.push_back(s);
+    }
+    return out;
+}
+
+bool GameSession::moveItemToBag(const InvItem& it, uint8_t dstBag, uint32_t nowMs) {
+    if (it.equipped() || it.isBagSlot() || it.bag == dstBag) return false;
+    uint32_t first = 0, n = 0;
+    if (dstBag == kBagSelf) { first = kSlotBackpackFirst; n = kSlotBackpackEnd - kSlotBackpackFirst; }
+    else for (const BagSpace& s : bagSpaces()) if (s.bag == dstBag) n = s.capacity;
+    const std::vector<InvItem> inv = inventory();
+    int slot = -1;
+    for (uint32_t i = 0; i < n && slot < 0; ++i) {
+        const uint32_t sl = first + i;
+        bool taken = false;
+        for (const InvItem& o : inv) if (o.bag == dstBag && o.slot == sl) taken = true;
+        if (!taken) slot = (int)sl;
+    }
+    if (slot < 0) { fail(inventoryResultText(50 /* INVENTORY_FULL */), nowMs); return false; }
+    Writer w;
+    if (dstBag == kBagSelf && it.bag == kBagSelf) {   // CMSG_SWAP_INV_ITEM: u8 src, u8 dst
+        w.u8(it.slot);
+        w.u8((uint8_t)slot);
+        send(0x10D, w.b, nowMs);
+    } else {                                          // CMSG_SWAP_ITEM: u8 dstbag, u8 dstslot, u8 srcbag, u8 srcslot
+        w.u8(dstBag);
+        w.u8((uint8_t)slot);
+        w.u8(it.bag);
+        w.u8(it.slot);
+        send(0x10C, w.b, nowMs);
+    }
+    return true;
+}
+
 void GameSession::unequipItem(const InvItem& it, uint32_t nowMs) {
     if (freeBagSlots() == 0) { fail(inventoryResultText(50 /* INVENTORY_FULL */), nowMs); return; }
     Writer w;

@@ -24,6 +24,8 @@
 
 namespace compat {
 
+bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden);
+
 namespace {
 
 #if defined(__vita__)
@@ -40,6 +42,12 @@ int g_worldX = 0, g_worldY = 0;
 bool g_tapPending = false; // a touch on the scene is down: it becomes a tap on release unless it moved
 bool g_tapMoved = false;
 int g_tapX = 0, g_tapY = 0;
+bool g_custom = false;     // mode 3: the window was dragged: it stays where it was put (until the layout changes)
+int g_px = 0, g_py = 0;    // ... its top left corner
+bool g_hidden = false;     // mode 3: the window is folded away, only its bar is left
+bool g_drag = false;       // a finger is moving the window by its bar
+int g_dragDX = 0, g_dragDY = 0;
+const int kBarH = 26, kBarBtn = 44;
 bool g_inWorld = false;    // the game is in the world (compatSetInWorld): mode 3 outside it (login, characters) is mode 2
 
 // The mode in effect (kept as a function: the place to remap a mode by situation). The WoW-style layout shows no touch
@@ -53,6 +61,11 @@ const int kTapSlop = 28;   // display pixels a finger may slide and still tap (a
 Rect panelRect() {
     const int W = displayWidth(), H = displayHeight();
     const int a = eff() == 3 ? g_anchor : 2;
+    if (eff() == 3 && g_custom) {
+        const int x = g_px < 0 ? 0 : g_px > W - kPanelW ? W - kPanelW : g_px;
+        const int y = g_py < kBarH ? kBarH : g_py > H - kPanelH ? H - kPanelH : g_py;
+        return {x, y, kPanelW, kPanelH};
+    }
     const int x = a == 0 ? kMargin : a == 1 ? (W - kPanelW) / 2 : W - kPanelW - kMargin;
     return {x, (H - kPanelH) / 2, kPanelW, kPanelH};
 }
@@ -87,6 +100,7 @@ int layoutMode() { return g_mode; }   // (the setting; eff() is what is in effec
 void layoutSetMode(int mode) {
     g_mode = mode < 0 || mode > 3 ? 0 : mode;
     g_panel = false;
+    g_custom = g_hidden = g_drag = false;
     g_gameTouch = false;
     g_tapPending = false;
 }
@@ -113,7 +127,7 @@ Rect layoutTopMax() {
 
 Rect layoutBottom() {
     const int W = displayWidth(), H = displayHeight();
-    if (eff() == 3) return g_panel ? panelRect() : Rect{0, 0, 0, 0};
+    if (eff() == 3) return g_panel && !g_hidden ? panelRect() : Rect{0, 0, 0, 0};
     if (eff() == 2) return g_panel ? panelRect() : Rect{W - kThumbW - kMargin, H - kThumbH - kMargin, kThumbW, kThumbH};
     if (eff() == 1) return {W - 256 - 8, H - 192 - 8, 256, 192};
     return {W - 320, (H - 240) / 2, 320, 240};
@@ -129,17 +143,49 @@ bool layoutToTouch(int dx, int dy, int* tx, int* ty) {
 
 void layoutTouchCancel() { g_tapPending = false; }
 
+bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden) {
+    if (eff() != 3 || !g_panel) return false;
+    const Rect r = panelRect();
+    *bar = {r.x, r.y - kBarH, r.w, kBarH};
+    *hideBtn = {r.x + r.w - kBarBtn, r.y - kBarH, kBarBtn, kBarH};
+    *hidden = g_hidden;
+    return true;
+}
+
 bool layoutTouch(bool down, int dx, int dy, int* tx, int* ty) {
     const bool start = down && !g_wasDown, end = !down && g_wasDown;
     g_wasDown = down;
     if (!down) {
+        g_drag = false;
         if (end && g_tapPending && !g_tapMoved) worldTap(g_tapX, g_tapY);   // the scene's tap: on release
         g_tapPending = false;
         g_gameTouch = false;
         return false;
     }
+    if (g_drag) {   // the window follows the finger by its bar
+        g_px = dx - g_dragDX;
+        g_py = dy - g_dragDY;
+        g_custom = true;
+        return false;
+    }
     if (start) {
         g_tapPending = false;
+        if (eff() == 3 && g_panel) {   // the bar: the square hides / shows the window, the rest moves it
+            Rect bar, hb;
+            bool hid;
+            if (layoutPanelBar(&bar, &hb, &hid) && inside(bar, dx, dy)) {
+                if (inside(hb, dx, dy)) g_hidden = !g_hidden;
+                else {
+                    const Rect r = panelRect();
+                    g_drag = true;
+                    g_dragDX = dx - r.x;
+                    g_dragDY = dy - r.y;
+                    if (!g_custom) { g_px = r.x; g_py = r.y; }
+                }
+                g_gameTouch = false;
+                return false;
+            }
+        }
         if (eff() == 2 && !g_panel) {   // the preview opens the panel (this tap is only for that); the scene: a tap
             const int W = displayWidth(), H = displayHeight(), pad = 12;   // (a little around the preview counts)
             const Rect thumb{W - kThumbW - kMargin - pad, H - kThumbH - kMargin - pad, kThumbW + 2 * pad, kThumbH + 2 * pad};
@@ -181,6 +227,7 @@ extern "C" void compatLayoutSet(int mode) {
 }
 extern "C" void compatPanelOpen(int anchor) {
     if (compat::eff() < 2) return;
+    compat::g_hidden = false;
     compat::g_anchor = anchor < 0 || anchor > 2 ? 2 : anchor;
     compat::g_panel = true;
     compat::g_gameTouch = false;   // (a finger already down stays the scene's until it lifts)
@@ -188,6 +235,7 @@ extern "C" void compatPanelOpen(int anchor) {
 extern "C" void compatPanelClose(void) {
     if (compat::eff() < 2) return;
     compat::g_panel = false;
+    compat::g_hidden = compat::g_drag = false;
     compat::g_gameTouch = false;
 }
 extern "C" int compatPanelIsOpen(void) { return compat::eff() >= 2 && compat::g_panel ? 1 : 0; }

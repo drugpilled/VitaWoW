@@ -37,6 +37,9 @@ bool layoutPanelOpen();    // the touch screen is shown full size (always, excep
 bool layoutBottomVisible();// the touch screen is drawn at all (not in mode 3 with the panel closed)
 void layoutTouchCancel();  // the finger on the scene is not a tap (a second finger came down)
 Rect layoutTopMax();
+// WoWVita: the mode 3 window's title bar - drag it to move the window, the square on its right hides the window
+// (only the bar stays) or shows it again. False when there is no bar (no window open, or another mode).
+bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden);
 // WoWVita: L2 / R2 from the setting (layout.cpp): 0 touch buttons (the game's), 1 rear touchpad halves, 2 L / R
 int l2r2Source();
 uint32_t applyL2R2(uint32_t keys, bool rearL, bool rearR);       // the largest top-screen rectangle of all modes (the render target's size)

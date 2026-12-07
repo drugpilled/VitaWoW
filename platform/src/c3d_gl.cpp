@@ -1367,7 +1367,27 @@ void compose() {
     // the touch screen: the GPU's target once drawn, the console from consoleInit / consoleClear until then
     Target* bot = g_outputs[GFX_BOTTOM][GFX_LEFT];
     if (bot && bot->drawn) compat::consoleHide();
-    if (!compat::layoutBottomVisible()) {   // mode 3 with no menu open: the world alone
+    {   // mode 3: the window's bar (drag to move, the square folds the window away)
+        compat::Rect bar, hb;
+        bool hid = false;
+        if (compat::layoutPanelBar(&bar, &hb, &hid)) {
+            const int H = compat::displayHeight();
+            auto fill = [&](int x, int y, int w, int h, float r, float g, float b) {
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(x, H - (y + h), w, h);
+                glClearColor(r, g, b, 1);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glDisable(GL_SCISSOR_TEST);
+            };
+            fill(bar.x - 3, bar.y - 2, bar.w + 6, bar.h + 2, 0.55f, 0.42f, 0.16f);
+            fill(bar.x, bar.y, bar.w, bar.h, 0.16f, 0.12f, 0.06f);
+            for (int i = 0; i < 3; ++i) fill(bar.x + bar.w / 2 - 40, bar.y + 7 + i * 5, 80, 2, 0.75f, 0.6f, 0.3f);   // the grip
+            fill(hb.x, hb.y, hb.w, hb.h, 0.35f, 0.26f, 0.1f);
+            fill(hb.x + 12, hb.y + hb.h / 2 - 1, hb.w - 24, 3, 1, 1, 1);                       // the minus ...
+            if (hid) fill(hb.x + hb.w / 2 - 1, hb.y + 6, 3, hb.h - 12, 1, 1, 1);              // ... a plus when folded
+        }
+    }
+    if (!compat::layoutBottomVisible() || (compat::layoutMode() == 3 && compat::layoutBottom().w == 0)) {   // mode 3 with no menu open, or folded
         glDisableVertexAttribArray(0);
         glDisableVertexAttribArray(1);
         G = GlShadow();

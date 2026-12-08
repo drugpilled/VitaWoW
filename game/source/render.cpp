@@ -1226,6 +1226,10 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     fc.sbMembers += (u32)g.members.size();
 }
 
+// WoWVita diagnostic (grass / small doodads never seen): per 10 s, the small doodads (< 4 yd) that reach the renderer, by where they stop
+struct SmallDoodadDiag { uint32_t seen = 0, far = 0, off = 0, drawn = 0, inCulledChunks = 0; uint32_t nextMs = 0; };
+static SmallDoodadDiag g_sd;
+
 static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     Model* m = in.model;
     // WoWVita: a building group (or a placement of a building still being read) near the camera: why it is not drawn
@@ -1240,6 +1244,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (og && !og->open) ND_MISS(kNdOwner);
     if (in.radius <= 0) in.radius = m->h->radius * in.scale;
     if (in.radius <= 0) return;
+    const bool smallD = !m->building && !m->interior && in.radius < 4.0f;
+    if (smallD) ++g_sd.seen;
     if (!rs.doodads && !m->building) return;
     if ((g_gtOff & kGtBuildings) && m->building) return;   // 6.46: the GPU test
     // 6.57: its block is far: the horizon's mesh stands for it
@@ -1297,8 +1303,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > maxD * maxD) ND_MISS(kNdFar);
-    if (!fr.sphere(in.pos, in.radius)) ND_MISS(kNdOff);
+    if (d2 > maxD * maxD) { if (smallD) ++g_sd.far; ND_MISS(kNdFar); }
+    if (!fr.sphere(in.pos, in.radius)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }
     float fade = 1.0f;
     if (g_fadeOn && !m->interior && !m->fx && !m->fxAnim.a) {
         uint32_t born = laterMs(m->drawableMs, t->readyMs);
@@ -1331,6 +1337,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         in.lod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);   // stage 6.12: by the size on the screen (6.84: foliage nearer)
     if (m->visible.empty()) g_activeModels.push_back(m);
     m->visible.push_back(&in);
+    if (smallD) ++g_sd.drawn;
     if (m->building) ++fc.buildings;
     else ++fc.visibleInstances;
     if (nd) ++g_nearDiagNext.drawn;
@@ -1358,6 +1365,11 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
 }
 
 void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
+    if (g_nowMs >= g_sd.nextMs) {   // WoWVita diagnostic: the small doodads, every 10 s (perf_events.txt)
+        if (g_sd.nextMs) perf::event("small doodads (< 4 yd) in 10 s: reached the renderer %u, too far %u, outside the view %u, drawn %u; instances in culled chunks %u", g_sd.seen, g_sd.far, g_sd.off, g_sd.drawn, g_sd.inCulledChunks);
+        g_sd.seen = g_sd.far = g_sd.off = g_sd.drawn = g_sd.inCulledChunks = 0;
+        g_sd.nextMs = g_nowMs + 10000;
+    }
     ++g_portalFrame;
     g_camInside = g_camInsideNext;   // (the last frame's answer: main.cpp asks before this frame's walk)
     g_nearDiag = g_nearDiagNext;
@@ -1386,7 +1398,7 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
             if (ch.ready) {
                 // the farthest any of its instances is drawn, and the sphere around all of them
                 const bool doods = ch.hasD && rs.doodads;
-                if (!ch.hasB && !ch.hasI && !doods) { ++fc.chunksCulled; continue; }
+                if (!ch.hasB && !ch.hasI && !doods) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
                 float maxD = 0, r = 0;
                 if (ch.hasB) { maxD = fr.maxDist + ch.maxRb; r = ch.maxRb; }
                 // (6.56: an interior group seen through an opening from outside is drawn to the draw distance; each decides itself)
@@ -1394,8 +1406,8 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
                 if (doods) { maxD = std::max(maxD, 40.0f + rs.doodadRange * ch.maxRd); r = std::max(r, ch.maxRd); }
                 const float dx = ch.center[0] - fr.cam[0], dy = ch.center[1] - fr.cam[1], dz = ch.center[2] - fr.cam[2];
                 const float lim = maxD + ch.half;
-                if (dx * dx + dy * dy + dz * dz > lim * lim) { ++fc.chunksCulled; continue; }
-                if (!fr.sphere(ch.center, ch.half + r)) { ++fc.chunksCulled; continue; }
+                if (dx * dx + dy * dy + dz * dz > lim * lim) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
+                if (!fr.sphere(ch.center, ch.half + r)) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
             }
             ++fc.chunksTested;
             for (uint32_t i = ch.begin; i < ch.end; ++i) collectInstance(t, t->instances[i], fr, rs, fc);

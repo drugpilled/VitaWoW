@@ -240,7 +240,6 @@ private:
     bool itemSetsSeen_ = true;
     void sendGhostState(bool ghost);
     void ghostTeleport(float x, float y, float z, uint32_t nowMs);
-    bool emergencyHome() { return world_.homeTeleport(); }   // WoWVita: /unstuck home (offline, no cooldown)
     void resurrect(int percent, bool sickness, uint32_t nowMs);
     struct Corpse { bool set = false; uint32_t map = 0; float x = 0, y = 0, z = 0; uint32_t reclaimAtMs = 0; };
     Corpse corpse_;
@@ -314,6 +313,7 @@ private:
 public:
     int companionCap() const;
     int basicsDoneForTest() const { return basicsDone(); }
+    bool emergencyHome() { return world_.homeTeleport(); }   // WoWVita: /unstuck home (offline, no cooldown)
     std::string companionStatus() const;   // WoWVita: party size / next fee / The Basics (the Allies page shows it)
     bool dismissCompanionForTest(int slot, uint32_t nowMs) { return dismissCompanion(slot, nowMs); }
     bool hireCompanionForTest(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) { return hireCompanion(cls, role, race, gender, nowMs, spec); }

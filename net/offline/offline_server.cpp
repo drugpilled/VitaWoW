@@ -2408,6 +2408,18 @@ void OfflineSession::startingKit(CharacterProfile& p, std::vector<uint32_t>& boo
             }
         }
     }
+    {   // every new character starts with a hearthstone (vanilla playercreateinfo gives it to all races)
+        constexpr uint32_t kHearthstone = 6948;
+        bool have = false;
+        for (uint32_t e : p.equipment) have = have || e == kHearthstone;
+        for (uint8_t i = 0; i < p.bagCount && i < 20; ++i) have = have || p.bag[i].entry == kHearthstone;
+        if (!have && p.bagCount < 20 && data_->item(kHearthstone)) {
+            p.bag[p.bagCount].entry = kHearthstone;
+            p.bag[p.bagCount].count = 1;
+            p.bag[p.bagCount].slot = p.bagCount;
+            ++p.bagCount;
+        }
+    }
     if (auto it = data_->createInfo.find(key); it != data_->createInfo.end() && it->second.known && data_->hasMap(it->second.map)) {
         p.x = it->second.x; p.y = it->second.y; p.z = it->second.z; p.o = it->second.o;
         p.zoneId = it->second.zone;

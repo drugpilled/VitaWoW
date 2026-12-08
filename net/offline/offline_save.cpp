@@ -530,6 +530,22 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint8_t i = 0; i < n && !p.bad; ++i) d.rosterFlight[(size_t)c].push_back(p.u32());
         }
     if (p.bad) { err = "malformed save payload"; return false; }
+    if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
+        constexpr uint32_t kHearthstone = 6948;
+        auto hasHearth = [](const CharacterProfile& c) {
+            for (uint32_t e : c.equipment) if (e == kHearthstone) return true;
+            for (uint8_t i = 0; i < c.bagCount && i < 20; ++i) if (c.bag[i].entry == kHearthstone) return true;
+            return false;
+        };
+        for (CharacterProfile& c : d.roster)
+            if (c.used && !c.isBot && !hasHearth(c) && c.bagCount < 20) {
+                c.bag[c.bagCount].entry = kHearthstone;
+                c.bag[c.bagCount].count = 1;
+                c.bag[c.bagCount].slot = c.bagCount;
+                ++c.bagCount;
+            }
+        if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
+    }
     out = std::move(d);
     err.clear();
     return true;

@@ -1996,6 +1996,12 @@ public:
     uint32_t flightDurationMs() const { return flightDurMs_; }
     // a teleport a spell asked for (the server sends it: same map, or another continent)
     struct Teleport { uint32_t map = 0; float x = 0, y = 0, z = 0, o = 0; bool pending = false; };
+    // Emergency home (/unstuck home): the bind point, at once - no cooldown (the spell's own timer is not checked here).
+    bool homeTeleport() {
+        if (!bind.set) return false;
+        teleport_ = {bind.map, bind.x, bind.y, bind.z, 0.0f, true};
+        return true;
+    }
     bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
     void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
     uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none

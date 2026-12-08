@@ -22,6 +22,7 @@ bool gameUiTakeGpuTest() { const bool r = g_gpuTestAsk; g_gpuTestAsk = false; re
 #include "offline/offline_options.hpp"
 
 bool g_unstuckRequest = false;   // WoWVita: the Setup's Unstuck (main.cpp reads it)
+bool g_unstuckHome = false;      // WoWVita: /unstuck home - the hearthstone at once, cooldown ignored offline (main.cpp)
 
 using ui::tr;
 
@@ -578,6 +579,7 @@ void GameUi::openChat(w3n::GameSession& g, const Input& in, Output& out, const s
             [pre, link](w3n::GameSession& gg, uint32_t now, const std::string& text) {
                 if (text.empty() && link.empty()) return;
                 if (link.empty() && text == "/gputest") { g_gpuTestAsk = true; return; }   // 6.46: the GPU test (main.cpp), never sent
+                if (link.empty() && text == "/unstuck home") { g_unstuckHome = true; return; }
                 if (link.empty() && text == "/unstuck") { g_unstuckRequest = true; return; }   // WoWVita: the Unstuck (main.cpp), never sent
                 if (!link.empty()) gg.sendTyped(pre + link + (text.empty() ? std::string() : " " + text), now);
                 else gg.sendTyped(text[0] == '/' ? text : pre + text, now);

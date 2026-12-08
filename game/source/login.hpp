@@ -71,6 +71,7 @@ public:
         offlineSession_.world().areaId = area;
         offlineSession_.world().zoneId = zone;
     }
+    bool offlineHome() { return offlineWorld() && offlineSession_.emergencyHome(); }   // WoWVita: /unstuck home, offline
     std::string offlineCompanionStatus() const { return offlineWorld() ? offlineSession_.companionStatus() : std::string(); }   // WoWVita
     // The START menu's "Characters": log out on the server (its timer runs outside inns; the character stays in the world
     // until it ends) and come back to the character list on the same connection. False when not possible now.

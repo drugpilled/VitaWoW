@@ -1778,6 +1778,7 @@ public:
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
     bool trySelfResurrect(Entity& e, uint32_t nowMs);   // Soulstone Resurrection, Reincarnation: death that does not happen
     void refreshPetAuras(Entity& owner, uint32_t nowMs); // Master Demonologist, Spirit Bond (effect 119); Leader of the Pack
+    uint64_t curMainTarget_ = 0;   // the spell's explicit target (script OnCheckTarget: Intimidating Shout)
     bool reflecting_ = false;   // (a reflected spell is not reflected again)
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
     void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }

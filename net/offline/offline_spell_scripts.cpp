@@ -196,6 +196,10 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
             if (knowsWholeSpell(st) || knows(*t, st)) { castSpell(*t, st, t->guid, nullptr, nowMs, true, 0); break; }
         return true;
     }
+    if (s.id == 5229 && k == 1 && t) {   // Enrage (DruidEnrageScript): the base armor drops 27% in Bear Form, 16% in Dire Bear Form
+        castCustom(*t, 25503, t->guid, hasAura(*t, 9634) ? -16 : -27, nowMs);
+        return false;
+    }
     if (s.id == 24531 && k == 0) {   // Refocus: the cooldowns of Aimed Shot, Multi-Shot, Volley and Arcane Shot end (HunterRefocusScript)
         UnitSpellState& st = spellState(caster);
         for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {
@@ -241,7 +245,8 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
 void World::scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs) {
     if (t && isPowerWordShield(s)) castSpell(caster, 6788, t->guid, nullptr, nowMs, true, 0);   // Weakened Soul
     if (t && isBubble(s.id)) castSpell(caster, 25771, t->guid, nullptr, nowMs, true, 0);     // Forbearance
-    if (const uint32_t h = holyNovaHeal(s.id)) castSpell(caster, h, caster.guid, nullptr, nowMs, true, 0);
+    if (s.id == 2687) caster.lastDamageMs = nowMs;   // Bloodrage (WarriorBloodrageScript): SetInCombatState on the caster
+    if (const uint32_t h = holyNovaHeal(s.id))  castSpell(caster, h, caster.guid, nullptr, nowMs, true, 0);
     if (isConflagrate(s.id) && t)
         if (UnitSpellState* ts = spellStateIfMutable(*t))
             for (int i = 0; i < ts->auraCount; ++i) {

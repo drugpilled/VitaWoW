@@ -634,7 +634,7 @@ void World::applyPassives(Entity& e) {
 
 // ---------------------------------------------------------------- spell values
 int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const {
-    if (customBpSpell_ == s.id && k == 0) return customBp_;   // (CastCustomSpell: the script's value)
+    if (customBpSpell_ == s.id && k == (s.effect[0] ? 0 : s.effect[1] ? 1 : 2)) return customBp_;   // (CastCustomSpell: the script's value)
     int32_t level = (int32_t)caster.level;
     if (s.maxLevel && level > (int32_t)s.maxLevel) level = (int32_t)s.maxLevel;
     level -= (int32_t)std::max(s.spellLevel, s.baseLevel);
@@ -1123,6 +1123,7 @@ Entity* World::scriptTargetOf(Entity& caster, const SpellInfo& s, int k, Entity*
 void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid, const float* dest, uint32_t nowMs,
                          uint32_t castItem, bool triggered) {
     UnitSpellState& st = spellState(caster);
+    struct MainScope { uint64_t& r; uint64_t saved; MainScope(uint64_t& x, uint64_t v) : r(x), saved(x) { r = v; } ~MainScope() { r = saved; } } mainScope(curMainTarget_, targetGuid);
     // costs: power, reagents, combo points (taken now; the effects read the points first)
     uint8_t combo = 0;
     if (usesComboPoints(s) && st.comboTarget == targetGuid) combo = st.comboPoints;
@@ -1380,6 +1381,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
     if (s.effect[k] == 101) { feedPetEffect(caster, nowMs); return; }   // batch E: FEED_PET
     if (!t) return;
+    if (s.id == 5246 && k != 0 && t->guid == curMainTarget_) return;   // WarriorIntimidatingShoutScript::OnCheckTarget: the AoE fear skips the main target (it has the stun)
     // Creature::IsImmuneToSpell / IsImmuneToSpellEffect: creature_template's mechanic_immune_mask (the effect's mechanic, else
     // the spell's) and school_immune_mask (a harmful spell of that school) - not for its own spells, nor SPELL_ATTR_NO_IMMUNITIES
     if (t->objType == 3 && t != &caster && !(s.attributes & 0x20000000u) && data_) {

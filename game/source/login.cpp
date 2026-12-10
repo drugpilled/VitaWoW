@@ -420,6 +420,9 @@ bool LoginFlow::startOffline() {
         const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
+        if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
+            message(tr("Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.",
+                       "Не хватает файлов данных (длительности, полёты, корабли, замки). Запустите update-texts-vita.cmd ещё раз."));
     }
     perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
                 (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());

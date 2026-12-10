@@ -496,9 +496,13 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     if (t && t->hasPos && lootableOrNpc(*t)) {
         float q[3];
         t->positionAt(in.nowMs, q);
-        targetOk = dist3(q, in.pos) <= 5.5f;
+        targetOk = dist3(q, in.pos) <= (t->dead() ? 5.9f : 5.5f);   // (the server loots from 6)
     }
-    if (!targetOk && g.life() == w3n::Life::Alive) {   // nothing usable selected: what is in front of us
+    // a selected lootable corpse a step too far is not swapped for another one nearby (a hunter kills at range: the
+    // window opened only for every other kill); the interact reports the distance instead
+    const bool keepCorpse = !targetOk && t && t->hasPos && t->type == w3n::ObjType::Unit && t->dead() &&
+                            (t->field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1) != 0;
+    if (!targetOk && !keepCorpse && g.life() == w3n::Life::Alive) {   // nothing usable selected: what is in front of us
         uint64_t s = g.softInteract(in.pos, in.yaw, in.nowMs);
         const w3n::WorldObject* so = g.objects.find(s);
         if (s) {

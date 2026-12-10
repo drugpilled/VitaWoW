@@ -952,6 +952,8 @@ struct CharacterProfile {
     float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
 };
 
+uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
+
 struct QuestLogEntry {
     uint32_t id = 0;
     uint16_t kills[4] = {0, 0, 0, 0};

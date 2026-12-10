@@ -734,6 +734,7 @@ uint32_t defaultDiet(uint32_t family) {
     }
 }
 }  // namespace
+uint32_t petLoyaltyStartPoints(uint8_t loyalty) { return kLevelStartLoyalty[std::max<int>(1, std::min<int>(loyalty, 6)) - 1]; }
 
 void World::petModifyLoyalty(Entity& pet, int32_t add) {
     uint32_t lvl = std::max<uint32_t>(1, std::min<uint32_t>(6, pet.petLoyalty));

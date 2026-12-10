@@ -15,12 +15,15 @@
 //   bank entry count durLost perm temp
 //   spell id            bar slot action type   skill id value max   rep id standing flags known
 //   quest id k0 k1 k2 k3 complete
+//   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   demon entry
+//             aura spell leftMs stacks charges   cd spell leftMs   catcd category leftMs
 // <name>.wchar is written to sdmc:/3ds/w3dproto/export/ and the name is added to export/index.txt, which the offline
 // character screen reads (the game has no folder listing).
 #include <algorithm>
 #include <cstdio>
 #include <string>
 #include <sys/stat.h>
+#include <vector>
 
 #include "game.hpp"
 #include "objects.hpp"
@@ -29,12 +32,48 @@ namespace w3n {
 
 namespace {
 const char* kExportDir = "sdmc:/3ds/w3dproto/export";
+std::string rewardedPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".rewarded"; }
+}
+
+std::vector<uint32_t> GameSession::rewardedQuestIds() const {
+    std::vector<uint32_t> out;
+    if (selfName.empty()) return out;
+    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "rb")) {
+        unsigned v = 0;
+        while (fscanf(f, "%u", &v) == 1) if (v) out.push_back(v);
+        fclose(f);
+    }
+    return out;
+}
+
+void GameSession::noteRewardedQuest(uint32_t id) {
+    if (!id || selfName.empty()) return;
+    const std::vector<uint32_t> have = rewardedQuestIds();
+    if (std::find(have.begin(), have.end(), id) != have.end()) return;
+    mkdir("sdmc:/3ds", 0777);
+    mkdir("sdmc:/3ds/w3dproto", 0777);
+    mkdir(kExportDir, 0777);
+    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) { fprintf(f, "%u\n", id); fclose(f); }
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeSpellCooldowns(uint32_t nowMs) const {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    for (const auto& kv : cooldownEnd_) if (kv.second > nowMs) out.emplace_back(kv.first, kv.second - nowMs);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(uint32_t nowMs) const {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    for (const auto& kv : categoryEnd_) if (kv.second > nowMs) out.emplace_back(kv.first, kv.second - nowMs);
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     const WorldObject* me = selfObject();
     if (!me || selfName.empty()) { addLocal("Export: no character in the world yet.", nowMs); return false; }
-    std::string t = "WCHAR 1\n";
+    std::string t = "WCHAR 2\n";
     char b[256];
     const uint32_t b0 = me->field(UF::UNIT_BYTES_0), pb = me->field(UF::PLAYER_BYTES), pb2 = me->field(UF::PLAYER_BYTES_2);
     snprintf(b, sizeof b, "name %s\nrace %u class %u gender %u\n", selfName.c_str(), b0 & 0xFF, (b0 >> 8) & 0xFF, (b0 >> 16) & 0xFF);
@@ -43,6 +82,13 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     t += b;
     snprintf(b, sizeof b, "level %u\nxp %u\nmoney %u\n", me->field(UF::UNIT_LEVEL), me->field(UF::PLAYER_XP), money());
     t += b;
+    {   // current health and the power of the form it is in (the offline side restores what fits the class)
+        const uint32_t cls = (b0 >> 8) & 0xFF;
+        const uint32_t ptype = (me->field(UF::UNIT_BYTES_0) >> 24) & 0xFF;
+        (void)cls;
+        snprintf(b, sizeof b, "hp %u\npower %u %u\n", me->field(UF::UNIT_HEALTH), ptype, me->field((uint16_t)(UF::UNIT_POWER1 + std::min<uint32_t>(ptype, 4u))));
+        t += b;
+    }
     if (me->hasPos) {
         snprintf(b, sizeof b, "pos %u %.2f %.2f %.2f %.3f\n", mapId(), me->mv.x, me->mv.y, me->mv.z, me->mv.o);
         t += b;
@@ -101,6 +147,40 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     for (const QuestLogEntry& q : questLog()) {
         snprintf(b, sizeof b, "quest %u %u %u %u %u %u\n", q.id, q.kills[0], q.kills[1], q.kills[2], q.kills[3], q.complete ? 1 : 0);
         t += b;
+    }
+    {   // the quests handed in that this client saw (the protocol has no list of them; the offline side adds each one's chain)
+        const std::vector<uint32_t> done = rewardedQuestIds();
+        if (!done.empty()) {
+            t += "done";
+            for (uint32_t id : done) { snprintf(b, sizeof b, " %u", id); t += b; }
+            t += "\n";
+        }
+    }
+    {   // the hunter's pet (or the warlock's demon): what the offline pet needs to be the same one
+        const WorldObject* po = petObject();
+        const bool hunterPet = po && classId() == 3 && po->field((uint16_t)(UF::UNIT_MAXPOWER1 + 4)) != 0;
+        if (po && hunterPet) {
+            std::string nm = petName();
+            for (char& ch : nm) if (ch == '\n' || ch == '\r') ch = ' ';
+            snprintf(b, sizeof b, "pet %u %u %u %u %u ", po->entry(), po->field(UF::UNIT_LEVEL), po->field((uint16_t)141),
+                     po->field((uint16_t)(UF::UNIT_POWER1 + 4)), (po->field(UF::UNIT_BYTES_1) >> 8) & 0xFF);
+            t += b;
+            t += nm.empty() ? "?" : nm;
+            t += "\n";
+            for (uint32_t ps : pet.spells) { snprintf(b, sizeof b, "petspell %u\n", PetState::spellOf(ps)); t += b; }
+        } else if (po && classId() == 9) {
+            snprintf(b, sizeof b, "demon %u\n", po->entry());
+            t += b;
+        }
+    }
+    {   // our buffs (the client knows the time left of its own auras only) and the cooldowns running
+        for (const AuraView& av : auras(*me, nowMs)) {
+            if (av.debuff || !av.spell) continue;   // (a debuff's caster is somebody else's: it does not come along)
+            snprintf(b, sizeof b, "aura %u %u %u 0\n", av.spell, av.leftMs, (unsigned)av.stacks);
+            t += b;
+        }
+        for (const auto& c : activeSpellCooldowns(nowMs)) { snprintf(b, sizeof b, "cd %u %u\n", c.first, c.second); t += b; }
+        for (const auto& c : activeCategoryCooldowns(nowMs)) { snprintf(b, sizeof b, "catcd %u %u\n", c.first, c.second); t += b; }
     }
     mkdir("sdmc:/3ds", 0777);
     mkdir("sdmc:/3ds/w3dproto", 0777);

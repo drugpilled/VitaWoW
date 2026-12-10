@@ -99,7 +99,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     profiles_[0].used = true;
     normalizeBags();
     if (profiles_[0].guid == 0) profiles_[0].guid = 0x0000000000000001ull;
-    freshPlayer_ = profiles_[0].maxHp == 0;   // WoWVita step 2: a new character (the level tables give its health)
+    freshPlayer_ = profiles_[0].maxHp == 0 && profiles_[0].hp <= 0;   // WoWVita step 2: a new character (the level tables give its health)
     if (profiles_[0].maxHp == 0) profiles_[0].maxHp = 100;
     if (profiles_[0].hp <= 0) profiles_[0].hp = (int32_t)profiles_[0].maxHp;
     if (profiles_[0].nextXp == 0) profiles_[0].nextXp = xpForNextLevel(profiles_[0].level);

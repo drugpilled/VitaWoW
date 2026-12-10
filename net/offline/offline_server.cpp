@@ -600,6 +600,11 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     uint32_t posMap = 0;
     float px = 0, py = 0, pz = 0, po = 0;
     size_t eqN = 0;
+    int64_t impHp = -1, impPower = -1;   // WCHAR 2: health and power as they were
+    uint32_t impPType = 0xFFu;
+    std::vector<uint32_t> doneIds, petSpells;
+    uint32_t petEntryIn = 0, petLvlIn = 0, petXpIn = 0, petHappIn = 0, petLoyIn = 0, demonIn = 0;
+    std::string petNameIn;
     p.used = true;
     p.level = 1;
     size_t slot = save_.rosterCount;
@@ -661,6 +666,20 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         else if (k == "bar") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3 && a < 120) bar[a] = b | (c << 24); }
         else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } }
         else if (k == "rep") { int sd; if (sscanf(rest, " %u %d %u %u", &a, &sd, &c, &d) == 4 && a < 64) { rep[a].standing = sd; rep[a].flags = (uint8_t)((c & 0x7F) | (d ? 0x80 : 0)); anyRep = true; } }
+        else if (k == "hp") { if (sscanf(rest, " %u", &a) == 1) impHp = a; }
+        else if (k == "power") { if (sscanf(rest, " %u %u", &a, &b) == 2) { impPType = a; impPower = b; } }
+        else if (k == "done") {   // the quests handed in: "done id id id ..."
+            const char* q = rest;
+            unsigned id = 0;
+            int used = 0;
+            while (sscanf(q, " %u%n", &id, &used) == 1) { if (id) doneIds.push_back(id); q += used; }
+        }
+        else if (k == "pet") {
+            char nm[64] = {0};
+            if (sscanf(rest, " %u %u %u %u %u %63[^\n]", &a, &b, &c, &d, &f, nm) >= 5) { petEntryIn = a; petLvlIn = b; petXpIn = c; petHappIn = d; petLoyIn = f; petNameIn = nm; }
+        }
+        else if (k == "petspell") { if (sscanf(rest, " %u", &a) == 1) petSpells.push_back(a); }
+        else if (k == "demon") { if (sscanf(rest, " %u", &a) == 1) demonIn = a; }
         else if (k == "quest") {
             if (sscanf(rest, " %u %u %u %u %u %u", &a, &b, &c, &d, &f, &g) == 6) {
                 QuestLogEntry q; q.id = a; q.kills[0] = (uint16_t)b; q.kills[1] = (uint16_t)c; q.kills[2] = (uint16_t)d; q.kills[3] = (uint16_t)f; q.complete = g != 0;
@@ -680,6 +699,8 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     clearSlotExtras(slot);
     p.powerType = p.cls == 1 ? 1 : (p.cls == 4 ? 3 : 0);
     p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
+    if (impHp > 0) p.hp = (int32_t)impHp;   // (a character that is not fresh keeps its health; the tables cap it at the maximum)
+    if (impPower >= 0 && impPType == (uint32_t)p.powerType && p.powerType == 0) p.power = (int32_t)impPower;   // (mana: rage and energy start over)
     p.mapId = data_ ? data_->mapId : 0; p.zoneId = data_ ? data_->zoneId : 0;
     if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
     if (havePos && data_ && data_->hasMap(posMap)) { p.mapId = posMap; p.x = px; p.y = py; p.z = pz; p.o = po; }   // where it stood, on any continent the pack has
@@ -693,7 +714,26 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     save_.rosterTalentResets[slot] = 0;
     save_.rosterTalentResetDay[slot] = 0;
     save_.rosterQuests[slot] = quests;
-    save_.rosterDone[slot].clear();
+    {   // the quests handed in: what the client saw plus what they imply (the earlier part of every chain that was started)
+        std::vector<uint32_t> done = doneIds;
+        std::vector<uint32_t> work = doneIds;
+        for (const QuestLogEntry& q : quests) work.push_back(q.id);
+        std::unordered_set<uint32_t> seen(work.begin(), work.end());
+        while (!work.empty()) {
+            const uint32_t id = work.back();
+            work.pop_back();
+            const QuestDef* qd = data_ ? data_->quest(id) : nullptr;
+            if (!qd) continue;
+            uint32_t only = 0;
+            int positive = 0;
+            for (int32_t pq : qd->prev) if (pq > 0) { only = (uint32_t)pq; ++positive; }
+            if (positive != 1) continue;   // (none: no earlier quest; several: any one of them, which is unknown)
+            if (seen.insert(only).second) { done.push_back(only); work.push_back(only); }
+        }
+        std::sort(done.begin(), done.end());
+        done.erase(std::unique(done.begin(), done.end()), done.end());
+        save_.rosterDone[slot] = done;
+    }
     {   // the worn bags' contents: each stored item to the slot it had, else the first free one the bags have
         auto bagSlotsOf = [&](int j) -> int { const ItemStats* is = p.wornBag[j] && data_ ? data_->itemStat(p.wornBag[j]) : nullptr; return is ? (int)std::min<uint32_t>(is->containerSlots, (uint32_t)kBagStride) : 0; };
         auto valid = [&](int v) { if (v < 0) return false; if (v < kBackpackSlots) return true; const int j = (v - kBackpackSlots) / kBagStride; return j < 4 && (v - kBackpackSlots) % kBagStride < bagSlotsOf(j); };
@@ -719,6 +759,23 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         for (int i = p.bankCount - 1; i >= 0; --i)
             if (p.bank[(size_t)i].slot == 255) { for (int k2 = i; k2 + 1 < p.bankCount; ++k2) p.bank[(size_t)k2] = p.bank[(size_t)k2 + 1]; p.bank[(size_t)(--p.bankCount)] = BagItem(); }
     }
+    save_.roster[slot] = p;   // (the bags and the bank were put in order above, after the first copy: take it again)
+    if (petEntryIn && data_ && data_->creature(petEntryIn) && p.cls == 3) {   // the hunter's pet
+        CharacterProfile& rp = save_.roster[slot];
+        rp.petEntry = petEntryIn; rp.petLevel = std::max<uint32_t>(1, std::min<uint32_t>(petLvlIn, p.level));
+        rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->creature(petEntryIn)->name : petNameIn;
+        rp.petHappiness = petHappIn; rp.petLoyalty = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(petLoyIn, 6));
+        rp.petLoyaltyPts = (int32_t)petLoyaltyStartPoints(rp.petLoyalty);
+        rp.petHpPct = 100; rp.petDead = false;
+        rp.petTrained = true; rp.petTaught.clear(); rp.petTpUsed = 0;   // what it was taught (the trainable abilities), the points they took
+        for (uint32_t sp : petSpells) {
+            auto tp = data_->petTp.find(sp);
+            if (tp == data_->petTp.end() || !data_->spellInfo(sp)) continue;
+            rp.petTaught.push_back(sp);
+            rp.petTpUsed += (int32_t)tp->second.tp;
+        }
+    }
+    if (demonIn && data_ && data_->creature(demonIn) && p.cls == 9) save_.roster[slot].petDemon = demonIn;   // the warlock's demon that was out
     save_.rosterBind[slot] = OfflineSaveData::Bind();
     if (haveBind && data_ && data_->hasMap(bindMap)) { auto& bd = save_.rosterBind[slot]; bd.map = bindMap; bd.zone = bindZone; bd.x = bx; bd.y = by; bd.z = bz; }
     save_.rosterTaxi[slot] = haveTaxi ? taxi : std::array<uint32_t, 8>{};

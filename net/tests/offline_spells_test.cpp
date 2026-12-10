@@ -77,6 +77,7 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
+    if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_PROF")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
@@ -6155,6 +6156,58 @@ auras:
                 h.run(4000);
                 CHECK(r == 0 && w.countPlayerItem(5512) >= 1, "Create Healthstone (Minor) makes the stone (cast %u, count %u)", r, w.countPlayerItem(5512));
             }
+        }
+    }
+exportt:
+    {
+        printf("\n== /export -> import: what carries over ==\n");
+        remove("/tmp/w3d_offline_spells/ex.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Placeholder"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/ex.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        // a quest that needs exactly one earlier quest (its chain), and a beast with its own abilities for the pet
+        uint32_t chained = 0, before = 0, beast = 0;
+        for (const QuestDef& q : data.quests) {
+            int pos = 0; uint32_t only = 0;
+            for (int32_t pq : q.prev) if (pq > 0) { ++pos; only = (uint32_t)pq; }
+            if (pos == 1 && data.quest(only) && !chained) { chained = q.id; before = only; }
+        }
+        for (const CreatureTemplate& ct : data.creatures) if (!beast && ct.minLevel >= 20 && ct.minLevel <= 30 && !ct.rank && data.extraOf(ct.entry) && data.extraOf(ct.entry)->family == 2) beast = ct.entry;
+        CHECK(chained && before && beast, "a quest chain (%u after %u) and a cat (%u) in the pack", chained, before, beast);
+        uint32_t trainable = 0;
+        for (const auto& kv : data.petTp) { trainable = kv.first; break; }
+        char txt[2048];
+        snprintf(txt, sizeof txt,
+            "WCHAR 2\nname Exported\nrace 3 class 3 gender 0\nlevel 40\nxp 100\nhp 777\npower 0 55\n"
+            "done 4 5 6\nquest %u 0 0 0 0 0\n"
+            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\n", chained, beast, trainable);
+        std::string nm;
+        CHECK(h.session.importCharacter(txt, &nm) == CHAR_CREATE_SUCCESS && nm == "Exported", "the export imports");
+        int slot = -1;
+        for (int i = 0; i < 4; ++i) if (h.session.rosterName(i) == "Exported") slot = i;
+        CHECK(slot >= 0, "it is in the roster");
+        if (slot >= 0) {
+            const OfflineSaveData& sd = h.session.saveData();
+            const auto& done = sd.rosterDone[(size_t)slot];
+            auto has = [&](uint32_t q) { return std::find(done.begin(), done.end(), q) != done.end(); };
+            CHECK(has(4) && has(5) && has(6), "the quests the client saw handed in are done");
+            CHECK(has(before), "the quest before a chained one in the log is done too (%u)", before);
+            CHECK(!has(chained), "the quest in the log is not");
+            const CharacterProfile& pr = sd.roster[(size_t)slot];
+            CHECK(pr.hp == 777, "health comes along (%d)", pr.hp);
+            CHECK(pr.power == 55, "mana comes along (%d)", pr.power);
+            CHECK(pr.petEntry == beast && pr.petLevel == 30 && pr.petXp == 500 && pr.petName == "Whisker Tiger", "the pet: %u L%u xp %u '%s'", pr.petEntry, pr.petLevel, pr.petXp, pr.petName.c_str());
+            CHECK(pr.petLoyalty == 5 && pr.petHappiness == 700000 && pr.petLoyaltyPts == (int32_t)petLoyaltyStartPoints(5), "its loyalty %u / happiness %u / points %d", (unsigned)pr.petLoyalty, pr.petHappiness, pr.petLoyaltyPts);
+            CHECK(trainable && pr.petTrained && std::find(pr.petTaught.begin(), pr.petTaught.end(), trainable) != pr.petTaught.end(), "what it was taught (%zu)", pr.petTaught.size());
+            // it plays: log in with it; health stays, the pet is out
+            const uint64_t guid = pr.guid;
+            h.session.leaveWorld();
+            float pos[3] = {0, 0, 0}; float o = 0;
+            CHECK(h.session.enterWorld(guid, h.now, pos, &o), "the imported character enters the world");
+            h.run(1500);
+            Entity* p = h.session.world().player();
+            CHECK(p && p->hp >= 777 && p->hp < 777 + 60 && p->hp < (int32_t)p->maxHp, "its health is the exported one (a little regenerated), not full (%d / %u)", p ? p->hp : -1, p ? p->maxHp : 0);
+            CHECK(h.session.world().petOf(*p) != nullptr, "its pet comes out");
         }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

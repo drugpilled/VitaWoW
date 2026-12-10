@@ -488,6 +488,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t n = r.u32();
             if (r.bad || n > 8) return true;
             ++questsCompleted;
+            noteRewardedQuest(q);   // (the export's list of quests handed in: the protocol has none)
             sound("questcomplete");
             std::string t = questTitle(q) + " completed.";
             if (xp) t += " " + std::to_string(xp) + " xp.";

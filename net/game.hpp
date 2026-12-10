@@ -1056,6 +1056,13 @@ public:
     uint32_t classId() const;                            // UNIT_BYTES_0 byte 1
     // /export: the character as a file the offline mode imports (char_export.cpp); outName: the file's name
     bool exportCharacter(std::string* outName, uint32_t nowMs);
+    // The 1.12 protocol has no list of the quests a character handed in, so this client keeps its own: every
+    // SMSG_QUESTGIVER_QUEST_COMPLETE it sees is added to export/<name>.rewarded (read back by /export).
+    void noteRewardedQuest(uint32_t id);
+    std::vector<uint32_t> rewardedQuestIds() const;
+    // the spell cooldowns still running (spell, ms left) and the category ones, for /export
+    std::vector<std::pair<uint32_t, uint32_t>> activeSpellCooldowns(uint32_t nowMs) const;
+    std::vector<std::pair<uint32_t, uint32_t>> activeCategoryCooldowns(uint32_t nowMs) const;
     // ---- skills (stage 6.19): the skill page - weapon skills, professions, languages ... with their progress
     SkillTable skills;                                   // skills.txt
     RecipeTable recipes;                                 // recipes.txt (6.38): the profession window

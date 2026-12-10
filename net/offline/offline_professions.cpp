@@ -457,11 +457,13 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- using items (CMSG_USE_ITEM)
-uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs) {
+uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* dest, int wornSlot) {
     if (!player_ || !data_) return 28;
     CharacterProfile& p = profiles_[0];
-    if (index < 0 || index >= p.bagCount || !p.bag[index].entry) return 38;   // ITEM_GONE
-    const uint32_t entry = p.bag[index].entry;
+    if (wornSlot >= 0) {   // a worn item: a trinket's on-use spell
+        if (wornSlot > 18 || !p.equipment[(size_t)wornSlot]) return 38;
+    } else if (index < 0 || index >= p.bagCount || !p.bag[index].entry) return 38;   // ITEM_GONE
+    const uint32_t entry = wornSlot >= 0 ? p.equipment[(size_t)wornSlot] : p.bag[index].entry;
     const ItemTemplate* it = data_->item(entry);
     const ItemStats* is = data_->itemStat(entry);
     if (!it || !is) return 28;
@@ -495,13 +497,13 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs) {
         uint64_t tg = target;
         if (!tg) tg = player_->guid;
         itemToConsume_ = 0;
-        const uint8_t r = castSpell(*player_, sp.spell, tg, nullptr, nowMs, false, entry);
+        const uint8_t r = castSpell(*player_, sp.spell, tg, dest, nowMs, false, entry);
         if (r) return r;
         if (sp.cooldown > 0) st.cooldownEnd[sp.spell] = nowMs + (uint32_t)sp.cooldown;
         if (sp.category && sp.categoryCooldown > 0) st.categoryEnd[0x80000000u | sp.category] = nowMs + (uint32_t)sp.categoryCooldown;
         // a consumable (potions, food, bandages, scrolls): batch M - Spell::TakeCastItem in Spell::cast, so an item with a
         // cast time goes when the cast finishes (an interrupted one is kept); instant and channelled ones at once
-        if (sp.charges < 0) {
+        if (sp.charges < 0 && wornSlot < 0) {
             if (spellState(*player_).castSpell == sp.spell) itemToConsume_ = entry;
             else removePlayerItems(entry, 1);
         }

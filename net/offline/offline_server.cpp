@@ -5329,14 +5329,21 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint8_t bag = r.u8(), slot = r.u8();
                 r.u8();
                 const uint16_t mask = r.u16();
+                // SpellCastTargets (vMaNGOS SpellCastTargets::read): unit, object, item, source, destination, string, corpse
                 uint64_t tg = 0;
                 if (mask & 0x0002) tg = r.packedGuid();
-                else if (mask & 0x0800) tg = r.packedGuid();
-                const int uix = r.bad ? -1 : storedIndex(bag, slot);
+                if (mask & 0x0800) { const uint64_t og = r.packedGuid(); if (!tg) tg = og; }
+                if (mask & 0x0010) r.packedGuid();
+                float usrc[3] = {}, udst[3] = {};
+                if (mask & 0x0020) { usrc[0] = r.f32(); usrc[1] = r.f32(); usrc[2] = r.f32(); }
+                if (mask & 0x0040) { udst[0] = r.f32(); udst[1] = r.f32(); udst[2] = r.f32(); }
+                if (mask & 0x8200) { const uint64_t cg = r.packedGuid(); if (!tg) tg = cg; }
+                const bool worn = bag == 255 && slot <= 18;
+                const int uix = r.bad ? -1 : (worn ? 0 : storedIndex(bag, slot));
                 if (r.bad || uix < 0 || !world_.useSpellEngine()) break;
                 const uint8_t before = world_.playerProfile().bagCount;
-                const uint32_t entry = world_.playerProfile().bag[uix].entry;
-                const uint8_t why = world_.useItem(uix, tg, nowMs);
+                const uint32_t entry = worn ? world_.playerProfile().equipment[slot] : world_.playerProfile().bag[uix].entry;
+                const uint8_t why = world_.useItem(worn ? -1 : uix, tg, nowMs, (mask & 0x0040) ? udst : nullptr, worn ? (int)slot : -1);
                 if (why) {
                     uint32_t sp = 0;
                     if (const ItemStats* is = data_->itemStat(entry))

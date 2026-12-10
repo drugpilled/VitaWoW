@@ -96,12 +96,13 @@ uint8_t World::windStoneSelect(Entity& stone, uint32_t spell, uint32_t nowMs) {
     for (size_t s = 0; s < p.equipment.size(); ++s) {
         const uint32_t e = p.equipment[s];
         if (e != kMantle && e != kRobe && e != kCowl && e != kMedallion && e != kRingOfLordship) continue;
-        if (p.bagCount >= 16) break;
+        const int fv = freeVSlot();
+        if (fv < 0 || p.bagCount >= kMaxBag) break;
         BagItem& b = p.bag[p.bagCount];
         b = BagItem();
         b.entry = e;
         b.count = 1;
-        b.slot = p.bagCount;
+        b.slot = (uint8_t)fv;
         ++p.bagCount;
         p.equipment[s] = 0;
     }

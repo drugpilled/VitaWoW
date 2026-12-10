@@ -97,31 +97,31 @@ constexpr uint32_t kGreetingText = 0x57E000 + 20;
 
 // ---------------------------------------------------------------- update-field builder
 struct FieldSet {
-    uint16_t idx[128];
-    uint32_t val[128];
-    uint8_t n = 0;
+    uint16_t idx[512];
+    uint32_t val[512];
+    uint16_t n = 0;
     void set(uint16_t i, uint32_t v) {
-        for (uint8_t k = 0; k < n; ++k)
+        for (uint16_t k = 0; k < n; ++k)
             if (idx[k] == i) { val[k] = v; return; }
-        if (n < 128) { idx[n] = i; val[n] = v; ++n; }
+        if (n < 512) { idx[n] = i; val[n] = v; ++n; }
     }
 };
 
 void writeFields(Writer& w, const FieldSet& f) {
     if (!f.n) { w.u8(0); return; }
     uint16_t top = 0;
-    for (uint8_t k = 0; k < f.n; ++k) top = std::max<uint16_t>(top, f.idx[k]);
+    for (uint16_t k = 0; k < f.n; ++k) top = std::max<uint16_t>(top, f.idx[k]);
     const uint8_t blocks = (uint8_t)(top / 32 + 1);
     w.u8(blocks);
     for (uint8_t b = 0; b < blocks; ++b) {
         uint32_t mask = 0;
-        for (uint8_t k = 0; k < f.n; ++k)
+        for (uint16_t k = 0; k < f.n; ++k)
             if (f.idx[k] / 32 == b) mask |= 1u << (f.idx[k] % 32);
         w.u32(mask);
     }
     for (uint8_t b = 0; b < blocks; ++b)
         for (int bit = 0; bit < 32; ++bit)
-            for (uint8_t k = 0; k < f.n; ++k)
+            for (uint16_t k = 0; k < f.n; ++k)
                 if (f.idx[k] == b * 32 + bit) w.u32(f.val[k]);
 }
 
@@ -177,6 +177,18 @@ void addCreateItem(UpdateBuilder& u, uint64_t guid, const FieldSet& fields) {
     u.raw(b.b);
 }
 
+// a worn bag: object type 2 (container), the slots of its contents in the fields
+void addCreateContainer(UpdateBuilder& u, uint64_t guid, const FieldSet& fields) {
+    Writer b;
+    b.u8(kUpdateCreate2);
+    b.packedGuid(guid);
+    b.u8(2);          // object type: container
+    b.u8(kUfAll);
+    b.u32(1);
+    writeFields(b, fields);
+    u.raw(b.b);
+}
+
 bool caseInsensitiveEqual(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i) {
@@ -218,6 +230,7 @@ void setEnchantFields(FieldSet& it, const ItemEnchants& en) {
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 4), en.temp ? en.tempMs : 0);
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 5), en.temp ? en.charges : 0);
 }
+uint64_t bagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x4000 + j); }   // bags: a worn bag's container object
 uint64_t bankGuidFor(int i) { return 0x40000000u | (uint32_t)(0x3000 + i); }   // batch F
 uint32_t itemGuidFor(bool equipment, int slot) {
     return 0x40000000u | (uint32_t)(equipment ? (0x1000 + slot) : (0x2000 + slot));
@@ -994,34 +1007,78 @@ void OfflineSession::sendInventory() {
         }
         addCreateItem(u, g, it);
     }
-    // Backpack slots 23..38.
-    for (uint8_t i = 0; i < pr.bagCount && i < 20; ++i) {
-        if (!pr.bag[i].entry) continue;
-        const uint64_t g = itemGuidFor(false, i);
-        const int slot = 23 + i;
-        if (slot >= 39) break;
-        const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2);
-        self.set(f, (uint32_t)g);
-        self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
-        FieldSet it;
-        it.set(UF::OBJECT_GUID, (uint32_t)g);
-        it.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
-        it.set(UF::OBJECT_TYPE, 0x3);
-        it.set(UF::OBJECT_ENTRY, pr.bag[i].entry);
-        it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
-        it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
-        if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
-        setEnchantFields(it, pr.bag[i].ench);
-        if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
-            it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
-            it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+    // Backpack slots 23..38 and the four worn bags (slots 19..22, container objects holding the rest).
+    {
+        FieldSet bagF[4];
+        int bagSlots[4];
+        bool bagUsed[4];
+        for (int j = 0; j < 4; ++j) {
+            bagSlots[j] = world_.bagSlotsOf(j);
+            bagUsed[j] = pr.wornBag[j] && bagSlots[j] > 0;
+            if (!bagUsed[j]) continue;
+            const uint64_t g = bagGuidFor(j);
+            bagF[j].set(UF::OBJECT_GUID, (uint32_t)g);
+            bagF[j].set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+            bagF[j].set(UF::OBJECT_TYPE, 0x7);
+            bagF[j].set(UF::OBJECT_ENTRY, pr.wornBag[j]);
+            bagF[j].set(UF::OBJECT_SCALE_X, 0x3F800000u);
+            bagF[j].set(UF::ITEM_FIELD_STACK_COUNT, 1);
+            bagF[j].set(UF::CONTAINER_FIELD_NUM_SLOTS, (uint32_t)bagSlots[j]);
+            for (int k = 0; k < bagSlots[j]; ++k) {
+                bagF[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k), 0);
+                bagF[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k + 1), 0);
+            }
         }
-        addCreateItem(u, g, it);
-    }
-    for (int i = pr.bagCount; i < 16; ++i) {   // WoWVita: a sold item's slot is empty again
-        const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (23 + i) * 2);
-        self.set(f, 0);
-        self.set((uint16_t)(f + 1), 0);
+        bool filled[kBackpackSlots] = {};
+        for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
+            if (!pr.bag[i].entry) continue;
+            const int v = pr.bag[i].slot;
+            const int bj = v < kBackpackSlots ? -1 : (v - kBackpackSlots) / kBagStride;
+            const int bs = v < kBackpackSlots ? 0 : (v - kBackpackSlots) % kBagStride;
+            if (v >= kBackpackSlots && (bj > 3 || !bagUsed[bj] || bs >= bagSlots[bj])) continue;   // (a slot that does not exist any more)
+            const uint64_t g = itemGuidFor(false, i);
+            if (bj < 0) {
+                filled[v] = true;
+                const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (23 + v) * 2);
+                self.set(f, (uint32_t)g);
+                self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+            } else {
+                bagF[bj].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * bs), (uint32_t)g);
+                bagF[bj].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * bs + 1), (uint32_t)(g >> 32));
+            }
+            FieldSet it;
+            it.set(UF::OBJECT_GUID, (uint32_t)g);
+            it.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+            it.set(UF::OBJECT_TYPE, 0x3);
+            it.set(UF::OBJECT_ENTRY, pr.bag[i].entry);
+            it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+            if (bj >= 0) {   // ITEM_FIELD_CONTAINED: the bag it is in
+                it.set(UF::ITEM_FIELD_CONTAINED, (uint32_t)bagGuidFor(bj));
+                it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bagGuidFor(bj) >> 32));
+            }
+            it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
+            if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
+            setEnchantFields(it, pr.bag[i].ench);
+            if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
+                it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
+                it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+            }
+            addCreateItem(u, g, it);
+        }
+        for (int v = 0; v < kBackpackSlots; ++v) {   // an empty slot is empty again
+            if (filled[v]) continue;
+            const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (23 + v) * 2);
+            self.set(f, 0);
+            self.set((uint16_t)(f + 1), 0);
+        }
+        for (int j = 0; j < 4; ++j) {
+            const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (19 + j) * 2);
+            if (!bagUsed[j]) { self.set(f, 0); self.set((uint16_t)(f + 1), 0); continue; }
+            const uint64_t g = bagGuidFor(j);
+            self.set(f, (uint32_t)g);
+            self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+            addCreateContainer(u, g, bagF[j]);
+        }
     }
     // batch F: the bank's slots 39..62
     for (int i = 0; i < 24; ++i) {
@@ -1585,6 +1642,11 @@ void OfflineSession::sendQuestLog() {
     UpdateBuilder u;
     addValues(u, p->guid, f);
     sendUpdateObject(u.finish());
+}
+
+int OfflineSession::storedIndex(uint8_t bag, uint8_t slot) const {
+    int v = 0;
+    return world_.addrToVSlot(bag, slot, &v) ? world_.indexAtVSlot(v) : -1;
 }
 
 void OfflineSession::resendBag(uint8_t before) {
@@ -4237,8 +4299,9 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
         case 0x11D: {   // CMSG_SET_TRADE_ITEM: u8 trade slot, u8 bag, u8 slot
             const uint8_t ts = r.u8(), bag = r.u8(), sl = r.u8();
             if (r.bad || trade_.slot < 0 || ts >= 6) return;
-            if (bag != 255 || sl < 23 || sl >= 39) { status(3); reset(); return; }   // (the backpack only)
-            trade_.items[ts] = (int)(sl - 23);
+            const int ti = storedIndex(bag, sl);
+            if (ti < 0) { status(3); reset(); return; }
+            trade_.items[ts] = ti;
             trade_.accepted = false;
             return;
         }
@@ -5164,10 +5227,11 @@ void OfflineSession::update(uint32_t nowMs) {
                 uint64_t tg = 0;
                 if (mask & 0x0002) tg = r.packedGuid();
                 else if (mask & 0x0800) tg = r.packedGuid();
-                if (r.bad || bag != 255 || slot < 23 || slot > 38 || !world_.useSpellEngine()) break;
+                const int uix = r.bad ? -1 : storedIndex(bag, slot);
+                if (r.bad || uix < 0 || !world_.useSpellEngine()) break;
                 const uint8_t before = world_.playerProfile().bagCount;
-                const uint32_t entry = slot - 23 < world_.playerProfile().bagCount ? world_.playerProfile().bag[slot - 23].entry : 0;
-                const uint8_t why = world_.useItem(slot - 23, tg, nowMs);
+                const uint32_t entry = world_.playerProfile().bag[uix].entry;
+                const uint8_t why = world_.useItem(uix, tg, nowMs);
                 if (why) {
                     uint32_t sp = 0;
                     if (const ItemStats* is = data_->itemStat(entry))
@@ -5212,10 +5276,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x0AC: {   // CMSG_OPEN_ITEM: u8 bag, u8 slot (batch C: clams, sacks, opened lockboxes)
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
-                if (r.bad || bag != 255 || slot < 23 || slot > 38) break;
+                const int oix = r.bad ? -1 : storedIndex(bag, slot);
+                if (oix < 0) break;
                 std::string why;
-                const uint64_t g = (uint64_t)itemGuidFor(false, slot - 23);
-                if (world_.openItem(slot - 23, g, &why) == 0) {
+                const uint64_t g = (uint64_t)itemGuidFor(false, oix);
+                if (world_.openItem(oix, g, &why) == 0) {
                     if (Entity* h = world_.itemLootHolder(g)) sendLootWindow(*h);
                 } else if (!why.empty()) errorLine(why, nowMs);
                 break;
@@ -5295,56 +5360,72 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_QUESTGIVER_CHOOSE_REWARD: case CMSG_QUESTGIVER_CANCEL: case CMSG_QUESTLOG_REMOVE_QUEST:
                 handleQuestGiver(op, p.second, nowMs);
                 break;
-            case CMSG_AUTOEQUIP_ITEM: {   // WoWVita: u8 bag (255 = the character), u8 slot (23..38 = the backpack)
+            case CMSG_AUTOEQUIP_ITEM: {   // u8 bag (255 = the character; 19..22 a worn bag), u8 slot
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
-                if (r.bad || bag != 255 || slot < 23 || slot > 38) break;
-                const int index = slot - 23;
+                if (r.bad) break;
+                const int index = storedIndex(bag, slot);
+                if (index < 0) break;
                 const uint8_t before = world_.playerProfile().bagCount;
+                auto destroy = [&](uint64_t g) { Writer w; w.u64(g); send(0x0AA, w.b); };
+                const ItemTemplate* bt = data_ ? data_->item(world_.playerProfile().bag[index].entry) : nullptr;
+                if (bt && bt->inventoryType == 18) {   // a bag: onto the first free bag slot
+                    const int why = world_.bagEquip(index, -1);
+                    if (why) { equipError(why, 0, itemGuidFor(false, index)); break; }
+                    resendBag(before);
+                    saveSoon_ = true;
+                    break;
+                }
                 int changed[2];
                 const int why = world_.equipFromBag(index, changed);
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
-                    const ItemTemplate* bt = data_ && index < before ? data_->item(world_.playerProfile().bag[index].entry) : nullptr;
                     equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : 20,
                                bt ? bt->requiredLevel : 0, itemGuidFor(false, index));
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
-                auto destroy = [&](uint64_t g) { Writer w; w.u64(g); send(0x0AA, w.b); };
                 for (int i = index; i < std::max<int>(before, world_.playerProfile().bagCount); ++i) destroy(itemGuidFor(false, i));
                 for (int c : changed) if (c >= 0) destroy(itemGuidFor(true, c));
                 sendInventory();
                 saveSoon_ = true;
                 break;
             }
-            case 0x10B: {   // WoWVita: CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item: 0..18), u8 destination bag - takes a worn item off
+            case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item 0..18, a worn bag 19..22), u8 destination bag
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
-                if (r.bad || bag != 255 || slot > 18) break;
+                if (r.bad || bag != 255 || slot > 22) break;
                 const uint8_t before = world_.playerProfile().bagCount;
+                if (slot >= 19) {   // taking a bag off: it must be empty
+                    const int why = world_.bagUnequip(slot - 19);
+                    if (why) { equipError(why); break; }
+                    Writer w; w.u64(bagGuidFor(slot - 19)); send(0x0AA, w.b);
+                    resendBag(before);
+                    saveSoon_ = true;
+                    break;
+                }
                 const int why = world_.unequipToBag(slot);
                 if (why) { if (why == 3) equipError(50); break; }
                 Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
-                (void)before;
                 sendInventory();
                 sendSelfFields();
                 saveSoon_ = true;
                 break;
             }
-            case 0x111: {   // WoWVita: CMSG_DESTROYITEM: u8 bag (255), u8 slot (worn 0..18 / backpack 23..38), u8 count
+            case 0x111: {   // CMSG_DESTROYITEM: u8 bag, u8 slot, u8 count
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8(), count = r.u8();
-                if (r.bad || bag != 255) break;
+                if (r.bad) break;
                 const uint8_t before = world_.playerProfile().bagCount;
-                if (slot <= 18) {
+                if (bag == 255 && slot <= 18) {
                     if (!world_.destroyItem(true, slot, 0)) break;
                     Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
                     sendInventory();
                     sendSelfFields();
-                } else if (slot >= 23 && slot <= 38) {
-                    if (!world_.destroyItem(false, slot - 23, count)) break;
+                } else {
+                    const int ix = storedIndex(bag, slot);
+                    if (ix < 0 || !world_.destroyItem(false, ix, count)) break;
                     resendBag(before);
-                } else break;
+                }
                 saveSoon_ = true;
                 break;
             }
@@ -6112,28 +6193,83 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         Writer w; w.u64(npc); send(0x1B8, w.b);
         return;
     }
-    int from = -1, to = -1;   // inventory slots (bag 255): 23..38 the backpack, 39..62 the bank
+    // an address is (bag, slot): bag 255 = the character itself (0..18 worn, 19..22 the worn bags, 23..38 the backpack,
+    // 39..62 the bank), 19..22 = the contents of a worn bag
+    struct Addr { uint8_t bag = 255, slot = 0; };
+    Addr from, to;
+    bool autoTo = false;   // CMSG_AUTOBANK_ITEM / CMSG_AUTOSTORE_BANK_ITEM: the first free slot of the other side
     if (op == 0x282 || op == 0x283) {   // CMSG_AUTOSTORE_BANK_ITEM / CMSG_AUTOBANK_ITEM: u8 bag, u8 slot
-        const uint8_t bag = r.u8(), slot = r.u8();
-        if (r.bad || bag != 255) return;
-        from = slot;
-        to = op == 0x283 ? 39 : 23;
+        from.bag = r.u8(); from.slot = r.u8();
+        autoTo = true;
+        to.bag = 255; to.slot = op == 0x283 ? 39 : 23;
     } else if (op == 0x10D) {   // CMSG_SWAP_INV_ITEM: u8 src, u8 dst
-        from = r.u8(); to = r.u8();
+        from.slot = r.u8(); to.slot = r.u8();
     } else {                    // CMSG_SWAP_ITEM: u8 dstbag, u8 dstslot, u8 srcbag, u8 srcslot
-        const uint8_t db = r.u8(), ds = r.u8(), sb = r.u8(), ss = r.u8();
-        if (db != 255 || sb != 255) { resendBankAndBag(bagBefore, bankBefore); return; }
-        from = ss; to = ds;
+        to.bag = r.u8(); to.slot = r.u8(); from.bag = r.u8(); from.slot = r.u8();
     }
     if (r.bad) return;
-    const bool fromBag = from >= 23 && from <= 38, fromBank = from >= 39 && from <= 62;
-    const bool toBag = to >= 23 && to <= 38, toBank = to >= 39 && to <= 62;
-    int moved = -1;
-    if (fromBag && toBank) moved = world_.bankFromBag(from - 23);
-    else if (fromBank && toBag) moved = world_.bagFromBank(from - 39);
-    if ((fromBag && toBank) || (fromBank && toBag)) {
-        if (moved < 0) equipError(toBank ? 51 : 50);   // BANK_FULL / INVENTORY_FULL (batch K)
-        else saveSoon_ = true;
+    enum Kind { kStored, kWornBag, kEquip, kBank, kBad };
+    auto kindOf = [&](const Addr& a, int* n) {
+        *n = -1;
+        if (a.bag == 255) {
+            if (a.slot <= 18) { *n = a.slot; return kEquip; }
+            if (a.slot <= 22) { *n = a.slot - 19; return kWornBag; }
+            if (a.slot <= 38) { int v; if (world_.addrToVSlot(255, a.slot, &v)) { *n = v; return kStored; } return kBad; }
+            if (a.slot <= 62) { *n = a.slot - 39; return kBank; }
+            return kBad;
+        }
+        int v;
+        if (world_.addrToVSlot(a.bag, a.slot, &v)) { *n = v; return kStored; }
+        return kBad;
+    };
+    int fn = -1, tn = -1;
+    const Kind fk = kindOf(from, &fn);
+    const Kind tk = kindOf(to, &tn);
+    int rc = 0;   // an InventoryResult when something refused
+    const CharacterProfile& pr = world_.playerProfile();
+    auto lastStoredV = [&]() { return pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; };
+    bool changed = false;
+    if (fk == kBad || tk == kBad) rc = 0;
+    else if (fk == kStored && tk == kStored && !autoTo) { rc = world_.moveStored(fn, tn); changed = rc == 0; }
+    else if (fk == kStored && tk == kWornBag) {
+        const int ix = world_.indexAtVSlot(fn);
+        rc = ix < 0 ? 1 : world_.bagEquip(ix, tn);
+        changed = rc == 0;
+    } else if (fk == kWornBag && tk == kStored) {
+        rc = world_.bagUnequip(fn);
+        if (rc == 0) {
+            changed = true;
+            const int v = lastStoredV();
+            if (v >= 0 && v != tn && !autoTo) world_.moveStored(v, tn);
+        }
+    } else if (fk == kStored && tk == kEquip) {
+        const int ix = world_.indexAtVSlot(fn);
+        int ch[2];
+        rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch);
+        if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
+        changed = rc == 0;
+    } else if (fk == kEquip && tk == kStored) {
+        rc = world_.unequipToBag(fn);
+        if (rc == 3) rc = 50;
+        if (rc == 0) {
+            changed = true;
+            const int v = lastStoredV();
+            if (v >= 0 && v != tn && !autoTo) world_.moveStored(v, tn);
+        }
+    } else if (fk == kStored && (tk == kBank || (autoTo && op == 0x283))) {
+        const int ix = world_.indexAtVSlot(fn);
+        const int moved = ix < 0 ? -1 : world_.bankFromBag(ix);
+        if (moved < 0) rc = 51; else changed = true;   // BANK_FULL
+    } else if (fk == kBank && (tk == kStored || autoTo)) {
+        const int moved = world_.bagFromBank(fn);
+        if (moved < 0) rc = 50; else { changed = true; const int v = lastStoredV(); if (tk == kStored && !autoTo && v >= 0 && v != tn) world_.moveStored(v, tn); }
+    }
+    if (rc) equipError((uint8_t)rc);
+    if (changed) {   // every object of the touched places goes and comes back
+        saveSoon_ = true;
+        for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
+        for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+        sendSelfFields();
     }
     resendBankAndBag(bagBefore, bankBefore);   // (anything else: the client's view goes back to ours)
 }

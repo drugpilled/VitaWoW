@@ -129,8 +129,8 @@ uint32_t World::countPlayerItem(uint32_t entry) const {
 }
 
 uint32_t World::freeBagSlots() const {
-    const int used = profiles_[0].bagCount;
-    return used >= kBackpackSlots ? 0u : (uint32_t)(kBackpackSlots - used);
+    const int used = profiles_[0].bagCount, cap = bagCapacity();
+    return used >= cap ? 0u : (uint32_t)(cap - used);
 }
 
 bool World::removePlayerItems(uint32_t entry, uint32_t count) {
@@ -142,7 +142,7 @@ bool World::removePlayerItems(uint32_t entry, uint32_t count) {
         const uint32_t have = b.count ? b.count : 1;
         if (have > count) { b.count = (uint16_t)(have - count); count = 0; break; }
         count -= have;
-        for (int k = i; k + 1 < p.bagCount; ++k) { p.bag[k] = p.bag[k + 1]; p.bag[k].slot = (uint8_t)k; }
+        for (int k = i; k + 1 < p.bagCount; ++k) { p.bag[k] = p.bag[k + 1] ; }
         --p.bagCount;
         p.bag[p.bagCount] = BagItem();
     }

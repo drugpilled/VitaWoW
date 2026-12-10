@@ -876,6 +876,10 @@ struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges 
 struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
 
+// WoWVita (bags): the backpack's 16 slots + four worn bags of up to 36. A stored item's 'slot' is its virtual slot:
+// 0..15 the backpack, 16 + 36 * bag + s the slot s of worn bag 'bag'.
+constexpr int kBackpackSlots = 16, kBagStride = 36, kMaxBag = 16 + 4 * kBagStride;
+
 struct CharacterProfile {
     bool used = false;
     bool isBot = false;
@@ -897,8 +901,9 @@ struct CharacterProfile {
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
-    BagItem bag[20];
+    BagItem bag[kMaxBag];
     uint8_t bagCount = 0;
+    uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
     uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
@@ -1057,6 +1062,20 @@ public:
     // player: 1 cannot be worn, 2 too low level, 3 no room for the off-hand item. *slotsOut: the equipment slots
     // that changed (up to 2).
     int equipFromBag(int index, int slotsOut[2]);
+    // ---- bags (a stored item's virtual slot: see kBackpackSlots)
+    void normalizeBags();
+    int bagSlotsOf(int j) const;                 // the size of worn bag j (0 = none)
+    int bagCapacity() const;                     // backpack + worn bags
+    bool bagSlotValid(int v) const;
+    int freeVSlotFor(uint32_t entry) const;      // ... for an item (ammo / shards prefer their own bags, others skip them)
+    int freeSlotCountFor(uint32_t entry) const;  // the free slots a stack of that item may use
+    int freeVSlot() const;                       // the first free virtual slot (backpack first), -1 = full
+    int indexAtVSlot(int v) const;               // the stored item at a virtual slot, -1 = empty
+    bool addrToVSlot(uint8_t bag, uint8_t slot, int* v) const;   // client address (255, 23..38 / 19..22, s) -> virtual slot
+    static void vslotToAddr(int v, uint8_t* bag, uint8_t* slot);
+    int bagEquip(int index, int wornSlot);       // a bag item (stored index) into worn slot 0..3 (-1: the first free one); 0 done, else an InventoryResult
+    int bagUnequip(int j);                       // worn bag j into the first free slot: 0 done, else an InventoryResult
+    int moveStored(int fromV, int toV);          // swap / merge / move between virtual slots; 0 done, else an InventoryResult
     int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn

@@ -21,11 +21,12 @@ int World::bankFromBag(int bagIndex) {
 int World::bagFromBank(int bankIndex) {
     CharacterProfile& p = profiles_[0];
     if (bankIndex < 0 || bankIndex >= p.bankCount || !p.bank[(size_t)bankIndex].entry) return -1;
-    if (p.bagCount >= 16) return -1;
     BagItem b = p.bank[(size_t)bankIndex];
+    const int fv = freeVSlotFor(b.entry);
+    if (fv < 0 || p.bagCount >= kMaxBag) return -1;
     for (int i = bankIndex; i + 1 < p.bankCount; ++i) { p.bank[(size_t)i] = p.bank[(size_t)i + 1]; p.bank[(size_t)i].slot = (uint8_t)i; }
     p.bank[--p.bankCount] = BagItem();
-    b.slot = p.bagCount;
+    b.slot = (uint8_t)fv;
     p.bag[p.bagCount] = b;
     refreshQuestItems();
     return p.bagCount++;

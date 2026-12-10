@@ -257,6 +257,16 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u8((uint8_t)std::min<size_t>(d.rosterFlight[(size_t)c].size(), 64));
         for (size_t i = 0; i < d.rosterFlight[(size_t)c].size() && i < 64; ++i) payload.u32(d.rosterFlight[(size_t)c][i]);
     }
+    for (int c = 0; c < 4; ++c) {   // version 21 (bags): the four worn bags, and every stored item with its virtual slot
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        for (uint32_t b : pr.wornBag) payload.u32(b);
+        payload.u16(pr.bagCount > kMaxBag ? (uint16_t)kMaxBag : (uint16_t)pr.bagCount);
+        for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
+            const BagItem& b = pr.bag[i];
+            payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+        }
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -529,6 +539,20 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             const uint8_t n = p.u8();
             for (uint8_t i = 0; i < n && !p.bad; ++i) d.rosterFlight[(size_t)c].push_back(p.u32());
         }
+    if (ver >= 21)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            for (uint32_t& b : pr.wornBag) b = p.u32();
+            const uint16_t n = p.u16();
+            if (n > kMaxBag) { p.bad = true; break; }
+            for (int i = 0; i < kMaxBag; ++i) pr.bag[i] = BagItem();
+            pr.bagCount = (uint8_t)n;
+            for (uint16_t i = 0; i < n && !p.bad; ++i) {
+                BagItem& b = pr.bag[i];
+                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+            }
+        }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;
@@ -541,7 +565,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             if (c.used && !c.isBot && !hasHearth(c) && c.bagCount < 20) {
                 c.bag[c.bagCount].entry = kHearthstone;
                 c.bag[c.bagCount].count = 1;
-                c.bag[c.bagCount].slot = c.bagCount;
+                c.bag[c.bagCount].slot = c.bagCount;   // (older saves: the backpack's own slots)
                 ++c.bagCount;
             }
         if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];

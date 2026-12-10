@@ -168,6 +168,7 @@ private:
     void sendQuestQuery(uint32_t id);
     void sendQuestLog();
     void resendBag(uint8_t before);
+    int storedIndex(uint8_t bag, uint8_t slot) const;   // bags: the stored item at a client address (255, 23..38 / 19..22, s), -1 none
     const Entity* questNpc(uint64_t npc, bool* innkeeper) const;
     void sendLootWindow(Entity& corpse);
     // WoWVita: world objects

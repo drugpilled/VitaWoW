@@ -97,6 +97,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     profiles_[0] = player;
     profiles_[0].isBot = false;
     profiles_[0].used = true;
+    normalizeBags();
     if (profiles_[0].guid == 0) profiles_[0].guid = 0x0000000000000001ull;
     freshPlayer_ = profiles_[0].maxHp == 0;   // WoWVita step 2: a new character (the level tables give its health)
     if (profiles_[0].maxHp == 0) profiles_[0].maxHp = 100;
@@ -1073,7 +1074,7 @@ uint32_t World::roomFor(uint32_t entry) const {   // batch K: how many more of i
     uint32_t room = 0;
     for (uint8_t i = 0; i < p.bagCount; ++i)
         if (p.bag[i].entry == entry && p.bag[i].count < stackMax) room += stackMax - p.bag[i].count;
-    if (p.bagCount < 16) room += (16u - p.bagCount) * stackMax;
+    room += (uint32_t)freeSlotCountFor(entry) * stackMax;
     return room;
 }
 
@@ -1117,10 +1118,13 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
         left = (uint16_t)(left - add);
         emit(SimEvent::ItemGained, player_->guid, entry, 0, add);
     }
-    while (left && p.bagCount < 20) {
+    while (left && p.bagCount < kMaxBag) {
+        const int v = freeVSlotFor(entry);
+        if (v < 0) break;
         BagItem& b = p.bag[p.bagCount];
+        b = BagItem();
         b.entry = entry;
-        b.slot = p.bagCount;
+        b.slot = (uint8_t)v;
         b.count = (uint16_t)std::min<uint32_t>(left, stackMax);
         left = (uint16_t)(left - b.count);
         ++p.bagCount;
@@ -1141,7 +1145,7 @@ bool World::buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t now
     uint32_t room = 0;   // the 16 visible backpack slots
     for (uint8_t i = 0; i < p.bagCount; ++i)
         if (p.bag[i].entry == entry && p.bag[i].count < stackMax) room += stackMax - p.bag[i].count;
-    if (p.bagCount < 16) room += (16u - p.bagCount) * stackMax;
+    room += (uint32_t)freeSlotCountFor(entry) * stackMax;
     if (room < count) { if (why) *why = 2; return false; }
     player_->money -= price;
     p.money = player_->money;
@@ -1153,7 +1157,7 @@ BagItem World::takeBagItem(int index) {
     CharacterProfile& p = profiles_[0];
     if (index < 0 || index >= p.bagCount) return BagItem();
     const BagItem out = p.bag[index];
-    for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+    for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
     --p.bagCount;
     p.bag[p.bagCount] = BagItem();
     refreshQuestItems();
@@ -1172,7 +1176,7 @@ uint32_t World::sellBagItem(int index, uint32_t count, uint32_t nowMs) {
     const uint16_t n = (count == 0 || count >= have) ? have : (uint16_t)count;
     const uint32_t copper = it->sellPrice * n;
     if (n >= have) {   // the slot empties: the rest moves up
-        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
         --p.bagCount;
         p.bag[p.bagCount] = BagItem();
     } else {
@@ -1218,16 +1222,188 @@ void World::recomputeGear() {
     e.armor = armor;
 }
 
+// ---------------------------------------------------------------- bags (WoWVita)
+// a stored item whose slot does not exist (an older save kept up to 20 in a 16-slot pack) or is taken gets a free one
+void World::normalizeBags() {
+    CharacterProfile& p = profiles_[0];
+    std::vector<int> loose;
+    for (int i = 0; i < p.bagCount; ++i) {
+        bool bad = !bagSlotValid(p.bag[i].slot);
+        for (int k = 0; k < i && !bad; ++k) bad = p.bag[k].slot == p.bag[i].slot;
+        if (bad) loose.push_back(i);
+    }
+    for (int i : loose) p.bag[i].slot = 255;
+    for (int i : loose) {
+        const int v = freeVSlotFor(p.bag[i].entry);
+        p.bag[i].slot = (uint8_t)(v < 0 ? 255 : v);
+    }
+}
+
+int World::bagSlotsOf(int j) const {
+    if (j < 0 || j > 3) return 0;
+    const uint32_t e = profiles_[0].wornBag[j];
+    if (!e) return 0;
+    const ItemStats* s = data_ ? data_->itemStat(e) : nullptr;
+    return s ? (int)std::min<uint32_t>(s->containerSlots, (uint32_t)kBagStride) : 0;
+}
+
+int World::bagCapacity() const {
+    int n = kBackpackSlots;
+    for (int j = 0; j < 4; ++j) n += bagSlotsOf(j);
+    return n;
+}
+
+bool World::bagSlotValid(int v) const {
+    if (v < 0) return false;
+    if (v < kBackpackSlots) return true;
+    const int j = (v - kBackpackSlots) / kBagStride, s = (v - kBackpackSlots) % kBagStride;
+    return j < 4 && s < bagSlotsOf(j);
+}
+
+int World::indexAtVSlot(int v) const {
+    const CharacterProfile& p = profiles_[0];
+    for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].entry && p.bag[i].slot == v) return i;
+    return -1;
+}
+
+// does worn bag j (or the backpack, j < 0) take that item? (quivers: ammo; soul bags: soul shards)
+static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {
+    if (!bagEntry || !d) return true;
+    const ItemTemplate* b = d->item(bagEntry);
+    const ItemTemplate* t = d->item(item);
+    if (!b || !t) return true;
+    if (b->cls == 11) return t->cls == 6;                   // a quiver / ammo pouch: projectiles only
+    if (b->cls == 1 && b->subclass == 1) return item == 6265;   // a soul bag: soul shards only
+    return true;
+}
+
+int World::freeVSlot() const { return freeVSlotFor(0); }
+
+int World::freeSlotCountFor(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    int n = 0;
+    for (int v = 0; v < kBackpackSlots; ++v) if (indexAtVSlot(v) < 0) ++n;
+    for (int j = 0; j < 4; ++j) {
+        if (!p.wornBag[j] || !bagTakes(data_, p.wornBag[j], entry)) continue;
+        for (int s = 0; s < bagSlotsOf(j); ++s) if (indexAtVSlot(kBackpackSlots + j * kBagStride + s) < 0) ++n;
+    }
+    return n;
+}
+
+int World::freeVSlotFor(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    // ammo and shards prefer a bag made for them
+    if (entry && data_) {
+        for (int j = 0; j < 4; ++j) {
+            if (!p.wornBag[j]) continue;
+            const ItemTemplate* b = data_->item(p.wornBag[j]);
+            if (!b || !(b->cls == 11 || (b->cls == 1 && b->subclass == 1)) || !bagTakes(data_, p.wornBag[j], entry)) continue;
+            for (int s = 0; s < bagSlotsOf(j); ++s) { const int v = kBackpackSlots + j * kBagStride + s; if (indexAtVSlot(v) < 0) return v; }
+        }
+    }
+    for (int v = 0; v < kBackpackSlots; ++v) if (indexAtVSlot(v) < 0) return v;
+    for (int j = 0; j < 4; ++j) {
+        if (!p.wornBag[j] || !bagTakes(data_, p.wornBag[j], entry)) continue;
+        for (int s = 0; s < bagSlotsOf(j); ++s) { const int v = kBackpackSlots + j * kBagStride + s; if (indexAtVSlot(v) < 0) return v; }
+    }
+    return -1;
+}
+
+bool World::addrToVSlot(uint8_t bag, uint8_t slot, int* v) const {
+    int r = -1;
+    if (bag == 255) { if (slot >= 23 && slot <= 38) r = slot - 23; }
+    else if (bag >= 19 && bag <= 22 && slot < kBagStride) r = kBackpackSlots + (bag - 19) * kBagStride + slot;
+    if (r < 0 || !bagSlotValid(r)) return false;
+    if (v) *v = r;
+    return true;
+}
+
+void World::vslotToAddr(int v, uint8_t* bag, uint8_t* slot) {
+    if (v < kBackpackSlots) { *bag = 255; *slot = (uint8_t)(23 + v); return; }
+    *bag = (uint8_t)(19 + (v - kBackpackSlots) / kBagStride);
+    *slot = (uint8_t)((v - kBackpackSlots) % kBagStride);
+}
+
+static void dropStored(CharacterProfile& p, int i) {   // out of the packed list; the others keep their slots
+    for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1];
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+}
+
+int World::bagEquip(int index, int wornSlot) {
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount || !p.bag[index].entry || !data_) return 1;
+    const uint32_t entry = p.bag[index].entry;
+    const ItemTemplate* t = data_->item(entry);
+    const ItemStats* st = data_->itemStat(entry);
+    if (!t || t->inventoryType != 18 || !st || !st->containerSlots) return 3;   // not a bag
+    if (wornSlot < 0) {
+        for (int j = 0; j < 4; ++j) if (!p.wornBag[j]) { wornSlot = j; break; }
+        if (wornSlot < 0) wornSlot = 0;   // all four taken: the first one swaps (as the original's right click does)
+    }
+    if (wornSlot > 3) return 3;
+    const uint32_t old = p.wornBag[wornSlot];
+    if (old) {   // swapping: the worn bag must be empty (vMaNGOS: NONEMPTY_BAG_OVER_OTHER_BAG)
+        const int lo = kBackpackSlots + wornSlot * kBagStride;
+        for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) return 5;
+    }
+    p.wornBag[wornSlot] = entry;
+    if (old) { p.bag[index].entry = old; p.bag[index].count = 1; p.bag[index].durLost = 0; p.bag[index].flags = 0; p.bag[index].ench = ItemEnchants(); }
+    else dropStored(p, index);
+    return 0;
+}
+
+int World::bagUnequip(int j) {
+    CharacterProfile& p = profiles_[0];
+    if (j < 0 || j > 3 || !p.wornBag[j]) return 1;
+    const int lo = kBackpackSlots + j * kBagStride;
+    for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) return 5;
+    const uint32_t e = p.wornBag[j];
+    p.wornBag[j] = 0;
+    const int v = freeVSlot();
+    if (v < 0 || p.bagCount >= kMaxBag) { p.wornBag[j] = e; return 50; }
+    BagItem& b = p.bag[p.bagCount];
+    b = BagItem();
+    b.entry = e; b.count = 1; b.slot = (uint8_t)v;
+    ++p.bagCount;
+    return 0;
+}
+
+int World::moveStored(int fromV, int toV) {
+    CharacterProfile& p = profiles_[0];
+    const int fi = indexAtVSlot(fromV);
+    if (fi < 0 || !bagSlotValid(toV)) return 1;
+    if (fromV == toV) return 0;
+    const int ti = indexAtVSlot(toV);
+    auto bagEntryAt = [&](int v) { return v < kBackpackSlots ? 0u : p.wornBag[(v - kBackpackSlots) / kBagStride]; };
+    if (!bagTakes(data_, bagEntryAt(toV), p.bag[fi].entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
+    if (ti < 0) { p.bag[fi].slot = (uint8_t)toV; return 0; }
+    if (!bagTakes(data_, bagEntryAt(fromV), p.bag[ti].entry)) return 7;
+    const ItemTemplate* t = data_ ? data_->item(p.bag[fi].entry) : nullptr;
+    const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
+    if (p.bag[fi].entry == p.bag[ti].entry && maxStack > 1 && p.bag[ti].count < maxStack) {   // merge
+        const uint32_t room = maxStack - p.bag[ti].count;
+        const uint32_t mv = std::min<uint32_t>(room, p.bag[fi].count);
+        p.bag[ti].count = (uint16_t)(p.bag[ti].count + mv);
+        if (mv >= p.bag[fi].count) dropStored(p, fi);
+        else p.bag[fi].count = (uint16_t)(p.bag[fi].count - mv);
+        return 0;
+    }
+    std::swap(p.bag[fi].slot, p.bag[ti].slot);
+    return 0;
+}
+
 int World::unequipToBag(int slot) {
     if (!player_) return 1;
     CharacterProfile& p = profiles_[0];
     if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return 1;
-    if (p.bagCount >= 16) return 3;
+    const int fv = freeVSlotFor(p.equipment[(size_t)slot]);
+    if (fv < 0 || p.bagCount >= kMaxBag) return 3;
     BagItem& b = p.bag[p.bagCount];
     b = BagItem();
     b.entry = p.equipment[(size_t)slot];
     b.count = 1;
-    b.slot = p.bagCount;
+    b.slot = (uint8_t)fv;
     b.durLost = p.durLost[(size_t)slot];
     b.ench = p.equipEnch[(size_t)slot];
     ++p.bagCount;
@@ -1254,7 +1430,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
         p.bag[slot].count = (uint16_t)(p.bag[slot].count - count);
         return true;
     }
-    for (int i = slot; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+    for (int i = slot; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
     --p.bagCount;
     p.bag[p.bagCount] = BagItem();
     return true;
@@ -1284,8 +1460,10 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     const bool mainIsTwoHand = main && main->inventoryType == 17;
     // a two-hander frees the off hand (into the backpack); an off-hand item sends a two-hander back
     int freeSlot = -1;
+    const uint32_t old0 = p.equipment[(size_t)slot];
     if ((twoHand && p.equipment[16]) || (slot == 16 && mainIsTwoHand)) {
-        if (p.bagCount >= 16) return 3;
+        if (freeVSlot() < 0 && !p.bag[index].entry) return 3;
+        if (freeVSlot() < 0 && old0 == 0) return 3;
         freeSlot = twoHand ? 16 : 15;
     }
     const uint32_t newEntry = p.bag[index].entry;
@@ -1302,16 +1480,17 @@ int World::equipFromBag(int index, int slotsOut[2]) {
         p.bag[index].ench = oldEnch;
         p.bag[index].flags = 0;
     } else {
-        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
         --p.bagCount;
         p.bag[p.bagCount] = BagItem();
     }
     slotsOut[0] = slot;
     if (freeSlot >= 0 && p.equipment[(size_t)freeSlot]) {
         BagItem& b = p.bag[p.bagCount];
+        b = BagItem();
         b.entry = p.equipment[(size_t)freeSlot];
         b.count = 1;
-        b.slot = p.bagCount;
+        b.slot = (uint8_t)std::max(0, freeVSlotFor(b.entry));
         b.durLost = p.durLost[(size_t)freeSlot];
         p.durLost[(size_t)freeSlot] = 0;
         b.ench = p.equipEnch[(size_t)freeSlot];

@@ -437,10 +437,11 @@ prof:
         auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
             for (int i = 0; i < kMaxEntities; ++i) {
                 Entity* e = w.byIndex(i);
-                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && std::hypot(e->x - p->x, e->y - p->y) < 45.0f) {
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
                     e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
                 }
             }
+            p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
         };
         auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) { calm(); safeRun(200); } safeRun(400); };
         p->level = 20; w.refreshSkills(); w.recalcStats(*p);

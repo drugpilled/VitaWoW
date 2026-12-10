@@ -6040,6 +6040,16 @@ auras:
                 CHECK(w.auraCountForTest(*p) >= before + 2, "Enrage also puts on its armor penalty (%d -> %d auras)", before, w.auraCountForTest(*p));
                 w.clearAurasForTest(*p);
             }
+            // Dire Bear Form brings Dire Bear Form (Passive) and Bear Form (Passive2) with it, and takes them away again
+            if (const SpellInfo* db = data.spellInfo(9634); db && data.spellInfo(9635)) {
+                w.clearAurasForTest(*p);
+                const int before = w.auraCountForTest(*p);
+                w.applyEffectForTest(*p, *db, 0, p, h.now);
+                CHECK(w.auraCountForTest(*p) >= before + 3, "Dire Bear Form puts its passives on (%d -> %d auras)", before, w.auraCountForTest(*p));
+                w.removeSpellAura(*p, 9634, p->guid);
+                CHECK(w.auraCountForTest(*p) == before, "leaving Dire Bear Form takes them off (%d auras, was %d)", w.auraCountForTest(*p), before);
+                w.clearAurasForTest(*p);
+            }
             // Sanctuary effect (Vanish's third effect)
             mob->victim = mob->target = p->guid;
             w.addThreatForTest(*mob, p->guid, 100);

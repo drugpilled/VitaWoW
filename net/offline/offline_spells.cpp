@@ -310,8 +310,16 @@ void World::recalcStats(Entity& e) {
     bool interruptRegen = false;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
     uint8_t form = 0;
+    uint32_t formMask = 0;   // (the form the auras put us in: a passive that needs another form is asleep - vMaNGOS IsNeedCastSpellAtFormApply)
+    for (int i = 0; i < st.auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((st.auras[i].effMask & (1 << k)) && st.auras[i].type[k] == A_SHAPESHIFT && st.auras[i].misc[k] > 0) formMask = 1u << (st.auras[i].misc[k] - 1);
     for (int i = 0; i < st.auraCount; ++i) {
         const EAura& a = st.auras[i];
+        if (a.passive) {
+            const SpellInfo* ps = data_->spellInfo(a.spell);
+            if (ps && ps->stances && !(formMask & ps->stances)) continue;
+        }
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
             const int32_t v = a.amount[k] * (int32_t)std::max<uint8_t>(1, a.stacks);
@@ -1784,13 +1792,38 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     if (s.aura[k] == A_TAUNT && target.objType == 3) { target.victim = caster.guid; target.target = caster.guid; addThreat(target, caster.guid, 200); }
     if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
-    if (s.aura[k] == A_SHAPESHIFT && target.self) {
-        if (target.victim) {}   // keep fighting
-    }
+    if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
     if (s.id == 5229 && k == 0) castSpell(caster, 25503, target.guid, nullptr, nowMs, true, 0);   // Enrage (bear): the armor it costs
     emit(SimEvent::AuraApplied, target.guid, caster.guid, s.id, (int32_t)a.durationMs, (uint8_t)s.school, 0xFF);   // 0xFF: the engine's
+}
+
+// vMaNGOS Aura::HandleShapeshiftBoosts: a form brings its own passive spells with it (Bear Form: +armor, +health, +attack power;
+// Cat Form: attack power and a threat; the warrior stances: the damage and threat they trade, Berserker's crit ...), gone with it
+void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
+    uint32_t ids[2] = {0, 0};
+    switch (form) {
+        case 1: ids[0] = 3025; break;                    // FORM_CAT
+        case 2: ids[0] = 5420; break;                    // FORM_TREE
+        case 3: ids[0] = 5419; break;                    // FORM_TRAVEL
+        case 4: ids[0] = 5421; break;                    // FORM_AQUA
+        case 5: ids[0] = 1178; ids[1] = 21178; break;    // FORM_BEAR
+        case 8: ids[0] = 9635; ids[1] = 21178; break;    // FORM_DIREBEAR
+        case 17: ids[0] = 21156; break;                  // FORM_BATTLESTANCE
+        case 18: ids[0] = 7376; break;                   // FORM_DEFENSIVESTANCE
+        case 19: ids[0] = 7381; break;                   // FORM_BERSERKERSTANCE
+        case 31: ids[0] = 24905; break;                  // FORM_MOONKIN
+        default: return;
+    }
+    for (uint32_t id : ids) {
+        if (!id) continue;
+        const SpellInfo* bs = data_ ? data_->spellInfo(id) : nullptr;
+        if (!bs) continue;
+        if (!apply) { removeSpellAura(e, id, e.guid); continue; }
+        for (int k = 0; k < 3; ++k)
+            if (bs->effect[k] == E_APPLY_AURA) addEngineAura(e, e, *bs, k, effectValue(e, *bs, k, 0), nowMs);
+    }
 }
 
 void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
@@ -1806,6 +1839,8 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
     st.auraFieldsDirty = true;
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == A_SHAPESHIFT) formBoosts(e, (uint8_t)gone.misc[k], false, nowMs);
     if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's

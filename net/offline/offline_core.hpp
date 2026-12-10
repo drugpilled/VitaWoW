@@ -1913,6 +1913,7 @@ public:
     void cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs);
     void recalcStats(Entity& e);                  // stats, health / power maxima, attack power, crit ... (player)
     void applyPassives(Entity& e);                // the passive spells the player knows, the worn items' equip spells
+    void formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs);   // vMaNGOS Aura::HandleShapeshiftBoosts
     bool removeSpellAura(Entity& e, uint32_t spell, uint64_t caster = 0);   // CMSG_CANCEL_AURA, dispels ...
     std::vector<uint32_t>& spellBook() { return spellBook_; }
     const std::vector<uint32_t>& spellBook() const { return spellBook_; }

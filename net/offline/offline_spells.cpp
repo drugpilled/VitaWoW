@@ -1420,6 +1420,8 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case E_SCHOOL_DAMAGE: {
             if (s.dmgClass == 2 || s.dmgClass == 3) {   // a melee / ranged ability's damage: the attack table (Bloodthirst, Execute ...)
                 float d = (float)value;
+                if (s.id == 24239 || s.id == 24274 || s.id == 24275)   // Hammer of Wrath (PaladinHammerOfWrathScript): the spell power bonus too, as a melee swing
+                    d += st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
                 d = applySpellMod(caster, s, 0, d);
                 meleeHit(caster, *t, std::max(1, (int32_t)d), &s, school, nowMs);
                 break;

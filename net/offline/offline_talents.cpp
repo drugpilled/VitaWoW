@@ -600,6 +600,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
                 fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
                 used = true;
+            } else if (s->triggerSpell[k] == 28598 && a.type[k] == A_PROC_TRIGGER_SPELL && other) {   // Touch of Weakness (PriestTouchOfWeaknessScript): the rank's debuff on the attacker
+                const uint32_t deb = a.spell == 2652 ? 2943 : a.spell == 19261 ? 19249 : a.spell == 19262 ? 19251 : a.spell == 19264 ? 19252 : a.spell == 19265 ? 19253 : a.spell == 19266 ? 19254 : 0;
+                if (deb) fire.push_back({deb, other->guid, 0, 0});
+                used = true;
             } else if (igniteRank(a.spell) && other) {   // Ignite (spell_mage.cpp MageIgniteScript)
                 igniteProc(actor, *other, a.spell, amount, nowMs);
                 used = true;

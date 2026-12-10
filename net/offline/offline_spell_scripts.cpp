@@ -168,6 +168,34 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
         emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);
         return true;
     }
+    if (k == 0 && t && t->alive() && (s.id == 8026 || s.id == 8028 || s.id == 8029 || s.id == 8248 || s.id == 8253 || s.id == 10445 ||
+                                      s.id == 10523 || s.id == 16343 || s.id == 16344 || s.id == 16389)) {   // Flametongue Weapon's proc (ShamanFlametongueProcDummyScript)
+        // (spell damage x 3.85 + the rank's points) x weapon speed / 100, as the 10444 fire damage (the totem's proc has no weapon: its speed is 1)
+        const CharacterProfile* pr = (caster.self || caster.bot) ? &profileOf(caster) : nullptr;
+        const ItemTemplate* wpn = pr ? data_->item(pr->equipment[15]) : nullptr;
+        const float speed = wpn && wpn->delayMs ? (float)wpn->delayMs / 1000.0f : 1.0f;
+        const float sd = (float)spellState(caster).dmgDone[2];
+        const float total = ((float)value + 3.85f * sd) * 0.01f * speed;
+        castCustom(caster, 10444, t->guid, std::max(0, (int32_t)(total + (float)rng_.below(1000000) / 1000000.0f)), nowMs);   // rand_dither
+        return true;
+    }
+    if (s.id == 18788 && k == 0 && t) {   // Demonic Sacrifice (WarlockDemonicSacrificeScript): the demon's gift, then it dies (the effect goes on)
+        const uint32_t buff = t->entry == 416 ? 18789 : t->entry == 417 ? 18792 : t->entry == 1860 ? 18790 : t->entry == 1863 ? 18791 : 0;
+        if (buff) castSpell(caster, buff, caster.guid, nullptr, nowMs, true, 0);
+        return false;
+    }
+    if ((s.id == 1856 || s.id == 1857 || s.id == 27617) && k == 1 && t) {   // Vanish (RogueVanishScript): roots, snares and Hunter's Mark / Mind Vision go, then the best Stealth
+        UnitSpellState& vs = spellState(*t);
+        for (int i = vs.auraCount - 1; i >= 0; --i) {
+            bool strip = false;
+            for (int j = 0; j < 3; ++j)
+                if ((vs.auras[i].effMask & (1 << j)) && (vs.auras[i].type[j] == 26 || vs.auras[i].type[j] == 33 || vs.auras[i].type[j] == 68)) strip = true;
+            if (strip) removeEngineAura(*t, i, false, nowMs);
+        }
+        for (uint32_t st : {1787u, 1786u, 1785u, 1784u})
+            if (knowsWholeSpell(st) || knows(*t, st)) { castSpell(*t, st, t->guid, nullptr, nowMs, true, 0); break; }
+        return true;
+    }
     if (s.id == 24531 && k == 0) {   // Refocus: the cooldowns of Aimed Shot, Multi-Shot, Volley and Arcane Shot end (HunterRefocusScript)
         UnitSpellState& st = spellState(caster);
         for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {

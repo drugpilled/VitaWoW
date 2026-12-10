@@ -954,6 +954,18 @@ struct CharacterProfile {
 
 uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
 
+// save 23 (vMaNGOS character_aura / character_spell_cooldown): the buffs and cooldowns a character comes back with
+struct SavedAura {
+    uint32_t spell = 0;
+    uint64_t caster = 0;                  // 0: the character itself
+    uint8_t stacks = 1, effMask = 0;      // effMask 0: every aura effect of the spell
+    uint16_t charges = 0;
+    uint32_t leftMs = 0, maxMs = 0;       // both 0: until cancelled
+    int32_t amount[3] = {0, 0, 0};
+    bool hasAmount = false;               // false: worked out again as if the character had cast it (an export from the online game)
+};
+struct SavedCooldown { uint32_t id = 0; uint8_t category = 0; uint32_t endUnix = 0; };   // a cooldown runs in real time, away too
+
 struct QuestLogEntry {
     uint32_t id = 0;
     uint16_t kills[4] = {0, 0, 0, 0};
@@ -1907,6 +1919,9 @@ public:
         const uint32_t m = profiles_[0].mapId;
         return data_ && data_->hasMap(m) ? m : (data_ ? data_->mapId : 0);
     }
+    std::vector<SavedAura> pendingAuras_;
+    std::vector<SavedCooldown> pendingCooldowns_;
+    int64_t pendingAwaySec_ = 0, pendingUnix_ = 0;
     bool freshPlayer_ = false;   // reset() of a new character (full health / mana once the tables are applied)
     const UnitSpellState* spellStateIf(const Entity& e) const {
         auto it = spellState_.find(e.guid);
@@ -1926,7 +1941,14 @@ public:
     bool knowsWholeSpell(uint32_t spell) const;
     void setSpellBook(const std::vector<uint32_t>& b) { spellBook_ = b; }
     uint32_t xpToNext(uint32_t level) const;
-    void initPlayerFromTables(Entity& p);         // level stats, base health / mana from the pack's tables
+    void initPlayerFromTables(Entity& p);
+    // save 23: what the character comes back with (taken by the next initPlayerFromTables), and what to keep at a logout
+    void setPendingRestore(const std::vector<SavedAura>& auras, const std::vector<SavedCooldown>& cds, int64_t secondsAway, int64_t unixNow) {
+        pendingAuras_ = auras; pendingCooldowns_ = cds; pendingAwaySec_ = secondsAway; pendingUnix_ = unixNow;
+    }
+    std::vector<SavedAura> savedAuras(const Entity& e) const;
+    std::vector<SavedCooldown> savedCooldowns(const Entity& e, int64_t unixNow) const;
+    void restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };
     const std::unordered_map<uint16_t, SkillValue>& skills() const { return skills_; }

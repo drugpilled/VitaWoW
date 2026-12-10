@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 22;   // 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 23;   // 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -88,6 +88,9 @@ struct OfflineSaveData {
         uint8_t bidder = 0;               // 0 none, 1 + roster slot a character, 0xFF the bot
         uint16_t durLost = 0;
     };
+    // version 23: each character's buffs and cooldowns (vMaNGOS character_aura, character_spell_cooldown)
+    std::array<std::vector<SavedAura>, 4> rosterAuras{};
+    std::array<std::vector<SavedCooldown>, 4> rosterCooldowns{};
     std::vector<Auction> auctions;
     uint32_t nextAuctionId = 1;
 };

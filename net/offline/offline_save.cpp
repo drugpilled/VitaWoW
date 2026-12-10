@@ -278,6 +278,20 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
             payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
         }
     }
+    for (int c = 0; c < 4; ++c) {   // version 23: buffs and cooldowns
+        const auto& au = d.rosterAuras[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(au.size(), 64));
+        for (size_t i = 0; i < au.size() && i < 64; ++i) {
+            const SavedAura& a = au[i];
+            payload.u32(a.spell); payload.u32((uint32_t)(a.caster & 0xFFFFFFFFull)); payload.u32((uint32_t)(a.caster >> 32));
+            payload.u8(a.stacks); payload.u8(a.effMask); payload.u16(a.charges); payload.u32(a.leftMs); payload.u32(a.maxMs);
+            for (int k = 0; k < 3; ++k) payload.u32((uint32_t)a.amount[k]);
+            payload.u8(a.hasAmount ? 1 : 0);
+        }
+        const auto& cd = d.rosterCooldowns[(size_t)c];
+        payload.u16((uint16_t)std::min<size_t>(cd.size(), 2000));
+        for (size_t i = 0; i < cd.size() && i < 2000; ++i) { payload.u32(cd[i].id); payload.u8(cd[i].category); payload.u32(cd[i].endUnix); }
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -577,6 +591,26 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 BagItem& b = pr.bank[i];
                 b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
                 b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+            }
+        }
+    if (ver >= 23)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            const uint16_t na = p.u16();
+            if (na > 64) { p.bad = true; break; }
+            for (uint16_t i = 0; i < na && !p.bad; ++i) {
+                SavedAura a;
+                a.spell = p.u32(); const uint32_t lo = p.u32(), hi = p.u32(); a.caster = ((uint64_t)hi << 32) | lo;
+                a.stacks = p.u8(); a.effMask = p.u8(); a.charges = p.u16(); a.leftMs = p.u32(); a.maxMs = p.u32();
+                for (int k = 0; k < 3; ++k) a.amount[k] = (int32_t)p.u32();
+                a.hasAmount = p.u8() != 0;
+                if (!p.bad) d.rosterAuras[(size_t)c].push_back(a);
+            }
+            const uint16_t nc = p.u16();
+            if (nc > 2000) { p.bad = true; break; }
+            for (uint16_t i = 0; i < nc && !p.bad; ++i) {
+                SavedCooldown cd;
+                cd.id = p.u32(); cd.category = p.u8(); cd.endUnix = p.u32();
+                if (!p.bad) d.rosterCooldowns[(size_t)c].push_back(cd);
             }
         }
     if (p.bad) { err = "malformed save payload"; return false; }

@@ -205,12 +205,121 @@ void World::initPlayerFromTables(Entity& p) {
         for (auto& kv : skills_)
             if (skillCategory(kv.first) == 6 && kv.second.max > 1) kv.second.value = kv.second.max;
     applyPassives(p);   // (recalculates the stats)
+    if (!pendingAuras_.empty() || !pendingCooldowns_.empty()) {   // save 23: the buffs and cooldowns it comes back with
+        restoreAuras(p, pendingAuras_, now_, pendingAwaySec_);
+        UnitSpellState& cs = spellState(p);
+        for (const SavedCooldown& c : pendingCooldowns_) {
+            if (c.endUnix <= pendingUnix_) continue;
+            const uint32_t left = (uint32_t)std::min<int64_t>((int64_t)(c.endUnix - pendingUnix_) * 1000, 0x7FFFFFFF);
+            (c.category ? cs.categoryEnd : cs.cooldownEnd)[c.id] = now_ + left;
+        }
+        pendingAuras_.clear();
+        pendingCooldowns_.clear();
+    }
     p.hp = fresh ? (int32_t)p.maxHp : std::min<int32_t>(hp, (int32_t)p.maxHp);
     if (p.powerType == 0) p.power = fresh ? (int32_t)p.maxPower : std::min<int32_t>(power, (int32_t)p.maxPower);
     else if (p.powerType == 1) p.power = 0;
     else if (p.powerType == 3) p.power = (int32_t)p.maxPower;
     // a warrior is always in a stance (Battle Stance at first, as a new character on the original)
     if (profiles_[0].cls == 1 && knowsWholeSpell(2457) && !spellState(p).form) castSpell(p, 2457, p.guid, nullptr, now_, true, 0);
+}
+
+// vMaNGOS Player::SaveAura: not the passive ones, the channeled ones, the ones that leave / enter the world cancels, the
+// charm / possess / sight ones; a hostile one is kept without its caster only when it does not need one to go on (a sickness,
+// a curse: not a damage over time, a stun, a root, a fear)
+std::vector<SavedAura> World::savedAuras(const Entity& e) const {
+    std::vector<SavedAura> out;
+    const UnitSpellState* st = spellStateIf(e);
+    if (!st || !data_) return out;
+    for (int i = 0; i < st->auraCount; ++i) {
+        const EAura& a = st->auras[i];
+        const SpellInfo* s = data_->spellInfo(a.spell);
+        if (!s || a.passive) continue;
+        if (s->auraInterruptFlags & (0x00080000u | 0x00400000u)) continue;
+        if (s->attrEx & (0x4u | 0x40u)) continue;
+        bool skip = false, needsCaster = false;
+        for (int k = 0; k < 3; ++k) {
+            if (!(a.effMask & (1 << k))) continue;
+            const uint16_t t = a.type[k];
+            if (t == 1 || t == 2 || t == 6 || t == 76 || t == 177) skip = true;
+            if (t == A_PERIODIC_DAMAGE || t == A_PERIODIC_LEECH || t == A_STUN || t == A_ROOT || t == A_FEAR || t == A_CONFUSE || t == A_TAUNT) needsCaster = true;
+        }
+        if (skip || (needsCaster && !a.positive && a.caster != e.guid)) continue;
+        SavedAura sa;
+        sa.spell = a.spell;
+        sa.caster = a.caster == e.guid ? 0 : a.caster;
+        sa.stacks = a.stacks; sa.effMask = a.effMask; sa.charges = (uint16_t)std::max<int>(0, a.charges);
+        sa.maxMs = a.durationMs;
+        sa.leftMs = a.endMs ? (a.endMs > now_ ? a.endMs - now_ : 1u) : 0u;
+        for (int k = 0; k < 3; ++k) sa.amount[k] = a.amount[k];
+        sa.hasAmount = true;
+        out.push_back(sa);
+    }
+    return out;
+}
+
+std::vector<SavedCooldown> World::savedCooldowns(const Entity& e, int64_t unixNow) const {
+    std::vector<SavedCooldown> out;
+    const UnitSpellState* st = spellStateIf(e);
+    if (!st) return out;
+    for (const auto& kv : st->cooldownEnd)
+        if (kv.second > now_ + 1000) out.push_back({kv.first, 0, (uint32_t)(unixNow + (kv.second - now_ + 999) / 1000)});
+    for (const auto& kv : st->categoryEnd)
+        if (kv.second > now_ + 1000) out.push_back({kv.first, 1, (uint32_t)(unixNow + (kv.second - now_ + 999) / 1000)});
+    std::sort(out.begin(), out.end(), [](const SavedCooldown& a, const SavedCooldown& b) { return a.category != b.category ? a.category < b.category : a.id < b.id; });
+    return out;
+}
+
+// vMaNGOS Player::LoadAura: the stored numbers go back as they were (an export from the online game has none: they are worked
+// out as if the character had cast it); a duration that runs while away (SPELL_ATTR_EX4_AURA_EXPIRES_OFFLINE) ran down meanwhile
+void World::restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway) {
+    if (!data_) return;
+    UnitSpellState& st = spellState(e);
+    for (const SavedAura& sa : v) {
+        const SpellInfo* s = data_->spellInfo(sa.spell);
+        if (!s || st.auraCount >= UnitSpellState::kMaxAuras) continue;
+        bool dup = false;
+        for (int i = 0; i < st.auraCount; ++i) dup = dup || (st.auras[i].spell == s->id && !st.auras[i].passive);
+        if (dup) continue;
+        uint8_t mask = sa.effMask;
+        if (!mask) for (int k = 0; k < 3; ++k) if (s->effect[k] == E_APPLY_AURA && s->aura[k]) mask |= (uint8_t)(1 << k);
+        EAura a;
+        a.spell = s->id;
+        a.caster = sa.caster && entity(sa.caster) ? sa.caster : e.guid;
+        a.positive = isPositiveSpell(*s);
+        a.startMs = nowMs;
+        a.casterLevel = e.level;
+        uint8_t shape = 0xFF;
+        for (int k = 0; k < 3; ++k) {
+            if (!(mask & (1 << k)) || s->effect[k] != E_APPLY_AURA || !s->aura[k]) continue;
+            a.effMask |= (uint8_t)(1 << k);
+            a.type[k] = (uint16_t)s->aura[k];
+            a.misc[k] = s->miscValue[k];
+            a.amount[k] = sa.hasAmount ? sa.amount[k] : effectValue(e, *s, k, 0);
+            a.period[k] = s->amplitude[k];
+            a.nextTick[k] = a.period[k] ? nowMs + a.period[k] : 0;
+            if (s->aura[k] == A_SHAPESHIFT) shape = (uint8_t)s->miscValue[k];
+        }
+        if (!a.effMask) continue;
+        a.stacks = (uint8_t)std::max<int>(1, std::min<int>(sa.stacks, std::max<int>(1, s->stackAmount)));
+        a.charges = s->procCharges ? (int16_t)(sa.charges ? sa.charges : s->procCharges) : (int16_t)0;
+        int64_t left = sa.leftMs, maxMs = sa.maxMs;
+        if (!sa.hasAmount && !left) {   // an export: the client did not know a time left; the spell's own duration, or none
+            const int32_t dur = data_->durationMs(*s, e.level);
+            if (dur > 0) { left = dur; maxMs = dur; }
+        }
+        if (!sa.hasAmount && left && !maxMs) maxMs = left;
+        if ((s->attrEx4 & 0x4u) && left > 0) {
+            if (left <= secondsAway * 1000) continue;
+            left -= secondsAway * 1000;
+        }
+        a.durationMs = (uint32_t)std::max<int64_t>(0, maxMs);
+        a.endMs = (left > 0 || maxMs > 0) ? nowMs + (uint32_t)std::max<int64_t>(1, left) : 0;
+        st.auras[st.auraCount++] = a;
+        if (shape != 0xFF) formBoosts(e, shape, true, nowMs);
+    }
+    st.auraFieldsDirty = true;
+    recalcStats(e);
 }
 
 void World::recalcStats(Entity& e) {

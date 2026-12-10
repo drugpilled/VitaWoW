@@ -6180,7 +6180,7 @@ exportt:
         snprintf(txt, sizeof txt,
             "WCHAR 2\nname Exported\nrace 3 class 3 gender 0\nlevel 40\nxp 100\nhp 777\npower 0 55\n"
             "done 4 5 6\nquest %u 0 0 0 0 0\n"
-            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\n", chained, beast, trainable);
+            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\naura 1243 600000 1 0\ncd 8690 3000000\ncatcd 4 40000\n", chained, beast, trainable);
         std::string nm;
         CHECK(h.session.importCharacter(txt, &nm) == CHAR_CREATE_SUCCESS && nm == "Exported", "the export imports");
         int slot = -1;
@@ -6208,6 +6208,28 @@ exportt:
             Entity* p = h.session.world().player();
             CHECK(p && p->hp >= 777 && p->hp < 777 + 60 && p->hp < (int32_t)p->maxHp, "its health is the exported one (a little regenerated), not full (%d / %u)", p ? p->hp : -1, p ? p->maxHp : 0);
             CHECK(h.session.world().petOf(*p) != nullptr, "its pet comes out");
+            {   // the buff and the cooldowns it had come along, with the time they had left
+                World& w = h.session.world();
+                UnitSpellState& ss = w.spellState(*p);
+                const EAura* fort = nullptr;
+                for (int i = 0; i < ss.auraCount; ++i) if (ss.auras[i].spell == 1243) fort = &ss.auras[i];
+                CHECK(fort && fort->endMs > h.now + 500000 && fort->endMs < h.now + 610000, "Power Word: Fortitude is on with about 600 s left (%d)", fort ? (int)(fort->endMs - h.now) / 1000 : -1);
+                auto hs = ss.cooldownEnd.find(8690);
+                CHECK(hs != ss.cooldownEnd.end() && hs->second > h.now + 2900000 && hs->second < h.now + 3010000, "the hearthstone is still cooling down (%d s)", hs != ss.cooldownEnd.end() ? (int)(hs->second - h.now) / 1000 : -1);
+                CHECK(ss.categoryEnd.count(4) == 1, "and a category cooldown");
+                // a logout keeps them (vMaNGOS character_aura / character_spell_cooldown)
+                h.session.leaveWorld();
+                float pos2[3] = {0, 0, 0}; float o2 = 0;
+                CHECK(h.session.enterWorld(guid, h.now, pos2, &o2), "back in again");
+                h.run(1500);
+                Entity* p2 = h.session.world().player();
+                UnitSpellState& s2 = h.session.world().spellState(*p2);
+                const EAura* f2 = nullptr;
+                for (int i = 0; i < s2.auraCount; ++i) if (s2.auras[i].spell == 1243) f2 = &s2.auras[i];
+                CHECK(f2 && f2->endMs > h.now + 500000, "the buff survives a logout (%d s left)", f2 ? (int)(f2->endMs - h.now) / 1000 : -1);
+                auto h2 = s2.cooldownEnd.find(8690);
+                CHECK(h2 != s2.cooldownEnd.end() && h2->second > h.now + 2800000, "the cooldown survives a logout (%d s)", h2 != s2.cooldownEnd.end() ? (int)(h2->second - h.now) / 1000 : -1);
+            }
         }
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);

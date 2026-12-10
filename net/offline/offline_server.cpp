@@ -605,6 +605,9 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     std::vector<uint32_t> doneIds, petSpells;
     uint32_t petEntryIn = 0, petLvlIn = 0, petXpIn = 0, petHappIn = 0, petLoyIn = 0, demonIn = 0;
     std::string petNameIn;
+    std::vector<SavedAura> auraIn;
+    std::vector<SavedCooldown> cdIn;
+    const int64_t unixNowIn = (int64_t)std::time(nullptr);
     p.used = true;
     p.level = 1;
     size_t slot = save_.rosterCount;
@@ -679,6 +682,15 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
             if (sscanf(rest, " %u %u %u %u %u %63[^\n]", &a, &b, &c, &d, &f, nm) >= 5) { petEntryIn = a; petLvlIn = b; petXpIn = c; petHappIn = d; petLoyIn = f; petNameIn = nm; }
         }
         else if (k == "petspell") { if (sscanf(rest, " %u", &a) == 1) petSpells.push_back(a); }
+        else if (k == "aura") {   // a buff and the time it had left: aura spell leftMs stacks charges
+            if (sscanf(rest, " %u %u %u %u", &a, &b, &c, &d) >= 3 && data_ && data_->spellInfo(a) && auraIn.size() < 64) {
+                SavedAura sa; sa.spell = a; sa.leftMs = b; sa.stacks = (uint8_t)std::max(1u, std::min(c, 255u)); sa.charges = (uint16_t)std::min(d, 65535u);
+                auraIn.push_back(sa);
+            }
+        }
+        else if (k == "cd" || k == "catcd") {   // a cooldown still running: cd spell leftMs / catcd category leftMs
+            if (sscanf(rest, " %u %u", &a, &b) == 2 && b > 0 && cdIn.size() < 2000) cdIn.push_back({a, (uint8_t)(k == "catcd" ? 1 : 0), (uint32_t)(unixNowIn + (b + 999) / 1000)});
+        }
         else if (k == "demon") { if (sscanf(rest, " %u", &a) == 1) demonIn = a; }
         else if (k == "quest") {
             if (sscanf(rest, " %u %u %u %u %u %u", &a, &b, &c, &d, &f, &g) == 6) {
@@ -714,6 +726,8 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     save_.rosterTalentResets[slot] = 0;
     save_.rosterTalentResetDay[slot] = 0;
     save_.rosterQuests[slot] = quests;
+    save_.rosterAuras[slot] = auraIn;   // (save 23: its buffs and the cooldowns running)
+    save_.rosterCooldowns[slot] = cdIn;
     {   // the quests handed in: what the client saw plus what they imply (the earlier part of every chain that was started)
         std::vector<uint32_t> done = doneIds;
         std::vector<uint32_t> work = doneIds;
@@ -842,6 +856,8 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterMail[slot].clear();
     save_.rosterLocks[slot].clear();
     save_.rosterFlight[slot].clear();
+    save_.rosterAuras[slot].clear();
+    save_.rosterCooldowns[slot].clear();
 }
 
 uint64_t OfflineSession::freeGuid() const {
@@ -860,6 +876,8 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
             save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
             save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
+            save_.rosterAuras[(size_t)k] = save_.rosterAuras[(size_t)k + 1];
+            save_.rosterCooldowns[(size_t)k] = save_.rosterCooldowns[(size_t)k + 1];
             save_.rosterBook[(size_t)k] = save_.rosterBook[(size_t)k + 1];
             save_.rosterSkills[(size_t)k] = save_.rosterSkills[(size_t)k + 1];
             save_.rosterTalentResets[(size_t)k] = save_.rosterTalentResets[(size_t)k + 1];
@@ -991,6 +1009,10 @@ void OfflineSession::syncProfiles() {
                 b.map = world_.bind.map; b.zone = world_.bind.zone; b.x = world_.bind.x; b.y = world_.bind.y; b.z = world_.bind.z;
             }
             if (actionBar_.size() == 120) save_.rosterBar[save_.active] = actionBar_;
+            if (const Entity* pe = world_.player()) {   // save 23: buffs and cooldowns
+                save_.rosterAuras[save_.active] = world_.savedAuras(*pe);
+                save_.rosterCooldowns[save_.active] = world_.savedCooldowns(*pe, (int64_t)std::time(nullptr));
+            }
         }
     }
     save_.commands.tank = world_.bot(0) ? world_.bot(0)->tacticalMode : 1;
@@ -2723,6 +2745,11 @@ void OfflineSession::setupEngineCharacter(int active) {
             s.standing = r.standing;
             s.flags = r.flags & 0x7F;
         }
+    {   // save 23: its buffs and cooldowns (initPlayerFromTables puts them on once the gear and passives are in)
+        const int64_t unixNow = (int64_t)std::time(nullptr);
+        const int64_t away = save_.player.logoutTime > 0 ? std::max<int64_t>(0, unixNow - save_.player.logoutTime) : 0;
+        world_.setPendingRestore(save_.rosterAuras[(size_t)active], save_.rosterCooldowns[(size_t)active], away, unixNow);
+    }
     if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
     rootSent_ = false;
     speedSent_ = 7.0f;

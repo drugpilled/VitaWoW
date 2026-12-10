@@ -34,8 +34,11 @@ static bool bankBagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {
     const ItemTemplate* b = d->item(bagEntry);
     const ItemTemplate* t = d->item(item);
     if (!b || !t) return true;
-    if (b->cls == 11) return t->cls == 6;
+    if (b->cls == 11) return t->cls == 6 && t->subclass == (b->subclass == 2 ? 2u : 3u);
     if (b->cls == 1 && b->subclass == 1) return item == 6265;
+    if (b->cls == 1 && b->subclass == 2) return t->cls == 7 && t->subclass == 9;
+    if (b->cls == 1 && b->subclass == 3) return t->cls == 7 && t->subclass == 12;
+    if (b->cls == 1 && b->subclass == 4) return t->cls == 7 && (t->subclass == 1 || t->subclass == 3 || t->subclass == 4);
     return true;
 }
 

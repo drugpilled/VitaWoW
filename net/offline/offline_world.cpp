@@ -1275,8 +1275,14 @@ static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {
     const ItemTemplate* b = d->item(bagEntry);
     const ItemTemplate* t = d->item(item);
     if (!b || !t) return true;
-    if (b->cls == 11) return t->cls == 6;                   // a quiver / ammo pouch: projectiles only
-    if (b->cls == 1 && b->subclass == 1) return item == 6265;   // a soul bag: soul shards only
+    // ItemTemplate bag_family (vMaNGOS Bag::CanStore / ItemPrototype::BagFamily), from the item classes: a quiver takes arrows, an
+    // ammo pouch bullets, a soul bag soul shards, an herb bag herbs, an enchanting bag enchanting materials, an engineering bag
+    // parts / devices / explosives; every other bag takes anything (and no specialised bag takes another bag)
+    if (b->cls == 11) return t->cls == 6 && t->subclass == (b->subclass == 2 ? 2u : 3u);
+    if (b->cls == 1 && b->subclass == 1) return item == 6265;
+    if (b->cls == 1 && b->subclass == 2) return t->cls == 7 && t->subclass == 9;
+    if (b->cls == 1 && b->subclass == 3) return t->cls == 7 && t->subclass == 12;
+    if (b->cls == 1 && b->subclass == 4) return t->cls == 7 && (t->subclass == 1 || t->subclass == 3 || t->subclass == 4);
     return true;
 }
 
@@ -1300,7 +1306,7 @@ int World::freeVSlotFor(uint32_t entry) const {
         for (int j = 0; j < 4; ++j) {
             if (!p.wornBag[j]) continue;
             const ItemTemplate* b = data_->item(p.wornBag[j]);
-            if (!b || !(b->cls == 11 || (b->cls == 1 && b->subclass == 1)) || !bagTakes(data_, p.wornBag[j], entry)) continue;
+            if (!b || !(b->cls == 11 || (b->cls == 1 && b->subclass >= 1 && b->subclass <= 4)) || !bagTakes(data_, p.wornBag[j], entry)) continue;
             for (int s = 0; s < bagSlotsOf(j); ++s) { const int v = kBackpackSlots + j * kBagStride + s; if (indexAtVSlot(v) < 0) return v; }
         }
     }

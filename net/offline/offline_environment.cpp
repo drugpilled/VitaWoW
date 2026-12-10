@@ -120,11 +120,12 @@ bool World::fallDamage(float zDiff, uint32_t nowMs) {
     Entity* p = player_;
     if (!g_realm.fallDamage || !p || !p->alive() || p->flying || zDiff < 14.57f) return false;
     const UnitSpellState* st = spellStateIf(*p);
-    if (hasAuraType(st, 144) || hasAuraType(st, 106)) return false;   // feather fall, hover
-    const float safe = auraSum(st, 92);                               // SPELL_AURA_SAFE_FALL (yards)
+    if (hasAuraType(st, 105) || hasAuraType(st, 106)) return false;   // SPELL_AURA_FEATHER_FALL (Slow Fall, Levitate), HOVER (Player::HandleFall)
+    const float safe = auraSum(st, 144);                              // SPELL_AURA_SAFE_FALL (yards: Safe Fall, Feline Grace)
     const float perc = 0.018f * (zDiff - safe) - 0.2426f;
     if (perc <= 0.0f) return false;
-    const uint32_t dmg = std::min<uint32_t>(p->maxHp, (uint32_t)(perc * (float)p->maxHp));
+    const float taken = st ? st->dmgTakenMult[0] : 1.0f;                // SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN on physical
+    const uint32_t dmg = std::min<uint32_t>(p->maxHp, (uint32_t)(perc * (float)p->maxHp * taken));
     if (!dmg) return false;
     environmentalDamage(2, dmg, nowMs);
     return true;

@@ -306,6 +306,8 @@ void World::recalcStats(Entity& e) {
     int32_t mp5 = 0, hp5 = 0;
     int32_t resOfInt[7] = {};   // aura 182: a percent of intellect as resistance (Arcane Resilience: armor)
     float castingRegen = 0;
+    float mpPct = 1, enPct = 1, ragePct = 1, hpRegenPct = 1, regenCombatPct = 0, foodTick = 0;
+    bool interruptRegen = false;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
     uint8_t form = 0;
     for (int i = 0; i < st.auraCount; ++i) {
@@ -361,8 +363,12 @@ void World::recalcStats(Entity& e) {
                     for (int s = 0; s < 7; ++s) if (m == 0 || (m & (1 << s))) threatS[s] *= 1.0f + v / 100.0f;
                     break;
                 case A_POWER_REGEN: mp5 += v; break;
-                case A_REGEN: hp5 += v; break;
-                case A_REGEN_IN_COMBAT: case A_MANA_REGEN_INTERRUPT: castingRegen += v / 100.0f; break;   // (134: Meditation, Mage Armor - the share of spirit regen kept while casting)
+                case A_REGEN: if (a.period[k] > 0) foodTick += (float)v * (2000.0f / (float)a.period[k]); break;   // 84 MOD_REGEN (food): amount x (2 s / period) a tick, out of combat
+                case A_MANA_REGEN_INTERRUPT: castingRegen += v / 100.0f; break;   // 134: Meditation, Mage Armor - the share of spirit regen kept while casting (capped at 100 %)
+                case A_REGEN_IN_COMBAT: regenCombatPct += (float)v; break;       // 116 MOD_REGEN_DURING_COMBAT: the share of health regen kept in combat
+                case A_HEALTH_REGEN_PCT: hpRegenPct *= (100.0f + (float)v) / 100.0f; break;   // 88 (out of combat)
+                case A_POWER_REGEN_PCT: if (m == 0) mpPct *= (100.0f + (float)v) / 100.0f; else if (m == 3) enPct *= (100.0f + (float)v) / 100.0f; else if (m == 1) ragePct *= (100.0f + (float)v) / 100.0f; break;   // 110
+                case 94: interruptRegen = true; break;                           // SPELL_AURA_INTERRUPT_REGEN
                 case A_STUN: ++st.stunned; break;
                 case A_ROOT: ++st.rooted; break;
                 case A_FEAR: ++st.feared; break;
@@ -517,25 +523,36 @@ void World::recalcStats(Entity& e) {
     st.castSpeedMult = castMult;
     st.threatMult = threat;
     for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
-    // regeneration: spirit (mana per 2 s, Player::OCTRegenMPPerSpirit) and health out of combat
+    // regeneration (vMaNGOS Unit::GetRegenMPPerSpirit / GetRegenHPPerSpirit: the values of one 2 s tick)
     float mpPerTick = 0;
     switch (cls) {
-        case 5: case 8: mpPerTick = 13.0f + spi / 4.0f; break;
-        case 9: mpPerTick = 8.0f + spi / 4.0f; break;
-        case 7: mpPerTick = 17.0f + spi / 5.0f; break;
-        case 2: case 3: case 11: mpPerTick = 15.0f + spi / 5.0f; break;
+        case 11: case 3: case 2: case 9: mpPerTick = spi / 5.0f + 15.0f; break;   // druid, hunter, paladin, warlock
+        case 8: case 5: mpPerTick = spi / 4.0f + 12.5f; break;                   // mage, priest
+        case 7: mpPerTick = spi / 5.0f + 17.0f; break;                           // shaman
         default: break;
     }
-    st.regenMp5 = (int32_t)(mpPerTick * 2.5f) + mp5;   // per 5 s
-    st.mp5Aura = mp5;   // (vMaNGOS UpdateManaRegen: MOD_POWER_REGEN goes on inside the five-second rule)
-    float hpPerTick;
+    float hpPerTick = 0;
     switch (cls) {
-        case 1: hpPerTick = spi * 0.8f + 6.0f; break;
-        case 4: hpPerTick = spi * 0.5f + 2.0f; break;
-        case 5: case 8: case 9: hpPerTick = spi * 0.1f + 4.0f; break;
-        default: hpPerTick = spi * 0.11f + 6.0f; break;
+        case 11: hpPerTick = spi * 0.11f + 1.0f; break;
+        case 3: hpPerTick = spi * 0.43f - 5.5f; break;
+        case 8: hpPerTick = spi * 0.11f + 1.0f; break;
+        case 2: hpPerTick = spi * 0.25f; break;
+        case 5: hpPerTick = spi * 0.15f + 1.4f; break;
+        case 4: hpPerTick = spi * 0.84f - 13.0f; break;
+        case 7: hpPerTick = spi * 0.28f - 3.6f; break;
+        case 9: hpPerTick = spi * 0.12f + 1.5f; break;
+        case 1: hpPerTick = spi * 1.26f - 22.6f; break;
+        default: break;
     }
+    hpPerTick = std::max(0.0f, hpPerTick);
+    st.hpSpiritTick = hpPerTick;
+    st.mpSpiritTick = mpPerTick * mpPct;
+    st.hpRegenPct = hpRegenPct; st.enRegenPct = enPct; st.rageRegenPct = ragePct;
+    st.regenCombatPct = regenCombatPct; st.foodPerTick = foodTick; st.interruptRegen = interruptRegen;
+    st.regenMp5 = (int32_t)(st.mpSpiritTick * 2.5f) + mp5;   // per 5 s (kept for the UI / bots)
+    st.mp5Aura = mp5;   // (vMaNGOS UpdateManaRegen: MOD_POWER_REGEN goes on outside the five-second rule)
     st.regenHp5 = (int32_t)(hpPerTick * 2.5f) + hp5;
+    castingRegen = std::min(1.0f, castingRegen);
     st.regenWhileCasting = castingRegen;
     // display: forms change the model (cat, bear, travel ...)
     if (pr) {
@@ -655,7 +672,12 @@ void World::rageFromDamage(Entity& e, int32_t damage, bool dealt) {
     const float c = 0.0091107836f * L * L + 3.225598133f * L + 4.2652911f;
     float r = (dealt ? 7.5f : 2.5f) * damage / c;
     if (!dealt && hasAuraNamed(e, "Berserker Rage")) r *= 1.3f;   // (Player::RewardRage)
-    e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max(1, (int32_t)(r + 0.5f)));
+    // rage is stored in whole points here (the original keeps tenths: uint32(addRage * 10)): the fractions are carried so the sum is the same
+    UnitSpellState& rs = spellState(e);
+    rs.rageFrac += std::floor(r * 10.0f) / 10.0f;
+    const int32_t whole = (int32_t)rs.rageFrac;
+    rs.rageFrac -= (float)whole;
+    e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + whole);
 }
 
 // ---------------------------------------------------------------- damage / heal with the engine's modifiers
@@ -1904,6 +1926,36 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     st.nextRegenMs = nowMs + 2000;
     if (!e.alive()) return;
     const bool combat = e.victim != 0 || nowMs - e.lastDamageMs < 5000;
+    if (e.self || e.bot) {   // Player::RegenerateAll / Regenerate / RegenerateHealth (vMaNGOS), one tick every 2 s
+        const bool inCombat = combat || inCombatWith(e);
+        const float regenCombat = auraTypeSum(e, 161);   // MOD_HEALTH_REGEN_IN_COMBAT (a flat amount a 5 s)
+        if (e.powerType == 0 && e.maxPower) {
+            const bool recentCast = nowMs - st.lastManaSpendMs < 5000;   // IsUnderLastManaUseEffect
+            const float spirit = st.mpSpiritTick * (recentCast ? st.regenWhileCasting : 1.0f);
+            const float add = spirit + (float)st.mp5Aura * 0.4f;
+            if (e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (int32_t)std::max(0.0f, add));
+        } else if (e.powerType == 3) {
+            e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (int32_t)(20.0f * st.enRegenPct));
+        } else if (e.powerType == 1) {
+            if (!inCombat && !st.interruptRegen && e.power > 0) e.power = std::max(0, e.power - 2);   // 20 tenths a tick
+        }
+        if (e.hp < (int32_t)e.maxHp) {
+            float add = 0.0f;
+            if (!inCombat || st.regenCombatPct > 0) {
+                add = st.hpSpiritTick;
+                if (!inCombat) add *= st.hpRegenPct;
+                else add *= st.regenCombatPct / 100.0f;
+                if (e.standState != 0) add *= 1.5f;   // !IsStandingUp
+                if (!inCombat) add += st.foodPerTick;
+            }
+            add += 2.0f * (regenCombat / 5.0f);
+            add += st.hpCarry;
+            st.hpCarry = add - (float)(int32_t)add;
+            if (add < 0) add = 0;
+            e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + (int32_t)add);
+        }
+        return;
+    }
     if (e.powerType == 0 && e.maxPower) {
         // the five-second rule: spirit regen stops for 5 s after mana was spent (the casting part of it goes on)
         const bool fsr = nowMs - st.lastManaSpendMs < 5000;

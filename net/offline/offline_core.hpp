@@ -819,6 +819,10 @@ struct UnitSpellState {
     uint32_t autoRepeatSpell = 0, nextRangedMs = 0, lastMovedMs = 0;   // Auto Shot / Shoot / Throw
     uint64_t autoRepeatTarget = 0;
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
+    // Player::RegenerateAll's inputs (vMaNGOS), per 2 s tick
+    float hpSpiritTick = 0, mpSpiritTick = 0, hpRegenPct = 1, enRegenPct = 1, rageRegenPct = 1, regenCombatPct = 0, foodPerTick = 0, hpCarry = 0;
+    float rageFrac = 0;                     // the tenths of rage not yet a whole point
+    bool interruptRegen = false;            // SPELL_AURA_INTERRUPT_REGEN (rage stays)
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
     uint64_t comboTarget = 0;

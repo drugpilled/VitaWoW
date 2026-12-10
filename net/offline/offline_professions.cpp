@@ -364,7 +364,8 @@ void World::tickSummonedObjects(uint32_t nowMs) {
                 for (Entity& o : pool_) {
                     if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || o.charmedBy || !canAttack(*owner, o)) continue;
                     if (std::hypot(o.x - e.x, o.y - e.y) > radius + o.boundingRadius || std::fabs(o.z - e.z) > 5.0f) continue;
-                    castSpell(*owner, t->data[3], o.guid, nullptr, nowMs, true, 0);
+                    const float at[3] = {e.x, e.y, e.z};   // (the trap is the caster in vMaNGOS: Explosive / Frost Trap's areas are round the trap, not the hunter)
+                    castSpell(*owner, t->data[3], o.guid, at, nowMs, true, 0);
                     e.goRolled = true;   // (sprung: one charge)
                     e.despawnMs = nowMs + 500;
                     break;

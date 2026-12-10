@@ -69,7 +69,9 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
           "creature_classlevelstats", "creature_charm_spells",
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
-          "spell_script_target"}
+          "spell_script_target",
+          # seasonal spawns (Winter Veil, Hallow's End, Lunar Festival ...): their rows are dropped, see drop_event_spawns
+          "game_event_creature", "game_event_gameobject"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -219,7 +221,29 @@ def load_dump(paths):
                 for r in split_sql_values(body):
                     if len(r) == len(names):
                         dst.append(dict(zip(names, r)))
+    drop_event_spawns(tables)
     return tables
+
+
+def drop_event_spawns(tables):
+    """Seasonal decorations and NPCs (game_event_creature / game_event_gameobject, event > 0: spawned only while a game
+    event runs - Winter Veil trees, Hallow's End pumpkins, Lunar Festival elders, Harvest Festival, Midsummer bonfires ...)
+    are in the `creature` / `gameobject` tables like any spawn, so loading every row put every holiday up at once.
+    No game event runs offline, so those rows are dropped (vMaNGOS: they spawn only when their event starts). A negative
+    event (the spawn is removed while the event runs) is a normal spawn and stays."""
+    for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
+        seasonal = set()
+        for r in tables.get(ev_table, []):
+            try:
+                if int(num(g(r, "event"))) > 0:
+                    seasonal.add(int(num(g(r, "guid"))))
+            except Exception:
+                pass
+        if not seasonal:
+            continue
+        before = len(tables.get(sp_table, []))
+        tables[sp_table] = [r for r in tables.get(sp_table, []) if int(num(g(r, "guid"))) not in seasonal]
+        print("  seasonal %s spawns dropped (no game event runs offline): %d" % (sp_table, before - len(tables[sp_table])))
 
 
 def g(row, *names, default=0):

@@ -1508,9 +1508,10 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     int freeSlot = -1;
     const uint32_t old0 = p.equipment[(size_t)slot];
     if ((twoHand && p.equipment[16]) || (slot == 16 && mainIsTwoHand)) {
-        if (freeVSlot() < 0 && !p.bag[index].entry) return 3;
-        if (freeVSlot() < 0 && old0 == 0) return 3;
         freeSlot = twoHand ? 16 : 15;
+        // the item pushed out of the other hand needs a slot of its own: the one the new item leaves is free only when nothing
+        // of the swapped hand takes it (an old item goes there); with a full bag it was dropped on slot 0 over another item
+        if (old0 != 0 && freeVSlotFor(p.equipment[(size_t)freeSlot]) < 0) return 3;
     }
     const uint32_t newEntry = p.bag[index].entry;
     const uint32_t old = p.equipment[(size_t)slot];

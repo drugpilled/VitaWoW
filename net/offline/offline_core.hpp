@@ -2181,6 +2181,8 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    int procHand_ = 15;   // the equipment slot of the weapon whose swing is being resolved (15 main hand, 16 off hand): its procs and enchants
+
     // step 5
     bool flightActive_ = false;
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)

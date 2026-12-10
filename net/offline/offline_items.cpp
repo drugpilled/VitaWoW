@@ -34,11 +34,12 @@ uint16_t disenchantSkillFor(const ItemTemplate& it) {
 void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
     if (!data_ || !(a.self || a.bot) || !victim.alive() || procDepth_ > 1) return;
     const CharacterProfile& pr = profileOf(a);
-    const ItemTemplate* mh = data_->item(pr.equipment[15]);
+    const int hand = procHand_ == 16 ? 16 : procHand_ == 17 ? 17 : 15;   // (vMaNGOS CastItemCombatSpell: a weapon's procs and enchants go with its own swing)
+    const ItemTemplate* mh = data_->item(pr.equipment[(size_t)hand]);
     const float speedMs = mh && mh->cls == 2 ? (float)mh->delayMs : 2000.0f;
     for (int slot = 0; slot < 19; ++slot) {
         const uint32_t entry = pr.equipment[(size_t)slot];
-        if (!entry || slot == 16 || slot == 17) continue;   // (the off hand's and ranged weapon's own swings: not tracked)
+        if (!entry || (slot >= 15 && slot <= 17 && slot != hand)) continue;   // (the other hand's weapon and the ranged weapon have their own swings)
         const ItemStats* is = data_->itemStat(entry);
         if (!is) continue;
         const ItemExtra* x = data_->itemExtraOf(entry);
@@ -57,9 +58,9 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
         }
     }
     // the main hand's enchantments of the "combat spell" kind (Crusader, poisons, Fiery Weapon ...)
-    if (!mh) return;
+    if (!mh || hand == 17) return;   // (no enchant on a bow)
     CharacterProfile& mpr = const_cast<CharacterProfile&>(pr);
-    ItemEnchants& en = mpr.equipEnch[15];
+    ItemEnchants& en = mpr.equipEnch[(size_t)hand];
     for (int slot = 0; slot < 2; ++slot) {
         const uint32_t id = slot == 0 ? en.perm : en.temp;
         const EnchantDef* d = id ? data_->enchant(id) : nullptr;

@@ -1486,7 +1486,9 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             float d = (base + bonus) * pct;
             if (engineChar(caster)) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
+            if (ranged) procHand_ = 17;
             meleeHit(caster, *t, std::max(1, (int32_t)d), &s, s.effect[last] == E_WEAPON_DAMAGE ? school : 0, nowMs);
+            procHand_ = 15;
             break;
         }
         case E_HEAL: {

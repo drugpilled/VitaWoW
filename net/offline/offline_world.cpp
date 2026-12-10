@@ -1852,7 +1852,9 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
                     st.nextOffSwingMs = nowMs + st.offAttackMs;
                     const int32_t lo = (int32_t)st.offDmgMin, hi = (int32_t)std::max(st.offDmgMin, st.offDmgMax);
-                    meleeHit(e, *t, std::max(1, (int32_t)(rng_.range(lo, hi) * (1.0f + auraTypeSum(e, 122) / 100.0f))), nullptr, 0, nowMs);   // MOD_OFFHAND_DAMAGE_PCT (Dual Wield Specialization)
+                    procHand_ = 16;
+                    meleeHit(e, *t, std::max(1, (int32_t)(rng_.range(lo, hi) * (1.0f + auraTypeSum(e, 122) / 100.0f))), nullptr, 0, nowMs);
+                    procHand_ = 15;   // MOD_OFFHAND_DAMAGE_PCT (Dual Wield Specialization)
                 }
             }
         }

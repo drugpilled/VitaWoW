@@ -1994,7 +1994,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
     for (const Cand& c : cands) {
-        if (used >= kMaxEntities - 1) break;
+        if (used >= kMaxEntities - kSummonReserve) break;   // (the last slots are for summons: a pet, a totem, an event's adds - a full pool dropped them silently)
         const Spawn& sp = data_->spawns[c.idx];
         spawnCreature(sp, nowMs, (int)c.idx);
         const CreatureTemplate* t = data_->creature(sp.entry);

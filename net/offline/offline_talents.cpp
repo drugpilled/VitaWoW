@@ -132,7 +132,7 @@ uint16_t World::weaponSkillOf(const Entity& e, bool ranged) const {
     if (!e.self) return (uint16_t)(e.level * 5);
     if (const UnitSpellState* st = spellStateIf(e))   // cat / bear / moonkin forms: always the level's maximum
         if (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31) return (uint16_t)(e.level * 5);
-    const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[ranged ? 17 : 15]) : nullptr;
+    const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[ranged ? 17 : procHand_ == 16 ? 16 : 15]) : nullptr;   // (the weapon of the swing being resolved: vMaNGOS GetWeaponSkillValue(attType))
     const uint16_t skill = w ? proficiencySkill(w->cls, w->subclass) : kSkillUnarmed;
     if (!skill) return (uint16_t)(e.level * 5);
     return skillValue(skill);
@@ -150,7 +150,7 @@ void World::combatSkillGain(Entity& p, const Entity& foe, bool defence) {
     if (!defence && st && (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31)) return;
     uint16_t skill = kSkillDefense;
     if (!defence) {
-        const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[15]) : nullptr;
+        const ItemTemplate* w = data_ ? data_->item(profiles_[0].equipment[procHand_ == 17 ? 17 : procHand_ == 16 ? 16 : 15]) : nullptr;
         skill = w ? proficiencySkill(w->cls, w->subclass) : kSkillUnarmed;
         if (!skill || skill == 356) return;   // (fishing poles)
     }
@@ -307,7 +307,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     const UnitSpellState* as = spellStateIf(a);
     const UnitSpellState* bs = spellStateIf(b);
     const int32_t attackerMax = (int32_t)a.level * 5, victimMax = (int32_t)b.level * 5;
-    const int32_t W = (int32_t)weaponSkillOf(a), D = (int32_t)defenseSkillOf(b);
+    const int32_t W = (int32_t)weaponSkillOf(a, procHand_ == 17), D = (int32_t)defenseSkillOf(b);
     const int32_t skillDiff = W - victimMax, fullSkillDiff = W - D;
     const int32_t cappedSkillDiff = std::min(attackerMax, W) - victimMax;
     const int32_t blockSkillBonus = bPlayer ? 4 * skillDiff : 10 * skillDiff;

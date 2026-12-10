@@ -32,6 +32,7 @@ namespace w3n {
 namespace offline {
 
 constexpr uint32_t kSimStepMs = 50;          // fixed simulation tick (20 Hz), independent of rendering
+constexpr int kSummonReserve = 24;   // pool slots the spawn grid leaves free for summons
 constexpr int kMaxEntities = 256;   // (batch H: was 160; a raid's allies and their pets)            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
 constexpr int kMaxEvents = 2048;             // a big party fight puts hundreds of events in one update
 constexpr int kEventReserve = 512;           // the last of them are kept for the ones the client cannot do without (deaths, loot, quests, XP)

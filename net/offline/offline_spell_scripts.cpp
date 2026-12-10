@@ -60,6 +60,8 @@ uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* targe
         if (!target) return 10;
         if (!hasAuraNamed(*target, "Immolate", caster.guid)) return 94;   // TARGET_AURASTATE
     }
+    if (target && (s.id == 1495 || s.id == 14269 || s.id == 14270 || s.id == 14271) && target->guid != spellState(caster).reactiveTarget[1]) return 10;   // Mongoose Bite: only on who made you dodge
+    if (target && (s.id == 19306 || s.id == 20909 || s.id == 20910) && target->guid != spellState(caster).reactiveTarget[2]) return 10;   // Counterattack: only on who made you parry
     if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 94;
     if (isLifeTap(s.id)) {
         const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * s.bonusCoef[0]);
@@ -166,6 +168,16 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
         emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);
         return true;
     }
+    if (s.id == 24531 && k == 0) {   // Refocus: the cooldowns of Aimed Shot, Multi-Shot, Volley and Arcane Shot end (HunterRefocusScript)
+        UnitSpellState& st = spellState(caster);
+        for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {
+            const SpellInfo* c = data_->spellInfo(it->first);
+            if (c && c->family == 9 && c->id != s.id && (c->familyFlags & (0x800ull | 0x1000ull | 0x2000ull | 0x20000ull))) it = st.cooldownEnd.erase(it);
+            else ++it;
+        }
+        emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);
+        return true;
+    }
     if (k == 0 && isLifeTap(s.id)) {   // health -> mana (Improved Life Tap: its dummy aura's percent more)
         UnitSpellState& st = spellState(caster);
         const int32_t dmg = std::max(0, value + (int32_t)(st.dmgDone[5] * s.bonusCoef[0]));
@@ -255,6 +267,35 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
     d += spellState(owner).dmgDone[1] * std::max(0.0f, s.bonusCoef[0]);
     castCustom(owner, dmgSpell, victim.guid, std::max(1, (int32_t)std::lround(d)), nowMs);
     return true;
+}
+
+// Ignite (vMaNGOS spell_mage.cpp MageIgniteScript): a fire crit puts 4 / 8 / 12 / 16 / 20 % of the damage on the target as a
+// damage over time (12654, 2 ticks); another crit adds to the tick damage (up to 5 stacks) and renews it, unless every tick
+// has run (then it is applied afresh)
+int World::igniteRank(uint32_t spell) {
+    switch (spell) { case 11119: return 1; case 11120: return 2; case 12846: return 3; case 12847: return 4; case 12848: return 5; default: return 0; }
+}
+void World::igniteProc(Entity& owner, Entity& victim, uint32_t talentSpell, int32_t damage, uint32_t nowMs) {
+    const int rank = igniteRank(talentSpell);
+    if (!rank || damage <= 0 || !victim.alive()) return;
+    const SpellInfo* dot = data_->spellInfo(12654);
+    if (!dot) return;
+    const int32_t bp = (int32_t)(0.04f * (float)rank * (float)damage);
+    UnitSpellState& vs = spellState(victim);
+    for (int i = 0; i < vs.auraCount; ++i) {
+        EAura& a = vs.auras[i];
+        if (a.spell != 12654 || a.caster != owner.guid) continue;
+        const uint32_t period = std::max<uint32_t>(1, a.period[0]);
+        const uint32_t dur = a.durationMs ? a.durationMs : data_->durationMs(*dot, owner.level);
+        const uint32_t ticks = (nowMs - a.startMs) / period, maxTicks = dur / period;
+        if (ticks >= maxTicks) { removeEngineAura(victim, i, false, nowMs); break; }   // all the damage is done: applied afresh below
+        const int32_t have = std::max<int32_t>(1, a.misc[2]);   // (the stacks of this aura: misc[2] is unused by 12654's one effect)
+        if (have < 5) { a.amount[0] += bp; a.misc[2] = have + 1; }
+        a.endMs = nowMs + dur;   // Refresh
+        vs.auraFieldsDirty = true;
+        return;
+    }
+    castCustom(owner, 12654, victim.guid, bp, nowMs);
 }
 
 // CastCustomSpell: a triggered spell whose first effect has this value

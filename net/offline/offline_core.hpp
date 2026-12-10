@@ -821,6 +821,9 @@ struct UnitSpellState {
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
     // Player::RegenerateAll's inputs (vMaNGOS), per 2 s tick
     float hpSpiritTick = 0, mpSpiritTick = 0, hpRegenPct = 1, enRegenPct = 1, rageRegenPct = 1, regenCombatPct = 0, foodPerTick = 0, hpCarry = 0;
+    // Unit::StartReactiveTimer (4 s): [1] dodge / block / parry taken (aura state DEFENSE: Revenge, Riposte, Mongoose Bite), [2] a hunter's parry
+    // (aura state 7: Counterattack), [5] a warrior's Overpower (its combo point). The target is who the blow came from / was aimed at
+    uint32_t reactiveEnd[6] = {}; uint64_t reactiveTarget[6] = {};
     float rageFrac = 0;                     // the tenths of rage not yet a whole point
     bool interruptRegen = false;            // SPELL_AURA_INTERRUPT_REGEN (rage stays)
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
@@ -1688,6 +1691,8 @@ public:
     bool scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs);
     void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
+    static int igniteRank(uint32_t spell);   // 1..5 for the Ignite talent's ranks, else 0
+    void igniteProc(Entity& owner, Entity& victim, uint32_t talentSpell, int32_t damage, uint32_t nowMs);
     void castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs);
     uint32_t killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // parity pass: vMaNGOS XP::Gain
     uint32_t groupKillXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // (realm rules: Rate.XP.Kill, Group.XP)

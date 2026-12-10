@@ -454,8 +454,27 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         default: procEx = 0x1; break;
     }
     // Overpower / Revenge / Riposte: a dodge, parry or block opens the attacker's or the defender's reactive ability
-    if (o == MeleeDodge) spellState(a).defenseStateUntil = nowMs + 5000;
-    if (engineChar(b) && (o == MeleeDodge || o == MeleeParry || o == MeleeBlock)) spellState(b).defenseStateUntil = nowMs + 5000;   // (companions: Revenge too)
+    // (Unit::ProcDamageAndSpellFor's reactives: the victim's DEFENSE state on a dodge (not a rogue's), a parry (a hunter's own
+    // HUNTER_PARRY state and a combo point instead) or a block; the attacking warrior's Overpower on a dodge, a combo point each)
+    if (engineChar(b) && (o == MeleeDodge || o == MeleeParry || o == MeleeBlock)) {
+        UnitSpellState& bs = spellState(b);
+        const uint8_t bc = profileOf(b).cls;
+        auto start = [&](int r) { bs.reactiveEnd[r] = nowMs + 4000; bs.reactiveTarget[r] = a.guid; };
+        if (o == MeleeDodge) { if (bc != 4) start(1); }
+        else if (o == MeleeParry) {
+            if (bc == 3) {
+                start(2);
+                if (bs.comboTarget != a.guid) { bs.comboTarget = a.guid; bs.comboPoints = 0; }
+                bs.comboPoints = (uint8_t)std::min(5, bs.comboPoints + 1);
+            } else start(1);
+        } else start(1);
+    }
+    if (o == MeleeDodge && a.self && profileOf(a).cls == 1) {
+        UnitSpellState& as = spellState(a);
+        if (as.comboTarget != b.guid) { as.comboTarget = b.guid; as.comboPoints = 0; }
+        as.comboPoints = (uint8_t)std::min(5, as.comboPoints + 1);
+        as.reactiveEnd[5] = nowMs + 4000; as.reactiveTarget[5] = b.guid;
+    }
     if (o == MeleeParry && b.self) b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes
     if ((o == MeleeDodge || o == MeleeParry) && d > 0 && !s) rageFromDamage(a, d * 3 / 4, true);   // (vMaNGOS: rage on a dodge / parry)
     if (o == MeleeMiss || o == MeleeDodge || o == MeleeParry || d <= 0) {
@@ -580,6 +599,9 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             if (!(a.effMask & (1 << k))) continue;
             if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
                 fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
+                used = true;
+            } else if (igniteRank(a.spell) && other) {   // Ignite (spell_mage.cpp MageIgniteScript)
+                igniteProc(actor, *other, a.spell, amount, nowMs);
                 used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);

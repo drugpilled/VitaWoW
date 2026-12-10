@@ -949,9 +949,10 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         // stances / forms (vMaNGOS GetErrorAtShapeshiftedCast)
         if (const uint8_t why = shapeshiftError(s, st.form)) return why;
         if (usesComboPoints(s) && (s.attrEx & ATTREX_REQ_COMBO_POINTS) && (!st.comboPoints || st.comboTarget != targetGuid))
-            return 70;                                           // NO_COMBO_POINTS
-        // caster aura state: 1 dodged / parried / blocked (Overpower, Revenge, Riposte), 2 health under 20% (Execute)
-        if (s.casterAuraState == 1 && nowMs > st.defenseStateUntil) return 18;
+            return s.family == 4 ? 10 : 70;   // Spell::CheckPower: a warrior (Overpower's mark) gets BAD_TARGETS, the others NO_COMBO_POINTS
+        // caster aura state: 1 DEFENSE (dodged / parried / blocked: Revenge, Riposte, Mongoose Bite), 7 HUNTER_PARRY (Counterattack)
+        if (s.casterAuraState == 1 && nowMs >= st.reactiveEnd[1]) return 18;
+        if (s.casterAuraState == 7 && nowMs >= st.reactiveEnd[2]) return 18;
         if (const uint8_t why = scriptCheckCast(caster, s, targetGuid ? entity(targetGuid) : nullptr)) return why;   // (parity pass)
         // reagents
         if (caster.self)
@@ -1733,12 +1734,13 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     a.misc[k] = s.miscValue[k];
     // the amount: absorbs and periodic effects get the caster's bonus (coefficients from vMaNGOS)
     int32_t v = value;
-    if (const UnitSpellState* cs = spellStateIf(caster)) {
+    const bool ignite = s.family == 3 && (s.familyFlags & 0x08000000ull);   // CF_MAGE_IGNITE: its damage already includes the modifiers
+    if (const UnitSpellState* cs = ignite ? nullptr : spellStateIf(caster)) {
         const uint8_t sch = (uint8_t)std::min<uint32_t>(s.school, 6);
         if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH) v += (int32_t)(cs->dmgDone[sch] * std::max(0.0f, s.bonusCoef[k]));
         if (s.aura[k] == A_PERIODIC_HEAL || s.aura[k] == A_SCHOOL_ABSORB) v += (int32_t)(cs->healDone * std::max(0.0f, s.bonusCoef[k]));
     }
-    if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH || s.aura[k] == A_PERIODIC_HEAL) {
+    if (!ignite && (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH || s.aura[k] == A_PERIODIC_HEAL)) {
         v = (int32_t)applySpellMod(caster, s, 0, (float)v);    // SPELLMOD_DAMAGE
         v = (int32_t)applySpellMod(caster, s, 22, (float)v);   // SPELLMOD_DOT
     }
@@ -1799,6 +1801,13 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
+    {   // Wyvern Sting (HunterWyvernStingScript): when the sleep ends, however it ends, the poison starts
+        const uint32_t poison = gone.spell == 19386 ? 24131 : gone.spell == 24132 ? 24134 : gone.spell == 24133 ? 24135 : 0;
+        if (poison && (gone.effMask & 1)) {
+            Entity* c = entity(gone.caster);
+            if (c && c->alive() && e.alive() && (c->self || c->bot)) castSpell(*c, poison, e.guid, nullptr, nowMs, true, 0);
+        }
+    }
 }
 
 bool World::removeSpellAura(Entity& e, uint32_t spell, uint64_t caster) {
@@ -2042,7 +2051,11 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
     }
     engineCastTick(e, nowMs);
     engineRegen(e, nowMs);
-    if (st.defenseStateUntil && nowMs > st.defenseStateUntil) st.defenseStateUntil = 0;
+    for (int r = 0; r < 6; ++r)   // Unit::UpdateReactives
+        if (st.reactiveEnd[r] && nowMs >= st.reactiveEnd[r]) {
+            st.reactiveEnd[r] = 0; st.reactiveTarget[r] = 0;
+            if (r == 5 && e.self) { st.comboPoints = 0; st.comboTarget = 0; }   // a warrior's Overpower mark ends with ClearComboPoints
+        }
     // auto-repeat shots: not while casting or (the player) moving; the target gone or out of range stops them
     if (st.autoRepeatSpell) {
         Entity* t = entity(st.autoRepeatTarget);

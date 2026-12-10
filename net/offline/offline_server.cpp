@@ -4940,6 +4940,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::CastFinished: {
                 if (!a) break;
+                if (trace && (e.spell == 75 || e.spell == 2764 || e.spell == 5019 || e.spell == 3018))   // (the bow animation: did the shot's SPELL_GO go out?)
+                    trace("ranged go: " + std::string(a->self ? "player" : a->bot ? "companion" : "unit") + " spell " + std::to_string(e.spell) + " ranged item " +
+                          std::to_string(world_.profileOf(*a).equipment[17]));
                 sendSpellGo(*a, e.spell, e.b, e.school);
                 break;
             }

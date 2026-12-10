@@ -307,7 +307,12 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                 return true;
             }
             const int count = std::max(1, effectValue(caster, s, k, 0));
-            for (int i = 0; i < std::min(count, 5); ++i) summonFor(caster, entry, 2, dur ? dur : 60000, -1, nowMs);
+            for (int i = 0; i < std::min(count, 5); ++i) {
+                Entity* sm = summonFor(caster, entry, 2, dur ? dur : 60000, -1, nowMs);
+                // Inferno (WarlockInfernoScript::OnSummon): the infernal lands with Inferno Effect (22703: the damage and the stun round it);
+                // Enslave Demon 20882 is the guardian here already, the 22707 short root is not in the pack
+                if (sm && (s.id == 1122 || s.id == 24670)) castSpell(*sm, 22703, 0, nullptr, nowMs, true);
+            }
             return true;
         }
         case 102:   // DISMISS_PET

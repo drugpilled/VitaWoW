@@ -1976,6 +1976,9 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                         }
                         if (caster) castSpell(*caster, s->triggerSpell[k], tg, nullptr, nowMs, true);
                     }
+                    // HunterFrostTrapAuraScript::OnPeriodicTrigger: every tick of the Frost Trap's aura is a PROC_FLAG_ON_TRAP_ACTIVATION
+                    // for the trapper (Entrapment's chance to root)
+                    if (s && s->id == 13810 && caster && &e != caster) procEvent(*caster, &e, 0x200000u, 1u, s, 0, nowMs);
                     break;
                 default:
                     break;

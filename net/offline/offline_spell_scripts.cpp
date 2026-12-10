@@ -200,6 +200,10 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
         castCustom(*t, 25503, t->guid, hasAura(*t, 9634) ? -16 : -27, nowMs);
         return false;
     }
+    if (s.id == 20577 && k == 0) {   // Cannibalize (CannibalizeSpellScript): the eating aura on the caster
+        castSpell(caster, 20578, caster.guid, nullptr, nowMs, true, 0);
+        return true;
+    }
     if (s.id == 24531 && k == 0) {   // Refocus: the cooldowns of Aimed Shot, Multi-Shot, Volley and Arcane Shot end (HunterRefocusScript)
         UnitSpellState& st = spellState(caster);
         for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {

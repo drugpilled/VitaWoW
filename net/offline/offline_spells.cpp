@@ -1943,6 +1943,18 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     st.nextRegenMs = nowMs + 2000;
     if (!e.alive()) return;
     const bool combat = e.victim != 0 || nowMs - e.lastDamageMs < 5000;
+    bool polyHealed = false;
+    {   // IsPolymorphed: a sheep heals a tenth of its health every tick, fight or not (Player::RegenerateHealth, Creature::RegenerateHealth)
+        bool poly = false;
+        for (int i = 0; i < st.auraCount && !poly; ++i)
+            if (const SpellInfo* ps = data_ ? data_->spellInfo(st.auras[i].spell) : nullptr)
+                for (int j = 0; j < 3; ++j)
+                    if ((st.auras[i].effMask & (1 << j)) && st.auras[i].type[j] == 56 && ps->name.rfind("Polymorph", 0) == 0) poly = true;
+        if (poly) {
+            if (e.hp < (int32_t)e.maxHp) e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + std::max<int32_t>(1, (int32_t)e.maxHp / 10));
+            polyHealed = true;
+        }
+    }
     if (e.self || e.bot) {   // Player::RegenerateAll / Regenerate / RegenerateHealth (vMaNGOS), one tick every 2 s
         const bool inCombat = combat || inCombatWith(e);
         const float regenCombat = auraTypeSum(e, 161);   // MOD_HEALTH_REGEN_IN_COMBAT (a flat amount a 5 s)
@@ -1956,7 +1968,7 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
         } else if (e.powerType == 1) {
             if (!inCombat && !st.interruptRegen && e.power > 0) e.power = std::max(0, e.power - 2);   // 20 tenths a tick
         }
-        if (e.hp < (int32_t)e.maxHp) {
+        if (e.hp < (int32_t)e.maxHp && !polyHealed) {
             float add = 0.0f;
             if (!inCombat || st.regenCombatPct > 0) {
                 add = st.hpSpiritTick;
@@ -1985,7 +1997,8 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
     } else if (e.powerType == 1) {
         if (!combat && e.power > 0) e.power = std::max(0, e.power - 2);
     }
-    if (!combat && e.hp < (int32_t)e.maxHp) {
+    if (polyHealed) {
+    } else if (!combat && e.hp < (int32_t)e.maxHp) {
         const int32_t tick = std::max(1, (int32_t)(st.regenHp5 / 2.5f));
         e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + tick);
     } else if (combat && e.hp < (int32_t)e.maxHp && e.alive()) {   // MOD_HEALTH_REGEN_IN_COMBAT (Demon Armor / Skin)

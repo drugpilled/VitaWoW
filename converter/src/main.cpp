@@ -205,6 +205,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-far-objects") o.noFarObjects = true;
         else if (a == "--far-obj-min") o.farObjMin = (float)std::atof(next());
         else if (a == "--far-obj-tris") o.farObjTris = std::max(12, std::atoi(next()));
+        else if (a == "--no-sun-shadows") o.sunShadows = false;   // WoWVita
         else if (a == "--ground-shadows" && i + 1 < argc) o.groundShadows = std::clamp((float)std::atof(argv[++i]), 0.0f, 0.9f);   // WoWVita
         else if (a == "--terrain-centers") o.terrainCenters = true;
         else if (a == "--no-terrain-centers") o.terrainCenters = false;

@@ -16,11 +16,13 @@
 .fvec posOffset         ; xyz = position offset
 .fvec uvOffset          ; xy = UV scroll (water), 0 otherwise
 .fvec fogParams         ; x = 1/(end-start), y = end/(end-start), z = 1 world / 0 raw colour
+.fvec shadowW           ; WoWVita: xyz = weights of the baked morning / noon / afternoon suns, w = how dark a full shadow is (0 = none)
 
 .constf myconst(0.0, 1.0, 0.00392156862745, 0.0)
 .alias  zeros   myconst.xxxx
 .alias  ones    myconst.yyyy
 .alias  inv255  myconst.zzzz
+.constf shc(0.0078125, 128.0, 0.00787401575, 0.0)   ; 1/128, 128, 1/127
 
 .out outpos position
 .out outtc0 texcoord0
@@ -71,6 +73,18 @@
 	mov r4.y, r3.x
 	mov r4.z, r5.y          ; second overlay weight (vertex green); the sky/water pass raw colour
 	mov r4.w, r5.w
+	; WoWVita: the ground's shadow for three suns: blue = the morning's (0..255), position w = noon * 128 + afternoon (each 0..127)
+	mul r6.x, inpos.w, shc.xxxx
+	flr r6.y, r6.x               ; noon (0..127)
+	mul r7.x, r6.y, shc.yyyy
+	add r7.y, inpos.w, -r7.x     ; afternoon
+	mov r8.x, r5.z               ; morning (0..1)
+	mul r8.y, r6.y, shc.zzzz
+	mul r8.z, r7.y, shc.zzzz
+	dp3 r9.x, r8, shadowW
+	mul r9.x, r9.x, shadowW.w
+	add r9.x, ones.xxxx, -r9.xxxx
+	mul r4.x, r4.x, r9.x         ; light * (1 - dark * shadow)
 	; outclr = r5 + (r4 - r5) * fogParams.z
 	add r4, r4, -r5
 	mul r4, fogParams.zzzz, r4

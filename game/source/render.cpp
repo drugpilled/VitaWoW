@@ -51,6 +51,7 @@ struct Shader {
     shaderProgram_s prog;
     int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightParams = -1, uFog = -1, uBones = -1;
     int uMask = -1;
+    int uShadow = -1;           // WoWVita: the terrain shader's baked-sun shadow weights
     int uUvA = -1, uUvB = -1;   // 6.41: the model shader's texture transform rows
     int uMvp = -1;              // 6.70: the model shader's projection * modelView * T(offset) * S(scale)
 };
@@ -109,8 +110,10 @@ C3D_Mtx fromM4(const vsfold::M4& m) {
     for (int i = 0; i < 4; ++i) { c.r[i].x = m.m[i][0]; c.r[i].y = m.m[i][1]; c.r[i].z = m.m[i][2]; c.r[i].w = m.m[i][3]; }
     return c;
 }
+float g_sunShadowW[4] = {0, 0, 0, 0};   // WoWVita: weights of the baked morning / noon / afternoon suns, strength (rendererSetSunShadows)
 void bindProgram(Shader& sh) {
     C3D_BindProgram(&sh.prog);
+    if (sh.uShadow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uShadow, 0, 0, 0, 0);   // (only the near ground has the baked shadows)
     g_progModel = &sh == &g_modelSh;
     if (g_progModel) g_mvs.matDirty = g_mvs.uvDirty = g_mvs.lightDirty = true;   // (another program may have used the registers)
 }
@@ -184,6 +187,7 @@ void initShader(Shader& s, const u8* bin, u32 size) {
     s.uFog = loc("fogParams");
     s.uBones = loc("bones");
     s.uMask = loc("fogMask");
+    s.uShadow = loc("shadowW");
     s.uUvA = loc("uvRowA");
     s.uUvB = loc("uvRowB");
     s.uMvp = loc("mvp");
@@ -830,6 +834,11 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         const W3dTerrainHeader* h = t->th;
         const uint16_t* tex2 = (g_gtOff & kGtTerrainLayers) ? nullptr : w3d_terrain_tex2(h, t->terr);
         setTerrainEnv((g_gtOff & kGtTerrainLayers) ? 1 : tex2 ? 3 : 2);
+        if (g_terrainSh.uShadow >= 0) {
+            const bool has = w3d_terrain_shadows(h) >= 3 && g_sunShadowW[3] > 0.0f;
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uShadow, has ? g_sunShadowW[0] : 0.0f, has ? g_sunShadowW[1] : 0.0f,
+                          has ? g_sunShadowW[2] : 0.0f, has ? g_sunShadowW[3] : 0.0f);
+        }
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, t->terr + h->offVertices, sizeof(W3dTerrainVertex), 3, 0x210);
@@ -3219,6 +3228,20 @@ void rendererSetWorldLight(const float rgb[3], bool on) {
 }
 
 void rendererSetSkyMask(bool on) { g_skyMask = on; }
+
+// WoWVita: the ground's baked shadows follow the sun: the sun's place on its arc (sky.cpp arcAt) picks between the morning, noon and
+// afternoon shadows; the strength fades them with the sun's height, the hour's light and the weather (0 = none, also at night).
+void rendererSetSunShadows(const float sunDir[3], float strength, float darkness) {
+    const float a = std::atan2(sunDir[2] / 0.9f, -sunDir[1]);   // 0 at 6:00 .. pi at 18:00
+    const float t = std::clamp(a / 3.14159265f, 0.0f, 1.0f);
+    float wA = 0, wB = 0, wC = 0;
+    if (t <= 0.25f) wA = 1;
+    else if (t <= 0.5f) { wB = (t - 0.25f) * 4.0f; wA = 1 - wB; }
+    else if (t <= 0.75f) { wC = (t - 0.5f) * 4.0f; wB = 1 - wC; }
+    else wC = 1;
+    g_sunShadowW[0] = wA; g_sunShadowW[1] = wB; g_sunShadowW[2] = wC;
+    g_sunShadowW[3] = sunDir[2] > 0.0f ? std::clamp(strength, 0.0f, 1.0f) * std::clamp(darkness, 0.0f, 1.0f) : 0.0f;
+}
 
 void rendererSetWeather(int type, float amount) {
     g_wxType = type >= 1 && type <= 3 ? type : 0;

@@ -3404,6 +3404,7 @@ int main() {
                     rendererSetCelestial(sn.dir, sn.strength * (1.0f - 0.85f * ghostAmt), mn.dir, mn.strength * (1.0f - 0.5f * ghostAmt));
                     for (int k = 0; k < 3; ++k) g_rays.sunDir[k] = sn.dir[k];
                     g_rays.strength = sn.strength * (1.0f - ghostAmt);   // (the weather and the hour's light: below)
+                    rendererSetSunShadows(sn.dir, padCfg.shadows > 0 ? g_rays.strength : 0.0f, 0.55f);   // WoWVita: the ground's baked shadows
                 }
                 if (skyTab.opened()) {
                     if (game->mapId() != skyMap) {

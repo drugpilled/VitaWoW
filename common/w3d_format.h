@@ -157,10 +157,17 @@ typedef struct {
     // green channel is the second overlay's weight (a = the first one's). Older packs end the header at offIndices:
     // there offTexIds < sizeof(W3dTerrainHeader), and w3d_terrain_tex2() answers "none".
     uint32_t offTex2;             // uint16_t[batchCount]: index into the texture table; 0 = no third layer
+    // WoWVita: the sun's shadow on the ground, baked for three suns (morning, noon, afternoon): per vertex, blue = the morning's
+    // (0..255), the unused 'w' = noon * 128 + afternoon (each 0..127); 0 = lit. 0 here = a pack without them (older packs end the
+    // header at offTex2: there offTexIds < sizeof(W3dTerrainHeader), w3d_terrain_shadows() answers 0).
+    uint32_t shadowKeys;
 } W3dTerrainHeader;
 
 static inline const uint16_t* w3d_terrain_tex2(const W3dTerrainHeader* h, const uint8_t* base) {
-    return (h->offTexIds >= sizeof(W3dTerrainHeader) && h->offTex2) ? (const uint16_t*)(base + h->offTex2) : 0;
+    return (h->offTexIds >= offsetof(W3dTerrainHeader, offTex2) + 4 && h->offTex2) ? (const uint16_t*)(base + h->offTex2) : 0;
+}
+static inline int w3d_terrain_shadows(const W3dTerrainHeader* h) {   // WoWVita: 3 when the vertices carry the three baked suns' shadows
+    return h->offTexIds >= sizeof(W3dTerrainHeader) ? (int)h->shadowKeys : 0;
 }
 
 // ---------------------------------------------------------------- models

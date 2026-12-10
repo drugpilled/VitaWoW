@@ -81,6 +81,7 @@ struct Options {
     float farObjMin = 20.0f;    // 6.29: buildings at least this large (yards, the longest side) get a far shell (--far-obj-min)
     int farObjTris = 300;       // 6.29: triangle budget of a far shell (--far-obj-tris)
     bool exactGround = true;    // 6.18a: a GRND entry per tile (the ADT's 145 heights + holes: the walker's ground); --no-exact-ground
+    bool sunShadows = true;        // WoWVita: the ground's shadow baked for three suns (morning, noon, afternoon: terrain + the ADT's MCSH moved); --no-sun-shadows
     float groundShadows = 0.40f;   // WoWVita: how dark the ADTs' own baked shadows (MCSH) make the ground's light, 0 = left out; --ground-shadows
     bool terrainCenters = true;    // 6.18a: the squares' centre vertices in the drawn ground too (LOD 0; +50% triangles); --terrain-centers
     // Creatures (stage 5.3): every CreatureDisplayInfo row -> CDSP + CMDL (skinned, animated)

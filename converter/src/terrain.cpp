@@ -377,7 +377,7 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
     // square around it). The chunks are found by walking the file's chunks (WoWee's loader does not keep them).
     std::vector<std::array<uint8_t, 4096>> mcsh;   // [cy * 16 + cx][y * 64 + x] 0 / 1, empty: none
     size_t mcshChunks = 0;
-    if (adtBytes && o.groundShadows > 0.0f) {
+    if (adtBytes && (o.groundShadows > 0.0f || o.sunShadows)) {
         const std::vector<uint8_t>& b = *adtBytes;
         mcsh.assign(256, {});
         std::vector<bool> have(256, false);
@@ -512,7 +512,7 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
                 float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
                 if (nl < 1e-4f) { nx = ny = 0; nz = 1; nl = 1; }
                 uint8_t light = bakeLight(nx / nl, ny / nl, nz / nl);
-                if (!mcsh.empty()) {   // WoWVita: the ADT's baked shade
+                if (!mcsh.empty() && !o.sunShadows) {   // WoWVita: the ADT's baked shade (with sun shadows it is a channel of its own)
                     const float sh = shadeAt(cx, cy, gridX - (float)cy * 8.0f, gridY - (float)cx * 8.0f);
                     light = (uint8_t)std::lround((float)light * (1.0f - o.groundShadows * sh));
                 }
@@ -651,14 +651,77 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
     h.posScale[0] = TS * 0.5f / 32767.0f; h.posScale[1] = h.posScale[0]; h.posScale[2] = zr * 0.5f / 32767.0f;
     h.gridSize = (uint32_t)g;
 
+    // ---- WoWVita: the ground's shadow for three suns (the game's sky arc at 9:00, 12:00, 15:00: sky.cpp arcAt). Terrain: a ray from the
+    // vertex towards the sun over this tile's heights. Buildings and trees: the ADT's MCSH (its own fixed sun, taken as noon's), moved
+    // sideways for the other two suns by a shadow's rough length. Tile borders cut the terrain rays off (no neighbour heights).
+    constexpr int kSuns = 3;
+    float sunDir[kSuns][3];
+    for (int k = 0; k < kSuns; ++k) {
+        const float a = 3.14159265f * (0.25f + 0.25f * (float)k), sa = std::sin(a);
+        float x = -0.3f * sa, y = -std::cos(a), z = 0.9f * sa;
+        const float l = std::sqrt(x * x + y * y + z * z);
+        sunDir[k][0] = x / l; sunDir[k][1] = y / l; sunDir[k][2] = z / l;
+    }
+    std::vector<float> H;                         // the outer grid of the whole tile, 129 x 129
+    if (o.sunShadows) {
+        H.assign(129 * 129, -1e9f);
+        for (int cy = 0; cy < 16; ++cy)
+            for (int cx = 0; cx < 16; ++cx) {
+                const auto& ch = adt.getChunk(cx, cy);
+                if (!ch.hasHeightMap()) continue;
+                for (int row = 0; row <= 8; ++row)
+                    for (int col = 0; col <= 8; ++col) {
+                        const float hz = ch.position[2] + ch.heightMap.heights[row * 17 + col];
+                        if (std::isfinite(hz)) H[(size_t)((cy * 8 + row) * 129 + cx * 8 + col)] = hz;
+                    }
+            }
+    }
+    auto heightAt = [&](float gx, float gy) {
+        gx = std::clamp(gx, 0.0f, 127.999f); gy = std::clamp(gy, 0.0f, 127.999f);
+        const int x0 = (int)gx, y0 = (int)gy;
+        const float fx = gx - (float)x0, fy = gy - (float)y0;
+        auto at = [&](int x, int y) { return H[(size_t)(x * 129 + y)]; };
+        return (at(x0, y0) * (1 - fy) + at(x0, y0 + 1) * fy) * (1 - fx) + (at(x0 + 1, y0) * (1 - fy) + at(x0 + 1, y0 + 1) * fy) * fx;
+    };
+    auto mcshAt = [&](float gx, float gy) -> float {   // the ADT's shade at a point of the tile grid (squares), 3 x 3 texels around it
+        if (mcsh.empty()) return 0.0f;
+        float on = 0; int n = 0;
+        for (int dy = -2; dy <= 2; dy += 2)
+            for (int dx = -2; dx <= 2; dx += 2) {
+                const int ty = std::clamp((int)std::lround(gx * 8.0f) + dy, 0, 1023), tx = std::clamp((int)std::lround(gy * 8.0f) + dx, 0, 1023);
+                on += (float)mcsh[(size_t)((ty / 64) * 16 + tx / 64)][(size_t)((ty % 64) * 64 + tx % 64)];
+                ++n;
+            }
+        return on / (float)n;
+    };
+    const float kCell = TS / 128.0f, kShadowLen = 14.0f;
+    auto sunShadow = [&](const TVert& v, int k) -> float {
+        const float gx0 = (1.0f - v.p[0] / TS) * 128.0f, gy0 = (1.0f - v.p[1] / TS) * 128.0f;
+        float best = 0;
+        for (float t = 2.5f; t < 170.0f; t += 3.0f) {
+            const float gx = gx0 - sunDir[k][0] * t / kCell, gy = gy0 - sunDir[k][1] * t / kCell;
+            if (gx < 0 || gy < 0 || gx > 128 || gy > 128) break;
+            const float ex = heightAt(gx, gy) - (v.p[2] + sunDir[k][2] * t - 0.4f);
+            if (ex > 0) { best = std::max(best, std::min(1.0f, ex / 3.0f)); if (best >= 1.0f) break; }
+        }
+        const float sx = (sunDir[1][0] - sunDir[k][0]) * kShadowLen, sy = (sunDir[1][1] - sunDir[k][1]) * kShadowLen;   // world yards
+        return std::max(best, mcshAt(gx0 + sx / kCell, gy0 + sy / kCell));
+    };
+
     std::vector<W3dTerrainVertex> qv(verts.size());
     for (size_t i = 0; i < verts.size(); ++i) {
         auto& v = verts[i];
+        int16_t shadeW = 0;
+        if (o.sunShadows) {
+            const float s0 = sunShadow(v, 0), s1 = sunShadow(v, 1), s2 = sunShadow(v, 2);
+            v.c[2] = (uint8_t)std::lround(s0 * 255.0f);
+            shadeW = (int16_t)(std::lround(s1 * 127.0f) * 128 + std::lround(s2 * 127.0f));
+        }
         v.p[2] -= zmin;
         auto q = [&](float val, int c) {
             return (int16_t)std::clamp((int)std::lround((val - h.posOffset[c]) / h.posScale[c]), -32767, 32767);
         };
-        qv[i] = {q(v.p[0], 0), q(v.p[1], 1), q(v.p[2], 2), 0, v.c[0], v.c[1], v.c[2], v.c[3],
+        qv[i] = {q(v.p[0], 0), q(v.p[1], 1), q(v.p[2], 2), shadeW, v.c[0], v.c[1], v.c[2], v.c[3],
                  (int16_t)std::lround(v.uv[0] / W3D_TERRAIN_UV_SCALE), (int16_t)std::lround(v.uv[1] / W3D_TERRAIN_UV_SCALE)};
     }
 
@@ -682,6 +745,7 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
         }
         batches.push_back(b);
     }
+    h.shadowKeys = o.sunShadows ? 3u : 0u;
     h.vertexCount = (uint32_t)qv.size();
     h.indexCount = (uint32_t)indices.size();
     h.batchCount = (uint32_t)batches.size();

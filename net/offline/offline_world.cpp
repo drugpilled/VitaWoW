@@ -1369,6 +1369,22 @@ int World::bagUnequip(int j) {
     return 0;
 }
 
+int World::splitStored(int fromV, int toV, int count) {
+    CharacterProfile& p = profiles_[0];
+    const int fi = indexAtVSlot(fromV);
+    if (fi < 0 || !bagSlotValid(toV) || count <= 0) return 1;
+    if (indexAtVSlot(toV) >= 0) return 1;
+    if (count >= (int)p.bag[fi].count || p.bagCount >= kMaxBag) return 1;
+    const uint32_t bagEntry = toV < kBackpackSlots ? 0u : p.wornBag[(toV - kBackpackSlots) / kBagStride];
+    if (!bagTakes(data_, bagEntry, p.bag[fi].entry)) return 7;
+    BagItem n = p.bag[fi];
+    n.count = (uint16_t)count;
+    n.slot = (uint8_t)toV;
+    p.bag[fi].count = (uint16_t)(p.bag[fi].count - count);
+    p.bag[p.bagCount++] = n;
+    return 0;
+}
+
 int World::moveStored(int fromV, int toV) {
     CharacterProfile& p = profiles_[0];
     const int fi = indexAtVSlot(fromV);
@@ -1436,7 +1452,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
     return true;
 }
 
-int World::equipFromBag(int index, int slotsOut[2]) {
+int World::equipFromBag(int index, int slotsOut[2], int want) {
     slotsOut[0] = slotsOut[1] = -1;
     if (!player_) return 1;
     CharacterProfile& p = profiles_[0];
@@ -1455,6 +1471,13 @@ int World::equipFromBag(int index, int slotsOut[2]) {
     if (it->inventoryType == 22) slot = 16;   // an off-hand weapon
     if (slot == 10 && p.equipment[10] && !p.equipment[11]) slot = 11;   // the second ring / trinket slot if free
     if (slot == 12 && p.equipment[12] && !p.equipment[13]) slot = 13;
+    // dropped on a particular slot: the second ring / trinket, or the off hand for a one-hander that can dual wield
+    if (want == 11 && it->inventoryType == 11) slot = 11;
+    else if (want == 13 && it->inventoryType == 12) slot = 13;
+    else if (want == 10 && it->inventoryType == 11) slot = 10;
+    else if (want == 12 && it->inventoryType == 12) slot = 12;
+    else if (want == 16 && it->inventoryType == 13 && player_ && knows(*player_, 674)) slot = 16;
+    else if (want == 15 && it->inventoryType == 13) slot = 15;
     const bool twoHand = it->inventoryType == 17;
     const ItemTemplate* main = data_->item(p.equipment[15]);
     const bool mainIsTwoHand = main && main->inventoryType == 17;

@@ -766,7 +766,8 @@ public:
     void useItemAt(const InvItem& it, const float pos[3], uint32_t nowMs);
     void openItem(const InvItem& it, uint32_t nowMs);  // CMSG_OPEN_ITEM (clams, lockboxes, satchels: a loot window)
     void equipItem(const InvItem& it, uint32_t nowMs); // CMSG_AUTOEQUIP_ITEM
-    void unequipItem(const InvItem& it, uint32_t nowMs);   // CMSG_AUTOSTORE_BAG_ITEM into the bags
+    void unequipItem(const InvItem& it, uint32_t nowMs);
+    bool splitItem(const InvItem& it, uint32_t count, uint32_t nowMs);   // CMSG_SPLIT_ITEM into the first free slot   // CMSG_AUTOSTORE_BAG_ITEM into the bags
     void destroyItem(const InvItem& it, uint32_t nowMs);   // CMSG_DESTROYITEM (whole stack)
     uint32_t itemQueries = 0, itemAnswers = 0;
     uint32_t lastInventoryError = 0;                   // InventoryResult of the last SMSG_INVENTORY_CHANGE_FAILURE
@@ -1219,6 +1220,12 @@ private:
     std::vector<PendingSell> pendingSells_;
     struct PendingRepair { uint32_t moneyBefore = 0, ms = 0; } pendingRepair_;
     bool bindPending_ = false;
+public:
+    // what /export needs that arrives once: the home (SMSG_BINDPOINTUPDATE) and the flight paths the last flight master showed
+    struct BindInfo { bool set = false; float x = 0, y = 0, z = 0; uint32_t map = 0, area = 0; } bindInfo;
+    uint32_t knownTaxi[8] = {};
+    bool knownTaxiSet = false;
+private:
     bool handleSpells(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleItems(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void dropRoll(uint64_t looted, uint32_t slot);           // 6.88

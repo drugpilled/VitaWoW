@@ -118,6 +118,7 @@ void GameUi::setTab(Tab t) {
         phrases_ = false;
         socialSel_ = -1;
         moveOpen_ = false;
+        splitOpen_ = false;
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
         useOnPick_ = false; useOnSpell_ = 0;
         drag_ = Drag();
@@ -1247,7 +1248,21 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             logView_ = 0;
             break;
         }
-        case Act::MoveItem: moveOpen_ = !moveOpen_; break;
+        case Act::MoveItem: moveOpen_ = !moveOpen_; splitOpen_ = false; break;
+        case Act::SplitItem: {
+            std::vector<w3n::InvItem> items = listed(g);
+            splitOpen_ = !splitOpen_;
+            moveOpen_ = false;
+            if (selected_ >= 0 && selected_ < (int)items.size()) splitCount_ = std::max<int>(1, (int)items[selected_].count / 2);
+            break;
+        }
+        case Act::SplitStep: splitCount_ = std::max(1, splitCount_ + arg); break;
+        case Act::SplitDo: {
+            std::vector<w3n::InvItem> items = listed(g);
+            if (selected_ >= 0 && selected_ < (int)items.size()) g.splitItem(items[selected_], (uint32_t)splitCount_, now);
+            splitOpen_ = false;
+            break;
+        }
         case Act::MoveTo: {
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ >= 0 && selected_ < (int)items.size()) g.moveItemToBag(items[selected_], (uint8_t)arg, now);
@@ -1259,6 +1274,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             selected_ = arg;
             selTapped_ = true;
             moveOpen_ = false;
+            splitOpen_ = false;
             break;
         case Act::PagePrev:
             if (panel(g) == Panel::Vendor) vendorPage_ = std::max(0, vendorPage_ - 1);

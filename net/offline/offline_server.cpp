@@ -582,7 +582,10 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     std::vector<uint32_t> book, skills, bar(120, 0);
     std::vector<QuestLogEntry> quests;
     std::array<OfflineSaveData::Rep, 64> rep{};
-    bool anyRep = false, havePos = false;
+    bool anyRep = false, havePos = false, haveBind = false, haveTaxi = false;
+    uint32_t bindMap = 0, bindZone = 0;
+    float bx = 0, by = 0, bz = 0;
+    std::array<uint32_t, 8> taxi{};
     uint32_t posMap = 0;
     float px = 0, py = 0, pz = 0, po = 0;
     size_t eqN = 0;
@@ -610,17 +613,32 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         else if (k == "money") { if (sscanf(rest, " %u", &a) == 1) p.money = a; }
         else if (k == "pos") { float x, y, z, o; if (sscanf(rest, " %u %f %f %f %f", &a, &x, &y, &z, &o) == 5) { posMap = a; px = x; py = y; pz = z; po = o; havePos = true; } }
         else if (k == "eq") {
-            if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5 && a < 19 && data_ && data_->item(b)) {
+            unsigned tl = 0, ch = 0;
+            if (sscanf(rest, " %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &tl, &ch) >= 5 && a < 19 && data_ && data_->item(b)) {
                 p.equipment[a] = b; p.durLost[a] = (uint16_t)std::min(c, 65535u); p.equipEnch[a].perm = d; p.equipEnch[a].temp = f; ++eqN;
+                if (f) { p.equipEnch[a].tempMs = tl; p.equipEnch[a].charges = (uint16_t)ch; }
+            }
+        }
+        else if (k == "wbag") {   // a worn bag: only a real bag of the pack
+            if (sscanf(rest, " %u %u", &a, &b) == 2 && a < 4 && data_ && data_->item(b)) {
+                const ItemStats* is = data_->itemStat(b);
+                if (is && is->containerSlots) p.wornBag[a] = b;
             }
         }
         else if (k == "bag" || k == "bank") {
-            if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5 && data_ && data_->item(a)) {
+            unsigned vs = 0xFFFFu, tl = 0, ch = 0;
+            const int got = sscanf(rest, " %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &vs, &tl, &ch);
+            if (got >= 5 && data_ && data_->item(a)) {
                 BagItem bi; bi.entry = a; bi.count = (uint16_t)std::max(1u, std::min(b, 65535u)); bi.durLost = (uint16_t)std::min(c, 65535u); bi.ench.perm = d; bi.ench.temp = f;
-                if (k == "bag") { if (p.bagCount < 20) { bi.slot = p.bagCount; p.bag[p.bagCount++] = bi; } }
+                if (f && got >= 8) { bi.ench.tempMs = tl; bi.ench.charges = (uint16_t)ch; }
+                if (k == "bag") { if (p.bagCount < kMaxBag) { bi.slot = (uint8_t)(got >= 6 && vs < 256 ? vs : 255); p.bag[p.bagCount++] = bi; } }
                 else if (p.bankCount < p.bank.size()) { bi.slot = p.bankCount; p.bank[p.bankCount++] = bi; }
             }
         }
+        else if (k == "rest") { if (sscanf(rest, " %u", &a) == 1) p.restBonus = (float)a; }
+        else if (k == "explored") { if (sscanf(rest, " %u %u", &a, &b) == 2 && a < 64) { p.explored[a] = b; } }
+        else if (k == "bind") { float x, y, z; unsigned ar = 0; if (sscanf(rest, " %u %f %f %f %u", &a, &x, &y, &z, &ar) >= 4) { haveBind = true; bindMap = a; bx = x; by = y; bz = z; bindZone = ar; } }
+        else if (k == "taxi") { unsigned w[8] = {0}; if (sscanf(rest, " %u %u %u %u %u %u %u %u", &w[0], &w[1], &w[2], &w[3], &w[4], &w[5], &w[6], &w[7]) == 8) { haveTaxi = true; for (int i = 0; i < 8; ++i) taxi[(size_t)i] = w[i]; } }
         else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && (data_->spellInfo(a) || data_->spell(a)) && std::find(book.begin(), book.end(), a) == book.end()) book.push_back(a); }
         else if (k == "bar") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3 && a < 120) bar[a] = b | (c << 24); }
         else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } }
@@ -646,7 +664,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
     p.mapId = data_ ? data_->mapId : 0; p.zoneId = data_ ? data_->zoneId : 0;
     if (data_) { p.x = data_->spawnX; p.y = data_->spawnY; p.z = data_->spawnZ; p.o = data_->spawnO; }
-    if (havePos && data_ && posMap == data_->mapId) { p.x = px; p.y = py; p.z = pz; p.o = po; }   // where it stood, if that map is the loaded one
+    if (havePos && data_ && data_->hasMap(posMap)) { p.mapId = posMap; p.x = px; p.y = py; p.z = pz; p.o = po; }   // where it stood, on any continent the pack has
     p.spellCount = 0;
     for (uint32_t sid : book)
         if (p.spellCount < p.spells.size() && data_ && data_->spell(sid)) p.spells[p.spellCount++] = sid;   // (the older short list)
@@ -658,6 +676,21 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     save_.rosterTalentResetDay[slot] = 0;
     save_.rosterQuests[slot] = quests;
     save_.rosterDone[slot].clear();
+    {   // the worn bags' contents: each stored item to the slot it had, else the first free one the bags have
+        auto bagSlotsOf = [&](int j) -> int { const ItemStats* is = p.wornBag[j] && data_ ? data_->itemStat(p.wornBag[j]) : nullptr; return is ? (int)std::min<uint32_t>(is->containerSlots, (uint32_t)kBagStride) : 0; };
+        auto valid = [&](int v) { if (v < 0) return false; if (v < kBackpackSlots) return true; const int j = (v - kBackpackSlots) / kBagStride; return j < 4 && (v - kBackpackSlots) % kBagStride < bagSlotsOf(j); };
+        auto taken = [&](int v, int except) { for (int i = 0; i < p.bagCount; ++i) if (i != except && p.bag[i].slot == v) return true; return false; };
+        for (int i = 0; i < p.bagCount; ++i) {
+            if (valid(p.bag[i].slot) && !taken(p.bag[i].slot, i)) continue;
+            p.bag[i].slot = 255;
+            for (int v = 0; v < kMaxBag; ++v) if (valid(v) && !taken(v, i)) { p.bag[i].slot = (uint8_t)v; break; }
+        }
+        for (int i = p.bagCount - 1; i >= 0; --i)   // (no room for it in these bags: it is left out)
+            if (p.bag[i].slot == 255) { for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1]; p.bag[--p.bagCount] = BagItem(); }
+    }
+    save_.rosterBind[slot] = OfflineSaveData::Bind();
+    if (haveBind && data_ && data_->hasMap(bindMap)) { auto& bd = save_.rosterBind[slot]; bd.map = bindMap; bd.zone = bindZone; bd.x = bx; bd.y = by; bd.z = bz; }
+    save_.rosterTaxi[slot] = haveTaxi ? taxi : std::array<uint32_t, 8>{};
     save_.rosterRepSet[slot] = anyRep;
     if (anyRep)
         for (size_t i = 0; i < 64; ++i) save_.rosterRep[slot][i] = {rep[i].standing, rep[i].flags};
@@ -5390,6 +5423,18 @@ void OfflineSession::update(uint32_t nowMs) {
                 saveSoon_ = true;
                 break;
             }
+            case 0x10E: {   // CMSG_SPLIT_ITEM: u8 srcbag, u8 srcslot, u8 dstbag, u8 dstslot, u8 count
+                Reader r(p.second);
+                const uint8_t sb = r.u8(), ss = r.u8(), db = r.u8(), ds = r.u8(), cnt = r.u8();
+                int sv = 0, dv = 0;
+                if (r.bad || !world_.addrToVSlot(sb, ss, &sv) || !world_.addrToVSlot(db, ds, &dv)) break;
+                const uint8_t before = world_.playerProfile().bagCount;
+                const int why = world_.splitStored(sv, dv, cnt);
+                if (why) { equipError((uint8_t)why); break; }
+                resendBag(before);
+                saveSoon_ = true;
+                break;
+            }
             case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item 0..18, a worn bag 19..22), u8 destination bag
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
@@ -6245,7 +6290,7 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
     } else if (fk == kStored && tk == kEquip) {
         const int ix = world_.indexAtVSlot(fn);
         int ch[2];
-        rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch);
+        rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tk == kEquip ? tn : -1);
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
         changed = rc == 0;
     } else if (fk == kEquip && tk == kStored) {

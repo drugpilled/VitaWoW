@@ -158,7 +158,7 @@ public:
         PetRename, PetDismiss, PetSendAway, PetFeed, PetFeedPick,
         StablePick, StableStable, StableUnstable, StableBuy, StableClose,
         // 6.38: the profession window (Spells tab, Craft)
-        MoveItem, MoveTo, CraftSkill, CraftChips, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
+        MoveItem, MoveTo, SplitItem, SplitStep, SplitDo, CraftSkill, CraftChips, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
         CraftHaveMats,   // 6.90: the "have materials" filter
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
@@ -367,6 +367,8 @@ private:
     bool bindArmed_ = false;          // the next hotbar press binds bindWhat_ (Empty = clear the slot)
     ActionSlot bindWhat_;
     // 7.16: "Use" on an item that goes on another one (a lure, a weapon oil): the picker of the items it fits
+    bool splitOpen_ = false;   // the Bags page shows the split stepper
+    int splitCount_ = 1;
     bool moveOpen_ = false;   // the Bags page asks which bag the selected item goes to
     bool useOnPick_ = false;
     uint32_t useOnSpell_ = 0;   // the picker is for this spell-book spell (Disenchant), not for an item's use

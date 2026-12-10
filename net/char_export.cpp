@@ -7,8 +7,10 @@
 //   name Foo            race 1 class 1 gender 0
 //   look skin face hairStyle hairColor facialHair
 //   level 60            xp N     money N     pos map x y z o
-//   eq slot entry durLost perm temp          (worn, slot 0..18)
-//   bag entry count durLost perm temp        (backpack and bags, in order)
+//   eq slot entry durLost perm temp tempMsLeft charges   (worn, slot 0..18)
+//   wbag n entry                             (the worn bags, n 0..3)
+//   bag entry count durLost perm temp vslot tempMsLeft charges   (vslot: 0..15 the backpack, 16 + 36 * bag + slot in a worn bag)
+//   rest xp   explored k word   bind map x y z   taxi w0..w7 (the flight paths the last flight master showed)
 //   bank entry count durLost perm temp
 //   spell id            bar slot action type   skill id value max   rep id standing flags known
 //   quest id k0 k1 k2 k3 complete
@@ -44,19 +46,39 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         snprintf(b, sizeof b, "pos %u %.2f %.2f %.2f %.3f\n", mapId(), me->mv.x, me->mv.y, me->mv.z, me->mv.o);
         t += b;
     }
+    int vslot = 0;
     auto itemLine = [&](const char* tag, const InvItem& it, bool withSlot) {
         const uint32_t lost = it.maxDurability > it.durability ? it.maxDurability - it.durability : 0;
-        if (withSlot) snprintf(b, sizeof b, "%s %u %u %u %u %u\n", tag, it.slot, it.entry, lost, it.enchant[0].id, it.enchant[1].id);
-        else snprintf(b, sizeof b, "%s %u %u %u %u %u\n", tag, it.entry, it.count, lost, it.enchant[0].id, it.enchant[1].id);
+        const uint32_t left = (uint32_t)std::max<int32_t>(0, it.enchant[1].leftMs);
+        const uint32_t chg = it.enchant[1].charges ? it.enchant[1].charges : it.enchant[0].charges;
+        if (withSlot) snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u\n", tag, it.slot, it.entry, lost, it.enchant[0].id, it.enchant[1].id, left, chg);
+        else snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u %u\n", tag, it.entry, it.count, lost, it.enchant[0].id, it.enchant[1].id,
+                      (unsigned)vslot, left, chg);
         t += b;
     };
     for (const InvItem& it : inventory()) {
         if (!it.entry) continue;
-        if (it.equipped()) itemLine("eq", it, true);
-        else if (!it.isBagSlot()) itemLine("bag", it, false);   // (the worn bags themselves are not carried over)
+        if (it.equipped()) { vslot = 0; itemLine("eq", it, true); }
+        else if (it.isBagSlot()) { snprintf(b, sizeof b, "wbag %u %u\n", (unsigned)(it.slot - kSlotBagFirst), it.entry); t += b; }
+        else {
+            vslot = it.bag == kBagSelf ? (int)it.slot - (int)kSlotBackpackFirst : 16 + 36 * ((int)it.bag - (int)kSlotBagFirst) + (int)it.slot;
+            itemLine("bag", it, false);
+        }
     }
     for (const InvItem& it : bankItems())
         if (it.entry) itemLine("bank", it, false);
+    snprintf(b, sizeof b, "rest %u\n", me->field(UF::PLAYER_REST_STATE_EXPERIENCE));
+    t += b;
+    for (int k = 0; k < 64; ++k) {   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)
+        const uint32_t word = me->field((uint16_t)(1111 + k));
+        if (word) { snprintf(b, sizeof b, "explored %d %u\n", k, word); t += b; }
+    }
+    if (bindInfo.set) { snprintf(b, sizeof b, "bind %u %.2f %.2f %.2f %u\n", bindInfo.map, bindInfo.x, bindInfo.y, bindInfo.z, bindInfo.area); t += b; }
+    if (knownTaxiSet) {
+        t += "taxi";
+        for (uint32_t m : knownTaxi) { snprintf(b, sizeof b, " %u", m); t += b; }
+        t += "\n";
+    }
     for (uint32_t s : spells) { snprintf(b, sizeof b, "spell %u\n", s & 0x00FFFFFFu); t += b; }
     for (size_t i = 0; i < actionBar.size(); ++i)
         if (actionBar[i].action) { snprintf(b, sizeof b, "bar %u %u %u\n", (unsigned)i, actionBar[i].action, actionBar[i].type); t += b; }

@@ -575,6 +575,25 @@ bool GameSession::moveItemToBag(const InvItem& it, uint8_t dstBag, uint32_t nowM
     return true;
 }
 
+bool GameSession::splitItem(const InvItem& it, uint32_t count, uint32_t nowMs) {
+    if (it.equipped() || it.isBagSlot() || count == 0 || count >= it.count) return false;
+    const std::vector<InvItem> inv = inventory();
+    auto taken = [&](uint8_t bag, uint8_t slot) { for (const InvItem& o : inv) if (o.bag == bag && o.slot == slot) return true; return false; };
+    for (const BagSpace& s : bagSpaces()) {
+        const uint8_t first = s.bag == kBagSelf ? kSlotBackpackFirst : 0;
+        for (uint32_t i = 0; i < s.capacity; ++i) {
+            const uint8_t sl = (uint8_t)(first + i);
+            if (taken(s.bag, sl)) continue;
+            Writer w;
+            w.u8(it.bag); w.u8(it.slot); w.u8(s.bag); w.u8(sl); w.u8((uint8_t)std::min<uint32_t>(count, 255));
+            send(0x10E, w.b, nowMs);
+            return true;
+        }
+    }
+    fail(inventoryResultText(50 /* INVENTORY_FULL */), nowMs);
+    return false;
+}
+
 void GameSession::unequipItem(const InvItem& it, uint32_t nowMs) {
     if (freeBagSlots() == 0) { fail(inventoryResultText(50 /* INVENTORY_FULL */), nowMs); return; }
     Writer w;

@@ -309,11 +309,11 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         case SMSG_BINDPOINTUPDATE: {
             float x = r.f32(), y = r.f32(), z = r.f32();
-            r.u32();
-            r.u32();   // area
+            const uint32_t bmap = r.u32();
+            const uint32_t barea = r.u32();   // area
+            if (!r.bad) { bindInfo.set = true; bindInfo.x = x; bindInfo.y = y; bindInfo.z = z; bindInfo.map = bmap; bindInfo.area = barea; }
             if (!r.bad && bindPending_) addLocal("This inn is now your home.", nowMs);
             bindPending_ = false;   // the one at login is not news
-            (void)x; (void)y; (void)z;
             return true;
         }
         case SMSG_BUY_ITEM: {

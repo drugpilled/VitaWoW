@@ -840,6 +840,22 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         btn(kTouchW - 42, by, 40, 22, tr("Back", "Назад"), Act::MoveItem, 0, Style::Normal, Font::Small);
         return;
     }
+    if (splitOpen_ && sel && sel->count > 1) {   // how many to split off
+        splitCount_ = std::max(1, std::min(splitCount_, (int)sel->count - 1));
+        list_.text(x, by + 6, tr("Split:", "Разд.:"), kGrey, false, Font::Small);
+        x += 40;
+        btn(x, by, 26, 22, "-10", Act::SplitStep, -10, Style::Normal, Font::Small); x += 28;
+        btn(x, by, 22, 22, "-", Act::SplitStep, -1, Style::Normal, Font::Small); x += 24;
+        char nb[16];
+        snprintf(nb, sizeof nb, "%d", splitCount_);
+        list_.textCentered(x + 16, by + 6, nb, kWhite, true);
+        x += 34;
+        btn(x, by, 22, 22, "+", Act::SplitStep, 1, Style::Normal, Font::Small); x += 24;
+        btn(x, by, 26, 22, "+10", Act::SplitStep, 10, Style::Normal, Font::Small); x += 28;
+        btn(x, by, 36, 22, "OK", Act::SplitDo, 0, Style::Primary, Font::Small); x += 38;
+        btn(x, by, 40, 22, tr("Back", "Назад"), Act::SplitItem, 0, Style::Normal, Font::Small);
+        return;
+    }
     if (sel && info && info->usable()) {
         btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 46;
         btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 46;
@@ -851,6 +867,7 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     }
     if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 48; }
     if (canMove) { btn(x, by, 40, 22, tr("Move", "Пер."), Act::MoveItem, 0, Style::Normal, Font::Small); x += 42; }
+    if (sel && sel->count > 1 && !sel->equipped() && !sel->isBagSlot()) { btn(x, by, 40, 22, tr("Split", "Разд."), Act::SplitItem, 0, Style::Normal, Font::Small); x += 42; }
     if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
     if (pages > 1) pager(by, page_, pages);
     else {

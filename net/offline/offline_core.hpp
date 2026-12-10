@@ -1061,7 +1061,7 @@ public:
     // Puts backpack slot 'index' on (what was worn there goes to the backpack). 0 = done, else a reason for the
     // player: 1 cannot be worn, 2 too low level, 3 no room for the off-hand item. *slotsOut: the equipment slots
     // that changed (up to 2).
-    int equipFromBag(int index, int slotsOut[2]);
+    int equipFromBag(int index, int slotsOut[2], int want = -1);   // want: the slot it was dropped on (a second ring, the off hand)
     // ---- bags (a stored item's virtual slot: see kBackpackSlots)
     void normalizeBags();
     int bagSlotsOf(int j) const;                 // the size of worn bag j (0 = none)
@@ -1075,6 +1075,7 @@ public:
     static void vslotToAddr(int v, uint8_t* bag, uint8_t* slot);
     int bagEquip(int index, int wornSlot);       // a bag item (stored index) into worn slot 0..3 (-1: the first free one); 0 done, else an InventoryResult
     int bagUnequip(int j);                       // worn bag j into the first free slot: 0 done, else an InventoryResult
+    int splitStored(int fromV, int toV, int count);   // CMSG_SPLIT_ITEM: 'count' of a stack into an empty slot
     int moveStored(int fromV, int toV);          // swap / merge / move between virtual slots; 0 done, else an InventoryResult
     int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all

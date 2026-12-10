@@ -258,6 +258,26 @@ void World::scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32
 // ---- dummy aura procs (UnitAuraProcHandler): Seal of Righteousness
 bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs) {
     // (owner: the unit whose aura it is; victim: the other side of the hit)
+    if ((s.id == 12292 || s.id == 18765) && k == 0 && victim.alive() && owner.alive()) {   // Sweeping Strikes (UnitAuraProcHandler): the blow is repeated on another enemy beside the victim
+        if (curProcAmount_ <= 1) return false;   // (a hit that did no damage - Rend - does not)
+        if (curProcSpell_ && (curProcSpell_->id == 26654 || curProcSpell_->id == 12723)) return false;
+        const float radius = (curProcSpell_ && curProcSpell_->id == 1680) ? 8.0f : 5.0f;   // (Whirlwind's own radius is not in its data: 8 yd)
+        std::vector<Entity*> cand;
+        for (Entity& o : pool_)
+            if (o.used && o.alive() && o.guid != victim.guid && o.guid != owner.guid && isEnemyOf(owner, o) &&
+                std::hypot(o.x - victim.x, o.y - victim.y) <= radius + o.boundingRadius) cand.push_back(&o);
+        if (cand.empty()) return false;
+        Entity* tgt = cand[rng_.below((uint32_t)cand.size())];
+        // the first victim's armor is taken back out so the second one's own armor decides (CalcArmorReducedDamage)
+        const float armor = (float)victim.armor;
+        const float keep = 1.0f - std::min(0.75f, armor / (armor + 400.0f + 85.0f * owner.level));
+        const int32_t bp = std::max(1, (int32_t)((float)curProcAmount_ / std::max(0.25f, keep)));
+        const bool exec = curProcSpell_ && curProcSpell_->id == 20647;
+        const bool vLow = victim.hp * 100 <= victim.maxHp * 20, tLow = tgt->hp * 100 <= tgt->maxHp * 20;
+        if (exec && vLow && !tLow && data_->spellInfo(26654)) castSpell(owner, 26654, tgt->guid, nullptr, nowMs, true, 0);   // a plain swing's worth
+        else castCustom(owner, 12723, tgt->guid, bp, nowMs);
+        return true;
+    }
     if (s.id == 20230 && victim.alive() && owner.alive()) {   // Retaliation: the blow is answered (22858)
         castSpell(owner, 22858, victim.guid, nullptr, nowMs, true, 0);
         return true;

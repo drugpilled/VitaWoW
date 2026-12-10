@@ -1549,6 +1549,10 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 removeEngineAura(*t, i, false, nowMs);
                 --left;
             }
+            if (k == 0 && left < std::max(1, value)) {   // OnSuccessfulDispel: Devour Magic heals the demon (WarlockDevourMagicScript)
+                const uint32_t heal = s.id == 19505 ? 19658 : s.id == 19731 ? 19732 : s.id == 19734 ? 19733 : s.id == 19736 ? 19735 : 0;
+                if (heal) castSpell(caster, heal, caster.guid, nullptr, nowMs, true, 0);
+            }
             break;
         }
         case E_TELEPORT:   // WoWVita step 5: the hearthstone, mage portals (spell_target_position) ...

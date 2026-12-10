@@ -891,7 +891,8 @@ constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS
 
 // WoWVita (bags): the backpack's 16 slots + four worn bags of up to 36. A stored item's 'slot' is its virtual slot:
 // 0..15 the backpack, 16 + 36 * bag + s the slot s of worn bag 'bag'.
-constexpr int kBackpackSlots = 16, kBagStride = 36, kMaxBag = 16 + 4 * kBagStride;
+constexpr int kBackpackSlots = 16, kBagStride = 36, kKeyringV = 16 + 4 * kBagStride, kKeyringMax = 32, kMaxBag = kKeyringV + kKeyringMax;   // (the keyring: virtual slots 160.., client slot 81 + i)
+constexpr uint32_t kBagFamilyKeys = 9;   // vMaNGOS BAG_FAMILY_KEYS: an enum, compared with ==, not a mask
 constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
 struct CharacterProfile {
@@ -952,6 +953,8 @@ struct CharacterProfile {
     float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
 };
 
+uint32_t itemBagFamily(const WorldData* d, uint32_t item);                 // item_template.BagFamily (inferred from its class when the pack has none)
+bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item);   // vMaNGOS ItemCanGoIntoBag (bagEntry 0: the backpack / a plain slot)
 uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
 
 // save 23 (vMaNGOS character_aura / character_spell_cooldown): the buffs and cooldowns a character comes back with
@@ -1097,6 +1100,8 @@ public:
     void normalizeBags();
     int bagSlotsOf(int j) const;                 // the size of worn bag j (0 = none)
     int bagCapacity() const;                     // backpack + worn bags
+    int keyringSize() const;                     // vMaNGOS Player::GetMaxKeyringSize: 4, 8 at level 40, 12 at 50, 16 above 60
+    bool fitsVSlot(int v, uint32_t entry) const; // keys live in the keyring only; a quiver takes arrows ... (ItemCanGoIntoBag)
     bool bagSlotValid(int v) const;
     int freeVSlotFor(uint32_t entry) const;      // ... for an item (ammo / shards prefer their own bags, others skip them)
     int freeSlotCountFor(uint32_t entry) const;  // the free slots a stack of that item may use

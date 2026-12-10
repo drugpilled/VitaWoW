@@ -129,7 +129,9 @@ uint32_t World::countPlayerItem(uint32_t entry) const {
 }
 
 uint32_t World::freeBagSlots() const {
-    const int used = profiles_[0].bagCount, cap = bagCapacity();
+    int used = 0;   // (the keyring is its own place)
+    for (int i = 0; i < profiles_[0].bagCount; ++i) if (profiles_[0].bag[i].slot < kKeyringV) ++used;
+    const int cap = bagCapacity();
     return used >= cap ? 0u : (uint32_t)(cap - used);
 }
 

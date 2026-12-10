@@ -167,6 +167,7 @@ void GameUi::confirm(const std::string& question, Act act, int arg, uint64_t key
 std::vector<w3n::InvItem> GameUi::listed(const w3n::GameSession& g) const {
     std::vector<w3n::InvItem> out;
     const bool gear = tab_ == Tab::Gear || (tab_ == Tab::Bags && subBags_ == 1);
+    if (!gear && bagFilter_ == 5) return g.keyringItems();   // the keyring: its own list
     for (const w3n::InvItem& it : g.inventory()) {
         bool eq = it.bag == w3n::kBagSelf && it.slot < w3n::kSlotBackpackFirst;   // equipped + the bags themselves
         if (gear != eq) continue;
@@ -183,6 +184,7 @@ std::vector<w3n::InvItem> GameUi::listed(const w3n::GameSession& g) const {
 std::string GameUi::bagLabel(const w3n::GameSession& g, int f) const {
     if (f < 0) return tr("All bags", "Все сумки");
     if (f == 0) return tr("Backpack", "Рюкзак");
+    if (f == 5) return tr("Keyring", "Ключи");
     for (const w3n::InvItem& it : g.inventory()) {
         if (it.bag != w3n::kBagSelf || it.slot != w3n::kSlotBagFirst + f - 1) continue;
         const w3n::ItemInfo* info = g.itemInfoIfKnown(it.entry);
@@ -203,9 +205,9 @@ std::string GameUi::bagLabel(const w3n::GameSession& g, int f) const {
 }
 
 void GameUi::cycleBagFilter(const w3n::GameSession& g) {
-    for (int n = 0; n < 6; ++n) {
-        bagFilter_ = bagFilter_ >= 4 ? -1 : bagFilter_ + 1;
-        if (bagFilter_ <= 0) break;
+    for (int n = 0; n < 7; ++n) {
+        bagFilter_ = bagFilter_ >= 5 ? -1 : bagFilter_ + 1;
+        if (bagFilter_ <= 0 || bagFilter_ == 5) break;
         bool have = false;
         for (const w3n::InvItem& it : g.inventory()) have = have || (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBagFirst + bagFilter_ - 1);
         if (have) break;

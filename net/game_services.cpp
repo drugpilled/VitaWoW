@@ -52,12 +52,12 @@ std::vector<InvItem> GameSession::keyringItems() const {
     std::vector<InvItem> out;
     const WorldObject* me = selfObject();
     if (!me) return out;
-    constexpr uint32_t kKeyringField = 648;   // PLAYER_FIELD_KEYRING_SLOT_1 = UNIT_END (0xBC) + 0x1CC
+    constexpr uint32_t kKeyringField = UF::PLAYER_FIELD_KEYRING_SLOT_1;
     for (uint8_t i = 0; i < 32; ++i) {
         const uint64_t g = (uint64_t)me->field((uint16_t)(kKeyringField + 2u * i)) | ((uint64_t)me->field((uint16_t)(kKeyringField + 2u * i + 1)) << 32);
         if (!g) continue;
         InvItem it;
-        it.bag = kBagSelf; it.slot = i; it.guid = g;
+        it.bag = kBagSelf; it.slot = (uint8_t)(81 + i); it.guid = g;   // (the wire address: bag 255, slot 81 + i)
         if (const WorldObject* o = objects.find(g)) {
             it.entry = o->entry();
             it.count = std::max<uint32_t>(1, o->field(UF::ITEM_FIELD_STACK_COUNT));

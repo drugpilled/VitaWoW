@@ -6192,10 +6192,13 @@ exportt:
             const auto& done = sd.rosterDone[(size_t)slot];
             auto has = [&](uint32_t q) { return std::find(done.begin(), done.end(), q) != done.end(); };
             CHECK(has(4) && has(5) && has(6), "the quests the client saw handed in are done");
-            {   // a key from the keyring: the offline game has none, so it is in a bag
-                bool key = false;
-                for (int i = 0; i < sd.roster[(size_t)slot].bagCount; ++i) key = key || (sd.roster[(size_t)slot].bag[i].entry == 5396 && sd.roster[(size_t)slot].bag[i].slot < 255);
-                CHECK(key, "a key from the keyring is in a bag slot");
+            {   // a key from the keyring goes to the keyring (virtual slot 160+), never a bag
+                bool key = false, strayKey = false;
+                for (int i = 0; i < sd.roster[(size_t)slot].bagCount; ++i) {
+                    const auto& b = sd.roster[(size_t)slot].bag[i];
+                    if (b.entry == 5396) { key = key || (b.slot >= kKeyringV && b.slot < kKeyringV + kKeyringMax); strayKey = strayKey || b.slot < kKeyringV; }
+                }
+                CHECK(key && !strayKey, "a key from the keyring lands in the keyring");
             }
             CHECK(has(before), "the quest before a chained one in the log is done too (%u)", before);
             CHECK(!has(chained), "the quest in the log is not");

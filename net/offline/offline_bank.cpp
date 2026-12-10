@@ -29,20 +29,7 @@ int World::indexAtBankVSlot(int v) const {
     return -1;
 }
 
-static bool bankBagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {   // quivers: ammo; soul bags: shards
-    if (!bagEntry || !d) return true;
-    const ItemTemplate* b = d->item(bagEntry);
-    const ItemTemplate* t = d->item(item);
-    if (!b || !t) return true;
-    if (const ItemStats* bs = d->itemStat(bagEntry); bs && bs->bagFamily)
-        return (bs->bagFamily & (d->itemStat(item) ? d->itemStat(item)->bagFamily : 0u)) != 0;
-    if (b->cls == 11) return t->cls == 6 && t->subclass == (b->subclass == 2 ? 2u : 3u);
-    if (b->cls == 1 && b->subclass == 1) return item == 6265;
-    if (b->cls == 1 && b->subclass == 2) return t->cls == 7 && t->subclass == 9;
-    if (b->cls == 1 && b->subclass == 3) return t->cls == 7 && t->subclass == 12;
-    if (b->cls == 1 && b->subclass == 4) return t->cls == 7 && (t->subclass == 1 || t->subclass == 3 || t->subclass == 4);
-    return true;
-}
+static bool bankBagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) { return itemFitsBag(d, bagEntry, item); }
 
 int World::freeBankVSlot(uint32_t entry) const {
     const CharacterProfile& p = profiles_[0];
@@ -110,6 +97,8 @@ int World::moveAny(bool fromBank, int fv, bool toBank, int tv) {
     };
     if (!bankBagTakes(data_, holderOf(toBank, tv), A->entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
     if (B && !bankBagTakes(data_, holderOf(fromBank, fv), B->entry)) return 7;
+    if (!toBank && !fitsVSlot(tv, A->entry)) return 7;                    // (a key only into the keyring, nothing else into it)
+    if (B && !fromBank && !fitsVSlot(fv, B->entry)) return 7;
     auto drop = [&](bool bank, int i) {
         if (bank) { for (int k = i; k + 1 < p.bankCount; ++k) p.bank[(size_t)k] = p.bank[(size_t)k + 1]; p.bank[(size_t)(--p.bankCount)] = BagItem(); }
         else { for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1]; p.bag[--p.bagCount] = BagItem(); }

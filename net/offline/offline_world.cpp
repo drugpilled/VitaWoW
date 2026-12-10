@@ -1239,7 +1239,7 @@ void World::normalizeBags() {
     CharacterProfile& p = profiles_[0];
     std::vector<int> loose;
     for (int i = 0; i < p.bagCount; ++i) {
-        bool bad = !bagSlotValid(p.bag[i].slot);
+        bool bad = !bagSlotValid(p.bag[i].slot) || !fitsVSlot(p.bag[i].slot, p.bag[i].entry);   // (a key in a bag goes to the keyring)
         for (int k = 0; k < i && !bad; ++k) bad = p.bag[k].slot == p.bag[i].slot;
         if (bad) loose.push_back(i);
     }
@@ -1266,6 +1266,7 @@ int World::bagCapacity() const {
 
 bool World::bagSlotValid(int v) const {
     if (v < 0) return false;
+    if (v >= kKeyringV) return v < kKeyringV + keyringSize();
     if (v < kBackpackSlots) return true;
     const int j = (v - kBackpackSlots) / kBagStride, s = (v - kBackpackSlots) % kBagStride;
     return j < 4 && s < bagSlotsOf(j);
@@ -1277,23 +1278,61 @@ int World::indexAtVSlot(int v) const {
     return -1;
 }
 
-// does worn bag j (or the backpack, j < 0) take that item? (quivers: ammo; soul bags: soul shards)
-static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {
+// vMaNGOS ItemCanGoIntoBag: the family of a special bag must be the item's own (the families are an enum: quiver 1, ammo
+// pouch 2, soul bag 3, herb bag 6, enchanting bag 7, keys 9), and a special bag takes no other bag
+uint32_t itemBagFamily(const WorldData* d, uint32_t item) {
+    if (!d) return 0;
+    if (const ItemStats* s = d->itemStat(item); s && s->bagFamily) return s->bagFamily;
+    const ItemTemplate* t = d->item(item);
+    if (!t) return 0;
+    if (t->cls == 6) return t->subclass == 2 ? 1u : t->subclass == 3 ? 2u : 0u;   // arrows, bullets
+    if (t->cls == 13) return kBagFamilyKeys;                                      // keys (class 13)
+    if (item == 6265) return 3;                                                   // Soul Shard
+    if (t->cls == 7 && t->subclass == 9) return 6;                                // herbs
+    if (t->cls == 7 && t->subclass == 12) return 7;                               // enchanting materials
+    return 0;
+}
+
+bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item) {
     if (!bagEntry || !d) return true;
     const ItemTemplate* b = d->item(bagEntry);
     const ItemTemplate* t = d->item(item);
     if (!b || !t) return true;
-    if (const ItemStats* bs = d->itemStat(bagEntry); bs && bs->bagFamily)      // the pack carries bag_family: vMaNGOS's own test
-        return (bs->bagFamily & (d->itemStat(item) ? d->itemStat(item)->bagFamily : 0u)) != 0;
-    // ItemTemplate bag_family (vMaNGOS Bag::CanStore / ItemPrototype::BagFamily), from the item classes: a quiver takes arrows, an
-    // ammo pouch bullets, a soul bag soul shards, an herb bag herbs, an enchanting bag enchanting materials, an engineering bag
-    // parts / devices / explosives; every other bag takes anything (and no specialised bag takes another bag)
-    if (b->cls == 11) return t->cls == 6 && t->subclass == (b->subclass == 2 ? 2u : 3u);
-    if (b->cls == 1 && b->subclass == 1) return item == 6265;
-    if (b->cls == 1 && b->subclass == 2) return t->cls == 7 && t->subclass == 9;
-    if (b->cls == 1 && b->subclass == 3) return t->cls == 7 && t->subclass == 12;
-    if (b->cls == 1 && b->subclass == 4) return t->cls == 7 && (t->subclass == 1 || t->subclass == 3 || t->subclass == 4);
+    const ItemStats* bs = d->itemStat(bagEntry);
+    const ItemStats* ts = d->itemStat(item);
+    uint32_t bagFam = bs ? bs->bagFamily : 0;
+    if (!bagFam) {   // a pack without bag_family: the family follows the bag's own kind
+        if (b->cls == 11) bagFam = b->subclass == 2 ? 1u : 2u;
+        else if (b->cls == 1 && b->subclass == 1) bagFam = 3;
+        else if (b->cls == 1 && b->subclass == 2) bagFam = 6;
+        else if (b->cls == 1 && b->subclass == 3) bagFam = 7;
+    }
+    if (bagFam && ts && ts->containerSlots) return false;   // special bags do not go inside each other
+    if (b->cls == 11) return itemBagFamily(d, item) == (b->subclass == 2 ? 1u : 2u);   // quiver: arrows; ammo pouch: bullets
+    if (b->cls == 1) {
+        switch (b->subclass) {
+            case 0: return true;
+            case 1: return itemBagFamily(d, item) == 3;
+            case 2: return itemBagFamily(d, item) == 6;
+            case 3: return itemBagFamily(d, item) == 7;
+            default: return false;
+        }
+    }
     return true;
+}
+static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) { return itemFitsBag(d, bagEntry, item); }
+
+int World::keyringSize() const {
+    const uint32_t lvl = player_ ? player_->level : profiles_[0].level;
+    return lvl > 60 ? 16 : lvl >= 50 ? 12 : lvl >= 40 ? 8 : 4;
+}
+
+bool World::fitsVSlot(int v, uint32_t entry) const {
+    const bool key = itemBagFamily(data_, entry) == kBagFamilyKeys;
+    if (v >= kKeyringV) return key;
+    if (key) return false;   // (Player::CanStoreItem: a key only ever goes to the keyring)
+    const uint32_t bagEntry = v < kBackpackSlots ? 0u : profiles_[0].wornBag[(v - kBackpackSlots) / kBagStride];
+    return bagTakes(data_, bagEntry, entry);
 }
 
 int World::freeVSlot() const { return freeVSlotFor(0); }
@@ -1301,6 +1340,10 @@ int World::freeVSlot() const { return freeVSlotFor(0); }
 int World::freeSlotCountFor(uint32_t entry) const {
     const CharacterProfile& p = profiles_[0];
     int n = 0;
+    if (itemBagFamily(data_, entry) == kBagFamilyKeys) {   // keys: the keyring only
+        for (int v = kKeyringV; v < kKeyringV + keyringSize(); ++v) if (indexAtVSlot(v) < 0) ++n;
+        return n;
+    }
     for (int v = 0; v < kBackpackSlots; ++v) if (indexAtVSlot(v) < 0) ++n;
     for (int j = 0; j < 4; ++j) {
         if (!p.wornBag[j] || !bagTakes(data_, p.wornBag[j], entry)) continue;
@@ -1311,6 +1354,10 @@ int World::freeSlotCountFor(uint32_t entry) const {
 
 int World::freeVSlotFor(uint32_t entry) const {
     const CharacterProfile& p = profiles_[0];
+    if (entry && itemBagFamily(data_, entry) == kBagFamilyKeys) {   // a key: the keyring, or nowhere
+        for (int v = kKeyringV; v < kKeyringV + keyringSize(); ++v) if (indexAtVSlot(v) < 0) return v;
+        return -1;
+    }
     // ammo and shards prefer a bag made for them
     if (entry && data_) {
         for (int j = 0; j < 4; ++j) {
@@ -1330,7 +1377,7 @@ int World::freeVSlotFor(uint32_t entry) const {
 
 bool World::addrToVSlot(uint8_t bag, uint8_t slot, int* v) const {
     int r = -1;
-    if (bag == 255) { if (slot >= 23 && slot <= 38) r = slot - 23; }
+    if (bag == 255) { if (slot >= 23 && slot <= 38) r = slot - 23; else if (slot >= 81 && slot < 81 + kKeyringMax) r = kKeyringV + (slot - 81); }
     else if (bag >= 19 && bag <= 22 && slot < kBagStride) r = kBackpackSlots + (bag - 19) * kBagStride + slot;
     if (r < 0 || !bagSlotValid(r)) return false;
     if (v) *v = r;
@@ -1338,6 +1385,7 @@ bool World::addrToVSlot(uint8_t bag, uint8_t slot, int* v) const {
 }
 
 void World::vslotToAddr(int v, uint8_t* bag, uint8_t* slot) {
+    if (v >= kKeyringV) { *bag = 255; *slot = (uint8_t)(81 + (v - kKeyringV)); return; }
     if (v < kBackpackSlots) { *bag = 255; *slot = (uint8_t)(23 + v); return; }
     *bag = (uint8_t)(19 + (v - kBackpackSlots) / kBagStride);
     *slot = (uint8_t)((v - kBackpackSlots) % kBagStride);
@@ -1394,8 +1442,7 @@ int World::splitStored(int fromV, int toV, int count) {
     if (fi < 0 || !bagSlotValid(toV) || count <= 0) return 1;
     if (indexAtVSlot(toV) >= 0) return 1;
     if (count >= (int)p.bag[fi].count || p.bagCount >= kMaxBag) return 1;
-    const uint32_t bagEntry = toV < kBackpackSlots ? 0u : p.wornBag[(toV - kBackpackSlots) / kBagStride];
-    if (!bagTakes(data_, bagEntry, p.bag[fi].entry)) return 7;
+    if (!fitsVSlot(toV, p.bag[fi].entry)) return 7;
     BagItem n = p.bag[fi];
     n.count = (uint16_t)count;
     n.slot = (uint8_t)toV;
@@ -1410,10 +1457,9 @@ int World::moveStored(int fromV, int toV) {
     if (fi < 0 || !bagSlotValid(toV)) return 1;
     if (fromV == toV) return 0;
     const int ti = indexAtVSlot(toV);
-    auto bagEntryAt = [&](int v) { return v < kBackpackSlots ? 0u : p.wornBag[(v - kBackpackSlots) / kBagStride]; };
-    if (!bagTakes(data_, bagEntryAt(toV), p.bag[fi].entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
+    if (!fitsVSlot(toV, p.bag[fi].entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE (a key: only the keyring)
     if (ti < 0) { p.bag[fi].slot = (uint8_t)toV; return 0; }
-    if (!bagTakes(data_, bagEntryAt(fromV), p.bag[ti].entry)) return 7;
+    if (!fitsVSlot(fromV, p.bag[ti].entry)) return 7;
     const ItemTemplate* t = data_ ? data_->item(p.bag[fi].entry) : nullptr;
     const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
     if (p.bag[fi].entry == p.bag[ti].entry && maxStack > 1 && p.bag[ti].count < maxStack) {   // merge

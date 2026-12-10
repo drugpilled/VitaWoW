@@ -39,6 +39,7 @@ enum : uint16_t {
     // the real Stone Tavern log: 193 = 0x03080601 skin 1 face 6 hair 8 colour 3, 194 = facial hair 2).
     PLAYER_FLAGS = 190, PLAYER_BYTES = 193, PLAYER_BYTES_2 = 194,
     PLAYER_VISIBLE_ITEM_1_0 = 260, PLAYER_VISIBLE_ITEM_STRIDE = 12,   // entry of equipment slot k: 260 + 12 k
+    PLAYER_FIELD_KEYRING_SLOT_1 = 648,   // 1.12.1: UNIT_END + 0x1CC, 32 slots (the keyring: wire slot 81 + i)
     PLAYER_FIELD_INV_SLOT_HEAD = 486,   // 23 equipped + 4 bags + 16 backpack slots, u64 GUID each (2 fields)
     PLAYER_XP = 716, PLAYER_NEXT_LEVEL_XP = 717, PLAYER_REST_STATE_EXPERIENCE = 1175, PLAYER_FIELD_COINAGE = 1176,
     PLAYER_SKILL_INFO_1_1 = 718,   // 128 slots x 3 fields: [id | step << 16] [value | max << 16] [temporary bonus | permanent bonus << 16] (int16 each)

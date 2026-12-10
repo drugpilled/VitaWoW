@@ -750,12 +750,19 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     }
     {   // the worn bags' contents: each stored item to the slot it had, else the first free one the bags have
         auto bagSlotsOf = [&](int j) -> int { const ItemStats* is = p.wornBag[j] && data_ ? data_->itemStat(p.wornBag[j]) : nullptr; return is ? (int)std::min<uint32_t>(is->containerSlots, (uint32_t)kBagStride) : 0; };
-        auto valid = [&](int v) { if (v < 0) return false; if (v < kBackpackSlots) return true; const int j = (v - kBackpackSlots) / kBagStride; return j < 4 && (v - kBackpackSlots) % kBagStride < bagSlotsOf(j); };
+        const int keyN = p.level > 60 ? 16 : p.level >= 50 ? 12 : p.level >= 40 ? 8 : 4;   // (Player::GetMaxKeyringSize)
+        auto valid = [&](int v) { if (v < 0) return false; if (v >= kKeyringV) return v < kKeyringV + keyN; if (v < kBackpackSlots) return true; const int j = (v - kBackpackSlots) / kBagStride; return j < 4 && (v - kBackpackSlots) % kBagStride < bagSlotsOf(j); };
         auto taken = [&](int v, int except) { for (int i = 0; i < p.bagCount; ++i) if (i != except && p.bag[i].slot == v) return true; return false; };
+        auto fits = [&](int v, uint32_t entry) {   // a key only in the keyring, a quiver takes arrows ...
+            const bool key = itemBagFamily(data_, entry) == kBagFamilyKeys;
+            if (v >= kKeyringV) return key;
+            if (key) return false;
+            return itemFitsBag(data_, v < kBackpackSlots ? 0u : p.wornBag[(v - kBackpackSlots) / kBagStride], entry);
+        };
         for (int i = 0; i < p.bagCount; ++i) {
-            if (valid(p.bag[i].slot) && !taken(p.bag[i].slot, i)) continue;
+            if (valid(p.bag[i].slot) && fits(p.bag[i].slot, p.bag[i].entry) && !taken(p.bag[i].slot, i)) continue;
             p.bag[i].slot = 255;
-            for (int v = 0; v < kMaxBag; ++v) if (valid(v) && !taken(v, i)) { p.bag[i].slot = (uint8_t)v; break; }
+            for (int v = 0; v < kMaxBag; ++v) if (valid(v) && fits(v, p.bag[i].entry) && !taken(v, i)) { p.bag[i].slot = (uint8_t)v; break; }
         }
         for (int i = p.bagCount - 1; i >= 0; --i)   // (no room for it in these bags: it is left out)
             if (p.bag[i].slot == 255) { for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1]; p.bag[--p.bagCount] = BagItem(); }
@@ -1172,15 +1179,22 @@ void OfflineSession::sendInventory() {
                 bagF[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k + 1), 0);
             }
         }
-        bool filled[kBackpackSlots] = {};
+        bool filled[kBackpackSlots] = {}, keyFilled[kKeyringMax] = {};
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
             if (!pr.bag[i].entry) continue;
             const int v = pr.bag[i].slot;
-            const int bj = v < kBackpackSlots ? -1 : (v - kBackpackSlots) / kBagStride;
-            const int bs = v < kBackpackSlots ? 0 : (v - kBackpackSlots) % kBagStride;
-            if (v >= kBackpackSlots && (bj > 3 || !bagUsed[bj] || bs >= bagSlots[bj])) continue;   // (a slot that does not exist any more)
+            const bool inKeyring = v >= kKeyringV;
+            const int bj = (v < kBackpackSlots || inKeyring) ? -1 : (v - kBackpackSlots) / kBagStride;
+            const int bs = (v < kBackpackSlots || inKeyring) ? 0 : (v - kBackpackSlots) % kBagStride;
+            if (inKeyring && v >= kKeyringV + world_.keyringSize()) continue;
+            if (!inKeyring && v >= kBackpackSlots && (bj > 3 || !bagUsed[bj] || bs >= bagSlots[bj])) continue;   // (a slot that does not exist any more)
             const uint64_t g = itemGuidFor(false, i);
-            if (bj < 0) {
+            if (inKeyring) {   // PLAYER_FIELD_KEYRING_SLOT_1 (slot 81 + i on the wire)
+                keyFilled[v - kKeyringV] = true;
+                const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_KEYRING_SLOT_1 + (v - kKeyringV) * 2);
+                self.set(f, (uint32_t)g);
+                self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+            } else if (bj < 0) {
                 filled[v] = true;
                 const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (23 + v) * 2);
                 self.set(f, (uint32_t)g);
@@ -1207,6 +1221,12 @@ void OfflineSession::sendInventory() {
                 it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
             }
             addCreateItem(u, g, it);
+        }
+        for (int k = 0; k < kKeyringMax; ++k) {   // the keyring's empty slots too
+            if (keyFilled[k]) continue;
+            const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_KEYRING_SLOT_1 + k * 2);
+            self.set(f, 0);
+            self.set((uint16_t)(f + 1), 0);
         }
         for (int v = 0; v < kBackpackSlots; ++v) {   // an empty slot is empty again
             if (filled[v]) continue;

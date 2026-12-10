@@ -209,7 +209,15 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             if (t->data[1] && !questInLog(t->data[1])) return GoNeedsQuest;
             questUseObject(go.entry);
             go.goState = go.goState ? 0 : 1;
+            // GAMEOBJECT_TYPE_GOOBER: the object's spell (data 10) is cast on the user - quest pickups, crates and tablets give their
+            // item through it (GameObject::Use)
+            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(*player_, t->data[10], player_->guid, nullptr, nowMs, true, 0);
             return GoQuestCredit;
+        }
+        case 22: {   // GAMEOBJECT_TYPE_SPELLCASTER: data 0 the spell, data 1 the charges (0: no limit)
+            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);
+            questUseObject(go.entry);
+            return GoNothing;
         }
         case kGoDoor:
         case kGoButton:

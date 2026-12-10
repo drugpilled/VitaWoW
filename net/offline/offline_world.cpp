@@ -440,9 +440,12 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_) return;
+    if (!groundFn_ || e.flying) return;
+    // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
+    // floated or sank as the land rose and fell)
+    if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
     float z = e.z;
-    if (groundFn_(e.x, e.y, e.z, &z)) e.z = z;
+    if (groundFn_(e.x, e.y, e.z, &z)) { e.z = z; e.groundQx = e.x; e.groundQy = e.y; }
 }
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {

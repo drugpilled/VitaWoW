@@ -667,6 +667,7 @@ struct Entity {
 
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
+    float groundQx = 1e9f, groundQy = 1e9f;   // where the ground was last asked (not every step)
     float speed = 7.0f, combatReach = 1.5f, boundingRadius = 0.5f, scale = 1.0f;
 
     int32_t hp = 1, power = 0;

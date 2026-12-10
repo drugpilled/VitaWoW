@@ -446,6 +446,17 @@ bool LoginFlow::startOffline() {
     offlineSession_.world().wallFn = [](float fx, float fy, float z, float* tx, float* ty) {
         return streamerCollideMove(fx, fy, z, tx, ty);
     };
+    // units walk on the game's ground (floors of buildings and terrain), not at the height they were spawned at
+    offlineSession_.setGroundQuery([](float x, float y, float z, float* out) {
+        float g = 0;
+        bool onF = false, held = false;
+        if (!streamerFloorHeight(x, y, z + 1.0f, &g, &onF, &held) || held) return false;
+        if (std::fabs(g - z) > 15.0f) return false;   // (nothing believable: keep the height)
+        LiquidHere lq;   // swimmers stay at the surface, not on the bottom
+        if (streamerLiquidAt(x, y, g, &lq) && lq.level > g + 1.5f) return false;
+        *out = g;
+        return true;
+    });
     // parity sweep 4: and its kind (breath, deep-water fatigue, lava)
     offlineSession_.world().liquidInfo = [](float x, float y, float z, float* level, uint8_t* flags) {
         LiquidHere lq;

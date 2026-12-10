@@ -2008,7 +2008,13 @@ int32_t WorldData::durationMs(const SpellInfo& s, uint32_t level) const {
     auto it = durations.find(s.durationIndex);
     if (it == durations.end()) {
         const SpellDef* d = spell(s.id);
-        return d && d->durationMs ? (int32_t)d->durationMs : 30000;
+        if (d && d->durationMs) return (int32_t)d->durationMs;
+        // (no table to read it from: what is plainly permanent stays until cancelled - mounts, forms, stealth, aspects, auras,
+        // stances - not 30 s, which cut a mount or Aspect of the Monkey off)
+        for (int k = 0; k < 3; ++k)
+            if (s.effect[k] == 6 && (s.aura[k] == 78 || s.aura[k] == 36 || s.aura[k] == 16)) return -1;
+        if (s.name.rfind("Aspect of", 0) == 0 || s.name.rfind("Summon ", 0) == 0 && s.aura[0] == 78) return -1;
+        return 30000;
     }   // (no spellidx.txt: the pack's own value first)
     int32_t ms = it->second.base;
     if (ms < 0) return -1;   // until cancelled
@@ -2238,10 +2244,10 @@ const Kit* kitOf(uint8_t cls) {
         {7, "shaman", 0, 8, 0, {{"enhancement", {Role::Dps, Role::Tank}, 2, {6603, 8042, 8050, 1535}},
                                 {"elemental", {Role::Caster}, 1, {403, 421, 8050, 8042}},
                                 {"restoration", {Role::Healer}, 1, {1064, 331, 403}}}, 3},
-        {8, "mage", 7, 8, 0, {{"fire", {Role::Caster}, 1, {133, 2136, 2120}},
+        {8, "mage", 1, 8, 0, {{"fire", {Role::Caster}, 1, {133, 2136, 2120}},
                               {"frost", {Role::Caster}, 1, {116, 10, 2136}},
                               {"arcane", {Role::Caster}, 1, {5143, 1449, 2136}}}, 3},
-        {9, "warlock", 7, 5, 0, {{"destruction", {Role::Caster}, 1, {686, 348, 172, 5740}}}, 1},
+        {9, "warlock", 1, 5, 0, {{"destruction", {Role::Caster}, 1, {686, 348, 172, 5740}}}, 1},
         {11, "druid", 4, 6, 0, {{"feral", {Role::Tank, Role::Dps}, 2, {6603, 6795, 6807, 779, 1082, 1079}},
                                 {"balance", {Role::Caster}, 1, {5176, 8921, 16914, 1126}},
                                 {"restoration", {Role::Healer}, 1, {5185, 774, 1126, 5176}}}, 3},

@@ -438,15 +438,23 @@ void World::recalcStats(Entity& e) {
     uint8_t pt = (cls == 1) ? 1 : (cls == 4) ? 3 : 0;
     if (form == 1) pt = 3;
     else if (form == 5 || form == 8) pt = 1;
+    bool manaNotKept = false;
     if (pt != e.powerType) {
+        // the shifted druid's mana is kept for when it comes back (vMaNGOS: one field for each power); entering a form starts
+        // its power at 0 (rage, energy - Furor and Tactical Mastery are in formBoosts), a rogue's energy full
+        if (e.powerType < 6) { st.powerStore[e.powerType] = e.power; st.powerStored |= (uint8_t)(1u << e.powerType); }
         e.powerType = pt;
-        e.power = pt == 1 ? 0 : pt == 3 ? 100 : e.power;
+        if (pt == 1) e.power = 0;
+        else if (pt == 3) e.power = cls == 4 ? 100 : 0;
+        else if (st.powerStored & (1u << pt)) e.power = st.powerStore[pt];
+        else manaNotKept = true;   // (a character loaded in a form: its mana comes back full)
     }
     if (pt == 0) {
         e.maxPower = st.baseMana ? (uint32_t)std::max<int32_t>(0, (int32_t)st.baseMana + manaFromInt + gearMana + auraMana) : 0;
     } else {
         e.maxPower = 100;
     }
+    if (manaNotKept) e.power = (int32_t)e.maxPower;
     if (e.power > (int32_t)e.maxPower) e.power = (int32_t)e.maxPower;
     // attack power (Player::UpdateAttackPowerAndDamage)
     int32_t ap = 0, rap = 0;
@@ -1823,6 +1831,40 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         if (!apply) { removeSpellAura(e, id, e.guid); continue; }
         for (int k = 0; k < 3; ++k)
             if (bs->effect[k] == E_APPLY_AURA) addEngineAura(e, e, *bs, k, effectValue(e, *bs, k, 0), nowMs);
+    }
+    if (!apply) return;
+    UnitSpellState& st = spellState(e);
+    const bool druidForm = form == 1 || form == 2 || form == 3 || form == 4 || form == 5 || form == 8 || form == 31;
+    if (druidForm) {   // Shapeshift Form Effect (9033): the roots and slows with a mechanic are gone
+        for (int i = st.auraCount - 1; i >= 0; --i) {
+            const EAura& a = st.auras[i];
+            const SpellInfo* os = data_ ? data_->spellInfo(a.spell) : nullptr;
+            if (!os) continue;
+            bool hit = false;
+            for (int j = 0; j < 3 && !hit; ++j)
+                if ((a.effMask & (1 << j)) && (a.type[j] == A_ROOT || a.type[j] == A_DECREASE_SPEED) && (os->mechanic || os->effMechanic[j])) hit = true;
+            if (hit) removeEngineAura(e, i, false, nowMs);
+        }
+    }
+    if (form == 1 || form == 5 || form == 8) {   // Furor: the chance to start with 40 energy / 10 rage
+        int chance = 0;
+        for (int i = 0; i < st.auraCount && !chance; ++i) {
+            const SpellInfo* os = data_ ? data_->spellInfo(st.auras[i].spell) : nullptr;
+            if (!os || os->name != "Furor") continue;
+            for (int j = 0; j < 3; ++j) if ((st.auras[i].effMask & (1 << j)) && st.auras[i].type[j] == 4) chance = st.auras[i].amount[j];
+        }
+        if (chance > 0 && (int)rng_.below(100) < chance) {
+            e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (form == 1 ? 40 : 10));
+            emit(SimEvent::PowerChanged, e.guid, 0, 0, e.power);
+        }
+    }
+    if (form == 17 || form == 18 || form == 19) {   // Tactical Mastery (831..835): the rage a stance change keeps
+        int32_t keep = 0;
+        for (int i = 0; i < st.auraCount && !keep; ++i)
+            for (int j = 0; j < 3; ++j)
+                if ((st.auras[i].effMask & (1 << j)) && st.auras[i].type[j] == 112 && st.auras[i].misc[j] >= 831 && st.auras[i].misc[j] <= 835)
+                    keep = (st.auras[i].misc[j] - 830) * 5;
+        if (e.powerType == 1 && e.power > keep) { e.power = keep; emit(SimEvent::PowerChanged, e.guid, 0, 0, e.power); }
     }
 }
 

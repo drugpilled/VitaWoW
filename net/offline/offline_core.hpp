@@ -828,6 +828,8 @@ struct UnitSpellState {
     uint32_t reactiveEnd[6] = {}; uint64_t reactiveTarget[6] = {};
     float rageFrac = 0;                     // the tenths of rage not yet a whole point
     bool interruptRegen = false;            // SPELL_AURA_INTERRUPT_REGEN (rage stays)
+    int32_t powerStore[6] = {};             // each power type keeps its own value (a druid's mana while a cat or bear: vMaNGOS has a field a power)
+    uint8_t powerStored = 0;                // (bit a power type: powerStore holds a value)
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
     uint64_t comboTarget = 0;

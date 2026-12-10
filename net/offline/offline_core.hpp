@@ -33,7 +33,8 @@ namespace offline {
 
 constexpr uint32_t kSimStepMs = 50;          // fixed simulation tick (20 Hz), independent of rendering
 constexpr int kMaxEntities = 256;   // (batch H: was 160; a raid's allies and their pets)            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
-constexpr int kMaxEvents = 512;              // up to 8 catch-up steps may be buffered before dispatch
+constexpr int kMaxEvents = 2048;             // a big party fight puts hundreds of events in one update
+constexpr int kEventReserve = 512;           // the last of them are kept for the ones the client cannot do without (deaths, loot, quests, XP)
 constexpr int kMaxThreat = 12;
 constexpr int kMaxAuras = 8;
 constexpr int kMaxCooldowns = 8;
@@ -1058,6 +1059,7 @@ public:
     const SimEvent* events() const { return events_; }
     int eventCount() const { return eventCount_; }
     void clearEvents() { eventCount_ = 0; }
+    uint32_t eventsDropped = 0;   // events that found the buffer full (counted so a test build can log it)
 
     // ---- loot (called by the server on CMSG_LOOT / loot take)
     bool openLoot(Entity& corpse, uint32_t nowMs, std::string* why = nullptr);

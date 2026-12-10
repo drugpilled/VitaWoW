@@ -336,16 +336,26 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
 }
 
 
+// An elevator or tram (GAMEOBJECT_TYPE_TRANSPORT, e.g. the Deeprun Tram): vMaNGOS's ElevatorTransport sends its stationary
+// position and the progress along its TransportAnimation key points; the client moves it from there. 0xFFFFFFFF: not one.
+uint32_t elevatorProgress(const WorldData* d, const Entity& e) {
+    if (!d || e.goType != 11) return 0xFFFFFFFFu;
+    const w3n::ElevatorAnim* a = d->pathNodes.elevator(e.entry);
+    if (!a || !a->valid()) return 0xFFFFFFFFu;
+    return (uint32_t)(((uint64_t)std::time(nullptr) * 1000ull) % a->total());
+}
+
 // WoWVita: a world object's create block (1.12: no LIVING block, its position, its fields)
-void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t dyn) {
+void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t dyn, uint32_t elevProgress = 0xFFFFFFFFu) {
     Writer b;
     b.u8(kUpdateCreate2);
     b.packedGuid(e.guid);
     b.u8(5);                                   // object type: game object
-    b.u8((uint8_t)(kUfHighGuid | kUfAll | kUfPosition));
+    b.u8((uint8_t)(kUfHighGuid | kUfAll | kUfPosition | (elevProgress != 0xFFFFFFFFu ? kUfTransport : 0)));
     b.f32(e.x); b.f32(e.y); b.f32(e.z); b.f32(e.o);
     b.u32(0);                                  // high guid
     b.u32(1);                                  // all
+    if (elevProgress != 0xFFFFFFFFu) b.u32(elevProgress);   // UPDATEFLAG_TRANSPORT: the progress
     FieldSet f;
     f.set(UF::OBJECT_GUID, (uint32_t)e.guid);
     f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(e.guid >> 32));
@@ -1580,7 +1590,7 @@ void OfflineSession::sendObjectsAround() {
         if (!e) continue;
         const uint32_t dyn = world_.goDynFlags(*e);
         goDyn_[e->guid] = dyn;
-        addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn);
+        addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e));
         if (++n % 48 == 0) { sendUpdateObject(u.finish()); u = UpdateBuilder(); }
     }
     if (n % 48) sendUpdateObject(u.finish());
@@ -4761,7 +4771,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (a->objType == 5) {   // WoWVita: a world object
                     const uint32_t dyn = world_.goDynFlags(*a);
                     goDyn_[a->guid] = dyn;
-                    addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn);
+                    addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a));
                 } else {
                     addCreatureCreate(u, *a);
                 }
@@ -5199,6 +5209,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 break;
         }
     }
+    if (world_.eventsDropped && trace) { trace("events: " + std::to_string(world_.eventsDropped) + " dropped (buffer full)"); world_.eventsDropped = 0; }
     world_.clearEvents();
     if (inventoryDirty) sendInventory();
     if (questLogDirty) {
@@ -5543,7 +5554,8 @@ void OfflineSession::update(uint32_t nowMs) {
                     break;
                 }
                 const int why = world_.unequipToBag(slot);
-                if (why) { if (why == 3) equipError(50); break; }
+                if (trace) trace("unequip slot " + std::to_string((int)slot) + " -> " + std::to_string(why));
+                if (why) { if (why == 3) equipError(50); else errorLine("You can't take that off.", nowMs); break; }
                 Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
                 sendInventory();
                 sendSelfFields();

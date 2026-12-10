@@ -33,7 +33,7 @@ constexpr uint32_t FL_PASSIVE = 0x2u, FL_NOT_SELECTABLE = 0x02000000u;
 // ---- the Deadmines
 constexpr uint32_t DM_RHAHKZOR = 0, DM_SNEED = 1, DM_GILNID = 2, DM_ENDDOOR = 3, DM_GUNPOWDER = 5000;
 constexpr uint32_t NPC_MR_SMITE = 646, NPC_SNEED = 643, NPC_RHAHKZOR = 644, NPC_GILNID = 1763, NPC_DEFIAS_OVERSEER = 634;
-constexpr uint32_t GO_FACTORY_DOOR = 13965, GO_HEAVY_DOOR = 17153, GO_IRON_CLAD = 16397, GO_DEFIAS_CANNON = 16398, GO_GUNPOWDER = 17155,
+constexpr uint32_t GO_FACTORY_DOOR = 13965, GO_DOOR_SNEED = 16400, GO_DOOR_GILNID = 16399, GO_IRON_CLAD = 16397, GO_DEFIAS_CANNON = 16398, GO_GUNPOWDER = 17155,
                    GO_SMITE_CHEST = 144111;
 constexpr int32_t DM_SAY_ALARM1 = 1148, DM_SAY_ALARM2 = 1149, SMITE_SAY_PHASE_2 = 1344, SMITE_SAY_PHASE_3 = 1345;
 constexpr uint32_t SPELL_SMITE_SLAM = 6435, SPELL_SMITE_STOMP = 6432, SPELL_SMITE_HAMMER = 6436, SPELL_NIMBLE_REFLEXES = 6433,
@@ -117,8 +117,8 @@ void World::ekInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
     if (map == kMapDM) {
         if (value != DONE) return;
         if (type == DM_RHAHKZOR) ekObjectState(GO_FACTORY_DOOR, 0, -191.4f, -457.4f, 3.0f);
-        if (type == DM_SNEED) ekObjectState(GO_HEAVY_DOOR, 0, -290.3f, -537.0f, 3.0f);
-        if (type == DM_GILNID) ekObjectState(GO_HEAVY_DOOR, 0, -168.5f, -579.9f, 3.0f);
+        if (type == DM_SNEED) ekObjectState(GO_DOOR_SNEED, 0, -290.3f, -537.0f, 3.0f);
+        if (type == DM_GILNID) ekObjectState(GO_DOOR_GILNID, 0, -168.5f, -579.9f, 3.0f);
         if (type == DM_ENDDOOR) {   // (the cannon: the door blows, the alarm a second later)
             ekObjectState(GO_IRON_CLAD, 0, -100.5f, -668.8f, 5.0f);
             ek_.dmAlarm = 1; ek_.dmAlarmAt = nowMs + 1000;

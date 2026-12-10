@@ -223,8 +223,16 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
 }
 
 // ---------------------------------------------------------------- events
+// Events the client needs for its state to be right (a damage number or a threat change that is lost does no harm; a death,
+// the loot, a quest count or the XP does: the player would see a kill that never counted, or a corpse that cannot be looted).
+static bool eventIsVital(uint8_t t) {
+    return t == SimEvent::Death || t == SimEvent::Respawn || t == SimEvent::XpGain || t == SimEvent::LevelUp || t == SimEvent::LootReady ||
+           t == SimEvent::Looted || t == SimEvent::ItemGained || t == SimEvent::QuestProgress || t == SimEvent::QuestComplete ||
+           t == SimEvent::Appear || t == SimEvent::Vanish || t == SimEvent::Message || t == SimEvent::MonsterChat || t == SimEvent::UnitField;
+}
+
 void World::emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school, uint8_t flags) {
-    if (eventCount_ >= kMaxEvents) return;
+    if (eventCount_ >= kMaxEvents || (eventCount_ >= kMaxEvents - kEventReserve && !eventIsVital(type))) { ++eventsDropped; return; }
     SimEvent& ev = events_[eventCount_++];
     ev = SimEvent();
     ev.type = type;
@@ -237,7 +245,7 @@ void World::emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t v
 }
 
 void World::emitText(uint8_t type, uint64_t a, const char* text) {
-    if (eventCount_ >= kMaxEvents) return;
+    if (eventCount_ >= kMaxEvents || (eventCount_ >= kMaxEvents - kEventReserve && !eventIsVital(type))) { ++eventsDropped; return; }
     SimEvent& ev = events_[eventCount_++];
     ev = SimEvent();
     ev.type = type;

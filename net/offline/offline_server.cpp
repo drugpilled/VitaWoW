@@ -6419,6 +6419,9 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tn);
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
         changed = rc == 0;
+    } else if (fk == kEquip && tk == kEquip) {   // dragged from one worn slot onto another: the pairs trade places
+        rc = world_.swapWorn(fn, tn) ? 8 : 0;   // (EQUIP_ERR_ITEM_CANT_BE_EQUIPPED)
+        changed = rc == 0;
     } else if (fk == kEquip && tk == kStored) {
         rc = world_.unequipToBag(fn);
         if (rc == 3) rc = 50;

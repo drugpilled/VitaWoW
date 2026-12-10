@@ -466,7 +466,7 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float dx = tx - e.x, dy = ty - e.y;
     const float d = std::sqrt(dx * dx + dy * dy);
     if (d <= stopAt || d < 0.01f) { e.moving = false; return; }
-    const float step = e.speed * ((float)kSimStepMs / 1000.0f);
+    const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
@@ -1412,6 +1412,26 @@ int World::moveStored(int fromV, int toV) {
     return 0;
 }
 
+int World::swapWorn(int a, int b) {
+    if (!player_ || !data_) return 1;
+    if (a > b) std::swap(a, b);
+    CharacterProfile& p = profiles_[0];
+    const bool pair = (a == 10 && b == 11) || (a == 12 && b == 13) || (a == 15 && b == 16);
+    if (!pair || (!p.equipment[(size_t)a] && !p.equipment[(size_t)b])) return 1;
+    if (a == 15) {   // main hand <-> off hand: each item must fit where it goes
+        const ItemTemplate* m = data_->item(p.equipment[15]);
+        const ItemTemplate* o = data_->item(p.equipment[16]);
+        auto fitsMain = [](const ItemTemplate* t) { return !t || t->inventoryType == 13 || t->inventoryType == 21; };
+        auto fitsOff = [&](const ItemTemplate* t) { return !t || ((t->inventoryType == 13 || t->inventoryType == 22) && knows(*player_, 674)); };
+        if (!fitsMain(o) || !fitsOff(m)) return 1;
+    }
+    std::swap(p.equipment[(size_t)a], p.equipment[(size_t)b]);
+    std::swap(p.durLost[(size_t)a], p.durLost[(size_t)b]);
+    std::swap(p.equipEnch[(size_t)a], p.equipEnch[(size_t)b]);
+    recomputeGear();
+    return 0;
+}
+
 int World::unequipToBag(int slot) {
     if (!player_) return 1;
     CharacterProfile& p = profiles_[0];
@@ -1761,6 +1781,19 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (!character) tickRegen(e, nowMs);
     if (e.castSpell && nowMs >= e.castEndMs) finishCast(e, nowMs);
     if (e.objType == 3) {
+        // a town full of idle citizens (Booty Bay: a couple of hundred) cost the sim - and the wall / ground queries of every one
+        // of their steps - too much on the Vita: the ones far from the player that are doing nothing think a step in four and
+        // walk four steps' worth (nothing near, fighting, casting, scripted or summoned is touched)
+        const bool idleFar = player_ && !e.victim && !e.castSpell && !e.petOwner && !e.summoned && !e.charmedBy && e.threatCount == 0 &&
+                             !e.keepFar && nowMs - e.lastDamageMs > 8000 && e.aiState == 0 &&
+                             dist2d(e.x, e.y, player_->x, player_->y) > 45.0f;
+        if (idleFar) {
+            if (((nowMs / kSimStepMs) + (uint32_t)(e.guid & 3)) & 3u) return;
+            stepMul_ = 4.0f;
+            tickCreature(e, nowMs);
+            stepMul_ = 1.0f;
+            return;
+        }
         tickCreature(e, nowMs);
     } else if (e.bot) {
         tickBot(e, nowMs);
@@ -1814,7 +1847,7 @@ void World::step(uint32_t nowMs) {
     if (!lastStepMs_) lastStepMs_ = nowMs;
     if (nowMs < lastStepMs_) lastStepMs_ = nowMs;   // a clock reset must not stall the world
     uint32_t steps = 0;
-    while (nowMs - lastStepMs_ >= kSimStepMs && steps < 8) {
+    while (nowMs - lastStepMs_ >= kSimStepMs && steps < 3) {   // (3 at most: a heavy town frame must not be followed by a burst of catch-up that makes the next one heavier still)
         lastStepMs_ += kSimStepMs;
         now_ = lastStepMs_;
         ++tick_;
@@ -1836,7 +1869,7 @@ void World::step(uint32_t nowMs) {
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.
-    if (nowMs - lastStepMs_ > 8 * kSimStepMs) lastStepMs_ = nowMs;
+    if (nowMs - lastStepMs_ > 3 * kSimStepMs) lastStepMs_ = nowMs;
     now_ = nowMs;
     updateActivation(nowMs, false);
 }

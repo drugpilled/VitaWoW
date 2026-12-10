@@ -1089,6 +1089,7 @@ public:
     int bagUnequip(int j);                       // worn bag j into the first free slot: 0 done, else an InventoryResult
     int splitStored(int fromV, int toV, int count);   // CMSG_SPLIT_ITEM: 'count' of a stack into an empty slot
     int moveStored(int fromV, int toV);          // swap / merge / move between virtual slots; 0 done, else an InventoryResult
+    int swapWorn(int a, int b);                  // two worn slots traded: the rings, the trinkets, the main / off hand: 0 done, 1 not allowed
     int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn
@@ -1779,6 +1780,7 @@ public:
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
     bool trySelfResurrect(Entity& e, uint32_t nowMs);   // Soulstone Resurrection, Reincarnation: death that does not happen
     void refreshPetAuras(Entity& owner, uint32_t nowMs); // Master Demonologist, Spirit Bond (effect 119); Leader of the Pack
+    float stepMul_ = 1.0f;   // a far, idle creature thinks every fourth step and walks four steps' worth
     uint64_t curMainTarget_ = 0;   // the spell's explicit target (script OnCheckTarget: Intimidating Shout)
     bool reflecting_ = false;   // (a reflected spell is not reflected again)
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect

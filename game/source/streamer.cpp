@@ -17,6 +17,7 @@
 #include "vram_guard.hpp"
 #include "w3d_collision.h"
 #include "w3d_ground.h"
+#include "w3d_grass.h"
 #include "w3d_liquid.h"
 #include "w3d_farlod.h"
 #include "w3d_farobj.h"
@@ -171,7 +172,7 @@ bool Model::texturesReady() const {
 // ================================================================== internals
 namespace {
 
-enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground };
+enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground, Grass };
 
 struct Job {
     JobKind kind;
@@ -484,7 +485,7 @@ void runJob(Job* j, int worker = 0) {
 void finishJob(Job* j, u64 t1) {
     if (j->ok && j->kind != JobKind::Placement && j->kind != JobKind::Collision && j->kind != JobKind::Display &&
         j->kind != JobKind::CharInfo && j->kind != JobKind::CharImg && j->kind != JobKind::Item &&
-        j->kind != JobKind::Liquid && j->kind != JobKind::Ground) {   // CPU-only data needs no flush
+        j->kind != JobKind::Liquid && j->kind != JobKind::Ground && j->kind != JobKind::Grass) {   // CPU-only data needs no flush
         // Write the data back from THIS core's L1 cache: ARM11 MPCore cache
         // maintenance is per-core, and the GPU/GX engine read memory directly,
         // so a flush issued later on the main core may not see these lines.
@@ -990,6 +991,7 @@ void finishTileRelease(TileExt* t) {
     if (t->plcm) free(t->plcm);
     if (t->liq) { free(t->liq); t->liq = nullptr; }
     if (t->grnd) { free(t->grnd); t->grnd = nullptr; }
+    if (t->grass) { free(t->grass); t->grass = nullptr; }
     if (t->coll) { freeColl(t->coll, t->collLinear); g_stats.collBytes -= t->collSize; t->coll = nullptr; }
     if (t->collLoad) t->collLoad->tile = nullptr;   // freed when the read completes
     g_tiles.erase(std::remove(g_tiles.begin(), g_tiles.end(), t), g_tiles.end());
@@ -1042,6 +1044,14 @@ bool requestTile(int tx, int ty) {
         if (t->grnd) {
             t->grndSize = ge->size;
             submit(JobKind::Ground, ge, t->grnd, t);
+            t->pendingJobs++;
+        }
+    }
+    if (const W3dEntry* gre = g_index->find(W3D_ENTRY_GRASS, id)) {   // WoWVita: the ground effects (grass), CPU-only
+        t->grass = (uint8_t*)malloc(gre->size);
+        if (t->grass) {
+            t->grassSize = gre->size;
+            submit(JobKind::Grass, gre, t->grass, t);
             t->pendingJobs++;
         }
     }
@@ -1366,6 +1376,7 @@ void onJobDone(Job* j) {
         case JobKind::Water:
         case JobKind::Liquid:
         case JobKind::Ground:
+        case JobKind::Grass:
         case JobKind::Placement: {
             TileExt* t = (TileExt*)j->owner;
             t->pendingJobs--;
@@ -1378,6 +1389,23 @@ void onJobDone(Job* j) {
                     const float c[3] = {(32.0f - t->ty - 0.5f) * kTileSize, (32.0f - t->tx - 0.5f) * kTileSize, g_cam[2]};
                     AnchorScope as(c, kClsTerrainTex);
                     for (u32 i = 0; i < t->th->texCount; ++i) t->ttex.push_back(acquireTex(ids[i]));
+                } else if (j->kind == JobKind::Grass) {
+                    const W3dGrassHeader* gh = (const W3dGrassHeader*)t->grass;
+                    if (t->grassSize < sizeof(W3dGrassHeader) || gh->magic != W3D_GRASS_MAGIC ||
+                        t->grassSize < sizeof(W3dGrassHeader) + gh->effectCount * sizeof(W3dGrassEffect) + 256 * 64) { free(t->grass); t->grass = nullptr; }
+                    else {
+                        const W3dGrassEffect* ge = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
+                        const float c[3] = {(32.0f - t->ty - 0.5f) * kTileSize, (32.0f - t->tx - 0.5f) * kTileSize, g_cam[2]};
+                        AnchorScope as(c, kClsObject);
+                        t->grassModels.assign((size_t)gh->effectCount * 4, nullptr);
+                        for (u32 e = 0; e < gh->effectCount; ++e)
+                            for (int k = 0; k < 4; ++k)
+                                if (ge[e].model[k] && ge[e].weight[k]) {
+                                    Model* m = acquireModel(ge[e].model[k]);
+                                    t->grassModels[e * 4 + k] = m;
+                                    if (m) t->models.push_back(m);
+                                }
+                    }
                 } else if (j->kind == JobKind::Ground) {
                     if (!w3d_ground_valid(t->grnd, t->grndSize)) { free(t->grnd); t->grnd = nullptr; }
                 } else if (j->kind == JobKind::Liquid) {
@@ -1435,6 +1463,7 @@ void onJobDone(Job* j) {
             if (j->kind == JobKind::Terrain && !j->ok) t->th = nullptr;
             if (j->kind == JobKind::Liquid && !j->ok && t->liq) { free(t->liq); t->liq = nullptr; }
             if (j->kind == JobKind::Ground && !j->ok && t->grnd) { free(t->grnd); t->grnd = nullptr; }
+            if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
             if (t->pendingJobs == 0) {
                 if (t->doomed) finishTileRelease(t);
                 else t->state = TileState::WaitingDeps;
@@ -1594,7 +1623,7 @@ bool orphaned(const Job* j) {
         case JobKind::Display: return ((const CreatureDisplay*)j->owner)->refs <= 0;
         case JobKind::Item: return ((const ItemDisplay*)j->owner)->refs <= 0;
         case JobKind::CharImg: return ((const CharImg*)j->owner)->refs <= 0;
-        case JobKind::Terrain: case JobKind::Water: case JobKind::Liquid: case JobKind::Ground: case JobKind::Placement:
+        case JobKind::Terrain: case JobKind::Water: case JobKind::Liquid: case JobKind::Ground: case JobKind::Grass: case JobKind::Placement:
             return ((const TileExt*)j->owner)->doomed;
         case JobKind::Collision: {
             const CollLoad* c = (const CollLoad*)j->owner;

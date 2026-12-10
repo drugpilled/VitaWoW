@@ -1882,6 +1882,9 @@ void GameUi::drawSettings(const Input& in) {
         const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
+        y += 20;
+        label(tr("Grass", "Трава"));   // WoWVita: ground effects density (cycles): Off, Low, Medium, High
+        opt(120, 96, sq[std::clamp(c.grass, 0, 3)], c.grass != 0, 273);
         y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
         label(tr("Day length", "Длина дня"));   // WoWVita: the realm's day (online: the server's) or my own, in real hours
         {

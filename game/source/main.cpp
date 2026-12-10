@@ -3765,6 +3765,7 @@ int main() {
         }
         {   // 6.51: the doodad distance: pad.txt, less in the wide mode, the debug key's near / normal / far, the GPU test's phase
             static const float kDetailMul[3] = {25.0f / 45.0f, 1.0f, 80.0f / 45.0f};
+            rs.grass = padCfg.grass;
             rs.doodadRange = padCfg.doodadRange * (topModeNow == 1 ? padCfg.doodadWide : 1.0f) * kDetailMul[detailIdx] * gtRangeMul;
             // 6.72: shortened in heavy scenes, but not under the PVS file's limit when it held before (the PVS would switch off)
             const float trimmed = rs.doodadRange * autoDetail.doodadMul(), occ = pvs::occRange();

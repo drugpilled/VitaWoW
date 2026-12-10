@@ -78,6 +78,7 @@ struct PadConfig {
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;
+    int grass = 2;                   // WoWVita: ground effects (grass, flowers) density: 0 Off, 1 Low, 2 Medium, 3 High (pad.txt 'grass')
     bool glare = true;               // WoWVita: the sun's glare, hidden by what stands in front of it (pad.txt 'glare')
     bool godRays = true;             // WoWVita: god rays through trees and gaps (pad.txt 'godrays')
     float dayOwn = 0.0f;             // WoWVita: 0 = the realm's day length (online) / the Realm page's (offline); else my own, in real hours (pad.txt 'dayown')

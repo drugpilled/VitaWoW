@@ -237,6 +237,12 @@ struct Tile {
     u32 liqSize = 0;
     uint8_t* grnd = nullptr;         // 6.18a: GRND entry (the ADT's 145 heights + holes per chunk), malloc'd with the tile; null in older packs
     u32 grndSize = 0;
+    uint8_t* grass = nullptr;        // WoWVita: GRAS entry (the ground effects: w3d_grass.h), malloc'd with the tile; null: none
+    u32 grassSize = 0;
+    std::vector<Model*> grassModels;   // WoWVita: per effect x 4 (nullptr: none), acquired when the GRAS entry is read (also in 'models')
+    struct GClump { Model* m; float pos[3]; float rotZ, scale; uint8_t keep; };   // keep: 0..255, shown when < the density
+    std::vector<std::vector<GClump>> grassChunks;   // per chunk (256), built on first use near the camera
+    std::vector<uint8_t> grassBuilt;
     std::vector<Instance> instances;
     std::vector<int32_t> plToInst;   // 6.54: PLCM index -> index in 'instances' (-1: no model); the PVS names doodads by PLCM index
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS covers this tile this frame
@@ -561,7 +567,7 @@ struct Camera {
 
 struct FrameCounters {
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
-    u32 creatures = 0, boneUploads = 0;
+    u32 creatures = 0, boneUploads = 0, grassDrawn = 0;
     double poseMs = 0;
     double poseWaitMs = 0;
     double gameSplitMs[4] = {0, 0, 0, 0};   // 7.05: the game phase - GameSession::update, collectCreatures, CreatureView::update, markers           // 7.05: rendererPrepare waiting for the pose thread (core 2); 0 when it was done in time
@@ -608,6 +614,7 @@ struct RenderSettings {
     bool fog = true;
     bool modelsNoCull = false;
     float doodadRange = 45.0f;   // doodad view distance = 40 yd + doodadRange * radius
+    int grass = 2;               // WoWVita: ground effects (w3d_grass.h): 0 off, 1 low, 2 medium, 3 high
     int forceLod = -1;           // -1 = by distance
     float timeSec = 0;
     bool creatures = true;

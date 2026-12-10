@@ -90,6 +90,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "glare")) glare = v != 0;                             // WoWVita
         else if (!strcmp(key, "godrays")) godRays = v != 0;                         // WoWVita
         else if (!strcmp(key, "shadows") && v >= 0 && v <= 3) shadows = (int)v;   // WoWVita
+        else if (!strcmp(key, "grass") && v >= 0 && v <= 3) grass = (int)v;       // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
         else if (!strcmp(key, "hlod") && (v == 0 || (v >= 80 && v <= 600))) hlod = (int)v;   // 6.57
     }
@@ -107,6 +108,7 @@ std::string PadConfig::text() const {
     n += snprintf(b + n, sizeof b - (size_t)n, "music %d\nsfx %d\nambience %d\ntopmode %d\nfsr %d\neffects %d\nstats %d\nground %d\nperflog %d\ngpuearly %d\nvsync %d\nfadein %d\nhorizon %d\nstaticbatch %d\nlodpx %.2f\ndoodadrange %.1f\ndoodadwide %.2f\npvs %d\ninteriors %d\nhlod %d\n", musicVol, sfxVol,
             ambVol, topMode, fsr, effects, showStats ? 1 : 0, groundCast, perfLog ? 1 : 0, gpuKick ? 1 : 0, vsync ? 1 : 0, fadeIn ? 1 : 0, horizon,
             staticBatch ? 1 : 0, lodPixels, doodadRange, doodadWide, pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "grass %d\n", grass);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita

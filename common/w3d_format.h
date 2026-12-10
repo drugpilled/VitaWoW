@@ -46,6 +46,7 @@ enum W3dEntryType {
     W3D_ENTRY_FARLOD    = W3D_FOURCC('F', 'A', 'R', 'L'),   // stage 6.24: the map's far ground (w3d_farlod.h, id 0)
     W3D_ENTRY_FAROBJ    = W3D_FOURCC('F', 'A', 'R', 'O'),   // stage 6.29: the map's far buildings (w3d_farobj.h, id 0)
     W3D_ENTRY_OBJWMO    = W3D_FOURCC('O', 'W', 'M', 'O'),   // 6.59: a game object whose model is a WMO (W3dObjWmoHeader, id 0x80000000 | display)
+    W3D_ENTRY_GRASS     = W3D_FOURCC('G', 'R', 'A', 'S'),   // WoWVita: a tile's ground effects (w3d_grass.h, id = the tile's id)
     W3D_ENTRY_SKYBOX    = W3D_FOURCC('S', 'K', 'Y', 'B'),   // 6.61: a sky model of LightSkybox.dbc (W3dSkybox, id = LightSkybox id)
 };
 typedef struct {
@@ -73,7 +74,7 @@ typedef struct {
 // Entry types that belong to a map (by tile id); everything else goes to the pool.
 static inline int w3d_is_tile_entry(uint32_t type) {
     return type == W3D_ENTRY_TERRAIN || type == W3D_ENTRY_PLACEMENT || type == W3D_ENTRY_WATER || type == W3D_ENTRY_LIQUID ||
-           type == W3D_ENTRY_COLLISION || type == W3D_ENTRY_GROUND || type == W3D_ENTRY_FARLOD || type == W3D_ENTRY_FAROBJ;
+           type == W3D_ENTRY_COLLISION || type == W3D_ENTRY_GROUND || type == W3D_ENTRY_FARLOD || type == W3D_ENTRY_FAROBJ || type == W3D_ENTRY_GRASS;
 }
 
 typedef struct {

@@ -3,6 +3,7 @@
 // Everything is drawn camera-relative: the CPU builds per-object modelView
 // matrices in float32 from (object - camera), because PICA200 uniforms are
 // float24 and absolute coordinates (~17000 yd) would visibly jitter.
+#include "w3d_grass.h"
 #include "w3d_farlod.h"
 #include "w3d_farobj.h"
 #include "world.h"
@@ -2876,8 +2877,130 @@ static void sunInModel(const float rot[3], float out[3]) {
     out[0] = v[0]; out[1] = v[1]; out[2] = v[2];
 }
 
+// WoWVita: ground effects (grass clumps, flowers) - the GRAS entry of a tile (w3d_grass.h) says which effect each 8 x 8 cell has;
+// the clumps are placed by a hash (the same every time), kept per chunk once built, and only the ones near the camera are drawn.
+static std::vector<Instance> g_grassInst;
+static uint32_t g_grassHash(uint32_t a, uint32_t b, uint32_t c) {
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return h;
+}
+static void grassBuildChunk(Tile* t, int ci) {
+    const W3dGrassHeader* gh = (const W3dGrassHeader*)t->grass;
+    const W3dGrassEffect* ge = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
+    const uint8_t* cells = t->grass + sizeof(W3dGrassHeader) + gh->effectCount * sizeof(W3dGrassEffect);
+    const int cy = ci / 16, cx = ci % 16;
+    const float minX = (32.0f - (float)t->ty - 1.0f) * kTileSize, minY = (32.0f - (float)t->tx - 1.0f) * kTileSize;
+    auto& out = t->grassChunks[(size_t)ci];
+    for (int cell = 0; cell < 64; ++cell) {
+        const int e = (int)cells[(size_t)ci * 64 + (size_t)cell] - 1;
+        if (e < 0 || e >= (int)gh->effectCount) continue;
+        const W3dGrassEffect& fx = ge[e];
+        int wsum = 0;
+        for (int k = 0; k < 4; ++k) if (t->grassModels[(size_t)e * 4 + (size_t)k]) wsum += fx.weight[k];
+        if (wsum <= 0) continue;
+        const int n = std::clamp((int)fx.amount, 1, 10);
+        for (int i = 0; i < n; ++i) {
+            const uint32_t h = g_grassHash((uint32_t)(t->tx * 64 + t->ty), (uint32_t)(ci * 64 + cell), (uint32_t)i);
+            int pick = (int)((h >> 8) % (uint32_t)wsum);
+            Model* m = nullptr;
+            for (int k = 0; k < 4 && !m; ++k) {
+                Model* mk = t->grassModels[(size_t)e * 4 + (size_t)k];
+                if (!mk) continue;
+                if (pick < fx.weight[k]) m = mk; else pick -= fx.weight[k];
+            }
+            if (!m) continue;
+            const float gX = (float)(cy * 8 + cell / 8) + ((h >> 16) & 255) / 256.0f;
+            const float gY = (float)(cx * 8 + cell % 8) + ((h >> 24) & 255) / 256.0f;
+            Tile::GClump g{};
+            g.m = m;
+            g.pos[0] = minX + (1.0f - gX / 128.0f) * kTileSize;
+            g.pos[1] = minY + (1.0f - gY / 128.0f) * kTileSize;
+            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) continue;
+            g.rotZ = (float)(h & 255) * (6.2831853f / 256.0f);
+            g.scale = 0.8f + (float)((h >> 4) & 15) * (0.5f / 15.0f);
+            g.keep = (uint8_t)(g_grassHash(h, 7, (uint32_t)i) & 255);
+            out.push_back(g);
+        }
+    }
+}
+static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
+    g_grassInst.clear();
+    if (rs.grass <= 0 || rs.underwater) return;
+    static const float kRange[4] = {0, 32.0f, 48.0f, 68.0f};
+    static const int kKeep[4] = {0, 80, 150, 256};
+    static const size_t kCap[4] = {0, 160, 300, 520};
+    const float range = kRange[std::min(rs.grass, 3)];
+    const int keep = kKeep[std::min(rs.grass, 3)];
+    const size_t cap = kCap[std::min(rs.grass, 3)];
+    if (g_grassInst.capacity() < cap) g_grassInst.reserve(cap);   // (never grows past it while pointers are out)
+    int builds = 2;
+    for (Tile* t : streamerReadyTiles()) {
+        if (!t->grass || t->grassModels.empty()) continue;
+        const float minX = (32.0f - (float)t->ty - 1.0f) * kTileSize, minY = (32.0f - (float)t->tx - 1.0f) * kTileSize;
+        if (fr.cam[0] < minX - range - 40 || fr.cam[0] > minX + kTileSize + range + 40 ||
+            fr.cam[1] < minY - range - 40 || fr.cam[1] > minY + kTileSize + range + 40) continue;
+        if (t->grassChunks.empty()) { t->grassChunks.resize(256); t->grassBuilt.assign(256, 0); }
+        const float cs = kTileSize / 16.0f;
+        for (int ci = 0; ci < 256; ++ci) {
+            const int cy = ci / 16, cx = ci % 16;
+            const float ccx = minX + (1.0f - ((float)cy + 0.5f) / 16.0f) * kTileSize, ccy = minY + (1.0f - ((float)cx + 0.5f) / 16.0f) * kTileSize;
+            const float dx = ccx - fr.cam[0], dy = ccy - fr.cam[1];
+            const float reach = range + cs;
+            if (dx * dx + dy * dy > reach * reach) continue;
+            if (!t->grassBuilt[(size_t)ci]) {
+                if (builds <= 0) continue;
+                --builds;
+                t->grassBuilt[(size_t)ci] = 1;
+                grassBuildChunk(t, ci);
+            }
+            for (const Tile::GClump& g : t->grassChunks[(size_t)ci]) {
+                if (g.keep >= keep) continue;
+                Model* m = g.m;
+                if (!m->drawable || !m->h) continue;
+                const float px = g.pos[0] - fr.cam[0], py = g.pos[1] - fr.cam[1];
+                if (px * px + py * py > range * range) continue;
+                const float r = m->h->radius * g.scale;
+                if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
+                if (g_grassInst.size() >= cap) return;
+                Instance in{};
+                in.model = m;
+                memcpy(in.pos, g.pos, sizeof in.pos);
+                in.rot[2] = g.rotZ;
+                in.scale = g.scale;
+                in.radius = r;
+                sunInModel(in.rot, in.lightModel);
+                g_grassInst.push_back(in);
+            }
+        }
+    }
+    for (const Instance& in : g_grassInst) {
+        if (in.model->visible.empty()) g_activeModels.push_back(in.model);
+        in.model->visible.push_back(&in);
+    }
+    fc.grassDrawn = (uint32_t)g_grassInst.size();
+}
+static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita diagnostic: every 10 s in perf_events.txt
+    static uint64_t next = 0;
+    static uint32_t maxDrawn = 0;
+    maxDrawn = std::max(maxDrawn, (uint32_t)g_grassInst.size());
+    if (nowMs < next) return;
+    if (next) {
+        uint32_t tiles = 0, withGrass = 0, clumps = 0;
+        for (Tile* t : streamerReadyTiles()) {
+            ++tiles;
+            if (t->grass) ++withGrass;
+            for (const auto& c : t->grassChunks) clumps += (uint32_t)c.size();
+        }
+        perf::event("grass (setting %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u", rs.grass, tiles, withGrass, clumps, maxDrawn);
+    }
+    maxDrawn = 0;
+    next = nowMs + 10000;
+}
 static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc, const std::vector<SceneModel>* effects) {
     collectModels(fr, rs, fc);   // doodads (if enabled) and buildings
+    collectGrass(fr, rs, fc);
+    grassDiag(rs, g_nowMs);
     g_effInst.clear();
     if (effects) {
         g_effInst.reserve(effects->size());

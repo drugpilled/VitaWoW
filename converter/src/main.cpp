@@ -173,6 +173,7 @@ int main(int argc, char** argv) {
         else if (a == "--max-doodads") o.maxDoodads = std::atoi(next());
         else if (a == "--synthetic-variety") o.syntheticVariety = std::atoi(next());
         else if (a == "--no-wmo") o.noWmo = true;
+        else if (a == "--no-grass") o.noGrass = true;
         else if (a == "--no-wmo-doodads") o.noWmoDoodads = true;
         else if (a == "--wmo-exterior-only") o.wmoExteriorOnly = true;
         else if (a == "--wmo-tex") o.wmoTex = std::atoi(next());

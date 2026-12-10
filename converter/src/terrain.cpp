@@ -101,6 +101,7 @@ bool convertTile(const Options& o, const DataDir& data, PackWriter& pack, ConvSt
             }
         };
     if (!o.noFarLod) collectFarTile(o, &data, adt, st);   // 6.24: the far ground's heights and colours of this tile
+    if (!o.noGrass) emitGrass(o, data, bytes, pack, st);   // WoWVita: grass and flowers
     return emitTile(o, adt, texIds, mtexToSlot, modelFor, pack, st, wmoPlace, &bytes);
 }
 

@@ -53,6 +53,7 @@ struct Options {
     int syntheticVariety = 0;   // --synthetic-variety N: N distinct models + textures per synthetic tile (a city's load)
     // WMO buildings (stage 5.0)
     bool noWmo = false;         // skip buildings entirely
+    bool noGrass = false;       // WoWVita: no ground effects (grass, flowers: GRAS entries)
     bool noWmoDoodads = false;  // buildings without their furniture/lamps
     bool noPortals = false;          // 6.42: no WMO portals (every interior group is drawn near it, as before)
     bool wmoExteriorOnly = false;   // drop interior-only groups (without them there is nothing behind the doors)
@@ -324,6 +325,7 @@ bool readFileFast(const std::string& path, std::vector<uint8_t>& out);
 struct ConvStats {
     size_t collOrphanTiles = 0;   // collision tiles dropped because the map has no terrain tile there
     size_t tiles = 0, waterTris = 0, wmoSkipped = 0;
+    size_t grassCells = 0;           // WoWVita: cells with a ground effect (GRAS)
     size_t groundShadowChunks = 0;   // WoWVita: MCNK chunks whose baked shadows (MCSH) went into the ground's light
     size_t doodadsPosed = 0;   // 6.45: doodads standing in their Stand pose (not the bind pose)
     size_t wmoGroupsCut = 0, wmoChunks = 0;   // 6.48: big outside groups cut into pieces / pieces written
@@ -560,6 +562,8 @@ void emitFarObjects(const Options& o, PackWriter& pack, ConvStats& st);
 int wmoLiquidKind(uint32_t rootFlags, uint32_t rootId, uint32_t groupFlags, uint32_t groupLiquid, const uint8_t* tiles,
                   size_t tileCount);
 bool convertTile(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st);
+// WoWVita: the tile's ground effects (grass.cpp): a GRAS entry from the ADT's chunks
+void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>& adtBytes, PackWriter& pack, ConvStats& st);
 // Dungeons (stage 5.24): maps whose WDT holds one global WMO and no ADTs. convertDungeon() puts the building (split by
 // tile) plus a hidden terrain quad per tile into the pack; listDungeonMaps() = Map.dbc rows (id, directory) of such maps.
 void resetWmoCache();   // forget the converted buildings (they live in the pack that was current when they were loaded)

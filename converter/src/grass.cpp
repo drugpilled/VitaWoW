@@ -1,0 +1,157 @@
+// grass.cpp — WoWVita: the ground effects (grass clumps, flowers, pebbles) of a tile. The original client does not read them from
+// the map: every ground texture names an entry of GroundEffectTexture.dbc (MCLY: effectId), that names up to four models of
+// GroundEffectDoodad.dbc with weights and an amount; each 8x8 cell of a terrain chunk takes the effect of its strongest texture layer
+// (the alpha maps of MCAL) unless the chunk's noEffectDoodad bit for it is set. This writes, per tile, the table of the effects the tile
+// uses and, per chunk and cell, which one - the game scatters the clumps itself, near the camera (a GRAS entry, w3d_grass.h).
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <map>
+#include <string>
+
+#include "conv.h"
+#include "w3d_grass.h"
+
+namespace w3d {
+
+namespace {
+
+struct EffectDef {
+    uint32_t models[4] = {0, 0, 0, 0};   // MODL ids in the pool (0 = none)
+    uint8_t weight[4] = {0, 0, 0, 0};
+    uint8_t amount = 0;
+};
+
+struct Tables {
+    bool tried = false, ok = false;
+    std::map<uint32_t, std::array<std::string, 4>> names;   // GroundEffectTexture id -> model names
+    std::map<uint32_t, std::array<uint8_t, 4>> weights;
+    std::map<uint32_t, uint8_t> amount;
+    std::map<uint32_t, EffectDef> built;                     // effect id -> models converted into the pool
+};
+
+uint32_t rd32(const std::vector<uint8_t>& b, size_t p) {
+    return p + 4 <= b.size() ? (uint32_t)b[p] | ((uint32_t)b[p + 1] << 8) | ((uint32_t)b[p + 2] << 16) | ((uint32_t)b[p + 3] << 24) : 0u;
+}
+
+}  // namespace
+
+void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>& b, PackWriter& pack, ConvStats& st) {
+    static Tables T;
+    if (!T.tried) {
+        T.tried = true;
+        DbcTable gt, gd;
+        if (gt.load(data, "GroundEffectTexture.dbc") && gd.load(data, "GroundEffectDoodad.dbc") && gt.fields >= 9) {
+            std::map<uint32_t, std::string> doodad;
+            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, 1);
+            for (uint32_t r = 0; r < gt.records; ++r) {
+                const uint32_t id = gt.u32(r, 0);
+                std::array<std::string, 4> n;
+                std::array<uint8_t, 4> w{};
+                for (int k = 0; k < 4; ++k) {
+                    auto it = doodad.find(gt.u32(r, 1 + k));
+                    if (it != doodad.end()) n[(size_t)k] = it->second;
+                    w[(size_t)k] = (uint8_t)std::min<uint32_t>(gt.u32(r, 5 + k), 255);
+                }
+                T.names[id] = n;
+                T.weights[id] = w;
+                T.amount[id] = gt.fields > 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 9), 255) : 8;
+            }
+            T.ok = !T.names.empty();
+        }
+        std::printf("  ground effects: GroundEffectTexture %u rows, GroundEffectDoodad %u rows%s\n", gt.records, gd.records,
+                    T.ok ? "" : " - not found (no grass)");
+    }
+    if (!T.ok) return;
+
+    Options so = o;
+    so.itemModelTris = 120;   // a clump is a few quads
+    so.itemTex = std::min(o.itemTex, 128);
+    auto effectOf = [&](uint32_t id) -> const EffectDef* {
+        auto it = T.built.find(id);
+        if (it != T.built.end()) return it->second.models[0] || it->second.models[1] || it->second.models[2] || it->second.models[3] ? &it->second : nullptr;
+        EffectDef d;
+        auto n = T.names.find(id);
+        if (n != T.names.end()) {
+            for (int k = 0; k < 4; ++k)
+                if (!n->second[(size_t)k].empty()) d.models[k] = addItemModel(pack, data, n->second[(size_t)k], "", so, st);
+            d.amount = T.amount[id];
+            for (int k = 0; k < 4; ++k) d.weight[k] = T.weights[id][(size_t)k];
+        }
+        return &(T.built[id] = d);
+    };
+
+    // the cells: [chunk y * 16 + x][cell y * 8 + x] = 1 + index into 'defs', 0 = none
+    std::vector<uint8_t> cells(256 * 64, 0);
+    std::vector<uint32_t> defIds;   // tile-local effect index -> effect id
+    size_t used = 0;
+    size_t p = 0;
+    while (p + 8 <= b.size()) {
+        const uint32_t id = rd32(b, p), sz = rd32(b, p + 4);
+        if (sz > b.size()) break;
+        if (id == 0x4D434E4Bu /* 'MCNK' */ && p + 8 + 128 <= b.size()) {
+            const size_t c = p + 8;
+            const uint32_t ix = rd32(b, c + 4), iy = rd32(b, c + 8), nLayers = rd32(b, c + 12), ofsLayer = rd32(b, c + 28), ofsAlpha = rd32(b, c + 36);
+            if (ix < 16 && iy < 16 && nLayers >= 1 && nLayers <= 4 && ofsLayer && p + ofsLayer + 8 + nLayers * 16 <= b.size()) {
+                // MCLY (offsets from the MCNK chunk's start, past an 8-byte sub-chunk header)
+                const size_t ly = p + ofsLayer + 8;
+                uint32_t effect[4] = {0}, flags[4] = {0}, aofs[4] = {0};
+                for (uint32_t k = 0; k < nLayers; ++k) {
+                    flags[k] = rd32(b, ly + k * 16 + 4);
+                    aofs[k] = rd32(b, ly + k * 16 + 8);
+                    effect[k] = rd32(b, ly + k * 16 + 12);
+                }
+                const size_t al = ofsAlpha ? p + ofsAlpha + 8 : 0;
+                const uint64_t off = (uint64_t)rd32(b, c + 80) | ((uint64_t)rd32(b, c + 84) << 32);   // noEffectDoodad: 1 = no effect in this cell
+                auto alphaAt = [&](uint32_t k, int x, int y) -> int {   // 0..255; layers 1.. have 4-bit 64 x 64 maps
+                    if (k == 0) return 0;
+                    if (!(flags[k] & 0x100) || !al) return 0;
+                    const size_t q = al + aofs[k] + (size_t)(y * 64 + x) / 2;
+                    if (q >= b.size()) return 0;
+                    const int v = (y * 64 + x) & 1 ? b[q] >> 4 : b[q] & 15;
+                    return v * 17;
+                };
+                for (int cy = 0; cy < 8; ++cy)
+                    for (int cx = 0; cx < 8; ++cx) {
+                        if ((off >> (cy * 8 + cx)) & 1) continue;
+                        int w[4] = {0, 0, 0, 0}, sum = 0;
+                        for (uint32_t k = 1; k < nLayers; ++k) { w[k] = alphaAt(k, cx * 8 + 4, cy * 8 + 4); sum += w[k]; }
+                        w[0] = std::max(0, 255 - sum);
+                        uint32_t best = 0;
+                        for (uint32_t k = 1; k < nLayers; ++k) if (w[k] > w[best]) best = k;
+                        const uint32_t eff = effect[best];
+                        if (eff == 0 || eff == 0xFFFFFFFFu || eff > 0xFFFF) continue;
+                        const EffectDef* d = effectOf(eff);
+                        if (!d) continue;
+                        size_t idx = 0;
+                        while (idx < defIds.size() && defIds[idx] != eff) ++idx;
+                        if (idx == defIds.size()) {
+                            if (defIds.size() >= 255) continue;
+                            defIds.push_back(eff);
+                        }
+                        cells[(size_t)(iy * 16 + ix) * 64 + (size_t)(cy * 8 + cx)] = (uint8_t)(idx + 1);
+                        ++used;
+                    }
+            }
+        }
+        p += 8 + (size_t)sz;
+    }
+    if (!used) return;
+    Blob out;
+    W3dGrassHeader h{};
+    h.magic = W3D_GRASS_MAGIC;
+    h.effectCount = (uint16_t)defIds.size();
+    out.put(h);
+    for (uint32_t id : defIds) {
+        const EffectDef& d = T.built[id];
+        W3dGrassEffect e{};
+        for (int k = 0; k < 4; ++k) { e.model[k] = d.models[k]; e.weight[k] = d.weight[k]; }
+        e.amount = d.amount;
+        out.put(e);
+    }
+    out.putArray(cells);
+    pack.add(W3D_ENTRY_GRASS, w3d_tile_id((uint32_t)o.tileX, (uint32_t)o.tileY), std::move(out.data));
+    st.grassCells += used;
+}
+
+}  // namespace w3d

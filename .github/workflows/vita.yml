@@ -1,5 +1,5 @@
-# Builds WoWVita.vpk (WoWVitaLite.vpk when asked: "[lite]" in the commit message, or a manual run) and the network test netcheck.vpk with the VitaSDK Docker image.
-# The VPKs are attached to the run as the "WoWVita-vpk" artifact (Actions -> the run -> Artifacts).
+# Builds VitaWoW.vpk (VitaWoWLite.vpk when asked: "[lite]" in the commit message, or a manual run) and the network test netcheck.vpk with the VitaSDK Docker image.
+# The VPKs are attached to the run as the "VitaWoW-vpk" artifact (Actions -> the run -> Artifacts).
 name: Vita build
 
 on:
@@ -35,7 +35,7 @@ jobs:
           for p in vitaGL vitaShaRK mathneon SceShaccCgExt taihen; do
             ls "$VITASDK"/arm-vita-eabi/lib | grep -qi "$p" || vdpm "$p" || true
           done
-      - name: WoWVita.vpk
+      - name: VitaWoW.vpk
         shell: bash
         run: |
           cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
@@ -43,10 +43,10 @@ jobs:
             -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g
           set -o pipefail
           cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log
-          test -f build-vita/WoWVita.vpk
+          test -f build-vita/VitaWoW.vpk
           # the build number in the file name (also in perf_events.txt's first lines)
-          cp build-vita/WoWVita.vpk "build-vita/WoWVita-b${{ github.run_number }}.vpk"
-      - name: WoWVitaLite.vpk
+          cp build-vita/VitaWoW.vpk "build-vita/VitaWoW-b${{ github.run_number }}.vpk"
+      - name: VitaWoWLite.vpk
         # only when asked: "[lite]" in the commit message, or a manual run (Actions -> Vita build -> Run workflow)
         if: contains(github.event.head_commit.message, '[lite]') || (github.event_name == 'workflow_dispatch' && inputs.lite)
         shell: bash
@@ -56,8 +56,8 @@ jobs:
             -DW3D_BUILD_NUM=${{ github.run_number }} -DW3D_LITE=ON
           set -o pipefail
           cmake --build build-lite -j"$(nproc)" -- -k 2>&1 | tee build-lite.log
-          test -f build-lite/WoWVitaLite.vpk
-          cp build-lite/WoWVitaLite.vpk "build-lite/WoWVitaLite-b${{ github.run_number }}.vpk"
+          test -f build-lite/VitaWoWLite.vpk
+          cp build-lite/VitaWoWLite.vpk "build-lite/VitaWoWLite-b${{ github.run_number }}.vpk"
       - name: netcheck.vpk
         continue-on-error: true   # (a test tool: vita-elf-create can trip over its small data segment - never block the game's VPK)
         run: |
@@ -72,13 +72,13 @@ jobs:
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
           # the program with its symbols, gzipped: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
-          mkdir -p /tmp/out && cp build-vita/WoWVita-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
+          mkdir -p /tmp/out && cp build-vita/VitaWoW-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
             && gzip -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.gz"
           # Lite: this run's, or else the last one the builds branch had (Lite is only rebuilt when asked)
-          if ls build-lite/WoWVitaLite-b*.vpk >/dev/null 2>&1; then cp build-lite/WoWVitaLite-b*.vpk /tmp/out/
+          if ls build-lite/VitaWoWLite-b*.vpk >/dev/null 2>&1; then cp build-lite/VitaWoWLite-b*.vpk /tmp/out/
           else
             git clone -q --depth 1 -b builds "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" /tmp/prev 2>/dev/null \
-              && cp /tmp/prev/WoWVitaLite-b*.vpk /tmp/out/ 2>/dev/null || echo "no earlier Lite VPK to keep"
+              && cp /tmp/prev/VitaWoWLite-b*.vpk /tmp/out/ 2>/dev/null || echo "no earlier Lite VPK to keep"
           fi
           cd /tmp/out && git init -q && git checkout -q -b builds && git add . \
             && git -c user.name=ci -c user.email=ci@localhost commit -qm "VPKs of ${GITHUB_SHA}" \
@@ -86,10 +86,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: WoWVita-b${{ github.run_number }}
+          name: VitaWoW-b${{ github.run_number }}
           path: |
-            build-vita/WoWVita-b*.vpk
-            build-lite/WoWVitaLite-b*.vpk
+            build-vita/VitaWoW-b*.vpk
+            build-lite/VitaWoWLite-b*.vpk
             build-net/netcheck.vpk
             build-vita.log
           if-no-files-found: warn

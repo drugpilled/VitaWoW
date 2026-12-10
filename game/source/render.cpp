@@ -2168,6 +2168,13 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             // WoWVita: the Voidwalker's model (display 1132 / 1130) carries a second pair of bracers (parts 3 and 4, 153 indices
             // each) that the game never shows - they hung over its head; skipped here so no re-conversion is needed
             if (d->model && d->model->id == 2362184539u && (i == 3 || i == 4) && m.indexCount == 153) continue;
+            // (and by shape, in case the model's id is not that one - another display, another pack: a 153-index part that repeats an
+            // earlier part's geoset and size is the same duplicate bracer)
+            if (m.indexCount == 153 && i >= 2) {
+                bool dup = false;
+                for (u32 j = 0; j < i && !dup; ++j) dup = sm[j].indexCount == 153 && sm[j].geoset == m.geoset && sm[j].texSlot == m.texSlot;
+                if (dup) continue;
+            }
             if (d->d.geosetCount) {
                 bool on = false;
                 for (int k = 0; k < d->d.geosetCount && !on; ++k) on = d->d.geosets[k] == m.geoset;

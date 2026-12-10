@@ -934,6 +934,9 @@ public:
     uint32_t trained = 0;
     // innkeepers: "Make this inn your home" -> SMSG_BINDER_CONFIRM -> CMSG_BINDER_ACTIVATE
     uint64_t binderConfirm = 0;
+    uint64_t wipeNpc = 0;                              // WoWVita: MSG_TALENT_WIPE_CONFIRM from a class trainer: asks to pay wipeCost and reset the talents
+    uint32_t wipeCost = 0;
+    void acceptTalentWipe(uint32_t nowMs);
     void acceptBinder(uint32_t nowMs);
 
     // ---- quests (stage 5.14)

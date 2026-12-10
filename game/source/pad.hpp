@@ -152,7 +152,7 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
@@ -160,6 +160,8 @@ private:
     int toggled_ = 0;                 // press-to-toggle modifier state
     int oldSet_ = 0;                  // Old 3DS: the hotbar set X selected
     bool yLook_ = false;              // Old 3DS: the Y-held look moved the camera, so its tap is not chat
+    uint32_t sqHeldMs_ = 0;           // WoWVita: how long Square (Y) has been held alone: past 1 s it toggles auto run
+    bool sqDone_ = false, autoRun_ = false;
     bool yDown_ = false;              // Old 3DS: Y was held last frame (a real tap, not a stale key-up after a pause)
     uint32_t xHeldMs_ = 0;            // Old 3DS: how long X has been held (tap = next set, hold = target menu)
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set

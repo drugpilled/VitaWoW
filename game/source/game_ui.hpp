@@ -136,7 +136,7 @@ public:
         Pin, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, SpellPick,
         MapMode, MapZoom, MapTap, MapUnits, MapQuests, ChatChannel, ChatWrite, ChatScroll, ChatPhrases, PhrasePick,
         TalentTree, TalentPick, TalentLearn,
-        SkillPick, SkillHeader, SkillAbandon,   // 6.19: the skills page
+        SkillPick, SkillHeader, SkillAbandon, TalentWipe,   // 6.19: the skills page
         SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, ResetInstances, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,
         BankPick, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
@@ -440,6 +440,7 @@ private:
     // confirmation dialog
     std::string confirmText_;
     Act confirmAct_ = Act::ClosePanel;
+    uint64_t wipeAsked_ = 0;   // WoWVita: the trainer whose talent reset we already asked about
     int confirmArg_ = 0;
     Panel confirmReturn_ = Panel::Tabs;
     bool confirmed_ = false;           // doAction runs the confirmed action (no second question)

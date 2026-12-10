@@ -21,16 +21,16 @@ servers and also has a full single-player world.
 
 ## Download
 
-The latest builds are on the [`builds`](../../tree/builds) branch (each one is numbered, e.g. `WoWVita-b147.vpk`):
+The latest builds are on the [`builds`](../../tree/builds) branch (each one is numbered, e.g. `VitaWoW-b147.vpk`):
 
-- **`WoWVita-bN.vpk`**: the full game: online play **and** the single-player world
-- **`WoWVitaLite-bN.vpk`**: online play only (a smaller VPK; installs next to the full one and shares its data)
+- **`VitaWoW-bN.vpk`**: the full game: online play **and** the single-player world
+- **`VitaWoWLite-bN.vpk`**: online play only (a smaller VPK; installs next to the full one and shares its data)
 
 The Windows converter is on the [`builds-converter`](../../tree/builds-converter) branch.
 
 ## Install
 
-1. Install **`WoWVita-bN.vpk`** with VitaShell.
+1. Install **`VitaWoW-bN.vpk`** with VitaShell.
 2. On your PC, unpack the converter and drag **your own** WoW `Data` folder onto one of these:
    - **`convert-test-vita.cmd`**: Elwynn Forest and Northshire only (a few minutes), to check that everything works
    - **`convert-all-vita.cmd`**: the whole world (minutes to an hour, depending on your PC; about 5 GB)

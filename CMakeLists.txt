@@ -2,7 +2,7 @@
 # used to test the compatibility layer; see platform/src/platform_pc.cpp).
 #
 #   Vita:  cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake && cmake --build build-vita
-#          -> build-vita/WoWVita.vpk
+#          -> build-vita/VitaWoW.vpk
 #   PC:    cmake -S . -B build-pc -DKHR_INCLUDE=<EGL/GLES headers> && cmake --build build-pc   -> build-pc/wowvita_pc
 cmake_minimum_required(VERSION 3.16)
 
@@ -98,14 +98,14 @@ if(VITA)
   endif()
 
   if(W3D_LITE)
-    set(VITA_APP_NAME "WoWVita Lite")
+    set(VITA_APP_NAME "VitaWoW Lite")
     set(VITA_TITLEID "WOWV00002")
-    set(W3D_VPK WoWVitaLite.vpk)
+    set(W3D_VPK VitaWoWLite.vpk)
     set(W3D_PACK_FILES "")
   else()
-    set(VITA_APP_NAME "WoWVita")
+    set(VITA_APP_NAME "VitaWoW")
     set(VITA_TITLEID "WOWV00001")
-    set(W3D_VPK WoWVita.vpk)
+    set(W3D_VPK VitaWoW.vpk)
     set(W3D_PACK_FILES FILE ${ROOT}/data/offline_ek.w3do offline_ek.w3do)
   endif()
   set(VITA_VERSION "01.00")

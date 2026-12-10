@@ -163,6 +163,15 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         i.held &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
     }
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
+    // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
+    if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
+        sqHeldMs_ += (uint32_t)(dt * 1000.0f);
+        if (!sqDone_ && sqHeldMs_ > 1000) { sqDone_ = true; autoRun_ = !autoRun_; }
+    } else { sqHeldMs_ = 0; sqDone_ = false; }
+    if (autoRun_) {
+        if (o.dir != 0) autoRun_ = false;
+        else { o.dir = w3n::MoveFlag::Forward; o.faceYaw = true; o.yaw = camYaw; o.walk = false; }
+    }
     o.tabDelta = tabs.tabDelta;
     o.freeCamera = tabs.freeCamera;
     if (cfg.scheme != PadScheme::Old3DS && tabs.context) o.context = true;   // WoWVita: SELECT (the Old 3DS keeps X held)

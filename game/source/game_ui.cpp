@@ -140,6 +140,11 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
 }
 
 void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
+    if (!g.wipeNpc) wipeAsked_ = 0;
+    else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm) {
+        wipeAsked_ = g.wipeNpc;   // WoWVita: the class trainer's talent reset waits for a yes (online)
+        confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0);
+    }
     const bool combat = g.inCombat();
     if (combat == wasInCombat_) return;
     wasInCombat_ = combat;
@@ -1215,6 +1220,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             skillSel_ = 0;
             break;
         }
+        case Act::TalentWipe: g.acceptTalentWipe(now); break;
         case Act::LogBack: logView_ = 0; page_ = 0; break;
         case Act::LogReputation: logView_ = 2; page_ = 0; break;
         case Act::TrackQuest: {

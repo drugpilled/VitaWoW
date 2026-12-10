@@ -59,7 +59,7 @@ Read this first, then `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
 - Vita builds take about 40 minutes in GitHub Actions. If vita-elf-create reports a segment overlap, raise `W3D_ELF_PAD` in `CMakeLists.txt` (now 40960).
 - Pushing to main starts a build automatically. The Lite build also makes the full VPK. Cancel the push build, then dispatch:
   `gh api -X POST repos/drugpilled/VitaWoW/actions/workflows/vita.yml/dispatches -f ref=main -f 'inputs[lite]=true'`
-- Built VPKs land on the `builds` branch as `WoWVita-bNNN.vpk` and `WoWVitaLite-bNNN.vpk`. Always send numbered VPKs.
+- Built VPKs land on the `builds` branch as `VitaWoW-bNNN.vpk` and `VitaWoWLite-bNNN.vpk`. Always send numbered VPKs.
 - The Windows converter (`w3dconv.exe`) is built by the "Windows converter" workflow.
 
 ## House rules from the owner

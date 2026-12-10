@@ -25,7 +25,7 @@ Needs [VitaSDK](https://vitasdk.org) (`VITASDK` set, `$VITASDK/bin` on `PATH`) a
 
 ```
 cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
-cmake --build build-vita -j         # -> build-vita/WoWVita.vpk
+cmake --build build-vita -j         # -> build-vita/VitaWoW.vpk
 ```
 
 ### PC test (Linux, no window)

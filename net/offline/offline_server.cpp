@@ -2257,6 +2257,9 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     Writer w;
     const ItemTemplate* t = data_ ? data_->item(entry) : nullptr;
     if (!t) { w.u32(entry | 0x80000000u); send(SMSG_ITEM_QUERY_SINGLE_RESPONSE, w.b); return; }
+    static const ItemStats kNone;
+    const ItemStats* st = data_ ? data_->itemStat(entry) : nullptr;   // the pack's stats, spells, bonding, flags ...
+    const ItemStats& s = st ? *st : kNone;
     w.u32(entry);
     w.u32(t->cls);
     w.u32(t->subclass);
@@ -2264,36 +2267,42 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.cstr(""); w.cstr(""); w.cstr("");
     w.u32(t->displayId);
     w.u32(t->quality);
-    w.u32(0);                 // flags
+    w.u32(s.flags);
     w.u32(t->buyPrice);
     w.u32(t->sellPrice);
     w.u32(t->inventoryType);
-    w.u32(0); w.u32(0);       // allowable class / race
+    w.u32(s.allowableClass ? s.allowableClass : 0xFFFFFFFFu);   // allowable class / race
+    w.u32(s.allowableRace ? s.allowableRace : 0xFFFFFFFFu);
     w.u32(t->itemLevel);
     w.u32(t->requiredLevel);
-    w.u32(0); w.u32(0);       // required skill / rank
-    for (int i = 0; i < 5; ++i) w.u32(0);   // spell, honor, city, rep faction, rep rank
+    w.u32(s.requiredSkill); w.u32(s.requiredSkillRank);
+    for (int i = 0; i < 5; ++i) w.u32(0);   // required spell, honor, city, rep faction, rep rank
     w.u32(0);                 // max count
     w.u32(t->maxStack);
-    w.u32(0);                 // container slots
-    for (int i = 0; i < 10; ++i) { w.u32(0); w.u32(0); }   // stats
+    w.u32(s.containerSlots);
+    for (int i = 0; i < 10; ++i) { w.u32(s.statType[i]); w.u32((uint32_t)s.statValue[i]); }
     for (int i = 0; i < 5; ++i) {
-        w.f32(i == 0 ? t->dmgMin : 0.0f);
-        w.f32(i == 0 ? t->dmgMax : 0.0f);
-        w.u32(0);             // damage school
+        const bool have = st != nullptr;
+        w.f32(have ? s.dmgMin[i] : (i == 0 ? t->dmgMin : 0.0f));
+        w.f32(have ? s.dmgMax[i] : (i == 0 ? t->dmgMax : 0.0f));
+        w.u32(have ? s.dmgType[i] : 0);   // damage school
     }
     w.u32(t->armor);
-    for (int i = 0; i < 6; ++i) w.u32(0);   // resistances
+    for (int i = 0; i < 6; ++i) w.u32((uint32_t)s.resist[i]);   // holy, fire, nature, frost, shadow, arcane
     w.u32(t->delayMs);
-    w.u32(0);                 // ammo type
-    w.f32(0.0f);              // ranged range modifier
-    for (int i = 0; i < 5; ++i) { for (int k = 0; k < 6; ++k) w.u32(0); }   // spell, trigger, charges, cd, category, cat cd
-    w.u32(0);                 // bonding
+    w.u32(s.ammoType);
+    w.f32(s.rangeMod);
+    for (int i = 0; i < 5; ++i) {
+        const ItemSpell& sp = s.spells[i];
+        w.u32(sp.spell); w.u32(sp.trigger); w.u32((uint32_t)sp.charges);
+        w.u32((uint32_t)sp.cooldown); w.u32(sp.category); w.u32((uint32_t)sp.categoryCooldown);
+    }
+    w.u32(s.bonding);
     w.cstr(t->description);
-    w.u32(0); w.u32(0); w.u32(0);   // page text, language, page material
-    w.u32(0);                 // start quest
-    w.u32(0);                 // lock id
-    for (int i = 0; i < 5; ++i) w.u32(0);   // material, sheath, random property, block, item set
+    w.u32(s.pageText); w.u32(0); w.u32(0);   // page text, language, page material
+    w.u32(s.startQuest);
+    w.u32(s.lockId);
+    w.u32(0); w.u32(s.sheath); w.u32(0); w.u32(s.block); w.u32(s.setId);   // material, sheath, random property, block, item set
     w.u32(world_.maxDurability(t->entry));  // max durability
     send(SMSG_ITEM_QUERY_SINGLE_RESPONSE, w.b);
 }

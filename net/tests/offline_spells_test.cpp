@@ -572,6 +572,7 @@ prof:
             w.learnSpell(818, true); w.learnSpell(2550, true); w.learnSpell(2538, true);   // Basic Campfire, Cooking, Charred Wolf Meat
             w.addItemToPlayer(4470, 1, h.now); w.addItemToPlayer(4471, 1, h.now); w.addItemToPlayer(2672, 1, h.now);   // Simple Wood, Flint and Tinder, Stringy Wolf Meat
             w.spellState(*p).gcdEnd = 0;
+            calm();   // (Basic Campfire cannot be used in combat)
             const uint8_t cf = w.castSpell(*p, 818, p->guid, nullptr, h.now, false, 0);
             waitCast(); safeRun(500);
             bool fire = false;
@@ -5711,7 +5712,7 @@ ekdungeons:
                 goTo(as->x + 3, as->y, as->z);
                 CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
                 w.sunkenTempleEvent(8502, h.now); safe(3500);
-                CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives");
+                CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives (data %u, minions %d, shade %d)", w.instData(7), count(8437), count(8440));
                 for (uint32_t flame : {148418u, 148419u, 148420u, 148421u}) use(flame, 109);
                 Entity* avatar = find(8443, true);
                 CHECK(w.instData(7) == 1 && avatar, "four distinct Eternal Flames transform the Shade into the Avatar");

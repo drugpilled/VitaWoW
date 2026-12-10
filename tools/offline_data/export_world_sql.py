@@ -1144,6 +1144,24 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                         summon_entries.add(int(a_[1]))
     except Exception:
         pass
+    # the creatures the engine itself names (NPC_X = 8437 constants, summonCreature(8437, ...) calls): net/offline is the list
+    try:
+        import re as _re2
+        _eng2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "net", "offline")
+        _npc = _re2.compile(r"\bNPC_[A-Z0-9_]+\s*=\s*(\d{3,5})|summonCreature\(\s*(\d{3,5})|summonFor\([^,]*,\s*(\d{3,5})")
+        for _f in sorted(os.listdir(_eng2)):
+            if not _f.endswith(".cpp"): continue
+            for _ln in open(os.path.join(_eng2, _f), errors="ignore"):
+                if _ln.lstrip().startswith("//"): continue
+                for _m in _re2.finditer(r"\bNPC_[A-Z0-9_]+\s*=\s*(\d{3,6})", _ln): 
+                    if int(_m.group(1)) in templates: summon_entries.add(int(_m.group(1)))
+                for _m in _re2.finditer(r"(?:summonCreature|summonFor)\(\s*(?:[A-Za-z_*&.>-]+,\s*)?(\d{3,6})", _ln):
+                    if int(_m.group(1)) in templates: summon_entries.add(int(_m.group(1)))
+                for _m in _re2.finditer(r"constexpr uint32_t[^;]*", _ln):   # (constexpr uint32_t NPC_A = 1, NPC_B = 2, ...: every NPC_ in the line)
+                    for _n in _re2.finditer(r"\bNPC_[A-Z0-9_]+\s*=\s*(\d{3,6})", _m.group(0)):
+                        if int(_n.group(1)) in templates: summon_entries.add(int(_n.group(1)))
+    except OSError:
+        pass
     used = sorted(set(used) | summon_entries)
 
     # ---- creature templates
@@ -1763,6 +1781,19 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if I(g(r, "spellFamilyName")):
             want.add(sid)
     want.update({12721})   # spells only the core's scripts cast (Deep Wounds' bleed)
+    # the engine's own hardcoded spell ids (castSpell(t, 23207 ...), spellInfo(26654) ...): whatever net/offline names, the pack carries
+    try:
+        import re as _re
+        _eng = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "net", "offline")
+        _verbs = _re.compile(r"castSpell|spellInfo|hasAura|removeSpellAura|addEngineAura|knows\(|hasAuraFrom|removeAurasOf|aiTryCast|CastSpell|summonFor|learnSpell|removeAuras")
+        for _f in sorted(os.listdir(_eng)):
+            if not _f.endswith(".cpp"): continue
+            for _ln in open(os.path.join(_eng, _f), errors="ignore"):
+                if _ln.lstrip().startswith("//") or not _verbs.search(_ln): continue
+                for _m in _re.finditer(r"(?<![\w.])(\d{3,5})(?![\w.])", _ln):
+                    if int(_m.group(1)) in spells_db: want.add(int(_m.group(1)))
+    except OSError:
+        pass
     try:   # the spells the core and its spell scripts cast by number (extract_core_spells.py): form passives, Furor, Inferno's root ...
         want.update(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_script_spells.json"))))
     except Exception:

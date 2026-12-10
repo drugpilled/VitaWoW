@@ -208,6 +208,17 @@ int main(int argc, char** argv) {
         printf("  mage hp %d/%u mana %d/%u book %zu, at %.0f %.0f\n", p->hp, p->maxHp, p->power, p->maxPower, w.spellBook().size(), p->x, p->y);
         CHECK(w.knowsWholeSpell(133), "the mage knows Fireball");
         CHECK(w.playerProfile().equipment[15] || w.playerProfile().equipment[4], "the mage has starting gear");
+        {   // taking worn gear off: the weapon slots go the same way as armor
+            int tried = 0, bad = 0;
+            for (int sl = 0; sl < 19; ++sl) {
+                const uint32_t it0 = w.playerProfile().equipment[(size_t)sl];
+                if (!it0) continue;
+                ++tried;
+                const int r = w.unequipToBag(sl);
+                if (r != 0 || w.playerProfile().equipment[(size_t)sl]) { ++bad; printf("  unequip slot %d (item %u): %d\n", sl, it0, r); }
+            }
+            CHECK(tried > 0 && bad == 0, "every worn slot can be taken off (%d tried, %d failed)", tried, bad);
+        }
         h.gs.setTarget(p->guid, h.now);
         h.gs.castSpell(168, h.now);   // Frost Armor
         h.run(800);

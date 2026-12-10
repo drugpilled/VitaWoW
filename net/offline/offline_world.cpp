@@ -1218,6 +1218,48 @@ void World::recomputeGear() {
     e.armor = armor;
 }
 
+int World::unequipToBag(int slot) {
+    if (!player_) return 1;
+    CharacterProfile& p = profiles_[0];
+    if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return 1;
+    if (p.bagCount >= 16) return 3;
+    BagItem& b = p.bag[p.bagCount];
+    b = BagItem();
+    b.entry = p.equipment[(size_t)slot];
+    b.count = 1;
+    b.slot = p.bagCount;
+    b.durLost = p.durLost[(size_t)slot];
+    b.ench = p.equipEnch[(size_t)slot];
+    ++p.bagCount;
+    p.equipment[(size_t)slot] = 0;
+    p.durLost[(size_t)slot] = 0;
+    p.equipEnch[(size_t)slot] = ItemEnchants();
+    recomputeGear();
+    return 0;
+}
+
+bool World::destroyItem(bool worn, int slot, int count) {
+    if (!player_) return false;
+    CharacterProfile& p = profiles_[0];
+    if (worn) {
+        if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return false;
+        p.equipment[(size_t)slot] = 0;
+        p.durLost[(size_t)slot] = 0;
+        p.equipEnch[(size_t)slot] = ItemEnchants();
+        recomputeGear();
+        return true;
+    }
+    if (slot < 0 || slot >= p.bagCount || !p.bag[slot].entry) return false;
+    if (count > 0 && count < (int)p.bag[slot].count) {   // part of a stack
+        p.bag[slot].count = (uint16_t)(p.bag[slot].count - count);
+        return true;
+    }
+    for (int i = slot; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; p.bag[i].slot = (uint8_t)i; }
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+    return true;
+}
+
 int World::equipFromBag(int index, int slotsOut[2]) {
     slotsOut[0] = slotsOut[1] = -1;
     if (!player_) return 1;

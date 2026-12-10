@@ -1057,6 +1057,8 @@ public:
     // player: 1 cannot be worn, 2 too low level, 3 no room for the off-hand item. *slotsOut: the equipment slots
     // that changed (up to 2).
     int equipFromBag(int index, int slotsOut[2]);
+    int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
+    bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn
     void addMoneyToPlayer(uint32_t copper, uint32_t nowMs);
     void addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim = 0, uint32_t rested = 0);

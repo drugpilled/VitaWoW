@@ -5308,6 +5308,37 @@ void OfflineSession::update(uint32_t nowMs) {
                 saveSoon_ = true;
                 break;
             }
+            case 0x10B: {   // WoWVita: CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item: 0..18), u8 destination bag - takes a worn item off
+                Reader r(p.second);
+                const uint8_t bag = r.u8(), slot = r.u8();
+                if (r.bad || bag != 255 || slot > 18) break;
+                const uint8_t before = world_.playerProfile().bagCount;
+                const int why = world_.unequipToBag(slot);
+                if (why) { if (why == 3) equipError(50); break; }
+                Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
+                (void)before;
+                sendInventory();
+                sendSelfFields();
+                saveSoon_ = true;
+                break;
+            }
+            case 0x111: {   // WoWVita: CMSG_DESTROYITEM: u8 bag (255), u8 slot (worn 0..18 / backpack 23..38), u8 count
+                Reader r(p.second);
+                const uint8_t bag = r.u8(), slot = r.u8(), count = r.u8();
+                if (r.bad || bag != 255) break;
+                const uint8_t before = world_.playerProfile().bagCount;
+                if (slot <= 18) {
+                    if (!world_.destroyItem(true, slot, 0)) break;
+                    Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
+                    sendInventory();
+                    sendSelfFields();
+                } else if (slot >= 23 && slot <= 38) {
+                    if (!world_.destroyItem(false, slot - 23, count)) break;
+                    resendBag(before);
+                } else break;
+                saveSoon_ = true;
+                break;
+            }
             case CMSG_REPOP_REQUEST: case CMSG_RECLAIM_CORPSE: case 0x21C: handleDeath(op, p.second, nowMs); break;
             case 0x15C: {   // CMSG_RESURRECT_RESPONSE: u64 who, u8 accept (WoWVita step 8: a companion's resurrection)
                 Reader rr(p.second);

@@ -231,6 +231,7 @@ void setEnchantFields(FieldSet& it, const ItemEnchants& en) {
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 5), en.temp ? en.charges : 0);
 }
 uint64_t bagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x4000 + j); }   // bags: a worn bag's container object
+uint64_t bankBagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x5000 + j); }   // a bank bag's container object
 uint64_t bankGuidFor(int i) { return 0x40000000u | (uint32_t)(0x3000 + i); }   // batch F
 uint32_t itemGuidFor(bool equipment, int slot) {
     return 0x40000000u | (uint32_t)(equipment ? (0x1000 + slot) : (0x2000 + slot));
@@ -328,7 +329,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
     f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                 ((uint32_t)pr.hairColor << 24));
-    f.set(UF::PLAYER_BYTES_2, pr.facialHair);
+    f.set(UF::PLAYER_BYTES_2, (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16));
     for (int slot = 0; slot < 19; ++slot)
         f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), pr.equipment[(size_t)slot]);
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
@@ -632,9 +633,16 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
                 BagItem bi; bi.entry = a; bi.count = (uint16_t)std::max(1u, std::min(b, 65535u)); bi.durLost = (uint16_t)std::min(c, 65535u); bi.ench.perm = d; bi.ench.temp = f;
                 if (f && got >= 8) { bi.ench.tempMs = tl; bi.ench.charges = (uint16_t)ch; }
                 if (k == "bag") { if (p.bagCount < kMaxBag) { bi.slot = (uint8_t)(got >= 6 && vs < 256 ? vs : 255); p.bag[p.bagCount++] = bi; } }
-                else if (p.bankCount < p.bank.size()) { bi.slot = p.bankCount; p.bank[p.bankCount++] = bi; }
+                else if (p.bankCount < (int)p.bank.size()) { bi.slot = (uint8_t)(got >= 6 && vs < 256 ? vs : 255); p.bank[(size_t)p.bankCount++] = bi; }
             }
         }
+        else if (k == "wbank") {
+            if (sscanf(rest, " %u %u", &a, &b) == 2 && a < (unsigned)kBankBags && data_ && data_->item(b)) {
+                const ItemStats* is = data_->itemStat(b);
+                if (is && is->containerSlots) p.bankBag[a] = b;
+            }
+        }
+        else if (k == "bankslots") { if (sscanf(rest, " %u", &a) == 1) p.bankBagsBought = (uint8_t)std::min<unsigned>(a, (unsigned)kBankBags); }
         else if (k == "rest") { if (sscanf(rest, " %u", &a) == 1) p.restBonus = (float)a; }
         else if (k == "explored") { if (sscanf(rest, " %u %u", &a, &b) == 2 && a < 64) { p.explored[a] = b; } }
         else if (k == "bind") { float x, y, z; unsigned ar = 0; if (sscanf(rest, " %u %f %f %f %u", &a, &x, &y, &z, &ar) >= 4) { haveBind = true; bindMap = a; bx = x; by = y; bz = z; bindZone = ar; } }
@@ -687,6 +695,19 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         }
         for (int i = p.bagCount - 1; i >= 0; --i)   // (no room for it in these bags: it is left out)
             if (p.bag[i].slot == 255) { for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1]; p.bag[--p.bagCount] = BagItem(); }
+    }
+    {   // the bank the same way
+        for (int j = 0; j < kBankBags; ++j) if (j >= p.bankBagsBought && p.bankBag[j]) p.bankBagsBought = (uint8_t)(j + 1);
+        auto bsl = [&](int j) -> int { const ItemStats* is = p.bankBag[j] && data_ ? data_->itemStat(p.bankBag[j]) : nullptr; return is ? (int)std::min<uint32_t>(is->containerSlots, (uint32_t)kBagStride) : 0; };
+        auto valid = [&](int v) { if (v < 0) return false; if (v < kBankMain) return true; const int j = (v - kBankMain) / kBagStride; return j < kBankBags && (v - kBankMain) % kBagStride < bsl(j); };
+        auto taken = [&](int v, int except) { for (int i = 0; i < p.bankCount; ++i) if (i != except && p.bank[(size_t)i].slot == v) return true; return false; };
+        for (int i = 0; i < p.bankCount; ++i) {
+            if (valid(p.bank[(size_t)i].slot) && !taken(p.bank[(size_t)i].slot, i)) continue;
+            p.bank[(size_t)i].slot = 255;
+            for (int v = 0; v < kMaxBank; ++v) if (valid(v) && !taken(v, i)) { p.bank[(size_t)i].slot = (uint8_t)v; break; }
+        }
+        for (int i = p.bankCount - 1; i >= 0; --i)
+            if (p.bank[(size_t)i].slot == 255) { for (int k2 = i; k2 + 1 < p.bankCount; ++k2) p.bank[(size_t)k2] = p.bank[(size_t)k2 + 1]; p.bank[(size_t)(--p.bankCount)] = BagItem(); }
     }
     save_.rosterBind[slot] = OfflineSaveData::Bind();
     if (haveBind && data_ && data_->hasMap(bindMap)) { auto& bd = save_.rosterBind[slot]; bd.map = bindMap; bd.zone = bindZone; bd.x = bx; bd.y = by; bd.z = bz; }
@@ -1113,28 +1134,79 @@ void OfflineSession::sendInventory() {
             addCreateContainer(u, g, bagF[j]);
         }
     }
-    // batch F: the bank's slots 39..62
-    for (int i = 0; i < 24; ++i) {
-        const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (39 + i) * 2);
-        if (i >= pr.bankCount || !pr.bank[(size_t)i].entry) { self.set(f, 0); self.set((uint16_t)(f + 1), 0); continue; }
-        const BagItem& bi = pr.bank[(size_t)i];
-        const uint64_t g = bankGuidFor(i);
-        self.set(f, (uint32_t)g);
-        self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
-        FieldSet it;
-        it.set(UF::OBJECT_GUID, (uint32_t)g);
-        it.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
-        it.set(UF::OBJECT_TYPE, 0x3);
-        it.set(UF::OBJECT_ENTRY, bi.entry);
-        it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
-        it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
-        if (bi.flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);
-        setEnchantFields(it, bi.ench);
-        if (const uint32_t md = world_.maxDurability(bi.entry)) {
-            it.set(UF::ITEM_FIELD_DURABILITY, md > bi.durLost ? md - bi.durLost : 0);
-            it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+    // the bank: slots 39..62 and the six bank bags (63..68, containers holding the rest)
+    {
+        FieldSet bf[kBankBags];
+        int bs[kBankBags];
+        bool bu[kBankBags];
+        for (int j = 0; j < kBankBags; ++j) {
+            bs[j] = world_.bankBagSlotsOf(j);
+            bu[j] = pr.bankBag[j] && bs[j] > 0;
+            if (!bu[j]) continue;
+            const uint64_t g = bankBagGuidFor(j);
+            bf[j].set(UF::OBJECT_GUID, (uint32_t)g);
+            bf[j].set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+            bf[j].set(UF::OBJECT_TYPE, 0x7);
+            bf[j].set(UF::OBJECT_ENTRY, pr.bankBag[j]);
+            bf[j].set(UF::OBJECT_SCALE_X, 0x3F800000u);
+            bf[j].set(UF::ITEM_FIELD_STACK_COUNT, 1);
+            bf[j].set(UF::CONTAINER_FIELD_NUM_SLOTS, (uint32_t)bs[j]);
+            for (int k = 0; k < bs[j]; ++k) {
+                bf[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k), 0);
+                bf[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k + 1), 0);
+            }
         }
-        addCreateItem(u, g, it);
+        bool filled[kBankMain] = {};
+        for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) {
+            const BagItem& bi = pr.bank[(size_t)i];
+            if (!bi.entry) continue;
+            const int v = bi.slot;
+            const int bj = v < kBankMain ? -1 : (v - kBankMain) / kBagStride;
+            const int sl = v < kBankMain ? 0 : (v - kBankMain) % kBagStride;
+            if (v >= kBankMain && (bj >= kBankBags || !bu[bj] || sl >= bs[bj])) continue;
+            const uint64_t g = bankGuidFor(i);
+            if (bj < 0) {
+                filled[v] = true;
+                const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (39 + v) * 2);
+                self.set(f, (uint32_t)g);
+                self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+            } else {
+                bf[bj].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * sl), (uint32_t)g);
+                bf[bj].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * sl + 1), (uint32_t)(g >> 32));
+            }
+            FieldSet it;
+            it.set(UF::OBJECT_GUID, (uint32_t)g);
+            it.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+            it.set(UF::OBJECT_TYPE, 0x3);
+            it.set(UF::OBJECT_ENTRY, bi.entry);
+            it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+            if (bj >= 0) {
+                it.set(UF::ITEM_FIELD_CONTAINED, (uint32_t)bankBagGuidFor(bj));
+                it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bankBagGuidFor(bj) >> 32));
+            }
+            it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
+            if (bi.flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);
+            setEnchantFields(it, bi.ench);
+            if (const uint32_t md = world_.maxDurability(bi.entry)) {
+                it.set(UF::ITEM_FIELD_DURABILITY, md > bi.durLost ? md - bi.durLost : 0);
+                it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+            }
+            addCreateItem(u, g, it);
+        }
+        for (int v = 0; v < kBankMain; ++v) {
+            if (filled[v]) continue;
+            const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (39 + v) * 2);
+            self.set(f, 0);
+            self.set((uint16_t)(f + 1), 0);
+        }
+        for (int j = 0; j < kBankBags; ++j) {
+            const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (63 + j) * 2);
+            if (!bu[j]) { self.set(f, 0); self.set((uint16_t)(f + 1), 0); continue; }
+            const uint64_t g = bankBagGuidFor(j);
+            self.set(f, (uint32_t)g);
+            self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+            addCreateContainer(u, g, bf[j]);
+        }
     }
     addValues(u, p->guid, self);
     sendUpdateObject(u.finish());
@@ -3970,7 +4042,7 @@ uint32_t OfflineSession::playerFlags() const {
 uint32_t OfflineSession::playerBytes2() const {
     const CharacterProfile& pr = world_.playerProfile();
     const uint32_t restState = pr.restBonus > 10.0f ? 1u : 2u;   // REST_STATE_RESTED / NORMAL (the XP bar's colour)
-    return (uint32_t)pr.facialHair | (restState << 24);
+    return (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16) | (restState << 24);   // byte 2: the bank bag slots bought
 }
 
 void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale) {   // SMSG_START_MIRROR_TIMER
@@ -5277,7 +5349,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (trace) trace("use item " + std::to_string(entry) + " -> " + std::to_string(why));
                 break;
             }
-            case 0x1B7: case 0x282: case 0x283: case 0x10C: case 0x10D:   // batch F: the bank, item moves
+            case 0x1B7: case 0x1B9: case 0x282: case 0x283: case 0x10C: case 0x10D:   // batch F: the bank, item moves
                 handleBank(op, p.second, nowMs);
                 break;
             case 0x255: case 0x256: case 0x257: case 0x258: case 0x259: case 0x25A: case 0x264:   // batch F: the auction house
@@ -6238,6 +6310,20 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         Writer w; w.u64(npc); send(0x1B8, w.b);
         return;
     }
+    if (op == 0x1B9) {   // CMSG_BUY_BANK_SLOT: u64 banker
+        const uint64_t npc = r.u64();
+        const Entity* v = world_.entity(npc);
+        Entity* pl = world_.player();
+        uint32_t res = 2;   // NOTBANKER
+        if (!r.bad && v && pl && (v->npcFlags & 0x100u) && std::hypot(v->x - pl->x, v->y - pl->y) <= 15.0f) {
+            uint32_t cost = 0;
+            res = world_.buyBankSlot(&cost);
+            if (res == 4) { errorLine("The bank slot prices are missing: run the converter's text export again (safelocs.txt).", nowMs); res = 2; }
+            if (res == 3) { saveSoon_ = true; sendSelfFields(); sendInventory(); }
+        }
+        Writer w; w.u32(res); send(0x1BA, w.b);
+        return;
+    }
     // an address is (bag, slot): bag 255 = the character itself (0..18 worn, 19..22 the worn bags, 23..38 the backpack,
     // 39..62 the bank), 19..22 = the contents of a worn bag
     struct Addr { uint8_t bag = 255, slot = 0; };
@@ -6253,67 +6339,75 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         to.bag = r.u8(); to.slot = r.u8(); from.bag = r.u8(); from.slot = r.u8();
     }
     if (r.bad) return;
-    enum Kind { kStored, kWornBag, kEquip, kBank, kBad };
+    enum Kind { kStored, kWornBag, kEquip, kBank, kBankBag, kBad };
     auto kindOf = [&](const Addr& a, int* n) {
         *n = -1;
         if (a.bag == 255) {
             if (a.slot <= 18) { *n = a.slot; return kEquip; }
             if (a.slot <= 22) { *n = a.slot - 19; return kWornBag; }
             if (a.slot <= 38) { int v; if (world_.addrToVSlot(255, a.slot, &v)) { *n = v; return kStored; } return kBad; }
-            if (a.slot <= 62) { *n = a.slot - 39; return kBank; }
+            if (a.slot <= 62) { int v; if (world_.bankAddrToV(255, a.slot, &v)) { *n = v; return kBank; } return kBad; }
+            if (a.slot <= 68) { *n = a.slot - 63; return kBankBag; }
             return kBad;
         }
         int v;
         if (world_.addrToVSlot(a.bag, a.slot, &v)) { *n = v; return kStored; }
+        if (world_.bankAddrToV(a.bag, a.slot, &v)) { *n = v; return kBank; }
         return kBad;
     };
     int fn = -1, tn = -1;
     const Kind fk = kindOf(from, &fn);
-    const Kind tk = kindOf(to, &tn);
+    Kind tk = autoTo ? kBad : kindOf(to, &tn);
     int rc = 0;   // an InventoryResult when something refused
     const CharacterProfile& pr = world_.playerProfile();
-    auto lastStoredV = [&]() { return pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; };
     bool changed = false;
-    if (fk == kBad || tk == kBad) rc = 0;
-    else if (fk == kStored && tk == kStored && !autoTo) { rc = world_.moveStored(fn, tn); changed = rc == 0; }
+    auto stored = [&](Kind k) { return k == kStored; };
+    if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the first free bank slot; CMSG_AUTOSTORE_BANK_ITEM: into the bags
+        if (op == 0x283 && stored(fk)) {
+            const int v = world_.freeBankVSlot(world_.indexAtVSlot(fn) >= 0 ? pr.bag[world_.indexAtVSlot(fn)].entry : 0);
+            rc = v < 0 ? 51 : world_.moveAny(false, fn, true, v);   // BANK_FULL
+            changed = rc == 0;
+        } else if (op == 0x282 && fk == kBank) {
+            const int bi = world_.indexAtBankVSlot(fn);
+            const int v = bi < 0 ? -1 : world_.freeVSlotFor(pr.bank[(size_t)bi].entry);
+            rc = v < 0 ? 50 : world_.moveAny(true, fn, false, v);
+            changed = rc == 0;
+        }
+    } else if (fk == kBad || tk == kBad) rc = 0;
+    else if ((fk == kStored || fk == kBank) && (tk == kStored || tk == kBank)) { rc = world_.moveAny(fk == kBank, fn, tk == kBank, tn); changed = rc == 0; }
     else if (fk == kStored && tk == kWornBag) {
         const int ix = world_.indexAtVSlot(fn);
         rc = ix < 0 ? 1 : world_.bagEquip(ix, tn);
         changed = rc == 0;
-    } else if (fk == kWornBag && tk == kStored) {
-        rc = world_.bagUnequip(fn);
-        if (rc == 0) {
-            changed = true;
-            const int v = lastStoredV();
-            if (v >= 0 && v != tn && !autoTo) world_.moveStored(v, tn);
+    } else if (fk == kStored && tk == kBankBag) {
+        const int ix = world_.indexAtVSlot(fn);
+        rc = ix < 0 ? 1 : world_.bankBagEquip(ix, tn);
+        changed = rc == 0;
+    } else if (fk == kWornBag && (tk == kStored || tk == kBank)) {
+        if (tk == kStored) {
+            rc = world_.bagUnequip(fn);
+            if (rc == 0) { changed = true; const int v = pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; if (v >= 0 && v != tn) world_.moveAny(false, v, false, tn); }
         }
+    } else if (fk == kBankBag && tk == kStored) {
+        rc = world_.bankBagUnequip(fn);
+        if (rc == 0) { changed = true; const int v = pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; if (v >= 0 && v != tn) world_.moveAny(false, v, false, tn); }
     } else if (fk == kStored && tk == kEquip) {
         const int ix = world_.indexAtVSlot(fn);
         int ch[2];
-        rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tk == kEquip ? tn : -1);
+        rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tn);
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
         changed = rc == 0;
     } else if (fk == kEquip && tk == kStored) {
         rc = world_.unequipToBag(fn);
         if (rc == 3) rc = 50;
-        if (rc == 0) {
-            changed = true;
-            const int v = lastStoredV();
-            if (v >= 0 && v != tn && !autoTo) world_.moveStored(v, tn);
-        }
-    } else if (fk == kStored && (tk == kBank || (autoTo && op == 0x283))) {
-        const int ix = world_.indexAtVSlot(fn);
-        const int moved = ix < 0 ? -1 : world_.bankFromBag(ix);
-        if (moved < 0) rc = 51; else changed = true;   // BANK_FULL
-    } else if (fk == kBank && (tk == kStored || autoTo)) {
-        const int moved = world_.bagFromBank(fn);
-        if (moved < 0) rc = 50; else { changed = true; const int v = lastStoredV(); if (tk == kStored && !autoTo && v >= 0 && v != tn) world_.moveStored(v, tn); }
+        if (rc == 0) { changed = true; const int v = pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; if (v >= 0 && v != tn) world_.moveAny(false, v, false, tn); }
     }
     if (rc) equipError((uint8_t)rc);
     if (changed) {   // every object of the touched places goes and comes back
         saveSoon_ = true;
         for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
         for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+        for (int j = 0; j < kBankBags; ++j) { Writer w; w.u64(bankBagGuidFor(j)); send(0x0AA, w.b); }
         sendSelfFields();
     }
     resendBankAndBag(bagBefore, bankBefore);   // (anything else: the client's view goes back to ours)

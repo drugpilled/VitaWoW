@@ -10,6 +10,7 @@
 //   eq slot entry durLost perm temp tempMsLeft charges   (worn, slot 0..18)
 //   wbag n entry                             (the worn bags, n 0..3)
 //   bag entry count durLost perm temp vslot tempMsLeft charges   (vslot: 0..15 the backpack, 16 + 36 * bag + slot in a worn bag)
+//   wbank n entry   bankslots n   bank entry count durLost perm temp vslot tempMsLeft charges   (vslot: 0..23, 24 + 36 * bank bag + slot)
 //   rest xp   explored k word   bind map x y z   taxi w0..w7 (the flight paths the last flight master showed)
 //   bank entry count durLost perm temp
 //   spell id            bar slot action type   skill id value max   rep id standing flags known
@@ -65,8 +66,18 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
             itemLine("bag", it, false);
         }
     }
-    for (const InvItem& it : bankItems())
-        if (it.entry) itemLine("bank", it, false);
+    snprintf(b, sizeof b, "bankslots %u\n", (me->field(UF::PLAYER_BYTES_2) >> 16) & 0xFFu);
+    t += b;
+    for (const InvItem& it : bankItems()) {
+        if (!it.entry) continue;
+        if (it.bag == kBagSelf && it.slot >= kSlotBankBagFirst) {   // a bank bag
+            snprintf(b, sizeof b, "wbank %u %u\n", (unsigned)(it.slot - kSlotBankBagFirst), it.entry);
+            t += b;
+            continue;
+        }
+        vslot = it.bag == kBagSelf ? (int)it.slot - (int)kSlotBankFirst : 24 + 36 * ((int)it.bag - (int)kSlotBankBagFirst) + (int)it.slot;
+        itemLine("bank", it, false);
+    }
     snprintf(b, sizeof b, "rest %u\n", me->field(UF::PLAYER_REST_STATE_EXPERIENCE));
     t += b;
     for (int k = 0; k < 64; ++k) {   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)

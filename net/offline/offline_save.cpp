@@ -218,7 +218,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     // version 17 (batch F): the bank, quest letters' templates, the auction houses
     for (int c = 0; c < 4; ++c) {
         const CharacterProfile& pr = d.roster[(size_t)c];
-        payload.u8(pr.bankCount);
+        payload.u8(pr.bankCount > 24 ? 24 : pr.bankCount);   // (the older sections hold 24; version 22 has them all)
         for (int i = 0; i < pr.bankCount && i < 24; ++i) {
             const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u16(b.durLost); payload.u8(b.flags);
@@ -263,6 +263,17 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u16(pr.bagCount > kMaxBag ? (uint16_t)kMaxBag : (uint16_t)pr.bagCount);
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
             const BagItem& b = pr.bag[i];
+            payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+        }
+    }
+    for (int c = 0; c < 4; ++c) {   // version 22 (the bank's bags): the bank bags, bought slots, every bank item with its slot
+        const CharacterProfile& pr = d.roster[(size_t)c];
+        for (uint32_t b : pr.bankBag) payload.u32(b);
+        payload.u8(pr.bankBagsBought);
+        payload.u16(pr.bankCount);
+        for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) {
+            const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
             payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
         }
@@ -549,6 +560,21 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             pr.bagCount = (uint8_t)n;
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
                 BagItem& b = pr.bag[i];
+                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+            }
+        }
+    if (ver >= 22)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            CharacterProfile& pr = d.roster[(size_t)c];
+            for (uint32_t& b : pr.bankBag) b = p.u32();
+            pr.bankBagsBought = std::min<uint8_t>(p.u8(), (uint8_t)kBankBags);
+            const uint16_t n = p.u16();
+            if (n > kMaxBank) { p.bad = true; break; }
+            for (int i = 0; i < kMaxBank; ++i) pr.bank[(size_t)i] = BagItem();
+            pr.bankCount = (uint8_t)n;
+            for (uint16_t i = 0; i < n && !p.bad; ++i) {
+                BagItem& b = pr.bank[i];
                 b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
                 b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
             }

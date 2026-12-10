@@ -575,6 +575,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint16_t> enchantCharges;                  // spell_enchant_charges (ENCH)
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
+    std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
     std::unordered_map<uint32_t, QuestMail> questMail;                      // batch F (QMAL)
@@ -879,6 +880,7 @@ constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS
 // WoWVita (bags): the backpack's 16 slots + four worn bags of up to 36. A stored item's 'slot' is its virtual slot:
 // 0..15 the backpack, 16 + 36 * bag + s the slot s of worn bag 'bag'.
 constexpr int kBackpackSlots = 16, kBagStride = 36, kMaxBag = 16 + 4 * kBagStride;
+constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
 struct CharacterProfile {
     bool used = false;
@@ -924,8 +926,10 @@ struct CharacterProfile {
     struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name;
                         bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0; };
     std::array<StabledPet, 2> stabled{};
-    std::array<BagItem, 24> bank{};    // batch F: the bank's 24 slots (kept packed, like the backpack)
+    std::array<BagItem, kMaxBank> bank{};   // the bank: its 24 slots and the bank bags' (a stored item's 'slot': 0..23, 24 + 36 * bag + s)
     uint8_t bankCount = 0;
+    uint32_t bankBag[6] = {0, 0, 0, 0, 0, 0};   // the bank bags (equipment slots 63..68)
+    uint8_t bankBagsBought = 0;
     // parity sweep 4 (save 12): the explored zones (PLAYER_EXPLORED_ZONES), rested XP, where it was rested, when it left
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
@@ -1856,6 +1860,16 @@ public:
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)
     int bankFromBag(int bagIndex);     // the bank slot it went to, -1 none (full / nothing)
     int bagFromBank(int bankIndex);
+    int bankBagSlotsOf(int j) const;   // the bank bags: the size of bank bag j (0 = none)
+    bool bankSlotValid(int v) const;
+    int indexAtBankVSlot(int v) const;
+    int freeBankVSlot(uint32_t entry) const;
+    bool bankAddrToV(uint8_t bag, uint8_t slot, int* v) const;   // (255, 39..62) or (63..68, s) -> a bank virtual slot
+    static void bankVToAddr(int v, uint8_t* bag, uint8_t* slot);
+    int moveAny(bool fromBank, int fv, bool toBank, int tv);     // between any two slots of the bags and the bank
+    int bankBagEquip(int storedIndex, int j);                    // a bag into bank bag slot j (bought ones only)
+    int bankBagUnequip(int j);
+    int buyBankSlot(uint32_t* cost);                             // BUY_BANK_SLOT_RESULT: 3 bought, 0 too many, 1 no money, 4 no price data
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }

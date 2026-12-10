@@ -2419,6 +2419,10 @@ bool WorldData::loadSafeLocs(const char* path) {
             unsigned fam = 0, mask = 0;
             if (sscanf(line + 1, "%u %u", &fam, &mask) == 2 && fam) petFoodMask[fam] = mask;
         }
+        if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
+            unsigned slot = 0, cost = 0;
+            if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) bankPrices[slot] = cost;
+        }
         if (line[0] == 'T') {   // batch E: T slot cost (StableSlotPrices.dbc)
             unsigned slot = 0, cost = 0;
             if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) stablePrices[slot] = cost;

@@ -470,6 +470,12 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             std::snprintf(b, sizeof b, "T\t%u\t%u\n", sp.u32(r, 0), sp.u32(r, 1));
             out += b;
         }
+    DbcTable bb;   // the bank's bag slots: "K slot cost" (BankBagSlotPrices.dbc: ID, Cost)
+    if (bb.load(data, "BankBagSlotPrices.dbc") && bb.fields >= 2)
+        for (uint32_t r = 0; r < bb.records; ++r) {
+            std::snprintf(b, sizeof b, "K\t%u\t%u\n", bb.u32(r, 0), bb.u32(r, 1));
+            out += b;
+        }
     if (!writeText(path, out)) return false;
     std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments written to %s\n",
                 n, nd, nq, ns, na, ne, path.c_str());

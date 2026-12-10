@@ -587,6 +587,9 @@ void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& 
             const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
             if (blended != (pass == 1)) continue;
             setModelBlend(sm.blend, true, rs.modelsNoCull);
+#if defined(W3D_COMPAT)
+            if (g_skyMask) compatAlphaMode(sm.blend == W3D_BLEND_ALPHA ? 3 : 1);   // WoWVita: cloud layers dim the god rays' mask by their alpha
+#endif
             C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);   // (the sky never touches the depth)
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
             C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 1.0f, 1.0f, 0, 1.0f);   // unlit

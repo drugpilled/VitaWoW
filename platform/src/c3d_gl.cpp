@@ -1094,8 +1094,9 @@ void applyFragmentOps() {
     }
     // blend
     // WoWVita: the alpha mode overrides the alpha factors (the sky keeps the cleared 1, the world writes 0: a sky mask in alpha)
-    const GPU_BLENDFACTOR sA = S.alphaMode == 1 ? GPU_ZERO : S.alphaMode == 2 ? GPU_ZERO : S.sA;
-    const GPU_BLENDFACTOR dA = S.alphaMode == 1 ? GPU_ONE : S.alphaMode == 2 ? GPU_ZERO : S.dA;
+    // (mode 3: clouds - the mask is darkened by the cloud's own alpha, so the rays shine through thin cloud and are blocked by thick)
+    const GPU_BLENDFACTOR sA = S.alphaMode == 1 || S.alphaMode == 2 || S.alphaMode == 3 ? GPU_ZERO : S.sA;
+    const GPU_BLENDFACTOR dA = S.alphaMode == 1 ? GPU_ONE : S.alphaMode == 2 ? GPU_ZERO : S.alphaMode == 3 ? GPU_ONE_MINUS_SRC_ALPHA : S.dA;
     const GPU_BLENDEQUATION eqA = S.alphaMode ? GPU_BLEND_ADD : S.eqA;
     const bool noBlend = S.eqC == GPU_BLEND_ADD && eqA == GPU_BLEND_ADD && S.sC == GPU_ONE && S.dC == GPU_ZERO && sA == GPU_ONE && dA == GPU_ZERO;
     setCap(GL_BLEND, !noBlend, G.blendEnabled);
@@ -1464,7 +1465,7 @@ int compatDxtMode(void) { return g_dxtMode; }
 
 // WoWVita: the god rays. compatAlphaMode: see State::alphaMode. compatTargetTexture: a C3D_Tex that samples a render target's colour
 // (the top screen's included - a GL texture here; on a 3DS this would be a display transfer), valid while the target lives
-void compatAlphaMode(int mode) { S.alphaMode = mode < 0 || mode > 2 ? 0 : mode; }
+void compatAlphaMode(int mode) { S.alphaMode = mode < 0 || mode > 3 ? 0 : mode; }
 int compatTargetTexture(C3D_RenderTarget* rt, C3D_Tex* out) {
     if (!rt || !out) return 0;
     Target* t = targetOf(&rt->frameBuf);

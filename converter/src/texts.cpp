@@ -648,8 +648,21 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
         if (lp.load(data, "LightParams.dbc") && lp.fields >= 3 && sbx.load(data, "LightSkybox.dbc")) {
             std::set<uint32_t> haveBox;
             for (uint32_t r = 0; r < sbx.records; ++r) if (!sbx.str(r, 1).empty()) haveBox.insert(sbx.u32(r, 0));
+            // WoWVita: the zones' sky link found nothing on a patched client; say what the tables hold, and take the column that really
+            // holds LightSkybox ids (1.12: 2; a patched LightParams may have shifted it)
+            uint32_t col = 2, hits[8] = {0};
+            for (uint32_t r = 0; r < lp.records; ++r)
+                for (uint32_t c = 1; c < 8 && c < lp.fields; ++c)
+                    if (haveBox.count(lp.u32(r, c))) ++hits[c];
+            for (uint32_t c = 1; c < 8 && c < lp.fields; ++c)
+                if (hits[c] > hits[col]) col = c;
+            std::printf("  sky link: LightParams %u rows x %u fields, LightSkybox %u rows (%zu with a model); rows pointing at one, by column 1..7: "
+                        "%u %u %u %u %u %u %u; column %u used\n", lp.records, lp.fields, sbx.records, haveBox.size(), hits[1], hits[2], hits[3],
+                        hits[4], hits[5], hits[6], hits[7], col);
+            for (uint32_t r = 0; r < sbx.records && r < 12; ++r)
+                std::printf("    LightSkybox %u: %s\n", sbx.u32(r, 0), sbx.str(r, 1).c_str());
             for (uint32_t r = 0; r < lp.records; ++r) {
-                const uint32_t params = lp.u32(r, 0), box = lp.u32(r, 2);
+                const uint32_t params = lp.u32(r, 0), box = lp.u32(r, col);
                 if (!used.count(params) || !box || !haveBox.count(box)) continue;
                 std::snprintf(buf, sizeof buf, "B\t%u\t%u\n", params, box);
                 out += buf;

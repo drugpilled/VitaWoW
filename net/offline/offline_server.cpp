@@ -2725,7 +2725,7 @@ void OfflineSession::sendEngineCastResult(uint32_t spell, uint8_t code) {
     Writer w;
     w.u32(spell);
     w.u8(2);
-    w.u8(code);
+    w.u8(code == 255 ? 0 : code);   // (255: SPELL_FAILED_AFFECTING_COMBAT, which is 0)
     send(SMSG_CAST_FAILED, w.b);
 }
 
@@ -5167,7 +5167,22 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
                 if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid
                 if (e.flags == 0xF0) { sendReputationChanges(); break; }   // WoWVita step 7
-                if (e.flags == 0xFD && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
+                if (e.flags == 0xFE && a && a->self) {   // a Charge: the client runs there (SMSG_MONSTER_MOVE, running, facing the target)
+                    const float* f = world_.chargeFrom();
+                    Writer w;
+                    w.packedGuid(a->guid);
+                    w.f32(f[0]); w.f32(f[1]); w.f32(f[2]);
+                    w.u32(moveCounter_++);
+                    w.u8(3);                 // facing a unit
+                    w.u64(e.b);
+                    w.u32(0x00000100u);      // SPLINE_RUNMODE
+                    w.u32((uint32_t)std::max(1, e.value));
+                    w.u32(1);
+                    w.f32(a->x); w.f32(a->y); w.f32(a->z);
+                    send(SMSG_MONSTER_MOVE, w.b);
+                    break;
+                }
+                if ((e.flags == 0xFD || e.flags == 0xFE) && a) {   // WoWVita step 2: moved by a spell (Charge): the client is put there
                     Writer w;
                     w.packedGuid(a->guid);
                     w.u32(moveCounter_++);

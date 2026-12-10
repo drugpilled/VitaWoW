@@ -920,6 +920,10 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             if (cc != st.categoryEnd.end() && nowMs < cc->second) return 60;
         }
         if (s.startRecoveryTime && nowMs < st.gcdEnd) return 60;
+        // SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL (Charge, Stealth, Vanish's opposite ...): Spell::CheckCast -> AFFECTING_COMBAT (0; 255 is the code here)
+        if ((s.attributes & 0x10000000u) && (caster.self || caster.bot) && inCombatWith(caster)) return 255;
+        // SPELL_EFFECT_CHARGE on a rooted caster: SPELL_FAILED_ROOTED
+        if ((s.effect[0] == E_CHARGE || s.effect[1] == E_CHARGE || s.effect[2] == E_CHARGE) && (st.rooted || st.stunned)) return 95;
         // stances / forms (vMaNGOS GetErrorAtShapeshiftedCast)
         if (const uint8_t why = shapeshiftError(s, st.form)) return why;
         if (usesComboPoints(s) && (s.attrEx & ATTREX_REQ_COMBO_POINTS) && (!st.comboPoints || st.comboTarget != targetGuid))
@@ -1527,10 +1531,19 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             // to the target's side (no pathing yet: straight), then the swing
             const float a = std::atan2(caster.y - t->y, caster.x - t->x);
             const float r = t->boundingRadius + caster.boundingRadius + 0.5f;
+            chargeFrom_[0] = caster.x; chargeFrom_[1] = caster.y; chargeFrom_[2] = caster.z;
+            if (s.effect[k] == E_CHARGE && caster.self) {   // Spell::OnSpellLaunch: the swing timers wait 200 + 40 ms a yard
+                const float dd = std::hypot(caster.x - t->x, caster.y - t->y);
+                caster.nextSwingMs += (uint32_t)(200.0f + 40.0f * dd);
+            }
             caster.x = t->x + std::cos(a) * r;
             caster.y = t->y + std::sin(a) * r;
             caster.z = t->z;
-            emit(SimEvent::Message, caster.guid, t->guid, s.id, 0, 0, 0xFD);   // flags 0xFD: moved by a spell (the client is told)
+            {   // flags 0xFE: a charge the client runs as a spline (ChargeMovementGenerator: 4 x run speed, at most 24 yd/s); 0xFD: put there
+                const float dist3 = std::sqrt((caster.x - chargeFrom_[0]) * (caster.x - chargeFrom_[0]) + (caster.y - chargeFrom_[1]) * (caster.y - chargeFrom_[1]) + (caster.z - chargeFrom_[2]) * (caster.z - chargeFrom_[2]));
+                const float sp = std::min(24.0f, std::max(1.0f, caster.speed) * 4.0f);
+                emit(SimEvent::Message, caster.guid, t->guid, s.id, (int32_t)(dist3 / sp * 1000.0f), 0, (s.effect[k] == E_CHARGE && caster.self) ? 0xFE : 0xFD);
+            }
             if (s.effect[k] == E_CHARGE && !caster.victim) startAttack(caster, t->guid, nowMs);
             break;
         }
@@ -2215,3 +2228,12 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
 
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n { namespace offline {
+bool World::inCombatWith(const Entity& e) const {
+    if (e.victim) return true;
+    for (const Entity& o : pool_)
+        if (o.used && o.alive() && o.victim == e.guid && !o.self && !o.bot) return true;
+    return false;
+}
+}}

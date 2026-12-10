@@ -777,7 +777,7 @@ struct Entity {
     uint32_t money = 0;
 
     bool alive() const { return !dead && hp > 0; }
-    bool inCombat() const { return victim != 0; }
+    bool inCombat() const { return victim != 0; }   // (the swing target only; World::inCombatWith is the real test)
 };
 
 
@@ -2329,6 +2329,12 @@ private:
     void rollGoLoot(Entity& go);
     Entity& allocate(uint64_t guid);
     void emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school = 0, uint8_t flags = 0);
+    float chargeFrom_[3] = {};   // where the last Charge started (the client's spline begins there)
+  public:
+    // Unit::IsInCombat: it has a swing target or some creature is fighting it
+    bool inCombatWith(const Entity& e) const;
+    const float* chargeFrom() const { return chargeFrom_; }
+  private:
     void emitText(uint8_t type, uint64_t a, const char* text);
     void tickEntity(Entity& e, uint32_t nowMs, bool isPlayer);
     void tickCreature(Entity& e, uint32_t nowMs);

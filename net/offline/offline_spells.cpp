@@ -444,7 +444,7 @@ void World::recalcStats(Entity& e) {
         // its power at 0 (rage, energy - Furor and Tactical Mastery are in formBoosts), a rogue's energy full
         if (e.powerType < 6) { st.powerStore[e.powerType] = e.power; st.powerStored |= (uint8_t)(1u << e.powerType); }
         e.powerType = pt;
-        if (pt == 1) e.power = 0;
+        if (pt == 1) e.power = (st.powerStored & 2) ? st.powerStore[1] : 0;   // (a power type's value is kept: the bear's rage)
         else if (pt == 3) e.power = cls == 4 ? 100 : 0;
         else if (st.powerStored & (1u << pt)) e.power = st.powerStore[pt];
         else manaNotKept = true;   // (a character loaded in a form: its mana comes back full)
@@ -1836,6 +1836,7 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
     }
     if (!apply) return;
     UnitSpellState& st = spellState(e);
+    recalcStats(e);   // (the form's power type is in place before the energy / rage below)
     const bool druidForm = form == 1 || form == 2 || form == 3 || form == 4 || form == 5 || form == 8 || form == 31;
     if (druidForm) {   // Shapeshift Form Effect (9033): the roots and slows with a mechanic are gone
         for (int i = st.auraCount - 1; i >= 0; --i) {
@@ -1855,10 +1856,9 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
             if (!os || os->name != "Furor") continue;
             for (int j = 0; j < 3; ++j) if ((st.auras[i].effMask & (1 << j)) && st.auras[i].type[j] == 4) chance = st.auras[i].amount[j];
         }
-        if (chance > 0 && (int)rng_.below(100) < chance) {
-            e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (form == 1 ? 40 : 10));
-            emit(SimEvent::PowerChanged, e.guid, 0, 0, e.power);
-        }
+        if (e.powerType == 3 && form == 1) e.power = 0;   // (SetPower(ENERGY, 0))
+        if (chance > 0 && (int)rng_.below(100) + 1 <= chance)   // irand(1, 100) <= furorChance: Furor's own spells (17099 energy, 17057 rage)
+            castSpell(e, form == 1 ? 17099 : 17057, e.guid, nullptr, nowMs, true);
     }
     if (form == 17 || form == 18 || form == 19) {   // Tactical Mastery (831..835): the rage a stance change keeps
         int32_t keep = 0;

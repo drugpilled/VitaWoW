@@ -1763,6 +1763,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         if I(g(r, "spellFamilyName")):
             want.add(sid)
     want.update({12721})   # spells only the core's scripts cast (Deep Wounds' bleed)
+    try:   # the spells the core and its spell scripts cast by number (extract_core_spells.py): form passives, Furor, Inferno's root ...
+        want.update(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_script_spells.json"))))
+    except Exception:
+        pass
     # batch B: what the database scripts cast / add, the quest-completing spells, the taming rods' tame spells
     for tab in SCRIPT_TABLES:
         for r in tables.get(tab, []):

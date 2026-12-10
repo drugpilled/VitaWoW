@@ -2067,7 +2067,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         ib.u16(I(g(r, "required_skill"))); ib.u16(I(g(r, "required_skill_rank"))); ib.u8(I(g(r, "bonding")))
         ib.u32(I(g(r, "set_id"))); ib.u32(I(g(r, "max_durability"))); ib.u8(I(g(r, "sheath")))
         ib.u32(I(g(r, "start_quest"))); ib.u32(I(g(r, "page_text"))); ib.u32(I(g(r, "lock_id")))
-        ib.u8(I(g(r, "food_type"))); ib.u32(I(g(r, "flags")) & 0xFFFFFFFF); ib.u32(I(g(r, "container_slots")))
+        ib.u8(I(g(r, "food_type"))); ib.u32(I(g(r, "flags")) & 0xFFFFFFFF); ib.u32((I(g(r, "container_slots")) & 0xFF) | ((I(g(r, "bag_family")) & 0xFFFF) << 8))   # bag_family rides above the slot count
 
     # ---- hostility towards the player's faction template (1: Human; the companions use it too). vMaNGOS dumps carry
     # FactionTemplate (faction_template): it wins over a factions.txt

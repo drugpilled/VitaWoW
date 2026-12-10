@@ -1275,6 +1275,8 @@ static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) {
     const ItemTemplate* b = d->item(bagEntry);
     const ItemTemplate* t = d->item(item);
     if (!b || !t) return true;
+    if (const ItemStats* bs = d->itemStat(bagEntry); bs && bs->bagFamily)      // the pack carries bag_family: vMaNGOS's own test
+        return (bs->bagFamily & (d->itemStat(item) ? d->itemStat(item)->bagFamily : 0u)) != 0;
     // ItemTemplate bag_family (vMaNGOS Bag::CanStore / ItemPrototype::BagFamily), from the item classes: a quiver takes arrows, an
     // ammo pouch bullets, a soul bag soul shards, an herb bag herbs, an enchanting bag enchanting materials, an engineering bag
     // parts / devices / explosives; every other bag takes anything (and no specialised bag takes another bag)

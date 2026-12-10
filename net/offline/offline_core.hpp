@@ -398,7 +398,7 @@ struct ItemStats {
     uint32_t allowableClass = 0, allowableRace = 0;
     uint16_t requiredSkill = 0, requiredSkillRank = 0;
     uint8_t bonding = 0, sheath = 0, foodType = 0;
-    uint32_t setId = 0, maxDurability = 0, startQuest = 0, pageText = 0, lockId = 0, flags = 0, containerSlots = 0;
+    uint32_t setId = 0, maxDurability = 0, startQuest = 0, pageText = 0, lockId = 0, flags = 0, containerSlots = 0, bagFamily = 0;
 };
 
 // WoWVita: world objects (the GOBJ section)

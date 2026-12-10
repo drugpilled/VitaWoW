@@ -1294,7 +1294,7 @@ bool readItemStats(Bin& b, WorldData& w) {
         s.requiredSkill = b.u16(); s.requiredSkillRank = b.u16(); s.bonding = b.u8();
         s.setId = b.u32(); s.maxDurability = b.u32(); s.sheath = b.u8();
         s.startQuest = b.u32(); s.pageText = b.u32(); s.lockId = b.u32();
-        s.foodType = b.u8(); s.flags = b.u32(); s.containerSlots = b.u32();
+        s.foodType = b.u8(); s.flags = b.u32(); { const uint32_t cs = b.u32(); s.containerSlots = cs & 0xFF; s.bagFamily = cs >> 8; }
         if (!b.bad) w.itemStats[entry] = s;
     }
     return !b.bad;

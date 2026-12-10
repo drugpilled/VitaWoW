@@ -48,6 +48,27 @@ void GameSession::openBank(uint64_t npc, uint32_t nowMs) {
     send(CMSG_BANKER_ACTIVATE, w.b, nowMs);
 }
 
+std::vector<InvItem> GameSession::keyringItems() const {
+    std::vector<InvItem> out;
+    const WorldObject* me = selfObject();
+    if (!me) return out;
+    constexpr uint32_t kKeyringField = 648;   // PLAYER_FIELD_KEYRING_SLOT_1 = UNIT_END (0xBC) + 0x1CC
+    for (uint8_t i = 0; i < 32; ++i) {
+        const uint64_t g = (uint64_t)me->field((uint16_t)(kKeyringField + 2u * i)) | ((uint64_t)me->field((uint16_t)(kKeyringField + 2u * i + 1)) << 32);
+        if (!g) continue;
+        InvItem it;
+        it.bag = kBagSelf; it.slot = i; it.guid = g;
+        if (const WorldObject* o = objects.find(g)) {
+            it.entry = o->entry();
+            it.count = std::max<uint32_t>(1, o->field(UF::ITEM_FIELD_STACK_COUNT));
+            it.durability = o->field(UF::ITEM_FIELD_DURABILITY);
+            it.maxDurability = o->field(UF::ITEM_FIELD_MAXDURABILITY);
+        }
+        if (it.entry) out.push_back(it);
+    }
+    return out;
+}
+
 std::vector<InvItem> GameSession::bankItems() const {
     std::vector<InvItem> out;
     const WorldObject* me = selfObject();

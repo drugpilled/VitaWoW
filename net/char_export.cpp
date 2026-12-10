@@ -112,6 +112,10 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
             itemLine("bag", it, false);
         }
     }
+    for (const InvItem& it : keyringItems()) {   // the keys: the offline game has no keyring, they go to the first free bag slots
+        snprintf(b, sizeof b, "bag %u %u 0 0 0 65535 0 0\n", it.entry, it.count);
+        t += b;
+    }
     snprintf(b, sizeof b, "bankslots %u\n", (me->field(UF::PLAYER_BYTES_2) >> 16) & 0xFFu);
     t += b;
     for (const InvItem& it : bankItems()) {

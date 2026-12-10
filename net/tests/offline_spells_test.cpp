@@ -6181,7 +6181,7 @@ exportt:
         snprintf(txt, sizeof txt,
             "WCHAR 2\nname Exported\nrace 3 class 3 gender 0\nlevel 40\nxp 100\nhp 777\npower 0 55\n"
             "done 4 5 6\nquest %u 0 0 0 0 0\n"
-            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\naura 1243 600000 1 0\ncd 8690 3000000\ncatcd 4 40000\n", chained, beast, trainable);
+            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\nbag 5396 1 0 0 0 65535 0 0\naura 1243 600000 1 0\ncd 8690 3000000\ncatcd 4 40000\n", chained, beast, trainable);
         std::string nm;
         CHECK(h.session.importCharacter(txt, &nm) == CHAR_CREATE_SUCCESS && nm == "Exported", "the export imports");
         int slot = -1;
@@ -6192,6 +6192,11 @@ exportt:
             const auto& done = sd.rosterDone[(size_t)slot];
             auto has = [&](uint32_t q) { return std::find(done.begin(), done.end(), q) != done.end(); };
             CHECK(has(4) && has(5) && has(6), "the quests the client saw handed in are done");
+            {   // a key from the keyring: the offline game has none, so it is in a bag
+                bool key = false;
+                for (int i = 0; i < sd.roster[(size_t)slot].bagCount; ++i) key = key || (sd.roster[(size_t)slot].bag[i].entry == 5396 && sd.roster[(size_t)slot].bag[i].slot < 255);
+                CHECK(key, "a key from the keyring is in a bag slot");
+            }
             CHECK(has(before), "the quest before a chained one in the log is done too (%u)", before);
             CHECK(!has(chained), "the quest in the log is not");
             const CharacterProfile& pr = sd.roster[(size_t)slot];

@@ -1058,6 +1058,7 @@ public:
     bool exportCharacter(std::string* outName, uint32_t nowMs);
     // The 1.12 protocol has no list of the quests a character handed in, so this client keeps its own: every
     // SMSG_QUESTGIVER_QUEST_COMPLETE it sees is added to export/<name>.rewarded (read back by /export).
+    std::vector<InvItem> keyringItems() const;           // PLAYER_FIELD_KEYRING_SLOT_1 (1.12.1: UNIT_END + 0x1CC, 32 slots): the keys
     void noteRewardedQuest(uint32_t id);
     std::vector<uint32_t> rewardedQuestIds() const;
     // the spell cooldowns still running (spell, ms left) and the category ones, for /export

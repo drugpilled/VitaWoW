@@ -2006,7 +2006,10 @@ int32_t WorldData::castTimeMs(const SpellInfo& s, uint32_t level) const {
 int32_t WorldData::durationMs(const SpellInfo& s, uint32_t level) const {
     if (!s.durationIndex) return 0;
     auto it = durations.find(s.durationIndex);
-    if (it == durations.end()) return s.durationMs ? (int32_t)s.durationMs : 30000;   // (no spellidx.txt: the pack's own value first)
+    if (it == durations.end()) {
+        const SpellDef* d = spell(s.id);
+        return d && d->durationMs ? (int32_t)d->durationMs : 30000;
+    }   // (no spellidx.txt: the pack's own value first)
     int32_t ms = it->second.base;
     if (ms < 0) return -1;   // until cancelled
     ms += it->second.perLevel * (int32_t)level;

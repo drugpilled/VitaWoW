@@ -970,6 +970,7 @@ struct CharacterProfile {
     uint8_t bagCount = 0;
     uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
     uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
+    uint32_t appearanceDisplayId = 0;       // 0: native playable-race display; quest outcasts may override
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;

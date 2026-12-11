@@ -2478,7 +2478,8 @@ void addQuestCompanions(WorldData& w) {
             const CreatureTemplate* best = nullptr;
             float bestDist = 1e30f;
             for (const Spawn& sp : w.spawns) {
-                if (sp.map != 0xFFFF && sp.map != d.mapId) continue;
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId) continue;
                 const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
                 if (dist > 15000.0f || dist >= bestDist) continue;
                 const CreatureTemplate* c = w.creature(sp.entry);
@@ -2490,7 +2491,8 @@ void addQuestCompanions(WorldData& w) {
             if (best || needle.empty()) return best;
             bestDist = 1e30f;
             for (const Spawn& sp : w.spawns) {
-                if (sp.map != 0xFFFF && sp.map != d.mapId) continue;
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId) continue;
                 const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
                 if (dist > 15000.0f || dist >= bestDist) continue;
                 const CreatureTemplate* c = w.creature(sp.entry);

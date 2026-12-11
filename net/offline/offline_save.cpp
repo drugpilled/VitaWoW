@@ -361,7 +361,9 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
     }
     // version 26: full persistent quest-companion profiles
-    for (const CharacterProfile& p : d.questCompanions) putQuestCompanionProfile(payload, p);
+    payload.u8((uint8_t)std::min<size_t>(d.questCompanions.size(), kQuestCompanionCount));
+    for (size_t i = 0; i < d.questCompanions.size() && i < kQuestCompanionCount; ++i)
+        putQuestCompanionProfile(payload, d.questCompanions[i]);
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -689,9 +691,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             auto& m = d.rosterMark[(size_t)c];
             m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
         }
-    if (ver >= 26)
-        for (CharacterProfile& companion : d.questCompanions)
-            if (!getQuestCompanionProfile(p, companion)) { p.bad = true; break; }
+    if (ver >= 26) {
+        const uint8_t n = p.u8();
+        if (n > kQuestCompanionCount) p.bad = true;
+        else {
+            d.questCompanions.resize(n);
+            for (CharacterProfile& companion : d.questCompanions)
+                if (!getQuestCompanionProfile(p, companion)) { p.bad = true; break; }
+        }
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

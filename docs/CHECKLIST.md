@@ -63,6 +63,8 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 
 - [~] Climate sky: cloud cover = the zone's climate (`sky::climateCover`: Duskwood, Deadwind, Tirisfal, the Plaguelands, Swamp of Sorrows, Dustwallow, Darkshore overcast; Tanaris, Silithus, Durotar, Badlands, Un'Goro nearly clear) filled up by rain and snow, eased over ~20 s. More cover: more and wider puffs, faster drift, a greyer and darker sky, closer fog, weaker god rays and shadows (x(1-0.75 cover)). No extra draw cost (fixed vertex count). pad.txt weathertest (e.g. 1.8) previews rain. Storm clouds: from cover 0.5 up, 14 dark slate puffs (alpha-blended in a second draw of the same buffer, drawn over the sun's disc) darken the sky: overcast zones and rain/snow. Device check needed (is the blend right, is it dark enough, is it too much?).
 
+- [~] Argent Dawn everywhere: the pack carried the Scourge Invasion's spawns (game event 17 and its phases, disabled in the database but not flagged as a holiday); the exporter now drops all disabled events' spawns. New pack (no reconvert). Check the capitals and Stormwind/Orgrimmar gates for Argent Dawn NPCs outside Light's Hope, the Chapel and Chillwind.
+
 ## F. Test queue for the next device build (b450 and later)
 Send the consolidated log after each item that fails.
 1. Gryphon flight from Morgan's Vigil to Booty Bay: does the flight show, and does it end at the destination (not instantly)?

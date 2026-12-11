@@ -237,6 +237,14 @@ def drop_event_spawns(tables):
     # (seasonal events the database gives no holiday id: Fireworks and the toasting goblets, the Winter Veil gifts, Noblegarden, New Year's
     # Eve, Chinese New Year, July 4th, Peon Day, the Lunar Festival's Minions of Omen)
     holidays |= {6, 21, 28, 34, 38, 39, 41, 42, 43}
+    # (the Scourge Invasion, 1.11's world event: the database ships it disabled (game_event.disabled = 1) and its phases hold about 1500 spawns
+    # - Argent Dawn emissaries and champions in every capital and Scourge invaders at the zones' edges; it never runs offline)
+    for r in tables.get("game_event", []):
+        try:
+            if "scourge invasion" in str(g(r, "description", default="")).lower() or int(num(g(r, "disabled"))) == 1:
+                holidays.add(int(num(g(r, "entry"))))
+        except Exception:
+            pass
     for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
         seasonal = set()
         for r in tables.get(ev_table, []):

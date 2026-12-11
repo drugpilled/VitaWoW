@@ -326,6 +326,7 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
             if (r.bad) return true;
             for (int k = 0; k < 8; ++k) knownTaxi[k] = t.mask[(size_t)k];   // (for /export)
             knownTaxiSet = true;
+            saveKnownTaxi();
             closeGossip();
             t.open = true;
             taxi = t;

@@ -33,6 +33,7 @@ namespace w3n {
 namespace {
 const char* kExportDir = "sdmc:/3ds/w3dproto/export";
 std::string rewardedPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".rewarded"; }
+std::string taxiPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".taxi"; }
 }
 
 std::vector<uint32_t> GameSession::rewardedQuestIds() const {
@@ -68,6 +69,32 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
     for (const auto& kv : categoryEnd_) if (kv.second > nowMs) out.emplace_back(kv.first, kv.second - nowMs);
     std::sort(out.begin(), out.end());
     return out;
+}
+
+// the flight paths are only ever told to the client by a flight master's window: kept per character so a relog does not lose them
+void GameSession::saveKnownTaxi() {
+    if (!knownTaxiSet || selfName.empty()) return;
+    mkdir("sdmc:/3ds", 0777);
+    mkdir("sdmc:/3ds/w3dproto", 0777);
+    mkdir(kExportDir, 0777);
+    if (FILE* f = fopen(taxiPath(selfName).c_str(), "wb")) {
+        for (uint32_t m : knownTaxi) fprintf(f, "%u ", m);
+        fprintf(f, "\n");
+        fclose(f);
+    }
+}
+
+bool GameSession::loadKnownTaxi() {
+    if (selfName.empty()) return false;
+    bool any = false;
+    if (FILE* f = fopen(taxiPath(selfName).c_str(), "rb")) {
+        uint32_t m[8] = {};
+        int n = 0;
+        while (n < 8 && fscanf(f, "%u", &m[n]) == 1) ++n;
+        fclose(f);
+        if (n == 8) { for (int k = 0; k < 8; ++k) knownTaxi[k] |= m[k]; knownTaxiSet = true; any = true; }
+    }
+    return any;
 }
 
 bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
@@ -135,6 +162,8 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         if (word) { snprintf(b, sizeof b, "explored %d %u\n", k, word); t += b; }
     }
     if (bindInfo.set) { snprintf(b, sizeof b, "bind %u %.2f %.2f %.2f %u\n", bindInfo.map, bindInfo.x, bindInfo.y, bindInfo.z, bindInfo.area); t += b; }
+    loadKnownTaxi();   // (the last window of an earlier session, when this one has not opened a flight master)
+    if (!knownTaxiSet) addLocal("Export: flight paths are not in it - open any flight master once and export again.", nowMs);
     if (knownTaxiSet) {
         t += "taxi";
         for (uint32_t m : knownTaxi) { snprintf(b, sizeof b, " %u", m); t += b; }

@@ -1243,6 +1243,8 @@ public:
     struct BindInfo { bool set = false; float x = 0, y = 0, z = 0; uint32_t map = 0, area = 0; } bindInfo;
     uint32_t knownTaxi[8] = {};
     bool knownTaxiSet = false;
+    void saveKnownTaxi();     // char_export.cpp: the flight paths a flight master showed, kept per character for /export after a relog
+    bool loadKnownTaxi();
 private:
     bool handleSpells(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleItems(uint16_t opcode, const Bytes& data, uint32_t nowMs);

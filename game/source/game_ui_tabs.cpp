@@ -651,7 +651,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
     // newest lines first, wrapped
     struct Line { uint32_t color; std::string text; uint32_t item = 0; };
     std::vector<Line> lines;
-    const int want = rows + chatScroll_;
+    const int want = rows + chatScroll_ + 3;   // (three lines more than shown: the scroll-up button needs to know there is more above)
     for (size_t i = g.chat.size(); i-- > 0 && (int)lines.size() < want;) {
         const w3n::ChatLine& l = g.chat[i];
         if (!chatInChannel(l.type, chatChannel_)) continue;

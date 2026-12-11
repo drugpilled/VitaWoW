@@ -1447,7 +1447,7 @@ std::vector<std::string> WorldData::validate() const {
     }
     for (const auto& [entry, spellId] : creatureSpawnSpells) {
         if (!creature(entry)) err("CSPR: unknown creature entry " + std::to_string(entry));
-        if (!spell(spellId)) err("CSPR " + std::to_string(entry) + ": unknown spell " + std::to_string(spellId));
+        if (!spell(spellId) && !spellInfo(spellId)) err("CSPR " + std::to_string(entry) + ": unknown spell " + std::to_string(spellId));
     }
     for (const Spawn& s : spawns)
         if (!creature(s.entry)) err("SPWN: unknown creature entry " + std::to_string(s.entry));

@@ -71,7 +71,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
           "spell_script_target",
           # seasonal spawns (Winter Veil, Hallow's End, Lunar Festival ...): their rows are dropped, see drop_event_spawns
-          "game_event_creature", "game_event_gameobject"}
+          "game_event", "game_event_creature", "game_event_gameobject"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -231,11 +231,14 @@ def drop_event_spawns(tables):
     are in the `creature` / `gameobject` tables like any spawn, so loading every row put every holiday up at once.
     No game event runs offline, so those rows are dropped (vMaNGOS: they spawn only when their event starts). A negative
     event (the spawn is removed while the event runs) is a normal spawn and stays."""
+    # only the real holidays (game_event.holiday > 0): the other events (the AQ war effort, the elemental invasion, dungeon and
+    # quest events: invisible triggers, braziers, Belnistrasz) are part of the world the offline core runs
+    holidays = {int(num(g(r, "entry"))) for r in tables.get("game_event", []) if int(num(g(r, "holiday"))) > 0}
     for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
         seasonal = set()
         for r in tables.get(ev_table, []):
             try:
-                if int(num(g(r, "event"))) > 0:
+                if int(num(g(r, "event"))) in holidays:
                     seasonal.add(int(num(g(r, "guid"))))
             except Exception:
                 pass

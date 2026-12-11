@@ -297,7 +297,7 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         castSpell(owner, 22858, victim.guid, nullptr, nowMs, true, 0);
         return true;
     }
-    if (s.name == "Vampiric Embrace" && curProcSpell_ && curProcSpell_->school == 5 && curProcAmount_ > 0 && victim.alive()) {   // damage taken by the target heals the priest (and the party)
+    if (s.name == "Vampiric Embrace" && a.caster == victim.guid && curProcSpell_ && curProcSpell_->school == 5 && curProcAmount_ > 0 && victim.alive()) {   // damage taken by the target heals the priest (and the party)
         const int32_t pct = a.amount[0] > 0 ? a.amount[0] : 20;
         engineHeal(victim, victim, std::max(1, curProcAmount_ * pct / 100), s.id, nowMs, false, false);
         return true;

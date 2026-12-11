@@ -1885,12 +1885,15 @@ void GameUi::drawSettings(const Input& in) {
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
         y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
-        label(tr("City lists", "Города"));   // map.pvs: city buildings hidden behind others are not drawn
-        opt(120, 96, c.pvs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.pvs, 260);
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
-        label(tr("Far meshes", "Дальние"));  // map.hlod: far buildings and big trees as one light mesh each
-        opt(120, 96, c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"), c.hlod != 0, 261);
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
+        label(tr("Lists / meshes", "Списки / меш"));   // map.pvs: city buildings hidden behind others are not drawn; map.hlod: far buildings and big trees as one light mesh each
+        {
+            char l1[32], l2[32];
+            std::snprintf(l1, sizeof l1, "%s %s", tr("City", "Города"), c.pvs ? tr("On", "Вкл") : tr("Off", "Выкл"));
+            std::snprintf(l2, sizeof l2, "%s %s", tr("Far", "Дальние"), c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"));
+            opt(120, 96, l1, c.pvs, 260);
+            opt(220, 96, l2, c.hlod != 0, 261);
+        }
+        y += 20;
         label(tr("Light / fog", "Свет / туман"));   // WoWVita: day and night on the world; the zone's own fog for the hour
         opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
         opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
@@ -1900,22 +1903,21 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
         opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
         y += 20;
-        label(tr("Grass", "Трава"));   // WoWVita: ground effects density (cycles): Off, Low, Medium, High
-        opt(120, 96, sq[std::clamp(c.grass, 0, 3)], c.grass != 0, 273);
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
-        label(tr("Day length", "Длина дня"));   // WoWVita: the realm's day (online: the server's) or my own, in real hours
+        label(tr("Grass / day", "Трава / день"));   // WoWVita: ground effects density (cycles: Off, Low, Medium, High); the realm's day (online: the server's) or my own, in real hours
         {
-            char dl[24];
-            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's", "Сервера"));
+            char gl[32], dl[32];
+            std::snprintf(gl, sizeof gl, "%s %s", tr("Grass", "Трава"), sq[std::clamp(c.grass, 0, 3)]);
+            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День сервера"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
-            else std::snprintf(dl, sizeof dl, "%g h", (double)c.dayOwn);
-            opt(120, 96, dl, c.dayOwn > 0.0f, 268);
+            else std::snprintf(dl, sizeof dl, "%g h day", (double)c.dayOwn);
+            opt(120, 96, gl, c.grass != 0, 273);
+            opt(220, 96, dl, c.dayOwn > 0.0f, 268);
         }
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
+        y += 20;
         label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
         opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);
         opt(220, 96, c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267);
-        y += 22;
+        y += 21;
         list_.textFit(6, y, tr("City lists / far meshes: from make-horizon-and-pvs.cmd", "Города / дальние: из make-horizon-and-pvs.cmd"), 308, kGrey, false, Font::Small);
 #endif
     } else {

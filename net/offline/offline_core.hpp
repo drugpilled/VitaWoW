@@ -755,6 +755,8 @@ struct Entity {
     uint32_t lastMoveSendMs = 0;
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
     float netO = 0;                    // the orientation the client was last told
+    float netSpl[6] = {};              // the last spline sent: start and end (the client's own position along it is what the next one starts from)
+    uint32_t netSplMs = 0, netSplDur = 0;
     uint32_t recoveringUntilMs = 0;
     // WoWVita: world objects (objType 5, their own pool): type, state (0 open / active, 1 closed / ready), spawn index
     uint8_t goType = 0, goState = 1;
@@ -842,7 +844,7 @@ struct UnitSpellState {
     int32_t baseStat[5] = {}, stat[5] = {}, posStat[5] = {}, negStat[5] = {};
     int32_t resist[7] = {};                 // armor, holy, fire, nature, frost, shadow, arcane
     int32_t attackPower = 0, apMods = 0, rangedAttackPower = 0, rapMods = 0;
-    int32_t dmgDone[7] = {}, healDone = 0;
+    int32_t dmgDone[7] = {}, dmgTakenFlat[7] = {}, healDone = 0;   // dmgTakenFlat: SPELL_AURA_MOD_DAMAGE_TAKEN (Judgement of the Crusader ...)
     float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
     float crit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;
     float speedMult = 1, meleeHasteMult = 1, castSpeedMult = 1, threatMult = 1;
@@ -2174,6 +2176,8 @@ public:
         if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
         return false;
     }
+    const Entity* spellModOwner(const Entity& e) const;
+    float takenFlatBonus(const Entity& t, uint8_t school, float coef, float dmg) const;
     static bool spellIsPositive(const SpellInfo& s);   // (the engine's isPositiveSpell)
     void aiJustDied(Entity& e, Entity* killer, uint32_t nowMs);
     void aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs);

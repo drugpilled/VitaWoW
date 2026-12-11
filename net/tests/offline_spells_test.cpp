@@ -6183,6 +6183,47 @@ auras:
             }
         }
     }
+    {   // the proc special cases (HandleProcTriggerSpellAuraProc): Lightning Shield, Shadowguard, Pyroclasm, Aspect of the Cheetah; a creature's resistances
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Proctest"; ci.race = 1; ci.cls = 8;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            if (mob && data.spellInfo(324) && data.spellInfo(26364)) {
+                p->level = 20; w.recalcStats(*p);
+                w.applyEffectForTest(*p, *data.spellInfo(324), 0, p, h.now);   // Lightning Shield on the player
+                mob->hp = (int32_t)mob->maxHp;
+                const int32_t hp0 = mob->hp;
+                for (int i = 0; i < 40 && mob->hp >= hp0; ++i) { w.procEventForTest(*p, mob, 0x8, 0x1, nullptr, 10, h.now); h.run(50); }
+                CHECK(mob->hp < hp0, "Lightning Shield: the attacker takes the rank's damage (%d -> %d)", hp0, mob->hp);
+            }
+            if (mob && data.spellInfo(18137) && data.spellInfo(28377)) {
+                w.applyEffectForTest(*p, *data.spellInfo(18137), 0, p, h.now);   // Shadowguard
+                mob->hp = (int32_t)mob->maxHp;
+                const int32_t hp0 = mob->hp;
+                for (int i = 0; i < 80 && mob->hp >= hp0; ++i) { w.procEventForTest(*p, mob, 0x8, 0x1, nullptr, 10, h.now); h.run(50); }
+                CHECK(mob->hp < hp0, "Shadowguard: the attacker takes shadow damage (%d -> %d)", hp0, mob->hp);
+            }
+            // a creature with a template resistance carries it into its state
+            int checkedRes = 0, okRes = 0;
+            for (const auto& [entry, cx] : data.creatureExtra) {
+                bool any = false; for (int i = 0; i < 6; ++i) any = any || cx.resist[i] > 0;
+                if (!any || !data.creature(entry) || checkedRes >= 5) continue;
+                Entity* m = w.summonCreature(entry, p->x + 6, p->y, p->z, 0, 600000, h.now);
+                if (!m) continue;
+                w.recalcStats(*m);
+                const UnitSpellState* ms = w.spellStateIf(*m);
+                ++checkedRes;
+                bool ok = ms != nullptr;
+                for (int i = 0; ok && i < 6; ++i) if (cx.resist[i] > 0 && ms->resist[i + 1] < cx.resist[i]) ok = false;
+                if (ok) ++okRes;
+            }
+            CHECK(checkedRes > 0 && okRes == checkedRes, "creature resistances reach the unit state (%d of %d)", okRes, checkedRes);
+        }
+    }
 exportt:
     {
         printf("\n== /export -> import: what carries over ==\n");

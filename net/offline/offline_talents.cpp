@@ -511,9 +511,18 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
 }
 
 // ---------------------------------------------------------------- spell modifiers
+// Unit::GetSpellModOwner: a character is its own; a pet or totem takes the spell modifiers of its owner's talents
+const Entity* World::spellModOwner(const Entity& e) const {
+    if (engineChar(e)) return &e;
+    if (e.petOwner && (e.petKind == 1 || e.petKind == 3))
+        if (const Entity* o = entity(e.petOwner); o && engineChar(*o)) return o;
+    return nullptr;
+}
+
 float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op, float base, bool consume) {
-    if (!engineChar(caster) || !data_) return base;   // (step 8: companions' talents too)
-    auto it = spellState_.find(caster.guid);
+    const Entity* modOwner = spellModOwner(caster);
+    if (!modOwner || !data_) return base;   // (step 8: companions' talents too)
+    auto it = spellState_.find(modOwner->guid);
     if (it == spellState_.end()) return base;
     UnitSpellState& st = it->second;
     if (s.attrEx3 & 0x20000000) return base;   // SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS
@@ -616,7 +625,12 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             continue;   // a proc tied to spells of a family: not a white swing
         }
         if (procSpell && procSpell->id == a.spell) continue;
-        if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;   // Aspect of the Cheetah / Pack: the proc is ignored for amounts of 1 or less
+        if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;
+        if (a.spell == 28200 && procSpell && (procSpell->effect[0] == 77 || procSpell->targetA[0] == 7 || procSpell->targetA[0] == 8 || procSpell->targetA[0] == 15 || procSpell->targetA[0] == 16 || procSpell->targetA[0] == 20 || procSpell->targetA[0] == 24 || procSpell->targetA[0] == 28 || procSpell->targetA[0] == 30 || procSpell->targetA[0] == 31 || procSpell->targetA[0] == 33 || procSpell->targetA[0] == 34 || procSpell->targetA[0] == 37 || procSpell->targetA[0] == 52 || procSpell->targetA[0] == 56 || procSpell->targetA[0] == 61)) continue;   // Talisman of Ascendance: not on area or script-effect spells
+        if (s->family == 5 && s->icon == 11 && other == &actor) continue;               // Consequences (Flames of ...): not on itself
+        if (a.spell == 28845 && !(actor.hp + amount >= (int32_t)actor.maxHp / 5 && actor.hp < (int32_t)actor.maxHp / 5)) continue;   // Cheat Death: only the hit that takes it below 20 %
+        if ((s->triggerSpell[0] == 15250 || s->triggerSpell[1] == 15250 || s->triggerSpell[2] == 15250) && (!other || other->guid != actor.victim)) continue;   // Setup: the main target only
+   // Aspect of the Cheetah / Pack: the proc is ignored for amounts of 1 or less
         // chance: procs per minute from the weapon's speed, a custom chance, or the spell's own
         float chance = (float)s->procChance;
         if (ev && ev->chance > 0) chance = ev->chance;
@@ -646,6 +660,25 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 const uint32_t trig = overrideScriptTrigger(a.misc[k], *other, procSpell);
                 fire.push_back({trig, (procFlags & 0x4000u) ? other->guid : actor.guid, 0, 0});
                 used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->family == 11 && s->visual == 37 && a.spell != 23551 && a.spell != 23552 && other) {   // Lightning Shield: the rank's damage spell on the attacker (not in the data)
+                static const uint32_t kLs[][2] = {{324, 26364}, {325, 26365}, {905, 26366}, {945, 26367}, {8134, 26369}, {10431, 26370}, {10432, 26363}};
+                for (const auto& ls : kLs) if (ls[0] == a.spell) { fire.push_back({ls[1], other->guid, 0, 0}); used = true; }
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && other && (a.spell == 23551 || a.spell == 23552)) {   // Lightning Shield (The Ten Storms set)
+                fire.push_back({a.spell == 23551 ? 23552u : 27635u, other->guid, 0, 0}); used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && a.spell == 23572 && procSpell) {   // Mana Surge (The Earthfury set): a third of the cost back
+                fire.push_back({23571, actor.guid, 0, 0, 0, (int32_t)(procSpell->manaCost * 35 / 100)}); used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->icon == 241 && s->family == 10 && procSpell) {   // Illumination: the mana cost of the original spell comes back
+                const SpellInfo* orig = procSpell;
+                if (procSpell->id == 25914) orig = data_->spellInfo(20473); else if (procSpell->id == 25913) orig = data_->spellInfo(20929); else if (procSpell->id == 25903) orig = data_->spellInfo(20930);
+                if (orig) { fire.push_back({20272, actor.guid, 0, 0, 0, (int32_t)orig->manaCost}); used = true; }
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && a.spell == 26467 && other) {   // Persistent Shield (Scarab Brooch): 15 % of the heal as an absorb on the healed
+                fire.push_back({26470, other->guid, 0, 0, 0, (int32_t)((int64_t)amount * 15 / 100)}); used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && a.spell == 27522) {   // Mana Drain Trigger: mana for the wearer and drained from the victim
+                fire.push_back({29471, actor.guid, 0, 0});
+                if (other && other->alive()) fire.push_back({27526, other->guid, 0, 0, actor.guid});
+                used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && a.spell == 31255) {   // Deadly Swiftness
+                fire.push_back({22588, actor.guid, 0, 0}); used = true;
             } else if (s->icon == 1137 && a.type[k] == A_PROC_TRIGGER_SPELL && other && other != &actor && other->alive() && procSpell &&
                        (s->id == 18096 || s->id == 18073)) {   // Pyroclasm: only Soul Fire, Hellfire and Rain of Fire; the chance is split over the ticks
                 int ticks = 0;

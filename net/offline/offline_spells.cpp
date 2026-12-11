@@ -408,7 +408,7 @@ void World::recalcStats(Entity& e) {
     // ---- auras
     int32_t auraStat[5] = {}, auraResist[7] = {}, auraAp = 0, auraRap = 0, auraHp = 0, auraMana = 0;
     float statPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;
-    for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
+    for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgTakenFlat[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, castMult = 1, threat = 1;
@@ -451,6 +451,9 @@ void World::recalcStats(Entity& e) {
                 case A_RANGED_ATTACK_POWER: auraRap += v; break;
                 case A_DAMAGE_DONE:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDone[s] += v;
+                    break;
+                case A_DAMAGE_TAKEN:
+                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgTakenFlat[s] += v;
                     break;
                 case A_DAMAGE_PCT_DONE:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDoneMult[s] *= 1.0f + v / 100.0f;
@@ -533,7 +536,8 @@ void World::recalcStats(Entity& e) {
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
         st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
         e.speed = st.bSpeed * st.speedMult;
-        for (int i = 0; i < 7; ++i) st.resist[i] = auraResist[i];
+        const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
+        for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((auraResist[i] + (i > 0 && cx ? cx->resist[i - 1] : 0)) * (i > 0 && cx ? resistPct[i] : 1.0f));
         st.resist[0] = (int32_t)e.armor;
         st.crit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.castSpeedMult = castMult; st.threatMult = threat;
@@ -801,7 +805,7 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
     if (dice > 1) v += 1 + (int32_t)const_cast<Rng&>(rng_).below((uint32_t)dice);
     else v += (int32_t)std::max<uint32_t>(s.baseDice[k], dice ? 1u : s.baseDice[k]);
     if (combo && s.pointsPerCombo[k] != 0.0f) v += (int32_t)(s.pointsPerCombo[k] * combo);
-    if (engineChar(caster)) {   // SPELLMOD_ALL_EFFECTS, SPELLMOD_EFFECT_PAST_FIRST (talents; step 8: companions too)
+    if (spellModOwner(caster)) {   // SPELLMOD_ALL_EFFECTS, SPELLMOD_EFFECT_PAST_FIRST (talents; step 8: companions too; a pet takes its owner's)
         World* self = const_cast<World*>(this);
         v = (int32_t)self->applySpellMod(caster, s, 8, (float)v);
         if (k > 0) v = (int32_t)self->applySpellMod(caster, s, 20, (float)v);
@@ -817,6 +821,10 @@ float World::meleeCritChance(const Entity& a) const {
 
 float World::spellCritChance(const Entity& a, uint32_t school) const {
     (void)school;
+    if (a.objType == 3 && !a.self && !a.bot) {   // Unit::GetSpellCritChance: mobs cannot land critical strikes with spells; totems and pets of a player can
+        const Entity* o = a.petOwner ? entity(a.petOwner) : nullptr;
+        if (!o || !(o->self || o->bot)) return 0.0f;
+    }
     if (const UnitSpellState* st = spellStateIf(a)) return std::max(0.0f, st->spellCrit);
     return 0.0f;
 }
@@ -1230,6 +1238,15 @@ void World::cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs) {
     (void)nowMs;
 }
 
+// Unit::SpellDamageBonusTaken's flat part: SPELL_AURA_MOD_DAMAGE_TAKEN of the school, scaled by the spell's coefficient; a reduction is at most half the damage
+float World::takenFlatBonus(const Entity& t, uint8_t school, float coef, float dmg) const {
+    const UnitSpellState* ts = spellStateIf(t);
+    if (!ts || coef <= 0.0f) return 0.0f;
+    float flat = (float)ts->dmgTakenFlat[std::min<uint8_t>(school, 6)] * coef;
+    if (flat < 0 && -flat > dmg / 2) flat = -dmg / 2;
+    return flat;
+}
+
 // vMaNGOS IsAreaOfEffectSpell: any effect's implicit target is an area target
 static bool isAreaSpell(const SpellInfo& s) {
     static const uint8_t kArea[] = {7, 8, 15, 16, 20, 24, 28, 30, 31, 33, 34, 37, 52, 56, 61};
@@ -1637,11 +1654,13 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 if (s.id == 24239 || s.id == 24274 || s.id == 24275)   // Hammer of Wrath (PaladinHammerOfWrathScript): the spell power bonus too, as a melee swing
                     d += st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
                 d = applySpellMod(caster, s, 0, d);
+                if (s.id == 24239 || s.id == 24274 || s.id == 24275) d += takenFlatBonus(*t, school, coef, d);   // (SpellDamageBonusTaken)
                 meleeHit(caster, *t, std::max(1, (int32_t)d), &s, school, nowMs);
                 break;
             }
             float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
-            d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE (Improved Shadow Bolt ...)
+            d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
+            if (!(s.attrEx4 & 0x100)) d += takenFlatBonus(*t, school, coef, d);   // SpellDamageBonusTaken: the target's flat damage-taken auras, by the spell's coefficient (Improved Shadow Bolt ...)
             if (crit) d += applySpellMod(caster, s, 15, d * 0.5f);   // the crit bonus (Ice Shards ...)
             if (crit && t->creatureType) d *= 1.0f + auraTypeSum(caster, 169, 1 << (t->creatureType - 1)) / 100.0f;   // Slaying
             engineDamage(caster, *t, (int32_t)d, s.id, school, nowMs, crit ? 2 : 0, false);

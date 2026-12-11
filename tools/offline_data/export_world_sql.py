@@ -234,6 +234,9 @@ def drop_event_spawns(tables):
     # only the real holidays (game_event.holiday > 0): the other events (the AQ war effort, the elemental invasion, dungeon and
     # quest events: invisible triggers, braziers, Belnistrasz) are part of the world the offline core runs
     holidays = {int(num(g(r, "entry"))) for r in tables.get("game_event", []) if int(num(g(r, "holiday"))) > 0}
+    # (seasonal events the database gives no holiday id: Fireworks and the toasting goblets, the Winter Veil gifts, Noblegarden, New Year's
+    # Eve, Chinese New Year, July 4th, Peon Day, the Lunar Festival's Minions of Omen)
+    holidays |= {6, 21, 28, 34, 38, 39, 41, 42, 43}
     for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
         seasonal = set()
         for r in tables.get(ev_table, []):

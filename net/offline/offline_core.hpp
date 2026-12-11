@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1512,7 +1513,8 @@ public:
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru
-    struct IhBoss { uint32_t t[6] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; };
+    struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false; };
+    std::set<uint64_t> ihEggs_;
     std::unordered_map<uint64_t, IhBoss> ihBoss_;
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);

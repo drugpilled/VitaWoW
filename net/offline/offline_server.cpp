@@ -208,19 +208,7 @@ uint32_t wirePower(const Entity& e) {
     return (uint32_t)std::max<int32_t>(0, e.powerType == 1 ? e.power * 10 : e.power);
 }
 
-uint32_t nativeDisplay(uint8_t race, uint8_t gender) {
-    switch (race) {
-        case 1: return 49u + gender;   // human
-        case 2: return 63u + gender;   // orc
-        case 3: return 51u + gender;   // dwarf
-        case 4: return 53u + gender;   // night elf
-        case 5: return 55u + gender;   // undead
-        case 6: return 57u + gender;   // tauren
-        case 7: return 59u + gender;   // gnome
-        case 8: return 61u + gender;   // troll
-        default: return 49u;
-    }
-}
+uint32_t nativeDisplay(uint8_t race, uint8_t gender) { return nativeDisplayOf(race, gender); }   // (one table of the 1.12 player display ids: 49 human, 51 orc, 53 dwarf, 55 night elf, 57 undead, 59 tauren, 1563 gnome, 1478 troll; +1 female)
 
 // batch C2: ITEM_FIELD_ENCHANTMENT - the permanent slot (id, duration, charges), then the temporary one
 void setEnchantFields(FieldSet& it, const ItemEnchants& en, const WorldData* d) {

@@ -414,7 +414,7 @@ int main(int argc, char** argv) {
         // Clear the encounter: dead creatures do not aggro, "stay" keeps the companions in place.
         for (int i = 0; i < kMaxEntities; ++i) {
             Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = 0; e->moving = false; e->victim = 0; }
+            if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
         }
         for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 1, m.now);
         m.run(1200);

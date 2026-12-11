@@ -162,6 +162,7 @@ uint32_t formDisplay(uint8_t form, uint8_t race) {
         case 5: case 8: return tauren ? 2289 : 2281;   // bear / dire bear
         case 16: return 4613;                    // ghost wolf
         case 31: return tauren ? 15375 : 15374;  // moonkin
+        case 32: return 16031;                   // Spirit of Redemption (SpellAuras GetShapeshiftModel)
         default: return 0;
     }
 }

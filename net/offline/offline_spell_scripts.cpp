@@ -157,6 +157,17 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
         }
         return true;
     }
+    if (s.id == 14185 && k == 0) {   // Preparation (EffectDummy 14185): the rogue abilities with a cooldown are ready (SpellFamily rogue, a recovery time)
+        UnitSpellState& st = spellState(caster);
+        for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {
+            const SpellInfo* c = data_->spellInfo(it->first);
+            if (c && c->family == 8 && (c->recoveryTime > 0 || c->categoryRecoveryTime > 0)) it = st.cooldownEnd.erase(it);
+            else ++it;
+        }
+        st.categoryEnd.clear();
+        emit(SimEvent::Message, caster.guid, 0, s.id, 0, 0, 0xF5);
+        return true;
+    }
     if (s.name == "Readiness" && k == 0) {   // the hunter's cooldowns end (all but its own)
         UnitSpellState& st = spellState(caster);
         for (auto it = st.cooldownEnd.begin(); it != st.cooldownEnd.end();) {

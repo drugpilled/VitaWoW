@@ -1903,6 +1903,16 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
 // ---------------------------------------------------------------- auras
 void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs) {
     UnitSpellState& ts = spellState(target);
+    if (s.aura[k] == 29 && s.miscValue[k] == 0 && s.family == 9 && s.name.rfind("Scorpid Sting", 0) == 0 && value < 0) {   // Improved Scorpid Sting (HandleAuraModStat): a share of the Strength loss also costs Stamina
+        int32_t share = 0;   // (the talent's aura 112: misc 2388 / 2389 / 2390 = 10 / 20 / 30 %)
+        for (int i = 0; i < spellState(caster).auraCount; ++i)
+            for (int j = 0; j < 3; ++j) {
+                const EAura& ca = spellState(caster).auras[i];
+                if ((ca.effMask & (1 << j)) && ca.type[j] == 112)
+                    share = ca.misc[j] == 2388 ? 10 : ca.misc[j] == 2389 ? 20 : ca.misc[j] == 2390 ? 30 : share;
+            }
+        if (share && data_->spellInfo(19486)) castCustom(caster, 19486, target.guid, value * share / 100, nowMs);
+    }
     // the same spell from the same caster: refresh (and stack up to stackAmount)
     int idx = -1;
     for (int i = 0; i < ts.auraCount; ++i)
@@ -2195,6 +2205,10 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                         const int32_t take = std::min(e.power, v);
                         e.power -= take;
                         if (caster && caster->powerType == 0) caster->power = std::min<int32_t>((int32_t)caster->maxPower, caster->power + take);
+                        if (caster && take > 0 && &e != caster) {   // Improved Drain Mana (HandleAuraPeriodicDummy): shadow damage of 15 / 30 % of what was drained
+                            const float pct = hasAuraFrom(*caster, 18393) ? 0.30f : hasAuraFrom(*caster, 17864) ? 0.15f : 0.0f;
+                            if (pct > 0.0f) engineDamage(*caster, e, std::max(1, (int32_t)(take * pct)), 17864, 5, nowMs, 0, true);
+                        }
                     }
                     break;
                 case A_PERIODIC_TRIGGER:

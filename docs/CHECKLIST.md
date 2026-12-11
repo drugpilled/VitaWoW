@@ -39,16 +39,16 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [~] Gather nodes / quest items: Square shows, nothing happens; quest items unusable from bag or world. b433 (Milly's Harvest): "cannot attack that target" - the interact button started an attack whenever the in-combat flag lingered with no enemy / lootable corpse selected; it now uses what is in reach first (`game_ui.cpp`). Needs a device check; if it still fails, the `use:` lines of `offline_trace.txt`.
 - [~] Books, signs and plaques (type 9 / goober pages, readable items): page_text is in the pack, the server answers page queries and READ_ITEM. Chairs (type 7): sit on use. Both need an in-game check.
 - [ ] Companion quests do not always count kills (re-login fixes).
-- [ ] Gryphon flight (b433 log): the server landed the player at the destination at once while the client never saw a flight. Cause: `tickFlight`/`flightPoint` took `nowMs - flightStartMs_` unsigned; a packet clock 1 ms past the step clock wrapped it to ~49 days. Fixed with `flightElapsed()` (clamped at 0). Needs a device check.
-- [ ] Equip refusals say why (b433 tester: "You can never use this"): `World::equipWhy` names the level, the classes or races that can use it, the skill rank, or the armor / weapon proficiency not learned; sent after the standard SMSG_INVENTORY_CHANGE_FAILURE fields as a C string (our client shows it, a stock client ignores it). Needs a device check.
-- [ ] Booty Bay ~1 fps (b433 log): world steps of 0.7-1.5 s on the main thread, GPU fine. Suspect grid A* (`findPath`, the client wallFn per cell). Now one search a world step, a cooldown of 8x the last search's time (max 4 s), 5 s back-off after a failed search, grid 25x25 and 220 cells. Not confirmed on a device; the next log's `offline: ... sim avg` shows it.
+- [~] Gryphon flight (b433 log): the server landed the player at the destination at once while the client never saw a flight. Cause: `tickFlight`/`flightPoint` took `nowMs - flightStartMs_` unsigned; a packet clock 1 ms past the step clock wrapped it to ~49 days. Fixed with `flightElapsed()` (clamped at 0). Needs a device check.
+- [~] Equip refusals say why (b433 tester: "You can never use this"): `World::equipWhy` names the level, the classes or races that can use it, the skill rank, or the armor / weapon proficiency not learned; sent after the standard SMSG_INVENTORY_CHANGE_FAILURE fields as a C string (our client shows it, a stock client ignores it). Needs a device check.
+- [~] Booty Bay ~1 fps (b433 log): world steps of 0.7-1.5 s on the main thread, GPU fine. Suspect grid A* (`findPath`, the client wallFn per cell). Now one search a world step, a cooldown of 8x the last search's time (max 4 s), 5 s back-off after a failed search, grid 25x25 and 220 cells. Not confirmed on a device; the next log's `offline: ... sim avg` shows it.
 - [ ] Stormwind - Ironforge tram.
 - [~] b433: a mounted player is now thrown off when hit or when starting an attack (`World::dismount`); stealth / invisibility sets UNIT_FIELD_BYTES_1 byte 3 and the client draws the unit translucent. Both need a device check.
 - [ ] b433: sky texture red and fixed; accessory "You can never use this" (needs the item's name: class / race mask of the item vs the character); both need the tester's logs.
 - [~] b433 request (feature, asked for by the owner): black strips at the sides on the Vita - the world picture is now stretched to the full 960x544 (`platform/src/layout.cpp`, Vita only); needs a device check (HUD proportions, taps).
 - [ ] Weapon cannot be taken off when both hand slots are full.
 - [ ] Rogue stealth and warrior Charge: retest.
-- [ ] Pirate Cove FPS (about 1 fps).
+- [ ] Pirate Cove / Booty Bay FPS: see the Booty Bay entry above (same area).
 
 ## E. Needs data from the owner
 - [ ] `spellidx.txt` (exact aura durations), `talents.txt` (talents), `ItemRandomProperties.dbc` + pack rebuild (random properties).
@@ -56,3 +56,14 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [~] Pinned menu tab: tapping beside the window or pressing cancel no longer closes it; SELECT reopens the last menu window (context menu when a window is already open). Vita-only, needs an in-game check.
 - [~] Chromaggus (two random breaths, Brood Afflictions), Arlokk (troll/panther phases), Jin'do (Hex, Delusions, totems, ward, Shade) and Buru (Dismember) cast their spell rotations in-house (`offline_inhouse_bosses.cpp`); timings and mechanics follow cmangos's ScriptDev (public mangos-classic: the same vanilla fights, not vMaNGOS's own scripts): Chromaggus's Shimmer every 45 s, Frenzy, Enrage; Arlokk's threat reset on Transform, Vanish and prowlers every 5 s; Buru's fixation, Gathering/Full Speed, Creeping Plague below 20 %, and eggs that burst (100-500 damage by nearness, 15 % off Buru, a Hatchling). Jin'do's skeleton room is not ported.
 - [~] Scripted map events (quest escort / defence timers, success / failure scripts): in the core and the exporter; needs the pack rebuilt (`data/offline_ek.w3do`) and an in-game check on a quest such as The Missing Diplomat.
+
+## F. Test queue for the next device build (b450 and later)
+Send the consolidated log after each item that fails.
+1. Gryphon flight from Morgan's Vigil to Booty Bay: does the flight show, and does it end at the destination (not instantly)?
+2. Booty Bay: fps while walking the docks and the town; the log's `offline: ... sim avg` lines should be well under 100 ms.
+3. Mounted: take a hit, and start an attack - you should dismount.
+4. Rogue Stealth / Vanish / invisibility potions: the unit should look translucent.
+5. Milly's Harvest and other ground quest items: Square picks them up, no "cannot attack that target".
+6. The accessory refusal: the message now says why; report it with the item name.
+7. Screen: no black strips on the Vita; HUD proportions and touch still line up.
+8. Red / static sky: send a log from a daytime spot and a sunset spot.

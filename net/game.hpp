@@ -1169,6 +1169,7 @@ public:
     void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
     uint32_t gearRecommendationEntry = 0;
     std::string gearRecommendation;
+    uint32_t gearRecommendationRequestEntry = 0, gearRecommendationRequestMs = 0;
     void requestGearRecommendation(uint32_t entry, uint32_t nowMs);
 
     // ---- pets (UI stage 13)

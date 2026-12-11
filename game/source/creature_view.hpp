@@ -52,6 +52,7 @@ struct CreatureSeen {
     CastLook rangedStance = CastLook::Spell;
     uint32_t mountDisplay = 0;   // UNIT_FIELD_MOUNTDISPLAYID: riding (the mount is drawn under the unit)
     bool flying = false;         // on a taxi flight (UNIT_FLAG_TAXI_FLIGHT): the mount flies
+    bool veiled = false;         // stealth / invisibility (UNIT_FIELD_BYTES_1 byte 3, UNIT_VIS_FLAGS_CREEP): drawn translucent
     bool ghost = false;          // 6.62: a ghost player / a spirit healer: translucent and blue
     float farFade = 1.0f;        // stage 6.12: < 1 at the far edge of the distance units are drawn to (main.cpp)
     // Worn items (stage 5.19): ItemDisplayInfo id and inventory type per W3dEquipSlot (0 = empty / not known yet).

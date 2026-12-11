@@ -489,8 +489,12 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     if (g.life() == w3n::Life::Dead && !g.resurrectOffer.active) { g.releaseSpirit(in.nowMs); return; }
     const w3n::WorldObject* t = g.objects.find(g.target());
     // New 3DS: in combat (or at a living enemy) the interact button starts auto-attack
+    // (not when something here is there to use: a lootable corpse, a quest object, an ore vein - the in-combat flag lingers a few
+    // seconds after a fight, and the button used to start an attack on nothing: "cannot attack that target", no loot window)
+    const bool lootCorpse = t && t->type == w3n::ObjType::Unit && t->dead() && (t->field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1) != 0;
+    const bool usableNear = g.life() == w3n::Life::Alive && !(t && g.enemyLike(*t)) && g.softInteract(in.pos, in.yaw, in.nowMs) != 0;
     if (new3ds && g.life() == w3n::Life::Alive && !g.attackWanted() &&
-        ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead())))) {
+        ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead()) && !lootCorpse && !usableNear))) {
         pressSpell(g, w3n::kSpellAttack, in, out);
         return;
     }

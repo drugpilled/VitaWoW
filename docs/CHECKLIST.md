@@ -36,11 +36,13 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 Fixed, awaiting confirmation: buff / mount durations, take-off and delete items, bags, item stats, hearthstone, `/unstuck`, white-gnome mage, units sinking or flying, chests, Charge, Deadmines second-boss doors.
 - [~] Loot window opens about every other kill: the server's corpse range check was 6 yd (2D); now 12 yd, the client's own reach check decides. Needs an in-game check.
 - [ ] No bow-draw animation (SPELL_GO trace in; need a log).
-- [ ] Gather nodes / quest items: Square shows, nothing happens; quest items unusable from bag or world.
+- [~] Gather nodes / quest items: Square shows, nothing happens; quest items unusable from bag or world. b433 (Milly's Harvest): "cannot attack that target" - the interact button started an attack whenever the in-combat flag lingered with no enemy / lootable corpse selected; it now uses what is in reach first (`game_ui.cpp`). Needs a device check; if it still fails, the `use:` lines of `offline_trace.txt`.
 - [~] Books, signs and plaques (type 9 / goober pages, readable items): page_text is in the pack, the server answers page queries and READ_ITEM. Chairs (type 7): sit on use. Both need an in-game check.
 - [ ] Companion quests do not always count kills (re-login fixes).
-- [ ] Gryphon flight clears the target and only works after a menu re-entry (need a log).
+- [ ] Gryphon flight clears the target and only works after a menu re-entry; b433 tester: sometimes the flight does not start on screen (target cleared, mobs vanish) though the server flies it (a relog lands at the destination). The wire (UNIT_FLAGS then the spline) reads right; need the tester's `offline_trace.txt` + perf log (`taxi:` lines).
 - [ ] Stormwind - Ironforge tram.
+- [~] b433: a mounted player is now thrown off when hit or when starting an attack (`World::dismount`); stealth / invisibility sets UNIT_FIELD_BYTES_1 byte 3 and the client draws the unit translucent. Both need a device check.
+- [ ] b433: sky texture red and fixed; accessory "You can never use this" (needs the item's name: class / race mask of the item vs the character); both need the tester's logs.
 - [ ] Weapon cannot be taken off when both hand slots are full.
 - [ ] Rogue stealth and warrior Charge: retest.
 - [ ] Pirate Cove FPS (about 1 fps).

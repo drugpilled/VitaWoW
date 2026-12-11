@@ -2121,6 +2121,17 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
     }
 }
 
+void World::dismount(Entity& e, uint32_t nowMs) {
+    if (!spellStateIf(e)) return;
+    UnitSpellState& st = spellState(e);
+    for (int i = st.auraCount - 1; i >= 0; --i) {
+        const EAura& a = st.auras[i];
+        bool m = false;
+        for (int k = 0; k < 3; ++k) if ((a.effMask & (1 << k)) && a.type[k] == A_MOUNTED) m = true;
+        if (m) removeEngineAura(e, i, false, nowMs);
+    }
+}
+
 void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     if (i < 0 || i >= st.auraCount) return;

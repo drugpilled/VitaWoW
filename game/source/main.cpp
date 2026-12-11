@@ -305,6 +305,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
         if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;
         else c.ghost = (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && !o.dead();
+        c.veiled = ((o.field(w3n::UF::UNIT_BYTES_1) >> 24) & 0x02) != 0 && !o.dead();   // stealth / invisibility: translucent
         // WoWVita: spirit healers and guides are only there for a ghost - not drawn while we are alive
         if (o.type == w3n::ObjType::Unit && (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && g.life() == w3n::Life::Alive) continue;
         cand.push_back({d2, c});

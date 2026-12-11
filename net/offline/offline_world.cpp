@@ -538,11 +538,11 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
 
 // ---------------------------------------------------------------- combat actions
 bool World::startAttack(Entity& actor, uint64_t targetGuid, uint32_t nowMs) {
-    (void)nowMs;
     if (!actor.alive()) return false;
     Entity* t = entity(targetGuid);
     if (!t || !t->alive() || t->guid == actor.guid) return false;
     if (actor.standState && (actor.self || actor.bot)) setStandState(actor, 0);   // (bug pass: attacking stands you up)
+    if (actor.self && !flightActive_ && useSpellEngine()) dismount(actor, nowMs);   // starting an attack while mounted: down you come
     if (actor.bot || actor.self) {
         if (!canAttack(actor, *t)) return false;
         if (useSpellEngine()) removeAurasByInterrupt(actor, 0x1000u);   // AURA_INTERRUPT_FLAG_MELEE_ATTACK (stealth, food ...)
@@ -815,6 +815,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
         else dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
     }
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
+    if (dst.self && &src != &dst && !flightActive_ && useSpellEngine()) dismount(dst, nowMs);   // a mounted player who is hit is thrown off
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }

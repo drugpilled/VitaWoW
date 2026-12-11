@@ -2943,6 +2943,11 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         for (int k = 0; k < 6; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURAFLAGS + k), flagsW[k]);
         for (int k = 0; k < 12; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURALEVELS + k), levelsW[k]);
         for (int k = 0; k < 12; ++k) f.set((uint16_t)(UF::UNIT_FIELD_AURAAPPLICATIONS + k), appsW[k]);
+        {   // stealth / invisibility: UNIT_FIELD_BYTES_1 byte 3 (UNIT_VIS_FLAGS_CREEP), which the client draws translucent
+            const bool veiled = world_.veiled(*e);
+            const uint32_t loyalty = e->petHunter ? (uint32_t)e->petLoyalty : 0u;
+            f.set(UF::UNIT_BYTES_1, (uint32_t)e->standState | (loyalty << 8) | ((uint32_t)st.form << 16) | (veiled ? 0x02000000u : 0u));
+        }
         UpdateBuilder u;
         addValues(u, e->guid, f);
         sendUpdateObject(u.finish());
@@ -2995,7 +3000,7 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         f.set((uint16_t)(UF::UNIT_MAXPOWER1 + p->powerType), wireMaxPower(*p));
         const uint32_t disp = p->displayId == nativeDisplayOf(pr.race, pr.gender) || !st.form ? nativeDisplay(pr.race, pr.gender) : p->displayId;
         if (disp != displaySent_) { f.set(UF::UNIT_DISPLAYID, disp); displaySent_ = disp; }
-        if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, ((uint32_t)st.form << 16) | p->standState); formSent_ = st.form; }
+        if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, ((uint32_t)st.form << 16) | p->standState | (world_.veiled(*p) ? 0x02000000u : 0u)); formSent_ = st.form; }
         UpdateBuilder u;
         addValues(u, p->guid, f);
         sendUpdateObject(u.finish());
@@ -5018,7 +5023,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (!a) break;
                 FieldSet f;
                 uint32_t v = (uint32_t)e.value;
-                if (e.spell == UF::UNIT_BYTES_1&& world_.useSpellEngine()) v = (v & 0xFFu) | ((uint32_t)world_.spellState(*a).form << 16);   // (the form keeps)
+                if (e.spell == UF::UNIT_BYTES_1&& world_.useSpellEngine()) v = (v & 0xFFu) | ((uint32_t)world_.spellState(*a).form << 16) | (world_.veiled(*a) ? 0x02000000u : 0u);   // (the form and the veil keep)
                 f.set((uint16_t)e.spell, v);
                 UpdateBuilder u;
                 addValues(u, a->guid, f);

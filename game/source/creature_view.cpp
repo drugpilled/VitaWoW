@@ -667,6 +667,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             float f = fadeIn && age < kFadeMs ? (float)age / (float)kFadeMs : 1.0f;
             if (fadeIn) f = std::min(f, c.farFade);
             ci.fade = f >= 0.97f ? 1.0f : f;
+            if (c.veiled) ci.fade = std::min(ci.fade, 0.4f);
             if (c.ghost) { ci.fade = std::min(ci.fade, 0.5f); ci.tint = 0x00FFC890u; }   // 6.62: R 0x90, G 0xC8, B 0xFF
         }
         ci.guid = c.guid;

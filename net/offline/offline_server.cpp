@@ -3858,8 +3858,9 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         "Excellent! Where are we going?",                     // Gnome
         "Coin first, trouble after. Let's go."                // Troll
     };
-    if (race < sizeof(kHireAccepted) / sizeof(kHireAccepted[0]) && kHireAccepted[race])
-        sendChat(0x0A, b->guid, kHireAccepted[race], world_.botProfile(slot).name);
+    const uint8_t hiredRace = world_.botProfile(slot).race;
+    if (hiredRace < sizeof(kHireAccepted) / sizeof(kHireAccepted[0]) && kHireAccepted[hiredRace])
+        sendChat(0x0A, b->guid, kHireAccepted[hiredRace], world_.botProfile(slot).name);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());

@@ -634,6 +634,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 }
 
 void World::instanceTick(uint32_t nowMs) {
+    tickInHouseBosses(nowMs);   // (Chromaggus, Arlokk, Jin'do, Buru)
     if (kdMap(inst_.map)) { tickKalimdorDungeons(nowMs); return; }
     if (ekMap(inst_.map)) ekTick(nowMs);
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }

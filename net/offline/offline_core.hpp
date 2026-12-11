@@ -1505,6 +1505,9 @@ public:
     bool testUnkillable_ = false;   // (the tests only)
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
+    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru
+    struct IhBoss { uint32_t t[6] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; };
+    std::unordered_map<uint64_t, IhBoss> ihBoss_;
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);
     void ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);

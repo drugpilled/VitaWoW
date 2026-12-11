@@ -1069,6 +1069,11 @@ public:
     // batch G: a short way from (sx, sy) to (tx, ty) on a 2 yd grid, the walls from wallFn (A*); empty: none found
     std::vector<std::pair<float, float>> findPath(float sx, float sy, float z, float tx, float ty) const;
     std::unordered_map<uint64_t, ChaseState> chase_;
+    // a walk to a point (home after an evade, away when fleeing) that goes round walls the way a chase does: straight when it sees the
+    // point, else the grid A* (findPath), once a second
+    struct WalkState { float tx = 0, ty = 0; uint32_t pathMs = 0; std::vector<std::pair<float, float>> path; size_t at = 0; };
+    std::unordered_map<uint64_t, WalkState> walk_;
+    void moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt);
     int pathSearches_ = 0;   // batch G: findPath calls this world step
 
     Entity* entity(uint64_t guid);

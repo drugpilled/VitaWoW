@@ -1231,6 +1231,22 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     else if (nowMs - b.stuckSinceMs > 8000) { b.stuckSinceMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
 }
 
+void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
+    WalkState& w = walk_[e.guid];
+    if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
+    const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
+    if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
+    if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathSearches_ < 2) {
+        ++pathSearches_;
+        w.pathMs = nowMs + 1000;
+        w.path = findPath(e.x, e.y, e.z, tx, ty);
+        w.at = 0;
+    }
+    while (w.at < w.path.size() && std::hypot(w.path[w.at].first - e.x, w.path[w.at].second - e.y) < 1.2f) ++w.at;
+    if (w.at < w.path.size()) moveToward(e, w.path[w.at].first, w.path[w.at].second, nowMs, 0.5f);
+    else moveToward(e, tx, ty, nowMs, stopAt);   // (no way found: straight on, the walls slide it)
+}
+
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
 // collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
 std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
@@ -1655,7 +1671,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {
         e.aiNoMelee = true;
-        moveToward(e, e.homeX, e.homeY, nowMs, 0.5f);
+        moveAround(e, e.homeX, e.homeY, e.homeZ, nowMs, 0.5f);
         if (!e.moving) {
             b.evading = false;
             e.aiState = 0;
@@ -1680,7 +1696,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (nowMs < b.fleeUntilMs) {
             e.aiNoMelee = true;
             const float saved = e.speed;
-            moveToward(e, b.fleeX, b.fleeY, nowMs, 1.5f);
+            moveAround(e, b.fleeX, b.fleeY, e.z, nowMs, 1.5f);
             e.speed = saved;
             if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
                 const Entity* v = e.victim ? entity(e.victim) : nullptr;

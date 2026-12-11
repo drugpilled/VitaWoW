@@ -13,6 +13,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cwchar>
 #include <deque>
 #include <string>
@@ -149,6 +150,9 @@ std::wstring browse(const wchar_t* title) {
 }
 
 // ---- running the steps (as w3dgui: one process per step, its output into the window and the step's log file)
+bool g_barCounting = false;
+volatile long long g_progDone = 0, g_progTotal = 0;   // the running step's progress ("@progress done total" lines of w3dconv)
+
 int runStep(const std::wstring& exe, const w3gui::Step& st, const std::wstring& outDir) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
@@ -183,7 +187,10 @@ int runStep(const std::wstring& exe, const w3gui::Step& st, const std::wstring& 
         while ((at = pending.find_first_of("\r\n")) != std::string::npos) {
             std::string line = pending.substr(0, at);
             pending.erase(0, at + 1);
-            if (!line.empty()) addLine(widen(line));
+            if (line.compare(0, 10, "@progress ") == 0) {   // the converter's progress lines feed the bar and stay out of the window
+                long long d = 0, t = 0;
+                if (std::sscanf(line.c_str() + 10, "%lld %lld", &d, &t) == 2 && t > 0) { g_progDone = d; g_progTotal = t; }
+            } else if (!line.empty()) addLine(widen(line));
         }
     };
     for (;;) {
@@ -220,6 +227,7 @@ int runStep(const std::wstring& exe, const w3gui::Step& st, const std::wstring& 
 
 struct Job { std::vector<w3gui::Step> steps; std::wstring out; };
 
+
 DWORD WINAPI worker(LPVOID p) {
     Job* job = (Job*)p;
     SHCreateDirectoryExW(nullptr, job->out.c_str(), nullptr);
@@ -230,6 +238,7 @@ DWORD WINAPI worker(LPVOID p) {
         addLine(L"");
         addLine(L"=== " + head + L" ===");
         setStatus(head);
+        g_progDone = 0; g_progTotal = 0;   // (a step that reports nothing keeps the moving bar)
         if (st.needsPack && failed) { addLine(L"Skipped: an earlier step failed."); continue; }
         const std::wstring exe = g_exeDir + (st.exe.empty() ? L"w3dconv.exe" : widen(st.exe));
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -256,6 +265,7 @@ void setRunning(bool run) {
     for (int id = ID_PRESET0; id < ID_PRESET0 + 6; ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
     for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON}) EnableWindow(GetDlgItem(g_wnd, id), !run);
     EnableWindow(GetDlgItem(g_wnd, ID_CANCEL), run);
+    g_barCounting = false;
     HWND bar = GetDlgItem(g_wnd, ID_BAR);
     LONG_PTR st = GetWindowLongPtrW(bar, GWL_STYLE);
     SetWindowLongPtrW(bar, GWL_STYLE, run ? (st | PBS_MARQUEE) : (st & ~(LONG_PTR)PBS_MARQUEE));
@@ -291,7 +301,26 @@ void tick() {
         SendMessageW(h, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(h, nullptr, TRUE);
     }
-    if (g_thread && !finished && !status.empty()) setText(ID_STATUS, status + L"   (" + elapsed() + L")");
+    if (g_thread && !finished) {   // the bar: counting while the step reports its progress (tiles), moving while it does not (sound, interface)
+        const long long d = g_progDone, t = g_progTotal;
+        HWND bar = GetDlgItem(g_wnd, ID_BAR);
+        if (t > 0 && !g_barCounting) {
+            SendMessageW(bar, PBM_SETMARQUEE, FALSE, 0);
+            SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) & ~(LONG_PTR)PBS_MARQUEE);
+            SendMessageW(bar, PBM_SETRANGE32, 0, 1000);
+            g_barCounting = true;
+        } else if (t <= 0 && g_barCounting) {
+            SetWindowLongPtrW(bar, GWL_STYLE, GetWindowLongPtrW(bar, GWL_STYLE) | PBS_MARQUEE);
+            SendMessageW(bar, PBM_SETMARQUEE, TRUE, 30);
+            g_barCounting = false;
+        }
+        if (t > 0) SendMessageW(bar, PBM_SETPOS, (WPARAM)std::min<long long>(1000, d * 1000 / t), 0);
+        if (!status.empty()) {
+            std::wstring s = status;
+            if (t > 0) s += L" - " + std::to_wstring(std::min<long long>(100, d * 100 / t)) + L"% (" + std::to_wstring(d) + L" of " + std::to_wstring(t) + L")";
+            setText(ID_STATUS, s + L"   (" + elapsed() + L")");
+        }
+    }
     (void)sdirty;
     if (finished) {
         WaitForSingleObject(g_thread, 2000);

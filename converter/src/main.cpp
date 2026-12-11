@@ -427,8 +427,9 @@ int main(int argc, char** argv) {
         if (!folder.empty() && folder.back() != '/' && folder.back() != '\\') folder += '/';
         std::vector<DungeonMap> list = listDungeonMaps(data);
         if (list.empty()) { std::fputs("no instance maps (WDT with a global building) found in Map.dbc\n", stderr); return 2; }
-        int okCount = 0;
+        int okCount = 0, dungeonNo = 0;
         for (const DungeonMap& d : list) {
+            std::printf("@progress %d %zu\n", ++dungeonNo, list.size()); std::fflush(stdout);   // (the GUI's progress bar)
             Options m = o;
             m.dungeons = false;
             m.map = d.dir;
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
             ++tileNo;
             progress(true, "tile %d/%d (%d_%d): %zu models, %zu buildings, %zu textures so far", tileNo, tileTotal, tx, ty,
                      st.modelsOk, st.wmoOk, st.texturesOk);
+            std::printf("@progress %d %d\n", tileNo, tileTotal); std::fflush(stdout);   // (the GUI's progress bar)
             std::printf("tile %d_%d...\n", tx, ty);
             bool ok = o.synthetic ? buildSynthetic(o, pack, st) : convertTile(o, data, pack, st);
             if (!ok) ++failed;   // missing tiles (ocean, map edge) are skipped

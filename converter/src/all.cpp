@@ -75,6 +75,13 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     DbcTable maps;
     if (!maps.load(data, "Map.dbc") || maps.fields < 2) { std::fputs("--extras: Map.dbc not found\n", stderr); return 2; }
     size_t files = 0, cells = 0;
+    size_t planTotal = 0, planDone = 0;   // the progress bar of the GUI: "@progress done total" lines, one per tile
+    for (uint32_t r = 0; r < maps.records; ++r) {
+        const uint32_t id = maps.u32(r, 0);
+        const std::string dir = maps.str(r, 1);
+        if (dir.empty() || (!ao.maps.empty() && !ao.maps.count(id)) || (ao.maps.empty() && ao.skip.count(id)) || isDungeonMap(data, dir)) continue;
+        planTotal += mapTiles(data, dir).size();
+    }
     for (uint32_t r = 0; r < maps.records; ++r) {
         const uint32_t id = maps.u32(r, 0);
         const std::string dir = maps.str(r, 1);
@@ -98,6 +105,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
             m.tileX = tx;
             m.tileY = ty;
             ++k;
+            std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
             progress(true, "extras: map %u %s, tile %zu/%zu", id, dir.c_str(), k, tiles.size());
             char adtPath[256];
             std::snprintf(adtPath, sizeof adtPath, "World\\Maps\\%s\\%s_%d_%d.adt", dir.c_str(), dir.c_str(), tx, ty);
@@ -195,6 +203,8 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         auto rank = [](uint32_t id) { return id == 0 ? 0 : id == 1 ? 1 : 2; };
         return rank(a.first) != rank(b.first) ? rank(a.first) < rank(b.first) : a.first < b.first;
     });
+    size_t planTotal = 0, planDone = 0;   // the progress bar of the GUI: "@progress done total", one line per tile (an instance counts as one)
+    for (const auto& [id, dir] : list) planTotal += isDungeonMap(data, dir) ? 1 : std::max<size_t>(1, mapTiles(data, dir).size());
     for (const auto& [id, dir] : list) {
         trace("map %u (%s)", id, dir.c_str());
         Options m = o;
@@ -215,6 +225,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         const auto mapStart = std::chrono::steady_clock::now();
         if (isDungeonMap(data, dir)) {
             std::printf("== map %u (%s): an instance (one building)\n", id, dir.c_str());
+            std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
             if (!convertDungeon(m, data, mp, st)) continue;
         } else {
             std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
@@ -228,6 +239,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 m.tileX = tx;
                 m.tileY = ty;
                 ++k;
+                std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
                 progress(true, "map %u %s: tile %zu/%zu (%d_%d), %zu models, %zu buildings, %zu textures so far", id, dir.c_str(), k,
                          tiles.size(), tx, ty, st.modelsOk, st.wmoOk, st.texturesOk);
                 if (!convertTile(m, data, mp, st)) ++problems;

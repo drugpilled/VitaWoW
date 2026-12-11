@@ -1075,6 +1075,9 @@ public:
     struct WalkState { float tx = 0, ty = 0; uint32_t pathMs = 0; std::vector<std::pair<float, float>> path; size_t at = 0; };
     std::unordered_map<uint64_t, WalkState> walk_;
     void moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt);
+    uint32_t pathCooldownMs_ = 0;
+    bool pathBudgetOk(uint32_t nowMs) const;
+    std::vector<std::pair<float, float>> timedFindPath(float sx, float sy, float z, float tx, float ty, uint32_t nowMs);
     int pathSearches_ = 0;   // batch G: findPath calls this world step
 
     Entity* entity(uint64_t guid);
@@ -2421,6 +2424,8 @@ private:
     std::vector<float> flightDist_;
     std::vector<FlightLeg> flightLegs_;
     uint32_t flightStartMs_ = 0, flightDurMs_ = 0, flightEndNode_ = 0, flightMount_ = 0;
+    // time flown: a clock a few ms behind the one the flight started on (a packet handled after the step) is 0, not 49 days
+    uint32_t flightElapsed(uint32_t nowMs) const { return (int32_t)(nowMs - flightStartMs_) > 0 ? nowMs - flightStartMs_ : 0u; }
     Teleport teleport_;
     void tickFlight(Entity& p, uint32_t nowMs);
     void teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);

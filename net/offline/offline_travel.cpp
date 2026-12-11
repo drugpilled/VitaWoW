@@ -349,7 +349,7 @@ bool World::resumeFlight(const std::vector<uint32_t>& route, uint32_t nowMs) {
 }
 
 void World::flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const {
-    const float travelled = std::min(flightDist_.back(), (float)(nowMs - flightStartMs_) * kFlightSpeed / 1000.0f);
+    const float travelled = std::min(flightDist_.back(), (float)flightElapsed(nowMs) * kFlightSpeed / 1000.0f);
     size_t i = 1;
     while (i + 1 < flightDist_.size() && flightDist_[i] < travelled) ++i;
     const float seg = flightDist_[i] - flightDist_[i - 1];
@@ -369,12 +369,12 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
     // the next leg is paid when the flight gets to its node (vMaNGOS: each path's cost at its start)
     for (FlightLeg& l : flightLegs_) {
         if (l.paid || l.point >= flightDist_.size()) continue;
-        if ((float)(nowMs - flightStartMs_) * kFlightSpeed / 1000.0f + 0.01f < flightDist_[l.point]) continue;
+        if ((float)flightElapsed(nowMs) * kFlightSpeed / 1000.0f + 0.01f < flightDist_[l.point]) continue;
         l.paid = true;
         p.money = p.money >= l.cost ? p.money - l.cost : 0;
         emit(SimEvent::Message, p.guid, 0, 0, (int32_t)l.cost, 0, 0xF1);   // 0xF1: money changed (a leg paid)
     }
-    if (nowMs - flightStartMs_ < flightDurMs_) return;
+    if (flightElapsed(nowMs) < flightDurMs_) return;
     flightActive_ = false;
     p.flying = false;
     flightMount_ = 0;

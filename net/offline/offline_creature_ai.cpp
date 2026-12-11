@@ -15,6 +15,7 @@
 //     despawn, flags, melee / chase, call for help, auras, invincibility, stand state, faction, generic scripts ...)
 //   - movement: random wander (wander_distance), waypoints (creature_movement / _template with their waits),
 //     formations (creature_groups), creature_addon (stand state, emote, mount, auras), template auras
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 
@@ -1207,10 +1208,9 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                 }
             }
             if (!found && wallFn) {   // batch G: no footstep it can see - a way round the walls (once a second)
-                if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathSearches_ < 2) {   // (two searches a world step at most)
-                    ++pathSearches_;
-                    cs.pathMs = nowMs + 1000;
-                    cs.path = findPath(e.x, e.y, e.z, t.x, t.y);
+                if ((nowMs >= cs.pathMs || cs.pathAt >= cs.path.size()) && pathBudgetOk(nowMs)) {   // (one search a world step at most, and only while the last ones were cheap)
+                    cs.path = timedFindPath(e.x, e.y, e.z, t.x, t.y, nowMs);
+                    cs.pathMs = nowMs + (cs.path.empty() ? 5000 : 1000);   // (no way found: not again for 5 s, it goes straight on)
                     cs.pathAt = 0;
                 }
                 while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
@@ -1236,10 +1236,9 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
     if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
     const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
     if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
-    if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathSearches_ < 2) {
-        ++pathSearches_;
-        w.pathMs = nowMs + 1000;
-        w.path = findPath(e.x, e.y, e.z, tx, ty);
+    if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathBudgetOk(nowMs)) {
+        w.path = timedFindPath(e.x, e.y, e.z, tx, ty, nowMs);
+        w.pathMs = nowMs + (w.path.empty() ? 5000 : 1000);
         w.at = 0;
     }
     while (w.at < w.path.size() && std::hypot(w.path[w.at].first - e.x, w.path[w.at].second - e.y) < 1.2f) ++w.at;
@@ -1249,11 +1248,25 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's
 // collision (wallFn) - a way round a wall or through a door the target's footsteps don't show. Bounded: 900 cells.
+// The searches cost real time on the console (every step asks the client's collision: Booty Bay's 700 ms a search made the world
+// run at 1 frame a second with a dozen creatures chasing round its houses): one a world step, and after each the next waits
+// eight times as long as it took, so the searches never take more than a ninth of the time.
+bool World::pathBudgetOk(uint32_t nowMs) const { return pathSearches_ < 1 && nowMs >= pathCooldownMs_; }
+
+std::vector<std::pair<float, float>> World::timedFindPath(float sx, float sy, float z, float tx, float ty, uint32_t nowMs) {
+    ++pathSearches_;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<std::pair<float, float>> r = findPath(sx, sy, z, tx, ty);
+    const uint32_t ms = (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    pathCooldownMs_ = nowMs + std::min<uint32_t>(ms * 8u, 4000u);
+    return r;
+}
+
 std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
-    constexpr int kHalf = 16, kN = 2 * kHalf + 1;
+    constexpr int kHalf = 12, kN = 2 * kHalf + 1;
     const float cx = (sx + tx) * 0.5f, cy = (sy + ty) * 0.5f;
     if (std::fabs(sx - tx) > kCell * kHalf * 2 || std::fabs(sy - ty) > kCell * kHalf * 2) return out;   // (too far for the grid)
     auto cell = [&](float x, float y, int* ix, int* iy) {
@@ -1277,7 +1290,7 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
     g[(size_t)idx(s0x, s0y)] = 0;
     open.push_back({h(s0x, s0y), idx(s0x, s0y)});
     int expanded = 0, goal = -1;
-    while (!open.empty() && expanded < 600) {
+    while (!open.empty() && expanded < 220) {
         std::pop_heap(open.begin(), open.end(), cmp);
         const int c = open.back().second;
         open.pop_back();

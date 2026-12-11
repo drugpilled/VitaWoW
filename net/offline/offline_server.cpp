@@ -4703,6 +4703,59 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 
 // Trading a companion (Microbot: trade it an item and it wears it). INITIATE -> OPEN_WINDOW at once; the items the
 // player puts up; ACCEPT: the companion takes those it can wear (anything else: the trade is refused, nothing moves)
+namespace {
+constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
+constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
+}
+
+void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    const uint8_t action = r.u8();
+    const uint64_t guid = r.u64();
+    const uint8_t equipSlot = action ? r.u8() : 0;
+    if (r.bad || action > 3 || equipSlot >= 19) return;
+    const int slot = world_.botSlotOf(guid);
+    Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
+    if (!bot || !world_.player()) return;
+    CharacterProfile& profile = world_.botProfile(slot);
+    uint8_t status = 0;
+    if (action == 1) {
+        world_.companionAutoGear(slot);
+        saveSoon_ = true;
+    } else if (action == 2) {
+        if (!profile.equipment[equipSlot]) status = 1;
+        else profile.equipmentLockMask ^= 1u << equipSlot;
+        saveSoon_ = true;
+    } else if (action == 3) {
+        const uint32_t entry = profile.equipment[equipSlot];
+        if (!entry) status = 1;
+        else {
+            BagItem item;
+            item.entry = entry; item.count = 1; item.durLost = profile.durLost[equipSlot];
+            item.ench = profile.equipEnch[equipSlot];
+            if (!world_.addItemToPlayer(item, nowMs)) status = 2;
+            else {
+                profile.equipment[equipSlot] = 0;
+                profile.durLost[equipSlot] = 0;
+                profile.equipEnch[equipSlot] = ItemEnchants();
+                profile.equipmentLockMask &= ~(1u << equipSlot);
+                world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~(1u << equipSlot));
+                world_.applyPassives(*bot);
+                world_.companionGearDirty[(size_t)slot] = true;
+                sendInventory();
+                saveSoon_ = true;
+            }
+        }
+    }
+    Writer w;
+    w.u8(status); w.u64(guid); w.u16(profile.level); w.u8(profile.cls); w.u8(profile.role);
+    w.u32(profile.equipmentLockMask); w.cstr(profile.name);
+    for (size_t i = 0; i < profile.equipment.size(); ++i) {
+        w.u32(profile.equipment[i]); w.u16(profile.durLost[i]);
+    }
+    send(SMSG_VITA_COMPANION_GEAR, w.b);
+}
+
 void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     auto status = [&](uint32_t s) { Writer w; w.u32(s); send(0x120, w.b); };
@@ -5962,6 +6015,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 resurrect(o.pct, false, nowMs);
                 break;
             }
+            case 0x7FF0: handleCompanionGear(p.second, nowMs); break;  // Social > Allies: active companion gear manager
             case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:
                 handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
                 break;

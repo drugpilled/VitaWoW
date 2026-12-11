@@ -1149,6 +1149,7 @@ public:
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
     void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
+    bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear
     // WoWVita: vendors. buyItem: false = not enough money (*why = 1) or no room in the backpack (*why = 2).
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
     // Sells (count 0 = all) of backpack slot 'index'; the copper paid, 0 = nothing sold.

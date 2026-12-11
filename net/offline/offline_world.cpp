@@ -1185,6 +1185,21 @@ uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     return m;
 }
 
+bool World::addItemToPlayer(const BagItem& item, uint32_t nowMs) {
+    if (!item.entry || !item.count || !player_) return false;
+    CharacterProfile& p = profiles_[0];
+    if (p.bagCount >= kMaxBag) return false;
+    const int v = freeVSlotFor(item.entry);
+    if (v < 0) return false;
+    p.bag[p.bagCount] = item;
+    p.bag[p.bagCount].slot = (uint8_t)v;
+    ++p.bagCount;
+    emit(SimEvent::ItemGained, player_->guid, item.entry, 0, item.count);
+    refreshQuestItems();
+    (void)nowMs;
+    return true;
+}
+
 void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
     if (!entry || !count || !player_) return;
     CharacterProfile& p = profiles_[0];

@@ -93,6 +93,25 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         case 43: r = target && (target->victim != 0); break;
         case 45: r = pl && botCount() > 0; break;                   // IS_IN_GROUP (the companions)
         case 46: r = target && target->alive(); break;
+        case 35: {                                                   // MAP_EVENT_DATA (event, index, value, 0 == / 1 >= / 2 <=)
+            auto ev = mapEvents_.find((uint32_t)c.v[0]);
+            if (ev == mapEvents_.end()) { r = false; break; }
+            auto d = ev->second.data.find((uint32_t)c.v[1]);
+            const int64_t have = d == ev->second.data.end() ? 0 : (int64_t)d->second;
+            r = c.v[3] == 0 ? have == c.v[2] : c.v[3] == 1 ? have >= c.v[2] : c.v[3] == 2 ? have <= c.v[2] : false;
+            break;
+        }
+        case 36: r = mapEvents_.count((uint32_t)c.v[0]) != 0; break;   // MAP_EVENT_ACTIVE
+        case 47: {                                                   // MAP_EVENT_TARGETS: every extra target (still around) meets the condition
+            auto ev = mapEvents_.find((uint32_t)c.v[0]);
+            r = true;
+            if (ev != mapEvents_.end())
+                for (const MapEventTarget& t : ev->second.targets) {
+                    const Entity* o = entity(t.guid);
+                    if (o && !conditionMet((uint32_t)c.v[1], o, source, depth + 1)) { r = false; break; }
+                }
+            break;
+        }
         case 52: {                                                   // DB_GUID
             r = false;
             if (source && source->objType == 5 && source->goSpawn >= 0 && (size_t)source->goSpawn < data_->goSpawnGuid.size()) {
@@ -131,6 +150,7 @@ void World::runDbScript(uint8_t kind, uint32_t id, Entity* source, Entity* targe
 }
 
 void World::tickDbScripts(uint32_t nowMs) {
+    tickMapEvents(nowMs);
     for (size_t i = 0; i < doorTimers_.size();)   // a door a script opened closes again (and the other way round)
         if (nowMs >= doorTimers_[i].atMs) {
             if (Entity* go = gameObject(doorTimers_[i].go)) setObjectState(*go, doorTimers_[i].state);

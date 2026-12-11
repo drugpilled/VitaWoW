@@ -2240,6 +2240,25 @@ batch3:
                 CHECK(w.questLog().back().kills[0] == 1, "KILL_CREDIT counts (%u)", w.questLog().back().kills[0]);
             }
         }
+        // ---- scripted map events (commands 61-65): start, data, end by script, end by the time limit
+        {
+            auto step = [&](uint16_t cmd, uint32_t a, uint32_t b, uint32_t c2, uint32_t d) {
+                ScriptStep st; st.command = cmd; st.datalong[0] = a; st.datalong[1] = b; st.datalong[2] = c2; st.datalong[3] = d;
+                return w.aiCommandForTest(st, m, p, h.now);
+            };
+            step(61, 99001, 5, 0, 0);
+            CHECK(w.mapEventActiveForTest(99001), "map event 61: started");
+            step(65, 99001, 7, 3, 1); step(65, 99001, 7, 2, 1);
+            CHECK(w.mapEventDataForTest(99001, 7) == 5, "map event 65: data 3 + 2 (%u)", w.mapEventDataForTest(99001, 7));
+            step(62, 99001, 1, 0, 0);
+            w.tickDbScriptsForTest(h.now + 2000);
+            CHECK(!w.mapEventActiveForTest(99001), "map event 62: ended by a script");
+            step(61, 99002, 5, 0, 0);
+            w.tickDbScriptsForTest(h.now + 3000);
+            CHECK(w.mapEventActiveForTest(99002), "map event: still on inside its time limit");
+            w.tickDbScriptsForTest(h.now + 9000);
+            CHECK(!w.mapEventActiveForTest(99002), "map event: the time limit ends it");
+        }
         // ---- a critter runs when hurt and does not fight
         {
             Entity* c = nullptr;

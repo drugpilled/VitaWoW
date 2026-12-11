@@ -50,3 +50,4 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [ ] World dump with `creature_classlevelstats`, `spell_threat`, `spell_pet_auras`, `item_enchantment_template`, then rebuild the pack.
 - [~] Pinned menu tab: tapping beside the window or pressing cancel no longer closes it; SELECT reopens the last menu window (context menu when a window is already open). Vita-only, needs an in-game check.
 - [~] Chromaggus (two random breaths, Brood Afflictions), Arlokk (troll/panther phases), Jin'do (Hex, Delusions, totems, ward, Shade) and Buru (Dismember) cast their spell rotations in-house (`offline_inhouse_bosses.cpp`); the fights' special mechanics are not ported.
+- [~] Scripted map events (quest escort / defence timers, success / failure scripts): in the core and the exporter; needs the pack rebuilt (`data/offline_ek.w3do`) and an in-game check on a quest such as The Missing Diplomat.

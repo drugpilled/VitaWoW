@@ -1042,8 +1042,10 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         case 85: if (kdMap(currentMap())) kdScriptEvent(src, target, nowMs);   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
                  else if (!inst_.map && src && src->objType == 3 && (src->entry == 14531 || src->entry == 14536)) staveBegin(*src, nowMs);   // (Artorius, Nelson)
                  return false;   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
-        case 19: case 36: case 61: case 66: case 68: case 69: case 82: case 86:
-            return false;   // equipment (creatures show no weapons here), meeting stone, instance data, map events, PvP: not offline
+        case 61: case 62: case 63: case 64: case 65: case 66: case 68: case 69:
+            return mapEventCommand(s, src, target, nowMs) ? fail() : false;   // scripted map events (offline_map_events.cpp)
+        case 19: case 36: case 82: case 86:
+            return false;   // equipment (creatures show no weapons here), meeting stone, PvP: not offline
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }

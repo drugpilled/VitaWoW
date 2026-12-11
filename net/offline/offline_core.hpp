@@ -21,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1861,6 +1862,9 @@ public:
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
+    bool mapEventActiveForTest(uint32_t id) const { return mapEvents_.count(id) != 0; }
+    uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
+    void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
     bool conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth = 0) const;
@@ -2325,6 +2329,23 @@ private:
     bool scriptBusy_ = false;
     uint32_t scriptRunCounter_ = 0;
     void tickDbScripts(uint32_t nowMs);
+    // vMaNGOS scripted map events (SCRIPT_COMMAND 61-66, 69; Map::UpdateScriptedEvents every second): a quest's escort / defence
+    // timer with success and failure conditions and scripts, extra targets and a few counters (offline_map_events.cpp)
+    struct MapEventTarget { uint64_t guid = 0; uint32_t failCond = 0, failScript = 0, succCond = 0, succScript = 0; };
+    struct MapEvent {
+        uint32_t id = 0, map = 0, expireMs = 0;
+        uint64_t source = 0, target = 0;
+        bool ended = false;
+        uint32_t failCond = 0, failScript = 0, succCond = 0, succScript = 0;
+        std::unordered_map<uint32_t, uint32_t> data;
+        std::vector<MapEventTarget> targets;
+    };
+    std::map<uint32_t, MapEvent> mapEvents_;
+    uint32_t mapEventTickMs_ = 0;
+    bool mapEventBusy_ = false;
+    bool mapEventCommand(const ScriptStep& s, Entity* source, Entity* target, uint32_t nowMs);
+    void endMapEvent(MapEvent& ev, bool success, uint32_t nowMs);
+    void tickMapEvents(uint32_t nowMs);
     struct EscortRun {
         uint64_t npc = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0;

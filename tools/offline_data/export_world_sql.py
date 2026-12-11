@@ -484,6 +484,12 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                         gen_ids.add(I(g(r, k)))
             if I(g(r, "command")) == 10 and I(g(r, "dataint2")):
                 gen_ids.add(I(g(r, "dataint2")))
+            if I(g(r, "command")) in (61, 63, 69):   # scripted map events: the success / failure scripts (dataint2 / dataint4)
+                for k in ("dataint2", "dataint4"):
+                    if I(g(r, k)) > 0:
+                        gen_ids.add(I(g(r, k)))
+            if I(g(r, "command")) == 68 and I(g(r, "datalong")):   # START_SCRIPT_FOR_ALL
+                gen_ids.add(I(g(r, "datalong")))
     for gid in sorted(gen_ids):
         for r in generic.get(gid, []):
             rows.append((1, gid, r))
@@ -662,6 +668,10 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             refs = [I(g(r, k)) for k in ("datalong", "datalong2", "datalong3", "datalong4") if I(g(r, k))]
         elif I(g(r, "command")) == 10 and I(g(r, "dataint2")):
             refs = [I(g(r, "dataint2"))]
+        elif I(g(r, "command")) in (61, 63, 69):   # scripted map events: success / failure scripts
+            refs = [I(g(r, k)) for k in ("dataint2", "dataint4") if I(g(r, k)) > 0]
+        elif I(g(r, "command")) == 68 and I(g(r, "datalong")):
+            refs = [I(g(r, "datalong"))]
         for gid in refs:
             if gid in seen:
                 continue

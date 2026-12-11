@@ -693,17 +693,22 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
 void GameUi::drawTaxi(w3n::GameSession& g, const Input& in) {
     (void)in;
     const w3n::TaxiWindow& t = g.taxi;
-    const w3n::TaxiNode* here = g.taxiTable.node(t.current);
+    const bool dbg = g.dbgPlaces.open;   // offline test mode: the `.dbg tele` places in the same list
+    const w3n::TaxiNode* here = dbg ? nullptr : g.taxiTable.node(t.current);
     struct Row { uint32_t id; std::string name; uint32_t cost; };
     std::vector<Row> rows;
-    for (uint32_t n = 1; n < 256; ++n) {
+    if (dbg) {
+        if (taxiSel_ > (int)g.dbgPlaces.names.size()) taxiSel_ = -1;
+        for (size_t i = 0; i < g.dbgPlaces.names.size(); ++i) rows.push_back({(uint32_t)i + 1, g.dbgPlaces.names[i], 0});
+    }
+    for (uint32_t n = 1; n < 256 && !dbg; ++n) {
         if (!t.known(n) || n == t.current) continue;
         const w3n::TaxiNode* tn = g.taxiTable.node(n);
         if (tn && here && tn->map != here->map) continue;
         rows.push_back({n, tn ? tn->name : std::string(tr("Node ", "Точка ")) + std::to_string(n), g.taxiCost(n)});
     }
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.name < b.name; });
-    list_.textFit(4, kTop + 4, std::string(tr("From: ", "Отсюда: ")) + (here ? here->name : std::to_string(t.current)), kTouchW - 60, kGold, true, Font::Normal);
+    if (!dbg) std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.name < b.name; });
+    list_.textFit(4, kTop + 4, dbg ? std::string("Teleport to:") : std::string(tr("From: ", "Отсюда: ")) + (here ? here->name : std::to_string(t.current)), kTouchW - 60, kGold, true, Font::Normal);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::TaxiClose, 0, Style::Normal, Font::Small);
     const int per = 5, top = kTop + 24, rowH = 25, by = kTabY - 24;
     int pages = std::max(1, ((int)rows.size() + per - 1) / per);
@@ -721,7 +726,7 @@ void GameUi::drawTaxi(w3n::GameSession& g, const Input& in) {
         list_.textFit(8, y + 4, row.name, kTouchW - 24 - pw, row.cost > g.money() ? kGrey : kText, false, Font::Normal);
         region(2, y, kTouchW - 4, rowH - 2, Act::TaxiPick, (int)row.id);
     }
-    if (taxiSel_ > 0) btn(2, by, 100, 22, tr("Fly", "Лететь"), Act::TaxiFly, 0, Style::Primary, Font::Small);
+    if (taxiSel_ > 0) btn(2, by, 100, 22, dbg ? "Teleport" : tr("Fly", "Лететь"), Act::TaxiFly, 0, Style::Primary, Font::Small);
     else list_.text(6, by + 6, tr("tap a destination", "выберите пункт назначения"), kGrey);
     pager(by, page_, pages);
 }

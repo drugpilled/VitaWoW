@@ -99,7 +99,7 @@ GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
     if (g.trainer.open) return Panel::Trainer;
     if (g.binderConfirm) return Panel::Binder;
     if (g.bank.open) return Panel::Bank;
-    if (g.taxi.open) return Panel::Taxi;
+    if (g.taxi.open || g.dbgPlaces.open) return Panel::Taxi;
     if (g.stable.open) return Panel::Stable;
     if (g.mail.open) return Panel::Mail;
     if (g.auction.open) return Panel::Auction;
@@ -486,7 +486,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
         return;
     }
     if (p == Panel::Binder) { g.acceptBinder(in.nowMs); return; }
-    if (p == Panel::Taxi) { if (taxiSel_ > 0) g.flyTo((uint32_t)taxiSel_, in.nowMs); return; }
+    if (p == Panel::Taxi) { if (taxiSel_ > 0) { if (g.dbgPlaces.open) teleportPick(g, in.nowMs); else g.flyTo((uint32_t)taxiSel_, in.nowMs); } return; }
     if (g.life() == w3n::Life::Dead && !g.resurrectOffer.active) { g.releaseSpirit(in.nowMs); return; }
     const w3n::WorldObject* t = g.objects.find(g.target());
     // New 3DS: in combat (or at a living enemy) the interact button starts auto-attack
@@ -546,6 +546,14 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     }
     if (!why.empty()) refuse(g, why, in.nowMs);
     else faceTarget(g, in, out);
+}
+
+// offline test mode: the picked place of the `.dbg tele` list - the server does the teleport (as typing `.dbg tele <place>`)
+void GameUi::teleportPick(w3n::GameSession& g, uint32_t now) {
+    const size_t i = (size_t)taxiSel_ - 1;
+    if (g.dbgPlaces.open && i < g.dbgPlaces.names.size()) g.sendChat(w3n::Chat::Say, ".dbg tele " + g.dbgPlaces.names[i], "", now);
+    g.closeTaxi();
+    taxiSel_ = -1;
 }
 
 void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
@@ -1776,7 +1784,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::BankClose: g.closeBank(); break;
         // ---- flight master (UI stage 6)
         case Act::TaxiPick: taxiSel_ = arg; break;
-        case Act::TaxiFly: if (taxiSel_ > 0) g.flyTo((uint32_t)taxiSel_, now); break;
+        case Act::TaxiFly: if (taxiSel_ > 0) { if (g.dbgPlaces.open) teleportPick(g, now); else g.flyTo((uint32_t)taxiSel_, now); } break;
         case Act::TaxiClose: g.closeTaxi(); break;
         // ---- pets (UI stage 13)
         case Act::PetOpen: open_ = Panel::Pet; petFeedList_ = false; page_ = 0; break;

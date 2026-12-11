@@ -1046,13 +1046,14 @@ public:
     void closeBank() { bank = BankWindow(); }
     // ---- flight masters (UI stage 6)
     TaxiWindow taxi;
+    struct DbgPlaces { bool open = false; std::vector<std::string> names; } dbgPlaces;   // offline test mode: `.dbg tele` shows the places as a list
     TaxiTable taxiTable;                                 // taxi.txt (names, positions, paths)
     void openTaxi(uint64_t npc, uint32_t nowMs);         // CMSG_TAXIQUERYAVAILABLENODES -> SMSG_SHOWTAXINODES
     // Flies to 'node': a direct path with CMSG_ACTIVATETAXI, longer routes with CMSG_ACTIVATETAXIEXPRESS.
     // False (and a line) when no route over known nodes / not enough money.
     bool flyTo(uint32_t node, uint32_t nowMs);
     uint32_t taxiCost(uint32_t node) const;              // route cost from the current node (0 = unknown)
-    void closeTaxi() { taxi = TaxiWindow(); }
+    void closeTaxi() { taxi = TaxiWindow(); dbgPlaces = DbgPlaces(); }
     uint32_t flights = 0;
     // ---- talents (UI stage 4)
     TalentTable talents;                                 // talents.txt

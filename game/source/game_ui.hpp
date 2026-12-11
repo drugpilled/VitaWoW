@@ -249,6 +249,7 @@ private:
     void confirmPlace(w3n::GameSession& g, const Input& in, Output& out);
     void interactAction(w3n::GameSession& g, const Input& in, Output& out);
     void cancelAction(w3n::GameSession& g, const Input& in);
+    void teleportPick(w3n::GameSession& g, uint32_t now);   // offline test mode: the picked place of the .dbg tele list
     void openChat(w3n::GameSession& g, const Input& in, Output& out, const std::string& prefix = "", const std::string& link = "");   // 6.94: link = |Hitem:..| text put before what is typed
     // The on-screen English keyboard (stage 5.46, game_ui_keyboard.cpp): replaces the system applet, which blocked the
     // game for seconds. askText() opens it; 'done' runs on OK (Cancel / B drop the text). Key codes (Act::KeyboardKey

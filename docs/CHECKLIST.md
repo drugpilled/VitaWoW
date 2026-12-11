@@ -57,6 +57,8 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [~] Chromaggus (two random breaths, Brood Afflictions), Arlokk (troll/panther phases), Jin'do (Hex, Delusions, totems, ward, Shade) and Buru (Dismember) cast their spell rotations in-house (`offline_inhouse_bosses.cpp`); timings and mechanics follow cmangos's ScriptDev (public mangos-classic: the same vanilla fights, not vMaNGOS's own scripts): Chromaggus's Shimmer every 45 s, Frenzy, Enrage; Arlokk's threat reset on Transform, Vanish and prowlers every 5 s; Buru's fixation, Gathering/Full Speed, Creeping Plague below 20 %, and eggs that burst (100-500 damage by nearness, 15 % off Buru, a Hatchling). Jin'do's skeleton room is not ported.
 - [~] Scripted map events (quest escort / defence timers, success / failure scripts): in the core and the exporter; needs the pack rebuilt (`data/offline_ek.w3do`) and an in-game check on a quest such as The Missing Diplomat.
 
+- [~] `.dbg tele` / `.dbg places` without a name opens the places as a pageable list (the flight-master panel, opcode 0x7F0 from the server); pick one and Teleport. Needs a device check.
+
 ## F. Test queue for the next device build (b450 and later)
 Send the consolidated log after each item that fails.
 1. Gryphon flight from Morgan's Vigil to Booty Bay: does the flight show, and does it end at the destination (not instantly)?

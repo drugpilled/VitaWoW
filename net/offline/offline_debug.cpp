@@ -45,6 +45,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
         say(b);
+    } else if ((cmd == "tele" && tok.size() == 1) || cmd == "places") {   // the list of places: the client shows it as a scrollable list
+        Writer w;
+        w.u16((uint16_t)(sizeof kPlaces / sizeof *kPlaces));
+        for (const Place& q : kPlaces) { for (const char* c = q.name; *c; ++c) w.u8((uint8_t)*c); w.u8(0); }
+        send(0x7F0, w.b);
     } else if (cmd == "tele" && tok.size() == 2) {   // a named place
         const std::string want = lower(tok[1]);
         const Place* pl = nullptr;
@@ -53,10 +58,6 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         if (!pl) { say("no such place: see .dbg places"); return; }
         transferTo(pl->map, pl->x, pl->y, pl->z, p->o, nowMs, 0, nullptr);
         say(std::string("at ") + pl->name);
-    } else if (cmd == "places") {
-        std::string l;
-        for (const Place& q : kPlaces) { l += q.name; l += " "; if (l.size() > 90) { say(l); l.clear(); } }
-        if (!l.empty()) say(l);
     } else if (cmd == "speed") {
         dbgSpeed_ = tok.size() >= 2 ? std::clamp((float)atof(tok[1].c_str()), 1.0f, 30.0f) : 1.0f;
         snprintf(b, sizeof b, "run speed x%.1f (.dbg speed 1 is normal)", dbgSpeed_);

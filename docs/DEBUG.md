@@ -5,7 +5,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | Command | What it does |
 |---|---|
 | `.dbg pos` | map, coordinates, level (for bug reports) |
-| `.dbg tele <place>` / `.dbg places` | teleport to a named place (cities, first towns, Deadmines / Wailing Caverns / Blackrock doors); `places` lists them |
+| `.dbg tele <place>` / `.dbg places` | teleport to a named place (cities, first towns, Deadmines / Wailing Caverns / Blackrock doors); `.dbg tele` or `.dbg places` with no name opens a scrollable list on the touch screen: pick a place, press Teleport (or the interact button) |
 | `.dbg skill` | every skill you have to its maximum |
 | `.dbg rep <faction id> [n]` | reputation with a faction (default: exalted) |
 | `.dbg mount` | riding skill 75 and your race's basic mount spell |

@@ -1006,6 +1006,15 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (!r.bad) fail("No player named '" + who + "' is currently playing.", nowMs);
             return true;
         }
+        case 0x7F0: {   // our offline test mode: the places `.dbg tele` can go to (u16 count, names)
+            const uint16_t n = r.u16();
+            DbgPlaces d;
+            for (uint16_t i = 0; i < n && !r.bad; ++i) d.names.push_back(r.cstr());
+            if (r.bad) return true;
+            d.open = !d.names.empty();
+            dbgPlaces = d;
+            return true;
+        }
         case SMSG_NOTIFICATION: {
             std::string t = r.cstr();
             if (!r.bad) addLocal(t, nowMs);

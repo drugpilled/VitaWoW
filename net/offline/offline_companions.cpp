@@ -160,20 +160,43 @@ int slotForInvType(uint32_t inv) {
 }
 
 struct Weights { float str, agi, sta, intel, spi, armor, dps, ranged, spell, heal, mp5; };
-Weights weightsFor(uint8_t cls, Role role) {
+Weights weightsFor(uint8_t cls, Role role, const char* spec) {
+    Weights w{};
     switch (role) {
         case Role::Tank:
-            if (cls == 11) return {0.6f, 1.0f, 1.5f, 0.0f, 0.0f, 0.08f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-            return {1.0f, 0.6f, 1.5f, 0.0f, 0.0f, 0.1f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        case Role::Healer: return {0.0f, 0.0f, 0.3f, 1.0f, 0.8f, 0.01f, 0.0f, 0.0f, 0.2f, 0.8f, 2.0f};
+            w = cls == 11 ? Weights{0.6f, 1.0f, 1.5f, 0.0f, 0.0f, 0.08f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f}
+                          : Weights{1.0f, 0.6f, 1.5f, 0.0f, 0.0f, 0.1f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            break;
+        case Role::Healer: w = {0.0f, 0.0f, 0.3f, 1.0f, 0.8f, 0.01f, 0.0f, 0.0f, 0.2f, 0.8f, 2.0f}; break;
         case Role::Caster:
-            if (cls == 3) return {0.1f, 1.2f, 0.4f, 0.3f, 0.1f, 0.02f, 0.5f, 6.0f, 0.0f, 0.0f, 0.0f};
-            return {0.0f, 0.0f, 0.4f, 1.0f, 0.4f, 0.01f, 0.0f, 0.5f, 1.0f, 0.1f, 1.0f};
+            w = cls == 3 ? Weights{0.1f, 1.2f, 0.4f, 0.3f, 0.1f, 0.02f, 0.5f, 6.0f, 0.0f, 0.0f, 0.0f}
+                         : Weights{0.0f, 0.0f, 0.4f, 1.0f, 0.4f, 0.01f, 0.0f, 0.5f, 1.0f, 0.1f, 1.0f};
+            break;
         case Role::Dps: default:
-            if (cls == 4) return {0.5f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
-            if (cls == 11) return {0.8f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
-            return {1.0f, 0.7f, 0.4f, 0.0f, 0.0f, 0.03f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+            if (cls == 4) w = {0.5f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+            else if (cls == 11) w = {0.8f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+            else w = {1.0f, 0.7f, 0.4f, 0.0f, 0.0f, 0.03f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+            break;
     }
+    const char* sp = spec ? spec : "";
+    if (cls == 1 && !std::strcmp(sp, "fury")) { w.str *= 1.10f; w.dps *= 1.10f; }
+    else if (cls == 1 && !std::strcmp(sp, "arms")) { w.str *= 1.08f; }
+    else if (cls == 2 && !std::strcmp(sp, "magic")) { w.intel *= 1.10f; w.heal *= 1.15f; w.mp5 *= 1.10f; }
+    else if (cls == 2 && !std::strcmp(sp, "might")) { w.str *= 1.12f; w.dps *= 1.10f; }
+    else if (cls == 3 && !std::strcmp(sp, "marksmanship")) { w.ranged *= 1.18f; w.agi *= 1.08f; }
+    else if (cls == 3 && !std::strcmp(sp, "beastmastery")) { w.agi *= 1.12f; w.sta *= 1.10f; }
+    else if (cls == 5 && !std::strcmp(sp, "shadow")) { w.intel *= 1.10f; w.spell *= 1.30f; w.heal *= 0.25f; }
+    else if (cls == 7 && !std::strcmp(sp, "enhancement")) { w.str *= 1.15f; w.agi *= 1.15f; w.dps *= 1.15f; w.spell *= 0.35f; }
+    else if (cls == 7 && !std::strcmp(sp, "elemental")) { w.intel *= 1.12f; w.spell *= 1.25f; }
+    else if (cls == 7 && !std::strcmp(sp, "restoration")) { w.intel *= 1.08f; w.heal *= 1.20f; w.mp5 *= 1.15f; }
+    else if (cls == 8 && !std::strcmp(sp, "arcane")) { w.intel *= 1.12f; w.mp5 *= 1.12f; }
+    else if (cls == 8 && !std::strcmp(sp, "fire")) { w.spell *= 1.12f; }
+    else if (cls == 8 && !std::strcmp(sp, "frost")) { w.spell *= 1.08f; w.sta *= 1.05f; }
+    else if (cls == 9 && !std::strcmp(sp, "destruction")) { w.spell *= 1.20f; w.intel *= 1.08f; }
+    else if (cls == 11 && !std::strcmp(sp, "feral")) { w.str *= 1.10f; w.agi *= 1.15f; w.dps *= 1.12f; }
+    else if (cls == 11 && !std::strcmp(sp, "balance")) { w.intel *= 1.10f; w.spell *= 1.20f; }
+    else if (cls == 11 && !std::strcmp(sp, "restoration")) { w.intel *= 1.08f; w.heal *= 1.18f; w.mp5 *= 1.12f; }
+    return w;
 }
 
 // every item a character can come by in this pack: creature / chest loot, quest rewards, vendors
@@ -228,7 +251,7 @@ float World::companionItemScore(int slot, uint32_t entry) const {
     const CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
     if (!t) return -1;
-    const Weights wt = weightsFor(p.cls, (Role)p.role);
+    const Weights wt = weightsFor(p.cls, (Role)p.role, companionSpecName(p.cls, p.skinLook[1]));
     float s = 0;
     if (const ItemStats* is = data_->itemStat(entry)) {
         for (int k = 0; k < 10; ++k) {

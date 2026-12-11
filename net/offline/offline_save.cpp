@@ -81,6 +81,69 @@ bool getProfile(Reader& r, CharacterProfile& p) {
     return !r.bad;
 }
 
+void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
+    putProfile(w, p);
+    for (uint16_t lost : p.durLost) w.u16(lost);
+    for (const ItemEnchants& e : p.equipEnch) {
+        w.u32(e.perm); w.u32(e.temp); w.u32(e.tempMs); w.u16(e.charges); w.u32(e.prop);
+    }
+    w.u8(p.bagCount > kMaxBag ? (uint8_t)kMaxBag : p.bagCount);
+    for (int i = 0; i < kMaxBag; ++i) {
+        const BagItem& b = p.bag[i];
+        w.u32(b.entry); w.u16(b.count); w.u8(b.slot); w.u16(b.durLost); w.u8(b.flags);
+        w.u32(b.ench.perm); w.u32(b.ench.temp); w.u32(b.ench.tempMs); w.u16(b.ench.charges); w.u32(b.ench.prop);
+    }
+    for (uint32_t b : p.wornBag) w.u32(b);
+    w.u32(p.petEntry); w.u32(p.petLevel); w.cstr(p.petName); w.u8(p.petHpPct); w.u8(p.petDead ? 1 : 0);
+    w.u32(p.petDemon); w.u32(p.petXp); w.u32(p.petHappiness); w.u8(p.petLoyalty);
+    w.u32((uint32_t)p.petLoyaltyPts); w.u8(p.stableSlots); w.u8(p.petTrained ? 1 : 0);
+    w.u32((uint32_t)p.petTpUsed); w.u8((uint8_t)std::min<size_t>(p.petTaught.size(), 32));
+    for (size_t i = 0; i < p.petTaught.size() && i < 32; ++i) w.u32(p.petTaught[i]);
+    for (const auto& st : p.stabled) {
+        w.u32(st.entry); w.u32(st.level); w.u32(st.xp); w.u32(st.happiness); w.u8(st.loyalty); w.u8(st.hpPct);
+        w.u32((uint32_t)st.loyaltyPts); w.cstr(st.name); w.u8(st.trained ? 1 : 0); w.u32((uint32_t)st.tpUsed);
+        w.u8((uint8_t)std::min<size_t>(st.taught.size(), 32));
+        for (size_t i = 0; i < st.taught.size() && i < 32; ++i) w.u32(st.taught[i]);
+    }
+    for (uint32_t zone : p.explored) w.u32(zone);
+    w.f32(p.restBonus); w.u8(p.restType); w.u32((uint32_t)p.logoutTime); w.u32((uint32_t)(p.logoutTime >> 32));
+    w.u8(p.ghost ? 1 : 0); w.u32(p.corpseMap); w.f32(p.corpseX); w.f32(p.corpseY); w.f32(p.corpseZ);
+}
+
+bool getQuestCompanionProfile(Reader& r, CharacterProfile& p) {
+    if (!getProfile(r, p)) return false;
+    for (uint16_t& lost : p.durLost) lost = r.u16();
+    for (ItemEnchants& e : p.equipEnch) {
+        e.perm = r.u32(); e.temp = r.u32(); e.tempMs = r.u32(); e.charges = r.u16(); e.prop = r.u32();
+    }
+    const uint8_t bagCount = r.u8();
+    if (bagCount > kMaxBag) return false;
+    for (int i = 0; i < kMaxBag; ++i) {
+        BagItem& b = p.bag[i];
+        b.entry = r.u32(); b.count = r.u16(); b.slot = r.u8(); b.durLost = r.u16(); b.flags = r.u8();
+        b.ench.perm = r.u32(); b.ench.temp = r.u32(); b.ench.tempMs = r.u32(); b.ench.charges = r.u16(); b.ench.prop = r.u32();
+    }
+    p.bagCount = bagCount;
+    for (uint32_t& b : p.wornBag) b = r.u32();
+    p.petEntry = r.u32(); p.petLevel = r.u32(); p.petName = r.cstr(); p.petHpPct = r.u8(); p.petDead = r.u8() != 0;
+    p.petDemon = r.u32(); p.petXp = r.u32(); p.petHappiness = r.u32(); p.petLoyalty = r.u8();
+    p.petLoyaltyPts = (int32_t)r.u32(); p.stableSlots = r.u8(); p.petTrained = r.u8() != 0;
+    p.petTpUsed = (int32_t)r.u32();
+    uint8_t n = r.u8(); if (n > 32) return false;
+    for (uint8_t i = 0; i < n && !r.bad; ++i) p.petTaught.push_back(r.u32());
+    for (auto& st : p.stabled) {
+        st.entry = r.u32(); st.level = r.u32(); st.xp = r.u32(); st.happiness = r.u32(); st.loyalty = r.u8(); st.hpPct = r.u8();
+        st.loyaltyPts = (int32_t)r.u32(); st.name = r.cstr(); st.trained = r.u8() != 0; st.tpUsed = (int32_t)r.u32();
+        n = r.u8(); if (n > 32) return false;
+        for (uint8_t i = 0; i < n && !r.bad; ++i) st.taught.push_back(r.u32());
+    }
+    for (uint32_t& zone : p.explored) zone = r.u32();
+    p.restBonus = r.f32(); p.restType = r.u8();
+    { const uint32_t lo = r.u32(), hi = r.u32(); p.logoutTime = (int64_t)(((uint64_t)hi << 32) | lo); }
+    p.ghost = r.u8() != 0; p.corpseMap = r.u32(); p.corpseX = r.f32(); p.corpseY = r.f32(); p.corpseZ = r.f32();
+    return !r.bad;
+}
+
 }  // namespace
 
 bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
@@ -297,6 +360,8 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         const auto& m = d.rosterMark[(size_t)c];
         payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
     }
+    // version 26: full persistent quest-companion profiles
+    for (const CharacterProfile& p : d.questCompanions) putQuestCompanionProfile(payload, p);
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -624,6 +689,9 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             auto& m = d.rosterMark[(size_t)c];
             m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
         }
+    if (ver >= 26)
+        for (CharacterProfile& p : d.questCompanions)
+            if (!p.bad && !getQuestCompanionProfile(p, d.questCompanions[(size_t)(&p - d.questCompanions.data())])) { p.bad = true; break; }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

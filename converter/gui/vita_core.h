@@ -11,15 +11,15 @@ namespace w3vita {
 
 enum class Preset { Test, All, Texts, GrassSky, Maps, Horizon };
 
-struct PresetInfo { Preset id; const char* button; const char* what; const char* time; };
+struct PresetInfo { Preset id; const char* button; const char* what; };
 inline const std::vector<PresetInfo>& presets() {
     static const std::vector<PresetInfo> v = {
-        {Preset::Test, "Quick test", "Elwynn Forest and Northshire, interface and sound. Start with this one.", "a few minutes"},
-        {Preset::All, "Whole game", "Every map and dungeon, interface and sound (about 5 GB).", "up to an hour or more"},
-        {Preset::Texts, "Update texts", "Only the text files (spells, descriptions ...) again.", "seconds"},
-        {Preset::GrassSky, "Update grass and sky", "Grass and animated skies, for a pack made before them.", "a few minutes"},
-        {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp).", "about a minute"},
-        {Preset::Horizon, "Horizon and visibility", "After a whole-game conversion: far buildings as one light mesh, hidden city buildings skipped.", "minutes"},
+        {Preset::Test, "Quick test", "Elwynn Forest and Northshire, interface and sound. Start with this one."},
+        {Preset::All, "Whole game", "Every map and dungeon, interface and sound (about 5 GB of disk space)."},
+        {Preset::Texts, "Update texts", "Only the text files (spells, descriptions ...) again."},
+        {Preset::GrassSky, "Update grass and sky", "Grass and animated skies, for a pack made before them."},
+        {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp)."},
+        {Preset::Horizon, "Horizon and visibility", "After a whole-game conversion: far buildings as one light mesh, hidden city buildings skipped."},
     };
     return v;
 }

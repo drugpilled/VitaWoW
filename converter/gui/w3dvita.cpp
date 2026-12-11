@@ -415,7 +415,7 @@ void createControls() {
     int i = 0;
     for (const auto& p : w3vita::presets()) {
         mk(L"BUTTON", widen(p.button).c_str(), WS_TABSTOP | BS_PUSHBUTTON, kM, y, 190, 34, ID_PRESET0 + i, 0, g_bold);
-        mk(L"STATIC", widen(std::string(p.what) + "  (" + p.time + ")").c_str(), 0, kM + 202, y + 1, gw - 202, 34, 0);
+        mk(L"STATIC", widen(p.what).c_str(), 0, kM + 202, y + 1, gw - 202, 34, 0);
         y += 42;
         ++i;
     }

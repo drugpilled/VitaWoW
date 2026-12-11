@@ -111,9 +111,9 @@ void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
     w.u8(p.ghost ? 1 : 0); w.u32(p.corpseMap); w.f32(p.corpseX); w.f32(p.corpseY); w.f32(p.corpseZ);
 }
 
-bool getQuestCompanionProfile(Reader& r, CharacterProfile& p) {
+bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, bool hasAppearance) {
     if (!getProfile(r, p)) return false;
-    p.appearanceDisplayId = r.u32();
+    if (hasAppearance) p.appearanceDisplayId = r.u32();
     for (uint16_t& lost : p.durLost) lost = r.u16();
     for (ItemEnchants& e : p.equipEnch) {
         e.perm = r.u32(); e.temp = r.u32(); e.tempMs = r.u32(); e.charges = r.u16(); e.prop = r.u32();
@@ -699,7 +699,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         else {
             d.questCompanions.resize(n);
             for (CharacterProfile& companion : d.questCompanions)
-                if (!getQuestCompanionProfile(p, companion)) { p.bad = true; break; }
+                if (!getQuestCompanionProfile(p, companion, ver >= 27)) { p.bad = true; break; }
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

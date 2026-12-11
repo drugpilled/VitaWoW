@@ -6279,6 +6279,28 @@ exportt:
             CHECK(ok && kept, "the property survives a save (%s)", e2.c_str());
         }
     }
+    {
+        printf("\n== Ritual of Summoning: mark and recall ==\n");
+        remove("/tmp/w3d_offline_spells/mark.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Marker"; ci.race = 1; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/mark.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        w.learnSpell(698, false);
+        w.addItemToPlayerForTest(6265, 3, h.now);
+        const float x0 = p->x, y0 = p->y;
+        uint8_t r = w.castSpell(*p, 698, p->guid, nullptr, h.now, false, 0);
+        h.run(12000);
+        CHECK(r == 0 && w.mark.set && std::fabs(w.mark.x - x0) < 1.0f, "the first cast marks the place (cast %u)", r);
+        CHECK(w.countPlayerItem(6265) == 3, "marking uses no Soul Shard (%u left)", w.countPlayerItem(6265));
+        w.teleportPlayer(x0 + 300.0f, y0, p->z, 0);
+        p->power = (int32_t)p->maxPower;
+        r = w.castSpell(*p, 698, p->guid, nullptr, h.now, false, 0);
+        h.run(12000);
+        CHECK(r == 0 && std::hypot(p->x - x0, p->y - y0) < 5.0f, "the next cast, from elsewhere, recalls to the mark (cast %u, %.0f yd off)", r, std::hypot(p->x - x0, p->y - y0));
+        CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

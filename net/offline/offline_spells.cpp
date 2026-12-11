@@ -1080,7 +1080,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (s.casterAuraState == 7 && nowMs >= st.reactiveEnd[2]) return 18;
         if (const uint8_t why = scriptCheckCast(caster, s, targetGuid ? entity(targetGuid) : nullptr)) return why;   // (parity pass)
         // reagents
-        if (caster.self)
+        if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r] && countPlayerItem(s.reagent[r]) < s.reagentCount[r]) return 92;
         // power
@@ -1265,7 +1265,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             if (caster.powerType == 0) st.lastManaSpendMs = nowMs;
             emit(SimEvent::PowerChanged, caster.guid, 0, 0, caster.power);
         }
-        if (caster.self)
+        if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
         shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
@@ -1279,7 +1279,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     emit(SimEvent::CastFinished, caster.guid, targetGuid, s.id, 0, (uint8_t)s.school);
     // channel
-    if (isChanneled(s) && !triggered) {
+    if (isChanneled(s) && !triggered && s.id != 698) {   // (Ritual of Summoning: no ritual to channel, it marks / recalls at once)
         const int32_t dur = data_->durationMs(s, caster.level);
         st.channelSpell = s.id;
         st.delayCount = 0;
@@ -1749,6 +1749,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             if (caster.self) skillStepEffect(s, k, value);
             break;
         case 50: case 76: case 104:   // TRANS_DOOR / SUMMON_OBJECT_WILD (the fishing bobber ...) / _SLOT1 (batch D: hunters' traps)
+            if (s.id == 698) { ritualOfSummoning(caster, nowMs); break; }   // (no group to click the ritual: mark and recall)
             summonObjectEffect(caster, s, k, dest, nowMs);
             break;
         case E_EXTRA_ATTACKS:

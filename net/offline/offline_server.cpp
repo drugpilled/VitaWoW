@@ -807,6 +807,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     }
     if (demonIn && data_ && data_->creature(demonIn) && p.cls == 9) save_.roster[slot].petDemon = demonIn;   // the warlock's demon that was out
     save_.rosterBind[slot] = OfflineSaveData::Bind();
+    save_.rosterMark[slot] = OfflineSaveData::Bind();
     if (haveBind && data_ && data_->hasMap(bindMap)) { auto& bd = save_.rosterBind[slot]; bd.map = bindMap; bd.zone = bindZone; bd.x = bx; bd.y = by; bd.z = bz; }
     save_.rosterTaxi[slot] = haveTaxi ? taxi : std::array<uint32_t, 8>{};
     save_.rosterRepSet[slot] = anyRep;
@@ -867,6 +868,7 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
 void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterTaxi[slot] = {};
     save_.rosterBind[slot] = OfflineSaveData::Bind();
+    save_.rosterMark[slot] = OfflineSaveData::Bind();
     save_.rosterRep[slot] = {};
     save_.rosterRepSet[slot] = false;
     save_.rosterMail[slot].clear();
@@ -902,6 +904,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterFlight[(size_t)k] = save_.rosterFlight[(size_t)k + 1];
             save_.rosterTaxi[(size_t)k] = save_.rosterTaxi[(size_t)k + 1];
             save_.rosterBind[(size_t)k] = save_.rosterBind[(size_t)k + 1];
+            save_.rosterMark[(size_t)k] = save_.rosterMark[(size_t)k + 1];
             save_.rosterRep[(size_t)k] = save_.rosterRep[(size_t)k + 1];
             save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
@@ -1020,6 +1023,10 @@ void OfflineSession::syncProfiles() {
                     save_.rosterRep[save_.active][(size_t)i] = {r.standing, (uint8_t)(r.flags | (r.known ? 0x80 : 0))};
                 }
             }
+            if (world_.mark.set) {
+                auto& m = save_.rosterMark[save_.active];
+                m.map = world_.mark.map; m.zone = world_.mark.zone; m.x = world_.mark.x; m.y = world_.mark.y; m.z = world_.mark.z;
+            } else save_.rosterMark[save_.active] = OfflineSaveData::Bind();
             if (world_.bind.set) {
                 auto& b = save_.rosterBind[save_.active];
                 b.map = world_.bind.map; b.zone = world_.bind.zone; b.x = world_.bind.x; b.y = world_.bind.y; b.z = world_.bind.z;
@@ -2750,6 +2757,10 @@ void OfflineSession::setupEngineCharacter(int active) {
         for (uint32_t m : world_.taxiMask) any = any || m;
         if (!any) world_.initTaxiNodes();
         const auto& b = save_.rosterBind[(size_t)active];
+        world_.mark = World::BindPoint();
+        if (const auto& m = save_.rosterMark[(size_t)active]; m.map != 0xFFFFFFFFu && data_ && data_->hasMap(m.map)) {
+            world_.mark.map = m.map; world_.mark.zone = m.zone; world_.mark.x = m.x; world_.mark.y = m.y; world_.mark.z = m.z; world_.mark.set = true;
+        }
         world_.bind = World::BindPoint();
         if (b.map != 0xFFFFFFFFu) {
             world_.bind.map = b.map; world_.bind.zone = b.zone; world_.bind.x = b.x; world_.bind.y = b.y; world_.bind.z = b.z;
@@ -5191,6 +5202,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                         addValues(u, pet->guid, f);
                         sendUpdateObject(u.finish());
                     }
+                    break;
+                }
+                if (e.flags == 0xE4) {   // Ritual of Summoning: the place is marked (SMSG_AREA_TRIGGER_MESSAGE)
+                    const std::string text = "Recall point marked";
+                    Writer w; w.u32((uint32_t)text.size() + 1); w.cstr(text); send(0x2B8, w.b);
                     break;
                 }
                 if (e.flags == 0xE5) {   // batch J: an object needs an item (SMSG_AREA_TRIGGER_MESSAGE "Requires ...")

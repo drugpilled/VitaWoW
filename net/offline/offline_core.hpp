@@ -2019,6 +2019,11 @@ public:
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
+    BindPoint mark;   // Ritual of Summoning, single player: the first cast marks the place, the next recalls you (and the companions) to it
+    void ritualOfSummoning(Entity& caster, uint32_t nowMs);
+    // (marking costs no Soul Shard, the recall does: with no mark, or standing at it, the cast marks)
+    bool markHere(const Entity& e) const { return !mark.set || (mark.map == currentMap() && std::hypot(e.x - mark.x, e.y - mark.y) < 20.0f); }
+    bool freeReagents(const Entity& e, const SpellInfo& s) const { return s.id == 698 && markHere(e); }
     std::array<uint32_t, 8> taxiMask{};
     // vMaNGOS PlayerTaxi: bit (node - 1) of the mask, as SMSG_SHOWTAXINODES carries it
     bool knowsTaxiNode(uint32_t node) const { return node >= 1 && node <= 256 && (taxiMask[(node - 1) / 32] & (1u << ((node - 1) % 32))); }

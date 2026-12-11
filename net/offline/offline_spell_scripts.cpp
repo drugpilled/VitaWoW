@@ -368,3 +368,24 @@ void World::castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t 
 
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n {
+namespace offline {
+// Ritual of Summoning (698) needs two other players to click a portal - not possible alone. Single player: the first cast marks
+// the place you stand on (no Soul Shard; a cast within 20 yards of the mark moves it here), a cast from anywhere else takes you and
+// the companions back to the mark (one Soul Shard, as the ritual's reagent). The mark is kept with the character.
+void World::ritualOfSummoning(Entity& caster, uint32_t nowMs) {
+    if (!caster.self || !player_) return;
+    const uint32_t map = currentMap();
+    (void)nowMs;
+    if (markHere(caster)) {   // (a new mark, or the old one moved here)
+        mark.set = true; mark.map = map; mark.zone = 0; mark.x = caster.x; mark.y = caster.y; mark.z = caster.z;
+        emit(SimEvent::Message, caster.guid, 0, 698, 1, 0, 0xE4);   // "Mark set"
+        return;
+    }
+    if (mark.map == map) { teleportPlayer(mark.x, mark.y, mark.z, caster.o); return; }   // (the companions come along)
+    if (!data_ || !data_->hasMap(mark.map)) return;
+    teleport_ = Teleport{mark.map, mark.x, mark.y, mark.z, caster.o, true};
+}
+}  // namespace offline
+}  // namespace w3n

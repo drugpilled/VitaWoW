@@ -292,6 +292,10 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u16((uint16_t)std::min<size_t>(cd.size(), 2000));
         for (size_t i = 0; i < cd.size() && i < 2000; ++i) { payload.u32(cd[i].id); payload.u8(cd[i].category); payload.u32(cd[i].endUnix); }
     }
+    for (int c = 0; c < 4; ++c) {   // version 25: Ritual of Summoning's mark
+        const auto& m = d.rosterMark[(size_t)c];
+        payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -612,6 +616,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 cd.id = p.u32(); cd.category = p.u8(); cd.endUnix = p.u32();
                 if (!p.bad) d.rosterCooldowns[(size_t)c].push_back(cd);
             }
+        }
+    if (ver >= 25)
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            auto& m = d.rosterMark[(size_t)c];
+            m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
         }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)

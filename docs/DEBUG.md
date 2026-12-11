@@ -5,6 +5,10 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | Command | What it does |
 |---|---|
 | `.dbg pos` | map, coordinates, level (for bug reports) |
+| `.dbg tele <place>` / `.dbg places` | teleport to a named place (cities, first towns, Deadmines / Wailing Caverns / Blackrock doors); `places` lists them |
+| `.dbg speed N` | run speed x N (1 to 30; `speed 1` is normal) |
+| `.dbg fly` | fly: forward goes where the camera looks, jump = up, walls still stop you. Turning it off in the air makes you fall (use `god`) |
+| `.dbg noclip` | fly through walls and floors too (toggle again to switch off) |
 | `.dbg tele x y z [map]` | teleport (any continent or instance map) |
 | `.dbg goto <name>` | teleport next to the first spawn of a creature whose name contains the text (trainers, bosses, vendors) |
 | `.dbg level N` | raise your level (1-60), with the level-up stats |

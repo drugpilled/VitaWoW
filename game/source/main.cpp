@@ -2646,6 +2646,18 @@ int main() {
                             game->mover.setSwimPitch(sr.pitch, netMs);
                         }
                     }
+                } else if (game->dbgFly && !ride.guid && !loadingWorld) {
+                    // .dbg fly / .dbg noclip (offline test mode): the walker flies along the look direction; noclip passes the walls too
+                    const float fx = (dir & w3n::MoveFlag::Forward) ? 1.f : (dir & w3n::MoveFlag::Backward) ? -1.f : 0.f;
+                    const float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
+                    const float cp = fx != 0 ? std::clamp(cam.pitch, -1.2f, 1.2f) : 0.0f;
+                    const float a = charYaw + atan2f(sx, fx);
+                    const float h = dir ? speed * dt * (fx != 0 ? cosf(cp) : 1.0f) : 0.0f;
+                    float nx = pl[0] + cosf(a) * h, ny = pl[1] + sinf(a) * h;
+                    if (!game->dbgNoclip) wallHit |= streamerCollideMove(pl[0], pl[1], pl[2], &nx, &ny);
+                    pl[0] = nx; pl[1] = ny;
+                    pl[2] += (fx != 0 ? speed * sinf(cp) * fx * dt : 0.0f) + ((po.jump || po.ascend) && !uiOut.blockJump ? speed * dt : 0.0f);
+                    airborne = jumped = false; plVz = 0;
                 } else {
                 if (dir) {
                     float fx = (dir & w3n::MoveFlag::Forward) ? 1.f : (dir & w3n::MoveFlag::Backward) ? -1.f : 0.f;

@@ -5,7 +5,7 @@ Rules: playtester feature requests are NOT listed (only bugs). Update this file 
 Mandate: everything about the player character matches vanilla 1:1, except camera spells and what can't work in single player or on the Vita.
 
 ## A. Debug / test mode (so the owner can reach everything)
-- [~] `.dbg` chat commands offline (type in chat): help, tele (named places and coordinates), level, money, item (by id or name), learn (spell id / all of a class), cd, heal, god, skill, rep, mount, fall, home. Spec in `docs/DEBUG.md`.
+- [~] `.dbg` chat commands offline (type in chat): help, tele (named places: `.dbg places`, and coordinates), speed, fly, noclip, level, money, item (by id or name), learn (spell id / all of a class), cd, heal, god, skill, rep, mount, fall, home. Spec in `docs/DEBUG.md`.
 - [ ] Test kit command: `.dbg kit <class>` - gear, bags, consumables, reagents for that class's spells.
 
 ## B. Character parity (player-facing)

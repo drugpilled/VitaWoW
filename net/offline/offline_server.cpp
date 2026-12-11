@@ -3017,7 +3017,7 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         send(root ? 0x0E8 : 0x0EA, w.b);   // SMSG_FORCE_MOVE_ROOT / _UNROOT
         rootSent_ = root;
     }
-    const float run = 7.0f * st.speedMult;
+    const float run = 7.0f * st.speedMult * dbgSpeed_;
     if (std::fabs(run - speedSent_) > 0.01f) {
         Writer w;
         w.packedGuid(p->guid);

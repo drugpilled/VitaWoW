@@ -15,6 +15,19 @@ std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((uns
 bool isNumber(const std::string& s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); }); }
 }
 
+namespace {
+struct Place { const char* name; uint32_t map; float x, y, z; };
+// .dbg tele <name>: the cities, the first towns of each zone and the dungeon doors (map, x, y, z)
+const Place kPlaces[] = {
+    {"stormwind", 0, -8913.2f, 554.6f, 94.8f},      {"ironforge", 0, -4981.3f, -881.5f, 502.7f},   {"undercity", 0, 1584.1f, 242.0f, -51.1f},
+    {"orgrimmar", 1, 1629.4f, -4373.4f, 32.3f},     {"darnassus", 1, 9947.5f, 2482.7f, 1317.2f},   {"thunderbluff", 1, -1277.4f, 124.8f, 132.3f},
+    {"goldshire", 0, -9464.1f, 62.7f, 57.4f},       {"sentinelhill", 0, -10513.0f, 1033.0f, 61.0f}, {"menethil", 0, -3790.0f, -831.0f, 11.0f},
+    {"southshore", 0, -851.0f, -574.0f, 12.0f},     {"tarrenmill", 0, -23.4f, -899.0f, 56.0f},     {"bootybay", 0, -14281.9f, 552.6f, 9.9f},
+    {"ratchet", 1, -988.0f, -3834.0f, 6.0f},        {"gadgetzan", 1, -7173.0f, -3785.0f, 9.4f},    {"everlook", 1, 6721.0f, -4650.0f, 722.0f},
+    {"deadmines", 0, -11208.0f, 1672.0f, 25.7f},    {"wailingcaverns", 1, -740.0f, -2214.0f, 17.0f}, {"blackrock", 0, -7179.3f, -921.2f, 166.8f},
+};
+}  // namespace
+
 void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p || !data_) return;
@@ -26,11 +39,29 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     const std::string cmd = tok.empty() ? "help" : lower(tok[0]);
     char b[200];
     if (cmd == "help") {
-        say("pos | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
+        say("pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id>");
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
         say(b);
+    } else if (cmd == "tele" && tok.size() == 2) {   // a named place
+        const std::string want = lower(tok[1]);
+        const Place* pl = nullptr;
+        for (const Place& q : kPlaces) if (want == q.name) pl = &q;
+        if (!pl) for (const Place& q : kPlaces) if (std::string(q.name).find(want) == 0) { pl = &q; break; }
+        if (!pl) { say("no such place: see .dbg places"); return; }
+        transferTo(pl->map, pl->x, pl->y, pl->z, p->o, nowMs, 0, nullptr);
+        say(std::string("at ") + pl->name);
+    } else if (cmd == "places") {
+        std::string l;
+        for (const Place& q : kPlaces) { l += q.name; l += " "; if (l.size() > 90) { say(l); l.clear(); } }
+        if (!l.empty()) say(l);
+    } else if (cmd == "speed") {
+        dbgSpeed_ = tok.size() >= 2 ? std::clamp((float)atof(tok[1].c_str()), 1.0f, 30.0f) : 1.0f;
+        snprintf(b, sizeof b, "run speed x%.1f (.dbg speed 1 is normal)", dbgSpeed_);
+        say(b);
+    } else if (cmd == "fly" || cmd == "noclip") {
+        say("(fly / noclip are switched in the client: .dbg fly = fly (walls stop you, jump = up, look down + forward = down); .dbg noclip = fly through everything)");
     } else if (cmd == "tele" && tok.size() >= 4) {
         const float x = (float)atof(tok[1].c_str()), y = (float)atof(tok[2].c_str()), z = (float)atof(tok[3].c_str());
         const uint32_t map = tok.size() >= 5 ? (uint32_t)atoi(tok[4].c_str()) : mapId_;

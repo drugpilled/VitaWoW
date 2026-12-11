@@ -164,6 +164,15 @@ uint32_t GameSession::chatLanguage() const {
 }
 
 void GameSession::sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs) {
+    if (text.rfind(".dbg fly", 0) == 0 || text.rfind(".dbg noclip", 0) == 0) {   // offline test mode: the walker is the client's
+        const bool nc = text.rfind(".dbg noclip", 0) == 0;
+        bool& flag = nc ? dbgNoclip : dbgFly;
+        flag = !flag;
+        if (nc && dbgNoclip) dbgFly = true;
+        if (!nc && !dbgFly) dbgNoclip = false;
+        addSystem(std::string(".dbg: fly ") + (dbgFly ? "on" : "off") + ", noclip " + (dbgNoclip ? "on" : "off") +
+                      (dbgFly ? " (jump = up; look down and move = down)" : " (you will fall from where you are)"), nowMs);
+    }
     Writer w;
     w.u32(type);
     w.u32(chatLanguage());

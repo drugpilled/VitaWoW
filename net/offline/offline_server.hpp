@@ -128,6 +128,7 @@ private:
     void companionCommand(const std::string& args, uint32_t nowMs);
     void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
     bool godMode_ = false;
+    float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
     bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
     static std::string money(uint32_t copper);
     bool playerHorde() const;

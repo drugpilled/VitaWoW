@@ -2363,6 +2363,7 @@ private:
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
     void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
     void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);
+    uint32_t heardQuest_ = 0;   // the quest a QUEST_ACCEPT / QUEST_COMPLETE EventAI event is being raised for
     bool aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs);
     void aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint32_t nowMs);
     bool aiRunAction(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs);

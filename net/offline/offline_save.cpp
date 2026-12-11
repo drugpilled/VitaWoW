@@ -1,4 +1,5 @@
 // offline_save.cpp — journaled, checksummed, versioned offline save.
+#include <memory>
 #include "offline_save.hpp"
 
 #include <algorithm>
@@ -355,7 +356,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (fnv(payload, payloadLen) != want) { err = "save checksum mismatch"; return false; }
     if (ver < 1 || ver > kSaveVersion) { err = "unsupported save version " + std::to_string(ver); return false; }
     Reader p(payload, payloadLen);
-    OfflineSaveData d;
+    auto dHeap = std::make_unique<OfflineSaveData>();   // (140 KB: not on the Vita's 256 KB main stack, with open() above it)
+    OfflineSaveData& d = *dHeap;
     d.version = ver;
     (void)p.u32();   // payload format version (the file header already carries it)
     d.seed = p.u32();

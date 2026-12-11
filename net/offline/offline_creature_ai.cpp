@@ -48,7 +48,7 @@ enum : uint8_t {
     EV_TIMER_IN_COMBAT = 0, EV_TIMER_OOC = 1, EV_HP = 2, EV_MANA = 3, EV_AGGRO = 4, EV_KILL = 5, EV_DEATH = 6, EV_EVADE = 7,
     EV_HIT_BY_SPELL = 8, EV_RANGE = 9, EV_OOC_LOS = 10, EV_SPAWNED = 11, EV_TARGET_HP = 12, EV_TARGET_CASTING = 13,
     EV_FRIENDLY_HP = 14, EV_FRIENDLY_IS_CC = 15, EV_FRIENDLY_MISSING_BUFF = 16, EV_SUMMONED_UNIT = 17, EV_TARGET_MANA = 18,
-    EV_REACHED_HOME = 21, EV_RECEIVE_EMOTE = 22, EV_AURA = 23, EV_TARGET_AURA = 24, EV_SUMMONED_JUST_DIED = 25,
+    EV_QUEST_ACCEPT = 19, EV_QUEST_COMPLETE = 20, EV_REACHED_HOME = 21, EV_RECEIVE_EMOTE = 22, EV_AURA = 23, EV_TARGET_AURA = 24, EV_SUMMONED_JUST_DIED = 25,
     EV_MISSING_AURA = 27, EV_TARGET_MISSING_AURA = 28, EV_MOVEMENT_INFORM = 29, EV_LEAVE_COMBAT = 30, EV_SCRIPT = 31,
     EV_GROUP_MEMBER_DIED = 32, EV_VICTIM_ROOTED = 33, EV_HIT_BY_AURA = 34, EV_SPELL_HIT_TARGET = 36,
 };
@@ -224,6 +224,9 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
         case EV_MOVEMENT_INFORM:   // batch M: a MOVE_TO point reached (POINT_MOTION_TYPE, the point id: 9 since vMaNGOS added
             // CYCLIC_MOTION_TYPE 3 - 8 in the 2021 database)
             if (((uint32_t)ev.p[0] != 9 && (uint32_t)ev.p[0] != 8) || (uint32_t)ev.p[1] != movedPoint_) return false;
+            break;
+        case EV_QUEST_ACCEPT: case EV_QUEST_COMPLETE:   // p[0]: the quest (0: any); raised by questAccepted / questRewarded with the giver / ender as the creature
+            if (ev.p[0] > 0 && (uint32_t)ev.p[0] != heardQuest_) return false;
             break;
         case EV_RECEIVE_EMOTE:   // batch L
             if ((uint32_t)ev.p[0] != heardEmote_) return false;

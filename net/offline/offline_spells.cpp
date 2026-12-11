@@ -975,6 +975,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
             const SpellInfo* as = data_ ? data_->spellInfo(ds->auras[i].spell) : nullptr;
             if (as && (as->auraInterruptFlags & 0x2) && ds->auras[i].caster != src.guid + 0) removeEngineAura(dst, i, false, nowMs);
         }
+        if (&src != &dst && d > 0) removeAurasByInterrupt(dst, 0x1u);   // HOSTILE_ACTION_RECEIVED_CANCELS (Spell::DoSpellHitOnUnit: a damaging hostile spell)
     }
     const uint8_t evFlags = (uint8_t)(flags | (periodic ? 4 : 0));
     // the old path does health, threat, death and the event; armor is already in d

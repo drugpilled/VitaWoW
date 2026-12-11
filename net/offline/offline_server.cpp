@@ -3,6 +3,7 @@
 // Every SMSG here is the exact 1.12.1 layout the existing GameSession already parses; every CMSG is
 // the packet GameSession already sends. The placeholders of the online path (realm, SRP, sockets,
 // header cipher) are absent because there is nothing to authenticate against.
+#include <memory>
 #include "offline_server.hpp"
 #include "offline_options.hpp"
 
@@ -443,7 +444,7 @@ void OfflineSession::defaultPlayer() {
 
 bool OfflineSession::open(std::string& err) {
     if (!data_) { err = "no offline world data"; return false; }
-    save_ = OfflineSaveData();
+    { auto blank = std::make_unique<OfflineSaveData>(); save_ = *blank; }   // (a 140 KB temporary on the heap: the main thread's stack is 256 KB)
     std::string loadErr;
     if (offlineSaveExists(savePath_.c_str())) {
         if (!loadOffline(savePath_.c_str(), save_, loadErr)) {
@@ -5660,6 +5661,12 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (!r.bad) world_.zoneId = z;
                 break;
             }
+            case 0x1E0: {   // CMSG_SETSHEATHED: u32 state (vMaNGOS HandleSetSheathedOpcode: SHEATHING_CANCELS)
+                Reader r(p.second);
+                r.u32();
+                if (!r.bad && world_.useSpellEngine()) if (Entity* pl = world_.player()) world_.removeAurasByInterrupt(*pl, 0x200u);
+                break;
+            }
             case 0x104: {   // batch L: CMSG_TEXT_EMOTE - SMSG_TEXT_EMOTE back, the target creature's AI hears it (ReceiveEmote)
                 Reader r(p.second);
                 const uint32_t te = r.u32(), num = r.u32();
@@ -5673,6 +5680,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 w.u32((uint32_t)nm.size() + 1);
                 w.raw(Bytes(nm.begin(), nm.end())); w.u8(0);
                 send(0x105, w.b);
+                world_.removeAurasByInterrupt(*pl, 0x20u);   // ANIM_CANCELS (HandleTextEmoteOpcode)
                 world_.receiveEmote(*pl, te, tg, nowMs);
                 break;
             }
@@ -5681,6 +5689,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint32_t st = r.u32();
                 if (r.bad) break;
                 if (Entity* pl = world_.player()) {   // (parity pass: the server keeps the stand state: /sit, /sleep, /kneel)
+                    world_.removeAurasByInterrupt(*pl, 0x20u);   // ANIM_CANCELS (Feign Death ends when you change the stand state)
                     if (st == 0) world_.removeAurasByInterrupt(*pl, 0x40000u);
                     if (st <= 8 && pl->alive()) world_.setStandState(*pl, (uint8_t)st);
                 }

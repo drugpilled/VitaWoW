@@ -6,6 +6,12 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 |---|---|
 | `.dbg pos` | map, coordinates, level (for bug reports) |
 | `.dbg tele <place>` / `.dbg places` | teleport to a named place (cities, first towns, Deadmines / Wailing Caverns / Blackrock doors); `places` lists them |
+| `.dbg skill` | every skill you have to its maximum |
+| `.dbg rep <faction id> [n]` | reputation with a faction (default: exalted) |
+| `.dbg mount` | riding skill 75 and your race's basic mount spell |
+| `.dbg fall <yards>` | the damage of a fall of that height |
+| `.dbg home` | to the hearthstone's bind point |
+| `.dbg kit` | 4 bags, food, water, potions and the reagents of every spell in your book |
 | `.dbg speed N` | run speed x N (1 to 30; `speed 1` is normal) |
 | `.dbg fly` | fly: forward goes where the camera looks, jump = up, walls still stop you. Turning it off in the air makes you fall (use `god`) |
 | `.dbg noclip` | fly through walls and floors too (toggle again to switch off) |

@@ -1997,6 +1997,8 @@ public:
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };
     const std::unordered_map<uint16_t, SkillValue>& skills() const { return skills_; }
+    void dbgMaxSkills() { for (auto& kv : skills_) kv.second.value = kv.second.max; skillsDirty = true; }   // .dbg skill
+    void dbgSetSkill(uint16_t id, uint16_t v, uint16_t m) { skills_[id] = SkillValue{v, m}; skillsDirty = true; }
     void setSkills(const std::vector<uint32_t>& blob);   // skill | value << 16, max per pair
     std::vector<uint32_t> skillsBlob() const;
     uint16_t skillValue(uint16_t skill) const;           // with the +skill auras

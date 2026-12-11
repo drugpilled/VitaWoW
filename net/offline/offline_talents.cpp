@@ -101,11 +101,11 @@ void World::grantSkillsOf(uint32_t spell) {
         const uint8_t cat = skillCategory(a.skill);
         SkillValue v;
         if (cat == 10) { v.value = v.max = 300; }                                   // languages
-        else if (cat == 6) { v.value = 1; v.max = lvlMax; }                         // weapons, defense
-        else if (cat == 8 || cat == 7) { v.value = v.max = 1; }                     // armor, class lines
+        else if (cat == 6 || cat == 7) { v.value = 1; v.max = lvlMax; }             // weapons, defense, class lines (GetSkillRangeType: LEVEL)
+        else if (cat == 8) { v.value = v.max = 1; }                                 // armor (MONO)
         else continue;                                                              // professions: step 4
         if (a.skill == 118) v.value = v.max = 1;                                    // Dual Wield
-        if (cat == 6 && (data_->skillLines.raceClassFlags(a.skill, raceMask, classMask) & 0x10u)) v.value = v.max;   // batch M: ALWAYS_MAX_VALUE
+        if ((cat == 6 || cat == 7) && a.skill != 118 && (data_->skillLines.raceClassFlags(a.skill, raceMask, classMask) & 0x10u)) v.value = v.max;   // batch M: ALWAYS_MAX_VALUE
         skills_[a.skill] = v;
         skillsDirty = true;
     }
@@ -116,7 +116,7 @@ void World::refreshSkills() {
     // weapon and defense maxima follow the level (UpdateSkillsForLevel)
     const uint16_t lvlMax = (uint16_t)(std::max<uint32_t>(1, player_ ? player_->level : 1) * 5);
     for (auto& kv : skills_)
-        if (skillCategory(kv.first) == 6 && kv.second.max > 1 && kv.second.max != lvlMax) {
+        if ((skillCategory(kv.first) == 6 || skillCategory(kv.first) == 7) && (kv.second.max > 1 || (skillCategory(kv.first) == 7 && kv.first != 118)) && kv.second.max != lvlMax) {
             kv.second.max = lvlMax;
             kv.second.value = std::min(kv.second.value, lvlMax);
             if (data_ && player_) {   // batch M: ALWAYS_MAX_VALUE skills follow the maximum
@@ -580,7 +580,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
     auto it = spellState_.find(actor.guid);
     if (it == spellState_.end()) return;
     ++procDepth_;
-    struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; uint64_t by = 0; };   // by: who casts it (0: the aura's owner)
+    struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; uint64_t by = 0; int32_t bp = INT32_MIN; };   // by: who casts it (0: the aura's owner); bp: custom basepoints
     std::vector<Fire> fire;
     std::vector<std::pair<int, int>> dummyProcs;   // (aura index, effect)
     UnitSpellState& st = it->second;
@@ -616,6 +616,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             continue;   // a proc tied to spells of a family: not a white swing
         }
         if (procSpell && procSpell->id == a.spell) continue;
+        if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;   // Aspect of the Cheetah / Pack: the proc is ignored for amounts of 1 or less
         // chance: procs per minute from the weapon's speed, a custom chance, or the spell's own
         float chance = (float)s->procChance;
         if (ev && ev->chance > 0) chance = ev->chance;
@@ -644,6 +645,22 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             } else if (a.type[k] == 112 && other && overrideScriptProc(a.misc[k], a.amount[k], actor, *other, procFlags, procSpell, 0) && ((a.misc[k] != 4086 && a.misc[k] != 4087) || frand01(rng_) * 100.0f < (float)a.amount[k])) {   // HandleOverrideClassScriptAuraProc
                 const uint32_t trig = overrideScriptTrigger(a.misc[k], *other, procSpell);
                 fire.push_back({trig, (procFlags & 0x4000u) ? other->guid : actor.guid, 0, 0});
+                used = true;
+            } else if (s->icon == 1137 && a.type[k] == A_PROC_TRIGGER_SPELL && other && other != &actor && other->alive() && procSpell &&
+                       (s->id == 18096 || s->id == 18073)) {   // Pyroclasm: only Soul Fire, Hellfire and Rain of Fire; the chance is split over the ticks
+                int ticks = 0;
+                if (procSpell->family == 5 && procSpell->icon == 184 && procSpell->visual == 2253) ticks = 1;
+                else if (procSpell->family == 5 && procSpell->name.rfind("Hellfire", 0) == 0) ticks = 15;
+                else if (procSpell->family == 5 && procSpell->name.rfind("Rain of Fire", 0) == 0) ticks = 4;
+                const float pct = s->id == 18096 ? 13.0f : 26.0f;
+                if (ticks && frand01(rng_) * 100.0f < pct / ticks) { fire.push_back({18093, other->guid, 0, 0}); used = true; }
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && other && a.spell >= 18137 && (a.spell == 18137 || (a.spell >= 19308 && a.spell <= 19312))) {   // Shadowguard: the rank's damage on the attacker
+                const uint32_t sg = a.spell == 18137 ? 28377 : 28378 + (a.spell - 19308);
+                fire.push_back({sg, other->guid, 0, 0});
+                used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && (a.spell == 27811 || a.spell == 27815 || a.spell == 27816)) {   // Blessed Recovery: a third of the share of the damage taken, over three ticks
+                const uint32_t br = a.spell == 27811 ? 27813 : a.spell == 27815 ? 27817 : 27818;
+                fire.push_back({br, actor.guid, 0, 0, 0, (int32_t)((int64_t)amount * a.amount[k] / 100 / 3)});
                 used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
                 // Unit::HandleProcTriggerSpellAuraProc: the unit that did it gets a positive spell, unless the proc was a helpful spell
@@ -681,7 +698,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             if (Entity* t = entity(f.target)) engineDamage(actor, *t, f.damage, f.spell, f.school, nowMs, 0, false);
         } else {
             Entity* by = f.by ? entity(f.by) : &actor;
-            if (by && by->alive()) castSpell(*by, f.spell, f.target, nullptr, nowMs, true, 0);
+            if (by && by->alive()) {
+                if (f.bp != INT32_MIN) castCustom(*by, f.spell, f.target, f.bp, nowMs);
+                else castSpell(*by, f.spell, f.target, nullptr, nowMs, true, 0);
+            }
         }
     }
     (void)amount;

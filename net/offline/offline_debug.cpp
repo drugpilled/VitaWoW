@@ -40,6 +40,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     char b[200];
     if (cmd == "help") {
         say("pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
+        say("skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
         say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id>");
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
@@ -157,6 +158,64 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     } else if (cmd == "god") {
         godMode_ = !godMode_;
         say(godMode_ ? "god mode on (health restored every step)" : "god mode off");
+    } else if (cmd == "skill") {   // every skill you have to its maximum (the weapon, defense and class lines of your level)
+        world_.dbgMaxSkills();
+        sendSelfFields();
+        say("skills at their maximum");
+    } else if (cmd == "rep" && tok.size() >= 2) {   // .dbg rep <faction id> [amount]: default exalted
+        const uint32_t f = (uint32_t)atoi(tok[1].c_str());
+        const int32_t amt = tok.size() >= 3 ? atoi(tok[2].c_str()) : 42000;
+        world_.modifyReputation(f, amt, true);
+        snprintf(b, sizeof b, "faction %u: standing %d (rank %d)", f, (int)world_.reputationOf(f), (int)world_.repRank(f));
+        say(b);
+        saveSoon_ = true;
+    } else if (cmd == "mount") {   // the race's basic mount and the riding skill
+        const uint8_t race = world_.profileOf(*p).race;
+        const bool horde = race == 2 || race == 5 || race == 6 || race == 8;
+        const uint32_t spell = horde ? (race == 2 ? 580 : race == 5 ? 8980 : race == 6 ? 18990 : 8395) : (race == 1 ? 458 : race == 3 ? 6899 : race == 4 ? 8394 : 10793);
+        world_.dbgSetSkill(762, 75, 75);
+        if (world_.learnSpell(33388, true)) { Writer w; w.u32(33388); send(0x12B, w.b); }   // Apprentice Riding
+        if (data_->spellInfo(spell) && world_.learnSpell(spell, true)) { Writer w; w.u32(spell); send(0x12B, w.b); }
+        sendSelfFields();
+        say("riding skill 75 and the mount spell (" + std::to_string(spell) + ")");
+        saveSoon_ = true;
+    } else if (cmd == "fall") {   // .dbg fall <yards>: the damage of that fall
+        const float y = tok.size() >= 2 ? (float)atof(tok[1].c_str()) : 30.0f;
+        const int32_t before = p->hp;
+        const bool hurt = world_.fallDamage(y, nowMs);
+        snprintf(b, sizeof b, "fall of %.0f yd: %s (%d hp)", y, hurt ? "damage" : "none", (int)(before - p->hp));
+        say(b);
+    } else if (cmd == "home") {   // the hearthstone's bind point, without the spell
+        const World::BindPoint& bp = world_.bind;
+        if (!bp.set) { say("no bind point yet"); return; }
+        transferTo(bp.map, bp.x, bp.y, bp.z, p->o, nowMs, 0, nullptr);
+        say("at the bind point");
+    } else if (cmd == "kit") {   // bags, food, water, potions and the reagents of every spell in the book
+        auto give = [&](const char* name, int n) {
+            size_t bestLen = 1u << 30; uint32_t entry = 0;
+            const std::string want = lower(name);
+            for (const ItemTemplate& it : data_->items) {
+                const std::string nm = lower(it.name);
+                if (nm.find(want) == std::string::npos || nm.size() >= bestLen) continue;
+                entry = it.entry; bestLen = nm.size();
+                if (nm == want) break;
+            }
+            if (entry) world_.addItemToPlayer(entry, (uint16_t)n, nowMs);
+            return entry != 0;
+        };
+        for (int i = 0; i < 4; ++i) give("Bottomless Bag", 1);
+        give("Refreshing Spring Water", 20); give("Tough Jerky", 20); give("Major Healing Potion", 5); give("Major Mana Potion", 5);
+        int reag = 0;
+        for (uint32_t id : world_.spellBook()) {
+            const SpellInfo* s = data_->spellInfo(id);
+            if (!s) continue;
+            for (int k = 0; k < 8; ++k)
+                if (s->reagent[k] && data_->item(s->reagent[k])) { world_.addItemToPlayer(s->reagent[k], (uint16_t)std::min<uint32_t>(20, std::max<uint32_t>(1, s->reagentCount[k] * 10)), nowMs); ++reag; }
+        }
+        sendSelfFields();
+        snprintf(b, sizeof b, "kit: 4 bags, food, water, potions, %d reagent stacks for your spells", reag);
+        say(b);
+        saveSoon_ = true;
     } else if (cmd == "spellname" && tok.size() >= 2) {
         const SpellInfo* s = data_->spellInfo((uint32_t)atoi(tok[1].c_str()));
         say(s ? s->name + (s->rank.empty() ? "" : " (" + s->rank + ")") : std::string("no such spell"));

@@ -1620,7 +1620,7 @@ companions:
             p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;   // (the player stays up)
             w.startAttack(*p, mob->guid, h.now);
             int frost = 0, sunder = 0;
-            for (int t = 0; t < 120; ++t) {
+            for (int t = 0; t < 220; ++t) {
                 h.run(100);
                 p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;
                 uint8_t n = 0;

@@ -470,6 +470,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> itemRandomProp;                                   // item -> item_enchantment_template entry
     struct RandEntry { uint32_t prop; float chance; };
     std::unordered_map<uint32_t, std::vector<RandEntry>> randTemplate;                       // entry -> (ItemRandomProperties id, chance %)
+    std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
     std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
     uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
@@ -1828,6 +1829,8 @@ public:
     void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
     void clearAurasForTest(Entity& e) { UnitSpellState& st = spellState(e); for (int i = st.auraCount - 1; i >= 0; --i) if (!st.auras[i].passive) removeEngineAura(e, i, false, now_); setStandState(e, 0); }
     int auraCountForTest(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->auraCount : 0; }
+    bool inEngineDamage_ = false;   // engineDamage is inside applyDamage (rage is its own)
+    void threatAssist(Entity& helper, Entity& helped, float threat, const SpellInfo* sp);   // HostileRefManager::threatAssist: split over what hates the helped unit
     void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }

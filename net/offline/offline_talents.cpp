@@ -332,6 +332,8 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         const int32_t m = (int32_t)(miss * 100);
         if (m > 0 && roll < (sum += m)) return MeleeMiss;
     }
+    if (bPlayer && b.standState != 0 && (!s || !(s->attributes & 0x20000000)) && (!aPlayer || (as && as->crit > 0)))
+        return MeleeCrit;   // RollMeleeOutcomeAgainst: a player who is not standing is always crit
     const bool behind = [&] {
         float d = std::atan2(a.y - b.y, a.x - b.x) - b.o;
         while (d > 3.14159f) d -= 6.28318f;

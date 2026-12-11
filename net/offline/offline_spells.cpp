@@ -511,8 +511,8 @@ void World::recalcStats(Entity& e) {
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
         e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((st.bArmor + auraResist[0]) * resistPct[0]));
-        e.dmgMin = (uint32_t)std::max(1.0f, (st.bMin + auraAp / 14.0f) * st.dmgDoneMult[0]);
-        e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f) * st.dmgDoneMult[0]);
+        e.dmgMin = (uint32_t)std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+        e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
         st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
         e.speed = st.bSpeed * st.speedMult;
@@ -606,22 +606,22 @@ void World::recalcStats(Entity& e) {
     } else if (!wDelay || wMax <= 0) { wMin = 1.0f; wMax = 2.0f; wDelay = 2000; }
     const float apBonus = apTotal / 14.0f * (wDelay / 1000.0f);
     e.attackMs = (uint32_t)std::max(500.0f, wDelay / hasteMult);
-    e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus) * st.dmgDoneMult[0]);
-    e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus) * st.dmgDoneMult[0]);
+    e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+    e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
     e.armor = (uint32_t)std::max(0, st.resist[0]);
     // the ranged weapon: its damage + ranged attack power / 14 a second of its speed (wands: no attack power)
     if (rDelay && rMax > 0 && !formActsShifted(form)) {
         const float rap = rangedSub == 19 ? 0.0f : (float)std::max(0, st.rangedAttackPower + st.rapMods) / 14.0f * (rDelay / 1000.0f);
         const float mult = rangedSub == 19 ? 1.0f : st.dmgDoneMult[0];
-        st.rangedDmgMin = std::max(1.0f, (rMin + rap) * mult);
-        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + rap) * mult);
+        st.rangedDmgMin = std::max(1.0f, (rMin + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
+        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
         st.rangedAttackMs = rDelay;
     } else { st.rangedDmgMin = st.rangedDmgMax = 0; st.rangedAttackMs = 0; }
     // the off hand: half its damage (+ attack power), its own speed (dual wield)
     if (oDelay && oMax > 0 && !formActsShifted(form)) {
         const float ohAp = apTotal / 14.0f * (oDelay / 1000.0f);
-        st.offDmgMin = std::max(1.0f, (oMin + ohAp) * 0.5f * st.dmgDoneMult[0]);
-        st.offDmgMax = std::max(st.offDmgMin, (oMax + ohAp) * 0.5f * st.dmgDoneMult[0]);
+        st.offDmgMin = std::max(1.0f, ((oMin + ohAp + (float)st.dmgDone[0]) * st.dmgDoneMult[0]) * 0.5f);
+        st.offDmgMax = std::max(st.offDmgMin, ((oMax + ohAp + (float)st.dmgDone[0]) * st.dmgDoneMult[0]) * 0.5f);
         st.offAttackMs = (uint32_t)std::max(500.0f, oDelay / hasteMult);
     } else { st.offDmgMin = st.offDmgMax = 0; st.offAttackMs = 0; }
     // crit / dodge / parry / block / spell crit: vMaNGOS Player::UpdateAllCritPercentages / UpdateDodgePercentage /
@@ -955,7 +955,9 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
     const uint32_t savedArmor = dst.armor;
     dst.armor = 0;
     const int before = eventCount_;
+    inEngineDamage_ = true;
     applyDamage(src, dst, d, spell, school, nowMs);
+    inEngineDamage_ = false;
     dst.armor = savedArmor;
     for (int i = before; i < eventCount_; ++i)
         if (events_[i].type == SimEvent::Damage && events_[i].a == src.guid && events_[i].b == dst.guid) events_[i].flags |= evFlags;
@@ -1201,6 +1203,15 @@ void World::cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs) {
     (void)nowMs;
 }
 
+// vMaNGOS IsAreaOfEffectSpell: any effect's implicit target is an area target
+static bool isAreaSpell(const SpellInfo& s) {
+    static const uint8_t kArea[] = {7, 8, 15, 16, 20, 24, 28, 30, 31, 33, 34, 37, 52, 56, 61};
+    for (int i = 0; i < 3; ++i)
+        for (uint32_t t : {s.targetA[i], s.targetB[i]})
+            for (uint8_t a : kArea) if (t == a) return true;
+    return false;
+}
+
 void World::finishSpellCast(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     const uint32_t spell = st.castSpell;
@@ -1316,7 +1327,6 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (hit < 22.0f) hit = 22.0f;
         hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         hit += st.spellHit;
-        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, *target, (uint8_t)std::min<uint32_t>(s.school, 6), false);
         {   // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root): a share of such spells never lands
             const uint32_t mech = s.mechanic;
             if (mech) if (const UnitSpellState* ts = spellStateIf(*target))
@@ -1324,6 +1334,9 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                     for (int j = 0; j < 3; ++j)
                         if ((ts->auras[i].effMask & (1 << j)) && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)mech) hit -= (float)ts->auras[i].amount[j];
         }
+        if (isAreaSpell(s)) hit -= auraTypeSum(*target, 160);   // MOD_AOE_AVOIDANCE (Avoidance)
+        // (MagicSpellHitChance: the binary resistance multiplies after every additive term)
+        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, *target, (uint8_t)std::min<uint32_t>(s.school, 6), false);
         hit = std::max(1.0f, std::min(99.0f, hit));
         if (frand(rng_) * 100.0f >= hit) missed = true;
     }
@@ -1349,6 +1362,16 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x40);   // flags 0x40: resisted
         if (target->objType == 3) addThreat(*target, caster.guid, 1);
         return;
+    }
+    if (data_ && target && !(triggered && caster.objType == 3)) {   // Spell::HandleThreatSpells: the spell_threat flat part, on the hit target
+        auto th = data_->spellThreat.find(s.id);
+        if (th != data_->spellThreat.end() && th->second.first > 0 && caster.alive()) {
+            float flat = th->second.first;
+            if (UnitSpellState* cs = spellStateIfMutable(caster)) flat *= cs->threatSchool[std::min<uint32_t>(s.school, 6)];
+            if (const SpellInfo* si = &s; caster.self || caster.bot) flat = applySpellMod(caster, *si, 2, flat);
+            if (harmful) { if (target->objType == 3 && target->alive()) addThreat(*target, caster.guid, std::max(1, (int32_t)flat)); }
+            else threatAssist(caster, *target, th->second.first, &s);   // shared over what is already fighting the target
+        }
     }
     bool crit = false;
     if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)    {
@@ -2439,7 +2462,10 @@ float World::spellResistChance(const Entity& caster, const Entity& victim, uint8
     const UnitSpellState* vs = spellStateIf(victim);
     float res = vs ? (float)vs->resist[school] : 0.0f;
     res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
-    if (res < 0.0f) return 0.0f;
+    if (res < 0.0f) {   // vulnerability (GetSpellResistChance): only from a negative base resistance, against the victim's skill
+        if (vs && vs->resist[school] >= 0) return 0.0f;
+        return std::max(res / std::max(100.0f, (float)victim.level * 5.0f), -0.75f);
+    }
     const float lvl = (float)std::max<uint32_t>(1, caster.level);
     if (innate && victim.objType == 3) res += (int32_t)(8.0f * ((int)victim.level - (int)caster.level) * lvl / 63.0f);
     res *= 0.15f / lvl;

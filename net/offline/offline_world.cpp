@@ -759,7 +759,10 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (!dst.alive() || amount <= 0) return;
     if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
-    if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
+    if (dst.armor > 0 && school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75%
+        const float ar = (float)dst.armor;
+        dmg = dmg - (int32_t)((float)dmg * std::min(0.75f, ar / (ar + 85.0f * (float)src.level + 400.0f)));
+    }
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
     if (UnitSpellState* ss = spellStateIf(dst) ? &spellState(dst) : nullptr) {   // SPLIT_DAMAGE_FLAT (Blessing of Sacrifice): the paladin takes it instead
@@ -786,15 +789,19 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
     dst.lastDamageMs = nowMs;
     dst.incomingDamage = std::min<int32_t>(dst.incomingDamage + dmg, 100000);
-    if (dst.powerType == 1 && dst.alive())   // rage from being hit
-        dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
+    if (dst.powerType == 1 && dst.alive() && !inEngineDamage_) {   // rage from being hit (engineDamage does it itself in rageFromDamage)
+        if (useSpellEngine()) rageFromDamage(dst, dmg, false);   // Player::RewardRage: damage / conversion * 2.5
+        else dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
+    }
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
     if (dst.objType == 3) critterHit(dst, src, nowMs);
     if (dst.objType == 3 && src.guid) {
-        float threat = (float)dmg;   // the attacker's threat modifiers: stance / form / aura by school, then the spell's SPELLMOD_THREAT
+        float threat = (float)dmg;
+        if (spell && data_) { auto th = data_->spellThreat.find(spell); if (th != data_->spellThreat.end()) threat *= th->second.second; }   // spell_threat multiplier
+        // the attacker's threat modifiers: stance / form / aura by school, then the spell's SPELLMOD_THREAT
         if (const UnitSpellState* ts = spellStateIf(src)) threat *= ts->threatSchool[std::min<uint8_t>(school, 6)];
         if (spell && engineChar(src))
             if (const SpellInfo* si = data_ ? data_->spellInfo(spell) : nullptr) threat = applySpellMod(src, *si, 2, threat);
@@ -809,18 +816,28 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.objType == 3 && dst.castSpell && dst.castInterruptible) cancelCast(dst, 35, nowMs);
 }
 
+void World::threatAssist(Entity& helper, Entity& helped, float threat, const SpellInfo* sp) {
+    if (sp && (sp->attrEx4 & 0x8)) return;   // SPELL_ATTR_EX4_NO_HELPFUL_THREAT
+    int n = 0;
+    for (Entity& e : pool_) if (e.used && e.objType == 3 && !e.dead && (threatOf(e, helped.guid) > 0 || e.victim == helped.guid)) ++n;
+    if (!n) return;
+    threat /= (float)n;
+    if (const UnitSpellState* ts = spellStateIf(helper)) threat *= ts->threatSchool[sp ? std::min<uint32_t>(sp->school, 6) : 0];   // Unit::ApplyTotalThreatModifier
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && !e.dead && (threatOf(e, helped.guid) > 0 || e.victim == helped.guid)) addThreat(e, helper.guid, std::max(1, (int32_t)threat));
+}
+
 void World::applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs) {
     if (!dst.alive() || amount <= 0) return;
     const int32_t before = dst.hp;
     dst.hp = std::min<int32_t>(dst.hp + amount, (int32_t)dst.maxHp);
     const int32_t healed = dst.hp - before;
     emit(SimEvent::Heal, src.guid, dst.guid, spell, healed, 0);
-    // Healing threat: half of the effective heal, on every creature that already has the healed
-    // unit on its threat table (the vanilla "healers pull aggro" rule, simplified).
-    for (Entity& e : pool_) {
-        if (!e.used || e.objType != 3 || e.dead) continue;
-        if (threatOf(e, dst.guid) > 0 || e.victim == dst.guid) addThreat(e, src.guid, healed / 2 + 1);
-    }
+    // Healing threat (Spell::EffectHeal): half of the effective heal times the spell's threat multiplier, split over what hates the target
+    const SpellInfo* hs = spell && data_ ? data_->spellInfo(spell) : nullptr;
+    float th = healed * 0.5f;
+    if (spell && data_) { auto it = data_->spellThreat.find(spell); if (it != data_->spellThreat.end()) th *= it->second.second; }
+    threatAssist(src, dst, th, hs);
     (void)nowMs;
 }
 

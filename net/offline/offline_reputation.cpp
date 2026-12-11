@@ -115,7 +115,7 @@ void World::rewardKillReputation(const Entity& victim) {
     const OnKillRep& r = it->second;
     const bool horde = hordeRace(profiles_[0].race);
     const int pl = player_ ? player_->level : profiles_[0].level;   // MaNGOS::XP::GetGrayLevel
-    const int grayLevel = pl <= 5 ? 0 : pl <= 39 ? pl - 5 - pl / 10 : pl <= 59 ? pl - 1 - pl / 5 : pl - 9;
+    const int grayLevel = pl <= 5 ? 0 : pl <= 39 ? pl - 5 - pl / 10 : pl - 1 - pl / 5;
     for (int k = 0; k < 2; ++k) {
         if (!r.faction[k] || (r.teamDependent && (k == 0 ? horde : !horde))) continue;
         // CalculateReputationGain (REPUTATION_SOURCE_KILL): a gray creature gives 20 % (Rate.Reputation.LowLevel.Kill)

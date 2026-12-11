@@ -1728,6 +1728,11 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); out.petAuras.push_back({sp, pe, au}); }
                 break;
             }
+            case fourcc("THRT"): {   // spell_threat: (spell, flat threat, multiplier)
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), th = b.u32(); const float mu = b.f32(); out.spellThreat[sp] = {(float)th, mu}; }
+                break;
+            }
             case fourcc("ISET"): {   // parity pass: item_template set_id
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }

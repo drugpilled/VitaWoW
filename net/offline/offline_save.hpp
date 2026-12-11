@@ -37,7 +37,7 @@ struct OfflineSaveData {
     CharacterProfile player;
     std::array<CharacterProfile, kMaxParty> bots{};
     // Version 26: permanent quest recruits. Their full profiles survive while inactive and out of party.
-    std::array<CharacterProfile, kQuestCompanionCount> questCompanions{};
+    std::vector<CharacterProfile> questCompanions;  // heap-backed; never enlarge OfflineSession's embedded save object
     PartyCommandState commands{};
     std::vector<QuestLogEntry> quests;            // (version 1: one log for the save; read into the active character's)
     // WoWVita (version 2): per character (roster slot)

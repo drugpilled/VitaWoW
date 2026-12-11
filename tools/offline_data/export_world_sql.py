@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -47,7 +47,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 4: professions
           "skinning_loot_template", "pickpocketing_loot_template", "fishing_loot_template", "skill_fishing_base_level",
           # WoWVita step 5: travel
-          "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions",
+          "taxi_nodes", "spell_target_position", "transports", "taxi_path_transitions", "page_text",
           # WoWVita step 6: creature AI
           "creature_ai_events", "creature_ai_scripts", "creature_movement", "creature_movement_template",
           "creature_groups", "creature_linking", "creature_addon", "broadcast_text", "generic_scripts",
@@ -2414,6 +2414,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for k in ("target_position_x", "target_position_y", "target_position_z", "target_orientation"):
             sp.f32(F(g(r, k)))
     sec["STPS"] = sp.b
+    pgt = Bin()   # page_text: books, signs, plaques (GAMEOBJECT_TYPE_TEXT, items with a page text)
+    pages = [r for r in tables.get("page_text", []) if I(g(r, "entry"))]
+    pgt.u32(len(pages))
+    for r in pages:
+        pgt.u32(I(g(r, "entry"))); pgt.u32(I(g(r, "next_page"))); pgt.s(str(g(r, "text", default="")))
+    sec["PGTX"] = pgt.b
     trb = Bin()
     trs = tables.get("transports", [])
     trb.u32(len(trs))

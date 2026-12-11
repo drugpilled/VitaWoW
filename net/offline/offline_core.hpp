@@ -451,6 +451,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> petTeach, petTeachOf;   // teaching spell -> pet spell, and back
     bool hasMap(uint32_t m) const { return m == mapId || std::find(maps.begin(), maps.end(), m) != maps.end(); }
     std::vector<CreatureTemplate> creatures;
+    std::unordered_map<uint32_t, std::pair<std::string, uint32_t>> pageTexts;   // PGTX: page_text entry -> (text, next page)
     std::vector<Spawn> spawns;
     std::vector<LootTable> loot;
     std::vector<ItemTemplate> items;

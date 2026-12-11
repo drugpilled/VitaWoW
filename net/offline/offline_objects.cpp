@@ -192,6 +192,13 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
     switch (go.goType) {
+        case 7: {   // GAMEOBJECT_TYPE_CHAIR (vMaNGOS GameObject::Use): sit on it: seat at the chair, SIT_LOW_CHAIR + the chair's height
+            if (!player_->alive() || player_->inCombat()) return GoNothing;
+            const uint8_t st = (uint8_t)(4 + std::min<uint32_t>(t->data[1], 6));   // 4..10: UNIT_STAND_STATE_SIT_LOW_CHAIR .. SIT_HIGH_CHAIR
+            teleportPlayer(go.x, go.y, go.z, go.o);
+            setStandState(*player_, st);
+            return GoNothing;
+        }
         case kGoQuestGiver:
             return GoQuestGiver;
         case kGoChest: {

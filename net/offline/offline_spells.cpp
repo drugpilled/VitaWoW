@@ -8,6 +8,7 @@
 // shapeshift forms and stances, stealth), persistent areas (Blizzard, Consecration), the player's stats from the pack's
 // level tables and worn gear, the attack table of the player's swings, rage, energy, mana and health regeneration.
 // Formulas: mangos-zero / vMaNGOS (Player::UpdateStats, Unit::RollMeleeOutcomeAgainst, SpellEffects, SpellAuras).
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -2476,6 +2477,9 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
     };
     Entity* pet = petOf(o);
     if (pet && pet->alive()) {
+        // the auras this pet should carry now; the ones of an earlier talent rank (or of a talent since unlearned) are taken off below
+        std::set<uint32_t> want, universe;
+        auto givePet = [&](uint32_t sp) { want.insert(sp); give(*pet, sp); };
         // Master Demonologist: the rank (talent spell) and the demon decide which aura the pet gets
         static const uint32_t kRank[5] = {23785, 23822, 23823, 23824, 23825};
         struct Dem { uint32_t entry; uint32_t aura[5]; };
@@ -2486,7 +2490,7 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             {417, {23762, 23837, 23838, 23839, 23840}}};    // Felhunter
         for (int r = 4; r >= 0; --r)
             if (knows(o, kRank[r])) {
-                for (const Dem& d : kDem) if (d.entry == pet->entry) give(*pet, d.aura[r]);
+                for (const Dem& d : kDem) if (d.entry == pet->entry) givePet(d.aura[r]);
                 break;
             }
         // spell_pet_auras (vMaNGOS PetAura): a talent the owner knows gives the pet an aura - the one for its entry, else the entry-0 row
@@ -2497,11 +2501,19 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                 if (r[1] == pet->entry) pick[r[0]] = r[2];
                 else if (r[1] == 0 && !pick.count(r[0])) pick[r[0]] = r[2];
             }
-            for (const auto& kv : pick) give(*pet, kv.second);
+            for (const auto& kv : pick) givePet(kv.second);
         }
         // Spirit Bond: the hunter and the pet regenerate
-        if (knows(o, 20895)) { give(*pet, 24529); give(o, 24529); }
-        else if (knows(o, 19578)) { give(*pet, 19579); give(o, 19579); }
+        if (knows(o, 20895)) { givePet(24529); give(o, 24529); }
+        else if (knows(o, 19578)) { givePet(19579); give(o, 19579); }
+        for (const Dem& d : kDem) for (uint32_t x : d.aura) universe.insert(x);
+        for (const auto& r : data_->petAuras) universe.insert(r[2]);
+        universe.insert(24529); universe.insert(19579);
+        if (UnitSpellState* ps = &spellState(*pet))
+            for (int i = ps->auraCount - 1; i >= 0; --i) {
+                const uint32_t sp = ps->auras[i].spell;
+                if (universe.count(sp) && !want.count(sp) && ps->auras[i].caster == o.guid) removeEngineAura(*pet, i, false, nowMs);
+            }
     }
     // Leader of the Pack: a druid in cat or bear form gives the party +3 % crit
     if (knows(o, 17007)) {

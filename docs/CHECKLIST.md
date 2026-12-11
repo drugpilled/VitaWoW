@@ -11,7 +11,7 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 ## B. Character parity (player-facing)
 ### B1. Talents and spells
 - [~] Dummy / script talents: audited with the converter's `talents.txt` (all 460 lines; every talent whose spell is a dummy / class script, or a proc whose trigger spell is missing). Found and added: Preparation (rogue cooldowns), Improved Drain Mana (15 / 30 % shadow damage), Improved Scorpid Sting (Stamina share, spell 19486 arrives with the pack), Nightfall. Soul Link has no vMaNGOS code either (nothing to match). The rest are data-driven or already scripted. Needs an in-game pass per class with `.dbg learnall`.
-- [ ] Pet-modifying talents (Unleashed Fury, Improved Imp, ...).
+- [~] Pet-modifying talents (Unleashed Fury, Improved Imp, ...): pets take their owner's spell mods; stale pet auras (old ranks, unlearned talents) are removed on refresh. Needs an in-game check.
 - [~] Procs: Judgement of Light / Wisdom (the attacker gets the heal / mana; Wisdom's spells 20268 / 20352 / 20353 arrive with the next pack rebuild), Nightfall, Improved Mend Pet, Corrupted Healing and the druid T3 bonuses (class-script procs, aura 112) added; test for Judgement of Light in the suite. Seal Fate, Ruthlessness, Setup are data-driven (trigger spell present). Off-hand and ranged weapons' own proc swings are in (checked: `procHand_`, `itemCombatProcs`). Also in now: Pyroclasm (only Soul Fire / Hellfire / Rain of Fire, chance split over the ticks), Shadowguard, Blessed Recovery (a third of the share of damage taken), Aspect of the Cheetah / Pack (ignored at amount <= 1). Also in: Lightning Shield (rank table), The Ten Storms / Earthfury / Scarab Brooch / Mana Drain / Deadly Swiftness / Illumination / Cheat Death / Setup, Talisman of Ascendance and Consequences gates; Vampiric Embrace only heals for its caster's own damage. Suite tests: Lightning Shield, Shadowguard.
 - [~] Aura interrupts as vMaNGOS: ACTION (0x4, start of a cast, stealth/invisibility rules of ShouldRemoveStealthAuras), ACTION_LATE (0x10000) + ATTACKING (0x1000) at cast end, ITEM_USE (0x2000, item use only), TURNING, mount / dismount, entering / leaving water, interacting (NPC), looting (objects / corpses), shapeshifting. Needs the full suite and in-game test. Not done: sheathing (no sheath state offline).
 - [~] Druid forms: Heart of the Wild's form spells 24899 / 24900 (done; the spells must be in the pack: a pack rebuild adds them) (checked against vMaNGOS HandleShapeshiftBoosts: this is the only form modifier missing; the form passives, Furor, Leader of the Pack are in); form display ids diffed against vMaNGOS (all match; Spirit of Redemption's 16031 added; there is only one table). Not done: the form's model scale (0.8 for cat / travel / aquatic / ghost wolf).
@@ -37,14 +37,13 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [ ] Loot window opens about every other kill (lead: 6 yd 2D range check; need a log).
 - [ ] No bow-draw animation (SPELL_GO trace in; need a log).
 - [ ] Gather nodes / quest items: Square shows, nothing happens; quest items unusable from bag or world.
+- [~] Books, signs and plaques (type 9 / goober pages, readable items): page_text is in the pack, the server answers page queries and READ_ITEM. Chairs (type 7): sit on use. Both need an in-game check.
 - [ ] Companion quests do not always count kills (re-login fixes).
 - [ ] Gryphon flight clears the target and only works after a menu re-entry (need a log).
-- [ ] Falling through textures / stuck in corners (fall log in; need log + coordinates).
 - [ ] Stormwind - Ironforge tram.
 - [ ] Weapon cannot be taken off when both hand slots are full.
 - [ ] Rogue stealth and warrior Charge: retest.
 - [ ] Pirate Cove FPS (about 1 fps).
-- [ ] Silverpine wall (65.8, 26.2): re-convert and test.
 
 ## E. Needs data from the owner
 - [ ] `spellidx.txt` (exact aura durations), `talents.txt` (talents), `ItemRandomProperties.dbc` + pack rebuild (random properties).

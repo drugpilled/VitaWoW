@@ -1792,6 +1792,12 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
         send(SMSG_GOSSIP_MESSAGE, w.b);
         return;
     }
+    if (const GoTemplate* tx = data_ ? data_->gameObject(go->entry) : nullptr; tx && (tx->type == 9 || (tx->type == 10 && tx->data[7]))) {   // a book, a sign: its pages
+        Writer w;
+        w.u64(guid);
+        send(0x1DF, w.b);   // SMSG_GAMEOBJECT_PAGETEXT (a goober also does what it does: below)
+        if (tx->type == 9) return;
+    }
     world_.kalimdorObjectUse(*go);   // (Kalimdor audit: the Un'Goro pylons ...)
     const GoTemplate* t = data_ ? data_->gameObject(go->entry) : nullptr;
     const World::GoUse what = world_.useGameObject(*go, nowMs);
@@ -5548,6 +5554,31 @@ void OfflineSession::update(uint32_t nowMs) {
                 const Entity* v = world_.entity(npc);
                 Entity* pl = world_.player();
                 if (!r.bad && v && pl && v->alive() && std::hypot(v->x - pl->x, v->y - pl->y) < 15.0f) sendTrainerList(npc, *v);
+                break;
+            }
+            case 0x05A: {   // CMSG_PAGE_TEXT_QUERY: u32 page -> SMSG_PAGE_TEXT_QUERY_RESPONSE: u32 page, text, u32 next page (books, signs)
+                Reader r(p.second);
+                const uint32_t page = r.u32();
+                if (r.bad) break;
+                Writer w;
+                w.u32(page);
+                auto it = data_ ? data_->pageTexts.find(page) : decltype(data_->pageTexts.end())();
+                if (data_ && it != data_->pageTexts.end()) { w.cstr(it->second.first); w.u32(it->second.second); }
+                else { w.cstr("Missing Text"); w.u32(0); }
+                send(0x05B, w.b);
+                break;
+            }
+            case 0x0AD: {   // CMSG_READ_ITEM: u8 bag, u8 slot -> SMSG_READ_ITEM_OK (u64 item; the client knows the entry it asked for)
+                Reader r(p.second);
+                const uint8_t bag = r.u8(), slot = r.u8();
+                const bool worn = bag == 255 && slot <= 18;
+                const int ix = r.bad ? -1 : (worn ? 0 : storedIndex(bag, slot));
+                if (r.bad || ix < 0) break;
+                const uint32_t entry = worn ? world_.playerProfile().equipment[slot] : world_.playerProfile().bag[ix].entry;
+                const ItemStats* it = data_ ? data_->itemStat(entry) : nullptr;
+                Writer w;
+                if (it && it->pageText) { w.u64(0); send(0x0AE, w.b); }
+                else send(0x0AF, w.b);   // SMSG_READ_ITEM_FAILED
                 break;
             }
             case 0x0AB: {   // CMSG_USE_ITEM: u8 bag, u8 slot, u8 spell index, SpellCastTargets (WoWVita step 4)

@@ -630,6 +630,17 @@ bool readSpellTargets(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+bool readPageTexts(Bin& b, WorldData& w) {   // PGTX: page_text (books, signs): entry, next page, text
+    const uint32_t n = b.u32();
+    if (b.bad || n > 100000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t id = b.u32(), next = b.u32();
+        std::string t = b.str();
+        if (!b.bad) w.pageTexts[id] = {std::move(t), next};
+    }
+    return !b.bad;
+}
+
 bool readTransports(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -1572,6 +1583,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("FISH"): ok = readFishing(b, out); break;
             case fourcc("TAXI"): ok = readTaxiNodes(b, out); break;
             case fourcc("STPS"): ok = readSpellTargets(b, out); break;
+            case fourcc("PGTX"): ok = readPageTexts(b, out); break;
             case fourcc("TRAN"): ok = readTransports(b, out); break;
             case fourcc("MNTD"): ok = readMountDisplays(b, out); break;
             case fourcc("TPTR"): ok = readTaxiTransitions(b, out); break;

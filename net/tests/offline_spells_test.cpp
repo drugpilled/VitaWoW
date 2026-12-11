@@ -77,6 +77,13 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
+    {   // books and signs: the pack carries page_text (a multi-page book chains through next_page)
+        int chained = 0;
+        for (auto& kv : data.pageTexts) if (kv.second.second && data.pageTexts.count(kv.second.second)) ++chained;
+        printf("page texts %zu (chained %d)\n", data.pageTexts.size(), chained);
+        if (data.pageTexts.size() < 1000 || !chained) { printf("FAIL: page_text missing from the pack\n"); }
+    }
+
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_PROF")) goto prof;

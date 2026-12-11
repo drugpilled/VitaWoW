@@ -137,6 +137,10 @@ Durability (`net/offline/offline_durability.cpp`, switchable on the Companions p
 stats. Anvil vendors (npc flag 0x4000) repair it at DurabilityCosts x DurabilityQuality (from the converter's
 safelocs.txt), with the reputation discount. The save is version 8.
 
+Party Management is introduced at level 5 by any innkeeper. Its four quests teach recruiting, party orders, focus marks,
+and leading a full party; completing them progressively unlocks the four companion slots. Hires still use the existing
+one-time, level-scaled fee. Mercenary contracts and their separate economy are being implemented on a feature branch.
+
 Companions (WoWVita step 8, `net/offline/offline_companions.cpp`, rotations in `offline_bots.cpp`): hired companions (and
 the "Start with 4" party) are whole characters in the spell engine. They know every spell their class trainers and class
 quests teach at their level, in its highest rank. They spend talent points for their spec (a standard build, from the
@@ -146,3 +150,4 @@ follow a priority rotation per spec. Out of combat they keep party buffs, armors
 resurrect the dead (the player gets the usual resurrection request). The save is version 9.
 
 Test: `net/tests/run_offline_grid.sh offline.w3do`.
+

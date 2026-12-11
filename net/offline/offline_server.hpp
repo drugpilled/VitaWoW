@@ -126,6 +126,8 @@ private:
     void sendListInventory(uint64_t npc);
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
+    void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
+    bool godMode_ = false;
     bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
     static std::string money(uint32_t copper);
     bool playerHorde() const;

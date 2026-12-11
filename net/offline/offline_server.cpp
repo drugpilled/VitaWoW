@@ -3612,6 +3612,10 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
         companionCommand(text.size() > 3 ? text.substr(3) : "", nowMs);
         return;
     }
+    if (text.rfind(".dbg", 0) == 0 && (text.size() == 4 || text[4] == ' ')) {   // the test mode
+        debugCommand(text.size() > 5 ? text.substr(5) : "", nowMs);
+        return;
+    }
     // WoWVita: ".rep" - what the offline rules see of this character (race, faction template, level, the reputations that matter)
     if (text == ".rep" || text == "/rep") {
         if (Entity* pl = world_.player()) {
@@ -5791,6 +5795,7 @@ void OfflineSession::update(uint32_t nowMs) {
 
     world_.setData(data_);
     world_.step(nowMs);    ++stats.steps;
+    if (godMode_) if (Entity* gp = world_.player(); gp && gp->alive()) gp->hp = (int32_t)gp->maxHp;
     if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends
         const uint64_t was = controlSent_, now = world_.steered();
         controlSent_ = now;

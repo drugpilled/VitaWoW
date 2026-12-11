@@ -112,8 +112,12 @@ bool layoutBottomVisible() { return eff() != 3 || g_panel; }
 Rect layoutTop() {
     const int W = displayWidth(), H = displayHeight();
     if (eff() != 0) {
+#if defined(__vita__)
+        return {0, 0, W, H};   // WoWVita: the whole 960x544 (the 906-wide picture left a strip at each side; 6 % wider pixels, taps map linearly)
+#else
         const int h = H, w = h * 400 / 240;
         return {(W - w) / 2, 0, w, h};
+#endif
     }
     const int w = W - 320, h = w * 240 / 400;
     return {0, (H - h) / 2, w, h};

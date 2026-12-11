@@ -43,6 +43,7 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 - [ ] Stormwind - Ironforge tram.
 - [~] b433: a mounted player is now thrown off when hit or when starting an attack (`World::dismount`); stealth / invisibility sets UNIT_FIELD_BYTES_1 byte 3 and the client draws the unit translucent. Both need a device check.
 - [ ] b433: sky texture red and fixed; accessory "You can never use this" (needs the item's name: class / race mask of the item vs the character); both need the tester's logs.
+- [~] b433 request (feature, asked for by the owner): black strips at the sides on the Vita - the world picture is now stretched to the full 960x544 (`platform/src/layout.cpp`, Vita only); needs a device check (HUD proportions, taps).
 - [ ] Weapon cannot be taken off when both hand slots are full.
 - [ ] Rogue stealth and warrior Charge: retest.
 - [ ] Pirate Cove FPS (about 1 fps).

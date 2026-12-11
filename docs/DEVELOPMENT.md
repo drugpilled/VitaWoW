@@ -57,7 +57,7 @@ Usage is described in [`upstream/README.md`](upstream/README.md).
 
 The client was made for the 3DS's two screens: the world on the top screen, the touch menus on the bottom one.
 
-- **WoW style** (default): the world fills the display (906x544) and nothing else; a micro menu on the HUD
+- **WoW style** (default): the world fills the display (drawn 906x544, stretched to the whole 960x544 on the Vita: no side strips, pixels 6 % wider) and nothing else; a micro menu on the HUD
   (`hud_game.cpp`, hit test `hudMicroMenuHit`) opens a tab of the touch screen as a 480x360 window - on the left, in the
   middle or on the right like the original's windows (`menuAnchor` in `main.cpp`). NPC windows, the START menu and death
   open it by themselves and close it when done. A tap beside the window, its button again or the pad's cancel closes it.

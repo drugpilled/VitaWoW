@@ -6,6 +6,7 @@ convert-all-vita.cmd    the whole game (minutes to an hour, depending on your PC
 update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
 update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a minute)
+make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the wowvita folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city
                    buildings skipped (faster; drag the wowvita folder onto it)

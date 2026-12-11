@@ -67,6 +67,8 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 
 - [~] w3dvita progress bar: w3dconv prints `@progress done total` (one line per tile; --all / --extras plan the total tiles up front, an instance counts as one, --dungeons counts maps) and the window shows a counting bar plus "41% (n of N)" for the running step; steps that report nothing (sound, interface, texts) keep the moving bar. Needs the new w3dconv.exe next to w3dvita.exe (an old one just keeps the moving bar). Never run on Windows.
 
+- [~] Converter: the horizon meshes (hlod) are separate from the capitals' visibility lists (pvs, up to an hour): the "Horizon meshes" button and the after-Whole-game box make only the horizon; a second box adds the visibility lists; tools/windows/make-horizon.cmd is the script for the horizon alone. Never run on Windows.
+
 ## F. Test queue for the next device build (b450 and later)
 Send the consolidated log after each item that fails.
 1. Gryphon flight from Morgan's Vigil to Booty Bay: does the flight show, and does it end at the destination (not instantly)?

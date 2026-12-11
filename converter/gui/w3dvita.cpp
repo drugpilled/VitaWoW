@@ -23,7 +23,7 @@
 
 namespace {
 
-enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_CANCEL, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200 };
+enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200 };
 constexpr UINT_PTR kTimer = 1;
 constexpr size_t kLogLines = 500;
 constexpr int kW = 700, kM = 14;
@@ -86,7 +86,8 @@ void setStatus(const std::wstring& s) {
 // ---- settings: w3dvita.ini next to the exe
 void saveSettings() {
     std::string t = "data=" + narrow(getText(ID_DATA)) + "\nout=" + narrow(getText(ID_OUT)) + "\nhorizon=" +
-                    (SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\n";
+                    (SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\npvs=" +
+                    (SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\n";
     HANDLE f = CreateFileW(g_ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD w;
@@ -101,7 +102,7 @@ void loadSettings() {
         if (n > 0 && n < (1u << 16)) { text.resize(n); ReadFile(f, &text[0], n, &got, nullptr); text.resize(got); }
         CloseHandle(f);
     }
-    std::string data, out, hz = "1";
+    std::string data, out, hz = "1", pv = "0";
     size_t at = 0;
     while (at < text.size()) {
         size_t e = text.find('\n', at);
@@ -112,11 +113,13 @@ void loadSettings() {
         if (line.compare(0, 5, "data=") == 0) data = line.substr(5);
         else if (line.compare(0, 4, "out=") == 0) out = line.substr(4);
         else if (line.compare(0, 8, "horizon=") == 0) hz = line.substr(8);
+        else if (line.compare(0, 4, "pvs=") == 0) pv = line.substr(4);
     }
     if (out.empty()) out = narrow(g_exeDir) + "wowvita";
     setText(ID_DATA, widen(data));
     setText(ID_OUT, widen(out));
     SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_SETCHECK, hz == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendDlgItemMessageW(g_wnd, ID_PVS, BM_SETCHECK, pv == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
 // ---- the Data folder: whatever was dropped, typed or browsed is turned into the real one
@@ -263,7 +266,7 @@ DWORD WINAPI worker(LPVOID p) {
 
 void setRunning(bool run) {
     for (int id = ID_PRESET0; id < ID_PRESET0 + 6; ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
-    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON}) EnableWindow(GetDlgItem(g_wnd, id), !run);
+    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS}) EnableWindow(GetDlgItem(g_wnd, id), !run);
     EnableWindow(GetDlgItem(g_wnd, ID_CANCEL), run);
     g_barCounting = false;
     HWND bar = GetDlgItem(g_wnd, ID_BAR);
@@ -357,7 +360,7 @@ void start(w3vita::Preset pr) {
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, fileExists), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);
@@ -373,7 +376,7 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
     return c;
 }
 
-constexpr int kH = 640;
+constexpr int kH = 668;
 
 // A little wizard, drawn like a doodle in Paint: flat colours, thick black outlines (80 x 62 px at x, y).
 void drawWizard(HDC dc, int x, int y) {
@@ -448,7 +451,9 @@ void createControls() {
         y += 42;
         ++i;
     }
-    mk(L"BUTTON", L"Also make horizon and visibility files after \"Whole game\" (faster in cities)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
+    mk(L"BUTTON", L"Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
+    y += 24;
+    mk(L"BUTTON", L"Also make the city visibility lists (capitals; slow, up to an hour)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
     y += 28;
     mk(L"STATIC", L"", 0, kM, y, gw - 110, 18, ID_STATUS);
     mk(L"BUTTON", L"Cancel", WS_TABSTOP | WS_DISABLED, kM + gw - 100, y - 4, 100, 26, ID_CANCEL);

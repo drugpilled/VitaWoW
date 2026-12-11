@@ -19,7 +19,7 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::Texts, "Update texts", "Only the text files (spells, descriptions ...) again."},
         {Preset::GrassSky, "Update grass and sky", "Grass and animated skies, for a pack made before them."},
         {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp)."},
-        {Preset::Horizon, "Horizon and visibility", "After a whole-game conversion: far buildings as one light mesh, hidden city buildings skipped."},
+        {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below."},
     };
     return v;
 }
@@ -45,7 +45,7 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
 }
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
-inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter,
+inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
                                       const std::function<bool(const std::string&)>& exists) {
     using w3gui::Step;
     using w3gui::joinPath;
@@ -64,7 +64,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             const std::string pack = joinPath(out, name);
             if (onlyExisting && !exists(pack)) continue;
             v.push_back(w3gui::hlodStep(pack, name));
-            v.push_back(w3gui::pvsStep(pack, name, c));
+            if (pvs) v.push_back(w3gui::pvsStep(pack, name, c));
         }
     };
     switch (pr) {

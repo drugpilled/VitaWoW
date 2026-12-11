@@ -241,3 +241,8 @@ The converted packs on the user's PC (`wowvita/map0.w3dp` 1.1 GB, `map1.w3dp` 1.
 | approx | platform/src/layout.cpp | Vita: the world picture is stretched over the whole 960x544 (pixels ~6 % wider than square). | An option to keep the aspect. |
 | open | offline_world.cpp (entry 620) | The chicken's npc_chicken_cluck script: vMaNGOS clears the quest-giver flag at reset and sets it again after the /chicken emote for the CLUCK! quest. Here the chicken is never a quest giver. | The emote path. |
 | approx | game/source/render.cpp `rendererSetCelestial` | The zone sky models (LightSkybox) are off; the clouds are procedural puffs added onto the sky, tinted by the horizon colour. | Sky models as in the original, once they draw correctly (pad.txt `skymodels 1` to try them). |
+
+
+## PvP quest credit data limitation
+
+The 1.12 quest schema marks PvP quests with `Type = 41`, but its creature/object objectives do not include a required-player-kill count. The offline quest data therefore cannot safely infer kill-credit thresholds for these quests. Player-kill quest credit remains unsupported until a repository-owned source or explicit custom data convention supplies those counts; do not infer them from `Type` alone.

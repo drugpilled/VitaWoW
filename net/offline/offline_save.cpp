@@ -1,5 +1,4 @@
 // offline_save.cpp — journaled, checksummed, versioned offline save.
-#include <memory>
 #include "offline_save.hpp"
 
 #include <algorithm>
@@ -203,7 +202,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     // version 15 (batch C2): enchantments of the worn and backpack items
     for (int c = 0; c < 4; ++c) {
         const CharacterProfile& pr = d.roster[(size_t)c];
-        auto put = [&](const ItemEnchants& e) { payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); payload.u32(e.prop); };
+        auto put = [&](const ItemEnchants& e) { payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); };
         for (const ItemEnchants& e : pr.equipEnch) put(e);
         for (int i = 0; i < 20; ++i) put(pr.bag[i].ench);
     }
@@ -219,11 +218,11 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     // version 17 (batch F): the bank, quest letters' templates, the auction houses
     for (int c = 0; c < 4; ++c) {
         const CharacterProfile& pr = d.roster[(size_t)c];
-        payload.u8(pr.bankCount > 24 ? 24 : pr.bankCount);   // (the older sections hold 24; version 22 has them all)
+        payload.u8(pr.bankCount);
         for (int i = 0; i < pr.bankCount && i < 24; ++i) {
             const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
         }
         uint32_t n = 0;
         for (const auto& m : d.rosterMail[(size_t)c]) n += m.mailTemplate ? 1 : 0;
@@ -258,45 +257,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u8((uint8_t)std::min<size_t>(d.rosterFlight[(size_t)c].size(), 64));
         for (size_t i = 0; i < d.rosterFlight[(size_t)c].size() && i < 64; ++i) payload.u32(d.rosterFlight[(size_t)c][i]);
     }
-    for (int c = 0; c < 4; ++c) {   // version 21 (bags): the four worn bags, and every stored item with its virtual slot
-        const CharacterProfile& pr = d.roster[(size_t)c];
-        for (uint32_t b : pr.wornBag) payload.u32(b);
-        payload.u16(pr.bagCount > kMaxBag ? (uint16_t)kMaxBag : (uint16_t)pr.bagCount);
-        for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
-            const BagItem& b = pr.bag[i];
-            payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
-        }
-    }
-    for (int c = 0; c < 4; ++c) {   // version 22 (the bank's bags): the bank bags, bought slots, every bank item with its slot
-        const CharacterProfile& pr = d.roster[(size_t)c];
-        for (uint32_t b : pr.bankBag) payload.u32(b);
-        payload.u8(pr.bankBagsBought);
-        payload.u16(pr.bankCount);
-        for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) {
-            const BagItem& b = pr.bank[(size_t)i];
-            payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
-        }
-    }
-    for (int c = 0; c < 4; ++c) {   // version 23: buffs and cooldowns
-        const auto& au = d.rosterAuras[(size_t)c];
-        payload.u16((uint16_t)std::min<size_t>(au.size(), 64));
-        for (size_t i = 0; i < au.size() && i < 64; ++i) {
-            const SavedAura& a = au[i];
-            payload.u32(a.spell); payload.u32((uint32_t)(a.caster & 0xFFFFFFFFull)); payload.u32((uint32_t)(a.caster >> 32));
-            payload.u8(a.stacks); payload.u8(a.effMask); payload.u16(a.charges); payload.u32(a.leftMs); payload.u32(a.maxMs);
-            for (int k = 0; k < 3; ++k) payload.u32((uint32_t)a.amount[k]);
-            payload.u8(a.hasAmount ? 1 : 0);
-        }
-        const auto& cd = d.rosterCooldowns[(size_t)c];
-        payload.u16((uint16_t)std::min<size_t>(cd.size(), 2000));
-        for (size_t i = 0; i < cd.size() && i < 2000; ++i) { payload.u32(cd[i].id); payload.u8(cd[i].category); payload.u32(cd[i].endUnix); }
-    }
-    for (int c = 0; c < 4; ++c) {   // version 25: Ritual of Summoning's mark
-        const auto& m = d.rosterMark[(size_t)c];
-        payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
-    }
+    for (const CharacterProfile& b : d.raidParty) putProfile(payload, b);  // version 20: the paid, raid-only party contract
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -356,8 +317,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (fnv(payload, payloadLen) != want) { err = "save checksum mismatch"; return false; }
     if (ver < 1 || ver > kSaveVersion) { err = "unsupported save version " + std::to_string(ver); return false; }
     Reader p(payload, payloadLen);
-    auto dHeap = std::make_unique<OfflineSaveData>();   // (140 KB: not on the Vita's 256 KB main stack, with open() above it)
-    OfflineSaveData& d = *dHeap;
+    OfflineSaveData d;
     d.version = ver;
     (void)p.u32();   // payload format version (the file header already carries it)
     d.seed = p.u32();
@@ -502,7 +462,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 15)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
-            auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); if (ver >= 24) e.prop = p.u32(); };
+            auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); };
             for (ItemEnchants& e : pr.equipEnch) get(e);
             for (int i = 0; i < 20; ++i) get(pr.bag[i].ench);
         }
@@ -522,7 +482,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (int i = 0; i < pr.bankCount && !p.bad; ++i) {
                 BagItem& b = pr.bank[(size_t)i];
                 b.entry = p.u32(); b.count = p.u16(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
                 b.slot = (uint8_t)i;
             }
             const uint32_t n = p.u32();
@@ -570,77 +530,10 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             const uint8_t n = p.u8();
             for (uint8_t i = 0; i < n && !p.bad; ++i) d.rosterFlight[(size_t)c].push_back(p.u32());
         }
-    if (ver >= 21)
-        for (int c = 0; c < 4 && !p.bad; ++c) {
-            CharacterProfile& pr = d.roster[(size_t)c];
-            for (uint32_t& b : pr.wornBag) b = p.u32();
-            const uint16_t n = p.u16();
-            if (n > kMaxBag) { p.bad = true; break; }
-            for (int i = 0; i < kMaxBag; ++i) pr.bag[i] = BagItem();
-            pr.bagCount = (uint8_t)n;
-            for (uint16_t i = 0; i < n && !p.bad; ++i) {
-                BagItem& b = pr.bag[i];
-                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
-            }
-        }
-    if (ver >= 22)
-        for (int c = 0; c < 4 && !p.bad; ++c) {
-            CharacterProfile& pr = d.roster[(size_t)c];
-            for (uint32_t& b : pr.bankBag) b = p.u32();
-            pr.bankBagsBought = std::min<uint8_t>(p.u8(), (uint8_t)kBankBags);
-            const uint16_t n = p.u16();
-            if (n > kMaxBank) { p.bad = true; break; }
-            for (int i = 0; i < kMaxBank; ++i) pr.bank[(size_t)i] = BagItem();
-            pr.bankCount = (uint8_t)n;
-            for (uint16_t i = 0; i < n && !p.bad; ++i) {
-                BagItem& b = pr.bank[i];
-                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
-            }
-        }
-    if (ver >= 23)
-        for (int c = 0; c < 4 && !p.bad; ++c) {
-            const uint16_t na = p.u16();
-            if (na > 64) { p.bad = true; break; }
-            for (uint16_t i = 0; i < na && !p.bad; ++i) {
-                SavedAura a;
-                a.spell = p.u32(); const uint32_t lo = p.u32(), hi = p.u32(); a.caster = ((uint64_t)hi << 32) | lo;
-                a.stacks = p.u8(); a.effMask = p.u8(); a.charges = p.u16(); a.leftMs = p.u32(); a.maxMs = p.u32();
-                for (int k = 0; k < 3; ++k) a.amount[k] = (int32_t)p.u32();
-                a.hasAmount = p.u8() != 0;
-                if (!p.bad) d.rosterAuras[(size_t)c].push_back(a);
-            }
-            const uint16_t nc = p.u16();
-            if (nc > 2000) { p.bad = true; break; }
-            for (uint16_t i = 0; i < nc && !p.bad; ++i) {
-                SavedCooldown cd;
-                cd.id = p.u32(); cd.category = p.u8(); cd.endUnix = p.u32();
-                if (!p.bad) d.rosterCooldowns[(size_t)c].push_back(cd);
-            }
-        }
-    if (ver >= 25)
-        for (int c = 0; c < 4 && !p.bad; ++c) {
-            auto& m = d.rosterMark[(size_t)c];
-            m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
-        }
+    if (ver >= 20)
+        for (CharacterProfile& b : d.raidParty)
+            if (!getProfile(p, b)) { err = "malformed raid-party profile"; return false; }
     if (p.bad) { err = "malformed save payload"; return false; }
-    if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
-        constexpr uint32_t kHearthstone = 6948;
-        auto hasHearth = [](const CharacterProfile& c) {
-            for (uint32_t e : c.equipment) if (e == kHearthstone) return true;
-            for (uint8_t i = 0; i < c.bagCount && i < 20; ++i) if (c.bag[i].entry == kHearthstone) return true;
-            return false;
-        };
-        for (CharacterProfile& c : d.roster)
-            if (c.used && !c.isBot && !hasHearth(c) && c.bagCount < 20) {
-                c.bag[c.bagCount].entry = kHearthstone;
-                c.bag[c.bagCount].count = 1;
-                c.bag[c.bagCount].slot = c.bagCount;   // (older saves: the backpack's own slots)
-                ++c.bagCount;
-            }
-        if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
-    }
     out = std::move(d);
     err.clear();
     return true;
@@ -681,3 +574,4 @@ bool deleteOfflineSave(const char* path, std::string& err) {
 
 }  // namespace offline
 }  // namespace w3n
+

@@ -906,7 +906,9 @@ bool runRule(World& w, Entity& bot, const Rule& r, Entity* enemy, uint32_t nowMs
         case Dead: {
             Entity* dead = nullptr;
             for (int i = 0; i < kMaxGroup && !dead; ++i)
-                if (Entity* b = w.bot(i)) if (!b->alive() && b != &bot && dist2d(bot.x, bot.y, b->x, b->y) < 30.0f) dead = b;
+                if (Entity* b = w.bot(i))
+                    if (!b->alive() && b != &bot && w.botProfile(i).skinLook[0] != kCompanionProfileMercenary &&
+                        dist2d(bot.x, bot.y, b->x, b->y) < 30.0f) dead = b;
             return dead && w.companionStartResurrect(bot, dead->guid, spell, nowMs);
         }
     }
@@ -1458,3 +1460,4 @@ void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs) {
 
 }  // namespace offline
 }  // namespace w3n
+

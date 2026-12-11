@@ -630,17 +630,6 @@ bool readSpellTargets(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
-bool readPageTexts(Bin& b, WorldData& w) {   // PGTX: page_text (books, signs): entry, next page, text
-    const uint32_t n = b.u32();
-    if (b.bad || n > 100000) return false;
-    for (uint32_t i = 0; i < n && !b.bad; ++i) {
-        const uint32_t id = b.u32(), next = b.u32();
-        std::string t = b.str();
-        if (!b.bad) w.pageTexts[id] = {std::move(t), next};
-    }
-    return !b.bad;
-}
-
 bool readTransports(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 1000) return false;
@@ -1317,7 +1306,7 @@ bool readItemStats(Bin& b, WorldData& w) {
         s.requiredSkill = b.u16(); s.requiredSkillRank = b.u16(); s.bonding = b.u8();
         s.setId = b.u32(); s.maxDurability = b.u32(); s.sheath = b.u8();
         s.startQuest = b.u32(); s.pageText = b.u32(); s.lockId = b.u32();
-        s.foodType = b.u8(); s.flags = b.u32(); { const uint32_t cs = b.u32(); s.containerSlots = cs & 0xFF; s.bagFamily = cs >> 8; }
+        s.foodType = b.u8(); s.flags = b.u32(); s.containerSlots = b.u32();
         if (!b.bad) w.itemStats[entry] = s;
     }
     return !b.bad;
@@ -1468,10 +1457,6 @@ std::vector<std::string> WorldData::validate() const {
         for (uint8_t i = 0; i < c.abilityCount; ++i)
             if (!spell(c.abilities[i])) err("CREA " + std::to_string(c.entry) + ": unknown ability " + std::to_string(c.abilities[i]));
     }
-    for (const auto& [entry, spellId] : creatureSpawnSpells) {
-        if (!creature(entry)) err("CSPR: unknown creature entry " + std::to_string(entry));
-        if (!spell(spellId) && !spellInfo(spellId)) err("CSPR " + std::to_string(entry) + ": unknown spell " + std::to_string(spellId));
-    }
     for (const Spawn& s : spawns)
         if (!creature(s.entry)) err("SPWN: unknown creature entry " + std::to_string(s.entry));
 
@@ -1595,7 +1580,6 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("FISH"): ok = readFishing(b, out); break;
             case fourcc("TAXI"): ok = readTaxiNodes(b, out); break;
             case fourcc("STPS"): ok = readSpellTargets(b, out); break;
-            case fourcc("PGTX"): ok = readPageTexts(b, out); break;
             case fourcc("TRAN"): ok = readTransports(b, out); break;
             case fourcc("MNTD"): ok = readMountDisplays(b, out); break;
             case fourcc("TPTR"): ok = readTaxiTransitions(b, out); break;
@@ -1643,15 +1627,6 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETX"): ok = readCreatureExtra(b, out); break;
             case fourcc("PETL"): ok = readPetLevels(b, out); break;
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
-            case fourcc("CSPR"): {
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) {
-                    const uint32_t entry = b.u32(), spellId = b.u32();
-                    if (!b.bad) out.creatureSpawnSpells[entry] = spellId;
-                }
-                ok = !b.bad;
-                break;
-            }
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
@@ -1739,48 +1714,6 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                     t.bx = b.f32(); t.by = b.f32(); t.bz = b.f32(); t.bo = b.f32();
                     out.taverns[t.id] = t;
                 }
-                break;
-            }
-            case fourcc("RPRP"): {   // item properties: (item, entry) pairs, then (entry, ItemRandomProperties id, chance) rows
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemRandomProp[e] = b.u32(); }
-                const uint32_t m = b.u32();
-                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); out.randTemplate[en].push_back({pid, b.f32()}); }
-                break;
-            }
-            case fourcc("PAUR"): {   // spell_pet_auras: (talent spell, pet entry (0: any), the aura the pet gets)
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); out.petAuras.push_back({sp, pe, au}); }
-                break;
-            }
-            case fourcc("CLST"): {   // creature_classlevelstats
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) {
-                    const uint8_t cls = b.u8(); const uint16_t lvl = b.u16();
-                    WorldData::CreatureClassStats c;
-                    c.health = b.f32(); c.baseHealth = b.f32(); c.mana = b.f32(); c.baseMana = b.f32(); c.armor = b.f32(); c.str = b.f32(); c.agi = b.f32();
-                    c.sta = b.f32(); c.intel = b.f32(); c.spi = b.f32(); c.ap = b.f32(); c.rap = b.f32(); c.melee = b.f32(); c.ranged = b.f32();
-                    // ObjectMgr::LoadCreatureClassLevelStats: the floors
-                    c.melee = std::max(1.0f, c.melee); c.ranged = std::max(1.0f, c.ranged); c.ap = std::max(1.0f, c.ap); c.rap = std::max(1.0f, c.rap);
-                    c.health = std::max(1.0f, c.health); c.baseHealth = std::max(1.0f, c.baseHealth); c.mana = std::fabs(c.mana); c.baseMana = std::fabs(c.baseMana);
-                    c.str = std::max(1.0f, c.str); c.agi = std::max(1.0f, c.agi); c.sta = std::max(1.0f, c.sta); c.intel = std::max(1.0f, c.intel); c.spi = std::max(1.0f, c.spi);
-                    if (!b.bad) { out.creatureClassStats[((uint32_t)cls << 16) | lvl] = c; out.creatureClassTop[cls] = std::max<uint16_t>(out.creatureClassTop[cls], lvl); }
-                }
-                break;
-            }
-            case fourcc("CMUL"): {   // creature_template: unit_class and the multipliers
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) {
-                    const uint32_t en = b.u32();
-                    WorldData::CreatureStatMods m;
-                    m.unitClass = b.u8(); m.health = b.f32(); m.mana = b.f32(); m.armor = b.f32(); m.damage = b.f32(); m.variance = b.f32();
-                    if (!b.bad) out.creatureStatMods[en] = m;
-                }
-                break;
-            }
-            case fourcc("THRT"): {   // spell_threat: (spell, flat threat, multiplier)
-                const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), th = b.u32(); const float mu = b.f32(); out.spellThreat[sp] = {(float)th, mu}; }
                 break;
             }
             case fourcc("ISET"): {   // parity pass: item_template set_id
@@ -2070,88 +2003,10 @@ int32_t WorldData::castTimeMs(const SpellInfo& s, uint32_t level) const {
     return std::max(ms, it->second.minimum);
 }
 
-// SpellEntry::CalculateDefaultCoefficient / GetCastTimeForBonus and CalculateLevelPenalty (the three effect rows whose coefficient is -1)
-float WorldData::bonusCoefficient(const SpellInfo& s, int k) const {
-    if (s.bonusCoef[k] >= 0.0f) return s.bonusCoef[k];
-    const uint32_t key = s.id * 4 + (uint32_t)k;
-    if (auto c = bonusCoefCache_.find(key); c != bonusCoefCache_.end()) return c->second;
-    auto isArea = [](uint32_t t) { static const uint8_t kArea[] = {7, 8, 15, 16, 20, 24, 28, 30, 31, 33, 34, 37, 52, 56, 61}; for (uint8_t a : kArea) if (t == a) return true; return false; };
-    const bool dot = s.effect[k] == 6 && (s.aura[k] == 3 || s.aura[k] == 8 || s.aura[k] == 53);
-    const bool channeled = (s.attrEx & 0x44) != 0;
-    auto durationOf = [&]() -> int32_t {
-        auto it = durations.find(s.durationIndex);
-        if (it == durations.end()) return 0;
-        return it->second.base == -1 ? -1 : std::abs(it->second.base);
-    };
-    auto castOf = [&]() -> int32_t {   // GetCastTime(nullptr): rank 0
-        auto it = castTimes.find(s.castingTimeIndex);
-        if (it == castTimes.end()) return 0;
-        return std::max(it->second.base + it->second.perLevel * (0 - (int32_t)s.baseLevel), it->second.minimum);
-    };
-    int32_t cast = !channeled ? castOf() : durationOf();
-    if (cast > 7000) cast = 7000;
-    if (cast < 1500) cast = 1500;
-    if (dot && !channeled) cast = 3500;
-    int32_t overTime = 0; int effects = 0; bool direct = false, area = false;
-    for (int i = 0; i < 3; ++i) if (isArea(s.targetA[i]) || isArea(s.targetB[i])) area = true;
-    for (int i = 0; i < 3; ++i) {
-        switch (s.effect[i]) {
-            case 2: case 8: case 9: case 7: case 62: case 10: direct = true; break;
-            case 6:
-                switch (s.aura[i]) {
-                    case 3: case 8: case 53: if (durationOf()) overTime = durationOf(); break;
-                    case 4: ++effects; break;
-                    case 33: ++effects; break;
-                    case 5: case 12: case 26: effects += 2; break;
-                    default: break;
-                }
-                break;
-            default: break;
-        }
-    }
-    if (overTime > 0 && cast > 0 && direct) {
-        int32_t orig = castOf();
-        if (orig > 7000) orig = 7000;
-        if (orig < 1500) orig = 1500;
-        const float pt = ((float)overTime / 15000.0f) / (((float)overTime / 15000.0f) + ((float)orig / 3500.0f));
-        if (dot) cast = (int32_t)((float)cast * pt);
-        else if (pt < 1.0f) cast = (int32_t)((float)cast * (1.0f - pt));
-        else cast = 0;
-    }
-    if (area) cast /= 2;
-    for (int j = 0; j < 3; ++j)
-        if (s.effect[j] == 9 || (s.effect[j] == 6 && s.aura[j] == 53)) { cast /= 2; break; }
-    float castF = (float)cast;
-    for (int i = 0; i < effects; ++i) castF *= 0.95f;
-    float dotFactor = 1.0f;
-    if (dot) {
-        if (!channeled) dotFactor = (float)durationOf() / 15000.0f;
-        int ticks = 6;   // GetAuraMaxTicks
-        const int32_t d = durationOf() > 30000 ? 30000 : durationOf();
-        if (d == 0) ticks = 1;
-        else for (int j = 0; j < 3; ++j)
-            if (s.effect[j] == 6 && (s.aura[j] == 3 || s.aura[j] == 8 || s.aura[j] == 53)) { if (s.amplitude[j]) ticks = (int)(d / (int32_t)s.amplitude[j]); break; }
-        if (ticks) dotFactor /= (float)ticks;
-    }
-    const float penalty = (s.spellLevel <= 0 || s.spellLevel > 20) ? 1.0f : 1.0f - (20.0f - (float)s.spellLevel) * 0.0375f;   // CalculateLevelPenalty
-    const float c = castF / 3500.0f * dotFactor * penalty;
-    bonusCoefCache_[key] = c;
-    return c;
-}
-
 int32_t WorldData::durationMs(const SpellInfo& s, uint32_t level) const {
     if (!s.durationIndex) return 0;
     auto it = durations.find(s.durationIndex);
-    if (it == durations.end()) {
-        const SpellDef* d = spell(s.id);
-        if (d && d->durationMs) return (int32_t)d->durationMs;
-        // (no table to read it from: what is plainly permanent stays until cancelled - mounts, forms, stealth, aspects, auras,
-        // stances - not 30 s, which cut a mount or Aspect of the Monkey off)
-        for (int k = 0; k < 3; ++k)
-            if (s.effect[k] == 6 && (s.aura[k] == 78 || s.aura[k] == 36 || s.aura[k] == 16)) return -1;
-        if (s.name.rfind("Aspect of", 0) == 0 || s.name.rfind("Summon ", 0) == 0 && s.aura[0] == 78) return -1;
-        return 30000;
-    }   // (no spellidx.txt: the pack's own value first)
+    if (it == durations.end()) return 30000;
     int32_t ms = it->second.base;
     if (ms < 0) return -1;   // until cancelled
     ms += it->second.perLevel * (int32_t)level;
@@ -2232,23 +2087,24 @@ void addBasicsQuests(WorldData& w) {
     struct B { uint32_t id; uint16_t level; const char* title; const char* details; const char* objectives;
                const char* o1; uint16_t c1; const char* o2; uint16_t c2; uint32_t money, xp; };
     static const B kB[4] = {
-        {kBasicsQuest + 1, 1, "The Basics I",
-         "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you, fight beside you and heal "
-         "you.$B$BTalk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. "
-         "The first one costs next to nothing.",
-         "Hire a companion at an innkeeper.", "Companion hired", 1, nullptr, 0, 50, 100},
-        {kBasicsQuest + 2, 5, "The Basics II",
-         "A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then "
-         "win a few fights together.$B$BDo that and I will trust you with a second one.",
-         "Give your companions an order, then defeat 5 enemies with a companion at your side.", "Order given", 1,
+        {kBasicsQuest + 1, 5, "Party Management I: Recruit",
+         "You have reached level 5, $N. It is time to learn to lead a party. Innkeepers in every settlement can help you "
+         "find a companion. Choose a class and role that fit what your group needs, then bring them along.",
+         "Recruit a companion from any innkeeper.", "Companion hired", 1, nullptr, 0, 50, 100},
+        {kBasicsQuest + 2, 5, "Party Management II: Give Orders",
+         "A good leader gives clear orders. Use Social > Allies to tell your companion to follow, hold position, or engage "
+         "with you. Then put that order into practice together.$B$BShow me you can direct a companion before I trust you "
+         "with another party slot.",
+         "Give your party an order, then defeat 5 enemies with a companion at your side.", "Order given", 1,
          "Enemies defeated with a companion", 5, 200, 400},
-        {kBasicsQuest + 3, 10, "The Basics III",
-         "With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or "
-         ".z focusmark - and they kill it first.$B$BMark one, then show me you can lead two.",
+        {kBasicsQuest + 3, 10, "Party Management III: Set a Focus",
+         "With two companions, you need to decide which threat matters most. Use Social > Allies > Marks > Focus it to "
+         "direct your party's attacks, then lead both companions through several fights.",
          "Mark an enemy for your companions (Focus it), then defeat 8 enemies with two companions at your side.",
          "Enemy marked", 1, "Enemies defeated with two companions", 8, 500, 900},
-        {kBasicsQuest + 4, 14, "The Basics IV",
-         "One last lesson, $N: a full party. Lead three companions through twelve fights and the fourth seat is yours.",
+        {kBasicsQuest + 4, 14, "Party Management IV: Lead a Full Party",
+         "A full party needs a balanced mix of roles and a leader who keeps everyone working together. Fill your remaining "
+         "slots with companions suited to the group, then lead the whole party through a dozen fights.",
          "Defeat 12 enemies with three companions at your side.", "Enemies defeated with three companions", 12, nullptr, 0,
          1000, 1500},
     };
@@ -2380,10 +2236,10 @@ const Kit* kitOf(uint8_t cls) {
         {7, "shaman", 0, 8, 0, {{"enhancement", {Role::Dps, Role::Tank}, 2, {6603, 8042, 8050, 1535}},
                                 {"elemental", {Role::Caster}, 1, {403, 421, 8050, 8042}},
                                 {"restoration", {Role::Healer}, 1, {1064, 331, 403}}}, 3},
-        {8, "mage", 1, 8, 0, {{"fire", {Role::Caster}, 1, {133, 2136, 2120}},
+        {8, "mage", 7, 8, 0, {{"fire", {Role::Caster}, 1, {133, 2136, 2120}},
                               {"frost", {Role::Caster}, 1, {116, 10, 2136}},
                               {"arcane", {Role::Caster}, 1, {5143, 1449, 2136}}}, 3},
-        {9, "warlock", 1, 5, 0, {{"destruction", {Role::Caster}, 1, {686, 348, 172, 5740}}}, 1},
+        {9, "warlock", 7, 5, 0, {{"destruction", {Role::Caster}, 1, {686, 348, 172, 5740}}}, 1},
         {11, "druid", 4, 6, 0, {{"feral", {Role::Tank, Role::Dps}, 2, {6603, 6795, 6807, 779, 1082, 1079}},
                                 {"balance", {Role::Caster}, 1, {5176, 8921, 16914, 1126}},
                                 {"restoration", {Role::Healer}, 1, {5185, 774, 1126, 5176}}}, 3},
@@ -2493,7 +2349,7 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
     CharacterProfile p;
     p.used = true;
     p.isBot = true;
-    p.skinLook[0] = 1;   // a hired companion: its class / role / spells are its own (not the pack's template)
+    p.skinLook[0] = kCompanionProfileHired;   // a hired companion: its class / role / spells are its own (not the pack's template)
     p.skinLook[1] = (uint8_t)spec;
     p.name = name;
     const uint8_t defRace = horde ? k->raceH : k->raceA;
@@ -2531,6 +2387,18 @@ uint32_t companionHireCost(int nth, uint16_t level) {
     return std::max<uint32_t>(1u, c);
 }
 
+// Provisional mercenary contract fee: four times the legacy Microbot hire curve. This keeps low-level hires attainable
+// while making repeated high-level contracts a meaningful gold cost; no recurring wages are charged.
+uint32_t mercenaryHireCost(int nth, uint16_t level) {
+    return companionHireCost(nth, level) * 4u;
+}
+
+uint32_t raidPartyHireCost(uint16_t level) {
+    uint64_t total = 0;
+    for (int i = 0; i < kRaidReserveCount; ++i) total += mercenaryHireCost(i, level);
+    return (uint32_t)std::min<uint64_t>(total, 0xFFFFFFFFu);
+}
+
 // WoWVita step 7: the game's WorldSafeLocs.dbc (converter: safelocs.txt, "G id map x y z")
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");
@@ -2561,10 +2429,6 @@ bool WorldData::loadSafeLocs(const char* path) {
             unsigned fam = 0, mask = 0;
             if (sscanf(line + 1, "%u %u", &fam, &mask) == 2 && fam) petFoodMask[fam] = mask;
         }
-        if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
-            unsigned slot = 0, cost = 0;
-            if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) bankPrices[slot] = cost;
-        }
         if (line[0] == 'T') {   // batch E: T slot cost (StableSlotPrices.dbc)
             unsigned slot = 0, cost = 0;
             if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) stablePrices[slot] = cost;
@@ -2577,10 +2441,6 @@ bool WorldData::loadSafeLocs(const char* path) {
                 for (int k = 0; k < 3; ++k) { d.type[k] = (uint8_t)t[k]; d.amount[k] = am[k]; d.spell[k] = sp[k]; }
                 enchants[eid] = d;
             }
-        }
-        if (line[0] == 'R') {   // item properties: R id enchant1..3 (ItemRandomProperties.dbc)
-            unsigned id = 0, e[3] = {};
-            if (sscanf(line + 1, "%u %u %u %u", &id, &e[0], &e[1], &e[2]) == 4 && id) randProps[id] = {e[0], e[1], e[2]};
         }
         if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
             char* s = line + 1;
@@ -2603,22 +2463,3 @@ bool WorldData::loadSafeLocs(const char* path) {
 }  // namespace offline
 }  // namespace w3n
 
-namespace w3n::offline {
-// vMaNGOS GetItemEnchantMod: the chances of an entry added up, one roll over their sum picks the first row that reaches it
-uint32_t WorldData::rollRandomProperty(uint32_t item, Rng& rng) const {
-    const auto ip = itemRandomProp.find(item);
-    if (ip == itemRandomProp.end()) return 0;
-    const auto t = randTemplate.find(ip->second);
-    if (t == randTemplate.end() || t->second.empty()) return 0;
-    float sum = 0;
-    for (const RandEntry& r : t->second) sum += r.chance;
-    const float roll = (float)(rng.next() >> 8) / 16777216.0f * sum;
-    float acc = 0;
-    for (const RandEntry& r : t->second) {
-        acc += r.chance;
-        if (acc >= roll) return randProps.count(r.prop) ? r.prop : 0;   // (an id the DBC does not have: no property, as vMaNGOS logs and gives 0)
-    }
-    return 0;
-}
-
-}  // namespace w3n::offline

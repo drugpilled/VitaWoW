@@ -9,7 +9,8 @@ The first build uses the pack's tavern triggers as settlement anchors. A nearby 
 - Fewer than 18 nearby spawns: 2 travelers
 - 18–49 nearby spawns: 4 travelers
 - 50 or more: 6 travelers
-- True faction capitals: 8 travelers
+- Friendly faction capitals: 8 ambient travelers
+- Hostile cities, including enemy capitals: one balanced group of 4–5 combatants
 
 These are explicitly provisional population values for tuning. A traveler group is regenerated when the player leaves the anchor area and returns. Pseudoplayers clear when the player is more than 220 yards from every same-map tavern anchor. Their positions wander locally around the inn.
 

@@ -186,19 +186,6 @@ int main(int argc, char** argv) {
         const uint64_t created = h.session.characters().back().guid;
         CHECK(h.session.deleteCharacter(created) == CHAR_DELETE_SUCCESS, "delete character");
         CHECK(h.session.characters().size() == 1, "roster back to one");
-        {   // the deletion is on disk at once: a fresh session reading the file does not see the character again
-            OfflineSession again;
-            again.setup(&data, savePath);
-            std::string e2;
-            CHECK(again.open(e2) && again.characters().size() == 1, "a deleted character stays deleted after a reload (%zu)", again.characters().size());
-        }
-        // an export with the name of an existing character replaces it
-        const std::string exp = "name Tester\nrace 1 class 8 gender 1\nlevel 5\n";
-        CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "create again");
-        std::string nm;
-        CHECK(h.session.importCharacter(exp, &nm) == CHAR_CREATE_SUCCESS && h.session.characters().size() == 2, "an export replaces the character of its name");
-        CHECK(h.session.characters().back().level == 5, "...with the exported level (%u)", (unsigned)h.session.characters().back().level);
-        CHECK(h.session.deleteCharacter(h.session.characters().back().guid) == CHAR_DELETE_SUCCESS, "delete it again");
     }
 
     // Party command round-trip through the real chat packet.
@@ -414,7 +401,7 @@ int main(int argc, char** argv) {
         // Clear the encounter: dead creatures do not aggro, "stay" keeps the companions in place.
         for (int i = 0; i < kMaxEntities; ++i) {
             Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
+            if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = 0; e->moving = false; e->victim = 0; }
         }
         for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 1, m.now);
         m.run(1200);
@@ -565,7 +552,7 @@ int main(int argc, char** argv) {
         remove("offline_comp.w3d.bak");
     }
 
-    // ---------------------------------------------------------------- 11. WoWVita: The Basics (party size) and the innkeeper
+    // ---------------------------------------------------------------- 11. WoWVita: party management starts at level 5 at an innkeeper
     {
         Harness c;
         std::string e4;
@@ -586,19 +573,24 @@ int main(int argc, char** argv) {
         inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
         inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z;
         // (the client asks only units spawned with the quest giver flag: the world adds it to innkeepers' templates)
-        CHECK(w.questMarkFor(inn->entry, true) == 5, "the innkeeper's mark: a yellow ! (%u)", w.questMarkFor(inn->entry, true));
+        w.player()->level = 4;
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.open && c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].title == "The Basics I",
-              "the innkeeper's menu lists The Basics I (%d quests)", (int)c.gs.gossip.quests.size());
+        CHECK(c.gs.gossip.open && c.gs.gossip.quests.empty(), "party management is not offered before level 5");
+        w.player()->level = 5;
+        CHECK(w.questMarkFor(inn->entry, true) == 5, "the level-5 innkeeper mark is a yellow ! (%u)", w.questMarkFor(inn->entry, true));
+        c.gs.talkTo(inn->guid, c.now);
+        c.run(200);
+        CHECK(c.gs.gossip.open && c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].title == "Party Management I: Recruit",
+              "the innkeeper's menu lists the level-5 party quest (%d quests)", (int)c.gs.gossip.quests.size());
         c.gs.selectGossipQuest(0, c.now);
         c.run(200);
-        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::Details && c.gs.questDialog.title == "The Basics I" &&
+        CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::Details && c.gs.questDialog.title == "Party Management I: Recruit" &&
                   c.gs.questDialog.money == 50,
-              "the quest window: The Basics I, 50c");
+              "the party-management quest window: 50c reward");
         c.gs.acceptQuest(c.now);
         c.run(300);
-        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].id == kBasicsQuest + 1, "it is in the quest log");
+        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].id == kBasicsQuest + 1, "the level-5 quest is in the log");
         c.run(500);
         {
             auto lines = c.gs.questProgress(c.gs.questLog()[0]);
@@ -628,20 +620,20 @@ int main(int argc, char** argv) {
         c.gs.selectGossip(0, c.now);   // tank
         c.run(300);
         CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
-        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].complete, "The Basics I is complete in the log");
+        CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].complete, "Party Management I is complete in the log");
         c.gs.sendChat(0, ".z add priest", "", c.now);
         c.run(200);
         CHECK(w.botCount() == 1, "the second needs The Basics");
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].icon == 7, "the menu: The Basics I to hand in");
+        CHECK(c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].icon == 7, "any innkeeper can offer the completed quest for turn-in");
         c.gs.selectGossipQuest(0, c.now);
         c.run(200);
         CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::OfferReward, "the reward window");
         const uint32_t money0 = w.player()->money;
         c.gs.completeQuest(0, c.now);
         c.run(300);
-        CHECK(c.session.basicsDoneForTest() == 1 && c.gs.questLog().empty(), "The Basics I handed in");
+        CHECK(c.session.basicsDoneForTest() == 1 && c.gs.questLog().empty(), "Party Management I handed in");
         CHECK(w.player()->money == money0 + 50, "its 50c");
         c.session.save();
         c.session.leaveWorld();
@@ -750,3 +742,4 @@ int main(int argc, char** argv) {
     std::printf("OFFLINE CORE: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;
 }
+

@@ -2481,7 +2481,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
                 active = active || (world_.bot(i) && world_.botProfile(i).skinLook[2] == q.skinLook[2]);
             if (sameFaction && !active) { availableQuestCompanion = true; break; }
         }
-        if (availableQuestCompanion && world_.botCount() < kMaxParty)
+        if (availableQuestCompanion && world_.botCount() < companionCap() && world_.botCount() < kMaxParty)
             opts.push_back({6, 0, "Choose a quest companion."});
     } else if (page == 2) {
         text = kInnText + 1;
@@ -3927,6 +3927,7 @@ bool OfflineSession::recruitQuestCompanion(uint8_t id, uint32_t nowMs) {
                           def->name, profile, -1, def->horde)) return false;
     profile.skinLook[0] = 0;      // owned and inactive
     profile.skinLook[2] = id;     // stable identity across party slots
+    profile.appearanceDisplayId = def->displayId;
     profile.guid = 0x0000000C00000000ull | id;
     profile.mapId = data_->mapId;
     profile.x = def->x; profile.y = def->y; profile.z = def->z; profile.o = def->o;
@@ -3940,6 +3941,11 @@ bool OfflineSession::recruitQuestCompanion(uint8_t id, uint32_t nowMs) {
 bool OfflineSession::inviteQuestCompanion(uint8_t id, uint32_t nowMs) {
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
     if (!nearInnkeeper()) { say("Quest companions join your party at an innkeeper."); return false; }
+    for (int i = 0; i < kMaxParty; ++i)
+        if (world_.bot(i) && world_.botProfile(i).skinLook[2] == id) {
+            say("That quest companion is already in your party.");
+            return false;
+        }
     const Entity* me = world_.player();
     if (!me || id == 0 || id > kQuestCompanionCount) return false;
     const bool horde = playerHorde();

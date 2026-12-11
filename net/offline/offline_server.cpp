@@ -3949,7 +3949,8 @@ bool OfflineSession::inviteQuestCompanion(uint8_t id, uint32_t nowMs) {
     const Entity* me = world_.player();
     if (!me || id == 0 || id > kQuestCompanionCount) return false;
     const bool horde = playerHorde();
-    if (horde != (id >= 9 && id <= 16 || id >= 25 && id <= 36)) {
+    const bool hordeCompanion = (id >= 9 && id <= 16) || (id >= 25 && id <= 32) || (id >= 35 && id <= 36);
+    if (horde != hordeCompanion) {
         say("That companion will not travel with the opposing faction.");
         return false;
     }

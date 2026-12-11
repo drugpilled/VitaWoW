@@ -3924,7 +3924,7 @@ bool OfflineSession::recruitQuestCompanion(uint8_t id, uint32_t nowMs) {
     CharacterProfile profile;
     const Role role = (Role)def->role;
     if (!companionProfile(*data_, def->cls, role, def->race, def->gender, def->level,
-                          def->name, profile, -1, def->horde)) return false;
+                          def->name, profile, def->spec, def->horde)) return false;
     profile.skinLook[0] = 0;      // owned and inactive
     profile.skinLook[2] = id;     // stable identity across party slots
     profile.appearanceDisplayId = def->displayId;

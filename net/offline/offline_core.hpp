@@ -695,7 +695,13 @@ struct Entity {
     uint8_t objType = 3;               // ObjType: 3 unit, 4 player
     bool self = false, bot = false, playerLike = false;
     bool pseudoplayer = false;          // transient generated traveler / hostile player-like actor
-    uint16_t pseudoGroup = 0;           // pseudoplayers coordinate only with this generated group
+    uint16_t pseudoGroup = 0;           // hostile actors coordinate only with this generated group
+    uint8_t pseudoSocialGroup = 0;       // friendly visitors who travel and gather together
+    uint8_t pseudoActivity = 0;          // 0 roam, 1 approach merchant, 2 at merchant, 3 approach group, 4 talk
+    uint32_t pseudoActivityUntilMs = 0, pseudoNextActivityMs = 0;
+    uint32_t pseudoNextTalkMs = 0;
+    uint64_t pseudoActivityTarget = 0;
+    float pseudoActivityX = 0, pseudoActivityY = 0, pseudoActivityZ = 0;
     int8_t botIndex = -1;
 
     float x = 0, y = 0, z = 0, o = 0;
@@ -911,7 +917,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27,
+        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, PseudoTalk = 28,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -1044,6 +1050,7 @@ uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth
 // ---------------------------------------------------------------- the world
 class World {
 public:
+    struct PseudoSpot { float x = 0, y = 0, z = 0; uint64_t vendorGuid = 0; };
     void setData(const WorldData* d) { data_ = d; }
     const WorldData* data() const { return data_; }
 
@@ -1081,6 +1088,10 @@ public:
     Entity* pseudoplayer(int i) { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
     const Entity* pseudoplayer(int i) const { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
     int pseudoplayerCount() const;
+    int pseudoSpotCount() const { return pseudoSpotCount_; }
+    const PseudoSpot* pseudoSpot(int i) const { return i >= 0 && i < pseudoSpotCount_ ? &pseudoSpots_[(size_t)i] : nullptr; }
+    void pseudoplayerEmote(Entity& actor, uint32_t emote);
+    void pseudoplayerTalk(Entity& actor, const char* text, uint32_t nowMs);
     Entity* byIndex(int i) { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     const Entity* byIndex(int i) const { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     int entityCount() const { return kMaxEntities; }
@@ -2486,6 +2497,9 @@ private:
     Entity* pseudoplayers_[kMaxGroup] = {};  // generated actors are never party / raid members
     CharacterProfile profiles_[kMaxGroup + 1];
     uint32_t pseudoAnchorId_ = 0xFFFFFFFFu, pseudoAnchorMap_ = 0xFFFFFFFFu, pseudoAnchorZone_ = 0xFFFFFFFFu;
+    std::array<PseudoSpot, 32> pseudoSpots_{};
+    int pseudoSpotCount_ = 0;
+    uint32_t pseudoNextTalkMs_ = 0;
     uint64_t pseudoGuidSerial_ = 0;
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted

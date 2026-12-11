@@ -12,7 +12,7 @@ The first build uses the pack's tavern triggers as settlement anchors. A nearby 
 - Friendly faction capitals: 16 ambient travelers
 - Hostile cities, including enemy capitals: one balanced group of 8–10 combatants
 
-These are explicitly provisional population values for tuning. A traveler group is regenerated when the player leaves the anchor area and returns. Pseudoplayers clear when the player is more than 220 yards from every same-map tavern anchor. Their positions wander locally around the inn.
+These are explicitly provisional population values for tuning. A traveler group is regenerated when the player leaves the anchor area and returns. Pseudoplayers clear when the player is more than 220 yards from every same-map tavern anchor. Travelers wander between real merchant spawn points and the inn, pause facing merchants with a talk gesture, and periodically gather with a small cohort. Rare short SAY bubbles accompany some stops; they make no purchases and do not open vendor interactions.
 
 For non-capital towns, the faction of nearby quest and gossip NPC spawns determines whether the settlement is hostile. The eight capital zones use their known faction. A pseudoplayer's side follows the settlement owner.
 
@@ -20,7 +20,7 @@ For non-capital towns, the faction of nearby quest and gossip NPC spawns determi
 
 Hostile-city groups use eight to ten actors, with a tank and healer role when available. True enemy capitals generate levels 55–60; other towns use the AreaTable level, falling back to the player's level when the area has no recommendation. Hostile actors detect the player and hired allies within 48 yards when line of sight is clear, focus targets already engaged by their group, and use their generated class spells, talent plan, and gear when the spell data is available. They do not use consumables. Non-tank, non-warrior actors retreat below 20% health.
 
-Friendly travelers only wander as facades. They do not respond to interaction or join combat.
+Friendly travelers do not respond to player interaction or join combat. Their merchant visits and conversations are visual simulations only; they do not change vendor inventory or the economy.
 
 ## Current scope and follow-up
 

@@ -1187,6 +1187,70 @@ void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs) {
     const bool hostileCity = w.hostileTowards(actor, *player);
     if (!hostileCity) {
         if (actor.victim) w.stopAttack(actor, nowMs);
+        if (actor.pseudoActivity == 1 || actor.pseudoActivity == 3) {
+            const float d = std::hypot(actor.x - actor.pseudoActivityX, actor.y - actor.pseudoActivityY);
+            if (d <= 2.5f) {
+                actor.moving = false;
+                actor.pseudoActivity = actor.pseudoActivity == 1 ? 2 : 4;
+                actor.pseudoActivityUntilMs = nowMs + (actor.pseudoActivity == 2 ? 7000u : 9000u) + w.rng().below(9000u);
+                if (actor.pseudoActivity == 2) {
+                    if (const Entity* vendor = w.entity(actor.pseudoActivityTarget))
+                        actor.o = std::atan2(vendor->y - actor.y, vendor->x - actor.x);
+                    w.pseudoplayerEmote(actor, 1); // talk gesture toward the merchant
+                    static const char* vendorTalk[] = {"Good day!", "Those look useful.", "Business is steady."};
+                    if (w.rng().below(100) < 30) w.pseudoplayerTalk(actor, vendorTalk[w.rng().below(3)], nowMs);
+                } else {
+                    w.pseudoplayerEmote(actor, w.rng().below(2) ? 1u : 3u); // talk or wave to the group
+                    static const char* smallTalk[] = {"Nice weather.", "How are things?", "Safe travels.", "Good to see you."};
+                    if (w.rng().below(100) < 35) w.pseudoplayerTalk(actor, smallTalk[w.rng().below(4)], nowMs);
+                }
+            } else if (!actor.moving) {
+                w.moveEntity(actor, actor.pseudoActivityX, actor.pseudoActivityY, nowMs, 2.0f);
+            }
+            return;
+        }
+        if (actor.pseudoActivity == 2 || actor.pseudoActivity == 4) {
+            actor.moving = false;
+            if (actor.pseudoActivity == 2) {
+                if (const Entity* vendor = w.entity(actor.pseudoActivityTarget))
+                    actor.o = std::atan2(vendor->y - actor.y, vendor->x - actor.x);
+            }
+            if (nowMs >= actor.pseudoActivityUntilMs) {
+                actor.pseudoActivity = 0;
+                actor.pseudoActivityTarget = 0;
+                actor.pseudoNextActivityMs = nowMs + 6000u + w.rng().below(16000u);
+            }
+            return;
+        }
+        if (nowMs >= actor.pseudoNextActivityMs) {
+            const int spots = w.pseudoSpotCount();
+            const int vendors = std::max(0, spots - 1);
+            if (vendors && w.rng().below(100) < 60) {
+                const World::PseudoSpot* spot = w.pseudoSpot(1 + (int)w.rng().below((uint32_t)vendors));
+                if (spot) {
+                    const float a = (float)w.rng().below(628) / 100.0f;
+                    actor.pseudoActivity = 1;
+                    actor.pseudoActivityX = spot->x + std::cos(a) * 2.2f;
+                    actor.pseudoActivityY = spot->y + std::sin(a) * 2.2f;
+                    actor.pseudoActivityZ = spot->z;
+                    actor.pseudoActivityTarget = spot->vendorGuid;
+                    w.moveEntity(actor, actor.pseudoActivityX, actor.pseudoActivityY, nowMs, 2.0f);
+                    return;
+                }
+            }
+            float sx = 0, sy = 0, sz = 0; int members = 0;
+            for (int i = kRaidAlly0; i < kMaxGroup; ++i) {
+                const Entity* mate = w.pseudoplayer(i);
+                if (!mate || mate->pseudoSocialGroup != actor.pseudoSocialGroup) continue;
+                sx += mate->homeX; sy += mate->homeY; sz += mate->homeZ; ++members;
+            }
+            if (members) { sx /= members; sy /= members; sz /= members; }
+            else { sx = actor.homeX; sy = actor.homeY; sz = actor.homeZ; }
+            actor.pseudoActivity = 3;
+            actor.pseudoActivityX = sx; actor.pseudoActivityY = sy; actor.pseudoActivityZ = sz;
+            w.moveEntity(actor, sx, sy, nowMs, 2.0f);
+            return;
+        }
         if (!actor.moving && nowMs >= actor.moveTargetValidUntil) {
             const float dx = actor.x - actor.homeX, dy = actor.y - actor.homeY;
             float tx = actor.homeX, ty = actor.homeY;

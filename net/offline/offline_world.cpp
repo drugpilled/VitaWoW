@@ -88,6 +88,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     for (Entity*& b : bots_) b = nullptr;
     for (Entity*& p : pseudoplayers_) p = nullptr;
     pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+    pseudoSpotCount_ = 0; pseudoNextTalkMs_ = 0;
     pseudoGuidSerial_ = 0;
     botsEnabled_ = botsEnabled;
     focusGuid = ccGuid = 0;
@@ -278,6 +279,18 @@ void World::emitText(uint8_t type, uint64_t a, const char* text) {
         std::strncpy((char*)ev.text, text, sizeof(ev.text) - 1);
         ev.text[sizeof(ev.text) - 1] = 0;
     }
+}
+
+void World::pseudoplayerEmote(Entity& actor, uint32_t emote) {
+    if (actor.pseudoplayer) emit(SimEvent::Emote, actor.guid, 0, emote, 0);
+}
+
+void World::pseudoplayerTalk(Entity& actor, const char* text, uint32_t nowMs) {
+    if (!actor.pseudoplayer || !text || nowMs < pseudoNextTalkMs_) return;
+    pseudoNextTalkMs_ = nowMs + 18000u + rng_.below(22000u); // one city-wide bubble every 18–40 seconds
+    const int before = eventCount_;
+    emitText(SimEvent::PseudoTalk, actor.guid, text);
+    if (eventCount_ > before) events_[eventCount_ - 1].b = actor.guid;
 }
 
 // ---------------------------------------------------------------- geometry / hostility
@@ -2452,6 +2465,7 @@ void World::spawnPseudoplayer(int slot, const CharacterProfile& profile, uint16_
     e.x = p.x; e.y = p.y; e.z = p.z; e.o = p.o;
     e.homeX = e.x; e.homeY = e.y; e.homeZ = e.z; e.homeO = e.o;
     e.tacticalMode = 1; e.nextDecisionMs = nowMs + 200;
+    e.pseudoNextActivityMs = nowMs + 5000u + rng_.below(16000u);
     pseudoplayers_[(size_t)slot] = &e;
     botsEnabled_ = true;
     applyGround(e);
@@ -2495,6 +2509,7 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     if (!data_ || !player_ || data_->isInstance(currentMap())) {
         if (pseudoAnchorId_ != 0xFFFFFFFFu) clearPseudoplayers(nowMs, initial);
         pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+        pseudoSpotCount_ = 0;
         return;
     }
     const WorldData::Tavern* anchor = nullptr;
@@ -2511,11 +2526,14 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     if (!anchor) {
         if (pseudoAnchorId_ != 0xFFFFFFFFu) clearPseudoplayers(nowMs, initial);
         pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+        pseudoSpotCount_ = 0;
         return;
     }
     if (anchorId == pseudoAnchorId_ && currentMap() == pseudoAnchorMap_ && zoneId == pseudoAnchorZone_) return;
     clearPseudoplayers(nowMs, initial);
     pseudoAnchorId_ = anchorId; pseudoAnchorMap_ = currentMap(); pseudoAnchorZone_ = zoneId;
+    pseudoSpotCount_ = 1;
+    pseudoSpots_[0] = PseudoSpot{anchor->x, anchor->y, anchor->z, 0};
 
     bool capital = false, capitalHorde = false;
     switch (zoneId) {
@@ -2527,12 +2545,18 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     uint32_t cityFaction = 0;
     int cityFactionCount = 0, localSpawnCount = 0;
     std::unordered_map<uint32_t, int> factionCounts;
-    for (const Spawn& sp : data_->spawns) {
+    for (uint32_t spawnIdx = 0; spawnIdx < data_->spawns.size(); ++spawnIdx) {
+        const Spawn& sp = data_->spawns[spawnIdx];
         if (sp.map != 0xFFFF && sp.map != currentMap()) continue;
         if (std::hypot(sp.x - anchor->x, sp.y - anchor->y) > 120.0f) continue;
         ++localSpawnCount;
         const CreatureTemplate* ct = data_->creature(sp.entry);
-        if (!ct || !(ct->npcFlags & 3u) || !ct->faction) continue;
+        if (!ct) continue;
+        if ((ct->npcFlags & 0x4u) && data_->vendors.count(ct->entry) && pseudoSpotCount_ < (int)pseudoSpots_.size()) {
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(ct->entry & 0xFFFFFF) << 24) | (uint64_t)(spawnIdx + 1);
+            pseudoSpots_[(size_t)pseudoSpotCount_++] = PseudoSpot{sp.x, sp.y, sp.z, guid};
+        }
+        if (!(ct->npcFlags & 3u) || !ct->faction) continue;
         const int count = ++factionCounts[ct->faction];
         if (count > cityFactionCount) { cityFactionCount = count; cityFaction = ct->faction; }
     }
@@ -2570,12 +2594,16 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
         CharacterProfile profile;
         if (!companionProfile(*data_, cls, role, race, (uint8_t)rng_.below(2), level, name, profile, -1, actorHorde)) continue;
         const float angle = (float)rng_.below(628) / 100.0f;
-        const float radius = 5.0f + (float)rng_.below(1600) / 100.0f;
-        profile.x = anchor->x + std::cos(angle) * radius;
-        profile.y = anchor->y + std::sin(angle) * radius;
-        profile.z = anchor->z;
+        const float radius = 2.0f + (float)rng_.below(300) / 100.0f;
+        const int cohort = n / 4;
+        const PseudoSpot* hub = !enemyCity && pseudoSpotCount_ > 1 && (cohort % 2 == 0)
+            ? &pseudoSpots_[1 + (cohort % (pseudoSpotCount_ - 1))] : &pseudoSpots_[0];
+        profile.x = hub->x + std::cos(angle) * radius;
+        profile.y = hub->y + std::sin(angle) * radius;
+        profile.z = hub->z;
         profile.o = angle + 3.14159f;
         spawnPseudoplayer(slot, profile, group, nowMs, initial);
+        if (Entity* actor = pseudoplayers_[(size_t)slot]) actor->pseudoSocialGroup = (uint8_t)cohort;
     }
 }
 

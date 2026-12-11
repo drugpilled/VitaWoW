@@ -5022,6 +5022,12 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(0x103, w.b);
                 break;
             }
+            case SimEvent::PseudoTalk: {
+                if (!a || !a->pseudoplayer) break;
+                const std::string text((const char*)e.text);
+                sendChat(0x0B, a->guid, text, world_.profileOf(*a).name); // local SAY bubble; no trade/action packets
+                break;
+            }
             case SimEvent::GameObjectCustomAnim: {   // SMSG_GAMEOBJECT_CUSTOM_ANIM: guid, animation id
                 if (!a || a->objType != 5) break;
                 Writer w;

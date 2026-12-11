@@ -63,7 +63,7 @@ Send the consolidated log after each item that fails.
 2. Booty Bay: fps while walking the docks and the town; the log's `offline: ... sim avg` lines should be well under 100 ms.
 3. Mounted: take a hit, and start an attack - you should dismount.
 4. Rogue Stealth / Vanish / invisibility potions: the unit should look translucent.
-5. Milly's Harvest and other ground quest items: Square picks them up, no "cannot attack that target".
+5. Milly's Harvest and other ground quest items: Square picks them up, no "cannot attack that target". The owner reproduces it OUT of combat, so the in-combat theory (b433 fix) is not the whole cause. The next log has `interact:` lines (selected target, which branch fired, what the server answered).
 6. The accessory refusal: the message now says why; report it with the item name.
 7. Screen: no black strips on the Vita; HUD proportions and touch still line up.
 8. Red / static sky: send a log from a daytime spot and a sunset spot.

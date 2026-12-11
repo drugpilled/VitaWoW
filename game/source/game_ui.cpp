@@ -1,6 +1,7 @@
 // game_ui.cpp — the game logic behind the touch screen and the controller: windows by priority, touch (tap on
 // release, long press, drag), automatic tabs, confirmations, and every action a button or pad intent stands for.
 // Drawing: game_ui_widgets.cpp (frame, header, tab bar, widgets), game_ui_tabs.cpp, game_ui_windows.cpp.
+#include "perflog.hpp"
 #include <cstdio>
 #include <cmath>
 #include <ctime>
@@ -493,6 +494,12 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     // seconds after a fight, and the button used to start an attack on nothing: "cannot attack that target", no loot window)
     const bool lootCorpse = t && t->type == w3n::ObjType::Unit && t->dead() && (t->field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1) != 0;
     const bool usableNear = g.life() == w3n::Life::Alive && !(t && g.enemyLike(*t)) && g.softInteract(in.pos, in.yaw, in.nowMs) != 0;
+    const bool attackBranch = new3ds && g.life() == w3n::Life::Alive && !g.attackWanted() &&
+        ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead()) && !lootCorpse && !usableNear));
+    perf::event("interact: target %llx type %d entry %u dead %d enemyLike %d inCombat %d new3ds %d usableNear %d lootCorpse %d -> %s",
+                (unsigned long long)g.target(), t ? (int)t->type : -1, t ? t->entry() : 0, t && t->dead() ? 1 : 0,
+                t && g.enemyLike(*t) ? 1 : 0, g.inCombat() ? 1 : 0, new3ds ? 1 : 0, usableNear ? 1 : 0, lootCorpse ? 1 : 0,
+                attackBranch ? "ATTACK" : "interact");
     if (new3ds && g.life() == w3n::Life::Alive && !g.attackWanted() &&
         ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead()) && !lootCorpse && !usableNear))) {
         pressSpell(g, w3n::kSpellAttack, in, out);
@@ -521,6 +528,11 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
         if (s) { use = s; g.setTarget(s, in.nowMs); }
     }
     std::string why = g.interact(use, in.pos, in.nowMs);
+    {   // (the consolidated log: what the button used and what came of it)
+        const w3n::WorldObject* uo = use ? g.objects.find(use) : nullptr;
+        perf::event("interact: used %llx type %d entry %u (soft %d, targetOk %d) -> '%s'", (unsigned long long)use, uo ? (int)uo->type : -1,
+                    uo ? uo->entry() : 0, use != g.target() ? 1 : 0, targetOk ? 1 : 0, why.c_str());
+    }
     if (FILE* tf = fopen("sdmc:/3ds/w3dproto/offline_trace.txt", "r+")) {   // WoWVita: the offline diagnostics
         fseek(tf, 0, SEEK_END);
         const w3n::WorldObject* uo = use ? g.objects.find(use) : nullptr;

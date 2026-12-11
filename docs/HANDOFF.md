@@ -56,7 +56,7 @@ Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing 
 
 ## Building and shipping
 
-- Vita builds take about 40 minutes in GitHub Actions. If vita-elf-create reports a segment overlap, raise `W3D_ELF_PAD` in `CMakeLists.txt` (now 40960).
+- Vita builds take about 40 minutes in GitHub Actions. If vita-elf-create reports a segment overlap, raise `W3D_ELF_PAD` in `CMakeLists.txt` (now 45056).
 - Pushing to main starts a build automatically. The Lite build also makes the full VPK. Cancel the push build, then dispatch:
   `gh api -X POST repos/drugpilled/VitaWoW/actions/workflows/vita.yml/dispatches -f ref=main -f 'inputs[lite]=true'`
 - Built VPKs land on the `builds` branch as `VitaWoW-bNNN.vpk` and `VitaWoWLite-bNNN.vpk`. Always send numbered VPKs.

@@ -52,7 +52,11 @@ static void offlineTrace(const char* fmt, ...) {
 
 void LoginFlow::init() {
     remove(kOfflineTracePath);
-    offlineTrace("boot %s", kOfflineBuildTag);
+    offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
+    if (FILE* lr = fopen("sdmc:/3ds/w3dproto/last_run.txt", "w")) {   // a tiny file that says at once which build ran last (its date and text)
+        fprintf(lr, "WoWVita build %d, compiled %s %s\n", (int)W3D_BUILD_NUM, __DATE__, __TIME__);
+        fclose(lr);
+    }
     FILE* f = fopen(kCfgPath, "r");
     if (f) {
         char line[256];
@@ -472,6 +476,7 @@ bool LoginFlow::startOffline() {
     offlineSession_.trace = [](const std::string& line) {
         offlineTrace("%s", line.c_str());
         // WoWVita: companion orders / hiring also go to the one run log (perf_events.txt)
+        if (line.rfind(".dbg", 0) == 0) perf::event("dbg: %s", line.c_str());
         if (line.rfind("companion", 0) == 0 || line.rfind(".z", 0) == 0 || line.rfind("innkeeper", 0) == 0)
             perf::event("companions: %s", line.c_str());
         else if (line.rfind("quest", 0) == 0 || line.rfind("object use", 0) == 0)

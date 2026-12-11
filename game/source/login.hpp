@@ -49,7 +49,7 @@ public:
     // Server position == render position (see WoWee core/coordinates.hpp).
     const float* worldPosition() const { return world_.position(); }
     float orientation() const { return world_.orientation(); }
-    uint32_t mapId() const { return world_.mapId(); }
+    uint32_t mapId() const { return offlineWorld() && game_.mapId() ? game_.mapId() : world_.mapId(); }   // (offline: SMSG_NEW_WORLD only reaches the game session - the zone and the map followed the first continent otherwise)
     const glue::Texts& glueTexts() const { return texts_; }   // glue.txt: GlueStrings, zone names
     const w3n::Timings& authTimings() const { return auth_.timings(); }
     const w3n::Timings& worldTimings() const { return world_.timings(); }

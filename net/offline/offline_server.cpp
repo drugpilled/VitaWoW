@@ -3107,6 +3107,12 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     if (!t) return;
     if (!trainerCanTeach(*t)) {
         errorLine("This trainer can't teach you anything.", 0);
+        Writer g;   // (a window as well: a chat line alone looks like Square doing nothing)
+        g.u64(npc);
+        g.u32(kGreetingText);
+        g.u32(0);
+        g.u32(0);
+        send(SMSG_GOSSIP_MESSAGE, g.b);
         return;
     }
     Writer w;

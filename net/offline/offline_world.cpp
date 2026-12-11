@@ -2372,6 +2372,7 @@ Entity* World::spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team,
     e.nextDecisionMs = nowMs + 300 + (uint32_t)slot * 70;
     pseudoActors_[slot] = &e;
     p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+    emit(SimEvent::Appear, e.guid, 0, 0, 0); // create the player-like world object before its passive aura updates
     buildCompanion(kMaxGroup + slot, true);   // shared player spells, talents, passives, and gear; no party slot
     e.hp = (int32_t)e.maxHp;
     e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower;

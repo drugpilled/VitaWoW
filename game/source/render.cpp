@@ -554,6 +554,7 @@ void drawSky(const C3D_Mtx& view, FrameCounters& fc) {
 
 // 6.61: a zone's sky model (LightSkybox: clouds, stars, a horizon) over the dome, scaled to it; static, unlit, no depth
 Model* g_skyModel = nullptr;
+static uint32_t g_nowMs = 0;
 void setModelBlend(uint8_t blend, bool twoSided, bool noCullAll);
 void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
     Model* m = g_skyModel;
@@ -586,11 +587,43 @@ void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& 
     mvsMV(mv);
     mvsLight(0, 0, 1, 0);
     const uint16_t* idx = (const uint16_t*)(m->blob + h->offIndices);
+    bool mvMoved = false, uvMoved = false;
     for (int pass = 0; pass < 2; ++pass) {   // opaque, then blended
         for (u32 i = 0; i < h->submeshCount; ++i) {
             const W3dSubmesh& sm = m->subs[i];
             const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
             if (blended != (pass == 1)) continue;
+            // the sky's own motion (a converter that baked the sky with its animation): a part rides its bone (birds crossing, a
+            // moon swinging), a layer's texture scrolls (clouds), a part faded out now is skipped
+            if (m->fxAnim.a && i < m->fxAnim.a->subCount) {
+                if (m->fxAnim.tint) {
+                    float c[4];
+                    w3d_fx_anim_tint(&m->fxAnim, (int)i, g_nowMs, c);
+                    if (sm.blend == W3D_BLEND_ADD && (c[0] + c[1] + c[2]) * c[3] < 0.01f) continue;
+                    if (sm.blend == W3D_BLEND_ALPHA && c[3] < 0.01f) continue;
+                }
+                float a[12];
+                w3d_fx_anim_matrix(&m->fxAnim, m->fxAnim.subBone[i], g_nowMs, a);
+                C3D_Mtx bm, out;
+                Mtx_Identity(&bm);
+                for (int r = 0; r < 3; ++r) { bm.r[r].x = a[r * 4]; bm.r[r].y = a[r * 4 + 1]; bm.r[r].z = a[r * 4 + 2]; bm.r[r].w = a[r * 4 + 3]; }
+                Mtx_Multiply(&out, &mv, &bm);
+                mvsMV(out);
+                mvMoved = true;
+            } else if (mvMoved) {
+                mvsMV(mv);
+                mvMoved = false;
+            }
+            if (const W3dUvAnim* ua = m->uva ? w3d_uv_of(m->blob, m->uva, i) : nullptr) {
+                float r0[4], r1[4];
+                w3d_uv_rows(m->blob, ua, g_nowMs, r0, r1);
+                mvsUvA(r0[0], r0[1], r0[2], 0);
+                mvsUvB(r1[0], r1[1], r1[2], 0);
+                uvMoved = true;
+            } else if (uvMoved) {
+                setUvIdentity();
+                uvMoved = false;
+            }
             setModelBlend(sm.blend, true, rs.modelsNoCull);
 #if defined(W3D_COMPAT)
             if (g_skyMask) compatAlphaMode(sm.blend == W3D_BLEND_ALPHA ? 3 : 1);   // WoWVita: cloud layers dim the god rays' mask by their alpha
@@ -604,6 +637,7 @@ void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& 
             fc.tris += sm.indexCount / 3;
         }
     }
+    if (uvMoved) setUvIdentity();
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -983,7 +1017,7 @@ std::vector<Model*> g_activeModels;   // models with visible instances this fram
 // Stage 6.11: fade-in. 'born' of an instance = the latest of: its model became drawable, its tile's ground did, its building
 // opened. Wrap-safe (ms clock of the streamer).
 static inline uint32_t laterMs(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0 ? a : b; }
-static uint32_t g_nowMs = 0;
+
 static bool g_fadeOn = true;
 static const float kBldgFarBand = 24.0f;   // WoWVita: yards over which a building dissolves into the horizon
 

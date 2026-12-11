@@ -59,6 +59,66 @@ void resetMapState(ConvStats& st) {
 
 }  // namespace
 
+// w3dconv --extras: what a pack made BEFORE ground effects / animated skies lacks, and nothing else - the grass and flower clumps of every
+// ground tile (map<ID>x.w3dp, tiles only) and the sky models with their animation (commonx.w3dp), plus sky.txt. A minute or two, a few MB.
+// The game lays these over the pack it already has (the entries of the old pack win; see PackIndex::open).
+int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    Options o = oIn;
+    exportSky(data, folder + "sky.txt", o.verbose);
+    PackWriter pool;
+    W3dPackInfo pinfo{};
+    pinfo.kind = W3D_PACK_POOL;
+    pool.setInfo(pinfo);
+    ConvStats st;
+    DbcTable maps;
+    if (!maps.load(data, "Map.dbc") || maps.fields < 2) { std::fputs("--extras: Map.dbc not found\n", stderr); return 2; }
+    size_t files = 0, cells = 0;
+    for (uint32_t r = 0; r < maps.records; ++r) {
+        const uint32_t id = maps.u32(r, 0);
+        const std::string dir = maps.str(r, 1);
+        if (dir.empty()) continue;
+        if (!ao.maps.empty() && !ao.maps.count(id)) continue;
+        if (ao.maps.empty() && ao.skip.count(id)) continue;
+        if (isDungeonMap(data, dir)) continue;
+        const std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
+        if (tiles.empty()) continue;
+        PackWriter mp;
+        mp.setPool(&pool);
+        W3dPackInfo mi{};
+        mi.kind = W3D_PACK_MAP;
+        mi.mapId = id;
+        mp.setInfo(mi);
+        Options m = o;
+        m.map = dir;
+        const size_t before = st.grassCells;
+        size_t k = 0;
+        for (auto [tx, ty] : tiles) {
+            m.tileX = tx;
+            m.tileY = ty;
+            ++k;
+            progress(true, "extras: map %u %s, tile %zu/%zu", id, dir.c_str(), k, tiles.size());
+            char adtPath[256];
+            std::snprintf(adtPath, sizeof adtPath, "World\\Maps\\%s\\%s_%d_%d.adt", dir.c_str(), dir.c_str(), tx, ty);
+            std::vector<uint8_t> bytes;
+            if (data.read(adtPath, bytes)) emitGrass(m, data, bytes, mp, st);
+        }
+        if (st.grassCells == before) continue;
+        const std::string file = folder + "map" + std::to_string(id) + "x.w3dp";
+        if (!mp.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
+        std::printf("  map %u (%s): %zu grass cells -> %s\n", id, dir.c_str(), st.grassCells - before, file.c_str());
+        ++files;
+        cells += st.grassCells - before;
+    }
+    Options so = o;
+    convertSkyboxes(so, data, pool, st);
+    if (!pool.write(folder + "commonx.w3dp")) { std::fprintf(stderr, "cannot write %scommonx.w3dp\n", folder.c_str()); return 3; }
+    std::printf("extras: %zu map files with %zu grass cells, %zu models and %zu textures in commonx.w3dp, sky.txt\n", files, cells,
+                pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE));
+    return 0;
+}
+
 int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so) {
     auto t0 = std::chrono::steady_clock::now();
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;

@@ -61,6 +61,7 @@ static void usage() {
         "  --no-spell-fx         no spell effects with the creatures (stage 5.33)\n"
         "  --explain-spell L     print the Spell -> SpellVisual -> Kit -> EffectName chain of these spell ids (comma list)\n"
         "  --spell-fx            only the spell effects into -o pack (normally with the creatures / --all)\n"
+        "  --extras              only what an older pack lacks: grass (map<ID>x.w3dp) and animated sky models (commonx.w3dp), sky.txt\n"
         "  --skybox              only the sky models (LightSkybox.dbc) into -o pack (normally with the creatures / --all)\n"
         "  --doodad-coll-tris N  collision triangle budget per doodad model (default 0 = all; 96 was the limit before 6.18)\n"
         "  --no-exact-ground     no GRND entries (the ground to walk on = the old 129x129 grid of the drawn corners)\n"
@@ -118,7 +119,7 @@ int main(int argc, char** argv) {
     w3d::installCrashGuard();
     Options o;
     std::string info;
-    bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, listLocales = false;
+    bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
     std::vector<uint32_t> explainIds;
     SoundOptions so;
     UiOptions uo;
@@ -255,6 +256,7 @@ int main(int argc, char** argv) {
         else if (a == "--sound") soundMode = true;
         else if (a == "--spell-fx") spellFxMode = true;
         else if (a == "--skybox") skyboxMode = true;
+        else if (a == "--extras") extrasMode = true;
         else if (a == "--explain-spell") {   // 5.35f: comma list of Spell.dbc ids
             for (const char* q = next(); *q;) {
                 char* e = nullptr;
@@ -327,6 +329,13 @@ int main(int argc, char** argv) {
     if (!explainIds.empty()) {
         if (o.synthetic) { std::fputs("--explain-spell needs --data\n", stderr); return 1; }
         return explainSpells(data, explainIds);
+    }
+    if (extrasMode) {   // grass and animated skies for a pack made without them
+        if (o.synthetic) { std::fputs("--extras needs --data\n", stderr); return 1; }
+        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        std::error_code ec;
+        std::filesystem::create_directories(ao.folder, ec);
+        return convertExtras(o, data, ao);
     }
     if (allMode) {   // stage 5.27: everything, one shared asset pool
         if (o.synthetic) { std::fputs("--all needs --data\n", stderr); return 1; }

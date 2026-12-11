@@ -118,6 +118,27 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 if (e.type != W3D_ENTRY_PACKINFO) all.push_back({e, fi});
         }
         poolParts = parts;
+        // w3dconv --extras: what the pack was made without (grass, animated skies), laid over it; every entry the pack has wins a tie.
+        // The map's own overlay (map0.w3dp -> map0x.w3dp) and the shared one (commonx.w3dp); both optional, neither checked against the build.
+        {
+            char xp[128];
+            const size_t n = strlen(p);
+            std::vector<std::string> extra;
+            if (n > 5 && n + 2 < sizeof xp && !strcmp(p + n - 5, ".w3dp")) { snprintf(xp, sizeof xp, "%.*sx.w3dp", (int)(n - 5), p); extra.push_back(xp); }
+            snprintf(xp, sizeof xp, "%scommonx.w3dp", dir);
+            extra.push_back(xp);
+            for (const std::string& ex : extra) {
+                if (fileCount >= kMaxFiles) break;
+                std::vector<W3dEntry> part;
+                W3dPackInfo pi;
+                char e2[64];
+                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) continue;
+                const uint8_t fi = (uint8_t)fileCount;
+                snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());
+                for (const W3dEntry& e : part)
+                    if (e.type != W3D_ENTRY_PACKINFO) all.push_back({e, fi});
+            }
+        }
     }
     // sorted by (type, id); the map pack's own entry wins a tie (it comes first, the sort is stable)
     std::stable_sort(all.begin(), all.end(), [](const Tagged& a, const Tagged& b) {

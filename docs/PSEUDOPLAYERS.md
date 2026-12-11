@@ -6,11 +6,11 @@ Pseudoplayers are transient, generated player-like actors. They are not saved ch
 
 The first build uses the pack's tavern triggers as settlement anchors. A nearby cluster of creature spawns estimates settlement size:
 
-- Fewer than 18 nearby spawns: 2 travelers
-- 18–49 nearby spawns: 4 travelers
-- 50 or more: 6 travelers
-- Friendly faction capitals: 8 ambient travelers
-- Hostile cities, including enemy capitals: one balanced group of 4–5 combatants
+- Fewer than 18 nearby spawns: 4 travelers
+- 18–49 nearby spawns: 8 travelers
+- 50 or more: 12 travelers
+- Friendly faction capitals: 16 ambient travelers
+- Hostile cities, including enemy capitals: one balanced group of 8–10 combatants
 
 These are explicitly provisional population values for tuning. A traveler group is regenerated when the player leaves the anchor area and returns. Pseudoplayers clear when the player is more than 220 yards from every same-map tavern anchor. Their positions wander locally around the inn.
 
@@ -18,7 +18,7 @@ For non-capital towns, the faction of nearby quest and gossip NPC spawns determi
 
 ## Hostile settlement actors
 
-Hostile-city groups use four or five actors, with a tank and healer role when available. True enemy capitals generate levels 55–60; other towns use the AreaTable level, falling back to the player's level when the area has no recommendation. Hostile actors detect the player and hired allies within 48 yards when line of sight is clear, focus targets already engaged by their group, and use their generated class spells, talent plan, and gear when the spell data is available. They do not use consumables. Non-tank, non-warrior actors retreat below 20% health.
+Hostile-city groups use eight to ten actors, with a tank and healer role when available. True enemy capitals generate levels 55–60; other towns use the AreaTable level, falling back to the player's level when the area has no recommendation. Hostile actors detect the player and hired allies within 48 yards when line of sight is clear, focus targets already engaged by their group, and use their generated class spells, talent plan, and gear when the spell data is available. They do not use consumables. Non-tank, non-warrior actors retreat below 20% health.
 
 Friendly travelers only wander as facades. They do not respond to interaction or join combat.
 

@@ -2539,9 +2539,9 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     const bool enemyCity = capital ? capitalHorde != playerHorde
                                   : cityFaction && data_->hostile(player_->faction, cityFaction);
     const bool actorHorde = enemyCity ? !playerHorde : playerHorde;
-    int population = localSpawnCount >= 50 ? 6 : localSpawnCount >= 18 ? 4 : 2;
-    if (capital) population = 8;
-    if (enemyCity) population = std::max(4, std::min(5, population));
+    int population = localSpawnCount >= 50 ? 12 : localSpawnCount >= 18 ? 8 : 4;
+    if (capital) population = 16;
+    if (enemyCity) population = std::max(8, std::min(10, population));
     static const uint8_t kAllianceRaces[] = {1, 3, 4, 7};
     static const uint8_t kHordeRaces[] = {2, 5, 6, 8};
     static const uint8_t kClasses[] = {1, 2, 3, 4, 5, 7, 8, 9, 11};

@@ -12,7 +12,7 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 ### B1. Talents and spells
 - [ ] Dummy / script talents that still do nothing (re-verify the gap row first, then fix each).
 - [ ] Pet-modifying talents (Unleashed Fury, Improved Imp, ...).
-- [ ] Procs: "only once" extended flags, off-hand and ranged weapons' own proc swings, per-aura special cases of HandleProcTriggerSpellAura.
+- [~] Procs: Judgement of Light / Wisdom (the attacker gets the heal / mana; Wisdom's spells 20268 / 20352 / 20353 arrive with the next pack rebuild), Nightfall, Improved Mend Pet, Corrupted Healing and the druid T3 bonuses (class-script procs, aura 112) added; test for Judgement of Light in the suite. Seal Fate, Ruthlessness, Setup are data-driven (trigger spell present). Not yet: off-hand and ranged weapons' own proc swings; the remaining trinket / set ids of HandleProcTriggerSpellAuraProc (Aspect of the Cheetah / Pack, Shadowguard, Pyroclasm, Vampiric Embrace ...).
 - [~] Aura interrupts as vMaNGOS: ACTION (0x4, start of a cast, stealth/invisibility rules of ShouldRemoveStealthAuras), ACTION_LATE (0x10000) + ATTACKING (0x1000) at cast end, ITEM_USE (0x2000, item use only), TURNING, mount / dismount, entering / leaving water, interacting (NPC), looting (objects / corpses), shapeshifting. Needs the full suite and in-game test. Not done: sheathing (no sheath state offline).
 - [~] Druid forms: Heart of the Wild's form spells 24899 / 24900 (done; the spells must be in the pack: a pack rebuild adds them) (checked against vMaNGOS HandleShapeshiftBoosts: this is the only form modifier missing; the form passives, Furor, Leader of the Pack are in); one display-id table instead of two.
 - [~] Far Sight aimed spot: the cast's destination reaches the eye (effect 72); needs an in-game test with `.dbg learn 6196`.
@@ -24,7 +24,7 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 ### B3. Items, skills, durability
 - [x] Durability: fall / lava / drowning / fatigue deaths already take 10 % (environmentalDamage); there is no ammo wear in vMaNGOS (only thrown weapons, done).
 - [ ] Skills: mono-value skills.
-- [ ] Hand-written handlers diffed against vMaNGOS: Spirit of Redemption, Berserker Rage, Slaying, Hammer of Wrath. (Predatory Strikes, Shatter: match.)
+- [x] Hand-written handlers diffed against vMaNGOS: Spirit of Redemption, Berserker Rage (rage x1.3), Slaying (melee and spell crit multiplier), Hammer of Wrath (spell power bonus as a melee swing) all match. Predatory Strikes, Shatter: match. Not diffed: the taken-damage mods on Hammer of Wrath (SpellDamageBonusTaken).
 
 ## C. Online -> offline export (1:1)
 - [x] Random-suffix item properties are carried (`prop` per item, from ITEM_FIELD_RANDOM_PROPERTIES_ID); the offline side keeps one only when the pack has `ItemRandomProperties` (needs your data, section E).

@@ -6159,6 +6159,26 @@ auras:
             }
         }
     }
+    {   // Judgement of Light (HandleProcTriggerSpell): whoever hits the judged target is healed by the rank's spell
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Judgetest"; ci.race = 1; ci.cls = 2;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            if (mob && data.spellInfo(20185) && data.spellInfo(20267)) {
+                p->level = 20; w.recalcStats(*p);
+                w.applyEffectForTest(*p, *data.spellInfo(20185), 0, mob, h.now);   // the judgement on the mob
+                CHECK(w.engineHasAuraForTest(*mob, 20185), "Judgement of Light is on the mob");
+                p->hp = 1;
+                int healed = 0;
+                for (int i = 0; i < 60 && !healed; ++i) { w.procEventForTest(*mob, p, 0x8, 0x1, nullptr, 10, h.now); h.run(50); if (p->hp > 5) healed = 1; }
+                CHECK(healed, "a hit on the judged mob heals the attacker (hp %d)", p->hp);
+            }
+        }
+    }
 exportt:
     {
         printf("\n== /export -> import: what carries over ==\n");

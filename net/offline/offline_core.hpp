@@ -1854,6 +1854,7 @@ public:
     void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
+    void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
     bool conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth = 0) const;

@@ -545,13 +545,42 @@ float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op
 }
 
 // ---------------------------------------------------------------- procs (Unit::ProcDamageAndSpellFor, the 1.12 flags)
+// SPELL_AURA_OVERRIDE_CLASS_SCRIPTS procs (Unit::HandleOverrideClassScriptAuraProc): the spell a script id fires, 0 when this proc is not one
+static uint32_t overrideScriptTrigger(int32_t script, const Entity& victim, const SpellInfo* procSpell) {
+    const bool heal = procSpell && (procSpell->effect[0] == 10 || procSpell->effect[1] == 10 || procSpell->effect[2] == 10);
+    auto druid = [&](const char* n) { return procSpell && procSpell->family == 7 && procSpell->name.rfind(n, 0) == 0; };
+    switch (script) {
+        case 4309: case 1973: case 1975: return 17941;                       // Nightfall (Shadow Trance)
+        case 4086: case 4087: return 24406;                                  // Improved Mend Pet
+        case 3656: return heal ? 23402 : 0;                                  // Corrupted Healing: direct heals only
+        case 4533:                                                           // Druid T3 (Rejuvenation): the target gets mana / rage / energy
+            if (!druid("Rejuvenation")) return 0;
+            return victim.powerType == 0 ? 28722 : victim.powerType == 1 ? 28723 : victim.powerType == 3 ? 28724 : 0;
+        case 4537: return druid("Regrowth") ? 28750 : 0;                     // Druid T3 (Regrowth)
+        default: return 0;
+    }
+}
+static bool overrideScriptProc(int32_t script, int32_t amount, const Entity&, const Entity& victim, uint32_t, const SpellInfo* procSpell, size_t) {
+    (void)amount;
+    return overrideScriptTrigger(script, victim, procSpell) != 0;
+}
+
+// Judgement of Light / Wisdom (the debuff on the target): the spell the attacker gets (Unit::HandleProcTriggerSpellAuraProc's table)
+static uint32_t judgementTrigger(uint32_t aura) {
+    switch (aura) {
+        case 20185: return 20267; case 20344: return 20341; case 20345: return 20342; case 20346: return 20343;   // Light
+        case 20186: return 20268; case 20354: return 20352; case 20355: return 20353;                               // Wisdom
+        default: return 0;
+    }
+}
+
 void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                       int32_t amount, uint32_t nowMs) {
     if (!data_ || procDepth_ > 2) return;
     auto it = spellState_.find(actor.guid);
     if (it == spellState_.end()) return;
     ++procDepth_;
-    struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; };
+    struct Fire { uint32_t spell; uint64_t target; int32_t damage; uint8_t school; uint64_t by = 0; };   // by: who casts it (0: the aura's owner)
     std::vector<Fire> fire;
     std::vector<std::pair<int, int>> dummyProcs;   // (aura index, effect)
     UnitSpellState& st = it->second;
@@ -609,6 +638,13 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             } else if (igniteRank(a.spell) && other) {   // Ignite (spell_mage.cpp MageIgniteScript)
                 igniteProc(actor, *other, a.spell, amount, nowMs);
                 used = true;
+            } else if (a.type[k] == A_PROC_TRIGGER_SPELL && other && judgementTrigger(a.spell)) {   // Judgement of Light / Wisdom (HandleProcTriggerSpell): whoever hits the judged target gets the heal / mana, cast by themselves
+                fire.push_back({judgementTrigger(a.spell), other->guid, 0, 0, other->guid});
+                used = true;
+            } else if (a.type[k] == 112 && other && overrideScriptProc(a.misc[k], a.amount[k], actor, *other, procFlags, procSpell, 0) && ((a.misc[k] != 4086 && a.misc[k] != 4087) || frand01(rng_) * 100.0f < (float)a.amount[k])) {   // HandleOverrideClassScriptAuraProc
+                const uint32_t trig = overrideScriptTrigger(a.misc[k], *other, procSpell);
+                fire.push_back({trig, (procFlags & 0x4000u) ? other->guid : actor.guid, 0, 0});
+                used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
                 // Unit::HandleProcTriggerSpellAuraProc: the unit that did it gets a positive spell, unless the proc was a helpful spell
                 // cast (a heal: the spell goes to who was healed); Curse of Mending and Improved Lay on Hands go to the victim
@@ -644,7 +680,8 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (f.damage) {
             if (Entity* t = entity(f.target)) engineDamage(actor, *t, f.damage, f.spell, f.school, nowMs, 0, false);
         } else {
-            castSpell(actor, f.spell, f.target, nullptr, nowMs, true, 0);
+            Entity* by = f.by ? entity(f.by) : &actor;
+            if (by && by->alive()) castSpell(*by, f.spell, f.target, nullptr, nowMs, true, 0);
         }
     }
     (void)amount;

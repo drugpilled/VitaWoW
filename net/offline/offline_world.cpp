@@ -2256,7 +2256,7 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
-    e.displayId = 49;
+    e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
     e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
     e.maxHp = p.maxHp ? p.maxHp : 100;
     e.power = p.power;

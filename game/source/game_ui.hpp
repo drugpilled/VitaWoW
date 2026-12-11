@@ -166,7 +166,8 @@ public:
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
-        CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,   // WoWVita: Microbot's control panel
+        CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
+        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -352,9 +353,12 @@ private:
     bool focusable(const Button& b) const;
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
-    int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;   // WoWVita: the Allies page's choices
+    int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
+    uint64_t compGearGuid_ = 0;
+    int compGearSlot_ = -1;
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
-    void drawCompanions(w3n::GameSession& g, const Input& in);                                     // the first line shown of the page
+    void drawCompanions(w3n::GameSession& g, const Input& in);
+    void drawCompanionGear(w3n::GameSession& g, const Input& in);
     uint32_t bookPage_ = 0;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;

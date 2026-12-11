@@ -757,6 +757,7 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
 
 void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs) {
     if (!dst.alive() || amount <= 0) return;
+    if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
     if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
     if (dmg < 1) dmg = 1;

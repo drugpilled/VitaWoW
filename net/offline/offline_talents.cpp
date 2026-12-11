@@ -608,14 +608,13 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 igniteProc(actor, *other, a.spell, amount, nowMs);
                 used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k]) {
+                // Unit::HandleProcTriggerSpellAuraProc: the unit that did it gets a positive spell, unless the proc was a helpful spell
+                // cast (a heal: the spell goes to who was healed); Curse of Mending and Improved Lay on Hands go to the victim
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
-                bool positive = true;
-                if (t)
-                    for (int j = 0; j < 3; ++j)
-                        if (t->effect[j] == 2 || t->effect[j] == 9 || ((t->effect[j] == 6) && (t->aura[j] == 3 || t->aura[j] == 33 || t->aura[j] == 12)) ||
-                            t->targetA[j] == 6 || t->targetA[j] == 25 || t->targetA[j] == 16 || t->targetA[j] == 15)
-                            positive = false;
-                fire.push_back({s->triggerSpell[k], positive || !other ? actor.guid : other->guid, 0, 0});
+                const bool positive = !t || spellIsPositive(*t);
+                const uint32_t trig = s->triggerSpell[k];
+                const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233;
+                fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == 4 && other && !fireDummy) {   // a dummy aura's proc (Seal of Righteousness): its script
                 dummyProcs.push_back({i, k});

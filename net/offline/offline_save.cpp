@@ -690,8 +690,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
         }
     if (ver >= 26)
-        for (CharacterProfile& p : d.questCompanions)
-            if (!p.bad && !getQuestCompanionProfile(p, d.questCompanions[(size_t)(&p - d.questCompanions.data())])) { p.bad = true; break; }
+        for (CharacterProfile& companion : d.questCompanions)
+            if (!getQuestCompanionProfile(p, companion)) { p.bad = true; break; }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

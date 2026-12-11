@@ -2,7 +2,7 @@
 // the quest scripts' escort / defence timers. START_MAP_EVENT (61) opens an event with a time limit and success / failure conditions
 // and scripts; ADD_MAP_EVENT_TARGET (63) gives it extra targets with their own; once a second the timer and the conditions are checked, and
 // the event ends by a script (62) or by one of them, running the success or failure script. Also START_SCRIPT_FOR_ALL (68).
-// Not ported: SEND_MAP_EVENT (66) to a creature's AI (OnScriptEventHappened: the C++ scripts that listen are not here).
+// SEND_MAP_EVENT (66) and SEND_SCRIPT_EVENT (85) reach the creatures' EventAI EVENT_T_SCRIPT (not their C++ scripts' OnScriptEventHappened).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "offline_core.hpp"
@@ -81,8 +81,16 @@ bool World::mapEventCommand(const ScriptStep& s, Entity* source, Entity* target,
             else d = s.datalong[2];
             return false;
         }
-        case 66:   // SEND_MAP_EVENT: only a creature's C++ AI listens (not here)
-            return find() == nullptr;
+        case 66: {   // SEND_MAP_EVENT: datalong2 data, datalong3 0 main targets / 1 extra targets / 2 all: their EventAI's EVENT_T_SCRIPT hears it
+            MapEvent* ev = find();
+            if (!ev) return true;
+            const uint32_t data = s.datalong[1], who = s.datalong[2];
+            std::vector<uint64_t> to;
+            if (who != 1) { to.push_back(ev->source); to.push_back(ev->target); }
+            if (who != 0) for (const MapEventTarget& t : ev->targets) to.push_back(t.guid);
+            for (uint64_t gid : to) if (Entity* c = gid ? entity(gid) : nullptr) if (c->alive()) sendScriptEvent(*c, id, data, nullptr, nowMs);
+            return false;
+        }
         case 69: {   // EDIT_MAP_EVENT: a negative value leaves the field alone
             MapEvent* ev = find();
             if (!ev) return true;

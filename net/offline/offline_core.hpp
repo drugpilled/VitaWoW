@@ -2387,6 +2387,8 @@ private:
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
     void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
     void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);
+    uint32_t heardScriptEvent_ = ~0u, heardScriptData_ = 0;   // the event / data an EVENT_T_SCRIPT is being raised for
+    void sendScriptEvent(Entity& creature, uint32_t eventId, uint32_t data, Entity* invoker, uint32_t nowMs);   // CreatureAI::OnScriptEventHappened
     uint32_t heardQuest_ = 0;   // the quest a QUEST_ACCEPT / QUEST_COMPLETE EventAI event is being raised for
     bool aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs);
     void aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint32_t nowMs);

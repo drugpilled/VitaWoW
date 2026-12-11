@@ -233,7 +233,10 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             if (ev.p[1] > 0 && !conditionMet((uint32_t)ev.p[1], invoker, &e)) return false;
             break;
         case EV_AGGRO: case EV_DEATH: case EV_EVADE: case EV_LEAVE_COMBAT: case EV_SPAWNED: case EV_REACHED_HOME:
-        case EV_SCRIPT: case EV_GROUP_MEMBER_DIED:
+        case EV_SCRIPT:   // p[0] the event id, p[1] its data: only while sendScriptEvent raises it
+            if ((uint32_t)ev.p[0] != heardScriptEvent_ || (uint32_t)ev.p[1] != heardScriptData_) return false;
+            break;
+        case EV_GROUP_MEMBER_DIED:
             break;
         case EV_KILL:
             if (ev.p[2] && invoker && !invoker->self) return false;
@@ -1039,7 +1042,8 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             if (pl && pl->alive() && (!s.datalong[1] || zoneId == s.datalong[1]) && s.datalong[0]) castSpell(*pl, s.datalong[0], pl->guid, nullptr, nowMs, true, 0);
             return false;
         }
-        case 85: if (kdMap(currentMap())) kdScriptEvent(src, target, nowMs);   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
+        case 85: if (src && src->objType == 3 && src->alive()) sendScriptEvent(*src, s.datalong[0], s.datalong[1], target, nowMs);
+                 if (kdMap(currentMap())) kdScriptEvent(src, target, nowMs);   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
                  else if (!inst_.map && src && src->objType == 3 && (src->entry == 14531 || src->entry == 14536)) staveBegin(*src, nowMs);   // (Artorius, Nelson)
                  return false;   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
         case 61: case 62: case 63: case 64: case 65: case 66: case 68: case 69:
@@ -1049,6 +1053,13 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }
+}
+
+void World::sendScriptEvent(Entity& creature, uint32_t eventId, uint32_t data, Entity* invoker, uint32_t nowMs) {
+    if (creature.objType != 3 || !data_ || !data_->hasCreatureAI) return;
+    heardScriptEvent_ = eventId; heardScriptData_ = data;
+    aiEventsOf(creature, brain(creature, nowMs), EV_SCRIPT, invoker, nowMs);
+    heardScriptEvent_ = ~0u; heardScriptData_ = 0;
 }
 
 void World::aiSay(Entity& e, int32_t textId, int chatType, Entity* target) {

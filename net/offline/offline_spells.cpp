@@ -1124,7 +1124,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         }
         if (!target->alive()) return 101;                        // TARGETS_DEAD
         if (!positive && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
-        if (positive && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id)) target = &caster;   // a heal with an enemy selected
+        if (positive && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id) && !(s.aura[0] == 1 || s.aura[1] == 1 || s.aura[2] == 1)) target = &caster;   // (Mind Vision looks through an enemy)   // a heal with an enemy selected
         // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)
         if (s.targetAuraState == 2 && target->hp * 5 > (int32_t)target->maxHp) return 103;
@@ -1748,6 +1748,9 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case 44: case 118:   // SKILL_STEP / SKILL
             if (caster.self) skillStepEffect(s, k, value);
             break;
+        case 72: case 73:   // ADD_FARSIGHT (Far Sight) / SUMMON_POSSESSED (Eye of Kilrogg): an eye the camera sits on
+            cameraEyeEffect(caster, s, k, dest, nowMs);
+            break;
         case 50: case 76: case 104:   // TRANS_DOOR / SUMMON_OBJECT_WILD (the fishing bobber ...) / _SLOT1 (batch D: hunters' traps)
             if (s.id == 698) { ritualOfSummoning(caster, nowMs); break; }   // (no group to click the ritual: mark and recall)
             summonObjectEffect(caster, s, k, dest, nowMs);
@@ -1911,6 +1914,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         }
     }
     if (s.aura[k] == A_TAUNT && target.objType == 3) { target.victim = caster.guid; target.target = caster.guid; addThreat(target, caster.guid, 200); }
+    if ((s.aura[k] == 1 || s.aura[k] == 128) && caster.self) { farsightSpell_ = s.id; setFarsight(target.guid); }   // BIND_SIGHT (Mind Vision) / MOD_POSSESS_PET (Eyes of the Beast)
     if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
     ts.auraFieldsDirty = true;
@@ -2253,6 +2257,7 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
 // ---------------------------------------------------------------- per tick
 void World::engineTick(Entity& e, uint32_t nowMs) {
     tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
+    farsightTick(nowMs);          // the camera spells
     if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
     UnitSpellState& st = spellState(e);
     engineAuraTick(e, nowMs);

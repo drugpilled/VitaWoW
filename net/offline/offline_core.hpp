@@ -2020,6 +2020,12 @@ public:
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
+    // camera spells (Mind Vision, Eyes of the Beast, Far Sight, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the client's camera sits on
+    uint64_t farsight_ = 0;
+    uint32_t farsightSpell_ = 0;   // the spell that holds the view (its aura on the viewed unit, or the eye it summoned)
+    void setFarsight(uint64_t guid);
+    void farsightTick(uint32_t nowMs);
+    void cameraEyeEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
     BindPoint mark;   // Ritual of Summoning, single player: the first cast marks the place, the next recalls you (and the companions) to it
     void ritualOfSummoning(Entity& caster, uint32_t nowMs);
     // (marking costs no Soul Shard, the recall does: with no mark, or standing at it, the cast marks)

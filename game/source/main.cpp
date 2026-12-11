@@ -3067,6 +3067,16 @@ int main() {
                 }
             }
         }
+        // camera spells (Mind Vision, Far Sight, Eyes of the Beast, Eye of Kilrogg): the camera sits on the unit PLAYER_FARSIGHT names.
+        // The character stands where it is; the view follows the eye (the streamer loads around cam.pos, so the far ground comes in).
+        if (game && !cinPlay.s && !loadingWorld) {
+            float fs[3];
+            if (game->farsightPos(fs)) {
+                cam.pos[0] = fs[0];
+                cam.pos[1] = fs[1];
+                cam.pos[2] = fs[2] + 1.7f;
+            }
+        }
         // 7.10: not under the loading screen. The streamer loads around cam.pos, the loading screen waits for the ground under the
         // CHARACTER: with the camera already at the intro's start (often far off) that ground was never read - the wait ran to its
         // 25 s limit while the intro's clock stood at 0 ("the intro is stuck at its start, later it plays"). Now the character's place

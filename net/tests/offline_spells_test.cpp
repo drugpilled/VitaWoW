@@ -6368,6 +6368,30 @@ exportt:
             }
         }
     }
+    {   // camera spells: the view follows the aura (Mind Vision) / the summoned eye (Eye of Kilrogg) and ends with it
+        printf("\n== Camera spells ==\n");
+        remove("/tmp/w3d_offline_spells/cam.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Eyes"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/cam.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(2000);
+        Entity* p = w.player();
+        if (p && data.spellInfo(2096) && !data.creatures.empty()) {
+            const auto& ct = data.creatures.front();
+            Entity* e = w.summonCreature(ct.entry, p->x + 10, p->y, p->z, 0, 600000, h.now);
+            if (e) {
+                w.learnSpell(2096, false);
+                const uint8_t rc = w.castSpell(*p, 2096, e->guid, nullptr, h.now, true, 0);
+                CHECK(rc == 0 && w.farsight_ == e->guid, "Mind Vision puts the camera on the target (rc=%d)", rc);
+                h.run(500);
+                CHECK(w.farsight_ == e->guid, "and it stays while the aura holds");
+                p->hp = 0;
+                h.run(200);
+                CHECK(w.farsight_ == 0, "and ends when the caster dies");
+                p->hp = p->maxHp;
+            }
+        } else printf("  (this pack has no Mind Vision: skipped)\n");
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

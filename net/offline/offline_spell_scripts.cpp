@@ -389,3 +389,46 @@ void World::ritualOfSummoning(Entity& caster, uint32_t nowMs) {
 }
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n {
+namespace offline {
+// The camera spells. The client's camera moves to PLAYER_FARSIGHT (it is the eye of the original client's Camera::SetView).
+// Mind Vision (aura BIND_SIGHT) and Eyes of the Beast (aura MOD_POSSESS_PET) look through the unit the aura is on; Far Sight (effect 72)
+// and Eye of Kilrogg (73) put an eye - the Eye of Kilrogg creature - at the spot (Far Sight: where it was aimed, Eye: just ahead of the
+// warlock) for the spell's duration.
+void World::setFarsight(uint64_t guid) {
+    if (!player_ || farsight_ == guid) return;
+    farsight_ = guid;
+    emit(SimEvent::UnitField, player_->guid, 0, 712, (int32_t)(uint32_t)guid, 0, 0);
+    emit(SimEvent::UnitField, player_->guid, 0, 713, (int32_t)(uint32_t)(guid >> 32), 0, 0);
+}
+
+void World::cameraEyeEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs) {
+    if (!caster.self || !data_) return;
+    const uint32_t entry = s.effect[k] == 73 && s.miscValue[k] > 0 ? (uint32_t)s.miscValue[k] : 4277u;   // (Far Sight: the same eye)
+    if (!data_->creature(entry)) return;
+    float x = caster.x + std::cos(caster.o) * 3.0f, y = caster.y + std::sin(caster.o) * 3.0f, z = caster.z + 1.0f;
+    if (s.effect[k] == 72 && dest) { x = dest[0]; y = dest[1]; z = dest[2]; }
+    const uint32_t dur = (uint32_t)std::max<int32_t>(30000, data_->durationMs(s, caster.level));
+    if (Entity* eye = summonCreature(entry, x, y, z, caster.o, dur, nowMs)) {
+        eye->faction = caster.faction;
+        farsightSpell_ = s.id;
+        setFarsight(eye->guid);
+    }
+}
+
+// the view ends with its spell: the viewed unit loses the aura, the eye is gone or dies, the caster dies
+void World::farsightTick(uint32_t nowMs) {
+    (void)nowMs;
+    if (!farsight_) return;
+    Entity* v = entity(farsight_);
+    bool keep = player_ && player_->alive() && v && v->alive();
+    if (keep && !(v->summoned && v->entry == 4277)) {   // a viewed unit: while the aura holds
+        keep = false;
+        if (auto it = spellState_.find(v->guid); it != spellState_.end())
+            for (int i = 0; i < it->second.auraCount && !keep; ++i) keep = it->second.auras[i].spell == farsightSpell_;
+    }
+    if (!keep) { farsight_ = 0; farsightSpell_ = 0; if (player_) { emit(SimEvent::UnitField, player_->guid, 0, 712, 0, 0, 0); emit(SimEvent::UnitField, player_->guid, 0, 713, 0, 0, 0); } }
+}
+}  // namespace offline
+}  // namespace w3n

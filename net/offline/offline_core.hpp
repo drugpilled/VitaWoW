@@ -213,6 +213,7 @@ void addQuestCompanions(WorldData& w);
 
 struct QuestCompanionDef {
     uint8_t id = 0, race = 1, cls = 1, gender = 0, role = 2;
+    int8_t spec = -1;                       // optional Vanilla class/build profile from the vault
     bool horde = false;
     uint16_t level = 1, mapId = 0;
     uint32_t regionId = 0, entry = 0, displayId = 0, firstQuest = 0;

@@ -3847,6 +3847,19 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendPartyStats();
     say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
         roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
+    static const char* const kHireAccepted[9] = {
+        nullptr,
+        "Payment's good. Lead the way.",                       // Human
+        "My strength is yours for the price we agreed.",      // Orc
+        "You've hired the right one.",                        // Dwarf
+        "I will honor our agreement.",                        // Night Elf
+        "You've purchased my time. Use it wisely.",           // Undead
+        "I will stand at your side.",                          // Tauren
+        "Excellent! Where are we going?",                     // Gnome
+        "Coin first, trouble after. Let's go."                // Troll
+    };
+    if (race < sizeof(kHireAccepted) / sizeof(kHireAccepted[0]) && kHireAccepted[race])
+        sendChat(0x0A, b->guid, kHireAccepted[race], world_.botProfile(slot).name);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());

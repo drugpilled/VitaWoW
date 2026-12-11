@@ -12,13 +12,13 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 ### B1. Talents and spells
 - [ ] Dummy / script talents that still do nothing (re-verify the gap row first, then fix each).
 - [ ] Pet-modifying talents (Unleashed Fury, Improved Imp, ...).
-- [~] Procs: Judgement of Light / Wisdom (the attacker gets the heal / mana; Wisdom's spells 20268 / 20352 / 20353 arrive with the next pack rebuild), Nightfall, Improved Mend Pet, Corrupted Healing and the druid T3 bonuses (class-script procs, aura 112) added; test for Judgement of Light in the suite. Seal Fate, Ruthlessness, Setup are data-driven (trigger spell present). Not yet: off-hand and ranged weapons' own proc swings; the remaining trinket / set ids of HandleProcTriggerSpellAuraProc (Aspect of the Cheetah / Pack, Shadowguard, Pyroclasm, Vampiric Embrace ...).
+- [~] Procs: Judgement of Light / Wisdom (the attacker gets the heal / mana; Wisdom's spells 20268 / 20352 / 20353 arrive with the next pack rebuild), Nightfall, Improved Mend Pet, Corrupted Healing and the druid T3 bonuses (class-script procs, aura 112) added; test for Judgement of Light in the suite. Seal Fate, Ruthlessness, Setup are data-driven (trigger spell present). Off-hand and ranged weapons' own proc swings are in (checked: `procHand_`, `itemCombatProcs`). Not yet: the remaining trinket / set ids of HandleProcTriggerSpellAuraProc (Aspect of the Cheetah / Pack, Shadowguard, Pyroclasm, Vampiric Embrace ...).
 - [~] Aura interrupts as vMaNGOS: ACTION (0x4, start of a cast, stealth/invisibility rules of ShouldRemoveStealthAuras), ACTION_LATE (0x10000) + ATTACKING (0x1000) at cast end, ITEM_USE (0x2000, item use only), TURNING, mount / dismount, entering / leaving water, interacting (NPC), looting (objects / corpses), shapeshifting. Needs the full suite and in-game test. Not done: sheathing (no sheath state offline).
 - [~] Druid forms: Heart of the Wild's form spells 24899 / 24900 (done; the spells must be in the pack: a pack rebuild adds them) (checked against vMaNGOS HandleShapeshiftBoosts: this is the only form modifier missing; the form passives, Furor, Leader of the Pack are in); one display-id table instead of two.
 - [~] Far Sight aimed spot: the cast's destination reaches the eye (effect 72); needs an in-game test with `.dbg learn 6196`.
 - [~] Offline possession steering (Mind Control, Eyes of the Beast, Eye of Kilrogg): written, never run against a client.
 ### B2. Combat numbers
-- [ ] Partial resists exactly as vMaNGOS; creature template resistances in the pack (PETX).
+- [~] Partial resists as vMaNGOS (resist table, vulnerability, level difference: in `spellResistChance` / `rollPartialResist`). Still open: creature template resistances in the pack (PETX) - needs the world dump.
 - [ ] Creature spell power, crit and resistances.
 - [~] Creature stats per level / AP / regen (pack needs `creature_classlevelstats` from a world dump).
 ### B3. Items, skills, durability

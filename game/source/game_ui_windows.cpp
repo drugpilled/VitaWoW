@@ -415,12 +415,8 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
             const Font f = i == 0 ? Font::Normal : Font::Small;
             for (const std::string& w : HudList::wrap(l, textW, f)) rows.push_back({w, c, f});
         }
-        if (g.gearRecommendationEntry == infoEntry_) {
-            if (!g.gearRecommendation.empty())
-                rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
-            else
-                rows.push_back({tr("Checking companion fit...", "Проверяем, кому подходит..."), kGrey, Font::Small});
-        }
+        if (g.gearRecommendationEntry == infoEntry_ && !g.gearRecommendation.empty())
+            rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
     }
     int h = 12;
     for (const Row& r : rows) h += HudList::lineHeight(r.f);

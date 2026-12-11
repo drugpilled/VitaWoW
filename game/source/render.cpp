@@ -554,7 +554,8 @@ void drawSky(const C3D_Mtx& view, FrameCounters& fc) {
 
 // 6.61: a zone's sky model (LightSkybox: clouds, stars, a horizon) over the dome, scaled to it; static, unlit, no depth
 Model* g_skyModel = nullptr;
-bool g_cloudsOn = true;   // WoWVita: the in-house clouds (rendererSetCelestial)
+bool g_cloudsOn = true;
+float g_cloudCover = 0.35f;   // WoWVita: the in-house clouds (rendererSetCelestial)
 static uint32_t g_nowMs = 0;
 void setModelBlend(uint8_t blend, bool twoSided, bool noCullAll);
 void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
@@ -3415,6 +3416,8 @@ bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], Fra
 void rendererSetSkyModel(Model* m) { g_skyModel = m; }
 
 // 6.61: the sun and the moon for this hour of the server's day (sky.cpp positions); strengths 0 = below the horizon, not drawn
+void rendererSetCloudCover(float cover) { g_cloudCover = std::clamp(cover, 0.0f, 1.0f); }
+
 void rendererSetCelestial(const float sunDir[3], float sunStrength, const float moonDir[3], float moonStrength) {
     if (!g_celBuf[0]) return;
     const int next = (g_celCur + 1) % 3;
@@ -3440,15 +3443,18 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
             const float tint[3] = {std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[0]), std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[1]),
                                    std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[2])};
             const float t = (float)g_nowMs * 0.001f;
+            const float cover = g_cloudCover, wind = 1.0f + 2.0f * cover;   // overcast skies are windier
             for (int i = 0; i < kCloudPuffs; ++i) {
+                // the first puffs of the list fade in as the cover grows: a clear sky keeps a few, an overcast one all of them
+                const float vis = std::clamp(cover * (float)kCloudPuffs * 1.0f - (float)i + 1.0f, 0.0f, 1.0f);
                 const float f1 = fmodf(i * 0.6180339f, 1.0f), f2 = fmodf(i * 0.7548777f + 0.3f, 1.0f);
-                const float az = i * 2.3999632f + t * (0.0035f + 0.0030f * f2);                   // drifting; each at its own pace
+                const float az = i * 2.3999632f + t * wind * (0.0035f + 0.0030f * f2);                   // drifting; each at its own pace
                 const float el = (10.0f + 58.0f * f1) * 3.14159265f / 180.0f;                    // low ones are the horizon's, a few overhead
                 const float d[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
-                const float rad = 6.0f + 9.0f * f2;
-                n += celDisc(out + n, d, rad, tint, k * 0.55f, 0.0f);                              // the broad faint body
+                const float rad = (6.0f + 9.0f * f2) * (0.8f + 0.6f * cover);   // fuller, wider puffs under cover
+                n += celDisc(out + n, d, rad, tint, k * 0.55f * vis, 0.0f);                              // the broad faint body
                 const float d2[3] = {cosf(el + 0.04f) * cosf(az + 0.05f), cosf(el + 0.04f) * sinf(az + 0.05f), sinf(el + 0.04f)};
-                n += celDisc(out + n, d2, rad * 0.55f, tint, k, 0.0f);                              // a brighter core off to one side
+                n += celDisc(out + n, d2, rad * 0.55f, tint, k * vis, 0.0f);                              // a brighter core off to one side
             }
         }
     }

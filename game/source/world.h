@@ -699,6 +699,7 @@ void rendererSetSkyMask(bool on);
 void rendererSetGhostFog(float share);   // 6.80: sight in the spirit world as a share of the zone's fog distance (0.25..1)
 void rendererSetGhost(float amount);   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 void rendererSetSkyModel(Model* m);   // 6.61: the zone's sky model over the dome (kept acquired by the caller), null: none
+void rendererSetCloudCover(float cover);   // 0..1: how much of the sky the in-house clouds fill (zone climate and weather)
 void rendererSetCelestial(const float sunDir[3], float sunStrength, const float moonDir[3], float moonStrength);   // 6.61
 void rendererSetSky(const float top[3], const float mid[3], const float band1[3], const float band2[3], const float fog[3]);   // 6.60
 u32 rendererClearColor(const RenderSettings& rs);

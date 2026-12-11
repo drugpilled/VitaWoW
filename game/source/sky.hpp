@@ -16,6 +16,18 @@ namespace sky {
 
 struct Rgb { float r = 0, g = 0, b = 0; };
 
+// WoWVita: how cloudy a zone is on a fair day, 0..1 (vanilla zone ids): the haunted and misty ones are overcast, the deserts and
+// jungles nearly clear. The weather (rain, snow) adds to it. Anything not listed is partly cloudy.
+inline float climateCover(uint32_t zone) {
+    switch (zone) {
+        case 41: case 10: case 85: case 28: case 139: case 8: case 15: case 148: return 0.85f;   // Deadwind, Duskwood, Tirisfal, Plaguelands, Swamp of Sorrows, Dustwallow, Darkshore
+        case 130: case 11: case 618: case 36: case 361: case 4: case 1497: case 46: case 51: return 0.65f;   // Silverpine, Wetlands, Winterspring, Alterac, Felwood, Blasted Lands, Undercity, Burning Steppes, Searing Gorge
+        case 440: case 1377: case 14: case 3: case 400: case 490: return 0.10f;   // Tanaris, Silithus, Durotar, Badlands, Thousand Needles, Un'Goro
+        case 17: case 33: case 405: case 16: case 357: case 215: return 0.20f;   // Barrens, Stranglethorn, Desolace, Azshara, Feralas, Mulgore
+        default: return 0.35f;
+    }
+}
+
 struct Colors {
     Rgb top, mid, band1, band2, fog;   // 0..255
     // WoWVita: the light of the place and hour (LightIntBand 0 / 1; 0..255) and its fog (LightFloatBand 0 / 1); have* false: the

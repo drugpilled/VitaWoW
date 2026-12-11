@@ -640,6 +640,7 @@ static uint32_t zoneAtPoint(uint32_t mapId, float x, float y) {
 
 // WoWVita: Undercity lies far UNDER Tirisfal Glades; the area grid is the terrain's, so down there it still says Tirisfal. Feet more than
 // 20 yd below the terrain of Tirisfal (zone 85, Eastern Kingdoms) are in Undercity (zone 1497): its map, its name.
+static uint32_t g_climateZone = 0;   // WoWVita: the zone we stand in (the sky's cloud cover follows its climate)
 static uint32_t undercityFix(uint32_t mapId, uint32_t zone, const float p[3], uint32_t rawArea = 0) {
     if (mapId != 0 || zone != 85) return zone;
     // the Undercity map covers the Ruins of Lordaeron above and the tunnel out as well: those areas (by name, through their parents)
@@ -1876,6 +1877,7 @@ int main() {
                 }
                 zone = undercityFix(g_login.mapId(), zone, pl, audio::area() == ~0u ? 0 : audio::area());
                 uiIn.zone = zone;
+                g_climateZone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
                 {   // WoWVita step 4: the server hears of the zone (CMSG_ZONEUPDATE, as the stock client does); offline also of the area
                     uint32_t area = audio::area();
@@ -3541,7 +3543,29 @@ int main() {
                         rendererSetWeather(wxAmount > 0.01f ? (int)wn.type : 0, wxAmount);
                     }
                     sky::Colors sc;
+                    // WoWVita: cloud cover = the zone's climate, filled up by rain and snow (sand: a hazy sky, not clouds); eased over ~20 s
+                    static float cover = -1.0f;
+                    static uint32_t coverLastMs = 0;
+                    {
+                        float want = sky::climateCover(g_climateZone);
+                        if (game->weather.type != 3) want += (1.0f - want) * 0.9f * wxStorm;
+                        else want = std::max(want, 0.5f * wxStorm);
+                        const float cdt = coverLastMs ? std::min((float)(nowS - coverLastMs) / 1000.0f, 2.0f) : 0.0f;
+                        coverLastMs = (uint32_t)nowS;
+                        if (cover < 0.0f) cover = want;
+                        const float cstep = cdt / 20.0f;
+                        cover += std::clamp(want - cover, -cstep, cstep);
+                        rendererSetCloudCover(cover);
+                    }
                     if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc, wxStorm)) {
+                        {   // overcast: the sky greys and darkens, as cheap as three mixes
+                            sky::Rgb* cols[5] = {&sc.top, &sc.mid, &sc.band1, &sc.band2, &sc.fog};
+                            const float gk = 0.55f * std::clamp((cover - 0.35f) / 0.65f, 0.0f, 1.0f), dk = 1.0f - 0.22f * cover;
+                            for (sky::Rgb* c : cols) {
+                                const float l = 0.30f * c->r + 0.59f * c->g + 0.11f * c->b;
+                                c->r = (c->r + (l - c->r) * gk) * dk; c->g = (c->g + (l - c->g) * gk) * dk; c->b = (c->b + (l - c->b) * gk) * dk;
+                            }
+                        }
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
                         {   // WoWVita: the hour's light on the world - (ambient + direct) now, against the map's global light at noon (what the
                             // converter's baked light and the model shading were made for); a floor keeps the night playable
@@ -3574,7 +3598,7 @@ int main() {
                                     c[0] = sc.diffuse.r / m; c[1] = sc.diffuse.g / m; c[2] = sc.diffuse.b / m;
                                 }
                                 for (int k = 0; k < 3; ++k) g_rays.color[k] = c[k];
-                                g_rays.strength *= 1.0f - std::min(1.0f, wxStorm * 1.3f);   // (clouds: no sun)
+                                g_rays.strength *= (1.0f - std::min(1.0f, wxStorm * 1.3f)) * (1.0f - 0.75f * cover);   // (clouds: little sun; the shadows follow)
                                 // the ground shadows: as dark as the sun is strong (about half the light at noon), none under storms
                                 for (int k = 0; k < 3; ++k) g_shadowSun.dir[k] = g_rays.sunDir[k];
                                 g_shadowSun.k = 0.5f * g_rays.strength;
@@ -3587,7 +3611,7 @@ int main() {
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
                             // the weather closes the fog in a little more (sand most) - on top of the storm's own distances
-                            const float wxFog = 1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f);
+                            const float wxFog = (1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f)) * (1.0f - 0.3f * std::clamp((cover - 0.5f) / 0.5f, 0.0f, 1.0f));   // (misty zones and storms close the fog in)
                             if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
                             else rendererSetAtmosphere(0, 0, 0);
                         }

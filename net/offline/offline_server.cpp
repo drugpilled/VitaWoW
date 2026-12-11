@@ -3397,7 +3397,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     // ---- transient pseudoplayers already within the initial visibility range
     for (int i = 0; i < kMaxEntities; ++i) {
         const Entity* e = world_.byIndex(i);
-        if (!e || !e->used || !e->pseudoPlayer || dist2d(e->x, e->y, p->x, p->y) > 150.0f) continue;
+        if (!e || !e->used || !e->pseudoPlayer || std::hypot(e->x - p->x, e->y - p->y) > 150.0f) continue;
         addBotCreate(u, *e, world_.profileOf(*e));
     }
     // ---- nearby creatures

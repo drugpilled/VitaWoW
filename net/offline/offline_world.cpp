@@ -2330,7 +2330,7 @@ Entity* World::spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team,
     const uint8_t cls = (uint8_t)(1 + rng_.below(9));
     const uint8_t gender = (uint8_t)rng_.below(2);
     const std::string name = names[rng_.below((uint32_t)(sizeof(names) / sizeof(names[0])))] +
-                             std::string((char)('A' + rng_.below(26)));
+                             std::string(1, (char)('A' + rng_.below(26)));
     CharacterProfile& p = profiles_[1 + kMaxGroup + slot];
     if (!companionProfile(*data_, cls, role, 0, gender, level, name, p, -1, horde)) return nullptr;
     p.isBot = true;

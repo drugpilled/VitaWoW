@@ -1717,7 +1717,7 @@ int main() {
                     compatPanelOpen(1);
                 } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
                     camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons   // WoWVita: the camera zoom buttons
-                } else if (wowLayout && worldTap && compatPanelIsOpen()) {
+                } else if (wowLayout && worldTap && compatPanelIsOpen() && !gameUi.pinned()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
                     if (onZL) latchZL = !latchZL;
@@ -1822,10 +1822,21 @@ int main() {
             po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
 #if defined(W3D_COMPAT)
             // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
+            static GameUi::Tab lastWinTab = GameUi::Tab::Map;   // the menu window last open (SELECT brings it back)
+            static bool haveWinTab = false;
+            if (compatLayoutMode() >= 2 && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) { lastWinTab = gameUi.tab(); haveWinTab = true; }
             if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
-                compatPanelClose();
+                if (!gameUi.pinned()) {   // (a pinned tab stays: the pin keeps the window up)
+                    compatPanelClose();
+                    perf::event("input: cancel closed the menu window");
+                }
                 po.cancel = false;
-                perf::event("input: cancel closed the menu window");
+            }
+            if (po.context && haveWinTab && compatLayoutMode() >= 2 && !compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
+                gameUi.openTab(lastWinTab);   // SELECT: the last menu you had open (with a window open it is still the context menu)
+                compatPanelOpen(menuAnchor(lastWinTab));
+                po.context = false;
+                perf::event("input: select reopened the last menu window");
             }
 #endif
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
@@ -1933,7 +1944,7 @@ int main() {
                         compatPanelOpen(0);
                         autoOpened = true;
                         perf::event("input: window %d opened the menu window", (int)p);
-                    } else if (p == GameUi::Panel::Tabs && lastPanel != GameUi::Panel::Tabs && autoOpened) {
+                    } else if (p == GameUi::Panel::Tabs && lastPanel != GameUi::Panel::Tabs && autoOpened && !gameUi.pinned()) {
                         compatPanelClose();
                         autoOpened = false;
                     }

@@ -50,6 +50,7 @@ TacticalAction utilityChoose(const World& w, const Entity& bot, uint32_t legalMa
 
 // One tactical decision + the actions it implies. Called by World::tickBot every 200 ms.
 void botThink(World& w, Entity& bot, uint32_t nowMs);
+void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs);
 
 // Director helpers used by the world/server: formation offsets and command mapping.
 void formationSlot(const World& w, const Entity& bot, float* x, float* y);

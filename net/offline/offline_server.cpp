@@ -3405,7 +3405,8 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     // ---- transient pseudoplayers already within the initial visibility range
     for (int i = 0; i < kMaxEntities; ++i) {
         const Entity* e = world_.byIndex(i);
-        if (!e || !e->used || !e->pseudoPlayer || std::hypot(e->x - p->x, e->y - p->y) > 150.0f) continue;
+        if (!e || !e->used || (!e->pseudoPlayer && !e->pseudoplayer) ||
+            std::hypot(e->x - p->x, e->y - p->y) > 150.0f) continue;
         addBotCreate(u, *e, world_.profileOf(*e));
     }
     // ---- nearby creatures
@@ -4970,7 +4971,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     const uint32_t dyn = world_.goDynFlags(*a);
                     goDyn_[a->guid] = dyn;
                     addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a));
-                } else if (a->pseudoPlayer) {
+                } else if (a->pseudoPlayer || a->pseudoplayer) {
                     addBotCreate(u, *a, world_.profileOf(*a));
                 } else {
                     addCreatureCreate(u, *a);
@@ -5030,6 +5031,12 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u32(e.spell);
                 w.u64(a->guid);
                 send(0x103, w.b);
+                break;
+            }
+            case SimEvent::PseudoTalk: {
+                if (!a || !a->pseudoplayer) break;
+                const std::string text((const char*)e.text);
+                sendChat(0x0B, a->guid, text, world_.profileOf(*a).name); // local SAY bubble; no trade/action packets
                 break;
             }
             case SimEvent::GameObjectCustomAnim: {   // SMSG_GAMEOBJECT_CUSTOM_ANIM: guid, animation id

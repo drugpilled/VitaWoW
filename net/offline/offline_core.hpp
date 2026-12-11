@@ -698,7 +698,14 @@ struct Entity {
     uint64_t guid = 0;
     uint32_t entry = 0;
     uint8_t objType = 3;               // ObjType: 3 unit, 4 player
-    bool self = false, bot = false, playerLike = false, pseudoPlayer = false;
+    bool self = false, bot = false, playerLike = false, pseudoPlayer = false, pseudoplayer = false;
+    uint16_t pseudoGroup = 0;           // hostile actors coordinate only with this generated group
+    uint8_t pseudoSocialGroup = 0;       // friendly visitors who travel and gather together
+    uint8_t pseudoActivity = 0;          // 0 roam, 1 approach merchant, 2 at merchant, 3 approach group, 4 talk
+    uint32_t pseudoActivityUntilMs = 0, pseudoNextActivityMs = 0;
+    uint32_t pseudoNextTalkMs = 0;
+    uint64_t pseudoActivityTarget = 0;
+    float pseudoActivityX = 0, pseudoActivityY = 0, pseudoActivityZ = 0;
     int8_t botIndex = -1;
     uint8_t pseudoSlot = 0xFF, pseudoTeam = 0, pseudoMode = 0;
     uint16_t pseudoEncounter = 0;
@@ -917,7 +924,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27,
+        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, PseudoTalk = 28,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -1050,6 +1057,7 @@ uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth
 // ---------------------------------------------------------------- the world
 class World {
 public:
+    struct PseudoSpot { float x = 0, y = 0, z = 0; uint64_t vendorGuid = 0; };
     void setData(const WorldData* d) { data_ = d; }
     const WorldData* data() const { return data_; }
 
@@ -1092,6 +1100,13 @@ public:
     const Entity* player() const { return player_; }
     Entity* bot(int i) { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
     const Entity* bot(int i) const { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
+    Entity* pseudoplayer(int i) { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
+    const Entity* pseudoplayer(int i) const { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
+    int pseudoplayerCount() const;
+    int pseudoSpotCount() const { return pseudoSpotCount_; }
+    const PseudoSpot* pseudoSpot(int i) const { return i >= 0 && i < pseudoSpotCount_ ? &pseudoSpots_[(size_t)i] : nullptr; }
+    void pseudoplayerEmote(Entity& actor, uint32_t emote);
+    void pseudoplayerTalk(Entity& actor, const char* text, uint32_t nowMs);
     Entity* byIndex(int i) { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     const Entity* byIndex(int i) const { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     int entityCount() const { return kMaxEntities; }
@@ -2515,6 +2530,9 @@ private:
                               float x, float y, float z, uint32_t nowMs);
     void despawnPseudoEncounter(uint16_t encounter, uint32_t nowMs);
     void spawnBot(int i, uint32_t nowMs);
+    void spawnPseudoplayer(int slot, const CharacterProfile& profile, uint16_t group, uint32_t nowMs, bool initial);
+    void updatePseudoplayers(uint32_t nowMs, bool initial);
+    void clearPseudoplayers(uint32_t nowMs, bool initial);
     void tickAuras(Entity& e, uint32_t nowMs);
     void tickRegen(Entity& e, uint32_t nowMs);
     void finishCast(Entity& e, uint32_t nowMs);
@@ -2535,10 +2553,16 @@ private:
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
     Entity* bots_[kMaxGroup] = {};
-    Entity* pseudoActors_[kMaxPseudoPlayers] = {};
+    Entity* pseudoActors_[kMaxPseudoPlayers] = {}; // wilderness encounters
+    Entity* pseudoplayers_[kMaxGroup] = {}; // transient settlement population
     CharacterProfile profiles_[kMaxCharacterSlots + 1];
     uint16_t pseudoEncounterSerial_ = 0;
     uint32_t nextPseudoEncounterMs_ = 0, pseudoEncounterMap_ = 0;
+    uint32_t pseudoAnchorId_ = 0xFFFFFFFFu, pseudoAnchorMap_ = 0xFFFFFFFFu, pseudoAnchorZone_ = 0xFFFFFFFFu;
+    std::array<PseudoSpot, 32> pseudoSpots_{};
+    int pseudoSpotCount_ = 0;
+    uint32_t pseudoNextTalkMs_ = 0;
+    uint64_t pseudoGuidSerial_ = 0;
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);

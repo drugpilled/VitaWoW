@@ -96,6 +96,10 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         botBook_[(size_t)(kMaxGroup + i)].clear();
         botBest_[(size_t)(kMaxGroup + i)].clear();
     }
+    for (Entity*& p : pseudoplayers_) p = nullptr;
+    pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+    pseudoSpotCount_ = 0; pseudoNextTalkMs_ = 0;
+    pseudoGuidSerial_ = 0;
     botsEnabled_ = botsEnabled;
     focusGuid = ccGuid = 0;
     hires_ = 0;
@@ -289,6 +293,18 @@ void World::emitText(uint8_t type, uint64_t a, const char* text) {
         std::strncpy((char*)ev.text, text, sizeof(ev.text) - 1);
         ev.text[sizeof(ev.text) - 1] = 0;
     }
+}
+
+void World::pseudoplayerEmote(Entity& actor, uint32_t emote) {
+    if (actor.pseudoplayer) emit(SimEvent::Emote, actor.guid, 0, emote, 0);
+}
+
+void World::pseudoplayerTalk(Entity& actor, const char* text, uint32_t nowMs) {
+    if (!actor.pseudoplayer || !text || nowMs < pseudoNextTalkMs_) return;
+    pseudoNextTalkMs_ = nowMs + 18000u + rng_.below(22000u); // one city-wide bubble every 18–40 seconds
+    const int before = eventCount_;
+    emitText(SimEvent::PseudoTalk, actor.guid, text);
+    if (eventCount_ > before) events_[eventCount_ - 1].b = actor.guid;
 }
 
 // ---------------------------------------------------------------- geometry / hostility
@@ -2177,6 +2193,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (!initial) emit(SimEvent::Appear, guid, 0, 0, 0);
     }
     updateGoActivation(nowMs, initial);   // WoWVita: world objects
+    updatePseudoplayers(nowMs, initial);  // transient settlement facades and hostile city groups
 }
 
 // batch I: a spawn brought in out of the usual range (a boss's partner in a fight: the Twin Emperors)
@@ -2559,7 +2576,12 @@ int World::groupCount() const {   // batch H: everyone with the player - compani
 
 // ---------------------------------------------------------------- bots helpers used by the director
 void World::tickBot(Entity& e, uint32_t nowMs) {
-    if (!botsEnabled_ || !e.bot) return;
+    if (!e.bot) return;
+    if (e.pseudoplayer) {
+        if (e.nextDecisionMs <= nowMs) { e.nextDecisionMs = nowMs + 200; pseudoplayerThink(*this, e, nowMs); }
+        return;
+    }
+    if (!botsEnabled_) return;
     // WoWVita: a hired companion levels with the one who hired it (Microbot)
     if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {   // step 8: everything for the new level
         profiles_[1 + e.botIndex].level = player_->level;
@@ -2620,6 +2642,177 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
             applyGround(e);
             emit(SimEvent::Message, e.guid, 0, 0, 0);
         }
+    }
+}
+
+
+void World::spawnPseudoplayer(int slot, const CharacterProfile& profile, uint16_t group, uint32_t nowMs, bool initial) {
+    if (slot < kRaidAlly0 || slot >= kMaxGroup || bots_[(size_t)slot] || pseudoplayers_[(size_t)slot] || !player_) return;
+    CharacterProfile& p = profiles_[1 + slot];
+    p = profile;
+    p.used = true;
+    p.isBot = true;
+    const uint64_t guid = 0xF200000000000000ull | (++pseudoGuidSerial_ & 0x00FFFFFFFFFFFFFFull);
+    p.guid = guid;
+    Entity& e = allocate(guid);
+    if (!e.used) { p = CharacterProfile(); return; }
+    e.objType = 4; e.playerLike = true; e.bot = true; e.pseudoplayer = true; e.pseudoGroup = group;
+    e.botIndex = (int8_t)slot; e.profileIndex = (int8_t)(1 + slot); e.botRole = p.role;
+    e.level = (uint8_t)std::min<uint16_t>(60, std::max<uint16_t>(1, p.level));
+    static const uint32_t kRaceFaction[9] = {1, 1, 2, 3, 4, 5, 6, 115, 116};
+    e.faction = p.race < 9 ? kRaceFaction[p.race] : 1;
+    e.displayId = 49; e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp; e.maxHp = p.maxHp ? p.maxHp : 100;
+    e.power = p.power; e.maxPower = p.maxPower; e.powerType = p.powerType;
+    e.speed = 7.0f; e.combatReach = 1.5f; e.boundingRadius = 0.5f;
+    e.spellCount = std::min<uint8_t>(p.spellCount, (uint8_t)e.spells.size());
+    for (uint8_t k = 0; k < e.spellCount; ++k) e.spells[k] = p.spells[k];
+    e.dmgMin = 4; e.dmgMax = 7; e.attackMs = 2000;
+    if (const ItemTemplate* it = data_ ? data_->item(p.equipment[15]) : nullptr) {
+        if (it->delayMs >= 500) e.attackMs = it->delayMs;
+        if (it->dmgMax > 0) { e.dmgMin = (uint32_t)it->dmgMin; e.dmgMax = (uint32_t)it->dmgMax; }
+    }
+    e.x = p.x; e.y = p.y; e.z = p.z; e.o = p.o;
+    e.homeX = e.x; e.homeY = e.y; e.homeZ = e.z; e.homeO = e.o;
+    e.tacticalMode = 1; e.nextDecisionMs = nowMs + 200;
+    e.pseudoNextActivityMs = nowMs + 5000u + rng_.below(16000u);
+    pseudoplayers_[(size_t)slot] = &e;
+    botsEnabled_ = true;
+    applyGround(e);
+    if (engineBot(e)) {
+        buildCompanion(slot, true);
+        for (uint32_t id : botBook_[(size_t)slot]) {
+            if (e.spellCount >= e.spells.size()) break;
+            if (data_ && data_->spell(id)) e.spells[e.spellCount++] = id;
+        }
+    }
+    p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+    if (!initial) emit(SimEvent::Appear, e.guid, 0, 0, 0);
+}
+
+void World::clearPseudoplayers(uint32_t nowMs, bool initial) {
+    (void)nowMs;
+    for (int slot = kRaidAlly0; slot < kMaxGroup; ++slot) {
+        Entity* e = pseudoplayers_[(size_t)slot];
+        if (!e) continue;
+        const uint64_t guid = e->guid;
+        if (!initial) emit(SimEvent::Vanish, guid, 0, 0, 0);
+        for (Entity& other : pool_) if (other.used) {
+            if (other.victim == guid) other.victim = 0;
+            if (other.target == guid) other.target = 0;
+        }
+        spellState_.erase(guid); brains_.erase(guid); chase_.erase(guid);
+        *e = Entity(); pseudoplayers_[(size_t)slot] = nullptr;
+        profiles_[1 + slot] = CharacterProfile();
+        botBook_[(size_t)slot].clear(); botBest_[(size_t)slot].clear();
+        givenMask_[(size_t)slot] = 0; companionGearDirty[(size_t)slot] = false;
+    }
+}
+
+int World::pseudoplayerCount() const {
+    int n = 0;
+    for (int slot = kRaidAlly0; slot < kMaxGroup; ++slot) n += pseudoplayers_[(size_t)slot] != nullptr;
+    return n;
+}
+
+void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
+    if (!data_ || !player_ || data_->isInstance(currentMap())) {
+        if (pseudoAnchorId_ != 0xFFFFFFFFu) clearPseudoplayers(nowMs, initial);
+        pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+        pseudoSpotCount_ = 0;
+        return;
+    }
+    const WorldData::Tavern* anchor = nullptr;
+    uint32_t anchorId = 0xFFFFFFFFu;
+    float nearest = 220.0f;
+    for (const auto& kv : data_->taverns) {
+        const WorldData::Tavern& t = kv.second;
+        if (t.map != currentMap()) continue;
+        const float d = std::sqrt((player_->x - t.x) * (player_->x - t.x) +
+                                  (player_->y - t.y) * (player_->y - t.y) +
+                                  (player_->z - t.z) * (player_->z - t.z));
+        if (d < nearest) { nearest = d; anchor = &t; anchorId = kv.first; }
+    }
+    if (!anchor) {
+        if (pseudoAnchorId_ != 0xFFFFFFFFu) clearPseudoplayers(nowMs, initial);
+        pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
+        pseudoSpotCount_ = 0;
+        return;
+    }
+    if (anchorId == pseudoAnchorId_ && currentMap() == pseudoAnchorMap_ && zoneId == pseudoAnchorZone_) return;
+    clearPseudoplayers(nowMs, initial);
+    pseudoAnchorId_ = anchorId; pseudoAnchorMap_ = currentMap(); pseudoAnchorZone_ = zoneId;
+    pseudoSpotCount_ = 1;
+    pseudoSpots_[0] = PseudoSpot{anchor->x, anchor->y, anchor->z, 0};
+
+    bool capital = false, capitalHorde = false;
+    switch (zoneId) {
+        case 1519: case 1537: case 1657: case 3557: capital = true; break;
+        case 1497: case 1637: case 1638: case 3487: capital = true; capitalHorde = true; break;
+        default: break;
+    }
+    const bool playerHorde = player_->faction == 2 || player_->faction == 5 || player_->faction == 6 || player_->faction == 116;
+    uint32_t cityFaction = 0;
+    int cityFactionCount = 0, localSpawnCount = 0;
+    std::unordered_map<uint32_t, int> factionCounts;
+    for (uint32_t spawnIdx = 0; spawnIdx < data_->spawns.size(); ++spawnIdx) {
+        const Spawn& sp = data_->spawns[spawnIdx];
+        if (sp.map != 0xFFFF && sp.map != currentMap()) continue;
+        if (std::hypot(sp.x - anchor->x, sp.y - anchor->y) > 120.0f) continue;
+        ++localSpawnCount;
+        const CreatureTemplate* ct = data_->creature(sp.entry);
+        if (!ct) continue;
+        if ((ct->npcFlags & 0x4u) && data_->vendors.count(ct->entry) && pseudoSpotCount_ < (int)pseudoSpots_.size()) {
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(ct->entry & 0xFFFFFF) << 24) | (uint64_t)(spawnIdx + 1);
+            pseudoSpots_[(size_t)pseudoSpotCount_++] = PseudoSpot{sp.x, sp.y, sp.z, guid};
+        }
+        if (!(ct->npcFlags & 3u) || !ct->faction) continue;
+        const int count = ++factionCounts[ct->faction];
+        if (count > cityFactionCount) { cityFactionCount = count; cityFaction = ct->faction; }
+    }
+    const bool enemyCity = capital ? capitalHorde != playerHorde
+                                  : cityFaction && data_->hostile(player_->faction, cityFaction);
+    const bool actorHorde = enemyCity ? !playerHorde : playerHorde;
+    int population = localSpawnCount >= 50 ? 12 : localSpawnCount >= 18 ? 8 : 4;
+    if (capital) population = 16;
+    if (enemyCity) population = std::max(8, std::min(10, population));
+    static const uint8_t kAllianceRaces[] = {1, 3, 4, 7};
+    static const uint8_t kHordeRaces[] = {2, 5, 6, 8};
+    static const uint8_t kClasses[] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
+    static const char* kNames[] = {"Alden", "Mira", "Tomas", "Lysa", "Borin", "Nella", "Darin", "Sela",
+                                   "Kellan", "Riona", "Joren", "Talia", "Bran", "Eryn", "Marek", "Vera"};
+    uint16_t group = (uint16_t)(((anchorId * 31u) ^ (zoneId * 17u)) & 0xFFFFu);
+    if (!group) group = 1;
+    const WorldData::AreaInfo* area = data_->areaInfo(zoneId);
+    const uint16_t localLevel = area && area->level > 0 ? (uint16_t)std::min<int>(60, area->level)
+                                                        : (uint16_t)std::max<uint8_t>(1, player_->level);
+    for (int n = 0; n < population; ++n) {
+        int slot = -1;
+        for (int s = kRaidAlly0; s < kMaxGroup; ++s)
+            if (!bots_[(size_t)s] && !pseudoplayers_[(size_t)s]) { slot = s; break; }
+        if (slot < 0) break;
+        const Role role = enemyCity ? (n == 0 ? Role::Tank : n == 1 ? Role::Healer : (n % 2 ? Role::Dps : Role::Caster))
+                                    : Role::Dps;
+        uint8_t cls = 1;
+        for (int tries = 0; tries < 24; ++tries) {
+            const uint8_t pick = kClasses[rng_.below((uint32_t)(sizeof(kClasses) / sizeof(kClasses[0])))];
+            if (companionClassForFaction(pick, actorHorde)) { cls = pick; break; }
+        }
+        const uint8_t race = actorHorde ? kHordeRaces[rng_.below(4)] : kAllianceRaces[rng_.below(4)];
+        const uint16_t level = enemyCity && capital ? (uint16_t)(55 + rng_.below(6)) : localLevel;
+        const std::string name = kNames[rng_.below((uint32_t)(sizeof(kNames) / sizeof(kNames[0])))];
+        CharacterProfile profile;
+        if (!companionProfile(*data_, cls, role, race, (uint8_t)rng_.below(2), level, name, profile, -1, actorHorde)) continue;
+        const float angle = (float)rng_.below(628) / 100.0f;
+        const float radius = 2.0f + (float)rng_.below(300) / 100.0f;
+        const int cohort = n / 4;
+        const PseudoSpot* hub = !enemyCity && pseudoSpotCount_ > 1 && (cohort % 2 == 0)
+            ? &pseudoSpots_[1 + (cohort % (pseudoSpotCount_ - 1))] : &pseudoSpots_[0];
+        profile.x = hub->x + std::cos(angle) * radius;
+        profile.y = hub->y + std::sin(angle) * radius;
+        profile.z = hub->z;
+        profile.o = angle + 3.14159f;
+        spawnPseudoplayer(slot, profile, group, nowMs, initial);
+        if (Entity* actor = pseudoplayers_[(size_t)slot]) actor->pseudoSocialGroup = (uint8_t)cohort;
     }
 }
 

@@ -374,12 +374,6 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
         iconBox(12, kTop + 10, 32, itemIcon(g, infoEntry_), info->name, qualityColor(info->quality));
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.guid ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
         int y = kTop + 10;
-        if (g.gearRecommendationEntry == infoEntry_) {
-            if (!g.gearRecommendation.empty())
-                rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
-            else
-                rows.push_back({tr("Checking companion fit...", "Проверяем, кому подходит..."), kGrey, Font::Small});
-        }
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
             uint32_t c = i == 0 ? qualityColor(info->quality)
@@ -420,6 +414,12 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
                              : l.rfind("Requires", 0) == 0 && g.selfObject() && info->requiredLevel > g.selfObject()->level() ? kRed : kText;
             const Font f = i == 0 ? Font::Normal : Font::Small;
             for (const std::string& w : HudList::wrap(l, textW, f)) rows.push_back({w, c, f});
+        }
+        if (g.gearRecommendationEntry == infoEntry_) {
+            if (!g.gearRecommendation.empty())
+                rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
+            else
+                rows.push_back({tr("Checking companion fit...", "Проверяем, кому подходит..."), kGrey, Font::Small});
         }
     }
     int h = 12;

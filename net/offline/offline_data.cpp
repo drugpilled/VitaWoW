@@ -2451,21 +2451,14 @@ void addQuestCompanions(WorldData& w) {
             if (sl != w.safeLocs.end()) { grave = sl->second; haveGrave = true; break; }
         }
         if (!haveGrave) continue;
-        const WorldData::Tavern* tavern = nullptr;
-        float tavernDist = 1e30f;
-        for (const auto& kv : w.taverns) {
-            const WorldData::Tavern& t = kv.second;
-            if (t.map != grave.map) continue;
-            const float d = std::hypot(t.x - grave.x, t.y - grave.y);
-            if (d < tavernDist) { tavernDist = d; tavern = &t; }
-        }
         QuestCompanionDef d;
         d.id = id; d.name = seed.name; d.region = seed.region; d.regionId = seed.regionId;
         d.race = seed.race; d.cls = seed.cls; d.gender = seed.gender; d.role = (uint8_t)seed.role;
         d.horde = seed.horde; d.level = seed.level; d.mapId = grave.map;
         d.entry = 900000u + id; d.firstQuest = 82000u + 3u * id;
-        d.x = tavern ? tavern->bx : grave.x; d.y = tavern ? tavern->by : grave.y;
-        d.z = tavern ? tavern->bz : grave.z; d.o = tavern ? tavern->bo : 0.0f;
+        // Start the search from the region reference, then move the giver to the first story beat's
+        // hostile encampment. This keeps recruits out in the world instead of clustering at inns.
+        d.x = grave.x; d.y = grave.y; d.z = grave.z; d.o = 0.0f;
         d.displayId = displayFor(d.race, d.gender);
         if (kBuildSpecs[n][0]) d.spec = (int8_t)companionSpecByName(d.cls, kBuildSpecs[n]);
         if (seed.model[0]) {
@@ -2509,6 +2502,32 @@ void addQuestCompanions(WorldData& w) {
             }
             return best;
         };
+        // Put the recruit near the camp that opens their story. Keep a 55-yard offset from
+        // the nearest matching hostile spawn, facing the encampment so the NPC is discoverable
+        // without being placed directly in combat.
+        const CreatureTemplate* firstTarget = targetFor(d.targetName[0]);
+        if (!firstTarget) firstTarget = targetFor(std::string());
+        if (firstTarget) {
+            const Spawn* camp = nullptr;
+            float campDist = 1e30f;
+            for (const Spawn& sp : w.spawns) {
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId || sp.entry != firstTarget->entry) continue;
+                const float dist = std::hypot(sp.x - grave.x, sp.y - grave.y);
+                if (dist < campDist) { campDist = dist; camp = &sp; }
+            }
+            if (camp) {
+                float dx = grave.x - camp->x, dy = grave.y - camp->y;
+                float length = std::hypot(dx, dy);
+                if (length < 0.01f) {
+                    dx = std::cos(camp->o); dy = std::sin(camp->o); length = 1.0f;
+                }
+                d.x = camp->x + dx * (55.0f / length);
+                d.y = camp->y + dy * (55.0f / length);
+                d.z = camp->z;
+                d.o = std::atan2(camp->y - d.y, camp->x - d.x);
+            }
+        }
         const CreatureTemplate* localTargets[3] = {nullptr,nullptr,nullptr};
         for (int k = 0; k < 3; ++k) localTargets[k] = targetFor(d.targetName[(size_t)k]);
         if (!localTargets[0] && !localTargets[1] && !localTargets[2]) continue;

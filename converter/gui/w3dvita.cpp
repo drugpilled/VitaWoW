@@ -346,6 +346,47 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
 
 constexpr int kH = 640;
 
+// A little wizard, drawn like a doodle in Paint: flat colours, thick black outlines (80 x 62 px at x, y).
+void drawWizard(HDC dc, int x, int y) {
+    HPEN pen = CreatePen(PS_SOLID, 2, RGB(0, 0, 0));
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    auto fill = [&](COLORREF c) { HBRUSH b = CreateSolidBrush(c); return b; };
+    auto poly = [&](COLORREF c, std::vector<POINT> pts) {
+        for (POINT& q : pts) { q.x += x; q.y += y; }
+        HBRUSH b = fill(c);
+        HGDIOBJ o = SelectObject(dc, b);
+        Polygon(dc, pts.data(), (int)pts.size());
+        SelectObject(dc, o);
+        DeleteObject(b);
+    };
+    auto oval = [&](COLORREF c, int l, int t, int r, int bt) {
+        HBRUSH b = fill(c);
+        HGDIOBJ o = SelectObject(dc, b);
+        Ellipse(dc, x + l, y + t, x + r, y + bt);
+        SelectObject(dc, o);
+        DeleteObject(b);
+    };
+    const COLORREF blue = RGB(70, 80, 200), skin = RGB(250, 205, 165), gold = RGB(255, 220, 40);
+    // the wand and its sparkle (behind the rest)
+    MoveToEx(dc, x + 54, y + 46, nullptr); LineTo(dc, x + 71, y + 28);
+    poly(gold, {{71, 20}, {73, 26}, {79, 28}, {73, 30}, {71, 36}, {69, 30}, {63, 28}, {69, 26}});
+    // the robe's shoulders, the face, the beard
+    poly(blue, {{22, 62}, {26, 46}, {54, 46}, {58, 62}});
+    oval(skin, 28, 26, 52, 48);
+    // hat: a crooked cone and a brim
+    poly(blue, {{47, 1}, {41, 7}, {55, 27}, {23, 27}, {34, 9}});
+    oval(blue, 17, 23, 61, 33);
+    oval(gold, 33, 13, 40, 20);
+    // eyes, nose
+    oval(RGB(0, 0, 0), 34, 35, 37, 38);
+    oval(RGB(0, 0, 0), 43, 35, 46, 38);
+    oval(RGB(240, 150, 130), 38, 38, 43, 43);
+    // the long white beard
+    poly(RGB(255, 255, 255), {{28, 42}, {36, 46}, {44, 46}, {52, 42}, {49, 61}, {40, 56}, {31, 61}});
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+}
+
 // an edit box that accepts a drop passes it to the window (which decides: Data folder or output folder by where it fell)
 LRESULT CALLBACK dropForward(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
     if (m == WM_DROPFILES) return SendMessageW(g_wnd, WM_DROPFILES, w, l);
@@ -355,9 +396,9 @@ LRESULT CALLBACK dropForward(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD
 void createControls() {
     const int gw = kW - 2 * kM;
     int y = 10;
-    mk(L"STATIC", L"WoWVita converter", 0, kM, y, gw, 26, 0, 0, g_big);
+    mk(L"STATIC", L"WoWVita converter", 0, kM, y, gw - 100, 26, 0, 0, g_big);
     y += 30;
-    mk(L"STATIC", L"Drop your WoW 1.12.1 \"Data\" folder anywhere on this window, then press a button. Nothing is changed in the game folder.", 0, kM, y, gw, 18, 0);
+    mk(L"STATIC", L"Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button.", 0, kM, y, gw - 100, 18, 0);
     y += 26;
     mk(L"STATIC", L"WoW Data folder", 0, kM, y, 200, 18, 0, 0, g_bold);
     mk(L"STATIC", L"", 0, kM + 200, y, gw - 200, 18, ID_CHECK);
@@ -400,6 +441,13 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             showDataCheck();
             SetTimer(h, kTimer, 250, nullptr);
             return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            drawWizard(dc, kW - kM - 82, 4);
+            EndPaint(h, &ps);
+            return 0;
+        }
         case WM_DROPFILES: {
             HDROP d = (HDROP)w;
             wchar_t p[MAX_PATH * 2] = {};

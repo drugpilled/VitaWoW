@@ -3071,7 +3071,7 @@ int main() {
         // The character stands where it is; the view follows the eye (the streamer loads around cam.pos, so the far ground comes in).
         if (game && !cinPlay.s && !loadingWorld) {
             float fs[3];
-            if (game->farsightPos(fs)) {
+            if (game->farsightPos(fs, netMs)) {
                 cam.pos[0] = fs[0];
                 cam.pos[1] = fs[1];
                 cam.pos[2] = fs[2] + 1.7f;

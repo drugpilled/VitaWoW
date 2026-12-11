@@ -1066,7 +1066,7 @@ public:
     // SMSG_QUESTGIVER_QUEST_COMPLETE it sees is added to export/<name>.rewarded (read back by /export).
     // camera spells (Mind Vision, Far Sight, Eyes of the Beast, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the camera looks from.
     // True with its position when one is set and the client knows it.
-    bool farsightPos(float out[3]) const;
+    bool farsightPos(float out[3], uint32_t nowMs) const;
     std::vector<InvItem> keyringItems() const;           // PLAYER_FIELD_KEYRING_SLOT_1 (1.12.1: UNIT_END + 0x1CC, 32 slots): the keys
     void noteRewardedQuest(uint32_t id);
     std::vector<uint32_t> rewardedQuestIds() const;

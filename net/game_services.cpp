@@ -48,14 +48,14 @@ void GameSession::openBank(uint64_t npc, uint32_t nowMs) {
     send(CMSG_BANKER_ACTIVATE, w.b, nowMs);
 }
 
-bool GameSession::farsightPos(float out[3]) const {
+bool GameSession::farsightPos(float out[3], uint32_t nowMs) const {
     const WorldObject* me = selfObject();
     if (!me) return false;
     const uint64_t g = (uint64_t)me->field(UF::PLAYER_FARSIGHT) | ((uint64_t)me->field((uint16_t)(UF::PLAYER_FARSIGHT + 1)) << 32);
     if (!g) return false;
     const WorldObject* o = objects.find(g);
     if (!o || !o->hasPos) return false;
-    out[0] = o->mv.x; out[1] = o->mv.y; out[2] = o->mv.z;
+    o->positionAt(nowMs, out, nullptr);   // (online the unit moves: splines, extrapolation)
     return true;
 }
 

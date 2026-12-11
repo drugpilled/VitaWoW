@@ -232,10 +232,10 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             if ((uint32_t)ev.p[0] != heardEmote_) return false;
             if (ev.p[1] > 0 && !conditionMet((uint32_t)ev.p[1], invoker, &e)) return false;
             break;
-        case EV_AGGRO: case EV_DEATH: case EV_EVADE: case EV_LEAVE_COMBAT: case EV_SPAWNED: case EV_REACHED_HOME:
         case EV_SCRIPT:   // p[0] the event id, p[1] its data: only while sendScriptEvent raises it
             if ((uint32_t)ev.p[0] != heardScriptEvent_ || (uint32_t)ev.p[1] != heardScriptData_) return false;
             break;
+        case EV_AGGRO: case EV_DEATH: case EV_EVADE: case EV_LEAVE_COMBAT: case EV_SPAWNED: case EV_REACHED_HOME:
         case EV_GROUP_MEMBER_DIED:
             break;
         case EV_KILL:
@@ -1057,8 +1057,10 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
 
 void World::sendScriptEvent(Entity& creature, uint32_t eventId, uint32_t data, Entity* invoker, uint32_t nowMs) {
     if (creature.objType != 3 || !data_ || !data_->hasCreatureAI) return;
+    auto it = brains_.find(creature.guid);   // (not brain(): it could add one while a tick is walking them)
+    if (it == brains_.end()) return;
     heardScriptEvent_ = eventId; heardScriptData_ = data;
-    aiEventsOf(creature, brain(creature, nowMs), EV_SCRIPT, invoker, nowMs);
+    aiEventsOf(creature, it->second, EV_SCRIPT, invoker, nowMs);
     heardScriptEvent_ = ~0u; heardScriptData_ = 0;
 }
 

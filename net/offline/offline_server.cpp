@@ -95,6 +95,36 @@ constexpr uint8_t kUfSelf = 0x01, kUfTransport = 0x02, kUfMelee = 0x04, kUfHighG
 
 constexpr uint32_t kGreetingText = 0x57E000 + 20;
 
+const char* mercenaryHireLine(uint8_t race) {
+    static const char* const lines[9] = {
+        nullptr,
+        "Payment's good. Lead the way.",                       // Human
+        "My strength is yours for the price we agreed.",      // Orc
+        "You've hired the right one.",                        // Dwarf
+        "I will honor our agreement.",                        // Night Elf
+        "You've purchased my time. Use it wisely.",           // Undead
+        "I will stand at your side.",                          // Tauren
+        "Excellent! Where are we going?",                     // Gnome
+        "Coin first, trouble after. Let's go."                // Troll
+    };
+    return race < sizeof(lines) / sizeof(lines[0]) ? lines[race] : nullptr;
+}
+
+const char* mercenaryOrderLine(uint8_t race) {
+    static const char* const lines[9] = {
+        nullptr,
+        "Understood.",                 // Human
+        "It will be done.",            // Orc
+        "Aye.",                        // Dwarf
+        "As you wish.",                // Night Elf
+        "Very well.",                 // Undead
+        "I hear you.",                 // Tauren
+        "Right away!",                // Gnome
+        "Got it."                      // Troll
+    };
+    return race < sizeof(lines) / sizeof(lines[0]) ? lines[race] : nullptr;
+}
+
 // ---------------------------------------------------------------- update-field builder
 struct FieldSet {
     uint16_t idx[512];
@@ -3847,20 +3877,8 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendPartyStats();
     say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
         roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
-    static const char* const kHireAccepted[9] = {
-        nullptr,
-        "Payment's good. Lead the way.",                       // Human
-        "My strength is yours for the price we agreed.",      // Orc
-        "You've hired the right one.",                        // Dwarf
-        "I will honor our agreement.",                        // Night Elf
-        "You've purchased my time. Use it wisely.",           // Undead
-        "I will stand at your side.",                          // Tauren
-        "Excellent! Where are we going?",                     // Gnome
-        "Coin first, trouble after. Let's go."                // Troll
-    };
-    const uint8_t hiredRace = world_.botProfile(slot).race;
-    if (hiredRace < sizeof(kHireAccepted) / sizeof(kHireAccepted[0]) && kHireAccepted[hiredRace])
-        sendChat(0x0A, b->guid, kHireAccepted[hiredRace], world_.botProfile(slot).name);
+    if (const char* line = mercenaryHireLine(world_.botProfile(slot).race))
+        sendChat(0x0A, b->guid, line, world_.botProfile(slot).name);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
@@ -4014,11 +4032,15 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     const Who who = whoOf(w, from, &bad);
     if (!bad.empty()) { say("Companions: '" + bad + "' is not a role or a class."); return; }
     const Entity* pl = world_.player();
-    int n = 0;
+    int n = 0, firstSpeaker = -1;
     auto each = [&](auto fn) {
         for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i))
-                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; }
+                if (who.match(*b, world_.botProfile(i).cls)) {
+                    if (firstSpeaker < 0) firstSpeaker = i;
+                    fn(i, *b);
+                    ++n;
+                }
     };
     const bool hostileTarget = tgt && tgt->alive() && tgt->objType == 3 && pl && world_.canAttack(*pl, *tgt);
     if (c == "start" || c == "attack") {
@@ -4043,8 +4065,11 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
                 if (b == tank) { b->pausedUntilMs = 0; world_.setPartyCommand(i, 1, nowMs); world_.startAttack(*b, tgt->guid, nowMs); }
                 else b->pausedUntilMs = nowMs + hold;
             }
-        say(world_.botProfile(world_.botSlotOf(tank->guid)).name + " pulls " + creatureName(*tgt) + "; the others wait " +
+        const int tankSlot = world_.botSlotOf(tank->guid);
+        say(world_.botProfile(tankSlot).name + " pulls " + creatureName(*tgt) + "; the others wait " +
             std::to_string(hold / 1000) + " s.");
+        if (const char* line = mercenaryOrderLine(world_.botProfile(tankSlot).race))
+            sendChat(0x0A, tank->guid, line, world_.botProfile(tankSlot).name);
         return;
     } else if (c == "come") {
         each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; if (b.victim) world_.stopAttack(b, nowMs); world_.setPartyCommand(i, 0, nowMs); });
@@ -4074,7 +4099,14 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         return;
     }
     if (!n) say("Companions: none of them is that role / class.");
-    else basicsEvent(2, nowMs);   // The Basics II: an order
+    else {
+        basicsEvent(2, nowMs);   // The Basics II: an order
+        if (Entity* speaker = world_.bot(firstSpeaker)) {
+            const std::string& name = world_.botProfile(firstSpeaker).name;
+            if (const char* line = mercenaryOrderLine(world_.botProfile(firstSpeaker).race))
+                sendChat(0x0A, speaker->guid, line, name);
+        }
+    }
 }
 
 void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs) {

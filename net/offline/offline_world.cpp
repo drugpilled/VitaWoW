@@ -1725,12 +1725,17 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.nextDecisionMs = nowMs + 200 + (uint32_t)i * 50;
     bots_[(size_t)i] = &e;
     p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
-    if (engineBot(e) && !deadMercenary) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
+    if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
         buildCompanion(i, p.skinLook[0] != kCompanionProfileMercenary);
-        e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
-        if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+        if (deadMercenary) {
+            e.hp = 0;
+            e.dead = true;
+        } else {
+            e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
+        }
+        if (e.powerType == 0 && e.alive()) e.power = (int32_t)e.maxPower;
     }
 }
 

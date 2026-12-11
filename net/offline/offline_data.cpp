@@ -2336,7 +2336,7 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
     CharacterProfile p;
     p.used = true;
     p.isBot = true;
-    p.skinLook[0] = 1;   // a hired companion: its class / role / spells are its own (not the pack's template)
+    p.skinLook[0] = kCompanionProfileHired;   // a hired companion: its class / role / spells are its own (not the pack's template)
     p.skinLook[1] = (uint8_t)spec;
     p.name = name;
     const uint8_t defRace = horde ? k->raceH : k->raceA;

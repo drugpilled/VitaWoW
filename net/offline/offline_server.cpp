@@ -471,7 +471,7 @@ bool OfflineSession::open(std::string& err) {
         b.zoneId = data_->zoneId;
         if (!data_->spellInfos.empty()) {   // WoWVita step 8: "Start with 4" companions are whole characters too
             const int spec = companionPickSpec(b.cls, (Role)b.role, -1);
-            if (spec >= 0) { b.skinLook[0] = 3; b.skinLook[1] = (uint8_t)spec; }
+            if (spec >= 0) { b.skinLook[0] = kCompanionProfileStartWithFour; b.skinLook[1] = (uint8_t)spec; }
         }
         if (b.x == 0 && b.y == 0) {
             b.x = data_->spawnX + 2.0f + (float)i;

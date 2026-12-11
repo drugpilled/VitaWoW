@@ -925,7 +925,6 @@ struct CharacterProfile {
 };
 
 // skinLook[0] is persisted in old saves. Keep these values stable: 3 was the "Start with 4" template marker.
-constexpr uint8_t kCompanionProfileTemplate = 0;
 constexpr uint8_t kCompanionProfileHired = 1;       // legacy permanent paid companion
 constexpr uint8_t kCompanionProfileDismissed = 2;
 constexpr uint8_t kCompanionProfileStartWithFour = 3;

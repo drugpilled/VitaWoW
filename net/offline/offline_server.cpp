@@ -1611,10 +1611,31 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                     if (const uint32_t menu = world_.gossipMenuOf(*mv); menu && data_ && dbGossipSend(npc, *mv, menu, true, nowMs)) return;
                 }
                 if (v->npcFlags & 0x1u) {
+                    // a zeppelin master / harbor master: the routes whose path stops by here (the transports table's names)
+                    std::vector<std::string> routes;
+                    {
+                        const CreatureTemplate* ct = data_ ? data_->creature(v->entry) : nullptr;
+                        const bool dock = ct && (ct->subname.find("Zeppelin") != std::string::npos || ct->subname.find("Harbor") != std::string::npos ||
+                                                 ct->subname.find("Dock") != std::string::npos);
+                        if (dock) {
+                            if (!shipsBuilt_) buildShips();
+                            for (const Ship& sh : ships_) {
+                                const std::vector<TaxiPathNode>* pn = data_->pathNodes.nodes(sh.pathId);
+                                if (!pn) continue;
+                                bool here = false;
+                                for (const TaxiPathNode& n : *pn)
+                                    if (n.flags == 2 && n.map == mapId_ && std::hypot(n.x - v->x, n.y - v->y) < 250.0f) here = true;
+                                if (!here) continue;
+                                for (const TransportInfo& t : data_->transports)
+                                    if (t.entry == sh.entry && routes.size() < 8) routes.push_back(t.name);
+                            }
+                        }
+                    }
                     Writer w;
                     w.u64(npc);
                     w.u32(kGreetingText);
-                    w.u32(0);
+                    w.u32((uint32_t)routes.size());
+                    for (size_t i = 0; i < routes.size(); ++i) { w.u32(33000u + (uint32_t)i); w.u8(0); w.u8(0); w.cstr("Route: " + routes[i]); }
                     writeGossipQuests(w, *v, false);
                     send(SMSG_GOSSIP_MESSAGE, w.b);
                     return;

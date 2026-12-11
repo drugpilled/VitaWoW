@@ -1,6 +1,6 @@
 # Handoff: finishing WoWVita single player
 
-Read this first, then `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
+Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing first: update it in the same commit as the work), `docs/DEBUG.md` (the offline `.dbg` test commands), `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
 
 ## The project
 

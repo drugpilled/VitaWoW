@@ -6222,7 +6222,7 @@ exportt:
                 UnitSpellState& ss = w.spellState(*p);
                 const EAura* fort = nullptr;
                 for (int i = 0; i < ss.auraCount; ++i) if (ss.auras[i].spell == 1243) fort = &ss.auras[i];
-                CHECK(fort && fort->endMs > h.now + 500000 && fort->endMs < h.now + 610000, "Power Word: Fortitude is on with about 600 s left (%d)", fort ? (int)(fort->endMs - h.now) / 1000 : -1);
+                CHECK(!fort, "an exported buff does not come along (decision: active buffs are not carried)");
                 auto hs = ss.cooldownEnd.find(8690);
                 CHECK(hs != ss.cooldownEnd.end() && hs->second > h.now + 2900000 && hs->second < h.now + 3010000, "the hearthstone is still cooling down (%d s)", hs != ss.cooldownEnd.end() ? (int)(hs->second - h.now) / 1000 : -1);
                 CHECK(ss.categoryEnd.count(4) == 1, "and a category cooldown");
@@ -6235,7 +6235,7 @@ exportt:
                 UnitSpellState& s2 = h.session.world().spellState(*p2);
                 const EAura* f2 = nullptr;
                 for (int i = 0; i < s2.auraCount; ++i) if (s2.auras[i].spell == 1243) f2 = &s2.auras[i];
-                CHECK(f2 && f2->endMs > h.now + 500000, "the buff survives a logout (%d s left)", f2 ? (int)(f2->endMs - h.now) / 1000 : -1);
+                CHECK(!f2, "and it is still not there after a logout");
                 auto h2 = s2.cooldownEnd.find(8690);
                 CHECK(h2 != s2.cooldownEnd.end() && h2->second > h.now + 2800000, "the cooldown survives a logout (%d s)", h2 != s2.cooldownEnd.end() ? (int)(h2->second - h.now) / 1000 : -1);
             }

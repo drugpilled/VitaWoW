@@ -6301,6 +6301,25 @@ exportt:
         CHECK(r == 0 && std::hypot(p->x - x0, p->y - y0) < 5.0f, "the next cast, from elsewhere, recalls to the mark (cast %u, %.0f yd off)", r, std::hypot(p->x - x0, p->y - y0));
         CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
     }
+    {
+        printf("\n== Ritual of Doom: the companions complete it ==\n");
+        remove("/tmp/w3d_offline_spells/doom.w3d");
+        Harness h;   // (with the four companions)
+        CharCreateInfo ci; ci.name = "Doomer"; ci.race = 1; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/doom.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(3000);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        w.learnSpell(18540, false);
+        w.addItemToPlayerForTest(16583, 1, h.now);
+        auto doomguards = [&] { int n = 0; for (const Entity& e : w.pool_) if (e.used && e.objType == 3 && e.entry == 11859) ++n; return n; };
+        const uint8_t r = w.castSpell(*p, 18540, p->guid, nullptr, h.now, false, 0);
+        for (int i = 0; i < 160 && !doomguards(); ++i) h.run(250);
+        CHECK(r == 0 && w.botCount() >= 4, "the ritual is cast with four companions (cast %u, %d)", r, w.botCount());
+        CHECK(doomguards() == 1, "the Doomguard arrives (%d)", doomguards());
+        int dead = p->alive() ? 0 : 1;
+        for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) if (!b->alive()) ++dead;
+        CHECK(dead == 1, "one participant is sacrificed (%d dead)", dead);
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

@@ -372,6 +372,7 @@ void World::tickSummonedObjects(uint32_t nowMs) {
                 }
             }
         }
+        if (e.goType == 18 && e.owner) ritualTick(e, nowMs);
         bool gone = nowMs >= e.despawnMs;
         if (e.guid == bobber_ && player_ && !e.goRolled) {   // the bobber goes with the channel (unless a fish is on it)
             const UnitSpellState* st = spellStateIf(*player_);
@@ -547,5 +548,38 @@ void World::playerMoved(Entity& p, uint32_t nowMs) {
     removeAurasByInterrupt(p, 0x8u | 0x40000u);   // MOVE, NOT_SEATED
 }
 
+}  // namespace offline
+}  // namespace w3n
+
+namespace w3n {
+namespace offline {
+// vMaNGOS GameObject::Use / FinishRitual for a summoning ritual: the owner channels, the others of the group walk up and use
+// the object; with enough participants (the owner counts) the object casts its spell, and a ritual with a caster-target spell
+// (Ritual of Doom: 20625, an instant kill) casts it on a random participant. Here the companions are the group.
+void World::ritualTick(Entity& go, uint32_t nowMs) {
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    Entity* owner = entity(go.owner);
+    if (!t || !owner || !owner->alive()) { go.despawnMs = nowMs; ritualUsers_.erase(go.guid); return; }
+    UnitSpellState& st = spellState(*owner);
+    if (st.channelSpell != t->data[2]) { go.despawnMs = nowMs; ritualUsers_.erase(go.guid); return; }   // (interrupted: the ritual is gone)
+    std::vector<uint64_t>& users = ritualUsers_[go.guid];
+    for (Entity* b : bots_) {
+        if (!b || !b->alive() || b->victim || std::find(users.begin(), users.end(), b->guid) != users.end()) continue;
+        if (std::hypot(b->x - go.x, b->y - go.y) < 4.0f) { users.push_back(b->guid); b->comeStay = false; b->moving = false; }
+        else if (!b->comeStay) { b->comeStay = true; b->stayX = go.x; b->stayY = go.y; }
+    }
+    if ((uint32_t)users.size() + 1 < t->data[0] || !t->data[1]) return;
+    // complete: the spell (Doom: the Doomguard), then the sacrifice, then the ritual is over
+    castSpell(*owner, t->data[1], owner->guid, nullptr, nowMs, true, 0);
+    if (t->data[4]) {
+        const size_t pick = rng_.below((uint32_t)users.size() + 1);   // (the owner is one of them)
+        Entity* victim = pick == users.size() ? owner : entity(users[pick]);
+        if (victim && victim->alive()) engineDamage(*victim, *victim, victim->hp + 1000000, t->data[4], 0, nowMs, 0, false);   // (the spell is an instant kill, cast by the victim on itself)
+    }
+    st.channelSpell = 0;
+    emit(SimEvent::CastFailed, owner->guid, 0, 0, 0, 0, 0xFF);
+    go.despawnMs = nowMs;
+    ritualUsers_.erase(go.guid);
+}
 }  // namespace offline
 }  // namespace w3n

@@ -2287,6 +2287,7 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
             e.moving = false;
         } else {
             moveToward(e, e.stayX, e.stayY, nowMs, 0.0f);
+            e.moveX = e.stayX; e.moveY = e.stayY; e.moveStopAt = 0.0f;   // (the walk after the tick goes the same way, not back to the old follow spot)
             return;
         }
     }

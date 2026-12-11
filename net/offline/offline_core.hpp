@@ -2356,6 +2356,9 @@ private:
     void craftSkillGain(uint32_t spell);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);
     void tickSummonedObjects(uint32_t nowMs);
+    // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it
+    std::unordered_map<uint64_t, std::vector<uint64_t>> ritualUsers_;
+    void ritualTick(Entity& go, uint32_t nowMs);
     uint16_t lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock) const;
     bool hasItemInBags(uint32_t entry) const;
     void markSkinnable(Entity& corpse);

@@ -156,7 +156,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         spawnBot(i, nowMs);
         if (bots_[(size_t)i]) botsEnabled_ = true;
     }
-    for (int i = kMaxParty; i < kMaxGroup; ++i) profiles_[1 + i] = CharacterProfile();   // batch H: raid allies come with a raid
+    for (int i = kMaxParty; i < kMaxGroup; ++i) profiles_[1 + i] = CharacterProfile();   // batch H: restore the saved raid reserve only on raid entry
 
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
     cellsFor_ = nullptr;

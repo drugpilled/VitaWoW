@@ -121,6 +121,22 @@ int main(int argc, char** argv) {
     CHECK(data.spells.size() >= 10, "spells: %zu", data.spells.size());
     CHECK(data.bots[0].role == Role::Tank && data.bots[1].role == Role::Healer, "bot roles");
 
+    // Version 20 persists the separately contracted raid-only roster without changing old companion slots.
+    {
+        const char* path = "offline_test_raid_party.w3d";
+        remove(path); remove("offline_test_raid_party.w3d.bak"); remove("offline_test_raid_party.w3d.tmp");
+        OfflineSaveData before; before.raidParty[0].used = true; before.raidParty[0].isBot = true;
+        before.raidParty[0].name = "RaidOne"; before.raidParty[0].skinLook[0] = kCompanionProfileMercenary;
+        std::string saveErr;
+        CHECK(saveOffline(path, before, saveErr), "save the raid-party reserve: %s", saveErr.c_str());
+        OfflineSaveData after;
+        CHECK(loadOffline(path, after, saveErr) && after.raidParty[0].used && after.raidParty[0].name == "RaidOne" &&
+                  after.raidParty[0].skinLook[0] == kCompanionProfileMercenary,
+              "save version %u restores the raid contract: %s", kSaveVersion, saveErr.c_str());
+        remove(path); remove("offline_test_raid_party.w3d.bak"); remove("offline_test_raid_party.w3d.tmp");
+        CHECK(raidPartyHireCost(60) == 6600000u, "the provisional level-60 reserve contract is 660g");
+    }
+
     // A truncated / corrupted pack must be refused, not crash.
     {
         WorldData bad;

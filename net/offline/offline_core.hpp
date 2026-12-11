@@ -40,8 +40,9 @@ constexpr int kMaxCooldowns = 8;
 constexpr int kMaxLoot = 8;
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;    // companions (hired, saved)
-constexpr int kMaxGroup = 39;   // batch H: the whole group - companion slots 0..3, then the raid's temporary allies 4..38
+constexpr int kMaxGroup = 39;   // player plus up to 39 companions: four everyday slots, then raid-only reserve slots 4..38
 constexpr int kRaidAlly0 = kMaxParty;
+constexpr int kRaidReserveCount = kMaxGroup - kMaxParty;  // a full 40-player raid including the player and four regular companions
 constexpr int kMaxSpellsPerUnit = 12;
 
 // ---------------------------------------------------------------- deterministic RNG
@@ -965,6 +966,7 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
                       const std::string& name, CharacterProfile& out, int spec = -1, bool horde = false);
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
 uint32_t mercenaryHireCost(int nth, uint16_t level);              // provisional copper fee; four times a legacy hire
+uint32_t raidPartyHireCost(uint16_t level);                       // one contract for the 35-person raid reserve
 
 // ---------------------------------------------------------------- the world
 class World {

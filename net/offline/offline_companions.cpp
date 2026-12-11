@@ -183,8 +183,8 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
     if (built == &d) return list;
     built = &d;
     std::unordered_set<uint32_t> s;
-    // batch H: loot that only raid creatures drop is not "obtainable" for auto gear (companions and raid allies come in
-    // pre-raid gear, as before the raids were in the pack)
+    // batch H: loot exclusive to raid creatures is not obtainable for automatic companion gear. Contracted raid mercenaries
+    // carry no auto-gear, while ordinary companions keep the pre-raid gear policy used before raids were added.
     std::unordered_set<uint32_t> raidOnly, elsewhere;
     for (const Spawn& sp : d.spawns) {
         const CreatureTemplate* ct = d.creature(sp.entry);

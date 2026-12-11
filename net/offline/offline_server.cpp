@@ -794,12 +794,15 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
 
 void OfflineSession::syncProfiles() {
     if (!inWorld_) return;
-    for (int i = 0; i < kMaxParty + 1; ++i) world_.syncProfileFromEntity(i);
+    for (int i = 0; i <= kMaxGroup; ++i) world_.syncProfileFromEntity(i);
     save_.player = world_.playerProfile();
     save_.player.logoutTime = (int64_t)std::time(nullptr);   // (parity sweep 4: rest builds up while away)
     save_.player.ghost = ghost_ && corpse_.set;   // (parity pass: a ghost stays one over a logout)
     save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
+    for (int i = kRaidAlly0; i < kMaxGroup; ++i)
+        if (world_.bot(i) && world_.botProfile(i).skinLook[0] != kCompanionProfileStartWithFour)
+            save_.raidParty[(size_t)(i - kRaidAlly0)] = world_.botProfile(i);
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
@@ -1169,6 +1172,14 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
+            if (opt == 6 || opt == 7) {
+                close();
+                const Entity* me = world_.player();
+                const uint16_t level = opt == 7 ? mercenaryRegionLevel() : (me ? me->level : 1);
+                hireRaidParty(level, nowMs);
+                return;
+            }
+            if (opt == 8) { close(); endRaidParty(nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
             if (opt >= 1000 && opt < 2000) {
                 close();
@@ -2033,6 +2044,7 @@ std::string OfflineSession::companionStatus() const {
     std::string out = "Party: " + std::to_string(world_.botCount()) + " of " + std::to_string(companionCap());
     if (world_.botCount() < kMaxParty)
         out += "; next mercenary contract " + money(mercenaryHireCost(world_.botCount(), p ? p->level : 1));
+    out += hasRaidParty() ? ". Raid party: 35 members under contract" : ". Raid party contract: " + money(raidPartyHireCost(p ? p->level : 1));
     for (const QuestLogEntry& e : world_.questLog()) {
         const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
         if (!q || !q->basics) continue;
@@ -2096,6 +2108,17 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});   // WoWVita step 5 (GOSSIP_OPTION_INNKEEPER)
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
         if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a mercenary."});
+        if (hasRaidParty()) {
+            opts.push_back({8, 0, "I want to end my raiding-party contract."});
+        } else {
+            const Entity* me = world_.player();
+            const uint16_t level = me ? me->level : 1;
+            opts.push_back({6, 0, "Hire a generated 35-member raiding party (" + money(raidPartyHireCost(level)) + ")."});
+            const uint16_t localLevel = mercenaryRegionLevel();
+            if (localLevel < level)
+                opts.push_back({7, 0, "Local-rate raiding party (level " + std::to_string(localLevel) + ", " +
+                                           money(raidPartyHireCost(localLevel)) + ")."});
+        }
         if (world_.botCount()) {
             opts.push_back({3, 0, "I want to dismiss a party member."});
             opts.push_back({4, 0, "Who travels with me?"});
@@ -2148,7 +2171,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
 
 void OfflineSession::sendPartyList() {
     Writer w;
-    const bool raid = world_.groupCount() > world_.botCount();   // batch H: raid allies with us - a raid group
+    const bool raid = world_.groupCount() > world_.botCount();   // batch H: the contracted raid reserve is active
     w.u8(raid ? 1 : 0);
     w.u8(0);       // our subgroup / assistant
     w.u32((uint32_t)world_.groupCount());   // WoWVita: the companions in the world (hired / dismissed ones come and go)
@@ -3038,7 +3061,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
 
     sendInventory();
     sendQuestLog();   // WoWVita
-    if (world_.botCount()) {
+    if (world_.groupCount()) {
         sendPartyList();
         sendPartyStats();
     }
@@ -3056,7 +3079,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     sendInitialReputations();   // WoWVita step 7
     mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
-                            (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
+                            (world_.groupCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
                                                : ". Hire mercenaries at an innkeeper, or with .z add <class> <role>."));
     if (ghost_) errorLine("You are a ghost: reclaim your corpse to return to life.", 0);
 }
@@ -3461,6 +3484,8 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     const std::string name = world_.botProfile(slot).name;
     const bool mercenary = world_.botProfile(slot).skinLook[0] == kCompanionProfileMercenary;
     if (!world_.dismissBot(slot)) return false;
+    if (slot >= kRaidAlly0)
+        save_.raidParty[(size_t)(slot - kRaidAlly0)] = CharacterProfile();
     if (target_ == guid) target_ = 0;
     Writer w;
     w.u64(guid);
@@ -3515,7 +3540,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         return;
     }
     if (c == "who") {
-        if (!world_.botCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); say(companionStatus()); return; }
+        if (!world_.groupCount()) { say("Companions: none. Hire one at an innkeeper or with .z add <class> <role>."); say(companionStatus()); return; }
         for (int i = 0; i < kMaxGroup; ++i)
             if (world_.bot(i)) say(companionLine(i));
         if (const Entity* f = world_.entity(world_.focusGuid)) say("Focus: " + std::string(f->alive() ? "" : "(dead) ") + creatureName(*f));
@@ -5661,7 +5686,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
     openLockedDoors();
     if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533)
         world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
-    raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
+    raidAlliesForMap(map, nowMs);   // batch H: deploy the saved raid reserve here, or release it elsewhere
     sendWorldAfterTransfer(nowMs);
     saveSoon_ = true;
     if (trace) {

@@ -138,8 +138,9 @@ stats. Anvil vendors (npc flag 0x4000) repair it at DurabilityCosts x Durability
 safelocs.txt), with the reputation discount. The save is version 8.
 
 Party Management is introduced at level 5 by any innkeeper. Its four quests teach recruiting, party orders, focus marks,
-and leading a full party; completing them progressively unlocks the four companion slots. Paid innkeeper hires now use
-mercenary contracts. See [`MERCENARIES.md`](MERCENARIES.md) for their provisional economy and remaining scope.
+and leading a full party; completing them progressively unlocks the four companion slots. Innkeepers also sell a separate
+35-member generated raid-party contract, which deploys only in raid instances alongside the everyday party. See
+[`MERCENARIES.md`](MERCENARIES.md) for its provisional economy and remaining scope.
 
 Companions (WoWVita step 8, `net/offline/offline_companions.cpp`, rotations in `offline_bots.cpp`): the "Start with 4"
 party and legacy saved hires are whole characters in the spell engine. They know every spell their class trainers and

@@ -1,7 +1,6 @@
 // offline_raid.cpp — WoWVita batch H: raids in single player.
-//   Companions stay four (hired, saved). A raid instead fills, as you enter it, with temporary raid allies: a mix of
-//   tanks, healers and damage dealers at your level, in groups of five after yours (World slots 4..38). They are not
-//   saved and leave when you leave the raid (a wipe and a run back in brings a fresh raid). Realm rules: Raid.Allies
+//   Four everyday companions are joined by a separately hired, saved 35-member raiding party in raid instances only.
+//   Its roles and levels are generated at contract time; currently each member persists with the contract. Realm rules: Raid.Allies
 //   (on), Raid.Size (the most the raid holds, the raid's own player limit at most) and Raid.Lockouts (off: a raid
 //   resets like a dungeon; on: its bosses stay dead until the raid's 7 / 5 / 3 day reset).
 #include <algorithm>
@@ -16,7 +15,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
-// names for allies: two syllables, so 35 differ
+// generated raider name syllables
 const char* const kHead[] = {"Ar", "Bel", "Cor", "Dra", "El", "Fen", "Gor", "Hal", "Ith", "Jor", "Kel", "Lor", "Mar", "Nor",
                              "Or", "Per", "Quel", "Ran", "Sol", "Tor", "Ul", "Val", "Wyn", "Yor", "Zan"};
 const char* const kTail[] = {"ak", "ion", "eth", "rin", "dor", "wen", "ras", "ith", "mar", "ul", "eon", "ira", "an", "us"};
@@ -42,79 +41,114 @@ void OfflineSession::releaseRaidAllies() {
         const Entity* b = world_.bot(i);
         if (!b) continue;
         if (target_ == b->guid) target_ = 0;
+        if (world_.botProfile(i).skinLook[0] != kCompanionProfileStartWithFour && i - kRaidAlly0 < kRaidReserveCount) {
+            world_.syncProfileFromEntity(i + 1);
+            save_.raidParty[(size_t)(i - kRaidAlly0)] = world_.botProfile(i);
+        }
         world_.dismissBot(i);
         ++n;
     }
-    if (n && trace) trace(("raid allies leave: " + std::to_string(n)).c_str());
+    if (n && trace) trace(("raid party leaves: " + std::to_string(n)).c_str());
 }
 
-// Fill the raid to its size: tanks, healers, then melee and ranged damage, by what the party already has
+bool OfflineSession::hasRaidParty() const {
+    return std::any_of(save_.raidParty.begin(), save_.raidParty.end(), [](const CharacterProfile& p) { return p.used; });
+}
+
+// A raid contract reserves 35 generated raiders; player + four everyday companions + reserve = a 40-person raid.
+bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
+    (void)nowMs;
+    auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
+    if (hasRaidParty()) { say("Raid: you already hold a raiding-party contract."); return false; }
+    const Entity* me = world_.player();
+    if (!me || !data_) return false;
+    if (!level || level > me->level) level = me->level;
+    const uint32_t cost = raidPartyHireCost(level);
+    if (me->money < cost) { say("Raid: the 35-member contract costs " + money(cost) + "; you do not have enough."); return false; }
+
+    const bool horde = playerHorde();
+    static const uint8_t tank[] = {1, 1, 11, 1};
+    static const uint8_t healA[] = {5, 2, 11, 5}, healH[] = {5, 7, 11, 5};
+    static const uint8_t meleeA[] = {4, 1, 4, 2, 11}, meleeH[] = {4, 1, 4, 7, 11};
+    static const uint8_t ranged[] = {8, 9, 3, 8, 5};
+    std::vector<Want> plan;
+    size_t ti = 0, hi = 0, mi = 0, ri = 0;
+    const size_t tankCount = 4, healCount = 10, meleeCount = 13, rangedCount = 8;
+    while (plan.size() < kRaidReserveCount) {
+        if (ti < tankCount && plan.size() < kRaidReserveCount) plan.push_back({tank[ti++ % 4], Role::Tank});
+        if (hi < healCount && plan.size() < kRaidReserveCount) { plan.push_back({horde ? healH[hi % 4] : healA[hi % 4], Role::Healer}); ++hi; }
+        if (mi < meleeCount && plan.size() < kRaidReserveCount) { plan.push_back({horde ? meleeH[mi % 5] : meleeA[mi % 5], Role::Dps}); ++mi; }
+        if (ri < rangedCount && plan.size() < kRaidReserveCount) { plan.push_back({ranged[ri % 5], Role::Caster}); ++ri; }
+    }
+    for (int i = 0; i < kRaidReserveCount; ++i) {
+        const Want& w = plan[(size_t)i];
+        const Role role = companionCanFill(w.cls, w.role) ? w.role : companionDefaultRole(w.cls);
+        const unsigned seed = (unsigned)(i * 7 + w.cls * 13);
+        const std::string name = std::string(kHead[seed % 25]) + kTail[(seed / 25 + (unsigned)i) % 14] + std::to_string(i + 1);
+        CharacterProfile p;
+        if (!companionProfile(*data_, w.cls, role, 0, (uint8_t)(i & 1), level, name, p, -1, horde)) {
+            save_.raidParty.fill(CharacterProfile());
+            say("Raid: the pack could not prepare the complete raiding party.");
+            return false;
+        }
+        p.skinLook[0] = kCompanionProfileMercenary;
+        p.equipment.fill(0);
+        p.bagCount = 0;
+        p.mapId = me->mapId;
+        p.zoneId = me->zoneId;
+        save_.raidParty[(size_t)i] = p;
+    }
+    world_.player()->money -= cost;
+    sendSelfFields();
+    say("Raid: a generated 35-member raiding party is under contract for " + money(cost) + ". They join only inside raid locations.");
+    saveSoon_ = true;
+    if (trace) trace(("raid party hired: 35 mercenaries at level " + std::to_string(level)).c_str());
+    return true;
+}
+
+void OfflineSession::endRaidParty(uint32_t nowMs) {
+    for (int i = kRaidAlly0; i < kMaxGroup; ++i) {
+        const Entity* b = world_.bot(i);
+        if (!b) continue;
+        const uint64_t guid = b->guid;
+        if (target_ == guid) target_ = 0;
+        world_.dismissBot(i);
+        Writer w; w.u64(guid); send(0x0AA, w.b);
+    }
+    save_.raidParty.fill(CharacterProfile());
+    sendPartyList();
+    sendPartyStats();
+    sendChat(0x0A, 0, "Raid: the raiding-party contract has ended.");
+    saveSoon_ = true;
+}
+
+// Deploy the contracted reserve at raid locations only, up to each instance's configured player limit.
 int OfflineSession::fillRaidAllies(uint32_t map, uint32_t nowMs) {
     const int size = raidSizeFor(map);
-    if (!size || !g_realm.raidAllies || !data_) return 0;
+    if (!size || !g_realm.raidAllies || !hasRaidParty()) return 0;
     const Entity* me = world_.player();
     if (!me) return 0;
-    const bool horde = playerHorde();
-    int have = 1 + world_.groupCount();
-    if (have >= size) return 0;
-    // what the group has
-    int tanks = 0, heals = 0, melee = 0;
-    for (int i = 0; i < kMaxGroup; ++i)
-        if (const Entity* b = world_.bot(i)) {
-            tanks += b->botRole == (uint8_t)Role::Tank;
-            heals += b->botRole == (uint8_t)Role::Healer;
-            melee += b->botRole == (uint8_t)Role::Dps;
-        }
-    {   // the player by class (a warrior tanks in a raid less often than it fights; count healers' classes as healers)
-        const uint8_t c = world_.playerProfile().cls;
-        if (c == 5) ++heals;
-    }
-    const int wantTanks = std::max(1, size / 10), wantHeals = std::max(2, size / 4);
-    const int wantMelee = (size - wantTanks - wantHeals) / 2;
-    std::vector<Want> plan;
-    static const uint8_t kHealA[] = {5, 2, 11, 5}, kHealH[] = {5, 7, 11, 5};
-    static const uint8_t kMeleeA[] = {4, 1, 4, 2, 11}, kMeleeH[] = {4, 1, 4, 7, 11};
-    static const uint8_t kRanged[] = {8, 9, 3, 8, 5};
-    int k = 0;
-    for (; tanks < wantTanks && have + (int)plan.size() < size; ++tanks) plan.push_back({(uint8_t)(k++ % 4 == 3 ? 11 : 1), Role::Tank});
-    k = 0;
-    for (; heals < wantHeals && have + (int)plan.size() < size; ++heals) { const uint8_t c = horde ? kHealH[k % 4] : kHealA[k % 4]; ++k; plan.push_back({c, Role::Healer}); }
-    k = 0;
-    for (; melee < wantMelee && have + (int)plan.size() < size; ++melee) { const uint8_t c = horde ? kMeleeH[k % 5] : kMeleeA[k % 5]; ++k; plan.push_back({c, Role::Dps}); }
-    k = 0;
-    while (have + (int)plan.size() < size) plan.push_back({kRanged[k++ % 5], Role::Caster});
-    int made = 0, slot = kRaidAlly0;
-    for (const Want& w : plan) {
-        while (slot < kMaxGroup && world_.bot(slot)) ++slot;
-        if (slot >= kMaxGroup) break;
-        Role r = w.role;
-        if (!companionCanFill(w.cls, r)) r = companionDefaultRole(w.cls);
-        const unsigned seed = (unsigned)(slot * 7 + w.cls * 13 + (unsigned)(map & 0xFF));
-        std::string name = std::string(kHead[seed % 25]) + kTail[(seed / 25 + slot) % 14];
-        bool taken = world_.playerProfile().name == name;
-        for (int i = 0; i < kMaxGroup && !taken; ++i) taken = world_.bot(i) && world_.botProfile(i).name == name;
-        if (taken) name += kTail[(unsigned)slot % 14];
-        CharacterProfile p;
-        if (!companionProfile(*data_, w.cls, r, 0, (uint8_t)(slot & 1), me->level, name, p, -1, horde)) continue;
-        if (!world_.hireBot(slot, p, nowMs)) break;
-        world_.botProfile(slot).skinLook[0] = 3;   // (a raid ally: not saved, leaves with the raid)
-        if (Entity* b = world_.bot(slot)) {   // a raid's ranks around the door: rings of eight behind us
-            const int at = slot - kRaidAlly0;
-            const float ring = 4.0f + 2.5f * (float)(at / 8), a = (float)(at % 8) * 0.785f + 0.4f * (float)(at / 8);
+    int made = 0;
+    for (int i = 0; i < kRaidReserveCount && 1 + world_.groupCount() < size; ++i) {
+        const int slot = kRaidAlly0 + i;
+        if (!save_.raidParty[(size_t)i].used || world_.bot(slot)) continue;
+        if (!world_.hireBot(slot, save_.raidParty[(size_t)i], nowMs, true)) break;
+        if (Entity* b = world_.bot(slot)) {
+            const float ring = 4.0f + 2.5f * (float)(i / 8), a = (float)(i % 8) * 0.785f + 0.4f * (float)(i / 8);
             world_.setPosition(*b, me->x + std::cos(a) * ring, me->y + std::sin(a) * ring, me->z, me->o);
         }
         ++made;
     }
-    if (made) sendChat(0x0A, 0, "Raid: " + std::to_string(made) + " allies join you for this raid (" +
-                                    std::to_string(1 + world_.groupCount()) + " of " + std::to_string(size) +
-                                    "). They leave when you leave.");
-    if (trace) trace(("raid allies: " + std::to_string(made) + " for map " + std::to_string(map)).c_str());
+    if (made) sendChat(0x0A, 0, "Raid: " + std::to_string(made) + " contracted raiders join you (" +
+                                    std::to_string(1 + world_.groupCount()) + " of " + std::to_string(size) + ").");
+    if (trace) trace(("raid contract deployed: " + std::to_string(made) + " for map " + std::to_string(map)).c_str());
     return made;
 }
 
 // Called after a map change (and at login): allies for a raid, gone elsewhere
 void OfflineSession::raidAlliesForMap(uint32_t map, uint32_t nowMs) {
-    if (!raidSizeFor(map)) { releaseRaidAllies(); return; }
+    releaseRaidAllies();
+    if (!raidSizeFor(map)) return;
     fillRaidAllies(map, nowMs);
 }
 
@@ -195,3 +229,4 @@ std::string OfflineSession::raidLockText() const {
 
 }  // namespace offline
 }  // namespace w3n
+

@@ -1,7 +1,7 @@
 # Mercenary contracts
 
-Mercenaries are generated paid hires offered at innkeepers. They share the four standard companion slots and use the
-existing class kits, roles, party commands, and combat AI. They are separate from permanent quest companions.
+Mercenaries are generated paid hires offered at innkeepers. Everyday mercenaries share the four standard companion
+slots and use existing class kits, roles, party commands, and combat AI. They are separate from permanent quest companions.
 
 ## Current feature-branch behavior
 
@@ -15,13 +15,19 @@ existing class kits, roles, party commands, and combat AI. They are separate fro
   mercenaries automatically. Active contracts and dead bodies persist through saves.
 - The Party Management questline begins at level 5, is available from any innkeeper, and progressively unlocks the four
   standard slots as it teaches recruiting, orders, focus marks, and leading a full party.
+- A separate innkeeper option hires one generated 35-member raiding-party contract. It costs 660g at level 60 under the
+  provisional per-member curve. Its members use a mixed tank / healer / damage build, keep the hire level, and appear only
+  at raid instances. A raid can deploy only the number allowed by its configured `Raid.Size` and instance cap. The four
+  everyday companion slots remain available in the raid, making a 40-person group with the player.
+- The raid reserve persists across saves and raid exits; health and death state are saved. Dismissing an active raider with
+  `.z remove` ends that member's contract. Ending the group contract at any inn clears the whole reserve.
 
-The price multiplier and no-wage contract are marked provisional for balancing. Contract expiration by elapsed time is
-not implemented; the current contract ends on dismissal or death.
+The price multiplier, full-party package size, and no-wage contract are marked provisional for balancing. Contract
+expiration by elapsed time is not implemented; contracts end on dismissal or death, or by ending the raid-party contract.
 
 ## Remaining scope
 
-The standard party is implemented first. Mercenaries filling the additional raid slots up to 40 total, regional hire
-rosters, authored racial and area dialogue, and fully cosmetic gear visuals remain future work. The current blank gear
-profile avoids giving mercenaries the player's equipment progression.
+Permanent quest companions will be able to occupy the raid reserve in a later step. Regional hire rosters, authored
+racial and area dialogue, and fully cosmetic gear visuals also remain future work. The current blank gear profile avoids
+giving mercenaries the player's equipment progression.
 

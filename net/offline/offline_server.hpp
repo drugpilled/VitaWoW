@@ -263,6 +263,9 @@ public:
     int fillRaidAllies(uint32_t map, uint32_t nowMs);
     void releaseRaidAllies();
     void raidAlliesForMap(uint32_t map, uint32_t nowMs);
+    bool hasRaidParty() const;
+    bool hireRaidParty(uint16_t level, uint32_t nowMs);
+    void endRaidParty(uint32_t nowMs);
     uint32_t raidResetDays(uint32_t map) const;
     int64_t raidResetTime(uint32_t map, int64_t now) const;
     bool raidBossLocked(uint32_t map, uint32_t spawnIndex) const;

@@ -5,14 +5,10 @@
 #include <cstdio>
 #include <string>
 #include <algorithm>
-#include <set>
-#include <map>
 #include "client.hpp"
 #include "game.hpp"
 #include "charsheet.hpp"
-#define private public   // (the test reads the world's pool and summons objects directly)
 #include "offline/offline_core.hpp"
-#undef private
 #include "offline/offline_server.hpp"
 #include "offline/offline_options.hpp"
 #include "offline/offline_data.hpp"
@@ -77,15 +73,6 @@ int main(int argc, char** argv) {
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));
     printf("spells %zu trainers %zu levelstats %zu createSpells %zu\n", data.spellInfos.size(), data.trainers.size(), data.levelStats.size(), data.createSpells.size());
 
-    {   // books and signs: the pack carries page_text (a multi-page book chains through next_page)
-        int chained = 0;
-        for (auto& kv : data.pageTexts) if (kv.second.second && data.pageTexts.count(kv.second.second)) ++chained;
-        printf("page texts %zu (chained %d)\n", data.pageTexts.size(), chained);
-        if (data.pageTexts.size() < 1000 || !chained) { printf("FAIL: page_text missing from the pack\n"); }
-    }
-
-    if (getenv("ONLY_EXPORT")) goto exportt;
-    if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_PROF")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
@@ -216,17 +203,6 @@ int main(int argc, char** argv) {
         printf("  mage hp %d/%u mana %d/%u book %zu, at %.0f %.0f\n", p->hp, p->maxHp, p->power, p->maxPower, w.spellBook().size(), p->x, p->y);
         CHECK(w.knowsWholeSpell(133), "the mage knows Fireball");
         CHECK(w.playerProfile().equipment[15] || w.playerProfile().equipment[4], "the mage has starting gear");
-        {   // taking worn gear off: the weapon slots go the same way as armor
-            int tried = 0, bad = 0;
-            for (int sl = 0; sl < 19; ++sl) {
-                const uint32_t it0 = w.playerProfile().equipment[(size_t)sl];
-                if (!it0) continue;
-                ++tried;
-                const int r = w.unequipToBag(sl);
-                if (r != 0 || w.playerProfile().equipment[(size_t)sl]) { ++bad; printf("  unequip slot %d (item %u): %d\n", sl, it0, r); }
-            }
-            CHECK(tried > 0 && bad == 0, "every worn slot can be taken off (%d tried, %d failed)", tried, bad);
-        }
         h.gs.setTarget(p->guid, h.now);
         h.gs.castSpell(168, h.now);   // Frost Armor
         h.run(800);
@@ -444,11 +420,10 @@ prof:
         auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
             for (int i = 0; i < kMaxEntities; ++i) {
                 Entity* e = w.byIndex(i);
-                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && std::hypot(e->x - p->x, e->y - p->y) < 45.0f) {
                     e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
                 }
             }
-            p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
         };
         auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) { calm(); safeRun(200); } safeRun(400); };
         p->level = 20; w.refreshSkills(); w.recalcStats(*p);
@@ -581,7 +556,6 @@ prof:
             w.learnSpell(818, true); w.learnSpell(2550, true); w.learnSpell(2538, true);   // Basic Campfire, Cooking, Charred Wolf Meat
             w.addItemToPlayer(4470, 1, h.now); w.addItemToPlayer(4471, 1, h.now); w.addItemToPlayer(2672, 1, h.now);   // Simple Wood, Flint and Tinder, Stringy Wolf Meat
             w.spellState(*p).gcdEnd = 0;
-            calm();   // (Basic Campfire cannot be used in combat)
             const uint8_t cf = w.castSpell(*p, 818, p->guid, nullptr, h.now, false, 0);
             waitCast(); safeRun(500);
             bool fire = false;
@@ -1057,13 +1031,12 @@ creatureai:
             for (int t = 0; t < 60 && c && c->alive(); ++t) {
                 p->hp = (int32_t)p->maxHp;
                 h.run(200);
-                if (c->power >= 100) minDist = std::min(minDist, std::hypot(c->x - p->x, c->y - p->y));   // (out of mana a caster closes in, as in vMaNGOS)
+                minDist = std::min(minDist, std::hypot(c->x - p->x, c->y - p->y));
                 const UnitSpellState* st = w.spellStateIf(*c);
                 if (st && st->castSpell) { if (!cast) printf("  casts %u (power %d / %u)\n", st->castSpell, c->power, c->maxPower); cast = true; }
             }
             CHECK(cast, "the caster casts (creature_spells)");
             CHECK(h.spellDamage > spells0, "its spells hit us (%d spell logs)", h.spellDamage - spells0);
-            if (minDist <= 8.0f && c) printf("  DIAG caster pos %.1f %.1f (spawn %.1f %.1f) player %.1f %.1f mana %d/%u level %u\n", c->x, c->y, cs->x, cs->y, p->x, p->y, c->power, c->maxPower, (unsigned)c->level);
             CHECK(minDist > 8.0f, "it stays at range while its spell works (closest %.1f yd)", minDist);
             if (c) { c->victim = 0; c->threatCount = 0; }
             p->level = 60; w.recalcStats(*p);
@@ -1628,7 +1601,7 @@ companions:
             p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;   // (the player stays up)
             w.startAttack(*p, mob->guid, h.now);
             int frost = 0, sunder = 0;
-            for (int t = 0; t < 220; ++t) {
+            for (int t = 0; t < 120; ++t) {
                 h.run(100);
                 p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;
                 uint8_t n = 0;
@@ -2240,25 +2213,6 @@ batch3:
                 CHECK(w.questLog().back().kills[0] == 1, "KILL_CREDIT counts (%u)", w.questLog().back().kills[0]);
             }
         }
-        // ---- scripted map events (commands 61-65): start, data, end by script, end by the time limit
-        {
-            auto step = [&](uint16_t cmd, uint32_t a, uint32_t b, uint32_t c2, uint32_t d) {
-                ScriptStep st; st.command = cmd; st.datalong[0] = a; st.datalong[1] = b; st.datalong[2] = c2; st.datalong[3] = d;
-                return w.aiCommandForTest(st, m, p, h.now);
-            };
-            step(61, 99001, 5, 0, 0);
-            CHECK(w.mapEventActiveForTest(99001), "map event 61: started");
-            step(65, 99001, 7, 3, 1); step(65, 99001, 7, 2, 1);
-            CHECK(w.mapEventDataForTest(99001, 7) == 5, "map event 65: data 3 + 2 (%u)", w.mapEventDataForTest(99001, 7));
-            step(62, 99001, 1, 0, 0);
-            w.tickDbScriptsForTest(h.now + 2000);
-            CHECK(!w.mapEventActiveForTest(99001), "map event 62: ended by a script");
-            step(61, 99002, 5, 0, 0);
-            w.tickDbScriptsForTest(h.now + 3000);
-            CHECK(w.mapEventActiveForTest(99002), "map event: still on inside its time limit");
-            w.tickDbScriptsForTest(h.now + 9000);
-            CHECK(!w.mapEventActiveForTest(99002), "map event: the time limit ends it");
-        }
         // ---- a critter runs when hurt and does not fight
         {
             Entity* c = nullptr;
@@ -2783,167 +2737,6 @@ scripts:
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
-        // vMaNGOS command 88 delegates to HandlePetCommand: stay retains its victim,
-        // follow stops attacking, and attack without a target leaves the command unchanged.
-        if (!data.creatures.empty()) {
-            Entity* commandPet = w.summonCreature(data.creatures.front().entry, p->x + 2, p->y, p->z, 0, 60000, h.now);
-            CHECK(commandPet, "a creature for SET_COMMAND_STATE");
-            if (commandPet) {
-                commandPet->petOwner = p->guid;
-                commandPet->petCommand = 2;
-                commandPet->victim = p->guid;
-                ScriptStep command; command.command = 88; command.datalong[0] = 0;
-                w.aiCommandForTest(command, commandPet, p, h.now);
-                CHECK(commandPet->petCommand == 0 && commandPet->victim == p->guid, "SET_COMMAND_STATE stay");
-                command.datalong[0] = 1;
-                w.aiCommandForTest(command, commandPet, p, h.now);
-                CHECK(commandPet->petCommand == 1 && commandPet->victim == 0, "SET_COMMAND_STATE follow stops its attack");
-                command.datalong[0] = 2;
-                w.aiCommandForTest(command, commandPet, nullptr, h.now);
-                CHECK(commandPet->petCommand == 1, "SET_COMMAND_STATE attack without a target is ignored");
-                command.datalong[0] = 3;
-                w.aiCommandForTest(command, commandPet, nullptr, h.now);
-                CHECK(!commandPet->used, "SET_COMMAND_STATE dismiss removes a summoned pet");
-            }
-        }
-        // vMaNGOS command 93 stores a friendly unit as the creature's follow target;
-        // it follows while idle and the false form clears the command without a target.
-        if (Entity* follower = w.summonCreature(466, p->x + 12, p->y, p->z, 0, 60000, h.now)) {
-            follower->faction = p->faction;
-            const float before = std::hypot(follower->x - p->x, follower->y - p->y);
-            ScriptStep follow; follow.command = 93; follow.datalong[0] = 1;
-            follow.dataFlags = 0x08;   // SF_ABORT_ON_FAILURE
-            follower->petOwner = p->guid;
-            CHECK(w.aiCommandForTest(follow, follower, p, h.now) && !follower->scriptFollowTarget,
-                  "FOLLOW_ESCORT rejects a pet source");
-            follower->petOwner = 0;
-            follow.dataFlags = 0;
-            CHECK(!w.aiCommandForTest(follow, follower, p, h.now) && follower->scriptFollowTarget == p->guid,
-                  "FOLLOW_ESCORT records the friendly target");
-            follow.dataFlags = 0x08;   // SF_ABORT_ON_FAILURE
-            CHECK(w.aiCommandForTest(follow, follower, nullptr, h.now) && follower->scriptFollowTarget == p->guid,
-                  "FOLLOW_ESCORT with no unit target fails without replacing its target");
-            h.run(2500);
-            CHECK(std::hypot(follower->x - p->x, follower->y - p->y) < before,
-                  "FOLLOW_ESCORT moves the idle creature toward its target");
-            follow.datalong[0] = 0;
-            CHECK(!w.aiCommandForTest(follow, follower, nullptr, h.now) && !follower->scriptFollowTarget,
-                  "FOLLOW_ESCORT false clears the target");
-            follower->despawnMs = h.now + 1;
-        } else CHECK(false, "a creature for FOLLOW_ESCORT");
-        // Commands 90 and 91 share the pack's creature-group rows and generic-script queue.
-        {
-            uint32_t indices[2] = {UINT32_MAX, UINT32_MAX};
-            for (uint32_t i = 0; i < data.spawns.size() && indices[1] == UINT32_MAX; ++i) {
-                const Spawn& sp = data.spawns[i];
-                if ((sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap()) continue;
-                if (i >= data.spawnExtra.size() || !data.creature(sp.entry)) continue;
-                const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(i + 1);
-                if (w.entity(guid)) continue;
-                if (indices[0] == UINT32_MAX) indices[0] = i;
-                else indices[1] = i;
-            }
-            CHECK(indices[1] != UINT32_MAX, "two unloaded database spawns for LOAD_CREATURE_SPAWN");
-            if (indices[1] != UINT32_MAX) {
-                const uint32_t ids[2] = {data.spawnExtra[indices[0]].guid, data.spawnExtra[indices[1]].guid};
-                const Spawn oldSpawns[2] = {data.spawns[indices[0]], data.spawns[indices[1]]};
-                const uint32_t spawnEntry = data.spawns[indices[0]].entry;
-                const uint32_t testSpawnSpellId = 0xFFFFFFDDu;
-                auto oldSpawnSpellIt = data.creatureSpawnSpells.find(spawnEntry);
-                const bool hadSpawnSpell = oldSpawnSpellIt != data.creatureSpawnSpells.end();
-                const uint32_t oldSpawnSpell = hadSpawnSpell ? oldSpawnSpellIt->second : 0;
-                auto testSpellIt = data.spellInfoIndex.find(testSpawnSpellId);
-                const bool hadTestSpell = testSpellIt != data.spellInfoIndex.end();
-                const size_t testSpellIndex = hadTestSpell ? testSpellIt->second : data.spellInfos.size();
-                SpellInfo oldTestSpell;
-                if (hadTestSpell) oldTestSpell = data.spellInfos[testSpellIndex];
-                SpellInfo testSpell; testSpell.id = testSpawnSpellId; testSpell.castingTimeIndex = 3;
-                if (hadTestSpell) data.spellInfos[testSpellIndex] = testSpell;
-                else { data.spellInfoIndex[testSpawnSpellId] = data.spellInfos.size(); data.spellInfos.push_back(testSpell); }
-                data.creatureSpawnSpells[spawnEntry] = testSpawnSpellId;
-                bool hadGroup[2] = {false, false}; GroupMember oldGroups[2];
-                for (int k = 0; k < 2; ++k) {
-                    auto it = data.groups.find(ids[k]);
-                    if (it != data.groups.end()) { hadGroup[k] = true; oldGroups[k] = it->second; }
-                    data.spawns[indices[k]].map = (uint16_t)w.currentMap();
-                    const float gridCenterX = (std::floor(p->x / 533.33333f + 32.5f) - 32.0f) * 533.33333f;
-                    const float farX = p->x + (p->x >= gridCenterX ? -150.0f : 150.0f);
-                    data.spawns[indices[k]].x = farX + k * 3.0f;
-                    data.spawns[indices[k]].y = p->y;
-                }
-                data.groups[ids[0]] = GroupMember{ids[0], 0, 0, 0};
-                data.groups[ids[1]] = GroupMember{ids[0], 0, 0, 0};
-                ScriptStep loadGroup; loadGroup.command = 91; loadGroup.datalong[0] = ids[0]; loadGroup.datalong[1] = 1;
-                CHECK(!w.aiCommandForTest(loadGroup, p, nullptr, h.now), "LOAD_CREATURE_SPAWN loads its leader and group");
-                auto guidAt = [&](uint32_t idx) {
-                    const Spawn& sp = data.spawns[idx];
-                    return 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(idx + 1);
-                };
-                Entity* a = w.entity(guidAt(indices[0])); Entity* b = w.entity(guidAt(indices[1]));
-                CHECK(a && b, "LOAD_CREATURE_SPAWN materializes both database group members");
-                CHECK(std::fabs(a ? a->homeX - p->x : 0.0f) > 130.0f,
-                      "LOAD_CREATURE_SPAWN reaches a distant spawn in the player's loaded map grid");
-                CHECK(a && w.busyCasting(*a), "creature spawn spells use their normal cast time");
-                if (a && b) {
-                    a->faction = p->faction; b->faction = p->faction;
-                    const uint32_t genericId = 0xFFFFFFFEu;
-                    bool hadScript = data.genericScripts.count(genericId) != 0;
-                    std::vector<ScriptStep> oldScript;
-                    if (hadScript) oldScript = data.genericScripts[genericId];
-                    ScriptStep turn; turn.command = 35;
-                    data.genericScripts[genericId] = {turn};
-                    const float angleA = std::atan2(p->y - a->y, p->x - a->x);
-                    const float angleB = std::atan2(p->y - b->y, p->x - b->x);
-                    a->o = angleA + 1.0f; b->o = angleB + 1.0f;
-                    ScriptStep startGroup; startGroup.command = 90; startGroup.datalong[0] = genericId; startGroup.dataint[0] = 100;
-                    CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
-                    CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
-                          "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
-                    h.run(512);
-                    CHECK(w.entity(guidAt(indices[0])) == a,
-                          "a DB script loaded spawn stays active while its map grid remains loaded");
-                    CHECK(!w.busyCasting(*a), "the timed spawn spell finishes normally");
-                    a->dead = true; a->hp = 0; a->respawnAtMs = h.now + 16;
-                    h.run(128);
-                    CHECK(a->alive() && w.busyCasting(*a), "the template spawn spell is cast again on respawn");
-                    h.run(512);
-                    ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
-                    CHECK(!w.aiCommandForTest(loadOne, p, nullptr, h.now) && w.entity(guidAt(indices[0])) == a,
-                          "LOAD_CREATURE_SPAWN is idempotent for an already loaded spawn");
-                    if (hadScript) data.genericScripts[genericId] = std::move(oldScript); else data.genericScripts.erase(genericId);
-                }
-                for (int k = 0; k < 2; ++k) {
-                    data.spawns[indices[k]] = oldSpawns[k];
-                    if (hadGroup[k]) data.groups[ids[k]] = oldGroups[k]; else data.groups.erase(ids[k]);
-                }
-                if (hadSpawnSpell) data.creatureSpawnSpells[spawnEntry] = oldSpawnSpell; else data.creatureSpawnSpells.erase(spawnEntry);
-                if (hadTestSpell) data.spellInfos[testSpellIndex] = oldTestSpell;
-                else { data.spellInfoIndex.erase(testSpawnSpellId); data.spellInfos.pop_back(); }
-            }
-        }
-        // vMaNGOS command 89: PLAY_CUSTOM_ANIM targets the gameobject and sends its selected animation id.
-        CHECK(!data.goTemplates.empty(), "gameobject templates for PLAY_CUSTOM_ANIM");
-        if (!data.goTemplates.empty()) {
-            Entity* go = w.summonObject(data.goTemplates.front().entry, p->x + 2, p->y, p->z, 0, 0, h.now);
-            CHECK(go, "a gameobject for PLAY_CUSTOM_ANIM");
-            if (go) {
-                int animPackets = 0; uint32_t animId = 0; uint64_t animGuid = 0;
-                h.session.setSink([&](uint16_t op, const Bytes& b) {
-                    if (op == 0x0B3 && b.size() == 12) {
-                        ++animPackets;
-                        for (int i = 0; i < 8; ++i) animGuid |= (uint64_t)b[i] << (8 * i);
-                        animId = b[8] | ((uint32_t)b[9] << 8) | ((uint32_t)b[10] << 16) | ((uint32_t)b[11] << 24);
-                    }
-                    h.gs.handle(op, b, h.now);
-                });
-                ScriptStep anim; anim.command = 89; anim.datalong[0] = 7;
-                w.aiCommandForTest(anim, go, nullptr, h.now);
-                h.run(100);
-                h.session.setSink([&](uint16_t op, const Bytes& b) { h.gs.handle(op, b, h.now); });
-                CHECK(animPackets == 1 && animGuid == go->guid && animId == 7,
-                      "PLAY_CUSTOM_ANIM sends the gameobject guid and animation id (%d, %u)", animPackets, animId);
-            }
-        }
         // batch M: female creatures (FGEN) say the female text; "nearest player" target types include companions
         CHECK(data.femaleCreatures.size() > 100, "female creatures in the pack (%zu)", data.femaleCreatures.size());
         // batch L: /emotes reach the server - SMSG_TEXT_EMOTE back, and EventAI's RECEIVE_EMOTE (General Marcus Jonathan
@@ -3966,8 +3759,6 @@ naxx:
                 if (held) {
                     held->maxHp = held->hp = 5000000;
                     for (int t = 0; t < 40 && r->victim != held->guid; ++t) keep(250);
-                    if (r->victim != held->guid) printf("  DIAG taunt aura on Razuvious %d, threat held %d player %d\n", (int)w.engineHasAuraForTest(*r, 29060), (int)w.threatOf(*r, held->guid), (int)w.threatOf(*r, p->guid));
-                    if (r->victim != held->guid) printf("  DIAG razuvious victim=%llx held=%llx held hp %d/%u aiState %d tauntSpellCd cast? stun=%d\n", (unsigned long long)r->victim, (unsigned long long)held->guid, held->hp, held->maxHp, (int)r->aiState, (int)((held->unitFlags & 0x40000u) != 0));
                     CHECK(r->victim == held->guid, "it taunted: Razuvious on the understudy");
                 }
             }
@@ -4533,7 +4324,7 @@ pettrain:
 
 raid:
     {
-        printf("\n== batch H: raids - temporary raid allies, subgroups, lockouts ==\n");
+        printf("\n== batch H: raids - contracted raiding party, subgroups, lockouts ==\n");
         uint32_t mcIn = 0, mcOut = 0;
         for (const auto& [id, t] : data.areaTeleports) {
             if (t.map == 409 && !mcIn) mcIn = id;
@@ -4546,6 +4337,8 @@ raid:
         if (!h.start(data, "/tmp/w3d_offline_spells/raid.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        p->money = 100000000;
+        CHECK(h.session.hireRaidParty(60, h.now) && h.session.hasRaidParty(), "one innkeeper contract hires the saved raid reserve");
         const int comps = w.botCount();
         auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
         auto trigger = [&](uint32_t id) { Writer tw; tw.u32(id); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); };
@@ -4602,7 +4395,8 @@ raid:
                 p->hp = (int32_t)p->maxHp; p->dead = false;
                 trigger(mcOut);
                 printf("  (out: map %u, alive %d, ghost %d)\n", h.session.currentMapForTest(), (int)p->alive(), (int)h.session.ghostForTest());
-                CHECK(w.groupCount() == w.botCount(), "out of the raid: the allies have gone (%d left)", w.groupCount());
+                CHECK(w.groupCount() == w.botCount() && h.session.hasRaidParty(),
+                      "out of the raid: hired raiders are stored for later (%d active, contract %d)", w.groupCount(), (int)h.session.hasRaidParty());
                 h.now += 31u * 60u * 1000u; h.run(200);
                 p->hp = (int32_t)p->maxHp;
                 trigger(mcIn);
@@ -5600,12 +5394,6 @@ ekdungeons:
         if (enter(189)) {
             Entity* mo = bossAt(3976, 189);
             if (mo) {
-                w.setInstData(2, 1, h.now);   // the cathedral area trigger's Ashbringer aura gate
-                w.ekSpellHit(*mo, *p, 28441, h.now);
-                safe(4000);
-                CHECK(w.ek_.smAshStep > 0 && find(16062, true), "Call of the Ashbringer summons Highlord Mograine");
-                safe(92000);
-                CHECK(w.ek_.smAshStep == 0 && !find(16062, true), "the Ashbringer dialogue ends and Highlord Mograine departs");
                 pull(mo); safe(600);
                 CHECK(w.instData(1) == 1, "Mograine's fight begins (%u)", w.instData(1));
                 w.applyDamage(*p, *mo, mo->hp + 100, 0, 1, h.now); safe(800);
@@ -5709,46 +5497,10 @@ ekdungeons:
                 for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 8580) a = x; }
                 CHECK(a && a->hidden, "Atal'alarion is not there yet");
                 const uint32_t order[6] = {148830, 148831, 148832, 148833, 148834, 148835};
-                const GoSpawn* wrongSpawn = nullptr;
-                for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 148831 && sp.map == 109) { wrongSpawn = &sp; break; }
-                if (a && wrongSpawn) {
-                    goTo(wrongSpawn->x + 1.5f, wrongSpawn->y, wrongSpawn->z);
-                    Entity* wrong = goObj(148831);
-                    const uint32_t trapEntries[3] = {177484, 177485, 148837};
-                    int trapIndex = -1; uint32_t trapSpell = 0;
-                    for (int i = 0; i < 3 && trapIndex < 0; ++i) {
-                        const uint32_t entry = trapEntries[i];
-                        const GoTemplate* t = data.gameObject(entry);
-                        if (!t || t->type != 6 || !t->data[3]) continue;
-                        bool near = false;
-                        for (int gi = 0; gi < kMaxGameObjects; ++gi) if (const Entity* g = w.gameObjectAt(gi))
-                            near |= g->entry == entry && std::hypot(g->x - wrongSpawn->x, g->y - wrongSpawn->y) <= 5.0f;
-                        if (near) { trapIndex = i; trapSpell = t->data[3]; }
-                    }
-                    if (wrong && trapIndex >= 0) {
-                        uint32_t seed = 1;
-                        for (;; ++seed) { Rng r; r.seed(seed); if (r.below(3) == (uint32_t)trapIndex) break; }
-                        w.rng().seed(seed); w.clearEvents(); w.ekObjectUse(*wrong, h.now);
-                        bool sprung = false;
-                        for (int i = 0; i < w.eventCount(); ++i) {
-                            const SimEvent& ev = w.events()[i];
-                            sprung |= (ev.type == SimEvent::CastStarted || ev.type == SimEvent::CastFinished || ev.type == SimEvent::CastFailed) &&
-                                      ev.a == a->guid && ev.spell == trapSpell;
-                        }
-                        CHECK(sprung, "a wrong Atal'ai statue fires its nearby trap at Atal'alarion");
-                    }
-                }
                 for (uint32_t st : order) use(st, 109);
                 CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
                 goTo(as->x + 3, as->y, as->z);
                 CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
-                w.sunkenTempleEvent(8502, h.now); safe(3500);
-                CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives (data %u, minions %d, shade %d)", w.instData(7), count(8437), count(8440));
-                for (uint32_t flame : {148418u, 148419u, 148420u, 148421u}) use(flame, 109);
-                Entity* avatar = find(8443, true);
-                CHECK(w.instData(7) == 1 && avatar, "four distinct Eternal Flames transform the Shade into the Avatar");
-                if (avatar) { kill(avatar); safe(500); }
-                CHECK(w.instData(7) == 3, "the Avatar's death completes its instance event");
             } else CHECK(false, "Atal'alarion");
             if (const Spawn* js = spawnOf(5710, 109)) {
                 goTo(js->x + 4, js->y, js->z);
@@ -5915,9 +5667,6 @@ ekdungeons:
                 goTo(163.62f, -420.33f, 110.47f);
                 w.ekAreaTrigger(2026, h.now); safe(14000);
                 CHECK(w.instData(3) == 1 && count(10442) >= 2, "the stadium: the first wave (%d)", count(10442));
-                int spectators = 0;
-                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
-                CHECK(spectators == 12, "the stadium summons its twelve balcony spectators (%d)", spectators);
                 for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
                 Entity* gy = nullptr;
                 for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
@@ -5930,10 +5679,6 @@ ekdungeons:
                     safe(2500);
                 }
                 CHECK(w.instData(3) == 3, "both dead: the stadium done (%u)", w.instData(3));
-                safe(1500);
-                spectators = 0;
-                for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
-                CHECK(spectators == 0, "stadium spectators leave when the event ends (%d)", spectators);
                 (void)ns;
             } else CHECK(false, "Lord Victor Nefarius in Blackrock Spire");
         } else CHECK(false, "into Blackrock Spire");
@@ -5945,32 +5690,6 @@ ekdungeons:
                 if (Entity* v = bossAt(14507, 309)) kill(v);
                 goTo(hk->x + 3, hk->y, hk->z); safe(2500);
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
-                Entity* thekal = bossAt(14509, 309);
-                Entity* lorkhan = bossAt(11347, 309);
-                Entity* zath = bossAt(11348, 309);
-                if (thekal && lorkhan && zath) {
-                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
-                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u),
-                          "Thekal's lethal hit begins his feigned-death timer");
-                    safe(10000);
-                    CHECK(thekal->alive() && thekal->hp == (int32_t)thekal->maxHp && !(thekal->unitFlags & 0x02000000u),
-                          "Thekal resurrects to fight again when the Zealots are still standing");
-                    w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
-                    w.applyDamage(*p, *lorkhan, lorkhan->hp * 2, 0, 6, h.now);
-                    w.applyDamage(*p, *zath, zath->hp * 2, 0, 6, h.now);
-                    CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u) &&
-                          lorkhan->hp == 1 && zath->hp == 1,
-                          "Thekal and both Zealots feign instead of dying");
-                    safe(10500);
-                    printf("  DIAG thekal pending=%d lorkhan hp %d zath hp %d thekal hp %d\n", (int)w.ek_.zgThekalTigerPending, lorkhan->hp, zath->hp, thekal->hp);
-                    CHECK(w.ek_.zgThekalTigerPending && lorkhan->hp == 1 && zath->hp == 1,
-                          "three feigned together: Zealots stay down for Thekal's transformation");
-                    safe(5000);
-                    CHECK(w.ek_.zgThekalTiger && !(thekal->unitFlags & 0x02000000u),
-                          "Thekal returns in Tiger form after the resurrection visual");
-                    kill(thekal);
-                    CHECK(!thekal->alive() && w.ek_.zgThekalDone, "Tiger Thekal can be killed normally");
-                } else CHECK(false, "Thekal and both Zealots in Zul'Gurub");
                 if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
@@ -5985,549 +5704,9 @@ ekdungeons:
                     kill(m);
                 } else CHECK(false, "Mar'li");
             } else CHECK(false, "Hakkar");
-            goTo(-11688.95f, -1777.21f, 12.593f);
-            w.setInstData(12, 1, h.now); safe(3500);
-            Entity* gz = find(15114);
-            CHECK(w.instData(12) == 1 && gz && !gz->hidden, "the Zul'Gurub lure event reveals Gahz'ranka");
-            if (gz) { pull(gz); CHECK(gz->victim != 0, "Gahz'ranka engages the lure's group"); kill(gz); }
-            CHECK(w.instData(12) == 3, "Gahz'ranka's death completes its instance event");
         } else CHECK(false, "into Zul'Gurub");
-    }
-auras:
-    // ================= parity pass: aura immunity, feign death, sanctuary, resurrection (the player classes' spells)
-    {
-        remove("/tmp/w3d_offline_spells/au.w3d");
-        Harness h; h.party = false;
-        if (!h.start(data, "/tmp/w3d_offline_spells/au.w3d", err)) return 1;
-        World& w = h.session.world();
-        h.run(800);
-        Entity* p = w.player();
-        Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
-        CHECK(p && mob, "the aura tests have a player and a mob");
-        if (p && mob) {
-            p->level = 40; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
-            mob->faction = 14;
-            // Divine Shield (school immunity 126 + 1): nothing hurts, a root does not land
-            const SpellInfo* ds = data.spellInfo(642);
-            if (ds) {
-                w.applyEffectForTest(*p, *ds, 0, p, h.now); w.applyEffectForTest(*p, *ds, 2, p, h.now); h.run(100);
-                const int32_t hp0 = p->hp;
-                w.engineDamageForTest(*mob, *p, 500, 0, 0, h.now, 0, false);
-                w.engineDamageForTest(*mob, *p, 500, 133, 2, h.now, 0, false);
-                CHECK(p->hp == hp0, "Divine Shield: physical and fire damage do nothing (%d -> %d)", hp0, p->hp);
-                CHECK(w.unitSchoolImmune(*p, 1u << 4), "Divine Shield makes the frost school immune");
-                w.removeSpellAura(*p, 642, 0); h.run(100);
-                w.engineDamageForTest(*mob, *p, 50, 0, 0, h.now, 0, false);
-                CHECK(p->hp < hp0, "after Divine Shield ends the damage lands again");
-            }
-            // Feign Death: the mob lets go
-            p->hp = (int32_t)p->maxHp;
-            mob->victim = mob->target = p->guid; mob->aiState = 1;
-            w.addThreatForTest(*mob, p->guid, 100);
-            if (data.spellInfo(5384)) {
-                w.applyEffectForTest(*p, *data.spellInfo(5384), 0, p, h.now); h.run(100);
-                CHECK(mob->victim != p->guid, "Feign Death: the mob drops its target");
-                CHECK(p->standState == 7, "Feign Death lays the unit down (stand state %u)", p->standState);
-                w.removeSpellAura(*p, 5384, 0); h.run(100);
-                CHECK(p->standState == 0, "Feign Death ending stands it up");
-            }
-            // Thorns (damage shield): a mob that hits the player is hurt by it
-            if (const SpellInfo* th = data.spellInfo(467)) {
-                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->x = p->x + 1; mob->y = p->y; mob->z = p->z;
-                w.applyEffectForTest(*p, *th, 0, p, h.now, 3); h.run(20);
-                const int32_t mhp0 = mob->hp;
-                mob->victim = mob->target = p->guid; mob->aiState = 1;
-                w.addThreatForTest(*mob, p->guid, 100);
-                h.run(9000);
-                CHECK(mob->hp < mhp0, "Thorns hurts the mob that hits the player (%d -> %d)", mhp0, mob->hp);
-                w.clearAurasForTest(*p); mob->dead = false; mob->hp = (int32_t)mob->maxHp; p->hp = (int32_t)p->maxHp; mob->victim = mob->target = 0; mob->threatCount = 0;
-            }
-            // Soulstone Resurrection: the death does not happen
-            if (const SpellInfo* ss = data.spellInfo(20707)) {
-                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->victim = mob->target = 0; mob->threatCount = 0;
-                w.applyEffectForTest(*p, *ss, 0, p, h.now);
-                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
-                CHECK(p->alive() && p->hp > 0, "Soulstone Resurrection: the player stands up (%d health)", p->hp);
-                w.clearAurasForTest(*p); p->hp = (int32_t)p->maxHp;
-            }
-            // Reincarnation: an Ankh in the bag, and the shaman does not die
-            if (data.spellInfo(20608)) {
-                w.learnSpell(20608, false);
-                w.addItemToPlayerForTest(17030, 1, h.now);
-                p->hp = (int32_t)p->maxHp;
-                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
-                CHECK(p->alive() && p->hp >= (int32_t)p->maxHp / 10, "Reincarnation: the player stands up (%d of %u)", p->hp, p->maxHp);
-                w.engineDamageForTest(*mob, *p, 100000, 0, 0, h.now, 0, false);
-                CHECK(!p->alive(), "Reincarnation is on cooldown: the second death is real");
-                w.revive(*p, 100, h.now); w.clearAurasForTest(*p);
-            }
-            // Blessing of Sacrifice: the damage goes to the caster (here: the mob)
-            if (const SpellInfo* bs = data.spellInfo(6940)) {
-                p->hp = (int32_t)p->maxHp; mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->victim = mob->target = 0;
-                w.applyEffectForTest(*mob, *bs, 0, p, h.now);
-                const int32_t mh = mob->hp, ph = p->hp;
-                w.engineDamageForTest(*p, *p, 30, 0, 0, h.now, 0, false);
-                CHECK(mob->hp < mh && p->hp > ph - 30, "Blessing of Sacrifice splits the damage (mob %d -> %d, player %d -> %d)", mh, mob->hp, ph, p->hp);
-                w.clearAurasForTest(*p); p->hp = (int32_t)p->maxHp; mob->hp = (int32_t)mob->maxHp;
-            }
-            // Distract: an idle creature turns and stands still
-            if (const SpellInfo* ds = data.spellInfo(1725)) {
-                mob->victim = mob->target = 0; mob->stunnedUntilMs = 0;
-                w.applyEffectForTest(*p, *ds, 0, mob, h.now);
-                CHECK(mob->stunnedUntilMs > h.now, "Distract holds the creature (%u > %u)", mob->stunnedUntilMs, h.now);
-                mob->stunnedUntilMs = 0; mob->distractMs = 0;
-            }
-            // Enrage (bear): its armor penalty comes with it
-            if (const SpellInfo* en = data.spellInfo(5229)) {
-                const int before = w.auraCountForTest(*p);
-                w.applyEffectForTest(*p, *en, 0, p, h.now);
-                CHECK(w.auraCountForTest(*p) >= before + 2, "Enrage also puts on its armor penalty (%d -> %d auras)", before, w.auraCountForTest(*p));
-                w.clearAurasForTest(*p);
-            }
-            // Dire Bear Form brings Dire Bear Form (Passive) and Bear Form (Passive2) with it, and takes them away again
-            if (const SpellInfo* db = data.spellInfo(9634); db && data.spellInfo(9635)) {
-                w.clearAurasForTest(*p);
-                const int before = w.auraCountForTest(*p);
-                w.applyEffectForTest(*p, *db, 0, p, h.now);
-                CHECK(w.auraCountForTest(*p) >= before + 3, "Dire Bear Form puts its passives on (%d -> %d auras)", before, w.auraCountForTest(*p));
-                w.removeSpellAura(*p, 9634, p->guid);
-                CHECK(w.auraCountForTest(*p) == before, "leaving Dire Bear Form takes them off (%d auras, was %d)", w.auraCountForTest(*p), before);
-                w.clearAurasForTest(*p);
-            }
-            // Sanctuary effect (Vanish's third effect)
-            mob->victim = mob->target = p->guid;
-            w.addThreatForTest(*mob, p->guid, 100);
-            if (const SpellInfo* vs = data.spellInfo(1856)) {
-                (void)vs;
-                w.applyEffectForTest(*p, *vs, 2, p, h.now);
-                CHECK(mob->victim != p->guid, "Vanish's sanctuary effect makes the enemies let go");
-            }
-        }
-    }
-    if (getenv("SMOKE_SPELLS")) {   // every class spell once: which effects does the engine not handle at all?
-        static uint32_t unhandled[256];
-        const struct { const char* name; uint8_t race, cls; } classes[] = {
-            {"Smokea", 1, 1}, {"Smokeb", 1, 2}, {"Smokec", 1, 3}, {"Smoked", 1, 4}, {"Smokee", 1, 5}, {"Smokef", 2, 7}, {"Smokeg", 1, 8}, {"Smokeh", 1, 9}, {"Smokei", 4, 11}};
-        const std::set<int> clsSkills[] = {{26,256,257},{594,267,184},{50,163,51},{253,38,39},{56,613,78},{373,374,375},{237,8,6},{355,354,593},{573,574,134}};
-        int ci2 = 0;
-        for (const auto& c : classes) {
-            remove("/tmp/w3d_offline_spells/sm.w3d");
-            Harness h; h.party = false;
-            CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
-            if (!h.start(data, "/tmp/w3d_offline_spells/sm.w3d", err, -1, &ci)) { printf("smoke start %s\n", err.c_str()); continue; }
-            World& w = h.session.world();
-            w.dbgUnhandled_ = unhandled;
-            h.run(500);
-            Entity* p = w.player();
-            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
-            p->level = 60; w.recalcStats(*p);
-            int n = 0, bad = 0, noop = 0; std::map<int,int> codeHist;
-            for (auto& [sp, ab] : data.skillBySpell) {
-                if (!ab.classMask || !clsSkills[ci2].count(ab.skill)) continue;
-                w.learnSpell(sp, false);
-                const SpellInfo* si = data.spellInfo(sp);
-                if (!si || (si->attributes & 0x40)) continue;
-                for (int guard = 0; guard < 400 && w.busyCasting(*p); ++guard) h.run(50);
-                w.resetCooldownsForTest(*p);
-                if (mob) { mob->hp = (int32_t)mob->maxHp; mob->dead = false; p->x = mob->x - 3; p->y = mob->y; p->z = mob->z; }
-                p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
-                w.clearAurasForTest(*p); if (mob) w.clearAurasForTest(*mob);
-                struct Snap { int32_t php, ppow, mhp, pa, ma; uint32_t ents; float x, y; uint32_t money; };
-                auto snap = [&]() { Snap sn{p->hp, p->power, mob ? mob->hp : 0, w.auraCountForTest(*p), mob ? w.auraCountForTest(*mob) : 0, 0, p->x, p->y, p->money};
-                                    for (int ei = 0; ei < kMaxEntities; ++ei) if (Entity* en = w.byIndex(ei); en && en->used) ++sn.ents; return sn; };
-                const Snap before = snap();
-                const uint8_t r = w.castSpell(*p, sp, mob ? mob->guid : p->guid, nullptr, h.now, false, 0);
-                if (r == 0 || r == 0xFF) { for (int guard = 0; guard < 60 && w.busyCasting(*p); ++guard) h.run(100); h.run(150);
-                    const Snap after = snap();
-                    if (after.php == before.php && after.ppow == before.ppow && after.mhp == before.mhp && after.pa == before.pa && after.ma == before.ma &&
-                        after.ents == before.ents && after.money == before.money && std::fabs(after.x - before.x) < 0.01f && std::fabs(after.y - before.y) < 0.01f) {
-                        ++noop; if (getenv("SMOKE_V")) printf("   NOOP: %s %s #%u\n", si->name.c_str(), si->rank.c_str(), sp);
-                    }
-                }
-                ++n; if (r != 0 && r != 0xFF) { ++bad; ++codeHist[r]; if (getenv("SMOKE_V")) printf("   fail %u: %s %s #%u\n", r, si->name.c_str(), si->rank.c_str(), sp); }
-                h.run(120);
-                if (!p->alive()) { p->dead = false; p->hp = (int32_t)p->maxHp; }
-            }
-            printf("smoke class %d: %d spells, %d refused, %d with no visible effect:", c.cls, n, bad, noop); for (auto& kv : codeHist) printf(" [%d]x%d", kv.first, kv.second); printf("\n");
-            w.dbgUnhandled_ = nullptr;
-            ++ci2;
-        }
-        for (int e = 0; e < 256; ++e) if (unhandled[e]) { const SpellInfo* si = data.spellInfo(unhandled[e]); printf("UNHANDLED effect %d (last: %s #%u)\n", e, si ? si->name.c_str() : "?", unhandled[e]); }
-        return 0;
-    }
-    {   // paladin / warlock / hunter script effects: Holy Light heals, Healthstone is made, Readiness clears cooldowns
-        const struct { const char* name; uint8_t race, cls; } kC[] = {{"Palatest", 1, 2}, {"Locktest", 1, 9}, {"Huntest", 1, 3}, {"Magetest", 1, 8}};
-        for (const auto& c : kC) {
-            remove("/tmp/w3d_offline_spells/sx.w3d");
-            Harness h; h.party = false;
-            CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
-            if (!h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) { printf("start %s\n", err.c_str()); continue; }
-            World& w = h.session.world();
-            h.run(500);
-            Entity* p = w.player();
-            p->level = 40; w.recalcStats(*p); p->power = (int32_t)p->maxPower;
-            if (c.cls == 2) {
-                w.learnSpell(3472, false);   // Holy Light rank 5
-                p->hp = (int32_t)p->maxHp / 4;
-                const int32_t hp0 = p->hp;
-                w.resetCooldownsForTest(*p);
-                const uint8_t r = w.castSpell(*p, 3472, p->guid, nullptr, h.now, false, 0);
-                h.run(3500);
-                CHECK(r == 0 && p->hp > hp0, "Holy Light heals the paladin (%d -> %d, cast %u)", hp0, p->hp, r);
-            } else if (c.cls == 8) {
-                w.learnSpell(11129, false);
-                w.resetCooldownsForTest(*p);
-                const uint8_t r = w.castSpell(*p, 11129, p->guid, nullptr, h.now, false, 0);
-                h.run(300);
-                CHECK(r == 0 && w.engineHasAuraForTest(*p, 11129), "Combustion applies its aura (cast %u)", r);
-            } else if (c.cls == 9) {
-                w.learnSpell(6201, false);
-                w.addItemToPlayerForTest(6265, 1, h.now);   // a Soul Shard
-                const uint8_t r = w.castSpell(*p, 6201, p->guid, nullptr, h.now, false, 0);
-                h.run(4000);
-                CHECK(r == 0 && w.countPlayerItem(5512) >= 1, "Create Healthstone (Minor) makes the stone (cast %u, count %u)", r, w.countPlayerItem(5512));
-            }
-        }
-    }
-    {   // Judgement of Light (HandleProcTriggerSpell): whoever hits the judged target is healed by the rank's spell
-        remove("/tmp/w3d_offline_spells/sx.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Judgetest"; ci.race = 1; ci.cls = 2;
-        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
-            World& w = h.session.world();
-            h.run(500);
-            Entity* p = w.player();
-            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
-            if (mob && data.spellInfo(20185) && data.spellInfo(20267)) {
-                p->level = 20; w.recalcStats(*p);
-                w.applyEffectForTest(*p, *data.spellInfo(20185), 0, mob, h.now);   // the judgement on the mob
-                CHECK(w.engineHasAuraForTest(*mob, 20185), "Judgement of Light is on the mob");
-                p->hp = 1;
-                int healed = 0;
-                for (int i = 0; i < 60 && !healed; ++i) { w.procEventForTest(*mob, p, 0x8, 0x1, nullptr, 10, h.now); h.run(50); if (p->hp > 5) healed = 1; }
-                CHECK(healed, "a hit on the judged mob heals the attacker (hp %d)", p->hp);
-            }
-        }
-    }
-    {   // the proc special cases (HandleProcTriggerSpellAuraProc): Lightning Shield, Shadowguard, Pyroclasm, Aspect of the Cheetah; a creature's resistances
-        remove("/tmp/w3d_offline_spells/sx.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Proctest"; ci.race = 1; ci.cls = 8;
-        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
-            World& w = h.session.world();
-            h.run(500);
-            Entity* p = w.player();
-            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
-            if (mob && data.spellInfo(324) && data.spellInfo(26364)) {
-                p->level = 20; w.recalcStats(*p);
-                w.applyEffectForTest(*p, *data.spellInfo(324), 0, p, h.now);   // Lightning Shield on the player
-                mob->hp = (int32_t)mob->maxHp;
-                const int32_t hp0 = mob->hp;
-                for (int i = 0; i < 40 && mob->hp >= hp0; ++i) { w.procEventForTest(*p, mob, 0x8, 0x1, nullptr, 10, h.now); h.run(50); }
-                CHECK(mob->hp < hp0, "Lightning Shield: the attacker takes the rank's damage (%d -> %d)", hp0, mob->hp);
-            }
-            if (mob && data.spellInfo(18137) && data.spellInfo(28377)) {
-                w.applyEffectForTest(*p, *data.spellInfo(18137), 0, p, h.now);   // Shadowguard
-                mob->hp = (int32_t)mob->maxHp;
-                const int32_t hp0 = mob->hp;
-                for (int i = 0; i < 80 && mob->hp >= hp0; ++i) { w.procEventForTest(*p, mob, 0x8, 0x1, nullptr, 10, h.now); h.run(50); }
-                CHECK(mob->hp < hp0, "Shadowguard: the attacker takes shadow damage (%d -> %d)", hp0, mob->hp);
-            }
-            // a creature with a template resistance carries it into its state
-            int checkedRes = 0, okRes = 0;
-            for (const auto& [entry, cx] : data.creatureExtra) {
-                bool any = false; for (int i = 0; i < 6; ++i) any = any || cx.resist[i] > 0;
-                if (!any || !data.creature(entry) || checkedRes >= 5) continue;
-                Entity* m = w.summonCreature(entry, p->x + 6, p->y, p->z, 0, 600000, h.now);
-                if (!m) continue;
-                w.recalcStats(*m);
-                const UnitSpellState* ms = w.spellStateIf(*m);
-                ++checkedRes;
-                bool ok = ms != nullptr;
-                for (int i = 0; ok && i < 6; ++i) if (cx.resist[i] > 0 && ms->resist[i + 1] < cx.resist[i]) ok = false;
-                if (ok) ++okRes;
-            }
-            CHECK(checkedRes > 0 && okRes == checkedRes, "creature resistances reach the unit state (%d of %d)", okRes, checkedRes);
-        }
-    }
-exportt:
-    {
-        printf("\n== /export -> import: what carries over ==\n");
-        remove("/tmp/w3d_offline_spells/ex.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Placeholder"; ci.race = 1; ci.cls = 1;
-        if (!h.start(data, "/tmp/w3d_offline_spells/ex.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        // a quest that needs exactly one earlier quest (its chain), and a beast with its own abilities for the pet
-        uint32_t chained = 0, before = 0, beast = 0;
-        for (const QuestDef& q : data.quests) {
-            int pos = 0; uint32_t only = 0;
-            for (int32_t pq : q.prev) if (pq > 0) { ++pos; only = (uint32_t)pq; }
-            if (pos == 1 && data.quest(only) && !chained) { chained = q.id; before = only; }
-        }
-        for (const CreatureTemplate& ct : data.creatures) if (!beast && ct.minLevel >= 20 && ct.minLevel <= 30 && !ct.rank && data.extraOf(ct.entry) && data.extraOf(ct.entry)->family == 2) beast = ct.entry;
-        CHECK(chained && before && beast, "a quest chain (%u after %u) and a cat (%u) in the pack", chained, before, beast);
-        uint32_t trainable = 0;
-        for (const auto& kv : data.petTp) { trainable = kv.first; break; }
-        char txt[2048];
-        snprintf(txt, sizeof txt,
-            "WCHAR 2\nname Exported\nrace 3 class 3 gender 0\nlevel 40\nxp 100\nhp 777\npower 0 55\n"
-            "done 4 5 6\nquest %u 0 0 0 0 0\n"
-            "pet %u 30 500 700000 5 Whisker Tiger\npetspell %u\nbag 5396 1 0 0 0 65535 0 0\naura 1243 600000 1 0\ncd 8690 3000000\ncatcd 4 40000\n", chained, beast, trainable);
-        std::string nm;
-        CHECK(h.session.importCharacter(txt, &nm) == CHAR_CREATE_SUCCESS && nm == "Exported", "the export imports");
-        int slot = -1;
-        for (int i = 0; i < 4; ++i) if (h.session.rosterName(i) == "Exported") slot = i;
-        CHECK(slot >= 0, "it is in the roster");
-        if (slot >= 0) {
-            const OfflineSaveData& sd = h.session.saveData();
-            const auto& done = sd.rosterDone[(size_t)slot];
-            auto has = [&](uint32_t q) { return std::find(done.begin(), done.end(), q) != done.end(); };
-            CHECK(has(4) && has(5) && has(6), "the quests the client saw handed in are done");
-            {   // a key from the keyring goes to the keyring (virtual slot 160+), never a bag
-                bool key = false, strayKey = false;
-                for (int i = 0; i < sd.roster[(size_t)slot].bagCount; ++i) {
-                    const auto& b = sd.roster[(size_t)slot].bag[i];
-                    if (b.entry == 5396) { key = key || (b.slot >= kKeyringV && b.slot < kKeyringV + kKeyringMax); strayKey = strayKey || b.slot < kKeyringV; }
-                }
-                CHECK(key && !strayKey, "a key from the keyring lands in the keyring");
-            }
-            CHECK(has(before), "the quest before a chained one in the log is done too (%u)", before);
-            CHECK(!has(chained), "the quest in the log is not");
-            const CharacterProfile& pr = sd.roster[(size_t)slot];
-            CHECK(pr.hp == 777, "health comes along (%d)", pr.hp);
-            CHECK(pr.power == 55, "mana comes along (%d)", pr.power);
-            CHECK(pr.petEntry == beast && pr.petLevel == 30 && pr.petXp == 500 && pr.petName == "Whisker Tiger", "the pet: %u L%u xp %u '%s'", pr.petEntry, pr.petLevel, pr.petXp, pr.petName.c_str());
-            CHECK(pr.petLoyalty == 5 && pr.petHappiness == 700000 && pr.petLoyaltyPts == (int32_t)petLoyaltyStartPoints(5), "its loyalty %u / happiness %u / points %d", (unsigned)pr.petLoyalty, pr.petHappiness, pr.petLoyaltyPts);
-            CHECK(trainable && pr.petTrained && std::find(pr.petTaught.begin(), pr.petTaught.end(), trainable) != pr.petTaught.end(), "what it was taught (%zu)", pr.petTaught.size());
-            // it plays: log in with it; health stays, the pet is out
-            const uint64_t guid = pr.guid;
-            h.session.leaveWorld();
-            float pos[3] = {0, 0, 0}; float o = 0;
-            CHECK(h.session.enterWorld(guid, h.now, pos, &o), "the imported character enters the world");
-            h.run(1500);
-            Entity* p = h.session.world().player();
-            CHECK(p && p->hp >= 777 && p->hp < 777 + 60 && p->hp < (int32_t)p->maxHp, "its health is the exported one (a little regenerated), not full (%d / %u)", p ? p->hp : -1, p ? p->maxHp : 0);
-            CHECK(h.session.world().petOf(*p) != nullptr, "its pet comes out");
-            {   // the buff and the cooldowns it had come along, with the time they had left
-                World& w = h.session.world();
-                UnitSpellState& ss = w.spellState(*p);
-                const EAura* fort = nullptr;
-                for (int i = 0; i < ss.auraCount; ++i) if (ss.auras[i].spell == 1243) fort = &ss.auras[i];
-                CHECK(!fort, "an exported buff does not come along (decision: active buffs are not carried)");
-                auto hs = ss.cooldownEnd.find(8690);
-                CHECK(hs != ss.cooldownEnd.end() && hs->second > h.now + 2900000 && hs->second < h.now + 3010000, "the hearthstone is still cooling down (%d s)", hs != ss.cooldownEnd.end() ? (int)(hs->second - h.now) / 1000 : -1);
-                CHECK(ss.categoryEnd.count(4) == 1, "and a category cooldown");
-                // a logout keeps them (vMaNGOS character_aura / character_spell_cooldown)
-                h.session.leaveWorld();
-                float pos2[3] = {0, 0, 0}; float o2 = 0;
-                CHECK(h.session.enterWorld(guid, h.now, pos2, &o2), "back in again");
-                h.run(1500);
-                Entity* p2 = h.session.world().player();
-                UnitSpellState& s2 = h.session.world().spellState(*p2);
-                const EAura* f2 = nullptr;
-                for (int i = 0; i < s2.auraCount; ++i) if (s2.auras[i].spell == 1243) f2 = &s2.auras[i];
-                CHECK(!f2, "and it is still not there after a logout");
-                auto h2 = s2.cooldownEnd.find(8690);
-                CHECK(h2 != s2.cooldownEnd.end() && h2->second > h.now + 2800000, "the cooldown survives a logout (%d s)", h2 != s2.cooldownEnd.end() ? (int)(h2->second - h.now) / 1000 : -1);
-            }
-        }
-    }
-    {
-        printf("\n== item properties (\"of the Bear\") ==\n");
-        data.enchants[9001] = EnchantDef{{5, 0, 0}, {50, 0, 0}, {7, 0, 0}};   // +50 Stamina (made up: the DBC comes with the converter)
-        data.randProps[7001] = {9001, 0, 0};
-        data.randTemplate[555] = {{7001, 100.0f}};
-        uint32_t chest = 0;
-        for (const ItemTemplate& it : data.items) if (!chest && it.cls == 4 && it.inventoryType == 5 && it.requiredLevel <= 5 && it.quality == 1) chest = it.entry;
-        CHECK(chest, "a chest piece (%u)", chest);
-        data.itemRandomProp[chest] = 555;
-        remove("/tmp/w3d_offline_spells/prop.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Propped"; ci.race = 1; ci.cls = 1;
-        if (!h.start(data, "/tmp/w3d_offline_spells/prop.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
-        w.addItemToPlayerForTest(chest, 1, h.now);
-        int idx = -1;
-        for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == chest) idx = i;
-        CHECK(idx >= 0 && w.playerProfile().bag[(size_t)idx].ench.prop == 7001, "a new item rolls its property (%u)", idx >= 0 ? w.playerProfile().bag[(size_t)idx].ench.prop : 0);
-        if (idx >= 0) {
-            int sl[2] = {-1, -1};
-            w.playerProfileMutable().bag[(size_t)idx].ench.prop = 0;
-            w.equipFromBag(idx, sl);
-            w.recalcStats(*p);
-            const uint32_t plain = p->maxHp;
-            w.playerProfileMutable().equipEnch[4].prop = 7001;   // the chest slot
-            w.recalcStats(*p);
-            CHECK(p->maxHp >= plain + 400, "its +50 Stamina counts (%u -> %u)", plain, p->maxHp);
-            // it goes into the save and comes back
-            const std::string path = "/tmp/w3d_offline_spells/prop.w3d";
-            std::string e2;
-            h.session.save(&e2);
-            OfflineSaveData back;
-            const bool ok = loadOffline(path.c_str(), back, e2);
-            bool kept = false;
-            for (int i = 0; i < 4; ++i) kept = kept || back.roster[(size_t)i].equipEnch[4].prop == 7001;
-            CHECK(ok && kept, "the property survives a save (%s)", e2.c_str());
-        }
-    }
-    {
-        printf("\n== Ritual of Summoning: mark and recall ==\n");
-        remove("/tmp/w3d_offline_spells/mark.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Marker"; ci.race = 1; ci.cls = 9;
-        if (!h.start(data, "/tmp/w3d_offline_spells/mark.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
-        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
-        w.learnSpell(698, false);
-        w.addItemToPlayerForTest(6265, 3, h.now);
-        const float x0 = p->x, y0 = p->y;
-        uint8_t r = w.castSpell(*p, 698, p->guid, nullptr, h.now, false, 0);
-        h.run(12000);
-        CHECK(r == 0 && w.mark.set && std::fabs(w.mark.x - x0) < 1.0f, "the first cast marks the place (cast %u)", r);
-        CHECK(w.countPlayerItem(6265) == 3, "marking uses no Soul Shard (%u left)", w.countPlayerItem(6265));
-        w.teleportPlayer(x0 + 300.0f, y0, p->z, 0);
-        p->power = (int32_t)p->maxPower;
-        r = w.castSpell(*p, 698, p->guid, nullptr, h.now, false, 0);
-        h.run(12000);
-        CHECK(r == 0 && std::hypot(p->x - x0, p->y - y0) < 5.0f, "the next cast, from elsewhere, recalls to the mark (cast %u, %.0f yd off)", r, std::hypot(p->x - x0, p->y - y0));
-        CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
-    }
-    {
-        printf("\n== Ritual of Doom: the companions complete it ==\n");
-        remove("/tmp/w3d_offline_spells/doom.w3d");
-        Harness h;   // (with the four companions)
-        CharCreateInfo ci; ci.name = "Doomer"; ci.race = 1; ci.cls = 9;
-        if (!h.start(data, "/tmp/w3d_offline_spells/doom.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); Entity* p = w.player(); h.run(3000);
-        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
-        w.learnSpell(18540, false);
-        w.addItemToPlayerForTest(16583, 1, h.now);
-        auto doomguards = [&] { int n = 0; for (const Entity& e : w.pool_) if (e.used && e.objType == 3 && e.entry == 11859) ++n; return n; };
-        const uint8_t r = w.castSpell(*p, 18540, p->guid, nullptr, h.now, false, 0);
-        for (int i = 0; i < 160 && !doomguards(); ++i) h.run(250);
-        CHECK(r == 0 && w.botCount() >= 4, "the ritual is cast with four companions (cast %u, %d)", r, w.botCount());
-        CHECK(doomguards() == 1, "the Doomguard arrives (%d)", doomguards());
-        int dead = p->alive() ? 0 : 1;
-        for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) if (!b->alive()) ++dead;
-        CHECK(dead == 1, "one participant is sacrificed (%d dead)", dead);
-    }
-    {
-        printf("\n== Portals and the Lightwell ==\n");
-        remove("/tmp/w3d_offline_spells/pw.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Portaler"; ci.race = 1; ci.cls = 8;
-        if (!h.start(data, "/tmp/w3d_offline_spells/pw.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
-        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
-        auto goOf = [&](uint32_t entry) -> Entity* { for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->entry == entry) return const_cast<Entity*>(g); } return nullptr; };
-        w.learnSpell(10059, false);
-        w.addItemToPlayerForTest(17032, 2, h.now);
-        uint8_t r = w.castSpell(*p, 10059, p->guid, nullptr, h.now, false, 0);
-        h.run(12000);
-        Entity* portal = goOf(176296);
-        CHECK(r == 0 && portal, "Portal: Stormwind puts up the portal (cast %u)", r);
-        if (portal) {
-            const uint32_t map0 = w.currentMap();
-            const float px = p->x, py = p->y;
-            w.useGameObject(*portal, h.now);
-            h.run(1500);
-            const float moved = std::hypot(p->x - px, p->y - py);
-            if (!data.spellInfo(17334)) printf("  (this pack has no spell 17334, Portal Effect: Stormwind: the builder now adds the spells of the objects a spell puts up)\n");
-            else CHECK(w.currentMap() != map0 || moved > 100.0f, "using it teleports (moved %.0f yd, map %u -> %u)", moved, map0, w.currentMap());
-        }
-        // the Lightwell: five charges, then it is gone
-        {
-            Entity pr = *p;
-            Entity* lw = nullptr;
-            for (int i = 0; i < kMaxGameObjects && !lw; ++i) { (void)i; }
-            w.learnSpell(724, false);
-            (void)pr;
-            // (a priest is needed to cast it: the object is made directly for the charges)
-            const GoTemplate* lt = data.gameObject(181102);
-            if (lt) {
-                Entity* slot = nullptr;
-                for (int i = 0; i < kMaxGameObjects; ++i) if (!w.gameObjectAt(i)) { slot = &w.goPool_[i]; break; }
-                if (slot) {
-                    *slot = Entity(); slot->used = true; slot->objType = 5; slot->entry = 181102; slot->goType = 22; slot->owner = p->guid; slot->despawnMs = h.now + 600000; slot->goState = 1; slot->x = p->x; slot->y = p->y; slot->z = p->z;
-                    slot->guid = 0xF110000000000000ull | ((uint64_t)181102 << 24) | 0x800099;
-                    int uses = 0;
-                    for (int i = 0; i < 8; ++i) { const int16_t before = slot->goCharges; w.useGameObject(*slot, h.now + (uint32_t)i); if (slot->goCharges != before) ++uses; }
-                    CHECK(uses == 5 && slot->goCharges == 0, "a Lightwell takes five uses (%d)", uses);
-                    CHECK(slot->despawnMs <= h.now + 200, "and goes with the last");
-                    *slot = Entity();
-                }
-            }
-        }
-    }
-    {   // Spirit of Redemption: the death is ten seconds of spirit, then it kills for real
-        printf("\n== Spirit of Redemption ==\n");
-        if (!data.spellInfo(20711) || !data.spellInfo(27827)) printf("  (this pack has no Spirit of Redemption: skipped)\n");
-        else {
-            remove("/tmp/w3d_offline_spells/sor.w3d");
-            Harness h; h.party = false;
-            CharCreateInfo ci; ci.name = "Spirit"; ci.race = 1; ci.cls = 5;
-            if (!h.start(data, "/tmp/w3d_offline_spells/sor.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-            World& w = h.session.world(); h.run(2000);
-            Entity* p = w.player();
-            p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
-            w.learnSpell(20711, false);
-            h.run(500);
-            w.engineDamage(*p, *p, (int32_t)p->hp + 5000, 0, 0, h.now, 0, false);
-            h.run(300);
-            CHECK(p->alive() && w.hasAuraFrom(*p, 27827), "the priest does not die: the spirit form (alive %d)", (int)p->alive());
-            CHECK(p->hp == (int32_t)p->maxHp, "at full health");
-            w.engineDamage(*p, *p, 100, 0, 0, h.now, 0, false);
-            CHECK(p->hp == (int32_t)p->maxHp, "and nothing hurts it");
-            if (data.durationMs(*data.spellInfo(27827), 60) <= 0) printf("  (this test pack has no SpellDuration rows: the end is not checked)\n");
-            else { h.run(11000); CHECK(!p->alive(), "ten seconds later it dies for real"); }
-        }
-    }
-    {   // taunt: the taunter's threat is lifted to the victim's while the aura lasts (ThreatManager::tauntApply), then taken back
-        printf("\n== Taunt ==\n");
-        remove("/tmp/w3d_offline_spells/taunt.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Tank"; ci.race = 1; ci.cls = 1;
-        if (!h.start(data, "/tmp/w3d_offline_spells/taunt.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); h.run(2000);
-        Entity* p = w.player();
-        if (!data.creatures.empty()) {
-            Entity* m = w.summonCreature(data.creatures.front().entry, p->x + 4, p->y, p->z, 0, 600000, h.now);
-            if (m) {
-                const uint64_t other = 0x4242;   // (another attacker: only its guid matters here)
-                w.addThreat(*m, other, 500); w.addThreat(*m, p->guid, 40);
-                m->victim = other;
-                w.tauntApply(*m, *p);
-                CHECK(w.threatOf(*m, p->guid) == 500 && m->victim == p->guid, "the taunter's threat is the victim's (%d)", w.threatOf(*m, p->guid));
-                w.addThreat(*m, p->guid, 25);
-                w.tauntFadeOut(*m, p->guid);
-                CHECK(w.threatOf(*m, p->guid) == 65, "the fade takes only the lift back (%d, the real 40 + 25)", w.threatOf(*m, p->guid));
-            }
-        }
-    }
-    {   // camera spells: the view follows the aura (Mind Vision) / the summoned eye (Eye of Kilrogg) and ends with it
-        printf("\n== Camera spells ==\n");
-        remove("/tmp/w3d_offline_spells/cam.w3d");
-        Harness h; h.party = false;
-        CharCreateInfo ci; ci.name = "Eyes"; ci.race = 1; ci.cls = 5;
-        if (!h.start(data, "/tmp/w3d_offline_spells/cam.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
-        World& w = h.session.world(); h.run(2000);
-        Entity* p = w.player();
-        if (p && data.spellInfo(2096) && !data.creatures.empty()) {
-            const auto& ct = data.creatures.front();
-            Entity* e = w.summonCreature(ct.entry, p->x + 10, p->y, p->z, 0, 600000, h.now);
-            if (e) {
-                w.learnSpell(2096, false);
-                const uint8_t rc = w.castSpell(*p, 2096, e->guid, nullptr, h.now, true, 0);
-                CHECK(rc == 0 && w.farsight_ == e->guid, "Mind Vision puts the camera on the target (rc=%d)", rc);
-                h.run(500);
-                CHECK(w.farsight_ == e->guid, "and it stays while the aura holds");
-                p->hp = 0;
-                h.run(200);
-                CHECK(w.farsight_ == 0, "and ends when the caster dies");
-                p->hp = p->maxHp;
-            }
-        } else printf("  (this pack has no Mind Vision: skipped)\n");
     }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
+

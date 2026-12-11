@@ -51,9 +51,7 @@ public:
     // returns how many came in, their names in 'names'. A file that came in is renamed *.done and leaves the index.
     int importExports(std::vector<std::string>* names = nullptr);
     int importCharacter(const std::string& text, std::string* name = nullptr);   // one file's text: a CHAR_CREATE_* code
-    int deleteCharacter(uint64_t guid);
-    void clearSlotExtras(size_t slot);   // a new character's slot: nothing left from a deleted one
-    uint64_t freeGuid() const;           // a roster guid nobody has              // returns a CHAR_DELETE_* code
+    int deleteCharacter(uint64_t guid);              // returns a CHAR_DELETE_* code
     bool enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient);
     void leaveWorld();                               // sync profiles, save, detach
 
@@ -126,10 +124,7 @@ private:
     void sendListInventory(uint64_t npc);
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
-    void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
-    bool godMode_ = false;
-    float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
-    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1, uint16_t level = 0);
     static std::string money(uint32_t copper);
     bool playerHorde() const;
     bool nearInnkeeper() const;
@@ -171,7 +166,6 @@ private:
     void sendQuestQuery(uint32_t id);
     void sendQuestLog();
     void resendBag(uint8_t before);
-    int storedIndex(uint8_t bag, uint8_t slot) const;   // bags: the stored item at a client address (255, 23..38 / 19..22, s), -1 none
     const Entity* questNpc(uint64_t npc, bool* innkeeper) const;
     void sendLootWindow(Entity& corpse);
     // WoWVita: world objects
@@ -297,7 +291,6 @@ private:
     void buildShips();
     void sendShipCreate(Ship& s, uint32_t nowMs);
     uint64_t onShip_ = 0;             // the transport the client stands on (its movement's ONTRANSPORT)
-    uint64_t controlSent_ = 0;        // the unit SMSG_CLIENT_CONTROL_UPDATE gave the client (0: itself)
     float shipOffset_[4] = {0, 0, 0, 0};
     uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
     uint32_t trackSent_[2] = {0, 0};   // batch L
@@ -317,8 +310,8 @@ public:
 private:
 public:
     int companionCap() const;
+    uint16_t mercenaryRegionLevel() const;
     int basicsDoneForTest() const { return basicsDone(); }
-    bool emergencyHome() { return world_.homeTeleport(); }   // WoWVita: /unstuck home (offline, no cooldown)
     std::string companionStatus() const;   // WoWVita: party size / next fee / The Basics (the Allies page shows it)
     bool dismissCompanionForTest(int slot, uint32_t nowMs) { return dismissCompanion(slot, nowMs); }
     bool hireCompanionForTest(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) { return hireCompanion(cls, role, race, gender, nowMs, spec); }
@@ -366,3 +359,4 @@ private:
 
 }  // namespace offline
 }  // namespace w3n
+

@@ -2374,6 +2374,12 @@ uint32_t companionHireCost(int nth, uint16_t level) {
     return std::max<uint32_t>(1u, c);
 }
 
+// Provisional mercenary contract fee: four times the legacy Microbot hire curve. This keeps low-level hires attainable
+// while making repeated high-level contracts a meaningful gold cost; no recurring wages are charged.
+uint32_t mercenaryHireCost(int nth, uint16_t level) {
+    return companionHireCost(nth, level) * 4u;
+}
+
 // WoWVita step 7: the game's WorldSafeLocs.dbc (converter: safelocs.txt, "G id map x y z")
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");

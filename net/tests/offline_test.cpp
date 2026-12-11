@@ -471,8 +471,13 @@ int main(int argc, char** argv) {
         const Entity* pal = w.bot(3);
         CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
               "add paladin healer: hired into the free slot");
-        CHECK(w.player()->money == before - companionHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,
+        CHECK(w.player()->money == before - mercenaryHireCost(3, w.player()->level), "the mercenary contract fee is paid (%u -> %u)", before,
               w.player()->money);
+        CHECK(mercenaryHireCost(0, 60) == 40000 && mercenaryHireCost(1, 60) == 60000 &&
+                  mercenaryHireCost(2, 60) == 100000 && mercenaryHireCost(3, 60) == 200000,
+              "provisional level-60 fees scale from 4g to 20g by party slot");
+        CHECK(w.botProfile(3).skinLook[0] == kCompanionProfileMercenary && w.botProfile(3).equipment[15] == 0,
+              "a paid hire is a mercenary contract with no player-tradable gear");
         CHECK(std::string(companionSpecName(2, w.botProfile(3).skinLook[1])) == "magic", "a paladin healer is the magic spec");
         CHECK(c.gs.party.members.size() == 4, "the party list has the new one (%d)", (int)c.gs.party.members.size());
         bool heals = false;

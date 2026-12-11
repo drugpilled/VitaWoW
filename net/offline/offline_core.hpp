@@ -21,7 +21,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -33,10 +32,8 @@ namespace w3n {
 namespace offline {
 
 constexpr uint32_t kSimStepMs = 50;          // fixed simulation tick (20 Hz), independent of rendering
-constexpr int kSummonReserve = 24;   // pool slots the spawn grid leaves free for summons
 constexpr int kMaxEntities = 256;   // (batch H: was 160; a raid's allies and their pets)            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
-constexpr int kMaxEvents = 2048;             // a big party fight puts hundreds of events in one update
-constexpr int kEventReserve = 512;           // the last of them are kept for the ones the client cannot do without (deaths, loot, quests, XP)
+constexpr int kMaxEvents = 512;              // up to 8 catch-up steps may be buffered before dispatch
 constexpr int kMaxThreat = 12;
 constexpr int kMaxAuras = 8;
 constexpr int kMaxCooldowns = 8;
@@ -314,7 +311,6 @@ struct EscortDef {
     bool completesMidway() const { for (const EscortAction& a : actions) if (a.kind == 3) return true; return false; }
 };
 // batch C: what an item does beyond its stats (ITM3)
-struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges = 0; uint32_t prop = 0; };   // prop: ITEM_FIELD_RANDOM_PROPERTIES_ID ("of the Bear": ItemRandomProperties.dbc), rolled when the item is made
 struct EnchantDef { uint8_t type[3] = {0, 0, 0}; int32_t amount[3] = {0, 0, 0}; uint32_t spell[3] = {0, 0, 0}; };   // SpellItemEnchantment.dbc
 struct ItemExtra { uint32_t disenchant = 0, flags = 0, lock = 0; float ppm[5] = {0, 0, 0, 0, 0}; };
 struct QuestHooks { uint32_t start = 0, complete = 0; uint32_t spellCast[4] = {0, 0, 0, 0}; };
@@ -402,7 +398,7 @@ struct ItemStats {
     uint32_t allowableClass = 0, allowableRace = 0;
     uint16_t requiredSkill = 0, requiredSkillRank = 0;
     uint8_t bonding = 0, sheath = 0, foodType = 0;
-    uint32_t setId = 0, maxDurability = 0, startQuest = 0, pageText = 0, lockId = 0, flags = 0, containerSlots = 0, bagFamily = 0;
+    uint32_t setId = 0, maxDurability = 0, startQuest = 0, pageText = 0, lockId = 0, flags = 0, containerSlots = 0;
 };
 
 // WoWVita: world objects (the GOBJ section)
@@ -446,13 +442,11 @@ struct WorldData {
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
     std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
     std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
-    std::unordered_map<uint32_t, uint32_t> creatureSpawnSpells;     // vMaNGOS creature_template.spawn_spell_id (CSPR)
     struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };
     std::unordered_map<uint32_t, PetTp> petTp;                 // batch H (PTRN): a pet spell's training points, its skill line
     std::unordered_map<uint32_t, uint32_t> petTeach, petTeachOf;   // teaching spell -> pet spell, and back
     bool hasMap(uint32_t m) const { return m == mapId || std::find(maps.begin(), maps.end(), m) != maps.end(); }
     std::vector<CreatureTemplate> creatures;
-    std::unordered_map<uint32_t, std::pair<std::string, uint32_t>> pageTexts;   // PGTX: page_text entry -> (text, next page)
     std::vector<Spawn> spawns;
     std::vector<LootTable> loot;
     std::vector<ItemTemplate> items;
@@ -468,25 +462,6 @@ struct WorldData {
     std::vector<GoSpawn> goSpawns;
     std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
     std::unordered_map<uint32_t, uint16_t> itemSetOf;   // parity pass: item -> its set (ISET)
-    // item properties (RPRP + the converter's "R" lines): item_template.random_property, item_enchantment_template, ItemRandomProperties
-    std::unordered_map<uint32_t, uint32_t> itemRandomProp;                                   // item -> item_enchantment_template entry
-    struct RandEntry { uint32_t prop; float chance; };
-    std::unordered_map<uint32_t, std::vector<RandEntry>> randTemplate;                       // entry -> (ItemRandomProperties id, chance %)
-    struct CreatureClassStats { float health = 1, baseHealth = 1, mana = 0, baseMana = 0, armor = 0, str = 1, agi = 1, sta = 1, intel = 1, spi = 1, ap = 1, rap = 1, melee = 1, ranged = 1; };
-    struct CreatureStatMods { uint8_t unitClass = 1; float health = 1, mana = 1, armor = 1, damage = 1, variance = 0.14f; };
-    std::unordered_map<uint32_t, CreatureClassStats> creatureClassStats;                   // creature_classlevelstats: (class << 16 | level)
-    std::unordered_map<uint32_t, CreatureStatMods> creatureStatMods;                       // creature_template: class and multipliers
-    std::unordered_map<uint8_t, uint16_t> creatureClassTop;                                // the highest level a class has
-    const CreatureClassStats* creatureStatsAt(uint8_t cls, uint32_t level) const {              // ObjectMgr::GetCreatureClassLevelStats
-        auto top = creatureClassTop.find(creatureClassTop.count(cls) ? cls : (uint8_t)1);
-        if (top == creatureClassTop.end()) return nullptr;
-        auto it = creatureClassStats.find(((uint32_t)top->first << 16) | std::max<uint32_t>(1, std::min<uint32_t>(level, top->second)));
-        return it == creatureClassStats.end() ? nullptr : &it->second;
-    }
-    std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
-    std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
-    std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
-    uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
@@ -599,19 +574,12 @@ struct WorldData {
     std::unordered_map<uint32_t, uint16_t> enchantCharges;                  // spell_enchant_charges (ENCH)
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
-    std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
     std::unordered_map<uint32_t, QuestMail> questMail;                      // batch F (QMAL)
     std::unordered_map<uint32_t, std::vector<LootItem>> mailLoot;           // mail_loot_template by template
     struct QuestHook { uint8_t kind = 0; uint32_t id = 0, quest = 0; std::string text; };   // batch G (HOOK): 1 trigger 2 gossip 3 object
     std::vector<QuestHook> cppQuestHooks;
-    // an item's applied enchants for its stats: permanent, temporary, and the three its random property gives
-    std::array<uint32_t, 5> itemEnchantIds(const ItemEnchants& en) const {
-        std::array<uint32_t, 5> r = {en.perm, en.temp, 0, 0, 0};
-        if (en.prop) if (auto it = randProps.find(en.prop); it != randProps.end()) { r[2] = it->second[0]; r[3] = it->second[1]; r[4] = it->second[2]; }
-        return r;
-    }
     const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
@@ -641,8 +609,6 @@ struct WorldData {
     const ItemStats* itemStat(uint32_t entry) const;
     // spell values with the index tables (fallbacks when spellidx.txt is missing)
     int32_t castTimeMs(const SpellInfo& s, uint32_t level) const;
-    float bonusCoefficient(const SpellInfo& s, int k) const;   // SpellCaster::SpellBonusWithCoeffs: the table's coefficient, else the default one with the level penalty
-    mutable std::unordered_map<uint32_t, float> bonusCoefCache_;
     int32_t durationMs(const SpellInfo& s, uint32_t level) const;
     float rangeMax(const SpellInfo& s) const;
     float rangeMin(const SpellInfo& s) const;
@@ -699,7 +665,6 @@ struct Entity {
 
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
-    float groundQx = 1e9f, groundQy = 1e9f;   // where the ground was last asked (not every step)
     float speed = 7.0f, combatReach = 1.5f, boundingRadius = 0.5f, scale = 1.0f;
 
     int32_t hp = 1, power = 0;
@@ -717,7 +682,7 @@ struct Entity {
     uint32_t lastDamageMs = 0, lastThreatMs = 0;
     int32_t incomingDamage = 0;        // decayed "recent incoming damage" for features
 
-    struct ThreatEntry { uint64_t who = 0; int32_t value = 0; int32_t temp = 0; } threat[kMaxThreat];   // temp: a taunt's share of value (ThreatManager::tauntApply)
+    struct ThreatEntry { uint64_t who = 0; int32_t value = 0; } threat[kMaxThreat];
     uint8_t threatCount = 0;
 
     Aura auras[kMaxAuras];
@@ -743,7 +708,6 @@ struct Entity {
     uint8_t aiState = 0;               // 0 idle, 1 chase, 2 combat, 3 evade, 4 dead
     uint32_t nextAbilityMs = 0;
     uint32_t stunnedUntilMs = 0;
-    uint32_t distractMs = 0;   // (Distract: stunnedUntilMs's share of it, cleared by damage)
 
     // Bot state (filled by offline_bots.cpp).
     uint8_t botRole = 0;
@@ -757,14 +721,11 @@ struct Entity {
     uint32_t lastMoveSendMs = 0;
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
     float netO = 0;                    // the orientation the client was last told
-    float netSpl[6] = {};              // the last spline sent: start and end (the client's own position along it is what the next one starts from)
-    uint32_t netSplMs = 0, netSplDur = 0;
     uint32_t recoveringUntilMs = 0;
     // WoWVita: world objects (objType 5, their own pool): type, state (0 open / active, 1 closed / ready), spawn index
     uint8_t goType = 0, goState = 1;
     int32_t goSpawn = -1;
     bool goRolled = false;
-    int16_t goCharges = -1;   // a spellcaster object with limited charges (Lightwell): -1 not counted yet
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
     bool pickpocketed = false;
     uint8_t reactState = 2;       // batch L: SET_REACT_STATE (0 passive, 1 defensive, 2 aggressive)    // batch K: its pockets already picked (this life)
@@ -775,20 +736,13 @@ struct Entity {
     uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
     bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
-    float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
-    float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0;   // (Creature::GetCreateStat)
-    uint8_t unitClass = 0;                 // a creature's class (creature_template unit_class)
-    uint32_t nextRegenMs = 0;              // Creature::RegenerateAll: every REGEN_TIME_CREATURE_FULL (5 s)   // a creature's created Strength / Agility (the AP from a change is the difference)
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
-    bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
-    float aggroOverride = 0.0f;   // > 0: this creature's own aggro radius, not its template's (the Blackrock Spire stadium's spectators)
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
-    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
     uint32_t petHappiness = 999000;   // batch E: POWER_HAPPINESS (333000 a state: unhappy / content / happy)
@@ -800,7 +754,7 @@ struct Entity {
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;
-    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;
+    uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
     uint32_t turnedUntilMs = 0;     // batch J: a companion mind-controlled by a boss (True Fulfillment, Chains of Kel'Thuzad): fights the group
@@ -817,7 +771,7 @@ struct Entity {
     uint32_t money = 0;
 
     bool alive() const { return !dead && hp > 0; }
-    bool inCombat() const { return victim != 0; }   // (the swing target only; World::inCombatWith is the real test)
+    bool inCombat() const { return victim != 0; }
 };
 
 
@@ -841,12 +795,11 @@ struct UnitSpellState {
     EAura auras[kMaxAuras];
     int auraCount = 0;
     bool auraFieldsDirty = true, statsDirty = true;
-    float threatSchool[7] = {1, 1, 1, 1, 1, 1, 1};   // the threat multiplier by school (Defensive Stance, Righteous Fury ...)
     // the totals the client shows (UNIT_FIELD_STAT0.. / RESISTANCES / ATTACK_POWER / PLAYER_*_PERCENTAGE)
     int32_t baseStat[5] = {}, stat[5] = {}, posStat[5] = {}, negStat[5] = {};
     int32_t resist[7] = {};                 // armor, holy, fire, nature, frost, shadow, arcane
     int32_t attackPower = 0, apMods = 0, rangedAttackPower = 0, rapMods = 0;
-    int32_t dmgDone[7] = {}, dmgTakenFlat[7] = {}, healDone = 0;   // dmgTakenFlat: SPELL_AURA_MOD_DAMAGE_TAKEN (Judgement of the Crusader ...)
+    int32_t dmgDone[7] = {}, healDone = 0;
     float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
     float crit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;
     float speedMult = 1, meleeHasteMult = 1, castSpeedMult = 1, threatMult = 1;
@@ -859,15 +812,6 @@ struct UnitSpellState {
     uint32_t autoRepeatSpell = 0, nextRangedMs = 0, lastMovedMs = 0;   // Auto Shot / Shoot / Throw
     uint64_t autoRepeatTarget = 0;
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
-    // Player::RegenerateAll's inputs (vMaNGOS), per 2 s tick
-    float hpSpiritTick = 0, mpSpiritTick = 0, hpRegenPct = 1, enRegenPct = 1, rageRegenPct = 1, regenCombatPct = 0, foodPerTick = 0, hpCarry = 0;
-    // Unit::StartReactiveTimer (4 s): [1] dodge / block / parry taken (aura state DEFENSE: Revenge, Riposte, Mongoose Bite), [2] a hunter's parry
-    // (aura state 7: Counterattack), [5] a warrior's Overpower (its combo point). The target is who the blow came from / was aimed at
-    uint32_t reactiveEnd[6] = {}; uint64_t reactiveTarget[6] = {};
-    float rageFrac = 0;                     // the tenths of rage not yet a whole point
-    bool interruptRegen = false;            // SPELL_AURA_INTERRUPT_REGEN (rage stays)
-    int32_t powerStore[6] = {};             // each power type keeps its own value (a druid's mana while a cat or bear: vMaNGOS has a field a power)
-    uint8_t powerStored = 0;                // (bit a power type: powerStore holds a value)
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
     uint64_t comboTarget = 0;
@@ -889,7 +833,6 @@ struct UnitSpellState {
     uint32_t channelSpell = 0, channelEndMs = 0;
     uint64_t channelTarget = 0;
     std::unordered_map<uint32_t, uint32_t> cooldownEnd, categoryEnd;
-    uint32_t petAuraMs = 0;   // (refreshPetAuras: next check)
     uint32_t gcdEnd = 0;
     // persistent areas this unit placed (Blizzard, Consecration, Rain of Fire): spell, centre, radius, ticks
     struct Area { uint32_t spell = 0; float x = 0, y = 0, z = 0, radius = 0; uint32_t endMs = 0, period = 0, nextTick = 0; int effect = 0; };
@@ -910,7 +853,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27,
+        MonsterChat = 24, Emote = 25, UnitField = 26,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -922,14 +865,9 @@ struct SimEvent {
 
 // ---------------------------------------------------------------- character profile (persisted)
 // batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
+struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges = 0; };
 struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
-
-// WoWVita (bags): the backpack's 16 slots + four worn bags of up to 36. A stored item's 'slot' is its virtual slot:
-// 0..15 the backpack, 16 + 36 * bag + s the slot s of worn bag 'bag'.
-constexpr int kBackpackSlots = 16, kBagStride = 36, kKeyringV = 16 + 4 * kBagStride, kKeyringMax = 32, kMaxBag = kKeyringV + kKeyringMax;   // (the keyring: virtual slots 160.., client slot 81 + i)
-constexpr uint32_t kBagFamilyKeys = 9;   // vMaNGOS BAG_FAMILY_KEYS: an enum, compared with ==, not a mask
-constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
 struct CharacterProfile {
     bool used = false;
@@ -952,10 +890,9 @@ struct CharacterProfile {
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
-    BagItem bag[kMaxBag];
+    BagItem bag[20];
     uint8_t bagCount = 0;
-    uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
-    uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
+    uint8_t skinLook[3] = {0, 0, 0};    // [0]: companion profile kind; [1]: spec; [2]: reserved
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;
@@ -975,10 +912,8 @@ struct CharacterProfile {
     struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name;
                         bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0; };
     std::array<StabledPet, 2> stabled{};
-    std::array<BagItem, kMaxBank> bank{};   // the bank: its 24 slots and the bank bags' (a stored item's 'slot': 0..23, 24 + 36 * bag + s)
+    std::array<BagItem, 24> bank{};    // batch F: the bank's 24 slots (kept packed, like the backpack)
     uint8_t bankCount = 0;
-    uint32_t bankBag[6] = {0, 0, 0, 0, 0, 0};   // the bank bags (equipment slots 63..68)
-    uint8_t bankBagsBought = 0;
     // parity sweep 4 (save 12): the explored zones (PLAYER_EXPLORED_ZONES), rested XP, where it was rested, when it left
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
@@ -989,21 +924,12 @@ struct CharacterProfile {
     float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
 };
 
-uint32_t itemBagFamily(const WorldData* d, uint32_t item);                 // item_template.BagFamily (inferred from its class when the pack has none)
-bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item);   // vMaNGOS ItemCanGoIntoBag (bagEntry 0: the backpack / a plain slot)
-uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
-
-// save 23 (vMaNGOS character_aura / character_spell_cooldown): the buffs and cooldowns a character comes back with
-struct SavedAura {
-    uint32_t spell = 0;
-    uint64_t caster = 0;                  // 0: the character itself
-    uint8_t stacks = 1, effMask = 0;      // effMask 0: every aura effect of the spell
-    uint16_t charges = 0;
-    uint32_t leftMs = 0, maxMs = 0;       // both 0: until cancelled
-    int32_t amount[3] = {0, 0, 0};
-    bool hasAmount = false;               // false: worked out again as if the character had cast it (an export from the online game)
-};
-struct SavedCooldown { uint32_t id = 0; uint8_t category = 0; uint32_t endUnix = 0; };   // a cooldown runs in real time, away too
+// skinLook[0] is persisted in old saves. Keep these values stable: 3 was the "Start with 4" template marker.
+constexpr uint8_t kCompanionProfileTemplate = 0;
+constexpr uint8_t kCompanionProfileHired = 1;       // legacy permanent paid companion
+constexpr uint8_t kCompanionProfileDismissed = 2;
+constexpr uint8_t kCompanionProfileStartWithFour = 3;
+constexpr uint8_t kCompanionProfileMercenary = 4;    // paid contract, no automatic levelling or replacement gear
 
 struct QuestLogEntry {
     uint32_t id = 0;
@@ -1039,6 +965,7 @@ void companionStats(uint8_t cls, Role role, uint16_t level, uint32_t* maxHp, uin
 bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
                       const std::string& name, CharacterProfile& out, int spec = -1, bool horde = false);
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
+uint32_t mercenaryHireCost(int nth, uint16_t level);              // provisional copper fee; four times a legacy hire
 
 // ---------------------------------------------------------------- the world
 class World {
@@ -1090,8 +1017,6 @@ public:
     void applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs);
     void applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs);
     bool addThreat(Entity& target, uint64_t who, int32_t amount);
-    void tauntApply(Entity& target, Entity& taunter);        // SPELL_AURA_MOD_TAUNT applied (Unit::TauntApply + ThreatManager::tauntApply)
-    void tauntFadeOut(Entity& target, uint64_t taunter);     // ... and gone (ThreatManager::tauntFadeOut: the temp threat is taken back)
     int32_t threatOf(const Entity& target, uint64_t who) const;
     void taunt(Entity& target, uint64_t who);
 
@@ -1117,7 +1042,6 @@ public:
     const SimEvent* events() const { return events_; }
     int eventCount() const { return eventCount_; }
     void clearEvents() { eventCount_ = 0; }
-    uint32_t eventsDropped = 0;   // events that found the buffer full (counted so a test build can log it)
 
     // ---- loot (called by the server on CMSG_LOOT / loot take)
     bool openLoot(Entity& corpse, uint32_t nowMs, std::string* why = nullptr);
@@ -1133,27 +1057,7 @@ public:
     // Puts backpack slot 'index' on (what was worn there goes to the backpack). 0 = done, else a reason for the
     // player: 1 cannot be worn, 2 too low level, 3 no room for the off-hand item. *slotsOut: the equipment slots
     // that changed (up to 2).
-    int equipFromBag(int index, int slotsOut[2], int want = -1);   // want: the slot it was dropped on (a second ring, the off hand)
-    // ---- bags (a stored item's virtual slot: see kBackpackSlots)
-    void normalizeBags();
-    int bagSlotsOf(int j) const;                 // the size of worn bag j (0 = none)
-    int bagCapacity() const;                     // backpack + worn bags
-    int keyringSize() const;                     // vMaNGOS Player::GetMaxKeyringSize: 4, 8 at level 40, 12 at 50, 16 above 60
-    bool fitsVSlot(int v, uint32_t entry) const; // keys live in the keyring only; a quiver takes arrows ... (ItemCanGoIntoBag)
-    bool bagSlotValid(int v) const;
-    int freeVSlotFor(uint32_t entry) const;      // ... for an item (ammo / shards prefer their own bags, others skip them)
-    int freeSlotCountFor(uint32_t entry) const;  // the free slots a stack of that item may use
-    int freeVSlot() const;                       // the first free virtual slot (backpack first), -1 = full
-    int indexAtVSlot(int v) const;               // the stored item at a virtual slot, -1 = empty
-    bool addrToVSlot(uint8_t bag, uint8_t slot, int* v) const;   // client address (255, 23..38 / 19..22, s) -> virtual slot
-    static void vslotToAddr(int v, uint8_t* bag, uint8_t* slot);
-    int bagEquip(int index, int wornSlot);       // a bag item (stored index) into worn slot 0..3 (-1: the first free one); 0 done, else an InventoryResult
-    int bagUnequip(int j);                       // worn bag j into the first free slot: 0 done, else an InventoryResult
-    int splitStored(int fromV, int toV, int count);   // CMSG_SPLIT_ITEM: 'count' of a stack into an empty slot
-    int moveStored(int fromV, int toV);          // swap / merge / move between virtual slots; 0 done, else an InventoryResult
-    int swapWorn(int a, int b);                  // two worn slots traded: the rings, the trinkets, the main / off hand: 0 done, 1 not allowed
-    int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
-    bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
+    int equipFromBag(int index, int slotsOut[2]);
     void recomputeGear();   // weapon damage / speed and armour from what is worn
     void addMoneyToPlayer(uint32_t copper, uint32_t nowMs);
     void addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim = 0, uint32_t rested = 0);
@@ -1167,7 +1071,7 @@ public:
     void setAllPartyCommands(uint8_t mode, uint32_t nowMs);
     void handlePartyChat(const std::string& text, uint32_t nowMs);
     // WoWVita: Microbot-style companions: hire into a free slot / dismiss / look up
-    bool hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs);
+    bool hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs, bool mercenary = false);
     bool dismissBot(int slot);
     int botSlotOf(uint64_t guid) const;
     int botCount() const;
@@ -1454,8 +1358,6 @@ public:
     bool ekFrozen(const Entity& e) const;
     void tickUldaman(uint32_t nowMs);
     void tickSunkenTemple(uint32_t nowMs);
-    void sunkenTempleEvent(uint32_t eventId, uint32_t nowMs);
-    void tickSunkenTempleAvatar(uint32_t nowMs);
     static bool ekMap4(uint32_t map);
     void ekInstanceData4(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse4(Entity& go, uint32_t nowMs);
@@ -1468,10 +1370,7 @@ public:
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);
     void ekDied5(Entity& e, uint32_t nowMs);
-    bool ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs);
-    void ekCreatureCreated5(Entity& e);
     void ekTick5(uint32_t nowMs);
-    void tickThekal(uint32_t nowMs);
     const char* ekGossipText4(const Entity& e) const;
     const char* ekGossipText5(const Entity& e) const;
     bool ekGossipSelect4(Entity& e, uint32_t nowMs);
@@ -1506,9 +1405,6 @@ public:
     bool testUnkillable_ = false;   // (the tests only)
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
-    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru
-    struct IhBoss { uint32_t t[6] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; };
-    std::unordered_map<uint64_t, IhBoss> ihBoss_;
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);
     void ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs);
@@ -1574,9 +1470,6 @@ public:
         // Scarlet Monastery
         uint64_t mograine = 0, whitemane = 0;
         uint32_t smState = 0;
-        uint64_t smAshWielder = 0, smAshHighlord = 0;
-        uint32_t smAshAt = 0;
-        uint8_t smAshStep = 0;
         // Stratholme: the Unforgiven (once), the two rat-trap gates (reset 30 min, open again 20 s, the critters 2 s)
         bool strUnforgiven = false;
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
@@ -1604,26 +1497,14 @@ public:
         // the Sunken Temple
         uint32_t stScanAt = 0;
         bool stDreamAggro = false, stAtalAggro = false;
-        uint32_t stAvatarAt = 0, stAvatarSuppressAt = 0, stAvatarFailAt = 0;
-        uint64_t stAvatarGuid = 0;
-        uint32_t stAvatarFlames = 0;
-        bool stAvatarBloodkeeper = false, stAvatarFirstWave = false;
-        std::vector<uint64_t> stAvatarUsedFlames;
-        uint64_t stMalfurionGuid = 0;
-        uint32_t stMalfurionAt = 0;
-        int stMalfurionSpeech = -1;
-        bool stMalfurionSceneDone = false;
         // Stratholme
-        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0, strAuriusTriggerAt = 0;
+        uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;
         // Blackrock Depths
         std::vector<uint32_t> brdBraziers, brdCoffers;
         std::vector<uint64_t> brdKegs;
-        uint64_t brdJailWindsor = 0, brdJailReginald = 0;
-        uint8_t brdJailReginaldPause = 0;
-        bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
         uint32_t brdSevenAt = 0, brdSevenCheck = 0;
         // Blackrock Spire
@@ -1631,21 +1512,11 @@ public:
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;
-        std::vector<uint64_t> brsSpectators;
-        bool brsSpectatorsSpawned = false;
         std::vector<uint64_t> brsRooms[7];
         // Zul'Gurub
         uint32_t zgPowerAt = 0;
         int zgStacks = -1;
         bool zgMarliPulled = false;
-        uint64_t zgGahzGuid = 0;
-        uint32_t zgGahzAt = 0, zgGahzSpellAt[3] = {};
-        bool zgGahzTriggered = false;
-        uint64_t zgThekalGuid[3] = {};
-        uint32_t zgThekalReviveAt[3] = {};
-        bool zgThekalFeigned[3] = {};
-        uint32_t zgThekalTigerAt = 0;
-        bool zgThekalTigerPending = false, zgThekalTiger = false, zgThekalDone = false, zgThekalEnraged = false;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);
@@ -1706,7 +1577,9 @@ public:
     // ---- WoWVita step 8: companions as whole characters (the spell engine; offline_companions.cpp)
     bool engineBot(const Entity& e) const {
         return e.bot && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxGroup &&
-               (profiles_[(size_t)e.profileIndex].skinLook[0] == 1 || profiles_[(size_t)e.profileIndex].skinLook[0] == 3);   // 3: "Start with 4"
+               (profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileHired ||
+                profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileStartWithFour ||
+                profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileMercenary);
     }
     bool engineChar(const Entity& e) const { return e.self || engineBot(e); }
     const CharacterProfile& profileOf(const Entity& e) const { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
@@ -1758,17 +1631,12 @@ public:
     bool scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs);
     void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
-    static int igniteRank(uint32_t spell);   // 1..5 for the Ignite talent's ranks, else 0
-    void igniteProc(Entity& owner, Entity& victim, uint32_t talentSpell, int32_t damage, uint32_t nowMs);
     void castCustom(Entity& caster, uint32_t spell, uint64_t target, int32_t bp0, uint32_t nowMs);
     uint32_t killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // parity pass: vMaNGOS XP::Gain
     uint32_t groupKillXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel = 0) const;   // (realm rules: Rate.XP.Kill, Group.XP)
     // pets, totems, guardians (offline_pets.cpp)
     int ownerSlotOf(const Entity& owner) const;
     Entity* petOf(const Entity& owner);
-    uint64_t steered() const { return steered_; }
-    void setSteered(uint64_t g);
-    void steeredTick();
     Entity* charmOf(const Entity& owner);   // a creature this one holds (Mind Control, Razorgore's possession)
     const Entity& sideOf(const Entity& e) const;   // a pet / totem acts for its owner (hostility, party spells)
     void petStatsForLevel(Entity& p, uint32_t level);
@@ -1846,25 +1714,7 @@ public:
     // set an objective counter directly (The Basics: the server counts its markers itself)
     void setQuestCounter(uint32_t questId, int objective, uint16_t value);
     const std::vector<QuestLogEntry>& questLog() const { return questLog_; }
-    bool trySelfResurrect(Entity& e, uint32_t nowMs);   // Soulstone Resurrection, Reincarnation: death that does not happen
-    void refreshPetAuras(Entity& owner, uint32_t nowMs); // Master Demonologist, Spirit Bond (effect 119); Leader of the Pack
-    float stepMul_ = 1.0f;   // a far, idle creature thinks every fourth step and walks four steps' worth
-    uint64_t curMainTarget_ = 0;   // the spell's explicit target (script OnCheckTarget: Intimidating Shout)
-    bool reflecting_ = false;   // (a reflected spell is not reflected again)
-    uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
-    void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
-    void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
-    void clearAurasForTest(Entity& e) { UnitSpellState& st = spellState(e); for (int i = st.auraCount - 1; i >= 0; --i) if (!st.auras[i].passive) removeEngineAura(e, i, false, now_); setStandState(e, 0); }
-    int auraCountForTest(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->auraCount : 0; }
-    bool inEngineDamage_ = false;   // engineDamage is inside applyDamage (rage is its own)
-    void threatAssist(Entity& helper, Entity& helped, float threat, const SpellInfo* sp);   // HostileRefManager::threatAssist: split over what hates the helped unit
-    void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
-    void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
-    void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
-    bool mapEventActiveForTest(uint32_t id) const { return mapEvents_.count(id) != 0; }
-    uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
-    void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
     bool conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth = 0) const;
@@ -1947,16 +1797,6 @@ public:
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)
     int bankFromBag(int bagIndex);     // the bank slot it went to, -1 none (full / nothing)
     int bagFromBank(int bankIndex);
-    int bankBagSlotsOf(int j) const;   // the bank bags: the size of bank bag j (0 = none)
-    bool bankSlotValid(int v) const;
-    int indexAtBankVSlot(int v) const;
-    int freeBankVSlot(uint32_t entry) const;
-    bool bankAddrToV(uint8_t bag, uint8_t slot, int* v) const;   // (255, 39..62) or (63..68, s) -> a bank virtual slot
-    static void bankVToAddr(int v, uint8_t* bag, uint8_t* slot);
-    int moveAny(bool fromBank, int fv, bool toBank, int tv);     // between any two slots of the bags and the bank
-    int bankBagEquip(int storedIndex, int j);                    // a bag into bank bag slot j (bought ones only)
-    int bankBagUnequip(int j);
-    int buyBankSlot(uint32_t* cost);                             // BUY_BANK_SLOT_RESULT: 3 bought, 0 too many, 1 no money, 4 no price data
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
@@ -1974,9 +1814,6 @@ public:
         const uint32_t m = profiles_[0].mapId;
         return data_ && data_->hasMap(m) ? m : (data_ ? data_->mapId : 0);
     }
-    std::vector<SavedAura> pendingAuras_;
-    std::vector<SavedCooldown> pendingCooldowns_;
-    int64_t pendingAwaySec_ = 0, pendingUnix_ = 0;
     bool freshPlayer_ = false;   // reset() of a new character (full health / mana once the tables are applied)
     const UnitSpellState* spellStateIf(const Entity& e) const {
         auto it = spellState_.find(e.guid);
@@ -1988,7 +1825,6 @@ public:
     void cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs);
     void recalcStats(Entity& e);                  // stats, health / power maxima, attack power, crit ... (player)
     void applyPassives(Entity& e);                // the passive spells the player knows, the worn items' equip spells
-    void formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs);   // vMaNGOS Aura::HandleShapeshiftBoosts
     bool removeSpellAura(Entity& e, uint32_t spell, uint64_t caster = 0);   // CMSG_CANCEL_AURA, dispels ...
     std::vector<uint32_t>& spellBook() { return spellBook_; }
     const std::vector<uint32_t>& spellBook() const { return spellBook_; }
@@ -1996,19 +1832,10 @@ public:
     bool knowsWholeSpell(uint32_t spell) const;
     void setSpellBook(const std::vector<uint32_t>& b) { spellBook_ = b; }
     uint32_t xpToNext(uint32_t level) const;
-    void initPlayerFromTables(Entity& p);
-    // save 23: what the character comes back with (taken by the next initPlayerFromTables), and what to keep at a logout
-    void setPendingRestore(const std::vector<SavedAura>& auras, const std::vector<SavedCooldown>& cds, int64_t secondsAway, int64_t unixNow) {
-        pendingAuras_ = auras; pendingCooldowns_ = cds; pendingAwaySec_ = secondsAway; pendingUnix_ = unixNow;
-    }
-    std::vector<SavedAura> savedAuras(const Entity& e) const;
-    std::vector<SavedCooldown> savedCooldowns(const Entity& e, int64_t unixNow) const;
-    void restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway);         // level stats, base health / mana from the pack's tables
+    void initPlayerFromTables(Entity& p);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };
     const std::unordered_map<uint16_t, SkillValue>& skills() const { return skills_; }
-    void dbgMaxSkills() { for (auto& kv : skills_) kv.second.value = kv.second.max; skillsDirty = true; }   // .dbg skill
-    void dbgSetSkill(uint16_t id, uint16_t v, uint16_t m) { skills_[id] = SkillValue{v, m}; skillsDirty = true; }
     void setSkills(const std::vector<uint32_t>& blob);   // skill | value << 16, max per pair
     std::vector<uint32_t> skillsBlob() const;
     uint16_t skillValue(uint16_t skill) const;           // with the +skill auras
@@ -2047,31 +1874,18 @@ public:
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)
-    uint8_t useItem(int index, uint64_t target, uint32_t nowMs, const float* dest = nullptr, int wornSlot = -1);   // wornSlot: a worn item (trinkets); dest: a ground target (quest items)
+    uint8_t useItem(int index, uint64_t target, uint32_t nowMs);
     // a click on our bobber: 0 not hooked yet, 1 the fish escaped, 2 caught (the bobber's loot is rolled), 3 not ours
     uint8_t useBobber(Entity& bobber, uint32_t nowMs);
     uint64_t bobber() const { return bobber_; }
     void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
-    void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags, uint32_t except = 0);
+    void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags);
     std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items);   // which drop: each on its own, one a group
     void setStandState(Entity& e, uint8_t state);
     void critterHit(Entity& critter, Entity& from, uint32_t nowMs);   // CritterAI::DamageTaken: it runs (30 s)   // UNIT_FIELD_BYTES_1 (and SMSG_STANDSTATE_UPDATE for the player)
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
-    // camera spells (Mind Vision, Eyes of the Beast, Far Sight, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the client's camera sits on
-    bool sorFinishing_ = false;   // Spirit of Redemption: its end kills for real
-    uint64_t farsight_ = 0;
-    uint64_t steered_ = 0;   // the unit the client moves (SMSG_CLIENT_CONTROL_UPDATE): Mind Control, Eyes of the Beast, the Eye of Kilrogg
-    uint32_t farsightSpell_ = 0;   // the spell that holds the view (its aura on the viewed unit, or the eye it summoned)
-    void setFarsight(uint64_t guid);
-    void farsightTick(uint32_t nowMs);
-    void cameraEyeEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
-    BindPoint mark;   // Ritual of Summoning, single player: the first cast marks the place, the next recalls you (and the companions) to it
-    void ritualOfSummoning(Entity& caster, uint32_t nowMs);
-    // (marking costs no Soul Shard, the recall does: with no mark, or standing at it, the cast marks)
-    bool markHere(const Entity& e) const { return !mark.set || (mark.map == currentMap() && std::hypot(e.x - mark.x, e.y - mark.y) < 20.0f); }
-    bool freeReagents(const Entity& e, const SpellInfo& s) const { return s.id == 698 && markHere(e); }
     std::array<uint32_t, 8> taxiMask{};
     // vMaNGOS PlayerTaxi: bit (node - 1) of the mask, as SMSG_SHOWTAXINODES carries it
     bool knowsTaxiNode(uint32_t node) const { return node >= 1 && node <= 256 && (taxiMask[(node - 1) / 32] & (1u << ((node - 1) % 32))); }
@@ -2145,12 +1959,6 @@ public:
     uint32_t flightDurationMs() const { return flightDurMs_; }
     // a teleport a spell asked for (the server sends it: same map, or another continent)
     struct Teleport { uint32_t map = 0; float x = 0, y = 0, z = 0, o = 0; bool pending = false; };
-    // Emergency home (/unstuck home): the bind point, at once - no cooldown (the spell's own timer is not checked here).
-    bool homeTeleport() {
-        if (!bind.set) return false;
-        teleport_ = {bind.map, bind.x, bind.y, bind.z, 0.0f, true};
-        return true;
-    }
     bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
     void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
     uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none
@@ -2184,8 +1992,6 @@ public:
         if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
         return false;
     }
-    const Entity* spellModOwner(const Entity& e) const;
-    float takenFlatBonus(const Entity& t, uint8_t school, float coef, float dmg) const;
     static bool spellIsPositive(const SpellInfo& s);   // (the engine's isPositiveSpell)
     void aiJustDied(Entity& e, Entity* killer, uint32_t nowMs);
     void aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs);
@@ -2211,8 +2017,6 @@ public:
     uint32_t bagDurability(int index) const;
     void durabilityLossAll(double percent, bool inventory);
     void durabilityPointLoss(int slot, int points);
-    void durabilityPointsLossAll(int points, bool inventory);   // Player::DurabilityPointsLossAll
-    void durabilityLossSlot(int slot, double percent);          // Player::DurabilityLoss on one item
     void durabilityCombatRoll(Entity& src, Entity& dst);   // Unit::DealDamage: 0.5 % a hit taken / done
     uint32_t repairCost(uint32_t entry, uint32_t lost) const;
     uint32_t repairItem(bool equipped, int index, float discount, bool pay);   // -> the cost (0 also when nothing)
@@ -2246,7 +2050,6 @@ public:
 private:
     void spawnCreature(const Spawn& s, uint32_t nowMs, int index);
     void buildSpawnCells();
-    bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);
     std::unordered_map<int64_t, std::vector<uint32_t>> spawnCells_;   // 64-yard cells -> spawn indexes
     std::vector<uint32_t> spawnRespawnAt_;   // per spawn: the time a creature that vanished dead may come back
     std::vector<uint8_t> spawnActive_;       // per spawn: has an entity in the pool now
@@ -2280,8 +2083,6 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
-    int procHand_ = 15;   // the equipment slot of the weapon whose swing is being resolved (15 main hand, 16 off hand): its procs and enchants
-
     // step 5
     bool flightActive_ = false;
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
@@ -2329,23 +2130,6 @@ private:
     bool scriptBusy_ = false;
     uint32_t scriptRunCounter_ = 0;
     void tickDbScripts(uint32_t nowMs);
-    // vMaNGOS scripted map events (SCRIPT_COMMAND 61-66, 69; Map::UpdateScriptedEvents every second): a quest's escort / defence
-    // timer with success and failure conditions and scripts, extra targets and a few counters (offline_map_events.cpp)
-    struct MapEventTarget { uint64_t guid = 0; uint32_t failCond = 0, failScript = 0, succCond = 0, succScript = 0; };
-    struct MapEvent {
-        uint32_t id = 0, map = 0, expireMs = 0;
-        uint64_t source = 0, target = 0;
-        bool ended = false;
-        uint32_t failCond = 0, failScript = 0, succCond = 0, succScript = 0;
-        std::unordered_map<uint32_t, uint32_t> data;
-        std::vector<MapEventTarget> targets;
-    };
-    std::map<uint32_t, MapEvent> mapEvents_;
-    uint32_t mapEventTickMs_ = 0;
-    bool mapEventBusy_ = false;
-    bool mapEventCommand(const ScriptStep& s, Entity* source, Entity* target, uint32_t nowMs);
-    void endMapEvent(MapEvent& ev, bool success, uint32_t nowMs);
-    void tickMapEvents(uint32_t nowMs);
     struct EscortRun {
         uint64_t npc = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0;
@@ -2387,7 +2171,6 @@ private:
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
     void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
     void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);
-    uint32_t heardQuest_ = 0;   // the quest a QUEST_ACCEPT / QUEST_COMPLETE EventAI event is being raised for
     bool aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoker, uint32_t nowMs);
     void aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint32_t nowMs);
     bool aiRunAction(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs);
@@ -2426,9 +2209,6 @@ private:
     void craftSkillGain(uint32_t spell);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);
     void tickSummonedObjects(uint32_t nowMs);
-    // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it
-    std::unordered_map<uint64_t, std::vector<uint64_t>> ritualUsers_;
-    void ritualTick(Entity& go, uint32_t nowMs);
     uint16_t lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock) const;
     bool hasItemInBags(uint32_t entry) const;
     void markSkinnable(Entity& corpse);
@@ -2442,14 +2222,6 @@ private:
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
     void engineAuraTick(Entity& e, uint32_t nowMs);
     bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)
-    // Unit::IsImmuneToSpell / IsImmuneToDamage by auras: SPELL_AURA_SCHOOL_IMMUNITY (39, misc = school mask), MECHANIC_IMMUNITY (77),
-    // EFFECT_IMMUNITY (37), STATE_IMMUNITY (38), DISPEL_IMMUNITY (41) - Divine Shield, Ice Block, Blessing of Protection, Cat Form ...
-    bool unitSchoolImmune(const Entity& dst, uint32_t schoolMask) const;
-    float auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask = -1) const;   // the amounts of an aura type (misc & mask, or all)
-    bool hasAuraOfType(const Entity& e, uint16_t type) const { return auraTypeSum(e, type) != 0 || hasAuraTypeRaw(e, type); }
-    bool hasAuraTypeRaw(const Entity& e, uint16_t type) const;
-    void dropAggroOn(Entity& target);   // SPELL_EFFECT_SANCTUARY / Feign Death: whatever fights it lets go (HostileRefManager::deleteReferences)
-    bool unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k) const;
     void engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                       uint8_t flags, bool periodic);
     void engineHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs, bool crit, bool periodic);
@@ -2469,12 +2241,6 @@ private:
     void rollGoLoot(Entity& go);
     Entity& allocate(uint64_t guid);
     void emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school = 0, uint8_t flags = 0);
-    float chargeFrom_[3] = {};   // where the last Charge started (the client's spline begins there)
-  public:
-    // Unit::IsInCombat: it has a swing target or some creature is fighting it
-    bool inCombatWith(const Entity& e) const;
-    const float* chargeFrom() const { return chargeFrom_; }
-  private:
     void emitText(uint8_t type, uint64_t a, const char* text);
     void tickEntity(Entity& e, uint32_t nowMs, bool isPlayer);
     void tickCreature(Entity& e, uint32_t nowMs);
@@ -2508,8 +2274,6 @@ private:
     void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
     void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
     PartyCommandState commands_;
-    uint32_t curProcEx_ = 0; const SpellInfo* curProcSpell_ = nullptr; int32_t curProcAmount_ = 0;   // the proc being handled (dummy aura scripts read them)
-    uint8_t curCombo_ = 0;   // the combo points the spell being executed spent (aura durations scale with them)
     SimEvent events_[kMaxEvents];
     int eventCount_ = 0;
     bool botsEnabled_ = true;
@@ -2533,3 +2297,4 @@ inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 
 
 }  // namespace offline
 }  // namespace w3n
+

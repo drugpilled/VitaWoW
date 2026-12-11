@@ -241,3 +241,9 @@ The converted packs on the user's PC (`wowvita/map0.w3dp` 1.1 GB, `map1.w3dp` 1.
 | approx | platform/src/layout.cpp | Vita: the world picture is stretched over the whole 960x544 (pixels ~6 % wider than square). | An option to keep the aspect. |
 | open | offline_world.cpp (entry 620) | The chicken's npc_chicken_cluck script: vMaNGOS clears the quest-giver flag at reset and sets it again after the /chicken emote for the CLUCK! quest. Here the chicken is never a quest giver. | The emote path. |
 | approx | game/source/render.cpp `rendererSetCelestial` | The zone sky models (LightSkybox) are off; the clouds are procedural puffs added onto the sky, tinted by the horizon colour. | Sky models as in the original, once they draw correctly (pad.txt `skymodels 1` to try them). |
+
+
+### Party management and quest companions (2026-12-11)
+- **Changed on `codex/quest-companions`:** “The Basics I” now becomes available at level 5 from the existing innkeeper quest path. Its text introduces party management and removes the unsupported claim that the first hire is almost free. The objective still uses the current hire flow; the rest of “The Basics” chain and companion slot progression are unchanged.
+- **Open:** named quest companions are not implemented. The companion vault's 36-person roster and recruitment chains are explicitly marked proposed and unapproved. Once approved, the feature needs permanent free recruits, save/load persistence, recruitment quest rewards, and integration with the four active party slots and raid groups. Merc hires remain a separate paid, one-time regional contract.
+- **Open design boundary:** the vault's roster-full handling and detailed character builds are still unresolved. This branch does not invent names, personal quest content, or those rules.

@@ -1131,13 +1131,23 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     // the target
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     const bool positive = isPositiveSpell(s);
-    // casting anything (not a passive) ends what breaks on a cast (AURA_INTERRUPT_FLAG_CAST: stealth, Shadowmeld, food)
+    // casting (Spell::cast): AURA_INTERRUPT_ACTION_CANCELS (0x4) ends at the start of a spell the caster itself cast, but a stealth or
+    // invisibility aura only when Spell::ShouldRemoveStealthAuras says so (not Camouflage / Shadowmeld / Vanish, not spells that
+    // are allowed while stealthed, Improved Sap's chance); invisibility is spared by ATTR_EX2_ALLOW_WHILE_INVISIBLE
     if (!triggered && !(s.attributes & ATTR_PASSIVE)) {
+        bool breakStealth = !(s.attrEx & 0x20u) && s.icon != 250 && s.icon != 103 && s.icon != 252;
+        if (breakStealth && caster.self && s.icon == 249) {   // Sap: Improved Sap's chance to stay hidden
+            const float keep = hasAura(caster, 14076) ? 0.30f : hasAura(caster, 14094) ? 0.60f : hasAura(caster, 14095) ? 0.90f : 0.0f;
+            if (keep > 0.0f && frand(rng_) < keep) breakStealth = false;
+        }
         UnitSpellState& cst = spellState(caster);
         for (int i = cst.auraCount - 1; i >= 0; --i) {
             if (cst.auras[i].passive || cst.auras[i].spell == spellId) continue;
             const SpellInfo* as = data_->spellInfo(cst.auras[i].spell);
-            if (as && (as->auraInterruptFlags & 0x2000u)) removeEngineAura(caster, i, false, nowMs);
+            if (!as || !(as->auraInterruptFlags & 0x4u)) continue;
+            if (as->dispel == 5 && !breakStealth) continue;                 // DISPEL_STEALTH
+            if (as->dispel == 6 && (s.attrEx2 & 0x4000u)) continue;         // DISPEL_INVISIBILITY
+            removeEngineAura(caster, i, false, nowMs);
         }
     }
     const bool trade = isTradeSpell(s);
@@ -1295,6 +1305,18 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     uint8_t combo = 0;
     if (usesComboPoints(s) && st.comboTarget == targetGuid) combo = st.comboPoints;
     struct ComboScope { uint8_t& ref; uint8_t saved; ComboScope(uint8_t& r, uint8_t v) : ref(r), saved(r) { ref = v; } ~ComboScope() { ref = saved; } } comboScope(curCombo_, combo);
+    if (!triggered && !(s.attributes & ATTR_PASSIVE)) {   // Spell::_handle_immediate_phase / cast end: ACTION_CANCELS_LATE (0x10000), and ATTACKING (0x1000) for a harmful spell
+        const uint32_t late = 0x10000u | (isPositiveSpell(s) ? 0u : 0x1000u);
+        UnitSpellState& cst = spellState(caster);
+        for (int i = cst.auraCount - 1; i >= 0; --i) {
+            if (cst.auras[i].passive || cst.auras[i].spell == s.id) continue;
+            const SpellInfo* as = data_->spellInfo(cst.auras[i].spell);
+            if (!as || !(as->auraInterruptFlags & late)) continue;
+            if (as->dispel == 6 && (s.attrEx2 & 0x4000u)) continue;
+            if (as->dispel == 5 && ((s.attrEx & 0x20u) || s.icon == 250 || s.icon == 103 || s.icon == 252)) continue;
+            removeEngineAura(caster, i, false, nowMs);
+        }
+    }
     if (!triggered) {
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
@@ -1981,6 +2003,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if ((s.aura[k] == 1 || s.aura[k] == 128) && caster.self) { farsightSpell_ = s.id; setFarsight(target.guid); }   // BIND_SIGHT (Mind Vision) / MOD_POSSESS_PET (Eyes of the Beast)
     if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);
     if (caster.self && target.objType == 3 && ((s.aura[k] == 2 && target.charmedBy == caster.guid) || (s.aura[k] == 128 && target.petOwner == caster.guid))) { farsightSpell_ = s.id; setSteered(target.guid); }   // MOD_POSSESS / MOD_POSSESS_PET: the client moves it   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
+    if (s.aura[k] == A_MOUNTED) removeAurasByInterrupt(target, 0x20000u, s.id);          // Unit::Mount: MOUNT_CANCELS
+    if (s.aura[k] == A_SHAPESHIFT) removeAurasByInterrupt(target, 0x8000u, s.id);        // SHAPESHIFTING_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
@@ -1993,7 +2017,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
 void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
     uint32_t ids[2] = {0, 0};
     switch (form) {
-        case 1: ids[0] = 3025; break;                    // FORM_CAT
+        case 1: ids[0] = 3025; break;                    // FORM_CAT (Heart of the Wild's 24900 / 24899 are added in formBoosts)
         case 2: ids[0] = 5420; break;                    // FORM_TREE
         case 3: ids[0] = 5419; break;                    // FORM_TRAVEL
         case 4: ids[0] = 5421; break;                    // FORM_AQUA
@@ -2006,6 +2030,7 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         case 32: ids[0] = 27792; ids[1] = 27795; break;  // FORM_SPIRITOFREDEMPTION: rooted, pacified, no costs
         default: return;
     }
+    if (!apply && (form == 1 || form == 5 || form == 8)) removeSpellAura(e, form == 1 ? 24900u : 24899u, e.guid);
     for (uint32_t id : ids) {
         if (!id) continue;
         const SpellInfo* bs = data_ ? data_->spellInfo(id) : nullptr;
@@ -2013,6 +2038,20 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         if (!apply) { removeSpellAura(e, id, e.guid); continue; }
         for (int k = 0; k < 3; ++k)
             if (bs->effect[k] == E_APPLY_AURA) addEngineAura(e, e, *bs, k, effectValue(e, *bs, k, 0), nowMs);
+    }
+    if (apply && (form == 1 || form == 5 || form == 8) && (e.self || e.bot)) {   // Heart of the Wild (icon 240, +intellect %): the form's own effect with the talent's percent
+        const uint32_t hotw = form == 1 ? 24900u : 24899u;
+        UnitSpellState& hs = spellState(e);
+        int32_t mod = 0;
+        for (int i = 0; i < hs.auraCount && !mod; ++i) {
+            const SpellInfo* os = data_ ? data_->spellInfo(hs.auras[i].spell) : nullptr;
+            if (!os || os->icon != 240) continue;
+            for (int j = 0; j < 3; ++j) if ((hs.auras[i].effMask & (1 << j)) && hs.auras[i].type[j] == 137 && hs.auras[i].misc[j] == 3) mod = hs.auras[i].amount[j];
+        }
+        if (mod)
+            if (const SpellInfo* hb = data_ ? data_->spellInfo(hotw) : nullptr)
+                for (int k = 0; k < 3; ++k)
+                    if (hb->effect[k] == E_APPLY_AURA) { addEngineAura(e, e, *hb, k, mod, nowMs); break; }   // (CastCustomSpell: the talent's amount on the first effect)
     }
     if (!apply) return;
     UnitSpellState& st = spellState(e);
@@ -2062,6 +2101,8 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         if ((gone.effMask & (1 << k)) && (gone.type[k] == 6 || gone.type[k] == 2) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == A_MOUNTED) { removeAurasByInterrupt(e, 0x40u, gone.spell); break; }   // Unit::Unmount: DISMOUNT_CANCELS
     st.auraFieldsDirty = true;
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_SHAPESHIFT) formBoosts(e, (uint8_t)gone.misc[k], false, nowMs);

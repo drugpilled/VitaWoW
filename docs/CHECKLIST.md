@@ -13,23 +13,24 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 - [ ] Dummy / script talents that still do nothing (re-verify the gap row first, then fix each).
 - [ ] Pet-modifying talents (Unleashed Fury, Improved Imp, ...).
 - [ ] Procs: "only once" extended flags, off-hand and ranged weapons' own proc swings, per-aura special cases of HandleProcTriggerSpellAura.
-- [ ] Aura interrupts on turning, talking, mounting, entering water (vMaNGOS RemoveAurasWithInterruptFlags).
-- [ ] Druid forms: built-in form modifiers (bear / dire bear armor and health); one display-id table instead of two.
-- [ ] Far Sight aimed spot (offline and online camera).
+- [~] Aura interrupts as vMaNGOS: ACTION (0x4, start of a cast, stealth/invisibility rules of ShouldRemoveStealthAuras), ACTION_LATE (0x10000) + ATTACKING (0x1000) at cast end, ITEM_USE (0x2000, item use only), TURNING, mount / dismount, entering / leaving water, interacting (NPC), looting (objects / corpses), shapeshifting. Needs the full suite and in-game test. Not done: sheathing (no sheath state offline).
+- [~] Druid forms: Heart of the Wild's form spells 24899 / 24900 (done; the spells must be in the pack: a pack rebuild adds them) (checked against vMaNGOS HandleShapeshiftBoosts: this is the only form modifier missing; the form passives, Furor, Leader of the Pack are in); one display-id table instead of two.
+- [~] Far Sight aimed spot: the cast's destination reaches the eye (effect 72); needs an in-game test with `.dbg learn 6196`.
 - [~] Offline possession steering (Mind Control, Eyes of the Beast, Eye of Kilrogg): written, never run against a client.
 ### B2. Combat numbers
 - [ ] Partial resists exactly as vMaNGOS; creature template resistances in the pack (PETX).
 - [ ] Creature spell power, crit and resistances.
 - [~] Creature stats per level / AP / regen (pack needs `creature_classlevelstats` from a world dump).
 ### B3. Items, skills, durability
-- [ ] Durability: fall and drowning deaths, ranged ammo wear.
+- [x] Durability: fall / lava / drowning / fatigue deaths already take 10 % (environmentalDamage); there is no ammo wear in vMaNGOS (only thrown weapons, done).
 - [ ] Skills: mono-value skills.
 - [ ] Hand-written handlers diffed against vMaNGOS: Spirit of Redemption, Berserker Rage, Slaying, Hammer of Wrath. (Predatory Strikes, Shatter: match.)
 
 ## C. Online -> offline export (1:1)
-- [ ] Random-suffix item properties from the online client (item query / item fields name the suffix; read them, store `prop`).
-- [ ] Pet details (name, talent points / training points, spell autocast state) from the online client.
-- Accepted as is: quest history beyond chains (a DB dump adds `done` lines), played time, mail / auction / bank history, active buffs (not carried).
+- [x] Random-suffix item properties are carried (`prop` per item, from ITEM_FIELD_RANDOM_PROPERTIES_ID); the offline side keeps one only when the pack has `ItemRandomProperties` (needs your data, section E).
+- [~] Pet: level, xp, happiness, loyalty, name, taught abilities, health percent (new) are carried. Offline does not save autocast / stance, so there is nothing to carry them into.
+- [x] Active buffs are no longer exported or imported (decision: they don't carry over).
+- Accepted as is: quest history beyond chains (a DB dump adds `done` lines), played time, mail / auction / bank history.
 
 ## D. Playtester bugs (need in-game testing; owner will return to them)
 Fixed, awaiting confirmation: buff / mount durations, take-off and delete items, bags, item stats, hearthstone, `/unstuck`, white-gnome mage, units sinking or flying, chests, Charge, Deadmines second-boss doors.

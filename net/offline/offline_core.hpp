@@ -2039,7 +2039,7 @@ public:
     uint8_t useBobber(Entity& bobber, uint32_t nowMs);
     uint64_t bobber() const { return bobber_; }
     void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
-    void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags);
+    void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags, uint32_t except = 0);
     std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items);   // which drop: each on its own, one a group
     void setStandState(Entity& e, uint8_t state);
     void critterHit(Entity& critter, Entity& from, uint32_t nowMs);   // CritterAI::DamageTaken: it runs (30 s)   // UNIT_FIELD_BYTES_1 (and SMSG_STANDSTATE_UPDATE for the player)

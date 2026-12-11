@@ -496,6 +496,16 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
         }
         const SpellInfo* s = data_->spellInfo(sp.spell);
         if (!s) return 28;
+        {   // Player::CastItemUseSpell: AURA_INTERRUPT_ITEM_USE_CANCELS (stealth is kept by a spell allowed while stealthed)
+            UnitSpellState& ist = spellState(*player_);
+            for (int i = ist.auraCount - 1; i >= 0; --i) {
+                if (ist.auras[i].passive) continue;
+                const SpellInfo* as = data_->spellInfo(ist.auras[i].spell);
+                if (!as || !(as->auraInterruptFlags & 0x2000u)) continue;
+                if (as->dispel == 5 && (s->attrEx & 0x20u)) continue;
+                removeEngineAura(*player_, i, false, nowMs);
+            }
+        }
         uint64_t tg = target;
         if (!tg) tg = player_->guid;
         itemToConsume_ = 0;
@@ -523,14 +533,14 @@ void World::setStandState(Entity& e, uint8_t state) {
     if (state == 0) removeAurasByInterrupt(e, 0x40000u);   // (Unit::SetStandState: up, what needed sitting ends)
 }
 
-void World::removeAurasByInterrupt(Entity& e, uint32_t flags) {
+void World::removeAurasByInterrupt(Entity& e, uint32_t flags, uint32_t except) {
     auto it = spellState_.find(e.guid);
     if (it == spellState_.end() || !data_) return;
     UnitSpellState& st = it->second;
     for (int i = st.auraCount - 1; i >= 0; --i) {
         if (st.auras[i].passive) continue;
         const SpellInfo* s = data_->spellInfo(st.auras[i].spell);
-        if (s && (s->auraInterruptFlags & flags)) removeEngineAura(e, i, false, now_);
+        if (s && (s->auraInterruptFlags & flags) && s->id != except) removeEngineAura(e, i, false, now_);
     }
 }
 

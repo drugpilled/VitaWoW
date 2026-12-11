@@ -15,8 +15,8 @@
 //   bank entry count durLost perm temp
 //   spell id            bar slot action type   skill id value max   rep id standing flags known
 //   quest id k0 k1 k2 k3 complete
-//   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   demon entry
-//             aura spell leftMs stacks charges   cd spell leftMs   catcd category leftMs
+//   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   pethp percent   demon entry
+//             cd spell leftMs   catcd category leftMs
 // <name>.wchar is written to sdmc:/3ds/w3dproto/export/ and the name is added to export/index.txt, which the offline
 // character screen reads (the game has no folder listing).
 #include <algorithm>
@@ -172,17 +172,14 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
             t += nm.empty() ? "?" : nm;
             t += "\n";
             for (uint32_t ps : pet.spells) { snprintf(b, sizeof b, "petspell %u\n", PetState::spellOf(ps)); t += b; }
+            if (const uint32_t mh = po->field(UF::UNIT_MAXHEALTH)) { snprintf(b, sizeof b, "pethp %u\n", (unsigned)std::min<uint64_t>(100, (uint64_t)po->field(UF::UNIT_HEALTH) * 100 / mh)); t += b; }
         } else if (po && classId() == 9) {
             snprintf(b, sizeof b, "demon %u\n", po->entry());
             t += b;
         }
     }
-    {   // our buffs (the client knows the time left of its own auras only) and the cooldowns running
-        for (const AuraView& av : auras(*me, nowMs)) {
-            if (av.debuff || !av.spell) continue;   // (a debuff's caster is somebody else's: it does not come along)
-            snprintf(b, sizeof b, "aura %u %u %u 0\n", av.spell, av.leftMs, (unsigned)av.stacks);
-            t += b;
-        }
+    {   // the cooldowns running
+        // (active buffs are not carried: they came from other players' gear and talents, and end on their own)
         for (const auto& c : activeSpellCooldowns(nowMs)) { snprintf(b, sizeof b, "cd %u %u\n", c.first, c.second); t += b; }
         for (const auto& c : activeCategoryCooldowns(nowMs)) { snprintf(b, sizeof b, "catcd %u %u\n", c.first, c.second); t += b; }
     }

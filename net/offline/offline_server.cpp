@@ -610,6 +610,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     int64_t impHp = -1, impPower = -1;   // WCHAR 2: health and power as they were
     uint32_t impPType = 0xFFu;
     std::vector<uint32_t> doneIds, petSpells;
+    uint32_t petHpIn = 100;
     uint32_t petEntryIn = 0, petLvlIn = 0, petXpIn = 0, petHappIn = 0, petLoyIn = 0, demonIn = 0;
     std::string petNameIn;
     std::vector<SavedAura> auraIn;
@@ -690,9 +691,10 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
             char nm[64] = {0};
             if (sscanf(rest, " %u %u %u %u %u %63[^\n]", &a, &b, &c, &d, &f, nm) >= 5) { petEntryIn = a; petLvlIn = b; petXpIn = c; petHappIn = d; petLoyIn = f; petNameIn = nm; }
         }
+        else if (k == "pethp") { if (sscanf(rest, " %u", &a) == 1) petHpIn = std::min(a, 100u); }
         else if (k == "petspell") { if (sscanf(rest, " %u", &a) == 1) petSpells.push_back(a); }
         else if (k == "aura") {   // a buff and the time it had left: aura spell leftMs stacks charges
-            if (sscanf(rest, " %u %u %u %u", &a, &b, &c, &d) >= 3 && data_ && data_->spellInfo(a) && auraIn.size() < 64) {
+            if (sscanf(rest, " %u %u %u %u", &a, &b, &c, &d) >= 3 && data_ && data_->spellInfo(a) && false && auraIn.size() < 64) {
                 SavedAura sa; sa.spell = a; sa.leftMs = b; sa.stacks = (uint8_t)std::max(1u, std::min(c, 255u)); sa.charges = (uint16_t)std::min(d, 65535u);
                 auraIn.push_back(sa);
             }
@@ -796,7 +798,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->creature(petEntryIn)->name : petNameIn;
         rp.petHappiness = petHappIn; rp.petLoyalty = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(petLoyIn, 6));
         rp.petLoyaltyPts = (int32_t)petLoyaltyStartPoints(rp.petLoyalty);
-        rp.petHpPct = 100; rp.petDead = false;
+        rp.petHpPct = (uint8_t)std::max<uint32_t>(1, petHpIn); rp.petDead = false;
         rp.petTrained = true; rp.petTaught.clear(); rp.petTpUsed = 0;   // what it was taught (the trainable abilities), the points they took
         for (uint32_t sp : petSpells) {
             auto tp = data_->petTp.find(sp);
@@ -1364,6 +1366,7 @@ void OfflineSession::sendListInventory(uint64_t npc) {
 void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p || !data_) return;
+    if (op != CMSG_NPC_TEXT_QUERY && world_.useSpellEngine()) world_.removeAurasByInterrupt(*p, 0x400u);   // NPC interaction: INTERACTING_CANCELS
     if (op == CMSG_NPC_TEXT_QUERY) {   // WoWVita: the innkeeper's greeting (the only NPC text single player has)
         Reader q(data);
         const uint32_t id = q.u32();
@@ -3438,7 +3441,13 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         if (!ghost_) world_.fallDamage(fallStartZ_ - m.z, nowMs);
     } else if (op == MoveOp::StartSwim || (!fallingNow && op != MoveOp::FallLand)) falling_ = false;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
+    const float turned = std::fabs(normalizeAngle(o) - p->o);
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
+    if (world_.useSpellEngine()) {   // Unit::HandleInterruptsOnMovement: turning (0x10); entering water (0x80) and leaving it (0x100), Player::SetInWater
+        if (turned > 0.001f && turned < 6.28f) world_.removeAurasByInterrupt(*p, 0x10u);
+        if (op == MoveOp::StartSwim) world_.removeAurasByInterrupt(*p, 0x80u);
+        else if (op == MoveOp::StopSwim) world_.removeAurasByInterrupt(*p, 0x100u);
+    }
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
     if (moved && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
 }
@@ -3535,11 +3544,13 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
             if (!why.empty()) errorLine(why, nowMs);
             return;
         }
+        if (world_.useSpellEngine()) world_.removeAurasByInterrupt(*p, 0x800u);   // Player::SendLoot: LOOTING_CANCELS
         sendLootWindow(*corpse);
         return;
     }
     if (op == CMSG_GAMEOBJ_USE) {   // WoWVita: a world object
         const uint64_t g = r.u64();
+        if (world_.useSpellEngine()) world_.removeAurasByInterrupt(*p, 0x800u);   // LOOTING_CANCELS (objects)
         if (!r.bad) useObject(g, nowMs);
         return;
     }

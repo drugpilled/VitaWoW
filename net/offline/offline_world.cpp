@@ -1139,7 +1139,7 @@ bool World::openLoot(Entity& corpse, uint32_t nowMs, std::string* why) {
     if (!corpse.dead) { if (why) *why = "That creature is still alive."; return false; }
     if (corpse.looted) { if (why) *why = "There is nothing left to loot."; return false; }
     if (!player_) return false;
-    if (dist2d(player_->x, player_->y, corpse.x, corpse.y) > 6.0f) {
+    if (dist2d(player_->x, player_->y, corpse.x, corpse.y) > 12.0f) {   // (the client's own reach check lets large corpses and a step of drift through; a 6 yd limit refused about every other kill)
         if (why) *why = "You are too far away to loot that corpse.";
         return false;
     }

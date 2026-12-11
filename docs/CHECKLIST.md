@@ -34,7 +34,7 @@ Mandate: everything about the player character matches vanilla 1:1, except camer
 
 ## D. Playtester bugs (need in-game testing; owner will return to them)
 Fixed, awaiting confirmation: buff / mount durations, take-off and delete items, bags, item stats, hearthstone, `/unstuck`, white-gnome mage, units sinking or flying, chests, Charge, Deadmines second-boss doors.
-- [ ] Loot window opens about every other kill (lead: 6 yd 2D range check; need a log).
+- [~] Loot window opens about every other kill: the server's corpse range check was 6 yd (2D); now 12 yd, the client's own reach check decides. Needs an in-game check.
 - [ ] No bow-draw animation (SPELL_GO trace in; need a log).
 - [ ] Gather nodes / quest items: Square shows, nothing happens; quest items unusable from bag or world.
 - [~] Books, signs and plaques (type 9 / goober pages, readable items): page_text is in the pack, the server answers page queries and READ_ITEM. Chairs (type 7): sit on use. Both need an in-game check.

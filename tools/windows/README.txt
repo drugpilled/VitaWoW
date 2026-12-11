@@ -9,11 +9,14 @@ update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a mi
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city
                    buildings skipped (faster; drag the wowvita folder onto it)
-w3dgui.exe         the same with a window (tick what to convert, press Start)
+w3dvita.exe        the same with a window: drop your WoW Data folder on it, press a button (start here)
+w3dgui.exe         the older window with every option (made for the 3DS version)
 w3dconv.exe        the command-line converter
 w3dpreview.exe     PNG previews of converted packs
 
 How to use:
+0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".
+   The .cmd scripts take a dropped folder too; the WoW client folder (the one that contains Data) works as well.
 1. Drag your WoW 1.12.1 "Data" folder onto convert-test-vita.cmd (or double-click it and type the path).
 2. The result is in the "wowvita" folder next to this file.
 3. On the Vita, copy everything from "wowvita" except log_*.txt to ux0:data/wowvita/ (VitaShell, USB or FTP).

@@ -10,6 +10,7 @@ if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\
 if defined DATA set "DATA=%DATA:"=%"
 set "OUT=%~dp0wowvita-texts"
 cd /d "%~dp0"
+if not exist "%DATA%\terrain.MPQ" if exist "%DATA%\Data\terrain.MPQ" set "DATA=%DATA%\Data"
 if not exist "%DATA%\terrain.MPQ" (
   echo Not found: "%DATA%\terrain.MPQ" - choose the Data folder of a full WoW 1.12.1 client.
   pause

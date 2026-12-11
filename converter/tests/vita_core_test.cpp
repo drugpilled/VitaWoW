@@ -1,0 +1,28 @@
+#include <cstdio>
+#include <set>
+#include "../gui/vita_core.h"
+static int bad = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++bad; } } while (0)
+int main() {
+    std::set<std::string> files = {"C:\\wow\\Data\\terrain.MPQ", "D:\\out\\map0.w3dp"};
+    auto ex = [&](const std::string& p) { return files.count(p) > 0; };
+    CHECK(w3vita::findDataDir("C:\\wow\\Data", ex) == "C:\\wow\\Data");
+    CHECK(w3vita::findDataDir("C:\\wow\\Data\\", ex) == "C:\\wow\\Data");
+    CHECK(w3vita::findDataDir("C:\\wow", ex) == "C:\\wow\\Data");
+    CHECK(w3vita::findDataDir("C:\\wow\\Data\\terrain.MPQ", ex) == "C:\\wow\\Data");
+    CHECK(w3vita::findDataDir("C:\\wow\\Data\\enUS", ex) == "C:\\wow\\Data");
+    CHECK(w3vita::findDataDir("C:\\other", ex).empty());
+    auto t = w3vita::steps(w3vita::Preset::Test, "C:\\wow\\Data", "D:\\out", true, ex);
+    CHECK(t.size() == 3 && t[2].args.back() == "D:\\out\\test.w3dp");
+    bool vita = false;
+    for (auto& a : t[2].args) vita |= a == "--vita";
+    CHECK(vita);
+    auto a = w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", true, ex);
+    CHECK(a.size() == 5 && a[0].logFile == "log_all.txt");   // all + (hlod, pvs) x 2
+    CHECK(w3vita::steps(w3vita::Preset::All, "C:\\wow\\Data", "D:\\out", false, ex).size() == 1);
+    auto h = w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, ex);
+    CHECK(h.size() == 2);   // map0 exists, map1 does not
+    CHECK(w3vita::steps(w3vita::Preset::Texts, "d", "o", false, ex)[0].args[2] == "--texts-only");
+    std::printf(bad ? "FAILED\n" : "vita_core ok\n");
+    return bad != 0;
+}

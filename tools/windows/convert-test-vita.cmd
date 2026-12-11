@@ -12,6 +12,7 @@ if not defined DATA set "DATA=none"
 set "OUT=%~2"
 if "%OUT%"=="" set "OUT=%~dp0wowvita"
 cd /d "%~dp0"
+if not exist "%DATA%\terrain.MPQ" if exist "%DATA%\Data\terrain.MPQ" set "DATA=%DATA%\Data"
 if not exist "%DATA%\terrain.MPQ" (
   echo Not found: "%DATA%\terrain.MPQ" - choose the Data folder of a full WoW 1.12.1 client.
   pause

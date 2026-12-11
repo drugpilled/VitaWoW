@@ -67,3 +67,6 @@ Send the consolidated log after each item that fails.
 6. The accessory refusal: the message now says why; report it with the item name.
 7. Screen: no black strips on the Vita; HUD proportions and touch still line up.
 8. Red / static sky: send a log from a daytime spot and a sunset spot.
+
+## G. Tools
+- [~] `w3dvita.exe` (converter/gui/w3dvita.cpp, core in vita_core.h): a window with a drop target for the WoW Data folder (also drop on the .exe, the client folder works too), one button per script (quick test, whole game, texts, grass and sky, map pictures, horizon and visibility), log, cancel, settings in w3dvita.ini. Compiled with MinGW here, never run on Windows. The .cmd scripts also accept the client folder above Data.

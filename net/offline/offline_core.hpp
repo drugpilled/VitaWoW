@@ -209,15 +209,16 @@ constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV ar
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
 struct WorldData;
 void addBasicsQuests(WorldData& w);
+void addQuestCompanions(WorldData& w);
 
 struct QuestCompanionDef {
     uint8_t id = 0, race = 1, cls = 1, gender = 0, role = 2;
     bool horde = false;
-    uint16_t level = 1;
-    uint32_t entry = 0, displayId = 0;
-    uint32_t firstQuest = 0;
+    uint16_t level = 1, mapId = 0;
+    uint32_t regionId = 0, entry = 0, displayId = 0, firstQuest = 0;
     float x = 0, y = 0, z = 0, o = 0;
     std::string name, region;
+    std::array<std::string, 3> questTitle{}, questDetails{}, targetName{};
 };
 
 // ---------------------------------------------------------------- WoWVita step 2: whole spells (Spell.dbc as vMaNGOS'

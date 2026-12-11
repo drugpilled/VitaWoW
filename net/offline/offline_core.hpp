@@ -2036,6 +2036,7 @@ public:
     uint32_t today = 0;                                  // (set by the session: days since 2020)
     // 0 = can wear / wield it, else 1 level, 2 class / race, 3 proficiency, 4 skill
     uint8_t canEquip(uint32_t itemEntry) const;
+    std::string equipWhy(uint32_t itemEntry) const;   // why canEquip refuses, in words ("Only Warriors and Paladins can use that.")
     uint16_t weaponSkillOf(const Entity& e, bool ranged = false) const;
     uint16_t defenseSkillOf(const Entity& e) const;
     // ---- WoWVita step 4 (offline_professions.cpp): professions, gathering, skinning, crafting, fishing, using items

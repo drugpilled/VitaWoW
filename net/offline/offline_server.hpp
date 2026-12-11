@@ -337,7 +337,7 @@ private:
     uint64_t windStoneGuid_ = 0;   // Kalimdor audit: the wind stone whose menu is open
     std::vector<uint32_t> pendingFlight_;   // batch K: a flight to take up again
     uint32_t pendingFlightAt_ = 0;
-    void equipError(uint8_t code, uint32_t level = 0, uint64_t item = 0);   // batch K: SMSG_INVENTORY_CHANGE_FAILURE
+    void equipError(uint8_t code, uint32_t level = 0, uint64_t item = 0, const std::string& why = std::string());   // batch K: SMSG_INVENTORY_CHANGE_FAILURE
     void errorLine(const std::string& text, uint32_t nowMs);
     Entity* botEntity(int i) { return world_.bot(i); }
 

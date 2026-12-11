@@ -779,6 +779,11 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 uint32_t lvl = r.u32();
                 if (!r.bad) t = "You must reach level " + std::to_string(lvl) + " to use that item.";
             }
+            if (r.left() >= 17) {   // our server: the reason in words after u64 item, u64, u8
+                r.u64(); r.u64(); r.u8();
+                std::string why = r.cstr();
+                if (!r.bad && !why.empty()) t = why;
+            }
             error(t, vocalForInventoryResult(res), nowMs);
             return true;
         }

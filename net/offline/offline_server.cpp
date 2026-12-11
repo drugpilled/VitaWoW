@@ -1100,13 +1100,14 @@ void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)
 
 // batch K: Player::SendEquipError - SMSG_INVENTORY_CHANGE_FAILURE: u8 InventoryResult (CANT_EQUIP_LEVEL_I: u32 the level
 // first), u64 item, u64 item2, u8 0; the client shows it as the red error line
-void OfflineSession::equipError(uint8_t code, uint32_t level, uint64_t item) {
+void OfflineSession::equipError(uint8_t code, uint32_t level, uint64_t item, const std::string& why) {
     Writer w;
     w.u8(code);
     if (code == 1) w.u32(level);
     w.u64(item);
     w.u64(0);
     w.u8(0);
+    if (!why.empty()) { for (char c : why) w.u8((uint8_t)c); w.u8(0); }   // (ours only: the reason in words, a C string after the standard fields)
     send(0x112, w.b);
 }
 
@@ -5751,7 +5752,8 @@ void OfflineSession::update(uint32_t nowMs) {
                 const int why = world_.equipFromBag(index, changed);
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
                     equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : 20,
-                               bt ? bt->requiredLevel : 0, itemGuidFor(false, index));
+                               bt ? bt->requiredLevel : 0, itemGuidFor(false, index),
+                               why >= 2 && why != 3 && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -6673,8 +6675,14 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         const int ix = world_.indexAtVSlot(fn);
         int ch[2];
         rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tn);
+        const int why = rc;
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
         changed = rc == 0;
+        if (rc && why >= 2 && why != 3 && ix >= 0) {   // the refusal with its reason in words
+            const ItemTemplate* bt = data_ ? data_->item(pr.bag[ix].entry) : nullptr;
+            equipError((uint8_t)rc, bt ? bt->requiredLevel : 0, 0, world_.equipWhy(pr.bag[ix].entry));
+            rc = 0;
+        }
     } else if (fk == kEquip && tk == kEquip) {   // dragged from one worn slot onto another: the pairs trade places
         rc = world_.swapWorn(fn, tn) ? 8 : 0;   // (EQUIP_ERR_ITEM_CANT_BE_EQUIPPED)
         changed = rc == 0;

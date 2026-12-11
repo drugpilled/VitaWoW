@@ -290,6 +290,48 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
     return 0;
 }
 
+std::string World::equipWhy(uint32_t itemEntry) const {
+    if (!data_ || !player_) return "";
+    const ItemTemplate* it = data_->item(itemEntry);
+    if (!it) return "";
+    if (it->requiredLevel > player_->level) return "You must reach level " + std::to_string(it->requiredLevel) + " to use that item.";
+    const CharacterProfile& pr = profiles_[0];
+    auto list = [](const std::vector<std::string>& v) {
+        std::string o;
+        for (size_t i = 0; i < v.size(); ++i) o += (i ? (i + 1 == v.size() ? " and " : ", ") : "") + v[i];
+        return o;
+    };
+    if (const ItemStats* is = data_->itemStat(itemEntry)) {
+        static const char* kClass[] = {"Warriors", "Paladins", "Hunters", "Rogues", "Priests", "", "Shamans", "Mages", "Warlocks", "", "Druids"};
+        static const char* kRace[] = {"Humans", "Orcs", "Dwarves", "Night Elves", "the Undead", "Tauren", "Gnomes", "Trolls"};
+        const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
+        if (cm && cm != 0x7FF && pr.cls && !(cm & (1u << (pr.cls - 1)))) {
+            std::vector<std::string> v;
+            for (int i = 0; i < 11; ++i) if ((cm & (1u << i)) && *kClass[i]) v.push_back(kClass[i]);
+            return "Only " + list(v) + " can use that item (your class cannot).";
+        }
+        if (rm && rm != 0xFF && pr.race && !(rm & (1u << (pr.race - 1)))) {
+            std::vector<std::string> v;
+            for (int i = 0; i < 8; ++i) if (rm & (1u << i)) v.push_back(kRace[i]);
+            return "Only " + list(v) + " can use that item (your race cannot).";
+        }
+        if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) {
+            const SkillLine* l = data_->skillLines.loaded() ? data_->skillLines.find(is->requiredSkill) : nullptr;
+            return "You need " + (l ? l->name : "skill " + std::to_string(is->requiredSkill)) + " " + std::to_string(is->requiredSkillRank) + " to use that item.";
+        }
+    }
+    if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
+        if (!skillValue(skill)) {
+            if (it->cls == 4) {
+                static const char* kArm[] = {"", "cloth", "leather", "mail", "plate", "", "shields"};
+                if (it->subclass < 7 && *kArm[it->subclass]) return std::string("You have not learned to wear ") + kArm[it->subclass] + " armor.";
+            }
+            const SkillLine* l = data_->skillLines.loaded() ? data_->skillLines.find(skill) : nullptr;
+            return "You have not learned " + (l ? l->name : "that weapon skill") + ".";
+        }
+    return "";
+}
+
 // ---------------------------------------------------------------- the attack table (SpellCaster::RollMeleeOutcomeAgainst)
 uint32_t World::blockValueOf(const Entity& e) const {
     if (!engineChar(e)) return e.level / 2;

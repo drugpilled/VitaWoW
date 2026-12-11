@@ -1818,6 +1818,20 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                                                                      # Holy Strength (Crusader), Fiery Weapon
     for q in quests_out:
         want.update(x for x in q.get("spellCasts", []) if x)
+    # the spells of the objects a spell puts up: a Mage Portal's teleport (Portal Effect: ...), a Lightwell's Renew, the rituals' completion
+    # spells (Ritual of Doom) - the object casts them, no class learns them
+    _go_by_entry = {}
+    for _r in tables.get("gameobject_template", []):
+        _go_by_entry[I(g(_r, "entry"))] = _r
+    for sid, r in spells_db.items():
+        for k in (1, 2, 3):
+            if I(g(r, f"effect{k}")) in (50, 76, 104):
+                _go = _go_by_entry.get(I(g(r, f"effectMiscValue{k}", "effect_misc_value%d" % k)))
+                if not _go: continue
+                _t = I(g(_go, "type"))
+                if _t == 22: want.add(I(g(_go, "data0")))
+                elif _t == 18: want.update({I(g(_go, "data1")), I(g(_go, "data4"))})
+    want.discard(0)
     # parity pass: the summoned creatures' own spells (totems' auras / bolts, demons' Firebolt, Torment ...)
     for e in summon_entries:
         t = templates.get(e, {})

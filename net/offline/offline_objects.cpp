@@ -215,7 +215,11 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             return GoQuestCredit;
         }
         case 22: {   // GAMEOBJECT_TYPE_SPELLCASTER: data 0 the spell, data 1 the charges (0: no limit)
+            // data 1: the charges (a Lightwell's 5 / 6 / 7 ...): each use takes one, the object goes with the last (GameObject::Use)
+            if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
+            if (t->data[1] && go.goCharges == 0) return GoNothing;
             if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);
+            if (t->data[1] && --go.goCharges <= 0 && go.owner) go.despawnMs = nowMs + 100;
             questUseObject(go.entry);
             return GoNothing;
         }

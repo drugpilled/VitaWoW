@@ -6320,6 +6320,54 @@ exportt:
         for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) if (!b->alive()) ++dead;
         CHECK(dead == 1, "one participant is sacrificed (%d dead)", dead);
     }
+    {
+        printf("\n== Portals and the Lightwell ==\n");
+        remove("/tmp/w3d_offline_spells/pw.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Portaler"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/pw.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        auto goOf = [&](uint32_t entry) -> Entity* { for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->entry == entry) return const_cast<Entity*>(g); } return nullptr; };
+        w.learnSpell(10059, false);
+        w.addItemToPlayerForTest(17032, 2, h.now);
+        uint8_t r = w.castSpell(*p, 10059, p->guid, nullptr, h.now, false, 0);
+        h.run(12000);
+        Entity* portal = goOf(176296);
+        CHECK(r == 0 && portal, "Portal: Stormwind puts up the portal (cast %u)", r);
+        if (portal) {
+            const uint32_t map0 = w.currentMap();
+            const float px = p->x, py = p->y;
+            w.useGameObject(*portal, h.now);
+            h.run(1500);
+            const float moved = std::hypot(p->x - px, p->y - py);
+            if (!data.spellInfo(17334)) printf("  (this pack has no spell 17334, Portal Effect: Stormwind: the builder now adds the spells of the objects a spell puts up)\n");
+            else CHECK(w.currentMap() != map0 || moved > 100.0f, "using it teleports (moved %.0f yd, map %u -> %u)", moved, map0, w.currentMap());
+        }
+        // the Lightwell: five charges, then it is gone
+        {
+            Entity pr = *p;
+            Entity* lw = nullptr;
+            for (int i = 0; i < kMaxGameObjects && !lw; ++i) { (void)i; }
+            w.learnSpell(724, false);
+            (void)pr;
+            // (a priest is needed to cast it: the object is made directly for the charges)
+            const GoTemplate* lt = data.gameObject(181102);
+            if (lt) {
+                Entity* slot = nullptr;
+                for (int i = 0; i < kMaxGameObjects; ++i) if (!w.gameObjectAt(i)) { slot = &w.goPool_[i]; break; }
+                if (slot) {
+                    *slot = Entity(); slot->used = true; slot->objType = 5; slot->entry = 181102; slot->goType = 22; slot->owner = p->guid; slot->despawnMs = h.now + 600000; slot->goState = 1; slot->x = p->x; slot->y = p->y; slot->z = p->z;
+                    slot->guid = 0xF110000000000000ull | ((uint64_t)181102 << 24) | 0x800099;
+                    int uses = 0;
+                    for (int i = 0; i < 8; ++i) { const int16_t before = slot->goCharges; w.useGameObject(*slot, h.now + (uint32_t)i); if (slot->goCharges != before) ++uses; }
+                    CHECK(uses == 5 && slot->goCharges == 0, "a Lightwell takes five uses (%d)", uses);
+                    CHECK(slot->despawnMs <= h.now + 200, "and goes with the last");
+                    *slot = Entity();
+                }
+            }
+        }
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

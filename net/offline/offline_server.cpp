@@ -4706,14 +4706,24 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 namespace {
 constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
 constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
+constexpr uint16_t SMSG_VITA_GEAR_RECOMMENDATION = 0x7FF2;
 }
 
 void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     const uint8_t action = r.u8();
     const uint64_t guid = r.u64();
-    const uint8_t equipSlot = action ? r.u8() : 0;
-    if (r.bad || action > 3 || equipSlot >= 19) return;
+    const uint8_t equipSlot = action && action != 4 ? r.u8() : 0;
+    if (r.bad || action > 4 || equipSlot >= 19) return;
+    if (action == 4) {
+        int best = -1; uint8_t margin = 0;
+        std::string name;
+        if (guid <= UINT32_MAX && world_.bestCompanionGearMatch((uint32_t)guid, &best, &margin) && best >= 0)
+            name = world_.botProfile(best).name;
+        Writer reply; reply.u32((uint32_t)guid); reply.cstr(name);
+        send(SMSG_VITA_GEAR_RECOMMENDATION, reply.b);
+        return;
+    }
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
@@ -5388,6 +5398,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (data_) {
                     const ItemTemplate* it = data_->item((uint32_t)e.b);
                     if (it) sendChat(0x0A, 0, "You receive loot: " + it->name + " x" + std::to_string((int)e.value) + ".");
+                    int best = -1; uint8_t margin = 0;
+                    if (world_.bestCompanionGearMatch((uint32_t)e.b, &best, &margin) && best >= 0)
+                        sendChat(0x0A, 0, world_.botProfile(best).name + " thinks " + data_->item((uint32_t)e.b)->name +
+                                 " is especially suited to their specialization.");
                 }
                 break;
             case SimEvent::Looted:

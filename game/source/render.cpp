@@ -83,7 +83,7 @@ int g_skyIndexCount = 0;
 constexpr int kSkyRings = 9, kSkySegs = 16;
 // 6.61: the sun and the moon: a bright disc inside a soft halo each, drawn added onto the dome; the vertices are rebuilt when the hour changes
 // (three buffers in turn so the GPU never reads one being written)
-constexpr int kCelSegs = 16, kCloudPuffs = 22, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
+constexpr int kCelSegs = 16, kCloudPuffs = 36, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
 W3dTerrainVertex* g_celBuf[3] = {nullptr, nullptr, nullptr};
 int g_celCur = 0, g_celCount = 0, g_celLight = 0;   // (g_celLight: the additive discs; the rest are the storm clouds, alpha-blended dark)
 constexpr float kSkyElev[kSkyRings + 1] = {-10, 0, 4, 8, 15, 22, 33, 45, 65, 90};   // degrees of each ring
@@ -3450,17 +3450,28 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
                                    std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[2])};
             const float t = (float)g_nowMs * 0.001f;
             const float cover = g_cloudCover, wind = 1.0f + 2.0f * cover;   // overcast skies are windier
-            for (int i = 0; i < kCloudPuffs; ++i) {
-                // the first puffs of the list fade in as the cover grows: a clear sky keeps a few, an overcast one all of them
-                const float vis = std::clamp(cover * (float)kCloudPuffs * 1.0f - (float)i + 1.0f, 0.0f, 1.0f);
-                const float f1 = fmodf(i * 0.6180339f, 1.0f), f2 = fmodf(i * 0.7548777f + 0.3f, 1.0f);
-                const float az = i * 2.3999632f + t * wind * (0.0035f + 0.0030f * f2);                   // drifting; each at its own pace
-                const float el = (10.0f + 58.0f * f1) * 3.14159265f / 180.0f;                    // low ones are the horizon's, a few overhead
-                const float d[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
-                const float rad = (6.0f + 9.0f * f2) * (0.8f + 0.6f * cover);   // fuller, wider puffs under cover
-                n += celDisc(out + n, d, rad, tint, k * 0.55f * vis, 0.0f);                              // the broad faint body
-                const float d2[3] = {cosf(el + 0.04f) * cosf(az + 0.05f), cosf(el + 0.04f) * sinf(az + 0.05f), sinf(el + 0.04f)};
-                n += celDisc(out + n, d2, rad * 0.55f, tint, k * vis, 0.0f);                              // a brighter core off to one side
+            // a cloud is a bank of overlapping puffs along one heading, wider than high, the middle ones the biggest: kBank puffs a cloud
+            constexpr int kBank = 6;
+            for (int c = 0; c < kCloudPuffs / kBank; ++c) {
+                const float cf1 = fmodf(c * 0.6180339f, 1.0f), cf2 = fmodf(c * 0.7548777f + 0.3f, 1.0f);
+                const float az0 = c * 2.3999632f + t * wind * (0.0035f + 0.0030f * cf2);
+                const float el0 = (12.0f + 46.0f * cf1) * 3.14159265f / 180.0f;
+                const float span = (0.10f + 0.10f * cf2) * (0.8f + 0.6f * cover);   // radians along the horizon
+                for (int j = 0; j < kBank; ++j) {
+                    const int i = c * kBank + j;
+                    // clouds fade in one by one as the cover grows: a clear sky keeps a couple, an overcast one all of them
+                    const float vis = std::clamp(cover * (float)(kCloudPuffs / kBank) * 1.0f - (float)c + 1.0f, 0.0f, 1.0f);
+                    const float u = ((float)j / (kBank - 1) - 0.5f);   // -0.5..0.5 along the bank
+                    const float mid = 1.0f - 1.2f * fabsf(u);          // the middle puffs are the big ones
+                    const float az = az0 + u * span * 2.0f;
+                    const float el = el0 + 0.012f * sinf(j * 2.3f + c) + 0.02f * (0.5f - fabsf(u));   // a slightly domed top
+                    const float d[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
+                    const float rad = (2.2f + 3.6f * mid) * (0.8f + 0.5f * cover) * (0.8f + 0.4f * fmodf(i * 0.7548777f, 1.0f));
+                    n += celDisc(out + n, d, rad, tint, k * 0.50f * vis, k * 0.04f * vis);          // body: a plateau, not a point glow
+                    const float el2 = el + 0.012f, az2 = az + 0.004f;
+                    const float d2[3] = {cosf(el2) * cosf(az2), cosf(el2) * sinf(az2), sinf(el2)};
+                    n += celDisc(out + n, d2, rad * 0.55f, tint, k * 0.55f * vis * mid, k * 0.10f * vis * mid);   // the lit top
+                }
             }
         }
     }

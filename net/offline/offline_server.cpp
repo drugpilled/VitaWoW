@@ -3127,13 +3127,7 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     const TrainerInfo* t = trainerFor(v);
     if (!t) return;
     if (!trainerCanTeach(*t)) {
-        errorLine("This trainer can't teach you anything.", 0);
-        Writer g;   // (a window as well: a chat line alone looks like Square doing nothing)
-        g.u64(npc);
-        g.u32(kGreetingText);
-        g.u32(0);
-        g.u32(0);
-        send(SMSG_GOSSIP_MESSAGE, g.b);
+        sendChat(0x0B, npc, "I can't help you.", creatureName(v));   // (it says so above its head, as a speaking NPC does)
         return;
     }
     Writer w;

@@ -27,3 +27,8 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg heal` | full health and power |
 | `.dbg god` | toggle: health refilled every step |
 | `.dbg spellname <id>` | name of a spell |
+
+## last_run.txt (written at start, before anything else)
+`sdmc:/3ds/w3dproto/last_run.txt` = build number, compile time, and one line saying whether the perf log files opened
+(`perf log writing (csv ok errno 0, events ok errno 0)`, `NOT fully opened ... errno N`, or `OFF by the setting`).
+If a log looks old, this file says if the run wrote one. A log whose first lines don't match its run is a stale copy.

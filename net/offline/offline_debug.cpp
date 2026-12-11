@@ -30,6 +30,7 @@ const Place kPlaces[] = {
 }  // namespace
 
 void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
+    if (trace) trace(".dbg " + args);   // (the run log shows every .dbg command that arrived: perf_events.txt "dbg: ...")
     Entity* p = world_.player();
     if (!p || !data_) return;
     std::istringstream in(args);

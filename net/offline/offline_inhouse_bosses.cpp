@@ -26,7 +26,8 @@ void World::tickInHouseBosses(uint32_t nowMs) {
         auto it = ihBoss_.find(e.guid);
         if (!e.alive() || !e.victim) {   // out of the fight: Reset
             if (it != ihBoss_.end()) {
-                if (e.entry == NPC_ARLOKK && e.alive()) removeAurasOf(e, 24190, nowMs);
+                if (e.entry == NPC_ARLOKK && e.alive()) { removeAurasOf(e, 24190, nowMs); e.unitFlags &= ~0x02000002u; }
+                if (e.entry == NPC_CHROMAGGUS && e.alive()) for (uint32_t sp = 22277; sp <= 22281; ++sp) removeAurasOf(e, sp, nowMs);
                 ihBoss_.erase(it);
             }
             continue;
@@ -46,8 +47,13 @@ void World::tickInHouseBosses(uint32_t nowMs) {
                     s.pick[0] = (uint8_t)rng_.below(5);
                     do s.pick[1] = (uint8_t)rng_.below(5); while (s.pick[1] == s.pick[0]);
                 }
-                if (due(0, 30000, 60000)) cast(kBreaths[s.pick[0]], e.victim);
-                if (due(1, 60000, 60000)) cast(kBreaths[s.pick[1]], e.victim);
+                auto shimmer = [&]() {   // Shimmer: his Elemental Shield turns to a random school after each breath (and at the pull)
+                    for (uint32_t sp = 22277; sp <= 22281; ++sp) removeAurasOf(e, sp, nowMs);
+                    cast(22277 + rng_.below(5), e.guid);
+                };
+                if (fresh) shimmer();
+                if (due(0, 30000, 60000)) { cast(kBreaths[s.pick[0]], e.victim); shimmer(); }
+                if (due(1, 60000, 60000)) { cast(kBreaths[s.pick[1]], e.victim); shimmer(); }
                 if (due(2, 10000, 10000)) cast(kAfflictions[rng_.below(5)], randomRaid());
                 break;
             }
@@ -57,10 +63,20 @@ void World::tickInHouseBosses(uint32_t nowMs) {
                     if (due(1, 12000, 17000)) cast(24698, e.victim);
                     if (due(2, 20000, 30000)) cast(24210, randomRaid());
                     if (s.t[3] == 0) s.t[3] = nowMs + 60000;
-                    if (nowMs >= s.t[3]) {
-                        s.phase = 1; s.t[3] = nowMs + 30000; s.t[4] = nowMs + 4000; s.t[5] = nowMs + 8000;
+                    if (nowMs >= s.t[3]) {   // Vanish: out of sight and reach for 6 s while her prowlers come
+                        s.phase = 2; s.t[3] = nowMs + 6000;
+                        e.unitFlags |= 0x02000002u;
+                        emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+                        cast(24699, e.guid);
+                        cast(24247, e.guid);   // Summon Zulian Prowlers
+                    }
+                } else if (s.phase == 2) {
+                    if (nowMs >= s.t[3]) {     // back as the panther
+                        e.unitFlags &= ~0x02000002u;
+                        emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+                        removeAurasOf(e, 24699, nowMs);
+                        s.phase = 1; s.t[3] = nowMs + 30000; s.t[4] = nowMs + 2000; s.t[5] = nowMs + 8000;
                         cast(24190, e.guid);   // Arlokk Transform
-                        cast(24246, e.guid);   // Summon Zulian Prowler
                     }
                 } else {
                     if (s.t[4] && nowMs >= s.t[4]) { s.t[4] = nowMs + 10000; cast(24213, e.victim); }    // Ravage
@@ -82,6 +98,7 @@ void World::tickInHouseBosses(uint32_t nowMs) {
             }
             case NPC_BURU: {   // Dismember on the tank
                 if (due(0, 5000, 5000)) cast(96, e.victim);
+                if (due(1, 25000, 25000)) { uint64_t t = randomRaid(); if (t) { e.victim = e.target = t; } }   // fixates on one player at a time
                 break;
             }
         }

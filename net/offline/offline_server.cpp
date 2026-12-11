@@ -1605,6 +1605,21 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendTrainerList(npc, *v);
                 return;
             }
+            if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (near || true)) {   // a plain gossip NPC (zeppelin masters, ...): its menu's text, or the greeting
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                if (Entity* mv = world_.entity(npc)) {
+                    if (const uint32_t menu = world_.gossipMenuOf(*mv); menu && data_ && dbGossipSend(npc, *mv, menu, true, nowMs)) return;
+                }
+                if (v->npcFlags & 0x1u) {
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(0);
+                    writeGossipQuests(w, *v, false);
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                    return;
+                }
+            }
             if (!vendorFlag) {   // nothing else offline yet (bankers, auctioneers ...): say so instead of silence
                 if (op != CMSG_LIST_INVENTORY && v->npcFlags) errorLine("This NPC has nothing to say offline yet.", nowMs);
                 return;

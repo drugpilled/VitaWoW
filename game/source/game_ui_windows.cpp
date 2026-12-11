@@ -374,6 +374,12 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
         iconBox(12, kTop + 10, 32, itemIcon(g, infoEntry_), info->name, qualityColor(info->quality));
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.guid ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
         int y = kTop + 10;
+        if (g.gearRecommendationEntry == infoEntry_) {
+            if (!g.gearRecommendation.empty())
+                rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
+            else
+                rows.push_back({tr("Checking companion fit...", "Проверяем, кому подходит..."), kGrey, Font::Small});
+        }
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
             uint32_t c = i == 0 ? qualityColor(info->quality)
@@ -395,6 +401,7 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
 // tooltip lines; sized to what it says, centred. A tap on it (or B) closes it; a tap anywhere else closes it and does what it
 // touched (a tooltip, not a dialog: choosing a quest reward shows it, and Complete is one tap away).
 void GameUi::drawItemCard(w3n::GameSession& g) {
+    g.requestGearRecommendation(infoEntry_, lastDrawMs_);
     const w3n::ItemInfo* info = g.itemInfo(infoEntry_);   // asks the server the first time
     struct Row { std::string text; uint32_t color; Font f; };
     std::vector<Row> rows;

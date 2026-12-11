@@ -21,6 +21,7 @@
 
 #include "../client.hpp"
 #include "offline_core.hpp"
+#include "offline_mercenary_dialogue.hpp"
 #include "offline_save.hpp"
 
 namespace w3n {
@@ -84,9 +85,13 @@ private:
     std::unordered_map<uint32_t, WeatherState> weather_;
     uint32_t weatherZoneSent_ = 0xFFFFFFFFu;
     Rng weatherRng_;
+    uint32_t mercDialogueNextMs_ = 0;
+    uint64_t mercDialogueCombatTarget_ = 0;
+    int mercDialogueNextSlot_ = 0;
     bool weatherRegenerate(uint32_t zone, WeatherState& w);
     void weatherUpdate(uint32_t nowMs);
     void sendWeather(const WeatherState& w, bool instant);
+    void mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot = -1);
     bool partyEnabled_ = true;   // (the core and its tests: on; the game sets it from offline_party.txt)
     // ---- setup / profile
     void defaultPlayer();

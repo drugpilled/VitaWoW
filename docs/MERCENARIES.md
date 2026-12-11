@@ -11,6 +11,10 @@ slots and use existing class kits, roles, party commands, and combat AI. They ar
 - The provisional fee is four times the existing Microbot hire curve. At level 60 the four slot prices are 4g, 6g,
   10g, and 20g. The price scales with mercenary level, so the local lower-level option costs less.
 - Mercenaries use the chosen class and role but do not level with the player, auto-equip upgrades, or accept traded gear.
+- Temporary race-specific `/say` lines are triggered by hires, accepted orders, normal / elite / boss combat, kill outcomes,
+  direct healing, quest completion, zone changes, capital entry, and entering a tavern. A provisional six-second group-wide
+  debounce caps chatter. Dialogue is event-driven, never idle-timer driven, and cannot change combat behavior. The full
+  temporary bank is included in the repo; other lines await well-defined triggers.
 - Dismissal ends the contract. A dead mercenary stays dead unless the player resurrects them; companions do not revive
   mercenaries automatically. Active contracts and dead bodies persist through saves.
 - The Party Management questline begins at level 5, is available from any innkeeper, and progressively unlocks the four
@@ -28,6 +32,6 @@ expiration by elapsed time is not implemented; contracts end on dismissal or dea
 ## Remaining scope
 
 Permanent quest companions will be able to occupy the raid reserve in a later step. Regional hire rosters, authored
-racial and area dialogue, and fully cosmetic gear visuals also remain future work. The current blank gear profile avoids
+additional circumstances from the temporary dialogue bank, specific regional and enemy dialogue, regional hire rosters, and cosmetic gear visuals remain future work. The full bank is preserved in [MERCENARY_TEMPORARY_LINES.txt](MERCENARY_TEMPORARY_LINES.txt). The current blank gear profile avoids
 giving mercenaries the player's equipment progression.
 

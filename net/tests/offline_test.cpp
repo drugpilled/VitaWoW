@@ -449,6 +449,9 @@ int main(int argc, char** argv) {
         std::string e3;
         remove("offline_comp.w3d");
         CHECK(c.start(data, "offline_comp.w3d", e3), "companion test session: %s", e3.c_str());
+        CHECK(std::string(mercenaryLine(MercenaryLine::HireAccepted, 2)) == "My strength is yours for the price we agreed." &&
+                  std::string(mercenaryLine(MercenaryLine::HireAccepted, 7)) == "Excellent! Where are we going?",
+              "temporary lines follow the matching Orc and Gnome race voices");
         World& w = c.session.world();
         c.run(500);
         CHECK(w.botCount() == 4 && c.gs.party.members.size() == 4, "four companions at the start (%d, party %d)", w.botCount(),
@@ -496,9 +499,15 @@ int main(int argc, char** argv) {
               "a paid hire is a mercenary contract with no player-tradable gear");
         CHECK(std::string(companionSpecName(2, w.botProfile(3).skinLook[1])) == "magic", "a paladin healer is the magic spec");
         CHECK(c.gs.party.members.size() == 4, "the party list has the new one (%d)", (int)c.gs.party.members.size());
+        bool hiredLine = false;
+        for (const ChatLine& l : c.gs.chat)
+            if (pal && l.sender == pal->guid && l.type == Chat::Say &&
+                l.text == mercenaryLine(MercenaryLine::HireAccepted, w.botProfile(3).race)) hiredLine = true;
+        CHECK(hiredLine, "the hired mercenary speaks its race-specific temporary hire line");
         bool heals = false;
         if (pal) for (uint8_t k = 0; k < pal->spellCount; ++k) heals = heals || pal->spells[k] == 639;
         CHECK(heals, "the paladin healer knows Holy Light");
+        c.run(6100);   // let the dialogue debounce expire before testing the next line
         c.gs.sendChat(0, ".z stay healer", "", c.now);
         c.run(200);
         int stayHealers = 0, others = 0;
@@ -508,6 +517,11 @@ int main(int argc, char** argv) {
                 else others += b->tacticalMode == 2;
             }
         CHECK(stayHealers == 2 && others == 0, "stay healer: only the healers stay (%d healers, %d others)", stayHealers, others);
+        bool orderLine = false;
+        for (const ChatLine& l : c.gs.chat)
+            if (pal && l.sender == pal->guid && l.type == Chat::Say &&
+                l.text == mercenaryLine(MercenaryLine::CommandAffirmative, w.botProfile(3).race)) orderLine = true;
+        CHECK(orderLine, "an active mercenary gives one race-specific response to an accepted order");
         c.gs.sendChat(0, ".z pause 2 not tank", "", c.now);
         c.run(100);
         CHECK(w.bot(1) && w.bot(1)->pausedUntilMs && w.bot(0) && !w.bot(0)->pausedUntilMs, "pause not tank");

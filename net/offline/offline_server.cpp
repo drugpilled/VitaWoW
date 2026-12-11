@@ -377,6 +377,9 @@ void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t 
 void OfflineSession::setup(const WorldData* data, const char* savePath) {
     data_ = data;
     savePath_ = savePath ? savePath : "";
+    mercDialogueNextMs_ = 0;
+    mercDialogueCombatTarget_ = 0;
+    mercDialogueNextSlot_ = 0;
     world_.setData(data);
     opened_ = false;
     inWorld_ = false;
@@ -894,6 +897,21 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     w.raw(text.c_str(), text.size() + 1);
     w.u8(0);
     send(SMSG_MESSAGECHAT, w.b);
+}
+
+void OfflineSession::mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot) {
+    // One line per event at most, with a short group-wide debounce to keep a full raid from flooding chat.
+    if (mercDialogueNextMs_ && (int32_t)(nowMs - mercDialogueNextMs_) < 0) return;
+    for (int n = 0; n < kMaxGroup; ++n) {
+        const int slot = preferredSlot >= 0 ? (n == 0 ? preferredSlot : (mercDialogueNextSlot_ + n - 1) % kMaxGroup)
+                                             : (mercDialogueNextSlot_ + n) % kMaxGroup;
+        const Entity* b = world_.bot(slot);
+        if (!b || !b->alive() || world_.botProfile(slot).skinLook[0] != kCompanionProfileMercenary) continue;
+        sendChat(0x00, b->guid, mercenaryLine(event, world_.botProfile(slot).race));
+        mercDialogueNextSlot_ = (slot + 1) % kMaxGroup;
+        mercDialogueNextMs_ = nowMs + 6000;
+        return;
+    }
 }
 
 void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)nowMs; sendChat(0x0A, 0, text); }
@@ -3470,6 +3488,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendPartyStats();
     say("Mercenaries: " + name + " the level " + std::to_string(hireLevel) + " " + companionSpecName(cls, p.skinLook[1]) +
         " " + companionClassName(cls) + " (" + roleWord((uint8_t)r) + ") joins on a " + money(cost) + " contract.");
+    mercenarySpeak(MercenaryLine::HireAccepted, nowMs, slot);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
@@ -3585,6 +3604,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         p.role = (uint8_t)want;
         b->botRole = (uint8_t)want;
         say(p.name + " is now your " + roleWord((uint8_t)want) + ".");
+        mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs, targetSlot);
         saveSoon_ = true;
         return;
     }
@@ -3593,6 +3613,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         if (c == "focusmark") { world_.focusGuid = tgt->guid; if (world_.ccGuid == tgt->guid) world_.ccGuid = 0; }
         else { world_.ccGuid = tgt->guid; if (world_.focusGuid == tgt->guid) world_.focusGuid = 0; }
         say(std::string(c == "focusmark" ? "Companions: focusing " : "Companions: leaving alone ") + creatureName(*tgt) + ".");
+        mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs);
         if (c == "focusmark") basicsEvent(3, nowMs);   // The Basics III: a mark
         return;
     }
@@ -3602,10 +3623,12 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         if (f) world_.focusGuid = 0;
         if (x) world_.ccGuid = 0;
         say(f && x ? "Companions: marks cleared." : f ? "Companions: focus cleared." : "Companions: crowd control cleared.");
+        mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs);
         return;
     }
     if (c == "toggle" && w.size() > 1 && w[1] == "aoe") {
         world_.companionAoe = !world_.companionAoe;
+        mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs);
         say(world_.companionAoe ? "Companions: area spells on." : "Companions: area spells off.");
         return;
     }
@@ -3657,6 +3680,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             }
         say(world_.botProfile(world_.botSlotOf(tank->guid)).name + " pulls " + creatureName(*tgt) + "; the others wait " +
             std::to_string(hold / 1000) + " s.");
+        mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs, world_.botSlotOf(tank->guid));
         return;
     } else if (c == "come") {
         each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; if (b.victim) world_.stopAttack(b, nowMs); world_.setPartyCommand(i, 0, nowMs); });
@@ -3685,6 +3709,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         say("Companions: unknown command '" + c + "'. .z help lists them.");
         return;
     }
+    if (n) mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs);
     if (!n) say("Companions: none of them is that role / class.");
     else basicsEvent(2, nowMs);   // The Basics II: an order
 }
@@ -3884,6 +3909,7 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
             const WorldData::AreaInfo* z = data_->areaInfo(world_.zoneId);
             if (!type && z && (z->flags & 0x100u)) type = 2;
         }
+        if (type == 1 && pr.restType != 1) mercenarySpeak(MercenaryLine::InnEntered, nowMs);
         if (type != pr.restType) { pr.restType = type; world_.restDirty_ = true; sendSelfFields(); }
         world_.restTick(1000);
     }
@@ -4525,6 +4551,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::Heal: {
                 if (!a || !b) break;
+                if (a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup && !(e.flags & 4) &&
+                    world_.botProfile(a->botIndex).skinLook[0] == kCompanionProfileMercenary)
+                    mercenarySpeak(MercenaryLine::AbilityHeal, nowMs, a->botIndex);
                 Writer w;
                 w.packedGuid(b->guid);
                 w.packedGuid(a->guid);
@@ -4570,6 +4599,14 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->objType == 3 && b) {
+                    if (mercDialogueCombatTarget_ == a->guid) mercDialogueCombatTarget_ = 0;
+                    if (b->self) mercenarySpeak(MercenaryLine::CombatPlayerKill, nowMs);
+                    else if (b->bot && b->botIndex >= 0 && b->botIndex < kMaxGroup &&
+                             world_.botProfile(b->botIndex).skinLook[0] == kCompanionProfileMercenary)
+                        mercenarySpeak(MercenaryLine::CombatSelfKill, nowMs, b->botIndex);
+                    else mercenarySpeak(MercenaryLine::CombatDefeat, nowMs);
+                }
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;
@@ -4709,6 +4746,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::AttackStarted: {
                 if (!a || !b) break;
+                if (a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup && b->objType == 3 &&
+                    world_.botProfile(a->botIndex).skinLook[0] == kCompanionProfileMercenary && mercDialogueCombatTarget_ != b->guid &&
+                    (!mercDialogueNextMs_ || (int32_t)(nowMs - mercDialogueNextMs_) >= 0)) {
+                    mercDialogueCombatTarget_ = b->guid;
+                    const CreatureTemplate* ct = data_ ? data_->creature(b->entry) : nullptr;
+                    const MercenaryLine line = ct && ct->rank >= 3 ? MercenaryLine::CombatBoss :
+                                              ct && ct->rank ? MercenaryLine::CombatElite : MercenaryLine::CombatEnter;
+                    mercenarySpeak(line, nowMs, a->botIndex);
+                }
                 Writer w;
                 w.u64(a->guid);
                 w.u64(b->guid);
@@ -4850,6 +4896,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 break;
             }
             case SimEvent::QuestComplete:
+                if (e.value == 1) mercenarySpeak(MercenaryLine::QuestComplete, nowMs);
                 questLogDirty = true;
                 if (e.value == 1 && e.spell) {
                     Writer w;
@@ -5208,7 +5255,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone
                 Reader r(p.second);
                 const uint32_t z = r.u32();
-                if (!r.bad) world_.zoneId = z;
+                if (!r.bad && z != world_.zoneId) {
+                    world_.zoneId = z;
+                    const WorldData::AreaInfo* area = data_ ? data_->areaInfo(z) : nullptr;
+                    mercenarySpeak(area && (area->flags & 0x100u) ? MercenaryLine::MajorCity : MercenaryLine::NewZone, nowMs);
+                }
                 break;
             }
             case 0x104: {   // batch L: CMSG_TEXT_EMOTE - SMSG_TEXT_EMOTE back, the target creature's AI hears it (ReceiveEmote)

@@ -1225,6 +1225,10 @@ int main() {
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt
+    if (FILE* lr = fopen("sdmc:/3ds/w3dproto/last_run.txt", "w")) {   // which build ran last, and whether its log files could be written
+        fprintf(lr, "WoWVita build %d, compiled %s %s\n%s\n", (int)W3D_BUILD_NUM, __DATE__, __TIME__, perf::status());
+        fclose(lr);
+    }
 #if defined(W3D_COMPAT)
 #ifdef W3D_LITE
     perf::event("WoWVita Lite build %d", (int)W3D_BUILD_NUM);

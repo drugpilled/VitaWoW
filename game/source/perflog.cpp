@@ -4,6 +4,7 @@
 #include <citro3d.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -208,6 +209,8 @@ LowWatch g_vramWatch = {256, 128};                                   // largest 
 LowWatch g_heapWatch = {1024, 512};                                  // KB of the heap left
 bool g_cmdBufWarned = false, g_whiteWarned = false;
 char g_dir[96] = "";
+char g_status[200] = "perf log not started";   // WoWVita: why the files are (not) written; shown in last_run.txt
+
 bool g_inited = false, g_wantOn = false;
 uint32_t g_lastLinFree = 0;
 
@@ -277,7 +280,11 @@ void openFiles() {
         rename(ev, pe);
     }
     g_w.csv = fopen(csv, once ? "a" : "w");
+    const int csvErr = g_w.csv ? 0 : errno;
     g_w.ev = fopen(ev, once ? "a" : "w");
+    const int evErr = g_w.ev ? 0 : errno;
+    snprintf(g_status, sizeof g_status, "perf log %s (csv %s errno %d, events %s errno %d) in %s", g_w.csv && g_w.ev ? "writing" : "NOT fully opened",
+             g_w.csv ? "ok" : "FAILED", csvErr, g_w.ev ? "ok" : "FAILED", evErr, g_dir);
     once = true;
     if (g_w.csv) setvbuf(g_w.csv, nullptr, _IOFBF, 16 * 1024);
     if (g_w.ev) setvbuf(g_w.ev, nullptr, _IOFBF, 4 * 1024);
@@ -400,14 +407,17 @@ void init(const char* dir, bool on) {
     dogStart();   // (stage 6.6: the watchdog runs whether the log is on or not)
 }
 
+const char* status() { return g_status; }
+
 void setEnabled(bool on) {
     if (!g_inited || on == g_wantOn) return;
     g_wantOn = on;
+    if (!on) snprintf(g_status, sizeof g_status, "perf log OFF by the setting (pad.txt perflog 0): the old perf_events.txt is left untouched");
     if (on) {
         openFiles();
         g_w.start();
         g_state.on = g_w.csv != nullptr;
-        if (!g_state.on) { g_w.stop(); return; }
+        if (!g_state.on) { g_w.stop(); return; }   // (g_status says why; main writes it to last_run.txt)
         writeHeader();
         g_win = Window();
         g_win.start = svcGetSystemTick();

@@ -125,6 +125,7 @@ void event(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 // dir: where the files go; on = write them (the setting can change it later)
 void init(const char* dir, bool on);
 void setEnabled(bool on);
+const char* status();   // one line: writing / failed to open (errno) / off by the setting
 bool enabled();
 void shutdown();   // writes the summary, flushes and closes
 

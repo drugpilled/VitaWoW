@@ -420,7 +420,7 @@ int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* r
 // ---------------------------------------------------------------- the whole companion
 void World::buildCompanion(int slot, bool regear) {
     if (!data_ || slot < 0 || slot >= kMaxGroup || !useSpellEngine()) return;
-    Entity* e = bots_[(size_t)slot];
+    Entity* e = bots_[(size_t)slot] ? bots_[(size_t)slot] : pseudoplayers_[(size_t)slot];
     CharacterProfile& p = profiles_[1 + slot];
     if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
     const uint8_t cls = p.cls, race = p.race;

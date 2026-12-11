@@ -3395,6 +3395,9 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     // ---- the companions
     for (int i = 0; i < kMaxGroup; ++i)
         if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i));
+    // Transient pseudoplayers are player objects, but never party members or saved profiles.
+    for (int i = kRaidAlly0; i < kMaxGroup; ++i)
+        if (const Entity* b = world_.pseudoplayer(i)) addBotCreate(u, *b, world_.profileOf(*b));
     // ---- nearby creatures
     float px = p->x, py = p->y;
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -4957,6 +4960,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     const uint32_t dyn = world_.goDynFlags(*a);
                     goDyn_[a->guid] = dyn;
                     addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a));
+                } else if (a->pseudoplayer) {
+                    addBotCreate(u, *a, world_.profileOf(*a));
                 } else {
                     addCreatureCreate(u, *a);
                 }

@@ -694,6 +694,8 @@ struct Entity {
     uint32_t entry = 0;
     uint8_t objType = 3;               // ObjType: 3 unit, 4 player
     bool self = false, bot = false, playerLike = false;
+    bool pseudoplayer = false;          // transient generated traveler / hostile player-like actor
+    uint16_t pseudoGroup = 0;           // pseudoplayers coordinate only with this generated group
     int8_t botIndex = -1;
 
     float x = 0, y = 0, z = 0, o = 0;
@@ -1076,6 +1078,9 @@ public:
     const Entity* player() const { return player_; }
     Entity* bot(int i) { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
     const Entity* bot(int i) const { return (i >= 0 && i < kMaxGroup) ? bots_[i] : nullptr; }
+    Entity* pseudoplayer(int i) { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
+    const Entity* pseudoplayer(int i) const { return (i >= kRaidAlly0 && i < kMaxGroup) ? pseudoplayers_[i] : nullptr; }
+    int pseudoplayerCount() const;
     Entity* byIndex(int i) { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     const Entity* byIndex(int i) const { return (i >= 0 && i < kMaxEntities) ? &pool_[i] : nullptr; }
     int entityCount() const { return kMaxEntities; }
@@ -2455,6 +2460,9 @@ private:
     void tickCreature(Entity& e, uint32_t nowMs);
     void tickBot(Entity& e, uint32_t nowMs);
     void spawnBot(int i, uint32_t nowMs);
+    void spawnPseudoplayer(int slot, const CharacterProfile& profile, uint16_t group, uint32_t nowMs, bool initial);
+    void updatePseudoplayers(uint32_t nowMs, bool initial);
+    void clearPseudoplayers(uint32_t nowMs, bool initial);
     void tickAuras(Entity& e, uint32_t nowMs);
     void tickRegen(Entity& e, uint32_t nowMs);
     void finishCast(Entity& e, uint32_t nowMs);
@@ -2475,7 +2483,10 @@ private:
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
     Entity* bots_[kMaxGroup] = {};
+    Entity* pseudoplayers_[kMaxGroup] = {};  // generated actors are never party / raid members
     CharacterProfile profiles_[kMaxGroup + 1];
+    uint32_t pseudoAnchorId_ = 0xFFFFFFFFu, pseudoAnchorMap_ = 0xFFFFFFFFu, pseudoAnchorZone_ = 0xFFFFFFFFu;
+    uint64_t pseudoGuidSerial_ = 0;
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);

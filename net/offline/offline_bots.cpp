@@ -1180,5 +1180,109 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
     }
 }
 
+
+void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs) {
+    if (!actor.pseudoplayer || !actor.alive() || !w.data() || !w.player()) return;
+    const Entity* player = w.player();
+    const bool hostileCity = w.hostileTowards(actor, *player);
+    if (!hostileCity) {
+        if (actor.victim) w.stopAttack(actor, nowMs);
+        if (!actor.moving && nowMs >= actor.moveTargetValidUntil) {
+            const float dx = actor.x - actor.homeX, dy = actor.y - actor.homeY;
+            float tx = actor.homeX, ty = actor.homeY;
+            if (std::hypot(dx, dy) < 10.0f) {
+                const float a = (float)w.rng().below(628) / 100.0f;
+                const float r = 2.0f + (float)w.rng().below(700) / 100.0f;
+                tx += std::cos(a) * r; ty += std::sin(a) * r;
+            }
+            w.moveEntity(actor, tx, ty, nowMs, 1.0f);
+            actor.moveTargetValidUntil = nowMs + 1500;
+        }
+        return;
+    }
+
+    if (actor.recoveringUntilMs && nowMs < actor.recoveringUntilMs) {
+        if (actor.victim) w.stopAttack(actor, nowMs);
+        const float dx = actor.x - player->x, dy = actor.y - player->y;
+        const float d = std::max(0.1f, std::hypot(dx, dy));
+        w.moveEntity(actor, actor.x + dx / d * 6.0f, actor.y + dy / d * 6.0f, nowMs, 1.0f);
+        return;
+    }
+
+    const Entity* target = actor.victim ? w.entity(actor.victim) : nullptr;
+    if (target && (!target->alive() || !w.hostileTowards(actor, *target))) target = nullptr;
+    if (!target) {
+        // Group members share the first valid hostile target they can see.
+        for (int i = kRaidAlly0; i < kMaxGroup && !target; ++i) {
+            const Entity* ally = w.pseudoplayer(i);
+            if (!ally || ally->pseudoGroup != actor.pseudoGroup || !ally->victim) continue;
+            const Entity* candidate = w.entity(ally->victim);
+            if (candidate && candidate->alive() && w.hostileTowards(actor, *candidate) &&
+                w.distance(actor, *candidate) <= 60.0f && w.lineOfSight(actor, *candidate)) target = candidate;
+        }
+    }
+    if (!target) {
+        float best = 48.0f;
+        auto consider = [&](const Entity* candidate) {
+            if (!candidate || !candidate->alive() || !w.hostileTowards(actor, *candidate)) return;
+            const float d = w.distance(actor, *candidate);
+            if (d >= best || !w.lineOfSight(actor, *candidate)) return;
+            best = d; target = candidate;
+        };
+        consider(player);
+        for (int i = 0; i < kMaxGroup; ++i) consider(w.bot(i));
+    }
+    if (!target) {
+        if (actor.victim) w.stopAttack(actor, nowMs);
+        actor.moving = false;
+        return;
+    }
+    if (!actor.victim) w.startAttack(actor, target->guid, nowMs);
+    actor.o = std::atan2(target->y - actor.y, target->x - actor.x);
+
+    const uint8_t cls = w.profileOf(actor).cls;
+    const float hpFrac = actor.maxHp ? (float)actor.hp / (float)actor.maxHp : 1.0f;
+    if (hpFrac < 0.20f && actor.botRole != (uint8_t)Role::Tank && cls != 1) {
+        w.stopAttack(actor, nowMs);
+        actor.recoveringUntilMs = nowMs + 5000;
+        const float dx = actor.x - target->x, dy = actor.y - target->y;
+        const float d = std::max(0.1f, std::hypot(dx, dy));
+        w.moveEntity(actor, actor.x + dx / d * 8.0f, actor.y + dy / d * 8.0f, nowMs, 1.0f);
+        return;
+    }
+
+    if (actor.botRole == (uint8_t)Role::Healer) {
+        const SpellDef* heal = nullptr;
+        const Entity* hurt = nullptr;
+        float lowest = 0.70f;
+        for (int i = kRaidAlly0; i < kMaxGroup; ++i) {
+            const Entity* ally = w.pseudoplayer(i);
+            if (!ally || ally == &actor || ally->pseudoGroup != actor.pseudoGroup || !ally->alive() || !ally->maxHp) continue;
+            if (w.hostileTowards(actor, *ally)) continue;
+            const float f = (float)ally->hp / (float)ally->maxHp;
+            if (f >= lowest) continue;
+            if (const SpellDef* s = readySpell(w, actor, SpellKind::Heal, ally, nowMs)) {
+                lowest = f; hurt = ally; heal = s;
+            }
+        }
+        if (heal && hurt) { w.tryCast(actor, heal->id, hurt->guid, nowMs); return; }
+    }
+
+    const float distance = w.distance(actor, *target);
+    const SpellDef* damage = nullptr;
+    if (actor.botRole == (uint8_t)Role::Caster || actor.botRole == (uint8_t)Role::Dps ||
+        actor.botRole == (uint8_t)Role::Healer) {
+        damage = readySpell(w, actor, SpellKind::Damage, target, nowMs);
+        if (!damage) damage = readySpell(w, actor, SpellKind::Dot, target, nowMs);
+    } else {
+        damage = readySpell(w, actor, SpellKind::Melee, target, nowMs);
+    }
+    if (damage && (distance <= (damage->maxRange > 0 ? damage->maxRange + target->boundingRadius : 5.0f))) {
+        w.tryCast(actor, damage->id, target->guid, nowMs);
+    } else if (!w.inMeleeRange(actor, *target)) {
+        w.moveEntity(actor, target->x, target->y, nowMs, 3.5f);
+    }
+}
+
 }  // namespace offline
 }  // namespace w3n

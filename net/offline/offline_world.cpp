@@ -197,7 +197,28 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.attackMs = t->attackMs;
     e.armor = t->armor;
     if (const CreatureAIInfo* ai_ = data_->creatureAIInfo(t->entry)) { e.unitFlags = ai_->unitFlags & ~0x00080000u; e.tmplFlags = true; }
-    // a level between its template's (vMaNGOS SelectLevel): health and mana in proportion
+    // a level between its template's (vMaNGOS SelectLevel), then the stats of that level (Creature::InitStatsForLevel)
+    bool classStatsDone = false;
+    if (auto mod = data_->creatureStatMods.find(t->entry); mod != data_->creatureStatMods.end()) {
+        uint32_t lvl = t->minLevel;
+        if (t->maxLevel > t->minLevel) lvl = t->minLevel + rng_.below((uint32_t)(t->maxLevel - t->minLevel) + 1);
+        if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, lvl)) {
+            const WorldData::CreatureStatMods& m = mod->second;
+            e.level = (uint8_t)std::min<uint32_t>(255, std::max<uint32_t>(1, lvl));
+            e.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * m.health));
+            e.hp = (int32_t)e.maxHp;
+            if (cs->mana > 0) { e.maxPower = (uint32_t)std::lround(cs->mana * m.mana); e.power = (int32_t)e.maxPower; }
+            else { e.maxPower = 0; e.power = 0; }
+            const float avg = cs->melee * m.damage, var = avg * m.variance;
+            e.dmgMin = (uint32_t)std::max(0.0f, avg - var);
+            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, avg + var);
+            e.armor = (uint32_t)(cs->armor * m.armor);
+            e.dbAp = cs->ap; e.dbRap = cs->rap;
+            e.createStr = cs->str; e.createAgi = cs->agi; e.createInt = cs->intel; e.createSpi = cs->spi; e.unitClass = m.unitClass;
+            classStatsDone = true;
+        }
+    }
+    if (!classStatsDone)
     if (auto lr = data_->creatureLevels.find(t->entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t->minLevel) {
         const uint32_t span = lr->second.maxLevel - t->minLevel;
         const uint32_t add = rng_.below(span + 1);
@@ -1731,22 +1752,48 @@ void World::tickAuras(Entity& e, uint32_t nowMs) {
 void World::tickRegen(Entity& e, uint32_t nowMs) {
     if (!e.alive()) return;
     const bool combat = e.victim != 0 || (nowMs - e.lastDamageMs < 5000);
-    if (e.powerType == 0) {   // mana
-        const int32_t gain = std::max<int32_t>(1, (int32_t)(e.maxPower / (combat ? 100 : 35)));
-        if (e.power < (int32_t)e.maxPower) {
-            e.power = std::min<int32_t>(e.power + gain, (int32_t)e.maxPower);
-        }
-    } else if (e.powerType == 3) {   // energy
+    if (e.powerType == 3) {   // energy
         const int32_t gain = std::max<int32_t>(1, (int32_t)(e.maxPower / 10));
         if (e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>(e.power + gain, (int32_t)e.maxPower);
     } else if (e.powerType == 1) {   // rage decays out of combat
         if (!combat && e.power > 0 && (nowMs / 2000) != ((nowMs - kSimStepMs) / 2000)) --e.power;
     }
-    if (!combat && e.hp < (int32_t)e.maxHp) {
-        const int32_t gain = std::max<int32_t>(1, (int32_t)(e.maxHp / 200));
-        e.hp = std::min<int32_t>(e.hp + gain, (int32_t)e.maxHp);
-    }
     if (e.incomingDamage > 0 && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
+    // Creature::RegenerateAll / RegenerateHealth / RegenerateMana: every 5 s, a third of the health out of combat; mana a third
+    // out of combat, in combat the intellect / spirit regen of one tick (not for 5 s after mana was spent)
+    if (e.objType != 3 || e.petOwner || e.charmedBy || e.unitClass == 0) {   // (the old rule for what is not a plain creature with pack stats: players, pets, creatures from an old pack)
+        if (e.powerType == 0 && e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max<int32_t>(1, (int32_t)(e.maxPower / (combat ? 100 : 35))));
+        if (!combat && e.hp < (int32_t)e.maxHp) e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + std::max<int32_t>(1, (int32_t)(e.maxHp / 200)));
+        return;
+    }
+    if (!e.nextRegenMs) e.nextRegenMs = nowMs + 200;   // (Creature::Creature: m_regenTimer = 200)
+    if (nowMs < e.nextRegenMs) return;
+    e.nextRegenMs = nowMs + 5000;
+    const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+    if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN
+    const bool owned = e.petOwner != 0 || e.charmedBy != 0;
+    if ((!combat || e.dead) && e.hp < (int32_t)e.maxHp && !owned)
+        e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + (int32_t)(e.maxHp / 3));
+    if (e.powerType == 0 && e.maxPower && e.power < (int32_t)e.maxPower) {
+        int32_t add = 0;
+        if (combat || owned) {
+            const UnitSpellState* ss = spellStateIf(e);
+            const bool recent = ss && nowMs - ss->lastManaSpendMs < 5000 && ss->lastManaSpendMs;
+            if (!recent) {
+                float spirit = e.createSpi, per = 0;
+                switch (e.unitClass) {
+                    case 11: case 3: case 2: case 9: per = spirit / 5.0f + 15.0f; break;
+                    case 8: case 5: per = spirit / 4.0f + 12.5f; break;
+                    case 7: per = spirit / 5.0f + 17.0f; break;
+                    default: break;
+                }
+                const float regen = (per + 0.6f * std::sqrt(std::max(1.0f, e.createInt)) / 5.0f) * 5.0f;   // Creature::UpdateManaRegen
+                add = (int32_t)regen;
+                if (rng_.below(10000) < (uint32_t)((regen - (float)add) * 10000.0f)) ++add;   // round_float_chance
+            }
+        } else add = (int32_t)(e.maxPower / 3);
+        e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + add);
+    }
 }
 
 // ---------------------------------------------------------------- creature AI
@@ -1796,6 +1843,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
 }
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
+    if (e.guid == steered_ && e.alive()) return;   // the client moves it (Unit::Possess: its AI is off while the player holds it)
     if (e.petOwner) { tickPet(e, nowMs); return; }   // (parity pass: a pet, totem or guardian of the party's)
     if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {

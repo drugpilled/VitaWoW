@@ -294,6 +294,7 @@ private:
     void buildShips();
     void sendShipCreate(Ship& s, uint32_t nowMs);
     uint64_t onShip_ = 0;             // the transport the client stands on (its movement's ONTRANSPORT)
+    uint64_t controlSent_ = 0;        // the unit SMSG_CLIENT_CONTROL_UPDATE gave the client (0: itself)
     float shipOffset_[4] = {0, 0, 0, 0};
     uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
     uint32_t trackSent_[2] = {0, 0};   // batch L

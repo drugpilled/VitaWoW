@@ -1728,6 +1728,31 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); out.petAuras.push_back({sp, pe, au}); }
                 break;
             }
+            case fourcc("CLST"): {   // creature_classlevelstats
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint8_t cls = b.u8(); const uint16_t lvl = b.u16();
+                    WorldData::CreatureClassStats c;
+                    c.health = b.f32(); c.baseHealth = b.f32(); c.mana = b.f32(); c.baseMana = b.f32(); c.armor = b.f32(); c.str = b.f32(); c.agi = b.f32();
+                    c.sta = b.f32(); c.intel = b.f32(); c.spi = b.f32(); c.ap = b.f32(); c.rap = b.f32(); c.melee = b.f32(); c.ranged = b.f32();
+                    // ObjectMgr::LoadCreatureClassLevelStats: the floors
+                    c.melee = std::max(1.0f, c.melee); c.ranged = std::max(1.0f, c.ranged); c.ap = std::max(1.0f, c.ap); c.rap = std::max(1.0f, c.rap);
+                    c.health = std::max(1.0f, c.health); c.baseHealth = std::max(1.0f, c.baseHealth); c.mana = std::fabs(c.mana); c.baseMana = std::fabs(c.baseMana);
+                    c.str = std::max(1.0f, c.str); c.agi = std::max(1.0f, c.agi); c.sta = std::max(1.0f, c.sta); c.intel = std::max(1.0f, c.intel); c.spi = std::max(1.0f, c.spi);
+                    if (!b.bad) { out.creatureClassStats[((uint32_t)cls << 16) | lvl] = c; out.creatureClassTop[cls] = std::max<uint16_t>(out.creatureClassTop[cls], lvl); }
+                }
+                break;
+            }
+            case fourcc("CMUL"): {   // creature_template: unit_class and the multipliers
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t en = b.u32();
+                    WorldData::CreatureStatMods m;
+                    m.unitClass = b.u8(); m.health = b.f32(); m.mana = b.f32(); m.armor = b.f32(); m.damage = b.f32(); m.variance = b.f32();
+                    if (!b.bad) out.creatureStatMods[en] = m;
+                }
+                break;
+            }
             case fourcc("THRT"): {   // spell_threat: (spell, flat threat, multiplier)
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), th = b.u32(); const float mu = b.f32(); out.spellThreat[sp] = {(float)th, mu}; }
@@ -2018,6 +2043,75 @@ int32_t WorldData::castTimeMs(const SpellInfo& s, uint32_t level) const {
     }
     int32_t ms = it->second.base + it->second.perLevel * (int32_t)level;
     return std::max(ms, it->second.minimum);
+}
+
+// SpellEntry::CalculateDefaultCoefficient / GetCastTimeForBonus and CalculateLevelPenalty (the three effect rows whose coefficient is -1)
+float WorldData::bonusCoefficient(const SpellInfo& s, int k) const {
+    if (s.bonusCoef[k] >= 0.0f) return s.bonusCoef[k];
+    const uint32_t key = s.id * 4 + (uint32_t)k;
+    if (auto c = bonusCoefCache_.find(key); c != bonusCoefCache_.end()) return c->second;
+    auto isArea = [](uint32_t t) { static const uint8_t kArea[] = {7, 8, 15, 16, 20, 24, 28, 30, 31, 33, 34, 37, 52, 56, 61}; for (uint8_t a : kArea) if (t == a) return true; return false; };
+    const bool dot = s.effect[k] == 6 && (s.aura[k] == 3 || s.aura[k] == 8 || s.aura[k] == 53);
+    const bool channeled = (s.attrEx & 0x44) != 0;
+    auto durationOf = [&]() -> int32_t {
+        auto it = durations.find(s.durationIndex);
+        if (it == durations.end()) return 0;
+        return it->second.base == -1 ? -1 : std::abs(it->second.base);
+    };
+    auto castOf = [&]() -> int32_t {   // GetCastTime(nullptr): rank 0
+        auto it = castTimes.find(s.castingTimeIndex);
+        if (it == castTimes.end()) return 0;
+        return std::max(it->second.base + it->second.perLevel * (0 - (int32_t)s.baseLevel), it->second.minimum);
+    };
+    int32_t cast = !channeled ? castOf() : durationOf();
+    if (cast > 7000) cast = 7000;
+    if (cast < 1500) cast = 1500;
+    if (dot && !channeled) cast = 3500;
+    int32_t overTime = 0; int effects = 0; bool direct = false, area = false;
+    for (int i = 0; i < 3; ++i) if (isArea(s.targetA[i]) || isArea(s.targetB[i])) area = true;
+    for (int i = 0; i < 3; ++i) {
+        switch (s.effect[i]) {
+            case 2: case 8: case 9: case 7: case 62: case 10: direct = true; break;
+            case 6:
+                switch (s.aura[i]) {
+                    case 3: case 8: case 53: if (durationOf()) overTime = durationOf(); break;
+                    case 4: ++effects; break;
+                    case 33: ++effects; break;
+                    case 5: case 12: case 26: effects += 2; break;
+                    default: break;
+                }
+                break;
+            default: break;
+        }
+    }
+    if (overTime > 0 && cast > 0 && direct) {
+        int32_t orig = castOf();
+        if (orig > 7000) orig = 7000;
+        if (orig < 1500) orig = 1500;
+        const float pt = ((float)overTime / 15000.0f) / (((float)overTime / 15000.0f) + ((float)orig / 3500.0f));
+        if (dot) cast = (int32_t)((float)cast * pt);
+        else if (pt < 1.0f) cast = (int32_t)((float)cast * (1.0f - pt));
+        else cast = 0;
+    }
+    if (area) cast /= 2;
+    for (int j = 0; j < 3; ++j)
+        if (s.effect[j] == 9 || (s.effect[j] == 6 && s.aura[j] == 53)) { cast /= 2; break; }
+    float castF = (float)cast;
+    for (int i = 0; i < effects; ++i) castF *= 0.95f;
+    float dotFactor = 1.0f;
+    if (dot) {
+        if (!channeled) dotFactor = (float)durationOf() / 15000.0f;
+        int ticks = 6;   // GetAuraMaxTicks
+        const int32_t d = durationOf() > 30000 ? 30000 : durationOf();
+        if (d == 0) ticks = 1;
+        else for (int j = 0; j < 3; ++j)
+            if (s.effect[j] == 6 && (s.aura[j] == 3 || s.aura[j] == 8 || s.aura[j] == 53)) { if (s.amplitude[j]) ticks = (int)(d / (int32_t)s.amplitude[j]); break; }
+        if (ticks) dotFactor /= (float)ticks;
+    }
+    const float penalty = (s.spellLevel <= 0 || s.spellLevel > 20) ? 1.0f : 1.0f - (20.0f - (float)s.spellLevel) * 0.0375f;   // CalculateLevelPenalty
+    const float c = castF / 3500.0f * dotFactor * penalty;
+    bonusCoefCache_[key] = c;
+    return c;
 }
 
 int32_t WorldData::durationMs(const SpellInfo& s, uint32_t level) const {

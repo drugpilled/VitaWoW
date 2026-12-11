@@ -64,7 +64,7 @@ uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* targe
     if (target && (s.id == 19306 || s.id == 20909 || s.id == 20910) && target->guid != spellState(caster).reactiveTarget[2]) return 10;   // Counterattack: only on who made you parry
     if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 94;
     if (isLifeTap(s.id)) {
-        const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * s.bonusCoef[0]);
+        const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * data_->bonusCoefficient(s, 0));
         if (caster.hp <= cost) return 30 + 0;   // FIZZLE-like (no better code offline)
     }
     if (isBubble(s.id) && target && hasAuraNamed(*target, "Forbearance")) return 94;
@@ -216,7 +216,7 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
     }
     if (k == 0 && isLifeTap(s.id)) {   // health -> mana (Improved Life Tap: its dummy aura's percent more)
         UnitSpellState& st = spellState(caster);
-        const int32_t dmg = std::max(0, value + (int32_t)(st.dmgDone[5] * s.bonusCoef[0]));
+        const int32_t dmg = std::max(0, value + (int32_t)(st.dmgDone[5] * data_->bonusCoefficient(s, 0)));
         if (caster.hp > dmg) {
             caster.hp -= dmg;
             int32_t mana = dmg;
@@ -321,7 +321,12 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
     const float minD = amount / 87.0f, maxD = amount / 25.0f;
     float d = (maxD - minD) * ((std::min(4.0f, std::max(1.5f, speed)) - 1.5f) / 2.5f) + minD;
     d = applySpellMod(owner, s, 8, d);   // Improved Seal of Righteousness (SPELLMOD_ALL_EFFECTS)
-    d += spellState(owner).dmgDone[1] * std::max(0.0f, s.bonusCoef[0]);
+    {   // CalculateCustomCoefficient: Seal of Righteousness 0.10 of the spell power with a one-handed weapon, 0.125 with a two-handed
+        const SpellInfo* ds = data_->spellInfo(dmgSpell);
+        const float coef = (w && w->inventoryType == 17) ? 0.125f : 0.10f;
+        const float pen = ds && ds->bonusCoef[0] < 0.0f && ds->spellLevel > 0 && ds->spellLevel <= 20 ? 1.0f - (20.0f - (float)ds->spellLevel) * 0.0375f : 1.0f;
+        d += spellState(owner).dmgDone[1] * coef * pen;
+    }
     castCustom(owner, dmgSpell, victim.guid, std::max(1, (int32_t)std::lround(d)), nowMs);
     return true;
 }
@@ -414,11 +419,31 @@ void World::cameraEyeEffect(Entity& caster, const SpellInfo& s, int k, const flo
         eye->faction = caster.faction;
         farsightSpell_ = s.id;
         setFarsight(eye->guid);
+        setSteered(eye->guid);   // (SUMMON_POSSESSED: the eye is moved by the client)
     }
 }
 
 // the view ends with its spell: the viewed unit loses the aura, the eye is gone or dies, the caster dies
+void World::setSteered(uint64_t g) {
+    if (steered_ == g) return;
+    steered_ = g;
+}
+// the client's hold on a unit ends with it: dead, gone, the aura off (Mind Control, Eyes of the Beast), the caster dead
+void World::steeredTick() {
+    if (!steered_) return;
+    Entity* v = entity(steered_);
+    bool keep = player_ && player_->alive() && v && v->used && v->alive();
+    if (keep && v->summoned && v->entry == 4277) keep = farsight_ == steered_;
+    else if (keep && v->charmedBy != player_->guid) {   // not charmed: Eyes of the Beast on the pet while its aura holds
+        keep = false;
+        if (auto it = spellState_.find(v->guid); it != spellState_.end())
+            for (int i = 0; i < it->second.auraCount && !keep; ++i) keep = it->second.auras[i].spell == farsightSpell_;
+    }
+    if (!keep) steered_ = 0;
+}
+
 void World::farsightTick(uint32_t nowMs) {
+    steeredTick();
     (void)nowMs;
     if (!farsight_) return;
     Entity* v = entity(farsight_);

@@ -3408,6 +3408,10 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     MovementInfo m;
     if (!readMovementInfo(r, m)) return;
     if (!(m.x > -1e6f && m.x < 1e6f && m.y > -1e6f && m.y < 1e6f && m.z > -1e6f && m.z < 1e6f)) return;
+    if (controlSent_) {   // the client is moving the unit it holds (Mind Control, Eyes of the Beast, the Eye of Kilrogg), not itself
+        if (Entity* c = world_.entity(controlSent_); c && c->alive()) world_.setPosition(*c, m.x, m.y, m.z, normalizeAngle(m.o >= 0.0f ? m.o : 0.0f));
+        return;
+    }
     // The client is the authority for its own position in offline mode; the simulation consumes it.
     float o = m.o;
     if (!(o >= 0.0f)) o = 0.0f;
@@ -5356,7 +5360,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
     lastMoveSend_ = nowMs;
     for (int i = 0; i < kMaxEntities; ++i) {
         Entity* e = world_.byIndex(i);
-        if (!e || !e->used || e->self || e->hidden) continue;
+        if (!e || !e->used || e->self || e->hidden || e->guid == controlSent_) continue;
         if (!e->dead && e->moving) {
             // Companions and creatures use the same server spline: the client interpolates it and blends
             // from where the model was drawn. Player dead-reckoning from a 500 ms heartbeat made the
@@ -5787,6 +5791,16 @@ void OfflineSession::update(uint32_t nowMs) {
 
     world_.setData(data_);
     world_.step(nowMs);    ++stats.steps;
+    if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends
+        const uint64_t was = controlSent_, now = world_.steered();
+        controlSent_ = now;
+        if (Entity* pl = world_.player()) {
+            if (was) { Writer w; w.packedGuid(was); w.u8(0); send(0x159, w.b); }
+            if (now) { Writer w; w.packedGuid(pl->guid); w.u8(0); send(0x159, w.b); }
+            if (now) { Writer w; w.packedGuid(now); w.u8(1); send(0x159, w.b); }
+            else { Writer w; w.packedGuid(pl->guid); w.u8(1); send(0x159, w.b); }
+        }
+    }
     dispatchEvents(nowMs);
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     durabilityTick();      // WoWVita: worn-down and repaired items

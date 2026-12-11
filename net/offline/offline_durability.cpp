@@ -79,6 +79,29 @@ void World::durabilityLossAll(double percent, bool inventory) {
     if (broke) recomputeGear();
 }
 
+void World::durabilityPointsLossAll(int points, bool inventory) {
+    if (!g_durability || !player_ || points <= 0) return;
+    CharacterProfile& p = profiles_[0];
+    bool broke = false;
+    for (int s = 0; s < 19; ++s) {
+        const uint32_t m = maxDurability(p.equipment[(size_t)s]);
+        if (m) broke |= losePoints(p.durLost[(size_t)s], m, points);
+    }
+    if (inventory)
+        for (int i = 0; i < p.bagCount && i < 20; ++i) {
+            const uint32_t m = maxDurability(p.bag[i].entry);
+            if (m) losePoints(p.bag[i].durLost, m, points);
+        }
+    durabilityDirty_ = true;
+    if (broke) recomputeGear();
+}
+
+void World::durabilityLossSlot(int slot, double percent) {
+    if (!g_durability || !player_ || slot < 0 || slot >= 19) return;
+    const uint32_t m = maxDurability(profiles_[0].equipment[(size_t)slot]);
+    if (m) durabilityPointLoss(slot, std::max(1, (int)(m * percent)));
+}
+
 void World::durabilityCombatRoll(Entity& src, Entity& dst) {
     if (!g_durability || &src == &dst) return;
     // roll_chance_f(0.5): DurabilityLossChance.Damage

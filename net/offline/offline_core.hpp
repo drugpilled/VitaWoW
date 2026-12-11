@@ -470,6 +470,17 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> itemRandomProp;                                   // item -> item_enchantment_template entry
     struct RandEntry { uint32_t prop; float chance; };
     std::unordered_map<uint32_t, std::vector<RandEntry>> randTemplate;                       // entry -> (ItemRandomProperties id, chance %)
+    struct CreatureClassStats { float health = 1, baseHealth = 1, mana = 0, baseMana = 0, armor = 0, str = 1, agi = 1, sta = 1, intel = 1, spi = 1, ap = 1, rap = 1, melee = 1, ranged = 1; };
+    struct CreatureStatMods { uint8_t unitClass = 1; float health = 1, mana = 1, armor = 1, damage = 1, variance = 0.14f; };
+    std::unordered_map<uint32_t, CreatureClassStats> creatureClassStats;                   // creature_classlevelstats: (class << 16 | level)
+    std::unordered_map<uint32_t, CreatureStatMods> creatureStatMods;                       // creature_template: class and multipliers
+    std::unordered_map<uint8_t, uint16_t> creatureClassTop;                                // the highest level a class has
+    const CreatureClassStats* creatureStatsAt(uint8_t cls, uint32_t level) const {              // ObjectMgr::GetCreatureClassLevelStats
+        auto top = creatureClassTop.find(creatureClassTop.count(cls) ? cls : (uint8_t)1);
+        if (top == creatureClassTop.end()) return nullptr;
+        auto it = creatureClassStats.find(((uint32_t)top->first << 16) | std::max<uint32_t>(1, std::min<uint32_t>(level, top->second)));
+        return it == creatureClassStats.end() ? nullptr : &it->second;
+    }
     std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
     std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
@@ -628,6 +639,8 @@ struct WorldData {
     const ItemStats* itemStat(uint32_t entry) const;
     // spell values with the index tables (fallbacks when spellidx.txt is missing)
     int32_t castTimeMs(const SpellInfo& s, uint32_t level) const;
+    float bonusCoefficient(const SpellInfo& s, int k) const;   // SpellCaster::SpellBonusWithCoeffs: the table's coefficient, else the default one with the level penalty
+    mutable std::unordered_map<uint32_t, float> bonusCoefCache_;
     int32_t durationMs(const SpellInfo& s, uint32_t level) const;
     float rangeMax(const SpellInfo& s) const;
     float rangeMin(const SpellInfo& s) const;
@@ -758,6 +771,10 @@ struct Entity {
     uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
     bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
+    float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
+    float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0;   // (Creature::GetCreateStat)
+    uint8_t unitClass = 0;                 // a creature's class (creature_template unit_class)
+    uint32_t nextRegenMs = 0;              // Creature::RegenerateAll: every REGEN_TIME_CREATURE_FULL (5 s)   // a creature's created Strength / Agility (the AP from a change is the difference)
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
@@ -1742,6 +1759,9 @@ public:
     // pets, totems, guardians (offline_pets.cpp)
     int ownerSlotOf(const Entity& owner) const;
     Entity* petOf(const Entity& owner);
+    uint64_t steered() const { return steered_; }
+    void setSteered(uint64_t g);
+    void steeredTick();
     Entity* charmOf(const Entity& owner);   // a creature this one holds (Mind Control, Razorgore's possession)
     const Entity& sideOf(const Entity& e) const;   // a pet / totem acts for its owner (hostility, party spells)
     void petStatsForLevel(Entity& p, uint32_t level);
@@ -2029,6 +2049,7 @@ public:
     // camera spells (Mind Vision, Eyes of the Beast, Far Sight, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the client's camera sits on
     bool sorFinishing_ = false;   // Spirit of Redemption: its end kills for real
     uint64_t farsight_ = 0;
+    uint64_t steered_ = 0;   // the unit the client moves (SMSG_CLIENT_CONTROL_UPDATE): Mind Control, Eyes of the Beast, the Eye of Kilrogg
     uint32_t farsightSpell_ = 0;   // the spell that holds the view (its aura on the viewed unit, or the eye it summoned)
     void setFarsight(uint64_t guid);
     void farsightTick(uint32_t nowMs);
@@ -2175,6 +2196,8 @@ public:
     uint32_t bagDurability(int index) const;
     void durabilityLossAll(double percent, bool inventory);
     void durabilityPointLoss(int slot, int points);
+    void durabilityPointsLossAll(int points, bool inventory);   // Player::DurabilityPointsLossAll
+    void durabilityLossSlot(int slot, double percent);          // Player::DurabilityLoss on one item
     void durabilityCombatRoll(Entity& src, Entity& dst);   // Unit::DealDamage: 0.5 % a hit taken / done
     uint32_t repairCost(uint32_t entry, uint32_t lost) const;
     uint32_t repairItem(bool equipped, int index, float discount, bool pay);   // -> the cost (0 also when nothing)

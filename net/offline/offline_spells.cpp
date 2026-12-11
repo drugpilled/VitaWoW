@@ -511,8 +511,24 @@ void World::recalcStats(Entity& e) {
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
         e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((st.bArmor + auraResist[0]) * resistPct[0]));
-        e.dmgMin = (uint32_t)std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
-        e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+        if (e.dbAp > 0) {   // Creature::UpdateDamagePhysical: the weapon damage is 70 % fixed and 30 % by the attack power it has now over its database value
+            uint8_t uc = 1;
+            if (auto md = data_->creatureStatMods.find(e.entry); md != data_->creatureStatMods.end()) uc = md->second.unitClass;
+            const float dStr = (float)auraStat[0], dAgi = (float)auraStat[1];   // (Creature::UpdateAttackPowerAndDamage: only a change of Strength / Agility counts)
+            float fromStats = 0;
+            switch (uc) {   // Unit::GetAttackPowerFromStrengthAndAgility, the difference of the current and the created stats
+                case 4: case 3: fromStats = dStr + dAgi; break;
+                case 1: case 2: case 7: case 11: fromStats = 2.0f * dStr; break;
+                default: fromStats = dStr; break;
+            }
+            const float apNow = std::max(0.0f, e.dbAp + (float)auraAp + fromStats);
+            const float scale = 0.7f + 0.3f * apNow / e.dbAp;
+            e.dmgMin = (uint32_t)std::max(0.0f, (st.bMin * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+        } else {
+            e.dmgMin = (uint32_t)std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+        }
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
         st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
         e.speed = st.bSpeed * st.speedMult;
@@ -1572,7 +1588,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     }
     UnitSpellState& st = spellState(caster);
     const uint8_t school = (uint8_t)std::min<uint32_t>(s.school, 6);
-    const float coef = s.bonusCoef[k];
+    const float coef = s.id == 20424 ? 0.20f : data_->bonusCoefficient(s, k);   // (Seal of Command: CalculateCustomCoefficient)
     value = scriptEffectValue(caster, s, k, t, value);              // (parity pass: the original's spell scripts)
     if ((s.effect[k] == E_DUMMY || s.effect[k] == E_SCRIPT) && scriptEffect(caster, s, k, t, value, nowMs)) return;
     switch (s.effect[k]) {   // pets, demons, totems, guardians (offline_pets.cpp)
@@ -1582,6 +1598,16 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         default: break;
     }
     switch (s.effect[k]) {
+        case 111: case 115: {   // DURABILITY_DAMAGE (points) / DURABILITY_DAMAGE_PCT (percent): a player's equipment (Spell::EffectDurabilityDamage)
+            if (!t->self) break;
+            const int32_t slot = s.miscValue[k];
+            if (s.effect[k] == 111) {
+                if (slot < 0) durabilityPointsLossAll(value, slot < -1);
+                else if (slot < 23) durabilityPointLoss(slot, value);
+            } else if (slot < 0) durabilityLossAll(value / 100.0, slot < -1);
+            else if (slot < 23 && value > 0) durabilityLossSlot(slot, value / 100.0);
+            break;
+        }
         case E_SCHOOL_DAMAGE: {
             if (s.dmgClass == 2 || s.dmgClass == 3) {   // a melee / ranged ability's damage: the attack table (Bloodthirst, Execute ...)
                 float d = (float)value;
@@ -1914,8 +1940,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     const bool ignite = s.family == 3 && (s.familyFlags & 0x08000000ull);   // CF_MAGE_IGNITE: its damage already includes the modifiers
     if (const UnitSpellState* cs = ignite ? nullptr : spellStateIf(caster)) {
         const uint8_t sch = (uint8_t)std::min<uint32_t>(s.school, 6);
-        if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH) v += (int32_t)(cs->dmgDone[sch] * std::max(0.0f, s.bonusCoef[k]));
-        if (s.aura[k] == A_PERIODIC_HEAL || s.aura[k] == A_SCHOOL_ABSORB) v += (int32_t)(cs->healDone * std::max(0.0f, s.bonusCoef[k]));
+        if (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH) v += (int32_t)(cs->dmgDone[sch] * std::max(0.0f, data_->bonusCoefficient(s, k)));
+        if (s.aura[k] == A_PERIODIC_HEAL || s.aura[k] == A_SCHOOL_ABSORB) v += (int32_t)(cs->healDone * std::max(0.0f, data_->bonusCoefficient(s, k)));
     }
     if (!ignite && (s.aura[k] == A_PERIODIC_DAMAGE || s.aura[k] == A_PERIODIC_LEECH || s.aura[k] == A_PERIODIC_HEAL)) {
         v = (int32_t)applySpellMod(caster, s, 0, (float)v);    // SPELLMOD_DAMAGE
@@ -1953,7 +1979,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     if (s.aura[k] == A_TAUNT && target.objType == 3) tauntApply(target, caster);   // (exact: the taunter's threat is lifted to the victim's while it lasts)
     if ((s.aura[k] == 1 || s.aura[k] == 128) && caster.self) { farsightSpell_ = s.id; setFarsight(target.guid); }   // BIND_SIGHT (Mind Vision) / MOD_POSSESS_PET (Eyes of the Beast)
-    if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
+    if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);
+    if (caster.self && target.objType == 3 && ((s.aura[k] == 2 && target.charmedBy == caster.guid) || (s.aura[k] == 128 && target.petOwner == caster.guid))) { farsightSpell_ = s.id; setSteered(target.guid); }   // MOD_POSSESS / MOD_POSSESS_PET: the client moves it   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
@@ -2278,7 +2305,7 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
                 for (Entity& o : pool_) {
                     if (!isEnemyOf(e, o)) continue;   // (any caster's enemies: step 6)
                     if (d2(a.x, a.y, o.x, o.y) > a.radius + o.boundingRadius) continue;
-                    const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, s->bonusCoef[k]));
+                    const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, data_->bonusCoefficient(*s, k)));
                     if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0)
                         engineDamage(e, o, v, s->id, (uint8_t)std::min<uint32_t>(s->school, 6), nowMs, 0, true);
                     else if (s->aura[k] == A_DECREASE_SPEED || s->aura[k] == A_STUN || s->aura[k] == A_ROOT)
@@ -2551,6 +2578,7 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
         if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
         ammoDps = takeAmmo(a);
     }
+    if (a.self && w->inventoryType == 25 && w->maxStack <= 1) durabilityPointLoss(17, 1);   // Spell::TakeAmmo: a thrown weapon that does not stack wears instead
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
     float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
     dmg += ammoDps * speed / 1000.0f * st.dmgDoneMult[0];   // (the ammo's damage a second, by the weapon's speed)

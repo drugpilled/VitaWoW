@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -2640,6 +2640,31 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for sp_, th_, mu_ in thr:
         thb.u32(sp_); thb.u32(th_); thb.f32(mu_)
     sec["THRT"] = thb.b
+    # creature_classlevelstats: (class, level) -> the numbers vMaNGOS Creature::InitStatsForLevel works from (CLST), and each template's
+    # class and multipliers (CMUL); the engine builds a creature's stats from these at its real level
+    clb = Bin()
+    clrows = [r for r in tables.get("creature_classlevelstats", []) if int(num(g(r, "level", default=0))) > 0]
+    clb.u32(len(clrows))
+    for r in clrows:
+        clb.u8(int(num(g(r, "class")))); clb.u16(int(num(g(r, "level"))))
+        for c in ("health", "base_health", "mana", "base_mana", "armor", "strength", "agility", "stamina", "intellect", "spirit", "attack_power", "ranged_attack_power"):
+            clb.f32(float(num(g(r, c, default=0))))
+        clb.f32(float(num(g(r, "melee_damage", default=0)))); clb.f32(float(num(g(r, "ranged_damage", default=0))))
+    sec["CLST"] = clb.b
+    cmb = Bin()
+    cmrows = []
+    for t_ in crea:
+        tt_ = templates.get(t_["entry"], {})
+        if "health_multiplier" in tt_ and clrows:
+            cmrows.append((t_["entry"], int(num(g(tt_, "unit_class", default=1))) or 1,
+                           float(num(g(tt_, "health_multiplier", default=1))), float(num(g(tt_, "mana_multiplier", default=1))),
+                           float(num(g(tt_, "armor_multiplier", default=1))), float(num(g(tt_, "damage_multiplier", default=1))),
+                           float(num(g(tt_, "damage_variance", default=0.14)))))
+    cmb.u32(len(cmrows))
+    for en_, uc_, hm_, mm_, am_, dm_, dv_ in cmrows:
+        cmb.u32(en_); cmb.u8(uc_)
+        for v_ in (hm_, mm_, am_, dm_, dv_): cmb.f32(v_)
+    sec["CMUL"] = cmb.b
     isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
     iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
     iset = [(e, st) for e, st in iset if st > 0]

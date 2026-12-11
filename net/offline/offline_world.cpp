@@ -2462,6 +2462,7 @@ void World::tickPseudoEncounters(uint32_t nowMs) {
     } else if (area->level > 0) {
         center = (uint16_t)area->level;
     }
+    center = std::min<uint16_t>(60, std::max<uint16_t>(1, center));
     const uint16_t lowLevel = center > 2 ? (uint16_t)(center - 2) : 1;
     const uint16_t highLevel = std::min<uint16_t>(60, (uint16_t)(center + 2));
     const uint16_t encounter = ++pseudoEncounterSerial_ ? pseudoEncounterSerial_ : ++pseudoEncounterSerial_;

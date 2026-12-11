@@ -593,7 +593,7 @@ void World::tickNaxx2(uint32_t nowMs) {
             if (held) {
                 if (Entity* pr = entity(held->charmedBy); pr && spellState(*pr).channelSpell) { pr->pausedUntilMs = std::max(pr->pausedUntilMs, nowMs + 1500); pr->moving = false; }   // (it holds still: moving breaks the channel)
                 held->victim = held->target = r->guid;
-                if (r->victim != held->guid && nowMs >= n.tauntMs) { aiTryCast(*held, r, 29060, 0x2u | 0x4u, 100, nowMs); n.tauntMs = nowMs + 20000; }
+                if (r->victim != held->guid && nowMs >= n.tauntMs) { aiTryCast(*held, r, 29060, 0x2u | 0x4u, 100, nowMs); n.tauntMs = nowMs + (hasAuraFrom(*r, 29060) ? 20000 : 1500); }   // (a taunt that missed is tried again a moment later)
                 if (held->hp < (int32_t)held->maxHp / 2 && nowMs >= n.boneMs) { aiTryCast(*held, held, 29061, 0x2u | 0x4u, 100, nowMs); n.boneMs = nowMs + 30000; }
             }
             if (Entity* v = entity(r->victim); v && due(n.rT[0], 30000, 30000)) aiTryCast(*r, v, 26613, 0, 100, nowMs);

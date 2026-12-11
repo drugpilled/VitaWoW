@@ -1050,12 +1050,13 @@ creatureai:
             for (int t = 0; t < 60 && c && c->alive(); ++t) {
                 p->hp = (int32_t)p->maxHp;
                 h.run(200);
-                minDist = std::min(minDist, std::hypot(c->x - p->x, c->y - p->y));
+                if (c->power >= 100) minDist = std::min(minDist, std::hypot(c->x - p->x, c->y - p->y));   // (out of mana a caster closes in, as in vMaNGOS)
                 const UnitSpellState* st = w.spellStateIf(*c);
                 if (st && st->castSpell) { if (!cast) printf("  casts %u (power %d / %u)\n", st->castSpell, c->power, c->maxPower); cast = true; }
             }
             CHECK(cast, "the caster casts (creature_spells)");
             CHECK(h.spellDamage > spells0, "its spells hit us (%d spell logs)", h.spellDamage - spells0);
+            if (minDist <= 8.0f && c) printf("  DIAG caster pos %.1f %.1f (spawn %.1f %.1f) player %.1f %.1f mana %d/%u level %u\n", c->x, c->y, cs->x, cs->y, p->x, p->y, c->power, c->maxPower, (unsigned)c->level);
             CHECK(minDist > 8.0f, "it stays at range while its spell works (closest %.1f yd)", minDist);
             if (c) { c->victim = 0; c->threatCount = 0; }
             p->level = 60; w.recalcStats(*p);
@@ -3939,6 +3940,8 @@ naxx:
                 if (held) {
                     held->maxHp = held->hp = 5000000;
                     for (int t = 0; t < 40 && r->victim != held->guid; ++t) keep(250);
+                    if (r->victim != held->guid) printf("  DIAG taunt aura on Razuvious %d, threat held %d player %d\n", (int)w.engineHasAuraForTest(*r, 29060), (int)w.threatOf(*r, held->guid), (int)w.threatOf(*r, p->guid));
+                    if (r->victim != held->guid) printf("  DIAG razuvious victim=%llx held=%llx held hp %d/%u aiState %d tauntSpellCd cast? stun=%d\n", (unsigned long long)r->victim, (unsigned long long)held->guid, held->hp, held->maxHp, (int)r->aiState, (int)((held->unitFlags & 0x40000u) != 0));
                     CHECK(r->victim == held->guid, "it taunted: Razuvious on the understudy");
                 }
             }
@@ -5933,6 +5936,7 @@ ekdungeons:
                           lorkhan->hp == 1 && zath->hp == 1,
                           "Thekal and both Zealots feign instead of dying");
                     safe(10500);
+                    printf("  DIAG thekal pending=%d lorkhan hp %d zath hp %d thekal hp %d\n", (int)w.ek_.zgThekalTigerPending, lorkhan->hp, zath->hp, thekal->hp);
                     CHECK(w.ek_.zgThekalTigerPending && lorkhan->hp == 1 && zath->hp == 1,
                           "three feigned together: Zealots stay down for Thekal's transformation");
                     safe(5000);

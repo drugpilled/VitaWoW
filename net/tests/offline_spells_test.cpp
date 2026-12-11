@@ -6368,6 +6368,51 @@ exportt:
             }
         }
     }
+    {   // Spirit of Redemption: the death is ten seconds of spirit, then it kills for real
+        printf("\n== Spirit of Redemption ==\n");
+        if (!data.spellInfo(20711) || !data.spellInfo(27827)) printf("  (this pack has no Spirit of Redemption: skipped)\n");
+        else {
+            remove("/tmp/w3d_offline_spells/sor.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Spirit"; ci.race = 1; ci.cls = 5;
+            if (!h.start(data, "/tmp/w3d_offline_spells/sor.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(2000);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+            w.learnSpell(20711, false);
+            h.run(500);
+            w.engineDamage(*p, *p, (int32_t)p->hp + 5000, 0, 0, h.now, 0, false);
+            h.run(300);
+            CHECK(p->alive() && w.hasAuraFrom(*p, 27827), "the priest does not die: the spirit form (alive %d)", (int)p->alive());
+            CHECK(p->hp == (int32_t)p->maxHp, "at full health");
+            w.engineDamage(*p, *p, 100, 0, 0, h.now, 0, false);
+            CHECK(p->hp == (int32_t)p->maxHp, "and nothing hurts it");
+            if (data.durationMs(*data.spellInfo(27827), 60) <= 0) printf("  (this test pack has no SpellDuration rows: the end is not checked)\n");
+            else { h.run(11000); CHECK(!p->alive(), "ten seconds later it dies for real"); }
+        }
+    }
+    {   // taunt: the taunter's threat is lifted to the victim's while the aura lasts (ThreatManager::tauntApply), then taken back
+        printf("\n== Taunt ==\n");
+        remove("/tmp/w3d_offline_spells/taunt.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Tank"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/taunt.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(2000);
+        Entity* p = w.player();
+        if (!data.creatures.empty()) {
+            Entity* m = w.summonCreature(data.creatures.front().entry, p->x + 4, p->y, p->z, 0, 600000, h.now);
+            if (m) {
+                const uint64_t other = 0x4242;   // (another attacker: only its guid matters here)
+                w.addThreat(*m, other, 500); w.addThreat(*m, p->guid, 40);
+                m->victim = other;
+                w.tauntApply(*m, *p);
+                CHECK(w.threatOf(*m, p->guid) == 500 && m->victim == p->guid, "the taunter's threat is the victim's (%d)", w.threatOf(*m, p->guid));
+                w.addThreat(*m, p->guid, 25);
+                w.tauntFadeOut(*m, p->guid);
+                CHECK(w.threatOf(*m, p->guid) == 65, "the fade takes only the lift back (%d, the real 40 + 25)", w.threatOf(*m, p->guid));
+            }
+        }
+    }
     {   // camera spells: the view follows the aura (Mind Vision) / the summoned eye (Eye of Kilrogg) and ends with it
         printf("\n== Camera spells ==\n");
         remove("/tmp/w3d_offline_spells/cam.w3d");

@@ -411,6 +411,35 @@ int32_t World::threatOf(const Entity& target, uint64_t who) const {
     return 0;
 }
 
+// Unit::TauntApply: the creature turns on the taunter (not while feared or confused) and the taunter's threat is lifted to the current
+// victim's for as long as the aura lasts (a temporary modifier on top of the real threat, taken back when it fades)
+void World::tauntApply(Entity& target, Entity& taunter) {
+    if (target.objType != 3 || !target.alive() || !taunter.alive()) return;
+    if (target.victim == taunter.guid) return;
+    const int32_t cur = target.victim ? threatOf(target, target.victim) : 0;   // (the victim it has now: before it turns)
+    if (!hasAuraOfType(target, 7) && !hasAuraOfType(target, 5)) {   // (Nostalrius: the sheep / fear fix)
+        target.victim = taunter.guid;
+        target.target = taunter.guid;
+    }
+    addThreat(target, taunter.guid, 0);   // (AttackStart: a reference, if there was none)
+    for (uint8_t i = 0; i < target.threatCount; ++i)
+        if (target.threat[i].who == taunter.guid) {
+            Entity::ThreatEntry& t = target.threat[i];
+            if (cur > 0 && t.value < cur && t.temp == 0) { t.temp = cur - t.value; t.value = cur; }
+            emit(SimEvent::ThreatChanged, taunter.guid, target.guid, 0, t.value);
+            return;
+        }
+}
+
+void World::tauntFadeOut(Entity& target, uint64_t taunter) {
+    for (uint8_t i = 0; i < target.threatCount; ++i)
+        if (target.threat[i].who == taunter && target.threat[i].temp) {
+            target.threat[i].value = std::max(0, target.threat[i].value - target.threat[i].temp);
+            target.threat[i].temp = 0;
+            return;
+        }
+}
+
 void World::taunt(Entity& target, uint64_t who) {
     int32_t top = 0;
     for (uint8_t i = 0; i < target.threatCount; ++i) top = std::max(top, target.threat[i].value);

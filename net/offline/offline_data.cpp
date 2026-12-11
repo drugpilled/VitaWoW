@@ -1723,6 +1723,11 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); out.randTemplate[en].push_back({pid, b.f32()}); }
                 break;
             }
+            case fourcc("PAUR"): {   // spell_pet_auras: (talent spell, pet entry (0: any), the aura the pet gets)
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); out.petAuras.push_back({sp, pe, au}); }
+                break;
+            }
             case fourcc("ISET"): {   // parity pass: item_template set_id
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }

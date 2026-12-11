@@ -120,7 +120,7 @@ bool needsTarget(const SpellInfo& s) {
 // warrior stances, Shadowform and Stealth are "stances": spells without a form mask still work in them
 bool formActsShifted(uint8_t form) {
     switch (form) {
-        case 0: case 17: case 18: case 19: case 28: case 30: return false;
+        case 0: case 17: case 18: case 19: case 28: case 30: case 32: return false;
         default: return true;
     }
 }
@@ -876,6 +876,7 @@ bool World::unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k
 void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                          uint8_t flags, bool periodic) {
     if (!dst.alive() || amount <= 0) return;
+    if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: nothing hurts it (SpellCaster: no damage under 27827)
     if (&src != &dst && unitSchoolImmune(dst, 1u << std::min<uint32_t>(school, 6))) {   // Divine Shield, Ice Block, Blessing of Protection ...
         emit(SimEvent::Damage, src.guid, dst.guid, spell, 0, school, (uint8_t)(flags | 0x10));   // ("Immune")
         return;
@@ -1913,7 +1914,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             if (hit) removeEngineAura(target, i, false, nowMs);
         }
     }
-    if (s.aura[k] == A_TAUNT && target.objType == 3) { target.victim = caster.guid; target.target = caster.guid; addThreat(target, caster.guid, 200); }
+    if (s.aura[k] == A_TAUNT && target.objType == 3) tauntApply(target, caster);   // (exact: the taunter's threat is lifted to the victim's while it lasts)
     if ((s.aura[k] == 1 || s.aura[k] == 128) && caster.self) { farsightSpell_ = s.id; setFarsight(target.guid); }   // BIND_SIGHT (Mind Vision) / MOD_POSSESS_PET (Eyes of the Beast)
     if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
@@ -1938,6 +1939,7 @@ void World::formBoosts(Entity& e, uint8_t form, bool apply, uint32_t nowMs) {
         case 18: ids[0] = 7376; break;                   // FORM_DEFENSIVESTANCE
         case 19: ids[0] = 7381; break;                   // FORM_BERSERKERSTANCE
         case 31: ids[0] = 24905; break;                  // FORM_MOONKIN
+        case 32: ids[0] = 27792; ids[1] = 27795; break;  // FORM_SPIRITOFREDEMPTION: rooted, pacified, no costs
         default: return;
     }
     for (uint32_t id : ids) {
@@ -1999,6 +2001,13 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     st.auraFieldsDirty = true;
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_SHAPESHIFT) formBoosts(e, (uint8_t)gone.misc[k], false, nowMs);
+    for (int k = 0; k < 3; ++k)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == A_TAUNT && e.objType == 3) tauntFadeOut(e, gone.caster);
+    if (gone.spell == 27827 && e.alive()) {   // Spirit of Redemption ends (SpellAuras: die at aura end): Spirit of Redemption's end, 27965, kills
+        sorFinishing_ = true;
+        engineDamage(e, e, (int32_t)e.hp + 1000000, 27965, 0, nowMs, 0, false);
+        sorFinishing_ = false;
+    }
     if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
@@ -2341,6 +2350,16 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                 for (const Dem& d : kDem) if (d.entry == pet->entry) give(*pet, d.aura[r]);
                 break;
             }
+        // spell_pet_auras (vMaNGOS PetAura): a talent the owner knows gives the pet an aura - the one for its entry, else the entry-0 row
+        {
+            std::unordered_map<uint32_t, uint32_t> pick;   // talent -> the aura for this pet
+            for (const auto& r : data_->petAuras) {
+                if (!knows(o, r[0])) continue;
+                if (r[1] == pet->entry) pick[r[0]] = r[2];
+                else if (r[1] == 0 && !pick.count(r[0])) pick[r[0]] = r[2];
+            }
+            for (const auto& kv : pick) give(*pet, kv.second);
+        }
         // Spirit Bond: the hunter and the pet regenerate
         if (knows(o, 20895)) { give(*pet, 24529); give(o, 24529); }
         else if (knows(o, 19578)) { give(*pet, 19579); give(o, 19579); }
@@ -2375,6 +2394,14 @@ bool World::trySelfResurrect(Entity& e, uint32_t nowMs) {
         emit(SimEvent::Respawn, e.guid, 0, 0, 0);
         recalcStats(e);
     };
+    if (!sorFinishing_ && hasAuraFrom(e, 20711) && !hasAuraFrom(e, 27827)) {   // Spirit of Redemption (Unit::DealDamage): the death turns into 10 s of spirit
+        for (int i = st.auraCount - 1; i >= 0; --i)
+            if (!st.auras[i].passive) removeEngineAura(e, i, false, nowMs);   // RemoveAllAurasOnDeath
+        e.hp = (int32_t)e.maxHp;
+        emit(SimEvent::Respawn, e.guid, 0, 0, 0);
+        castSpell(e, 27827, e.guid, nullptr, nowMs, true, 0);   // the form (32), its heal and, with it, 27792 / 27795: rooted, pacified, no costs
+        return true;
+    }
     for (int i = 0; i < st.auraCount; ++i)
         for (int j = 0; j < 5; ++j)
             if (st.auras[i].spell == kSs[j]) { standUp(kSsHp[j], kSsMana[j]); return true; }

@@ -470,6 +470,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> itemRandomProp;                                   // item -> item_enchantment_template entry
     struct RandEntry { uint32_t prop; float chance; };
     std::unordered_map<uint32_t, std::vector<RandEntry>> randTemplate;                       // entry -> (ItemRandomProperties id, chance %)
+    std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
     uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
@@ -700,7 +701,7 @@ struct Entity {
     uint32_t lastDamageMs = 0, lastThreatMs = 0;
     int32_t incomingDamage = 0;        // decayed "recent incoming damage" for features
 
-    struct ThreatEntry { uint64_t who = 0; int32_t value = 0; } threat[kMaxThreat];
+    struct ThreatEntry { uint64_t who = 0; int32_t value = 0; int32_t temp = 0; } threat[kMaxThreat];   // temp: a taunt's share of value (ThreatManager::tauntApply)
     uint8_t threatCount = 0;
 
     Aura auras[kMaxAuras];
@@ -1067,6 +1068,8 @@ public:
     void applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs);
     void applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs);
     bool addThreat(Entity& target, uint64_t who, int32_t amount);
+    void tauntApply(Entity& target, Entity& taunter);        // SPELL_AURA_MOD_TAUNT applied (Unit::TauntApply + ThreatManager::tauntApply)
+    void tauntFadeOut(Entity& target, uint64_t taunter);     // ... and gone (ThreatManager::tauntFadeOut: the temp threat is taken back)
     int32_t threatOf(const Entity& target, uint64_t who) const;
     void taunt(Entity& target, uint64_t who);
 
@@ -2021,6 +2024,7 @@ public:
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
     // camera spells (Mind Vision, Eyes of the Beast, Far Sight, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the client's camera sits on
+    bool sorFinishing_ = false;   // Spirit of Redemption: its end kills for real
     uint64_t farsight_ = 0;
     uint32_t farsightSpell_ = 0;   // the spell that holds the view (its aura on the viewed unit, or the eye it summoned)
     void setFarsight(uint64_t guid);

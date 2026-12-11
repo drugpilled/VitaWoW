@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -63,7 +63,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
           "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
-          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template",
+          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras",
           # batch G: the C++ scripts' area triggers
           "scripted_areatrigger", "areatrigger_scripts",
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
@@ -2625,6 +2625,14 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for en_, pid, ch_ in ent_rows:
         rb.u32(en_); rb.u32(pid); rb.f32(ch_)
     sec["RPRP"] = rb.b
+    # the auras a talent gives the pet (spell_pet_auras: the talent spell, the pet entry (0: any), the aura on the pet)
+    pab = Bin()
+    pau = [(int(num(g(r, "spell"))), int(num(g(r, "pet", default=0))), int(num(g(r, "aura")))) for r in tables.get("spell_pet_auras", [])]
+    pab.u32(len(pau))
+    for sp_, pe_, au_ in pau:
+        pab.u32(sp_); pab.u32(pe_); pab.u32(au_)
+        want.add(sp_); want.add(au_)
+    sec["PAUR"] = pab.b
     isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
     iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
     iset = [(e, st) for e, st in iset if st > 0]

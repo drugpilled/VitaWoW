@@ -2272,6 +2272,12 @@ void addQuestCompanions(WorldData& w) {
         const char* region; const char* model;
         const char* titles[3]; const char* details[3]; const char* targets[3];
     };
+    static const char* kBuildSpecs[36] = {
+        "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+        "protection", "holy", "feral", "frost", "holy", "marksmanship", "combat", "affliction",
+        "protection", "shadow", "elemental", "beastmastery", "assassination", "demonology", "restoration", "fire",
+        "protection", "frost", "protection", "marksmanship"
+    };
     static const Seed roster[] = {
         {"Aldren Harrow",1,1,0,Role::Tank,false,9,12,"Elwynn Forest","",{"The Ambush","A Dangerous Trail","Defend the Harrow Family"},
          {"A convoy ambush reveals a planned attack on the family that sheltered Aldren. Clear the raiders from the road.",
@@ -2461,6 +2467,7 @@ void addQuestCompanions(WorldData& w) {
         d.x = tavern ? tavern->bx : grave.x; d.y = tavern ? tavern->by : grave.y;
         d.z = tavern ? tavern->bz : grave.z; d.o = tavern ? tavern->bo : 0.0f;
         d.displayId = displayFor(d.race, d.gender);
+        if (kBuildSpecs[n][0]) d.spec = (int8_t)companionSpecByName(d.cls, kBuildSpecs[n]);
         if (seed.model[0]) {
             const std::string model = lower(seed.model);
             for (const CreatureTemplate& c : w.creatures)

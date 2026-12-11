@@ -320,6 +320,18 @@ float GameSession::gameHour(uint32_t nowMs) const {
 namespace {
 constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
 constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
+constexpr uint16_t SMSG_VITA_GEAR_RECOMMENDATION = 0x7FF2;
+}
+
+void GameSession::requestGearRecommendation(uint32_t entry, uint32_t nowMs) {
+    if (!entry || (gearRecommendationEntry == entry && gearRecommendationRequestEntry == entry &&
+                   nowMs - gearRecommendationRequestMs < 2000)) return;
+    gearRecommendationEntry = entry;
+    gearRecommendationRequestEntry = entry;
+    gearRecommendationRequestMs = nowMs;
+    gearRecommendation.clear();
+    Writer w; w.u8(4); w.u64(entry);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }
 
 void GameSession::requestCompanionGear(uint64_t guid, uint32_t nowMs) {
@@ -335,6 +347,13 @@ void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slo
 }
 
 bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
+    if (op == SMSG_VITA_GEAR_RECOMMENDATION) {
+        Reader r(data);
+        const uint32_t entry = r.u32();
+        const std::string name = r.cstr();
+        if (!r.bad && entry == gearRecommendationEntry) gearRecommendation = name;
+        return true;
+    }
     if (op != SMSG_VITA_COMPANION_GEAR) return false;
     Reader r(data);
     CompanionGearView view;

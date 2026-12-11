@@ -83,6 +83,7 @@ bool getProfile(Reader& r, CharacterProfile& p) {
 
 void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
     putProfile(w, p);
+    w.u32(p.appearanceDisplayId);
     for (uint16_t lost : p.durLost) w.u16(lost);
     for (const ItemEnchants& e : p.equipEnch) {
         w.u32(e.perm); w.u32(e.temp); w.u32(e.tempMs); w.u16(e.charges); w.u32(e.prop);
@@ -112,6 +113,7 @@ void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
 
 bool getQuestCompanionProfile(Reader& r, CharacterProfile& p) {
     if (!getProfile(r, p)) return false;
+    p.appearanceDisplayId = r.u32();
     for (uint16_t& lost : p.durLost) lost = r.u16();
     for (ItemEnchants& e : p.equipEnch) {
         e.perm = r.u32(); e.temp = r.u32(); e.tempMs = r.u32(); e.charges = r.u16(); e.prop = r.u32();

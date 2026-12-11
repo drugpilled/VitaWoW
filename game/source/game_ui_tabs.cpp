@@ -795,7 +795,7 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     btn(164, kTop + 2, 74, 18, bagLabel(g, bagFilter_), Act::SubView, 10, bagFilter_ >= 0 ? Style::ToggleOn : Style::Toggle, Font::Small);   // 6.95
     if (sel) {
         const w3n::ItemInfo* info = g.itemInfoIfKnown(sel->entry);
-        list_.textFit(242, kTop + 5, g.itemName(sel->entry), kTouchW - 244, qualityColor(info ? info->quality : 1));
+        list_.textFit(242, kTop + 5, g.itemName(*sel), kTouchW - 244, qualityColor(info ? info->quality : 1));
     }
     if (items.empty()) list_.text(10, kTop + 30, tr("Your bags are empty.", "Ваши сумки пусты."), kGrey, true, Font::Normal);
     for (int k = 0; k < per; ++k) {
@@ -937,7 +937,7 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
     const w3n::InvItem* sel = selected_ < (int)items.size() ? &items[selected_] : nullptr;
     if (sel) {
         const w3n::ItemInfo* info = g.itemInfoIfKnown(sel->entry);
-        list_.textFit(cx0, by - 2, g.itemName(sel->entry), cw, qualityColor(info ? info->quality : 1));
+        list_.textFit(cx0, by - 2, g.itemName(*sel), cw, qualityColor(info ? info->quality : 1));
         btn(cx0, by + 12, cw / 2 - 2, 20, tr("Remove", "Снять"), Act::Unequip, 0, Style::Normal, Font::Small);
         btn(cx0 + cw / 2 + 2, by + 12, cw / 2 - 2, 20, tr("Info", "Инфо"), Act::ItemInfo, 0, Style::Normal, Font::Small);
     }

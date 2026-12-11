@@ -9,7 +9,7 @@
 //   level 60            xp N     money N     pos map x y z o
 //   eq slot entry durLost perm temp tempMsLeft charges   (worn, slot 0..18)
 //   wbag n entry                             (the worn bags, n 0..3)
-//   bag entry count durLost perm temp vslot tempMsLeft charges   (vslot: 0..15 the backpack, 16 + 36 * bag + slot in a worn bag)
+//   bag entry count durLost perm temp vslot tempMsLeft charges prop   (vslot: 0..15 the backpack, 16 + 36 * bag + slot in a worn bag)
 //   wbank n entry   bankslots n   bank entry count durLost perm temp vslot tempMsLeft charges   (vslot: 0..23, 24 + 36 * bank bag + slot)
 //   rest xp   explored k word   bind map x y z   taxi w0..w7 (the flight paths the last flight master showed)
 //   bank entry count durLost perm temp
@@ -98,9 +98,9 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         const uint32_t lost = it.maxDurability > it.durability ? it.maxDurability - it.durability : 0;
         const uint32_t left = (uint32_t)std::max<int32_t>(0, it.enchant[1].leftMs);
         const uint32_t chg = it.enchant[1].charges ? it.enchant[1].charges : it.enchant[0].charges;
-        if (withSlot) snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u\n", tag, it.slot, it.entry, lost, it.enchant[0].id, it.enchant[1].id, left, chg);
-        else snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u %u\n", tag, it.entry, it.count, lost, it.enchant[0].id, it.enchant[1].id,
-                      (unsigned)vslot, left, chg);
+        if (withSlot) snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u %u\n", tag, it.slot, it.entry, lost, it.enchant[0].id, it.enchant[1].id, left, chg, it.randomProp);
+        else snprintf(b, sizeof b, "%s %u %u %u %u %u %u %u %u %u\n", tag, it.entry, it.count, lost, it.enchant[0].id, it.enchant[1].id,
+                      (unsigned)vslot, left, chg, it.randomProp);
         t += b;
     };
     for (const InvItem& it : inventory()) {
@@ -112,8 +112,8 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
             itemLine("bag", it, false);
         }
     }
-    for (const InvItem& it : keyringItems()) {   // the keys: the offline game has no keyring, they go to the first free bag slots
-        snprintf(b, sizeof b, "bag %u %u 0 0 0 65535 0 0\n", it.entry, it.count);
+    for (const InvItem& it : keyringItems()) {   // the keys: the keyring (auto slot)
+        snprintf(b, sizeof b, "bag %u %u 0 0 0 65535 0 0 0\n", it.entry, it.count);
         t += b;
     }
     snprintf(b, sizeof b, "bankslots %u\n", (me->field(UF::PLAYER_BYTES_2) >> 16) & 0xFFu);

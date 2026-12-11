@@ -1137,6 +1137,7 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
         b.entry = entry;
         b.slot = (uint8_t)v;
         b.count = (uint16_t)std::min<uint32_t>(left, stackMax);
+        if (data_) b.ench.prop = data_->rollRandomProperty(entry, rng_);   // Player::StoreNewItem: GenerateItemRandomPropertyId
         left = (uint16_t)(left - b.count);
         ++p.bagCount;
         emit(SimEvent::ItemGained, player_->guid, entry, 0, b.count);

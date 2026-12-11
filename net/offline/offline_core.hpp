@@ -313,6 +313,7 @@ struct EscortDef {
     bool completesMidway() const { for (const EscortAction& a : actions) if (a.kind == 3) return true; return false; }
 };
 // batch C: what an item does beyond its stats (ITM3)
+struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges = 0; uint32_t prop = 0; };   // prop: ITEM_FIELD_RANDOM_PROPERTIES_ID ("of the Bear": ItemRandomProperties.dbc), rolled when the item is made
 struct EnchantDef { uint8_t type[3] = {0, 0, 0}; int32_t amount[3] = {0, 0, 0}; uint32_t spell[3] = {0, 0, 0}; };   // SpellItemEnchantment.dbc
 struct ItemExtra { uint32_t disenchant = 0, flags = 0, lock = 0; float ppm[5] = {0, 0, 0, 0, 0}; };
 struct QuestHooks { uint32_t start = 0, complete = 0; uint32_t spellCast[4] = {0, 0, 0, 0}; };
@@ -465,6 +466,12 @@ struct WorldData {
     std::vector<GoSpawn> goSpawns;
     std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
     std::unordered_map<uint32_t, uint16_t> itemSetOf;   // parity pass: item -> its set (ISET)
+    // item properties (RPRP + the converter's "R" lines): item_template.random_property, item_enchantment_template, ItemRandomProperties
+    std::unordered_map<uint32_t, uint32_t> itemRandomProp;                                   // item -> item_enchantment_template entry
+    struct RandEntry { uint32_t prop; float chance; };
+    std::unordered_map<uint32_t, std::vector<RandEntry>> randTemplate;                       // entry -> (ItemRandomProperties id, chance %)
+    std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
+    uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
@@ -584,6 +591,12 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<LootItem>> mailLoot;           // mail_loot_template by template
     struct QuestHook { uint8_t kind = 0; uint32_t id = 0, quest = 0; std::string text; };   // batch G (HOOK): 1 trigger 2 gossip 3 object
     std::vector<QuestHook> cppQuestHooks;
+    // an item's applied enchants for its stats: permanent, temporary, and the three its random property gives
+    std::array<uint32_t, 5> itemEnchantIds(const ItemEnchants& en) const {
+        std::array<uint32_t, 5> r = {en.perm, en.temp, 0, 0, 0};
+        if (en.prop) if (auto it = randProps.find(en.prop); it != randProps.end()) { r[2] = it->second[0]; r[3] = it->second[1]; r[4] = it->second[2]; }
+        return r;
+    }
     const EnchantDef* enchant(uint32_t id) const { auto it = enchants.find(id); return it == enchants.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, std::vector<LootItem>> itemLoot, disenchantLoot;
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
@@ -885,7 +898,6 @@ struct SimEvent {
 
 // ---------------------------------------------------------------- character profile (persisted)
 // batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
-struct ItemEnchants { uint32_t perm = 0, temp = 0, tempMs = 0; uint16_t charges = 0; };
 struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
 

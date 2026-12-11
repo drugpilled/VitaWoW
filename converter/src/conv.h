@@ -442,6 +442,7 @@ bool exportSkills(const DataDir& data, const std::string& path, bool verbose);
 // recipes.txt (6.38): the profession window - recipes of the professions with their reagents, tools and the item they make.
 bool exportRecipes(const DataDir& data, const std::string& path, bool verbose);
 bool exportEnchants(const DataDir& data, const std::string& path, bool verbose);   // 7.16: @enchant lines in spells.txt
+bool exportRandProps(const DataDir& data, const std::string& path, bool verbose);   // @randprop lines in spells.txt (ItemRandomProperties.dbc)
 bool exportLocks(const DataDir& data, const std::string& path, bool verbose);
 bool exportSpellIndex(const DataDir& data, const std::string& path, bool verbose);   // WoWVita: spellidx.txt
 // areatriggers.txt (AreaTrigger.dbc, stage 5.28): the zones the client reports with CMSG_AREATRIGGER (dungeon doors, the tram).

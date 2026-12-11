@@ -373,6 +373,7 @@ int main(int argc, char** argv) {
         }
         exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
+        exportRandProps(data, textDir() + "spells.txt", o.verbose);
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);
@@ -395,6 +396,7 @@ int main(int argc, char** argv) {
         if (o.synthetic) { std::fputs("--texts-only needs --data\n", stderr); return 1; }
         bool spells = exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
+        exportRandProps(data, textDir() + "spells.txt", o.verbose);
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         bool facts = exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);
@@ -480,6 +482,7 @@ int main(int argc, char** argv) {
     if (o.creatures && !o.synthetic) {   // the 3DS action bar reads spells.txt next to the pack, the reactions factions.txt
         exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
+        exportRandProps(data, textDir() + "spells.txt", o.verbose);
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);

@@ -6241,6 +6241,44 @@ exportt:
             }
         }
     }
+    {
+        printf("\n== item properties (\"of the Bear\") ==\n");
+        data.enchants[9001] = EnchantDef{{5, 0, 0}, {50, 0, 0}, {7, 0, 0}};   // +50 Stamina (made up: the DBC comes with the converter)
+        data.randProps[7001] = {9001, 0, 0};
+        data.randTemplate[555] = {{7001, 100.0f}};
+        uint32_t chest = 0;
+        for (const ItemTemplate& it : data.items) if (!chest && it.cls == 4 && it.inventoryType == 5 && it.requiredLevel <= 5 && it.quality == 1) chest = it.entry;
+        CHECK(chest, "a chest piece (%u)", chest);
+        data.itemRandomProp[chest] = 555;
+        remove("/tmp/w3d_offline_spells/prop.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Propped"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/prop.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        w.addItemToPlayerForTest(chest, 1, h.now);
+        int idx = -1;
+        for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == chest) idx = i;
+        CHECK(idx >= 0 && w.playerProfile().bag[(size_t)idx].ench.prop == 7001, "a new item rolls its property (%u)", idx >= 0 ? w.playerProfile().bag[(size_t)idx].ench.prop : 0);
+        if (idx >= 0) {
+            int sl[2] = {-1, -1};
+            w.playerProfileMutable().bag[(size_t)idx].ench.prop = 0;
+            w.equipFromBag(idx, sl);
+            w.recalcStats(*p);
+            const uint32_t plain = p->maxHp;
+            w.playerProfileMutable().equipEnch[4].prop = 7001;   // the chest slot
+            w.recalcStats(*p);
+            CHECK(p->maxHp >= plain + 400, "its +50 Stamina counts (%u -> %u)", plain, p->maxHp);
+            // it goes into the save and comes back
+            const std::string path = "/tmp/w3d_offline_spells/prop.w3d";
+            std::string e2;
+            h.session.save(&e2);
+            OfflineSaveData back;
+            const bool ok = loadOffline(path.c_str(), back, e2);
+            bool kept = false;
+            for (int i = 0; i < 4; ++i) kept = kept || back.roster[(size_t)i].equipEnch[4].prop == 7001;
+            CHECK(ok && kept, "the property survives a save (%s)", e2.c_str());
+        }
+    }
     printf(fails ? "\nSPELL TEST: %d FAILED\n" : "\nSPELL TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

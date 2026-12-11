@@ -1716,6 +1716,13 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 }
                 break;
             }
+            case fourcc("RPRP"): {   // item properties: (item, entry) pairs, then (entry, ItemRandomProperties id, chance) rows
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemRandomProp[e] = b.u32(); }
+                const uint32_t m = b.u32();
+                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); out.randTemplate[en].push_back({pid, b.f32()}); }
+                break;
+            }
             case fourcc("ISET"): {   // parity pass: item_template set_id
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }
@@ -2442,6 +2449,10 @@ bool WorldData::loadSafeLocs(const char* path) {
                 enchants[eid] = d;
             }
         }
+        if (line[0] == 'R') {   // item properties: R id enchant1..3 (ItemRandomProperties.dbc)
+            unsigned id = 0, e[3] = {};
+            if (sscanf(line + 1, "%u %u %u %u", &id, &e[0], &e[1], &e[2]) == 4 && id) randProps[id] = {e[0], e[1], e[2]};
+        }
         if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
             char* s = line + 1;
             char* end = nullptr;
@@ -2462,3 +2473,23 @@ bool WorldData::loadSafeLocs(const char* path) {
 
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n::offline {
+// vMaNGOS GetItemEnchantMod: the chances of an entry added up, one roll over their sum picks the first row that reaches it
+uint32_t WorldData::rollRandomProperty(uint32_t item, Rng& rng) const {
+    const auto ip = itemRandomProp.find(item);
+    if (ip == itemRandomProp.end()) return 0;
+    const auto t = randTemplate.find(ip->second);
+    if (t == randTemplate.end() || t->second.empty()) return 0;
+    float sum = 0;
+    for (const RandEntry& r : t->second) sum += r.chance;
+    const float roll = (float)(rng.next() >> 8) / 16777216.0f * sum;
+    float acc = 0;
+    for (const RandEntry& r : t->second) {
+        acc += r.chance;
+        if (acc >= roll) return randProps.count(r.prop) ? r.prop : 0;   // (an id the DBC does not have: no property, as vMaNGOS logs and gives 0)
+    }
+    return 0;
+}
+
+}  // namespace w3n::offline

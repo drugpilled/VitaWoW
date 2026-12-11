@@ -143,6 +143,17 @@ bool SpellNames::load(const char* path) {
             if (id && !nm.empty()) addEnchant(id, nm);
             continue;
         }
+        if (!strncmp(line, "@randprop\t", 10)) {   // "@randprop id name" - an item property's suffix
+            char* p = line + 10;
+            char* tab = strchr(p, '\t');
+            if (!tab) continue;
+            *tab = 0;
+            std::string nm = tab + 1;
+            while (!nm.empty() && (nm.back() == '\n' || nm.back() == '\r')) nm.pop_back();
+            const uint32_t id = (uint32_t)strtoul(p, nullptr, 10);
+            if (id && !nm.empty()) addRandProp(id, nm);
+            continue;
+        }
         if (!strncmp(line, "@school\t", 8)) {   // 6.40: "@school id school"
             unsigned id = 0, sc = 0;
             if (sscanf(line + 8, "%u %u", &id, &sc) == 2 && id && sc <= 6) addSchool(id, (uint8_t)sc);

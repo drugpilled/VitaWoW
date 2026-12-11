@@ -106,6 +106,9 @@ public:
     // "Fishing Lure +25", "Sharpened +3" ...); empty when the converter did not know it.
     std::string enchantName(uint32_t id) const { auto it = enchant_.find(id); return it == enchant_.end() ? std::string() : it->second; }
     void addEnchant(uint32_t id, const std::string& name) { enchant_[id] = name; }
+    // item properties ("of the Bear", ItemRandomProperties.dbc): the suffix of an item's name (spells.txt "@randprop id name")
+    std::string randPropName(uint32_t id) const { auto it = randProp_.find(id); return it == randProp_.end() ? std::string() : it->second; }
+    void addRandProp(uint32_t id, const std::string& name) { randProp_[id] = name; }
     size_t enchantCount() const { return enchant_.size(); }
     // UI stage 12: the cooldowns of Spell.dbc (spells.txt "@cd id recovery category categoryRecovery onEvent", ms). The
     // 1.12 server does not send them for ordinary casts: the client starts them itself when its cast goes off.
@@ -163,6 +166,7 @@ private:
     std::unordered_set<uint32_t> friend_;
     std::unordered_map<uint32_t, ItemTarget> itemTarget_;
     std::unordered_map<uint32_t, std::string> enchant_;
+    std::unordered_map<uint32_t, std::string> randProp_;
     std::unordered_map<uint32_t, Cooldown> cd_;
 };
 
@@ -235,6 +239,7 @@ struct InvItem {
     uint64_t guid = 0;
     uint32_t entry = 0, count = 1, durability = 0, maxDurability = 0;
     ItemEnchantView enchant[7];
+    uint32_t randomProp = 0;   // ITEM_FIELD_RANDOM_PROPERTIES_ID: the "of the Bear" of its name, its enchants are slots 2..4
     bool equipped() const { return bag == kBagSelf && slot < kSlotBagFirst; }
     bool isBagSlot() const { return bag == kBagSelf && slot >= kSlotBagFirst && slot < kSlotBackpackFirst; }
     // 7.17: the item carries a permanent or temporary enchantment (a lure on the pole, an oil on a weapon)
@@ -744,6 +749,7 @@ public:
     const ItemInfo* itemInfo(uint32_t entry);
     const ItemInfo* itemInfoIfKnown(uint32_t entry) const;
     void testSetItemInfo(const ItemInfo& i) { items_[i.entry] = i; }   // tests: an item's query answer without the packet
+    std::string itemName(const InvItem& it);           // the same with its property: "Cloak of the Eagle"
     std::string itemName(uint32_t entry);              // "Worn Shortsword", or "Item 25" while unknown
     // Everything the character carries: equipped (bag 255, slots 0..18), bags (19..22), backpack (23..38) and the
     // contents of each bag, in that order. From PLAYER_FIELD_INV_SLOT_HEAD and the item/container objects.

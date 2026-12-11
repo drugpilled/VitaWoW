@@ -202,7 +202,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     // version 15 (batch C2): enchantments of the worn and backpack items
     for (int c = 0; c < 4; ++c) {
         const CharacterProfile& pr = d.roster[(size_t)c];
-        auto put = [&](const ItemEnchants& e) { payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); };
+        auto put = [&](const ItemEnchants& e) { payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); payload.u32(e.prop); };
         for (const ItemEnchants& e : pr.equipEnch) put(e);
         for (int i = 0; i < 20; ++i) put(pr.bag[i].ench);
     }
@@ -222,7 +222,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (int i = 0; i < pr.bankCount && i < 24; ++i) {
             const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
         }
         uint32_t n = 0;
         for (const auto& m : d.rosterMail[(size_t)c]) n += m.mailTemplate ? 1 : 0;
@@ -264,7 +264,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) {
             const BagItem& b = pr.bag[i];
             payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
         }
     }
     for (int c = 0; c < 4; ++c) {   // version 22 (the bank's bags): the bank bags, bought slots, every bank item with its slot
@@ -275,7 +275,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) {
             const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
-            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges);
+            payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
         }
     }
     for (int c = 0; c < 4; ++c) {   // version 23: buffs and cooldowns
@@ -496,7 +496,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 15)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
-            auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); };
+            auto get = [&](ItemEnchants& e) { e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); if (ver >= 24) e.prop = p.u32(); };
             for (ItemEnchants& e : pr.equipEnch) get(e);
             for (int i = 0; i < 20; ++i) get(pr.bag[i].ench);
         }
@@ -516,7 +516,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (int i = 0; i < pr.bankCount && !p.bad; ++i) {
                 BagItem& b = pr.bank[(size_t)i];
                 b.entry = p.u32(); b.count = p.u16(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
                 b.slot = (uint8_t)i;
             }
             const uint32_t n = p.u32();
@@ -575,7 +575,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
                 BagItem& b = pr.bag[i];
                 b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
             }
         }
     if (ver >= 22)
@@ -590,7 +590,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
                 BagItem& b = pr.bank[i];
                 b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16();
+                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
             }
         }
     if (ver >= 23)

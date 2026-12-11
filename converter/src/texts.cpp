@@ -137,6 +137,40 @@ bool exportEnchants(const DataDir& data, const std::string& path, bool verbose) 
     return true;
 }
 
+// Item properties (the suffix of "Cloak of the Eagle"): "@randprop<TAB>id<TAB>name" from ItemRandomProperties.dbc (1.12: ID 0,
+// internal name 1, enchants 2-4, then the localized names - the column is found by the first rows' "of ..." strings).
+bool exportRandProps(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable t;
+    if (!t.load(data, "ItemRandomProperties.dbc") || t.fields < 6) {
+        std::fprintf(stderr, "randprops: ItemRandomProperties.dbc not found (no @randprop lines)\n");
+        return false;
+    }
+    uint32_t nameCol = 0;
+    for (uint32_t c = 5; c < t.fields && !nameCol; ++c) {
+        uint32_t of = 0;
+        for (uint32_t r = 0; r < t.records && r < 60; ++r) { const std::string v = t.str(r, c); if (v.rfind("of ", 0) == 0) ++of; }
+        if (of >= 10) nameCol = c;
+    }
+    if (!nameCol) { std::fprintf(stderr, "randprops: no 'of ...' name column found in ItemRandomProperties.dbc\n"); return false; }
+    std::string out;
+    size_t n = 0;
+    for (uint32_t r = 0; r < t.records; ++r) {
+        const uint32_t id = t.u32(r, 0);
+        if (!id) continue;
+        const std::string name = firstLocale(t, r, nameCol, nameCol + 8);
+        if (name.empty()) continue;
+        out += "@randprop\t" + std::to_string(id) + "\t" + name + "\n";
+        ++n;
+    }
+    FILE* f = std::fopen(path.c_str(), "ab");
+    if (!f) { std::fprintf(stderr, "cannot append item properties to %s\n", path.c_str()); return false; }
+    std::fwrite(out.data(), 1, out.size(), f);
+    std::fclose(f);
+    std::printf("  item properties: %zu names appended to %s (ItemRandomProperties.dbc %u records, name column %u)\n", n, path.c_str(), t.records, nameCol);
+    (void)verbose;
+    return true;
+}
+
 // recipes.txt (6.38, the profession window): "R skill spell minRank trivialLow trivialHigh kind item count tools reagents" per
 // SkillLineAbility.dbc row of a profession / secondary skill whose spell creates an item (effect 24) or enchants one (effect 53).
 // 1.12 SkillLineAbility: ID 0, SkillLine 1, Spell 2, RaceMask 3, ClassMask 4, ExcludeRace 5, ExcludeClass 6, MinSkillLineRank 7,
@@ -456,6 +490,17 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
             ++ne;
         }
+    // item properties ("of the Bear"), "R id enchant1 enchant2 enchant3" (ItemRandomProperties.dbc 1.12: ID 0, internal name 1,
+    // SpellItemEnchantment ids 2-4): the three enchants a random-property item gets in its property slots
+    size_t nr = 0;
+    DbcTable rp;
+    if (rp.load(data, "ItemRandomProperties.dbc") && rp.fields >= 5)
+        for (uint32_t r = 0; r < rp.records; ++r) {
+            if (!rp.u32(r, 0)) continue;
+            std::snprintf(b, sizeof b, "R\t%u\t%u\t%u\t%u\n", rp.u32(r, 0), rp.u32(r, 2), rp.u32(r, 3), rp.u32(r, 4));
+            out += b;
+            ++nr;
+        }
     // batch E: pets' diets, "F family petFoodMask" (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3,
     // MaxScaleLevel 4, SkillLine 5-6, PetFoodMask 7), and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
     DbcTable cf;
@@ -477,8 +522,8 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
         }
     if (!writeText(path, out)) return false;
-    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments written to %s\n",
-                n, nd, nq, ns, na, ne, path.c_str());
+    std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments, %zu item properties written to %s\n",
+                n, nd, nq, ns, na, ne, nr, path.c_str());
     (void)verbose;
     return true;
 }

@@ -98,6 +98,10 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
     std::vector<std::string> out;
     char b[96];
     out.push_back(i.name.empty() ? "Item " + std::to_string(i.entry) : i.name);
+    if (it && it->randomProp) {   // "Cloak of the Eagle"
+        const std::string suffix = spells.randPropName(it->randomProp);
+        if (!suffix.empty()) out.back() += " " + suffix;
+    }
     if (i.missing) { out.push_back("(the server does not know this item)"); return out; }
     static const char* bind[] = {"", "Binds when picked up", "Binds when equipped", "Binds when used", "Quest Item"};
     if (i.bonding >= 1 && i.bonding <= 4) out.push_back(bind[i.bonding]);
@@ -141,6 +145,10 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
             const ItemEnchantView& e = it->enchant[k];
             if (!e.id) continue;
             std::string nm = spells.enchantName(e.id);
+            if (k >= 2 && k <= 4) {   // a random property's enchants: just their text ("+4 Strength")
+                if (!nm.empty()) out.push_back(nm);
+                continue;
+            }
             if (nm.empty()) nm = "Enchant " + std::to_string(e.id);
             std::string line = "Enchant: " + nm;
             std::string extra;
@@ -181,6 +189,12 @@ const ItemInfo* GameSession::itemInfo(uint32_t entry) {
     if (const ItemInfo* i = itemInfoIfKnown(entry)) return i;
     if (!itemAsked_.count(entry)) itemWanted_.insert(entry);
     return nullptr;
+}
+
+std::string GameSession::itemName(const InvItem& it) {
+    std::string n = itemName(it.entry);
+    if (it.randomProp) { const std::string s = spellNames.randPropName(it.randomProp); if (!s.empty()) n += " " + s; }
+    return n;
 }
 
 std::string GameSession::itemName(uint32_t entry) {
@@ -230,6 +244,7 @@ std::vector<InvItem> GameSession::inventory() const {
             if (!it.count) it.count = 1;
             it.durability = o->field(UF::ITEM_FIELD_DURABILITY);
             it.maxDurability = o->field(UF::ITEM_FIELD_MAXDURABILITY);
+            it.randomProp = o->field(UF::ITEM_FIELD_RANDOM_PROPERTIES_ID);
             // 7.16: item enchantments (a lure on the pole, an oil on a weapon): id, time left, charges
             for (int k = 0; k < (int)UF::ITEM_FIELD_ENCHANTMENT_COUNT; ++k) {
                 const uint16_t base = (uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + UF::ITEM_FIELD_ENCHANTMENT_STRIDE * k);

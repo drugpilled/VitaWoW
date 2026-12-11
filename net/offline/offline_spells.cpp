@@ -371,7 +371,7 @@ void World::recalcStats(Entity& e) {
             // batch C2: its enchantments (Player::ApplyEnchantment: damage, resistance, stat, totem; the equip spells are
             // passives, the combat spells procs)
             const ItemEnchants& en = pr->equipEnch[(size_t)slot];
-            for (const uint32_t id : {en.perm, en.temp}) {
+            for (const uint32_t id : data_->itemEnchantIds(en)) {   // (+ its random property: "of the Bear")
                 const EnchantDef* d = id ? data_->enchant(id) : nullptr;
                 if (!d) continue;
                 for (int k = 0; k < 3; ++k) {
@@ -729,7 +729,7 @@ void World::applyPassives(Entity& e) {
         if (!is || (e.self && slotBroken(slot))) continue;
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
-        for (const uint32_t id : {pr.equipEnch[(size_t)slot].perm, pr.equipEnch[(size_t)slot].temp})   // batch C2: EQUIP_SPELL enchants
+        for (const uint32_t id : data_->itemEnchantIds(pr.equipEnch[(size_t)slot]))   // batch C2: EQUIP_SPELL enchants (and a property's)
             if (const EnchantDef* d = id ? data_->enchant(id) : nullptr)
                 for (int k = 0; k < 3; ++k)
                     if (d->type[k] == 3 && d->spell[k] && data_->spellInfo(d->spell[k])) addPassive(d->spell[k], pr.equipment[(size_t)slot]);

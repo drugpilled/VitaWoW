@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -63,7 +63,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
           "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
-          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant",
+          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template",
           # batch G: the C++ scripts' area triggers
           "scripted_areatrigger", "areatrigger_scripts",
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
@@ -2596,6 +2596,21 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             gi = gids.setdefault(grp, len(gids) + 1) if grp else 0
             mb2.u32(item); mb2.u16(max(1, min(10000, int(round(chance * 100))))); mb2.u8(min(255, mnc)); mb2.u8(min(255, mxc)); mb2.u8(min(255, gi))
     sec["QMAL"] = mb2.b
+    # item properties (RPRP): which items roll one (item_template random_property -> an item_enchantment_template entry) and what each
+    # entry holds (the ItemRandomProperties ids with their chances: vMaNGOS GetItemEnchantMod); the three enchants of each id come from the
+    # converter's safelocs.txt "R" lines
+    rb = Bin()
+    rpi = [(i["entry"], int(num(g(items_db[i["entry"]], "random_property", "randomproperty", default=0)))) for i in items if i["entry"] in items_db]
+    rpi = [(e, v) for e, v in rpi if v]
+    rb.u32(len(rpi))
+    for e, v in rpi:
+        rb.u32(e); rb.u32(v)
+    ent_rows = [(int(num(g(r, "entry"))), int(num(g(r, "ench"))), F(g(r, "chance"))) for r in tables.get("item_enchantment_template", [])]
+    ent_rows = [x for x in ent_rows if x[0] in {v for _, v in rpi}]
+    rb.u32(len(ent_rows))
+    for en_, pid, ch_ in ent_rows:
+        rb.u32(en_); rb.u32(pid); rb.f32(ch_)
+    sec["RPRP"] = rb.b
     isb = Bin()   # parity pass: item sets (item_template set_id), "ISET": u32 n, (u32 item, u16 set)
     iset = [(i["entry"], int(num(g(items_db[i["entry"]], "set_id", "itemset", default=0)))) for i in items if i["entry"] in items_db]
     iset = [(e, st) for e, st in iset if st > 0]

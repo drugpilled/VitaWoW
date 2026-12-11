@@ -222,7 +222,14 @@ uint32_t nativeDisplay(uint8_t race, uint8_t gender) {
 }
 
 // batch C2: ITEM_FIELD_ENCHANTMENT - the permanent slot (id, duration, charges), then the temporary one
-void setEnchantFields(FieldSet& it, const ItemEnchants& en) {
+void setEnchantFields(FieldSet& it, const ItemEnchants& en, const WorldData* d) {
+    // the random property's enchants fill the property slots 2..4, its id goes to ITEM_FIELD_RANDOM_PROPERTIES_ID (Item::SetItemRandomProperties)
+    const std::array<uint32_t, 5> ids = d ? d->itemEnchantIds(en) : std::array<uint32_t, 5>{en.perm, en.temp, 0, 0, 0};
+    for (int k = 0; k < 3; ++k) {
+        const uint16_t f = (uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + UF::ITEM_FIELD_ENCHANTMENT_STRIDE * (2 + k));
+        it.set(f, ids[(size_t)(2 + k)]); it.set((uint16_t)(f + 1), 0); it.set((uint16_t)(f + 2), 0);
+    }
+    it.set(UF::ITEM_FIELD_RANDOM_PROPERTIES_ID, en.prop);
     it.set(UF::ITEM_FIELD_ENCHANTMENT, en.perm);
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 1), 0);
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 2), 0);
@@ -632,9 +639,10 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         else if (k == "money") { if (sscanf(rest, " %u", &a) == 1) p.money = a; }
         else if (k == "pos") { float x, y, z, o; if (sscanf(rest, " %u %f %f %f %f", &a, &x, &y, &z, &o) == 5) { posMap = a; px = x; py = y; pz = z; po = o; havePos = true; } }
         else if (k == "eq") {
-            unsigned tl = 0, ch = 0;
-            if (sscanf(rest, " %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &tl, &ch) >= 5 && a < 19 && data_ && data_->item(b)) {
+            unsigned tl = 0, ch = 0, rp = 0;
+            if (sscanf(rest, " %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &tl, &ch, &rp) >= 5 && a < 19 && data_ && data_->item(b)) {
                 p.equipment[a] = b; p.durLost[a] = (uint16_t)std::min(c, 65535u); p.equipEnch[a].perm = d; p.equipEnch[a].temp = f; ++eqN;
+                if (rp && data_->randProps.count(rp)) p.equipEnch[a].prop = rp;
                 if (f) { p.equipEnch[a].tempMs = tl; p.equipEnch[a].charges = (uint16_t)ch; }
             }
         }
@@ -645,11 +653,12 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
             }
         }
         else if (k == "bag" || k == "bank") {
-            unsigned vs = 0xFFFFu, tl = 0, ch = 0;
-            const int got = sscanf(rest, " %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &vs, &tl, &ch);
+            unsigned vs = 0xFFFFu, tl = 0, ch = 0, rp = 0;
+            const int got = sscanf(rest, " %u %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &vs, &tl, &ch, &rp);
             if (got >= 5 && data_ && data_->item(a)) {
                 BagItem bi; bi.entry = a; bi.count = (uint16_t)std::max(1u, std::min(b, 65535u)); bi.durLost = (uint16_t)std::min(c, 65535u); bi.ench.perm = d; bi.ench.temp = f;
                 if (f && got >= 8) { bi.ench.tempMs = tl; bi.ench.charges = (uint16_t)ch; }
+                if (got >= 9 && rp && data_->randProps.count(rp)) bi.ench.prop = rp;   // ("of the Bear": kept only when the pack knows it)
                 if (k == "bag") { if (p.bagCount < kMaxBag) { bi.slot = (uint8_t)(got >= 6 && vs < 256 ? vs : 255); p.bag[p.bagCount++] = bi; } }
                 else if (p.bankCount < (int)p.bank.size()) { bi.slot = (uint8_t)(got >= 6 && vs < 256 ? vs : 255); p.bank[(size_t)p.bankCount++] = bi; }
             }
@@ -1150,7 +1159,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, 1);
-        setEnchantFields(it, pr.equipEnch[(size_t)slot]);   // batch C2
+        setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
             it.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
             it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -1215,7 +1224,7 @@ void OfflineSession::sendInventory() {
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
             if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
-            setEnchantFields(it, pr.bag[i].ench);
+            setEnchantFields(it, pr.bag[i].ench, data_);
             if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
                 it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
                 it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -1295,7 +1304,7 @@ void OfflineSession::sendInventory() {
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
             if (bi.flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);
-            setEnchantFields(it, bi.ench);
+            setEnchantFields(it, bi.ench, data_);
             if (const uint32_t md = world_.maxDurability(bi.entry)) {
                 it.set(UF::ITEM_FIELD_DURABILITY, md > bi.durLost ? md - bi.durLost : 0);
                 it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
@@ -5219,7 +5228,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     for (int slot = 0; slot < 19; ++slot) {
                         if (!pr.equipment[(size_t)slot]) continue;
                         FieldSet f;
-                        setEnchantFields(f, pr.equipEnch[(size_t)slot]);
+                        setEnchantFields(f, pr.equipEnch[(size_t)slot], data_);
                         addValues(u, itemGuidFor(true, slot), f);
                     }
                     sendUpdateObject(u.finish());

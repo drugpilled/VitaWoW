@@ -154,6 +154,12 @@ void GameSession::sendActiveMover(uint32_t nowMs) {
     send(CMSG_SET_ACTIVE_MOVER, w.b, nowMs);
 }
 
+void GameSession::sendActiveMoverFor(uint64_t guid, uint32_t nowMs) {
+    Writer w;
+    w.u64(guid ? guid : self_);
+    send(CMSG_SET_ACTIVE_MOVER, w.b, nowMs);
+}
+
 void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
     if (tap) tap(nowMs, 1, op, data);
     ++stats.packetsOut;
@@ -441,6 +447,14 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 transferTransportEntry_ = r.u32();   // 7.24: a ship / zeppelin carries us to the other continent
                 if (r.left() >= 4) r.u32();          // the old map id (the new world's local position is enough)
             }
+            return true;
+        }
+        case 0x159: {   // SMSG_CLIENT_CONTROL_UPDATE: packed guid, u8 allow (Unit::Possess / charm: whose movement the client sends)
+            const uint64_t g = r.packedGuid();
+            const bool allow = r.left() >= 1 && r.u8() != 0;
+            if (g == self_) selfLocked_ = !allow;
+            else if (allow) controlGuid_ = g;
+            else if (controlGuid_ == g) controlGuid_ = 0;
             return true;
         }
         case SMSG_FORCE_RUN_SPEED_CHANGE:

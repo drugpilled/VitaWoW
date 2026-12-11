@@ -1272,6 +1272,13 @@ private:
     uint32_t gcdEnd_ = 0;
     void send(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void sendActiveMover(uint32_t nowMs);   // CMSG_SET_ACTIVE_MOVER (self)
+public:
+    // Possession (Mind Control, Eyes of the Beast, Eye of Kilrogg): SMSG_CLIENT_CONTROL_UPDATE hands the movement to another unit.
+    // controlGuid() is that unit (0: our own character); selfLocked() is true while the server has taken our character's control.
+    uint64_t controlGuid() const { return controlGuid_; }
+    bool selfLocked() const { return selfLocked_; }
+    void sendActiveMoverFor(uint64_t guid, uint32_t nowMs);   // CMSG_SET_ACTIVE_MOVER (guid): the movement packets are now that unit's
+private:
     void ackForced(uint16_t ackOp, uint64_t guid, uint32_t counter, uint32_t nowMs, const float* speed);
     void sendQueries(uint32_t nowMs);
     bool handleSocial(uint16_t opcode, const Bytes& data, uint32_t nowMs);
@@ -1299,6 +1306,8 @@ private:
 
     WorldClient* wc_ = nullptr;
     uint64_t self_ = 0;
+    uint64_t controlGuid_ = 0;   // the unit the server lets us move (0: self)
+    bool selfLocked_ = false;    // SMSG_CLIENT_CONTROL_UPDATE(self, 0)
     uint32_t map_ = 0;
     uint32_t now_ = 0;
     bool teleported_ = false;

@@ -2348,6 +2348,41 @@ int main() {
                 heldDir = 0;
             }
             wasOnlineWalk = onlineWalk;
+            // possession (Mind Control, Eyes of the Beast, Eye of Kilrogg): the movement is the controlled unit's. The character's place is
+            // kept and given back; meanwhile pl is the unit's place and the usual walking drives it (the server moves the unit from it).
+            {
+                static uint64_t ctlPrev = 0;
+                static float ctlSave[4] = {0, 0, 0, 0};
+                const uint64_t cg = (onlineWalk && game) ? game->controlGuid() : 0;
+                if (cg != ctlPrev) {
+                    if (cg) {
+                        if (const w3n::WorldObject* u = game->objects.find(cg)) {
+                            ctlSave[0] = pl[0]; ctlSave[1] = pl[1]; ctlSave[2] = pl[2]; ctlSave[3] = charYaw;
+                            float up[3], uo = charYaw;
+                            u->positionAt(netMs, up, &uo);
+                            game->mover.stopAll(netMs);
+                            pl[0] = up[0]; pl[1] = up[1]; pl[2] = up[2]; charYaw = uo;
+                            game->mover.reset(pl[0], pl[1], pl[2], charYaw, netMs);
+                            game->sendActiveMoverFor(cg, netMs);
+                            airborne = jumped = false;
+                            plVz = 0;
+                            heldDir = 0;
+                            ctlPrev = cg;
+                        }
+                    } else {
+                        game->mover.stopAll(netMs);
+                        pl[0] = ctlSave[0]; pl[1] = ctlSave[1]; pl[2] = ctlSave[2]; charYaw = ctlSave[3];
+                        if (game) {
+                            game->mover.reset(pl[0], pl[1], pl[2], charYaw, netMs);
+                            game->sendActiveMoverFor(0, netMs);   // (0: ourselves)
+                        }
+                        airborne = jumped = false;
+                        plVz = 0;
+                        heldDir = 0;
+                        ctlPrev = 0;
+                    }
+                }
+            }
             wallHit = false;
             if (onlineWalk) {
                 collectDoorBoxes(*game, creatureView, pl, doorBoxes);
@@ -2551,7 +2586,7 @@ int main() {
                 } else {
                     dir = heldDir;
                 }
-                if (game->mover.rooted() || uiOut.blockMove || loadingWorld) dir = 0;   // dead bodies do not walk; nor does anyone under a loading screen
+                if (game->mover.rooted() || (game->selfLocked() && !game->controlGuid()) || uiOut.blockMove || loadingWorld) dir = 0;   // (the server took our character) dead bodies do not walk; nor does anyone under a loading screen
                 if (dir) {
                     const w3n::WorldObject* me = game->objects.find(game->selfGuid());
                     if (me && me->standState() != 0 && netMs - standSentMs > 1000) {
@@ -3069,7 +3104,7 @@ int main() {
         }
         // camera spells (Mind Vision, Far Sight, Eyes of the Beast, Eye of Kilrogg): the camera sits on the unit PLAYER_FARSIGHT names.
         // The character stands where it is; the view follows the eye (the streamer loads around cam.pos, so the far ground comes in).
-        if (game && !cinPlay.s && !loadingWorld) {
+        if (game && !game->controlGuid() && !cinPlay.s && !loadingWorld) {   // (a unit we move: the usual third-person camera on it)
             float fs[3];
             if (game->farsightPos(fs, netMs)) {
                 cam.pos[0] = fs[0];

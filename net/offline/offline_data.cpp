@@ -2438,7 +2438,7 @@ void addQuestCompanions(WorldData& w) {
         bool haveGrave = false;
         const uint32_t faction = seed.horde ? 67u : 469u;
         for (const GraveyardLink& link : w.graveyards) {
-            const AreaInfo* a = w.areaInfo(link.zone);
+            const WorldData::AreaInfo* a = w.areaInfo(link.zone);
             const bool inRegion = link.zone == seed.regionId || (a && a->zone == seed.regionId);
             if (!inRegion || (link.faction && link.faction != faction)) continue;
             auto sl = w.safeLocs.find(link.safeLoc);

@@ -2568,6 +2568,10 @@ void OfflineSession::sendPlayerName(uint64_t guid) {
                 gender = world_.botProfile(i).gender;
                 cls = world_.botProfile(i).cls;
             }
+        if (name.empty()) if (const Entity* actor = world_.entity(guid); actor && actor->pseudoPlayer) {
+            const CharacterProfile& pr = world_.profileOf(*actor);
+            name = pr.name; race = pr.race; gender = pr.gender; cls = pr.cls;
+        }
     }
     if (name.empty()) return;
     Writer w;
@@ -3390,6 +3394,12 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     // ---- the companions
     for (int i = 0; i < kMaxGroup; ++i)
         if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i));
+    // ---- transient pseudoplayers already within the initial visibility range
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = world_.byIndex(i);
+        if (!e || !e->used || !e->pseudoPlayer || dist2d(e->x, e->y, p->x, p->y) > 150.0f) continue;
+        addBotCreate(u, *e, world_.profileOf(*e));
+    }
     // ---- nearby creatures
     float px = p->x, py = p->y;
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -4952,6 +4962,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     const uint32_t dyn = world_.goDynFlags(*a);
                     goDyn_[a->guid] = dyn;
                     addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a));
+                } else if (a->pseudoPlayer) {
+                    addBotCreate(u, *a, world_.profileOf(*a));
                 } else {
                     addCreatureCreate(u, *a);
                 }

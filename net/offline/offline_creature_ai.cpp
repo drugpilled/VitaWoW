@@ -1778,6 +1778,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
+        for (Entity* pp : pseudoActors_) consider(pp);
         if (!e.used) return;
         // parity pass, GuardAI::MoveInLineOfSight: a guard takes on what attacks its friends (the party, townsfolk) within 30 yd
         if (!e.victim && g_realm.guardsHelp && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)

@@ -23,6 +23,10 @@ constexpr float kEvadeDist = 45.0f;
 constexpr uint32_t kGcdMs = 1500;
 constexpr uint32_t kSwingWindupMs = 200;
 constexpr int32_t kCritChancePct = 5;
+constexpr uint32_t kPseudoEncounterCheckMs = 30000; // provisional rare wilderness encounter evaluation interval
+constexpr uint32_t kPseudoEncounterRollDenominator = 24; // provisional: one chance per 12 minutes on average
+constexpr float kPseudoEncounterMinDistance = 45.0f;
+constexpr float kPseudoEncounterMaxDistance = 60.0f;
 constexpr int32_t kMissChancePct = 5;
 
 float dist2d(float ax, float ay, float bx, float by) {
@@ -86,6 +90,12 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     brains_.clear(); chase_.clear();   // WoWVita step 6
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
+    for (Entity*& p : pseudoActors_) p = nullptr;
+    for (int i = 0; i < kMaxPseudoPlayers; ++i) {
+        profiles_[1 + kMaxGroup + i] = CharacterProfile();
+        botBook_[(size_t)(kMaxGroup + i)].clear();
+        botBest_[(size_t)(kMaxGroup + i)].clear();
+    }
     botsEnabled_ = botsEnabled;
     focusGuid = ccGuid = 0;
     hires_ = 0;
@@ -95,6 +105,9 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     tick_ = 0;
 
     profiles_[0] = player;
+    pseudoEncounterSerial_ = 0;
+    nextPseudoEncounterMs_ = nowMs + kPseudoEncounterCheckMs;
+    pseudoEncounterMap_ = profiles_[0].mapId;
     profiles_[0].isBot = false;
     profiles_[0].used = true;
     normalizeBags();
@@ -527,7 +540,7 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
-    if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    if (wallFn && (e.objType == 3 || e.bot || e.pseudoPlayer) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
     e.x = nx;
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
@@ -984,6 +997,16 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         e.respawnAtMs = nowMs + (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
         if (e.respawnAtMs < nowMs + 5000) e.respawnAtMs = nowMs + 5000;
         emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
+    } else if (e.pseudoPlayer) {
+        // Wilderness pseudoplayers are temporary player kills: award normal level-scaled XP, with no loot or respawn.
+        const Entity& side = sideOf(killer);
+        if (side.self || side.bot) {
+            CreatureTemplate xpTemplate;
+            xpTemplate.minLevel = e.level;
+            xpTemplate.xp = (uint32_t)e.level * 5u + 45u;
+            const uint32_t xp = groupKillXp(e, xpTemplate);
+            if (xp) addXp(*player_, xp, nowMs, e.guid, restedBonusFor(xp));
+        }
     } else if (e.bot) {
         e.recoveringUntilMs = nowMs + 10000;
         // step 8: a whole companion waits for a resurrection (a healer of the party brings it back); without one it gets
@@ -1819,7 +1842,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
             // a stealthed target is seen only close and from the front (Unit::canDetectStealthOf as I know it: 10.5 yd
             // less the stealth value / 100, a yard more per level the creature has over the target, never beyond
             // 30, only within the front 180 degrees; touching it (< 0.388) always gives it away)
-            if (p->self || p->bot) {
+            if (p->self || p->bot || p->pseudoPlayer) {
                 const UnitSpellState* ps = spellStateIf(*p);
                 if (ps && ps->stealthed && d >= 0.388f) {
                     float vis = 10.5f - auraTypeSum(*p, 16) / 100.0f + (float)((int)e.level - (int)p->level);
@@ -1835,6 +1858,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
     };
     consider(player_);
     for (Entity* b : bots_) consider(b);
+    for (Entity* pp : pseudoActors_) consider(pp);
     if (best) {
         e.victim = best->guid;
         e.target = best->guid;
@@ -1955,8 +1979,9 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
             return;
         }
         tickCreature(e, nowMs);
-    } else if (e.bot) {
-        tickBot(e, nowMs);
+    } else if (e.bot || e.pseudoPlayer) {
+        if (e.pseudoPlayer) tickPseudoPlayer(e, nowMs);
+        else tickBot(e, nowMs);
         if (e.moving) {
             float mx = e.moveX, my = e.moveY, stop = e.moveStopAt;
             // (batch A: a companion that can't see where it goes takes the player's way - the newest footstep it can see)
@@ -2034,6 +2059,7 @@ void World::step(uint32_t nowMs) {
     if (nowMs - lastStepMs_ > 3 * kSimStepMs) lastStepMs_ = nowMs;
     now_ = nowMs;
     updateActivation(nowMs, false);
+    tickPseudoEncounters(nowMs);
 }
 
 // ---------------------------------------------------------------- WoWVita: the spawn grid
@@ -2291,6 +2317,185 @@ void World::spawnBot(int i, uint32_t nowMs) {
         e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
         if (e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
+}
+
+Entity* World::spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team, uint8_t mode, Role role,
+                                uint16_t level, float x, float y, float z, uint32_t nowMs) {
+    if (!data_ || !player_ || slot >= kMaxPseudoPlayers || pseudoActors_[slot]) return nullptr;
+    static const char* const names[] = {"Ari", "Bren", "Cora", "Dain", "Eira", "Fenn", "Galen", "Hale",
+                                        "Iris", "Jorin", "Kara", "Lio", "Mira", "Noll", "Orin", "Pella"};
+    const bool playerHorde = profiles_[0].race == 2 || profiles_[0].race == 5 ||
+                             profiles_[0].race == 6 || profiles_[0].race == 8;
+    const bool horde = mode == 2 ? (playerHorde ^ (team != 0)) : !playerHorde;
+    const uint8_t cls = (uint8_t)(1 + rng_.below(9));
+    const uint8_t gender = (uint8_t)rng_.below(2);
+    const std::string name = names[rng_.below((uint32_t)(sizeof(names) / sizeof(names[0])))] +
+                             std::string((char)('A' + rng_.below(26)));
+    CharacterProfile& p = profiles_[1 + kMaxGroup + slot];
+    if (!companionProfile(*data_, cls, role, 0, gender, level, name, p, -1, horde)) return nullptr;
+    p.isBot = true;
+    p.skinLook[0] = 3; // enable the shared player spell, talent, gear, and passive builder
+    p.guid = 0x0000000F00000000ull | ((uint64_t)encounter << 8) | (uint64_t)(slot + 1);
+    p.hp = (int32_t)p.maxHp;
+    p.power = p.powerType == 1 ? 0 : (int32_t)p.maxPower;
+
+    Entity& e = allocate(p.guid);
+    if (!e.used) { p = CharacterProfile(); return nullptr; }
+    e.objType = 4;
+    e.playerLike = true;
+    e.pseudoPlayer = true;
+    e.pseudoSlot = slot;
+    e.pseudoTeam = team;
+    e.pseudoMode = mode;
+    e.pseudoEncounter = encounter;
+    e.profileIndex = (int8_t)(1 + kMaxGroup + slot);
+    e.botRole = p.role;
+    e.level = (uint8_t)std::min<uint16_t>(60, p.level);
+    static const uint32_t raceFaction[9] = {0, 1, 2, 3, 4, 5, 6, 115, 116};
+    e.faction = p.race < 9 ? raceFaction[p.race] : 0;
+    e.displayId = nativeDisplayOf(p.race, p.gender);
+    e.hp = (int32_t)p.maxHp; e.maxHp = p.maxHp;
+    e.power = p.power; e.maxPower = p.maxPower; e.powerType = p.powerType;
+    e.speed = 7.0f; e.combatReach = 1.5f; e.boundingRadius = 0.5f;
+    e.spellCount = std::min<uint8_t>(p.spellCount, (uint8_t)e.spells.size());
+    for (uint8_t i = 0; i < e.spellCount; ++i) e.spells[i] = p.spells[i];
+    e.dmgMin = 4; e.dmgMax = 7; e.attackMs = 2000;
+    if (const ItemTemplate* weapon = data_->item(p.equipment[15])) {
+        if (weapon->delayMs >= 500) e.attackMs = weapon->delayMs;
+        if (weapon->dmgMax > 0) { e.dmgMin = (uint32_t)weapon->dmgMin; e.dmgMax = (uint32_t)weapon->dmgMax; }
+    }
+    e.dmgMin = (uint32_t)(e.dmgMin * companionPower(e));
+    e.dmgMax = (uint32_t)(e.dmgMax * companionPower(e));
+    e.x = e.homeX = x; e.y = e.homeY = y; e.z = e.homeZ = z;
+    e.o = e.homeO = angleTo(x, y, player_->x, player_->y);
+    applyGround(e);
+    e.nextDecisionMs = nowMs + 300 + (uint32_t)slot * 70;
+    pseudoActors_[slot] = &e;
+    p.x = e.x; p.y = e.y; p.z = e.z; p.o = e.o;
+    buildCompanion(kMaxGroup + slot, true);   // shared player spells, talents, passives, and gear; no party slot
+    e.hp = (int32_t)e.maxHp;
+    e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower;
+    return &e;
+}
+
+void World::despawnPseudoEncounter(uint16_t encounter, uint32_t nowMs) {
+    (void)nowMs;
+    for (Entity& e : pool_) {
+        if (!e.used || !e.pseudoPlayer || e.pseudoEncounter != encounter) continue;
+        const uint64_t guid = e.guid;
+        emit(SimEvent::Vanish, guid, 0, 0, 0);
+        spellState_.erase(guid); chase_.erase(guid); walk_.erase(guid);
+        const uint8_t slot = e.pseudoSlot;
+        if (slot < kMaxPseudoPlayers) {
+            pseudoActors_[slot] = nullptr;
+            profiles_[1 + kMaxGroup + slot] = CharacterProfile();
+            botBook_[(size_t)(kMaxGroup + slot)].clear();
+            botBest_[(size_t)(kMaxGroup + slot)].clear();
+        }
+        for (Entity& other : pool_) if (other.used && &other != &e) {
+            if (other.victim == guid) other.victim = 0;
+            if (other.target == guid) other.target = 0;
+            for (uint8_t i = 0; i < other.threatCount; ++i)
+                if (other.threat[i].who == guid) other.threat[i] = other.threat[--other.threatCount];
+        }
+        e = Entity();
+    }
+}
+
+void World::tickPseudoEncounters(uint32_t nowMs) {
+    if (!player_) return;
+    uint16_t ids[kMaxPseudoPlayers] = {};
+    uint8_t nIds = 0;
+    bool leaveAll = currentMap() != pseudoEncounterMap_;
+    for (const Entity& e : pool_) if (e.used && e.pseudoPlayer) {
+        bool found = false;
+        for (uint8_t i = 0; i < nIds; ++i) if (ids[i] == e.pseudoEncounter) found = true;
+        if (!found) ids[nIds++] = e.pseudoEncounter;
+        if (dist2d(player_->x, player_->y, e.x, e.y) > 150.0f) leaveAll = true;
+    }
+    for (uint8_t i = 0; i < nIds; ++i) {
+        bool alive = false;
+        for (const Entity& e : pool_) if (e.used && e.pseudoPlayer && e.pseudoEncounter == ids[i] && e.alive()) alive = true;
+        if (leaveAll || !alive) despawnPseudoEncounter(ids[i], nowMs);
+    }
+    if (nowMs < nextPseudoEncounterMs_) return;
+    nextPseudoEncounterMs_ = nowMs + kPseudoEncounterCheckMs;
+    if (currentMap() != 0 && currentMap() != 1) return;
+    if (data_ && data_->isInstance(currentMap())) return;
+    if (!data_ || !player_->alive() || player_->victim || player_->flying) return;
+    for (const Entity& e : pool_) if (e.used && e.pseudoPlayer) return;
+    const WorldData::AreaInfo* area = data_->areaInfo(profiles_[0].zoneId);
+    if (!area || area->map != currentMap()) return;
+    constexpr uint32_t cityFlags = 0x00000100u | 0x00000008u | 0x00000020u | 0x00000200u;
+    if (area->flags & cityFlags) return;
+    if (rng_.below(kPseudoEncounterRollDenominator) != 0) return; // provisional rare rate (~12 minute mean)
+
+    const auto teamIt = data_->areaTeams.find(profiles_[0].zoneId);
+    const bool contested = teamIt != data_->areaTeams.end() && teamIt->second == 0;
+    const uint32_t pick = rng_.below(100);
+    const uint8_t mode = contested ? (pick < 70 ? 0 : pick < 90 ? 2 : 1)
+                                   : (pick < 85 ? 0 : 1); // lone > skirmish > party
+    uint8_t partySize = 1;
+    if (mode != 0) {
+        const uint32_t sizeRoll = rng_.below(4);
+        partySize = sizeRoll == 0 ? 3 : sizeRoll == 3 ? 5 : 4;
+    }
+    const uint8_t total = mode == 2 ? (uint8_t)(partySize * 2) : partySize;
+    uint8_t slots[kMaxPseudoPlayers] = {};
+    uint8_t used = 0;
+    for (uint8_t i = 0; i < kMaxPseudoPlayers && used < total; ++i)
+        if (!pseudoActors_[i]) slots[used++] = i;
+    if (used < total) return;
+
+    std::vector<uint16_t> nearbyLevels;
+    for (const Spawn& sp : data_->spawns) {
+        const uint32_t spawnMap = sp.map == 0xFFFF ? data_->mapId : sp.map;
+        if (spawnMap != currentMap() || dist2d(player_->x, player_->y, sp.x, sp.y) > 90.0f) continue;
+        const CreatureTemplate* t = data_->creature(sp.entry);
+        if (!t || !t->minLevel) continue;
+        nearbyLevels.push_back((uint16_t)((t->minLevel + t->maxLevel) / 2));
+    }
+    uint16_t center = (uint16_t)player_->level;
+    if (!nearbyLevels.empty()) {
+        std::sort(nearbyLevels.begin(), nearbyLevels.end());
+        center = nearbyLevels[nearbyLevels.size() / 2];
+    } else if (area->level > 0) {
+        center = (uint16_t)area->level;
+    }
+    const uint16_t lowLevel = center > 2 ? (uint16_t)(center - 2) : 1;
+    const uint16_t highLevel = std::min<uint16_t>(60, (uint16_t)(center + 2));
+    const uint16_t encounter = ++pseudoEncounterSerial_ ? pseudoEncounterSerial_ : ++pseudoEncounterSerial_;
+    pseudoEncounterMap_ = currentMap();
+    const float angle = (float)rng_.below(6283) / 1000.0f;
+    const float radius = kPseudoEncounterMinDistance + (float)rng_.below((uint32_t)((kPseudoEncounterMaxDistance - kPseudoEncounterMinDistance) * 10.0f + 1.0f)) / 10.0f;
+    const float cx = player_->x + std::cos(angle) * radius;
+    const float cy = player_->y + std::sin(angle) * radius;
+    auto spawnMember = [&](uint8_t side, uint8_t member) {
+        Role role = Role::Dps;
+        if (mode == 0) role = (Role)rng_.below(4);
+        else if (member == 0) role = Role::Tank;
+        else if (member == 1) role = Role::Healer;
+        else role = rng_.below(2) ? Role::Dps : Role::Caster;
+        const float a = (float)member * 1.5708f + (float)side * 3.14159f + (float)rng_.below(628) / 100.0f;
+        const float r = mode == 0 ? 0.0f : 2.0f + (float)rng_.below(40) / 10.0f;
+        const uint16_t level = lowLevel + (uint16_t)rng_.below((uint32_t)(highLevel - lowLevel + 1));
+        Entity* e = spawnPseudoPlayer(slots[(uint8_t)(side * partySize + member)], encounter, side, mode,
+                                      role, level, cx + std::cos(a) * r, cy + std::sin(a) * r, player_->z, nowMs);
+        if (e && mode == 2) {
+            const uint8_t opposing = (uint8_t)(1 - side);
+            Entity* target = nullptr;
+            float best = 1e9f;
+            for (uint8_t j = 0; j < used; ++j) {
+                Entity* candidate = pseudoActors_[slots[j]];
+                if (!candidate || candidate == e || candidate->pseudoEncounter != encounter || candidate->pseudoTeam != opposing) continue;
+                const float d = dist2d(e->x, e->y, candidate->x, candidate->y);
+                if (d < best) { best = d; target = candidate; }
+            }
+            if (target) startAttack(*e, target->guid, nowMs);
+        }
+    };
+    for (uint8_t i = 0; i < partySize; ++i) spawnMember(0, i);
+    if (mode == 2) for (uint8_t i = 0; i < partySize; ++i) spawnMember(1, i);
 }
 
 bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {

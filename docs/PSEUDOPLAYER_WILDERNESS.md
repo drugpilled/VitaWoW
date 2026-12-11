@@ -32,3 +32,21 @@ This branch starts at latest `main` (`93cb32c04089a98c61302785e816bb250c7c2378`)
 ## Suggested first tuning defaults
 
 Rates should be centralized and named, with comments marking them provisional. A rare baseline should roll only after a substantial interval without combat, choose a lone encounter most often, and suppress additional encounter groups while one is already active. Keep the frequency constants easy to tune from playtest feedback. Avoid introducing a data extraction requirement.
+
+
+## Implemented on this branch
+
+The implementation uses centralized, provisional balance defaults:
+
+- The director checks every 30 seconds and rolls a 1-in-24 chance when all world, area, and combat gates allow a spawn (about 12 minutes average between rolls in eligible play).
+- Contested areas select lone / skirmish / party encounters at 70% / 20% / 10%; other wilderness areas select lone / party at 85% / 15%.
+- Party sizes are 3, 4, or 5, with four selected half the time. A skirmish has two equal parties, capped at ten actors.
+- Actor levels use the median level of nearby creature spawns, within two levels. If no nearby spawns are available, use the area's suggested level, then the player's level.
+- Actors spawn 45–60 yards from the player, use the player-like create packet and shared character builder, and remain separate from companion / mercenary slots. Hostile actors prioritize a visible player within 65 yards; generated allies share party targets and heal.
+- The encounter director despawns the group after the player moves over 150 yards away, changes map, or kills every member. Pseudoplayers do not respawn or roll creature loot. Player-side kills use the normal group XP calculation.
+
+Contested-area eligibility is loaded from vMaNGOS `area_template` ownership records in the offline data pack. If the pack lacks an ownership record, skirmishes are disabled there until the data is exported.
+
+## Validation status
+
+The feature is integrated into character creation, both creature-acquisition paths, combat ticking, player-object visibility/name queries, and XP/death handling. GitHub Actions on this branch is the next compilation/runtime validation. Deterministic encounter tests are still outstanding; the rates and distance thresholds need playtesting.

@@ -701,6 +701,18 @@ bool readMapInfo(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// vMaNGOS area ownership: 2 Alliance, 4 Horde, 0 contested or neutral.
+bool readAreaTeams(Bin& b, WorldData& w) {
+    const uint32_t n = b.u32();
+    if (b.bad || n > 10000) return false;
+    for (uint32_t i = 0; i < n && !b.bad; ++i) {
+        const uint32_t area = b.u32();
+        const uint8_t team = b.u8();
+        if (area && !b.bad) w.areaTeams[area] = team;
+    }
+    return !b.bad;
+}
+
 bool readGraveyards(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 100000) return false;
@@ -1611,6 +1623,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("IREP"): ok = readItemRep(b, out); break;
             case fourcc("ATTP"): ok = readAreaTeleports(b, out); break;
             case fourcc("MAPT"): ok = readMapInfo(b, out); break;
+            case fourcc("AREA"): ok = readAreaTeams(b, out); break;
             case fourcc("GYZN"): ok = readGraveyards(b, out); break;
             case fourcc("WTHR"): ok = readWeather(b, out); break;
             case fourcc("ATQR"): ok = readExploreQuests(b, out); break;

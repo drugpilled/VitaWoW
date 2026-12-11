@@ -307,6 +307,28 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 }
 }  // namespace
 
+bool World::bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* marginPct) const {
+    if (bestSlot) *bestSlot = -1;
+    if (marginPct) *marginPct = 0;
+    if (!data_ || !entry) return false;
+    float best = -1e9f, second = -1e9f;
+    int chosen = -1, active = 0;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        if (!bot(i)) continue;
+        ++active;
+        const CharacterProfile& p = botProfile(i);
+        const float score = fitsCompanion(*data_, p, entry, p.level) ? companionItemScore(i, entry) : 0.0f;
+        if (score > best) { second = best; best = score; chosen = i; }
+        else if (score > second) second = score;
+    }
+    if (active < 2 || chosen < 0 || best <= 0) return false;
+    const float pct = second > 0 ? 100.0f * (best - second) / second : 100.0f;
+    if (pct < 15.0f) return false;   // provisional "clearly better" threshold; tune after playtesting
+    if (bestSlot) *bestSlot = chosen;
+    if (marginPct) *marginPct = (uint8_t)std::min(100.0f, pct);
+    return true;
+}
+
 void World::companionAutoGear(int slot) {
     if (!data_ || slot < 0 || slot >= kMaxGroup) return;
     CharacterProfile& p = profiles_[1 + slot];

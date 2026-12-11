@@ -83,9 +83,9 @@ int g_skyIndexCount = 0;
 constexpr int kSkyRings = 9, kSkySegs = 16;
 // 6.61: the sun and the moon: a bright disc inside a soft halo each, drawn added onto the dome; the vertices are rebuilt when the hour changes
 // (three buffers in turn so the GPU never reads one being written)
-constexpr int kCelSegs = 16, kCloudPuffs = 22, kCelVerts = (2 * 2 + kCloudPuffs * 2) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
+constexpr int kCelSegs = 16, kCloudPuffs = 22, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
 W3dTerrainVertex* g_celBuf[3] = {nullptr, nullptr, nullptr};
-int g_celCur = 0, g_celCount = 0;
+int g_celCur = 0, g_celCount = 0, g_celLight = 0;   // (g_celLight: the additive discs; the rest are the storm clouds, alpha-blended dark)
 constexpr float kSkyElev[kSkyRings + 1] = {-10, 0, 4, 8, 15, 22, 33, 45, 65, 90};   // degrees of each ring
 
 // 6.41: the model shader's texture transform: identity (a still texture), or the rows of one animated part
@@ -230,7 +230,7 @@ void fillSky(W3dTerrainVertex* vb) {
 }
 
 // A fan disc of angular radius 'rad' (degrees) around unit direction d on the dome (radius 31000): the centre colour c * cIn, the rim c * cOut.
-int celDisc(W3dTerrainVertex* out, const float d[3], float radDeg, const float c[3], float cIn, float cOut) {
+int celDisc(W3dTerrainVertex* out, const float d[3], float radDeg, const float c[3], float cIn, float cOut, bool dark = false) {
     float ux = d[1] * 1.0f - d[2] * 0.0f, uy = -d[0], uz = 0.0f;   // d x (0, 0, 1)
     float ul = sqrtf(ux * ux + uy * uy + uz * uz);
     if (ul < 1e-3f) { ux = 1; uy = 0; uz = 0; ul = 1; }
@@ -239,7 +239,8 @@ int celDisc(W3dTerrainVertex* out, const float d[3], float radDeg, const float c
     const float R = 31000.0f, r = R * tanf(radDeg * 3.14159265f / 180.0f);
     auto vert = [&](W3dTerrainVertex& v, float px, float py, float pz, float k) {
         v.x = (int16_t)px; v.y = (int16_t)py; v.z = (int16_t)pz; v.w = 0;
-        v.r = (uint8_t)(c[0] * k); v.g = (uint8_t)(c[1] * k); v.b = (uint8_t)(c[2] * k); v.a = 255;
+        if (dark) { v.r = (uint8_t)c[0]; v.g = (uint8_t)c[1]; v.b = (uint8_t)c[2]; v.a = (uint8_t)std::clamp(k * 255.0f, 0.0f, 255.0f); }   // (dark: the colour as is, k = the opacity)
+        else { v.r = (uint8_t)(c[0] * k); v.g = (uint8_t)(c[1] * k); v.b = (uint8_t)(c[2] * k); v.a = 255; }
         v.u = v.v = 0;
     };
     const float cx = d[0] * R, cy = d[1] * R, cz = d[2] * R;
@@ -670,8 +671,13 @@ void drawCelestial(const C3D_Mtx& view, FrameCounters& fc) {
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
     C3D_CullFace(GPU_CULL_NONE);
     drawFlush();
-    C3D_DrawArrays(GPU_TRIANGLES, 0, g_celCount);
-    ++fc.drawCalls;
+    if (g_celLight > 0) { C3D_DrawArrays(GPU_TRIANGLES, 0, g_celLight); ++fc.drawCalls; }
+    if (g_celCount > g_celLight) {   // the storm clouds: dark, blended by their own opacity
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+        C3D_DrawArrays(GPU_TRIANGLES, g_celLight, g_celCount - g_celLight);
+        ++fc.drawCalls;
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);   // (as it was left before)
+    }
 }
 
 // 6.54d: the PVS says nothing past rs.pvsFarR can be seen from the camera's cell: a sphere wholly past it is skipped
@@ -3455,6 +3461,25 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
                 n += celDisc(out + n, d, rad, tint, k * 0.55f * vis, 0.0f);                              // the broad faint body
                 const float d2[3] = {cosf(el + 0.04f) * cosf(az + 0.05f), cosf(el + 0.04f) * sinf(az + 0.05f), sinf(el + 0.04f)};
                 n += celDisc(out + n, d2, rad * 0.55f, tint, k * vis, 0.0f);                              // a brighter core off to one side
+            }
+        }
+    }
+    g_celLight = n;
+    {   // WoWVita: storm clouds - dark slate puffs blended over the sky (the additive ones can only lighten); more and darker as the cover
+        // closes in (the haunted zones, rain, snow), a little less at night when the sky is dark anyway
+        const float gloom = std::clamp((g_cloudCover - 0.5f) / 0.5f, 0.0f, 1.0f);
+        if (gloom > 0.02f && g_cloudsOn) {
+            const float dim = 0.65f + 0.35f * std::clamp(sunStrength, 0.0f, 1.0f);
+            const float slate[3] = {34, 38, 52};
+            const float t = (float)g_nowMs * 0.001f, wind = 1.0f + 2.0f * g_cloudCover;
+            for (int i = 0; i < kDarkPuffs; ++i) {
+                const float vis = std::clamp(gloom * (float)kDarkPuffs * 1.2f - (float)i + 1.0f, 0.0f, 1.0f);
+                if (vis <= 0.0f) break;
+                const float f1 = fmodf(i * 0.4142136f + 0.17f, 1.0f), f2 = fmodf(i * 0.7320508f + 0.55f, 1.0f);
+                const float az = i * 2.3999632f + 1.7f + t * wind * (0.0030f + 0.0025f * f2);
+                const float el = (6.0f + 50.0f * f1) * 3.14159265f / 180.0f;
+                const float d[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
+                n += celDisc(out + n, d, 12.0f + 12.0f * f2, slate, 0.62f * gloom * dim * vis, 0.0f, true);
             }
         }
     }

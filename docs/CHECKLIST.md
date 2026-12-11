@@ -82,3 +82,5 @@ Send the consolidated log after each item that fails.
 
 ## G. Tools
 - [~] `w3dvita.exe` (converter/gui/w3dvita.cpp, core in vita_core.h): a window with a drop target for the WoW Data folder (also drop on the .exe, the client folder works too), one button per script (quick test, whole game, texts, grass and sky, map pictures, horizon and visibility), log, cancel, settings in w3dvita.ini. Compiled with MinGW here, never run on Windows. The .cmd scripts also accept the client folder above Data.
+
+- Converter: grass was never made for a 1.12.1 client. Its GroundEffectTexture.dbc has 7 fields (ID, doodad[4], amount, terrain); the reader wanted 9+ and skipped silently ("not found (no grass)"). Now reads both layouts (equal weights without the weight columns), and the log line says rows x fields. Verified only up to the table read (no terrain MPQ here): check the grass counts in the log of the next "Update grass and sky" run.

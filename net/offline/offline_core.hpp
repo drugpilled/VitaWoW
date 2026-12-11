@@ -1751,6 +1751,7 @@ public:
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;
+    bool bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* marginPct) const;
     uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
     // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
     bool hasAuraNamed(const Entity& e, const std::string& name, uint64_t caster = 0, uint8_t* stacks = nullptr) const;

@@ -16,6 +16,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg fly` | fly: forward goes where the camera looks, jump = up, walls still stop you. Turning it off in the air makes you fall (use `god`) |
 | `.dbg noclip` | fly through walls and floors too (toggle again to switch off) |
 | `.dbg tele x y z [map]` | teleport (any continent or instance map) |
+| `.dbg questobj` | puts the quest Milly's Harvest in the log and four of its grape bushes (object 161557) 3-9 yards in front of you: the test for using quest objects with the interact button |
 | `.dbg goto <name>` | teleport next to the first spawn of a creature whose name contains the text (trainers, bosses, vendors) |
 | `.dbg level N` | raise your level (1-60), with the level-up stats |
 | `.dbg money GOLD` | add gold |

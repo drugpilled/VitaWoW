@@ -314,6 +314,7 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
         return "Ghosts can only talk to spirit healers";
     }
     if (!t) return "No target";
+    if (healer && l == Life::Alive) return "Only the dead can speak to a spirit healer";   // (the living do not see them)
     if (!t->hasPos) return "Too far away";
     float p[3];
     t->positionAt(nowMs, p);

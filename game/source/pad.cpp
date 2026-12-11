@@ -83,6 +83,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
         else if (!strcmp(key, "dbgbldg") && v >= 0 && v <= 4) dbgBldg = (int)v;   // 6.57e (a test, not written back)
         else if (!strcmp(key, "weathertest") && v >= 0.0f && v < 4.0f) weatherTest = v;   // WoWVita (a test, not written back)
+        else if (!strcmp(key, "skymodels")) skyModels = v >= 0.5f;   // (a test, not written back)
         else if (!strcmp(key, "skyhour") && v >= 0.0f && v < 24.0f) skyHour = v;   // 6.60 (a test, not written back)
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
         else if (!strcmp(key, "dayown")) dayOwn = (v >= 0.25f && v <= 24.0f) ? v : 0.0f;                  // WoWVita

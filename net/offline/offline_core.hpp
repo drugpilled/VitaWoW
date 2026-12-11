@@ -1835,7 +1835,7 @@ public:
     uint32_t questMarkFor(uint32_t creatureEntry, bool innkeeper) const;
     std::vector<uint32_t> questsOfferedBy(uint32_t creatureEntry, bool innkeeper) const;   // can be taken now
     std::vector<uint32_t> questsEndedBy(uint32_t creatureEntry, bool innkeeper) const;     // in the log
-    bool acceptQuest(uint32_t questId, uint32_t nowMs, uint8_t* reason = nullptr);
+    bool acceptQuest(uint32_t questId, uint32_t nowMs, uint8_t* reason = nullptr, bool force = false);   // force: the test mode skips the level / race / log checks
     int questKillProgress(uint32_t questId) const;
     bool questComplete(uint32_t questId) const;
     bool questInLog(uint32_t questId) const;
@@ -2387,6 +2387,7 @@ private:
     void removeBagItemAt(int idx, uint16_t count);
     bool itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
     void companionWeaponEnchant(Entity& bot, const SpellInfo& s, int k);
+    friend class OfflineSession;   // (.dbg questobj)
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);

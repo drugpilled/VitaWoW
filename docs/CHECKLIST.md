@@ -59,6 +59,8 @@ Fixed, awaiting confirmation: buff / mount durations, take-off and delete items,
 
 - [~] `.dbg tele` / `.dbg places` without a name opens the places as a pageable list (the flight-master panel, opcode 0x7F0 from the server); pick one and Teleport. Needs a device check.
 
+- [~] b459 round: (1) the sky models are off by default (pad.txt `skymodels 1` turns them on): the gradient sky plus in-house cloud puffs (`rendererSetCelestial`, render.cpp) replace them (Goldshire's red sheet and blue triangle, Brill without clouds); (2) the Goldshire chickens (entry 620, npc_chicken_cluck) carry no quest-giver flag or mark (vMaNGOS clears it at reset; the CLUCK! quest starts after the /chicken emote, not done here); (3) the living cannot talk to spirit healers; (4) a quest giver with no quest for you (grey mark) answers with its greeting window instead of silence; (5) `.dbg tele <place>` takes spaces and partial names ("booty bay"), and a miss opens the list; (6) `.dbg questobj` puts Milly's Harvest in the log and four of its grape bushes in front of you. All need a device check.
+
 ## F. Test queue for the next device build (b450 and later)
 Send the consolidated log after each item that fails.
 1. Gryphon flight from Morgan's Vigil to Booty Bay: does the flight show, and does it end at the destination (not instantly)?

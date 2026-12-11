@@ -83,7 +83,7 @@ int g_skyIndexCount = 0;
 constexpr int kSkyRings = 9, kSkySegs = 16;
 // 6.61: the sun and the moon: a bright disc inside a soft halo each, drawn added onto the dome; the vertices are rebuilt when the hour changes
 // (three buffers in turn so the GPU never reads one being written)
-constexpr int kCelSegs = 16, kCelVerts = 2 * 2 * kCelSegs * 3;   // (sun, moon) x (halo, core) x segments x 3
+constexpr int kCelSegs = 16, kCloudPuffs = 22, kCelVerts = (2 * 2 + kCloudPuffs * 2) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
 W3dTerrainVertex* g_celBuf[3] = {nullptr, nullptr, nullptr};
 int g_celCur = 0, g_celCount = 0;
 constexpr float kSkyElev[kSkyRings + 1] = {-10, 0, 4, 8, 15, 22, 33, 45, 65, 90};   // degrees of each ring
@@ -554,6 +554,7 @@ void drawSky(const C3D_Mtx& view, FrameCounters& fc) {
 
 // 6.61: a zone's sky model (LightSkybox: clouds, stars, a horizon) over the dome, scaled to it; static, unlit, no depth
 Model* g_skyModel = nullptr;
+bool g_cloudsOn = true;   // WoWVita: the in-house clouds (rendererSetCelestial)
 static uint32_t g_nowMs = 0;
 void setModelBlend(uint8_t blend, bool twoSided, bool noCullAll);
 void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
@@ -3428,6 +3429,28 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
         const float pale[3] = {225, 232, 255}, halo[3] = {120, 140, 200};
         n += celDisc(out + n, moonDir, 7.0f, halo, 0.45f * moonStrength, 0.0f);
         n += celDisc(out + n, moonDir, 2.8f, pale, moonStrength, moonStrength);
+    }
+    // WoWVita: the in-house clouds - soft light puffs drifting round the sky (no sky model: the zone models drew red and torn). Added
+    // onto the sky like the sun's halo: brighter patches in the sky's own colour, white by day, warm at the horizon's tint, almost gone at night
+    {
+        const float day = std::clamp(sunStrength, 0.0f, 1.0f), night = std::clamp(moonStrength, 0.0f, 1.0f);
+        const float k = 0.20f * day + 0.035f * night;
+        if (k > 0.004f && g_cloudsOn) {
+            const float* hz = g_skyBase[kSkyBand1];
+            const float tint[3] = {std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[0]), std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[1]),
+                                   std::min(255.0f, 0.5f * 255.0f + 0.5f * hz[2])};
+            const float t = (float)g_nowMs * 0.001f;
+            for (int i = 0; i < kCloudPuffs; ++i) {
+                const float f1 = fmodf(i * 0.6180339f, 1.0f), f2 = fmodf(i * 0.7548777f + 0.3f, 1.0f);
+                const float az = i * 2.3999632f + t * (0.0035f + 0.0030f * f2);                   // drifting; each at its own pace
+                const float el = (10.0f + 58.0f * f1) * 3.14159265f / 180.0f;                    // low ones are the horizon's, a few overhead
+                const float d[3] = {cosf(el) * cosf(az), cosf(el) * sinf(az), sinf(el)};
+                const float rad = 6.0f + 9.0f * f2;
+                n += celDisc(out + n, d, rad, tint, k * 0.55f, 0.0f);                              // the broad faint body
+                const float d2[3] = {cosf(el + 0.04f) * cosf(az + 0.05f), cosf(el + 0.04f) * sinf(az + 0.05f), sinf(el + 0.04f)};
+                n += celDisc(out + n, d2, rad * 0.55f, tint, k, 0.0f);                              // a brighter core off to one side
+            }
+        }
     }
     GSPGPU_FlushDataCache(out, (size_t)n * sizeof(W3dTerrainVertex));
     g_celCount = n;

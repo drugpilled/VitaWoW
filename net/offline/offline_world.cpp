@@ -188,6 +188,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.rank = t->rank;
     e.creatureType = t->creatureType;
     e.npcFlags = t->npcFlags | ((t->npcFlags & 0x80u) ? 0x2u : 0u);   // WoWVita: innkeepers give The Basics
+    if (t->entry == 620) e.npcFlags &= ~0x2u;   // the chicken (npc_chicken_cluck) is only a quest giver after the /chicken emote: no mark, no dialog (vMaNGOS clears the flag at reset)
     e.scale = t->scale;
     e.speed = t->speed;
     e.combatReach = t->combatReach;

@@ -3490,7 +3490,10 @@ int main() {
                             skyBoxModel = nullptr;
                             skyBoxId = want;
                             W3dSkybox e{};
-                            if (want && streamerReadEntry(W3D_ENTRY_SKYBOX, want, &e, sizeof e) && e.modelId) skyBoxModel = streamerAcquireItemModel(e.modelId);
+                            // WoWVita: the zone's sky models drew red and torn on the console (Goldshire: a red sheet and a blue triangle; Brill: no
+                            // clouds at all), so the sky is the gradient plus the in-house clouds (render.cpp); the models stay out unless the
+                            // pad setting asks for them
+                            if (padCfg.skyModels && want && streamerReadEntry(W3D_ENTRY_SKYBOX, want, &e, sizeof e) && e.modelId) skyBoxModel = streamerAcquireItemModel(e.modelId);
                             perf::event("sky: model %lu %s", (unsigned long)want, skyBoxModel ? "(read)" : want ? "(not in the pack)" : "(none)");
                         }
                         rendererSetSkyModel(skyBoxModel);

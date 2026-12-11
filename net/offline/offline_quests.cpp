@@ -96,6 +96,7 @@ std::vector<uint32_t> World::questsEndedBy(uint32_t entry, bool innkeeper) const
 
 uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     if (!data_ || !player_) return 0;
+    if (entry == 620) return 0;   // the chicken: a quest giver only after the /chicken emote (npc_chicken_cluck)
     uint32_t best = 0;
     auto take = [&](uint32_t m) {
         static const int kRank[8] = {0, 1, 0, 2, 0, 3, 0, 4};   // 7 (reward) > 5 (!) > 3 (grey ?) > 1 (grey !)
@@ -235,11 +236,13 @@ void World::questCredit(uint32_t entry, uint64_t guid) {
     }
 }
 
-bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason) {
+bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force) {
     if (reason) *reason = 0;
     const QuestDef* q = data_ ? data_->quest(id) : nullptr;
     if (!q || !player_) { if (reason) *reason = 2; return false; }
-    const QuestBlock b = questBlock(*q);
+    const QuestBlock b = force ? QuestOk : questBlock(*q);
+    if (force)
+        for (const QuestLogEntry& le : questLog_) if (le.id == id) { if (reason) *reason = 13; return false; }
     if (b == QuestInLog) { if (reason) *reason = 13; return false; }
     if (b == QuestLowLevel) { if (reason) *reason = 1; return false; }
     if (b == QuestRaceClass) { if (reason) *reason = 6; return false; }

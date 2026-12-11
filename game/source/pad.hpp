@@ -73,6 +73,7 @@ struct PadConfig {
     int dbgBldg = 0;                 // 6.57e: a test - 1 no interior WMO groups at all (but the rooms the camera is in), 2 no outdoor ones,
                                      // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; not saved)
     float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; not saved)
+    bool skyModels = false;          // WoWVita: draw the zone's sky models (pad.txt 'skymodels 1'; off: the gradient and the in-house clouds)
     float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; not saved)
     bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),

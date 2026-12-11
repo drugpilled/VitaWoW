@@ -2,6 +2,7 @@
 // every part of the single-player game can be tried without playing up to it. Listed in docs/DEBUG.md.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 
@@ -40,7 +41,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     char b[200];
     if (cmd == "help") {
         say("pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
-        say("skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
+        say("questobj (a quest object test: Milly's Harvest and its grape bushes in front of you) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
         say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id>");
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
@@ -50,14 +51,35 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         w.u16((uint16_t)(sizeof kPlaces / sizeof *kPlaces));
         for (const Place& q : kPlaces) { for (const char* c = q.name; *c; ++c) w.u8((uint8_t)*c); w.u8(0); }
         send(0x7F0, w.b);
-    } else if (cmd == "tele" && tok.size() == 2) {   // a named place
-        const std::string want = lower(tok[1]);
+    } else if (cmd == "tele" && tok.size() >= 2 && !(tok.size() >= 4 && (std::isdigit((unsigned char)tok[1][0]) || tok[1][0] == '-'))) {   // a named place ("booty bay", "Booty-Bay", "booty" all work)
+        std::string want;
+        for (size_t i = 1; i < tok.size(); ++i) for (char c : tok[i]) if (std::isalnum((unsigned char)c)) want += (char)std::tolower((unsigned char)c);
         const Place* pl = nullptr;
         for (const Place& q : kPlaces) if (want == q.name) pl = &q;
         if (!pl) for (const Place& q : kPlaces) if (std::string(q.name).find(want) == 0) { pl = &q; break; }
-        if (!pl) { say("no such place: see .dbg places"); return; }
+        if (!pl) for (const Place& q : kPlaces) if (std::string(q.name).find(want) != std::string::npos) { pl = &q; break; }
+        if (!pl) {   // not found: the list opens instead
+            say("no place called '" + rest(1) + "': pick one from the list");
+            Writer w;
+            w.u16((uint16_t)(sizeof kPlaces / sizeof *kPlaces));
+            for (const Place& q : kPlaces) { for (const char* c = q.name; *c; ++c) w.u8((uint8_t)*c); w.u8(0); }
+            send(0x7F0, w.b);
+            return;
+        }
         transferTo(pl->map, pl->x, pl->y, pl->z, p->o, nowMs, 0, nullptr);
         say(std::string("at ") + pl->name);
+    } else if (cmd == "questobj") {   // the quest-object test: Milly's Harvest (3904) in the log and four of its grape bushes (object 161557) in front of you
+        uint8_t why = 0;
+        const bool had = !world_.acceptQuest(3904, nowMs, &why, true) && why == 13;
+        sendQuestLog();
+        int made = 0;
+        for (int i = 0; i < 4; ++i) {
+            const float d = 3.0f + 2.0f * (float)i, side = ((i % 2) ? 1.5f : -1.5f);
+            const float x = p->x + std::cos(p->o) * d - std::sin(p->o) * side, y = p->y + std::sin(p->o) * d + std::cos(p->o) * side;
+            if (world_.summonObject(161557, x, y, p->z, p->o + 3.14159f, 900000, nowMs)) ++made;
+        }
+        snprintf(b, sizeof b, "quest 3904 (Milly's Harvest) %s; %d grape bushes placed in front of you (15 minutes): use them with the interact button", had ? "was already in the log" : "added", made);
+        say(b);
     } else if (cmd == "speed") {
         dbgSpeed_ = tok.size() >= 2 ? std::clamp((float)atof(tok[1].c_str()), 1.0f, 30.0f) : 1.0f;
         snprintf(b, sizeof b, "run speed x%.1f (.dbg speed 1 is normal)", dbgSpeed_);

@@ -1632,7 +1632,15 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 }
             }
             if (!vendorFlag) {   // nothing else offline yet (bankers, auctioneers ...): say so instead of silence
-                if (op != CMSG_LIST_INVENTORY && (v->npcFlags & ~0x2u)) errorLine("This NPC has nothing to say offline yet.", nowMs);   // (a quest giver with no quest now: nothing, as on the original)
+                if (op != CMSG_LIST_INVENTORY && (v->npcFlags & ~0x2u)) errorLine("This NPC has nothing to say offline yet.", nowMs);
+                else if (op != CMSG_LIST_INVENTORY && v->alive() && near) {   // a quest giver with no quest for you now (the grey mark): its greeting, not silence
+                    Writer w;
+                    w.u64(npc);
+                    w.u32(kGreetingText);
+                    w.u32(0);   // no options
+                    w.u32(0);   // no quests
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                }
                 return;
             }
             if (!near) { errorLine("You are too far away.", nowMs); return; }

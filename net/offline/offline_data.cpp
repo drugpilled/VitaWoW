@@ -2463,7 +2463,7 @@ void addQuestCompanions(WorldData& w) {
         d.id = id; d.name = seed.name; d.region = seed.region; d.regionId = seed.regionId;
         d.race = seed.race; d.cls = seed.cls; d.gender = seed.gender; d.role = (uint8_t)seed.role;
         d.horde = seed.horde; d.level = seed.level; d.mapId = grave.map;
-        d.entry = 0x7FFFA000u + id; d.firstQuest = 82000u + 3u * id;
+        d.entry = 900000u + id; d.firstQuest = 82000u + 3u * id;
         d.x = tavern ? tavern->bx : grave.x; d.y = tavern ? tavern->by : grave.y;
         d.z = tavern ? tavern->bz : grave.z; d.o = tavern ? tavern->bo : 0.0f;
         d.displayId = displayFor(d.race, d.gender);

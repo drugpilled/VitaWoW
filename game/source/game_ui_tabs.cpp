@@ -2308,7 +2308,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                    kGrey, true, Font::Small);
         return;
     }
-    const int rowY = kTop + 26;
+    const int rowY = kTop + 48;
+    const int y0 = rowY + 42, cols = 5, cellW = (kTouchW - 4) / cols;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2340,7 +2341,6 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.textFit(4, rowY + 25, title, kTouchW - 8, kGold, true, Font::Small);
         static const char* slots[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                         "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
-        const int y0 = rowY + 42, cols = 5, cellW = (kTouchW - 4) / cols;
         for (int sl = 0; sl < 19; ++sl) {
             const int x = 2 + (sl % cols) * cellW;
             const int y = y0 + (sl / cols) * 22;
@@ -2352,7 +2352,9 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             const bool locked = (gear.lockedSlots & (1u << sl)) != 0;
             list_.textFit(x + 2, y + 2, std::string(slots[sl]) + (locked ? " * " : " ") + item,
                           cellW - 4, entry ? kText : kGrey, false, Font::Small);
-            region(x, y, cellW - 1, 20, Act::CompGearSlot, sl, 1, entry);
+            Button& hit = region(x, y, cellW - 1, 20, Act::CompGearSlot, sl);
+            hit.infoKind = 1;
+            hit.infoId = entry;
         }
     }
     const int by = kTabY - 22;

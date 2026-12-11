@@ -47,9 +47,10 @@ void putProfile(Writer& w, const CharacterProfile& p) {
         w.u8(p.bag[i].slot);
     }
     for (uint8_t b : p.skinLook) w.u8(b);
+    w.u32(p.equipmentLockMask);
 }
 
-bool getProfile(Reader& r, CharacterProfile& p) {
+bool getProfile(Reader& r, CharacterProfile& p, bool hasEquipmentLock = false) {
     p = CharacterProfile();
     p.used = r.u8() != 0;
     p.isBot = r.u8() != 0;
@@ -78,6 +79,7 @@ bool getProfile(Reader& r, CharacterProfile& p) {
         p.bag[i].slot = r.u8();
     }
     for (uint8_t& b : p.skinLook) b = r.u8();
+    if (hasEquipmentLock) p.equipmentLockMask = r.u32();
     return !r.bad;
 }
 
@@ -111,8 +113,8 @@ void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
     w.u8(p.ghost ? 1 : 0); w.u32(p.corpseMap); w.f32(p.corpseX); w.f32(p.corpseY); w.f32(p.corpseZ);
 }
 
-bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, bool hasAppearance) {
-    if (!getProfile(r, p)) return false;
+bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, bool hasAppearance, bool hasEquipmentLock) {
+    if (!getProfile(r, p, hasEquipmentLock)) return false;
     if (hasAppearance) p.appearanceDisplayId = r.u32();
     for (uint16_t& lost : p.durLost) lost = r.u16();
     for (ItemEnchants& e : p.equipEnch) {
@@ -434,12 +436,12 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     d.rosterCount = p.u8();
     if (d.rosterCount > 4) { err = "malformed character roster"; return false; }
     for (CharacterProfile& c : d.roster)
-        if (!getProfile(p, c)) { err = "malformed character profile"; return false; }
+        if (!getProfile(p, c, ver >= 28)) { err = "malformed character profile"; return false; }
     d.active = p.u8();
     if (d.active >= 4) d.active = 0;
     if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
     for (CharacterProfile& b : d.bots)
-        if (!getProfile(p, b)) { err = "malformed companion profile"; return false; }
+        if (!getProfile(p, b, ver >= 28)) { err = "malformed companion profile"; return false; }
     d.commands.tank = p.u8();
     d.commands.healer = p.u8();
     d.commands.dps1 = p.u8();
@@ -699,7 +701,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         else {
             d.questCompanions.resize(n);
             for (CharacterProfile& companion : d.questCompanions)
-                if (!getQuestCompanionProfile(p, companion, ver >= 27)) { p.bad = true; break; }
+                if (!getQuestCompanionProfile(p, companion, ver >= 27, ver >= 28)) { p.bad = true; break; }
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

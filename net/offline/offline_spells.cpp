@@ -573,23 +573,37 @@ void World::recalcStats(Entity& e) {
         case 3: ap = L * 2 + str + agi - 20; rap = L * 2 + agi * 2 - 10; break;   // hunter
         case 4: ap = L * 2 + str + agi - 20; rap = L + agi - 10; break;   // rogue
         case 7: ap = L * 2 + str * 2 - 20; break;                         // shaman
-        case 11:                                                          // druid: the form decides
-            if (form == 1) ap = L * 2 + str * 2 + agi - 20;
-            else if (form == 5 || form == 8) ap = L * 3 + str * 2 - 20;
+        case 11: {                                                        // druid: the form decides (Unit::GetAttackPowerFromStrengthAndAgility)
+            float pred = 0;   // Predatory Strikes (the dummy aura with icon 1563): its percent of the level, in the feral forms
+            if (form == 1 || form == 5 || form == 8)
+                for (int i = 0; i < st.auraCount; ++i)
+                    for (int k = 0; k < 3; ++k)
+                        if ((st.auras[i].effMask & (1 << k)) && st.auras[i].type[k] == A_DUMMY)
+                            if (const SpellInfo* ps = data_->spellInfo(st.auras[i].spell); ps && ps->icon == 1563) pred = (float)st.auras[i].amount[k] / 100.0f;
+            if (form == 1) ap = (int32_t)((float)L * pred) + str * 2 + agi - 20;
+            else if (form == 5 || form == 8) ap = (int32_t)((float)L * pred) + str * 2 - 20;
             else ap = str * 2 - 20;
             break;
+        }
         default: ap = str - 10; break;                                    // mage, priest, warlock
     }
+    // ranged attack power (the same function): warrior and rogue level + agility - 10, a druid in a feral form none, everyone else agility - 10
     if (cls == 1) rap = L + agi - 10;
+    else if (cls != 3 && cls != 4) rap = (cls == 11 && (form == 1 || form == 5 || form == 8)) ? 0 : agi - 10;
     st.attackPower = std::max(0, ap);
     st.apMods = auraAp;
     st.rangedAttackPower = std::max(0, rap);
     st.rapMods = auraRap;
     // melee damage: the weapon + attack power / 14 per second of its speed (fists: 1-2 every 2 s)
     const float apTotal = (float)std::max(0, st.attackPower + st.apMods);
-    if (!wDelay || wMax <= 0) { wMin = (float)lvl; wMax = (float)lvl + 2.0f; wDelay = 2000; }
-    if (form == 1) wDelay = 1000;          // cat: 1.0 s claws
+    // Player::CalculateMinMaxDamage: no weapon (or one that cannot be used) is fists, 1-2 every 2 s; the cat and the bears use their claws -
+    // level x 0.85 .. 1.25 a second of the form's speed (1.0 s cat, 2.5 s bear), without the weapon's enchantments
+    if (form == 1) wDelay = 1000;
     else if (form == 5 || form == 8) wDelay = 2500;
+    if (form == 1 || form == 5 || form == 8) {
+        const float sec = (float)wDelay / 1000.0f, l60 = (float)std::min<uint32_t>(lvl, 60);
+        wMin = l60 * 0.85f * sec; wMax = l60 * 1.25f * sec;
+    } else if (!wDelay || wMax <= 0) { wMin = 1.0f; wMax = 2.0f; wDelay = 2000; }
     const float apBonus = apTotal / 14.0f * (wDelay / 1000.0f);
     e.attackMs = (uint32_t)std::max(500.0f, wDelay / hasteMult);
     e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus) * st.dmgDoneMult[0]);

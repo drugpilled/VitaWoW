@@ -2219,10 +2219,10 @@ void addBasicsQuests(WorldData& w) {
     struct B { uint32_t id; uint16_t level; const char* title; const char* details; const char* objectives;
                const char* o1; uint16_t c1; const char* o2; uint16_t c2; uint32_t money, xp; };
     static const B kB[4] = {
-        {kBasicsQuest + 1, 1, "The Basics I",
-         "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you, fight beside you and heal "
-         "you.$B$BTalk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. "
-         "The first one costs next to nothing.",
+        {kBasicsQuest + 1, 5, "The Basics I",
+         "Adventurers looking for work pass through every inn, $N. Hire one and they will follow you and fight beside you. "
+         "This is the first lesson in managing a party.$B$BTalk to me and choose a class and a role, or use "
+         "Social > Allies > Hire while you stand near an innkeeper.",
          "Hire a companion at an innkeeper.", "Companion hired", 1, nullptr, 0, 50, 100},
         {kBasicsQuest + 2, 5, "The Basics II",
          "A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then "

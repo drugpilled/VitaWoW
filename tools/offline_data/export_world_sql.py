@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "AREA")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -54,7 +54,7 @@ WANTED = {"creature_template", "creature", "creature_loot_template", "reference_
           # WoWVita step 7: reputation, mail, dungeons
           "faction", "creature_onkill_reputation", "reputation_spillover_template", "mail_loot_template",
           "areatrigger_teleport", "areatrigger_template", "map_template", "game_graveyard_zone",
-          "areatrigger_involvedrelation", "game_weather",
+          "areatrigger_involvedrelation", "game_weather", "area_template",
           # parity sweep 4: exploration XP, the inns (rested XP)
           "exploration_basexp", "areatrigger_tavern",
           # batch B: the database scripts (events, gossip, quest start / end, spells, objects, waypoints), escorts,
@@ -1018,6 +1018,12 @@ def build_dungeons(tables, sec, report, I, F):
         mb.i32(I(g(r, "ghost_entrance_map"))); mb.f32(F(g(r, "ghost_entrance_x"))); mb.f32(F(g(r, "ghost_entrance_y")))
         mb.s(str(g(r, "map_name", default="") or ""))
     sec["MAPT"] = mb.b
+    # AREA: vMaNGOS area_template ownership (team 2 Alliance, 4 Horde, 0 contested/neutral).
+    area_rows = tables.get("area_template", [])
+    ar = Bin(); ar.u32(len(area_rows))
+    for row in sorted(area_rows, key=lambda r: I(g(r, "entry"))):
+        ar.u32(I(g(row, "entry"))); ar.u8(I(g(row, "team")))
+    sec["AREA"] = ar.b
     gb = Bin()
     gy = [r for r in tables.get("game_graveyard_zone", []) if I(g(r, "build_min", default=0)) <= 5875]
     gb.u32(len(gy))

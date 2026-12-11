@@ -1178,6 +1178,114 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
             if (hunter && w.inMeleeRange(bot, *target) && bot.victim != target->guid) w.startAttack(bot, target->guid, nowMs);
         }
     }
+
+}
+
+void World::tickPseudoPlayer(Entity& actor, uint32_t nowMs) {
+    if (!actor.used || !actor.pseudoPlayer || !actor.alive() || nowMs < actor.nextDecisionMs) return;
+    actor.nextDecisionMs = nowMs + 500;
+    const CharacterProfile& profile = profileOf(actor);
+    Entity* target = actor.victim ? entity(actor.victim) : nullptr;
+    if (!target || !target->alive() || !canAttack(actor, *target)) {
+        actor.victim = actor.target = 0;
+        target = nullptr;
+    }
+    // Hostile encounters attack the player on sight, even while a skirmish is already underway.
+    if (player_ && player_->alive() && canAttack(actor, *player_) &&
+        dist2d(actor.x, actor.y, player_->x, player_->y) <= 65.0f && lineOfSight(actor, *player_)) {
+        if (actor.victim != player_->guid) startAttack(actor, player_->guid, nowMs);
+        target = player_;
+    }
+    // Members of a generated party focus the leader's live target.
+    if (!target) {
+        for (const Entity& ally : pool_) {
+            if (!ally.used || !ally.pseudoPlayer || ally.pseudoEncounter != actor.pseudoEncounter ||
+                ally.pseudoTeam != actor.pseudoTeam || !ally.victim) continue;
+            Entity* shared = entity(ally.victim);
+            if (shared && shared->alive() && hostileTowards(actor, *shared)) { target = shared; break; }
+        }
+    }
+    if (!target) {
+        float best = 1e9f;
+        for (Entity& candidate : pool_) {
+            if (!candidate.used || &candidate == &actor || !candidate.alive() ||
+                !hostileTowards(actor, candidate) || !lineOfSight(actor, candidate)) continue;
+            const float d = dist2d(actor.x, actor.y, candidate.x, candidate.y);
+            const float range = candidate.self || candidate.bot || candidate.pseudoPlayer ? 65.0f : 28.0f;
+            if (d > range) continue;
+            const Entity* victim = candidate.victim ? entity(candidate.victim) : nullptr;
+            const bool alreadyAttackingOurSide = victim && victim->pseudoPlayer &&
+                                                  victim->pseudoEncounter == actor.pseudoEncounter;
+            const float score = d - (alreadyAttackingOurSide ? 24.0f : 0.0f);
+            if (score < best) { best = score; target = &candidate; }
+        }
+        if (target) startAttack(actor, target->guid, nowMs);
+    }
+
+    // A healer keeps the generated group alive, using the same learned class spells as companions.
+    if (actor.botRole == (uint8_t)Role::Healer) {
+        Entity* hurt = nullptr;
+        float health = 0.84f;
+        for (Entity& ally : pool_) {
+            if (!ally.used || !ally.pseudoPlayer || ally.pseudoEncounter != actor.pseudoEncounter ||
+                ally.pseudoTeam != actor.pseudoTeam || !ally.alive() || !ally.maxHp) continue;
+            const float fraction = (float)ally.hp / (float)ally.maxHp;
+            if (fraction < health && dist2d(actor.x, actor.y, ally.x, ally.y) <= 38.0f) {
+                hurt = &ally;
+                health = fraction;
+            }
+        }
+        if (hurt)
+            for (uint32_t spell : bookOf(actor))
+                if (const SpellDef* s = data_ ? data_->spell(spell) : nullptr; s && s->kind == SpellKind::Heal &&
+                    cooldownLeft(actor, spell, nowMs) == 0 && tryCast(actor, spell, hurt->guid, nowMs)) return;
+    }
+
+    if (actor.pseudoRetreatUntilMs > nowMs) {
+        if (target) {
+            const float dx = actor.x - target->x, dy = actor.y - target->y;
+            const float len = std::max(0.1f, std::hypot(dx, dy));
+            moveEntity(actor, actor.x + dx / len * 24.0f, actor.y + dy / len * 24.0f, nowMs, 2.0f);
+        }
+        return;
+    }
+    if (target && actor.maxHp && actor.hp * 100 < (int32_t)actor.maxHp * 20 &&
+        profile.cls != 1 && actor.botRole != (uint8_t)Role::Tank) {
+        actor.pseudoRetreatUntilMs = nowMs + 3500;
+        stopAttack(actor, nowMs);
+        const float dx = actor.x - target->x, dy = actor.y - target->y;
+        const float len = std::max(0.1f, std::hypot(dx, dy));
+        moveEntity(actor, actor.x + dx / len * 24.0f, actor.y + dy / len * 24.0f, nowMs, 2.0f);
+        return;
+    }
+
+    if (!target) {
+        actor.moving = false;
+        return;
+    }
+    actor.target = target->guid;
+    const float d = dist2d(actor.x, actor.y, target->x, target->y);
+    const SpellDef* chosen = nullptr;
+    float chosenRange = 0;
+    for (uint32_t spell : bookOf(actor)) {
+        const SpellDef* s = data_ ? data_->spell(spell) : nullptr;
+        if (!s || (s->kind != SpellKind::Damage && s->kind != SpellKind::Dot &&
+                   s->kind != SpellKind::Melee && s->kind != SpellKind::Interrupt)) continue;
+        if (cooldownLeft(actor, spell, nowMs) || (s->kind == SpellKind::Interrupt && !target->castSpell)) continue;
+        if (d + 0.5f < s->minRange || (s->maxRange > 0 && d > s->maxRange + 2.0f)) continue;
+        chosen = s; chosenRange = s->maxRange; break;
+    }
+    if (chosen && tryCast(actor, chosen->id, target->guid, nowMs)) {
+        actor.moving = false;
+        return;
+    }
+    if (chosenRange > 8.0f && d < 8.0f) {
+        const float dx = actor.x - target->x, dy = actor.y - target->y;
+        const float len = std::max(0.1f, std::hypot(dx, dy));
+        moveEntity(actor, target->x + dx / len * 12.0f, target->y + dy / len * 12.0f, nowMs, 0.5f);
+    } else {
+        chaseTo(actor, *target, nowMs, std::max(1.0f, actor.combatReach + target->boundingRadius) * 0.9f);
+    }
 }
 
 }  // namespace offline

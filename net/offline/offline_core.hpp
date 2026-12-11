@@ -45,6 +45,8 @@ constexpr int kMaxLoot = 8;
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;    // companions (hired, saved)
 constexpr int kMaxGroup = 39;   // batch H: the whole group - companion slots 0..3, then the raid's temporary allies 4..38
+constexpr int kMaxPseudoPlayers = 12; // bounded wilderness encounters: a five-player party or equal 5v5 skirmish
+constexpr int kMaxCharacterSlots = kMaxGroup + kMaxPseudoPlayers;
 constexpr int kRaidAlly0 = kMaxParty;
 constexpr int kMaxSpellsPerUnit = 12;
 
@@ -494,6 +496,7 @@ struct WorldData {
     std::array<uint32_t, 64> exploreBaseXp{};                          // exploration_basexp by level
     struct AreaInfo { uint16_t map = 0; uint32_t zone = 0; uint16_t exploreBit = 0; uint32_t flags = 0; int16_t level = 0; };
     std::unordered_map<uint32_t, AreaInfo> areas;                      // AreaTable.dbc (converter: safelocs.txt "A" lines)
+    std::unordered_map<uint32_t, uint8_t> areaTeams;                    // vMaNGOS area_template: Alliance 2, Horde 4, contested/neutral 0
     struct Tavern { uint32_t id = 0; uint16_t map = 0; float x = 0, y = 0, z = 0, radius = 0, bx = 0, by = 0, bz = 0, bo = 0; };
     std::unordered_map<uint32_t, Tavern> taverns;                      // areatrigger_tavern
     const AreaInfo* areaInfo(uint32_t id) const { auto it = areas.find(id); return it == areas.end() ? nullptr : &it->second; }
@@ -695,8 +698,11 @@ struct Entity {
     uint64_t guid = 0;
     uint32_t entry = 0;
     uint8_t objType = 3;               // ObjType: 3 unit, 4 player
-    bool self = false, bot = false, playerLike = false;
+    bool self = false, bot = false, playerLike = false, pseudoPlayer = false;
     int8_t botIndex = -1;
+    uint8_t pseudoSlot = 0xFF, pseudoTeam = 0, pseudoMode = 0;
+    uint16_t pseudoEncounter = 0;
+    uint32_t pseudoRetreatUntilMs = 0;
 
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
@@ -1708,21 +1714,27 @@ public:
     bool companionAoe = true;
     uint32_t aoeNowUntilMs = 0;   // ".z aoe": area spells first for a few seconds
     // a companion's spells and swings grow with its level (level 10 = the kits' numbers); others: 1
-    static float companionPower(const Entity& e) { return e.bot ? 0.5f + 0.05f * (float)e.level : 1.0f; }
+    static float companionPower(const Entity& e) { return (e.bot || e.pseudoPlayer) ? 0.5f + 0.05f * (float)e.level : 1.0f; }
     // profiles_[0] = the player, profiles_[1..4] = the four companions.
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }
     CharacterProfile& playerProfileMutable() { return profiles_[0]; }
     // ---- WoWVita step 8: companions as whole characters (the spell engine; offline_companions.cpp)
     bool engineBot(const Entity& e) const {
-        return e.bot && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxGroup &&
+        const bool characterActor = e.bot || e.pseudoPlayer;
+        return characterActor && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxCharacterSlots &&
                (profiles_[(size_t)e.profileIndex].skinLook[0] == 1 || profiles_[(size_t)e.profileIndex].skinLook[0] == 3);   // 3: "Start with 4"
     }
     bool engineChar(const Entity& e) const { return e.self || engineBot(e); }
-    const CharacterProfile& profileOf(const Entity& e) const { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
-    CharacterProfile& profileOfMutable(const Entity& e) { return e.self || e.profileIndex < 1 ? profiles_[0] : profiles_[(size_t)e.profileIndex]; }
+    const CharacterProfile& profileOf(const Entity& e) const {
+        return e.self || e.profileIndex < 1 || e.profileIndex > kMaxCharacterSlots ? profiles_[0] : profiles_[(size_t)e.profileIndex];
+    }
+    CharacterProfile& profileOfMutable(const Entity& e) {
+        return e.self || e.profileIndex < 1 || e.profileIndex > kMaxCharacterSlots ? profiles_[0] : profiles_[(size_t)e.profileIndex];
+    }
     const std::vector<uint32_t>& bookOf(const Entity& e) const {
-        return e.bot && e.botIndex >= 0 && e.botIndex < kMaxGroup ? botBook_[(size_t)e.botIndex] : spellBook_;
+        const int slot = (e.bot || e.pseudoPlayer) ? (int)e.profileIndex - 1 : -1;
+        return slot >= 0 && slot < kMaxCharacterSlots ? botBook_[(size_t)slot] : spellBook_;
     }
     bool knows(const Entity& e, uint32_t spell) const {
         const std::vector<uint32_t>& b = bookOf(e);
@@ -2270,12 +2282,12 @@ private:
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's
-    std::array<std::vector<uint32_t>, kMaxGroup> botBook_{};   // WoWVita step 8: each companion's
+    std::array<std::vector<uint32_t>, kMaxCharacterSlots> botBook_{};   // WoWVita step 8: each companion's
     std::array<uint32_t, kMaxGroup> givenMask_{};               // equipment slots holding an item the player gave
     struct BotRes { uint32_t spell = 0, endMs = 0; uint64_t target = 0; };
     std::array<BotRes, kMaxGroup> botRes_{};
     std::array<uint32_t, kMaxGroup> botNextShot_{};
-    std::array<std::unordered_map<std::string, uint32_t>, kMaxGroup> botBest_{};   // spell name -> its highest rank
+    std::array<std::unordered_map<std::string, uint32_t>, kMaxCharacterSlots> botBest_{};   // spell name -> its highest rank
     void engineTick(Entity& e, uint32_t nowMs);   // casts, channels, auras, areas, regen (offline_spells.cpp)
     // step 3
     std::unordered_map<uint16_t, SkillValue> skills_;
@@ -2497,6 +2509,11 @@ private:
     void tickEntity(Entity& e, uint32_t nowMs, bool isPlayer);
     void tickCreature(Entity& e, uint32_t nowMs);
     void tickBot(Entity& e, uint32_t nowMs);
+    void tickPseudoPlayer(Entity& e, uint32_t nowMs);
+    void tickPseudoEncounters(uint32_t nowMs);
+    Entity* spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team, uint8_t mode, Role role, uint16_t level,
+                              float x, float y, float z, uint32_t nowMs);
+    void despawnPseudoEncounter(uint16_t encounter, uint32_t nowMs);
     void spawnBot(int i, uint32_t nowMs);
     void tickAuras(Entity& e, uint32_t nowMs);
     void tickRegen(Entity& e, uint32_t nowMs);
@@ -2518,7 +2535,10 @@ private:
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
     Entity* bots_[kMaxGroup] = {};
-    CharacterProfile profiles_[kMaxGroup + 1];
+    Entity* pseudoActors_[kMaxPseudoPlayers] = {};
+    CharacterProfile profiles_[kMaxCharacterSlots + 1];
+    uint16_t pseudoEncounterSerial_ = 0;
+    uint32_t nextPseudoEncounterMs_ = 0, pseudoEncounterMap_ = 0;
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);

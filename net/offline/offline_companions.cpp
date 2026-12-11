@@ -216,15 +216,15 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
 }  // namespace
 
 uint32_t World::bestCompanionSpell(const Entity& e, const char* name) const {
-    if (!e.bot || e.botIndex < 0 || e.botIndex >= kMaxGroup) return 0;
-    const auto& m = botBest_[(size_t)e.botIndex];
+    if ((!e.bot && !e.pseudoPlayer) || e.profileIndex < 1 || e.profileIndex > kMaxCharacterSlots) return 0;
+    const auto& m = botBest_[(size_t)e.profileIndex - 1];
     auto it = m.find(name);
     return it == m.end() ? 0 : it->second;
 }
 
 // ---------------------------------------------------------------- gear
 float World::companionItemScore(int slot, uint32_t entry) const {
-    if (!data_ || slot < 0 || slot >= kMaxGroup) return -1;
+    if (!data_ || slot < 0 || slot >= kMaxCharacterSlots) return -1;
     const CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
     if (!t) return -1;
@@ -285,9 +285,9 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 }  // namespace
 
 void World::companionAutoGear(int slot) {
-    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
+    if (!data_ || slot < 0 || slot >= kMaxCharacterSlots) return;
     CharacterProfile& p = profiles_[1 + slot];
-    if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
+    if (!g_realm.companionGear && slot < kMaxGroup) {   // (realm rule off: gear at the hire only, then what you give it)
         for (uint32_t it : p.equipment) if (it) return;
     }
     const uint16_t level = p.level;
@@ -419,8 +419,8 @@ int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* r
 
 // ---------------------------------------------------------------- the whole companion
 void World::buildCompanion(int slot, bool regear) {
-    if (!data_ || slot < 0 || slot >= kMaxGroup || !useSpellEngine()) return;
-    Entity* e = bots_[(size_t)slot];
+    if (!data_ || slot < 0 || slot >= kMaxCharacterSlots || !useSpellEngine()) return;
+    Entity* e = slot < kMaxGroup ? bots_[(size_t)slot] : pseudoActors_[(size_t)(slot - kMaxGroup)];
     CharacterProfile& p = profiles_[1 + slot];
     if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
     const uint8_t cls = p.cls, race = p.race;

@@ -25,7 +25,7 @@ jobs:
           curl -fsSL -o /src/libelf.tgz https://fossies.org/linux/misc/old/libelf-0.8.13.tar.gz || curl -fsSL -o /src/libelf.tgz https://www.mr511.de/software/libelf-0.8.13.tar.gz
           tar -C /src -xzf /src/libelf.tgz
           (cd /src/libelf-0.8.13 && ./configure --prefix=/usr/local --disable-shared >/dev/null && make -j2 >/dev/null && make install >/dev/null)
-          git clone --depth 1 https://github.com/vitasdk/vita-toolchain /src/vtc
+          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/vitasdk/vita-toolchain /src/vtc
           cmake -S /src/vtc -B /src/vtc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$VITASDK -DCMAKE_PREFIX_PATH=/usr/local -DCMAKE_LIBRARY_PATH=/usr/local/lib -DCMAKE_INCLUDE_PATH=/usr/local/include
           cmake --build /src/vtc/build -j2
           cmake --install /src/vtc/build

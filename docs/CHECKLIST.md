@@ -80,7 +80,7 @@ Send the consolidated log after each item that fails.
 7. Screen: no black strips on the Vita; HUD proportions and touch still line up.
 8. Red / static sky: send a log from a daytime spot and a sunset spot.
 
-- [x] Talent diff against vMaNGOS (class by class): spell-mod ops 3/4/12/18/19/23/28 and auras 98, 132, 150, 166/167, 174/175, 184-188 now have consumers (details in PARITY_GAPS.md). Not device-tested; Premeditation (148) and stealth level (154) still open.
+- [x] Talent diff against vMaNGOS (class by class): spell-mod ops 3/4/12/18/19/23/28 and auras 98, 132, 150, 166/167, 174/175, 184-188 now have consumers (details in PARITY_GAPS.md). Premeditation (148) and stealth level (154) too. Not device-tested.
 
 ## G. Tools
 - [~] `w3dvita.exe` (converter/gui/w3dvita.cpp, core in vita_core.h): a window with a drop target for the WoW Data folder (also drop on the .exe, the client folder works too), one button per script (quick test, whole game, texts, grass and sky, map pictures, horizon and visibility), log, cancel, settings in w3dvita.ini. Compiled with MinGW here, never run on Windows. The .cmd scripts also accept the client folder above Data.

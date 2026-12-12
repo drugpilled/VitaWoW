@@ -1377,7 +1377,12 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (castItem && caster.self && itemToConsume_ == castItem) { removePlayerItems(castItem, 1); itemToConsume_ = 0; }   // (batch M)
         if (castItem && caster.self) emit(SimEvent::ItemGained, caster.guid, castItem, 0, 0, 0, 0xFF);   // (an item was used up)
     }
-    if (combo && (s.attrEx & ATTREX_REQ_COMBO_POINTS)) { st.comboPoints = 0; st.comboTarget = 0; }
+    if (combo && (s.attrEx & ATTREX_REQ_COMBO_POINTS)) {
+        st.comboPoints = 0; st.comboTarget = 0;
+        for (int ai = st.auraCount - 1; ai >= 0; --ai)   // Player::ClearComboPoints: RemoveSpellsCausingAura(RETAIN_COMBO_POINTS)
+            for (int ak = 0; ak < 3; ++ak)
+                if ((st.auras[ai].effMask & (1 << ak)) && st.auras[ai].type[ak] == 148) { removeEngineAura(caster, ai, false, nowMs); ak = 3; }
+    }
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     emit(SimEvent::CastFinished, caster.guid, targetGuid, s.id, 0, (uint8_t)s.school);
     // channel
@@ -2180,6 +2185,11 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         engineDamage(e, e, (int32_t)e.hp + 1000000, 27965, 0, nowMs, 0, false);
         sorFinishing_ = false;
     }
+    for (int k = 0; k < 3; ++k)   // RETAIN_COMBO_POINTS (Premeditation): when it runs out, the points it added go again (not when they were spent)
+        if ((gone.effMask & (1 << k)) && gone.type[k] == 148 && expired && (e.self || e.bot)) {
+            UnitSpellState& cs = spellState(e);
+            if (cs.comboTarget) { cs.comboPoints = (uint8_t)std::max(0, (int)cs.comboPoints - std::max(0, gone.amount[k])); if (!cs.comboPoints) cs.comboTarget = 0; }
+        }
     if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's

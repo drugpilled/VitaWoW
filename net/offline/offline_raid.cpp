@@ -93,8 +93,9 @@ bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
         p.skinLook[0] = kCompanionProfileMercenary;
         p.equipment.fill(0);
         p.bagCount = 0;
-        p.mapId = me->mapId;
-        p.zoneId = me->zoneId;
+        const CharacterProfile& playerProfile = world_.playerProfile();
+        p.mapId = playerProfile.mapId;
+        p.zoneId = playerProfile.zoneId;
         save_.raidParty[(size_t)i] = p;
     }
     world_.player()->money -= cost;

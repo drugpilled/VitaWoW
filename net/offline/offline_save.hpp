@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 25;   // 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 26;   // 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -35,6 +35,7 @@ struct OfflineSaveData {
     uint8_t active = 0;
     CharacterProfile player;
     std::array<CharacterProfile, kMaxParty> bots{};
+    std::array<CharacterProfile, kRaidReserveCount> raidParty{};  // one paid contract; deployed only inside raids
     PartyCommandState commands{};
     std::vector<QuestLogEntry> quests;            // (version 1: one log for the save; read into the active character's)
     // WoWVita (version 2): per character (roster slot)

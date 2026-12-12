@@ -426,7 +426,8 @@ void World::buildCompanion(int slot, bool regear) {
     else
         e = pseudoActors_[(size_t)(slot - kMaxGroup)];
     CharacterProfile& p = profiles_[1 + slot];
-    if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
+    if (p.skinLook[0] != kCompanionProfileHired && p.skinLook[0] != kCompanionProfileStartWithFour &&
+        p.skinLook[0] != kCompanionProfileMercenary) return;   // (1 hired, 3 a "Start with 4" companion)
     const uint8_t cls = p.cls, race = p.race;
     const uint16_t level = std::max<uint16_t>(1, std::min<uint16_t>(60, p.level));
     std::vector<uint32_t>& book = botBook_[(size_t)slot];

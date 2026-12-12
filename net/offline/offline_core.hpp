@@ -44,10 +44,11 @@ constexpr int kMaxCooldowns = 8;
 constexpr int kMaxLoot = 8;
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;    // companions (hired, saved)
-constexpr int kMaxGroup = 39;   // batch H: the whole group - companion slots 0..3, then the raid's temporary allies 4..38
+constexpr int kMaxGroup = 39;   // the whole group - four everyday slots and 35 raid-reserve slots
 constexpr int kMaxPseudoPlayers = 12; // bounded wilderness encounters: a five-player party or equal 5v5 skirmish
 constexpr int kMaxCharacterSlots = kMaxGroup + kMaxPseudoPlayers;
 constexpr int kRaidAlly0 = kMaxParty;
+constexpr int kRaidReserveCount = kMaxGroup - kMaxParty;  // 35 contracted raid-only mercenaries
 constexpr int kMaxSpellsPerUnit = 12;
 
 // ---------------------------------------------------------------- deterministic RNG
@@ -970,7 +971,7 @@ struct CharacterProfile {
     BagItem bag[kMaxBag];
     uint8_t bagCount = 0;
     uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
-    uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
+    uint8_t skinLook[3] = {0, 0, 0};    // [0]: kind; [1]: spec; [2]: persistent quest-companion ID (0 for others)
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;
@@ -1050,10 +1051,16 @@ Role companionSpecRole(uint8_t cls, int spec);
 bool companionClassForFaction(uint8_t cls, bool horde);           // paladins Alliance only, shamans Horde only
 bool companionRaceFits(uint8_t race, uint8_t cls, bool horde);
 void companionStats(uint8_t cls, Role role, uint16_t level, uint32_t* maxHp, uint32_t* maxPower);
-// profile.skinLook[0] = 1 (hired), skinLook[1] = its spec
+// Companion profile kinds stored in CharacterProfile::skinLook[0].
+constexpr uint8_t kCompanionProfileHired = 1;
+constexpr uint8_t kCompanionProfileDismissed = 2;
+constexpr uint8_t kCompanionProfileStartWithFour = 3;
+constexpr uint8_t kCompanionProfileMercenary = 4;  // a paid fixed-level contract
 bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, uint8_t gender, uint16_t level,
                       const std::string& name, CharacterProfile& out, int spec = -1, bool horde = false);
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
+uint32_t mercenaryHireCost(int nth, uint16_t level);               // one-time contract fee; no recurring wages
+uint32_t raidPartyHireCost(uint16_t level);                       // one generated 35-member contract
 
 // ---------------------------------------------------------------- the world
 class World {
@@ -1198,7 +1205,7 @@ public:
     void setAllPartyCommands(uint8_t mode, uint32_t nowMs);
     void handlePartyChat(const std::string& text, uint32_t nowMs);
     // WoWVita: Microbot-style companions: hire into a free slot / dismiss / look up
-    bool hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs);
+    bool hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs, bool mercenary = false);
     bool dismissBot(int slot);
     int botSlotOf(uint64_t guid) const;
     int botCount() const;
@@ -1739,7 +1746,9 @@ public:
     bool engineBot(const Entity& e) const {
         const bool characterActor = e.bot || e.pseudoPlayer;
         return characterActor && useSpellEngine() && e.profileIndex >= 1 && e.profileIndex <= kMaxCharacterSlots &&
-               (profiles_[(size_t)e.profileIndex].skinLook[0] == 1 || profiles_[(size_t)e.profileIndex].skinLook[0] == 3);   // 3: "Start with 4"
+               (profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileHired ||
+                profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileStartWithFour ||
+                profiles_[(size_t)e.profileIndex].skinLook[0] == kCompanionProfileMercenary);   // 3: "Start with 4"
     }
     bool engineChar(const Entity& e) const { return e.self || engineBot(e); }
     const CharacterProfile& profileOf(const Entity& e) const {

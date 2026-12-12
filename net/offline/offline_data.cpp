@@ -2531,6 +2531,16 @@ uint32_t companionHireCost(int nth, uint16_t level) {
     return std::max<uint32_t>(1u, c);
 }
 
+uint32_t mercenaryHireCost(int nth, uint16_t level) {
+    return companionHireCost(nth, level) * 4u;
+}
+
+uint32_t raidPartyHireCost(uint16_t level) {
+    uint64_t total = 0;
+    for (int i = 0; i < kRaidReserveCount; ++i) total += mercenaryHireCost(i, level);
+    return (uint32_t)std::min<uint64_t>(total, 0xFFFFFFFFu);
+}
+
 // WoWVita step 7: the game's WorldSafeLocs.dbc (converter: safelocs.txt, "G id map x y z")
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");

@@ -21,6 +21,7 @@
 
 #include "../client.hpp"
 #include "offline_core.hpp"
+#include "offline_mercenary_dialogue.hpp"
 #include "offline_save.hpp"
 
 namespace w3n {
@@ -91,6 +92,11 @@ private:
     void sendWeather(const WeatherState& w, bool instant);
     bool partyEnabled_ = true;   // (the core and its tests: on; the game sets it from offline_party.txt)
     // ---- setup / profile
+    uint32_t mercDialogueNextMs_ = 0;
+    int mercDialogueNextSlot_ = 0;
+    void mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot = -1);
+    uint16_t mercenaryRegionLevel() const;
+
     void defaultPlayer();
     void refreshCharacters();
     void syncProfiles();
@@ -129,7 +135,7 @@ private:
     void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
     bool godMode_ = false;
     float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
-    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1, uint16_t hireLevel = 0);
     static std::string money(uint32_t copper);
     bool playerHorde() const;
     bool nearInnkeeper() const;
@@ -268,6 +274,9 @@ public:
     int raidSizeFor(uint32_t map) const;
     int fillRaidAllies(uint32_t map, uint32_t nowMs);
     void releaseRaidAllies();
+    bool hasRaidParty() const;
+    bool hireRaidParty(uint16_t level, uint32_t nowMs);
+    void endRaidParty(uint32_t nowMs);
     void raidAlliesForMap(uint32_t map, uint32_t nowMs);
     uint32_t raidResetDays(uint32_t map) const;
     int64_t raidResetTime(uint32_t map, int64_t now) const;

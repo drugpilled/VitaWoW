@@ -168,8 +168,9 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         if (profiles_[1 + i].guid == 0) profiles_[1 + i].guid = 0x0000000000000B01ull + (uint64_t)i;
         // WoWVita: "start with four" off = the pack's four stay home (their profiles stay in the save); a companion hired like
         // on Microbot (".z add", the innkeeper) comes either way until it is dismissed (a dismissed slot stays empty)
-        if (profiles_[1 + i].skinLook[0] == 2) continue;
-        if (!botsEnabled && profiles_[1 + i].skinLook[0] != 1) continue;
+        if (profiles_[1 + i].skinLook[0] == kCompanionProfileDismissed) continue;
+        if (!botsEnabled && profiles_[1 + i].skinLook[0] != kCompanionProfileHired &&
+            profiles_[1 + i].skinLook[0] != kCompanionProfileMercenary) continue;
         spawnBot(i, nowMs);
         if (bots_[(size_t)i]) botsEnabled_ = true;
     }
@@ -1027,9 +1028,9 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         }
     } else if (e.bot) {
         e.recoveringUntilMs = nowMs + 10000;
-        // step 8: a whole companion waits for a resurrection (a healer of the party brings it back); without one it gets
-        // up by itself a minute later (Microbot's rule for that is not known)
-        e.respawnAtMs = nowMs + (engineBot(e) ? 60000u : 10000u);
+        const bool mercenary = e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == kCompanionProfileMercenary;
+        // A contracted mercenary stays dead until the player resurrects them.
+        e.respawnAtMs = mercenary ? 0 : nowMs + (engineBot(e) ? 60000u : 10000u);
     } else if (e.self) {
         e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
     }
@@ -2302,7 +2303,9 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
     e.displayId = 49;
-    e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
+    const bool deadMercenary = p.skinLook[0] == kCompanionProfileMercenary && p.hp <= 0;
+    e.hp = p.hp > 0 ? p.hp : (deadMercenary ? 0 : (int32_t)p.maxHp);
+    e.dead = deadMercenary;
     e.maxHp = p.maxHp ? p.maxHp : 100;
     e.power = p.power;
     e.maxPower = p.maxPower;
@@ -2333,9 +2336,10 @@ void World::spawnBot(int i, uint32_t nowMs) {
     if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
-        buildCompanion(i, true);
-        e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
-        if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+        buildCompanion(i, p.skinLook[0] != kCompanionProfileMercenary);
+        if (deadMercenary) { e.hp = 0; e.dead = true; e.respawnAtMs = 0; }
+        else e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
+        if (!deadMercenary && e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
 }
 
@@ -2520,14 +2524,14 @@ void World::tickPseudoEncounters(uint32_t nowMs) {
     if (mode == 2) for (uint8_t i = 0; i < partySize; ++i) spawnMember(1, i);
 }
 
-bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
+bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs, bool mercenary) {
     if (slot < 0 || slot >= kMaxGroup || bots_[(size_t)slot]) return false;
     CharacterProfile& p = profiles_[1 + slot];
     const uint64_t guid = 0x0000000000000B01ull + (uint64_t)slot + 0x100ull * (uint64_t)(++hires_ & 0xFF);
     p = profile;
     p.used = true;
     p.isBot = true;
-    p.skinLook[0] = 1;
+    p.skinLook[0] = mercenary ? kCompanionProfileMercenary : kCompanionProfileHired;
     p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
     botsEnabled_ = true;
     spawnBot(slot, nowMs);
@@ -2547,7 +2551,7 @@ bool World::dismissBot(int slot) {
         }
     *e = Entity();
     bots_[(size_t)slot] = nullptr;
-    profiles_[1 + slot].skinLook[0] = 2;
+    profiles_[1 + slot].skinLook[0] = kCompanionProfileDismissed;
     return true;
 }
 

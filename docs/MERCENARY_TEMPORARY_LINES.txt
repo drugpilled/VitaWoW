@@ -1,0 +1,445 @@
+VITAWOW — MERCENARY TEMPORARY DIALOGUE
+====================================
+
+Scope: generic mercenaries only. Eight playable races. One line per race per event.
+No personality variants or separate quest-companion voice bank. Active standard-race quest recruits may share these generic lines; custom / oddball races must not fall back to a playable-race voice. Pseudoplayers do not use this bank.
+Status: temporary authored content for testing and initial play.
+Coverage: 32 general circumstances (256 lines) + 8 specific starter subjects (64 lines) = 320 lines.
+Use specific entries instead of overlapping general entries; no timer-driven generic idle chatter.
+Area-context fallback remarks are temporary and may be suppressed when they lack a meaningful local subject.
+
+
+COMBAT
+======
+
+[combat.enter] Entering combat
+  Human: Right, weapons out.
+  Dwarf: Here they come!
+  Gnome: Bit late for negotiations.
+  Night Elf: Steel and spell, ready.
+  Orc: Face me!
+  Undead: Ah, something to do.
+  Tauren: Stand firm.
+  Troll: Time to earn our coin.
+
+[combat.elite] Engaging an elite
+  Human: That one looks more dangerous than the others.
+  Dwarf: That's a hefty brute. Mind its reach.
+  Gnome: Oh, that's a rather alarming specimen.
+  Night Elf: Do not underestimate this one.
+  Orc: Save your strength for this one.
+  Undead: I doubt it'll fall as easily as the rest.
+  Tauren: This will take patience.
+  Troll: Keep an eye on that one.
+
+[combat.boss] Engaging a boss
+  Human: So this is what we've come for.
+  Dwarf: Let's see what all the fuss was about.
+  Gnome: All right. The big one.
+  Night Elf: Be ready for anything.
+  Orc: Now we fight in earnest.
+  Undead: How impressive. Let's spoil it.
+  Tauren: Watch its every movement.
+  Troll: This one thinks it rules the place.
+
+[combat.defeat] Enemy defeated
+  Human: One less to trouble us.
+  Dwarf: Down it goes.
+  Gnome: Well, that worked.
+  Night Elf: It will trouble us no longer.
+  Orc: Broken.
+  Undead: A pity it didn't run.
+  Tauren: Its struggle is ended.
+  Troll: There, that's dealt with.
+
+[combat.self_kill] Mercenary kills an enemy
+  Human: Got them.
+  Dwarf: That's mine.
+  Gnome: And finished.
+  Night Elf: My work is done.
+  Orc: I have struck the killing blow!
+  Undead: Stay down this time.
+  Tauren: I have brought it down.
+  Troll: I got that one.
+
+[combat.player_kill] Player kills an enemy
+  Human: Nicely done.
+  Dwarf: Ha! Good hit.
+  Gnome: Oh, neatly handled!
+  Night Elf: A fine strike.
+  Orc: You fight well.
+  Undead: Efficient. I approve.
+  Tauren: A worthy blow.
+  Troll: You've got a good hand for this.
+
+[combat.end] Combat ends
+  Human: Looks clear. Take a breath.
+  Dwarf: Right, anyone still standing over there?
+  Gnome: No more incoming? Good.
+  Night Elf: Listen. All is still.
+  Orc: Keep your guard until we're clear.
+  Undead: Silence at last.
+  Tauren: We may rest a moment.
+  Troll: That's the last of them, then.
+
+
+ABILITIES
+=========
+
+[ability.heal] Casting a healing spell
+  Human: Hold still a moment.
+  Dwarf: Let me see to that.
+  Gnome: Just a little mending.
+  Night Elf: Let me ease your wounds.
+  Orc: You are not done fighting yet.
+  Undead: I can put that right.
+  Tauren: Be still; let your strength return.
+  Troll: Give me a moment to patch you up.
+
+[ability.low_mana] Running low on mana
+  Human: I'm nearly out of mana.
+  Dwarf: Can't keep this up much longer.
+  Gnome: My reserves are just about spent.
+  Night Elf: My magic wanes. I need a moment.
+  Orc: My power is nearly spent.
+  Undead: I'm running dry.
+  Tauren: My strength must be replenished.
+  Troll: Not much magic left in me.
+
+[ability.pet_engage] Pet enters combat
+  Human: There you go!
+  Dwarf: Get after them!
+  Gnome: Right on cue!
+  Night Elf: Go, my companion.
+  Orc: Make them regret it!
+  Undead: Go on, then. Do your worst.
+  Tauren: Fight beside me.
+  Troll: Go get them.
+
+[ability.pet_death] Pet dies
+  Human: Damn it.
+  Dwarf: Ah, poor thing.
+  Gnome: Oh no!
+  Night Elf: You fought bravely.
+  Orc: You served well.
+  Undead: Hmph. That was unfortunate.
+  Tauren: Rest now.
+  Troll: Ah, blasted luck.
+
+[ability.pet_dismiss] Pet is dismissed
+  Human: That's enough for now.
+  Dwarf: Away with you for a bit.
+  Gnome: You're off duty.
+  Night Elf: Go now, in peace.
+  Orc: Your task is done.
+  Undead: Begone, for now.
+  Tauren: You have earned your rest.
+  Troll: Off you go.
+
+
+PLAYER COMMANDS
+===============
+
+[command.affirmative] Acknowledging any accepted player order
+  Human: Understood.
+  Dwarf: Aye.
+  Gnome: Right away!
+  Night Elf: As you wish.
+  Orc: It will be done.
+  Undead: Very well.
+  Tauren: I hear you.
+  Troll: Got it.
+
+
+HIRING
+======
+
+[hire.accepted] Mercenary is hired
+  Human: Payment's good. Lead the way.
+  Dwarf: You've hired the right one.
+  Gnome: Excellent! Where are we going?
+  Night Elf: I will honor our agreement.
+  Orc: My strength is yours for the price we agreed.
+  Undead: You've purchased my time. Use it wisely.
+  Tauren: I will stand at your side.
+  Troll: Coin first, trouble after. Let's go.
+
+
+WORLD AND EXPLORATION
+=====================
+
+[world.new_zone] Discovering a new zone
+  Human: Let's get our bearings before we go too far.
+  Dwarf: New ground. Keep an eye out for a good road.
+  Gnome: I ought to make a proper map of this.
+  Night Elf: A different land. We should learn its ways.
+  Orc: I wonder what lives here.
+  Undead: Somewhere else to get killed, then.
+  Tauren: We have much to learn of this place.
+  Troll: New country. Wonder what's good to eat here.
+
+[world.major_city] Entering a major city
+  Human: It's good to see the streets busy.
+  Dwarf: Look at the crowds! Best not lose each other.
+  Gnome: Look at all those shops!
+  Night Elf: So much stone and so many voices.
+  Orc: Plenty of people here. Keep moving.
+  Undead: Everywhere you turn, someone wants your money.
+  Tauren: There is not much sky between these buildings.
+  Troll: Stay close. Easy to lose somebody in a place like this.
+
+[world.settlement] Entering a small settlement
+  Human: At least there's somewhere to ask directions.
+  Dwarf: Small place. Might know a good smith here.
+  Gnome: I wonder if they have supplies.
+  Night Elf: Few dwellings, but a welcome sight.
+  Orc: See whether they have need of anything.
+  Undead: How quaint. Everyone will know we've arrived.
+  Tauren: A modest shelter is better than none.
+  Troll: Bet the folk here know all the local gossip.
+
+[world.inn] Entering an inn
+  Human: A roof and a dry bed. What more could I ask?
+  Dwarf: Smells like supper. Now we're talking.
+  Gnome: I hope they have a chair my feet can reach.
+  Night Elf: A quiet corner would suit me well.
+  Orc: A place to eat and sharpen my blade.
+  Undead: I'm told the food here is edible.
+  Tauren: I welcome the chance to sit a while.
+  Troll: Let's see what they're serving.
+
+[world.racial_capital] Visiting a racial capital
+  Human: Much of a people can be learned from their capital.
+  Dwarf: They've put generations of work into this place.
+  Gnome: Imagine how much planning went into all of this!
+  Night Elf: The heart of a people lies here.
+  Orc: You can see the strength of its people in these halls.
+  Undead: They certainly want visitors to be impressed.
+  Tauren: A place that carries the memory of its people.
+  Troll: This is where all the important folk gather, eh?
+
+[world.familiar_race] Encountering a familiar friendly race
+  Human: I've met their folk on the road before.
+  Dwarf: I know that lot well enough.
+  Gnome: Ah, customers I've dealt with before.
+  Night Elf: Their ways are not new to me.
+  Orc: I know their manner of fighting.
+  Undead: At least I know what to expect from them.
+  Tauren: Their customs are familiar to me.
+  Troll: I know how these folk do things.
+
+[world.unfamiliar_race] Encountering an unfamiliar friendly race
+  Human: I had best mind my manners until I know their customs.
+  Dwarf: Never met their like before.
+  Gnome: Oh! I have about a dozen questions.
+  Night Elf: I would learn something of their people.
+  Orc: I know little of them. Let them speak first.
+  Undead: I wonder what they make of us.
+  Tauren: A greeting costs us nothing.
+  Troll: Now there's folk I haven't met before.
+
+[world.own_race] Encountering a friendly member of own race
+  Human: Good to see another face from home.
+  Dwarf: Ho there, kinsfolk!
+  Gnome: Ah, another gnome! Splendid.
+  Night Elf: Greetings, kin of the kaldorei.
+  Orc: Strength to you, orc.
+  Undead: Another of the Forsaken. Good.
+  Tauren: Walk with the Earth Mother, kin.
+  Troll: Always good to see another troll out here.
+
+[world.enemy_faction] Encountering opposing faction
+  Human: Horde. Keep your eyes open.
+  Dwarf: Horde ahead. Watch your flank.
+  Gnome: Oh, wonderful. Horde company.
+  Night Elf: The Horde approaches. Be vigilant.
+  Orc: Alliance. Stay alert.
+  Undead: Alliance scum. Don't turn your back on them.
+  Tauren: Alliance ahead. We must be ready.
+  Troll: Alliance over there. Watch them.
+
+[world.hostile_creature] Encountering hostile creatures
+  Human: Watch those creatures. They look ready to charge.
+  Dwarf: Keep your distance till we're ready.
+  Gnome: Those don't look like the friendly sort.
+  Night Elf: Let us not disturb them needlessly.
+  Orc: There is prey ahead, and it has seen us.
+  Undead: Charming fauna. Really.
+  Tauren: Give them space unless we mean to fight.
+  Troll: These beasts don't want company.
+
+[world.dungeon_found] Discovering a dungeon
+  Human: Looks like there's more beyond that entrance.
+  Dwarf: Wonder how far down that goes.
+  Gnome: Oh, an entrance! I wonder what's behind it.
+  Night Elf: There is darkness within. Be wary.
+  Orc: Something has made its lair here.
+  Undead: Well. That looks invitingly dreadful.
+  Tauren: Many paths lead beneath the earth. Be careful.
+  Troll: You reckon there's something worth taking inside?
+
+[world.dungeon_enter] Entering a dungeon
+  Human: Keep together; we don't know the way out yet.
+  Dwarf: Mind the corners. No use getting split up.
+  Gnome: Everyone accounted for? Excellent.
+  Night Elf: Stay within sight of one another.
+  Orc: No wandering. We move together.
+  Undead: Try not to leave any of us down here.
+  Tauren: Our safety lies in staying together.
+  Troll: Stick close. This place could get ugly.
+
+[world.landmark] Discovering a landmark
+  Human: That'll make a good point of reference.
+  Dwarf: I'll remember this spot.
+  Gnome: Oh, that's worth marking on the map.
+  Night Elf: Take note of this place as we pass.
+  Orc: Remember this place. We may need it again.
+  Undead: At least it stands out amid all the scenery.
+  Tauren: A place such as this helps guide the traveler.
+  Troll: Hard to miss that on the way back.
+
+[world.rare_creature] Discovering a rare creature
+  Human: Now there's something you don't see every day.
+  Dwarf: Well, that's a rare sight!
+  Gnome: Wait! That one's rather unusual.
+  Night Elf: Hold. Look at that creature.
+  Orc: I have not seen its like often.
+  Undead: An oddity. I wonder what it's worth.
+  Tauren: Let us take care. Such creatures are uncommon.
+  Troll: Look at that! Fine specimen, that one.
+
+
+QUEST ACTIVITY
+==============
+
+[quest.complete] Completing a quest
+  Human: That should settle the matter.
+  Dwarf: There, that's another job done.
+  Gnome: Another successful undertaking!
+  Night Elf: Our task is fulfilled.
+  Orc: We have done what we came to do.
+  Undead: At last. One obligation fewer.
+  Tauren: Our labor has borne fruit.
+  Troll: Done and done. What's next?
+
+
+AREA CONTEXT
+============
+
+[context.observation] Unsolicited observation of local surroundings
+  Human: I wonder what life is like for the people who live here.
+  Dwarf: Someone knows these paths a damned sight better than us.
+  Gnome: I'd like to know how this place came to look the way it does.
+  Night Elf: This land has a character all its own.
+  Orc: The ground tells much about those who live upon it.
+  Undead: I wonder what this place looked like in better days.
+  Tauren: Even unfamiliar ground can teach us.
+  Troll: Every place has its own ways, don't it?
+
+[context.player_action] Player stops to study a local feature
+  Human: Caught your eye, has it?
+  Dwarf: Something interesting there?
+  Gnome: What have you spotted?
+  Night Elf: What draws your attention?
+  Orc: Have you found something worth a closer look?
+  Undead: What is it you find so interesting?
+  Tauren: Have you noticed something I should see?
+  Troll: Something worth looking at?
+
+[context.region] Commentary on current area or region
+  Human: I'd rather learn the country now than get lost in it later.
+  Dwarf: Good country to learn the lay of.
+  Gnome: I should make notes before we leave this region.
+  Night Elf: I would know more of this land.
+  Orc: There is much to see before we leave.
+  Undead: It's a change of scenery, if nothing else.
+  Tauren: Let us leave this land as we found it.
+  Troll: Wonder what lies further along this road.
+
+
+REGION-SPECIFIC STARTER LINES
+=============================
+
+[region.dun_morogh] Dun Morogh
+  Human: I think the cold has got right through my boots.
+  Dwarf: Ah, snow on the peaks. That's as it should be.
+  Gnome: Remind me to fit better insulation into these gloves.
+  Night Elf: Even the air here has the stillness of winter.
+  Orc: The snow will hide tracks. Watch where we tread.
+  Undead: For once, being cold scarcely bothers me.
+  Tauren: Life is stubborn to take root in such a place.
+  Troll: Nobody told me to bring another coat.
+
+[region.durotar] Durotar
+  Human: Dust everywhere. How do they keep water out here?
+  Dwarf: This rock looks as though it'd break a poor pickaxe.
+  Gnome: The thermal expansion on my gear is dreadful here.
+  Night Elf: What little shade this land offers is precious.
+  Orc: Hard country breeds hard people.
+  Undead: I can taste the dust. I wish I couldn't.
+  Tauren: There is strength in the life that endures this heat.
+  Troll: Hot enough to fry something right on a stone.
+
+[region.tirisfal] Tirisfal Glades
+  Human: It's hard to imagine these fields before the ruin.
+  Dwarf: Not a healthy-looking bit of woodland, is it?
+  Gnome: I don't like the look of those trees one bit.
+  Night Elf: The land bears terrible wounds.
+  Orc: Something foul has taken root in this soil.
+  Undead: It's the smell of home, such as it is.
+  Tauren: I hope that in time this earth may heal.
+  Troll: Even the birds sound wrong here.
+
+[region.ashenvale] Ashenvale
+  Human: These trees make our forests look like gardens.
+  Dwarf: Wouldn't fancy felling a tree that size.
+  Gnome: The canopy must be hundreds of feet above us!
+  Night Elf: Walk softly. The woods have long memories.
+  Orc: In these woods even the trees seem to watch us.
+  Undead: A rather ostentatious amount of foliage.
+  Tauren: Old forests ought to be treated with respect.
+  Troll: Feels like something's looking down at us from the branches.
+
+
+ENEMY-SPECIFIC STARTER LINES
+============================
+
+[enemy.murloc] Spotting hostile murlocs
+  Human: Murlocs. Watch the shallows; there's rarely just one.
+  Dwarf: Slippery wee pests. Mind the ones behind you.
+  Gnome: If I never hear that noise again, it'll be too soon.
+  Night Elf: Be wary near the water. They gather quickly.
+  Orc: Cut them off before the others come.
+  Undead: Must they all make that infernal noise?
+  Tauren: Best not to approach their waters lightly.
+  Troll: I hate when they start calling to one another.
+
+[enemy.gnoll] Spotting hostile gnolls
+  Human: Gnolls ahead. Don't get caught among the pack.
+  Dwarf: Ugly brutes. They stink like a wet dog.
+  Gnome: Those claws would ruin any decent piece of machinery.
+  Night Elf: They hunt together. Be mindful of the others.
+  Orc: Break their pack and the rest will follow.
+  Undead: Somehow they smell worse alive.
+  Tauren: Do not let the pack surround us.
+  Troll: Look out for the rest of the pack.
+
+[enemy.undead] Spotting hostile mindless undead
+  Human: The dead ought to be resting, not shambling about.
+  Dwarf: Let's put them back in the ground.
+  Gnome: I really dislike anything that keeps moving when it shouldn't.
+  Night Elf: May their spirits find peace at last.
+  Orc: There is no honor in tormenting the dead. End it.
+  Undead: Look at them. No thought of their own.
+  Tauren: Release them from this existence.
+  Troll: Keep your distance from those rotting things.
+
+[enemy.elemental] Spotting hostile elementals
+  Human: How does one go about fighting something like that?
+  Dwarf: Can't exactly count on common armor against that.
+  Gnome: Fascinating. Rather dangerous, but fascinating.
+  Night Elf: The elements are not ours to command without consequence.
+  Orc: Respect its power. Do not fear it.
+  Undead: No flesh to rot. How inconvenient.
+  Tauren: The spirits here are greatly disturbed.
+  Troll: Don't get too close to that thing until we know what it does.

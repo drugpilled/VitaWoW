@@ -28,6 +28,10 @@ namespace offline {
 
 namespace {
 
+bool isMercDialogueProfile(const CharacterProfile& profile) {
+    return profile.skinLook[0] == kCompanionProfileMercenary || profile.skinLook[2] != 0;
+}
+
 enum : uint16_t {
     SMSG_LOGIN_SETTIMESPEED = 0x042,
     SMSG_GAMESPEED_SET = 0x047,
@@ -461,7 +465,8 @@ bool OfflineSession::open(std::string& err) {
     for (int i = 0; i < kMaxParty; ++i) {
         CharacterProfile& b = save_.bots[(size_t)i];
         const BotTemplate& t = data_->bots[(size_t)i];
-        if (b.used && (b.skinLook[0] == 1 || b.skinLook[0] == 2)) {   // WoWVita: hired (its own kit) or dismissed: kept as is
+        if (b.used && (b.skinLook[0] == kCompanionProfileHired || b.skinLook[0] == kCompanionProfileDismissed ||
+                       b.skinLook[0] == kCompanionProfileMercenary)) {   // WoWVita: hired (its own kit) or dismissed: kept as is
             b.mapId = data_->mapId;
             b.zoneId = data_->zoneId;
             continue;
@@ -995,6 +1000,12 @@ void OfflineSession::syncProfiles() {
     save_.player.ghost = ghost_ && corpse_.set;   // (parity pass: a ghost stays one over a logout)
     save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
+    for (int i = 0; i < kRaidReserveCount; ++i) {
+        const int slot = kRaidAlly0 + i;
+        if (!world_.bot(slot) || world_.botProfile(slot).skinLook[0] != kCompanionProfileMercenary) continue;
+        world_.syncProfileFromEntity(slot + 1);
+        save_.raidParty[(size_t)i] = world_.botProfile(slot);
+    }
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
@@ -1094,6 +1105,22 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     w.raw(text.c_str(), text.size() + 1);
     w.u8(0);
     send(SMSG_MESSAGECHAT, w.b);
+}
+
+void OfflineSession::mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot) {
+    if (mercDialogueNextMs_ && (int32_t)(nowMs - mercDialogueNextMs_) < 0) return;
+    for (int n = 0; n < kMaxGroup; ++n) {
+        const int slot = preferredSlot >= 0 ? (n == 0 ? preferredSlot : (mercDialogueNextSlot_ + n - 1) % kMaxGroup)
+                                            : (mercDialogueNextSlot_ + n) % kMaxGroup;
+        const Entity* b = world_.bot(slot);
+        if (!b || !b->alive() || !isMercDialogueProfile(world_.botProfile(slot))) continue;
+        const char* line = mercenaryLine(event, world_.botProfile(slot).race);
+        if (!line) continue;  // oddball races keep their own voice
+        sendChat(0x00, b->guid, line);
+        mercDialogueNextSlot_ = (slot + 1) % kMaxGroup;
+        mercDialogueNextMs_ = nowMs + 6000;
+        return;
+    }
 }
 
 void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)nowMs; sendChat(0x0A, 0, text); }
@@ -1473,6 +1500,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (!near) { errorLine("You are too far away.", nowMs); return; }
             auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
             if (opt == 1) { close(); sendListInventory(npc); return; }
+            if (opt == 6 || opt == 7) {
+                close();
+                const Entity* me = world_.player();
+                hireRaidParty(opt == 7 ? mercenaryRegionLevel() : (me ? me->level : 1), nowMs);
+                return;
+            }
+            if (opt == 8) { close(); endRaidParty(nowMs); return; }
             if (opt == 5) {   // WoWVita step 5: Player::SetBindPoint -> SMSG_BINDER_CONFIRM (the client asks, then CMSG_BINDER_ACTIVATE)
                 close();
                 Writer w;
@@ -1482,10 +1516,17 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
-            if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
-            if (opt >= 1000 && opt < 1200) {
+            if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }
+            if (opt >= 1000 && opt < 2000) {
                 close();
-                hireCompanion((uint8_t)((opt - 1000) / 10), (int)((opt - 1000) % 10), 0, -1, nowMs);
+                const uint32_t encoded = opt - 1000;
+                const uint8_t cls = (uint8_t)(encoded / 80u);
+                const uint32_t choice = encoded % 80u;
+                const bool localRate = choice >= 40u;
+                const int role = (int)(choice % 40u);
+                const Entity* me = world_.player();
+                const uint16_t hireLevel = localRate ? mercenaryRegionLevel() : (me ? me->level : 1);
+                hireCompanion(cls, role, 0, -1, nowMs, -1, hireLevel);
                 return;
             }
             if (opt >= 2000 && opt < 2000 + (uint32_t)kMaxParty) { close(); dismissCompanion((int)(opt - 2000), nowMs); return; }
@@ -1495,9 +1536,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_QUESTGIVER_HELLO:
         case CMSG_LIST_INVENTORY:
             if (!v) return;
-            if (innkeeper && op != CMSG_LIST_INVENTORY) {   // WoWVita: hire companions here, as on Microbot WoW
+            if (innkeeper && op != CMSG_LIST_INVENTORY) {   // WoWVita: innkeeper services
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 sendInnkeeperMenu(npc, 0);
+                mercenarySpeak(MercenaryLine::InnEntered, nowMs);
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 10936)   // (EK audit: Joseph Redpath - GossipHello's credit)
@@ -2380,11 +2422,21 @@ int OfflineSession::companionCap() const {
     return std::max(1, std::min(kMaxParty, basicsDone()));
 }
 
+uint16_t OfflineSession::mercenaryRegionLevel() const {
+    const Entity* p = world_.player();
+    if (!p) return 1;
+    const WorldData::AreaInfo* area = data_ ? data_->areaInfo(world_.zoneId) : nullptr;
+    if (!area || area->level <= 0) return p->level;
+    return (uint16_t)std::max<int>(1, std::min<int>(p->level, area->level));
+}
+
 std::string OfflineSession::companionStatus() const {
     const Entity* p = world_.player();
     std::string out = "Party: " + std::to_string(world_.botCount()) + " of " + std::to_string(companionCap());
-    if (world_.botCount() < kMaxParty)
-        out += "; next hire " + money(companionHireCost(world_.botCount(), p ? p->level : 1));
+    if (world_.botCount() < companionCap())
+        out += "; next mercenary contract " + money(mercenaryHireCost(world_.botCount(), p ? p->level : 1));
+    out += hasRaidParty() ? "; raid party under contract" :
+        "; 35-member raid party contract " + money(raidPartyHireCost(p ? p->level : 1));
     for (const QuestLogEntry& e : world_.questLog()) {
         const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
         if (!q || !q->basics) continue;
@@ -2445,11 +2497,22 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
     if (page == 0) {
-        if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});   // WoWVita step 5 (GOSSIP_OPTION_INNKEEPER)
+        if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
-        if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
+        if (world_.botCount() < companionCap()) opts.push_back({2, 0, "I'd like to hire a mercenary."});
+        if (hasRaidParty()) {
+            opts.push_back({8, 0, "I want to end my raiding-party contract."});
+        } else {
+            const Entity* me = world_.player();
+            const uint16_t level = me ? me->level : 1;
+            opts.push_back({6, 0, "Hire a generated 35-member raiding party (" + money(raidPartyHireCost(level)) + ")."});
+            const uint16_t localLevel = mercenaryRegionLevel();
+            if (localLevel < level)
+                opts.push_back({7, 0, "Local-rate raiding party (level " + std::to_string(localLevel) + ", " +
+                                   money(raidPartyHireCost(localLevel)) + ")."});
+        }
         if (world_.botCount()) {
-            opts.push_back({3, 0, "I want to dismiss a companion."});
+            opts.push_back({3, 0, "I want to dismiss a party member."});
             opts.push_back({4, 0, "Who travels with me?"});
         }
     } else if (page == 2) {
@@ -2465,13 +2528,20 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     } else if (page >= 100 && page < 200) {
         text = kInnText + 1;
         const uint8_t c = (uint8_t)(page - 100);
-        static const struct { Role r; const char* t; } kRoles[4] = {{Role::Tank, "To protect us (tank)."},
-            {Role::Healer, "To heal us (healer)."}, {Role::Dps, "To fight up close (melee damage)."},
-            {Role::Caster, "To fight from range (ranged damage)."}};
+        static const struct { Role r; const char* t; } kRoles[4] = {
+            {Role::Tank, "To protect us (tank)."}, {Role::Healer, "To heal us (healer)."},
+            {Role::Dps, "To fight up close (melee damage)."}, {Role::Caster, "To fight from range (ranged damage)."}};
         const Entity* me = world_.player();
-        const std::string fee = " - " + money(companionHireCost(world_.botCount(), me ? me->level : 1));
-        for (const auto& r : kRoles)
-            if (companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t + fee});
+        const uint16_t level = me ? me->level : 1, localLevel = mercenaryRegionLevel();
+        for (const auto& r : kRoles) if (companionCanFill(c, r.r)) {
+            const std::string full = " (level " + std::to_string(level) + ") - " + money(mercenaryHireCost(world_.botCount(), level));
+            opts.push_back({1000u + c * 80u + (uint32_t)r.r, 0, std::string(r.t) + full});
+            if (localLevel < level) {
+                const std::string local = "Local rate (level " + std::to_string(localLevel) + ") - " +
+                                          money(mercenaryHireCost(world_.botCount(), localLevel));
+                opts.push_back({1000u + c * 80u + 40u + (uint32_t)r.r, 0, std::string(r.t) + " - " + local});
+            }
+        }
         opts.push_back({2, 0, "< Back"});
     } else if (page == 3) {
         text = kInnText + 2;
@@ -2484,7 +2554,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     w.u32(text);
     w.u32((uint32_t)opts.size());
     for (const Opt& o : opts) { w.u32(o.index); w.u8(o.icon); w.u8(0); w.cstr(o.text); }
-    if (page == 0 && v) writeGossipQuests(w, *v, true);   // The Basics (and the innkeeper's own quests)
+    if (page == 0 && v) writeGossipQuests(w, *v, true);
     else w.u32(0);
     send(SMSG_GOSSIP_MESSAGE, w.b);
     if (trace) trace("innkeeper menu page " + std::to_string(page) + ": " + std::to_string(opts.size()) + " options");
@@ -3800,45 +3870,45 @@ std::string OfflineSession::companionLine(int i) const {
     if (!b) return std::string();
     const CharacterProfile& p = world_.botProfile(i);
     char line[160];
-    const char* spec = p.skinLook[0] == 1 || p.skinLook[0] == 3 ? companionSpecName(p.cls, p.skinLook[1]) : "";
-    snprintf(line, sizeof line, "%s - level %u %s%s%s, %s: %s, %d%% health", p.name.c_str(), (unsigned)b->level, spec,
-             *spec ? " " : "", companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
+    const bool mercenary = p.skinLook[0] == kCompanionProfileMercenary;
+    const char* spec = (p.skinLook[0] == kCompanionProfileHired || p.skinLook[0] == kCompanionProfileStartWithFour || mercenary)
+                           ? companionSpecName(p.cls, p.skinLook[1]) : "";
+    snprintf(line, sizeof line, "%s%s - level %u %s%s%s, %s: %s, %d%% health", mercenary ? "Mercenary: " : "", p.name.c_str(),
+             (unsigned)b->level, spec, *spec ? " " : "", companionClassName(p.cls), roleWord(b->botRole), modeWord(*b),
              b->maxHp ? (int)(100 * std::max<int32_t>(0, b->hp) / (int32_t)b->maxHp) : 0);
     return line;
 }
 
-bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) {
+bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec, uint16_t hireLevel) {
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
-    if (!cls || !std::strcmp(companionClassName(cls), "?")) { say("Companions: no such class."); return false; }
+    if (!cls || !std::strcmp(companionClassName(cls), "?")) { say("Mercenaries: no such class."); return false; }
     const bool horde = playerHorde();
     if (!companionClassForFaction(cls, horde)) {
-        say(std::string("Companions: ") + (cls == 2 ? "paladins are Alliance only." : "shamans are Horde only."));
+        say(std::string("Mercenaries: ") + (cls == 2 ? "paladins are Alliance only." : "shamans are Horde only."));
         return false;
     }
-    if (!nearInnkeeper()) { say("Companions: hire them at an innkeeper (stand next to one)."); return false; }
+    if (!nearInnkeeper()) { say("Mercenaries: hire them at an innkeeper (stand next to one)."); return false; }
     int slot = -1;
-    for (int i = 0; i < kMaxParty && slot < 0; ++i)
-        if (!world_.bot(i)) slot = i;
-    if (slot < 0) { say("Companions: your party is full (four companions). Dismiss one first: target it, .z remove."); return false; }
+    for (int i = 0; i < kMaxParty && slot < 0; ++i) if (!world_.bot(i)) slot = i;
+    if (slot < 0) { say("Mercenaries: your everyday party is full. Dismiss a contract first."); return false; }
     const int cap = companionCap();
     if (world_.botCount() >= cap) {
-        say("Companions: you can lead " + std::to_string(cap) + " for now. The Basics quests (innkeepers) let you lead more.");
+        say("Mercenaries: Party Management has not unlocked another party slot yet.");
         return false;
     }
     Role r = role >= 0 ? (Role)role : spec >= 0 ? companionSpecRole(cls, spec) : companionDefaultRole(cls);
     if (!companionCanFill(cls, r)) {
-        say(std::string("Companions: a ") + companionClassName(cls) + " cannot be a " + roleWord((uint8_t)r) + ".");
+        say(std::string("Mercenaries: a ") + companionClassName(cls) + " cannot be a " + roleWord((uint8_t)r) + ".");
         return false;
     }
     if (spec >= 0 && companionPickSpec(cls, r, spec) != spec) {
-        say(std::string("Companions: a ") + companionSpecName(cls, spec) + " " + companionClassName(cls) + " is not a " +
-            roleWord((uint8_t)r) + ".");
+        say(std::string("Mercenaries: that ") + companionSpecName(cls, spec) + " build cannot fill the " + roleWord((uint8_t)r) + " role.");
         return false;
     }
     const Entity* me = world_.player();
-    const uint32_t cost = companionHireCost(world_.botCount(), me ? me->level : 1);
-    if (!me || me->money < cost) { say("Companions: the hiring fee is " + money(cost) + "; you do not have enough."); return false; }
-    // a name nobody in the party has
+    const uint16_t level = hireLevel ? hireLevel : (me ? me->level : 1);
+    const uint32_t cost = mercenaryHireCost(world_.botCount(), level);
+    if (!me || me->money < cost) { say("Mercenaries: the one-time contract fee is " + money(cost) + "; you do not have enough."); return false; }
     static const char* kMale[] = {"Brom", "Rik", "Taldor", "Garen", "Hask", "Dorn", "Varric", "Osric", "Tobin", "Kael"};
     static const char* kFemale[] = {"Elara", "Mira", "Lyss", "Sena", "Kira", "Tavi", "Wren", "Isolde", "Nessa", "Brina"};
     const uint8_t g = gender < 0 ? (uint8_t)((slot + cls) & 1) : (uint8_t)gender;
@@ -3850,13 +3920,14 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         for (int i = 0; i < kMaxGroup; ++i) taken = taken || (world_.bot(i) && world_.botProfile(i).name == n);
         if (!taken) name = n;
     }
-    if (name.empty()) name = "Companion";
+    if (name.empty()) name = "Mercenary";
     CharacterProfile p;
-    if (!data_ || !companionProfile(*data_, cls, r, race, g, me->level, name, p, spec, horde)) {
-        say("Companions: cannot make that companion.");
+    if (!data_ || !companionProfile(*data_, cls, r, race, g, level, name, p, spec, horde)) {
+        say("Mercenaries: cannot make that contract.");
         return false;
     }
-    if (!world_.hireBot(slot, p, nowMs)) { say("Companions: no room in the world for another one."); return false; }
+    p.equipment.fill(0);  // contracts use no replacement gear or player-tradable equipment
+    if (!world_.hireBot(slot, p, nowMs, true)) { say("Mercenaries: no room for another contract."); return false; }
     world_.player()->money -= cost;
     sendSelfFields();
     const Entity* b = world_.bot(slot);
@@ -3865,11 +3936,12 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendUpdateObject(u.finish());
     sendPartyList();
     sendPartyStats();
-    say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
-        roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
-    basicsEvent(1, nowMs);   // The Basics I: hire a companion
+    say("Mercenaries: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
+        roleWord((uint8_t)r) + ", level " + std::to_string(level) + ") joins you under a one-time contract for " + money(cost) + ".");
+    basicsEvent(1, nowMs);
     saveSoon_ = true;
-    if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
+    if (trace) trace(("mercenary hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
+    mercenarySpeak(MercenaryLine::HireAccepted, nowMs, slot);
     return true;
 }
 
@@ -3879,13 +3951,18 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     if (!b) return false;
     const uint64_t guid = b->guid;
     const std::string name = world_.botProfile(slot).name;
+    const bool mercenary = world_.botProfile(slot).skinLook[0] == kCompanionProfileMercenary;
+    const bool raidMercenary = mercenary && slot >= kRaidAlly0 && slot < kMaxGroup;
     if (!world_.dismissBot(slot)) return false;
+    if (raidMercenary) save_.raidParty[(size_t)(slot - kRaidAlly0)] = CharacterProfile();
     if (target_ == guid) target_ = 0;
     Writer w;
     w.u64(guid);
     send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
     sendPartyList();
-    sendChat(0x0A, 0, "Companions: " + name + " leaves your party.");
+    sendChat(0x0A, 0, raidMercenary ? "Raid: " + name + "'s individual contract ends." :
+                                      mercenary ? "Mercenaries: " + name + "'s contract ends." :
+                                                  "Companions: " + name + " leaves your party.");
     saveSoon_ = true;
     if (trace) trace(("companion dismissed: slot " + std::to_string(slot) + " " + name).c_str());
     return true;
@@ -3967,7 +4044,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             return;
         }
         CharacterProfile np;
-        if (p.skinLook[0] == 1 && data_ &&
+        if ((p.skinLook[0] == kCompanionProfileHired || p.skinLook[0] == kCompanionProfileMercenary) && data_ &&
             companionProfile(*data_, p.cls, want, p.race, p.gender, p.level, p.name, np, p.skinLook[1], playerHorde())) {
             p.skinLook[1] = np.skinLook[1];
             // a hired one changes its kit with the role (a healer's heals first, a tank's taunt)
@@ -4080,7 +4157,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         return;
     }
     if (!n) say("Companions: none of them is that role / class.");
-    else basicsEvent(2, nowMs);   // The Basics II: an order
+    else { basicsEvent(2, nowMs); mercenarySpeak(MercenaryLine::CommandAffirmative, nowMs); }
 }
 
 void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -4915,6 +4992,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::Heal: {
                 if (!a || !b) break;
+                if (!(e.flags & 4) && a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup &&
+                    isMercDialogueProfile(world_.botProfile(a->botIndex)))
+                    mercenarySpeak(MercenaryLine::AbilityHeal, nowMs, a->botIndex);
                 Writer w;
                 w.packedGuid(b->guid);
                 w.packedGuid(a->guid);
@@ -4954,6 +5034,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->objType == 3 && b && b->self) mercenarySpeak(MercenaryLine::CombatPlayerKill, nowMs);
+                else if (a->objType == 3 && b && b->bot && b->botIndex >= 0 && b->botIndex < kMaxGroup &&
+                         isMercDialogueProfile(world_.botProfile(b->botIndex)))
+                    mercenarySpeak(MercenaryLine::CombatSelfKill, nowMs, b->botIndex);
+                else if (a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup &&
+                         isMercDialogueProfile(world_.botProfile(a->botIndex)))
+                    mercenarySpeak(MercenaryLine::CombatDefeat, nowMs);
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;
@@ -5109,6 +5196,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::AttackStarted: {
                 if (!a || !b) break;
+                if (a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup &&
+                    isMercDialogueProfile(world_.botProfile(a->botIndex))) {
+                    const CreatureTemplate* target = b->objType == 3 && data_ ? data_->creature(b->entry) : nullptr;
+                    const MercenaryLine line = target && target->rank >= 3 ? MercenaryLine::CombatBoss :
+                                               target && target->rank ? MercenaryLine::CombatElite : MercenaryLine::CombatEnter;
+                    mercenarySpeak(line, nowMs, a->botIndex);
+                }
                 Writer w;
                 w.u64(a->guid);
                 w.u64(b->guid);
@@ -5254,6 +5348,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::QuestComplete:
                 questLogDirty = true;
+                if (e.value == 1) mercenarySpeak(MercenaryLine::QuestComplete, nowMs);
                 if (e.value == 1 && e.spell) {
                     Writer w;
                     w.u32(e.spell);
@@ -5679,7 +5774,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone
                 Reader r(p.second);
                 const uint32_t z = r.u32();
-                if (!r.bad) world_.zoneId = z;
+                if (!r.bad && z != world_.zoneId) {
+                    world_.zoneId = z;
+                    const WorldData::AreaInfo* area = data_ ? data_->areaInfo(z) : nullptr;
+                    mercenarySpeak(area && (area->flags & 0x100u) ? MercenaryLine::MajorCity : MercenaryLine::NewZone, nowMs);
+                }
                 break;
             }
             case 0x1E0: {   // CMSG_SETSHEATHED: u32 state (vMaNGOS HandleSetSheathedOpcode: SHEATHING_CANCELS)

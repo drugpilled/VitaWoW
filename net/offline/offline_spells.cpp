@@ -93,6 +93,34 @@ bool isPositiveEffect(const SpellInfo& s, int k) {
     return true;
 }
 
+// vMaNGOS Spell::Spell (the proc flags): what a cast gives its caster (atk) and its targets (vic)
+static bool spellIsHeal(const SpellInfo& s) {   // SpellInternal::IsHealSpell
+    if (s.family == 10 && (s.name.rfind("Holy Light", 0) == 0 || s.name.rfind("Flash of Light", 0) == 0)) return true;
+    for (int k = 0; k < 3; ++k) {
+        if (s.effect[k] == 10 || s.effect[k] == 67) return true;
+        if ((s.effect[k] == 6 || s.effect[k] == 35 || s.effect[k] == 65 || s.effect[k] == 119 || s.effect[k] == 128) && s.aura[k] == 8) return true;
+    }
+    return false;
+}
+static void spellProcFlags(const SpellInfo& s, bool positive, uint32_t& atk, uint32_t& vic) {
+    atk = vic = 0;
+    if (s.attrEx3 & 0x00010000) return;   // SUPPRESS_CASTER_PROCS (the target side is the same attribute pair; both are rare)
+    if (s.dmgClass == 2) {   // melee ability
+        atk = 0x10; vic = 0x20;
+        if (s.attributes & (0x4 | 0x400)) { atk |= 0x4; vic |= 0x8; }   // next-swing spells also count as a swing
+    } else if (s.dmgClass == 3) {   // ranged
+        if (s.attrEx2 & 0x20) { atk = 0x40; vic = 0x80; }
+        else if (s.id == 2094 || s.id == 23577) { atk = vic = 0; }
+        else { atk = 0x100; vic = 0x200; }
+    } else if (positive) {
+        if (spellIsHeal(s)) { atk = 0x4000; vic = 0x8000; } else { atk = 0x400; vic = 0x800; }
+    } else if (s.attrEx2 & 0x20) { atk = 0x40; vic = 0x80; }
+    else if (s.attrEx3 & 0x02000000) { atk = 0x40000; vic = 0x80000; }
+    else if (s.dmgClass == 1) { atk = 0x10000; vic = 0x20000; }
+    else { atk = 0x1000; vic = 0x2000; }
+    if (s.family == 9 && (s.familyFlags & 0x1Cull)) atk |= 0x200000;   // hunter trap effects (Entrapment): Immolation / Explosive, Freezing, Frost
+}
+
 bool isPositiveSpell(const SpellInfo& s) {
     for (int k = 0; k < 3; ++k)
         if (s.effect[k] && !isPositiveEffect(s, k)) return false;
@@ -1086,6 +1114,10 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     const SpellInfo& s = *sp;
     UnitSpellState& st = spellState(caster);
     if (!caster.alive()) return 19;                              // CASTER_DEAD
+    struct CastScope {   // the proc log lives for the outermost cast
+        World& w; explicit CastScope(World& ww) : w(ww) { if (w.castDepth_++ == 0) { w.procFiredLog_.clear(); w.healLog_.clear(); } }
+        ~CastScope() { --w.castDepth_; }
+    } castScope(*this);
     // Auto Shot / Shoot / Throw (SPELL_ATTR_EX2_AUTOREPEAT_FLAG): the shots go on by themselves until cancelled
     if (!triggered && isAutoRepeat(s) && engineChar(caster)) {
         if (st.autoRepeatSpell == spellId && st.autoRepeatTarget == targetGuid) return 0;
@@ -1385,6 +1417,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     }
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
     emit(SimEvent::CastFinished, caster.guid, targetGuid, s.id, 0, (uint8_t)s.school);
+    // Spell::cast: the proc event of a cast's end (PROC_EX_CAST_END - Elemental Focus), whatever the cast then does to its target
+    const bool trapEffect = s.family == 9 && (s.familyFlags & 0x1Cull);
+    uint32_t procAtk = 0, procVic = 0;
+    spellProcFlags(s, isPositiveSpell(s) && !isTradeSpell(s), procAtk, procVic);
+    if ((!triggered || trapEffect) && procAtk) procEvent(caster, target ? target : &caster, procAtk, 0x80000u | 0x1u, &s, 1, nowMs);
     // channel
     if (isChanneled(s) && !triggered && s.id != 698) {   // (Ritual of Summoning: no ritual to channel, it marks / recalls at once)
         const int32_t dur = data_->durationMs(s, caster.level);
@@ -1471,6 +1508,8 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                     for (int i = 0; i < cs->auraCount; ++i)
                         for (int j = 0; j < 3; ++j)
                             if ((cs->auras[i].effMask & (1 << j)) && cs->auras[i].type[j] == 112) {
+                                const SpellInfo* ts2 = data_->spellInfo(cs->auras[i].spell);
+                                if (!ts2 || ts2->family != s.family) continue;   // (the talent's own family only)
                                 const int32_t m = cs->auras[i].misc[j];
                                 chance += m == 849 ? 10.0f : m == 910 ? 20.0f : m == 911 ? 30.0f : m == 912 ? 40.0f : m == 913 ? 50.0f : 0.0f;
                             }
@@ -1479,6 +1518,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         crit = frand(rng_) * 100.0f < chance;
     }
     std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
+    std::vector<Entity*> procTargets;   // every unit an effect was applied to (the proc events)
     float scriptDest[3] = {0, 0, 0};
     for (int k = 0; k < 3; ++k) {
         if (!s.effect[k]) continue;
@@ -1594,9 +1634,27 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             Entity* t = targets[ti];
             if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
             applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
+            if (std::find(procTargets.begin(), procTargets.end(), t) == procTargets.end()) procTargets.push_back(t);
             if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
             if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
                 chainValue = (int32_t)(chainValue * s.dmgMultiplier[k]);
+        }
+    }
+    // Spell::DoAllEffectOnTarget: every target the spell hit gets its proc event (heals 0x4000 / 0x8000, helpful and harmful abilities
+    // 0x400 / 0x1000 ..); a damage hit already fired its own (marked in procFired)
+    if ((!triggered || trapEffect) && (procAtk || procVic)) {
+        const bool critMain = crit;
+        for (size_t ti = 0; ti < procTargets.size(); ++ti) {
+            Entity* t = procTargets[ti];
+            if (!t || !t->used) continue;
+            bool fired = false;
+            for (const auto& f : procFiredLog_) if (f.first == s.id && f.second == t->guid) { fired = true; break; }
+            if (fired) continue;
+            int32_t amt = 1;
+            for (const auto& h : healLog_) if (h.first == t->guid && h.second > 0) amt = h.second;
+            const uint32_t ex = (critMain && ti == 0) ? 0x2u : 0x1u;
+            if (procAtk) procEvent(caster, t, procAtk, ex, &s, amt, nowMs);
+            if (procVic && t != &caster && t->alive()) procEvent(*t, &caster, procVic, ex, &s, amt, nowMs);
         }
     }
     scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
@@ -1737,10 +1795,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             h = applySpellMod(caster, s, 0, h);
             if (crit) h += applySpellMod(caster, s, 15, h * 0.5f);
             engineHeal(caster, *t, (int32_t)h, s.id, nowMs, crit, false);
+            healLog_.push_back({t->guid, (int32_t)h});
             break;
         }
         case E_HEAL_MAX_HEALTH:
             engineHeal(caster, *t, (int32_t)t->maxHp, s.id, nowMs, false, false);
+            healLog_.push_back({t->guid, (int32_t)t->maxHp});
             break;
         case E_LEECH: {
             const int32_t before = t->hp;

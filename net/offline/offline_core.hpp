@@ -2338,6 +2338,11 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
+    // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
+    int castDepth_ = 0;
+    std::vector<std::pair<uint32_t, uint64_t>> procFiredLog_;
+    std::vector<std::pair<uint64_t, int32_t>> healLog_;
     int procHand_ = 15;   // the equipment slot of the weapon whose swing is being resolved (15 main hand, 16 off hand): its procs and enchants
 
     // step 5

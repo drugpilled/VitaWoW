@@ -5986,8 +5986,8 @@ ekdungeons:
                     w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
                     CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u),
                           "Thekal's lethal hit begins his feigned-death timer");
-                    safe(10000);
-                    CHECK(thekal->alive() && thekal->hp == (int32_t)thekal->maxHp && !(thekal->unitFlags & 0x02000000u),
+                    safe(10500);   // (the revive is due at exactly 10 s; a party mage may already have hit him by the check)
+                    CHECK(thekal->alive() && thekal->hp > (int32_t)thekal->maxHp - 3000 && !(thekal->unitFlags & 0x02000000u),
                           "Thekal resurrects to fight again when the Zealots are still standing");
                     w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
                     w.applyDamage(*p, *lorkhan, lorkhan->hp * 2, 0, 6, h.now);
@@ -6240,6 +6240,74 @@ auras:
                 int healed = 0;
                 for (int i = 0; i < 60 && !healed; ++i) { w.procEventForTest(*mob, p, 0x8, 0x1, nullptr, 10, h.now); h.run(50); if (p->hp > 5) healed = 1; }
                 CHECK(healed, "a hit on the judged mob heals the attacker (hp %d)", p->hp);
+            }
+        }
+    }
+    {   // the central proc dispatch (Spell::DoAllEffectOnTarget / cast end): a heal, an ability and a cast's end fire their proc events; Frost Warding's chance
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Dispatch"; ci.race = 1; ci.cls = 2;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p);
+            if (data.spellInfo(20234) && data.spellInfo(633) && data.spellInfo(20233)) {
+                w.applyEffectForTest(*p, *data.spellInfo(20234), 0, p, h.now);   // Improved Lay on Hands
+                w.learnSpell(633, false);
+                w.resetCooldownsForTest(*p);
+                p->hp = 1;
+                const uint8_t r = w.castSpell(*p, 633, p->guid, nullptr, h.now, false, 0);
+                h.run(300);
+                CHECK(r == 0 && w.engineHasAuraForTest(*p, 20233), "Improved Lay on Hands: Lay on Hands (a heal, DEAL_HELPFUL_SPELL) gives the target the armor buff (cast %u)", r);
+            }
+            if (data.spellInfo(14892) && data.spellInfo(2061) && data.spellInfo(14893)) {   // Inspiration: crits of Flash Heal only
+                w.applyEffectForTest(*p, *data.spellInfo(14892), 0, p, h.now);
+                w.procEventForTest(*p, p, 0x4000, 0x1, data.spellInfo(2061), 100, h.now);
+                CHECK(!w.engineHasAuraForTest(*p, 14893), "Inspiration: a normal Flash Heal does not proc it");
+                w.procEventForTest(*p, p, 0x4000, 0x2, data.spellInfo(2061), 100, h.now);
+                h.run(100);
+                CHECK(w.engineHasAuraForTest(*p, 14893), "Inspiration: a critical Flash Heal gives the armor buff");
+            }
+        }
+    }
+    {   // Elemental Focus procs at the end of a cast (PROC_EX_CAST_END); Frost Warding gives Frost Ward its reflect chance
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Castend"; ci.race = 1; ci.cls = 8;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            p->level = 30; w.recalcStats(*p);
+            if (mob && data.spellInfo(16164) && data.spellInfo(16246) && data.spellInfo(403)) {
+                w.learnSpell(16164, false); h.run(300);   // Elemental Focus
+                w.learnSpell(403, false);
+                bool got = false;
+                for (int i = 0; i < 150 && !got; ++i) {
+                    p->power = (int32_t)p->maxPower; mob->hp = (int32_t)mob->maxHp; w.resetCooldownsForTest(*p); w.setPosition(*mob, p->x + 6, p->y, p->z, 0);
+                    const uint8_t cr = w.castSpell(*p, 403, mob->guid, nullptr, h.now, false, 0); (void)cr;
+                    h.run(2200);
+                    got = w.engineHasAuraForTest(*p, 16246);
+                    if (i < 2) printf("  (LB %u mobhp %d/%u mana %d)\n", cr, mob->hp, mob->maxHp, p->power);
+                }
+                CHECK(got, "Elemental Focus: a Lightning Bolt cast gives Clearcasting (cast-end proc)");
+            }
+        }
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h2; h2.party = false;
+        CharCreateInfo ci2; ci2.name = "Fwarding"; ci2.race = 1; ci2.cls = 8;
+        if (h2.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci2)) {
+            World& w = h2.session.world();
+            h2.run(500);
+            Entity* p = w.player();
+            p->level = 40; w.recalcStats(*p);
+            if (data.spellInfo(11189) && data.spellInfo(6143)) {
+                const float before = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
+                w.applyEffectForTest(*p, *data.spellInfo(11189), 1, p, h2.now, 10);   // Frost Warding rank 1 (its dummy effect)
+                const float after = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
+                CHECK(before == 0.0f && after == 10.0f, "Frost Warding: Frost Ward gets a 10 %% reflect chance (%.0f -> %.0f)", before, after);
             }
         }
     }

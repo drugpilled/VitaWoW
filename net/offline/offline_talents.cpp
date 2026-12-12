@@ -578,6 +578,13 @@ float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op
         if (!src || src->family != s.family) continue;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
+            // Frost Warding (11189, 28332) / Improved Fire Ward (11094, 13043): the dummy aura becomes a flat RESIST_MISS_CHANCE
+            // spellmod on the ward (Frost Ward 0x100, Fire Ward 0x8) - the ward's reflect chance (SpellAuras HandleAuraModifier)
+            if (op == 16 && a.type[k] == 4 && (a.spell == 11189 || a.spell == 28332 || a.spell == 11094 || a.spell == 13043)) {
+                const uint64_t wardMask = (a.spell == 11189 || a.spell == 28332) ? 0x100ull : 0x8ull;
+                if (s.familyFlags & wardMask) flat += (float)a.amount[k];
+                continue;
+            }
             if (a.type[k] != A_ADD_FLAT_MODIFIER && a.type[k] != A_ADD_PCT_MODIFIER) continue;
             if ((uint32_t)a.misc[k] != op) continue;
             if (!(s.familyFlags & data_->affectMask(*src, k))) continue;
@@ -632,6 +639,10 @@ static uint32_t judgementTrigger(uint32_t aura) {
 
 void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                       int32_t amount, uint32_t nowMs) {
+    if (procSpell && other && (procFlags & 0x15554u) && !(procEx & 0x80000u)) {   // a deal-side hit of a spell: its event for this target is out
+        if (procFiredLog_.size() > 256) procFiredLog_.clear();
+        procFiredLog_.push_back({procSpell->id, other->guid});
+    }
     if (!data_ || procDepth_ > 2) return;
     auto it = spellState_.find(actor.guid);
     if (it == spellState_.end()) return;
@@ -656,20 +667,38 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         }
         const uint32_t flags = ev && ev->procFlags ? ev->procFlags : s->procFlags;
         if (!(flags & procFlags)) continue;
-        // procEx: none = on a hit (normal or critical); else one of its outcomes
-        const uint32_t ex = ev ? ev->procEx : 0;
-        if (!(ex & 0x10000)) {   // PROC_EX_EX_TRIGGER_ALWAYS
-            if (!(ex & 0xFFFF)) { if (!(procEx & 0x3)) continue; }
-            else if (!(ex & procEx)) continue;
+        const uint32_t evEx = ev ? ev->procEx : 0;
+        if (s->procCharges && procSpell && !(procEx & 0x80000u) && a.startMs == nowMs) continue;   // a charged buff the cast's end just gave (Clearcasting) is for the next cast, not this one's hit
+        const bool isVictimSide = (procFlags & 0x1AAAA8u) != 0;   // the TAKE_* flags
+        // SpellMgr::IsSpellProcEventCanTriggeredBy: a proc is either for a cast's end or for its hit
+        if ((procEx & 0x80000u) != (evEx & 0x80000u)) continue;
+        // (Unit::IsTriggeredAtSpellProcEvent: the hard-coded checks before the proc event data)
+        if (procSpell && !(procEx & 0x80000u)) {
+            if (a.spell == 9799 || a.spell == 25988) { if (!((procFlags & 0x20000u) && (procEx & 0x2u))) continue; }   // Eye for an Eye
+            if (s->icon == 79 && s->family == 10) {   // Improved Lay on Hands: only Lay on Hands, from the paladin's own side
+                if (!(procSpell->family == 10 && procSpell->icon == 79 && procSpell->category == 56 && !isVictimSide)) continue;
+            }
+            if (s->icon == 79 && s->family == 6) {   // Inspiration: a crit of Prayer of Healing, Heal, Flash Heal or Greater Heal
+                if (!((procSpell->family == 6 && (procSpell->familyFlags & 0x10001E00ull)) && (procEx & 0x2u) && (procFlags & 0x4000u))) continue;
+            }
+            if (a.spell == 16864) continue;   // Omen of Clarity: white hits only
         }
-        if (ev && procSpell) {
-            if (ev->schoolMask && !(ev->schoolMask & (1u << std::min<uint32_t>(procSpell->school, 6)))) continue;
-            if (ev->family && ev->family != procSpell->family) continue;
-            if ((ev->mask[0] | ev->mask[1] | ev->mask[2]) &&
-                !(procSpell->familyFlags & (ev->mask[0] | ev->mask[1] | ev->mask[2])))
-                continue;
-        } else if (ev && !procSpell && (ev->family || ev->mask[0])) {
-            continue;   // a proc tied to spells of a family: not a white swing
+        const bool alwaysTrigger = (flags & (0x1u | 0x2u | 0x200000u)) != 0;   // heartbeat, kill, trap activation
+        if (!alwaysTrigger) {
+            if (ev) {
+                if (!procSpell) { if (ev->schoolMask && !(ev->schoolMask & 1u)) continue; }   // a swing is Normal school
+                else {
+                    if (ev->schoolMask && !(ev->schoolMask & (1u << std::min<uint32_t>(procSpell->school, 6)))) continue;
+                    if (ev->family && ev->family != procSpell->family) continue;
+                }
+            }
+            if (evEx == 0) {
+                if ((procFlags & 0xC0000u) && (procEx & 0x40000u)) continue;   // no periodic heals without an extra requirement
+                if (!(procEx & 0x3u)) continue;
+            } else if (!(evEx & 0x10000u)) {   // PROC_EX_EX_TRIGGER_ALWAYS
+                if ((evEx & 0x20000u) && ((procFlags & 0xC0000u) || (procSpell && (procSpell->aura[0] == 3 || procSpell->aura[1] == 3 || procSpell->aura[2] == 3 || procSpell->aura[0] == 8 || procSpell->aura[1] == 8 || procSpell->aura[2] == 8)))) continue;   // PROC_EX_NO_PERIODIC
+                if (!(evEx & procEx)) continue;
+            }
         }
         if (procSpell && procSpell->id == a.spell) continue;
         if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;
@@ -689,8 +718,26 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;
         bool used = false;
         bool fireDummy = false;
+        bool anyEff = false;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
+            // Unit::HandleTriggers / Aura::CanProcFrom, per effect: the proc event's family mask of the effect, else the aura's own
+            // class mask (spell_affect); with neither (or a school mask) only an active hit or crit counts
+            if (procSpell) {
+                bool ok;
+                if (ev && ev->mask[k]) ok = (procSpell->familyFlags & ev->mask[k]) != 0;
+                else {
+                    uint64_t mask = data_->affectMask(*s, k);
+                    if (!mask && ev) mask = ev->mask[k];
+                    if ((ev && ev->schoolMask) || !mask) {
+                        if (evEx & 0x10000u) ok = true;
+                        else if (evEx == 0) ok = (procEx & 0x3u) && amount != 0;
+                        else ok = !((evEx & 0x3u & procEx) && amount == 0 && !(evEx & 0x1FCu & procEx));
+                    } else ok = (mask & procSpell->familyFlags) != 0;
+                }
+                if (!ok) continue;
+            }
+            anyEff = true;
             if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
                 fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
                 used = true;
@@ -765,7 +812,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             }
         }
         // Combustion (vMaNGOS MageCombustionProcScript): only a critical hit uses a charge
-        if (s->procCharges && a.charges > 0 && (s->name != "Combustion" || (procEx & 0x2))) {
+        if (s->procCharges && a.charges > 0 && anyEff && (s->name != "Combustion" || (procEx & 0x2))) {
             used = true;
             if (--a.charges == 0) a.endMs = nowMs;
         }

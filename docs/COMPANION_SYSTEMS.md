@@ -46,3 +46,10 @@ The first three effects target one active quest companion. Between potion uses, 
 The integration branch needs the permanent quest-companion roster and its Social controls before trainer targeting, companion outfits, and ability quickbinds can be exercised. Port that work selectively from its existing branch, then connect these features without merging stale engine files wholesale.
 
 No build or in-game validation has been run for this scope yet. Economy values, XP pacing, NPC coverage, appearance updates, and quickbind targeting need device playtests.
+
+
+## Permanent quest-companion roster (implementation status)
+
+The approved vault roster is present in the world data builder: 36 recruits, each with three regional quests and a final quest tagged with that recruit's permanent ID. The authored NPCs are placed near related regional encounters rather than at innkeepers.
+
+This is the data foundation only. Quest completion does not yet add a companion, the innkeeper roster menu is not connected, and recruited profiles are not yet persisted. The four creature-model recruits must remain ineligible for transmog when runtime recruitment is added. Until those runtime steps land, the roster is not playable end to end.

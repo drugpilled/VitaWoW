@@ -177,6 +177,7 @@ struct QuestDef {
     int32_t money = 0;                            // < 0: money the quest takes
     uint32_t moneyMaxLevel = 0;                   // the XP comes from it (mangos Quest::XPValue)
     uint8_t basics = 0;                           // WoWVita: 1..4 = Microbot's "The Basics" (any innkeeper gives / takes it)
+    uint8_t companionReward = 0;                   // quest reward: approved named companion id (1..36)
 };
 constexpr uint8_t kQuestRepeatable = 1;
 constexpr uint8_t kScriptEvent = 2, kScriptGossip = 3, kScriptQuestStart = 4, kScriptQuestEnd = 5, kScriptSpell = 6,
@@ -187,6 +188,18 @@ constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV ar
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
 struct WorldData;
 void addBasicsQuests(WorldData& w);
+void addQuestCompanions(WorldData& w);
+
+struct QuestCompanionDef {
+    uint8_t id = 0, race = 1, cls = 1, gender = 0, role = 2;
+    int8_t spec = -1;                       // optional Vanilla class/build profile from the vault
+    bool horde = false;
+    uint16_t level = 1, mapId = 0;
+    uint32_t regionId = 0, entry = 0, displayId = 0, firstQuest = 0;
+    float x = 0, y = 0, z = 0, o = 0;
+    std::string name, region;
+    std::array<std::string, 3> questTitle{}, questDetails{}, targetName{};
+};
 
 // ---------------------------------------------------------------- WoWVita step 2: whole spells (Spell.dbc as vMaNGOS'
 // spell_template has it, the pack's SPL2 section), their ranks, trainers, character stats and start data, item stats
@@ -435,6 +448,7 @@ struct WorldData {
     std::vector<ItemTemplate> items;
     std::vector<SpellDef> spells;
     std::vector<QuestDef> quests;
+    std::vector<QuestCompanionDef> questCompanions;
     std::vector<HostilePair> hostility;
     std::array<BotTemplate, kMaxParty> bots{};
     std::unordered_map<uint32_t, std::vector<VendorGoods>> vendors;   // WoWVita: creature entry -> its goods
@@ -882,11 +896,13 @@ struct CharacterProfile {
     std::array<uint32_t, 19> equipment{};
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
+    uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
     BagItem bag[20];
     uint8_t bagCount = 0;
     uint8_t skinLook[3] = {0, 0, 0};    // [0]: companion profile kind; [1]: spec; [2]: reserved
+    uint32_t appearanceDisplayId = 0;       // 0: native playable-race display; quest outcasts may override
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;
@@ -1058,6 +1074,7 @@ public:
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
     void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
+    bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear
     // WoWVita: vendors. buyItem: false = not enough money (*why = 1) or no room in the backpack (*why = 2).
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
     // Sells (count 0 = all) of backpack slot 'index'; the copper paid, 0 = nothing sold.
@@ -1441,6 +1458,7 @@ public:
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;
+    bool bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* marginPct) const;
     uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
     // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
     bool hasAuraNamed(const Entity& e, const std::string& name, uint64_t caster = 0, uint8_t* stacks = nullptr) const;

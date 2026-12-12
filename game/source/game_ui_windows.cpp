@@ -395,6 +395,7 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
 // tooltip lines; sized to what it says, centred. A tap on it (or B) closes it; a tap anywhere else closes it and does what it
 // touched (a tooltip, not a dialog: choosing a quest reward shows it, and Complete is one tap away).
 void GameUi::drawItemCard(w3n::GameSession& g) {
+    g.requestGearRecommendation(infoEntry_, lastDrawMs_);
     const w3n::ItemInfo* info = g.itemInfo(infoEntry_);   // asks the server the first time
     struct Row { std::string text; uint32_t color; Font f; };
     std::vector<Row> rows;
@@ -414,6 +415,8 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
             const Font f = i == 0 ? Font::Normal : Font::Small;
             for (const std::string& w : HudList::wrap(l, textW, f)) rows.push_back({w, c, f});
         }
+        if (g.gearRecommendationEntry == infoEntry_ && !g.gearRecommendation.empty())
+            rows.push_back({tr("Best for ", "Лучше всего для ") + g.gearRecommendation, kGold, Font::Small});
     }
     int h = 12;
     for (const Row& r : rows) h += HudList::lineHeight(r.f);

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2096,6 +2097,7 @@ void addBasicsQuests(WorldData& w) {
          "with you. Then put that order into practice together.$B$BShow me you can direct a companion before I trust you "
          "with another party slot.",
          "Give your party an order, then defeat 5 enemies with a companion at your side.", "Order given", 1,
+
          "Enemies defeated with a companion", 5, 200, 400},
         {kBasicsQuest + 3, 10, "Party Management III: Set a Focus",
          "With two companions, you need to decide which threat matters most. Use Social > Allies > Marks > Focus it to "
@@ -2131,6 +2133,307 @@ void addBasicsQuests(WorldData& w) {
         q.rewardXp = b.xp;
         w.quests.push_back(std::move(q));
     }
+}
+
+// ---------------------------------------------------------------- WoWVita: approved named quest companions
+void addQuestCompanions(WorldData& w) {
+    struct Seed {
+        const char* name; uint8_t race, cls, gender; Role role; bool horde; uint16_t level; uint32_t regionId;
+        const char* region; const char* model;
+        const char* titles[3]; const char* details[3]; const char* targets[3];
+    };
+    static const char* kBuildSpecs[36] = {
+        "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+        "protection", "holy", "feral", "frost", "holy", "marksmanship", "combat", "affliction",
+        "protection", "shadow", "elemental", "beastmastery", "assassination", "demonology", "restoration", "fire",
+        "protection", "frost", "protection", "marksmanship"
+    };
+    static const Seed roster[] = {
+        {"Aldren Harrow",1,1,0,Role::Tank,false,9,12,"Elwynn Forest","",{"The Ambush","A Dangerous Trail","Defend the Harrow Family"},
+         {"A convoy ambush reveals a planned attack on the family that sheltered Aldren. Clear the raiders from the road.",
+          "Follow the attackers' trail and uncover who organized the ambush.",
+          "The conspirators return for the family. Help Aldren defend them and end the threat."},{"Defias","Kobold","Defias"}},
+        {"Brynja Coppervein",3,2,1,Role::Healer,false,9,1,"Dun Morogh","",{"The Collapse","Sabotage Below","The Evacuation"},
+         {"A mine collapse has trapped workers. Help Brynja clear the immediate danger and reach the miners.",
+          "Evidence points to deliberate sabotage. Find the saboteurs and protect the remaining workers.",
+          "The evacuation is underway, but the saboteurs strike again. Help Brynja get the miners out safely."},{"Trogg","Trogg","Trogg"}},
+        {"Haldric Stonepath",3,3,0,Role::Dps,false,18,38,"Loch Modan","",{"The Predator's Trail","Poachers at Work","The Wider Network"},
+         {"Predators and poachers are endangering travellers. Help Haldric identify the threat along the trail.",
+          "The poachers are organized. Disrupt their operation and recover evidence of their buyers.",
+          "Haldric has found a wider network behind the local poaching. Help him break its foothold."},{"Wolf","Tunnel Rat","Trogg"}},
+        {"Vessa Coilwhisper",7,9,1,Role::Caster,false,18,11,"Wetlands","",{"A Dangerous Curiosity","The Breach","Contain the Presence"},
+         {"An occult artefact has drawn a demonic presence. Help Vessa secure the site and learn what was disturbed.",
+          "The expedition leader's recklessness opened a path for the presence. Stop the forces gathering there.",
+          "The breach threatens the coast. Help Vessa contain it and secure the artefact."},{"Murloc","Dark Iron","Dark Iron"}},
+        {"Elarion Mossvale",4,11,0,Role::Dps,false,25,331,"Ashenvale","",{"A Sickened Grove","The Pattern","Roots of Corruption"},
+         {"A grove is sickened by more than ordinary blight. Help Elarion protect it and find the first signs of the source.",
+          "The same corruption is appearing beyond the grove. Follow its trail through the wilds.",
+          "Elarion has traced the pattern to a local foothold. Help him stop it and preserve the grove."},{"Satyr","Furbolg","Satyr"}},
+        {"Sister Maelin",1,5,1,Role::Healer,false,25,10,"Duskwood","",{"The Missing","A Deliberate Hand","Bring Them Home"},
+         {"A series of unexplained deaths leads Maelin to missing captives. Search the area and find where they are held.",
+          "The deaths were deliberate, and someone is exploiting the captives. Break through the guards and uncover the operation.",
+          "The captives can be rescued. Help Maelin reach them and bring the survivors out."},{"Skeleton","Nightbane","Nightbane"}},
+        {"Lethira Duskwatch",4,4,1,Role::Dps,false,35,405,"Desolace","",{"Broken Signals","The Informant","Dismantle the Route"},
+         {"A Sentinel reconnaissance effort has gone silent. Help Lethira recover its trail.",
+          "The operation has an informant and a smuggling route. Find the people keeping it open.",
+          "Lethira has identified the network's local base. Help her dismantle it before the evidence disappears."},{"Centaur","Kolkar","Kolkar"}},
+        {"Orwin Tinkerspark",7,8,0,Role::Caster,false,39,3,"Badlands","",{"The Betrayal","Secure the Artefact","The Evacuation"},
+         {"An expedition studying an artefact has been betrayed from within. Help Orwin find the survivors.",
+          "The artefact is unstable. Secure the site while Orwin determines what the traitor changed.",
+          "The danger is contained, but the survivors need a way out. Help Orwin evacuate them."},{"Trogg","Dark Iron","Dark Iron"}},
+        {"Karg Bloodmark",2,1,0,Role::Tank,true,9,14,"Durotar","",{"The Abandoned Patrol","The Raiders' Trail","No One Left Behind"},
+         {"A patrol and nearby civilians were ambushed while their superiors abandoned them. Help Karg reach the survivors.",
+          "Pursue the raiders and learn why the patrol was left exposed.",
+          "The raiders are preparing another attack. Help Karg stop them and protect the people they targeted."},{"Burning Blade","Kul Tiras","Burning Blade"}},
+        {"Salia Gravesong",5,5,1,Role::Healer,true,9,85,"Tirisfal Glades","",{"Bad Stock","The Experiment","Save the Survivors"},
+         {"A plague experiment has harmed Forsaken subjects. Help Salia secure the site and identify the dangerous stock.",
+          "The experiment was mishandled. Stop those guarding it and find the surviving subjects.",
+          "Destroy the dangerous stock and help Salia get the survivors clear of the operation."},{"Scarlet","Deathguard","Scarlet"}},
+        {"Verek Blackvein",5,4,0,Role::Dps,true,18,130,"Silverpine Forest","",{"Missing Intelligence","The Framed Courier","The Traitor's Trail"},
+         {"Intelligence has gone missing and a courier has been framed. Help Verek recover the first trail of evidence.",
+          "The courier was set up. Find the local agents responsible and recover the stolen information.",
+          "Verek has exposed the traitor's route. Help him cut off the remaining links."},{"Gnoll","Worgen","Moonrage"}},
+        {"Nara Cloudcaller",6,7,1,Role::Healer,true,18,17,"The Barrens","",{"Poisoned Water","Find the Source","Restore the Spring"},
+         {"A water source is poisoned or blocked. Help Nara protect those who depend on it.",
+          "The contamination leads to a group exploiting the spring. Find those responsible.",
+          "The source can be restored. Help Nara clear the threat and reopen access to the water."},{"Quillboar","Razormane","Quillboar"}},
+        {"Hamuul Earthstride",6,11,0,Role::Tank,true,25,406,"Stonetalon Mountains","",{"Broken Migration","The Backers","Stop the Damage"},
+         {"Extraction work has damaged a wildlife migration route. Help Hamuul protect the animals moving through it.",
+          "The damage is backed by a wider operation. Follow the supply trail to its organizers.",
+          "The operation is causing lasting harm. Help Hamuul stop it and reopen the route."},{"Venture Co.","Grimtotem","Venture Co."}},
+        {"Zekani Embereye",8,8,1,Role::Caster,true,25,400,"Thousand Needles","",{"Stolen Focus","Dangerous Use","Contain the Effect"},
+         {"An ancient magical focus has been stolen. Help Zekani trace where it was taken.",
+          "The focus is being misused. Stop the group handling it and learn what they activated.",
+          "The focus's effects are spreading. Help Zekani contain them and secure the artefact."},{"Centaur","Harpy","Centaur"}},
+        {"Rukha Dreadweaver",2,9,1,Role::Caster,true,35,405,"Desolace","",{"A Risky Summoning","The Victims","Scapegoats"},
+         {"A demonic presence is tied to a dangerous summoning. Help Rukha find the people caught in it.",
+          "The summoners are protecting their work and its victims. Stop them and get the victims clear.",
+          "Rukha's superiors are trying to scapegoat her. Help her expose the operation and end the summoning."},{"Burning Blade","Kolkar","Burning Blade"}},
+        {"Jekko Wildshot",8,3,0,Role::Dps,true,39,33,"Stranglethorn Vale","",{"Taken Alive","The Buyers","Break the Operation"},
+         {"Poachers have captured hunters and beasts for a larger operation. Help Jekko find their holding site.",
+          "The captured beasts are being sold. Track down the buyers and their local agents.",
+          "Help Jekko break the operation and expose the people who would rebuild it."},{"Bloodsail","Kurzen","Bloodsail"}},
+        {"Garrick Vale",1,1,0,Role::Tank,false,9,40,"Westfall","",{"The Mill Under Attack","A Broken Militia","Hold the Mill"},
+         {"Organized raiders are targeting a mill. Help Garrick hold the ground the local militia abandoned.",
+          "The raiders are exploiting the militia's collapse. Find their staging point and disrupt it.",
+          "The next attack is imminent. Help Garrick defend the mill and secure a future for its workers."},{"Defias","Defias","Defias"}},
+        {"Elsi Bronzebell",3,5,1,Role::Healer,false,9,1,"Dun Morogh","",{"Empty Shelves","The Missing Supplies","Save the Miners"},
+         {"An infirmary is short of essential supplies. Help Elsi secure what the injured miners need.",
+          "The supply loss was not an accident. Track down the people diverting the medical stock.",
+          "The injured miners need care now. Help Elsi deliver the supplies and protect the infirmary."},{"Trogg","Trogg","Trogg"}},
+        {"Talanor Starbough",4,11,0,Role::Tank,false,18,148,"Darkshore","",{"A Refuge in Danger","The Poachers' Trail","A Safer Place"},
+         {"Poachers threaten a refuge and the wildlife around it. Help Talanor protect those in immediate danger.",
+          "Follow the poachers and find the camp supporting their work.",
+          "Talanor needs to move those under his protection. Help secure a safer route and stop the pursuit."},{"Furbolg","Blackwood","Furbolg"}},
+        {"Nibbin Gearwhistle",7,8,0,Role::Caster,false,18,38,"Loch Modan","",{"Frozen Camp","Find the Regulator","Shut It Down"},
+         {"An experimental device has frozen a camp. Help Nibbin reach the regulator through the danger.",
+          "Recover the missing regulator and find out what caused the apparatus to fail.",
+          "The device is still dangerous. Help Nibbin dismantle it and make the camp safe."},{"Tunnel Rat","Trogg","Tunnel Rat"}},
+        {"Marwen Lightshield",1,2,1,Role::Healer,false,25,44,"Redridge Mountains","",{"A Broken Oath","Expose the Bribe","The Settlement's Defence"},
+         {"A settlement's protector has abandoned their oath. Help Marwen discover why its defence failed.",
+          "The protector was bribed. Find the people behind the corruption and expose their plan.",
+          "The settlement needs defenders. Help Marwen organize the people and hold the line."},{"Blackrock","Blackrock","Blackrock"}},
+        {"Dagna Flintlock",3,3,1,Role::Dps,false,25,11,"Wetlands","",{"Stolen Gear","The Ambush Gang","Pay the Debt"},
+         {"Dagna was robbed of equipment she needs. Help her recover it from the ambushers.",
+          "The theft was part of a gang's work. Find its camp and break its hold on the road.",
+          "The gang has left Dagna with a debt and unfinished business. Help her end the threat at its source."},{"Murloc","Mosshide","Mosshide"}},
+        {"Corvin Ashdown",1,4,0,Role::Dps,false,35,33,"Stranglethorn Vale","",{"The Betrayed Employer","The Ledger","A Clean Break"},
+         {"Corvin's employer betrayed him. Help recover the ledger that proves what the employer is doing.",
+          "The ledger names people still involved in the operation. Find them before they destroy the evidence.",
+          "Help Corvin expose the remaining operation and leave the employer with no way to pursue him."},{"Bloodsail","Kurzen","Bloodsail"}},
+        {"Pellix Sootspark",7,9,0,Role::Caster,false,39,51,"Searing Gorge","",{"Contracts in the Dark","Free the Workers","Contain the Demon"},
+         {"A demonic mining operation is hidden behind its contracts. Help Pellix reach the workers being exploited.",
+          "Break the contracts and free the workers before the operation can move them.",
+          "The demon is loose. Help Pellix contain it and expose the network behind the mine."},{"Dark Iron","Dark Iron","Dark Iron"}},
+        {"Mogran Skullcleaver",2,1,0,Role::Tank,true,9,14,"Durotar","",{"Scattered Patrol","The Leaked Routes","Defend the Survivors"},
+         {"An insider leaked a patrol's route and left its survivors exposed. Help Mogran defend them.",
+          "Find the source of the leak and stop the attackers using the route.",
+          "The surviving patrol is under renewed threat. Help Mogran hold the ground and expose the insider."},{"Burning Blade","Kul Tiras","Burning Blade"}},
+        {"Thessa Duskveil",5,5,1,Role::Caster,true,9,85,"Tirisfal Glades","",{"The Preacher's Subjects","Evidence of Abuse","Expose the Operation"},
+         {"A preacher is exploiting Forsaken as test subjects. Help Thessa find the people being held.",
+          "The evidence points to a larger experiment. Stop its guards and recover proof.",
+          "Help Thessa expose the operation so its organizers cannot continue elsewhere."},{"Scarlet","Scarlet","Scarlet"}},
+        {"Rukhan Windscar",8,7,0,Role::Caster,true,18,17,"The Barrens","",{"Bound Elementals","The Extraction Site","Free the Spirits"},
+         {"Elementals have been bound to an extraction operation. Help Rukhan reach the site.",
+          "The bindings are maintained by workers and guards. Break through and learn who ordered the work.",
+          "Help Rukhan free the elementals and shut down the operation."},{"Quillboar","Razormane","Quillboar"}},
+        {"Vorga Grimtotem",6,3,1,Role::Dps,true,18,17,"The Barrens","",{"Beasts for Sale","The Buyers' Trail","Protect the Herds"},
+         {"Beasts are being captured for sale. Help Vorga free the animals still held nearby.",
+          "Follow the supply trail and identify the buyers arranging the captures.",
+          "Help Vorga break the trade and protect other herds from the same operation."},{"Centaur","Razormane","Centaur"}},
+        {"Drezza Bonepicker",5,4,1,Role::Dps,true,25,267,"Hillsbrad Foothills","",{"The First Poisoning","A Wider Conspiracy","Name the Guilty"},
+         {"A series of poisonings points to a conspiracy. Help Drezza investigate the first local suspects.",
+          "The poisoners are protected by a wider group. Find their agents and recover the evidence.",
+          "Help Drezza expose the people responsible and cut off the remaining conspirators."},{"Syndicate","Syndicate","Syndicate"}},
+        {"Mok'ru Fireeye",2,9,0,Role::Caster,true,25,406,"Stonetalon Mountains","",{"A Fraying Binding","Recover the Components","The Rival"},
+         {"A rival has damaged Mok'ru's demon binding. Help him secure the area before it fails.",
+          "The binding needs its stolen components. Recover them from the rival's operation.",
+          "Mok'ru's former teacher has disowned him. Help him defeat the rival and pursue his own path."},{"Venture Co.","Venture Co.","Venture Co."}},
+        {"Keshra Stormhide",6,11,1,Role::Healer,true,35,357,"Feralas","",{"Injured Travellers","Contaminated Water","Move the Survivors"},
+         {"Keshra is helping injured travellers and has found a contaminated water source. Help protect them.",
+          "Trace the contamination to its source and find those responsible.",
+          "Help Keshra relocate the survivors and stop the group that endangered them."},{"Gordunni","Woodpaw","Woodpaw"}},
+        {"Zolani Hexsight",8,8,1,Role::Caster,true,39,440,"Tanaris","",{"Unstable Energy","The Device","Shut It Down"},
+         {"An arcane energy device is damaging the surrounding area. Help Zolani inspect the site.",
+          "The device is being guarded while its energy grows unstable. Stop the guards and reach its controls.",
+          "Help Zolani disable the device before it causes further damage."},{"Wastewander","Dunemaul","Wastewander"}},
+        {"Grumthar Rootbound",4,1,0,Role::Tank,false,27,331,"Ashenvale","Furbolg",{"A Wounded Stranger","No Safe Ground","A Place of His Own"},
+         {"Grumthar was injured after refusing to attack travellers. Help him recover supplies and secure his shelter.",
+          "His first refuge is unsafe. Help him gather what he needs to relocate and make a new shelter viable.",
+          "Local danger threatens Grumthar's new refuge. Help him resolve the threat and secure a place of his own."},{"Furbolg","Satyr","Furbolg"}},
+        {"Glub",7,8,0,Role::Caster,false,21,11,"Wetlands","Murloc",{"Strange Company","Things Worth Keeping","An Unwelcome Discovery"},
+         {"Glub's curiosity about a strange object has attracted danger. Help him recover it and escape.",
+          "The object points to an abandoned site and an unusual magical phenomenon. Help Glub investigate.",
+          "The investigation disturbed something dangerous. Help Glub contain it and secure the site."},{"Murloc","Dark Iron","Murloc"}},
+        {"Mokthar",2,1,0,Role::Tank,true,38,15,"Dustwallow Marsh","Ogre",{"Uninvited Guests","Taking Stock","My Ground"},
+         {"Intruders have disturbed Mokthar's territory. Help identify them and drive off the immediate threat.",
+          "The intruders damaged or stole something Mokthar needs. Help recover it and learn the scope of their operation.",
+          "Help Mokthar defeat the threat to his shelter and secure the independent life he has built."},{"Ogre","Dragon","Ogre"}},
+        {"Rakka",6,3,1,Role::Dps,true,31,267,"Hillsbrad Foothills","Gnoll",{"Bad Company","Old Debts","No Master's Collar"},
+         {"Rakka hires you to recover supplies. She is willing to leave her former pack behind to get what she wants.",
+          "Someone Rakka cheated has tracked her down. Help her eliminate the immediate threat.",
+          "Her pursuers found her hideout. Help Rakka execute an ambush and make sure they cannot follow."},{"Gnoll","Syndicate","Gnoll"}}
+    };
+    const auto lower = [](const std::string& in) {
+        std::string out = in;
+        std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return out;
+    };
+    const auto displayFor = [](uint8_t race, uint8_t gender) -> uint32_t {
+        static const uint32_t male[9] = {0,49,51,53,55,57,59,1563,1478};
+        static const uint32_t female[9] = {0,50,52,54,56,58,60,1564,1479};
+        return race >= 1 && race <= 8 ? (gender ? female[race] : male[race]) : 49;
+    };
+    for (size_t n = 0; n < sizeof(roster) / sizeof(roster[0]); ++n) {
+        const Seed& seed = roster[n];
+        const uint8_t id = (uint8_t)(n + 1);
+        bool exists = false;
+        for (const QuestCompanionDef& q : w.questCompanions) exists = exists || q.id == id;
+        if (exists) continue;
+        SafeLoc grave;
+        bool haveGrave = false;
+        const uint32_t faction = seed.horde ? 67u : 469u;
+        for (const GraveyardLink& link : w.graveyards) {
+            const WorldData::AreaInfo* a = w.areaInfo(link.zone);
+            const bool inRegion = link.zone == seed.regionId || (a && a->zone == seed.regionId);
+            if (!inRegion || (link.faction && link.faction != faction)) continue;
+            auto sl = w.safeLocs.find(link.safeLoc);
+            if (sl != w.safeLocs.end()) { grave = sl->second; haveGrave = true; break; }
+        }
+        if (!haveGrave) continue;
+        QuestCompanionDef d;
+        d.id = id; d.name = seed.name; d.region = seed.region; d.regionId = seed.regionId;
+        d.race = seed.race; d.cls = seed.cls; d.gender = seed.gender; d.role = (uint8_t)seed.role;
+        d.horde = seed.horde; d.level = seed.level; d.mapId = grave.map;
+        d.entry = 900000u + id; d.firstQuest = 82000u + 3u * id;
+        // Start the search from the region reference, then move the giver to the first story beat's
+        // hostile encampment. This keeps recruits out in the world instead of clustering at inns.
+        d.x = grave.x; d.y = grave.y; d.z = grave.z; d.o = 0.0f;
+        d.displayId = displayFor(d.race, d.gender);
+        if (kBuildSpecs[n][0]) d.spec = (int8_t)companionSpecByName(d.cls, kBuildSpecs[n]);
+        if (seed.model[0]) {
+            const std::string model = lower(seed.model);
+            for (const CreatureTemplate& c : w.creatures)
+                if (c.displayId && lower(c.name).find(model) != std::string::npos) { d.displayId = c.displayId; break; }
+        }
+        for (int k = 0; k < 3; ++k) {
+            d.questTitle[(size_t)k] = seed.titles[k];
+            d.questDetails[(size_t)k] = seed.details[k];
+            d.targetName[(size_t)k] = seed.targets[k];
+        }
+        // Pick a real local hostile creature entry for each story beat. This keeps the authored chain
+        // playable with the pack's own spawn set instead of adding invented kill targets.
+        auto targetFor = [&](const std::string& hint) -> const CreatureTemplate* {
+            const std::string needle = lower(hint);
+            const CreatureTemplate* best = nullptr;
+            float bestDist = 1e30f;
+            for (const Spawn& sp : w.spawns) {
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId) continue;
+                const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
+                if (dist > 15000.0f || dist >= bestDist) continue;
+                const CreatureTemplate* c = w.creature(sp.entry);
+                if (!c || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
+                if (!w.hostile(c->faction, faction == 67u ? 29u : 12u)) continue;
+                if (!needle.empty() && lower(c->name).find(needle) == std::string::npos) continue;
+                bestDist = dist; best = c;
+            }
+            if (best || needle.empty()) return best;
+            bestDist = 1e30f;
+            for (const Spawn& sp : w.spawns) {
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId) continue;
+                const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
+                if (dist > 15000.0f || dist >= bestDist) continue;
+                const CreatureTemplate* c = w.creature(sp.entry);
+                if (!c || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
+                if (!w.hostile(c->faction, faction == 67u ? 29u : 12u)) continue;
+                bestDist = dist; best = c;
+            }
+            return best;
+        };
+        // Put the recruit near the camp that opens their story. Keep a 55-yard offset from
+        // the nearest matching hostile spawn, facing the encampment so the NPC is discoverable
+        // without being placed directly in combat.
+        const CreatureTemplate* firstTarget = targetFor(d.targetName[0]);
+        if (!firstTarget) firstTarget = targetFor(std::string());
+        if (firstTarget) {
+            const Spawn* camp = nullptr;
+            float campDist = 1e30f;
+            for (const Spawn& sp : w.spawns) {
+                const uint16_t spawnMap = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (spawnMap != d.mapId || sp.entry != firstTarget->entry) continue;
+                const float dist = std::hypot(sp.x - grave.x, sp.y - grave.y);
+                if (dist < campDist) { campDist = dist; camp = &sp; }
+            }
+            if (camp) {
+                float dx = grave.x - camp->x, dy = grave.y - camp->y;
+                float length = std::hypot(dx, dy);
+                if (length < 0.01f) {
+                    dx = std::cos(camp->o); dy = std::sin(camp->o); length = 1.0f;
+                }
+                d.x = camp->x + dx * (55.0f / length);
+                d.y = camp->y + dy * (55.0f / length);
+                d.z = camp->z;
+                d.o = std::atan2(camp->y - d.y, camp->x - d.x);
+            }
+        }
+        const CreatureTemplate* localTargets[3] = {nullptr,nullptr,nullptr};
+        for (int k = 0; k < 3; ++k) localTargets[k] = targetFor(d.targetName[(size_t)k]);
+        if (!localTargets[0] && !localTargets[1] && !localTargets[2]) continue;
+        CreatureTemplate giver;
+        giver.entry = d.entry; giver.name = d.name; giver.subname = "Quest Companion";
+        giver.displayId = d.displayId; giver.minLevel = giver.maxLevel = d.level;
+        giver.faction = seed.horde ? 29u : 12u; giver.hp = 1000; giver.xp = 0;
+        giver.npcFlags = 2u; giver.creatureType = 7; giver.speed = 0.0f; giver.aggroRange = 0.0f;
+        w.creatures.push_back(giver);
+        Spawn giverSpawn;
+        giverSpawn.entry = d.entry; giverSpawn.map = d.mapId; giverSpawn.x = d.x; giverSpawn.y = d.y;
+        giverSpawn.z = d.z; giverSpawn.o = d.o; giverSpawn.respawnMs = 10000;
+        w.spawns.push_back(giverSpawn);
+        w.spawnExtra.push_back(SpawnExtra());
+        for (int k = 0; k < 3; ++k) {
+            if (!localTargets[k]) continue;
+            QuestDef q;
+            q.id = d.firstQuest + (uint32_t)k; q.level = d.level;
+            q.minLevel = d.level > 2 ? (uint16_t)(d.level - 2) : 1;
+            q.title = d.questTitle[(size_t)k]; q.details = d.questDetails[(size_t)k];
+            q.objectivesText = "Defeat " + std::to_string(3 + 2 * k) + " " + localTargets[k]->name + " near " + d.region + ".";
+            q.requestText = "Have you finished what we discussed, $N?";
+            q.rewardText = k == 2 ? d.name + " has decided to travel with you." : "The work is done. We have more to discuss.";
+            q.completion = q.requestText; q.givers.push_back(d.entry); q.enders.push_back(d.entry);
+            q.killEntry[0] = localTargets[k]->entry; q.killCount[0] = (uint16_t)(3 + 2 * k);
+            q.objText[0] = localTargets[k]->name;
+            if (k) q.prev.push_back((int32_t)(q.id - 1));
+            q.nextInChain = k < 2 ? q.id + 1 : 0;
+            q.races = seed.horde ? ((1u<<1)|(1u<<4)|(1u<<5)|(1u<<7)) : ((1u<<0)|(1u<<2)|(1u<<3)|(1u<<6));
+            q.rewardXp = (uint32_t)d.level * (uint32_t)(20 + 10 * k);
+            if (k == 2) q.companionReward = id;
+            w.quests.push_back(std::move(q));
+        }
+        w.questCompanions.push_back(std::move(d));
+    }
+    w.indexQuests();
 }
 
 // ---------------------------------------------------------------- WoWVita: companions of every class (Microbot's ".z add")
@@ -2457,7 +2760,9 @@ bool WorldData::loadSafeLocs(const char* path) {
         }
     }
     fclose(f);
-    return !safeLocs.empty();
+    if (safeLocs.empty()) return false;
+    addQuestCompanions(*this);
+    return true;
 }
 
 }  // namespace offline

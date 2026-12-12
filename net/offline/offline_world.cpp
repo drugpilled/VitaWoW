@@ -759,6 +759,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.self && &src != &dst && !flightActive_ && useSpellEngine()) dismount(dst, nowMs);   // a mounted player who is hit is thrown off
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     };
+
     consider(player_);
     for (Entity* b : bots_) consider(b);
     for (Entity* pp : pseudoActors_) consider(pp);
@@ -1090,7 +1091,7 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
-    e.displayId = 49;
+    e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
     const bool deadMercenary = p.skinLook[0] == kCompanionProfileMercenary && p.hp <= 0;
     e.hp = p.hp > 0 ? p.hp : (deadMercenary ? 0 : (int32_t)p.maxHp);
     e.dead = deadMercenary;

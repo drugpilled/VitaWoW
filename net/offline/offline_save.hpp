@@ -21,7 +21,9 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 20;   // 20: the saved raid-party contract; 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kQuestCompanionCount = 36;  // persistent proposed roster size
+constexpr uint16_t kSaveVersion = 23;   // 23: companion equipment slot locks; 22: quest companion appearance; 21: persistent quest companions; 20: raid-party contract
+
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -36,6 +38,8 @@ struct OfflineSaveData {
     CharacterProfile player;
     std::array<CharacterProfile, kMaxParty> bots{};
     std::array<CharacterProfile, kRaidReserveCount> raidParty{};  // generated as one contract; only deployed in raid instances
+    // Version 26: permanent quest recruits. Their full profiles survive while inactive and out of party.
+    std::vector<CharacterProfile> questCompanions;  // heap-backed; never enlarge OfflineSession's embedded save object
     PartyCommandState commands{};
     std::vector<QuestLogEntry> quests;            // (version 1: one log for the save; read into the active character's)
     // WoWVita (version 2): per character (roster slot)

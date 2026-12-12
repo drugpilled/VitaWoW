@@ -11,12 +11,13 @@ This is the accepted first implementation scope for the single-player integratio
 
 - The wardrobe is per character.
 - Unlock a visible gear appearance when that character acquires the item. Keep the appearance unlocked after the item is sold, consumed, deleted, or traded.
-- Seed the first wardrobe from currently retained visible gear on the character (worn, bags, bank, mail) and the quest companions in the roster. Older items no longer present in saved character data cannot be reconstructed.
+- Seed the first wardrobe from currently retained visible gear on the character (worn, bags, bank, mail) and eligible player-model quest companions. Older items no longer present in saved character data cannot be reconstructed.
 - Let the player build and save 10 outfit presets from unlocked appearances. Saving costs 1 gold, including replacing a preset.
-- Applying a saved outfit costs 1 gold. It can be applied to the player or an active quest companion.
+- Applying a saved outfit costs 1 gold. It can be applied to the player or an active, eligible quest companion.
 - Outfits are aesthetic only. Applying one never equips or replaces real gear, changes stats, or changes the actual equipment shown in bags or the paper doll. Use separate display-only appearance overrides; empty outfit slots remain empty.
 - Allow appearances from gear restricted to other classes. Open a custom outfit editor from the Transmogrifier, with the player character visible in a live 3D preview as selections change.
-- Companion outfit management remains limited to active quest companions.
+- Companion outfit management remains limited to active quest companions that use player-character models. Creature-model recruits cannot be transmog targets: Grumthar Rootbound (Furbolg), Glub (Murloc), Mokthar (Ogre), and Rakka (Gnoll) keep their authored creature appearances.
+- Enforce model eligibility in both the editor/target list and the server-side apply request, so a crafted request cannot bypass the restriction.
 
 ## Party Trainer
 

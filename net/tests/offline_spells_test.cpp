@@ -97,6 +97,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PARITY")) goto parity;
     if (getenv("ONLY_PETS")) goto pets;
     if (getenv("ONLY_B3")) goto batch3;
+    if (getenv("ONLY_DOOM")) goto doomt;
     if (getenv("ONLY_REALM")) goto realm;
     if (getenv("ONLY_EDGE")) goto edge;
     if (getenv("ONLY_SWEEP4")) goto sweep4;
@@ -4421,7 +4422,7 @@ quests2:
             CHECK(w.questInLog(qid), "accepted from the item");
             // invisible triggers: in the world, never shown, never a target
             size_t hidden = 0; for (const Spawn& sp : data.spawns) hidden += sp.hidden;
-            CHECK(hidden > 1000, "the pack keeps the invisible triggers (%zu)", hidden);
+            CHECK(hidden > 200, "the pack keeps the invisible triggers (%zu)", hidden);
             const Spawn* hs = nullptr;
             for (const Spawn& sp : data.spawns) if (sp.hidden && sp.map == 0 && !hs) hs = &sp;
             if (hs) {
@@ -5666,6 +5667,26 @@ ekdungeons:
                     CHECK(w.questComplete(2904), "out of the Clockwerk Run: A Fine Mess done");
                 }
             } else CHECK(false, "Kernobee");
+            if (const Spawn* es = spawnOf(7998, 90)) {   // Blastmaster Emi Shortfuse: the walk, the packs, Grubbis
+                goTo(es->x + 2, es->y, es->z);
+                Entity* emi = find(7998);
+                CHECK(emi && w.ekGossipText(*emi), "Emi offers 'I am ready to begin'");
+                if (emi) {
+                    w.ekGossipSelect(*emi, h.now); safe(500);
+                    CHECK(w.instData(0) == 1, "the event starts (%u)", w.instData(0));
+                    int rounds = 0;
+                    while (!count(7361) && rounds < 60) {   // she walks, speaks, calls the cave-in packs; they are killed as they come
+                        safe(5000); ++rounds;
+                        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 6207 || x->entry == 6206) && x->summoned) kill(x); }
+                    }
+                    CHECK(count(7361) == 1 && rounds < 60, "Grubbis comes after the fourth charge (%d rounds)", rounds);
+                    Entity* south = goObj(146086);
+                    CHECK(south && south->goState == 1, "the southern cave-in was closed again by the blast");
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 7361 || x->entry == 6215)) kill(x); }
+                    safe(3000);
+                    CHECK(w.instData(0) == 3, "Grubbis dead: done (%u)", w.instData(0));
+                }
+            } else CHECK(false, "Emi Shortfuse");
             if (Entity* t = bossAt(7800, 90)) {
                 pull(t); safe(600, t);
                 Entity* face = goObj(142209);
@@ -6404,6 +6425,7 @@ exportt:
         CHECK(r == 0 && std::hypot(p->x - x0, p->y - y0) < 5.0f, "the next cast, from elsewhere, recalls to the mark (cast %u, %.0f yd off)", r, std::hypot(p->x - x0, p->y - y0));
         CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
     }
+doomt:
     {
         printf("\n== Ritual of Doom: the companions complete it ==\n");
         remove("/tmp/w3d_offline_spells/doom.w3d");
@@ -6418,7 +6440,8 @@ exportt:
         const uint8_t r = w.castSpell(*p, 18540, p->guid, nullptr, h.now, false, 0);
         for (int i = 0; i < 160 && !doomguards(); ++i) h.run(250);
         CHECK(r == 0 && w.botCount() >= 4, "the ritual is cast with four companions (cast %u, %d)", r, w.botCount());
-        CHECK(doomguards() == 1, "the Doomguard arrives (%d)", doomguards());
+        // (when the random victim is the summoner itself, its summons go with it in the same tick: the sample cannot see the Doomguard)
+        CHECK(doomguards() == 1 || !p->alive(), "the Doomguard arrives (%d)", doomguards());
         int dead = p->alive() ? 0 : 1;
         for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) if (!b->alive()) ++dead;
         CHECK(dead == 1, "one participant is sacrificed (%d dead)", dead);

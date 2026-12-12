@@ -1454,6 +1454,14 @@ public:
     void tickScarletMonastery(uint32_t nowMs);
     void gnFace(int i, bool on, uint32_t nowMs);
     void tickGnomeregan(uint32_t nowMs);
+    void tickGrubbis(uint32_t nowMs);
+    bool gmWaypoint(Entity& npc, uint32_t point, uint32_t nowMs);
+    void gmWaypointStart(Entity& npc, uint32_t point, uint32_t nowMs);
+    void gmPhaseStep(Entity& npc, uint32_t nowMs);
+    void gmSummonPack(Entity& npc, int pack, uint32_t nowMs);
+    void gmCharge(int which, bool on, uint32_t nowMs);
+    void gmFail(uint32_t nowMs);
+    void gmStart(Entity& npc, uint32_t nowMs);
     static bool ekMap3(uint32_t map);
     void ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse3(Entity& go, uint32_t nowMs);
@@ -1599,6 +1607,13 @@ public:
         std::vector<uint64_t> myrmidons;
         struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
+        // Gnomeregan: Blastmaster Emi Shortfuse's walk (Grubbis)
+        uint64_t gmEmi = 0, gmGrubbis = 0;
+        std::vector<uint64_t> gmSummons;
+        uint8_t gmPhase = 0;
+        int32_t gmTimer = 0;
+        uint32_t gmLast = 0, gmResumeAt = 0, gmStartNext = 0;
+        bool gmSouthOpen = false, gmNorthOpen = false, gmAggroSaid = false;
         // Gnomeregan
         uint64_t therm = 0;
         uint32_t gnFace[6] = {};
@@ -1633,6 +1648,7 @@ public:
         std::vector<uint32_t> brdBraziers, brdCoffers;
         std::vector<uint64_t> brdKegs;
         uint64_t brdJailWindsor = 0, brdJailReginald = 0;
+        bool brdWindsorFight = false, brdReginaldFight = false;
         uint8_t brdJailReginaldPause = 0;
         bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;

@@ -115,6 +115,7 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               4969, 12923, 12924, 12925, 12936, 12937, 12938,   # Dashel's thugs, Triage's wounded,
               8421, 8391, 10290, 9621, 14748,   # Dorius / Lathoric the Black, the Felwood and Gargantuan Oozes,
               16059, 16053, 16055, 16058, 16051, 16052, 16049, 16050, 16054, 16166,   # Theldren's team, his credit,
+              7361, 6215,   # Grubbis and Chomper (Emi Shortfuse's event)
               10584, 10601, 10602, 4971, 9682}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak

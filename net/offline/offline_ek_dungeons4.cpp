@@ -26,6 +26,7 @@
 
 namespace w3n {
 namespace offline {
+const char* gmGossipText(const Entity& e, uint32_t grubbisState);   // (offline_ek_dungeons.cpp)
 
 namespace {
 constexpr uint32_t kMapBRS = 229, kMapBRD = 230;
@@ -267,6 +268,7 @@ bool World::ekGossipSelect2(Entity& e, uint32_t nowMs) { return ekGossipSelect4(
 void World::ekAreaTrigger2(uint32_t id, uint32_t nowMs) { ekAreaTrigger4(id, nowMs); }
 
 const char* World::ekGossipText4(const Entity& e) const {
+    if (inst_.map == 90) if (const char* t = gmGossipText(e, instData(0))) return t;
     if (inst_.map == kMapBRD && e.entry == NPC_JAIL_DUGHAL && e.alive() && instData(38) == 1 && instData(170562))
         return "I will follow you out of this cell.";
     if (inst_.map == kMapBRD && e.entry == NPC_JAIL_TOBIAS && e.alive() && instData(38) == 1 && instData(170566))
@@ -277,6 +279,7 @@ const char* World::ekGossipText4(const Entity& e) const {
 }
 
 bool World::ekGossipSelect4(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 90 && gmGossipText(e, instData(0))) { gmStart(e, nowMs); return true; }
     if (inst_.map == kMapBRD && e.entry == NPC_JAIL_DUGHAL && ekGossipText4(e)) {
         if (!data_) return true;
         auto it = data_->escorts.find(NPC_JAIL_DUGHAL);
@@ -342,6 +345,34 @@ void World::tickBlackrockDepths(uint32_t nowMs) {
         if (dk && dk->dead) ek_.darkKeeper = 7;
         else if (!dk && std::hypot(player_->x - k[1], player_->y - k[2]) < 100.0f)
             if (Entity* n = summonCreature((uint32_t)k[0], k[1], k[2], k[3], k[4], 0, nowMs)) ek_.darkKeeperGuid = n->guid;
+    }
+    if (instData(38) == 1) {   // Jailbreak: the freed prisoners are gone once their walk is done (npc_dughal_stormwing / npc_tobias_seecher UpdateEscortAI: SetVisibility OFF)
+        auto gone = [&](uint32_t entry, uint32_t flag) {
+            if (instData(flag) != 3) return;
+            if (Entity* n = nearestOfEntry(entry, player_->x, player_->y, 300.0f)) if (!n->hidden) { n->hidden = true; emit(SimEvent::Vanish, n->guid, 0, 0, 0); }
+        };
+        gone(NPC_JAIL_DUGHAL, 39); gone(NPC_JAIL_TOBIAS, 41);
+    }
+    if (instData(38) == 1 && ek_.brdJailWindsor) {   // Marshal Windsor's Aggro: one of three lines
+        if (Entity* w = entity(ek_.brdJailWindsor)) {
+            if (w->victim && !ek_.brdWindsorFight) {
+                const uint32_t pick = rng_.below(3);
+                aiSay(*w, pick == 0 ? 5253 : pick == 1 ? 5252 : 5250, -1, pick == 2 ? player_ : nullptr);
+            }
+            ek_.brdWindsorFight = w->victim != 0;
+        }
+    }
+    if (instData(38) == 1 && ek_.brdJailReginald) {   // Reginald's EnterCombat: Windsor's Frenzy and the line for what he fights; EnterEvadeMode ends the Frenzy
+        if (Entity* r = entity(ek_.brdJailReginald)) {
+            if (r->victim && !ek_.brdReginaldFight) {
+                castSpell(*r, 15167, r->guid, nullptr, nowMs, true, 0);
+                if (const Entity* v = entity(r->victim)) {
+                    if (v->entry == NPC_JAIL_OGRABISI || v->entry == NPC_JAIL_JAZ) aiSay(*r, 5265, -1, nullptr);
+                    else if (v->entry == NPC_JAIL_CREST || v->entry == NPC_JAIL_SHILL) aiSay(*r, 5249, -1, nullptr);
+                }
+            } else if (!r->victim && ek_.brdReginaldFight && !brain(*r, nowMs).inCombat) removeSpellAura(*r, 15167, 0);
+            ek_.brdReginaldFight = r->victim != 0;
+        }
     }
     if (instData(38) == 1 && ek_.brdJailWindsor) {
         if (Entity* w = entity(ek_.brdJailWindsor)) {

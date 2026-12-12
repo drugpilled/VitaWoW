@@ -199,6 +199,7 @@ void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
 // ---------------------------------------------------------------- Loch Modan (loch_modan.cpp)
 // npc_miran WaypointReached 19: two Dark Iron Raiders come for him (the first says its line); all dead - SAY_MIRAN_2
 bool World::ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
+    if (inst_.map == 90 && npc.entry == 7998) return gmWaypoint(npc, point, nowMs);   // Emi Shortfuse's walk (Grubbis)
     if (inst_.map == 230 && instData(BRD_JAIL_QUEST_STATE) == 1) {   // Blackrock Depths' Jailbreak
         if (npc.entry == NPC_MARSHAL_WINDSOR) {
             if (point == 1) aiSay(npc, SAY_WINDSOR_1, -1, nullptr);

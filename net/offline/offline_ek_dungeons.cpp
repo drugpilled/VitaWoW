@@ -210,7 +210,7 @@ void World::ekTick(uint32_t nowMs) {
     const uint32_t map = inst_.map;
     if (map == kMapDM) tickDeadmines(nowMs);
     else if (map == kMapSM) tickScarletMonastery(nowMs);
-    else if (map == kMapGnome) tickGnomeregan(nowMs);
+    else if (map == kMapGnome) { tickGrubbis(nowMs); tickGnomeregan(nowMs); }
     else ekTick2(nowMs);
 }
 
@@ -462,6 +462,237 @@ void World::tickScarletMonastery(uint32_t nowMs) {
     }
     if (!ek_.mograine || !entity(ek_.mograine)) if (Entity* m = nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 400.0f)) ek_.mograine = m->guid;
     if (!ek_.whitemane || !entity(ek_.whitemane)) if (Entity* w = nearestOfEntry(NPC_WHITEMANE, 1202.1f, 1399.1f, 400.0f)) ek_.whitemane = w->guid;
+}
+
+
+// ---------------------------------------------------------------- Gnomeregan: Blastmaster Emi Shortfuse and Grubbis
+// (gnomeregan.cpp npc_blastmaster_emi_shortfuse + instance_gnomeregan: the phases tick only out of combat, the walk is her
+// 19 script_waypoint points, the charges are the four Explosive Charge objects, two for each cave-in)
+namespace {
+constexpr uint32_t NPC_EMI = 7998, NPC_GRUBBIS = 7361, NPC_CHOMPER = 6215, NPC_CD_BURROWER = 6206, NPC_CD_AMBUSHER = 6207;
+constexpr uint32_t GO_CAVE_IN_NORTH = 146085, GO_CAVE_IN_SOUTH = 146086, GO_CHARGE = 144065, GO_RED_ROCKET = 103820;
+constexpr uint32_t GN_GRUBBIS = 0;
+constexpr int32_t EM_START = 4050, EM_INTRO_1 = 4051, EM_INTRO_2 = 4052, EM_INTRO_3 = 4129, EM_INTRO_4 = 4130, EM_LOOK_1 = 4131, EM_HEAR_1 = 4132,
+    EM_AGGRO_1 = 5161, EM_AGGRO_2 = 5164, EM_CHARGE_1 = 4133, EM_CHARGE_2 = 4134, EM_BLOW_1_10 = 4135, EM_BLOW_1_5 = 4136, EM_BLOW_1 = 4137,
+    EM_FINISH_1 = 4206, EM_LOOK_2 = 4207, EM_HEAR_2 = 4208, EM_CHARGE_3 = 4209, EM_CHARGE_4 = 4325, EM_BLOW_2_10 = 4326, EM_BLOW_2_5 = 4327,
+    EM_BLOW_SOON = 4329, EM_FINISH_2 = 4446, EM_GRUBBIS_SPAWN = 4328;
+constexpr uint32_t SPELL_EXPLOSION_NORTH = 12158, SPELL_EXPLOSION_SOUTH = 12159, SPELL_FIREWORKS_RED = 11542;
+struct GmSummon { int pack; uint32_t entry; float x, y, z, o; };
+const GmSummon kGmSummons[] = {
+    {1, NPC_CD_AMBUSHER, -566.8114f, -111.7036f, -151.1891f, 5.986479f}, {1, NPC_CD_AMBUSHER, -568.5875f, -113.7559f, -151.1869f, 0.06981317f},
+    {1, NPC_CD_AMBUSHER, -570.2333f, -116.8126f, -151.2272f, 0.296706f}, {1, NPC_CD_AMBUSHER, -550.6331f, -108.7592f, -153.965f, 0.8901179f},
+    {1, NPC_CD_AMBUSHER, -558.9717f, -115.0669f, -151.8799f, 0.5235988f}, {1, NPC_CD_AMBUSHER, -556.6719f, -112.0526f, -152.8255f, 0.4886922f},
+    {1, NPC_CD_AMBUSHER, -552.6419f, -113.4385f, -153.0727f, 0.8028514f}, {1, NPC_CD_AMBUSHER, -549.1248f, -112.1469f, -153.7987f, 0.7504916f},
+    {1, NPC_CD_AMBUSHER, -546.7435f, -112.3051f, -154.2225f, 0.9250245f},
+    {2, NPC_CD_AMBUSHER, -571.4071f, -108.7721f, -150.6547f, 5.480334f}, {2, NPC_CD_AMBUSHER, -573.797f, -106.5265f, -150.4106f, 5.550147f},
+    {2, NPC_CD_AMBUSHER, -576.3784f, -108.0483f, -150.4227f, 5.585053f}, {2, NPC_CD_AMBUSHER, -576.697f, -111.7413f, -150.6484f, 5.759586f},
+    {3, NPC_CD_AMBUSHER, -571.3161f, -114.4412f, -151.0931f, 6.021386f}, {3, NPC_CD_AMBUSHER, -570.3127f, -111.7964f, -151.04f, 2.042035f},
+    {4, NPC_CD_AMBUSHER, -474.5954f, -104.074f, -146.0483f, 2.338741f}, {4, NPC_CD_AMBUSHER, -477.9396f, -108.6563f, -145.7394f, 1.553343f},
+    {4, NPC_CD_AMBUSHER, -475.6625f, -97.12168f, -146.5959f, 1.291544f}, {4, NPC_CD_AMBUSHER, -480.5233f, -88.40702f, -146.3772f, 3.001966f},
+    {5, NPC_CD_AMBUSHER, -474.2943f, -105.2212f, -145.9747f, 2.251475f}, {5, NPC_CD_AMBUSHER, -481.1831f, -101.4225f, -146.377f, 2.146755f},
+    {5, NPC_CD_BURROWER, -475.0871f, -100.016f, -146.4382f, 2.303835f}, {5, NPC_CD_AMBUSHER, -478.8562f, -106.9321f, -145.8533f, 1.658063f},
+    {6, NPC_CD_AMBUSHER, -473.8762f, -107.4022f, -145.838f, 2.024582f}, {6, NPC_CD_AMBUSHER, -490.5134f, -92.72843f, -148.0954f, 3.054326f},
+    {6, NPC_CD_AMBUSHER, -491.401f, -88.25341f, -148.0358f, 3.560472f}, {6, NPC_CD_AMBUSHER, -479.1431f, -106.227f, -145.9097f, 1.727876f},
+    {6, NPC_CD_AMBUSHER, -475.3185f, -101.4804f, -146.2717f, 2.234021f}, {6, NPC_CD_AMBUSHER, -485.1559f, -89.57419f, -146.9299f, 3.071779f},
+    {6, NPC_CD_AMBUSHER, -482.2516f, -96.80614f, -146.6596f, 2.303835f}, {6, NPC_CD_AMBUSHER, -477.9874f, -92.82047f, -146.6944f, 3.124139f},
+    {7, NPC_GRUBBIS, -476.3761f, -108.1901f, -145.7763f, 1.919862f}, {7, NPC_CHOMPER, -473.1326f, -103.0901f, -146.1155f, 2.042035f}};
+// the four Explosive Charges sorted as the instance does (east to west, then by the nearer cave-in): two south, two north
+const float kGmCharges[4][2] = {{-535.176f, -105.624f}, {-541.866f, -98.5281f}, {-503.869f, -97.2345f}, {-506.603f, -88.8375f}};
+// Emi's script_waypoint (ids 1-19; the waits are in gmWaypoint)
+const float kGmPath[19][3] = {{-510.13f, -132.69f, -152.5f}, {-511.099f, -129.74f, -153.845f}, {-511.79f, -127.476f, -155.551f}, {-512.969f, -124.926f, -156.115f},
+    {-513.972f, -120.236f, -156.116f}, {-514.388f, -115.19f, -156.117f}, {-514.304f, -111.478f, -155.52f}, {-514.84f, -107.663f, -154.893f},
+    {-518.994f, -101.416f, -154.648f}, {-526.998f, -98.1488f, -155.625f}, {-534.569f, -105.41f, -155.989f}, {-535.534f, -104.695f, -155.971f},
+    {-541.63f, -98.6583f, -155.858f}, {-535.092f, -99.9175f, -155.974f}, {-519.01f, -101.51f, -154.677f}, {-504.466f, -97.848f, -150.955f},
+    {-506.907f, -89.1474f, -151.083f}, {-512.758f, -101.902f, -153.198f}, {-519.988f, -124.848f, -156.128f}};
+const EscortDef& gmDef() {
+    static EscortDef d;
+    if (d.path.empty()) {
+        for (int i = 0; i < 19; ++i) { WaypointNode n; n.x = kGmPath[i][0]; n.y = kGmPath[i][1]; n.z = kGmPath[i][2]; d.path.push_back(n); d.pointIds.push_back((uint32_t)i + 1); }
+        d.run = 0;
+    }
+    return d;
+}
+void gmFace(Entity& e, float x, float y) { e.o = std::atan2(y - e.y, x - e.x); }
+}  // namespace
+
+const char* gmGossipText(const Entity& e, uint32_t grubbisState) {
+    return e.entry == NPC_EMI && e.alive() && (grubbisState == NOT_STARTED || grubbisState == FAIL) ? "I am ready to begin." : nullptr;
+}
+
+void World::gmCharge(int which, bool on, uint32_t nowMs) {   // 0..3: the charge object shown (Respawn) or gone (Use)
+    const float x = kGmCharges[which][0], y = kGmCharges[which][1];
+    if (on) { ekRespawnObject(GO_CHARGE, x, y, 1.5f, nowMs); return; }
+    if (Entity* g = ekObject(GO_CHARGE, x, y, 1.5f)) objectGone(*g, nowMs);
+}
+
+void World::gmSummonPack(Entity& npc, int pack, uint32_t nowMs) {
+    for (const GmSummon& s : kGmSummons) {
+        if (s.pack != pack) continue;
+        if (Entity* m = summonCreature(s.entry, s.x, s.y, s.z, s.o, 0, nowMs)) {
+            ek_.gmSummons.push_back(m->guid);
+            if (s.entry == NPC_GRUBBIS) ek_.gmGrubbis = m->guid;
+            if (player_) ekHostileTo(*m, *player_);
+        }
+    }
+    (void)npc;
+}
+
+void World::gmStart(Entity& npc, uint32_t nowMs) {
+    ek_.gmEmi = npc.guid;
+    ek_.gmPhase = 1; ek_.gmTimer = 1000; ek_.gmLast = nowMs;
+    ek_.gmResumeAt = 0; ek_.gmStartNext = 0;
+    ek_.gmSouthOpen = ek_.gmNorthOpen = ek_.gmAggroSaid = false;
+    ek_.gmSummons.clear(); ek_.gmGrubbis = 0;
+    setInstData(GN_GRUBBIS, IN_PROGRESS, nowMs);
+}
+
+void World::gmFail(uint32_t nowMs) {   // JustDied: the cave-ins close, what she called goes, the charges are gone
+    if (ek_.gmSouthOpen) { ekObjectState(GO_CAVE_IN_SOUTH, 1); ek_.gmSouthOpen = false; }
+    if (ek_.gmNorthOpen) { ekObjectState(GO_CAVE_IN_NORTH, 1); ek_.gmNorthOpen = false; }
+    for (uint64_t g : ek_.gmSummons) if (Entity* m = entity(g)) if (m->alive()) m->despawnMs = nowMs + 1;
+    ek_.gmSummons.clear(); ek_.gmGrubbis = 0;
+    for (int i = 0; i < 4; ++i) gmCharge(i, false, nowMs);
+    ek_.gmPhase = 0; ek_.gmTimer = 0; ek_.gmResumeAt = 0;
+    setInstData(GN_GRUBBIS, FAIL, nowMs);
+}
+
+void World::gmWaypointStart(Entity& npc, uint32_t point, uint32_t nowMs) {
+    if (point == 10 && !ek_.gmSouthOpen) { ekObjectState(GO_CAVE_IN_SOUTH, 0); ek_.gmSouthOpen = true; }
+    else if (point == 12) aiSay(npc, EM_CHARGE_1, -1, nullptr);
+    else if (point == 16) {
+        aiSay(npc, EM_CHARGE_3, -1, nullptr);
+        if (!ek_.gmNorthOpen) { ekObjectState(GO_CAVE_IN_NORTH, 0); ek_.gmNorthOpen = true; }
+    }
+    (void)nowMs;
+}
+
+bool World::gmWaypoint(Entity& npc, uint32_t point, uint32_t nowMs) {
+    if (ek_.gmEmi != npc.guid || !ek_.gmPhase) return false;
+    Brain& b = brain(npc, nowMs);
+    uint32_t hold = 0;
+    switch (point) {
+        case 4: ek_.gmTimer = 1000; hold = 5000; break;
+        case 9: ek_.gmTimer = 2000; hold = 27000; break;
+        case 11: npc.emoteState = 69; emit(SimEvent::UnitField, npc.guid, 0, 148, 69, 0, 0); ek_.gmTimer = 15000; hold = 30000; break;
+        case 13: npc.emoteState = 69; emit(SimEvent::UnitField, npc.guid, 0, 148, 69, 0, 0); ek_.gmTimer = 10000; hold = 25000; break;
+        case 15:
+            if (Entity* d = ekObject(GO_CAVE_IN_SOUTH, npc.x, npc.y, 200.0f)) gmFace(npc, d->x, d->y);
+            aiSay(npc, EM_BLOW_1_10, -1, nullptr);
+            ek_.gmTimer = 5000; hold = UINT32_MAX; break;   // paused until the north walk
+        case 16: npc.emoteState = 69; emit(SimEvent::UnitField, npc.guid, 0, 148, 69, 0, 0); ek_.gmTimer = 15000; hold = 30000; break;
+        case 17: npc.emoteState = 69; emit(SimEvent::UnitField, npc.guid, 0, 148, 69, 0, 0); ek_.gmTimer = 10000; hold = 23000; break;
+        case 19: ek_.gmTimer = 2000; hold = UINT32_MAX; break;   // and kept paused from now on
+        default: return true;
+    }
+    b.wpWaitUntil = UINT32_MAX;
+    if (hold != UINT32_MAX) { ek_.gmResumeAt = nowMs + hold; ek_.gmStartNext = point + 1; }
+    return true;
+}
+
+void World::gmPhaseStep(Entity& npc, uint32_t nowMs) {
+    auto toward = [&](uint32_t go) { if (Entity* d = ekObject(go, npc.x, npc.y, 200.0f)) gmFace(npc, d->x, d->y); };
+    auto emoteOff = [&]() { npc.emoteState = 0; emit(SimEvent::UnitField, npc.guid, 0, 148, 0, 0, 0); };
+    Brain& b = brain(npc, nowMs);
+    switch (ek_.gmPhase) {
+        case 1:
+            aiSay(npc, EM_START, -1, nullptr);
+            npc.faction = player_->faction; emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);
+            npc.npcFlags = 0; emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
+            ek_.gmTimer = 5000; break;
+        case 2: aiSay(npc, EM_INTRO_1, -1, nullptr); ek_.gmTimer = 3500; break;
+        case 3: startEscort(npc, gmDef(), nowMs); ek_.gmTimer = 0; break;
+        case 4: aiSay(npc, EM_INTRO_2, -1, nullptr); ek_.gmTimer = 0; break;
+        case 5: aiSay(npc, EM_INTRO_3, -1, nullptr); ek_.gmTimer = 6000; break;
+        case 6: aiSay(npc, EM_INTRO_4, -1, nullptr); ek_.gmTimer = 9000; break;
+        case 7: toward(GO_CAVE_IN_SOUTH); ek_.gmTimer = 2000; break;
+        case 8: aiSay(npc, EM_LOOK_1, -1, nullptr); ek_.gmTimer = 5000; break;
+        case 9: aiSay(npc, EM_HEAR_1, -1, nullptr); ek_.gmTimer = 2000; break;
+        case 10: gmSummonPack(npc, 1, nowMs); ek_.gmTimer = 0; break;
+        case 11: gmSummonPack(npc, 2, nowMs); gmCharge(0, true, nowMs); emoteOff(); ek_.gmTimer = 1; break;
+        case 12: ek_.gmTimer = 0; break;
+        case 13: gmSummonPack(npc, 3, nowMs); gmCharge(1, true, nowMs); emoteOff(); ek_.gmTimer = 11000; break;
+        case 14: ek_.gmTimer = 1; break;
+        case 15: if (player_) gmFace(npc, player_->x, player_->y); aiSay(npc, EM_CHARGE_2, -1, nullptr); ek_.gmTimer = 0; break;
+        case 16: aiSay(npc, EM_BLOW_1_5, -1, nullptr); ek_.gmTimer = 5000; break;
+        case 17: aiSay(npc, EM_BLOW_1, -1, nullptr); ek_.gmTimer = 1000; break;
+        case 18: castSpell(npc, SPELL_EXPLOSION_SOUTH, npc.guid, nullptr, nowMs, true, 0); ek_.gmTimer = 500; break;
+        case 19:   // the southern cave-in closes and the charges go off
+            ekObjectState(GO_CAVE_IN_SOUTH, 1); ek_.gmSouthOpen = false;
+            gmCharge(0, false, nowMs); gmCharge(1, false, nowMs);
+            ek_.gmTimer = 5000; break;
+        case 20: emit(SimEvent::Emote, npc.guid, 0, 21, 0, 0, 0); ek_.gmTimer = 6000; break;
+        case 21: aiSay(npc, EM_FINISH_1, -1, nullptr); ek_.gmTimer = 6000; break;
+        case 22: aiSay(npc, EM_LOOK_2, -1, nullptr); ek_.gmTimer = 3000; break;
+        case 23: toward(GO_CAVE_IN_NORTH); ek_.gmTimer = 3000; break;
+        case 24: aiSay(npc, EM_HEAR_2, -1, nullptr); ek_.gmTimer = 8000; break;
+        case 25:   // the walk on to the north
+            b.wpWaitUntil = nowMs;
+            gmSummonPack(npc, 4, nowMs);
+            gmWaypointStart(npc, 16, nowMs);
+            ek_.gmTimer = 0; break;
+        case 26: gmSummonPack(npc, 5, nowMs); gmCharge(2, true, nowMs); emoteOff(); ek_.gmTimer = 1; break;
+        case 27: ek_.gmTimer = 0; break;
+        case 28: gmSummonPack(npc, 6, nowMs); gmCharge(3, true, nowMs); emoteOff(); ek_.gmTimer = 10000; break;
+        case 29: ek_.gmTimer = 1; break;
+        case 30: aiSay(npc, EM_CHARGE_4, -1, nullptr); ek_.gmTimer = 0; break;
+        case 31: toward(GO_CAVE_IN_NORTH); aiSay(npc, EM_BLOW_2_10, -1, nullptr); ek_.gmTimer = 5000; break;
+        case 32: aiSay(npc, EM_BLOW_2_5, -1, nullptr); ek_.gmTimer = 1000; break;
+        case 33: gmSummonPack(npc, 7, nowMs); ek_.gmTimer = 1000; break;
+        case 34:
+            if (Entity* g = ek_.gmGrubbis ? entity(ek_.gmGrubbis) : nullptr) aiSay(*g, EM_GRUBBIS_SPAWN, -1, nullptr);
+            ek_.gmTimer = 0; break;
+        case 35: toward(GO_CAVE_IN_NORTH); emit(SimEvent::Emote, npc.guid, 0, 21, 0, 0, 0); ek_.gmTimer = 5000; break;
+        case 36: aiSay(npc, EM_BLOW_SOON, -1, nullptr); ek_.gmTimer = 5000; break;
+        case 37: aiSay(npc, EM_BLOW_1, -1, nullptr); ek_.gmTimer = 2000; break;
+        case 38: emit(SimEvent::Emote, npc.guid, 0, 25, 0, 0, 0); ek_.gmTimer = 1000; break;
+        case 39: castSpell(npc, SPELL_EXPLOSION_NORTH, npc.guid, nullptr, nowMs, true, 0); ek_.gmTimer = 500; break;
+        case 40:
+            ekObjectState(GO_CAVE_IN_NORTH, 1); ek_.gmNorthOpen = false;
+            gmCharge(2, false, nowMs); gmCharge(3, false, nowMs);
+            ek_.gmTimer = 8000; break;
+        case 41:
+            castSpell(npc, SPELL_FIREWORKS_RED, npc.guid, nullptr, nowMs, true, 0);
+            aiSay(npc, EM_FINISH_2, -1, nullptr);
+            ek_.gmTimer = 0; break;
+        default: ek_.gmTimer = 0; break;
+    }
+    ++ek_.gmPhase;
+}
+
+void World::tickGrubbis(uint32_t nowMs) {
+    Entity* emi = ek_.gmEmi ? entity(ek_.gmEmi) : nullptr;
+    if (!emi) {
+        emi = nearestOfEntry(NPC_EMI, player_->x, player_->y, 400.0f);
+        if (emi && (!ek_.gmEmi || ek_.gmEmi != emi->guid)) ek_.gmEmi = emi->guid;
+    }
+    const uint32_t st = instData(GN_GRUBBIS);
+    if (emi && emi->alive() && st == DONE && emi->npcFlags) { emi->npcFlags = 0; emit(SimEvent::UnitField, emi->guid, 0, 147, 0, 0, 0); }   // (a finished encounter: no more gossip)
+    if (st != IN_PROGRESS) { ek_.gmLast = nowMs; return; }
+    if (!emi || !emi->alive()) { gmFail(nowMs); return; }
+    const uint32_t dt = nowMs - ek_.gmLast; ek_.gmLast = nowMs;
+    // AttackedBy: her one line a fight
+    if (emi->victim && !ek_.gmAggroSaid) { ek_.gmAggroSaid = true; if (!rng_.below(3)) aiSay(*emi, rng_.below(2) ? EM_AGGRO_1 : EM_AGGRO_2, -1, nullptr); }
+    if (!emi->victim) ek_.gmAggroSaid = false;
+    // Grubbis dead: DONE, the fireworks, and 1 s later her cheer
+    if (ek_.gmGrubbis) {
+        Entity* g = entity(ek_.gmGrubbis);
+        if (!g || !g->alive()) {
+            ek_.gmGrubbis = 0;
+            setInstData(GN_GRUBBIS, DONE, nowMs);
+            ekRespawnObject(GO_RED_ROCKET, 0, 0, -1.0f, nowMs);
+            ek_.gmTimer = 1000;
+            return;
+        }
+    }
+    if (ek_.gmResumeAt && nowMs >= ek_.gmResumeAt && !emi->victim) {   // the wait at her point is over: the walk goes on
+        ek_.gmResumeAt = 0;
+        if (ek_.gmStartNext) gmWaypointStart(*emi, ek_.gmStartNext, nowMs);
+        brain(*emi, nowMs).wpWaitUntil = nowMs;
+    }
+    if (ek_.gmTimer > 0 && !emi->victim) {
+        ek_.gmTimer -= (int32_t)dt;
+        if (ek_.gmTimer <= 0) { ek_.gmTimer = 0; gmPhaseStep(*emi, nowMs); }
+    }
 }
 
 // ---------------------------------------------------------------- Gnomeregan: Mekgineer Thermaplugg's bomb faces

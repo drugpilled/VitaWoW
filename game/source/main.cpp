@@ -894,15 +894,15 @@ static int menuAnchor(GameUi::Tab t) {
 
 // The unit drawn under top-screen pixel (x, y): its box from the feet to the head (by its scale), widened to a finger;
 // of several the nearest to the camera, else the one whose middle is nearest within 28 px. 0: none.
-static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int y, uint32_t now) {
+static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int y, uint32_t now, float camDist0 = 5.0f) {
     HudInput hi;
     memcpy(hi.camPos, cam.pos, sizeof hi.camPos);
     hi.camYaw = cam.yaw;
     hi.camPitch = cam.pitch;
-    uint64_t best = 0, near = 0;
+    uint64_t best = 0, near = 0, selfHit = 0;
     float bestDist = 1e9f, nearPx = 28.0f;
     for (auto& [guid, o] : g.objects.all()) {
-        if (!o.hasPos || !o.isUnitLike() || o.self) continue;
+        if (!o.hasPos || !o.isUnitLike() || (o.self && camDist0 < 1.0f)) continue;   // (our own character: only with the camera behind it)
         float p[3];
         o.positionAt(now, p);
         const float dx = p[0] - cam.pos[0], dy = p[1] - cam.pos[1], dz = p[2] - cam.pos[2];
@@ -915,13 +915,15 @@ static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int 
         if (!hudProject(hi, feet, &fx, &fy) || !hudProject(hi, head, &hx, &hy)) continue;
         const float h = std::max(fy - hy, 8.0f), halfW = std::max(h * 0.3f, 10.0f), cx = (fx + hx) * 0.5f;
         if (x >= cx - halfW && x <= cx + halfW && y >= hy - 6 && y <= fy + 6) {
+            if (o.self) { if (!selfHit) selfHit = guid; continue; }   // (yourself only when nothing else is under the finger)
             if (dist < bestDist) { bestDist = dist; best = guid; }
         } else {
+            if (o.self) continue;
             const float mx = x - cx, my = y - (fy + hy) * 0.5f, d = sqrtf(mx * mx + my * my);
             if (d < nearPx) { nearPx = d; near = guid; }
         }
     }
-    return best ? best : near;
+    return best ? best : selfHit ? selfHit : near;
 }
 #endif
 // A common-time snapshot of server-announced ships, including their REAL GUIDs. Validate its clock against a ship
@@ -1729,8 +1731,13 @@ int main() {
                     if (onZL) latchZL = !latchZL;
                     else latchZR = !latchZR;
                 } else if (worldTap) {
-                    const uint64_t hit = unitAtScreen(gs, cam, worldTapX, worldTapY, g_login.sessionMs());
-                    if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
+                    if (padCfg.tapPortrait && compatLayoutMode() >= 2 && hudPlayerPortraitHit(worldTapX, worldTapY) && !compatPanelIsOpen()) {
+                        gs.setTarget(gs.selfGuid(), g_login.sessionMs());   // WoWVita: a tap on your own portrait targets you
+                        perf::event("input: portrait tap: target self");
+                    } else
+                    if (const uint64_t hit = unitAtScreen(gs, cam, worldTapX, worldTapY, g_login.sessionMs(), camDist); hit && hit == gs.selfGuid()) {
+                        if (hit != gs.target()) gs.setTarget(hit, g_login.sessionMs());   // a tap on your own character targets you (no interact with yourself)
+                    } else if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
                     else if (hit) gs.setTarget(hit, g_login.sessionMs());
                 }
             }

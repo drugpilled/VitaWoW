@@ -47,6 +47,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
+        else if (!strcmp(key, "tapportrait")) tapPortrait = v != 0;   // WoWVita
         else if (!strcmp(key, "touchscale") && v >= 0.79f && v <= 1.31f) touchScale = v;
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
@@ -113,7 +114,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "baropacity %d\n", barOpacity);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "baropacity %d\ntapportrait %d\n", barOpacity, tapPortrait ? 1 : 0);
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

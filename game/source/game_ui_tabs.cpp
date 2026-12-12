@@ -1767,6 +1767,11 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Ground spells", "Спеллы на землю"));   // UI stage 10
         opt(120, 96, tr("Aim", "Прицел"), c.groundCast == 0, 190);
         opt(220, 96, tr("At target", "В цель"), c.groundCast == 1, 191);
+#if defined(W3D_COMPAT)
+        y += 21;
+        label(tr("Tap portrait", "Тап по портрету"));   // WoWVita: a tap on your own portrait targets yourself
+        opt(120, 96, tr("Target self", "Себя"), c.tapPortrait, 255);
+#endif
         // (SELECT + ◀/▶ turns the tabs: no room for that line since the ground spells' row)
     } else if (subSettings_ == 1) {
         y -= 4;   // 8 rows (stage 5.32)

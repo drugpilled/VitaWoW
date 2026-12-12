@@ -81,6 +81,7 @@ int hudMicroMenuHit(int x, int y);   // (x, y in the touch canvas: hudTouchW x h
 void hudBuildTouch(HudList& out, const HudInput& in);   // WoWVita: L2 / R2 and the micro menu, on the touch canvas
 int hudTouchModY();                                     // WoWVita: the L2 / R2 buttons' top in the touch canvas
 int hudZoomHit(int x, int y);                           // WoWVita: the camera zoom buttons beside the player frame: +1 in, -1 out, 0 none (HUD canvas)
+bool hudPlayerPortraitHit(int x, int y);                // WoWVita: (x, y on the HUD canvas) is on the player's portrait
 bool hudMinimapHit(int x, int y);                       // WoWVita: (x, y on the HUD canvas) is on the minimap
 int hudMicroMenuTab(int i);
 

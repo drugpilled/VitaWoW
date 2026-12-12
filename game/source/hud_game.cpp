@@ -1363,6 +1363,12 @@ int hudZoomHit(int x, int y) {
     return x < kZoomX + 15 ? 1 : -1;
 }
 
+bool hudPlayerPortraitHit(int x, int y) {   // WoWVita: the round portrait of the player's frame (a finger's margin round it)
+    const FrameGeo fg{kPlayerFrameX, kFrameY, true};
+    const float dx = x - fg.x(kPortraitCx), dy = y - fg.y(kPortraitCy), r = kPortraitR * kFrameScale + 5.0f;
+    return dx * dx + dy * dy <= r * r;
+}
+
 bool hudMinimapHit(int x, int y) {
     const float dx = x - miniCx(), dy = y - miniCy();
     return dx * dx + dy * dy <= (kMiniR + 4) * (kMiniR + 4);

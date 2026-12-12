@@ -109,6 +109,7 @@ void writeFile(const char* p, const char* text) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     const char* golden = argc > 1 ? argv[1] : nullptr;
     const char* savePath = "offline_test_save.w3d";
     remove(savePath);

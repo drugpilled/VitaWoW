@@ -25,6 +25,7 @@ jobs:
       - name: Diagnose a failing executable
         if: failure()
         run: |
-          if command -v gdb >/dev/null && test -x build/offline/offline_test && test -f build/offline/party.w3nn; then
+          if test -x build/offline/offline_test && test -f build/offline/party.w3nn; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq gdb
             gdb -batch -ex run -ex 'thread apply all bt' --args build/offline/offline_test build/offline/party.w3nn build/offline/offline_sample.w3do
           fi

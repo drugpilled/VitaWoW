@@ -92,3 +92,5 @@ Send the consolidated log after each item that fails.
 - Gnomeregan: Emi Shortfuse's Grubbis event ported from vMaNGOS (gossip, 19 waypoints, cave-ins, charges, 7 ambush packs, Grubbis/Chomper, red rockets); the pack was missing the Grubbis/Chomper templates (EK_SUMMONS). Test: the fourth charge brings Grubbis, killing him completes it. Blackrock Depths Jailbreak: Windsor aggro lines, Reginald's Frenzy, freed prisoners vanish (untested). Edge of Madness: not ported, vMaNGOS has it deactivated and no spawn rows. Valthalak: no trigger in the core.
 
 - Stormwind Rendezvous / The Great Masquerade: Rowe gossip -> Windsor rides in -> quest 6403 -> the walk, the salutes, Marcus, the unmasking, the Elite Guards, quest done (test: 'The Great Masquerade'). Needs the pack's new templates (12580, 12581, 12739, 12756) and the texts. Katrana is gone for 30 minutes after it. Untested on device.
+
+- Talent audit sample (Master of Elements, Ignite, Eye for an Eye): Eye for an Eye now needs a magic crit, caps at half max health, and deals holy damage (as 25997 does). Untested. The other talents are unaudited.

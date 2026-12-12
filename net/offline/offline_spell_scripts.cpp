@@ -314,8 +314,11 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         emit(SimEvent::PowerChanged, owner.guid, 0, 0, owner.power);
         return true;
     }
-    if (s.name == "Eye for an Eye" && k == 0 && (curProcEx_ & 0x2) && curProcAmount_ > 0 && victim.alive() && owner.alive()) {   // a crit spell taken is answered with a share of its damage
-        engineDamage(owner, victim, std::max(1, curProcAmount_ * a.amount[0] / 100), 25997, 2, nowMs, 0, false);
+    // vMaNGOS HandleDummyAuraProc (9799 / 25988): only a crit by a magic spell (DmgClass MAGIC, not weapon specials); the share is
+    // a.amount % of the damage, at most half the owner's max health; 25997 is a holy spell (school 1)
+    if (s.name == "Eye for an Eye" && k == 0 && (curProcEx_ & 0x2) && curProcSpell_ && curProcSpell_->dmgClass == 1 && curProcAmount_ > 0 && victim.alive() && owner.alive()) {
+        const int32_t share = std::min<int32_t>(std::max(1, curProcAmount_ * a.amount[0] / 100), (int32_t)owner.maxHp / 2);
+        engineDamage(owner, victim, share, 25997, 1, nowMs, 0, false);
         return true;
     }
     if (s.name.rfind("Magic Absorption", 0) == 0 && k == 0 && owner.powerType == 0 && owner.alive() && owner.maxPower) {   // a harmful spell taken gives mana back

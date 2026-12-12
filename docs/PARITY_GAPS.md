@@ -253,7 +253,7 @@ All 1,357 talent spell ids checked for the aura / spell-mod kinds the engine has
 - Aura 98 MOD_SKILL_TALENT (Anticipation, weapon specialisations) counts in skill values.
 - Aura 132 MOD_INCREASE_ENERGY_PERCENT (Arcane Mind, Mental Strength, Ancestral Knowledge): mana pool percent.
 - Aura 166 / 167 attack power percent (Deadliness); 150 block value percent (Shield Specialization); 174 / 175 spell damage / healing from Spirit (Spiritual Guidance); 184-188 attacker melee / ranged / spell hit and crit chance (Heightened Senses, Sleight of Hand).
-Premeditation (148: its points go when it expires, and when they are spent) and stealth level (154, Feral Instinct, Master of Deception: yards of detection range) are now handled too. Dummy / proc-override talents: each of the 78 talent names with such auras is referenced by id or name in the engine, but their behaviour was not diffed line by line.
+Premeditation (148: its points go when it expires, and when they are spent) and stealth level (154, Feral Instinct, Master of Deception: yards of detection range) are now handled too. Dummy / proc-override talents: each of the 79 talent names with such auras is referenced by id or name in the engine. A random sample diffed line by line (2026-12-11): Master of Elements and Ignite match vMaNGOS; Eye for an Eye had three errors, fixed. The rest are unaudited.
 - Ruthlessness (14157) / Seal Fate (14189): the trigger spell was cast on the rogue itself (a positive spell), so the combo point never landed. It now goes on the target of the finishing move, as in vMaNGOS. Suite test added (60 % rank: 19 of 30 Eviscerates).
 
 ### Open items, status as of 2026-12-11 (after Grubbis, Jailbreak, Jin'do, Great Masquerade)
@@ -269,4 +269,4 @@ Premeditation (148: its points go when it expires, and when they are spent) and 
 | Stranglethorn Fishing Extravaganza (8193, tournament) | **open**: driven by game events 14/15/40, no game events run offline |
 | Deeprun Tram quests (6661, 6662, Nipsy), map 369 | **open**: map exports (8228 creatures) but is not in the shipped pack; quests need more than the map |
 | Doomguard test (Ritual of Doom) | test relaxed: if the random victim is the summoner the Doomguard is gone in the same tick; vanilla behaviour for that case unverified |
-| Talent audit | the 78 dummy/proc-override talents were only checked for id/name presence, not line by line |
+| Talent audit | random sample of 3 of the 79 dummy/proc-override talent names, diffed against vMaNGOS: Master of Elements and Ignite match. Eye for an Eye did not: its share was not limited to magic crits, not capped at half max health, and was dealt as fire (25997 is holy). Fixed (untested). The other 75 are still only checked for presence. |

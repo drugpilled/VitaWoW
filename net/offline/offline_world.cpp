@@ -2367,10 +2367,11 @@ void World::spawnBot(int i, uint32_t nowMs) {
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
         buildCompanion(i, p.skinLook[0] != kCompanionProfileMercenary);
-        if (deadMercenary) { e.hp = 0; e.dead = true; e.respawnAtMs = 0; }
-        if (deadMercenary && p.skinLook[2]) for(int k=0;k<p.bagCount;++k)
-            if(p.bag[k].entry==kCompanionRevivalItem && p.bag[k].count) e.respawnAtMs=nowMs+60000u;
-        else e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
+        if (deadMercenary) {
+            e.hp = 0; e.dead = true; e.respawnAtMs = 0;
+            if (p.skinLook[2]) for (int k=0;k<p.bagCount;++k)
+                if (p.bag[k].entry==kCompanionRevivalItem && p.bag[k].count) e.respawnAtMs=nowMs+60000u;
+        } else e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
         if (!deadMercenary && e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
 }

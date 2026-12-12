@@ -555,6 +555,28 @@ prof:
                 printf("  goober %u (%s): use -> %d\n", g->entry, data.gameObject(g->entry) ? data.gameObject(g->entry)->name.c_str() : "?", (int)r);
             }
             CHECK(used > 0 && credits == used, "every quest goober gives its use credit (%d of %d)", credits, used);
+            {   // the same through the client and the server (the interact button's path: GameSession::interact -> CMSG_GAMEOBJ_USE -> useObject)
+                std::vector<std::string> tr;
+                h.session.trace = [&](const std::string& t) { tr.push_back(t); };
+                int viaClient = 0, tried = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    const Entity* g = w.gameObjectAt(i);
+                    if (!g || !g->used || g->goType != 10) continue;
+                    p->x = g->x - 1.0f; p->y = g->y; p->z = g->z;
+                    h.run(1500);
+                    const float pos[3] = {p->x, p->y, p->z};
+                    ++tried;
+                    tr.clear();
+                    const std::string why = h.gs.interact(g->guid, pos, h.now);
+                    h.run(800);
+                    bool got = false;
+                    for (const std::string& t : tr) if (t.rfind("object use", 0) == 0) got = true;
+                    if (got) ++viaClient;
+                    printf("  client interact on goober %u: '%s' server saw the use: %d\n", g->entry, why.c_str(), got ? 1 : 0);
+                }
+                h.session.trace = nullptr;
+                CHECK(tried > 0 && viaClient == tried, "the client's interact reaches the server's object use (%d of %d)", viaClient, tried);
+            }
         }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);

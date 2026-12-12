@@ -530,8 +530,8 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     std::string why = g.interact(use, in.pos, in.nowMs);
     {   // (the consolidated log: what the button used and what came of it)
         const w3n::WorldObject* uo = use ? g.objects.find(use) : nullptr;
-        perf::event("interact: used %llx type %d entry %u (soft %d, targetOk %d) -> '%s'", (unsigned long long)use, uo ? (int)uo->type : -1,
-                    uo ? uo->entry() : 0, use != g.target() ? 1 : 0, targetOk ? 1 : 0, why.c_str());
+        perf::event("interact: used %llx type %d entry %u (soft %d, targetOk %d) -> '%s' via %s", (unsigned long long)use, uo ? (int)uo->type : -1,
+                    uo ? uo->entry() : 0, use != g.target() ? 1 : 0, targetOk ? 1 : 0, why.c_str(), g.interactPath.empty() ? "(nothing sent)" : g.interactPath.c_str());
     }
     if (FILE* tf = fopen("sdmc:/3ds/w3dproto/offline_trace.txt", "r+")) {   // WoWVita: the offline diagnostics
         fseek(tf, 0, SEEK_END);

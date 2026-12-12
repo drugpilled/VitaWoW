@@ -301,6 +301,7 @@ void GameSession::selectGossipQuest(size_t i, uint32_t nowMs) {
 }
 
 std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t nowMs) {
+    interactPath.clear();
     const Life l = life();
     const WorldObject* t = guid ? objects.find(guid) : nullptr;
     const bool healer = t && t->isUnitLike() && (t->field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer) && !t->dead();
@@ -371,9 +372,10 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
             w.u16(0x800);
             w.packedGuid(guid);
             send(0x12E, w.b, nowMs);
+            interactPath = "cast spell " + std::to_string(act.spell) + " at the object";
             return "";
         }
-        if (!act.why.empty()) return act.why;
+        if (!act.why.empty()) { interactPath = "refused: " + act.why; return act.why; }
         // 6.75: a quest object flagged for us (Marla's Grave, quest 6395) with the quest's item in the bags: the click is the item's use on it,
         // as in the original (the server gives no credit for a plain use of such an object)
         if (t->field(UF::GAMEOBJECT_TYPE_ID) == kGoGoober && (t->field(UF::GAMEOBJECT_DYN_FLAGS) & kGoActivate)) {
@@ -381,10 +383,12 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
                 const ItemInfo* info = itemInfoIfKnown(it.entry);
                 if (!info || info->cls != 12 || !itemTargetSpell(it.entry)) continue;
                 useItem(it, nowMs, t);
+                interactPath = "quest item " + std::to_string(it.entry) + " used on the object";
                 return "";
             }
         }
         useGameObject(guid, nowMs);
+        interactPath = "CMSG_GAMEOBJ_USE";
         return "";
     }
     return "Nothing to do with " + (t->name.empty() ? std::string("that") : t->name);

@@ -787,6 +787,7 @@ public:
     // "Use"), or nullptr when nothing (stage 5.18: game objects - quest chests and quest givers, chests, goobers).
     const char* useVerb(const WorldObject& o) const;
     void useGameObject(uint64_t guid, uint32_t nowMs);   // CMSG_GAMEOBJ_USE
+    std::string interactPath;                             // what the last interact() did (the run log)
     // How a game object is used (chests, herbs and ore are opened by casting the OPEN_LOCK spell that matches their
     // lock, locks.txt): the prompt verb, the spell (0 = CMSG_GAMEOBJ_USE) and, when we cannot, why not.
     struct ObjectAction { const char* verb = nullptr; uint32_t spell = 0; std::string why; bool weak = false; };   // weak: not flagged usable for our quest

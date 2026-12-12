@@ -3598,6 +3598,7 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
     if (op == CMSG_GAMEOBJ_USE) {   // WoWVita: a world object
         const uint64_t g = r.u64();
         if (world_.useSpellEngine()) world_.removeAurasByInterrupt(*p, 0x800u);   // LOOTING_CANCELS (objects)
+        if (trace) { char b[120]; snprintf(b, sizeof b, "object use: request %llx %s", (unsigned long long)g, world_.gameObject(g) ? "found" : "NOT FOUND"); trace(b); }
         if (!r.bad) useObject(g, nowMs);
         return;
     }

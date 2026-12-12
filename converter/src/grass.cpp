@@ -67,6 +67,7 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
     Options so = o;
     so.itemModelTris = 120;   // a clump is a few quads
     so.itemTex = std::min(o.itemTex, 128);
+    so.verbose = true;   // (a missing grass model is reported: a pack without any grass models has no grass)
     auto effectOf = [&](uint32_t id) -> const EffectDef* {
         auto it = T.built.find(id);
         if (it != T.built.end()) return it->second.models[0] || it->second.models[1] || it->second.models[2] || it->second.models[3] ? &it->second : nullptr;
@@ -74,7 +75,11 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         auto n = T.names.find(id);
         if (n != T.names.end()) {
             for (int k = 0; k < 4; ++k)
-                if (!n->second[(size_t)k].empty()) d.models[k] = addItemModel(pack, data, n->second[(size_t)k], "", so, st);
+                if (!n->second[(size_t)k].empty()) {
+                    d.models[k] = addItemModel(pack, data, n->second[(size_t)k], "", so, st);
+                    static int shown = 0;
+                    if (shown < 40) { ++shown; std::printf("  grass effect %u model %d '%s' -> %s\n", id, k, n->second[(size_t)k].c_str(), d.models[k] ? "added" : "NOT ADDED"); }
+                }
             d.amount = T.amount[id];
             for (int k = 0; k < 4; ++k) d.weight[k] = T.weights[id][(size_t)k];
         }

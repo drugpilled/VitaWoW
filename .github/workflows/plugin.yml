@@ -1,0 +1,34 @@
+name: Plugin build
+on:
+  push:
+    branches: [plugin-build]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:latest
+    steps:
+      - name: Tools
+        run: |
+          if command -v apk >/dev/null; then apk add --no-cache git cmake make python3 bash
+          else apt-get update && apt-get install -y git cmake make python3; fi
+      - name: Sources
+        run: |
+          git clone --depth 1 https://github.com/shoui520/vita-agent-use /src/vau
+          git clone --depth 1 --branch mbedtls-3.6.7 --recurse-submodules --shallow-submodules https://github.com/Mbed-TLS/mbedtls /src/mbedtls
+          git -C /src/vau rev-parse HEAD > /src/commit.txt
+      - name: Build
+        run: |
+          cd /src/vau
+          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DVAU_MBEDTLS_SOURCE=/src/mbedtls
+          cmake --build build -j2
+          mkdir -p /out
+          find build -name 'vita_agent_*.skprx' -o -name 'vita_agent_*.suprx' | xargs -I{} cp {} /out/
+          cp /src/commit.txt /out/source-commit.txt
+          ls -l /out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vita-agent-plugin
+          path: /out/*

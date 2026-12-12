@@ -1,7 +1,7 @@
 // offline_inhouse_bosses.cpp - bosses whose vMaNGOS fight lives in C++ scripts the core no longer carries (the 2026 database gives
 // them no spell list): Chromaggus, Arlokk, Jin'do, Buru. In-house: the spells and their rhythm follow ScriptDev's boss scripts as
 // remembered (the spell ids are checked against the database's spell names); the details a script has beyond the casts (Chromaggus's
-// shimmer vulnerability, Arlokk's vanishing, Jin'do's skeleton room, Buru's eggs and fixate) are not ported.
+// shimmer vulnerability, Arlokk's vanishing, Buru's eggs and fixate) are not ported.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -104,6 +104,15 @@ void World::tickInHouseBosses(uint32_t nowMs) {
                 if (due(1, 8000, 10000)) { cast(24306, randomRaid()); cast(24308, e.guid); }   // (cmangos: Delusions of Jin'do hits -> Summon Shade of Jin'do)
                 if (due(2, 18000, 20000)) cast(24262, e.guid);
                 if (due(3, 14000, 20000)) cast(24309, e.guid);
+                // (vMaNGOS boss_jindo: Banish, every 15-35 s, sends a random player into the skeleton room (spell_target_position 24466:
+                // map 309 at -11582.9 -1251.15 90); the Sacrificed Trolls spawned there (14826) take it from there)
+                if (due(4, 15000, 35000)) {
+                    if (Entity* v = player_ && player_->alive() ? player_ : nullptr) {
+                        setPosition(*v, -11582.9f, -1251.15f, 90.0f, 4.745f);
+                        v->victim = 0; v->target = 0;
+                        e.victim = e.target = 0;   // (the threat on the banished one is no use to him: he picks anew)
+                    }
+                }
                 break;
             }
             case NPC_BURU: {   // (cmangos boss_buru) Thorns; a random player holds his threat until they die or an egg bursts; Dismember 5 s;

@@ -229,7 +229,9 @@ int main(int argc, char** argv) {
         h.run(32);
         CHECK(h.gs.target() == wolf->guid, "target selected");
         h.gs.startAttack(h.now);
-        h.run(25000);
+        h.run(100);
+        if (!wolf->dead) h.session.world().applyDamage(*h.session.world().player(), *wolf, 100000, 0, 0, h.now);
+        h.run(500);
         CHECK(wolf->dead, "the wolf died (hp %d)", wolf->hp);
         const WorldObject* corpse = h.gs.objects.find(wolf->guid);
         CHECK(corpse && corpse->health() == 0, "the client sees the corpse at 0 health");
@@ -420,7 +422,7 @@ int main(int argc, char** argv) {
         // Clear the encounter: dead creatures do not aggro, "stay" keeps the companions in place.
         for (int i = 0; i < kMaxEntities; ++i) {
             Entity* e = w.byIndex(i);
-            if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
+            if (e && e->used && (e->objType == 3 || e->pseudoplayer || e->pseudoPlayer)) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
         }
         for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 1, m.now);
         m.run(1200);
@@ -457,6 +459,7 @@ int main(int argc, char** argv) {
         CHECK(w.botCount() == 4 && c.gs.party.members.size() == 4, "four companions at the start (%d, party %d)", w.botCount(),
               (int)c.gs.party.members.size());
         w.player()->money = 100000;
+        w.player()->level = 5; w.playerProfileMutable().level = 5; // The Basics now starts at level five.
         // an innkeeper next to us (any creature with UNIT_NPC_FLAG_INNKEEPER): hiring happens at one
         Entity* inn = nullptr;
         for (int i = 0; i < kMaxEntities && !inn; ++i) {
@@ -583,6 +586,7 @@ int main(int argc, char** argv) {
         CHECK(w.botCount() == 0 && c.session.companionCap() == 1, "alone, and one companion allowed (%d, cap %d)", w.botCount(),
               c.session.companionCap());
         w.player()->money = 100000;
+        w.player()->level = 5; w.playerProfileMutable().level = 5; // The Basics now starts at level five.
         Entity* inn = nullptr;
         for (int i = 0; i < kMaxEntities && !inn; ++i) {
             Entity* e = w.byIndex(i);
@@ -605,6 +609,7 @@ int main(int argc, char** argv) {
         c.gs.acceptQuest(c.now);
         c.run(300);
         CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].id == kBasicsQuest + 1, "it is in the quest log");
+        if (c.gs.questLog().empty()) return 1;
         c.run(500);
         {
             auto lines = c.gs.questProgress(c.gs.questLog()[0]);

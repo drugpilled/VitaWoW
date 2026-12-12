@@ -533,7 +533,6 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
-    e.lastStepSpeed = e.speed;
     (void)nowMs;
     applyGround(e);
 }
@@ -1949,7 +1948,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         const bool idleFar = player_ && !e.victim && !e.castSpell && !e.petOwner && !e.summoned && !e.charmedBy && e.threatCount == 0 &&
                              !e.keepFar && nowMs - e.lastDamageMs > 8000 && e.aiState == 0 &&
                              dist2d(e.x, e.y, player_->x, player_->y) > 45.0f &&
-                             !(e.moving && e.lastStepSpeed > 4.0f);   // (a running one - Stormwind's patrolling guards - would jump 1.4 yd five times a second: it ticks every step)
+                             nowMs >= e.pathRunUntilMs;   // (a running one - Stormwind's patrolling guards - would jump 1.4 yd five times a second: it ticks every step)
         if (idleFar) {
             if (((nowMs / kSimStepMs) + (uint32_t)(e.guid & 3)) & 3u) return;
             stepMul_ = 4.0f;

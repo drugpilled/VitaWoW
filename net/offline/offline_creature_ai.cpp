@@ -1578,6 +1578,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             return;
         }
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
+        if (alwaysRun || b.pathRun) e.pathRunUntilMs = nowMs + 300;   // (see World::tick: a runner on its path is not thinned out when far)
         if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
             if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
             b.wpWaitUntil = nowMs + n.waitMs;

@@ -13,7 +13,7 @@ jobs:
       - name: Tools
         run: |
           if command -v apk >/dev/null; then apk add --no-cache git cmake make python3 bash
-          else apt-get update && apt-get install -y git cmake make python3; fi
+          else apt-get update && apt-get install -y git cmake make python3 curl; fi
       - name: Sources
         run: |
           git clone --depth 1 https://github.com/shoui520/vita-agent-use /src/vau
@@ -22,8 +22,11 @@ jobs:
       - name: Newest vita-toolchain
         run: |
           apt-get install -y libjansson-dev libzip-dev libelf-dev libssl-dev zlib1g-dev pkg-config 2>&1 | tail -1 || true
+          curl -fsSL -o /src/libelf.tgz https://fossies.org/linux/misc/old/libelf-0.8.13.tar.gz || curl -fsSL -o /src/libelf.tgz https://www.mr511.de/software/libelf-0.8.13.tar.gz
+          tar -C /src -xzf /src/libelf.tgz
+          (cd /src/libelf-0.8.13 && ./configure --prefix=/usr/local --disable-shared >/dev/null && make -j2 >/dev/null && make install >/dev/null)
           git clone --depth 1 https://github.com/vitasdk/vita-toolchain /src/vtc
-          cmake -S /src/vtc -B /src/vtc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$VITASDK
+          cmake -S /src/vtc -B /src/vtc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$VITASDK -DCMAKE_PREFIX_PATH=/usr/local -DCMAKE_LIBRARY_PATH=/usr/local/lib -DCMAKE_INCLUDE_PATH=/usr/local/include
           cmake --build /src/vtc/build -j2
           cmake --install /src/vtc/build
           git -C /src/vtc log -1 --format=%H > /src/vtc.txt

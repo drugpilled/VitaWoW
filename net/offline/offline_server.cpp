@@ -37,8 +37,16 @@ bool visibleAppearanceType(uint32_t type) {
     }
 }
 
+bool hasCreatureModelQuestCompanionIdentity(const CharacterProfile& p) {
+    // The approved 36-recruit roster reserves IDs 33-36 for the authored creature models:
+    // Grumthar Rootbound (Furbolg), Glub (Murloc), Mokthar (Ogre), and Rakka (Gnoll).
+    // Their stored race/gender are playable values, so identity is the reliable discriminator.
+    return p.skinLook[2] >= 33 && p.skinLook[2] <= 36;
+}
+
 uint32_t visibleAppearanceEntry(const CharacterProfile& p, int slot) {
-    return slot >= 0 && slot < 19 && p.appearanceActive ? p.appearanceEquipment[(size_t)slot] :
+    const bool hasAppearance = p.appearanceActive && !hasCreatureModelQuestCompanionIdentity(p);
+    return slot >= 0 && slot < 19 && hasAppearance ? p.appearanceEquipment[(size_t)slot] :
            slot >= 0 && slot < 19 ? p.equipment[(size_t)slot] : 0;
 }
 

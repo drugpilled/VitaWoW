@@ -927,6 +927,8 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 }
 
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
+    const Entity& rewardOwner = sideOf(killer);
+    const bool ambientKill = rewardOwner.pseudoPlayer || rewardOwner.pseudoplayer;
     if (e.objType == 3) {   // batch H: a creature that cannot die (a script's invincibility: Majordomo yields at 1 %)
         auto bi = brains_.find(e.guid);
         if (bi != brains_.end() && bi->second.invincibleHp) { e.hp = (int32_t)bi->second.invincibleHp; e.dead = false; return; }
@@ -939,7 +941,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     }
     if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
     if ((e.self || e.bot) && trySelfResurrect(e, nowMs)) return;
-    if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
+    if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_ && !ambientKill)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
         for (int i = 0; i < it->second.auraCount; ++i)                                 // dying under it, the caster gets the item
             for (int k = 0; k < 3; ++k)
                 if (it->second.auras[i].type[k] == 86 && it->second.auras[i].caster == player_->guid)
@@ -995,12 +997,15 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         e.aiNoMelee = false;
     }
     if (e.objType == 3) {
-        rollLoot(e);
+        e.lootCount = 0;
+        e.lootMoney = 0;
+        e.looted = ambientKill;
+        if (!ambientKill) rollLoot(e);
         e.skinState = 0;
-        if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
+        if (!ambientKill && useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
-            if (side.self || side.bot) {
+            if (player_ && !ambientKill && (side.self || side.bot)) {
                 const uint32_t xp = groupKillXp(e, *t);
                 if (xp) emit(SimEvent::CohesionXp, player_->guid, e.guid, 0, (int32_t)xp, 0);
                 addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
@@ -1016,11 +1021,11 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         }
         e.respawnAtMs = nowMs + (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
         if (e.respawnAtMs < nowMs + 5000) e.respawnAtMs = nowMs + 5000;
-        emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
-    } else if (e.pseudoPlayer) {
+        if (!ambientKill) emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
+    } else if (e.pseudoPlayer || e.pseudoplayer) {
         // Wilderness pseudoplayers are temporary player kills: award normal level-scaled XP, with no loot or respawn.
         const Entity& side = sideOf(killer);
-        if (side.self || side.bot) {
+        if (player_ && !ambientKill && (side.self || side.bot)) {
             CreatureTemplate xpTemplate;
             xpTemplate.minLevel = e.level;
             xpTemplate.xp = (uint32_t)e.level * 5u + 45u;

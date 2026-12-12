@@ -686,6 +686,24 @@ int main(int argc, char** argv) {
             Entity* e = w.byIndex(i);
             if (e && e->used && e->objType == 3 && e->entry == 6 && e->alive()) kobold = e;
         }
+        // Ambient actors never grant the player's mob-kill rewards. Exercise both
+        // city and wilderness flags, then use the normal player kills as a control.
+        if (kobold) {
+            const uint32_t beforeXp = w.player()->levelXp;
+            for (int ambient = 0; ambient < 2; ++ambient) {
+                w.player()->pseudoPlayer = ambient == 0;
+                w.player()->pseudoplayer = ambient == 1;
+                kobold->dead = false; kobold->hp = (int32_t)kobold->maxHp;
+                w.applyDamage(*w.player(), *kobold, 100000, 0, 0, c.now);
+                CHECK(kobold->dead && kobold->lootCount == 0 && kobold->lootMoney == 0 &&
+                      kobold->skinState == 0 && kobold->looted, "ambient kill leaves no loot or skinning");
+                CHECK(w.player()->levelXp == beforeXp, "ambient kill grants no player XP");
+                CHECK(!w.questLog().empty() && w.questLog()[0].kills[0] == 0,
+                      "ambient kill grants no player quest credit");
+                w.player()->pseudoPlayer = false;
+                w.player()->pseudoplayer = false;
+            }
+        }
         for (; kobold && killed < 5; ++killed) {   // the same one five times (back to life between)
             kobold->dead = false; kobold->hp = (int32_t)kobold->maxHp;
             w.applyDamage(*w.player(), *kobold, 100000, 0, 0, c.now);

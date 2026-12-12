@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2291,9 +2292,17 @@ void addQuestCompanions(WorldData& w) {
                 d.o = std::atan2(camp->y - d.y, camp->x - d.x);
             }
         }
-        const CreatureTemplate* localTargets[3] = {nullptr,nullptr,nullptr};
-        for (int k = 0; k < 3; ++k) localTargets[k] = targetFor(d.targetName[(size_t)k]);
-        if (!localTargets[0] && !localTargets[1] && !localTargets[2]) continue;
+        // Appending the giver can reallocate creatures. Own the target values before
+        // doing so; pointers into that vector would otherwise dangle.
+        std::array<CreatureTemplate, 3> localTargets;
+        bool completeChain = true;
+        for (int k = 0; k < 3; ++k) {
+            const CreatureTemplate* target = targetFor(d.targetName[(size_t)k]);
+            if (target) localTargets[(size_t)k] = *target;
+            else completeChain = false;
+        }
+        // Never offer a chain whose missing middle quest prevents recruitment.
+        if (!completeChain) continue;
         CreatureTemplate giver;
         giver.entry = d.entry; giver.name = d.name; giver.subname = "Quest Companion";
         giver.displayId = d.displayId; giver.minLevel = giver.maxLevel = d.level;
@@ -2306,17 +2315,16 @@ void addQuestCompanions(WorldData& w) {
         w.spawns.push_back(giverSpawn);
         w.spawnExtra.push_back(SpawnExtra());
         for (int k = 0; k < 3; ++k) {
-            if (!localTargets[k]) continue;
             QuestDef q;
             q.id = d.firstQuest + (uint32_t)k; q.level = d.level;
             q.minLevel = d.level > 2 ? (uint16_t)(d.level - 2) : 1;
             q.title = d.questTitle[(size_t)k]; q.details = d.questDetails[(size_t)k];
-            q.objectivesText = "Defeat " + std::to_string(3 + 2 * k) + " " + localTargets[k]->name + " near " + d.region + ".";
+            q.objectivesText = "Defeat " + std::to_string(3 + 2 * k) + " " + localTargets[(size_t)k].name + " near " + d.region + ".";
             q.requestText = "Have you finished what we discussed, $N?";
             q.rewardText = k == 2 ? d.name + " has decided to travel with you." : "The work is done. We have more to discuss.";
             q.completion = q.requestText; q.givers.push_back(d.entry); q.enders.push_back(d.entry);
-            q.killEntry[0] = localTargets[k]->entry; q.killCount[0] = (uint16_t)(3 + 2 * k);
-            q.objText[0] = localTargets[k]->name;
+            q.killEntry[0] = localTargets[(size_t)k].entry; q.killCount[0] = (uint16_t)(3 + 2 * k);
+            q.objText[0] = localTargets[(size_t)k].name;
             if (k) q.prev.push_back((int32_t)(q.id - 1));
             q.nextInChain = k < 2 ? q.id + 1 : 0;
             q.races = seed.horde ? ((1u<<1)|(1u<<4)|(1u<<5)|(1u<<7)) : ((1u<<0)|(1u<<2)|(1u<<3)|(1u<<6));

@@ -23,7 +23,7 @@
 
 namespace {
 
-enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LANG, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200 };
+enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LANG, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200, ID_WHAT0 = 300, ID_T_TITLE = 400, ID_T_HINT, ID_T_DATA, ID_T_OUT };
 constexpr UINT_PTR kTimer = 1;
 constexpr size_t kLogLines = 500;
 constexpr int kW = 700, kM = 14;
@@ -38,7 +38,7 @@ std::deque<std::wstring> g_lines;
 bool g_dirty = false, g_finished = false, g_statusDirty = false;
 int g_failed = 0;
 std::wstring g_status;
-int g_lang = 0;   // index into w3vita::languages()
+int g_lang = 0;   // the language of this window: index into w3vita::languages()
 ULONGLONG g_start = 0;
 
 std::wstring widen(const std::string& s) {
@@ -55,6 +55,10 @@ std::string narrow(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
+// The window's text in the chosen language (the English text is the key, see gui_text.h).
+std::string TS(const char* en) { return w3vita::tr(en, g_lang); }
+std::wstring T(const char* en) { return widen(TS(en)); }
+std::wstring TF(const char* en, const std::vector<std::string>& a) { return widen(w3vita::fmt(TS(en), a)); }
 bool fileExists(const std::string& p) { return GetFileAttributesW(widen(p).c_str()) != INVALID_FILE_ATTRIBUTES; }
 bool dirExists(const std::wstring& p) {
     DWORD a = GetFileAttributesW(p.c_str());
@@ -86,15 +90,34 @@ void setStatus(const std::wstring& s) {
 
 // ---- the language button (bottom right): the texts are converted in this game language (--locale)
 void showLanguage() {
-    setText(ID_LANG, widen(std::string("Language: ") + w3vita::languages()[(size_t)g_lang].label + " (" + w3vita::languages()[(size_t)g_lang].code + ")"));
+    const auto& L = w3vita::languages()[(size_t)g_lang];
+    setText(ID_LANG, widen(std::string(L.word) + ": " + L.label));
+}
+// every text of the window in the chosen language (the log lines and the status already written stay as they were)
+void applyLanguage() {
+    SetWindowTextW(g_wnd, T("WoWVita converter").c_str());
+    setText(ID_T_TITLE, T("WoWVita converter"));
+    setText(ID_T_HINT, T("Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button."));
+    setText(ID_T_DATA, T("WoW Data folder"));
+    setText(ID_T_OUT, T("Output folder (what you copy to the Vita)"));
+    setText(ID_DATA_BROWSE, T("Browse..."));
+    setText(ID_OUT_BROWSE, T("Browse..."));
+    setText(ID_OPEN, T("Open folder"));
+    setText(ID_CANCEL, T("Cancel"));
+    setText(ID_HORIZON, T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)"));
+    setText(ID_PVS, T("Also make the city visibility lists (capitals; slow, up to an hour)"));
+    for (size_t i = 0; i < w3vita::presets().size(); ++i) {
+        setText(ID_PRESET0 + (int)i, T(w3vita::presets()[i].button));
+        setText(ID_WHAT0 + (int)i, T(w3vita::presets()[i].what));
+    }
+    showLanguage();
 }
 
 // ---- settings: w3dvita.ini next to the exe
 void saveSettings() {
     std::string t = "data=" + narrow(getText(ID_DATA)) + "\nout=" + narrow(getText(ID_OUT)) + "\nhorizon=" +
                     (SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\npvs=" +
-                    (SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\nlocale=" +
-                    w3vita::languages()[(size_t)g_lang].code + "\n";
+                    (SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\nlang=" + w3vita::languages()[(size_t)g_lang].code + "\n";
     HANDLE f = CreateFileW(g_ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD w;
@@ -121,8 +144,8 @@ void loadSettings() {
         else if (line.compare(0, 4, "out=") == 0) out = line.substr(4);
         else if (line.compare(0, 8, "horizon=") == 0) hz = line.substr(8);
         else if (line.compare(0, 4, "pvs=") == 0) pv = line.substr(4);
-        else if (line.compare(0, 7, "locale=") == 0) {
-            const std::string code = line.substr(7);
+        else if (line.compare(0, 5, "lang=") == 0) {
+            const std::string code = line.substr(5);
             for (size_t i = 0; i < w3vita::languages().size(); ++i) if (code == w3vita::languages()[i].code) g_lang = (int)i;
         }
     }
@@ -131,18 +154,18 @@ void loadSettings() {
     setText(ID_OUT, widen(out));
     SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_SETCHECK, hz == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
     SendDlgItemMessageW(g_wnd, ID_PVS, BM_SETCHECK, pv == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
-    showLanguage();
+    applyLanguage();
 }
 
 // ---- the Data folder: whatever was dropped, typed or browsed is turned into the real one
 void showDataCheck() {
     const std::string d = narrow(getText(ID_DATA));
-    if (d.empty()) { setText(ID_CHECK, L"Drop your WoW 1.12.1 Data folder here (or on the program's icon)."); return; }
+    if (d.empty()) { setText(ID_CHECK, T("Drop your WoW 1.12.1 Data folder here (or on the program's icon).")); return; }
     const std::string found = w3vita::findDataDir(d, fileExists);
-    if (found.empty()) setText(ID_CHECK, L"No terrain.MPQ there: choose the Data folder of a full WoW 1.12.1 client.");
+    if (found.empty()) setText(ID_CHECK, T("No terrain.MPQ there: choose the Data folder of a full WoW 1.12.1 client."));
     else {
         if (found != w3vita::stripSlash(d)) setText(ID_DATA, widen(found));
-        setText(ID_CHECK, L"Game data found.");
+        setText(ID_CHECK, T("Game data found."));
     }
 }
 void takeDrop(const std::wstring& path, bool toOutput) {
@@ -249,24 +272,24 @@ DWORD WINAPI worker(LPVOID p) {
     int failed = 0;
     for (size_t i = 0; i < job->steps.size() && !g_cancel; ++i) {
         const w3gui::Step& st = job->steps[i];
-        const std::wstring head = L"Step " + std::to_wstring(i + 1) + L" of " + std::to_wstring(job->steps.size()) + L": " + widen(st.title);
+        const std::wstring head = TF("Step %1 of %2: %3", {std::to_string(i + 1), std::to_string(job->steps.size()), w3vita::trTitle(st.title, g_lang)});
         addLine(L"");
         addLine(L"=== " + head + L" ===");
         setStatus(head);
         g_progDone = 0; g_progTotal = 0;   // (a step that reports nothing keeps the moving bar)
-        if (st.needsPack && failed) { addLine(L"Skipped: an earlier step failed."); continue; }
+        if (st.needsPack && failed) { addLine(T("Skipped: an earlier step failed.")); continue; }
         const std::wstring exe = g_exeDir + (st.exe.empty() ? L"w3dconv.exe" : widen(st.exe));
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
             ++failed;
-            addLine(L"!!! " + exe + L" is missing: keep all the program files together.");
+            addLine(TF("!!! %1 is missing: keep all the program files together.", {narrow(exe)}));
             continue;
         }
         const int rc = runStep(exe, st, job->out);
         if (g_cancel) break;
         if (rc != 0) {
             ++failed;
-            addLine(L"!!! The step ended with code " + std::to_wstring(rc) + L". The LAST lines of " + widen(st.logFile) + L" in the output folder say what went wrong.");
-        } else addLine(L"Step done.");
+            addLine(TF("!!! The step ended with code %1. The LAST lines of %2 in the output folder say what went wrong.", {std::to_string(rc), st.logFile}));
+        } else addLine(T("Step done."));
     }
     EnterCriticalSection(&g_cs);
     g_failed = g_cancel ? -1 : failed;
@@ -332,7 +355,7 @@ void tick() {
         if (t > 0) SendMessageW(bar, PBM_SETPOS, (WPARAM)std::min<long long>(1000, d * 1000 / t), 0);
         if (!status.empty()) {
             std::wstring s = status;
-            if (t > 0) s += L" - " + std::to_wstring(std::min<long long>(100, d * 100 / t)) + L"% (" + std::to_wstring(d) + L" of " + std::to_wstring(t) + L")";
+            if (t > 0) s += TF(" - %1% (%2 of %3)", {std::to_string(std::min<long long>(100, d * 100 / t)), std::to_string(d), std::to_string(t)});
             setText(ID_STATUS, s + L"   (" + elapsed() + L")");
         }
     }
@@ -343,13 +366,13 @@ void tick() {
         g_thread = nullptr;
         setRunning(false);
         const std::wstring took = elapsed();
-        if (failed < 0) { setText(ID_STATUS, L"Cancelled after " + took + L"."); addLine(L"Cancelled."); }
+        if (failed < 0) { setText(ID_STATUS, TF("Cancelled after %1.", {narrow(took)})); addLine(T("Cancelled.")); }
         else if (failed == 0) {
-            setText(ID_STATUS, L"Done in " + took + L". Copy everything in the output folder (except log_*.txt) to ux0:data/wowvita/ on the Vita.");
-            addLine(L"All done in " + took + L".");
+            setText(ID_STATUS, TF("Done in %1. Copy everything in the output folder (except log_*.txt) to ux0:data/wowvita/ on the Vita.", {narrow(took)}));
+            addLine(TF("All done in %1.", {narrow(took)}));
         } else {
-            setText(ID_STATUS, L"Finished with errors after " + took + L": see the log_*.txt files in the output folder.");
-            addLine(L"Steps with errors: " + std::to_wstring(failed));
+            setText(ID_STATUS, TF("Finished with errors after %1: see the log_*.txt files in the output folder.", {narrow(took)}));
+            addLine(TF("Steps with errors: %1", {std::to_string(failed)}));
         }
         FlashWindow(g_wnd, TRUE);
         tick();
@@ -360,20 +383,19 @@ void start(w3vita::Preset pr) {
     const std::string data = w3vita::findDataDir(narrow(getText(ID_DATA)), fileExists);
     const std::string out = w3vita::stripSlash(narrow(getText(ID_OUT)));
     std::string bad;
-    if (out.empty()) bad = "Choose an output folder.";
-    else if (w3vita::needsData(pr) && data.empty()) bad = "Drop your WoW 1.12.1 Data folder (the one with terrain.MPQ) on this window first.";
-    else if (pr == w3vita::Preset::Horizon && !fileExists(w3gui::joinPath(out, "map0.w3dp"))) bad = "No map0.w3dp in the output folder: run \"Whole game\" first.";
-    else if (GetFileAttributesW((g_exeDir + L"w3dconv.exe").c_str()) == INVALID_FILE_ATTRIBUTES) bad = "w3dconv.exe is not next to this program.";
-    if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), L"WoWVita converter", MB_ICONWARNING); return; }
+    if (out.empty()) bad = TS("Choose an output folder.");
+    else if (w3vita::needsData(pr) && data.empty()) bad = TS("Drop your WoW 1.12.1 Data folder (the one with terrain.MPQ) on this window first.");
+    else if (pr == w3vita::Preset::Horizon && !fileExists(w3gui::joinPath(out, "map0.w3dp"))) bad = TS("No map0.w3dp in the output folder: run \"Whole game\" first.");
+    else if (GetFileAttributesW((g_exeDir + L"w3dconv.exe").c_str()) == INVALID_FILE_ATTRIBUTES) bad = TS("w3dconv.exe is not next to this program.");
+    if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), T("WoWVita converter").c_str(), MB_ICONWARNING); return; }
     if (pr == w3vita::Preset::All &&
-        MessageBoxW(g_wnd, L"This converts the whole game: it takes a while and about 5 GB of disk space. Start?", L"WoWVita converter",
+        MessageBoxW(g_wnd, T("This converts the whole game: it takes a while and about 5 GB of disk space. Start?").c_str(), T("WoWVita converter").c_str(),
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists,
-                                                 w3vita::languages()[(size_t)g_lang].code), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);
@@ -441,35 +463,35 @@ LRESULT CALLBACK dropForward(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD
 void createControls() {
     const int gw = kW - 2 * kM;
     int y = 10;
-    mk(L"STATIC", L"WoWVita converter", 0, kM, y, gw - 100, 26, 0, 0, g_big);
+    mk(L"STATIC", T("WoWVita converter").c_str(), 0, kM, y, gw - 100, 26, ID_T_TITLE, 0, g_big);
     y += 30;
-    mk(L"STATIC", L"Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button.", 0, kM, y, gw - 100, 18, 0);
+    mk(L"STATIC", T("Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button.").c_str(), 0, kM, y, gw - 100, 18, ID_T_HINT);
     y += 26;
-    mk(L"STATIC", L"WoW Data folder", 0, kM, y, 200, 18, 0, 0, g_bold);
+    mk(L"STATIC", T("WoW Data folder").c_str(), 0, kM, y, 200, 18, ID_T_DATA, 0, g_bold);
     mk(L"STATIC", L"", 0, kM + 200, y, gw - 200, 18, ID_CHECK);
     y += 20;
     mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, kM, y, gw - 108, 24, ID_DATA, WS_EX_CLIENTEDGE | WS_EX_ACCEPTFILES);
-    mk(L"BUTTON", L"Browse...", WS_TABSTOP, kM + gw - 100, y, 100, 24, ID_DATA_BROWSE);
+    mk(L"BUTTON", T("Browse...").c_str(), WS_TABSTOP, kM + gw - 100, y, 100, 24, ID_DATA_BROWSE);
     y += 32;
-    mk(L"STATIC", L"Output folder (what you copy to the Vita)", 0, kM, y, gw, 18, 0, 0, g_bold);
+    mk(L"STATIC", T("Output folder (what you copy to the Vita)").c_str(), 0, kM, y, gw, 18, ID_T_OUT, 0, g_bold);
     y += 20;
     mk(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER, kM, y, gw - 214, 24, ID_OUT, WS_EX_CLIENTEDGE | WS_EX_ACCEPTFILES);
-    mk(L"BUTTON", L"Browse...", WS_TABSTOP, kM + gw - 206, y, 100, 24, ID_OUT_BROWSE);
-    mk(L"BUTTON", L"Open folder", WS_TABSTOP, kM + gw - 100, y, 100, 24, ID_OPEN);
+    mk(L"BUTTON", T("Browse...").c_str(), WS_TABSTOP, kM + gw - 206, y, 100, 24, ID_OUT_BROWSE);
+    mk(L"BUTTON", T("Open folder").c_str(), WS_TABSTOP, kM + gw - 100, y, 100, 24, ID_OPEN);
     y += 38;
     int i = 0;
     for (const auto& p : w3vita::presets()) {
-        mk(L"BUTTON", widen(p.button).c_str(), WS_TABSTOP | BS_PUSHBUTTON, kM, y, 190, 34, ID_PRESET0 + i, 0, g_bold);
-        mk(L"STATIC", widen(p.what).c_str(), 0, kM + 202, y + 1, gw - 202, 34, 0);
+        mk(L"BUTTON", T(p.button).c_str(), WS_TABSTOP | BS_PUSHBUTTON | BS_MULTILINE, kM, y, 190, 34, ID_PRESET0 + i, 0, g_bold);
+        mk(L"STATIC", T(p.what).c_str(), 0, kM + 202, y + 1, gw - 202, 34, ID_WHAT0 + i);
         y += 42;
         ++i;
     }
-    mk(L"BUTTON", L"Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
+    mk(L"BUTTON", T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
     y += 24;
-    mk(L"BUTTON", L"Also make the city visibility lists (capitals; slow, up to an hour)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
+    mk(L"BUTTON", T("Also make the city visibility lists (capitals; slow, up to an hour)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
     y += 28;
     mk(L"STATIC", L"", 0, kM, y, gw - 110, 18, ID_STATUS);
-    mk(L"BUTTON", L"Cancel", WS_TABSTOP | WS_DISABLED, kM + gw - 100, y - 4, 100, 26, ID_CANCEL);
+    mk(L"BUTTON", T("Cancel").c_str(), WS_TABSTOP | WS_DISABLED, kM + gw - 100, y - 4, 100, 26, ID_CANCEL);
     y += 24;
     mk(PROGRESS_CLASSW, L"", 0, kM, y, gw, 14, ID_BAR);
     y += 22;
@@ -517,10 +539,10 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (id >= ID_PRESET0 && id < ID_PRESET0 + 6) { if (!g_thread) start(w3vita::presets()[(size_t)(id - ID_PRESET0)].id); return 0; }
             switch (id) {
                 case ID_LANG:
-                    if (!g_thread) { g_lang = (g_lang + 1) % (int)w3vita::languages().size(); showLanguage(); saveSettings(); }
+                    if (!g_thread) { g_lang = (g_lang + 1) % (int)w3vita::languages().size(); applyLanguage(); showDataCheck(); saveSettings(); }
                     return 0;
-                case ID_DATA_BROWSE: { auto p = browse(L"Data folder of the WoW 1.12.1 client"); if (!p.empty()) takeDrop(p, false); return 0; }
-                case ID_OUT_BROWSE: { auto p = browse(L"Output folder"); if (!p.empty()) setText(ID_OUT, p); return 0; }
+                case ID_DATA_BROWSE: { auto p = browse(T("Data folder of the WoW 1.12.1 client").c_str()); if (!p.empty()) takeDrop(p, false); return 0; }
+                case ID_OUT_BROWSE: { auto p = browse(T("Output folder").c_str()); if (!p.empty()) setText(ID_OUT, p); return 0; }
                 case ID_OPEN: {
                     const std::wstring o = getText(ID_OUT);
                     if (!o.empty() && dirExists(o)) ShellExecuteW(h, L"open", o.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -538,7 +560,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         case WM_CLOSE:
             if (g_thread) {
-                if (MessageBoxW(h, L"A conversion is running. Cancel it and exit?", L"WoWVita converter", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+                if (MessageBoxW(h, T("A conversion is running. Cancel it and exit?").c_str(), T("WoWVita converter").c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
                 InterlockedExchange(&g_cancel, 1);
                 EnterCriticalSection(&g_cs);
                 if (g_child) TerminateProcess(g_child, 1);

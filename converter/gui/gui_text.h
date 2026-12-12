@@ -1,0 +1,186 @@
+// The text of the WoWVita converter window in English, German, French, Spanish and Russian (portable; tests/vita_core_test.cpp checks it).
+// The English text is the key: a text without a translation shows in English. "%1", "%2" ... are filled by fmt().
+#pragma once
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace w3vita {
+
+struct LangInfo { const char* code; const char* label; const char* word; };   // the code (saved in w3dvita.ini), its own name, "Language" in it
+inline const std::vector<LangInfo>& languages() {
+    static const std::vector<LangInfo> v = {{"en", "English", "Language"}, {"de", "Deutsch", "Sprache"}, {"fr", "Français", "Langue"},
+                                            {"es", "Español", "Idioma"}, {"ru", "Русский", "Язык"}};
+    return v;
+}
+
+struct TextRow { const char* en; const char* de; const char* fr; const char* es; const char* ru; };
+inline const std::vector<TextRow>& textRows() {
+    static const std::vector<TextRow> v = {
+        {"WoWVita converter", "WoWVita-Konverter", "Convertisseur WoWVita", "Conversor de WoWVita", "Конвертер WoWVita"},
+        {"Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button.",
+         "Ziehen Sie den „Data“-Ordner Ihres WoW 1.12.1 auf dieses Fenster und klicken Sie dann auf eine Schaltfläche.",
+         "Déposez le dossier « Data » de votre WoW 1.12.1 sur cette fenêtre, puis cliquez sur un bouton.",
+         "Arrastra la carpeta «Data» de tu WoW 1.12.1 a esta ventana y pulsa un botón.",
+         "Перетащите папку «Data» вашего WoW 1.12.1 на это окно, затем нажмите кнопку."},
+        {"WoW Data folder", "WoW-Data-Ordner", "Dossier Data de WoW", "Carpeta Data de WoW", "Папка Data игры WoW"},
+        {"Drop your WoW 1.12.1 Data folder here (or on the program's icon).",
+         "Ziehen Sie den Data-Ordner Ihres WoW 1.12.1 hierher (oder auf das Programmsymbol).",
+         "Déposez ici le dossier Data de votre WoW 1.12.1 (ou sur l'icône du programme).",
+         "Arrastra aquí la carpeta Data de tu WoW 1.12.1 (o sobre el icono del programa).",
+         "Перетащите сюда папку Data вашего WoW 1.12.1 (или на значок программы)."},
+        {"No terrain.MPQ there: choose the Data folder of a full WoW 1.12.1 client.",
+         "Dort ist keine terrain.MPQ: Wählen Sie den Data-Ordner eines vollständigen WoW-1.12.1-Clients.",
+         "Pas de terrain.MPQ ici : choisissez le dossier Data d'un client WoW 1.12.1 complet.",
+         "No hay terrain.MPQ ahí: elige la carpeta Data de un cliente completo de WoW 1.12.1.",
+         "Здесь нет terrain.MPQ: выберите папку Data полного клиента WoW 1.12.1."},
+        {"Game data found.", "Spieldaten gefunden.", "Données du jeu trouvées.", "Datos del juego encontrados.", "Данные игры найдены."},
+        {"Output folder (what you copy to the Vita)", "Ausgabeordner (das kopieren Sie auf die Vita)", "Dossier de sortie (ce que vous copiez sur la Vita)",
+         "Carpeta de salida (lo que copias a la Vita)", "Папка вывода (её содержимое копируется на Vita)"},
+        {"Browse...", "Durchsuchen...", "Parcourir...", "Examinar...", "Обзор..."},
+        {"Open folder", "Ordner öffnen", "Ouvrir le dossier", "Abrir carpeta", "Открыть папку"},
+        {"Cancel", "Abbrechen", "Annuler", "Cancelar", "Отмена"},
+        // the buttons and their descriptions
+        {"Quick test", "Schnelltest", "Test rapide", "Prueba rápida", "Быстрый тест"},
+        {"Elwynn Forest and Northshire, interface and sound. Start with this one.",
+         "Wald von Elwynn und Nordhain, Oberfläche und Ton. Beginnen Sie hiermit.",
+         "Forêt d'Elwynn et Comté-du-Nord, interface et son. Commencez par celui-ci.",
+         "Bosque de Elwynn y Villanorte, interfaz y sonido. Empieza por este.",
+         "Элвиннский лес и Нортшир, интерфейс и звук. Начните с этого."},
+        {"Whole game", "Ganzes Spiel", "Jeu complet", "Juego completo", "Вся игра"},
+        {"Every map and dungeon, interface and sound (about 5 GB of disk space).",
+         "Jede Karte und jeder Dungeon, Oberfläche und Ton (ca. 5 GB Speicherplatz).",
+         "Toutes les cartes et tous les donjons, interface et son (environ 5 Go d'espace disque).",
+         "Todos los mapas y mazmorras, interfaz y sonido (unos 5 GB de espacio en disco).",
+         "Все карты и подземелья, интерфейс и звук (около 5 ГБ на диске)."},
+        {"Update texts", "Texte aktualisieren", "Mettre à jour les textes", "Actualizar textos", "Обновить тексты"},
+        {"Only the text files (spells, descriptions ...) again.", "Nur die Textdateien (Zauber, Beschreibungen ...) neu erzeugen.",
+         "Régénère seulement les fichiers de texte (sorts, descriptions ...).", "Solo vuelve a generar los archivos de texto (hechizos, descripciones ...).",
+         "Только текстовые файлы (заклинания, описания ...) заново."},
+        {"Update grass and sky", "Gras und Himmel aktualisieren", "Mettre à jour herbe et ciel", "Actualizar hierba y cielo", "Обновить траву и небо"},
+        {"Grass and animated skies, for a pack made before them.", "Gras und animierte Himmel, für ein Paket, das ohne sie erstellt wurde.",
+         "Herbe et ciels animés, pour un pack créé avant eux.", "Hierba y cielos animados, para un paquete creado antes de ellos.",
+         "Трава и анимированное небо — для пакета, созданного без них."},
+        {"Update map pictures", "Kartenbilder aktualisieren", "Mettre à jour les images de carte", "Actualizar imágenes de mapa", "Обновить изображения карт"},
+        {"Only the world map pictures (ui_maps.w3dp).", "Nur die Weltkartenbilder (ui_maps.w3dp).", "Seulement les images de la carte du monde (ui_maps.w3dp).",
+         "Solo las imágenes del mapa del mundo (ui_maps.w3dp).", "Только изображения карты мира (ui_maps.w3dp)."},
+        {"Horizon meshes", "Horizont-Meshes", "Maillages d'horizon", "Mallas del horizonte", "Сетки горизонта"},
+        {"After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below.",
+         "Nach dem ganzen Spiel: ferne Gebäude als ein leichtes Mesh (einige Minuten). Stadt-Sichtbarkeit (langsam): Option unten.",
+         "Après le jeu complet : bâtiments lointains en un maillage léger (quelques minutes). Visibilité des villes (lent) : option ci-dessous.",
+         "Tras el juego completo: edificios lejanos en una malla ligera (unos minutos). Visibilidad de ciudades (lento): opción abajo.",
+         "После всей игры: дальние здания одной лёгкой сеткой (несколько минут). Видимость городов (медленно) — опция ниже."},
+        {"Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)",
+         "Nach „Ganzes Spiel“ auch die Horizont-Meshes erstellen (ferne Gebäude, einige Minuten)",
+         "Créer aussi les maillages d'horizon après « Jeu complet » (bâtiments lointains, quelques minutes)",
+         "Crear también las mallas del horizonte tras «Juego completo» (edificios lejanos, unos minutos)",
+         "Также создать сетки горизонта после «Вся игра» (дальние здания, несколько минут)"},
+        {"Also make the city visibility lists (capitals; slow, up to an hour)",
+         "Auch die Stadt-Sichtbarkeitslisten erstellen (Hauptstädte; langsam, bis zu einer Stunde)",
+         "Créer aussi les listes de visibilité des villes (capitales ; lent, jusqu'à une heure)",
+         "Crear también las listas de visibilidad de ciudades (capitales; lento, hasta una hora)",
+         "Также создать списки видимости городов (столицы; медленно, до часа)"},
+        // the run
+        {"Step %1 of %2: %3", "Schritt %1 von %2: %3", "Étape %1 sur %2 : %3", "Paso %1 de %2: %3", "Шаг %1 из %2: %3"},
+        {"Skipped: an earlier step failed.", "Übersprungen: ein früherer Schritt ist fehlgeschlagen.", "Ignoré : une étape précédente a échoué.",
+         "Omitido: un paso anterior falló.", "Пропущено: предыдущий шаг завершился с ошибкой."},
+        {"!!! %1 is missing: keep all the program files together.", "!!! %1 fehlt: Alle Programmdateien müssen zusammen im selben Ordner bleiben.",
+         "!!! %1 est introuvable : gardez tous les fichiers du programme ensemble.", "!!! Falta %1: mantén todos los archivos del programa juntos.",
+         "!!! %1 не найден: держите все файлы программы вместе."},
+        {"!!! The step ended with code %1. The LAST lines of %2 in the output folder say what went wrong.",
+         "!!! Der Schritt endete mit Code %1. Die LETZTEN Zeilen von %2 im Ausgabeordner zeigen, was schiefging.",
+         "!!! L'étape s'est terminée avec le code %1. Les DERNIÈRES lignes de %2 dans le dossier de sortie indiquent ce qui a échoué.",
+         "!!! El paso terminó con el código %1. Las ÚLTIMAS líneas de %2 en la carpeta de salida dicen qué falló.",
+         "!!! Шаг завершился с кодом %1. ПОСЛЕДНИЕ строки файла %2 в папке вывода покажут, что пошло не так."},
+        {"Step done.", "Schritt abgeschlossen.", "Étape terminée.", "Paso completado.", "Шаг выполнен."},
+        {"Cancelled after %1.", "Nach %1 abgebrochen.", "Annulé après %1.", "Cancelado tras %1.", "Отменено через %1."},
+        {"Cancelled.", "Abgebrochen.", "Annulé.", "Cancelado.", "Отменено."},
+        {"Done in %1. Copy everything in the output folder (except log_*.txt) to ux0:data/wowvita/ on the Vita.",
+         "Fertig in %1. Kopieren Sie alles im Ausgabeordner (außer log_*.txt) nach ux0:data/wowvita/ auf der Vita.",
+         "Terminé en %1. Copiez tout le contenu du dossier de sortie (sauf log_*.txt) dans ux0:data/wowvita/ sur la Vita.",
+         "Hecho en %1. Copia todo el contenido de la carpeta de salida (salvo log_*.txt) a ux0:data/wowvita/ en la Vita.",
+         "Готово за %1. Скопируйте всё из папки вывода (кроме log_*.txt) в ux0:data/wowvita/ на Vita."},
+        {"All done in %1.", "Alles fertig in %1.", "Tout est terminé en %1.", "Todo listo en %1.", "Всё готово за %1."},
+        {"Finished with errors after %1: see the log_*.txt files in the output folder.",
+         "Mit Fehlern beendet nach %1: siehe die log_*.txt-Dateien im Ausgabeordner.",
+         "Terminé avec des erreurs après %1 : voir les fichiers log_*.txt dans le dossier de sortie.",
+         "Terminado con errores tras %1: consulta los archivos log_*.txt de la carpeta de salida.",
+         "Завершено с ошибками через %1: см. файлы log_*.txt в папке вывода."},
+        {"Steps with errors: %1", "Schritte mit Fehlern: %1", "Étapes en erreur : %1", "Pasos con errores: %1", "Шагов с ошибками: %1"},
+        {" - %1% (%2 of %3)", " - %1% (%2 von %3)", " - %1% (%2 sur %3)", " - %1% (%2 de %3)", " - %1% (%2 из %3)"},
+        // messages and dialogs
+        {"Choose an output folder.", "Wählen Sie einen Ausgabeordner.", "Choisissez un dossier de sortie.", "Elige una carpeta de salida.", "Выберите папку вывода."},
+        {"Drop your WoW 1.12.1 Data folder (the one with terrain.MPQ) on this window first.",
+         "Ziehen Sie zuerst den Data-Ordner Ihres WoW 1.12.1 (den mit terrain.MPQ) auf dieses Fenster.",
+         "Déposez d'abord le dossier Data de votre WoW 1.12.1 (celui qui contient terrain.MPQ) sur cette fenêtre.",
+         "Primero arrastra a esta ventana la carpeta Data de tu WoW 1.12.1 (la que contiene terrain.MPQ).",
+         "Сначала перетащите на это окно папку Data вашего WoW 1.12.1 (ту, где лежит terrain.MPQ)."},
+        {"No map0.w3dp in the output folder: run \"Whole game\" first.", "Keine map0.w3dp im Ausgabeordner: Führen Sie zuerst „Ganzes Spiel“ aus.",
+         "Pas de map0.w3dp dans le dossier de sortie : lancez d'abord « Jeu complet ».", "No hay map0.w3dp en la carpeta de salida: ejecuta primero «Juego completo».",
+         "В папке вывода нет map0.w3dp: сначала запустите «Вся игра»."},
+        {"w3dconv.exe is not next to this program.", "w3dconv.exe liegt nicht neben diesem Programm.", "w3dconv.exe ne se trouve pas à côté de ce programme.",
+         "w3dconv.exe no está junto a este programa.", "w3dconv.exe лежит не рядом с этой программой."},
+        {"This converts the whole game: it takes a while and about 5 GB of disk space. Start?",
+         "Das konvertiert das ganze Spiel: Es dauert eine Weile und braucht etwa 5 GB Speicherplatz. Starten?",
+         "Ceci convertit tout le jeu : cela prend du temps et environ 5 Go d'espace disque. Démarrer ?",
+         "Esto convierte todo el juego: tarda un rato y ocupa unos 5 GB de disco. ¿Empezar?",
+         "Будет сконвертирована вся игра: это займёт время и около 5 ГБ на диске. Начать?"},
+        {"Data folder of the WoW 1.12.1 client", "Data-Ordner des WoW-1.12.1-Clients", "Dossier Data du client WoW 1.12.1", "Carpeta Data del cliente de WoW 1.12.1",
+         "Папка Data клиента WoW 1.12.1"},
+        {"Output folder", "Ausgabeordner", "Dossier de sortie", "Carpeta de salida", "Папка вывода"},
+        {"A conversion is running. Cancel it and exit?", "Eine Konvertierung läuft. Abbrechen und beenden?", "Une conversion est en cours. L'annuler et quitter ?",
+         "Hay una conversión en curso. ¿Cancelarla y salir?", "Идёт конвертация. Отменить её и выйти?"},
+        // the titles of the steps (the log shows them)
+        {"Interface and texts", "Oberfläche und Texte", "Interface et textes", "Interfaz y textos", "Интерфейс и тексты"},
+        {"Sound and music", "Ton und Musik", "Son et musique", "Sonido y música", "Звук и музыка"},
+        {"Elwynn Forest and Northshire", "Wald von Elwynn und Nordhain", "Forêt d'Elwynn et Comté-du-Nord", "Bosque de Elwynn y Villanorte", "Элвиннский лес и Нортшир"},
+        {"The whole game (interface, sound, every map and dungeon)", "Das ganze Spiel (Oberfläche, Ton, jede Karte und jeder Dungeon)",
+         "Tout le jeu (interface, son, toutes les cartes et tous les donjons)", "Todo el juego (interfaz, sonido, todos los mapas y mazmorras)",
+         "Вся игра (интерфейс, звук, все карты и подземелья)"},
+        {"Text files", "Textdateien", "Fichiers de texte", "Archivos de texto", "Текстовые файлы"},
+        {"Grass and animated skies", "Gras und animierte Himmel", "Herbe et ciels animés", "Hierba y cielos animados", "Трава и анимированное небо"},
+        {"Map pictures", "Kartenbilder", "Images de carte", "Imágenes de mapa", "Изображения карт"},
+        // parts of titles that carry a pack name
+        {"Horizon meshes of ", "Horizont-Meshes von ", "Maillages d'horizon de ", "Mallas del horizonte de ", "Сетки горизонта: "},
+        {"Visibility (PVS) of the capitals in ", "Sichtbarkeit (PVS) der Hauptstädte in ", "Visibilité (PVS) des capitales dans ", "Visibilidad (PVS) de las capitales en ",
+         "Видимость (PVS) столиц в "},
+        {"(report: ", "(Bericht: ", "(rapport : ", "(informe: ", "(отчёт: "},
+    };
+    return v;
+}
+
+// The text in language `lang` (index into languages()); English, or the English text itself when there is no translation.
+inline std::string tr(const std::string& en, int lang) {
+    if (lang <= 0 || lang > 4) return en;
+    static std::map<std::string, const TextRow*> idx;
+    if (idx.empty()) for (const TextRow& r : textRows()) idx[r.en] = &r;
+    auto it = idx.find(en);
+    if (it == idx.end()) return en;
+    const char* t = lang == 1 ? it->second->de : lang == 2 ? it->second->fr : lang == 3 ? it->second->es : it->second->ru;
+    return t && *t ? t : en;
+}
+
+// "%1" .. "%9" replaced by the arguments.
+inline std::string fmt(std::string s, const std::vector<std::string>& args) {
+    for (size_t i = args.size(); i-- > 0;) {
+        const std::string key = "%" + std::to_string(i + 1);
+        for (size_t at = 0; (at = s.find(key, at)) != std::string::npos; at += args[i].size()) s.replace(at, key.size(), args[i]);
+    }
+    return s;
+}
+
+// A step title as the log shows it: the whole text, or the English parts of a title with a pack name translated.
+inline std::string trTitle(const std::string& title, int lang) {
+    if (lang <= 0) return title;
+    const std::string whole = tr(title, lang);
+    if (whole != title) return whole;
+    std::string s = title;
+    for (const char* part : {"Horizon meshes of ", "Visibility (PVS) of the capitals in ", "(report: "}) {
+        const size_t at = s.find(part);
+        if (at != std::string::npos) s.replace(at, std::strlen(part), tr(part, lang));
+    }
+    return s;
+}
+
+}  // namespace w3vita

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include "../gui/vita_core.h"
 static int bad = 0;
@@ -26,13 +27,21 @@ int main() {
     CHECK(h.size() == 1 && h[0].args[0] == "--hlod");   // map0 exists, map1 does not; the horizon alone
     CHECK(w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex).size() == 2);
     CHECK(w3vita::steps(w3vita::Preset::Texts, "d", "o", false, false, ex)[0].args[2] == "--texts-only");
-    {   // the language button: --locale on every step, none for English
-        auto de = w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex, "deDE");
-        bool all = !de.empty();
-        for (const auto& st : de) all = all && st.args.size() >= 2 && st.args[st.args.size() - 2] == "--locale" && st.args.back() == "deDE";
-        CHECK(all);
-        for (const auto& st : w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex)) CHECK(std::find(st.args.begin(), st.args.end(), "--locale") == st.args.end());
+    {   // the window's texts: every row has all four translations with the same %n placeholders; a button text is found in each language
+        for (const auto& r : w3vita::textRows()) {
+            for (const char* t : {r.de, r.fr, r.es, r.ru}) {
+                CHECK(t && *t);
+                for (const char* ph : {"%1", "%2", "%3"}) CHECK((std::strstr(r.en, ph) != nullptr) == (std::strstr(t, ph) != nullptr));
+            }
+        }
+        for (const auto& p : w3vita::presets()) for (int l = 1; l < 5; ++l) CHECK(w3vita::tr(p.button, l) != p.button && w3vita::tr(p.what, l) != p.what);
+        CHECK(w3vita::tr("not a known text", 2) == "not a known text");
+        CHECK(w3vita::fmt("Step %1 of %2: %3", {"1", "3", "x"}) == "Step 1 of 3: x");
+        CHECK(w3vita::trTitle("Horizon meshes of map0.w3dp (report: map0.hlod.txt)", 1) == "Horizont-Meshes von map0.w3dp (Bericht: map0.hlod.txt)");
+        CHECK(w3vita::trTitle("Sound and music", 4) == "Звук и музыка");
         CHECK(w3vita::languages().size() == 5);
+        for (const auto& st : w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex))
+            CHECK(std::find(st.args.begin(), st.args.end(), "--locale") == st.args.end());
     }
     std::printf(bad ? "FAILED\n" : "vita_core ok\n");
     return bad != 0;

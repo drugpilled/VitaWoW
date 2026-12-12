@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gui_core.h"
+#include "gui_text.h"
 
 namespace w3vita {
 
@@ -44,17 +45,9 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
     return "";
 }
 
-// The languages of the language button (bottom corner of the window): label and --locale code. The client must carry them
-// (a Data\<code>\ folder, or that is the language the client was installed in).
-struct LangInfo { const char* label; const char* code; };
-inline const std::vector<LangInfo>& languages() {
-    static const std::vector<LangInfo> v = {{"English", "enUS"}, {"Deutsch", "deDE"}, {"Français", "frFR"}, {"Español", "esES"}, {"Русский", "ruRU"}};
-    return v;
-}
-
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
 inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
-                                      const std::function<bool(const std::string&)>& exists, const std::string& locale = "enUS") {
+                                      const std::function<bool(const std::string&)>& exists) {
     using w3gui::Step;
     using w3gui::joinPath;
     std::vector<Step> v;
@@ -64,7 +57,6 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         s.logFile = log;
         s.args = {"--data", data};
         for (auto& x : a) s.args.push_back(x);
-        if (!locale.empty() && locale != "enUS") { s.args.push_back("--locale"); s.args.push_back(locale); }   // the game language of the texts
         return s;
     };
     auto horizon = [&](bool onlyExisting) {

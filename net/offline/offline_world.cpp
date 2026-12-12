@@ -2138,7 +2138,18 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             }
         }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    // WoWVita (perf): walking into a crowded place (Orgrimmar: dozens of spawns inside 100 yd) made all of them at once - 80 to 480 ms
+    // frames. After the first few a pass leaves the rest (the nearest were first) for the next one, a tenth of a second later.
+    // (A load, a teleport: `initial`, behind the loading screen - everything at once, as before.)
+    constexpr int kSpawnsPerPass = 6;
+    // (only for walking, riding and flying: a jump of more than 150 yd since the last pass is a teleport, a port, a flight's end -
+    // everything is there at once, as before)
+    const bool walked = !inst_.map && std::fabs(px - lastActX_) < 150.0f && std::fabs(py - lastActY_) < 150.0f;   // (not in an instance: those load behind their own screen)
+    lastActX_ = px; lastActY_ = py;
+    int madeNow = 0;
     for (const Cand& c : cands) {
+        if (!initial && walked && madeNow >= kSpawnsPerPass) { nextActivationMs_ = nowMs + 100; break; }
+        ++madeNow;
         if (used >= kMaxEntities - kSummonReserve) break;   // (the last slots are for summons: a pet, a totem, an event's adds - a full pool dropped them silently)
         const Spawn& sp = data_->spawns[c.idx];
         spawnCreature(sp, nowMs, (int)c.idx);

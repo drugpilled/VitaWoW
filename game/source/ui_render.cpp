@@ -1,4 +1,5 @@
 #include "ui_render.hpp"
+#include "ui_batch.hpp"
 
 #include <string.h>
 
@@ -407,33 +408,44 @@ void uiEndFrame() {
 
 void uiDraw(const HudList& list, int width, int height) {
     if (!g_v || list.q.empty()) return;
-    // vertices for everything drawable, batches by (mode, texture)
+    // vertices for everything drawable, batches by (mode, texture); a quad moves back into an earlier batch of its kind when it
+    // overlaps nothing drawn after that one (ui_batch.hpp: the same picture, fewer draws)
     struct Batch { int first, count; uint8_t mode; Tex* tex; };
     static std::vector<Batch> batches;
-    batches.clear();
+    static std::vector<uibatch::Quad> qs;
+    static std::vector<const HudQuad*> qsrc;
+    static std::vector<Tex*> qtex;
+    static std::vector<uibatch::Batch> groups;
+    batches.clear(); qs.clear(); qsrc.clear(); qtex.clear();
     const int start = g_used;
+    int room = kMaxQuads - g_used;
     for (const HudQuad& q : list.q) {
-        if (g_used >= kMaxQuads) { g_stats.overflow += (uint32_t)(list.q.size() - (size_t)(&q - list.q.data())); break; }
+        if ((int)qs.size() >= room) { g_stats.overflow += (uint32_t)(list.q.size() - (size_t)(&q - list.q.data())); break; }
         Tex* t = nullptr;
         if (q.mode != kHudFlat) {
             t = resolve(q.tex);
             if (!t) continue;   // missing picture: nothing rather than garbage
         }
-        UiVertex* o = g_v + (size_t)g_used * 6;
-        const uint8_t r = q.color & 0xFF, g = (q.color >> 8) & 0xFF, b = (q.color >> 16) & 0xFF, a = q.color >> 24;
-        auto vert = [&](UiVertex& v, int x, int y, int u, int vv) { v = {(int16_t)x, (int16_t)y, (int16_t)u, (int16_t)vv, r, g, b, a}; };
-        vert(o[0], q.x0, q.y0, q.u0, q.v0);
-        vert(o[1], q.x1, q.y0, q.u1, q.v0);
-        vert(o[2], q.x0, q.y1, q.u0, q.v1);
-        vert(o[3], q.x1, q.y0, q.u1, q.v0);
-        vert(o[4], q.x1, q.y1, q.u1, q.v1);
-        vert(o[5], q.x0, q.y1, q.u0, q.v1);
-        if (!batches.empty() && batches.back().mode == q.mode && (q.mode == kHudFlat || batches.back().tex == t)) {
-            ++batches.back().count;
-        } else {
-            batches.push_back({g_used, 1, q.mode, t});
+        qs.push_back({q.x0, q.y0, q.x1, q.y1, q.mode, t, q.mode == kHudFlat});
+        qsrc.push_back(&q);
+        qtex.push_back(t);
+    }
+    uibatch::assign(qs.data(), (int)qs.size(), groups);
+    for (const uibatch::Batch& gr : groups) {
+        batches.push_back({g_used, (int)gr.quads.size(), gr.mode, gr.flat ? nullptr : qtex[(size_t)gr.quads[0]]});
+        for (int qi : gr.quads) {
+            const HudQuad& q = *qsrc[(size_t)qi];
+            UiVertex* o = g_v + (size_t)g_used * 6;
+            const uint8_t r = q.color & 0xFF, g = (q.color >> 8) & 0xFF, b = (q.color >> 16) & 0xFF, a = q.color >> 24;
+            auto vert = [&](UiVertex& v, int x, int y, int u, int vv) { v = {(int16_t)x, (int16_t)y, (int16_t)u, (int16_t)vv, r, g, b, a}; };
+            vert(o[0], q.x0, q.y0, q.u0, q.v0);
+            vert(o[1], q.x1, q.y0, q.u1, q.v0);
+            vert(o[2], q.x0, q.y1, q.u0, q.v1);
+            vert(o[3], q.x1, q.y0, q.u1, q.v0);
+            vert(o[4], q.x1, q.y1, q.u1, q.v1);
+            vert(o[5], q.x0, q.y1, q.u0, q.v1);
+            ++g_used;
         }
-        ++g_used;
     }
     if (g_used == start) return;
     g_stats.quads += (uint32_t)(g_used - start);

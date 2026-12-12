@@ -941,8 +941,7 @@ std::string genFragment(const Dialect& d, u32 outMask, u32& texUsed) {
     return s;
 }
 
-std::string tevKeyString(u32 vsId) {
-    TevKey k;
+void fillTevKey(TevKey& k) {
     memset(&k, 0, sizeof k);
     for (int i = 0; i < 6; ++i) {
         const C3D_TexEnv& e = S.env[i];
@@ -955,6 +954,11 @@ std::string tevKeyString(u32 vsId) {
         k.op[i] = e.opAll & 0xFFFFFF;
     }
     k.alphaFunc = S.alphaTest ? (u8)S.alphaFunc : (u8)GPU_ALWAYS;
+}
+
+std::string tevKeyString(u32 vsId) {
+    TevKey k;
+    fillTevKey(k);
     std::string s((const char*)&k, sizeof k);
     s.append((const char*)&vsId, sizeof vsId);
     return s;
@@ -981,14 +985,26 @@ void rememberProgram(const std::string& key) {
     }
 }
 
+TevKey g_lastKey;
+u32 g_lastVs = 0;
+Program* g_lastProg = nullptr;   // (reset when the programs are all deleted)
+
 Program* currentProgram() {
     if (!S.program || !S.program->vertexShader || !S.program->vertexShader->dvle) return nullptr;
     DVLE_s* dv = S.program->vertexShader->dvle;
+    // the draw before's program again (nearly always): no key string, no hashing - this ran for every draw
+    TevKey k;
+    fillTevKey(k);
+    if (g_lastProg && g_lastVs == dv->id && !memcmp(&k, &g_lastKey, sizeof k)) return g_lastProg;
     const std::string key = tevKeyString(dv->id);
     auto it = g_programs.find(key);
-    if (it != g_programs.end()) return it->second.failed ? nullptr : &it->second;
-    Program* p = buildProgram(key, dv);
-    if (p) rememberProgram(key);
+    Program* p;
+    if (it != g_programs.end()) p = it->second.failed ? nullptr : &it->second;
+    else {
+        p = buildProgram(key, dv);
+        if (p) rememberProgram(key);
+    }
+    if (p) { g_lastKey = k; g_lastVs = dv->id; g_lastProg = p; }
     return p;
 }
 
@@ -1238,6 +1254,14 @@ GLenum attrType(int fmt) {
     }
 }
 
+// the vertex attribute pointers last set through the draw path (vbo 0xFFFFFFFF: not known)
+struct AttribPtr { GLuint vbo; int cnt; GLenum type; int stride, off; };
+AttribPtr g_attribPtr[16] = {{0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}};
+inline void forgetAttribPtrs() { for (AttribPtr& a : g_attribPtr) a.vbo = 0xFFFFFFFF; }
+
 bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
     Program* p = currentProgram();
@@ -1317,8 +1341,17 @@ bool prepareDraw(u32 vertices) {
             const int csz = fmt == GPU_FLOAT ? 4 : fmt == GPU_SHORT ? 2 : 1;
             off = (off + csz - 1) / csz * csz;
             const int reg = (int)((ai.permutation >> (loader * 4)) & 0xF);
-            if (vbo) glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const void*)(uintptr_t)off);
-            else glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const u8*)bc.ptr + off);
+            if (vbo) {
+                // (the same pointer as this register's last one - a model's instances share a buffer: nothing to send)
+                AttribPtr& ap = g_attribPtr[reg & 15];
+                if (ap.vbo != vbo || ap.cnt != cnt || ap.type != attrType(fmt) || ap.stride != stride || ap.off != off) {
+                    glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const void*)(uintptr_t)off);
+                    ap = {vbo, cnt, attrType(fmt), stride, off};
+                }
+            } else {
+                glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const u8*)bc.ptr + off);
+                g_attribPtr[reg & 15].vbo = 0xFFFFFFFF;
+            }
             enabled |= 1u << reg;
             off += attrSize(fmt, cnt);
         }
@@ -1418,6 +1451,7 @@ void blitTex(GLuint tex, compat::Rect r, bool rowZeroTop) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     bindBuf(GL_ARRAY_BUFFER, 0);
     G.boundTex[0] = G.boundTex[1] = G.boundTex[2] = 0xFFFFFFFF;   // (bound here by hand)
+    forgetAttribPtrs();
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1493,6 +1527,7 @@ void compose() {
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                 bindBuf(GL_ARRAY_BUFFER, 0);
+                forgetAttribPtrs();
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
                 glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1715,6 +1750,7 @@ void C3D_Fini(void) {
     for (auto& kv : g_programs)
         if (kv.second.prog) glDeleteProgram(kv.second.prog);
     g_programs.clear();
+    g_lastProg = nullptr;
     for (auto& kv : g_vs)
         if (kv.second.shader) glDeleteShader(kv.second.shader);
     g_vs.clear();
@@ -2191,6 +2227,8 @@ bool C3D_FrameBegin(u8 flags) {
         std::lock_guard<std::mutex> g(g_bufLock);
         if (!g_glBufToDelete.empty()) {
             glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
+            forgetAttribPtrs();   // (the ids may come back for other buffers)
+            g_arrayBuf = g_elemBuf = 0xFFFFFFFF;
             g_glBufToDelete.clear();
         }
     }

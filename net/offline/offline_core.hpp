@@ -2316,6 +2316,7 @@ private:
     size_t cellsSpawnCount_ = 0;
     uint32_t cellsMap_ = 0xFFFFFFFF, goCellsMap_ = 0xFFFFFFFF;   // WoWVita: the continent the cells were built for
     uint32_t nextActivationMs_ = 0;
+    float lastActX_ = 0, lastActY_ = 0;   // where the last activation pass saw the player (a jump is a teleport: no spreading)
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's

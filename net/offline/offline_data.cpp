@@ -1500,7 +1500,7 @@ std::vector<std::string> WorldData::validate() const {
             if (!creature(gv)) err("QUES " + std::to_string(q.id) + ": unknown giver " + std::to_string(gv));
         for (int k = 0; k < 4; ++k) {
             if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && !(q.killEntry[(size_t)k] & 0x80000000u) &&
-                !creature(q.killEntry[(size_t)k]))
+                q.killEntry[(size_t)k] != kPvpBountyCredit && !creature(q.killEntry[(size_t)k]))
                 err("QUES " + std::to_string(q.id) + ": unknown kill target " + std::to_string(q.killEntry[(size_t)k]));
             if (q.reqItem[(size_t)k] && !item(q.reqItem[(size_t)k]))
                 err("QUES " + std::to_string(q.id) + ": unknown item target " + std::to_string(q.reqItem[(size_t)k]));

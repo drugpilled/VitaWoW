@@ -1,27 +1,23 @@
-# Vault completion worklist
+# Vault integration status
 
-Branch: `codex/vault-integration`. Keep separate from main.
-The user authorized completing every item below, followed by three bug-review passes over the completed integration.
+Branch: `codex/vault-integration` (separate from main). The implementation below is provisional until the feature branch's offline and Vita builds pass and it is played on a device.
 
-## Current work
+1. **Quest companions.** The approved 36-character design roster is generated from available world data. Each generated recruit has a three-step quest chain in its region; completing the final quest grants a permanent, per-character profile. Dismissed recruits retain their level, XP, health, equipment, bag, and slot locks. The innkeeper roster controls the four immediate party seats and raid reserve assignments. Reserve recruits deploy only in raid instances; inactive recruits appear and socialize around the player's Hearthstone inn. The companion engine supplies class spells and preset talent builds. The current generator requires real regional spawns and safe locations and therefore may omit a recruit whose region lacks that data. Its quest objectives use local kill targets; the vault's individual scripted encounters remain unimplemented.
 
-- Fixed ambient city and wilderness actors (including pet-owner attribution) granting player mob rewards. Their mob kills suppress loot, skinning, XP, cohesion, quest credit, reputation and channel death items.
-- Added regression cases in `net/tests/offline_test.cpp`; not executed locally (no C++ compiler or bash available).
-- Fixed recruit data generation retaining pointers across creature-vector growth.
-- Reject incomplete three-quest chains instead of exposing an unreachable final quest.
-- The roster generator contains 36 seeds, but creates recruits only when regional data and targets exist. Its current objectives are generic kill counts, not the full vault encounter scripts.
-- The generator is currently called by the sample-world builder; full-world initialization and runtime recruitment remain unwired.
+2. **Gear and revival.** Active named recruits own real bag items, with inspect, give by trade, take, auto-equip from owned inventory, and equipment slot locks in Social > Allies. Loot cards can mark a clear best match among active named recruits; 15% is a provisional margin. Gear instance metadata is saved. Innkeepers revive a selected dead named recruit for a provisional 1 silver per player level. At level 15, a reusable 1-gold charm can be given to one named recruit; it grants that recruit an automatic return after one minute and free inn revival. Mercenary contracts retain cosmetic gear and are excluded from this inventory/revival system.
 
-## Remaining implementation
+3. **Dialogue.** The supplied 320 lines are generated into a 40-event, eight-race lookup table. Combat, commands, healing, pets, zones, dungeon entrances, settlement visits, hostile targets, and several enemy families have hooks and a six-second shared throttle. Ordinary named recruits use the generic bank; unusual creature-model recruits do not. The bank contains a few observational events without dedicated triggers; those lines are available but do not fire. Region and enemy specifics are present where data identifies them.
 
-1. Per-character permanent recruit profiles and save migration, reward recruitment, duplicate prevention, dismiss/reinvite without losing health, XP, items or locks. Preserve current version-27 wardrobe/cohesion fields.
-2. Named recruit leveling and preset builds; special creature appearances and transmog exclusions; inactive Hearthstone-city placement, movement and dialogue; party and raid roster assignment.
-3. Real active-companion inventories, give/take, inspect, auto-equip, item locks, spec-relative suitable-gear alerts, loot markers, and player-selected revival.
-4. Import and connect the supplied 320-line generic dialogue bank, regional and enemy-specific events, with suitable throttling. Generic dialogue also applies to ordinary quest companions; oddball races keep their special dialogue.
-5. Author explicit pseudoplayer kill objectives for suitable PvP quests. User approved this approach; do not infer required kill counts from quest Type 41. Add explicit counts and targeted tests.
-6. Expand city coverage beyond one 220-yard tavern area; generate race-appropriate names with duplicate avoidance while keeping population and update work bounded.
+4. **Pseudoplayer rewards and PvP quests.** Mobs killed by autonomous pseudoplayers produce no player loot, XP, quest credit, reputation, skinning, or cohesion. Two explicit level-15 faction road bounties ask for five hostile pseudoplayer kills and are offered by innkeepers. Retail `Type = 41` quests retain their existing objective definitions because the source lacks player-kill counts.
 
-## Required completion checks
+5. **Cities and names.** Travelers use tavern anchors and nearby vendor hubs. In capitals, the populated district follows the player across the city with a bounded 260-yard vendor scan; noncapital towns keep the 220-yard tavern radius. Race-family name roots with serial suffixes prevent reused names within a session. Existing population caps remain provisional.
 
-After implementation, perform three distinct reviews: persistence/lifecycle; gameplay/reward rules; integration/build and UI regressions. Fix findings and rerun relevant tests. Do not mark these reviews completed based only on reading the partial changes above.
-Vita CI is a compile/package check, not an in-game playtest. Keep outstanding device checks explicit.
+## Three bug reviews
+
+- **Persistence and lifecycle:** checked save v29 round trip, old-save migration paths, active/inactive/raid assignment, death state, XP sync, and inventory metadata. Fixed named companions scaling to player level, live XP being overwritten by profile sync, and named recruits overwriting paid raid contracts.
+- **Gameplay and rewards:** checked reward-owner attribution, hostility checks, bounty objectives, auto-equip ownership and slot locks, trade item transfer, revival fees and charm scope. Fixed a quest validation rejection of the authored bounty marker and a contract menu option collision.
+- **Build and UI:** checked generated dialogue count and client/server gear packet layout, active-only gear controls, friend interaction, branch source upload integrity, and CI compiler output. Source truncation during the first GitHub upload was corrected; the final build checks are reported in the handoff below.
+
+## Validation and remaining device checks
+
+`net/tests/run_offline.sh` is the feature branch CI gate. The local Windows sandbox has no C++ compiler. CI compiles the full offline engine, runs sample export, deterministic combat, neural policy, and integration tests. The Vita workflow checks compilation and packaging. A device playtest is still needed for actual recruit placement, city density, UI readability, raid performance, and economy tuning.

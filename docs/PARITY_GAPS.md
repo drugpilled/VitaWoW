@@ -246,4 +246,5 @@ The converted packs on the user's PC (`wowvita/map0.w3dp` 1.1 GB, `map1.w3dp` 1.
 
 ## PvP quest credit data limitation
 
-The 1.12 quest schema marks PvP quests with `Type = 41`, but its creature/object objectives do not include a required-player-kill count. The offline quest data therefore cannot safely infer kill-credit thresholds for these quests. Player-kill quest credit remains unsupported until a repository-owned source or explicit custom data convention supplies those counts; do not infer them from `Type` alone.
+The 1.12 quest schema marks PvP quests with `Type = 41`, but does not include a required player-kill count. Two authored level-15 innkeeper road bounties now require five hostile pseudoplayer kills per faction; they use explicit objective IDs and leave retail `Type = 41` quests unchanged. Those retail quests still need individually sourced counts before player-kill credit can be added.
+

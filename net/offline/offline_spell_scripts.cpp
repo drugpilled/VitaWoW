@@ -298,12 +298,14 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         return true;
     }
     if (s.name == "Vampiric Embrace" && a.caster == victim.guid && curProcSpell_ && curProcSpell_->school == 5 && curProcAmount_ > 0 && victim.alive()) {   // damage taken by the target heals the priest (and the party)
+        // (vMaNGOS: CastCustomSpell(pVictim, 15290, amount) - 15290 heals all party members around the priest)
         const int32_t pct = a.amount[0] > 0 ? a.amount[0] : 20;
-        engineHeal(victim, victim, std::max(1, curProcAmount_ * pct / 100), s.id, nowMs, false, false);
+        castCustom(victim, 15290, victim.guid, std::max(1, curProcAmount_ * pct / 100), nowMs);
         return true;
     }
     if (s.name == "Combustion" && s.aura[k] == 4 && curProcSpell_ && curProcSpell_->school == 2 && owner.alive()) {   // fire spells stack 10 % crit; a crit ends it
-        if (curProcEx_ & 0x2) { removeSpellAura(owner, 28682, 0); removeSpellAura(owner, s.id, 0); }
+        // (a crit has already used its charge: at the last one both go, otherwise the stack grows)
+        if ((curProcEx_ & 0x2) && a.charges == 0) { removeSpellAura(owner, 28682, 0); removeSpellAura(owner, s.id, 0); }
         else castSpell(owner, 28682, owner.guid, nullptr, nowMs, true, 0);
         return true;
     }

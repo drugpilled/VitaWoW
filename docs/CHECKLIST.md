@@ -94,3 +94,7 @@ Send the consolidated log after each item that fails.
 - Stormwind Rendezvous / The Great Masquerade: Rowe gossip -> Windsor rides in -> quest 6403 -> the walk, the salutes, Marcus, the unmasking, the Elite Guards, quest done (test: 'The Great Masquerade'). Needs the pack's new templates (12580, 12581, 12739, 12756) and the texts. Katrana is gone for 30 minutes after it. Untested on device.
 
 - Talent audit sample (Master of Elements, Ignite, Eye for an Eye): Eye for an Eye now needs a magic crit, caps at half max health, and deals holy damage (as 25997 does). Untested. The other talents are unaudited.
+
+- [x] Talent audit: Improved Blizzard, override-class procs to the victim (1173578)
+- [x] Talent audit: Combustion charges and stacking; Vampiric Embrace heals the party (untested in game)
+- [ ] Talent audit: remaining talents listed in docs/PARITY_GAPS.md

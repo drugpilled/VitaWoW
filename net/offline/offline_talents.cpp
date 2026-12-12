@@ -764,7 +764,8 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 used = true;
             }
         }
-        if (s->procCharges && a.charges > 0) {
+        // Combustion (vMaNGOS MageCombustionProcScript): only a critical hit uses a charge
+        if (s->procCharges && a.charges > 0 && (s->name != "Combustion" || (procEx & 0x2))) {
             used = true;
             if (--a.charges == 0) a.endMs = nowMs;
         }

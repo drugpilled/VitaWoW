@@ -610,6 +610,9 @@ static uint32_t overrideScriptTrigger(int32_t script, const Entity& victim, cons
             if (!druid("Rejuvenation")) return 0;
             return victim.powerType == 0 ? 28722 : victim.powerType == 1 ? 28723 : victim.powerType == 3 ? 28724 : 0;
         case 4537: return druid("Regrowth") ? 28750 : 0;                     // Druid T3 (Regrowth)
+        case 836: case 988: case 989:                                        // Improved Blizzard (ranks 1-3): a Blizzard hit chills its target
+            if (!procSpell || procSpell->visual != 259) return 0;
+            return script == 836 ? 12484 : script == 988 ? 12485 : 12486;
         default: return 0;
     }
 }
@@ -703,7 +706,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 used = true;
             } else if (a.type[k] == 112 && other && overrideScriptProc(a.misc[k], a.amount[k], actor, *other, procFlags, procSpell, 0) && ((a.misc[k] != 4086 && a.misc[k] != 4087) || frand01(rng_) * 100.0f < (float)a.amount[k])) {   // HandleOverrideClassScriptAuraProc
                 const uint32_t trig = overrideScriptTrigger(a.misc[k], *other, procSpell);
-                fire.push_back({trig, (procFlags & 0x4000u) ? other->guid : actor.guid, 0, 0});
+                // (vMaNGOS TriggerProccedSpell(pVictim): the victim gets it; a self-target spell lands on the caster anyway)
+                const SpellInfo* ts = data_->spellInfo(trig);
+                const bool selfTarget = ts && ts->targetA[0] == 1;
+                fire.push_back({trig, (selfTarget || !other) ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->family == 11 && s->visual == 37 && a.spell != 23551 && a.spell != 23552 && other) {   // Lightning Shield: the rank's damage spell on the attacker (not in the data)
                 static const uint32_t kLs[][2] = {{324, 26364}, {325, 26365}, {905, 26366}, {945, 26367}, {8134, 26369}, {10431, 26370}, {10432, 26363}};

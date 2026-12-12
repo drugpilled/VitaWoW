@@ -539,6 +539,7 @@ prof:
         }
         {   // `.dbg questobj`: objects of every type that a quest uses, each with its quest in the log; using a goober / chest counts for the quest
             auto countGo = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used) ++n; } return n; };
+            const float sx = p->x, sy = p->y, sz = p->z, so = p->o;
             const int before = countGo();
             h.gs.sendChat(0, ".dbg questobj 10 6", "", h.now);
             h.run(600);
@@ -575,6 +576,8 @@ prof:
                     printf("  client interact on goober %u: '%s' server saw the use: %d\n", g->entry, why.c_str(), got ? 1 : 0);
                 }
                 h.session.trace = nullptr;
+                w.setPosition(*p, sx, sy, sz, so);
+                h.run(300);
                 CHECK(tried > 0 && viaClient == tried, "the client's interact reaches the server's object use (%d of %d)", viaClient, tried);
             }
         }

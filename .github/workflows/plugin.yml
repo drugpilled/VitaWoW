@@ -8,38 +8,31 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: vitasdk/vitasdk:latest
+    env:
+      VITASDK: /usr/local/vitasdk
     steps:
-      - name: Tools
+      - name: Newest official VitaSDK
         run: |
-          if command -v apk >/dev/null; then apk add --no-cache git cmake make python3 bash
-          else apt-get update && apt-get install -y git cmake make python3 curl; fi
+          sudo apt-get update && sudo apt-get install -y git cmake make python3 curl xz-utils libyaml-dev
+          git clone --depth 1 https://github.com/vitasdk/vdpm /tmp/vdpm
+          cd /tmp/vdpm && ./bootstrap-vita.sh 2>&1 | tail -5 || ./bootstrap-vitasdk.sh 2>&1 | tail -5
+          ls $VITASDK/bin | head -5; $VITASDK/bin/vita-elf-create 2>&1 | head -2 || true
       - name: Sources
         run: |
-          git clone --depth 1 https://github.com/shoui520/vita-agent-use /src/vau
-          git clone --depth 1 --branch mbedtls-3.6.7 --recurse-submodules --shallow-submodules https://github.com/Mbed-TLS/mbedtls /src/mbedtls
-          git -C /src/vau rev-parse HEAD > /src/commit.txt
-      - name: Newest vita-toolchain
-        run: |
-          apt-get install -y libyaml-dev libjansson-dev libzip-dev libelf-dev libssl-dev zlib1g-dev pkg-config 2>&1 | tail -1 || true
-          curl -fsSL -o /src/libelf.tgz https://fossies.org/linux/misc/old/libelf-0.8.13.tar.gz || curl -fsSL -o /src/libelf.tgz https://www.mr511.de/software/libelf-0.8.13.tar.gz
-          tar -C /src -xzf /src/libelf.tgz
-          (cd /src/libelf-0.8.13 && ./configure --prefix=/usr/local --disable-shared >/dev/null && make -j2 >/dev/null && make install >/dev/null)
-          git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/vitasdk/vita-toolchain /src/vtc
-          cmake -S /src/vtc -B /src/vtc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$VITASDK -DCMAKE_PREFIX_PATH=/usr/local -DCMAKE_LIBRARY_PATH=/usr/local/lib -DCMAKE_INCLUDE_PATH=/usr/local/include
-          cmake --build /src/vtc/build -j2
-          cmake --install /src/vtc/build
-          git -C /src/vtc log -1 --format=%H > /src/vtc.txt
+          git clone --depth 1 https://github.com/shoui520/vita-agent-use /tmp/vau
+          git clone --depth 1 --branch mbedtls-3.6.7 --recurse-submodules --shallow-submodules https://github.com/Mbed-TLS/mbedtls /tmp/mbedtls
+          git -C /tmp/vau rev-parse HEAD > /tmp/commit.txt
       - name: Build
         run: |
-          cd /src/vau
-          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DVAU_MBEDTLS_SOURCE=/src/mbedtls
+          export PATH=$VITASDK/bin:$PATH
+          cd /tmp/vau
+          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DVAU_MBEDTLS_SOURCE=/tmp/mbedtls
           cmake --build build -j2
-          mkdir -p /out
-          find build -name 'vita_agent_*.skprx' -o -name 'vita_agent_*.suprx' | xargs -I{} cp {} /out/
-          cp /src/commit.txt /out/source-commit.txt
-          ls -l /out
+          mkdir -p /tmp/out
+          find build \( -name 'vita_agent_*.skprx' -o -name 'vita_agent_*.suprx' \) -exec cp {} /tmp/out/ \;
+          cp /tmp/commit.txt /tmp/out/source-commit.txt
+          ls -l /tmp/out
       - uses: actions/upload-artifact@v4
         with:
           name: vita-agent-plugin
-          path: /out/*
+          path: /tmp/out/*

@@ -99,3 +99,5 @@ Send the consolidated log after each item that fails.
 - [x] Talent audit: Combustion charges and stacking; Vampiric Embrace heals the party (untested in game)
 - [x] Talent audit: central proc dispatch (heals, abilities, cast end), proc gate per vMaNGOS, Frost Warding / Improved Fire Ward
 - [ ] Talent audit: triggered effects of the talents listed under "Not audited" in docs/PARITY_GAPS.md
+
+- [x] Extra attacks (pending/locked rule, Flurry exclusion), Improved Sap never procs, vMaNGOS IsPositiveSpell for proc target/flags (2026-12-12)

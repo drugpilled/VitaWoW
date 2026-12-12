@@ -716,6 +716,8 @@ struct Entity {
 
     uint64_t victim = 0, target = 0;
     uint32_t nextSwingMs = 0, respawnAtMs = 0;
+    uint8_t extraAtk = 0;      // Unit::m_extraAttacks: extra swings pending (non-zero for the whole extra swing)
+    bool extraMute = false;    // Unit::m_extraMute: inside the extra-attack loop
     uint32_t lastDamageMs = 0, lastThreatMs = 0;
     int32_t incomingDamage = 0;        // decayed "recent incoming damage" for features
 
@@ -2245,6 +2247,7 @@ public:
     const Entity* spellModOwner(const Entity& e) const;
     float takenFlatBonus(const Entity& t, uint8_t school, float coef, float dmg) const;
     static bool spellIsPositive(const SpellInfo& s);   // (the engine's isPositiveSpell)
+    bool spellIsPositiveVm(const SpellInfo& s) const;   // (vMaNGOS IsPositiveSpell: what the proc code decides by)
     void aiJustDied(Entity& e, Entity* killer, uint32_t nowMs);
     void aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs);
     void aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs);

@@ -6309,6 +6309,18 @@ auras:
                 const float after = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
                 CHECK(before == 0.0f && after == 10.0f, "Frost Warding: Frost Ward gets a 10 %% reflect chance (%.0f -> %.0f)", before, after);
             }
+            if (data.spellInfo(16459)) {   // Spell::EffectAddExtraAttacks: one at a time, none inside the extra loop
+                const SpellInfo& ea = *data.spellInfo(16459);
+                p->extraAtk = 0; p->extraMute = false;
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 1, "extra attack: granted (%u)", (unsigned)p->extraAtk);
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 1, "extra attack: not stacked while one is pending (%u)", (unsigned)p->extraAtk);
+                p->extraAtk = 0; p->extraMute = true;
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 0, "extra attack: ignored inside the extra loop (%u)", (unsigned)p->extraAtk);
+                p->extraMute = false;
+            }
         }
     }
     {   // the proc special cases (HandleProcTriggerSpellAuraProc): Lightning Shield, Shadowguard, Pyroclasm, Aspect of the Cheetah; a creature's resistances

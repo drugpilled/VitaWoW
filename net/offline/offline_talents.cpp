@@ -701,6 +701,16 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             }
         }
         if (procSpell && procSpell->id == a.spell) continue;
+        if (a.spell == 14076 || a.spell == 14094 || a.spell == 14095) continue;   // Improved Sap is rolled in the Sap cast, never as a proc
+        if (actor.extraAtk) {   // Flurry can't proc on additional windfury attacks; no extra attack spell at an extra attack (Reckoning's excepted)
+            if (s->icon == 108 && s->visual == 2759) continue;
+            bool blocked = false;
+            for (int k = 0; k < 3; ++k)
+                if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k] && s->triggerSpell[k] != 20178)
+                    if (const SpellInfo* ts = data_->spellInfo(s->triggerSpell[k]))
+                        if (ts->effect[0] == 19 || ts->effect[1] == 19 || ts->effect[2] == 19) blocked = true;
+            if (blocked) continue;
+        }
         if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;
         if (a.spell == 28200 && procSpell && (procSpell->effect[0] == 77 || procSpell->targetA[0] == 7 || procSpell->targetA[0] == 8 || procSpell->targetA[0] == 15 || procSpell->targetA[0] == 16 || procSpell->targetA[0] == 20 || procSpell->targetA[0] == 24 || procSpell->targetA[0] == 28 || procSpell->targetA[0] == 30 || procSpell->targetA[0] == 31 || procSpell->targetA[0] == 33 || procSpell->targetA[0] == 34 || procSpell->targetA[0] == 37 || procSpell->targetA[0] == 52 || procSpell->targetA[0] == 56 || procSpell->targetA[0] == 61)) continue;   // Talisman of Ascendance: not on area or script-effect spells
         if (s->family == 5 && s->icon == 11 && other == &actor) continue;               // Consequences (Flames of ...): not on itself
@@ -797,7 +807,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 // Unit::HandleProcTriggerSpellAuraProc: the unit that did it gets a positive spell, unless the proc was a helpful spell
                 // cast (a heal: the spell goes to who was healed); Curse of Mending and Improved Lay on Hands go to the victim
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
-                const bool positive = !t || spellIsPositive(*t);
+                const bool positive = !t || spellIsPositiveVm(*t);
                 const uint32_t trig = s->triggerSpell[k];
                 const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233 || trig == 14157 || trig == 14189;   // (Ruthlessness / Seal Fate: the combo point goes on the target of the finishing move, vMaNGOS case 14157 / 14189)
                 fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});

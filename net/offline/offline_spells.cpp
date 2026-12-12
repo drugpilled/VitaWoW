@@ -93,6 +93,70 @@ bool isPositiveEffect(const SpellInfo& s, int k) {
     return true;
 }
 
+// vMaNGOS SpellEntry::IsPositiveSpell / IsPositiveEffect / IsPositiveTarget (the version the proc code uses; the engine's own
+// isPositiveSpell above is a target-based simplification used by the casting checks)
+static bool vmPositiveTarget(uint32_t a, uint32_t b) {
+    switch (a) {
+        case 6: case 15: case 16: case 24: case 28: case 53: return false;
+        case 22: return b == 33 || b == 30 || b == 7;
+        default: break;
+    }
+    if (b) return vmPositiveTarget(b, 0);
+    return true;
+}
+static bool vmPositiveEffect(const WorldData* d, const SpellInfo& s, int k) {
+    if (s.family == 5 && (s.familyFlags & 0x40ull) && s.icon == 937 && s.visual == 5423) return true;   // Hellfire
+    switch (s.effect[k]) {
+        case 3: if (s.id == 10258 || s.id == 18153) return true; break;   // DUMMY
+        case 10: case 36: case 44: return true;                            // HEAL, LEARN_SPELL, SKILL_STEP
+        case 1:   // INSTAKILL: Suicide is positive, so is the warlock's Sacrifice
+            if (s.targetA[k] == 1 && s.targetB[k] == 0) return true;
+            return s.family == 5 && s.name.rfind("Sacrifice", 0) == 0;
+        case 6: {   // APPLY_AURA
+            const int32_t simple = s.basePoints[k] + (int32_t)s.baseDice[k];
+            switch (s.aura[k]) {
+                case 4: if (s.id == 27184 || s.id == 27190 || s.id == 27191 || s.id == 27201 || s.id == 27202 || s.id == 27203) return true;
+                        if (s.id == 13139 || s.id == 23445) return false;
+                        break;
+                case 13: case 22: case 29: case 30: case 49: case 118: case 135: if (simple < 0) return false; break;
+                case 14: if (simple < 0) return true; break;
+                case 57: case 133: case 79: if (simple > 0) return true; break;
+                case 34: case 109: return true;
+                case 23:
+                    if (s.id != s.triggerSpell[k] && d)   // a negative trigger aimed at a positive target makes this negative
+                        if (const SpellInfo* ts = d->spellInfo(s.triggerSpell[k]))
+                            for (int i = 0; i < 3; ++i)
+                                if (ts->effect[i] && vmPositiveTarget(ts->targetA[i], ts->targetB[i]) && !vmPositiveEffect(d, *ts, i)) return false;
+                    break;
+                case 12: if (k == 0 && !s.effect[1] && !s.effect[2]) return false; break;
+                case 60: return s.id == 24740;
+                case 27: return s.id == 24732;
+                case 26: case 95: case 53: case 68: case 89: case 91: return false;
+                case 3: if (s.targetA[k] == 1) return false; break;
+                case 33:
+                    if (s.targetA[k] == 1 && s.family == 0) return false;
+                    if ((s.attributes & 0x04000000u) && k == 0) return false;
+                    break;
+                case 61: if (s.id == 802) return true; break;
+                case 77: { const int32_t m = s.miscValue[k]; if (m == 16 || m == 19 || m == 21 || m == 25) return false; break; }
+                case 107: case 108: if (s.miscValue[k] == 14 && simple > 0) return false; break;
+                default: break;
+            }
+            break;
+        }
+        default: break;
+    }
+    if (!vmPositiveTarget(s.targetA[k], s.targetB[k])) return false;
+    if (s.attributes & 0x04000000u) return false;   // SPELL_ATTR_AURA_IS_DEBUFF
+    return true;
+}
+bool vmPositiveSpell(const WorldData* d, const SpellInfo& s) {
+    if (s.attributes & 0x04000000u) return false;
+    for (int k = 0; k < 3; ++k)
+        if (s.effect[k] && !vmPositiveEffect(d, s, k)) return false;
+    return true;
+}
+
 // vMaNGOS Spell::Spell (the proc flags): what a cast gives its caster (atk) and its targets (vic)
 static bool spellIsHeal(const SpellInfo& s) {   // SpellInternal::IsHealSpell
     if (s.family == 10 && (s.name.rfind("Holy Light", 0) == 0 || s.name.rfind("Flash of Light", 0) == 0)) return true;
@@ -893,6 +957,7 @@ void World::rageFromDamage(Entity& e, int32_t damage, bool dealt) {
 
 // ---------------------------------------------------------------- damage / heal with the engine's modifiers
 bool World::spellIsPositive(const SpellInfo& s) { return isPositiveSpell(s); }
+bool World::spellIsPositiveVm(const SpellInfo& s) const { return vmPositiveSpell(data_, s); }
 
 float World::auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask) const {
     const UnitSpellState* st = spellStateIf(e);
@@ -1420,7 +1485,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     // Spell::cast: the proc event of a cast's end (PROC_EX_CAST_END - Elemental Focus), whatever the cast then does to its target
     const bool trapEffect = s.family == 9 && (s.familyFlags & 0x1Cull);
     uint32_t procAtk = 0, procVic = 0;
-    spellProcFlags(s, isPositiveSpell(s) && !isTradeSpell(s), procAtk, procVic);
+    spellProcFlags(s, vmPositiveSpell(data_, s) && !isTradeSpell(s), procAtk, procVic);
     if ((!triggered || trapEffect) && procAtk) procEvent(caster, target ? target : &caster, procAtk, 0x80000u | 0x1u, &s, 1, nowMs);
     // channel
     if (isChanneled(s) && !triggered && s.id != 698) {   // (Ritual of Summoning: no ritual to channel, it marks / recalls at once)
@@ -1951,8 +2016,10 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             if (s.id == 698) { ritualOfSummoning(caster, nowMs); break; }   // (no group to click the ritual: mark and recall)
             summonObjectEffect(caster, s, k, dest, nowMs);
             break;
-        case E_EXTRA_ATTACKS:
-            caster.nextSwingMs = nowMs;
+        case E_EXTRA_ATTACKS:   // Spell::EffectAddExtraAttacks: ignored while the target has one pending or is inside the extra loop
+            if (!t->alive() || t->extraMute || t->extraAtk) break;
+            t->extraAtk = (uint8_t)std::max<int32_t>(1, std::min<int32_t>(value, 255));
+            t->nextSwingMs = nowMs;   // (the extra swing is made on the next update)
             break;
         case E_MODIFY_THREAT_PCT:
             if (t->objType == 3)
@@ -2367,6 +2434,16 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
 bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
     UnitSpellState& st = spellState(a);
     if (st.stunned || st.feared || st.confused || st.pacified) return true;   // no swing (but handled)
+    // the extra attacks (Unit::Update): AttackerStateUpdate(extra) swings with no next-swing spell, m_extraAttacks stays set
+    // for the swing (Flurry and further extra attacks fail on it), then the attack timer starts over
+    if (a.extraAtk) {
+        a.extraMute = true;
+        meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)std::max(a.dmgMin, a.dmgMax)), nullptr, 0, nowMs);
+        a.extraMute = false;
+        if (a.extraAtk) --a.extraAtk;
+        a.nextSwingMs = a.extraAtk ? nowMs : nowMs + a.attackMs;
+        return true;
+    }
     a.nextSwingMs = nowMs + a.attackMs;
     // a next-swing ability (Heroic Strike ...): costs its rage now, or a plain swing when there is not enough
     if (st.nextSwingSpell) {

@@ -5,7 +5,9 @@
 // uses and, per chunk and cell, which one - the game scatters the clumps itself, near the camera (a GRAS entry, w3d_grass.h).
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -44,7 +46,34 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         DbcTable gt, gd;
         if (gt.load(data, "GroundEffectTexture.dbc") && gd.load(data, "GroundEffectDoodad.dbc") && gt.fields >= 6) {   // 1.12.1: ID, doodad[4], amount, terrain (7 fields, no weights); later clients add weights[4] (11)
             std::map<uint32_t, std::string> doodad;
-            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, 1);
+            // Which column holds the model file name: the one whose strings start at a string boundary and end in .mdl/.mdx/.m2 (the log of a
+            // real client showed names cut at the front: column 1 was not the string offset there).
+            auto isModel = [](const std::string& n) {
+                std::string l;
+                for (char c : n) l += (char)std::tolower((unsigned char)c);
+                auto ends = [&](const char* e) { const size_t k = std::strlen(e); return l.size() > k && l.compare(l.size() - k, k, e) == 0; };
+                return ends(".mdl") || ends(".mdx") || ends(".m2");
+            };
+            uint32_t col = 1;
+            size_t bestHits = 0;
+            for (uint32_t c = 0; c < gd.fields; ++c) {
+                size_t hits = 0;
+                for (uint32_t r = 0; r < gd.records; ++r) {
+                    const uint32_t off = gd.u32(r, c);
+                    if (!off || off >= gd.strSize) continue;
+                    const size_t base = 20 + (size_t)gd.records * gd.recSize;
+                    if (gd.b[base + off - 1] != 0) continue;   // not the start of a string
+                    if (isModel(gd.str(r, c))) ++hits;
+                }
+                std::printf("  GroundEffectDoodad column %u: %zu of %u rows are model names\n", c, hits, gd.records);
+                if (hits > bestHits) { bestHits = hits; col = c; }
+            }
+            for (uint32_t r = 0; r < gd.records && r < 6; ++r) {
+                std::printf("  GroundEffectDoodad row %u (recSize %u):", r, gd.recSize);
+                for (uint32_t c = 0; c < gd.fields; ++c) std::printf(" %u", gd.u32(r, c));
+                std::printf("  -> '%s'\n", gd.str(r, col).c_str());
+            }
+            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, col);
             for (uint32_t r = 0; r < gt.records; ++r) {
                 const uint32_t id = gt.u32(r, 0);
                 std::array<std::string, 4> n;

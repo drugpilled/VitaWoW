@@ -133,3 +133,5 @@ Send the consolidated log after each item that fails.
 - Pacing note: the 8-9 ms "wait" in CPU-bound frames is the pacer holding the start to a vertical blank (33 / 50 / 67 ms steps), not idle GPU; only less work moves it. `pace 0` (Controls) gives the unquantised fps, with uneven shown intervals.
 
 - [ ] Perf round 3 (UNVERIFIED on device): the 20 s offline autosave is written by a background thread (`saveOfflineAsync`; leaving the world and loading still flush/write synchronously), so the 50-200 ms `net` hitch every 20 s should be gone. `.dbg profiler fast` flies the same tour with the GL split timers off; the normal profile now prints the timers' own cost and the work without it.
+
+- [ ] Followed (tracked) quests are saved per character (`quests_followed_<guid>.txt`; the old shared file is only read once as a fallback and pruned to the character's log). They are no longer wiped when switching characters, re-entering the world or teleporting: an empty log only counts as real after 8 s of staying empty, and nothing is learned/saved while the character's object doesn't exist. UNVERIFIED on device.

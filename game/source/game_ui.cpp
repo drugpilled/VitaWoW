@@ -65,7 +65,7 @@ void GameUi::reset() {
     vendorMode_ = 0; vendorSel_ = -1; vendorPage_ = 0; vendorNpc_ = 0;
     trainerSel_ = -1;
     questScroll_ = 0; rewardPick_ = -1; questKey_ = 0;
-    logView_ = 0; logSel_ = 0; watch_.clear(); watchLoaded_ = false; watchReadyMs_ = 0; logIds_.clear();
+    logView_ = 0; logSel_ = 0; watch_.clear(); watchLoaded_ = false; watchReadyMs_ = watchEmptyMs_ = 0; watchGuid_ = 0; logIds_.clear();
     subBags_ = subSpells_ = subSocial_ = subSettings_ = 0;
     chatChannel_ = chatScroll_ = 0;
     phrases_ = false;
@@ -745,30 +745,50 @@ GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking
     return out;
 }
 
-// 6.63: the quest watch: loaded once from the card, kept to the quests in the log (new ones followed while there is room, as the
-// original does on accepting), saved when it changes.
-static const char* kWatchFile = "sdmc:/3ds/w3dproto/quests_followed.txt";
+// 6.63: the quest watch: kept to the quests in the log (new ones followed while there is room, as the original does on accepting),
+// saved when it changes. One file for each character (the file used to be shared, so a second character wiped the first one's
+// followed quests), and an empty log only counts as real once it has stayed empty for a while (a character's object is empty for
+// a moment on entering the world, on a teleport, on a switch: that used to wipe the followed quests and save the wipe).
+static const char* kWatchFileOld = "sdmc:/3ds/w3dproto/quests_followed.txt";
+static std::string watchFileOf(uint64_t guid) {
+    char b[96];
+    snprintf(b, sizeof b, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)guid);
+    return b;
+}
+static bool readWatch(const char* path, std::string* out) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char buf[256];
+    const size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    *out = buf;
+    return true;
+}
 void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
-    if (!watchLoaded_) {
+    const uint64_t me = g.selfObject() ? g.selfGuid() : 0;
+    if (!me) { watchEmptyMs_ = 0; return; }   // not in the world: nothing is learned, wiped or saved
+    if (me != watchGuid_) {                   // a (different) character: its own followed quests
+        watchGuid_ = me;
+        watch_.clear();
+        std::string text;
+        if (readWatch(watchFileOf(me).c_str(), &text) || readWatch(kWatchFileOld, &text)) watch_.parse(text);   // (the old shared file: pruned to this log below)
         watchLoaded_ = true;
-        if (FILE* f = fopen(kWatchFile, "rb")) {
-            char buf[256];
-            const size_t n = fread(buf, 1, sizeof buf - 1, f);
-            fclose(f);
-            buf[n] = 0;
-            watch_.parse(buf);
-        }
+        watchEmptyMs_ = 0;
         watchReadyMs_ = in.nowMs ? in.nowMs : 1;
     }
     std::vector<w3n::QuestLogEntry> log = g.questLog();
     logIds_.clear();
     for (const w3n::QuestLogEntry& e : log) logIds_.push_back(e.id);
-    // the log has arrived when it has a quest, or the world has been ours for a while (a really empty log)
-    // (and only while our own character exists: leaving the world empties the log, which used to wipe the followed quests and save that)
-    const bool ready = g.selfObject() && (!logIds_.empty() || (watchReadyMs_ && in.nowMs - watchReadyMs_ > 20000));
+    bool ready = false;
+    if (!logIds_.empty()) { watchEmptyMs_ = 0; ready = true; }
+    else {
+        if (!watchEmptyMs_) watchEmptyMs_ = in.nowMs ? in.nowMs : 1;
+        ready = in.nowMs - watchEmptyMs_ > 8000 && in.nowMs - watchReadyMs_ > 20000;
+    }
     if (watch_.sync(logIds_, ready)) dirty_ = true;
     if (watch_.changedSinceSave()) {
-        uiWriteFileAsync(kWatchFile, watch_.serialize());
+        uiWriteFileAsync(watchFileOf(me).c_str(), watch_.serialize());
         watch_.saved();
     }
 }

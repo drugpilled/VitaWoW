@@ -11,7 +11,7 @@
 #include "world.h"
 
 extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
-                              uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs);
+                              uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs);
 extern "C" void compatGlTiming(int on);
 
 namespace prof {
@@ -21,9 +21,9 @@ Stats g_stats;
 bool g_on = false;
 float g_pos[3] = {0, 0, 0};
 std::chrono::steady_clock::time_point g_stageT0;
-struct Gl { uint32_t draws = 0, tris = 0, prog = 0, uni = 0, views = 0, ups = 0, binds = 0; uint64_t bytes = 0; double ms = 0; } g_gl;
+struct Gl { uint32_t draws = 0, tris = 0, prog = 0, uni = 0, views = 0, ups = 0, binds = 0; uint64_t bytes = 0; double ms = 0, viewMs = 0, texMs = 0, driverMs = 0; } g_gl;
 
-void readGl(Gl* g) { compatGlStats(&g->draws, &g->tris, &g->prog, &g->uni, &g->views, &g->ups, &g->bytes, &g->binds, &g->ms); }
+void readGl(Gl* g) { compatGlStats(&g->draws, &g->tris, &g->prog, &g->uni, &g->views, &g->ups, &g->bytes, &g->binds, &g->ms, &g->viewMs, &g->texMs, &g->driverMs); }
 
 void flushStage() {
     if (!g_stats.on()) return;
@@ -99,6 +99,8 @@ void onFrame(float totalMs, float waitMs, const float phaseMs[], int phases, con
     s.glDraws = now.draws - g_gl.draws; s.glTris = now.tris - g_gl.tris; s.progSwitches = now.prog - g_gl.prog;
     s.uniformCalls = now.uni - g_gl.uni; s.bufViews = now.views - g_gl.views; s.bufUploads = now.ups - g_gl.ups;
     s.texBindCalls = now.binds - g_gl.binds; s.bufUploadBytes = now.bytes - g_gl.bytes; s.glDrawMs = (float)(now.ms - g_gl.ms);
+    s.glViewMs = (float)(now.viewMs - g_gl.viewMs); s.glTexMs = (float)(now.texMs - g_gl.texMs); s.glDriverMs = (float)(now.driverMs - g_gl.driverMs);
+    for (int k = 0; k < 9 && k < FrameCounters::kPasses; ++k) { s.passMs[k] = (float)fc.passMs[k]; s.passDraws[k] = fc.passDraws[k]; }
     g_gl = now;
     const StreamStats& st = streamerStats();
     s.streamUpdMs = (float)st.updateMsLastFrame; s.streamUploadMs = (float)st.uploadMsLastFrame; s.streamUploads = (uint32_t)st.uploadsLastFrame;

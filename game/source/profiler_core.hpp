@@ -27,6 +27,8 @@ struct Sample {
     uint32_t glDraws = 0, glTris = 0, progSwitches = 0, uniformCalls = 0, bufViews = 0, bufUploads = 0, texBindCalls = 0;
     uint64_t bufUploadBytes = 0;
     float glDrawMs = 0;                     // time inside the Draw calls (state work + the driver)
+    float glViewMs = 0, glTexMs = 0, glDriverMs = 0;   // of it: the buffer lookups / uploads, the texture binds, the driver's own glDraw* call
+    float passMs[9] = {}; uint32_t passDraws[9] = {};   // the renderer's passes (sky terrain collect opaque markers units water alpha fx)
     // streaming this frame
     float streamUpdMs = 0, streamUploadMs = 0;
     uint32_t streamUploads = 0;
@@ -59,7 +61,8 @@ public:
         sum_[6] += s.glDraws; sum_[7] += s.glTris; sum_[8] += s.progSwitches; sum_[9] += s.uniformCalls; sum_[10] += s.bufViews;
         sum_[11] += s.bufUploads; sum_[12] += s.texBindCalls;
         sumBufBytes_ += (double)s.bufUploadBytes;
-        sumGlDrawMs_ += s.glDrawMs;
+        sumGlDrawMs_ += s.glDrawMs; sumGlView_ += s.glViewMs; sumGlTex_ += s.glTexMs; sumGlDriver_ += s.glDriverMs;
+        for (int k = 0; k < 9; ++k) { sumPassMs_[k] += s.passMs[k]; sumPassDraws_[k] += s.passDraws[k]; }
         sumStreamUpd_ += s.streamUpdMs; sumStreamUpload_ += s.streamUploadMs; sumStreamUploads_ += s.streamUploads;
         if (s.totalMs > 33.4f) ++over33_;
         if (s.totalMs > 50.0f) ++over50_;
@@ -113,6 +116,21 @@ public:
                  sum_[6] / n, sum_[7] / n, sum_[8] / n, sum_[9] / n, sum_[12] / n, sum_[10] / n, sum_[11] / n, sumBufBytes_ / n / 1024.0, submit,
                  work > 0 ? 100.0 * submit / work : 0.0);
         out.push_back(b);
+        {   // the floor: what the driver's own draw call costs, per draw, against the rest of the draw path
+            const double d = sum_[6] / n;
+            snprintf(b, sizeof b, "PROFILE   draw path split (avg per frame): driver glDraw* %.1f ms (%.1f us a draw), buffer views %.1f ms, texture binds %.1f ms, the rest (uniforms, attributes, state) %.1f ms | %.1f us a draw in all",
+                     sumGlDriver_ / n, d > 0 ? 1000.0 * sumGlDriver_ / n / d : 0.0, sumGlView_ / n, sumGlTex_ / n,
+                     (sumGlDrawMs_ - sumGlDriver_ - sumGlView_ - sumGlTex_) / n, d > 0 ? 1000.0 * submit / d : 0.0);
+            out.push_back(b);
+            static const char* kPn[9] = {"sky", "terrain", "collect", "opaque", "markers", "units", "water", "alpha", "fx"};
+            std::string pl = "PROFILE   passes (ms / draws):";
+            for (int k = 0; k < 9; ++k) {
+                if (sumPassMs_[k] / n < 0.05 && sumPassDraws_[k] / n < 0.5) continue;
+                snprintf(b, sizeof b, " %s %.1f/%.0f", kPn[k], sumPassMs_[k] / n, sumPassDraws_[k] / n);
+                pl += b;
+            }
+            out.push_back(pl);
+        }
         snprintf(b, sizeof b, "PROFILE   streaming (avg per frame): update %.2f ms, texture uploads %.2f ms (%.2f uploads)", sumStreamUpd_ / n, sumStreamUpload_ / n,
                  sumStreamUploads_ / n);
         out.push_back(b);
@@ -145,6 +163,7 @@ private:
     double wall_ = 0;
     double seconds_ = 0, sumTotal_ = 0, sumWait_ = 0, sumPhase_[kPh] = {};
     double sum_[13] = {};
+    double sumGlView_ = 0, sumGlTex_ = 0, sumGlDriver_ = 0, sumPassMs_[9] = {}, sumPassDraws_[9] = {};
     double sumBufBytes_ = 0, sumGlDrawMs_ = 0, sumStreamUpd_ = 0, sumStreamUpload_ = 0, sumStreamUploads_ = 0;
     uint32_t over33_ = 0, over50_ = 0, over100_ = 0;
     std::vector<float> ms_;

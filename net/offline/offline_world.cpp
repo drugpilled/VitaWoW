@@ -1002,6 +1002,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
             if (side.self || side.bot) {
                 const uint32_t xp = groupKillXp(e, *t);
+                if (xp) emit(SimEvent::CohesionXp, player_->guid, e.guid, 0, (int32_t)xp, 0);
                 addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
                 questKill(e);   // WoWVita: offline_quests.cpp

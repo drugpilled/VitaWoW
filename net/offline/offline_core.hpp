@@ -926,7 +926,7 @@ struct SimEvent {
         Appear = 22, Vanish = 23,      // WoWVita: a spawn came into / went out of the active area around the player
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
-        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, PseudoTalk = 28,
+        MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, PseudoTalk = 28, CohesionXp = 29,
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -972,6 +972,9 @@ struct CharacterProfile {
     uint8_t bagCount = 0;
     uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
     uint8_t skinLook[3] = {0, 0, 0};    // [0]: kind; [1]: spec; [2]: persistent quest-companion ID (0 for others)
+    // Appearance-only transmog. Zeroed slots stay visually empty; equipment and stats remain in equipment[].
+    bool appearanceActive = false;
+    std::array<uint32_t, 19> appearanceEquipment{};
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;

@@ -47,9 +47,11 @@ void putProfile(Writer& w, const CharacterProfile& p) {
         w.u8(p.bag[i].slot);
     }
     for (uint8_t b : p.skinLook) w.u8(b);
+    w.u8(p.appearanceActive ? 1 : 0);
+    for (uint32_t e : p.appearanceEquipment) w.u32(e);
 }
 
-bool getProfile(Reader& r, CharacterProfile& p) {
+bool getProfile(Reader& r, CharacterProfile& p, bool hasAppearance = false) {
     p = CharacterProfile();
     p.used = r.u8() != 0;
     p.isBot = r.u8() != 0;
@@ -78,6 +80,10 @@ bool getProfile(Reader& r, CharacterProfile& p) {
         p.bag[i].slot = r.u8();
     }
     for (uint8_t& b : p.skinLook) b = r.u8();
+    if (hasAppearance) {
+        p.appearanceActive = r.u8() != 0;
+        for (uint32_t& e : p.appearanceEquipment) e = r.u32();
+    }
     return !r.bad;
 }
 
@@ -298,6 +304,20 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
     }
     for (const CharacterProfile& b : d.raidParty) putProfile(payload, b);  // version 26: hired raid reserve
+    // Version 27: character progression, wardrobe, presets, and companion ability binds.
+    for (const OfflineSaveData::CharacterProgress& p : d.rosterProgress) {
+        payload.u16(p.cohesionLevel); payload.u32(p.cohesionXp);
+        payload.u64(p.companionXpBuffUntil); payload.u64(p.cohesionXpBuffUntil);
+        const size_t n = std::min<size_t>(p.unlockedAppearances.size(), 4096);
+        payload.u16((uint16_t)n);
+        for (size_t i = 0; i < n; ++i) payload.u32(p.unlockedAppearances[i]);
+        for (const OfflineSaveData::Outfit& o : p.outfits) {
+            payload.u8(o.valid ? 1 : 0);
+            for (uint32_t e : o.appearance) payload.u32(e);
+        }
+        for (uint32_t s : p.quickBindSpell) payload.u32(s);
+        for (uint8_t id : p.quickBindCompanion) payload.u8(id);
+    }
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -366,12 +386,12 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     d.rosterCount = p.u8();
     if (d.rosterCount > 4) { err = "malformed character roster"; return false; }
     for (CharacterProfile& c : d.roster)
-        if (!getProfile(p, c)) { err = "malformed character profile"; return false; }
+        if (!getProfile(p, c, ver >= 27)) { err = "malformed character profile"; return false; }
     d.active = p.u8();
     if (d.active >= 4) d.active = 0;
     if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
     for (CharacterProfile& b : d.bots)
-        if (!getProfile(p, b)) { err = "malformed companion profile"; return false; }
+        if (!getProfile(p, b, ver >= 27)) { err = "malformed companion profile"; return false; }
     d.commands.tank = p.u8();
     d.commands.healer = p.u8();
     d.commands.dps1 = p.u8();
@@ -627,7 +647,24 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         }
     if (ver >= 26)
         for (CharacterProfile& b : d.raidParty)
-            if (!getProfile(p, b)) { err = "malformed raid-party profile"; return false; }
+            if (!getProfile(p, b, ver >= 27)) { err = "malformed raid-party profile"; return false; }
+    if (ver >= 27) {
+        for (OfflineSaveData::CharacterProgress& q : d.rosterProgress) {
+            q.cohesionLevel = p.u16(); q.cohesionXp = p.u32();
+            q.companionXpBuffUntil = p.u64(); q.cohesionXpBuffUntil = p.u64();
+            const uint16_t n = p.u16();
+            if (n > 4096) { err = "malformed wardrobe"; return false; }
+            q.unlockedAppearances.resize(n);
+            for (uint32_t& id : q.unlockedAppearances) id = p.u32();
+            for (OfflineSaveData::Outfit& o : q.outfits) {
+                o.valid = p.u8() != 0;
+                for (uint32_t& e : o.appearance) e = p.u32();
+            }
+            for (uint32_t& s : q.quickBindSpell) s = p.u32();
+            for (uint8_t& id : q.quickBindCompanion) id = p.u8();
+            if (q.cohesionLevel < 1 || q.cohesionLevel > 100) { err = "malformed cohesion level"; return false; }
+        }
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

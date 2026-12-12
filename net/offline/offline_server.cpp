@@ -28,6 +28,29 @@ namespace offline {
 
 namespace {
 
+bool visibleAppearanceType(uint32_t type) {
+    switch (type) {
+        case 1: case 3: case 4: case 5: case 6: case 7: case 8: case 9: case 10:
+        case 13: case 14: case 15: case 16: case 17: case 19: case 20:
+        case 21: case 22: case 23: case 25: case 26: return true;
+        default: return false; // neck, rings, trinkets, bags, ammo, quivers, relics have no visible model
+    }
+}
+
+uint32_t visibleAppearanceEntry(const CharacterProfile& p, int slot) {
+    return slot >= 0 && slot < 19 && p.appearanceActive ? p.appearanceEquipment[(size_t)slot] :
+           slot >= 0 && slot < 19 ? p.equipment[(size_t)slot] : 0;
+}
+
+uint32_t companionXpNext(uint16_t level) {
+    level = std::max<uint16_t>(1, std::min<uint16_t>(59, level));
+    return 400u + ((uint32_t)level - 1u) * 300u;
+}
+
+uint32_t cohesionXpNext(uint16_t level) {
+    return (companionXpNext(level) * 115u + 99u) / 100u; // provisional: 15% slower than character leveling
+}
+
 bool isMercDialogueProfile(const CharacterProfile& profile) {
     return profile.skinLook[0] == kCompanionProfileMercenary || profile.skinLook[2] != 0;
 }
@@ -331,7 +354,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
                                 ((uint32_t)pr.hairColor << 24));
     f.set(UF::PLAYER_BYTES_2, (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16));
     for (int slot = 0; slot < 19; ++slot)
-        f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), pr.equipment[(size_t)slot]);
+        f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleAppearanceEntry(pr, slot));
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
@@ -1167,7 +1190,7 @@ void OfflineSession::sendInventory() {
     // Worn items are visible on the model: PLAYER_VISIBLE_ITEM_1_0 + 12 * slot.
     for (int slot = 0; slot < 19; ++slot) {
         const uint32_t entry = pr.equipment[(size_t)slot];
-        self.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), entry);
+        self.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleAppearanceEntry(pr, slot));
         if (!entry) {   // WoWVita: an emptied slot (an off hand moved to the backpack)
             const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2);
             self.set(f, 0);
@@ -3431,6 +3454,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     (void)nowMs;
     Entity* p = world_.player();
     if (!p || !data_) return;
+    if (!afterTransfer) seedAppearanceBook();
 
     // Server clock (the sky follows it): the realm's day length (Time.DayLength; 24 h = the console's own clock, like a realm)
     if (!afterTransfer) sendClock(SMSG_LOGIN_SETTIMESPEED);
@@ -3966,6 +3990,87 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     saveSoon_ = true;
     if (trace) trace(("companion dismissed: slot " + std::to_string(slot) + " " + name).c_str());
     return true;
+}
+
+void OfflineSession::unlockAppearance(uint32_t item, bool announce) {
+    if (!data_ || !item || save_.active >= save_.rosterProgress.size()) return;
+    const ItemTemplate* t = data_->item(item);
+    if (!t || !t->displayId || !visibleAppearanceType(t->inventoryType)) return;
+    OfflineSaveData::CharacterProgress& p = save_.rosterProgress[save_.active];
+    if (std::find(p.unlockedAppearances.begin(), p.unlockedAppearances.end(), item) != p.unlockedAppearances.end()) return;
+    if (p.unlockedAppearances.size() >= 4096) return;
+    p.unlockedAppearances.push_back(item);
+    std::sort(p.unlockedAppearances.begin(), p.unlockedAppearances.end());
+    saveSoon_ = true;
+    if (announce) sendChat(0x0A, 0, "Appearance unlocked: " + t->name + ".");
+}
+
+void OfflineSession::seedAppearanceBook() {
+    if (save_.active >= save_.rosterProgress.size()) return;
+    const CharacterProfile& p = world_.playerProfile();
+    for (uint32_t e : p.equipment) unlockAppearance(e, false);
+    for (uint8_t i = 0; i < p.bagCount && i < kMaxBag; ++i) unlockAppearance(p.bag[i].entry, false);
+    for (uint32_t i = 0; i < p.bankCount && i < kMaxBank; ++i) unlockAppearance(p.bank[i].entry, false);
+    for (const OfflineSaveData::Letter& m : save_.rosterMail[save_.active])
+        if (m.item && m.itemCount) unlockAppearance(m.item, false);
+}
+
+void OfflineSession::progressXp(uint32_t baseXp, uint32_t nowMs) {
+    if (!baseXp || save_.active >= save_.rosterProgress.size()) return;
+    const uint64_t now = (uint64_t)std::time(nullptr);
+    OfflineSaveData::CharacterProgress& p = save_.rosterProgress[save_.active];
+    uint64_t cohesionGain = baseXp;
+    if (p.cohesionXpBuffUntil > now) cohesionGain = (cohesionGain * 3u) / 2u;
+    if (p.cohesionLevel >= 100) cohesionGain = (cohesionGain * 11u) / 10u;
+    p.cohesionXp = (uint32_t)std::min<uint64_t>(0xFFFFFFFFu, (uint64_t)p.cohesionXp + cohesionGain);
+    bool cohesionLeveled = false;
+    while (p.cohesionLevel < 100) {
+        const uint32_t need = cohesionXpNext(p.cohesionLevel);
+        if (p.cohesionXp < need) break;
+        p.cohesionXp -= need;
+        ++p.cohesionLevel;
+        cohesionLeveled = true;
+        if (p.cohesionLevel == 25 || p.cohesionLevel == 50 || p.cohesionLevel == 70)
+            sendChat(0x0A, 0, "Cohesion reaches level " + std::to_string(p.cohesionLevel) +
+                    ". One companion ability quickbind is now available.");
+        if (p.cohesionLevel == 100)
+            sendChat(0x0A, 0, "Cohesion reaches level 100. Your party gains 10% more companion and cohesion XP.");
+    }
+    const uint64_t compUntil = p.companionXpBuffUntil;
+    uint64_t companionGain = ((uint64_t)baseXp + 1u) / 2u; // accepted provisional baseline: half the player's XP
+    if (compUntil > now) companionGain = (companionGain * 3u) / 2u;
+    if (p.cohesionLevel >= 100) companionGain = (companionGain * 11u) / 10u;
+    bool companionLeveled = false;
+    for (int slot = 0; slot < kMaxParty; ++slot) {
+        CharacterProfile& cp = world_.botProfile(slot);
+        if (!world_.bot(slot) || !cp.skinLook[2] || !companionGain) continue; // only active quest companions
+        cp.xp = (uint32_t)std::min<uint64_t>(0xFFFFFFFFu, (uint64_t)cp.xp + companionGain);
+        bool leveled = false;
+        while (cp.level < 60 && cp.nextXp && cp.xp >= cp.nextXp) {
+            cp.xp -= cp.nextXp;
+            ++cp.level;
+            cp.nextXp = companionXpNext(cp.level);
+            leveled = true;
+        }
+        if (leveled) {
+            world_.buildCompanion(slot, true);
+            const Entity* bot = world_.bot(slot);
+            if (bot) {
+                FieldSet f;
+                f.set(UF::UNIT_LEVEL, bot->level);
+                f.set(UF::UNIT_HEALTH, (uint32_t)std::max<int32_t>(0, bot->hp));
+                f.set(UF::UNIT_MAXHEALTH, bot->maxHp);
+                f.set(UF::UNIT_MAXPOWER1 + bot->powerType, wireMaxPower(*bot));
+                UpdateBuilder u; addValues(u, bot->guid, f); sendUpdateObject(u.finish());
+                sendChat(0x0A, 0, "Quest companion " + cp.name + " reaches level " + std::to_string(cp.level) + ".");
+            }
+            companionLeveled = true;
+        }
+        save_.bots[(size_t)slot] = cp;
+    }
+    saveSoon_ = true;
+    if (cohesionLeveled || companionLeveled) sendSelfFields();
+    (void)nowMs;
 }
 
 void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
@@ -4638,7 +4743,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         now.maxHp = b->maxHp;
         now.maxPower = b->maxPower;
         now.level = b->level;
-        for (int s = 0; s < 19; ++s) now.items[(size_t)s] = pr.equipment[(size_t)s];
+        for (int s = 0; s < 19; ++s) now.items[(size_t)s] = visibleAppearanceEntry(pr, s);
         CompSent& was = compSent_[(size_t)i];
         if (was.guid != now.guid) { was = now; continue; }   // (its create block had these)
         if (!(now == was) || world_.companionGearDirty[(size_t)i]) {
@@ -5163,6 +5268,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 sendUpdateObject(u.finish());
                 break;
             }
+            case SimEvent::CohesionXp:
+                progressXp((uint32_t)std::max<int32_t>(0, e.value), nowMs);
+                break;
             case SimEvent::XpGain: {   // (parity sweep 4: the victim, rested XP, kill or not - Player::SendLogXPGain)
                 if (!a) break;
                 Writer w;
@@ -5305,6 +5413,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 break;
             case SimEvent::ItemGained:
+                unlockAppearance((uint32_t)e.b);
                 inventoryDirty = true;
                 saveSoon_ = true;
                 if (world_.questLog().size() && data_) {   // WoWVita: an item a quest wants: its "x/y" line

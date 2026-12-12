@@ -329,7 +329,10 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);
     // (parity sweep 4: at the last level the quest's XP is gold instead, RewMoneyMaxLevel x Rate.Drop.Money - patch 1.10)
     const bool maxLevel = player_->level >= 60;
-    const uint32_t xp = maxLevel ? 0 : questXp(*q);
+    const uint32_t questAwardXp = questXp(*q);
+    const uint32_t cohesionAwardXp = questAwardXp ? questAwardXp : std::max<uint32_t>(50, (uint32_t)player_->level * 10u);
+    emit(SimEvent::CohesionXp, player_->guid, 0, id, (int32_t)cohesionAwardXp, 1);
+    const uint32_t xp = maxLevel ? 0 : questAwardXp;
     if (xp) addXp(*player_, xp, nowMs);
     rewardQuestReputation(id, q->level);   // WoWVita step 7
     uint32_t money = 0;

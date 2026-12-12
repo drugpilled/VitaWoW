@@ -76,7 +76,7 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
             }
             const float chance = pp != data_->enchantPpm.end() && pp->second > 0 ? speedMs * pp->second / 600.0f
                                : d->amount[k] ? (float)d->amount[k] : speedMs / 600.0f;
-            if ((float)rng_.below(1000000) / 10000.0f >= chance) continue;
+            if ((float)rng_.below(1000000) / 10000.0f >= applySpellMod(a, *si, 18, chance)) continue;   // SPELLMOD_CHANCE_OF_SUCCESS (Improved Poisons)
             ++procDepth_;
             castSpell(a, d->spell[k], victim.guid, nullptr, nowMs, true, mh->entry);
             --procDepth_;

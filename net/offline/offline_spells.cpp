@@ -417,7 +417,8 @@ void World::recalcStats(Entity& e) {
     int32_t mp5 = 0, hp5 = 0;
     int32_t resOfInt[7] = {};   // aura 182: a percent of intellect as resistance (Arcane Resilience: armor)
     float castingRegen = 0;
-    float mpPct = 1, enPct = 1, ragePct = 1, hpRegenPct = 1, regenCombatPct = 0, foodTick = 0;
+    float apPctSum = 0, rapPctSum = 0;
+    float mpPctMax = 1, mpPct = 1, enPct = 1, ragePct = 1, hpRegenPct = 1, regenCombatPct = 0, foodTick = 0;
     bool interruptRegen = false;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
     uint8_t form = 0;
@@ -468,6 +469,9 @@ void World::recalcStats(Entity& e) {
                 case A_INCREASE_HEALTH: auraHp += v; break;
                 case A_HEALTH_PCT: hpPct *= 1.0f + v / 100.0f; break;
                 case A_INCREASE_ENERGY: auraMana += v; break;
+                case 166: apPctSum += (float)v; break;   // MOD_ATTACK_POWER_PCT
+                case 167: rapPctSum += (float)v; break;  // MOD_RANGED_ATTACK_POWER_PCT
+                case 132: if (m == 0) mpPctMax *= 1.0f + v / 100.0f; break;   // MOD_INCREASE_ENERGY_PERCENT (Arcane Mind, Mental Strength, Ancestral Knowledge): the mana pool
                 case A_CRIT_PCT: critMod += (float)v; break;
                 case A_SPELL_CRIT: case A_SPELL_CRIT_SCHOOL: spellCritMod += (float)v; break;
                 case A_DODGE_PCT: dodgeMod += (float)v; break;
@@ -555,6 +559,14 @@ void World::recalcStats(Entity& e) {
         st.negStat[i] = std::min(0, bonus);
     }
     const int32_t str = st.stat[0], agi = st.stat[1], sta = st.stat[2], intel = st.stat[3], spi = st.stat[4];
+    for (int i = 0; i < st.auraCount; ++i)   // MOD_SPELL_DAMAGE / HEALING_OF_STAT_PERCENT (Spiritual Guidance): a percent of Spirit as spell power
+        for (int k = 0; k < 3; ++k) {
+            const EAura& sa = st.auras[i];
+            if (!(sa.effMask & (1 << k))) continue;
+            const int32_t sv = sa.amount[k] * (int32_t)std::max<uint8_t>(1, sa.stacks);
+            if (sa.type[k] == 174) { for (int sc = 0; sc < 7; ++sc) if (sa.misc[k] & (1 << sc)) st.dmgDone[sc] += (int32_t)(st.stat[4] * sv / 100.0f); }
+            else if (sa.type[k] == 175) st.healDone += (int32_t)(st.stat[4] * sv / 100.0f);
+        }
     for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((gearResist[i] + auraResist[i]) * resistPct[i]);
     st.resist[0] += agi * 2;   // armor from agility
     for (int i = 0; i < 7; ++i) if (resOfInt[i]) st.resist[i] += intel * resOfInt[i] / 100;
@@ -581,7 +593,7 @@ void World::recalcStats(Entity& e) {
         else manaNotKept = true;   // (a character loaded in a form: its mana comes back full)
     }
     if (pt == 0) {
-        e.maxPower = st.baseMana ? (uint32_t)std::max<int32_t>(0, (int32_t)st.baseMana + manaFromInt + gearMana + auraMana) : 0;
+        e.maxPower = st.baseMana ? (uint32_t)std::max<int32_t>(0, (int32_t)((st.baseMana + manaFromInt + gearMana + auraMana) * mpPctMax)) : 0;
     } else {
         e.maxPower = 100;
     }
@@ -613,9 +625,10 @@ void World::recalcStats(Entity& e) {
     if (cls == 1) rap = L + agi - 10;
     else if (cls != 3 && cls != 4) rap = (cls == 11 && (form == 1 || form == 5 || form == 8)) ? 0 : agi - 10;
     st.attackPower = std::max(0, ap);
-    st.apMods = auraAp;
     st.rangedAttackPower = std::max(0, rap);
-    st.rapMods = auraRap;
+    // MOD_ATTACK_POWER_PCT / RANGED (Deadliness): the percent of everything (UNIT_MOD_ATTACK_POWER total), kept in the mods
+    st.apMods = auraAp + (int32_t)((float)(st.attackPower + auraAp) * apPctSum / 100.0f);
+    st.rapMods = auraRap + (int32_t)((float)(st.rangedAttackPower + auraRap) * rapPctSum / 100.0f);
     // melee damage: the weapon + attack power / 14 per second of its speed (fists: 1-2 every 2 s)
     const float apTotal = (float)std::max(0, st.attackPower + st.apMods);
     // Player::CalculateMinMaxDamage: no weapon (or one that cannot be used) is fists, 1-2 every 2 s; the cat and the bears use their claws -
@@ -810,7 +823,12 @@ int32_t World::effectValue(const Entity& caster, const SpellInfo& s, int k, uint
         World* self = const_cast<World*>(this);
         v = (int32_t)self->applySpellMod(caster, s, 8, (float)v);
         if (k > 0) v = (int32_t)self->applySpellMod(caster, s, 20, (float)v);
-        v = (int32_t)self->applySpellMod(caster, s, k == 0 ? 3 : k == 1 ? 12 : 23, (float)v);   // SPELLMOD_EFFECT1 / 2 / 3
+        // vMaNGOS applies these by the effect's aura, not by its index: ATTACK_POWER (3) in the AP auras, SPEED (12) in the speed
+        // auras (Pathfinding on Aspect of the Cheetah / Pack), HASTE (23) in the haste auras
+        const uint32_t au = s.aura[k];
+        if (au == 99 || au == 124 || au == 166 || au == 167) v = (int32_t)self->applySpellMod(caster, s, 3, (float)v);
+        if (au == 31 || au == 129 || au == 171 || au == 33) v = (int32_t)self->applySpellMod(caster, s, 12, (float)v);
+        if (au == 65 || au == 9 || au == 138 || au == 140 || au == 141) v = (int32_t)self->applySpellMod(caster, s, 23, (float)v);
     }
     return v;
 }
@@ -1385,6 +1403,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (hit < 22.0f) hit = 22.0f;
         hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         hit += st.spellHit;
+        hit += auraTypeSum(*target, 186, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_HIT_CHANCE
         {   // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root): a share of such spells never lands
             const uint32_t mech = s.mechanic;
             if (mech) if (const UnitSpellState* ts = spellStateIf(*target))
@@ -1781,6 +1800,10 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 if (!as || ts->auras[i].passive) continue;
                 const bool match = s.effect[k] == E_DISPEL ? (int32_t)as->dispel == s.miscValue[k] : (int32_t)as->mechanic == s.miscValue[k];
                 if (!match || ts->auras[i].positive != enemy) continue;
+                if (const Entity* ac = entity(ts->auras[i].caster)) {   // SPELLMOD_RESIST_DISPEL_CHANCE (Vile Poisons): the aura caster's talents can make the dispel fail (it still uses up one)
+                    const float miss = applySpellMod(*ac, *as, 28, 0.0f);
+                    if (miss > 0 && frand01(rng_) * 100.0f < miss) { --left; continue; }
+                }
                 removeEngineAura(*t, i, false, nowMs);
                 --left;
             }
@@ -2003,7 +2026,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     a.amount[k] = v;
     a.period[k] = s.amplitude[k];
-    a.nextTick[k] = s.amplitude[k] ? nowMs + s.amplitude[k] : 0;
+    if (a.period[k]) a.period[k] = (uint32_t)std::max(1.0f, applySpellMod(caster, s, 19, (float)a.period[k]));   // SPELLMOD_ACTIVATION_TIME (Improved Fire Totems: the Fire Nova Totem's period)
+    a.nextTick[k] = a.period[k] ? nowMs + a.period[k] : 0;
     int32_t dur = data_->durationMs(s, caster.level);
     if (dur > 0 && curCombo_ && usesComboPoints(s)) {   // Unit::CalculateSpellDuration: the combo points stretch it up to the maximum (Rupture, Kidney Shot, Slice and Dice ...)
         auto row = data_->durations.find(s.durationIndex);
@@ -2012,7 +2036,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if (dur > 0) dur = (int32_t)applySpellMod(caster, s, 1, (float)dur);   // SPELLMOD_DURATION
     a.durationMs = dur > 0 ? (uint32_t)dur : 0;
     a.endMs = dur > 0 ? nowMs + (uint32_t)dur : 0;
-    if (s.procCharges) a.charges = (int16_t)s.procCharges;
+    if (s.procCharges) a.charges = (int16_t)std::max(0.0f, applySpellMod(caster, s, 4, (float)s.procCharges));   // SPELLMOD_CHARGES (Improved Shield Block)
     // states and forms take effect at once
     if (s.aura[k] == A_STUN || s.aura[k] == A_ROOT) target.moving = false;
     if ((s.aura[k] == A_STUN || s.aura[k] == A_FEAR || s.aura[k] == A_CONFUSE) && target.castSpell) cancelCast(target, 100, nowMs);

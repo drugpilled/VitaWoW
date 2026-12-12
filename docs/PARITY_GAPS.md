@@ -244,3 +244,13 @@ The converted packs on the user's PC (`wowvita/map0.w3dp` 1.1 GB, `map1.w3dp` 1.
 
 ### Converter data checked against the code (2026-12-11, real b474 output)
 Loaded spellidx / skills / locks / taxi / transports / safelocs.txt of a real 1.12.1 conversion through the offline loaders (all load): every one of the 17,209 spells has its cast-time, duration, range and radius row (no guesses left); the pack's 85 taxi nodes equal taxi.txt's (same ids, same places); all gameobject lock ids but lock 1 are in locks.txt (lock 1 stays "no lock"). Found and fixed: Naxxramas (map 533) has no ghost map and its only graveyard link (safeloc 909) is in Eastern Plaguelands, and `closestGraveyard` only took graveyards on the player's own map, so a ghost released in Naxxramas stayed there; it now falls back to the linked zone's graveyard on another map (vMaNGOS's entryFar). Not checked: ship / zeppelin paths against the pack's 9 transports.
+
+## Talent handling diffed against vMaNGOS (2026-12-11)
+All 1,357 talent spell ids checked for the aura / spell-mod kinds the engine has no consumer for. Fixed:
+- SpellMod CHANCE_OF_SUCCESS (18): proc chance after ppm / custom chance (Improved Aspect of the Hawk, Improved Drain Soul ...) and weapon-enchant / poison proc chance (Improved Poisons).
+- SpellMod CHARGES (4, Improved Shield Block), ACTIVATION_TIME (19, periodic time: Improved Fire Totems), RESIST_DISPEL_CHANCE (28, Vile Poisons: the aura caster's chance that a dispel of it fails; the dispel still uses up one).
+- SpellMod ATTACK_POWER / SPEED / HASTE (3 / 12 / 23) are now applied by the effect's aura (AP auras 99 124 166 167; speed 31 129 171 33; haste 65 9 138 140 141) as vMaNGOS does, not by effect index (Pathfinding was never applied to effect 0 of Aspect of the Cheetah / Pack).
+- Aura 98 MOD_SKILL_TALENT (Anticipation, weapon specialisations) counts in skill values.
+- Aura 132 MOD_INCREASE_ENERGY_PERCENT (Arcane Mind, Mental Strength, Ancestral Knowledge): mana pool percent.
+- Aura 166 / 167 attack power percent (Deadliness); 150 block value percent (Shield Specialization); 174 / 175 spell damage / healing from Spirit (Spiritual Guidance); 184-188 attacker melee / ranged / spell hit and crit chance (Heightened Senses, Sleight of Hand).
+Still open (talents with no consumer): 148 RETAIN_COMBO_POINTS (Premeditation), 154 MOD_STEALTH_LEVEL (Feral Instinct, Master of Deception). Dummy / proc-override talents: each of the 78 talent names with such auras is referenced by id or name in the engine, but their behaviour was not diffed line by line.

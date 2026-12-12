@@ -82,7 +82,7 @@ uint16_t World::skillValue(uint16_t skill) const {
         if (const UnitSpellState* st = spellStateIf(*player_))
             for (int i = 0; i < st->auraCount; ++i)
                 for (int k = 0; k < 3; ++k)
-                    if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == A_MOD_SKILL && st->auras[i].misc[k] == skill)
+                    if ((st->auras[i].effMask & (1 << k)) && (st->auras[i].type[k] == A_MOD_SKILL || st->auras[i].type[k] == 98) && st->auras[i].misc[k] == skill)   // 30 and MOD_SKILL_TALENT (98, Anticipation, the weapon specialisations)
                         v += st->auras[i].amount[k];
     return (uint16_t)std::max(0, v);
 }
@@ -338,7 +338,7 @@ uint32_t World::blockValueOf(const Entity& e) const {
     const ItemStats* is = data_ ? data_->itemStat(profileOf(e).equipment[16]) : nullptr;
     const UnitSpellState* st = spellStateIf(e);
     const float v = (float)(is ? is->block : 0) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
-    return (uint32_t)std::max(0.0f, v);
+    return (uint32_t)std::max(0.0f, v * (1.0f + auraTypeSum(e, 150) / 100.0f));   // MOD_SHIELD_BLOCKVALUE_PCT (Shield Specialization)
 }
 
 World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult) {
@@ -370,6 +370,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         if (s && aPlayer) hit = applySpellMod(a, *s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         if (fullSkillDiff < -10 && hit > 0) hit -= 1.0f;
         miss -= hit;
+        miss -= auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 185 : 184);   // MOD_ATTACKER_MELEE / RANGED_HIT_CHANCE (the victim's auras)
         miss = std::min(60.0f, std::max(0.0f, miss));
         const int32_t m = (int32_t)(miss * 100);
         if (m > 0 && roll < (sum += m)) return MeleeMiss;
@@ -444,6 +445,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     if (!s || !(s->attributes & 0x20000000)) {
         float crit = aPlayer ? (as ? as->crit : 0.0f) : 5.0f + (as ? as->crit : 0.0f);
         if (s && aPlayer) crit = applySpellMod(a, *s, 7, crit);   // SPELLMOD_CRITICAL_CHANCE
+        crit += auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 188 : 187);   // MOD_ATTACKER_MELEE / RANGED_CRIT_CHANCE (Sleight of Hand ...)
         const int32_t sd = W - D, capped = std::min(attackerMax, W) - D;
         crit += (bPlayer || sd > 0) ? sd * 0.04f : capped * 0.2f;
         const int32_t c = (int32_t)(std::max(0.0f, crit) * 100);
@@ -678,6 +680,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (ev && ev->chance > 0) chance = ev->chance;
         if (ev && ev->ppm > 0) chance = (float)std::max<uint32_t>(1000, actor.attackMs) * ev->ppm / 600.0f;   // GetPPMProcChance (%)
         if (chance <= 0) chance = 100.0f;
+        chance = applySpellMod(actor, *s, 18, chance);   // SPELLMOD_CHANCE_OF_SUCCESS (Improved Aspect of the Hawk, Improved Drain Soul ...)
         if (a.procReadyMs && nowMs < a.procReadyMs) continue;
         if (frand01(rng_) * 100.0f >= chance) continue;
         if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;

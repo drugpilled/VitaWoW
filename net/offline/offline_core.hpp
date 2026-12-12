@@ -201,6 +201,7 @@ struct QuestDef {
     int32_t money = 0;                            // < 0: money the quest takes
     uint32_t moneyMaxLevel = 0;                   // the XP comes from it (mangos Quest::XPValue)
     uint8_t basics = 0;                           // WoWVita: 1..4 = Microbot's "The Basics" (any innkeeper gives / takes it)
+    uint8_t companionReward = 0;                   // final authored recruit quest: permanent companion id (1..36)
 };
 constexpr uint8_t kQuestRepeatable = 1;
 constexpr uint8_t kScriptEvent = 2, kScriptGossip = 3, kScriptQuestStart = 4, kScriptQuestEnd = 5, kScriptSpell = 6,
@@ -211,6 +212,18 @@ constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV ar
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
 struct WorldData;
 void addBasicsQuests(WorldData& w);
+void addQuestCompanions(WorldData& w);
+
+struct QuestCompanionDef {
+    uint8_t id = 0, race = 1, cls = 1, gender = 0, role = 2;
+    int8_t spec = -1;                       // optional Vanilla class/build profile from the approved design vault
+    bool horde = false;
+    uint16_t level = 1, mapId = 0;
+    uint32_t regionId = 0, entry = 0, displayId = 0, firstQuest = 0;
+    float x = 0, y = 0, z = 0, o = 0;
+    std::string name, region;
+    std::array<std::string, 3> questTitle{}, questDetails{}, targetName{};
+};
 
 // ---------------------------------------------------------------- WoWVita step 2: whole spells (Spell.dbc as vMaNGOS'
 // spell_template has it, the pack's SPL2 section), their ranks, trainers, character stats and start data, item stats
@@ -462,6 +475,7 @@ struct WorldData {
     std::vector<ItemTemplate> items;
     std::vector<SpellDef> spells;
     std::vector<QuestDef> quests;
+    std::vector<QuestCompanionDef> questCompanions;
     std::vector<HostilePair> hostility;
     std::array<BotTemplate, kMaxParty> bots{};
     std::unordered_map<uint32_t, std::vector<VendorGoods>> vendors;   // WoWVita: creature entry -> its goods

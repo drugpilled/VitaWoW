@@ -9,7 +9,7 @@ struct FrameCounters;
 namespace prof {
 
 bool active();                 // a run is on
-void request(const char* settings);   // start (the settings line is logged first); offline only
+void request(const char* settings, bool fast = false);   // start (the settings line is logged first); offline only
 void stop();                   // end the run early (the report of the stage so far is written)
 
 // the main loop, once a frame (before the movement): the character's place and what the loading screen says; what to do about it

@@ -13,11 +13,16 @@
 extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
                               uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs);
 extern "C" void compatGlTiming(int on);
+extern "C" uint32_t compatGlTimerCalls();
+extern "C" double compatGlTimerCostUs();
 
 namespace prof {
 namespace {
 Tour g_tour;
 Stats g_stats;
+bool g_fast = false;           // the GL layer's split timers off
+double g_timerCostUs = 0;      // what one clock read costs
+uint32_t g_timerCalls = 0;
 bool g_on = false;
 float g_pos[3] = {0, 0, 0};
 std::chrono::steady_clock::time_point g_stageT0;
@@ -34,14 +39,19 @@ void flushStage() {
 
 bool active() { return g_on; }
 
-void request(const char* settings) {
+void request(const char* settings, bool fast) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
     perf::event("PROFILER RUN START (`.dbg profiler test`): a flight over Goldshire, Undercity and Orgrimmar at %.0f yd/s, auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
-    compatGlTiming(1);
+    g_fast = fast;
+    if (fast) perf::event("PROFILER fast mode: the GL layer's split timers are off (their clock reads cost frame time); the frame numbers are the true ones");
+    else g_timerCostUs = compatGlTimerCostUs();
+    if (!fast) perf::event("PROFILER the GL timers: one clock read costs %.2f us", g_timerCostUs);
+    compatGlTiming(fast ? 0 : 1);
     readGl(&g_gl);
+    g_timerCalls = compatGlTimerCalls();
     g_stats = Stats();
     g_tour.start();
 }
@@ -101,6 +111,11 @@ void onFrame(float totalMs, float waitMs, const float phaseMs[], int phases, con
     s.texBindCalls = now.binds - g_gl.binds; s.bufUploadBytes = now.bytes - g_gl.bytes; s.glDrawMs = (float)(now.ms - g_gl.ms);
     s.glViewMs = (float)(now.viewMs - g_gl.viewMs); s.glTexMs = (float)(now.texMs - g_gl.texMs); s.glDriverMs = (float)(now.driverMs - g_gl.driverMs);
     for (int k = 0; k < 9 && k < FrameCounters::kPasses; ++k) { s.passMs[k] = (float)fc.passMs[k]; s.passDraws[k] = fc.passDraws[k]; }
+    {
+        const uint32_t tc = compatGlTimerCalls();
+        s.glTimerMs = (float)((tc - g_timerCalls) * g_timerCostUs / 1000.0);
+        g_timerCalls = tc;
+    }
     g_gl = now;
     const StreamStats& st = streamerStats();
     s.streamUpdMs = (float)st.updateMsLastFrame; s.streamUploadMs = (float)st.uploadMsLastFrame; s.streamUploads = (uint32_t)st.uploadsLastFrame;

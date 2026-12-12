@@ -167,8 +167,11 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
     if (text.rfind(".dbg profiler", 0) == 0 || text.rfind(".profiler", 0) == 0) {   // the profiler's tour: the client's own (the main loop flies it)
         const bool stopIt = text.find("stop") != std::string::npos;
         if (stopIt) profilerStop = true;
-        else if (text.find("test") != std::string::npos) profilerRequest = true;
-        else addSystem(".dbg: profiler test (a flight over Goldshire, Undercity and Orgrimmar, measured; the report goes into perf_events.txt) | profiler stop", nowMs);
+        else if (text.find("test") != std::string::npos || text.find("fast") != std::string::npos) {
+            profilerRequest = true;
+            profilerFast = text.find("fast") != std::string::npos;   // `.dbg profiler fast`: the same flight with the GL timers off
+        }
+        else addSystem(".dbg: profiler test | profiler fast (a flight over Goldshire, Undercity and Orgrimmar, measured, the report goes into perf_events.txt; fast: without the GL split timers, whose clock reads cost frame time) | profiler stop", nowMs);
         return;
     }
     if (text.rfind(".dbg fly", 0) == 0 || text.rfind(".dbg noclip", 0) == 0) {   // offline test mode: the walker is the client's

@@ -170,6 +170,7 @@ void markDirtyRange(const void* p, u32 size) {
 struct GlCounters {
     uint32_t draws = 0, tris = 0, programSwitches = 0, uniformCalls = 0, bufferViews = 0, bufferUploads = 0, texBindCalls = 0;
     uint64_t bufferUploadBytes = 0;
+    uint32_t timerCalls = 0;   // the clock reads the timers below made
     double drawMs = 0, viewMs = 0, texMs = 0, driverMs = 0;   // (the parts of drawMs; profiler only)
 };
 GlCounters g_gl;
@@ -188,7 +189,7 @@ double nowMs();
 // time spent in a part of the draw path, added to *acc (only while the profiler asks)
 struct PartTimer {
     double* acc; double t0;
-    explicit PartTimer(double* a) : acc(g_glTiming ? a : nullptr), t0(g_glTiming ? nowMs() : 0.0) {}
+    explicit PartTimer(double* a) : acc(g_glTiming ? a : nullptr), t0(g_glTiming ? nowMs() : 0.0) { if (acc) g_gl.timerCalls += 2; }
     ~PartTimer() { if (acc) *acc += nowMs() - t0; }
 };
 
@@ -1784,6 +1785,7 @@ inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
 
 void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
     const double t0 = g_glTiming ? nowMs() : 0.0;
+    if (g_glTiming) g_gl.timerCalls += 2;
     if (size > 0 && prepareDraw((u32)(first + size))) {
         {
             PartTimer pt(&g_gl.driverMs);
@@ -1798,6 +1800,7 @@ void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
 static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices);
 void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
     const double t0 = g_glTiming ? nowMs() : 0.0;
+    if (g_glTiming) g_gl.timerCalls += 2;
     drawElementsImpl(primitive, count, type, indices);
     if (g_glTiming) g_gl.drawMs += nowMs() - t0;
 }
@@ -1840,6 +1843,16 @@ extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* program
     *texBindCalls = g_gl.texBindCalls; *drawMs = g_gl.drawMs; *viewMs = g_gl.viewMs; *texMs = g_gl.texMs; *driverMs = g_gl.driverMs;
 }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
+extern "C" uint32_t compatGlTimerCalls() { return g_gl.timerCalls; }
+// what one clock read costs (us): the timers' own price, which the profile takes off
+extern "C" double compatGlTimerCostUs() {
+    const double t0 = nowMs();
+    double sink = 0;
+    for (int i = 0; i < 20000; ++i) sink += nowMs();
+    const double t1 = nowMs();
+    (void)sink;
+    return (t1 - t0) * 1000.0 / 20001.0;
+}
 
 void C3D_ImmDrawBegin(GPU_Primitive_t primitive) { (void)primitive; }
 void C3D_ImmSendAttrib(float x, float y, float z, float w) { (void)x; (void)y; (void)z; (void)w; }

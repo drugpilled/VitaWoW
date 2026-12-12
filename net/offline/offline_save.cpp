@@ -3,6 +3,9 @@
 #include "offline_save.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 #include <cstdio>
 #include <cstring>
@@ -83,7 +86,12 @@ bool getProfile(Reader& r, CharacterProfile& p) {
 
 }  // namespace
 
-bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
+namespace {
+bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string& err);
+}
+
+// The serialised save (header, payload, checksum) - no file work in it.
+static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     Writer payload;
     payload.u32(d.version);
     payload.u32(d.seed);
@@ -297,15 +305,19 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         const auto& m = d.rosterMark[(size_t)c];
         payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
     }
-    Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
     file.u32((uint32_t)payload.b.size());
     file.raw(payload.b);
     file.u32(fnv(payload.b.data(), payload.b.size()));
+}
 
-    const std::string finalPath(path);
+namespace {
+// The file work (the temp file, the journal, the renames): 50-200 ms on the SD card - it stalled the frame every 20 s.
+bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string& err) {
+    Writer file;
+    file.b = bytes;
     const std::string tmp = finalPath + ".tmp";
     const std::string bak = finalPath + ".bak";
     FILE* f = fopen(tmp.c_str(), "wb");
@@ -329,6 +341,76 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         err = "the save could not be moved into place";
         return false;
     }
+    err.clear();
+    return true;
+}
+
+// The autosave's writer: one thread, the newest save wins (an older one still waiting is replaced).
+struct AsyncSave {
+    std::mutex m;
+    std::condition_variable cv;
+    std::string path;
+    Bytes bytes;
+    bool pending = false, busy = false, started = false, failed = false;
+    std::string error;
+};
+AsyncSave& asyncSave() { static AsyncSave* a = new AsyncSave; return *a; }   // (never destroyed: the thread may outlive the statics)
+
+void asyncSaveThread() {
+    AsyncSave& a = asyncSave();
+    for (;;) {
+        std::string path, err;
+        Bytes bytes;
+        {
+            std::unique_lock<std::mutex> g(a.m);
+            a.cv.wait(g, [&] { return a.pending; });
+            path = a.path;
+            bytes.swap(a.bytes);
+            a.pending = false;
+            a.busy = true;
+        }
+        const bool ok = writeSaveFile(path, bytes, err);
+        {
+            std::lock_guard<std::mutex> g(a.m);
+            a.busy = false;
+            if (!ok) { a.failed = true; a.error = err; }
+        }
+        a.cv.notify_all();
+    }
+}
+}  // namespace
+
+void saveOfflineFlush() {
+    AsyncSave& a = asyncSave();
+    std::unique_lock<std::mutex> g(a.m);
+    a.cv.wait(g, [&] { return !a.pending && !a.busy; });
+}
+
+bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
+    saveOfflineFlush();   // (an autosave still being written must not land after this one)
+    Writer file;
+    buildSaveFile(d, file);
+    return writeSaveFile(path, file.b, err);
+}
+
+bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& err) {
+    AsyncSave& a = asyncSave();
+    Writer file;
+    buildSaveFile(d, file);
+    {
+        std::lock_guard<std::mutex> g(a.m);
+        const bool hadFailed = a.failed;
+        if (hadFailed) { err = a.error; a.failed = false; }
+        a.path = path;
+        a.bytes.swap(file.b);
+        a.pending = true;
+        if (!a.started) {
+            a.started = true;
+            std::thread(asyncSaveThread).detach();
+        }
+        if (hadFailed) { a.cv.notify_all(); return false; }   // (the one before failed: said once; this one is queued all the same)
+    }
+    a.cv.notify_all();
     err.clear();
     return true;
 }
@@ -648,6 +730,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
 }  // namespace
 
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
+    saveOfflineFlush();
     std::string first;
     if (loadFile(path, data, first)) return true;
     const std::string bak = std::string(path) + ".bak";

@@ -43,6 +43,7 @@ public:
     // Load the profile, or create a fresh one. The four companions come from the .w3do templates.
     bool open(std::string& err);
     bool save(std::string* err = nullptr);
+    bool saveAsync(std::string* err = nullptr);   // the autosave: the file written by a background thread
 
     // ---- local character selection (the glue screens' world_.characters() mirrors this list)
     const std::vector<Character>& characters() const { return chars_; }

@@ -27,6 +27,7 @@ struct Sample {
     uint32_t glDraws = 0, glTris = 0, progSwitches = 0, uniformCalls = 0, bufViews = 0, bufUploads = 0, texBindCalls = 0;
     uint64_t bufUploadBytes = 0;
     float glDrawMs = 0;                     // time inside the Draw calls (state work + the driver)
+    float glTimerMs = 0;                    // what the GL timers themselves cost this frame (clock reads x their price)
     float glViewMs = 0, glTexMs = 0, glDriverMs = 0;   // of it: the buffer lookups / uploads, the texture binds, the driver's own glDraw* call
     float passMs[9] = {}; uint32_t passDraws[9] = {};   // the renderer's passes (sky terrain collect opaque markers units water alpha fx)
     // streaming this frame
@@ -61,7 +62,7 @@ public:
         sum_[6] += s.glDraws; sum_[7] += s.glTris; sum_[8] += s.progSwitches; sum_[9] += s.uniformCalls; sum_[10] += s.bufViews;
         sum_[11] += s.bufUploads; sum_[12] += s.texBindCalls;
         sumBufBytes_ += (double)s.bufUploadBytes;
-        sumGlDrawMs_ += s.glDrawMs; sumGlView_ += s.glViewMs; sumGlTex_ += s.glTexMs; sumGlDriver_ += s.glDriverMs;
+        sumGlDrawMs_ += s.glDrawMs; sumTimer_ += s.glTimerMs; sumGlView_ += s.glViewMs; sumGlTex_ += s.glTexMs; sumGlDriver_ += s.glDriverMs;
         for (int k = 0; k < 9; ++k) { sumPassMs_[k] += s.passMs[k]; sumPassDraws_[k] += s.passDraws[k]; }
         sumStreamUpd_ += s.streamUpdMs; sumStreamUpload_ += s.streamUploadMs; sumStreamUploads_ += s.streamUploads;
         if (s.totalMs > 33.4f) ++over33_;
@@ -122,6 +123,11 @@ public:
                      sumGlDriver_ / n, d > 0 ? 1000.0 * sumGlDriver_ / n / d : 0.0, sumGlView_ / n, sumGlTex_ / n,
                      (sumGlDrawMs_ - sumGlDriver_ - sumGlView_ - sumGlTex_) / n, d > 0 ? 1000.0 * submit / d : 0.0);
             out.push_back(b);
+            if (sumTimer_ > 0) {
+                snprintf(b, sizeof b, "PROFILE   the GL timers' own cost: about %.1f ms a frame is in the numbers above (and in the work); without it: work %.1f ms, draw calls %.1f ms",
+                         sumTimer_ / n, (sumTotal_ - sumWait_) / n - sumTimer_ / n, (sumGlDrawMs_ - sumTimer_) / n);
+                out.push_back(b);
+            }
             static const char* kPn[9] = {"sky", "terrain", "collect", "opaque", "markers", "units", "water", "alpha", "fx"};
             std::string pl = "PROFILE   passes (ms / draws):";
             for (int k = 0; k < 9; ++k) {
@@ -163,6 +169,7 @@ private:
     double wall_ = 0;
     double seconds_ = 0, sumTotal_ = 0, sumWait_ = 0, sumPhase_[kPh] = {};
     double sum_[13] = {};
+    double sumTimer_ = 0;
     double sumGlView_ = 0, sumGlTex_ = 0, sumGlDriver_ = 0, sumPassMs_[9] = {}, sumPassDraws_[9] = {};
     double sumBufBytes_ = 0, sumGlDrawMs_ = 0, sumStreamUpd_ = 0, sumStreamUpload_ = 0, sumStreamUploads_ = 0;
     uint32_t over33_ = 0, over50_ = 0, over100_ = 0;

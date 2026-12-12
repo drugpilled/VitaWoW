@@ -1049,6 +1049,19 @@ bool OfflineSession::save(std::string* errOut) {
     return true;
 }
 
+bool OfflineSession::saveAsync(std::string* errOut) {
+    std::string err;
+    syncProfiles();
+    if (save_.playTimeSec == 0) save_.playTimeSec = 1;
+    if (!saveOfflineAsync(savePath_.c_str(), save_, err)) {
+        lastError_ = err;
+        if (errOut) *errOut = err;
+        return false;
+    }
+    if (errOut) errOut->clear();
+    return true;
+}
+
 void OfflineSession::leaveWorld() {
     if (!inWorld_) return;
     save();
@@ -5957,7 +5970,7 @@ void OfflineSession::update(uint32_t nowMs) {
         lastSave_ = nowMs;
         saveSoon_ = false;
         std::string serr;
-        const bool ok = save(&serr);
+        const bool ok = saveAsync(&serr);   // (the SD card's 50-200 ms are a background thread's, not a frame's)
         if (trace && (!ok || !saveTraced_)) {
             saveTraced_ = ok;
             trace(ok ? std::string("save ok: ") + savePath_ : "save FAILED: " + serr);

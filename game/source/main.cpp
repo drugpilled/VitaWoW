@@ -2628,7 +2628,7 @@ int main() {
                         snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
-                        prof::request(st);
+                        prof::request(st, game->profilerFast);
                         game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
                     }
                 }

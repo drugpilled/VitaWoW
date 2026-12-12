@@ -97,6 +97,9 @@ struct OfflineSaveData {
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);
+// The autosave: the same bytes, written by a background thread (the SD card's 50-200 ms are not the frame's). false: the one before failed (err).
+bool saveOfflineAsync(const char* path, const OfflineSaveData& data, std::string& err);
+void saveOfflineFlush();   // waits for a pending autosave
 // Tries 'path', then '<path>.bak'. Returns false with a reason when both are unusable.
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err);
 bool offlineSaveExists(const char* path);

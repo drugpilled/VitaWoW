@@ -728,7 +728,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;
         bool used = false;
         bool fireDummy = false;
-        bool anyEff = false;
+        bool anyEff = false, failed = false, anyOk = false;   // (the aura-proc handler results: a FAILED one keeps the charge)
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
             // Unit::HandleTriggers / Aura::CanProcFrom, per effect: the proc event's family mask of the effect, else the aura's own
@@ -747,9 +747,39 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 }
                 if (!ok) continue;
             }
+            if (a.type[k] == 85 || a.type[k] == 149) continue;   // HandleCantTrigger (MOD_POWER_REGEN, RESIST_PUSHBACK)
             anyEff = true;
+            {   // the aura types with a proc handler of their own (UnitAuraProcHandler.cpp)
+                bool hf = false;
+                const uint32_t schoolBit = procSpell ? (1u << std::min<uint32_t>(procSpell->school, 6)) : 1u;
+                switch (a.type[k]) {
+                    case 138:   // HandleHasteAuraProc: Flurry's last-charge crit re-applies the buff and keeps the charge
+                        hf = s->icon == 108 && s->visual == 2759 && a.charges <= 1 && (procEx & 0x2u); break;
+                    case 65:    // HandleModCastingSpeedNotStackAuraProc (Nature's Grace): only a spell with a cast time
+                        hf = !(procSpell && data_->castTimeMs(*procSpell, actor.level) != 0); break;
+                    case 72: case 73:   // HandleModPowerCostSchoolAuraProc (Elemental Focus ...): a spell of the school that costs something
+                        hf = !procSpell || (procSpell->manaCost == 0 && procSpell->manaCostPct == 0) || !((uint32_t)a.misc[k] & schoolBit); break;
+                    case 74:    // HandleReflectSpellsSchoolAuraProc
+                        hf = !procSpell || !((uint32_t)a.misc[k] & schoolBit); break;
+                    case 77: case 117:   // HandleMechanicImmuneResistanceAuraProc
+                        hf = !procSpell || procSpell->mechanic != (uint32_t)a.misc[k]; break;
+                    case 13:    // HandleModDamageAuraProc: the aura's school mask against the spell's (a swing is physical)
+                        hf = !(((uint32_t)a.misc[k]) & (procSpell ? schoolBit : 1u)); break;
+                    case 22:    // HandleModResistanceAuraProc: Inner Fire only at real damage
+                        hf = s->family == 6 && (s->familyFlags & 0x2ull) && amount == 0; break;
+                    default: break;
+                }
+                if (hf) failed = true; else anyOk = true;
+            }
             if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
-                fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
+                // Unit::HandleAddTargetTriggerAuraProc: its own roll of the first effect's raw base points (a Blizzard tick: an eighth);
+                // three spells give the trigger to the caster, a hit on itself fails
+                float tchance = (float)s->basePoints[0];
+                if (s->family == 3 && (s->familyFlags & 0x80ull)) tchance /= 8.0f;
+                if (s->basePoints[0] == -1 || frand01(rng_) * 100.0f >= tchance) { failed = true; continue; }
+                const bool onSelf = s->id == 17768 || s->id == 24392 || s->id == 14179;
+                if (!onSelf && other == &actor) { failed = true; continue; }
+                fire.push_back({s->triggerSpell[k], onSelf ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (s->triggerSpell[k] == 28598 && a.type[k] == A_PROC_TRIGGER_SPELL && other) {   // Touch of Weakness (PriestTouchOfWeaknessScript): the rank's debuff on the attacker
                 const uint32_t deb = a.spell == 2652 ? 2943 : a.spell == 19261 ? 19249 : a.spell == 19262 ? 19251 : a.spell == 19264 ? 19252 : a.spell == 19265 ? 19253 : a.spell == 19266 ? 19254 : 0;
@@ -822,7 +852,8 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             }
         }
         // Combustion (vMaNGOS MageCombustionProcScript): only a critical hit uses a charge
-        if (s->procCharges && a.charges > 0 && anyEff && (s->name != "Combustion" || (procEx & 0x2))) {
+        const bool burns = (s->attributes & 0x1u) != 0;   // SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE inverts it
+        if (s->procCharges && a.charges > 0 && anyEff && (burns ? !anyOk : !failed) && (s->name != "Combustion" || (procEx & 0x2))) {
             used = true;
             if (--a.charges == 0) a.endMs = nowMs;
         }

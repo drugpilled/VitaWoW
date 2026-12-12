@@ -6336,6 +6336,7 @@ auras:
             World& w = h2.session.world();
             h2.run(500);
             Entity* p = w.player();
+            Entity* mob = nearestMob(h2, {6, 299, 257, 69, 38, 103});
             p->level = 40; w.recalcStats(*p);
             if (data.spellInfo(11189) && data.spellInfo(6143)) {
                 const float before = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
@@ -6343,9 +6344,22 @@ auras:
                 const float after = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
                 CHECK(before == 0.0f && after == 10.0f, "Frost Warding: Frost Ward gets a 10 %% reflect chance (%.0f -> %.0f)", before, after);
             }
+            if (mob && data.spellInfo(11071) && data.spellInfo(116) && data.spellInfo(12494)) {   // Frostbite (Spell::HandleAddTargetTriggerAuras): its own 5 % roll per Frostbolt that hit
+                w.learnSpell(11071, false); w.learnSpell(116, false); h2.run(300);
+                int got = 0, casts = 0;
+                for (int i = 0; i < 240; ++i) {
+                    p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower; mob->hp = (int32_t)mob->maxHp; mob->dmgMin = mob->dmgMax = 0; w.resetCooldownsForTest(*p); w.setPosition(*mob, p->x + 6, p->y, p->z, 0);
+                    w.removeSpellAura(*mob, 12494, 0);
+                    if (w.castSpell(*p, 116, mob->guid, nullptr, h2.now, false, 0) != 0) continue;
+                    ++casts;
+                    h2.run(2700);
+                    if (w.engineHasAuraForTest(*mob, 12494)) ++got;
+                }
+                CHECK(casts > 100 && got >= 1 && got <= casts / 4, "Frostbite: %d of %d Frostbolts froze (about 5 %%)", got, casts);
+            }
             if (data.spellInfo(16459)) {   // Spell::EffectAddExtraAttacks: one at a time, none inside the extra loop
                 const SpellInfo& ea = *data.spellInfo(16459);
-                p->extraAtk = 0; p->extraMute = false;
+                p->hp = (int32_t)p->maxHp; p->extraAtk = 0; p->extraMute = false;
                 w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
                 CHECK(p->extraAtk == 1, "extra attack: granted (%u)", (unsigned)p->extraAtk);
                 w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);

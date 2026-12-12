@@ -1722,6 +1722,46 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             if (procVic && t != &caster && t->alive()) procEvent(*t, &caster, procVic, ex, &s, amt, nowMs);
         }
     }
+    // Spell::HandleAddTargetTriggerAuras (at the finish of the cast, before the combo points go): the caster's ADD_TARGET_TRIGGER auras
+    // (Frostbite, Improved Scorch, Shadow Weaving, Healing Way, Relentless Strikes ...) that are affected by this spell roll their
+    // chance (its value now: a combo point scales it) once per unit the spell hit and cast their spell on it
+    {
+        struct TT { uint32_t aura; int k; };
+        std::vector<TT> tts;
+        if (const UnitSpellState* cs = spellStateIf(caster))
+            for (int i = 0; i < cs->auraCount; ++i) {
+                const EAura& a = cs->auras[i];
+                const SpellInfo* as = data_->spellInfo(a.spell);
+                if (!as) continue;
+                for (int k = 0; k < 3; ++k)
+                    if ((a.effMask & (1 << k)) && a.type[k] == 109 && as->triggerSpell[k] && as->family == s.family &&
+                        (s.familyFlags & data_->affectMask(*as, k)))
+                        tts.push_back({(uint32_t)i, k});
+            }
+        std::vector<std::pair<const SpellInfo*, std::pair<const SpellInfo*, uint64_t>>> casts;
+        if (!tts.empty()) {
+            const UnitSpellState* cs = spellStateIf(caster);
+            for (const TT& tt : tts) {
+                if (!cs || tt.aura >= (uint32_t)cs->auraCount) continue;
+                const SpellInfo* as = data_->spellInfo(cs->auras[tt.aura].spell);
+                const SpellInfo* trig = as ? data_->spellInfo(as->triggerSpell[tt.k]) : nullptr;
+                if (!trig) continue;
+                for (Entity* t : procTargets) {
+                    if (!t || !t->used) continue;
+                    if (!t->alive() && (t == &caster || trig->targetA[0] != 1)) continue;   // (a self cast still lands on a dead target: Relentless Strikes)
+                    if ((s.attrEx4 & 0x2u) && t->guid != caster.target) continue;   // SPELL_ATTR_EX4_CLASS_TRIGGER_ONLY_ON_TARGET
+                    const int32_t chance = effectValue(caster, *as, tt.k, combo);
+                    if (chance > 0 && (int32_t)rng_.below(100) < chance) casts.push_back({trig, {as, t->guid}});
+                }
+            }
+        }
+        for (auto& c : casts) {
+            if (!caster.alive()) break;
+            ++procDepth_;
+            castSpell(caster, c.first->id, (uint64_t)c.second.second, nullptr, nowMs, true, 0);
+            --procDepth_;
+        }
+    }
     scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
     if (inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)

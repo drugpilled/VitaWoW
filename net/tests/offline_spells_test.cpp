@@ -537,6 +537,25 @@ prof:
                 lootAllOpen();
             }
         }
+        {   // `.dbg questobj`: objects of every type that a quest uses, each with its quest in the log; using a goober / chest counts for the quest
+            auto countGo = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used) ++n; } return n; };
+            const int before = countGo();
+            h.gs.sendChat(0, ".dbg questobj 10 6", "", h.now);
+            h.run(600);
+            const int placed = countGo() - before;
+            CHECK(placed >= 3, "`.dbg questobj 10 6` places quest goobers (%d)", placed);
+            int credits = 0, used = 0;
+            for (int i = 0; i < kMaxGameObjects; ++i) {
+                Entity* g = w.gameObjectAt(i) ? w.gameObject(w.gameObjectAt(i)->guid) : nullptr;
+                if (!g || !g->used || g->goType != 10) continue;
+                p->x = g->x - 1.0f; p->y = g->y; p->z = g->z;
+                const auto r = w.useGameObject(*g, h.now);
+                ++used;
+                if (r == World::GoQuestCredit) ++credits;
+                printf("  goober %u (%s): use -> %d\n", g->entry, data.gameObject(g->entry) ? data.gameObject(g->entry)->name.c_str() : "?", (int)r);
+            }
+            CHECK(used > 0 && credits == used, "every quest goober gives its use credit (%d of %d)", credits, used);
+        }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife

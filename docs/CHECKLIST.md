@@ -106,3 +106,4 @@ Send the consolidated log after each item that fails.
 
 - [x] Quest objects / herbs / ore / locked chests: the interact button casts Opening at the object; the offline server dropped the object guid of the cast (TARGET_FLAG_OBJECT) and used the selection, so "invalid target / can't attack that target" (the `.dbg questobj` bush). Suite: Opening on the grape bush (2026-12-12)
 - [~] Grass: b574 log shows tiles with ground effects but no clumps built; the grass diagnostic now logs per tile (effects, models asked for / loaded) and the build counters (cells, no model, no ground height) to find why (2026-12-12)
+- [x] `.dbg questobj [type] [n]`: spawns quest objects of every type (goobers, chests, buttons, doors, texts, spell casters, rituals) with their quests in the log. Engine test: all 6 sampled quest goobers give use credit (via `useGameObject`). Not verified: the on-device interact path for each type.

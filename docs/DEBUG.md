@@ -16,7 +16,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg fly` | fly: forward goes where the camera looks, jump = up, walls still stop you. Turning it off in the air makes you fall (use `god`) |
 | `.dbg noclip` | fly through walls and floors too (toggle again to switch off) |
 | `.dbg tele x y z [map]` | teleport (any continent or instance map) |
-| `.dbg questobj` | puts the quest Milly's Harvest in the log and four of its grape bushes (object 161557) 3-9 yards in front of you: the test for using quest objects with the interact button |
+| `.dbg questobj [type] [n]` | puts objects that quests use around you (5-9 yards, 30 minutes) and force-accepts their quests (at most 16): `n` (default 3) of each game object type spread over the whole list, so the obscure ones turn up too. Types: 10 goober, 3 chest, 1 button, 0 door, 9 text, 22 spell caster, 18 ritual. A goober / chest uses the quest in its own data (goober data1, chest data8), the rest the quest whose objective is to use them. `.dbg questobj 10 8` = eight quest goobers. Each object is listed in the chat (type, name, entry, quest). |
 | `.dbg goto <name>` | teleport next to the first spawn of a creature whose name contains the text (trainers, bosses, vendors) |
 | `.dbg level N` | raise your level (1-60), with the level-up stats |
 | `.dbg money GOLD` | add gold |

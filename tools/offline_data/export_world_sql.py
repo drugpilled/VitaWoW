@@ -93,7 +93,8 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
-EK_TEXTS = {9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
+EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 8126, 8134, 8127, 8128, 8129, 8130, 8205, 8206, 8207, 8208, 8210, 8212, 8211, 8214, 8215, 8216, 8218, 8226, 8227, 8219, 8228, 8236, 8235, 8237, 8238, 8239, 8247, 8246, 8248, 8266, 8249, 8250, 8251, 8245, 8167, 8170, 8172, 8175, 8177, 8180, 8183, 8184, 14389,   # (the Great Masquerade)
+            9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
             6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442,
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929}
@@ -103,6 +104,7 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
+              12580, 12581, 12739, 12756,   # (the Great Masquerade: Reginald Windsor, Mercutio, the Onyxia Elite Guard, Lady Onyxia)
               2149, 1981, 3879, 3893, 3898, 3899, 3900,   # Feero Ironhand's ambushes,
               7899, 7901, 7902,   # Cuergo's Gold's pirates
               4659, 4660, 4655,   # Melizza's Maraudine
@@ -118,7 +120,7 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               7361, 6215,   # Grubbis and Chomper (Emi Shortfuse's event)
               10584, 10601, 10602, 4971, 9682}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
-EK_EVENT_QUESTS = {8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
+EK_EVENT_QUESTS = {6403, 8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
 KALIMDOR_HOOKS = [

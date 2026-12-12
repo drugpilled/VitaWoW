@@ -80,6 +80,7 @@ constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.9
 }  // namespace
 
 void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
+    swQuestAccepted(quest, giver, nowMs);
     if (quest == 1090 && giver && giver->entry == 4276 && !ekq_.piznik && player_) {   // QuestAccept_npc_piznik: StartEvent
         ekq_.piznik = giver->guid; ekq_.piznikAt = nowMs; ekq_.piznikPhase = 1;
         setFactionOf(*giver, player_->faction);   // (FACTION_ESCORT_N_FRIEND_ACTIVE)
@@ -593,11 +594,13 @@ const StaveDemon* staveOf(uint32_t entry) { for (const StaveDemon& d : kStave) i
 }
 
 const char* World::worldGossipText(const Entity& e) const {
+    if (const char* t = swGossipText(e)) return t;
     if ((e.entry == 14527 || e.entry == 14529) && questInLog(7636) && !questComplete(7636) && !e.victim) return "Show me your real face, demon.";
     return nullptr;
 }
 
 bool World::worldGossipSelect(Entity& e, uint32_t nowMs) {
+    if (swGossipText(e)) return swGossipSelect(e, nowMs);
     if (!worldGossipText(e)) return false;
     staveBegin(e, nowMs);
     return true;
@@ -839,6 +842,7 @@ void World::tickEkQuests(uint32_t nowMs) {
     if (!inst_.map && (ekq_.dsOn || ((nowMs / 500) & 1))) tickDarrowshire(nowMs);
     if (ekq_.josephStep) tickJoseph(nowMs);
     tickStave(nowMs);
+    if (!inst_.map) tickStormwind(nowMs);
     if (!ekq_.ambush.empty()) {   // SummonedCreatureJustDied: the last of an ambush; AttackedBy Balizar: Feero's yell
         bool up = false;
         Entity* n = entity(ekq_.ambushNpc);

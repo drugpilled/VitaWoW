@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PETS")) goto pets;
     if (getenv("ONLY_B3")) goto batch3;
     if (getenv("ONLY_DOOM")) goto doomt;
+    if (getenv("ONLY_MASQ")) goto masqt;
     if (getenv("ONLY_REALM")) goto realm;
     if (getenv("ONLY_EDGE")) goto edge;
     if (getenv("ONLY_SWEEP4")) goto sweep4;
@@ -6426,6 +6427,55 @@ exportt:
         CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
     }
 doomt:
+masqt:
+    {
+        printf("\n== The Great Masquerade: Rowe's signal, Windsor's walk, Onyxia unmasked ==\n");
+        remove("/tmp/w3d_offline_spells/masq.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Masker"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/masq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
+        auto find = [&](uint32_t e) -> Entity* { for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; } return nullptr; };
+        w.setPosition(*p, -9040.0f, 437.0f, 93.3f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+        w.forceQuestForTest(6402); w.forceQuestCompleteForTest(6402);
+        Entity* rowe = find(17804);
+        CHECK(rowe && w.instanceGossipText(*rowe), "Squire Rowe offers to let Windsor know");
+        if (rowe) {
+            w.instanceGossipSelect(*rowe, h.now); safe(2000);
+            int i = 0;
+            while (!w.sw_.windsor && i++ < 40) safe(1000);
+            Entity* wi = w.entity(w.sw_.windsor);
+            CHECK(wi && wi->entry == 12580, "Rowe kneels at the flare and Windsor rides in (%d s)", i);
+            i = 0;
+            while (!w.sw_.greet && !w.sw_.beginQuest && i++ < 80) safe(1000);
+            i = 0;
+            while (w.sw_.greet && i++ < 30) safe(1000);
+            wi = w.entity(w.sw_.windsor);
+            CHECK(wi && (wi->npcFlags & 2), "he dismounts, and offers the quest");
+            if (wi) {
+                w.forceQuestForTest(6403);
+                w.questAccepted(6403, wi->guid, h.now); safe(500);
+                i = 0;
+                while (w.sw_.tick < 44 && i++ < 600) { w.setPosition(*p, wi->x, wi->y, wi->z, 0); safe(1000); wi = w.entity(w.sw_.windsor); if (!wi) break; }
+                CHECK(wi && w.sw_.tick >= 44 && !w.sw_.beginQuest, "Windsor walks through the city to the Keep (tick %d, %d s)", w.sw_.tick, i);
+                if (wi) {
+                    CHECK(w.instanceGossipText(*wi) != nullptr, "and waits: 'let us end this masquerade'");
+                    w.instanceGossipSelect(*wi, h.now);
+                    i = 0;
+                    while (w.sw_.tick < 100 && i++ < 1500) { if (wi) w.setPosition(*p, wi->x, wi->y, wi->z, 0); safe(1000); wi = w.entity(w.sw_.windsor); if (!wi) break; }
+                    if (getenv("ONLY_MASQ")) { Entity* d = w.entity(w.sw_.windsor); printf("dbg tick %d win %d at %u now %u despawn %u pos %.0f %.0f hp %d begin %d bq %d\n", w.sw_.tick, d ? 1 : 0, w.sw_.at, h.now, w.sw_.despawnAt, d ? d->x : 0, d ? d->y : 0, d ? d->hp : 0, (int)w.sw_.begin, (int)w.sw_.beginQuest); }
+                    CHECK(w.sw_.tick >= 100, "Katrana is unmasked and the Elite Guards come (tick %d)", w.sw_.tick);
+                    int elites = 0; for (int k = 0; k < kMaxEntities; ++k) { Entity* x = w.byIndex(k); if (x && x->used && x->alive() && x->entry == 12739) { ++elites; w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); } }
+                    CHECK(elites > 0, "Onyxia's Elite Guards (%d)", elites);
+                    i = 0;
+                    while (!w.questComplete(6403) && i++ < 120) safe(1000);
+                    CHECK(w.questComplete(6403), "the Great Masquerade is done (%d s)", i);
+                }
+            }
+        }
+    }
     {
         printf("\n== Ritual of Doom: the companions complete it ==\n");
         remove("/tmp/w3d_offline_spells/doom.w3d");

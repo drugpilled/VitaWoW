@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <cstdint>
 #include <cstring>
@@ -1581,6 +1582,33 @@ public:
         uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;
+    // The Great Masquerade (quest_stormwind_rendezvous.cpp): Squire Rowe's signal, Reginald Windsor's walk through Stormwind, the unmasking of Lady Katrana Prestor
+    struct SwEvent {
+        uint64_t rowe = 0, windsor = 0, mercutio = 0, katrana = 0;
+        int roweStep = 0; uint32_t roweAt = 0, roweFlags = 0;
+        bool windsorUp = false, roweKnows = false;
+        uint32_t at = 0, beginAt = 0, despawnAt = 0, finalAt = 0, katranaBackAt = 0;
+        int tick = 0;
+        bool begin = false, summonHorse = false, shooHorse = false, greet = false, beginQuest = false, accepted = false, needCheck = false;
+        bool phaseFinale = false, combatEnded = false, over = false;
+        uint64_t guards[30] = {}, drags[10] = {};
+        bool guardNeed[6] = {};
+        uint32_t guardAt[6] = {};
+        std::deque<std::vector<WaypointNode>> paths;
+        struct Home { uint64_t guid; float x, y, z, o; };
+        std::vector<Home> homes;
+    } sw_;
+    struct SwHomePt { float x, y, z, o; };
+    SwHomePt swHomeOf(const Entity& e) const;
+    const char* swGossipText(const Entity& e) const;
+    bool swGossipSelect(Entity& e, uint32_t nowMs);
+    void swQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
+    void tickStormwind(uint32_t nowMs);
+    void swWalk(Entity& e, float x, float y, float z, bool run, uint32_t nowMs);
+    void swTickRowe(uint32_t nowMs);
+    void swUpdate(Entity& w, uint32_t nowMs);
+    void swPokeRowe(uint32_t nowMs);
+    void swEndScene(Entity& w, uint32_t nowMs);
     void staveDespawn(EkQuests::Stave& s, Entity& d, bool cleaner, uint32_t nowMs);
 
     struct EKDungeon {

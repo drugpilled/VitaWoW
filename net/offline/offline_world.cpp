@@ -1005,7 +1005,8 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (!ambientKill && useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
-            if (player_ && !ambientKill && (side.self || side.bot)) {
+            if (player_ && !ambientKill && (side.self || side.bot) && hostileTowards(e,*player_)) {
+            questCredit(kPvpBountyCredit,e.guid);
                 const uint32_t xp = groupKillXp(e, *t);
                 if (xp) emit(SimEvent::CohesionXp, player_->guid, e.guid, 0, (int32_t)xp, 0);
                 addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
@@ -1037,6 +1038,11 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         const bool mercenary = e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == kCompanionProfileMercenary;
         // A contracted mercenary stays dead until the player resurrects them.
         e.respawnAtMs = (mercenary || (e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[2])) ? 0 : nowMs + (engineBot(e) ? 60000u : 10000u);
+        if (e.botIndex >= 0 && profiles_[1+e.botIndex].skinLook[2]) {
+            const auto& p=profiles_[1+e.botIndex];
+            for(int i=0;i<p.bagCount;++i) if(p.bag[i].entry==kCompanionRevivalItem && p.bag[i].count) e.respawnAtMs=nowMs+60000u;
+        }
+
     } else if (e.self) {
         e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
     }
@@ -2322,6 +2328,7 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.profileIndex = (int8_t)(1 + i);
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
+    e.levelXp=p.xp; e.nextLevelXp=p.nextXp;
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
     e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
     const bool deadMercenary = (p.skinLook[0] == kCompanionProfileMercenary || p.skinLook[2]) && p.hp <= 0;
@@ -2359,9 +2366,21 @@ void World::spawnBot(int i, uint32_t nowMs) {
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
         buildCompanion(i, p.skinLook[0] != kCompanionProfileMercenary);
         if (deadMercenary) { e.hp = 0; e.dead = true; e.respawnAtMs = 0; }
+        if (deadMercenary && p.skinLook[2]) for(int k=0;k<p.bagCount;++k)
+            if(p.bag[k].entry==kCompanionRevivalItem && p.bag[k].count) e.respawnAtMs=nowMs+60000u;
         else e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
         if (!deadMercenary && e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
+}
+
+namespace {
+std::string travelerName(uint8_t race,uint64_t serial) {
+    static const char* roots[8][4]={{"Alden","Maris","Teren","Elara"},{"Gor","Thrak","Mog","Dru"},{"Brom","Dagna","Thori","Bruni"},{"Luna","Thala","Shaela","Alari"},{"Mord","Ves","Corv","Morwen"},{"Hamu","Tahu","Maka","Aponi"},{"Tink","Fizzi","Nim","Bixi"},{"Zul","Jin","Vola","Roka"}};
+    const unsigned r=race>=1 && race<=8?race-1:0;
+    std::string name=roots[r][serial%4]; serial/=4;
+    do { name+=(char)('a'+serial%26); serial/=26; } while(serial);
+    return name;
+}
 }
 
 Entity* World::spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team, uint8_t mode, Role role,
@@ -2378,6 +2397,7 @@ Entity* World::spawnPseudoPlayer(uint8_t slot, uint16_t encounter, uint8_t team,
                              std::string(1, (char)('A' + rng_.below(26)));
     CharacterProfile& p = profiles_[1 + kMaxGroup + slot];
     if (!companionProfile(*data_, cls, role, 0, gender, level, name, p, -1, horde)) return nullptr;
+    p.name=travelerName(p.race,++pseudoNameSerial_);
     p.isBot = true;
     p.skinLook[0] = 3; // enable the shared player spell, talent, gear, and passive builder
     p.guid = 0x0000000F00000000ull | ((uint64_t)encounter << 8) | (uint64_t)(slot + 1);
@@ -2688,7 +2708,9 @@ void World::spawnPseudoplayer(int slot, const CharacterProfile& profile, uint16_
     e.level = (uint8_t)std::min<uint16_t>(60, std::max<uint16_t>(1, p.level));
     static const uint32_t kRaceFaction[9] = {1, 1, 2, 3, 4, 5, 6, 115, 116};
     e.faction = p.race < 9 ? kRaceFaction[p.race] : 1;
-    e.displayId = 49; e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp; e.maxHp = p.maxHp ? p.maxHp : 100;
+    e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
+    if(p.skinLook[2]) { e.npcFlags=1; e.faction=player_->faction; }
+    e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp; e.maxHp = p.maxHp ? p.maxHp : 100;
     e.power = p.power; e.maxPower = p.maxPower; e.powerType = p.powerType;
     e.speed = 7.0f; e.combatReach = 1.5f; e.boundingRadius = 0.5f;
     e.spellCount = std::min<uint8_t>(p.spellCount, (uint8_t)e.spells.size());
@@ -2748,9 +2770,15 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
         pseudoSpotCount_ = 0;
         return;
     }
+    bool capital = false, capitalHorde = false;
+    switch (zoneId) {
+        case 1519: case 1537: case 1657: case 3557: capital = true; break;
+        case 1497: case 1637: case 1638: case 3487: capital = true; capitalHorde = true; break;
+        default: break;
+    }
     const WorldData::Tavern* anchor = nullptr;
     uint32_t anchorId = 0xFFFFFFFFu;
-    float nearest = 220.0f;
+    float nearest = capital ? 1400.0f : 220.0f;
     for (const auto& kv : data_->taverns) {
         const WorldData::Tavern& t = kv.second;
         if (t.map != currentMap()) continue;
@@ -2765,18 +2793,19 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
         pseudoSpotCount_ = 0;
         return;
     }
-    if (anchorId == pseudoAnchorId_ && currentMap() == pseudoAnchorMap_ && zoneId == pseudoAnchorZone_) return;
+    const bool sameTown=anchorId==pseudoAnchorId_ && currentMap()==pseudoAnchorMap_ && zoneId==pseudoAnchorZone_;
+    const bool sameRoster=pseudoTownRevision_==townRosterRevision && pseudoBindMap_==bind.map && pseudoBindX_==bind.x && pseudoBindY_==bind.y;
+    if(sameTown && sameRoster && (!capital || std::hypot(player_->x-pseudoCenterX_,player_->y-pseudoCenterY_)<160.0f)) return;
+    // Never erase a live fight merely because the player crosses a district boundary.
+    if(sameTown && sameRoster) for(const auto* e:pseudoplayers_) if(e && (e->victim || e->castSpell)) return;
+    pseudoCenterX_=player_->x; pseudoCenterY_=player_->y;
+    pseudoTownRevision_=townRosterRevision; pseudoBindMap_=bind.map; pseudoBindX_=bind.x; pseudoBindY_=bind.y;
+
     clearPseudoplayers(nowMs, initial);
     pseudoAnchorId_ = anchorId; pseudoAnchorMap_ = currentMap(); pseudoAnchorZone_ = zoneId;
     pseudoSpotCount_ = 1;
     pseudoSpots_[0] = PseudoSpot{anchor->x, anchor->y, anchor->z, 0};
 
-    bool capital = false, capitalHorde = false;
-    switch (zoneId) {
-        case 1519: case 1537: case 1657: case 3557: capital = true; break;
-        case 1497: case 1637: case 1638: case 3487: capital = true; capitalHorde = true; break;
-        default: break;
-    }
     const bool playerHorde = player_->faction == 2 || player_->faction == 5 || player_->faction == 6 || player_->faction == 116;
     uint32_t cityFaction = 0;
     int cityFactionCount = 0, localSpawnCount = 0;
@@ -2784,7 +2813,7 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     for (uint32_t spawnIdx = 0; spawnIdx < data_->spawns.size(); ++spawnIdx) {
         const Spawn& sp = data_->spawns[spawnIdx];
         if (sp.map != 0xFFFF && sp.map != currentMap()) continue;
-        if (std::hypot(sp.x - anchor->x, sp.y - anchor->y) > 120.0f) continue;
+        if (std::hypot(sp.x - (capital?player_->x:anchor->x), sp.y - (capital?player_->y:anchor->y)) > (capital?260.0f:120.0f)) continue;
         ++localSpawnCount;
         const CreatureTemplate* ct = data_->creature(sp.entry);
         if (!ct) continue;
@@ -2812,6 +2841,18 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
     const WorldData::AreaInfo* area = data_->areaInfo(zoneId);
     const uint16_t localLevel = area && area->level > 0 ? (uint16_t)std::min<int>(60, area->level)
                                                         : (uint16_t)std::max<uint8_t>(1, player_->level);
+    if(capital && pseudoSpotCount_>1 && nearest>220.0f) pseudoSpots_[0]=pseudoSpots_[1];
+    const bool homeTown=bind.set && bind.map==currentMap() &&
+        std::hypot(bind.x-anchor->x,bind.y-anchor->y)<(capital?1400.0f:220.0f) && !enemyCity;
+    if(homeTown) for(const auto& owned:townCompanions) {
+        int slot=-1; for(int j=kRaidAlly0;j<kMaxGroup;++j) if(!bots_[j] && !pseudoplayers_[j]) { slot=j; break; }
+        if(slot<0) break;
+        CharacterProfile q=owned;
+        const auto& hub=pseudoSpots_[(size_t)(owned.skinLook[2]%pseudoSpotCount_)];
+        q.x=hub.x+2.0f; q.y=hub.y+2.0f; q.z=hub.z;
+        spawnPseudoplayer(slot,q,group,nowMs,initial);
+        if(auto* e=pseudoplayers_[slot]) e->pseudoSocialGroup=(uint8_t)(owned.skinLook[2]%4);
+    }
     for (int n = 0; n < population; ++n) {
         int slot = -1;
         for (int s = kRaidAlly0; s < kMaxGroup; ++s)
@@ -2829,6 +2870,7 @@ void World::updatePseudoplayers(uint32_t nowMs, bool initial) {
         const std::string name = kNames[rng_.below((uint32_t)(sizeof(kNames) / sizeof(kNames[0])))];
         CharacterProfile profile;
         if (!companionProfile(*data_, cls, role, race, (uint8_t)rng_.below(2), level, name, profile, -1, actorHorde)) continue;
+        profile.name=travelerName(profile.race,++pseudoNameSerial_);
         const float angle = (float)rng_.below(628) / 100.0f;
         const float radius = 2.0f + (float)rng_.below(300) / 100.0f;
         const int cohort = n / 4;
@@ -2848,71 +2890,4 @@ void World::setPartyCommand(int botIndex, uint8_t mode, uint32_t nowMs) {
     if (!b) return;
     b->tacticalMode = mode > 3 ? 1 : mode;
     b->nextDecisionMs = nowMs;
-    if (mode == 3) b->recoveringUntilMs = nowMs + 6000;   // retreat: break off for six seconds
-    else b->recoveringUntilMs = 0;
-    if (mode == 2 || mode == 3) { b->victim = 0; b->target = 0; }
-    emit(SimEvent::Message, b->guid, 0, 0, mode);
-}
-
-void World::setAllPartyCommands(uint8_t mode, uint32_t nowMs) {
-    for (int i = 0; i < kMaxGroup; ++i) setPartyCommand(i, mode, nowMs);
-}
-
-void World::handlePartyChat(const std::string& text, uint32_t nowMs) {
-    std::string t;
-    for (char c : text) t += (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
-    // Commands may be prefixed with '!' or '@' so they never collide with normal party chat.
-    size_t at = 0;
-    while (at < t.size() && (t[at] == '!' || t[at] == '@' || t[at] == ' ')) ++at;
-    t = t.substr(at);
-    if (t == "follow" || t == "follow me") setAllPartyCommands(0, nowMs);
-    else if (t == "assist" || t == "attack") setAllPartyCommands(1, nowMs);
-    else if (t == "stay" || t == "hold") setAllPartyCommands(2, nowMs);
-    else if (t == "retreat" || t == "fall back") setAllPartyCommands(3, nowMs);
-    else if (t == "tank pull") { if (bot(0)) setPartyCommand(0, 1, nowMs); }
-    else if (t == "heal me") { if (bot(1)) setPartyCommand(1, 1, nowMs); }
-    else if (t.rfind("moon", 0) == 0) emitText(SimEvent::Message, player_ ? player_->guid : 0, "The party acknowledges with a moon.");
-    else emitText(SimEvent::Message, player_ ? player_->guid : 0, "Party commands: follow, assist, stay, retreat.");
-}
-
-// ---------------------------------------------------------------- resurrection
-void World::revive(Entity& e, int32_t hpPercent, uint32_t nowMs) {
-    if (e.alive()) return;
-    e.dead = false;
-    e.hp = (int32_t)std::max<int32_t>(1, (int32_t)e.maxHp * std::max<int32_t>(1, std::min<int32_t>(100, hpPercent)) / 100);
-    e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower;   // (rage starts empty)
-    e.victim = 0;
-    e.target = 0;
-    e.castSpell = 0;
-    e.auraCount = 0;
-    e.threatCount = 0;
-    e.nextSwingMs = 0;
-    e.respawnAtMs = 0;
-    e.aiState = 0;
-    if (!e.self && !e.bot) { e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; }
-    emit(SimEvent::Respawn, e.guid, 0, 0, hpPercent);
-    (void)nowMs;
-}
-
-// ---------------------------------------------------------------- profiles
-void World::syncProfileFromEntity(int index) {
-    Entity* e = index == 0 ? player_ : bot(index - 1);
-    if (!e) return;
-    CharacterProfile& p = (index == 0) ? profiles_[0] : profiles_[1 + (index - 1)];
-    recordPet(*e);   // parity pass: the pet that's out (save version 10)
-    p.level = e->level;
-    p.xp = e->levelXp;
-    p.nextXp = e->nextLevelXp;
-    p.hp = e->hp;
-    p.maxHp = e->maxHp;
-    p.power = e->power;
-    p.maxPower = e->maxPower;
-    p.powerType = e->powerType;
-    p.x = e->x; p.y = e->y; p.z = e->z; p.o = e->o;
-    p.money = e->money;
-    p.used = true;
-}
-
-}  // namespace offline
-}  // namespace w3n
-
+    if (mode == 3) 

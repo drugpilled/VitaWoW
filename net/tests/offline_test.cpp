@@ -16,6 +16,9 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <memory>
+#include "../offline/offline_bots.hpp"
+#include "../offline/offline_mercenary_dialogue.hpp"
 
 #include "../game.hpp"
 #include "../offline/offline_data.hpp"
@@ -31,7 +34,8 @@ static int g_ok = 0, g_fail = 0;
 namespace {
 
 struct Harness {
-    OfflineSession session;
+    std::unique_ptr<OfflineSession> storage{new OfflineSession};
+    OfflineSession& session = *storage;
     WorldClient wc;
     GameSession gs;
     uint32_t now = 10000;
@@ -411,6 +415,7 @@ int main(int argc, char** argv) {
         std::string e2;
         CHECK(m.start(data, "offline_move.w3d", e2), "movement test session: %s", e2.c_str());
         World& w = m.session.world();
+        m.run(2000); // Finish initial streaming before freezing the encounter.
         // Clear the encounter: dead creatures do not aggro, "stay" keeps the companions in place.
         for (int i = 0; i < kMaxEntities; ++i) {
             Entity* e = w.byIndex(i);
@@ -484,7 +489,7 @@ int main(int argc, char** argv) {
         const Entity* pal = w.bot(3);
         CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
               "add paladin healer: hired into the free slot");
-        CHECK(w.player()->money == before - companionHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,
+        CHECK(w.player()->money == before - mercenaryHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,
               w.player()->money);
         CHECK(std::string(companionSpecName(2, w.botProfile(3).skinLook[1])) == "magic", "a paladin healer is the magic spec");
         CHECK(c.gs.party.members.size() == 4, "the party list has the new one (%d)", (int)c.gs.party.members.size());
@@ -761,10 +766,34 @@ int main(int argc, char** argv) {
         wd.weather.erase(12);
     }
 
-    h.session.leaveWorld();
-    remove(savePath);
-    remove("offline_test_save.w3d.bak");
-
-    std::printf("OFFLINE CORE: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
-    return g_fail != 0;
-}
+    { // Vault persistence and full dialogue bank regression.
+        OfflineSaveData original;
+        CharacterProfile q; q.used=true; q.name="Vault recruit"; q.skinLook[2]=1;
+        q.level=23; q.xp=321; q.nextXp=900; q.hp=0; q.maxHp=500; q.companionAssignment=2;
+        q.appearanceDisplayId=1234; q.equipmentLockMask=1u<<15; q.equipment[15]=25;
+        q.bagCount=1; q.bag[0].entry=kCompanionRevivalItem; q.bag[0].count=1; q.bag[0].ench.perm=99; q.bag[0].durLost=7;
+        original.rosterCompanions[0].push_back(q);
+        original.rosterProgress[0].cohesionLevel=70;
+        std::string err;
+        CHECK(saveOffline("vault_roundtrip.w3d",original,err),"save named roster: %s",err.c_str());
+        OfflineSaveData loaded;
+        CHECK(loadOffline("vault_roundtrip.w3d",loaded,err),"load named roster: %s",err.c_str());
+        CHECK(loaded.rosterCompanions[0].size()==1,"one owned recruit after reload");
+        if(!loaded.rosterCompanions[0].empty()) {
+            const auto& v=loaded.rosterCompanions[0][0];
+            CHECK(v.hp==0 && v.xp==321 && v.companionAssignment==2,"death, XP and raid assignment survive");
+            CHECK(v.bagCount==1 && v.bag[0].ench.perm==99 && v.bag[0].durLost==7,"inventory instance metadata survives");
+            CHECK(v.equipmentLockMask==(1u<<15) && v.appearanceDisplayId==1234,"locks and special appearance survive");
+        }
+        CHECK(loaded.rosterProgress[0].cohesionLevel==70,"existing cohesion preserved");
+        remove("vault_roundtrip.w3d"); remove("vault_roundtrip.w3d.bak");
+        int lines=0;
+        for(int e=0;e<(int)MercenaryLine::Count;++e) for(uint8_t race=1;race<=8;++race) {
+            const char* text=mercenaryLine((MercenaryLine)e,race); if(text && *text) ++lines;
+        }
+        CHECK(lines==320,"all 320 supplied dialogue lines available");
+        CHECK(!mercenaryLine(MercenaryLine::CombatEnter,9),"unsupported races cannot use generic bank");
+    }
+    { // Authored bounty counters are isolated from ordinary creatures.
+        Harness b; std::string err;
+        CHECK(b.start(data,"vault_bounty.w3d",

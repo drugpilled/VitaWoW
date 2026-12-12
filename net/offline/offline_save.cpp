@@ -115,9 +115,10 @@ void putQuestCompanionProfile(Writer& w, const CharacterProfile& p) {
     for (uint32_t zone : p.explored) w.u32(zone);
     w.f32(p.restBonus); w.u8(p.restType); w.u32((uint32_t)p.logoutTime); w.u32((uint32_t)(p.logoutTime >> 32));
     w.u8(p.ghost ? 1 : 0); w.u32(p.corpseMap); w.f32(p.corpseX); w.f32(p.corpseY); w.f32(p.corpseZ);
+    w.u8(p.companionAssignment);
 }
 
-bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, bool hasAppearance, bool hasEquipmentLock) {
+bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, uint16_t version) {
     if (!getProfile(r, p, true)) return false;
     p.appearanceDisplayId = r.u32(); p.equipmentLockMask = r.u32();
     for (uint16_t& lost : p.durLost) lost = r.u16();
@@ -149,7 +150,8 @@ bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, bool hasAppearance
     p.restBonus = r.f32(); p.restType = r.u8();
     { const uint32_t lo = r.u32(), hi = r.u32(); p.logoutTime = (int64_t)(((uint64_t)hi << 32) | lo); }
     p.ghost = r.u8() != 0; p.corpseMap = r.u32(); p.corpseX = r.f32(); p.corpseY = r.f32(); p.corpseZ = r.f32();
-    return !r.bad;
+    p.companionAssignment = version >= 29 ? r.u8() : (p.skinLook[0] == kCompanionProfileHired ? 1 : 0);
+    return !r.bad && p.companionAssignment <= 2;
 }
 
 }  // namespace
@@ -745,7 +747,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             roster.resize(n);
             uint64_t seen = 0;
             for (auto& companion : roster) {
-                if (!getQuestCompanionProfile(p, companion, true, true)) { err = "malformed recruit profile"; return false; }
+                if (!getQuestCompanionProfile(p, companion, ver)) { err = "malformed recruit profile"; return false; }
                 const uint8_t id = companion.skinLook[2];
                 if (!id || id > kQuestCompanionCount || (seen & (1ull << id))) { err = "invalid or duplicate recruit"; return false; }
                 seen |= 1ull << id;
@@ -780,35 +782,4 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
     std::string first;
     if (loadFile(path, data, first)) return true;
-    const std::string bak = std::string(path) + ".bak";
-    std::string second;
-    if (loadFile(bak.c_str(), data, second)) {
-        err = "the main save was unreadable (" + first + "); restored the backup";
-        return true;
-    }
-    err = first + " / backup: " + second;
-    return false;
-}
-
-bool offlineSaveExists(const char* path) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
-    fclose(f);
-    return true;
-}
-
-bool deleteOfflineSave(const char* path, std::string& err) {
-    const std::string p(path);
-    remove((p + ".tmp").c_str());
-    remove((p + ".bak").c_str());
-    if (remove(p.c_str()) != 0) {
-        FILE* f = fopen(p.c_str(), "rb");
-        if (f) { fclose(f); err = "could not delete the save"; return false; }
-    }
-    err.clear();
-    return true;
-}
-
-}  // namespace offline
-}  // namespace w3n
-
+    const std::string bak = std::string(path) + ".bak";

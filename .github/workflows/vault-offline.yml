@@ -21,3 +21,9 @@ jobs:
           python-version: '3.11'
       - name: Build and run synthetic offline regression suite
         run: bash net/tests/run_offline.sh
+
+      - name: Diagnose a failing executable
+        if: failure()
+        run: |
+          if test -x build/offline/offline_test; then
+            gdb -batch -ex run -ex 'thread apply all bt' --args build/offline/offline_test build/offline/party.w3nn build/offline/offli

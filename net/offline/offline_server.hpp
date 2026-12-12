@@ -94,6 +94,9 @@ private:
     // ---- setup / profile
     uint32_t mercDialogueNextMs_ = 0;
     int mercDialogueNextSlot_ = 0;
+    uint32_t mercContextAt_ = 0, mercLowManaMask_ = 0;
+    uint64_t mercContextTarget_ = 0;
+    bool mercWasCombat_ = false;
     void mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot = -1);
     uint16_t mercenaryRegionLevel() const;
 
@@ -370,16 +373,4 @@ private:
     bool opened_ = false;
     uint64_t playerGuid_ = 0;
     uint32_t mapId_ = 0;
-    uint64_t target_ = 0;             // CMSG_SET_SELECTION
-    uint64_t lootGuid_ = 0;
-    uint32_t lastPartyStats_ = 0, lastMoveSend_ = 0, lastSave_ = 0;
-    uint32_t partyHash_ = 0, lastPartyFull_ = 0;
-    bool saveWarned_ = false;
-    uint32_t lastInventoryItems_ = 0;  // a cheap change detector for the bag sync
-    std::string lastError_;
-    std::string playerName_;
-};
-
-}  // namespace offline
-}  // namespace w3n
-
+    uint64_t target_ = 0;             // CMSG_SET

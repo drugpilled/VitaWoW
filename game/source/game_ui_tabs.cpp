@@ -2332,6 +2332,24 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const w3n::CompanionGearView& gear = g.companionGear;
+    const int pages=std::max(1,((int)gear.inventory.size()+7)/8);
+    btn(2,kTabY-45,80,20,compGearBagPage_<0?"Inventory":"Equipment",Act::CompGearBagPage,compGearBagPage_<0?0:-1,Style::Normal,Font::Small);
+    if(compGearBagPage_>=0) {
+        compGearBagPage_=std::min(compGearBagPage_,pages-1);
+        for(int j=0;j<8;++j) {
+            int i=compGearBagPage_*8+j; if(i>=(int)gear.inventory.size()) break;
+            const auto& item=gear.inventory[(size_t)i];
+            std::string label=g.itemName(item.first)+" x"+std::to_string(item.second);
+            btn(4,y0+j*18,kTouchW-8,17,label.c_str(),Act::CompGearBagSlot,i,i==compGearBagSlot_?Style::ToggleOn:Style::Normal,Font::Small);
+        }
+        btn(86,kTabY-45,45,20,"Prev",Act::CompGearBagPage,std::max(0,compGearBagPage_-1),Style::Normal,Font::Small);
+        btn(135,kTabY-45,45,20,"Next",Act::CompGearBagPage,std::min(pages-1,compGearBagPage_+1),Style::Normal,Font::Small);
+        btn(2,kTabY-22,80,20,"Give",Act::CompGearGive,0,gear.named?Style::Normal:Style::Disabled,Font::Small);
+        btn(86,kTabY-22,80,20,"Take",Act::CompGearTake,0,compGearBagSlot_>=0?Style::Normal:Style::Disabled,Font::Small);
+        if(gear.status) list_.text(4,rowY+25,gear.status==2?"Your bags are full.":"Cannot move this item.",kRed,false,Font::Small);
+        return;
+    }
+
     if (gear.status) {
         list_.text(8, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
                    tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
@@ -2341,42 +2359,4 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.textFit(4, rowY + 25, title, kTouchW - 8, kGold, true, Font::Small);
         static const char* slots[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                         "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
-        for (int sl = 0; sl < 19; ++sl) {
-            const int x = 2 + (sl % cols) * cellW;
-            const int y = y0 + (sl / cols) * 22;
-            const bool selected = sl == compGearSlot_;
-            list_.rect(x, y, cellW - 1, 20, selected ? kRowSel : (sl & 1) ? kRowAlt : kRow);
-            if (selected) list_.outline(x, y, cellW - 1, 20, kGold);
-            const uint32_t entry = gear.equipment[(size_t)sl];
-            std::string item = entry ? g.itemName(entry) : tr("(empty)", "(пусто)");
-            const bool locked = (gear.lockedSlots & (1u << sl)) != 0;
-            list_.textFit(x + 2, y + 2, std::string(slots[sl]) + (locked ? " * " : " ") + item,
-                          cellW - 4, entry ? kText : kGrey, false, Font::Small);
-            Button& hit = region(x, y, cellW - 1, 20, Act::CompGearSlot, sl);
-            hit.infoKind = 1;
-            hit.infoId = entry;
-        }
-    }
-    const int by = kTabY - 22;
-    btn(2, by, 74, 20, tr("Auto-equip", "Автоэкип."), Act::CompGearAuto, 0, Style::Primary, Font::Small);
-    btn(78, by, 56, 20, tr("Give", "Дать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
-    btn(136, by, 56, 20, tr("Take", "Взять"), Act::CompGearTake, 0,
-        compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)] ? Style::Normal : Style::Disabled, Font::Small);
-    const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)];
-    btn(194, by, 80, 20, gear.lockedSlots & (1u << std::max(0, compGearSlot_)) ? tr("Unlock slot", "Откр. слот") : tr("Lock slot", "Закр. слот"),
-        Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-    if (compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_]) {
-        const uint32_t entry = gear.equipment[(size_t)compGearSlot_];
-        const w3n::ItemInfo* item = g.itemInfo(entry);
-        std::string inspect = g.itemName(entry);
-        if (item) {
-            if (item->requiredLevel) inspect += "  L" + std::to_string(item->requiredLevel);
-            if (item->quality) inspect += "  Q" + std::to_string(item->quality);
-        }
-        list_.textFit(4, y0 + 4 * 22, inspect, kTouchW - 8, kGold, false, Font::Small);
-        if (gear.durabilityLost[(size_t)compGearSlot_])
-            list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
-    }
-}
-}
-
+        for (int sl 

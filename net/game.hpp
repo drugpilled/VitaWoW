@@ -503,6 +503,8 @@ struct TradeState {
 };
 
 struct CompanionGearView {
+    bool named = false;
+    std::vector<std::pair<uint32_t,uint32_t>> inventory;
     uint64_t guid = 0;
     std::string name;
     uint16_t level = 1;
@@ -1324,43 +1326,4 @@ private:
     uint32_t attackRetryMs_ = 0;   // 7.19: the last attempt to start the deferred swing (once a second at most)
     uint64_t lootGuid_ = 0;
     std::vector<std::string> channels_;   // joined channels (SMSG_CHANNEL_NOTIFY "you joined")
-    uint32_t autoZone_ = 0;               // the zone the default channels were joined for
-    std::vector<std::string> autoJoined_; // the zone channels we asked for (left when the zone changes)
-    bool autoLfg_ = false;
-
-    WorldClient* wc_ = nullptr;
-    uint64_t self_ = 0;
-    uint64_t controlGuid_ = 0;   // the unit the server lets us move (0: self)
-    bool selfLocked_ = false;    // SMSG_CLIENT_CONTROL_UPDATE(self, 0)
-    uint32_t map_ = 0;
-    uint32_t now_ = 0;
-    bool teleported_ = false;
-    bool transferPending_ = false;
-    uint32_t transferMap_ = 0;
-    uint32_t transferTransportEntry_ = 0;   // 7.24: the pending transfer is on a transport (a zeppelin to another continent)
-    bool transportSpawnPending_ = false;
-    TransportSpawn transportSpawn_;
-    std::unordered_set<uint64_t> askedNames_;
-    std::unordered_set<uint32_t> askedCreatures_, askedGos_;
-};
-
-// Packet log: "W3DL" then records {u32 ms, u8 dir, u16 opcode, u32 len, data}.
-class PacketLog {
-public:
-    bool open(const char* path);
-    void write(uint32_t ms, int dir, uint16_t op, const Bytes& data);
-    void close();
-    ~PacketLog() { close(); }
-private:
-    FILE* f_ = nullptr;
-};
-struct LoggedPacket {
-    uint32_t ms;
-    int dir;
-    uint16_t opcode;
-    Bytes data;
-};
-bool readPacketLog(const char* path, std::vector<LoggedPacket>& out);
-
-}  // namespace w3n
-
+    uint32_t autoZone_ = 0;         

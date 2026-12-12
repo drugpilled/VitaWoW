@@ -35,6 +35,7 @@ int OfflineSession::raidSizeFor(uint32_t map) const {
 }
 
 void OfflineSession::releaseRaidAllies() {
+    syncQuestCompanions();
     int n = 0;
     for (int i = kRaidAlly0; i < kMaxGroup; ++i) {
         const Entity* b = world_.bot(i);
@@ -107,9 +108,10 @@ bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
 }
 
 void OfflineSession::endRaidParty(uint32_t nowMs) {
+    syncQuestCompanions();
     for (int i = kRaidAlly0; i < kMaxGroup; ++i) {
         const Entity* b = world_.bot(i);
-        if (!b) continue;
+        if (!b || world_.botProfile(i).skinLook[2]) continue;
         const uint64_t guid = b->guid;
         if (target_ == guid) target_ = 0;
         world_.dismissBot(i);
@@ -125,10 +127,21 @@ void OfflineSession::endRaidParty(uint32_t nowMs) {
 // Deploy the hired reserve up to the raid's size
 int OfflineSession::fillRaidAllies(uint32_t map, uint32_t nowMs) {
     const int size = raidSizeFor(map);
-    if (!size || !g_realm.raidAllies || !hasRaidParty()) return 0;
+    if (!size || !g_realm.raidAllies) return 0;
     const Entity* me = world_.player();
     if (!me) return 0;
     int made = 0;
+    for (const auto& q : save_.rosterCompanions[save_.active]) {
+        if (q.companionAssignment != 2 || 1 + world_.groupCount() >= size) continue;
+        bool present=false;
+        for(int i=0;i<kMaxGroup;++i) if(world_.bot(i) && world_.botProfile(i).skinLook[2]==q.skinLook[2]) present=true;
+        if(present) continue;
+        for(int slot=kRaidAlly0;slot<kMaxGroup;++slot) if(!world_.bot(slot)) {
+            if(world_.hireBot(slot,q,nowMs,false)) ++made;
+            break;
+        }
+    }
+
     for (int i = 0; i < kRaidReserveCount && 1 + world_.groupCount() < size; ++i) {
         const int slot = kRaidAlly0 + i;
         if (!save_.raidParty[(size_t)i].used || world_.bot(slot)) continue;
@@ -221,11 +234,4 @@ std::string OfflineSession::raidLockText() const {
         const int64_t left = l.resetAt - now;
         char b[128];
         snprintf(b, sizeof b, "%s: %u boss%s dead, resets in %dd %dh", nm.c_str(), (unsigned)l.dead.size(),
-                 l.dead.size() == 1 ? "" : "es", (int)(left / 86400), (int)(left % 86400 / 3600));
-        out += (out.empty() ? "" : "; ") + std::string(b);
-    }
-    return out.empty() ? "No raid lockouts." : out;
-}
-
-}  // namespace offline
-}  // namespace w3n
+                 l.dead.size

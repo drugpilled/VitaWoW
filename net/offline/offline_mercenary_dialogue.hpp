@@ -1,58 +1,90 @@
+// Generated from docs/MERCENARY_TEMPORARY_LINES.txt. Do not edit by hand.
 #pragma once
-
 #include <cstdint>
-
-namespace w3n {
-namespace offline {
-
+namespace w3n { namespace offline {
 enum class MercenaryLine : uint8_t {
-    HireAccepted,
-    CommandAffirmative,
     CombatEnter,
     CombatElite,
     CombatBoss,
     CombatDefeat,
     CombatSelfKill,
     CombatPlayerKill,
+    CombatEnd,
     AbilityHeal,
+    AbilityLowMana,
+    AbilityPetEngage,
+    AbilityPetDeath,
+    AbilityPetDismiss,
+    CommandAffirmative,
+    HireAccepted,
     NewZone,
     MajorCity,
+    WorldSettlement,
     InnEntered,
+    WorldRacialCapital,
+    WorldFamiliarRace,
+    WorldUnfamiliarRace,
+    WorldOwnRace,
+    WorldEnemyFaction,
+    WorldHostileCreature,
+    WorldDungeonFound,
+    WorldDungeonEnter,
+    WorldLandmark,
+    WorldRareCreature,
     QuestComplete,
+    ContextObservation,
+    ContextPlayerAction,
+    ContextRegion,
+    RegionDunMorogh,
+    RegionDurotar,
+    RegionTirisfal,
+    RegionAshenvale,
+    EnemyMurloc,
+    EnemyGnoll,
+    EnemyUndead,
+    EnemyElemental,
+    Count
 };
-
-// Race order is the client race ID order used by the eight playable races.
 inline const char* mercenaryLine(MercenaryLine event, uint8_t race) {
-    // Custom / oddball races must not inherit a playable race's voice.
-    if (race < 1 || race > 8) return nullptr;
-    const unsigned r = race - 1;
+    if (race < 1 || race > 8 || event >= MercenaryLine::Count) return nullptr;
     static const char* const lines[][8] = {
-        {"Payment's good. Lead the way.", "My strength is yours for the price we agreed.", "You've hired the right one.",
-         "I will honor our agreement.", "You've purchased my time. Use it wisely.", "I will stand at your side.",
-         "Excellent! Where are we going?", "Coin first. Trouble after. Let's go."},
-        {"Understood.", "It will be done.", "Aye.", "As you wish.", "Very well.", "I hear you.", "Right away!", "Got it."},
-        {"Right, weapons out.", "Face me!", "Here they come!", "Steel and spell, ready.", "Ah, something to do.", "Stand firm.",
-         "Bit late for negotiations.", "Time to earn our coin."},
+        {"Right, weapons out.", "Face me!", "Here they come!", "Steel and spell, ready.", "Ah, something to do.", "Stand firm.", "Bit late for negotiations.", "Time to earn our coin."},
         {"That one looks more dangerous than the others.", "Save your strength for this one.", "That's a hefty brute. Mind its reach.", "Do not underestimate this one.", "I doubt it'll fall as easily as the rest.", "This will take patience.", "Oh, that's a rather alarming specimen.", "Keep an eye on that one."},
         {"So this is what we've come for.", "Now we fight in earnest.", "Let's see what all the fuss was about.", "Be ready for anything.", "How impressive. Let's spoil it.", "Watch its every movement.", "All right. The big one.", "This one thinks it rules the place."},
-        {"One less to trouble us.", "Broken.", "Down it goes.", "It will trouble us no longer.", "A pity it didn't run.",
-         "Its struggle is ended.", "Well, that worked.", "There, that's dealt with."},
-        {"Got them.", "I have struck the killing blow!", "That's mine.", "My work is done.", "Stay down this time.",
-         "I have brought it down.", "And finished.", "I got that one."},
-        {"Nicely done.", "You fight well.", "Ha! Good hit.", "A fine strike.", "Efficient. I approve.", "A worthy blow.",
-         "Oh, neatly handled!", "You've got a good hand for this."},
-        {"Hold still a moment.", "You are not done fighting yet.", "Let me see to that.", "Let me ease your wounds.",
-         "I can put that right.", "Be still; let your strength return.", "Just a little mending.", "Give me a moment to patch you up."},
-        {"Let's get our bearings before we go too far.", "I wonder what lives here.", "New ground. Keep an eye out for a good road.",
-         "A different land. We should learn its ways.", "Somewhere else to get killed, then.", "We have much to learn of this place.",
-         "I ought to make a proper map of this.", "New country. Wonder what's good to eat here."},
+        {"One less to trouble us.", "Broken.", "Down it goes.", "It will trouble us no longer.", "A pity it didn't run.", "Its struggle is ended.", "Well, that worked.", "There, that's dealt with."},
+        {"Got them.", "I have struck the killing blow!", "That's mine.", "My work is done.", "Stay down this time.", "I have brought it down.", "And finished.", "I got that one."},
+        {"Nicely done.", "You fight well.", "Ha! Good hit.", "A fine strike.", "Efficient. I approve.", "A worthy blow.", "Oh, neatly handled!", "You've got a good hand for this."},
+        {"Looks clear. Take a breath.", "Keep your guard until we're clear.", "Right, anyone still standing over there?", "Listen. All is still.", "Silence at last.", "We may rest a moment.", "No more incoming? Good.", "That's the last of them, then."},
+        {"Hold still a moment.", "You are not done fighting yet.", "Let me see to that.", "Let me ease your wounds.", "I can put that right.", "Be still; let your strength return.", "Just a little mending.", "Give me a moment to patch you up."},
+        {"I'm nearly out of mana.", "My power is nearly spent.", "Can't keep this up much longer.", "My magic wanes. I need a moment.", "I'm running dry.", "My strength must be replenished.", "My reserves are just about spent.", "Not much magic left in me."},
+        {"There you go!", "Make them regret it!", "Get after them!", "Go, my companion.", "Go on, then. Do your worst.", "Fight beside me.", "Right on cue!", "Go get them."},
+        {"Damn it.", "You served well.", "Ah, poor thing.", "You fought bravely.", "Hmph. That was unfortunate.", "Rest now.", "Oh no!", "Ah, blasted luck."},
+        {"That's enough for now.", "Your task is done.", "Away with you for a bit.", "Go now, in peace.", "Begone, for now.", "You have earned your rest.", "You're off duty.", "Off you go."},
+        {"Understood.", "It will be done.", "Aye.", "As you wish.", "Very well.", "I hear you.", "Right away!", "Got it."},
+        {"Payment's good. Lead the way.", "My strength is yours for the price we agreed.", "You've hired the right one.", "I will honor our agreement.", "You've purchased my time. Use it wisely.", "I will stand at your side.", "Excellent! Where are we going?", "Coin first, trouble after. Let's go."},
+        {"Let's get our bearings before we go too far.", "I wonder what lives here.", "New ground. Keep an eye out for a good road.", "A different land. We should learn its ways.", "Somewhere else to get killed, then.", "We have much to learn of this place.", "I ought to make a proper map of this.", "New country. Wonder what's good to eat here."},
         {"It's good to see the streets busy.", "Plenty of people here. Keep moving.", "Look at the crowds! Best not lose each other.", "So much stone and so many voices.", "Everywhere you turn, someone wants your money.", "There is not much sky between these buildings.", "Look at all those shops!", "Stay close. Easy to lose somebody in a place like this."},
+        {"At least there's somewhere to ask directions.", "See whether they have need of anything.", "Small place. Might know a good smith here.", "Few dwellings, but a welcome sight.", "How quaint. Everyone will know we've arrived.", "A modest shelter is better than none.", "I wonder if they have supplies.", "Bet the folk here know all the local gossip."},
         {"A roof and a dry bed. What more could I ask?", "A place to eat and sharpen my blade.", "Smells like supper. Now we're talking.", "A quiet corner would suit me well.", "I'm told the food here is edible.", "I welcome the chance to sit a while.", "I hope they have a chair my feet can reach.", "Let's see what they're serving."},
+        {"Much of a people can be learned from their capital.", "You can see the strength of its people in these halls.", "They've put generations of work into this place.", "The heart of a people lies here.", "They certainly want visitors to be impressed.", "A place that carries the memory of its people.", "Imagine how much planning went into all of this!", "This is where all the important folk gather, eh?"},
+        {"I've met their folk on the road before.", "I know their manner of fighting.", "I know that lot well enough.", "Their ways are not new to me.", "At least I know what to expect from them.", "Their customs are familiar to me.", "Ah, customers I've dealt with before.", "I know how these folk do things."},
+        {"I had best mind my manners until I know their customs.", "I know little of them. Let them speak first.", "Never met their like before.", "I would learn something of their people.", "I wonder what they make of us.", "A greeting costs us nothing.", "Oh! I have about a dozen questions.", "Now there's folk I haven't met before."},
+        {"Good to see another face from home.", "Strength to you, orc.", "Ho there, kinsfolk!", "Greetings, kin of the kaldorei.", "Another of the Forsaken. Good.", "Walk with the Earth Mother, kin.", "Ah, another gnome! Splendid.", "Always good to see another troll out here."},
+        {"Horde. Keep your eyes open.", "Alliance. Stay alert.", "Horde ahead. Watch your flank.", "The Horde approaches. Be vigilant.", "Alliance scum. Don't turn your back on them.", "Alliance ahead. We must be ready.", "Oh, wonderful. Horde company.", "Alliance over there. Watch them."},
+        {"Watch those creatures. They look ready to charge.", "There is prey ahead, and it has seen us.", "Keep your distance till we're ready.", "Let us not disturb them needlessly.", "Charming fauna. Really.", "Give them space unless we mean to fight.", "Those don't look like the friendly sort.", "These beasts don't want company."},
+        {"Looks like there's more beyond that entrance.", "Something has made its lair here.", "Wonder how far down that goes.", "There is darkness within. Be wary.", "Well. That looks invitingly dreadful.", "Many paths lead beneath the earth. Be careful.", "Oh, an entrance! I wonder what's behind it.", "You reckon there's something worth taking inside?"},
+        {"Keep together; we don't know the way out yet.", "No wandering. We move together.", "Mind the corners. No use getting split up.", "Stay within sight of one another.", "Try not to leave any of us down here.", "Our safety lies in staying together.", "Everyone accounted for? Excellent.", "Stick close. This place could get ugly."},
+        {"That'll make a good point of reference.", "Remember this place. We may need it again.", "I'll remember this spot.", "Take note of this place as we pass.", "At least it stands out amid all the scenery.", "A place such as this helps guide the traveler.", "Oh, that's worth marking on the map.", "Hard to miss that on the way back."},
+        {"Now there's something you don't see every day.", "I have not seen its like often.", "Well, that's a rare sight!", "Hold. Look at that creature.", "An oddity. I wonder what it's worth.", "Let us take care. Such creatures are uncommon.", "Wait! That one's rather unusual.", "Look at that! Fine specimen, that one."},
         {"That should settle the matter.", "We have done what we came to do.", "There, that's another job done.", "Our task is fulfilled.", "At last. One obligation fewer.", "Our labor has borne fruit.", "Another successful undertaking!", "Done and done. What's next?"},
-    };
-    return lines[static_cast<unsigned>(event)][r];
-}
-
-}  // namespace offline
-}  // namespace w3n
-
+        {"I wonder what life is like for the people who live here.", "The ground tells much about those who live upon it.", "Someone knows these paths a damned sight better than us.", "This land has a character all its own.", "I wonder what this place looked like in better days.", "Even unfamiliar ground can teach us.", "I'd like to know how this place came to look the way it does.", "Every place has its own ways, don't it?"},
+        {"Caught your eye, has it?", "Have you found something worth a closer look?", "Something interesting there?", "What draws your attention?", "What is it you find so interesting?", "Have you noticed something I should see?", "What have you spotted?", "Something worth looking at?"},
+        {"I'd rather learn the country now than get lost in it later.", "There is much to see before we leave.", "Good country to learn the lay of.", "I would know more of this land.", "It's a change of scenery, if nothing else.", "Let us leave this land as we found it.", "I should make notes before we leave this region.", "Wonder what lies further along this road."},
+        {"I think the cold has got right through my boots.", "The snow will hide tracks. Watch where we tread.", "Ah, snow on the peaks. That's as it should be.", "Even the air here has the stillness of winter.", "For once, being cold scarcely bothers me.", "Life is stubborn to take root in such a place.", "Remind me to fit better insulation into these gloves.", "Nobody told me to bring another coat."},
+        {"Dust everywhere. How do they keep water out here?", "Hard country breeds hard people.", "This rock looks as though it'd break a poor pickaxe.", "What little shade this land offers is precious.", "I can taste the dust. I wish I couldn't.", "There is strength in the life that endures this heat.", "The thermal expansion on my gear is dreadful here.", "Hot enough to fry something right on a stone."},
+        {"It's hard to imagine these fields before the ruin.", "Something foul has taken root in this soil.", "Not a healthy-looking bit of woodland, is it?", "The land bears terrible wounds.", "It's the smell of home, such as it is.", "I hope that in time this earth may heal.", "I don't like the look of those trees one bit.", "Even the birds sound wrong here."},
+        {"These trees make our forests look like gardens.", "In these woods even the trees seem to watch us.", "Wouldn't fancy felling a tree that size.", "Walk softly. The woods have long memories.", "A rather ostentatious amount of foliage.", "Old forests ought to be treated with respect.", "The canopy must be hundreds of feet above us!", "Feels like something's looking down at us from the branches."},
+        {"Murlocs. Watch the shallows; there's rarely just one.", "Cut them off before the others come.", "Slippery wee pests. Mind the ones behind you.", "Be wary near the water. They gather quickly.", "Must they all make that infernal noise?", "Best not to approach their waters lightly.", "If I never hear that noise again, it'll be too soon.", "I hate when they start calling to one another."},
+        {"Gnolls ahead. Don't get caught among the pack.", "Break their pack and the rest will follow.", "Ugly brutes. They stink like a wet dog.", "They hunt together. Be mindful of the others.", "Somehow they smell worse alive.", "Do not let the pack surround us.", "Those claws would ruin any decent piece of machinery.", "Look out for the rest of the pack."},
+        {"The dead ought to be resting, not shambling about.", "There is no honor in tormenting the dead. End it.", "Let's put them back in the ground.", "May their spirits find peace at last.", "Look at them. No thought of their own.", "Release them from this existence.", "I really dislike anything that keeps moving when it shouldn't.", "Keep your distance from those rotting things."},
+        {"How does one go about fighting something like that?", "Respect its power. Do not fear it.", "Can't exactly count on common armor against that.", "The elements are not ours to command without consequence.", "No flesh to rot. How inconvenient.", "The spirits here are greatly disturbed.", "Fascinating. Rather dangerous, but fascinating.", "Don't get too close to that thing until we know

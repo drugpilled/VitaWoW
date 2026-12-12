@@ -208,6 +208,9 @@ constexpr uint8_t kScriptEvent = 2, kScriptGossip = 3, kScriptQuestStart = 4, kS
                   kScriptObject = 7, kScriptWaypoint = 8;   // batch B: SCR2's kinds (vMaNGOS sEventScripts ...)
 constexpr uint8_t kQuestEvent = 2;   // parity pass: QUEST_SPECIAL_FLAG_EXPLORATION_OR_EVENT (an area trigger or a script completes it)
 void normalizeQuest(QuestDef& q);                 // an old one-objective quest -> the whole-quest fields
+constexpr uint32_t kPvpBountyQuest = 79881;
+constexpr uint32_t kPvpBountyCredit = 0x7FFFFE00u;
+constexpr uint32_t kCompanionRevivalItem = 79890; // reusable, owned by the selected recruit
 constexpr uint32_t kBasicsQuest = 79900;          // WoWVita: The Basics I-IV are kBasicsQuest + 1..4
 constexpr uint32_t kBasicsMark = 0x7FFFFF00u;     // their objectives' marker "creatures" (+1, +2)
 struct WorldData;
@@ -990,6 +993,7 @@ struct CharacterProfile {
     // Appearance-only transmog. Zeroed slots stay visually empty; equipment and stats remain in equipment[].
     bool appearanceActive = false;
     std::array<uint32_t, 19> appearanceEquipment{};
+    uint8_t companionAssignment = 0; // 0 town, 1 everyday party, 2 raid reserve
     uint32_t appearanceDisplayId = 0;
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
@@ -2130,6 +2134,8 @@ public:
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents
     struct BindPoint { uint32_t map = 0, zone = 0; float x = 0, y = 0, z = 0; bool set = false; };
     BindPoint bind;
+    std::vector<CharacterProfile> townCompanions; // owned roster copies; never gear-managed while inactive
+    uint64_t townRosterRevision = 0;
     // camera spells (Mind Vision, Eyes of the Beast, Far Sight, Eye of Kilrogg): PLAYER_FARSIGHT, the unit the client's camera sits on
     bool sorFinishing_ = false;   // Spirit of Redemption: its end kills for real
     uint64_t farsight_ = 0;
@@ -2574,56 +2580,4 @@ private:
     void rollLoot(Entity& e);
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }
-    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
-    void applyGround(Entity& e);
-    void selectCreatureTarget(Entity& e, uint32_t nowMs);
-    void addAura(Entity& e, const Aura& a);
-    void removeAura(Entity& e, int index);
-
-    const WorldData* data_ = nullptr;
-    Entity pool_[kMaxEntities];
-    Entity* player_ = nullptr;
-    Entity* bots_[kMaxGroup] = {};
-    Entity* pseudoActors_[kMaxPseudoPlayers] = {}; // wilderness encounters
-    Entity* pseudoplayers_[kMaxGroup] = {}; // transient settlement population
-    CharacterProfile profiles_[kMaxCharacterSlots + 1];
-    uint16_t pseudoEncounterSerial_ = 0;
-    uint32_t nextPseudoEncounterMs_ = 0, pseudoEncounterMap_ = 0;
-    uint32_t pseudoAnchorId_ = 0xFFFFFFFFu, pseudoAnchorMap_ = 0xFFFFFFFFu, pseudoAnchorZone_ = 0xFFFFFFFFu;
-    std::array<PseudoSpot, 32> pseudoSpots_{};
-    int pseudoSpotCount_ = 0;
-    uint32_t pseudoNextTalkMs_ = 0;
-    uint64_t pseudoGuidSerial_ = 0;
-    std::vector<QuestLogEntry> questLog_;
-    std::vector<uint32_t> questsDone_;   // sorted
-    void questKill(const Entity& victim);
-    void questCredit(uint32_t entry, uint64_t guid);   // KilledMonsterCredit / TalkedToCreature (scripts)
-    void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
-    void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
-    PartyCommandState commands_;
-    uint32_t curProcEx_ = 0; const SpellInfo* curProcSpell_ = nullptr; int32_t curProcAmount_ = 0;   // the proc being handled (dummy aura scripts read them)
-    uint8_t curCombo_ = 0;   // the combo points the spell being executed spent (aura durations scale with them)
-    SimEvent events_[kMaxEvents];
-    int eventCount_ = 0;
-    bool botsEnabled_ = true;
-    uint32_t hires_ = 0;
-    uint32_t meleeBase_[kMaxGroup][2] = {};
-    Rng rng_;
-    uint32_t seed_ = 1;
-    uint32_t now_ = 0, lastStepMs_ = 0;
-    uint64_t tick_ = 0;
-    bool (*groundFn_)(float, float, float, float*) = nullptr;
-};
-
-// The native player display id of a race / gender (the server's create blocks use it too).
-inline uint32_t nativeDisplayOf(uint8_t race, uint8_t gender) {
-    static const uint32_t kBase[9] = {49, 49, 51, 53, 55, 57, 59, 1563, 1478};
-    return (race < 9 ? kBase[race] : 49u) + gender;
-}
-
-// A tiny helper shared by the data loader, the server and the tests.
-inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 100u; }
-
-}  // namespace offline
-}  // namespace w3n
-
+    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs,

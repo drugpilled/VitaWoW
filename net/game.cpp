@@ -341,7 +341,7 @@ void GameSession::requestCompanionGear(uint64_t guid, uint32_t nowMs) {
 }
 
 void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs) {
-    if (!guid || action < 1 || action > 3) return;
+    if (!guid || action < 1 || (action > 3 && action != 5)) return;
     Writer w; w.u8(action); w.u64(guid); w.u8(slot);
     send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }
@@ -362,6 +362,8 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
     for (size_t i = 0; i < view.equipment.size(); ++i) {
         view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();
     }
+    view.named=r.u8()!=0; const uint8_t count=r.u8();
+    for(uint8_t i=0;i<count;++i) { uint32_t entry=r.u32(), n=r.u32(); view.inventory.emplace_back(entry,n); }
     if (!r.bad) companionGear = std::move(view);
     return true;
 }
@@ -579,24 +581,4 @@ void PacketLog::close() {
 bool readPacketLog(const char* path, std::vector<LoggedPacket>& out) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char magic[4];
-    bool ok = fread(magic, 1, 4, f) == 4 && memcmp(magic, "W3DL", 4) == 0;
-    uint8_t h[11];
-    while (ok && fread(h, 1, sizeof h, f) == sizeof h) {
-        LoggedPacket p;
-        uint32_t len;
-        memcpy(&p.ms, h, 4);
-        p.dir = h[4];
-        memcpy(&p.opcode, h + 5, 2);
-        memcpy(&len, h + 7, 4);
-        if (len > (16u << 20)) { ok = false; break; }
-        p.data.resize(len);
-        if (len && fread(p.data.data(), 1, len, f) != len) { ok = false; break; }
-        out.push_back(std::move(p));
-    }
-    fclose(f);
-    return ok;
-}
-
-}  // namespace w3n
-
+    char magic

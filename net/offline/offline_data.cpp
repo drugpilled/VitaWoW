@@ -2539,6 +2539,30 @@ void WorldData::indexQuests() {
 // four companions at level 14 when they are done. Here any innkeeper gives and takes them; the objectives are WoWVita's
 // (the wiki does not list them). Objective "creatures" are markers the server counts itself (kBasicsMark + n).
 void addBasicsQuests(WorldData& w) {
+    // Explicit, authored PvP objectives. Retail Type 41 quests are unchanged.
+    for (uint32_t side=0;side<2;++side) {
+        bool found=false; for(const auto& q:w.quests) if(q.id==kPvpBountyQuest+side) found=true;
+        if(found) continue;
+        QuestDef q; q.id=kPvpBountyQuest+side; q.level=q.minLevel=15;
+        q.races=side ? ((1u<<1)|(1u<<4)|(1u<<5)|(1u<<7)) : ((1u<<0)|(1u<<2)|(1u<<3)|(1u<<6));
+        q.title=side ? "Road Watch: Alliance Raiders" : "Road Watch: Horde Raiders";
+        q.details="Rival adventurers threaten travelers beyond our settlements. Defeat five hostile enemy-faction adventurers, then report to any innkeeper. Friendly travelers and ordinary creatures do not count.";
+        q.objectivesText="Defeat 5 hostile enemy-faction pseudoplayers.";
+        q.objText[0]="Hostile adventurers defeated";
+        q.killEntry[0]=kPvpBountyCredit; q.killCount[0]=5;
+        q.requestText="Are the roads safer?"; q.rewardText="The travelers thank you."; q.completion=q.requestText;
+        q.money=1000; q.rewardXp=1200; // provisional, once per character
+        w.quests.push_back(q);
+    }
+
+    if (!w.item(kCompanionRevivalItem)) {
+        ItemTemplate charm;
+        charm.entry=kCompanionRevivalItem; charm.name="Companion Revival Charm";
+        charm.cls=0; charm.quality=2; charm.requiredLevel=15; charm.maxStack=1;
+        charm.buyPrice=10000; charm.sellPrice=0;
+        w.items.push_back(charm);
+    }
+
     struct B { uint32_t id; uint16_t level; const char* title; const char* details; const char* objectives;
                const char* o1; uint16_t c1; const char* o2; uint16_t c2; uint32_t money, xp; };
     static const B kB[4] = {
@@ -2884,66 +2908,4 @@ bool WorldData::loadSafeLocs(const char* path) {
             if (sscanf(line + 1, "%u %u", &fam, &mask) == 2 && fam) petFoodMask[fam] = mask;
         }
         if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
-            unsigned slot = 0, cost = 0;
-            if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) bankPrices[slot] = cost;
-        }
-        if (line[0] == 'T') {   // batch E: T slot cost (StableSlotPrices.dbc)
-            unsigned slot = 0, cost = 0;
-            if (sscanf(line + 1, "%u %u", &slot, &cost) == 2 && slot) stablePrices[slot] = cost;
-        }
-        if (line[0] == 'E') {   // batch C: E id type1..3 amount1..3 spell1..3 (SpellItemEnchantment.dbc)
-            unsigned eid = 0, t[3] = {}, sp[3] = {};
-            int am[3] = {};
-            if (sscanf(line + 1, "%u %u %u %u %d %d %d %u %u %u", &eid, &t[0], &t[1], &t[2], &am[0], &am[1], &am[2], &sp[0], &sp[1], &sp[2]) == 10 && eid) {
-                EnchantDef d;
-                for (int k = 0; k < 3; ++k) { d.type[k] = (uint8_t)t[k]; d.amount[k] = am[k]; d.spell[k] = sp[k]; }
-                enchants[eid] = d;
-            }
-        }
-        if (line[0] == 'R') {   // item properties: R id enchant1..3 (ItemRandomProperties.dbc)
-            unsigned id = 0, e[3] = {};
-            if (sscanf(line + 1, "%u %u %u %u", &id, &e[0], &e[1], &e[2]) == 4 && id) randProps[id] = {e[0], e[1], e[2]};
-        }
-        if (line[0] == 'S') {   // parity pass: S id spell1..8 threshold1..8 skill rank (ItemSet.dbc)
-            char* s = line + 1;
-            char* end = nullptr;
-            uint32_t v[19] = {};
-            int n = 0;
-            for (; n < 19; ++n) { const unsigned long x = strtoul(s, &end, 10); if (end == s) break; v[n] = (uint32_t)x; s = end; }
-            if (n == 19 && v[0]) {
-                ItemSetInfo is;
-                for (int k = 0; k < 8; ++k) { is.spells[(size_t)k] = v[1 + k]; is.thresholds[(size_t)k] = (uint8_t)std::min<uint32_t>(v[9 + k], 255); }
-                is.skill = (uint16_t)v[17]; is.skillRank = (uint16_t)v[18];
-                itemSets[v[0]] = is;
-            }
-        }
-    }
-    fclose(f);
-    if (safeLocs.empty()) return false;
-    addQuestCompanions(*this);
-    return true;
-}
-
-}  // namespace offline
-}  // namespace w3n
-
-namespace w3n::offline {
-// vMaNGOS GetItemEnchantMod: the chances of an entry added up, one roll over their sum picks the first row that reaches it
-uint32_t WorldData::rollRandomProperty(uint32_t item, Rng& rng) const {
-    const auto ip = itemRandomProp.find(item);
-    if (ip == itemRandomProp.end()) return 0;
-    const auto t = randTemplate.find(ip->second);
-    if (t == randTemplate.end() || t->second.empty()) return 0;
-    float sum = 0;
-    for (const RandEntry& r : t->second) sum += r.chance;
-    const float roll = (float)(rng.next() >> 8) / 16777216.0f * sum;
-    float acc = 0;
-    for (const RandEntry& r : t->second) {
-        acc += r.chance;
-        if (acc >= roll) return randProps.count(r.prop) ? r.prop : 0;   // (an id the DBC does not have: no property, as vMaNGOS logs and gives 0)
-    }
-    return 0;
-}
-
-}  // namespace w3n::offline
-
+         

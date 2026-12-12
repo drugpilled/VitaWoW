@@ -167,7 +167,7 @@ public:
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
-        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
+        CompGearMember, CompGearBagPage, CompGearBagSlot, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -355,7 +355,7 @@ private:
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
     uint64_t compGearGuid_ = 0;
-    int compGearSlot_ = -1;
+    int compGearSlot_ = -1, compGearBagPage_ = -1, compGearBagSlot_ = -1;
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);
@@ -481,13 +481,4 @@ private:
     int feedSel_ = -1;                 // the food picked in the feed list (index into petFoodCandidates())
     std::vector<uint64_t> petFeedShown_;   // 7.19: the food guids as the list was last drawn (the item queries fill in
                                            // while it is open, so an index alone could point at another row)
-    bool petFeedList_ = false;         // the pet window shows the food list
-    int stableSel_ = -1;               // the stabled pet picked (slot)
-    uint64_t windowNpc_ = 0;           // the NPC / object of the open stage-6 window (reset when it changes)
-    uint64_t inspect_ = 0;             // UI stage 9: the player Panel::Inspect shows
-    static constexpr int kTop = 20, kTabY = 196, kTabH = 44, kContentH = kTabY - kTop;
-};
-
-// 6.46: true once after the player typed /gputest in the chat (the GPU test in main.cpp)
-bool gameUiTakeGpuTest();
-
+    bool petFeedList_ = false;         // the pet window shows the foo

@@ -60,11 +60,11 @@ World::QuestBlock World::questBlock(const QuestDef& q) const {
 
 namespace {
 bool givenBy(const QuestDef& q, uint32_t entry, bool innkeeper) {
-    if (q.basics) return innkeeper;
+    if (q.basics || (q.id>=kPvpBountyQuest && q.id<kPvpBountyQuest+2)) return innkeeper;
     return std::find(q.givers.begin(), q.givers.end(), entry) != q.givers.end();
 }
 bool endedBy(const QuestDef& q, uint32_t entry, bool innkeeper) {
-    if (q.basics) return innkeeper;
+    if (q.basics || (q.id>=kPvpBountyQuest && q.id<kPvpBountyQuest+2)) return innkeeper;
     return std::find(q.enders.begin(), q.enders.end(), entry) != q.enders.end();
 }
 }  // namespace
@@ -79,6 +79,8 @@ std::vector<uint32_t> World::questsOfferedBy(uint32_t entry, bool innkeeper) con
     if (it != data_->questsByGiver.end())
         for (uint32_t id : it->second)
             if (const QuestDef* q = data_->quest(id)) consider(*q);
+    if (innkeeper) for(uint32_t id=kPvpBountyQuest;id<kPvpBountyQuest+2;++id)
+        if(const QuestDef* q=data_->quest(id)) consider(*q);
     if (innkeeper)
         for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id)
             if (const QuestDef* q = data_->quest(id)) consider(*q);
@@ -115,6 +117,8 @@ uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     if (it != data_->questsByGiver.end())
         for (uint32_t id : it->second)
             if (const QuestDef* q = data_->quest(id)) consider(*q);
+    if (innkeeper) for(uint32_t id=kPvpBountyQuest;id<kPvpBountyQuest+2;++id)
+        if(const QuestDef* q=data_->quest(id)) consider(*q);
     if (innkeeper)
         for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id)
             if (const QuestDef* q = data_->quest(id)) consider(*q);
@@ -374,12 +378,4 @@ void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vect
                     if (q->reqItem[(size_t)k]) e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
                 bool d = true;
                 for (int k = 0; k < 4; ++k) {
-                    if (q->killEntry[(size_t)k] && q->killCount[(size_t)k] && e.kills[k] < q->killCount[(size_t)k]) d = false;
-                    if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k] && e.items[k] < q->reqItemCount[(size_t)k]) d = false;
-                }
-                e.complete = d && !e.failed;
-            }
-}
-
-}  // namespace offline
-}  // namespace w3n
+   

@@ -22,7 +22,7 @@ namespace w3n {
 namespace offline {
 
 constexpr uint16_t kQuestCompanionCount = 36;
-constexpr uint16_t kSaveVersion = 28;   // 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
+constexpr uint16_t kSaveVersion = 29;   // 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -114,9 +114,4 @@ bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err
 // Tries 'path', then '<path>.bak'. Returns false with a reason when both are unusable.
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err);
 bool offlineSaveExists(const char* path);
-// Delete the save (the "delete character" path never removes the file, this is for a fresh start).
-bool deleteOfflineSave(const char* path, std::string& err);
-
-}  // namespace offline
-}  // namespace w3n
-
+// Delete the save (the "delete character" path never removes the file, this is for a fres

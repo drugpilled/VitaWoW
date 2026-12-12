@@ -355,7 +355,8 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     f.set(UF::UNIT_POWER1 + pr.powerType, wirePower(b));
     f.set(UF::UNIT_MAXPOWER1 + pr.powerType, wireMaxPower(b));
     f.set(UF::UNIT_DISPLAYID, b.displayId && b.displayId != 49 ? b.displayId : nativeDisplay(pr.race, pr.gender));   // (step 8: forms)
-    f.set(UF::UNIT_NATIVEDISPLAYID, nativeDisplay(pr.race, pr.gender));
+    f.set(UF::UNIT_NATIVEDISPLAYID, pr.appearanceDisplayId ? pr.appearanceDisplayId : nativeDisplay(pr.race, pr.gender));
+    f.set(UF::UNIT_NPC_FLAGS, b.npcFlags);
     f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
     f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
     f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
@@ -992,6 +993,13 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         save_.player.x = data_->spawnX; save_.player.y = data_->spawnY; save_.player.z = data_->spawnZ;
         save_.player.o = data_->spawnO;
     }
+    // Reconstruct named party members from this player's owned roster.
+    for (auto& b : save_.bots) if (b.skinLook[2]) { b = CharacterProfile(); b.skinLook[0] = kCompanionProfileDismissed; }
+    for (const auto& owned : save_.rosterCompanions[save_.active]) if (owned.companionAssignment == 1) {
+        for (auto& b : save_.bots) if (!b.used || b.skinLook[0] == kCompanionProfileDismissed) {
+            b = owned; b.skinLook[0] = kCompanionProfileHired; break;
+        }
+    }
     const bool engineChar = data_ && !data_->spellInfos.empty();
     if (save_.player.maxHp == 0 && !engineChar) { save_.player.maxHp = 120; save_.player.hp = 120; }
     if (save_.player.hp <= 0 && !engineChar) save_.player.hp = (int32_t)save_.player.maxHp;
@@ -1494,6 +1502,14 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                  v ? std::hypot(v->x - p->x, v->y - p->y) : -1.0f, p->x, p->y, p->z, v ? v->x : 0.0f, v ? v->y : 0.0f, v ? v->z : 0.0f);
         trace(b);
     }
+    if(op==CMSG_GOSSIP_HELLO && v && near && v->alive() && v->pseudoplayer && v->profileIndex>0) {
+        const auto& q=world_.profileOf(*v);
+        if(q.skinLook[2]) {
+            const char* line=q.skinLook[2]>=33 ? "I will be here when you need me." : mercenaryLine(MercenaryLine::InnEntered,q.race);
+            sendChat(0x00,v->guid,line?line:"Good to see you.");
+            return;
+        }
+    }
     switch (op) {
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
@@ -1574,6 +1590,46 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
             if (opt == 6) { sendInnkeeperMenu(npc, 6); return; }
             if (opt >= 5007 && opt <= 5010) { sendInnkeeperMenu(npc, opt - 5000); return; }
+            if (opt==20) { sendInnkeeperMenu(npc,20); return; }
+            if (opt>=7021 && opt<=7024) { sendInnkeeperMenu(npc,opt-7000); return; }
+            if (opt==7000) {
+                close(); Entity* me=world_.player();
+                if(!me || me->level<15) { errorLine("The revival charm requires level 15.",nowMs); return; }
+                if(me->money<10000) { errorLine("The revival charm costs 1 gold.",nowMs); return; }
+                if(world_.addItemToPlayer(kCompanionRevivalItem,1,nowMs)) {
+                    me->money-=10000; sendSelfFields(); sendInventory(); saveSoon_=true;
+                    sendChat(0x0A,0,"Trade the reusable charm to the quest companion you choose. Keep it in their inventory for revival after death.");
+                }
+                return;
+            }
+            if(opt>=7101 && opt<=7136) {
+                close(); syncQuestCompanions();
+                const uint8_t id=(uint8_t)(opt-7100);
+                Entity* me=world_.player(); if(!me || !me->alive()) return;
+                for(auto& q:save_.rosterCompanions[save_.active]) if(q.skinLook[2]==id && q.hp<=0) {
+                    bool charm=false;
+                    for(int i=0;i<q.bagCount;++i) if(q.bag[i].entry==kCompanionRevivalItem && q.bag[i].count) charm=true;
+                    const uint32_t fee=charm?0u:(uint32_t)me->level*100u; // provisional: 1 silver per player level
+                    if(me->money<fee) { errorLine("You cannot afford this revival.",nowMs); return; }
+                    me->money-=fee; q.hp=(int32_t)q.maxHp; q.power=(int32_t)q.maxPower;
+                    for(int i=0;i<kMaxGroup;++i) if(world_.bot(i) && world_.botProfile(i).skinLook[2]==id) world_.revive(*world_.bot(i),100,nowMs);
+                    sendChat(0x0A,0,q.name+" has been revived."); sendSelfFields(); sendPartyStats(); saveSoon_=true; break;
+                }
+                return;
+            }
+            if (opt >= 6001 && opt <= 6036) {
+                close(); syncQuestCompanions();
+                const uint8_t id=(uint8_t)(opt-6000);
+                bool active=false;
+                for (int i=0;i<kMaxGroup;++i) if (world_.bot(i) && world_.botProfile(i).skinLook[2]==id) active=true;
+                if (active) { errorLine("Dismiss that companion before changing their assignment.",nowMs); return; }
+                for (auto& q:save_.rosterCompanions[save_.active]) if(q.skinLook[2]==id) {
+                    q.companionAssignment=q.companionAssignment==2?0:2;
+                    sendChat(0x0A,0,q.name+(q.companionAssignment==2?" is assigned to your raid reserve.":" will wait in your Hearthstone town."));
+                    saveSoon_=true; break;
+                }
+                return;
+            }
             if (opt >= 4001 && opt <= 4036) { close(); inviteQuestCompanion((uint8_t)(opt - 4000), nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }
             if (opt >= 1000 && opt < 2000) {
@@ -2377,8 +2433,8 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
     const bool isGo = v->objType == 5;
     const std::vector<uint32_t>& gl = isGo ? q->goGivers : q->givers;
     const std::vector<uint32_t>& el = isGo ? q->goEnders : q->enders;
-    const bool gives = q->basics ? inn : std::find(gl.begin(), gl.end(), v->entry) != gl.end();
-    const bool ends = q->basics ? inn : std::find(el.begin(), el.end(), v->entry) != el.end();
+    const bool gives = (q->basics || (q->id>=kPvpBountyQuest && q->id<kPvpBountyQuest+2)) ? inn : std::find(gl.begin(), gl.end(), v->entry) != gl.end();
+    const bool ends = (q->basics || (q->id>=kPvpBountyQuest && q->id<kPvpBountyQuest+2)) ? inn : std::find(el.begin(), el.end(), v->entry) != el.end();
     switch (op) {
         case CMSG_QUESTGIVER_QUERY_QUEST:   // the details (or, for one in the log, how it stands)
             if (world_.questInLog(id) && ends) sendQuestRequestItems(npc, *q, world_.questComplete(id));
@@ -2556,7 +2612,20 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     std::vector<Opt> opts;
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
+    if(page>=20 && page<=24) {
+        syncQuestCompanions();
+        std::vector<const CharacterProfile*> dead;
+        for(const auto& q:save_.rosterCompanions[save_.active]) if(q.hp<=0) dead.push_back(&q);
+        const size_t first=(page-20)*8;
+        for(size_t i=first;i<dead.size() && i<first+8;++i)
+            opts.push_back({7100u+dead[i]->skinLook[2],0,"Revive "+dead[i]->name+" - "+money(world_.player()?world_.player()->level*100u:0u)+" (free with their charm)"});
+        if(first+8<dead.size()) opts.push_back({7000u+page+1,0,"More companions..."});
+        opts.push_back({0,0,"Back"});
+    }
     if (page == 0) {
+        opts.push_back({20,0,"Revive a quest companion."});
+        if(world_.player() && world_.player()->level>=15) opts.push_back({7000,0,"Buy a reusable companion revival charm - 1g."});
+
         if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
         if (world_.botCount() < companionCap()) opts.push_back({2, 0, "I'd like to hire a mercenary."});
@@ -2636,6 +2705,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
             const CharacterProfile& q = *available[i];
             opts.push_back({4000u + q.skinLook[2], 0, q.name + " - " + companionClassName(q.cls) +
                 ", level " + std::to_string(q.level)});
+            opts.push_back({6000u + q.skinLook[2], 0, q.name + (q.companionAssignment==2 ? " - return from raid reserve" : " - assign to raid reserve")});
         }
         if (last < available.size() && page < 10) opts.push_back({5000u + page + 1, 0, "More quest companions..."});
         opts.push_back({0, 0, "< Back"});
@@ -4092,12 +4162,14 @@ bool OfflineSession::inviteQuestCompanion(uint8_t id, uint32_t nowMs) {
         if (q.skinLook[2] == id) { found = &q; break; }
     if (!found) { say("You have not recruited that companion yet."); return false; }
     CharacterProfile profile = *found;
+    profile.companionAssignment = 1;
     if (!world_.hireBot(slot, profile, nowMs)) { say("There is no room for another companion."); return false; }
     Entity* b = world_.bot(slot);
     if (b) { UpdateBuilder u; addBotCreate(u, *b, world_.botProfile(slot)); sendUpdateObject(u.finish()); }
     sendPartyList();
     sendPartyStats();
     basicsEvent(1, nowMs);
+    syncQuestCompanions();
     say("Quest companion: " + profile.name + " joins your party for free.");
     saveSoon_ = true;
     return true;
@@ -4113,6 +4185,14 @@ void OfflineSession::syncQuestCompanions() {
         for (CharacterProfile& saved : save_.rosterCompanions[save_.active])
             if (saved.skinLook[2] == id) { saved = active; break; }
     }
+    std::vector<CharacterProfile> town;
+    uint64_t revision=1469598103934665603ull;
+    for(const auto& q:save_.rosterCompanions[save_.active]) {
+        bool active=false; for(int i=0;i<kMaxGroup;++i) if(world_.bot(i) && world_.botProfile(i).skinLook[2]==q.skinLook[2]) active=true;
+        if(active || q.hp<=0) continue;
+        town.push_back(q); revision=(revision^q.skinLook[2])*1099511628211ull;
+    }
+    world_.townCompanions=std::move(town); world_.townRosterRevision=revision;
 }
 
 bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
@@ -4127,7 +4207,7 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     syncQuestCompanions();
     const uint8_t recruitId = world_.botProfile(slot).skinLook[2];
     for (auto& owned : save_.rosterCompanions[save_.active])
-        if (owned.skinLook[2] == recruitId) owned.skinLook[0] = 0;
+        if (owned.skinLook[2] == recruitId) { owned.skinLook[0] = 0; owned.companionAssignment = 0; }
     if (!world_.dismissBot(slot)) return false;
     if (raidMercenary) save_.raidParty[(size_t)(slot - kRaidAlly0)] = CharacterProfile();
     if (target_ == guid) target_ = 0;
@@ -4192,7 +4272,7 @@ void OfflineSession::progressXp(uint32_t baseXp, uint32_t nowMs) {
     if (compUntil > now) companionGain = (companionGain * 3u) / 2u;
     if (p.cohesionLevel >= 100) companionGain = (companionGain * 11u) / 10u;
     bool companionLeveled = false;
-    for (int slot = 0; slot < kMaxParty; ++slot) {
+    for (int slot = 0; slot < kMaxGroup; ++slot) {
         CharacterProfile& cp = world_.botProfile(slot);
         if (!world_.bot(slot) || !cp.skinLook[2] || !companionGain) continue; // only active quest companions
         cp.xp = (uint32_t)std::min<uint64_t>(0xFFFFFFFFu, (uint64_t)cp.xp + companionGain);
@@ -4217,7 +4297,8 @@ void OfflineSession::progressXp(uint32_t baseXp, uint32_t nowMs) {
             }
             companionLeveled = true;
         }
-        save_.bots[(size_t)slot] = cp;
+        if (Entity* live = world_.bot(slot)) { live->levelXp=cp.xp; live->nextLevelXp=cp.nextXp; }
+        if (slot < kMaxParty) save_.bots[(size_t)slot] = cp;
     }
     saveSoon_ = true;
     if (cohesionLeveled || companionLeveled) sendSelfFields();
@@ -4824,6 +4905,40 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 // ---- WoWVita step 8: companions
 void OfflineSession::companionTick(uint32_t nowMs) {
+    syncQuestCompanions();
+    if (inWorld_ && world_.player() && (int32_t)(nowMs - mercContextAt_) >= 0) {
+        mercContextAt_ = nowMs + 1000;
+        const bool combat = world_.inCombatWith(*world_.player());
+        if (mercWasCombat_ && !combat) mercenarySpeak(MercenaryLine::CombatEnd, nowMs);
+        mercWasCombat_ = combat;
+        for (int i=0;i<kMaxParty;++i) {
+            const Entity* actor=world_.bot(i);
+            const bool low=actor && actor->alive() && actor->powerType==0 && actor->maxPower && actor->power*5 < (int32_t)actor->maxPower;
+            if (low && !(mercLowManaMask_ & (1u<<i))) mercenarySpeak(MercenaryLine::AbilityLowMana,nowMs,i);
+            if (low) mercLowManaMask_ |= 1u<<i; else mercLowManaMask_ &= ~(1u<<i);
+        }
+        if (target_ && target_ != mercContextTarget_) {
+            mercContextTarget_=target_;
+            const Entity* target=world_.entity(target_);
+            if (target && target->alive()) {
+                const CreatureTemplate* tpl=data_ ? data_->creature(target->entry) : nullptr;
+                if (target->pseudoPlayer || target->pseudoplayer) {
+                    if (target->faction != world_.player()->faction) mercenarySpeak(MercenaryLine::WorldEnemyFaction,nowMs);
+                } else if (tpl && data_->hostile(target->faction,world_.player()->faction)) {
+                    std::string name=tpl->name;
+                    std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return (char)std::tolower(c);});
+                    MercenaryLine line=MercenaryLine::WorldHostileCreature;
+                    if (name.find("murloc")!=std::string::npos) line=MercenaryLine::EnemyMurloc;
+                    else if (name.find("gnoll")!=std::string::npos) line=MercenaryLine::EnemyGnoll;
+                    else if (tpl->creatureType==6) line=MercenaryLine::EnemyUndead;
+                    else if (tpl->creatureType==4) line=MercenaryLine::EnemyElemental;
+                    else if (tpl->rank==2 || tpl->rank==4) line=MercenaryLine::WorldRareCreature;
+                    mercenarySpeak(line,nowMs);
+                }
+            }
+        } else if (!target_) mercContextTarget_=0;
+    }
+
     // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
     if (world_.playerResOffer.from && !resOfferSent_) {
         const Entity* b = world_.entity(world_.playerResOffer.from);
@@ -4933,7 +5048,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     const uint8_t action = r.u8();
     const uint64_t guid = r.u64();
     const uint8_t equipSlot = action && action != 4 ? r.u8() : 0;
-    if (r.bad || action > 4 || equipSlot >= 19) return;
+    if (r.bad || action > 5 || (action != 5 && equipSlot >= 19)) return;
     if (action == 4) {
         int best = -1;
         std::string name;
@@ -4948,7 +5063,17 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     if (!bot || slot >= kMaxParty || !world_.player()) return;
     CharacterProfile& profile = world_.botProfile(slot);
     uint8_t status = 0;
-    if (action == 1) {
+    if (action && (!profile.skinLook[2] || !bot->alive() || !world_.player()->alive())) status = 3;
+    else if (action == 5) {
+        if (equipSlot >= profile.bagCount) status = 1;
+        else if (!world_.addItemToPlayer(profile.bag[equipSlot], nowMs)) status = 2;
+        else {
+            for (int i=equipSlot+1;i<profile.bagCount;++i) profile.bag[i-1]=profile.bag[i];
+            profile.bag[--profile.bagCount]=BagItem();
+            for(int i=0;i<profile.bagCount;++i) profile.bag[i].slot=(uint8_t)i;
+            sendInventory(); saveSoon_=true;
+        }
+    } else if (action == 1) {
         world_.companionAutoGear(slot);
         world_.applyPassives(*bot);
         saveSoon_ = true;
@@ -4983,6 +5108,8 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     for (size_t i = 0; i < profile.equipment.size(); ++i) {
         w.u32(profile.equipment[i]); w.u16(profile.durLost[i]);
     }
+    w.u8(profile.skinLook[2] ? 1 : 0); w.u8(profile.skinLook[2] ? profile.bagCount : 0);
+    if (profile.skinLook[2]) for(int i=0;i<profile.bagCount;++i) { w.u32(profile.bag[i].entry); w.u32(profile.bag[i].count); }
     send(SMSG_VITA_COMPANION_GEAR, w.b);
 }
 
@@ -4996,7 +5123,7 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
             const int slot = world_.botSlotOf(who);
             Entity* p = world_.player();
             const Entity* b = world_.entity(who);
-            if (slot < 0 || !b || !p) { status(6); return; }   // TRADE_STATUS_NO_TARGET (single player: companions only)
+            if (slot < 0 || slot >= kMaxParty || !b || !p) { status(6); return; }   // TRADE_STATUS_NO_TARGET (single player: companions only)
             if (!b->alive()) { status(18); return; }
             if (!p->alive()) { status(17); return; }
             if (std::hypot(b->x - p->x, b->y - p->y) > 11.0f) { status(10); return; }   // too far
@@ -5354,6 +5481,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 break;
             }
             case SimEvent::Death: {
+                if (a && a->petOwner) { const int owner = world_.botSlotOf(a->petOwner); if (owner >= 0) mercenarySpeak(MercenaryLine::AbilityPetDeath, nowMs, owner); }
                 if (!a) break;
                 FieldSet f;
                 f.set(UF::UNIT_HEALTH, 0);
@@ -5537,6 +5665,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::AttackStarted: {
                 if (!a || !b) break;
+                if (a->petOwner) { const int owner = world_.botSlotOf(a->petOwner); if (owner >= 0) mercenarySpeak(MercenaryLine::AbilityPetEngage, nowMs, owner); }
                 if (a->bot && a->botIndex >= 0 && a->botIndex < kMaxGroup &&
                     isMercDialogueProfile(world_.botProfile(a->botIndex))) {
                     const CreatureTemplate* target = b->objType == 3 && data_ ? data_->creature(b->entry) : nullptr;
@@ -6123,7 +6252,12 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (!r.bad && z != world_.zoneId) {
                     world_.zoneId = z;
                     const WorldData::AreaInfo* area = data_ ? data_->areaInfo(z) : nullptr;
-                    mercenarySpeak(area && (area->flags & 0x100u) ? MercenaryLine::MajorCity : MercenaryLine::NewZone, nowMs);
+                    MercenaryLine line = area && (area->flags & 0x100u) ? MercenaryLine::MajorCity : MercenaryLine::NewZone;
+                    if (z == 1) line = MercenaryLine::RegionDunMorogh;
+                    else if (z == 14) line = MercenaryLine::RegionDurotar;
+                    else if (z == 85) line = MercenaryLine::RegionTirisfal;
+                    else if (z == 331) line = MercenaryLine::RegionAshenvale;
+                    mercenarySpeak(line, nowMs);
                 }
                 break;
             }
@@ -7338,154 +7472,4 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             OfflineSaveData::Auction a;
             a.id = save_.nextAuctionId++;
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
-            a.deposit = deposit; a.expireAt = now + minutes * 60u; a.owner = me; a.durLost = bi.durLost;
-            save_.auctions.push_back(a);
-            resendBag(before);
-            sendSelfFields();
-            result(a.id, 0, 0);
-            saveSoon_ = true;
-            return;
-        }
-        case 0x25A: {   // CMSG_AUCTION_PLACE_BID: u32 id, u32 price
-            const uint32_t id = r.u32(), price = r.u32();
-            if (r.bad) return;
-            OfflineSaveData::Auction* a = nullptr;
-            for (auto& x : save_.auctions) if (x.id == id) a = &x;
-            if (!a || a->expireAt <= now) { result(id, 2, 4); return; }
-            if (a->owner == me) { result(id, 2, 10); return; }
-            if (a->bid && price < a->bid + outBidOf(a->bid)) { result(id, 2, 7); return; }
-            if (!a->bid && price < a->startBid) { result(id, 2, 7); return; }
-            const uint32_t pay = a->bidder == me ? price - a->bid : price;   // (raising one's own bid)
-            if (p->money < pay) { result(id, 2, 3); return; }
-            p->money -= pay;
-            world_.playerProfileMutable().money = p->money;
-            if (a->bidder && a->bidder != me && a->bidder != 0xFF) auctionMail((uint8_t)(a->bidder - 1), a->house, 0, 0, a->bid, 0);   // (outbid: the money back)
-            a->bid = price;
-            a->bidder = me;
-            if (a->buyout && price >= a->buyout) {   // a buyout: won now
-                auctionFinish(*a, now);
-                save_.auctions.erase(std::remove_if(save_.auctions.begin(), save_.auctions.end(), [&](const OfflineSaveData::Auction& x) { return x.id == id; }), save_.auctions.end());
-            }
-            sendSelfFields();
-            result(id, 2, 0, 0);
-            saveSoon_ = true;
-            return;
-        }
-        case 0x257: {   // CMSG_AUCTION_REMOVE_ITEM: u32 id - one's own auction, its item back (a bid on it: refunded, a cut kept)
-            const uint32_t id = r.u32();
-            if (r.bad) return;
-            for (size_t i = 0; i < save_.auctions.size(); ++i) {
-                OfflineSaveData::Auction& a = save_.auctions[i];
-                if (a.id != id || a.owner != me) continue;
-                if (a.bid) {
-                    const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
-                    if (p->money < cut) { result(id, 1, 3); return; }
-                    p->money -= cut;
-                    world_.playerProfileMutable().money = p->money;
-                    if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, 0, 0, a.bid, 4);
-                }
-                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost);   // AUCTION_CANCELED
-                save_.auctions.erase(save_.auctions.begin() + (long)i);
-                sendSelfFields();
-                result(id, 1, 0);
-                saveSoon_ = true;
-                return;
-            }
-            result(id, 1, 4);
-            return;
-        }
-        default: break;
-    }
-    (void)nowMs;
-}
-
-// the end of an auction with a bid (won / bought out): the item to the bidder, the money (less the cut) to the seller
-void OfflineSession::auctionFinish(const OfflineSaveData::Auction& a, uint32_t now) {
-    (void)now;
-    if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost);   // AUCTION_WON
-    if (a.owner) {
-        const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
-        auctionMail((uint8_t)(a.owner - 1), a.house, 0, 0, a.bid + a.deposit - cut, 2);   // AUCTION_SUCCESSFUL
-    }
-}
-
-// the auction house bot (vMaNGOS AuctionHouseBot, simplified): it keeps each market stocked with what the world drops and
-// sells, buys the player's auctions that are fairly priced, and the auctions run out
-void OfflineSession::auctionSeed(uint32_t market) {
-    if (!data_ || !g_realm.auctionBot) return;
-    const uint32_t now = unixNow();
-    size_t have = 0;
-    for (const auto& a : save_.auctions) if (!a.owner && marketOf(a.house) == market && a.expireAt > now) ++have;
-    const size_t want = 250;
-    if (have >= want) return;
-    if (auctionPool_.empty())
-        for (const ItemTemplate& t : data_->items) {
-            const ItemStats* is = data_->itemStat(t.entry);
-            if (t.quality < 1 || t.quality > 4 || !auctionValue(t.entry) || (is && (is->bonding == 1 || is->bonding == 4))) continue;
-            if (t.cls == 12) continue;   // (quest items)
-            auctionPool_.push_back(t.entry);
-        }
-    if (auctionPool_.empty()) return;
-    uint32_t seed = (uint32_t)(now * 2654435761u) ^ market ^ (uint32_t)save_.nextAuctionId;
-    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
-    for (size_t k = have; k < want; ++k) {
-        // rarer the better: greens and blues less often than whites
-        uint32_t item = 0;
-        for (int tries = 0; tries < 6 && !item; ++tries) {
-            const uint32_t e = auctionPool_[rnd((uint32_t)auctionPool_.size())];
-            const ItemTemplate* t = data_->item(e);
-            if (!t) continue;
-            const uint32_t keep = t->quality <= 1 ? 100 : t->quality == 2 ? 45 : t->quality == 3 ? 15 : 3;
-            if (rnd(100) < keep) item = e;
-        }
-        if (!item) continue;
-        const ItemTemplate* t = data_->item(item);
-        OfflineSaveData::Auction a;
-        a.id = save_.nextAuctionId++;
-        a.house = (uint8_t)market;
-        a.item = item;
-        a.count = t->maxStack > 1 ? 1 + rnd(std::min<uint32_t>(t->maxStack, 20)) : 1;
-        const uint32_t value = auctionValue(item) * a.count;
-        a.startBid = std::max<uint32_t>(1, value * (80 + rnd(41)) / 100);
-        a.buyout = a.startBid * (125 + rnd(51)) / 100;
-        static const uint32_t kHours[] = {2, 8, 24};
-        a.expireAt = now + 600u + rnd(kHours[rnd(3)] * 3600u);   // (spread out: they don't all run out at once)
-        save_.auctions.push_back(a);
-    }
-    saveSoon_ = true;
-}
-
-void OfflineSession::auctionTick() {
-    if (save_.auctions.empty()) return;
-    const uint32_t now = unixNow();
-    uint32_t seed = now * 2246822519u;
-    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
-    bool changed = false;
-    for (size_t i = 0; i < save_.auctions.size();) {
-        OfflineSaveData::Auction& a = save_.auctions[i];
-        // the bot buys a player's auction now and then when its buyout is near what it's worth
-        if (a.owner && !a.bidder && g_realm.auctionBot && a.buyout) {
-            const uint32_t value = auctionValue(a.item) * a.count;
-            if (value && a.buyout <= value * 3 / 2 && rnd(1000) < 4) {   // (about once a quarter hour while the AH is visited)
-                a.bid = a.buyout; a.bidder = 0xFF;
-                auctionFinish(a, now);
-                save_.auctions.erase(save_.auctions.begin() + (long)i);
-                changed = true;
-                continue;
-            }
-        }
-        if (a.expireAt <= now) {
-            if (a.bidder) auctionFinish(a, now);
-            else if (a.owner) auctionMail((uint8_t)(a.owner - 1), a.house, a.item, a.count, 0, 3, a.durLost);   // AUCTION_EXPIRED
-            save_.auctions.erase(save_.auctions.begin() + (long)i);
-            changed = true;
-            continue;
-        }
-        ++i;
-    }
-    if (changed) saveSoon_ = true;
-}
-
-}  // namespace offline
-}  // namespace w3n
-
+            a.deposit = deposit; a.expi

@@ -347,7 +347,7 @@ void World::companionAutoGear(int slot) {
             if (dest < 0 || (p.equipmentLockMask & (1u << dest))) continue;
             const ItemTemplate* main = data_->item(p.equipment[15]);
             if ((t->inventoryType == 17 && p.equipment[16]) || (dest == 16 && main && main->inventoryType == 17)) continue;
-            if (t->inventoryType == 22 && p.cls != 4 && p.cls != 3 && p.cls != 1) continue;
+            if (t->inventoryType == 22 && !(p.cls == 4 || ((p.cls == 3 || p.cls == 1) && p.level >= 20))) continue;
             if (p.equipment[dest] && companionItemScore(slot,item.entry) <= companionItemScore(slot,p.equipment[dest])) continue;
             BagItem previous; previous.entry=p.equipment[dest]; previous.count=1; previous.slot=item.slot;
             previous.ench=p.equipEnch[dest]; previous.durLost=p.durLost[dest];
@@ -714,23 +714,4 @@ void World::companionTick(Entity& bot, uint32_t nowMs) {
     emit(SimEvent::CastFinished, bot.guid, target, spell, 0, 0);
     // how much it brings back: Rebirth / Redemption ranks by their base points, about a third to two thirds
     const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
-    int pct = 35;
-    if (s) {
-        const uint32_t lv = std::max(s->spellLevel, s->baseLevel);
-        pct = lv >= 50 ? 60 : lv >= 40 ? 50 : 35;
-        if (s->name == "Rebirth") pct = 50;
-    }
-    if (player_ && target == player_->guid) {   // the player is asked (SMSG_RESURRECT_REQUEST)
-        playerResOffer = ResOffer{bot.guid, spell, pct, bot.x, bot.y, bot.z};
-        return;
-    }
-    Entity* t = entity(target);
-    if (t && t->bot && !t->alive()) {
-        revive(*t, pct, nowMs);
-        if (engineBot(*t)) { applyPassives(*t); t->hp = std::max<int32_t>(1, (int32_t)t->maxHp * pct / 100); t->power = t->powerType == 0 ? (int32_t)t->maxPower * pct / 100 : 0; }
-    }
-}
-
-}  // namespace offline
-}  // namespace w3n
-
+    int pct = 

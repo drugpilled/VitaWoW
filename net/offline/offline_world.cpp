@@ -99,7 +99,9 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     for (Entity*& p : pseudoplayers_) p = nullptr;
     pseudoAnchorId_ = pseudoAnchorMap_ = pseudoAnchorZone_ = 0xFFFFFFFFu;
     pseudoSpotCount_ = 0; pseudoNextTalkMs_ = 0;
-    pseudoGuidSerial_ = 0;
+    pseudoGuidSerial_ = pseudoNameSerial_ = pseudoTownRevision_ = 0;
+    townRosterRevision = 0; townCompanions.clear();
+    pseudoCenterX_=pseudoCenterY_=pseudoBindX_=pseudoBindY_=0; pseudoBindMap_=0;
     botsEnabled_ = botsEnabled;
     focusGuid = ccGuid = 0;
     hires_ = 0;

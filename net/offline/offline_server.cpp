@@ -4951,6 +4951,8 @@ void OfflineSession::companionTick(uint32_t nowMs) {
                             break;
                         }
                     }
+                } else if (tpl && !data_->hostile(target->faction,world_.player()->faction)) {
+                    mercenarySpeak(MercenaryLine::ContextObservation,nowMs);
                 } else if (tpl && data_->hostile(target->faction,world_.player()->faction)) {
                     std::string name=tpl->name;
                     std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return (char)std::tolower(c);});
@@ -5322,10 +5324,7 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
     }
     auto it = data_->areaTeleports.find(id);
-    if (it == data_->areaTeleports.end()) {
-        if(!data_->taverns.count(id)) mercenarySpeak(MercenaryLine::WorldLandmark,nowMs);
-        return;
-    }
+    if (it == data_->areaTeleports.end()) return;
     const AreaTeleport& t = it->second;
     auto message = [&](const std::string& text) {
         Writer w;
@@ -6291,7 +6290,6 @@ void OfflineSession::update(uint32_t nowMs) {
                     else if (z == 14) line = MercenaryLine::RegionDurotar;
                     else if (z == 85) line = MercenaryLine::RegionTirisfal;
                     else if (z == 331) line = MercenaryLine::RegionAshenvale;
-                    else if(line==MercenaryLine::NewZone && (z%2)==0) line=MercenaryLine::ContextRegion;
                     mercenarySpeak(line, nowMs);
                 }
                 break;
@@ -6317,6 +6315,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 send(0x105, w.b);
                 world_.removeAurasByInterrupt(*pl, 0x20u);   // ANIM_CANCELS (HandleTextEmoteOpcode)
                 world_.receiveEmote(*pl, te, tg, nowMs);
+                mercenarySpeak(MercenaryLine::ContextPlayerAction,nowMs);
                 break;
             }
             case 0x101: {   // CMSG_STANDSTATECHANGE: standing up ends what needs sitting (food, drink)

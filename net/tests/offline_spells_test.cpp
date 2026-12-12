@@ -1791,6 +1791,18 @@ parity:
                 const float expect = 10000.0f / p->attackMs;
                 CHECK(swings > expect * 1.4f, "both hands swing: %d swings in 10 s (main hand alone: %.0f)", swings, expect);
                 w.stopAttack(*p, h.now);
+                // Ruthlessness (rank 3, 60 %): a finishing move gives a combo point on its target (vMaNGOS case 14157)
+                w.learnSpell(2098, false); w.learnSpell(14161, false); w.recalcStats(*p);
+                int gave = 0, cast = 0;
+                for (int t = 0; t < 30; ++t) {
+                    m->hp = m->maxHp = 100000; m->x = p->x + 1.5f; m->y = p->y;
+                    UnitSpellState& rs = w.spellState(*p); rs.comboPoints = 5; rs.comboTarget = m->guid; rs.cooldownEnd.clear(); p->power = 100;
+                    const uint8_t rr = w.castSpell(*p, 2098, m->guid, nullptr, h.now, false, 0);
+                    if (rr == 0) ++cast;
+                    if (rr == 0 && rs.comboPoints == 1 && rs.comboTarget == m->guid) ++gave;
+                    h.run(1600);
+                }
+                CHECK(cast >= 25 && gave >= 8 && gave <= 26, "Ruthlessness: a combo point after %d of %d Eviscerates (60 %%)", gave, cast);
             }
         }
         // ---- partial resists: the vMaNGOS table at 50 % resistance chance averages about 50 %

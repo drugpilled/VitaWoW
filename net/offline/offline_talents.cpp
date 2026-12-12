@@ -746,7 +746,7 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
                 const bool positive = !t || spellIsPositive(*t);
                 const uint32_t trig = s->triggerSpell[k];
-                const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233;
+                const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233 || trig == 14157 || trig == 14189;   // (Ruthlessness / Seal Fate: the combo point goes on the target of the finishing move, vMaNGOS case 14157 / 14189)
                 fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == 4 && other && !fireDummy) {   // a dummy aura's proc (Seal of Righteousness): its script

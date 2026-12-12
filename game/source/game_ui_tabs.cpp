@@ -2301,6 +2301,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             list_.text(4, y, l, kGrey, false, Font::Small);
             y += HudList::lineHeight(Font::Small);
         }
+}
 
 void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     if (!in.offline) {
@@ -2395,6 +2396,5 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         if (gear.durabilityLost[(size_t)compGearSlot_])
             list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
     }
-}
 }
 

@@ -4,8 +4,7 @@ This is the accepted first implementation scope for the single-player integratio
 
 ## NPC services
 
-- Reuse guild masters as Party Trainers.
-- Reuse tabard vendors as Transmogrifiers.
+- Reuse the guild-petitioner (guild-charter) NPC flag for Party Trainers and tabard-designer NPCs for Transmogrifiers. vMaNGOS 1.12 has no separate guild-master interaction flag.
 - These services apply to the offline single-player world.
 
 ## Transmog
@@ -15,8 +14,9 @@ This is the accepted first implementation scope for the single-player integratio
 - Seed the first wardrobe from currently retained visible gear on the character (worn, bags, bank, mail) and the quest companions in the roster. Older items no longer present in saved character data cannot be reconstructed.
 - Let the player build and save 10 outfit presets from unlocked appearances. Saving costs 1 gold, including replacing a preset.
 - Applying a saved outfit costs 1 gold. It can be applied to the player or an active quest companion.
-- Appearance overrides do not change stats or item ownership. Allow appearances from gear restricted to other classes.
-- Companion gear management remains limited to active quest companions.
+- Outfits are aesthetic only. Applying one never equips or replaces real gear, changes stats, or changes the actual equipment shown in bags or the paper doll. Use separate display-only appearance overrides; empty outfit slots remain empty.
+- Allow appearances from gear restricted to other classes. Open a custom outfit editor from the Transmogrifier, with the player character visible in a live 3D preview as selections change.
+- Companion outfit management remains limited to active quest companions.
 
 ## Party Trainer
 
@@ -30,7 +30,7 @@ The trainer sells five consumables:
 | Companion learning draught | +50% quest-companion XP for the active quest-companion party for 1 hour | 20g |
 | Cohesion draught | +50% cohesion XP for 1 hour | 20g |
 
-The first three effects target one active quest companion. The two timed effects apply party-wide as stated. Mercenary contracts do not gain companion XP.
+The first three effects target one active quest companion. Between potion uses, active quest companions gain 50% of the player's kill and quest XP; the 1-hour companion draught raises this provisional rate to 75%. The two timed effects apply party-wide as stated. Mercenary contracts do not gain companion XP.
 
 ## Cohesion
 

@@ -21,7 +21,7 @@ jobs:
           git -C /src/vau rev-parse HEAD > /src/commit.txt
       - name: Newest vita-toolchain
         run: |
-          apt-get install -y libjansson-dev libzip-dev libelf-dev libssl-dev zlib1g-dev pkg-config 2>&1 | tail -1 || true
+          apt-get install -y libyaml-dev libjansson-dev libzip-dev libelf-dev libssl-dev zlib1g-dev pkg-config 2>&1 | tail -1 || true
           curl -fsSL -o /src/libelf.tgz https://fossies.org/linux/misc/old/libelf-0.8.13.tar.gz || curl -fsSL -o /src/libelf.tgz https://www.mr511.de/software/libelf-0.8.13.tar.gz
           tar -C /src -xzf /src/libelf.tgz
           (cd /src/libelf-0.8.13 && ./configure --prefix=/usr/local --disable-shared >/dev/null && make -j2 >/dev/null && make install >/dev/null)

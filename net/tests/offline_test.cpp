@@ -794,14 +794,31 @@ int main(int argc, char** argv) {
         CHECK(lines==320,"all 320 supplied dialogue lines available");
         CHECK(!mercenaryLine(MercenaryLine::CombatEnter,9),"unsupported races cannot use generic bank");
     }
+    { // Named level and owned-gear lifecycle, without requiring a full data extraction.
+        Harness n; std::string err;
+        CHECK(n.start(data,"vault_named.w3d",err),"named companion login: %s",err.c_str());
+        World& w=n.session.world();
+        Entity* actor=w.bot(0);
+        CHECK(actor!=nullptr,"named lifecycle has a party member");
+        if(actor) {
+            auto& p=w.botProfile(0); p.skinLook[0]=kCompanionProfileHired; p.skinLook[2]=1;
+            p.level=actor->level=7; p.xp=actor->levelXp=321; p.nextXp=actor->nextLevelXp=900;
+            p.equipmentLockMask=1u<<15; const auto equipment=p.equipment;
+            w.companionAutoGear(0);
+            CHECK(p.equipment==equipment,"empty owned inventory never creates free upgrades");
+            n.run(1000); w.syncProfileFromEntity(1);
+            CHECK(p.level==7 && p.xp==321,"named level and XP do not scale to the player or reset on sync");
+        }
+        n.session.leaveWorld(); remove("vault_named.w3d"); remove("vault_named.w3d.bak");
+    }
     { // Authored bounty counters are isolated from ordinary creatures.
         Harness b; std::string err;
         CHECK(b.start(data,"vault_bounty.w3d",err),"bounty login: %s",err.c_str());
         World& w=b.session.world();
         CHECK(w.acceptQuest(kPvpBountyQuest,b.now,nullptr,true),"accept explicit bounty");
-        w.questCredit(6,123);
+        w.questCreditForTest(6,123);
         CHECK(w.questKillProgress(kPvpBountyQuest)==0,"ordinary creature cannot advance PvP bounty");
-        for(int i=0;i<5;++i) w.questCredit(kPvpBountyCredit,123+i);
+        for(int i=0;i<5;++i) w.questCreditForTest(kPvpBountyCredit,123+i);
         CHECK(w.questComplete(kPvpBountyQuest),"five authored hostile-player credits complete bounty");
         b.session.leaveWorld(); remove("vault_bounty.w3d"); remove("vault_bounty.w3d.bak");
     }

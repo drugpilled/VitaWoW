@@ -2630,13 +2630,13 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
     }
     if (!botsEnabled_) return;
     // WoWVita: a hired companion levels with the one who hired it (Microbot)
-    if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {   // step 8: everything for the new level
+    if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == 1 && !profiles_[1 + e.botIndex].skinLook[2] && e.level != player_->level) {   // step 8: everything for the new level
         profiles_[1 + e.botIndex].level = player_->level;
         buildCompanion(e.botIndex, true);
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
         petOwnerLeveled(e, nowMs);
     }
-    if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {
+    if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && !profiles_[1 + e.botIndex].skinLook[2] && e.level != player_->level) {
         CharacterProfile& p = profiles_[1 + e.botIndex];
         const float hpF = e.maxHp ? (float)e.hp / (float)e.maxHp : 1.0f;
         e.level = player_->level;

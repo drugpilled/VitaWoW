@@ -1926,6 +1926,7 @@ public:
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
     void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
     void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
+    void questCreditForTest(uint32_t entry, uint64_t guid) { questCredit(entry,guid); }
     void clearAurasForTest(Entity& e) { UnitSpellState& st = spellState(e); for (int i = st.auraCount - 1; i >= 0; --i) if (!st.auras[i].passive) removeEngineAura(e, i, false, now_); setStandState(e, 0); }
     int auraCountForTest(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->auraCount : 0; }
     bool inEngineDamage_ = false;   // engineDamage is inside applyDamage (rage is its own)

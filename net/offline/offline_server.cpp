@@ -978,6 +978,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
 }
 
 bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient) {
+    mercContextAt_=mercLowManaMask_=mercDialogueNextMs_=0; mercContextTarget_=0; mercWasCombat_=false;
     if (!opened_ || !data_) return false;
     int active = -1;
     for (uint8_t i = 0; i < save_.rosterCount; ++i)
@@ -1601,7 +1602,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 close(); Entity* me=world_.player();
                 if(!me || me->level<15) { errorLine("The revival charm requires level 15.",nowMs); return; }
                 if(me->money<10000) { errorLine("The revival charm costs 1 gold.",nowMs); return; }
-                if(world_.addItemToPlayer(kCompanionRevivalItem,1,nowMs)) {
+                BagItem charmItem; charmItem.entry=kCompanionRevivalItem; charmItem.count=1;
+                if(world_.addItemToPlayer(charmItem,nowMs)) {
                     me->money-=10000; sendSelfFields(); sendInventory(); saveSoon_=true;
                     sendChat(0x0A,0,"Trade the reusable charm to the quest companion you choose. Keep it in their inventory for revival after death.");
                 }
@@ -4289,6 +4291,15 @@ void OfflineSession::progressXp(uint32_t baseXp, uint32_t nowMs) {
             leveled = true;
         }
         if (leveled) {
+            if(Entity* live=world_.bot(slot)) {
+                live->level=(uint8_t)cp.level;
+                if(!world_.useSpellEngine()) {
+                    uint32_t hp=0,power=0; companionStats(cp.cls,(Role)cp.role,cp.level,&hp,&power);
+                    const float fraction=live->maxHp?(float)live->hp/live->maxHp:1.0f;
+                    live->maxHp=cp.maxHp=hp; live->maxPower=cp.maxPower=power;
+                    if(live->alive()) live->hp=std::max(1,(int)(fraction*hp));
+                }
+            }
             world_.buildCompanion(slot, true);
             const Entity* bot = world_.bot(slot);
             if (bot) {
@@ -4910,8 +4921,10 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 // ---- WoWVita step 8: companions
 void OfflineSession::companionTick(uint32_t nowMs) {
-    syncQuestCompanions();
     if (inWorld_ && world_.player() && (int32_t)(nowMs - mercContextAt_) >= 0) {
+        if(data_) for(const auto& def:data_->questCompanions)
+            if(world_.questDone(def.firstQuest+2)) recruitQuestCompanion(def.id,nowMs);
+        syncQuestCompanions();
         mercContextAt_ = nowMs + 1000;
         const bool combat = world_.inCombatWith(*world_.player());
         if (mercWasCombat_ && !combat) mercenarySpeak(MercenaryLine::CombatEnd, nowMs);

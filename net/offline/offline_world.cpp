@@ -931,6 +931,9 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
 void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     const Entity& rewardOwner = sideOf(killer);
     const bool ambientKill = rewardOwner.pseudoPlayer || rewardOwner.pseudoplayer;
+    // Hostility must be captured before the victim is marked dead below.
+    const bool hostilePseudoKill = (e.pseudoPlayer || e.pseudoplayer) && player_ &&
+        !ambientKill && (rewardOwner.self || rewardOwner.bot) && hostileTowards(e, *player_);
     if (e.objType == 3) {   // batch H: a creature that cannot die (a script's invincibility: Majordomo yields at 1 %)
         auto bi = brains_.find(e.guid);
         if (bi != brains_.end() && bi->second.invincibleHp) { e.hp = (int32_t)bi->second.invincibleHp; e.dead = false; return; }
@@ -1026,8 +1029,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (!ambientKill) emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
     } else if (e.pseudoPlayer || e.pseudoplayer) {
         // Wilderness pseudoplayers are temporary player kills: award normal level-scaled XP, with no loot or respawn.
-        const Entity& side = sideOf(killer);
-        if (player_ && !ambientKill && (side.self || side.bot) && hostileTowards(e,*player_)) {
+        if (hostilePseudoKill) {
             questCredit(kPvpBountyCredit,e.guid);
             CreatureTemplate xpTemplate;
             xpTemplate.minLevel = e.level;

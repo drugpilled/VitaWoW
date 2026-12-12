@@ -1716,11 +1716,18 @@ void GameUi::drawSettings(const Input& in) {
     const int bh = 19;
     auto opt = [&](int x, int w, const char* t, bool on, int arg) { btn(x, y, w, bh, t, Act::Setting, arg, on ? Style::ToggleOn : Style::Toggle, Font::Small); };
     char b[16];
+    // WoWVita: seven rows (with Tap portrait) have to clear the Debug page / Quit buttons under them: 19 px a row on this page
+#if defined(W3D_COMPAT)
+    const int rs = subSettings_ == 0 ? 19 : 21;
+    if (subSettings_ == 0) y -= 2;
+#else
+    const int rs = 21;
+#endif
     if (subSettings_ == 0) {
         label(tr("Scheme", "Схема"));
         opt(120, 96, "Forever", c.scheme == PadScheme::New3DS, 0);   // WoWVita: the 3DS schemes keep their old names
         opt(220, 96, "Classic", c.scheme == PadScheme::Old3DS, 1);
-        y += 21;
+        y += rs;
         if (c.scheme == PadScheme::Old3DS) {   // 7.23: the Old 3DS D-pad is always the hotbar (X changes the set)
             label(tr("D-pad", "Крестовина"));
             list_.textFit(120, y + 1, btnText(tr("{X}: tap set, hold target menu", "{X}: тап — сет, удержание — меню цели")).c_str(),
@@ -1736,11 +1743,11 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 62, "0.3", fabsf(c.runThreshold - 0.3f) < 0.05f, 10);
             opt(186, 62, "0.5", fabsf(c.runThreshold - 0.5f) < 0.05f, 11);
             opt(252, 62, "0.7", fabsf(c.runThreshold - 0.7f) < 0.05f, 12);
-            y += 21;
+            y += rs;
             label(tr("Face movement", "Лицом к ходу"));
             opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
             opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
-            y += 21;
+            y += rs;
 #if defined(W3D_COMPAT)
             // WoWVita: where L2 / R2 come from (the Vita has none): the touch buttons over the bars, the rear touchpad's
             // halves, or L / R (then targeting is by tapping the world); and hold / toggle
@@ -1755,7 +1762,7 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);
             opt(220, 96, tr("Toggle", "Переключать"), c.toggleModifiers, 31);
 #endif
-            y += 21;
+            y += rs;
         }
         label(tr("Camera", "Камера"));
         opt(120, 96, tr("Invert Y", "Инверсия Y"), c.invertY, 40);
@@ -1763,12 +1770,12 @@ void GameUi::drawSettings(const Input& in) {
         snprintf(b, sizeof b, "%.1f", c.camSpeed);
         list_.textCentered(268, y + 4, b, kText);
         btn(286, y, 30, 19, "+", Act::Setting, 51, Style::Normal);
-        y += 21;
+        y += rs;
         label(tr("Ground spells", "Спеллы на землю"));   // UI stage 10
         opt(120, 96, tr("Aim", "Прицел"), c.groundCast == 0, 190);
         opt(220, 96, tr("At target", "В цель"), c.groundCast == 1, 191);
 #if defined(W3D_COMPAT)
-        y += 21;
+        y += rs;
         label(tr("Tap portrait", "Тап по портрету"));   // WoWVita: a tap on your own portrait targets yourself
         opt(120, 96, tr("Target self", "Себя"), c.tapPortrait, 255);
 #endif
@@ -1950,9 +1957,13 @@ void GameUi::drawSettings(const Input& in) {
     // 8 rows on Graphics since the particles (stage 5.32), 7 on Interface since the perf log (stage 6), the FSR page
     // (7.27) has its own tabs: Debug / Quit stay on the Controls page and in START
     if (subSettings_ != 0) return;
-    const int by = kTabY - 24;
-    btn(2, by, 156, 22, tr("Debug page", "Отладка"), Act::MenuItem, 8, Style::Normal, Font::Small);
-    btn(162, by, 154, 22, tr("Quit", "Выход"), Act::MenuItem, 9, Style::Danger, Font::Small);
+#if defined(W3D_COMPAT)
+    const int by = kTabY - 20, bh2 = 20;   // (the seventh Controls row is above them)
+#else
+    const int by = kTabY - 24, bh2 = 22;
+#endif
+    btn(2, by, 156, bh2, tr("Debug page", "Отладка"), Act::MenuItem, 8, Style::Normal, Font::Small);
+    btn(162, by, 154, bh2, tr("Quit", "Выход"), Act::MenuItem, 9, Style::Danger, Font::Small);
 }
 
 // WoWVita: Settings > Realm - the single-player rules, like a server owner's mangosd.conf (offline_realm.conf).

@@ -537,6 +537,13 @@ prof:
                 lootAllOpen();
             }
         }
+        {   // `.dbg questobj2`: Milly's Harvest and its grape bushes
+            auto countBush = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 161557) ++n; } return n; };
+            const int before = countBush();
+            h.gs.sendChat(0, ".dbg questobj2", "", h.now);
+            h.run(600);
+            CHECK(countBush() > before, "`.dbg questobj2` places Milly's grape bushes (%d -> %d)", before, countBush());
+        }
         {   // `.dbg questobj`: objects of every type that a quest uses, each with its quest in the log; using a goober / chest counts for the quest
             auto countGo = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used) ++n; } return n; };
             const float sx = p->x, sy = p->y, sz = p->z, so = p->o;

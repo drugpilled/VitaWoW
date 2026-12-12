@@ -34,7 +34,7 @@ struct RealmRules {
     float rest = 1.0f;          // Rate.Rest.* (0: no rested XP)
     bool fallDamage = true;     // Rate.Damage.Fall (on = x1)
     bool drowning = true;       // breath, deep-water fatigue, lava (MirrorTimer.*)
-    bool raidAllies = true;     // batch H: the hired raid-party reserve joins when you enter a raid instance
+    bool raidAllies = true;     // batch H: a raid fills with temporary allies when you enter it (they leave with you)
     float raidSize = 40.0f;     // batch H: the most a raid holds here (the raid's own limit at most) - fewer is lighter on the Vita
     bool mcRunes = true;        // batch J: Molten Core's runes must be doused (Aqual Quintessence) for Majordomo (vMaNGOS go_rune_MC)
     bool raidLockouts = false;
@@ -60,4 +60,3 @@ bool realmSave(const char* path = kRealmConfPath);
 
 }  // namespace offline
 }  // namespace w3n
-

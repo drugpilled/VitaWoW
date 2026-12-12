@@ -21,7 +21,6 @@
 
 #include "../client.hpp"
 #include "offline_core.hpp"
-#include "offline_mercenary_dialogue.hpp"
 #include "offline_save.hpp"
 
 namespace w3n {
@@ -52,7 +51,9 @@ public:
     // returns how many came in, their names in 'names'. A file that came in is renamed *.done and leaves the index.
     int importExports(std::vector<std::string>* names = nullptr);
     int importCharacter(const std::string& text, std::string* name = nullptr);   // one file's text: a CHAR_CREATE_* code
-    int deleteCharacter(uint64_t guid);              // returns a CHAR_DELETE_* code
+    int deleteCharacter(uint64_t guid);
+    void clearSlotExtras(size_t slot);   // a new character's slot: nothing left from a deleted one
+    uint64_t freeGuid() const;           // a roster guid nobody has              // returns a CHAR_DELETE_* code
     bool enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient);
     void leaveWorld();                               // sync profiles, save, detach
 
@@ -85,13 +86,9 @@ private:
     std::unordered_map<uint32_t, WeatherState> weather_;
     uint32_t weatherZoneSent_ = 0xFFFFFFFFu;
     Rng weatherRng_;
-    uint32_t mercDialogueNextMs_ = 0;
-    uint64_t mercDialogueCombatTarget_ = 0;
-    int mercDialogueNextSlot_ = 0;
     bool weatherRegenerate(uint32_t zone, WeatherState& w);
     void weatherUpdate(uint32_t nowMs);
     void sendWeather(const WeatherState& w, bool instant);
-    void mercenarySpeak(MercenaryLine event, uint32_t nowMs, int preferredSlot = -1);
     bool partyEnabled_ = true;   // (the core and its tests: on; the game sets it from offline_party.txt)
     // ---- setup / profile
     void defaultPlayer();
@@ -129,10 +126,10 @@ private:
     void sendListInventory(uint64_t npc);
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
-    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1, uint16_t level = 0);
-    bool recruitQuestCompanion(uint8_t id, uint32_t nowMs);
-    bool inviteQuestCompanion(uint8_t id, uint32_t nowMs);
-    void syncQuestCompanions();
+    void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
+    bool godMode_ = false;
+    float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
     static std::string money(uint32_t copper);
     bool playerHorde() const;
     bool nearInnkeeper() const;
@@ -174,6 +171,7 @@ private:
     void sendQuestQuery(uint32_t id);
     void sendQuestLog();
     void resendBag(uint8_t before);
+    int storedIndex(uint8_t bag, uint8_t slot) const;   // bags: the stored item at a client address (255, 23..38 / 19..22, s), -1 none
     const Entity* questNpc(uint64_t npc, bool* innkeeper) const;
     void sendLootWindow(Entity& corpse);
     // WoWVita: world objects
@@ -229,7 +227,6 @@ private:
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
     void handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs);
-    void handleCompanionGear(const Bytes& data, uint32_t nowMs);
     struct TradeSession { int slot = -1; uint64_t with = 0; int items[6] = {-1, -1, -1, -1, -1, -1}; bool accepted = false; };
     TradeSession trade_;
     bool resOfferSent_ = false;
@@ -272,9 +269,6 @@ public:
     int fillRaidAllies(uint32_t map, uint32_t nowMs);
     void releaseRaidAllies();
     void raidAlliesForMap(uint32_t map, uint32_t nowMs);
-    bool hasRaidParty() const;
-    bool hireRaidParty(uint16_t level, uint32_t nowMs);
-    void endRaidParty(uint32_t nowMs);
     uint32_t raidResetDays(uint32_t map) const;
     int64_t raidResetTime(uint32_t map, int64_t now) const;
     bool raidBossLocked(uint32_t map, uint32_t spawnIndex) const;
@@ -303,6 +297,7 @@ private:
     void buildShips();
     void sendShipCreate(Ship& s, uint32_t nowMs);
     uint64_t onShip_ = 0;             // the transport the client stands on (its movement's ONTRANSPORT)
+    uint64_t controlSent_ = 0;        // the unit SMSG_CLIENT_CONTROL_UPDATE gave the client (0: itself)
     float shipOffset_[4] = {0, 0, 0, 0};
     uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
     uint32_t trackSent_[2] = {0, 0};   // batch L
@@ -322,8 +317,8 @@ public:
 private:
 public:
     int companionCap() const;
-    uint16_t mercenaryRegionLevel() const;
     int basicsDoneForTest() const { return basicsDone(); }
+    bool emergencyHome() { return world_.homeTeleport(); }   // WoWVita: /unstuck home (offline, no cooldown)
     std::string companionStatus() const;   // WoWVita: party size / next fee / The Basics (the Allies page shows it)
     bool dismissCompanionForTest(int slot, uint32_t nowMs) { return dismissCompanion(slot, nowMs); }
     bool hireCompanionForTest(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) { return hireCompanion(cls, role, race, gender, nowMs, spec); }
@@ -371,4 +366,3 @@ private:
 
 }  // namespace offline
 }  // namespace w3n
-

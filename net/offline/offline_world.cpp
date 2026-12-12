@@ -114,8 +114,9 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     pseudoEncounterMap_ = profiles_[0].mapId;
     profiles_[0].isBot = false;
     profiles_[0].used = true;
+    normalizeBags();
     if (profiles_[0].guid == 0) profiles_[0].guid = 0x0000000000000001ull;
-    freshPlayer_ = profiles_[0].maxHp == 0;   // WoWVita step 2: a new character (the level tables give its health)
+    freshPlayer_ = profiles_[0].maxHp == 0 && profiles_[0].hp <= 0;   // WoWVita step 2: a new character (the level tables give its health)
     if (profiles_[0].maxHp == 0) profiles_[0].maxHp = 100;
     if (profiles_[0].hp <= 0) profiles_[0].hp = (int32_t)profiles_[0].maxHp;
     if (profiles_[0].nextXp == 0) profiles_[0].nextXp = xpForNextLevel(profiles_[0].level);
@@ -167,13 +168,12 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
         if (profiles_[1 + i].guid == 0) profiles_[1 + i].guid = 0x0000000000000B01ull + (uint64_t)i;
         // WoWVita: "start with four" off = the pack's four stay home (their profiles stay in the save); a companion hired like
         // on Microbot (".z add", the innkeeper) comes either way until it is dismissed (a dismissed slot stays empty)
-        if (profiles_[1 + i].skinLook[0] == kCompanionProfileDismissed) continue;
-        if (!botsEnabled && profiles_[1 + i].skinLook[0] != kCompanionProfileHired &&
-            profiles_[1 + i].skinLook[0] != kCompanionProfileMercenary) continue;
+        if (profiles_[1 + i].skinLook[0] == 2) continue;
+        if (!botsEnabled && profiles_[1 + i].skinLook[0] != 1) continue;
         spawnBot(i, nowMs);
         if (bots_[(size_t)i]) botsEnabled_ = true;
     }
-    for (int i = kMaxParty; i < kMaxGroup; ++i) profiles_[1 + i] = CharacterProfile();   // batch H: restore the saved raid reserve only on raid entry
+    for (int i = kMaxParty; i < kMaxGroup; ++i) profiles_[1 + i] = CharacterProfile();   // batch H: raid allies come with a raid
 
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
     cellsFor_ = nullptr;
@@ -215,7 +215,28 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.attackMs = t->attackMs;
     e.armor = t->armor;
     if (const CreatureAIInfo* ai_ = data_->creatureAIInfo(t->entry)) { e.unitFlags = ai_->unitFlags & ~0x00080000u; e.tmplFlags = true; }
-    // a level between its template's (vMaNGOS SelectLevel): health and mana in proportion
+    // a level between its template's (vMaNGOS SelectLevel), then the stats of that level (Creature::InitStatsForLevel)
+    bool classStatsDone = false;
+    if (auto mod = data_->creatureStatMods.find(t->entry); mod != data_->creatureStatMods.end()) {
+        uint32_t lvl = t->minLevel;
+        if (t->maxLevel > t->minLevel) lvl = t->minLevel + rng_.below((uint32_t)(t->maxLevel - t->minLevel) + 1);
+        if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, lvl)) {
+            const WorldData::CreatureStatMods& m = mod->second;
+            e.level = (uint8_t)std::min<uint32_t>(255, std::max<uint32_t>(1, lvl));
+            e.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * m.health));
+            e.hp = (int32_t)e.maxHp;
+            if (cs->mana > 0) { e.maxPower = (uint32_t)std::lround(cs->mana * m.mana); e.power = (int32_t)e.maxPower; }
+            else { e.maxPower = 0; e.power = 0; }
+            const float avg = cs->melee * m.damage, var = avg * m.variance;
+            e.dmgMin = (uint32_t)std::max(0.0f, avg - var);
+            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, avg + var);
+            e.armor = (uint32_t)(cs->armor * m.armor);
+            e.dbAp = cs->ap; e.dbRap = cs->rap;
+            e.createStr = cs->str; e.createAgi = cs->agi; e.createInt = cs->intel; e.createSpi = cs->spi; e.unitClass = m.unitClass;
+            classStatsDone = true;
+        }
+    }
+    if (!classStatsDone)
     if (auto lr = data_->creatureLevels.find(t->entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t->minLevel) {
         const uint32_t span = lr->second.maxLevel - t->minLevel;
         const uint32_t add = rng_.below(span + 1);
@@ -236,11 +257,21 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.dead = false;
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
+    if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
+        castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // vMaNGOS: normal self-cast from Map::Add
 }
 
 // ---------------------------------------------------------------- events
+// Events the client needs for its state to be right (a damage number or a threat change that is lost does no harm; a death,
+// the loot, a quest count or the XP does: the player would see a kill that never counted, or a corpse that cannot be looted).
+static bool eventIsVital(uint8_t t) {
+    return t == SimEvent::Death || t == SimEvent::Respawn || t == SimEvent::XpGain || t == SimEvent::LevelUp || t == SimEvent::LootReady ||
+           t == SimEvent::Looted || t == SimEvent::ItemGained || t == SimEvent::QuestProgress || t == SimEvent::QuestComplete ||
+           t == SimEvent::Appear || t == SimEvent::Vanish || t == SimEvent::Message || t == SimEvent::MonsterChat || t == SimEvent::UnitField;
+}
+
 void World::emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school, uint8_t flags) {
-    if (eventCount_ >= kMaxEvents) return;
+    if (eventCount_ >= kMaxEvents || (eventCount_ >= kMaxEvents - kEventReserve && !eventIsVital(type))) { ++eventsDropped; return; }
     SimEvent& ev = events_[eventCount_++];
     ev = SimEvent();
     ev.type = type;
@@ -253,7 +284,7 @@ void World::emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t v
 }
 
 void World::emitText(uint8_t type, uint64_t a, const char* text) {
-    if (eventCount_ >= kMaxEvents) return;
+    if (eventCount_ >= kMaxEvents || (eventCount_ >= kMaxEvents - kEventReserve && !eventIsVital(type))) { ++eventsDropped; return; }
     SimEvent& ev = events_[eventCount_++];
     ev = SimEvent();
     ev.type = type;
@@ -290,6 +321,7 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
     if (duelActive_ && duelPair(a0, b0)) return true;   // batch C2: a duel with a companion
+    if (b0.standState == 7 && a0.objType == 3 && (b0.self || b0.bot)) return false;   // feigning death: no enemy sees it
     {   // batch J: a companion under a boss's mind control is the group's enemy (and nobody else's)
         const Entity& sa = sideOf(a0); const Entity& sb = sideOf(b0);
         const bool ta = turned(sa), tb = turned(sb);
@@ -430,6 +462,35 @@ int32_t World::threatOf(const Entity& target, uint64_t who) const {
     return 0;
 }
 
+// Unit::TauntApply: the creature turns on the taunter (not while feared or confused) and the taunter's threat is lifted to the current
+// victim's for as long as the aura lasts (a temporary modifier on top of the real threat, taken back when it fades)
+void World::tauntApply(Entity& target, Entity& taunter) {
+    if (target.objType != 3 || !target.alive() || !taunter.alive()) return;
+    if (target.victim == taunter.guid) return;
+    const int32_t cur = target.victim ? threatOf(target, target.victim) : 0;   // (the victim it has now: before it turns)
+    if (!hasAuraOfType(target, 7) && !hasAuraOfType(target, 5)) {   // (Nostalrius: the sheep / fear fix)
+        target.victim = taunter.guid;
+        target.target = taunter.guid;
+    }
+    addThreat(target, taunter.guid, 0);   // (AttackStart: a reference, if there was none)
+    for (uint8_t i = 0; i < target.threatCount; ++i)
+        if (target.threat[i].who == taunter.guid) {
+            Entity::ThreatEntry& t = target.threat[i];
+            if (cur > 0 && t.value < cur && t.temp == 0) { t.temp = cur - t.value; t.value = cur; }
+            emit(SimEvent::ThreatChanged, taunter.guid, target.guid, 0, t.value);
+            return;
+        }
+}
+
+void World::tauntFadeOut(Entity& target, uint64_t taunter) {
+    for (uint8_t i = 0; i < target.threatCount; ++i)
+        if (target.threat[i].who == taunter && target.threat[i].temp) {
+            target.threat[i].value = std::max(0, target.threat[i].value - target.threat[i].temp);
+            target.threat[i].temp = 0;
+            return;
+        }
+}
+
 void World::taunt(Entity& target, uint64_t who) {
     int32_t top = 0;
     for (uint8_t i = 0; i < target.threatCount; ++i) top = std::max(top, target.threat[i].value);
@@ -467,9 +528,12 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_) return;
+    if (!groundFn_ || e.flying) return;
+    // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
+    // floated or sank as the land rose and fell)
+    if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
     float z = e.z;
-    if (groundFn_(e.x, e.y, e.z, &z)) e.z = z;
+    if (groundFn_(e.x, e.y, e.z, &z)) { e.z = z; e.groundQx = e.x; e.groundQy = e.y; }
 }
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {
@@ -490,7 +554,7 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float dx = tx - e.x, dy = ty - e.y;
     const float d = std::sqrt(dx * dx + dy * dy);
     if (d <= stopAt || d < 0.01f) { e.moving = false; return; }
-    const float step = e.speed * ((float)kSimStepMs / 1000.0f);
+    const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot || e.pseudoPlayer) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
@@ -498,6 +562,7 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
+    e.lastStepSpeed = e.speed;
     (void)nowMs;
     applyGround(e);
 }
@@ -744,22 +809,1071 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
 
 void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs) {
     if (!dst.alive() || amount <= 0) return;
+    if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
-    if (dst.armor > 0 && school == 0) dmg = dmg - dmg * (int32_t)dst.armor / (int32_t)(dst.armor + 400);
+    if (dst.armor > 0 && school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75%
+        const float ar = (float)dst.armor;
+        dmg = dmg - (int32_t)((float)dmg * std::min(0.75f, ar / (ar + 85.0f * (float)src.level + 400.0f)));
+    }
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
+    if (UnitSpellState* ss = spellStateIf(dst) ? &spellState(dst) : nullptr) {   // SPLIT_DAMAGE_FLAT (Blessing of Sacrifice): the paladin takes it instead
+        for (int i = 0; i < ss->auraCount && dmg > 0; ++i)
+            for (int k = 0; k < 3 && dmg > 0; ++k) {
+                EAura& a = ss->auras[i];
+                if (!(a.effMask & (1 << k)) || a.type[k] != 153 || !(a.misc[k] & (1 << std::min<uint8_t>(school, 6))) || a.amount[k] <= 0) continue;
+                Entity* cs = entity(a.caster);
+                if (!cs || cs == &dst || !cs->alive()) continue;
+                const int32_t sp = std::min(dmg, a.amount[k]);
+                a.amount[k] -= sp;
+                dmg -= sp;
+                if (a.amount[k] <= 0) a.endMs = nowMs;
+                cs->hp -= sp;
+                emit(SimEvent::Damage, src.guid, cs->guid, spell, sp, school);
+                if (cs->hp <= 0) { cs->hp = 0; onDeath(*cs, src, nowMs); }
+            }
+        if (dmg <= 0) return;
+    }
+    if (dst.distractMs) { if (dst.stunnedUntilMs == dst.distractMs) dst.stunnedUntilMs = 0; dst.distractMs = 0; }   // (a distracted creature that is hit)
+    const bool preventedByThekal = inst_.map == 309 && ekDamage5(dst, dmg, nowMs);
     dst.hp -= dmg;
     if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
     if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
     dst.lastDamageMs = nowMs;
     dst.incomingDamage = std::min<int32_t>(dst.incomingDamage + dmg, 100000);
-    if (dst.powerType == 1 && dst.alive())   // rage from being hit
-        dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
+    if (dst.powerType == 1 && dst.alive() && !inEngineDamage_) {   // rage from being hit (engineDamage does it itself in rageFromDamage)
+        if (useSpellEngine()) rageFromDamage(dst, dmg, false);   // Player::RewardRage: damage / conversion * 2.5
+        else dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
+    }
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
     if (dst.self && &src != &dst && !flightActive_ && useSpellEngine()) dismount(dst, nowMs);   // a mounted player who is hit is thrown off
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
-    };
+    durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
+    if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
+    if (dst.objType == 3) critterHit(dst, src, nowMs);
+    if (dst.objType == 3 && src.guid) {
+        float threat = (float)dmg;
+        if (spell && data_) { auto th = data_->spellThreat.find(spell); if (th != data_->spellThreat.end()) threat *= th->second.second; }   // spell_threat multiplier
+        // the attacker's threat modifiers: stance / form / aura by school, then the spell's SPELLMOD_THREAT
+        if (const UnitSpellState* ts = spellStateIf(src)) threat *= ts->threatSchool[std::min<uint8_t>(school, 6)];
+        if (spell && engineChar(src))
+            if (const SpellInfo* si = data_ ? data_->spellInfo(spell) : nullptr) threat = applySpellMod(src, *si, 2, threat);
+        addThreat(dst, src.guid, std::max(1, (int32_t)threat));
+        if (!dst.victim && canAttack(dst, src)) {
+            dst.victim = src.guid;
+            dst.target = src.guid;
+            dst.aiState = 1;
+        }
+    }
+    // A unit that is hit by a spell interrupts its own creature filler cast.
+    if (dst.objType == 3 && dst.castSpell && dst.castInterruptible) cancelCast(dst, 35, nowMs);
+}
 
+void World::threatAssist(Entity& helper, Entity& helped, float threat, const SpellInfo* sp) {
+    if (sp && (sp->attrEx4 & 0x8)) return;   // SPELL_ATTR_EX4_NO_HELPFUL_THREAT
+    int n = 0;
+    for (Entity& e : pool_) if (e.used && e.objType == 3 && !e.dead && (threatOf(e, helped.guid) > 0 || e.victim == helped.guid)) ++n;
+    if (!n) return;
+    threat /= (float)n;
+    if (const UnitSpellState* ts = spellStateIf(helper)) threat *= ts->threatSchool[sp ? std::min<uint32_t>(sp->school, 6) : 0];   // Unit::ApplyTotalThreatModifier
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && !e.dead && (threatOf(e, helped.guid) > 0 || e.victim == helped.guid)) addThreat(e, helper.guid, std::max(1, (int32_t)threat));
+}
+
+void World::applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs) {
+    if (!dst.alive() || amount <= 0) return;
+    const int32_t before = dst.hp;
+    dst.hp = std::min<int32_t>(dst.hp + amount, (int32_t)dst.maxHp);
+    const int32_t healed = dst.hp - before;
+    emit(SimEvent::Heal, src.guid, dst.guid, spell, healed, 0);
+    // Healing threat (Spell::EffectHeal): half of the effective heal times the spell's threat multiplier, split over what hates the target
+    const SpellInfo* hs = spell && data_ ? data_->spellInfo(spell) : nullptr;
+    float th = healed * 0.5f;
+    if (spell && data_) { auto it = data_->spellThreat.find(spell); if (it != data_->spellThreat.end()) th *= it->second.second; }
+    threatAssist(src, dst, th, hs);
+    (void)nowMs;
+}
+
+void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
+    if (!a.alive() || !b.alive()) { a.victim = 0; return; }
+    if (!inMeleeRange(a, b)) return;
+    if (a.stunnedUntilMs > nowMs) return;
+    a.o = angleTo(a.x, a.y, b.x, b.y);
+    a.nextSwingMs = nowMs + a.attackMs;
+    if (useSpellEngine() && b.self) {   // WoWVita steps 2-3: the 1.12 attack table against the player's skills and stats
+        meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax), nullptr, 0, nowMs);
+        return;
+    }
+    if ((int32_t)rng_.below(100) < kMissChancePct) {
+        emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1);   // miss
+        return;
+    }
+    int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax);
+    if (a.petHunter) dmg = (int32_t)((float)dmg * petHappinessDamage(a));   // batch E
+    const bool crit = (int32_t)rng_.below(100) < kCritChancePct;
+    if (crit) dmg *= 2;
+    applyDamage(a, b, dmg, 0, 0, nowMs);
+    if (a.powerType == 1 && a.alive())   // rage from landing a swing
+        a.power = std::min<int32_t>(a.power + 12, (int32_t)a.maxPower);
+    if (crit) {
+        // Mark the last damage event as a critical for the HUD.
+        for (int i = eventCount_ - 1; i >= 0; --i)
+            if (events_[i].type == SimEvent::Damage && events_[i].a == a.guid && events_[i].b == b.guid) {
+                events_[i].flags |= 2;
+                break;
+            }
+    }
+}
+
+void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
+    if (e.objType == 3) {   // batch H: a creature that cannot die (a script's invincibility: Majordomo yields at 1 %)
+        auto bi = brains_.find(e.guid);
+        if (bi != brains_.end() && bi->second.invincibleHp) { e.hp = (int32_t)bi->second.invincibleHp; e.dead = false; return; }
+    }
+    if (duelActive_ && duelPair(e, killer)) {   // batch C2: a duel ends at 1 health, not in death
+        e.hp = 1;
+        e.dead = false;
+        endDuel(&killer, &e, 0, nowMs);
+        return;
+    }
+    if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
+    if ((e.self || e.bot) && trySelfResurrect(e, nowMs)) return;
+    if (auto it = spellState_.find(e.guid); it != spellState_.end() && player_)   // (Kalimdor audit) SPELL_AURA_CHANNEL_DEATH_ITEM:
+        for (int i = 0; i < it->second.auraCount; ++i)                                 // dying under it, the caster gets the item
+            for (int k = 0; k < 3; ++k)
+                if (it->second.auras[i].type[k] == 86 && it->second.auras[i].caster == player_->guid)
+                    if (const SpellInfo* si = data_ ? data_->spellInfo(it->second.auras[i].spell) : nullptr; si && si->itemType[k])
+                        addItemToPlayer(si->itemType[k], (uint16_t)std::max(1, it->second.auras[i].amount[k]), nowMs);
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita: the spell engine's state
+        UnitSpellState& st = it->second;
+        if (engineChar(e)) {   // (step 8: a companion keeps its passives like the player)
+            for (int i = st.auraCount - 1; i >= 0; --i)
+                if (!st.auras[i].passive) { st.auras[i] = st.auras[--st.auraCount]; st.auras[st.auraCount] = EAura(); }
+            st.castSpell = st.channelSpell = 0;
+            st.areas.clear();
+            st.comboPoints = 0;
+            st.nextSwingSpell = 0;
+            st.auraFieldsDirty = true;
+        } else {
+            if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
+            spellState_.erase(it);
+        }
+    }
+    if (e.petOwner) {   // parity pass: a pet / totem / guardian: no loot, no respawn (tickPet takes it away)
+        e.dead = true; e.hp = 0; e.victim = 0; e.target = 0; e.moving = false; e.deadSinceMs = nowMs;
+        if (e.netMoveState == 1) e.netMoveState = 2;
+        emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
+        petDirty_ = true;
+        return;
+    }
+    if ((e.self || e.bot) && !e.dead && petOf(e)) {   // (bug pass: vMaNGOS UnsummonPetTemporaryIfAny - the pet waits for its owner)
+        recordPet(e);
+        unsummonPet(e, true, nowMs);
+    }
+    if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike) {   // vMaNGOS: 10 % on death (not to players)
+        durabilityLossAll(0.10, false);
+        durabilityDeathMsg_ = g_durability;
+    }
+    e.dead = true;
+    e.hp = 0;
+    if (e.power) { e.power = 0; emit(SimEvent::PowerChanged, e.guid, 0, 0, 0); }   // (Unit::SetDeathState JUST_DIED: no rage / mana / energy left)
+    e.victim = 0;
+    e.target = 0;
+    e.castSpell = 0;
+    e.auraCount = 0;
+    e.cooldownCount = 0;
+    e.gcdEndMs = 0;
+    e.aiState = 4;
+    e.threatCount = 0;
+    e.moving = false;
+    if (e.netMoveState == 1) e.netMoveState = 2;   // the client gets one stop at the death spot
+    emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
+    if (useSpellEngine() && data_ && data_->hasCreatureAI) {   // WoWVita step 6: EventAI's DEATH / KILL
+        if (e.objType == 3) aiJustDied(e, &killer, nowMs);
+        else aiKilledUnit(killer, e, nowMs);
+        e.aiNoMelee = false;
+    }
+    if (e.objType == 3) {
+        rollLoot(e);
+        e.skinState = 0;
+        if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
+        if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
+            const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
+            if (side.self || side.bot) {
+                const uint32_t xp = groupKillXp(e, *t);
+                addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
+                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
+                questKill(e);   // WoWVita: offline_quests.cpp
+                rewardKillReputation(e);   // WoWVita step 7
+            }
+        }
+        const Spawn* spawn = nullptr;
+        if (data_) {
+            const uint32_t low = (uint32_t)(e.guid & 0xFFFFFF);
+            if (low >= 1 && low <= data_->spawns.size()) spawn = &data_->spawns[low - 1];
+        }
+        e.respawnAtMs = nowMs + (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
+        if (e.respawnAtMs < nowMs + 5000) e.respawnAtMs = nowMs + 5000;
+        emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
+    } else if (e.pseudoPlayer) {
+        // Wilderness pseudoplayers are temporary player kills: award normal level-scaled XP, with no loot or respawn.
+        const Entity& side = sideOf(killer);
+        if (side.self || side.bot) {
+            CreatureTemplate xpTemplate;
+            xpTemplate.minLevel = e.level;
+            xpTemplate.xp = (uint32_t)e.level * 5u + 45u;
+            const uint32_t xp = groupKillXp(e, xpTemplate);
+            if (xp) addXp(*player_, xp, nowMs, e.guid, restedBonusFor(xp));
+        }
+    } else if (e.bot) {
+        e.recoveringUntilMs = nowMs + 10000;
+        // step 8: a whole companion waits for a resurrection (a healer of the party brings it back); without one it gets
+        // up by itself a minute later (Microbot's rule for that is not known)
+        e.respawnAtMs = nowMs + (engineBot(e) ? 60000u : 10000u);
+    } else if (e.self) {
+        e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
+    }
+}
+
+// vMaNGOS MaNGOS::XP::Gain: (level * 5 + 45) x the level factor (gray: nothing, green: less, +5 % a level above up to 4),
+// elites x 2 (x 2.5 in a dungeon), the template's experience multiplier (the pack's xp is the minimum level's gain with it)
+uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel) const {
+    if (!player_ || !t.xp) return 0;
+    const uint32_t pl = forLevel ? forLevel : player_->level, mob = e.level;
+    auto gray = [](uint32_t l) -> uint32_t { return l <= 5 ? 0 : l <= 39 ? l - 5 - l / 10 : l - 1 - l / 5; };
+    auto zd = [](uint32_t l) -> uint32_t {
+        return l < 8 ? 5 : l < 10 ? 6 : l < 12 ? 7 : l < 16 ? 8 : l < 20 ? 9 : l < 30 ? 11 : l < 40 ? 12 : l < 45 ? 13 : l < 50 ? 14 : l < 55 ? 15 : l < 60 ? 16 : 17;
+    };
+    float factor;
+    if (mob >= pl) factor = 1.0f + 0.05f * std::min<uint32_t>(mob - pl, 4);
+    else if (mob > gray(pl)) factor = (float)(zd(pl) + mob - pl) / (float)zd(pl);
+    else return 0;
+    const bool elite = t.rank == 1 || t.rank == 2 || t.rank == 3;
+    const float templBase = (float)(t.minLevel * 5 + 45) * (elite ? 2.0f : 1.0f);
+    const float mult = templBase > 0 ? (float)t.xp / templBase : 1.0f;   // (xp_multiplier, kept in the pack's number)
+    float xp = (float)(pl * 5 + 45) * factor;
+    if (elite) xp *= data_ && data_->isInstance(currentMap()) ? 2.5f : 2.0f;
+    return (uint32_t)std::nearbyint(xp * mult);
+}
+
+// The player's kill XP under the realm's rules: Rate.XP.Kill, and with Group.XP the party as a vMaNGOS group
+// (Group::RewardGroupAtKill: XP::Gain for the highest level member near the kill, x xp_in_group_rate(count), x our
+// level / the sum of the levels; nobody past the gray level gets any)
+uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uint32_t forLevel) const {
+    if (!player_) return 0;
+    const uint32_t own = forLevel ? forLevel : player_->level;
+    if (!g_realm.groupXp) return (uint32_t)((float)killXp(victim, t, own) * g_realm.xpKill);
+    // GetDataForXPAtKill: the members near the kill, the sum of their levels, the highest level, and the highest level
+    // for whom the kill is not gray; XP::Gain for that one, x xp_in_group_rate(count) x our level / the sum (half, plus
+    // one, when the highest member is gray to it); a member above that level gets nothing
+    uint32_t count = 1, sum = player_->level, maxLevel = player_->level, notGray = killXp(victim, t, player_->level) ? player_->level : 0;
+    for (const Entity* b : bots_)
+        if (b && b->alive() && std::hypot(b->x - victim.x, b->y - victim.y) <= 74.0f) {   // (Group.XpDistance)
+            ++count; sum += b->level; maxLevel = std::max<uint32_t>(maxLevel, b->level);
+            if (b->level > notGray && killXp(victim, t, b->level)) notGray = b->level;
+        }
+    if (count == 1) return (uint32_t)((float)killXp(victim, t, own) * g_realm.xpKill);
+    if (!notGray || own > notGray) return 0;
+    const float gr = count <= 2 ? 1.0f : count == 3 ? 1.166f : count == 4 ? 1.3f : 1.4f;
+    const float rate = gr * (float)player_->level / (float)sum;
+    const float xp = (float)killXp(victim, t, notGray);
+    const float mine = maxLevel == notGray ? xp * rate : xp * rate / 2.0f + 1.0f;
+    return (uint32_t)(mine * g_realm.xpKill);
+}
+
+void World::respawn(Entity& e, uint32_t nowMs) {
+    e.dead = false;
+    e.pickpocketed = false;   // batch K: new pockets
+    e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
+    e.reactState = 2;
+    e.hp = (int32_t)e.maxHp;
+    e.power = (int32_t)e.maxPower;
+    e.auraCount = 0;
+    e.threatCount = 0;
+    e.victim = e.target = 0;
+    e.castSpell = 0;
+    e.nextSwingMs = 0;
+    e.respawnAtMs = 0;
+    e.lootCount = 0;
+    e.lootMoney = 0;
+    e.looted = false;
+    e.aiState = 0;
+    e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; e.o = e.homeO;
+    if (e.bot) {
+        // Companions come back beside the player, not at the creature's spawn.
+        if (player_) { e.x = player_->x - 2.0f; e.y = player_->y - 2.0f; e.z = player_->z; }
+        e.recoveringUntilMs = 0;
+        if (engineBot(e)) { applyPassives(e); e.hp = (int32_t)e.maxHp; e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower; }
+    }
+    e.netMoveState = 1;   // make the next movement update send a "stop" at the new place
+    e.moving = false;
+    applyGround(e);
+    emit(SimEvent::Respawn, e.guid, 0, 0, 0);
+    if (e.objType == 3 && data_)
+        if (auto it = data_->creatureSpawnSpells.find(e.entry); it != data_->creatureSpawnSpells.end())
+            castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // Map::Add casts the template spawn spell on every respawn
+}
+
+// vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
+// (a roll against the summed chances: explicitly chanced and equal-share entries alike, as the exporter set them)
+std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items) {
+    std::vector<uint8_t> drop(items.size(), 0);
+    uint64_t done[4] = {0, 0, 0, 0};
+    const float rate = std::max(0.01f, g_realm.dropItems);   // (realm rules: Rate.Drop.Item, loot groups)
+    auto chance = [&](const LootItem& li) { return (int32_t)std::min(10000.0f, (float)li.chance * rate); };
+    for (size_t i = 0; i < items.size(); ++i) {
+        const uint8_t g = g_realm.lootGroups ? items[i].group : 0;
+        if (!g) { drop[i] = (int32_t)rng_.below(10000) < chance(items[i]); continue; }
+        if (done[g >> 6] & (1ull << (g & 63))) continue;
+        done[g >> 6] |= 1ull << (g & 63);
+        int32_t r = (int32_t)rng_.below(10000);
+        for (size_t j = i; j < items.size(); ++j) {
+            if (items[j].group != g) continue;
+            r -= chance(items[j]);
+            if (r < 0) { drop[j] = 1; break; }
+        }
+    }
+    return drop;
+}
+
+void World::rollLoot(Entity& e) {
+    e.lootCount = 0;
+    e.lootMoney = 0;
+    e.looted = false;
+    const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
+    if (!t || !t->lootId || e.noLoot) return;
+    static const LootTable kEmpty{};
+    const LootTable* lt = data_->lootTable(t->lootId);
+    if (!lt) lt = &kEmpty;   // (a table of quest drops only)
+    if (lt->moneyMax > lt->moneyMin) e.lootMoney = (uint32_t)rng_.range((int32_t)lt->moneyMin, (int32_t)lt->moneyMax);
+    else e.lootMoney = lt->moneyMin;
+    e.lootMoney = (uint32_t)((float)e.lootMoney * g_realm.dropMoney);   // (realm rule: Rate.Drop.Money)
+    const std::vector<uint8_t> drop = rollLootList(lt->items);   // (parity pass: loot groups)
+    for (size_t k = 0; k < lt->items.size(); ++k) {
+        const LootItem& li = lt->items[k];
+        if (e.lootCount >= kMaxLoot) break;
+        if (!drop[k]) continue;
+        LootSlotState& s = e.loot[e.lootCount++];
+        s.item = li.item;
+        s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+        s.taken = false;
+    }
+    // WoWVita: quest drops, while a quest in the log still wants the item
+    auto qit = data_->questLoot.find(t->lootId);
+    if (qit != data_->questLoot.end())
+        for (const LootItem& li : qit->second) {
+            if (e.lootCount >= kMaxLoot) break;
+            if (!questWantsItem(li.item) || (uint32_t)rng_.below(10000) >= li.chance) continue;
+            LootSlotState& s = e.loot[e.lootCount++];
+            s.item = li.item;
+            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+            s.taken = false;
+        }
+    if (e.lootMoney && e.lootCount < kMaxLoot) {
+        // Money is shown as the first slot in the vanilla loot window; the server layer encodes it
+        // separately (SMSG_LOOT_RESPONSE money field), so nothing is stored here.
+    }
+}
+
+// ---------------------------------------------------------------- loot / items / xp
+bool World::openLoot(Entity& corpse, uint32_t nowMs, std::string* why) {
+    (void)nowMs;
+    if (!corpse.dead) { if (why) *why = "That creature is still alive."; return false; }
+    if (corpse.looted) { if (why) *why = "There is nothing left to loot."; return false; }
+    if (!player_) return false;
+    if (dist2d(player_->x, player_->y, corpse.x, corpse.y) > 12.0f) {   // (the client's own reach check lets large corpses and a step of drift through; a 6 yd limit refused about every other kill)
+        if (why) *why = "You are too far away to loot that corpse.";
+        return false;
+    }
+    return true;
+}
+
+uint32_t World::roomFor(uint32_t entry) const {   // batch K: how many more of it the 16 backpack slots take
+    const CharacterProfile& p = profiles_[0];
+    const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
+    const uint32_t stackMax = it ? std::max<uint32_t>(1u, it->maxStack) : 1u;
+    uint32_t room = 0;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].entry == entry && p.bag[i].count < stackMax) room += stackMax - p.bag[i].count;
+    room += (uint32_t)freeSlotCountFor(entry) * stackMax;
+    return room;
+}
+
+bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
+    lootFull_ = false;
+    if (slot < 0 || slot >= corpse.lootCount) return false;
+    LootSlotState& s = corpse.loot[(size_t)slot];
+    if (s.taken) return false;
+    if (roomFor(s.item) < s.count) { lootFull_ = true; return false; }   // batch K: EQUIP_ERR_INVENTORY_FULL, it stays
+    s.taken = true;
+    addItemToPlayer(s.item, s.count, nowMs);
+    bool left = false;
+    for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
+    if (!left && !corpse.lootMoney) corpse.looted = true;
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);   // WoWVita step 4
+    return true;
+}
+
+uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
+    const uint32_t m = corpse.lootMoney;
+    corpse.lootMoney = 0;
+    if (m) addMoneyToPlayer(m, nowMs);
+    bool left = false;
+    for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
+    if (!left) corpse.looted = true;
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
+    return m;
+}
+
+void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
+    if (!entry || !count || !player_) return;
+    CharacterProfile& p = profiles_[0];
+    const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
+    const uint32_t stackMax = it ? std::max<uint32_t>(1u, it->maxStack) : 1u;
+    uint16_t left = count;
+    // stack into existing bag items first
+    for (uint8_t i = 0; i < p.bagCount && left; ++i) {
+        if (p.bag[i].entry != entry || p.bag[i].count >= stackMax) continue;
+        const uint16_t add = (uint16_t)std::min<uint32_t>(left, stackMax - p.bag[i].count);
+        p.bag[i].count = (uint16_t)(p.bag[i].count + add);
+        left = (uint16_t)(left - add);
+        emit(SimEvent::ItemGained, player_->guid, entry, 0, add);
+    }
+    while (left && p.bagCount < kMaxBag) {
+        const int v = freeVSlotFor(entry);
+        if (v < 0) break;
+        BagItem& b = p.bag[p.bagCount];
+        b = BagItem();
+        b.entry = entry;
+        b.slot = (uint8_t)v;
+        b.count = (uint16_t)std::min<uint32_t>(left, stackMax);
+        if (data_) b.ench.prop = data_->rollRandomProperty(entry, rng_);   // Player::StoreNewItem: GenerateItemRandomPropertyId
+        left = (uint16_t)(left - b.count);
+        ++p.bagCount;
+        emit(SimEvent::ItemGained, player_->guid, entry, 0, b.count);
+    }
+    (void)nowMs;
+    refreshQuestItems();   // WoWVita: item objectives
+}
+
+// ---------------------------------------------------------------- WoWVita: vendors
+bool World::buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why) {
+    if (why) *why = 0;
+    if (!player_ || !entry || !count) return false;
+    if (player_->money < price) { if (why) *why = 1; return false; }
+    CharacterProfile& p = profiles_[0];
+    const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
+    const uint32_t stackMax = it ? std::max<uint32_t>(1u, it->maxStack) : 1u;
+    uint32_t room = 0;   // the 16 visible backpack slots
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].entry == entry && p.bag[i].count < stackMax) room += stackMax - p.bag[i].count;
+    room += (uint32_t)freeSlotCountFor(entry) * stackMax;
+    if (room < count) { if (why) *why = 2; return false; }
+    player_->money -= price;
+    p.money = player_->money;
+    addItemToPlayer(entry, (uint16_t)std::min<uint32_t>(count, 65535u), nowMs);
+    return true;
+}
+
+BagItem World::takeBagItem(int index) {
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount) return BagItem();
+    const BagItem out = p.bag[index];
+    for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+    refreshQuestItems();
+    return out;
+}
+
+uint32_t World::sellBagItem(int index, uint32_t count, uint32_t nowMs) {
+    (void)nowMs;
+    if (!player_) return 0;
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount || !p.bag[index].entry) return 0;
+    BagItem& b = p.bag[index];
+    const ItemTemplate* it = data_ ? data_->item(b.entry) : nullptr;
+    if (!it || !it->sellPrice) return 0;
+    const uint16_t have = b.count ? b.count : 1;
+    const uint16_t n = (count == 0 || count >= have) ? have : (uint16_t)count;
+    const uint32_t copper = it->sellPrice * n;
+    if (n >= have) {   // the slot empties: the rest moves up
+        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
+        --p.bagCount;
+        p.bag[p.bagCount] = BagItem();
+    } else {
+        b.count = (uint16_t)(have - n);
+    }
+    player_->money += copper;
+    p.money = player_->money;
+    refreshQuestItems();   // WoWVita: a sold quest item
+    return copper;
+}
+
+namespace {
+// InventoryType (1.12) -> the first equipment slot (-1: not worn)
+int equipSlotFor(uint32_t invType) {
+    switch (invType) {
+        case 1: return 0;  case 2: return 1;  case 3: return 2;  case 4: return 3;  case 5: case 20: return 4;
+        case 6: return 5;  case 7: return 6;  case 8: return 7;  case 9: return 8;  case 10: return 9;
+        case 11: return 10; case 12: return 12; case 16: return 14; case 19: return 18;
+        case 13: case 17: case 21: return 15;
+        case 14: case 22: case 23: return 16;
+        case 15: case 25: case 26: return 17;
+        default: return -1;
+    }
+}
+}  // namespace
+
+void World::recomputeGear() {
+    if (!player_) return;
+    if (useSpellEngine()) { applyPassives(*player_); return; }   // WoWVita: stats from the gear (offline_spells.cpp)
+    const CharacterProfile& p = profiles_[0];
+    Entity& e = *player_;
+    e.dmgMin = 3; e.dmgMax = 6; e.attackMs = 2000;
+    if (const ItemTemplate* it = data_ && !slotBroken(15) ? data_->item(p.equipment[15]) : nullptr) {
+        if (it->delayMs >= 500) e.attackMs = it->delayMs;
+        if (it->dmgMax > 0) {
+            e.dmgMin = (uint32_t)std::max(1.0f, it->dmgMin);
+            e.dmgMax = (uint32_t)std::max(1.0f, it->dmgMax);
+        }
+    }
+    uint32_t armor = 0;
+    for (int s = 0; s < 19; ++s)
+        if (const ItemTemplate* it = data_ && !slotBroken(s) ? data_->item(p.equipment[(size_t)s]) : nullptr) armor += it->armor;
+    e.armor = armor;
+}
+
+// ---------------------------------------------------------------- bags (WoWVita)
+// a stored item whose slot does not exist (an older save kept up to 20 in a 16-slot pack) or is taken gets a free one
+void World::normalizeBags() {
+    CharacterProfile& p = profiles_[0];
+    std::vector<int> loose;
+    for (int i = 0; i < p.bagCount; ++i) {
+        bool bad = !bagSlotValid(p.bag[i].slot) || !fitsVSlot(p.bag[i].slot, p.bag[i].entry);   // (a key in a bag goes to the keyring)
+        for (int k = 0; k < i && !bad; ++k) bad = p.bag[k].slot == p.bag[i].slot;
+        if (bad) loose.push_back(i);
+    }
+    for (int i : loose) p.bag[i].slot = 255;
+    for (int i : loose) {
+        const int v = freeVSlotFor(p.bag[i].entry);
+        p.bag[i].slot = (uint8_t)(v < 0 ? 255 : v);
+    }
+}
+
+int World::bagSlotsOf(int j) const {
+    if (j < 0 || j > 3) return 0;
+    const uint32_t e = profiles_[0].wornBag[j];
+    if (!e) return 0;
+    const ItemStats* s = data_ ? data_->itemStat(e) : nullptr;
+    return s ? (int)std::min<uint32_t>(s->containerSlots, (uint32_t)kBagStride) : 0;
+}
+
+int World::bagCapacity() const {
+    int n = kBackpackSlots;
+    for (int j = 0; j < 4; ++j) n += bagSlotsOf(j);
+    return n;
+}
+
+bool World::bagSlotValid(int v) const {
+    if (v < 0) return false;
+    if (v >= kKeyringV) return v < kKeyringV + keyringSize();
+    if (v < kBackpackSlots) return true;
+    const int j = (v - kBackpackSlots) / kBagStride, s = (v - kBackpackSlots) % kBagStride;
+    return j < 4 && s < bagSlotsOf(j);
+}
+
+int World::indexAtVSlot(int v) const {
+    const CharacterProfile& p = profiles_[0];
+    for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].entry && p.bag[i].slot == v) return i;
+    return -1;
+}
+
+// vMaNGOS ItemCanGoIntoBag: the family of a special bag must be the item's own (the families are an enum: quiver 1, ammo
+// pouch 2, soul bag 3, herb bag 6, enchanting bag 7, keys 9), and a special bag takes no other bag
+uint32_t itemBagFamily(const WorldData* d, uint32_t item) {
+    if (!d) return 0;
+    if (const ItemStats* s = d->itemStat(item); s && s->bagFamily) return s->bagFamily;
+    const ItemTemplate* t = d->item(item);
+    if (!t) return 0;
+    if (t->cls == 6) return t->subclass == 2 ? 1u : t->subclass == 3 ? 2u : 0u;   // arrows, bullets
+    if (t->cls == 13) return kBagFamilyKeys;                                      // keys (class 13)
+    if (item == 6265) return 3;                                                   // Soul Shard
+    if (t->cls == 7 && t->subclass == 9) return 6;                                // herbs
+    if (t->cls == 7 && t->subclass == 12) return 7;                               // enchanting materials
+    return 0;
+}
+
+bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item) {
+    if (!bagEntry || !d) return true;
+    const ItemTemplate* b = d->item(bagEntry);
+    const ItemTemplate* t = d->item(item);
+    if (!b || !t) return true;
+    const ItemStats* bs = d->itemStat(bagEntry);
+    const ItemStats* ts = d->itemStat(item);
+    uint32_t bagFam = bs ? bs->bagFamily : 0;
+    if (!bagFam) {   // a pack without bag_family: the family follows the bag's own kind
+        if (b->cls == 11) bagFam = b->subclass == 2 ? 1u : 2u;
+        else if (b->cls == 1 && b->subclass == 1) bagFam = 3;
+        else if (b->cls == 1 && b->subclass == 2) bagFam = 6;
+        else if (b->cls == 1 && b->subclass == 3) bagFam = 7;
+    }
+    if (bagFam && ts && ts->containerSlots) return false;   // special bags do not go inside each other
+    if (b->cls == 11) return itemBagFamily(d, item) == (b->subclass == 2 ? 1u : 2u);   // quiver: arrows; ammo pouch: bullets
+    if (b->cls == 1) {
+        switch (b->subclass) {
+            case 0: return true;
+            case 1: return itemBagFamily(d, item) == 3;
+            case 2: return itemBagFamily(d, item) == 6;
+            case 3: return itemBagFamily(d, item) == 7;
+            default: return false;
+        }
+    }
+    return true;
+}
+static bool bagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) { return itemFitsBag(d, bagEntry, item); }
+
+int World::keyringSize() const {
+    const uint32_t lvl = player_ ? player_->level : profiles_[0].level;
+    return lvl > 60 ? 16 : lvl >= 50 ? 12 : lvl >= 40 ? 8 : 4;
+}
+
+bool World::fitsVSlot(int v, uint32_t entry) const {
+    const bool key = itemBagFamily(data_, entry) == kBagFamilyKeys;
+    if (v >= kKeyringV) return key;
+    if (key) return false;   // (Player::CanStoreItem: a key only ever goes to the keyring)
+    const uint32_t bagEntry = v < kBackpackSlots ? 0u : profiles_[0].wornBag[(v - kBackpackSlots) / kBagStride];
+    return bagTakes(data_, bagEntry, entry);
+}
+
+int World::freeVSlot() const { return freeVSlotFor(0); }
+
+int World::freeSlotCountFor(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    int n = 0;
+    if (itemBagFamily(data_, entry) == kBagFamilyKeys) {   // keys: the keyring only
+        for (int v = kKeyringV; v < kKeyringV + keyringSize(); ++v) if (indexAtVSlot(v) < 0) ++n;
+        return n;
+    }
+    for (int v = 0; v < kBackpackSlots; ++v) if (indexAtVSlot(v) < 0) ++n;
+    for (int j = 0; j < 4; ++j) {
+        if (!p.wornBag[j] || !bagTakes(data_, p.wornBag[j], entry)) continue;
+        for (int s = 0; s < bagSlotsOf(j); ++s) if (indexAtVSlot(kBackpackSlots + j * kBagStride + s) < 0) ++n;
+    }
+    return n;
+}
+
+int World::freeVSlotFor(uint32_t entry) const {
+    const CharacterProfile& p = profiles_[0];
+    if (entry && itemBagFamily(data_, entry) == kBagFamilyKeys) {   // a key: the keyring, or nowhere
+        for (int v = kKeyringV; v < kKeyringV + keyringSize(); ++v) if (indexAtVSlot(v) < 0) return v;
+        return -1;
+    }
+    // ammo and shards prefer a bag made for them
+    if (entry && data_) {
+        for (int j = 0; j < 4; ++j) {
+            if (!p.wornBag[j]) continue;
+            const ItemTemplate* b = data_->item(p.wornBag[j]);
+            if (!b || !(b->cls == 11 || (b->cls == 1 && b->subclass >= 1 && b->subclass <= 4)) || !bagTakes(data_, p.wornBag[j], entry)) continue;
+            for (int s = 0; s < bagSlotsOf(j); ++s) { const int v = kBackpackSlots + j * kBagStride + s; if (indexAtVSlot(v) < 0) return v; }
+        }
+    }
+    for (int v = 0; v < kBackpackSlots; ++v) if (indexAtVSlot(v) < 0) return v;
+    for (int j = 0; j < 4; ++j) {
+        if (!p.wornBag[j] || !bagTakes(data_, p.wornBag[j], entry)) continue;
+        for (int s = 0; s < bagSlotsOf(j); ++s) { const int v = kBackpackSlots + j * kBagStride + s; if (indexAtVSlot(v) < 0) return v; }
+    }
+    return -1;
+}
+
+bool World::addrToVSlot(uint8_t bag, uint8_t slot, int* v) const {
+    int r = -1;
+    if (bag == 255) { if (slot >= 23 && slot <= 38) r = slot - 23; else if (slot >= 81 && slot < 81 + kKeyringMax) r = kKeyringV + (slot - 81); }
+    else if (bag >= 19 && bag <= 22 && slot < kBagStride) r = kBackpackSlots + (bag - 19) * kBagStride + slot;
+    if (r < 0 || !bagSlotValid(r)) return false;
+    if (v) *v = r;
+    return true;
+}
+
+void World::vslotToAddr(int v, uint8_t* bag, uint8_t* slot) {
+    if (v >= kKeyringV) { *bag = 255; *slot = (uint8_t)(81 + (v - kKeyringV)); return; }
+    if (v < kBackpackSlots) { *bag = 255; *slot = (uint8_t)(23 + v); return; }
+    *bag = (uint8_t)(19 + (v - kBackpackSlots) / kBagStride);
+    *slot = (uint8_t)((v - kBackpackSlots) % kBagStride);
+}
+
+static void dropStored(CharacterProfile& p, int i) {   // out of the packed list; the others keep their slots
+    for (int k = i; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1];
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+}
+
+int World::bagEquip(int index, int wornSlot) {
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount || !p.bag[index].entry || !data_) return 1;
+    const uint32_t entry = p.bag[index].entry;
+    const ItemTemplate* t = data_->item(entry);
+    const ItemStats* st = data_->itemStat(entry);
+    if (!t || t->inventoryType != 18 || !st || !st->containerSlots) return 3;   // not a bag
+    if (wornSlot < 0) {
+        for (int j = 0; j < 4; ++j) if (!p.wornBag[j]) { wornSlot = j; break; }
+        if (wornSlot < 0) wornSlot = 0;   // all four taken: the first one swaps (as the original's right click does)
+    }
+    if (wornSlot > 3) return 3;
+    const uint32_t old = p.wornBag[wornSlot];
+    if (old) {   // swapping: the worn bag must be empty (vMaNGOS: NONEMPTY_BAG_OVER_OTHER_BAG)
+        const int lo = kBackpackSlots + wornSlot * kBagStride;
+        for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) return 5;
+    }
+    p.wornBag[wornSlot] = entry;
+    if (old) { p.bag[index].entry = old; p.bag[index].count = 1; p.bag[index].durLost = 0; p.bag[index].flags = 0; p.bag[index].ench = ItemEnchants(); }
+    else dropStored(p, index);
+    return 0;
+}
+
+int World::bagUnequip(int j) {
+    CharacterProfile& p = profiles_[0];
+    if (j < 0 || j > 3 || !p.wornBag[j]) return 1;
+    const int lo = kBackpackSlots + j * kBagStride;
+    for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) return 5;
+    const uint32_t e = p.wornBag[j];
+    p.wornBag[j] = 0;
+    const int v = freeVSlot();
+    if (v < 0 || p.bagCount >= kMaxBag) { p.wornBag[j] = e; return 50; }
+    BagItem& b = p.bag[p.bagCount];
+    b = BagItem();
+    b.entry = e; b.count = 1; b.slot = (uint8_t)v;
+    ++p.bagCount;
+    return 0;
+}
+
+int World::splitStored(int fromV, int toV, int count) {
+    CharacterProfile& p = profiles_[0];
+    const int fi = indexAtVSlot(fromV);
+    if (fi < 0 || !bagSlotValid(toV) || count <= 0) return 1;
+    if (indexAtVSlot(toV) >= 0) return 1;
+    if (count >= (int)p.bag[fi].count || p.bagCount >= kMaxBag) return 1;
+    if (!fitsVSlot(toV, p.bag[fi].entry)) return 7;
+    BagItem n = p.bag[fi];
+    n.count = (uint16_t)count;
+    n.slot = (uint8_t)toV;
+    p.bag[fi].count = (uint16_t)(p.bag[fi].count - count);
+    p.bag[p.bagCount++] = n;
+    return 0;
+}
+
+int World::moveStored(int fromV, int toV) {
+    CharacterProfile& p = profiles_[0];
+    const int fi = indexAtVSlot(fromV);
+    if (fi < 0 || !bagSlotValid(toV)) return 1;
+    if (fromV == toV) return 0;
+    const int ti = indexAtVSlot(toV);
+    if (!fitsVSlot(toV, p.bag[fi].entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE (a key: only the keyring)
+    if (ti < 0) { p.bag[fi].slot = (uint8_t)toV; return 0; }
+    if (!fitsVSlot(fromV, p.bag[ti].entry)) return 7;
+    const ItemTemplate* t = data_ ? data_->item(p.bag[fi].entry) : nullptr;
+    const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
+    if (p.bag[fi].entry == p.bag[ti].entry && maxStack > 1 && p.bag[ti].count < maxStack) {   // merge
+        const uint32_t room = maxStack - p.bag[ti].count;
+        const uint32_t mv = std::min<uint32_t>(room, p.bag[fi].count);
+        p.bag[ti].count = (uint16_t)(p.bag[ti].count + mv);
+        if (mv >= p.bag[fi].count) dropStored(p, fi);
+        else p.bag[fi].count = (uint16_t)(p.bag[fi].count - mv);
+        return 0;
+    }
+    std::swap(p.bag[fi].slot, p.bag[ti].slot);
+    return 0;
+}
+
+int World::swapWorn(int a, int b) {
+    if (!player_ || !data_) return 1;
+    if (a > b) std::swap(a, b);
+    CharacterProfile& p = profiles_[0];
+    const bool pair = (a == 10 && b == 11) || (a == 12 && b == 13) || (a == 15 && b == 16);
+    if (!pair || (!p.equipment[(size_t)a] && !p.equipment[(size_t)b])) return 1;
+    if (a == 15) {   // main hand <-> off hand: each item must fit where it goes
+        const ItemTemplate* m = data_->item(p.equipment[15]);
+        const ItemTemplate* o = data_->item(p.equipment[16]);
+        auto fitsMain = [](const ItemTemplate* t) { return !t || t->inventoryType == 13 || t->inventoryType == 21; };
+        auto fitsOff = [&](const ItemTemplate* t) { return !t || ((t->inventoryType == 13 || t->inventoryType == 22) && knows(*player_, 674)); };
+        if (!fitsMain(o) || !fitsOff(m)) return 1;
+    }
+    std::swap(p.equipment[(size_t)a], p.equipment[(size_t)b]);
+    std::swap(p.durLost[(size_t)a], p.durLost[(size_t)b]);
+    std::swap(p.equipEnch[(size_t)a], p.equipEnch[(size_t)b]);
+    recomputeGear();
+    return 0;
+}
+
+int World::unequipToBag(int slot) {
+    if (!player_) return 1;
+    CharacterProfile& p = profiles_[0];
+    if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return 1;
+    const int fv = freeVSlotFor(p.equipment[(size_t)slot]);
+    if (fv < 0 || p.bagCount >= kMaxBag) return 3;
+    BagItem& b = p.bag[p.bagCount];
+    b = BagItem();
+    b.entry = p.equipment[(size_t)slot];
+    b.count = 1;
+    b.slot = (uint8_t)fv;
+    b.durLost = p.durLost[(size_t)slot];
+    b.ench = p.equipEnch[(size_t)slot];
+    ++p.bagCount;
+    p.equipment[(size_t)slot] = 0;
+    p.durLost[(size_t)slot] = 0;
+    p.equipEnch[(size_t)slot] = ItemEnchants();
+    recomputeGear();
+    return 0;
+}
+
+bool World::destroyItem(bool worn, int slot, int count) {
+    if (!player_) return false;
+    CharacterProfile& p = profiles_[0];
+    if (worn) {
+        if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return false;
+        p.equipment[(size_t)slot] = 0;
+        p.durLost[(size_t)slot] = 0;
+        p.equipEnch[(size_t)slot] = ItemEnchants();
+        recomputeGear();
+        return true;
+    }
+    if (slot < 0 || slot >= p.bagCount || !p.bag[slot].entry) return false;
+    if (count > 0 && count < (int)p.bag[slot].count) {   // part of a stack
+        p.bag[slot].count = (uint16_t)(p.bag[slot].count - count);
+        return true;
+    }
+    for (int i = slot; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
+    --p.bagCount;
+    p.bag[p.bagCount] = BagItem();
+    return true;
+}
+
+int World::equipFromBag(int index, int slotsOut[2], int want) {
+    slotsOut[0] = slotsOut[1] = -1;
+    if (!player_) return 1;
+    CharacterProfile& p = profiles_[0];
+    if (index < 0 || index >= p.bagCount || !p.bag[index].entry) return 1;
+    const ItemTemplate* it = data_ ? data_->item(p.bag[index].entry) : nullptr;
+    if (!it) return 1;
+    int slot = equipSlotFor(it->inventoryType);
+    if (slot < 0) return 1;
+    if (it->requiredLevel > player_->level) return 2;
+    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : 6;   // WoWVita step 3
+    // a one-hander: the off hand when the main hand is taken and it can dual wield (vMaNGOS FindEquipSlot)
+    if (it->inventoryType == 13 && slot == 15 && p.equipment[15] && !p.equipment[16] && player_ && knows(*player_, 674)) {
+        const ItemTemplate* cur = data_->item(p.equipment[15]);
+        if (cur && cur->inventoryType != 17) slot = 16;
+    }
+    if (it->inventoryType == 22) slot = 16;   // an off-hand weapon
+    if (slot == 10 && p.equipment[10] && !p.equipment[11]) slot = 11;   // the second ring / trinket slot if free
+    if (slot == 12 && p.equipment[12] && !p.equipment[13]) slot = 13;
+    // dropped on a particular slot: the second ring / trinket, or the off hand for a one-hander that can dual wield
+    if (want == 11 && it->inventoryType == 11) slot = 11;
+    else if (want == 13 && it->inventoryType == 12) slot = 13;
+    else if (want == 10 && it->inventoryType == 11) slot = 10;
+    else if (want == 12 && it->inventoryType == 12) slot = 12;
+    else if (want == 16 && it->inventoryType == 13 && player_ && knows(*player_, 674)) slot = 16;
+    else if (want == 15 && it->inventoryType == 13) slot = 15;
+    const bool twoHand = it->inventoryType == 17;
+    const ItemTemplate* main = data_->item(p.equipment[15]);
+    const bool mainIsTwoHand = main && main->inventoryType == 17;
+    // a two-hander frees the off hand (into the backpack); an off-hand item sends a two-hander back
+    int freeSlot = -1;
+    const uint32_t old0 = p.equipment[(size_t)slot];
+    if ((twoHand && p.equipment[16]) || (slot == 16 && mainIsTwoHand)) {
+        freeSlot = twoHand ? 16 : 15;
+        // the item pushed out of the other hand needs a slot of its own: the one the new item leaves is free only when nothing
+        // of the swapped hand takes it (an old item goes there); with a full bag it was dropped on slot 0 over another item
+        if (old0 != 0 && freeVSlotFor(p.equipment[(size_t)freeSlot]) < 0) return 3;
+    }
+    const uint32_t newEntry = p.bag[index].entry;
+    const uint32_t old = p.equipment[(size_t)slot];
+    const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
+    const ItemEnchants newEnch = p.bag[index].ench, oldEnch = p.equipEnch[(size_t)slot];   // (batch C2: they go with the item)
+    p.equipment[(size_t)slot] = newEntry;
+    p.durLost[(size_t)slot] = newLost;
+    p.equipEnch[(size_t)slot] = newEnch;
+    if (old) {
+        p.bag[index].entry = old;
+        p.bag[index].count = 1;
+        p.bag[index].durLost = oldLost;
+        p.bag[index].ench = oldEnch;
+        p.bag[index].flags = 0;
+    } else {
+        for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
+        --p.bagCount;
+        p.bag[p.bagCount] = BagItem();
+    }
+    slotsOut[0] = slot;
+    if (freeSlot >= 0 && p.equipment[(size_t)freeSlot]) {
+        BagItem& b = p.bag[p.bagCount];
+        b = BagItem();
+        b.entry = p.equipment[(size_t)freeSlot];
+        b.count = 1;
+        b.slot = (uint8_t)std::max(0, freeVSlotFor(b.entry));
+        b.durLost = p.durLost[(size_t)freeSlot];
+        p.durLost[(size_t)freeSlot] = 0;
+        b.ench = p.equipEnch[(size_t)freeSlot];
+        p.equipEnch[(size_t)freeSlot] = ItemEnchants();
+        ++p.bagCount;
+        p.equipment[(size_t)freeSlot] = 0;
+        slotsOut[1] = freeSlot;
+    }
+    recomputeGear();
+    return 0;
+}
+
+void World::addMoneyToPlayer(uint32_t copper, uint32_t nowMs) {
+    if (!player_ || !copper) return;
+    player_->money += copper;
+    profiles_[0].money = player_->money;
+    emit(SimEvent::Looted, player_->guid, 0, 0, (int32_t)copper);
+    (void)nowMs;
+}
+
+void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint32_t rested) {
+    if (!e.self && !e.bot) return;
+    if (!xp && !rested) return;
+    if (e.self && e.level >= 60) return;   // (parity sweep 4: no XP past the last level)
+    xp += rested;
+    e.levelXp += xp;
+    emit(SimEvent::XpGain, e.guid, victim, rested, (int32_t)xp, victim ? 0 : 1);   // (school: 0 a kill, 1 anything else)
+    while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < 60) {
+        e.levelXp -= e.nextLevelXp;
+        ++e.level;
+        if (useSpellEngine() && e.self) {   // WoWVita: the pack's XP table and level stats
+            e.nextLevelXp = xpToNext(e.level);
+            refreshSkills();   // WoWVita step 3: weapon / defense maxima
+            recalcStats(e);
+            e.hp = (int32_t)e.maxHp;
+            if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+        } else {
+            e.nextLevelXp = xpForNextLevel(e.level);
+            e.maxHp += 20;
+            e.hp = (int32_t)e.maxHp;
+            e.maxPower += 15;
+            e.power = (int32_t)e.maxPower;
+        }
+        emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
+        petOwnerLeveled(e, 0);
+    }
+    CharacterProfile& p = profiles_[0];
+    p.level = e.level;
+    p.xp = e.levelXp;
+    p.nextXp = e.nextLevelXp;
+    p.maxHp = e.maxHp;
+    p.maxPower = e.maxPower;
+    p.hp = e.hp;
+    p.power = e.power;
+    (void)nowMs;
+}
+
+// ---------------------------------------------------------------- auras and regen
+void World::tickAuras(Entity& e, uint32_t nowMs) {
+    for (int i = 0; i < e.auraCount;) {
+        Aura& a = e.auras[i];
+        if (a.endMs && nowMs >= a.endMs) { removeAura(e, i); continue; }
+        if (a.kind == (uint8_t)SpellKind::Dot && a.nextTickMs && nowMs >= a.nextTickMs) {
+            a.nextTickMs = nowMs + 2000;
+            const SpellDef* s = data_ ? data_->spell(a.spell) : nullptr;
+            if (s && s->tickMs) a.nextTickMs = nowMs + s->tickMs;
+            Entity* caster = entity(a.caster);
+            if (caster && caster->alive()) applyDamage(*caster, e, a.amount, a.spell, a.school, nowMs);
+            else if (e.alive()) {
+                e.hp -= a.amount;
+                emit(SimEvent::Damage, a.caster, e.guid, a.spell, a.amount, a.school);
+                if (e.hp <= 0) { e.hp = 0; if (caster) onDeath(e, *caster, nowMs); else { e.dead = true; emit(SimEvent::Death, e.guid, 0, 0, 0); } }
+            }
+            // applyDamage may have changed auraCount through onDeath; re-check the slot.
+            if (!e.alive()) return;
+        }
+        ++i;
+    }
+}
+
+void World::tickRegen(Entity& e, uint32_t nowMs) {
+    if (!e.alive()) return;
+    const bool combat = e.victim != 0 || (nowMs - e.lastDamageMs < 5000);
+    if (e.powerType == 3) {   // energy
+        const int32_t gain = std::max<int32_t>(1, (int32_t)(e.maxPower / 10));
+        if (e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>(e.power + gain, (int32_t)e.maxPower);
+    } else if (e.powerType == 1) {   // rage decays out of combat
+        if (!combat && e.power > 0 && (nowMs / 2000) != ((nowMs - kSimStepMs) / 2000)) --e.power;
+    }
+    if (e.incomingDamage > 0 && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
+    // Creature::RegenerateAll / RegenerateHealth / RegenerateMana: every 5 s, a third of the health out of combat; mana a third
+    // out of combat, in combat the intellect / spirit regen of one tick (not for 5 s after mana was spent)
+    if (e.objType != 3 || e.petOwner || e.charmedBy || e.unitClass == 0) {   // (the old rule for what is not a plain creature with pack stats: players, pets, creatures from an old pack)
+        if (e.powerType == 0 && e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max<int32_t>(1, (int32_t)(e.maxPower / (combat ? 100 : 35))));
+        if (!combat && e.hp < (int32_t)e.maxHp) e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + std::max<int32_t>(1, (int32_t)(e.maxHp / 200)));
+        return;
+    }
+    if (!e.nextRegenMs) e.nextRegenMs = nowMs + 200;   // (Creature::Creature: m_regenTimer = 200)
+    if (nowMs < e.nextRegenMs) return;
+    e.nextRegenMs = nowMs + 5000;
+    const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+    if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN
+    const bool owned = e.petOwner != 0 || e.charmedBy != 0;
+    if ((!combat || e.dead) && e.hp < (int32_t)e.maxHp && !owned)
+        e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + (int32_t)(e.maxHp / 3));
+    if (e.powerType == 0 && e.maxPower && e.power < (int32_t)e.maxPower) {
+        int32_t add = 0;
+        if (combat || owned) {
+            const UnitSpellState* ss = spellStateIf(e);
+            const bool recent = ss && nowMs - ss->lastManaSpendMs < 5000 && ss->lastManaSpendMs;
+            if (!recent) {
+                float spirit = e.createSpi, per = 0;
+                switch (e.unitClass) {
+                    case 11: case 3: case 2: case 9: per = spirit / 5.0f + 15.0f; break;
+                    case 8: case 5: per = spirit / 4.0f + 12.5f; break;
+                    case 7: per = spirit / 5.0f + 17.0f; break;
+                    default: break;
+                }
+                const float regen = (per + 0.6f * std::sqrt(std::max(1.0f, e.createInt)) / 5.0f) * 5.0f;   // Creature::UpdateManaRegen
+                add = (int32_t)regen;
+                if (rng_.below(10000) < (uint32_t)((regen - (float)add) * 10000.0f)) ++add;   // round_float_chance
+            }
+        } else add = (int32_t)(e.maxPower / 3);
+        e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + add);
+    }
+}
+
+// ---------------------------------------------------------------- creature AI
+void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
+    if (e.reactState == 0) { e.victim = e.target = 0; return; }   // batch L: REACT_PASSIVE - it fights no one
+    const uint64_t top = highestThreatTarget(e);
+    if (top) {
+        Entity* t = entity(top);
+        if (t && t->alive()) { e.victim = top; e.target = top; return; }
+    }
+    // No threat: look for the nearest hostile party member inside the aggro radius.
+    if (e.reactState == 1) return;   // batch L: REACT_DEFENSIVE - only what attacks it
+    const CreatureTemplate* c = data_ ? data_->creature(e.entry) : nullptr;
+    const float aggro = e.aggroOverride > 0.0f ? e.aggroOverride : c ? std::max(4.0f, c->aggroRange) : 10.0f;
+    Entity* best = nullptr;
+    float bestD = aggro + 40.0f;
+    auto consider = [&](Entity* p) {
+        if (!p || !p->alive() || !hostileTowards(e, *p)) return;
+        const float d = dist2d(e.x, e.y, p->x, p->y);
+        const float range = std::max(0.0f, aggro + auraTypeSum(*p, 91));   // MOD_DETECT_RANGE (Soothe Animal, Mind Soothe)
+        if (d < range && d < bestD) {
+            // a stealthed target is seen only close and from the front (Unit::canDetectStealthOf as I know it: 10.5 yd
+            // less the stealth value / 100, a yard more per level the creature has over the target, never beyond
+            // 30, only within the front 180 degrees; touching it (< 0.388) always gives it away)
+            if (p->self || p->bot || p->pseudoPlayer) {
+                const UnitSpellState* ps = spellStateIf(*p);
+                if (ps && ps->stealthed && d >= 0.388f) {
+                    float vis = 10.5f - auraTypeSum(*p, 16) / 100.0f + (float)((int)e.level - (int)p->level);
+                    vis = std::min(30.0f, std::max(0.0f, vis));
+                    float da = std::atan2(p->y - e.y, p->x - e.x) - e.o;
+                    while (da > 3.14159265f) da -= 6.2831853f;
+                    while (da < -3.14159265f) da += 6.2831853f;
+                    if (d >= vis || std::fabs(da) > 1.5707963f) return;
+                }
+            }
+            bestD = d; best = p;
+        }
+    };
     consider(player_);
     for (Entity* b : bots_) consider(b);
     for (Entity* pp : pseudoActors_) consider(pp);
@@ -772,6 +1886,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
 }
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
+    if (e.guid == steered_ && e.alive()) return;   // the client moves it (Unit::Possess: its AI is off while the player holds it)
     if (e.petOwner) { tickPet(e, nowMs); return; }   // (parity pass: a pet, totem or guardian of the party's)
     if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {
@@ -868,6 +1983,20 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     if (!character) tickRegen(e, nowMs);
     if (e.castSpell && nowMs >= e.castEndMs) finishCast(e, nowMs);
     if (e.objType == 3) {
+        // a town full of idle citizens (Booty Bay: a couple of hundred) cost the sim - and the wall / ground queries of every one
+        // of their steps - too much on the Vita: the ones far from the player that are doing nothing think a step in four and
+        // walk four steps' worth (nothing near, fighting, casting, scripted or summoned is touched)
+        const bool idleFar = player_ && !e.victim && !e.castSpell && !e.petOwner && !e.summoned && !e.charmedBy && e.threatCount == 0 &&
+                             !e.keepFar && nowMs - e.lastDamageMs > 8000 && e.aiState == 0 &&
+                             dist2d(e.x, e.y, player_->x, player_->y) > 45.0f &&
+                             !(e.moving && e.lastStepSpeed > 4.0f);   // (a running one - Stormwind's patrolling guards - would jump 1.4 yd five times a second: it ticks every step)
+        if (idleFar) {
+            if (((nowMs / kSimStepMs) + (uint32_t)(e.guid & 3)) & 3u) return;
+            stepMul_ = 4.0f;
+            tickCreature(e, nowMs);
+            stepMul_ = 1.0f;
+            return;
+        }
         tickCreature(e, nowMs);
     } else if (e.bot || e.pseudoPlayer) {
         if (e.pseudoPlayer) tickPseudoPlayer(e, nowMs);
@@ -910,7 +2039,9 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
                     st.nextOffSwingMs = nowMs + st.offAttackMs;
                     const int32_t lo = (int32_t)st.offDmgMin, hi = (int32_t)std::max(st.offDmgMin, st.offDmgMax);
-                    meleeHit(e, *t, std::max(1, (int32_t)rng_.range(lo, hi)), nullptr, 0, nowMs);
+                    procHand_ = 16;
+                    meleeHit(e, *t, std::max(1, (int32_t)(rng_.range(lo, hi) * (1.0f + auraTypeSum(e, 122) / 100.0f))), nullptr, 0, nowMs);
+                    procHand_ = 15;   // MOD_OFFHAND_DAMAGE_PCT (Dual Wield Specialization)
                 }
             }
         }
@@ -922,7 +2053,7 @@ void World::step(uint32_t nowMs) {
     if (!lastStepMs_) lastStepMs_ = nowMs;
     if (nowMs < lastStepMs_) lastStepMs_ = nowMs;   // a clock reset must not stall the world
     uint32_t steps = 0;
-    while (nowMs - lastStepMs_ >= kSimStepMs && steps < 8) {
+    while (nowMs - lastStepMs_ >= kSimStepMs && steps < 3) {   // (3 at most: a heavy town frame must not be followed by a burst of catch-up that makes the next one heavier still)
         lastStepMs_ += kSimStepMs;
         now_ = lastStepMs_;
         ++tick_;
@@ -944,7 +2075,7 @@ void World::step(uint32_t nowMs) {
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.
-    if (nowMs - lastStepMs_ > 8 * kSimStepMs) lastStepMs_ = nowMs;
+    if (nowMs - lastStepMs_ > 3 * kSimStepMs) lastStepMs_ = nowMs;
     now_ = nowMs;
     updateActivation(nowMs, false);
     tickPseudoEncounters(nowMs);
@@ -955,8 +2086,19 @@ namespace {
 constexpr float kCellYards = 64.0f;
 constexpr float kAppearDist = 100.0f;   // a spawn this close to the player gets a creature
 constexpr float kVanishDist = 130.0f;   // a creature (and its home) this far away goes back to the list
+constexpr float kMapGridYards = 533.33333f; // vMaNGOS SIZE_OF_GRIDS (16 x 33.333 yd cells)
+constexpr float kMapGridActivationDist = 90.0f; // vMaNGOS default continent visibility / grid activation distance
 inline int64_t cellKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int cellOf(float v) { return (int)std::floor(v / kCellYards); }
+inline bool mapGridLoadedAt(float x, float y, float playerX, float playerY) {
+    auto grid = [](float v) { return (int)std::floor(v / kMapGridYards + 32.5f); };
+    const float half = kMapGridYards * 0.5f;
+    const float centerX = (grid(x) - 32) * kMapGridYards;
+    const float centerY = (grid(y) - 32) * kMapGridYards;
+    const float dx = std::max(0.0f, std::fabs(playerX - centerX) - half);
+    const float dy = std::max(0.0f, std::fabs(playerY - centerY) - half);
+    return dx * dx + dy * dy <= kMapGridActivationDist * kMapGridActivationDist;
+}
 }  // namespace
 
 void World::buildSpawnCells() {
@@ -996,6 +2138,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (d <= kVanishDist) continue;
         if (!e.dead && e.victim) continue;
         if (e.keepFar && !e.dead) continue;
+        if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
         if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
@@ -1039,7 +2182,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
     for (const Cand& c : cands) {
-        if (used >= kMaxEntities - 1) break;
+        if (used >= kMaxEntities - kSummonReserve) break;   // (the last slots are for summons: a pet, a totem, an event's adds - a full pool dropped them silently)
         const Spawn& sp = data_->spawns[c.idx];
         spawnCreature(sp, nowMs, (int)c.idx);
         const CreatureTemplate* t = data_->creature(sp.entry);
@@ -1077,6 +2220,73 @@ Entity* World::forceSpawn(uint32_t entry, uint32_t nowMs) {
     return nullptr;
 }
 
+bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
+    if (!data_ || !dbGuid) return false;
+    if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size() || cellsMap_ != currentMap()) buildSpawnCells();
+    auto found = data_->spawnByGuid.find(dbGuid);
+    if (found == data_->spawnByGuid.end()) return false;
+    const uint32_t first = found->second;
+    if (first >= data_->spawns.size() || first >= spawnActive_.size()) return false;
+
+    std::vector<uint32_t> members{first};
+    uint32_t leaderGuid = dbGuid;
+    uint32_t groupFlags = 0;
+    if (withGroup && first < data_->spawnExtra.size()) {
+        const uint32_t sourceGuid = data_->spawnExtra[first].guid;
+        auto relation = data_->groups.find(sourceGuid);
+        if (relation != data_->groups.end() && relation->second.leader) leaderGuid = relation->second.leader;
+        for (const auto& entry : data_->groups) {
+            if (entry.first != leaderGuid && entry.second.leader != leaderGuid) continue;
+            if (entry.first != leaderGuid) groupFlags |= entry.second.flags;
+            auto index = data_->spawnByGuid.find(entry.first);
+            if (index != data_->spawnByGuid.end() && index->second < data_->spawns.size() &&
+                std::find(members.begin(), members.end(), index->second) == members.end())
+                members.push_back(index->second);
+        }
+    }
+    const bool respawnTogether = withGroup && (groupFlags & 0x008u) != 0;
+    Entity* loadedFirst = nullptr;
+    for (uint32_t index : members) {
+        if (index >= data_->spawns.size() || index >= spawnActive_.size() || index >= spawnRespawnAt_.size()) continue;
+        const Spawn& sp = data_->spawns[index];
+        const uint32_t spawnMap = sp.map == 0xFFFF ? data_->mapId : sp.map;
+        if (spawnMap != currentMap()) continue;
+        const CreatureTemplate* tmpl = data_->creature(sp.entry);
+        if (!tmpl) continue;
+        const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+        Entity* creature = entity(guid);
+        if (!creature) {
+            if (spawnRespawnAt_[index] > nowMs && !respawnTogether) continue;
+            // LoadCreatureSpawn requires the spawn's map grid to be resident. Track grid coverage
+            // separately from creature activation so distant spawns in the same loaded grid work.
+            if (!player_ || !mapGridLoadedAt(sp.x, sp.y, player_->x, player_->y)) continue;
+            spawnCreature(sp, nowMs, (int)index);
+            creature = entity(guid);
+            if (!creature) continue;
+            emit(SimEvent::Appear, guid, 0, 0, 0);
+        }
+        creature->loadedByDbScript = true;
+        spawnActive_[index] = 1;
+        spawnRespawnAt_[index] = 0;
+        if (index == first) loadedFirst = creature;
+    }
+    if (!loadedFirst) return false;
+
+    if (respawnTogether && loadedFirst->alive()) {
+        for (uint32_t index : members) {
+            if (index >= data_->spawns.size() || index >= spawnRespawnAt_.size()) continue;
+            const CreatureTemplate* tmpl = data_->creature(data_->spawns[index].entry);
+            if (!tmpl) continue;
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(tmpl->entry & 0xFFFFFF) << 24) | (uint64_t)(index + 1);
+            if (Entity* creature = entity(guid); creature && !creature->alive()) {
+                spawnRespawnAt_[index] = 0;
+                respawn(*creature, nowMs);
+            }
+        }
+    }
+    return true;
+}
+
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)
 void World::spawnBot(int i, uint32_t nowMs) {
     if (i < 0 || i >= kMaxGroup || bots_[(size_t)i] || !player_) return;
@@ -1091,10 +2301,8 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
-    e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
-    const bool deadMercenary = p.skinLook[0] == kCompanionProfileMercenary && p.hp <= 0;
-    e.hp = p.hp > 0 ? p.hp : (deadMercenary ? 0 : (int32_t)p.maxHp);
-    e.dead = deadMercenary;
+    e.displayId = 49;
+    e.hp = p.hp > 0 ? p.hp : (int32_t)p.maxHp;
     e.maxHp = p.maxHp ? p.maxHp : 100;
     e.power = p.power;
     e.maxPower = p.maxPower;
@@ -1125,14 +2333,9 @@ void World::spawnBot(int i, uint32_t nowMs) {
     if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
-        buildCompanion(i, p.skinLook[0] != kCompanionProfileMercenary);
-        if (deadMercenary) {
-            e.hp = 0;
-            e.dead = true;
-        } else {
-            e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
-        }
-        if (e.powerType == 0 && e.alive()) e.power = (int32_t)e.maxPower;
+        buildCompanion(i, true);
+        e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
+        if (e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
 }
 
@@ -1317,14 +2520,14 @@ void World::tickPseudoEncounters(uint32_t nowMs) {
     if (mode == 2) for (uint8_t i = 0; i < partySize; ++i) spawnMember(1, i);
 }
 
-bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs, bool mercenary) {
+bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
     if (slot < 0 || slot >= kMaxGroup || bots_[(size_t)slot]) return false;
     CharacterProfile& p = profiles_[1 + slot];
     const uint64_t guid = 0x0000000000000B01ull + (uint64_t)slot + 0x100ull * (uint64_t)(++hires_ & 0xFF);
     p = profile;
     p.used = true;
     p.isBot = true;
-    p.skinLook[0] = mercenary ? kCompanionProfileMercenary : kCompanionProfileHired;
+    p.skinLook[0] = 1;
     p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
     botsEnabled_ = true;
     spawnBot(slot, nowMs);
@@ -1344,7 +2547,7 @@ bool World::dismissBot(int slot) {
         }
     *e = Entity();
     bots_[(size_t)slot] = nullptr;
-    profiles_[1 + slot].skinLook[0] = kCompanionProfileDismissed;
+    profiles_[1 + slot].skinLook[0] = 2;
     return true;
 }
 
@@ -1382,13 +2585,13 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
     }
     if (!botsEnabled_) return;
     // WoWVita: a hired companion levels with the one who hired it (Microbot)
-    if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == kCompanionProfileHired && e.level != player_->level) {   // step 8: everything for the new level
+    if (player_ && e.botIndex >= 0 && engineBot(e) && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {   // step 8: everything for the new level
         profiles_[1 + e.botIndex].level = player_->level;
         buildCompanion(e.botIndex, true);
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
         petOwnerLeveled(e, nowMs);
     }
-    if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == kCompanionProfileHired && e.level != player_->level) {
+    if (player_ && e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == 1 && e.level != player_->level) {
         CharacterProfile& p = profiles_[1 + e.botIndex];
         const float hpF = e.maxHp ? (float)e.hp / (float)e.maxHp : 1.0f;
         e.level = player_->level;
@@ -1412,6 +2615,7 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
             e.moving = false;
         } else {
             moveToward(e, e.stayX, e.stayY, nowMs, 0.0f);
+            e.moveX = e.stayX; e.moveY = e.stayY; e.moveStopAt = 0.0f;   // (the walk after the tick goes the same way, not back to the old follow spot)
             return;
         }
     }
@@ -1686,4 +2890,3 @@ void World::syncProfileFromEntity(int index) {
 
 }  // namespace offline
 }  // namespace w3n
-

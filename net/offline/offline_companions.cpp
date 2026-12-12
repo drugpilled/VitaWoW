@@ -160,43 +160,20 @@ int slotForInvType(uint32_t inv) {
 }
 
 struct Weights { float str, agi, sta, intel, spi, armor, dps, ranged, spell, heal, mp5; };
-Weights weightsFor(uint8_t cls, Role role, const char* spec) {
-    Weights w{};
+Weights weightsFor(uint8_t cls, Role role) {
     switch (role) {
         case Role::Tank:
-            w = cls == 11 ? Weights{0.6f, 1.0f, 1.5f, 0.0f, 0.0f, 0.08f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f}
-                          : Weights{1.0f, 0.6f, 1.5f, 0.0f, 0.0f, 0.1f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-            break;
-        case Role::Healer: w = {0.0f, 0.0f, 0.3f, 1.0f, 0.8f, 0.01f, 0.0f, 0.0f, 0.2f, 0.8f, 2.0f}; break;
+            if (cls == 11) return {0.6f, 1.0f, 1.5f, 0.0f, 0.0f, 0.08f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+            return {1.0f, 0.6f, 1.5f, 0.0f, 0.0f, 0.1f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        case Role::Healer: return {0.0f, 0.0f, 0.3f, 1.0f, 0.8f, 0.01f, 0.0f, 0.0f, 0.2f, 0.8f, 2.0f};
         case Role::Caster:
-            w = cls == 3 ? Weights{0.1f, 1.2f, 0.4f, 0.3f, 0.1f, 0.02f, 0.5f, 6.0f, 0.0f, 0.0f, 0.0f}
-                         : Weights{0.0f, 0.0f, 0.4f, 1.0f, 0.4f, 0.01f, 0.0f, 0.5f, 1.0f, 0.1f, 1.0f};
-            break;
+            if (cls == 3) return {0.1f, 1.2f, 0.4f, 0.3f, 0.1f, 0.02f, 0.5f, 6.0f, 0.0f, 0.0f, 0.0f};
+            return {0.0f, 0.0f, 0.4f, 1.0f, 0.4f, 0.01f, 0.0f, 0.5f, 1.0f, 0.1f, 1.0f};
         case Role::Dps: default:
-            if (cls == 4) w = {0.5f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
-            else if (cls == 11) w = {0.8f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
-            else w = {1.0f, 0.7f, 0.4f, 0.0f, 0.0f, 0.03f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
-            break;
+            if (cls == 4) return {0.5f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+            if (cls == 11) return {0.8f, 1.0f, 0.4f, 0.0f, 0.0f, 0.02f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+            return {1.0f, 0.7f, 0.4f, 0.0f, 0.0f, 0.03f, 6.0f, 0.5f, 0.0f, 0.0f, 0.0f};
     }
-    const char* sp = spec ? spec : "";
-    if (cls == 1 && !std::strcmp(sp, "fury")) { w.str *= 1.10f; w.dps *= 1.10f; }
-    else if (cls == 1 && !std::strcmp(sp, "arms")) { w.str *= 1.08f; }
-    else if (cls == 2 && !std::strcmp(sp, "magic")) { w.intel *= 1.10f; w.heal *= 1.15f; w.mp5 *= 1.10f; }
-    else if (cls == 2 && !std::strcmp(sp, "might")) { w.str *= 1.12f; w.dps *= 1.10f; }
-    else if (cls == 3 && !std::strcmp(sp, "marksmanship")) { w.ranged *= 1.18f; w.agi *= 1.08f; }
-    else if (cls == 3 && !std::strcmp(sp, "beastmastery")) { w.agi *= 1.12f; w.sta *= 1.10f; }
-    else if (cls == 5 && !std::strcmp(sp, "shadow")) { w.intel *= 1.10f; w.spell *= 1.30f; w.heal *= 0.25f; }
-    else if (cls == 7 && !std::strcmp(sp, "enhancement")) { w.str *= 1.15f; w.agi *= 1.15f; w.dps *= 1.15f; w.spell *= 0.35f; }
-    else if (cls == 7 && !std::strcmp(sp, "elemental")) { w.intel *= 1.12f; w.spell *= 1.25f; }
-    else if (cls == 7 && !std::strcmp(sp, "restoration")) { w.intel *= 1.08f; w.heal *= 1.20f; w.mp5 *= 1.15f; }
-    else if (cls == 8 && !std::strcmp(sp, "arcane")) { w.intel *= 1.12f; w.mp5 *= 1.12f; }
-    else if (cls == 8 && !std::strcmp(sp, "fire")) { w.spell *= 1.12f; }
-    else if (cls == 8 && !std::strcmp(sp, "frost")) { w.spell *= 1.08f; w.sta *= 1.05f; }
-    else if (cls == 9 && !std::strcmp(sp, "destruction")) { w.spell *= 1.20f; w.intel *= 1.08f; }
-    else if (cls == 11 && !std::strcmp(sp, "feral")) { w.str *= 1.10f; w.agi *= 1.15f; w.dps *= 1.12f; }
-    else if (cls == 11 && !std::strcmp(sp, "balance")) { w.intel *= 1.10f; w.spell *= 1.20f; }
-    else if (cls == 11 && !std::strcmp(sp, "restoration")) { w.intel *= 1.08f; w.heal *= 1.18f; w.mp5 *= 1.12f; }
-    return w;
 }
 
 // every item a character can come by in this pack: creature / chest loot, quest rewards, vendors
@@ -206,8 +183,8 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
     if (built == &d) return list;
     built = &d;
     std::unordered_set<uint32_t> s;
-    // batch H: loot exclusive to raid creatures is not obtainable for automatic companion gear. Contracted raid mercenaries
-    // carry no auto-gear, while ordinary companions keep the pre-raid gear policy used before raids were added.
+    // batch H: loot that only raid creatures drop is not "obtainable" for auto gear (companions and raid allies come in
+    // pre-raid gear, as before the raids were in the pack)
     std::unordered_set<uint32_t> raidOnly, elsewhere;
     for (const Spawn& sp : d.spawns) {
         const CreatureTemplate* ct = d.creature(sp.entry);
@@ -251,7 +228,7 @@ float World::companionItemScore(int slot, uint32_t entry) const {
     const CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
     if (!t) return -1;
-    const Weights wt = weightsFor(p.cls, (Role)p.role, companionSpecName(p.cls, p.skinLook[1]));
+    const Weights wt = weightsFor(p.cls, (Role)p.role);
     float s = 0;
     if (const ItemStats* is = data_->itemStat(entry)) {
         for (int k = 0; k < 10; ++k) {
@@ -306,28 +283,6 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
     return false;
 }
 }  // namespace
-
-bool World::bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* marginPct) const {
-    if (bestSlot) *bestSlot = -1;
-    if (marginPct) *marginPct = 0;
-    if (!data_ || !entry) return false;
-    float best = -1e9f, second = -1e9f;
-    int chosen = -1, active = 0;
-    for (int i = 0; i < kMaxGroup; ++i) {
-        if (!bot(i)) continue;
-        ++active;
-        const CharacterProfile& p = botProfile(i);
-        const float score = fitsCompanion(*data_, p, entry, p.level) ? companionItemScore(i, entry) : 0.0f;
-        if (score > best) { second = best; best = score; chosen = i; }
-        else if (score > second) second = score;
-    }
-    if (active < 2 || chosen < 0 || best <= 0) return false;
-    const float pct = second > 0 ? 100.0f * (best - second) / second : 100.0f;
-    if (pct < 15.0f) return false;   // provisional "clearly better" threshold; tune after playtesting
-    if (bestSlot) *bestSlot = chosen;
-    if (marginPct) *marginPct = (uint8_t)std::min(100.0f, pct);
-    return true;
-}
 
 void World::companionAutoGear(int slot) {
     if (!data_ || slot < 0 || slot >= kMaxCharacterSlots) return;
@@ -404,7 +359,6 @@ void World::companionAutoGear(int slot) {
     const uint32_t given = givenMask_[(size_t)slot];
     for (int s = 0; s < 19; ++s) {
         if (s == 3 || s == 18) continue;   // shirt, tabard: as they are
-        if (p.equipmentLockMask & (1u << s)) continue;   // player-locked slots are left untouched
         const uint32_t cur = p.equipment[(size_t)s];
         if ((given & (1u << s)) && cur) {
             const bool stillWearable = fitsCompanion(*data_, p, cur, level);
@@ -472,8 +426,7 @@ void World::buildCompanion(int slot, bool regear) {
     else
         e = pseudoActors_[(size_t)(slot - kMaxGroup)];
     CharacterProfile& p = profiles_[1 + slot];
-    if (p.skinLook[0] != kCompanionProfileHired && p.skinLook[0] != kCompanionProfileStartWithFour &&
-        p.skinLook[0] != kCompanionProfileMercenary) return;
+    if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
     const uint8_t cls = p.cls, race = p.race;
     const uint16_t level = std::max<uint16_t>(1, std::min<uint16_t>(60, p.level));
     std::vector<uint32_t>& book = botBook_[(size_t)slot];
@@ -706,4 +659,3 @@ void World::companionTick(Entity& bot, uint32_t nowMs) {
 
 }  // namespace offline
 }  // namespace w3n
-

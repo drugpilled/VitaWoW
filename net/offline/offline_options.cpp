@@ -54,7 +54,7 @@ Opt* table(int& n) {
         {"Rate.Rest", "Rested XP", "How fast rest builds up (inns, capitals, logged out); x0 = none", nullptr, &g_realm.rest, kRest, 5, 1.0f, false},
         {"Damage.Fall", "Fall damage", "Long falls hurt (Safe Fall and slow fall protect)", &g_realm.fallDamage, nullptr, nullptr, 0, 0, true},
         {"Drowning", "Drowning", "Breath under water, deep-water fatigue and lava hurt", &g_realm.drowning, nullptr, nullptr, 0, 0, true},
-        {"Raid.Allies", "Raid party", "A hired raid-party contract joins you inside raid instances", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
+        {"Raid.Allies", "Raid allies", "Entering a raid fills it with temporary allies; they leave with you", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
         {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 4, 40.0f, false},
         {"Raid.MCRunes", "Molten Core runes", "Majordomo comes only once the seven runes are doused with Aqual Quintessence", &g_realm.mcRunes, nullptr, nullptr, 0, 0, true},
         {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
@@ -176,4 +176,3 @@ bool realmSave(const char* path) {
 
 }  // namespace offline
 }  // namespace w3n
-

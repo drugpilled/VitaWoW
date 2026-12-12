@@ -41,7 +41,7 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
     if (!T.tried) {
         T.tried = true;
         DbcTable gt, gd;
-        if (gt.load(data, "GroundEffectTexture.dbc") && gd.load(data, "GroundEffectDoodad.dbc") && gt.fields >= 9) {
+        if (gt.load(data, "GroundEffectTexture.dbc") && gd.load(data, "GroundEffectDoodad.dbc") && gt.fields >= 6) {   // 1.12.1: ID, doodad[4], amount, terrain (7 fields, no weights); later clients add weights[4] (11)
             std::map<uint32_t, std::string> doodad;
             for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, 1);
             for (uint32_t r = 0; r < gt.records; ++r) {
@@ -51,16 +51,16 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                 for (int k = 0; k < 4; ++k) {
                     auto it = doodad.find(gt.u32(r, 1 + k));
                     if (it != doodad.end()) n[(size_t)k] = it->second;
-                    w[(size_t)k] = (uint8_t)std::min<uint32_t>(gt.u32(r, 5 + k), 255);
+                    w[(size_t)k] = gt.fields >= 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 5 + k), 255) : (it != doodad.end() ? 1 : 0);
                 }
                 T.names[id] = n;
                 T.weights[id] = w;
-                T.amount[id] = gt.fields > 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 9), 255) : 8;
+                T.amount[id] = gt.fields > 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 9), 255) : gt.fields >= 6 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 5), 255) : 8;
             }
             T.ok = !T.names.empty();
         }
-        std::printf("  ground effects: GroundEffectTexture %u rows, GroundEffectDoodad %u rows%s\n", gt.records, gd.records,
-                    T.ok ? "" : " - not found (no grass)");
+        std::printf("  ground effects: GroundEffectTexture %u rows x %u fields, GroundEffectDoodad %u rows%s\n", gt.records, gt.fields, gd.records,
+                    T.ok ? "" : " - not usable (no grass)");
     }
     if (!T.ok) return;
 

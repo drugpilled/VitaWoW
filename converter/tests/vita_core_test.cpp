@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <set>
 #include "../gui/vita_core.h"
@@ -25,6 +26,14 @@ int main() {
     CHECK(h.size() == 1 && h[0].args[0] == "--hlod");   // map0 exists, map1 does not; the horizon alone
     CHECK(w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex).size() == 2);
     CHECK(w3vita::steps(w3vita::Preset::Texts, "d", "o", false, false, ex)[0].args[2] == "--texts-only");
+    {   // the language button: --locale on every step, none for English
+        auto de = w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex, "deDE");
+        bool all = !de.empty();
+        for (const auto& st : de) all = all && st.args.size() >= 2 && st.args[st.args.size() - 2] == "--locale" && st.args.back() == "deDE";
+        CHECK(all);
+        for (const auto& st : w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex)) CHECK(std::find(st.args.begin(), st.args.end(), "--locale") == st.args.end());
+        CHECK(w3vita::languages().size() == 5);
+    }
     std::printf(bad ? "FAILED\n" : "vita_core ok\n");
     return bad != 0;
 }

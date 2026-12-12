@@ -23,7 +23,7 @@
 
 namespace {
 
-enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200 };
+enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LANG, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200 };
 constexpr UINT_PTR kTimer = 1;
 constexpr size_t kLogLines = 500;
 constexpr int kW = 700, kM = 14;
@@ -38,6 +38,7 @@ std::deque<std::wstring> g_lines;
 bool g_dirty = false, g_finished = false, g_statusDirty = false;
 int g_failed = 0;
 std::wstring g_status;
+int g_lang = 0;   // index into w3vita::languages()
 ULONGLONG g_start = 0;
 
 std::wstring widen(const std::string& s) {
@@ -83,11 +84,17 @@ void setStatus(const std::wstring& s) {
     LeaveCriticalSection(&g_cs);
 }
 
+// ---- the language button (bottom right): the texts are converted in this game language (--locale)
+void showLanguage() {
+    setText(ID_LANG, widen(std::string("Language: ") + w3vita::languages()[(size_t)g_lang].label + " (" + w3vita::languages()[(size_t)g_lang].code + ")"));
+}
+
 // ---- settings: w3dvita.ini next to the exe
 void saveSettings() {
     std::string t = "data=" + narrow(getText(ID_DATA)) + "\nout=" + narrow(getText(ID_OUT)) + "\nhorizon=" +
                     (SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\npvs=" +
-                    (SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\n";
+                    (SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED ? "1" : "0") + "\nlocale=" +
+                    w3vita::languages()[(size_t)g_lang].code + "\n";
     HANDLE f = CreateFileW(g_ini.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD w;
@@ -114,12 +121,17 @@ void loadSettings() {
         else if (line.compare(0, 4, "out=") == 0) out = line.substr(4);
         else if (line.compare(0, 8, "horizon=") == 0) hz = line.substr(8);
         else if (line.compare(0, 4, "pvs=") == 0) pv = line.substr(4);
+        else if (line.compare(0, 7, "locale=") == 0) {
+            const std::string code = line.substr(7);
+            for (size_t i = 0; i < w3vita::languages().size(); ++i) if (code == w3vita::languages()[i].code) g_lang = (int)i;
+        }
     }
     if (out.empty()) out = narrow(g_exeDir) + "wowvita";
     setText(ID_DATA, widen(data));
     setText(ID_OUT, widen(out));
     SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_SETCHECK, hz == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
     SendDlgItemMessageW(g_wnd, ID_PVS, BM_SETCHECK, pv == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
+    showLanguage();
 }
 
 // ---- the Data folder: whatever was dropped, typed or browsed is turned into the real one
@@ -266,7 +278,7 @@ DWORD WINAPI worker(LPVOID p) {
 
 void setRunning(bool run) {
     for (int id = ID_PRESET0; id < ID_PRESET0 + 6; ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
-    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS}) EnableWindow(GetDlgItem(g_wnd, id), !run);
+    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS, ID_LANG}) EnableWindow(GetDlgItem(g_wnd, id), !run);
     EnableWindow(GetDlgItem(g_wnd, ID_CANCEL), run);
     g_barCounting = false;
     HWND bar = GetDlgItem(g_wnd, ID_BAR);
@@ -360,7 +372,8 @@ void start(w3vita::Preset pr) {
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists,
+                                                 w3vita::languages()[(size_t)g_lang].code), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);
@@ -460,8 +473,9 @@ void createControls() {
     y += 24;
     mk(PROGRESS_CLASSW, L"", 0, kM, y, gw, 14, ID_BAR);
     y += 22;
-    HWND log = mk(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_BORDER, kM, y, gw, kH - y - kM, ID_LOG, WS_EX_CLIENTEDGE);
+    HWND log = mk(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_BORDER, kM, y, gw, kH - y - kM - 34, ID_LOG, WS_EX_CLIENTEDGE);
     SendMessageW(log, EM_SETLIMITTEXT, 0x7FFFFFFE, 0);
+    mk(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, kM + gw - 260, kH - kM - 28, 260, 26, ID_LANG);
     for (int id : {ID_DATA, ID_OUT}) SetWindowSubclass(GetDlgItem(g_wnd, id), dropForward, 1, 0);
 }
 
@@ -502,6 +516,9 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const int id = LOWORD(w);
             if (id >= ID_PRESET0 && id < ID_PRESET0 + 6) { if (!g_thread) start(w3vita::presets()[(size_t)(id - ID_PRESET0)].id); return 0; }
             switch (id) {
+                case ID_LANG:
+                    if (!g_thread) { g_lang = (g_lang + 1) % (int)w3vita::languages().size(); showLanguage(); saveSettings(); }
+                    return 0;
                 case ID_DATA_BROWSE: { auto p = browse(L"Data folder of the WoW 1.12.1 client"); if (!p.empty()) takeDrop(p, false); return 0; }
                 case ID_OUT_BROWSE: { auto p = browse(L"Output folder"); if (!p.empty()) setText(ID_OUT, p); return 0; }
                 case ID_OPEN: {

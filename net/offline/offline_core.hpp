@@ -980,6 +980,7 @@ struct CharacterProfile {
     std::array<uint32_t, 19> equipment{};
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
+    uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
     BagItem bag[kMaxBag];
@@ -989,6 +990,7 @@ struct CharacterProfile {
     // Appearance-only transmog. Zeroed slots stay visually empty; equipment and stats remain in equipment[].
     bool appearanceActive = false;
     std::array<uint32_t, 19> appearanceEquipment{};
+    uint32_t appearanceDisplayId = 0;
     // parity pass: a hunter's pet (save version 10)
     uint32_t petEntry = 0, petLevel = 0;
     std::string petName;
@@ -1179,6 +1181,7 @@ public:
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
     void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
+    bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear
     // WoWVita: vendors. buyItem: false = not enough money (*why = 1) or no room in the backpack (*why = 2).
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
     // Sells (count 0 = all) of backpack slot 'index'; the copper paid, 0 = nothing sold.
@@ -1788,6 +1791,7 @@ public:
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;
+    bool bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* marginPct) const;
     uint32_t bestCompanionSpell(const Entity& e, const char* name) const;   // its highest rank of that spell (0: none)
     // the companion AI's actions (offline_companions.cpp; the rotations are in offline_bots.cpp)
     bool hasAuraNamed(const Entity& e, const std::string& name, uint64_t caster = 0, uint8_t* stacks = nullptr) const;
@@ -2622,3 +2626,4 @@ inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 
 
 }  // namespace offline
 }  // namespace w3n
+

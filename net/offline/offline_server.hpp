@@ -139,6 +139,9 @@ private:
     void progressXp(uint32_t baseXp, uint32_t nowMs);
     void unlockAppearance(uint32_t item, bool announce = true);
     void seedAppearanceBook();
+    bool recruitQuestCompanion(uint8_t id, uint32_t nowMs);
+    bool inviteQuestCompanion(uint8_t id, uint32_t nowMs);
+    void syncQuestCompanions();
     static std::string money(uint32_t copper);
     bool playerHorde() const;
     bool nearInnkeeper() const;
@@ -236,6 +239,7 @@ private:
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
     void handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs);
+    void handleCompanionGear(const Bytes& data, uint32_t nowMs);
     struct TradeSession { int slot = -1; uint64_t with = 0; int items[6] = {-1, -1, -1, -1, -1, -1}; bool accepted = false; };
     TradeSession trade_;
     bool resOfferSent_ = false;
@@ -378,3 +382,4 @@ private:
 
 }  // namespace offline
 }  // namespace w3n
+

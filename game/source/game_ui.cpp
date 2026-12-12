@@ -71,6 +71,7 @@ void GameUi::reset() {
     phrases_ = false;
     mapMode_ = 0; mapZoom_ = 1; mapPanned_ = false; mapPickMap_ = mapPickArea_ = 0; mapUnits_ = false; mapQuests_ = true;
     talentTree_ = 0; talentSel_ = -1; socialSel_ = -1;
+    compGearGuid_ = 0; compGearSlot_ = -1;
     press_ = Press();
     drag_ = Drag();
     bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
@@ -1505,7 +1506,41 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             break;
         }
-        case Act::CompPage: compPage_ = std::max(0, std::min(2, arg)); break;
+        case Act::CompPage: {
+            compPage_ = std::max(0, std::min(3, arg));
+            if (compPage_ == 3 && in.offline && !g.party.members.empty()) {
+                if (!compGearGuid_) compGearGuid_ = g.party.members[0].guid;
+                g.requestCompanionGear(compGearGuid_, now);
+            }
+            break;
+        }
+        case Act::CompGearMember:
+            if (arg >= 0 && arg < (int)g.party.members.size()) {
+                compGearGuid_ = g.party.members[(size_t)arg].guid;
+                compGearSlot_ = -1;
+                g.requestCompanionGear(compGearGuid_, now);
+            }
+            break;
+        case Act::CompGearSlot:
+            compGearSlot_ = std::max(-1, std::min(18, arg));
+            if (g.companionGear.guid == compGearGuid_ && compGearSlot_ >= 0 &&
+                g.companionGear.equipment[(size_t)compGearSlot_])
+                openCard(g.companionGear.equipment[(size_t)compGearSlot_]);
+            break;
+        case Act::CompGearAuto:
+            g.companionGearAction(1, compGearGuid_, 0, now);
+            break;
+        case Act::CompGearGive:
+            if (compGearGuid_) g.proposeTrade(compGearGuid_, now);
+            break;
+        case Act::CompGearTake:
+            if (compGearGuid_ && compGearSlot_ >= 0)
+                g.companionGearAction(3, compGearGuid_, (uint8_t)compGearSlot_, now);
+            break;
+        case Act::CompGearLock:
+            if (compGearGuid_ && compGearSlot_ >= 0)
+                g.companionGearAction(2, compGearGuid_, (uint8_t)compGearSlot_, now);
+            break;
         case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
         case Act::CompClass: {   // a class: its first spec's role (so Hire is never "a rogue cannot tank" by default)
             static const int kDefRole[9] = {0, 0, 3, 2, 1, 2, 3, 3, 0};
@@ -2031,3 +2066,4 @@ bool companionsFileOn() {   // WoWVita
     if (FILE* f = fopen("sdmc:/3ds/w3dproto/offline_party.txt", "rb")) { fclose(f); return true; }
     return false;
 }
+

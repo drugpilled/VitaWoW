@@ -502,6 +502,16 @@ struct TradeState {
     bool open() const { return phase == Phase::Open; }
 };
 
+struct CompanionGearView {
+    uint64_t guid = 0;
+    std::string name;
+    uint16_t level = 1;
+    uint8_t cls = 0, role = 0, status = 0;
+    uint32_t lockedSlots = 0;
+    std::array<uint32_t, 19> equipment{};
+    std::array<uint16_t, 19> durabilityLost{};
+};
+
 // ---------------------------------------------------------------- liquids (stage 5.26)
 // The bars at the top of the screen (SMSG_START_MIRROR_TIMER, vMaNGOS Player::SendMirrorTimerStart): u32 type, u32 value
 // (ms left), u32 max, i32 scale (-1: running down a ms per ms; 10: filling back up ten times faster), u8 paused, u32 spell.
@@ -1153,6 +1163,15 @@ public:
     void cancelTrade(uint32_t nowMs);                    // CMSG_CANCEL_TRADE
     uint32_t tradesDone = 0;
 
+    // Offline Social > Allies: inspect and manage an active companion's equipment.
+    CompanionGearView companionGear;
+    void requestCompanionGear(uint64_t guid, uint32_t nowMs);
+    void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
+    uint32_t gearRecommendationEntry = 0;
+    std::string gearRecommendation;
+    uint32_t gearRecommendationRequestEntry = 0, gearRecommendationRequestMs = 0;
+    void requestGearRecommendation(uint32_t entry, uint32_t nowMs);
+
     // ---- pets (UI stage 13)
     PetState pet;
     uint64_t petGuid() const;                           // our pet (UNIT_FIELD_SUMMON) or the charmed unit of the bar, 0 = none
@@ -1286,6 +1305,7 @@ private:
     void ackForced(uint16_t ackOp, uint64_t guid, uint32_t counter, uint32_t nowMs, const float* speed);
     void sendQueries(uint32_t nowMs);
     bool handleSocial(uint16_t opcode, const Bytes& data, uint32_t nowMs);
+    bool handleCompanionGear(uint16_t opcode, const Bytes& data);
     void addLine(ChatLine l);
     uint32_t chatLanguage() const;
 
@@ -1343,3 +1363,4 @@ struct LoggedPacket {
 bool readPacketLog(const char* path, std::vector<LoggedPacket>& out);
 
 }  // namespace w3n
+

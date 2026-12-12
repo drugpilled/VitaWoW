@@ -317,6 +317,55 @@ float GameSession::gameHour(uint32_t nowMs) const {
     return (float)(m / 60.0);
 }
 
+namespace {
+constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
+constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
+constexpr uint16_t SMSG_VITA_GEAR_RECOMMENDATION = 0x7FF2;
+}
+
+void GameSession::requestGearRecommendation(uint32_t entry, uint32_t nowMs) {
+    if (!entry || (gearRecommendationEntry == entry && gearRecommendationRequestEntry == entry &&
+                   nowMs - gearRecommendationRequestMs < 2000)) return;
+    gearRecommendationEntry = entry;
+    gearRecommendationRequestEntry = entry;
+    gearRecommendationRequestMs = nowMs;
+    gearRecommendation.clear();
+    Writer w; w.u8(4); w.u64(entry);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
+}
+
+void GameSession::requestCompanionGear(uint64_t guid, uint32_t nowMs) {
+    if (!guid) return;
+    Writer w; w.u8(0); w.u64(guid);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
+}
+
+void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs) {
+    if (!guid || action < 1 || action > 3) return;
+    Writer w; w.u8(action); w.u64(guid); w.u8(slot);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
+}
+
+bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
+    if (op == SMSG_VITA_GEAR_RECOMMENDATION) {
+        Reader r(data);
+        const uint32_t entry = r.u32();
+        const std::string name = r.cstr();
+        if (!r.bad && entry == gearRecommendationEntry) gearRecommendation = name;
+        return true;
+    }
+    if (op != SMSG_VITA_COMPANION_GEAR) return false;
+    Reader r(data);
+    CompanionGearView view;
+    view.status = r.u8(); view.guid = r.u64(); view.level = r.u16();
+    view.cls = r.u8(); view.role = r.u8(); view.lockedSlots = r.u32(); view.name = r.cstr();
+    for (size_t i = 0; i < view.equipment.size(); ++i) {
+        view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();
+    }
+    if (!r.bad) companionGear = std::move(view);
+    return true;
+}
+
 bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
     if (tap) tap(nowMs, 0, op, data);
     if (objects.handle(op, data, nowMs)) {
@@ -492,7 +541,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         default:
-            return handleSocial(op, data, nowMs) || handleSpells(op, data, nowMs) || handleItems(op, data, nowMs) ||
+            return handleCompanionGear(op, data) || handleSocial(op, data, nowMs) || handleSpells(op, data, nowMs) || handleItems(op, data, nowMs) ||
                    handleLife(op, data, nowMs) || handleFactions(op, data, nowMs) || handleVendor(op, data, nowMs) ||
                    handleQuests(op, data, nowMs) || handleGroup(op, data, nowMs) || handleFriends(op, data, nowMs) ||
                    handleServices(op, data, nowMs) || handleMail(op, data, nowMs) || handleAuction(op, data, nowMs) ||
@@ -550,3 +599,4 @@ bool readPacketLog(const char* path, std::vector<LoggedPacket>& out) {
 }
 
 }  // namespace w3n
+

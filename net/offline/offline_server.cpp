@@ -491,6 +491,21 @@ bool OfflineSession::open(std::string& err) {
     for (uint8_t i = 1; i < save_.rosterCount; ++i)   // two characters with one guid (an older save): the later one gets its own
         for (uint8_t j = 0; j < i; ++j)
             if (save_.roster[i].guid == save_.roster[j].guid) { save_.roster[i].guid = freeGuid(); break; }
+    // The four party slots store a compact legacy profile; restore the full roster record for owned quest companions.
+    for (CharacterProfile& b : save_.bots) {
+        const uint8_t id = b.skinLook[2];
+        if (!id) continue;
+        for (const CharacterProfile& q : save_.rosterCompanions[save_.active])
+            if (q.skinLook[2] == id) {
+                const uint8_t active = b.skinLook[0];
+                const uint64_t guid = b.guid;
+                b = q;
+                b.skinLook[0] = active;
+                b.skinLook[2] = id;
+                b.guid = guid;
+                break;
+            }
+    }
     // Refresh the four companion templates (names/roles/equipment may come from a newer pack) while
     // keeping the progression the player earned.
     for (int i = 0; i < kMaxParty; ++i) {
@@ -893,6 +908,8 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
 // WoWVita: the per-slot data a new character must not inherit from whoever was in the slot before (a deleted one), and a guid
 // no other roster character has (two characters with one guid load as the same one)
 void OfflineSession::clearSlotExtras(size_t slot) {
+    save_.rosterCompanions[slot].clear();
+    save_.rosterProgress[slot] = OfflineSaveData::CharacterProgress();
     save_.rosterTaxi[slot] = {};
     save_.rosterBind[slot] = OfflineSaveData::Bind();
     save_.rosterMark[slot] = OfflineSaveData::Bind();
@@ -919,6 +936,8 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
         if (!save_.roster[i].used || save_.roster[i].guid != guid) continue;
         for (uint8_t k = i; k + 1 < save_.rosterCount; ++k) {
             save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
+            save_.rosterCompanions[k] = std::move(save_.rosterCompanions[k + 1]);
+            save_.rosterProgress[k] = std::move(save_.rosterProgress[k + 1]);
             save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
             save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
             save_.rosterAuras[(size_t)k] = save_.rosterAuras[(size_t)k + 1];
@@ -962,6 +981,11 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     for (uint8_t i = 0; i < save_.rosterCount; ++i)
         if (save_.roster[i].used && save_.roster[i].guid == guid) active = i;
     if (active < 0) return false;
+    if (save_.active != (uint8_t)active) {
+        for (auto& b : save_.bots) if (b.skinLook[2]) {
+            b = CharacterProfile(); b.skinLook[0] = kCompanionProfileDismissed;
+        }
+    }
     save_.active = (uint8_t)active;
     save_.player = save_.roster[(size_t)active];
     if (save_.player.x == 0 && save_.player.y == 0 && data_) {
@@ -1038,6 +1062,7 @@ void OfflineSession::syncProfiles() {
         save_.raidParty[(size_t)i] = world_.botProfile(slot);
     }
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
+    syncQuestCompanions();
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
         save_.rosterQuests[save_.active] = world_.questLog();
@@ -1547,6 +1572,9 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
+            if (opt == 6) { sendInnkeeperMenu(npc, 6); return; }
+            if (opt >= 5007 && opt <= 5010) { sendInnkeeperMenu(npc, opt - 5000); return; }
+            if (opt >= 4001 && opt <= 4036) { close(); inviteQuestCompanion((uint8_t)(opt - 4000), nowMs); return; }
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }
             if (opt >= 1000 && opt < 2000) {
                 close();
@@ -2390,6 +2418,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             uint32_t xp = 0, money = 0;
             const int why = world_.turnInQuest(id, choice, nowMs, &xp, &money);
             if (why) { invalid((uint32_t)why); return; }
+            if (q->companionReward) recruitQuestCompanion(q->companionReward, nowMs);
             world_.questRewarded(id, npc, nowMs);   // batch B: quest_end_scripts
             Writer w;
             w.u32(id);
@@ -2546,6 +2575,17 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
             opts.push_back({3, 0, "I want to dismiss a party member."});
             opts.push_back({4, 0, "Who travels with me?"});
         }
+        bool availableQuestCompanion = false;
+        for (const CharacterProfile& q : save_.rosterCompanions[save_.active]) {
+            if (q.skinLook[2] == 0 || q.isBot == false) continue;
+            const bool sameFaction = playerHorde() == (q.race == 2 || q.race == 5 || q.race == 6 || q.race == 8);
+            bool active = false;
+            for (int i = 0; i < kMaxParty; ++i)
+                active = active || (world_.bot(i) && world_.botProfile(i).skinLook[2] == q.skinLook[2]);
+            if (sameFaction && !active) { availableQuestCompanion = true; break; }
+        }
+        if (availableQuestCompanion && world_.botCount() < companionCap() && world_.botCount() < kMaxParty)
+            opts.push_back({6, 0, "Choose a quest companion."});
     } else if (page == 2) {
         text = kInnText + 1;
         static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
@@ -2578,6 +2618,26 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         text = kInnText + 2;
         for (int i = 0; i < kMaxParty; ++i)
             if (world_.bot(i)) opts.push_back({2000u + (uint32_t)i, 0, companionLine(i)});
+        opts.push_back({0, 0, "< Back"});
+    } else if (page >= 6 && page < 11) {
+        text = kInnText + 2;
+        std::vector<const CharacterProfile*> available;
+        for (const CharacterProfile& q : save_.rosterCompanions[save_.active]) {
+            if (!q.skinLook[2] || !q.isBot) continue;
+            const bool sameFaction = playerHorde() == (q.race == 2 || q.race == 5 || q.race == 6 || q.race == 8);
+            bool active = false;
+            for (int i = 0; i < kMaxParty; ++i)
+                active = active || (world_.bot(i) && world_.botProfile(i).skinLook[2] == q.skinLook[2]);
+            if (sameFaction && !active) available.push_back(&q);
+        }
+        const size_t first = (size_t)(page - 6) * 8;
+        const size_t last = std::min(first + 8, available.size());
+        for (size_t i = first; i < last; ++i) {
+            const CharacterProfile& q = *available[i];
+            opts.push_back({4000u + q.skinLook[2], 0, q.name + " - " + companionClassName(q.cls) +
+                ", level " + std::to_string(q.level)});
+        }
+        if (last < available.size() && page < 10) opts.push_back({5000u + page + 1, 0, "More quest companions..."});
         opts.push_back({0, 0, "< Back"});
     }
     Writer w;
@@ -3977,6 +4037,84 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     return true;
 }
 
+bool OfflineSession::recruitQuestCompanion(uint8_t id, uint32_t nowMs) {
+    if (!data_ || !id || id > kQuestCompanionCount) return false;
+    const QuestCompanionDef* def = nullptr;
+    for (const QuestCompanionDef& q : data_->questCompanions)
+        if (q.id == id) { def = &q; break; }
+    if (!def) return false;
+    for (const CharacterProfile& q : save_.rosterCompanions[save_.active])
+        if (q.skinLook[2] == id) return true;   // duplicate turn-in or a restored save
+    CharacterProfile profile;
+    const Role role = (Role)def->role;
+    if (!companionProfile(*data_, def->cls, role, def->race, def->gender, def->level,
+                          def->name, profile, def->spec, def->horde)) return false;
+    profile.nextXp = companionXpNext(profile.level);
+    profile.skinLook[0] = 0;      // owned and inactive
+    profile.skinLook[2] = id;     // stable identity across party slots
+    profile.appearanceDisplayId = def->displayId;
+    profile.guid = 0x0000000C00000000ull | id;
+    profile.mapId = def->mapId;
+    profile.zoneId = def->regionId;
+    profile.x = def->x; profile.y = def->y; profile.z = def->z; profile.o = def->o;
+    save_.rosterCompanions[save_.active].push_back(profile);
+    sendChat(0x0A, 0, "Quest companion recruited: " + def->name + " joins your roster for free.");
+    saveSoon_ = true;
+    (void)nowMs;
+    return true;
+}
+
+bool OfflineSession::inviteQuestCompanion(uint8_t id, uint32_t nowMs) {
+    auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
+    if (!nearInnkeeper()) { say("Quest companions join your party at an innkeeper."); return false; }
+    for (int i = 0; i < kMaxParty; ++i)
+        if (world_.bot(i) && world_.botProfile(i).skinLook[2] == id) {
+            say("That quest companion is already in your party.");
+            return false;
+        }
+    const Entity* me = world_.player();
+    if (!me || id == 0 || id > kQuestCompanionCount) return false;
+    const bool horde = playerHorde();
+    const bool hordeCompanion = (id >= 9 && id <= 16) || (id >= 25 && id <= 32) || (id >= 35 && id <= 36);
+    if (horde != hordeCompanion) {
+        say("That companion will not travel with the opposing faction.");
+        return false;
+    }
+    if (world_.botCount() >= companionCap()) {
+        say("The Basics lessons have not opened another party slot yet.");
+        return false;
+    }
+    int slot = -1;
+    for (int i = 0; i < kMaxParty; ++i) if (!world_.bot(i)) { slot = i; break; }
+    if (slot < 0) { say("Your party is full. Dismiss a companion first."); return false; }
+    const CharacterProfile* found = nullptr;
+    for (const CharacterProfile& q : save_.rosterCompanions[save_.active])
+        if (q.skinLook[2] == id) { found = &q; break; }
+    if (!found) { say("You have not recruited that companion yet."); return false; }
+    CharacterProfile profile = *found;
+    if (!world_.hireBot(slot, profile, nowMs)) { say("There is no room for another companion."); return false; }
+    Entity* b = world_.bot(slot);
+    if (b) { UpdateBuilder u; addBotCreate(u, *b, world_.botProfile(slot)); sendUpdateObject(u.finish()); }
+    sendPartyList();
+    sendPartyStats();
+    basicsEvent(1, nowMs);
+    say("Quest companion: " + profile.name + " joins your party for free.");
+    saveSoon_ = true;
+    return true;
+}
+
+void OfflineSession::syncQuestCompanions() {
+    for (int i = 0; i < kMaxGroup; ++i) {
+        if (!world_.bot(i)) continue;
+        world_.syncProfileFromEntity(i + 1);
+        const CharacterProfile& active = world_.botProfile(i);
+        const uint8_t id = active.skinLook[2];
+        if (!id) continue;
+        for (CharacterProfile& saved : save_.rosterCompanions[save_.active])
+            if (saved.skinLook[2] == id) { saved = active; break; }
+    }
+}
+
 bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     (void)nowMs;
     const Entity* b = world_.bot(slot);
@@ -3985,6 +4123,11 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     const std::string name = world_.botProfile(slot).name;
     const bool mercenary = world_.botProfile(slot).skinLook[0] == kCompanionProfileMercenary;
     const bool raidMercenary = mercenary && slot >= kRaidAlly0 && slot < kMaxGroup;
+    world_.syncProfileFromEntity(slot + 1);
+    syncQuestCompanions();
+    const uint8_t recruitId = world_.botProfile(slot).skinLook[2];
+    for (auto& owned : save_.rosterCompanions[save_.active])
+        if (owned.skinLook[2] == recruitId) owned.skinLook[0] = 0;
     if (!world_.dismissBot(slot)) return false;
     if (raidMercenary) save_.raidParty[(size_t)(slot - kRaidAlly0)] = CharacterProfile();
     if (target_ == guid) target_ = 0;
@@ -4779,6 +4922,70 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 
 // Trading a companion (Microbot: trade it an item and it wears it). INITIATE -> OPEN_WINDOW at once; the items the
 // player puts up; ACCEPT: the companion takes those it can wear (anything else: the trade is refused, nothing moves)
+namespace {
+constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
+constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
+constexpr uint16_t SMSG_VITA_GEAR_RECOMMENDATION = 0x7FF2;
+}
+
+void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
+    Reader r(data);
+    const uint8_t action = r.u8();
+    const uint64_t guid = r.u64();
+    const uint8_t equipSlot = action && action != 4 ? r.u8() : 0;
+    if (r.bad || action > 4 || equipSlot >= 19) return;
+    if (action == 4) {
+        int best = -1;
+        std::string name;
+        if (guid <= UINT32_MAX && world_.bestCompanionGearMatch((uint32_t)guid, &best, nullptr) && best >= 0)
+            name = world_.botProfile(best).name;
+        Writer reply; reply.u32((uint32_t)guid); reply.cstr(name);
+        send(SMSG_VITA_GEAR_RECOMMENDATION, reply.b);
+        return;
+    }
+    const int slot = world_.botSlotOf(guid);
+    Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
+    if (!bot || slot >= kMaxParty || !world_.player()) return;
+    CharacterProfile& profile = world_.botProfile(slot);
+    uint8_t status = 0;
+    if (action == 1) {
+        world_.companionAutoGear(slot);
+        world_.applyPassives(*bot);
+        saveSoon_ = true;
+    } else if (action == 2) {
+        if (!profile.equipment[equipSlot]) status = 1;
+        else profile.equipmentLockMask ^= 1u << equipSlot;
+        saveSoon_ = true;
+    } else if (action == 3) {
+        const uint32_t entry = profile.equipment[equipSlot];
+        if (!entry) status = 1;
+        else {
+            BagItem item;
+            item.entry = entry; item.count = 1; item.durLost = profile.durLost[equipSlot];
+            item.ench = profile.equipEnch[equipSlot];
+            if (!world_.addItemToPlayer(item, nowMs)) status = 2;
+            else {
+                profile.equipment[equipSlot] = 0;
+                profile.durLost[equipSlot] = 0;
+                profile.equipEnch[equipSlot] = ItemEnchants();
+                profile.equipmentLockMask &= ~(1u << equipSlot);
+                world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~(1u << equipSlot));
+                world_.applyPassives(*bot);
+                world_.companionGearDirty[(size_t)slot] = true;
+                sendInventory();
+                saveSoon_ = true;
+            }
+        }
+    }
+    Writer w;
+    w.u8(status); w.u64(guid); w.u16(profile.level); w.u8(profile.cls); w.u8(profile.role);
+    w.u32(profile.equipmentLockMask); w.cstr(profile.name);
+    for (size_t i = 0; i < profile.equipment.size(); ++i) {
+        w.u32(profile.equipment[i]); w.u16(profile.durLost[i]);
+    }
+    send(SMSG_VITA_COMPANION_GEAR, w.b);
+}
+
 void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     auto status = [&](uint32_t s) { Writer w; w.u32(s); send(0x120, w.b); };
@@ -4826,6 +5033,24 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
             for (int k = 0; k < 6; ++k) if (trade_.items[k] >= 0 && trade_.items[k] < pr.bagCount) idx.push_back(trade_.items[k]);
             std::sort(idx.begin(), idx.end());
             idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+            if (world_.botProfile(slot).skinLook[2]) {
+                Entity* recipient = world_.bot(slot);
+                Entity* player = world_.player();
+                auto& cp = world_.botProfile(slot);
+                if (!recipient || !player || !recipient->alive() || !player->alive() ||
+                    std::hypot(recipient->x-player->x, recipient->y-player->y) > 11.0f ||
+                    cp.bagCount + idx.size() > kMaxBag) { status(3); reset(); return; }
+                for (auto it = idx.rbegin(); it != idx.rend(); ++it) {
+                    BagItem item = world_.playerProfile().bag[*it];
+                    item.slot = cp.bagCount;
+                    cp.bag[cp.bagCount++] = item;
+                    world_.takeBagItem(*it);
+                }
+                world_.companionAutoGear(slot);
+                world_.applyPassives(*recipient);
+                syncQuestCompanions();
+                sendInventory(); status(8); reset(); saveSoon_ = true; return;
+            }
             // can it use all of them?
             for (int i : idx) {
                 const uint32_t entry = pr.bag[i].entry;
@@ -5440,6 +5665,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (data_) {
                     const ItemTemplate* it = data_->item((uint32_t)e.b);
                     if (it) sendChat(0x0A, 0, "You receive loot: " + it->name + " x" + std::to_string((int)e.value) + ".");
+                    int best = -1;
+                    if (world_.bestCompanionGearMatch((uint32_t)e.b, &best, nullptr) && best >= 0)
+                        sendChat(0x0A, 0, world_.botProfile(best).name + " thinks " + data_->item((uint32_t)e.b)->name +
+                                 " is especially suited to their specialization.");
                 }
                 break;
             case SimEvent::Looted:
@@ -6072,6 +6301,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 resurrect(o.pct, false, nowMs);
                 break;
             }
+            case 0x7FF0: handleCompanionGear(p.second, nowMs); break;  // Social > Allies: active companion gear manager
             case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:
                 handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
                 break;
@@ -7258,3 +7488,4 @@ void OfflineSession::auctionTick() {
 
 }  // namespace offline
 }  // namespace w3n
+

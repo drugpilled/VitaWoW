@@ -21,7 +21,8 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 27;   // 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
+constexpr uint16_t kQuestCompanionCount = 36;
+constexpr uint16_t kSaveVersion = 28;   // 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -47,6 +48,7 @@ struct OfflineSaveData {
         std::array<uint8_t, 3> quickBindCompanion{};
     };
     std::array<CharacterProgress, 4> rosterProgress{};
+    std::array<std::vector<CharacterProfile>, 4> rosterCompanions{}; // v28, owned per player
     PartyCommandState commands{};
     std::vector<QuestLogEntry> quests;            // (version 1: one log for the save; read into the active character's)
     // WoWVita (version 2): per character (roster slot)
@@ -117,3 +119,4 @@ bool deleteOfflineSave(const char* path, std::string& err);
 
 }  // namespace offline
 }  // namespace w3n
+

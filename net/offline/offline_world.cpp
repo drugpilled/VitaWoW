@@ -1036,7 +1036,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         e.recoveringUntilMs = nowMs + 10000;
         const bool mercenary = e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[0] == kCompanionProfileMercenary;
         // A contracted mercenary stays dead until the player resurrects them.
-        e.respawnAtMs = mercenary ? 0 : nowMs + (engineBot(e) ? 60000u : 10000u);
+        e.respawnAtMs = (mercenary || (e.botIndex >= 0 && profiles_[1 + e.botIndex].skinLook[2])) ? 0 : nowMs + (engineBot(e) ? 60000u : 10000u);
     } else if (e.self) {
         e.respawnAtMs = 0;   // the player releases the spirit / reclaims the corpse
     }
@@ -1230,6 +1230,21 @@ uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     if (!left) corpse.looted = true;
     if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
     return m;
+}
+
+bool World::addItemToPlayer(const BagItem& item, uint32_t nowMs) {
+    if (!item.entry || !item.count || !player_) return false;
+    CharacterProfile& p = profiles_[0];
+    if (p.bagCount >= kMaxBag) return false;
+    const int v = freeVSlotFor(item.entry);
+    if (v < 0) return false;
+    p.bag[p.bagCount] = item;
+    p.bag[p.bagCount].slot = (uint8_t)v;
+    ++p.bagCount;
+    emit(SimEvent::ItemGained, player_->guid, item.entry, 0, item.count);
+    refreshQuestItems();
+    (void)nowMs;
+    return true;
 }
 
 void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
@@ -2308,8 +2323,8 @@ void World::spawnBot(int i, uint32_t nowMs) {
     e.botRole = (uint8_t)p.role;
     e.level = (uint8_t)std::min<uint32_t>(p.level, 60);
     e.faction = player_->faction;   // WoWVita step 2: the player's side (companions are of the player's faction)
-    e.displayId = 49;
-    const bool deadMercenary = p.skinLook[0] == kCompanionProfileMercenary && p.hp <= 0;
+    e.displayId = p.appearanceDisplayId ? p.appearanceDisplayId : 49;
+    const bool deadMercenary = (p.skinLook[0] == kCompanionProfileMercenary || p.skinLook[2]) && p.hp <= 0;
     e.hp = p.hp > 0 ? p.hp : (deadMercenary ? 0 : (int32_t)p.maxHp);
     e.dead = deadMercenary;
     e.maxHp = p.maxHp ? p.maxHp : 100;
@@ -2900,3 +2915,4 @@ void World::syncProfileFromEntity(int index) {
 
 }  // namespace offline
 }  // namespace w3n
+

@@ -537,6 +537,18 @@ prof:
                 lootAllOpen();
             }
         }
+        {   // `.dbg profiler test` / `.profiler test` are the client's own (the main loop flies the tour): they set the request, nothing goes to the server
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".dbg profiler test", "", h.now);
+            CHECK(h.gs.profilerRequest, "`.dbg profiler test` asks the main loop for the tour");
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".profiler test", "", h.now);
+            CHECK(h.gs.profilerRequest, "`.profiler test` does too");
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".dbg profiler stop", "", h.now);
+            CHECK(h.gs.profilerStop && !h.gs.profilerRequest, "`.dbg profiler stop`");
+            h.gs.profilerStop = false;
+        }
         {   // `.dbg questobj2`: Milly's Harvest and its grape bushes
             auto countBush = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 161557) ++n; } return n; };
             const int before = countBush();

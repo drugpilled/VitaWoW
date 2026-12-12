@@ -49,6 +49,7 @@
 #include "godrays.hpp"
 #include "shadows.hpp"
 #include "crash.hpp"
+#include "profiler.hpp"
 #include "perflog.hpp"
 #include "pvs.hpp"
 #include "sky.hpp"
@@ -1404,6 +1405,8 @@ int main() {
     // Loading (stage 5.25): after entering the world or any teleport the character is frozen under the map's loading screen
     // until the ground and the collision under it are ready, so nobody falls through floors that are not streamed yet.
     bool loadingWorld = false;
+    float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
+    uint32_t profMask = 1;
     float loadElapsed = 0, loadShown = 0;
     auto beginLoading = [&](uint32_t mapId, bool alreadyClosed) {
         portal.setPicture(ui::assets().loadingScreen(mapId));
@@ -2603,6 +2606,52 @@ int main() {
                         charYaw = fy;
                     }
                 }
+                // WoWVita: `.dbg profiler test` - a measured flight over Goldshire, Undercity and Orgrimmar (profiler.hpp)
+                profSpeed = 0;
+                if (game->profilerStop) {
+                    game->profilerStop = false;
+                    prof::stop();
+                    game->dbgFly = game->dbgNoclip = false;
+                }
+                if (game->profilerRequest) {
+                    game->profilerRequest = false;
+                    if (!g_login.offlineWorld()) {
+                        game->addSystem(".dbg: the profiler flight is for the offline world", netMs);
+                    } else if (!prof::active()) {
+                        profMask = 1;
+                        for (uint32_t pm = 1; pm < 4; ++pm) {   // which maps have a pack (a leg without one is left out)
+                            char pp[128];
+                            snprintf(pp, sizeof pp, "%s/map%lu.w3dp", kOutDir, (unsigned long)pm);
+                            if (FILE* pf = fopen(pp, "rb")) { profMask |= 1u << pm; fclose(pf); }
+                        }
+                        char st[320];
+                        snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
+                                 cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
+                                 (int)padCfg.autoDetail, (unsigned)profMask);
+                        prof::request(st);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
+                    }
+                }
+                if (prof::active()) {
+                    float gz = 0;
+                    bool hole = false;
+                    const bool gok = streamerGroundHeightEx(pl[0], pl[1], &gz, &hole) && !hole;
+                    const prof::Steer ps = prof::update(dt, loadingWorld, pl, gok, gz, profMask);
+                    if (ps.chat) game->sendChat(0, std::string(".dbg tele ") + ps.chat, "", netMs);
+                    if (ps.fly && !loadingWorld) {
+                        game->dbgFly = game->dbgNoclip = true;
+                        charYaw = ps.heading;
+                        cam.yaw = ps.heading;
+                        cam.pitch = -0.12f;
+                        po.dir = w3n::MoveFlag::Forward;
+                        profSpeed = ps.speed;
+                        profZ = ps.z;
+                    }
+                    if (ps.finished) {
+                        game->dbgFly = game->dbgNoclip = false;
+                        game->addSystem(".dbg: profiler done - the report is in perf_events.txt", netMs);
+                    }
+                }
                 // WoW movement is digital: keys (from the stick by pad.cpp), walk or run. Keys are frozen in the air.
                 uint32_t dir = 0;
                 if (!airborne) {
@@ -2675,13 +2724,15 @@ int main() {
                     // .dbg fly / .dbg noclip (offline test mode): the walker flies along the look direction; noclip passes the walls too
                     const float fx = (dir & w3n::MoveFlag::Forward) ? 1.f : (dir & w3n::MoveFlag::Backward) ? -1.f : 0.f;
                     const float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
-                    const float cp = fx != 0 ? std::clamp(cam.pitch, -1.2f, 1.2f) : 0.0f;
+                    const float cp = fx != 0 && profSpeed <= 0 ? std::clamp(cam.pitch, -1.2f, 1.2f) : 0.0f;
+                    if (profSpeed > 0) speed = profSpeed;   // the profiler's tour: its own speed, height by profZ below
                     const float a = charYaw + atan2f(sx, fx);
                     const float h = dir ? speed * dt * (fx != 0 ? cosf(cp) : 1.0f) : 0.0f;
                     float nx = pl[0] + cosf(a) * h, ny = pl[1] + sinf(a) * h;
                     if (!game->dbgNoclip) wallHit |= streamerCollideMove(pl[0], pl[1], pl[2], &nx, &ny);
                     pl[0] = nx; pl[1] = ny;
                     pl[2] += (fx != 0 ? speed * sinf(cp) * fx * dt : 0.0f) + ((po.jump || po.ascend) && !uiOut.blockJump ? speed * dt : 0.0f);
+                    if (profSpeed > 0) pl[2] += (profZ - pl[2]) * std::min(1.0f, 4.0f * dt);
                     airborne = jumped = false; plVz = 0;
                 } else {
                 if (dir) {
@@ -3728,7 +3779,7 @@ int main() {
         {   // 6.72: the automatic draw distance (autodetail.hpp): aims at the pacer's frame time (30 FPS with the pacer off); the
             // streamer keeps the chosen distance, the renderer gets the shortened one (fog, buildings, ground; doodads below)
             const float chosen = kDrawDists[distIdx];
-            const bool on = padCfg.autoDetail && !loginUi && !bench.running && !g_gpuTest.running && !loadingWorld && !portal.active();
+            const bool on = padCfg.autoDetail && !prof::active() && !loginUi && !bench.running && !g_gpuTest.running && !loadingWorld && !portal.active();
             const float target = pacer.active() ? (float)pacer.interval() * FramePacer::kPeriodMs : 2.0f * FramePacer::kPeriodMs;
             const float cost = pacer.active() ? pacer.busyMs() : frameMs;
             const bool wasTrimming = autoDetail.level() > 0;

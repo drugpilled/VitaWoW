@@ -1,0 +1,109 @@
+// profiler.cpp - see profiler.hpp.
+#include "profiler.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "perflog.hpp"
+#include "profiler_core.hpp"
+#include "world.h"
+
+extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
+                              uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs);
+extern "C" void compatGlTiming(int on);
+
+namespace prof {
+namespace {
+Tour g_tour;
+Stats g_stats;
+bool g_on = false;
+float g_pos[3] = {0, 0, 0};
+std::chrono::steady_clock::time_point g_stageT0;
+struct Gl { uint32_t draws = 0, tris = 0, prog = 0, uni = 0, views = 0, ups = 0, binds = 0; uint64_t bytes = 0; double ms = 0; } g_gl;
+
+void readGl(Gl* g) { compatGlStats(&g->draws, &g->tris, &g->prog, &g->uni, &g->views, &g->ups, &g->bytes, &g->binds, &g->ms); }
+
+void flushStage() {
+    if (!g_stats.on()) return;
+    g_stats.setWall(std::chrono::duration<double>(std::chrono::steady_clock::now() - g_stageT0).count());
+    for (const std::string& l : g_stats.finish(perf::phaseName)) perf::event("%s", l.c_str());
+}
+}  // namespace
+
+bool active() { return g_on; }
+
+void request(const char* settings) {
+    if (g_on) return;
+    g_on = true;
+    perf::setEnabled(true);
+    perf::event("PROFILER RUN START (`.dbg profiler test`): a flight over Goldshire, Undercity and Orgrimmar at %.0f yd/s, auto-detail off", (double)kTourSpeed);
+    perf::event("PROFILER settings: %s", settings ? settings : "");
+    compatGlTiming(1);
+    readGl(&g_gl);
+    g_stats = Stats();
+    g_tour.start();
+}
+
+void stop() {
+    if (!g_on) return;
+    flushStage();
+    g_stats = Stats();
+    g_tour.stop();
+    g_on = false;
+    compatGlTiming(0);
+    perf::event("PROFILER RUN STOPPED");
+}
+
+Steer update(double dt, bool loading, const float pos[3], bool groundOk, float groundZ, uint32_t mapMask) {
+    Steer s;
+    if (!g_on) return s;
+    memcpy(g_pos, pos, sizeof g_pos);
+    Tour::In in;
+    in.loading = loading;
+    in.x = pos[0]; in.y = pos[1]; in.z = pos[2];
+    in.groundOk = groundOk; in.groundZ = groundZ;
+    in.mapMask = mapMask;
+    const Tour::Out o = g_tour.update(dt, in);
+    if (!o.note.empty()) perf::event("PROFILER %s", o.note.c_str());
+    if (o.stageBegan) {
+        flushStage();
+        g_stats.begin(o.stageLabel, o.stageMap);
+        g_stageT0 = std::chrono::steady_clock::now();
+        perf::event("PROFILER stage: %s", o.stageLabel.c_str());
+    }
+    s.chat = o.chat;
+    if (o.fly) { s.fly = true; s.heading = o.heading; s.speed = o.speed; s.z = o.z; }
+    if (o.finished) {
+        flushStage();
+        g_stats = Stats();
+        g_on = false;
+        compatGlTiming(0);
+        s.finished = true;
+        perf::event("PROFILER RUN DONE: this log has the report (the PROFILE lines)");
+    }
+    return s;
+}
+
+void onFrame(float totalMs, float waitMs, const float phaseMs[], int phases, const FrameCounters& fc) {
+    if (!g_on || !g_stats.on()) return;
+    Sample s;
+    s.totalMs = totalMs;
+    s.waitMs = waitMs;
+    for (int p = 0; p < phases && p < kPh; ++p) s.phaseMs[p] = phaseMs[p];
+    s.draws = fc.drawCalls; s.tris = fc.tris; s.texBinds = fc.texBinds; s.instances = fc.visibleInstances; s.creatures = fc.creatures;
+    s.buildings = fc.buildings;
+    Gl now;
+    readGl(&now);
+    s.glDraws = now.draws - g_gl.draws; s.glTris = now.tris - g_gl.tris; s.progSwitches = now.prog - g_gl.prog;
+    s.uniformCalls = now.uni - g_gl.uni; s.bufViews = now.views - g_gl.views; s.bufUploads = now.ups - g_gl.ups;
+    s.texBindCalls = now.binds - g_gl.binds; s.bufUploadBytes = now.bytes - g_gl.bytes; s.glDrawMs = (float)(now.ms - g_gl.ms);
+    g_gl = now;
+    const StreamStats& st = streamerStats();
+    s.streamUpdMs = (float)st.updateMsLastFrame; s.streamUploadMs = (float)st.uploadMsLastFrame; s.streamUploads = (uint32_t)st.uploadsLastFrame;
+    s.x = g_pos[0]; s.y = g_pos[1]; s.z = g_pos[2];
+    g_stats.add(s);
+}
+
+}  // namespace prof

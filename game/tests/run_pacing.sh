@@ -4,3 +4,4 @@ set -e
 T=$(cd "$(dirname "$0")" && pwd); S="$T/../source"; OUT=${OUT:-/tmp/w3d_pacing}; mkdir -p "$OUT"
 g++ -std=c++17 -Wall -fsanitize=address,undefined -I"$S" "$T/pacer_test.cpp" -o "$OUT/pacer_test" && "$OUT/pacer_test"
 g++ -std=c++17 -Wall -fsanitize=address,undefined -I"$S" "$T/autodetail_test.cpp" -o "$OUT/autodetail_test" && "$OUT/autodetail_test"
+g++ -std=c++17 -Wall -fsanitize=address,undefined -I"$S" "$T/profiler_test.cpp" -o "$OUT/profiler_test" && "$OUT/profiler_test"

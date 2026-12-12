@@ -15,6 +15,7 @@
 #include "audio.hpp"
 #include "fx.hpp"
 #include "perf_core.hpp"
+#include "profiler.hpp"
 #include "ui_render.hpp"
 #include "world.h"
 
@@ -475,6 +476,11 @@ void endFrame(const FrameCounters& fc) {
         g_ses.phaseSum[p] += v;
     }
     ++g_ses.phaseFrames;
+    if (prof::active()) {   // `.dbg profiler test`
+        float pm[kPhases];
+        for (int p = 0; p < kPhases; ++p) pm[p] = (float)ms(g_state.cur[p]);
+        prof::onFrame((float)total, (float)wait, pm, kPhases, fc);
+    }
     for (int k = 0; k < FrameCounters::kPasses; ++k) {
         w.passMs[k].add(fc.passMs[k]);
         w.passDraws[k].add(fc.passDraws[k]);

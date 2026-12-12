@@ -565,6 +565,7 @@ struct XpGain { uint32_t xp = 0, ms = 0; bool kill = false; };
 
 class GameSession {
 public:
+    bool profilerRequest = false, profilerStop = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
     bool dbgFly = false, dbgNoclip = false;   // .dbg fly / .dbg noclip (offline test mode, client side)
     // Hooks WorldClient::onPacket. Position/orientation from SMSG_LOGIN_VERIFY_WORLD.
     void attach(WorldClient& wc, uint32_t nowMs);

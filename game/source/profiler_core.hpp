@@ -1,0 +1,271 @@
+// profiler_core.hpp - the platform-free half of the profiler (`.dbg profiler test`): per-stage frame statistics with a plain-text
+// report, and the scripted tour (Goldshire, Undercity, Orgrimmar) that makes the character fly a loop in each place while the
+// frames are measured. No 3DS / Vita code here: game/tests/profiler_test.cpp checks it on the PC.
+//
+// Stats: every frame of a stage is a Sample (the frame time, the wait, the phases, the renderer's counters, the GL layer's counters).
+// finish() returns the stage's report lines (they go into perf_events.txt, the run's one log).
+// Tour: update() is called once a frame; it says what the main loop should do (send a chat command, fly along a heading at a
+// height, a stage began or ended). The main loop owns the movement; the tour only steers.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace prof {
+
+constexpr int kPh = 24;   // phases (perf::kPhases is 20)
+
+struct Sample {
+    float totalMs = 0, waitMs = 0;          // the frame; the part of it spent waiting for the vertical blank / the GPU
+    float phaseMs[kPh] = {};                // perf::Phase laps
+    // the renderer's own counters (FrameCounters)
+    uint32_t draws = 0, tris = 0, texBinds = 0, instances = 0, creatures = 0, buildings = 0;
+    // the GL layer (c3d_gl.cpp), this frame
+    uint32_t glDraws = 0, glTris = 0, progSwitches = 0, uniformCalls = 0, bufViews = 0, bufUploads = 0, texBindCalls = 0;
+    uint64_t bufUploadBytes = 0;
+    float glDrawMs = 0;                     // time inside the Draw calls (state work + the driver)
+    // streaming this frame
+    float streamUpdMs = 0, streamUploadMs = 0;
+    uint32_t streamUploads = 0;
+    // where
+    float x = 0, y = 0, z = 0;
+};
+
+class Stats {
+public:
+    void begin(const std::string& label, int map) {
+        *this = Stats();
+        label_ = label;
+        map_ = map;
+        on_ = true;
+    }
+    bool on() const { return on_; }
+    const std::string& label() const { return label_; }
+    uint32_t frames() const { return frames_; }
+    void setWall(double s) { wall_ = s; }   // the stage by the clock (a loading screen blocks the frames: they do not add up to it)
+
+    void add(const Sample& s) {
+        if (!on_) return;
+        ++frames_;
+        seconds_ += s.totalMs / 1000.0;
+        ms_.push_back(s.totalMs);
+        sumTotal_ += s.totalMs;
+        sumWait_ += s.waitMs;
+        for (int p = 0; p < kPh; ++p) sumPhase_[p] += s.phaseMs[p];
+        sum_[0] += s.draws; sum_[1] += s.tris; sum_[2] += s.texBinds; sum_[3] += s.instances; sum_[4] += s.creatures; sum_[5] += s.buildings;
+        sum_[6] += s.glDraws; sum_[7] += s.glTris; sum_[8] += s.progSwitches; sum_[9] += s.uniformCalls; sum_[10] += s.bufViews;
+        sum_[11] += s.bufUploads; sum_[12] += s.texBindCalls;
+        sumBufBytes_ += (double)s.bufUploadBytes;
+        sumGlDrawMs_ += s.glDrawMs;
+        sumStreamUpd_ += s.streamUpdMs; sumStreamUpload_ += s.streamUploadMs; sumStreamUploads_ += s.streamUploads;
+        if (s.totalMs > 33.4f) ++over33_;
+        if (s.totalMs > 50.0f) ++over50_;
+        if (s.totalMs > 100.0f) ++over100_;
+        // the five worst frames
+        Worst w{s.totalMs, seconds_, s.x, s.y, s.z, 0};
+        float best = -1;
+        for (int p = 0; p < kPh; ++p) if (s.phaseMs[p] > best) { best = s.phaseMs[p]; w.phase = p; }
+        worst_.push_back(w);
+        std::sort(worst_.begin(), worst_.end(), [](const Worst& a, const Worst& b) { return a.ms > b.ms; });
+        if (worst_.size() > 5) worst_.pop_back();
+    }
+
+    // the report; names(p) gives the phase's name. targetMs: the frame time aimed at (33.34 for 30 FPS)
+    std::vector<std::string> finish(const char* (*names)(int), double targetMs = 33.34) const {
+        std::vector<std::string> out;
+        char b[400];
+        if (!frames_) {
+            snprintf(b, sizeof b, "PROFILE stage \"%s\": no frames", label_.c_str());
+            out.push_back(b);
+            return out;
+        }
+        const double n = frames_;
+        const double avg = sumTotal_ / n, wait = sumWait_ / n, work = avg - wait;
+        std::vector<float> v = ms_;
+        std::sort(v.begin(), v.end());
+        auto pct = [&](double p) { return v[std::min(v.size() - 1, (size_t)(p * (double)v.size()))]; };
+        snprintf(b, sizeof b, "PROFILE stage \"%s\" (map %d): %.1f s by the clock, frames covering %.1f s, %u frames, %.1f fps | frame ms avg %.1f p50 %.1f p90 %.1f p99 %.1f max %.1f | over 33 ms %.0f%%, over 50 ms %.0f%%, over 100 ms %.1f%%",
+                 label_.c_str(), map_, wall_, seconds_, frames_, avg > 0 ? 1000.0 / avg : 0.0, avg, pct(0.5), pct(0.9), pct(0.99), v.back(),
+                 100.0 * over33_ / n, 100.0 * over50_ / n, 100.0 * over100_ / n);
+        out.push_back(b);
+        snprintf(b, sizeof b, "PROFILE   work (without the wait) %.1f ms, wait %.1f ms (%.0f%% of the frame) -> %s", work, wait, avg > 0 ? 100.0 * wait / avg : 0.0,
+                 verdict(avg, wait, work, targetMs).c_str());
+        out.push_back(b);
+        // the phases, biggest first
+        struct P { int p; double ms; };
+        std::vector<P> ph;
+        for (int p = 0; p < kPh; ++p) if (sumPhase_[p] / n >= 0.05) ph.push_back({p, sumPhase_[p] / n});
+        std::sort(ph.begin(), ph.end(), [](const P& a, const P& c) { return a.ms > c.ms; });
+        std::string line = "PROFILE   phases (avg ms):";
+        for (size_t i = 0; i < ph.size() && i < 8; ++i) {
+            snprintf(b, sizeof b, " %s %.1f", names ? names(ph[i].p) : "?", ph[i].ms);
+            line += b;
+        }
+        out.push_back(line);
+        snprintf(b, sizeof b, "PROFILE   renderer (avg per frame): draws %.0f, tris %.0f, texture binds %.0f, doodad instances %.0f, creatures %.0f, buildings %.0f",
+                 sum_[0] / n, sum_[1] / n, sum_[2] / n, sum_[3] / n, sum_[4] / n, sum_[5] / n);
+        out.push_back(b);
+        const double submit = sumGlDrawMs_ / n;
+        snprintf(b, sizeof b, "PROFILE   GL layer (avg per frame): draws %.0f, tris %.0f, program switches %.0f, uniform uploads %.0f, texture bind calls %.0f, buffer lookups %.0f, buffer uploads %.1f (%.0f KB) | time inside the draw calls %.1f ms (%.0f%% of the work)",
+                 sum_[6] / n, sum_[7] / n, sum_[8] / n, sum_[9] / n, sum_[12] / n, sum_[10] / n, sum_[11] / n, sumBufBytes_ / n / 1024.0, submit,
+                 work > 0 ? 100.0 * submit / work : 0.0);
+        out.push_back(b);
+        snprintf(b, sizeof b, "PROFILE   streaming (avg per frame): update %.2f ms, texture uploads %.2f ms (%.2f uploads)", sumStreamUpd_ / n, sumStreamUpload_ / n,
+                 sumStreamUploads_ / n);
+        out.push_back(b);
+        for (const Worst& w : worst_) {
+            snprintf(b, sizeof b, "PROFILE   worst: %.0f ms at %.1f s in the stage (%.0f %.0f %.0f), mostly %s", w.ms, w.t, w.x, w.y, w.z,
+                     names ? names(w.phase) : "?");
+            out.push_back(b);
+        }
+        return out;
+    }
+
+private:
+    struct Worst { float ms; double t; float x, y, z; int phase; };
+    static std::string verdict(double avg, double wait, double work, double targetMs) {
+        char b[200];
+        if (avg <= 0) return "";
+        if (wait > 0.3 * avg) {
+            snprintf(b, sizeof b, "mostly waiting (the GPU, or the vertical blank / the pacer): the CPU's work of %.1f ms %s the %.1f ms aimed at", work,
+                     work <= targetMs ? "fits in" : "does NOT fit in", targetMs);
+        } else {
+            snprintf(b, sizeof b, "CPU-bound: %.1f ms of work against the %.1f ms aimed at%s", work, targetMs, work > targetMs ? " (it does not fit)" : "");
+        }
+        return b;
+    }
+
+    std::string label_;
+    int map_ = 0;
+    bool on_ = false;
+    uint32_t frames_ = 0;
+    double wall_ = 0;
+    double seconds_ = 0, sumTotal_ = 0, sumWait_ = 0, sumPhase_[kPh] = {};
+    double sum_[13] = {};
+    double sumBufBytes_ = 0, sumGlDrawMs_ = 0, sumStreamUpd_ = 0, sumStreamUpload_ = 0, sumStreamUploads_ = 0;
+    uint32_t over33_ = 0, over50_ = 0, over100_ = 0;
+    std::vector<float> ms_;
+    std::vector<Worst> worst_;
+};
+
+// ------------------------------------------------------------------ the tour
+struct Leg {
+    const char* label;      // the stage name
+    const char* place;      // `.dbg tele <place>`
+    uint32_t map;
+    float cx, cy, radius;   // the loop's middle and radius (yd)
+    float zOff;             // the flight height above the ground (followGround) or above where the teleport put us
+    bool followGround;      // terrain height under the flight (hills); false: the height of the arrival (cities with floors)
+    float seconds;
+};
+
+constexpr Leg kLegs[] = {
+    {"Goldshire", "goldshire", 0, -9464.1f, 62.7f, 90.0f, 6.0f, true, 40.0f},
+    {"Undercity", "undercity", 0, 1584.1f, 242.0f, 40.0f, 2.0f, false, 40.0f},
+    {"Orgrimmar", "orgrimmar", 1, 1629.4f, -4373.4f, 60.0f, 3.0f, false, 40.0f},
+};
+constexpr int kLegCount = (int)(sizeof kLegs / sizeof *kLegs);
+constexpr float kTourSpeed = 20.0f;   // yd/s along the loop
+
+class Tour {
+public:
+    struct In {
+        bool loading = false;        // the main loop's loading screen is up
+        float x = 0, y = 0, z = 0;   // where the character is
+        bool groundOk = false;       // groundZ is the terrain's height here
+        float groundZ = 0;
+        uint32_t mapMask = 1;        // bit n: a pack for map n exists
+    };
+    struct Out {
+        const char* chat = nullptr;   // send this chat line (`.dbg tele goldshire`)
+        bool fly = false;             // steer: fly along heading at speed, to height z
+        float heading = 0, speed = 0, z = 0;
+        bool stageBegan = false;      // a new stage: stageLabel / stageMap (the stats of the previous one are done)
+        std::string stageLabel;
+        int stageMap = 0;
+        bool finished = false;        // the tour is over (once)
+        std::string note;             // something to log (a skipped leg)
+    };
+
+    bool active() const { return st_ != St::Idle; }
+    void start() { st_ = St::Next; leg_ = -1; started_ = false; }
+    void stop() { st_ = St::Idle; }
+    int leg() const { return leg_; }
+
+    Out update(double dt, const In& in) {
+        Out o;
+        switch (st_) {
+            case St::Idle: break;
+            case St::Next: {
+                ++leg_;
+                // legs without a pack for their map are left out
+                while (leg_ < kLegCount && !(in.mapMask & (1u << kLegs[leg_].map))) {
+                    o.note += std::string(o.note.empty() ? "" : "; ") + "skipped " + kLegs[leg_].label + " (no pack for map " + std::to_string(kLegs[leg_].map) + ")";
+                    ++leg_;
+                }
+                if (leg_ >= kLegCount) { st_ = St::Idle; o.finished = true; break; }
+                const Leg& L = kLegs[leg_];
+                o.chat = L.place;
+                o.stageBegan = true;
+                o.stageLabel = std::string("load ") + L.label;
+                o.stageMap = (int)L.map;
+                st_ = St::WaitLoad;
+                t_ = 0;
+                sawLoading_ = false;
+                break;
+            }
+            case St::WaitLoad: {
+                t_ += dt;
+                if (in.loading) sawLoading_ = true;
+                // loading started and ended -> there; no loading screen within 8 s (the same spot, say): go on
+                if ((sawLoading_ && !in.loading && t_ > 0.5) || (!sawLoading_ && t_ > 8.0) || t_ > 60.0) {
+                    const Leg& L = kLegs[leg_];
+                    st_ = St::Fly;
+                    t_ = 0;
+                    arrivalZ_ = in.z;
+                    theta0_ = 0.0f;
+                    o.stageBegan = true;
+                    o.stageLabel = std::string("fly ") + L.label;
+                    o.stageMap = (int)L.map;
+                }
+                break;
+            }
+            case St::Fly: {
+                const Leg& L = kLegs[leg_];
+                t_ += dt;
+                if (t_ >= L.seconds) { st_ = St::Next; break; }
+                // the first 60% on the loop, the rest on a loop of half the radius
+                const float R = t_ < 0.6 * L.seconds ? L.radius : L.radius * 0.5f;
+                const float dx = in.x - L.cx, dy = in.y - L.cy;
+                const float r = std::sqrt(dx * dx + dy * dy);
+                float tx, ty;
+                if (r < 0.85f * R) {   // out to the loop first
+                    tx = L.cx + R * std::cos(theta0_);
+                    ty = L.cy + R * std::sin(theta0_);
+                } else {                // then round it, a little ahead of where we are
+                    const float th = std::atan2(dy, dx) + 0.35f;
+                    tx = L.cx + R * std::cos(th);
+                    ty = L.cy + R * std::sin(th);
+                }
+                o.fly = true;
+                o.heading = std::atan2(ty - in.y, tx - in.x);
+                o.speed = kTourSpeed;
+                o.z = L.followGround ? (in.groundOk ? in.groundZ : in.z) + L.zOff : arrivalZ_ + L.zOff;
+                break;
+            }
+        }
+        return o;
+    }
+
+private:
+    enum class St { Idle, Next, WaitLoad, Fly } st_ = St::Idle;
+    int leg_ = -1;
+    bool started_ = false, sawLoading_ = false;
+    double t_ = 0;
+    float arrivalZ_ = 0, theta0_ = 0;
+};
+
+}  // namespace prof

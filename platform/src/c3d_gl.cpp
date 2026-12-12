@@ -161,9 +161,20 @@ void markDirtyRange(const void* p, u32 size) {
 
 // The GL buffer holding at least `need` bytes from p (made / brought up to date now, bound to target); 0 when p is not
 // GPU memory. *maxIndex (index views of `count` u8 / u16 indices): the largest index, kept until the data changes.
+// WoWVita profiler: what the draw path does, counted (compatGlStats; the game takes the differences per frame). drawMs: the time inside
+// C3D_DrawArrays / C3D_DrawElements (this file's state work plus the GL driver's), measured only while the profiler asks for it.
+struct GlCounters {
+    uint32_t draws = 0, tris = 0, programSwitches = 0, uniformCalls = 0, bufferViews = 0, bufferUploads = 0, texBindCalls = 0;
+    uint64_t bufferUploadBytes = 0;
+    double drawMs = 0;
+};
+GlCounters g_gl;
+bool g_glTiming = false;
+
 GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16idx = false, u32* maxIndex = nullptr) {
     if (!g_useVbo || !p) return 0;
     const uintptr_t a = (uintptr_t)p;
+    ++g_gl.bufferViews;
     std::lock_guard<std::mutex> g(g_bufLock);
     auto al = allocOf(a);
     if (al == g_bufs.end()) return 0;
@@ -177,6 +188,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
         v.len = std::max(need, v.len);
         if (v.len > room) v.len = room;
         glBufferData(target, v.len, p, GL_STATIC_DRAW);
+        ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.len;
         v.dirtyLo = 0xFFFFFFFF;
         v.dirtyHi = 0;
         v.maxCount = -1;
@@ -184,6 +196,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
         glBindBuffer(target, v.gl);
         if (v.dirtyLo < v.dirtyHi) {
             glBufferSubData(target, v.dirtyLo, v.dirtyHi - v.dirtyLo, (const u8*)p + v.dirtyLo);
+            ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.dirtyHi - v.dirtyLo;
             v.dirtyLo = 0xFFFFFFFF;
             v.dirtyHi = 0;
         }
@@ -1136,6 +1149,7 @@ void bindTextures(Program& p, float flip[6]) {
             if (!rec->gl) glGenTextures(1, &rec->gl);
             gl = rec->gl;
             glBindTexture(GL_TEXTURE_2D, gl);
+            ++g_gl.texBindCalls;
             G.boundTex[u] = gl;
             if (rec->dirty && !rec->target) {
                 if (uploadFits(*rec)) {
@@ -1180,7 +1194,7 @@ bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
     Program* p = currentProgram();
     if (!p) return false;
-    if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; }
+    if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; ++g_gl.programSwitches; }
     // vertex uniforms c[0..numRegs-1] (PICA vectors are stored w z y x)
     static float c[C3D_FVUNIF_COUNT * 4];
     const int n = std::min(p->numRegs, C3D_FVUNIF_COUNT);
@@ -1192,7 +1206,7 @@ bool prepareDraw(u32 vertices) {
             c[i * 4 + 2] = v.z;
             c[i * 4 + 3] = v.w;
         }
-        if (p->uC >= 0) glUniform4fv(p->uC, n, c);
+        if (p->uC >= 0) { glUniform4fv(p->uC, n, c); ++g_gl.uniformCalls; }
         memcpy(p->lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec) * n);
         p->cValid = true;
     }
@@ -1202,14 +1216,14 @@ bool prepareDraw(u32 vertices) {
     if (!p->constValid || memcmp(consts, p->lastConst, sizeof consts)) {
         float k[24];
         for (int i = 0; i < 6; ++i) colorToVec(consts[i], k + i * 4);
-        if (p->uConst >= 0) glUniform4fv(p->uConst, 6, k);
+        if (p->uConst >= 0) { glUniform4fv(p->uConst, 6, k); ++g_gl.uniformCalls; }
         memcpy(p->lastConst, consts, sizeof consts);
         p->constValid = true;
     }
     float bufc[4];
     colorToVec(S.envBufColor, bufc);
     if (memcmp(bufc, p->lastBuf, sizeof bufc)) {
-        if (p->uBuf >= 0) glUniform4fv(p->uBuf, 1, bufc);
+        if (p->uBuf >= 0) { glUniform4fv(p->uBuf, 1, bufc); ++g_gl.uniformCalls; }
         memcpy(p->lastBuf, bufc, sizeof bufc);
     }
     const float ref = S.alphaRef / 255.0f;
@@ -1221,7 +1235,7 @@ bool prepareDraw(u32 vertices) {
     bindTextures(*p, flip);
     if (memcmp(flip, p->lastFlip, sizeof flip)) {
         float f[12] = {flip[0], flip[1], 0, 0, flip[2], flip[3], 0, 0, flip[4], flip[5], 0, 0};
-        if (p->uFlip >= 0) glUniform4fv(p->uFlip, 3, f);
+        if (p->uFlip >= 0) { glUniform4fv(p->uFlip, 3, f); ++g_gl.uniformCalls; }
         memcpy(p->lastFlip, flip, sizeof flip);
     }
     applyFragmentOps();
@@ -1667,12 +1681,30 @@ void C3D_SetScissor(GPU_SCISSORMODE mode, u32 left, u32 top, u32 right, u32 bott
     if (mode == GPU_SCISSOR_DISABLE) glDisable(GL_SCISSOR_TEST);
 }
 
+namespace {
+inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
+    return primitive == GPU_TRIANGLES ? (uint32_t)(n / 3) : n >= 3 ? (uint32_t)(n - 2) : 0u;   // (strips and fans)
+}
+}  // namespace
+
 void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
-    if (size <= 0 || !prepareDraw((u32)(first + size))) return;
-    glDrawArrays(glPrim(primitive), first, size);
+    const double t0 = g_glTiming ? nowMs() : 0.0;
+    if (size > 0 && prepareDraw((u32)(first + size))) {
+        glDrawArrays(glPrim(primitive), first, size);
+        ++g_gl.draws;
+        g_gl.tris += primTris(primitive, size);
+    }
+    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
 }
 
+static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices);
 void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
+    const double t0 = g_glTiming ? nowMs() : 0.0;
+    drawElementsImpl(primitive, count, type, indices);
+    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
+}
+
+static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices) {
     if (count <= 0 || !S.drawOn) return;
     const bool u16idx = type == C3D_UNSIGNED_SHORT;
     const GLenum t = u16idx ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
@@ -1692,7 +1724,18 @@ void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void
     } else {
         glDrawElements(glPrim(primitive), count, t, indices);
     }
+    ++g_gl.draws;
+    g_gl.tris += primTris(primitive, count);
 }
+
+// WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
+extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
+                              uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs) {
+    *draws = g_gl.draws; *tris = g_gl.tris; *programSwitches = g_gl.programSwitches; *uniformCalls = g_gl.uniformCalls;
+    *bufferViews = g_gl.bufferViews; *bufferUploads = g_gl.bufferUploads; *bufferUploadBytes = g_gl.bufferUploadBytes;
+    *texBindCalls = g_gl.texBindCalls; *drawMs = g_gl.drawMs;
+}
+extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
 
 void C3D_ImmDrawBegin(GPU_Primitive_t primitive) { (void)primitive; }
 void C3D_ImmSendAttrib(float x, float y, float z, float w) { (void)x; (void)y; (void)z; (void)w; }

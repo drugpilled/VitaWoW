@@ -15,7 +15,8 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y git cmake make python3 curl xz-utils libyaml-dev
           git clone --depth 1 https://github.com/vitasdk/vdpm /tmp/vdpm
-          cd /tmp/vdpm && ./bootstrap-vitasdk.sh 2>&1 | tail -5
+          cd /tmp/vdpm && ./bootstrap-vitasdk.sh 2>&1 | tail -3
+          export PATH=$VITASDK/bin:$PATH; cd /tmp/vdpm && ./vdpm taihen 2>&1 | tail -2; ./vdpm libk 2>&1 | tail -2; ls $VITASDK/arm-vita-eabi/lib | grep -i "libk\|taihen"
           ls $VITASDK/bin | head -5; $VITASDK/bin/vita-elf-create 2>&1 | head -2 || true
       - name: Sources
         run: |

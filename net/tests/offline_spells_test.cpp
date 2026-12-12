@@ -667,6 +667,14 @@ prof:
             {
                 const char* verb = wo ? h.gs.useVerb(*wo) : nullptr;
                 CHECK(verb && !std::strcmp(verb, "Skin"), "the looted corpse offers Skin on the interact button (%s)", verb ? verb : "nothing");
+                {   // a Journeyman skinner's book holds 8617 and no longer 8613: the prompt must still come
+                    std::vector<uint32_t> keep = h.gs.spells;
+                    h.gs.spells.erase(std::remove(h.gs.spells.begin(), h.gs.spells.end(), 8613u), h.gs.spells.end());
+                    h.gs.spells.push_back(8617u);
+                    const char* v2 = wo ? h.gs.useVerb(*wo) : nullptr;
+                    CHECK(v2 && !std::strcmp(v2, "Skin"), "a book with only Skinning rank 2 (8617) still offers Skin (%s)", v2 ? v2 : "nothing");
+                    h.gs.spells = keep;
+                }
                 uint64_t sg = 0; const char* sv = nullptr;
                 float pp[3] = {p->x, p->y, p->z};
                 sg = h.gs.softInteract(pp, 0.0f, h.now, &sv);

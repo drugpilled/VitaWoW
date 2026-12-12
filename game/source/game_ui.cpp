@@ -496,7 +496,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     const bool usableNear = g.life() == w3n::Life::Alive && !(t && g.enemyLike(*t)) && g.softInteract(in.pos, in.yaw, in.nowMs) != 0;
     const bool attackBranch = new3ds && g.life() == w3n::Life::Alive && !g.attackWanted() &&
         ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead()) && !lootCorpse && !usableNear));
-    perf::event("interact: target %llx type %d entry %u dead %d enemyLike %d inCombat %d new3ds %d usableNear %d lootCorpse %d -> %s",
+    perf::event("interact: target %llx type %d entry %u dead %d enemyLike %d inCombat %d twinstick %d usableNear %d lootCorpse %d -> %s",
                 (unsigned long long)g.target(), t ? (int)t->type : -1, t ? t->entry() : 0, t && t->dead() ? 1 : 0,
                 t && g.enemyLike(*t) ? 1 : 0, g.inCombat() ? 1 : 0, new3ds ? 1 : 0, usableNear ? 1 : 0, lootCorpse ? 1 : 0,
                 attackBranch ? "ATTACK" : "interact");
@@ -764,7 +764,8 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
     logIds_.clear();
     for (const w3n::QuestLogEntry& e : log) logIds_.push_back(e.id);
     // the log has arrived when it has a quest, or the world has been ours for a while (a really empty log)
-    const bool ready = !logIds_.empty() || (watchReadyMs_ && in.nowMs - watchReadyMs_ > 20000);
+    // (and only while our own character exists: leaving the world empties the log, which used to wipe the followed quests and save that)
+    const bool ready = g.selfObject() && (!logIds_.empty() || (watchReadyMs_ && in.nowMs - watchReadyMs_ > 20000));
     if (watch_.sync(logIds_, ready)) dirty_ = true;
     if (watch_.changedSinceSave()) {
         uiWriteFileAsync(kWatchFile, watch_.serialize());

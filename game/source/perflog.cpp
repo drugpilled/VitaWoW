@@ -240,6 +240,17 @@ void writeHeader() {
     u32 cpuLimit = 0;
     APT_GetAppCpuTimeLimit(&cpuLimit);
     std::string h;
+#if defined(__vita__)
+    // WoWVita: this is the Vita build; the 3DS names below are the compatibility layer's, not the device
+    snprintf(b, sizeof b, "== WoWVita perf log, %s\nconsole: PS Vita (quad Cortex-A9); perf writer on thread core %d\n", when, g_w.core);
+    h += b;
+    snprintf(b, sizeof b, "memory: game heap %lu KB (used here %lu KB); texture / render budget free now %lu KB (largest block %lu KB)\n",
+             (unsigned long)(__ctru_heap_size / 1024), (unsigned long)(osGetMemRegionUsed(MEMREGION_APPLICATION) / 1024),
+             (unsigned long)(vramSpaceFree() / 1024), (unsigned long)(vramLargest() / 1024));
+    h += b;
+    h += "launch: VPK (LiveArea bubble; packs, settings and logs in ux0:data/wowvita)\n";
+    (void)n3ds; (void)cpuLimit;
+#else
     snprintf(b, sizeof b, "== w3dproto perf log, %s\nconsole: %s; core 1 time limit %lu%%; perf writer on core %d\n", when,
              n3ds ? "New 3DS (804 MHz, L2)" : "Old 3DS / 2DS (268 MHz)", (unsigned long)cpuLimit, g_w.core);
     h += b;
@@ -257,6 +268,7 @@ void writeHeader() {
                                                          "(an old CIA, one built with CIA_MEMORY=124MB, or started through another title)" : "");
         h += b;
     }
+#endif
     snprintf(b, sizeof b, "rows: one per second in perf.csv (legend: docs/PERFLOG.md); hitch = a frame over %.0f ms (at most %d a second are "
                           "written below)\n\n", kHitchMs, kHitchesPerSecond);
     h += b;
@@ -292,9 +304,14 @@ void openFiles() {
 
 std::string settingsLine(const Context& c) {
     char b[192];
+#if defined(__vita__)
+    snprintf(b, sizeof b, "draw distance %.0f, doodads %s (range %.0f), fog %s, particles %d, crowd %d, controls %s, GPU %s", c.drawDist,
+             c.doodads ? "on" : "off", c.doodadRange, c.fog ? "on" : "off", c.effects, c.crowdCap, c.scheme ? "single-stick layout" : "twin-stick layout", c.gpuKick ? "early" : "at end");
+#else
     snprintf(b, sizeof b, "draw distance %.0f, doodads %s (range %.0f), fog %s, particles %d, crowd %d, top screen %s, scheme %s, GPU %s", c.drawDist,
              c.doodads ? "on" : "off", c.doodadRange, c.fog ? "on" : "off", c.effects, c.crowdCap,
              c.topMode == 1 ? "800x240" : c.topMode == 2 ? "3D" : "400x240", c.scheme ? "Old 3DS" : "New 3DS", c.gpuKick ? "early" : "at end");
+#endif
     if (strlen(b) + 12 < sizeof b) strcat(b, c.vsync ? ", vsync" : ", no vsync");
     return b;
 }

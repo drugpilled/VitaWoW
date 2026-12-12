@@ -1103,6 +1103,7 @@ public:
     uint32_t zoneSent_ = 0;
     // skinning: a looted corpse the server flagged skinnable (UNIT_FLAG_SKINNABLE) and a Skinning spell we know
     bool canSkin(const WorldObject& o) const;
+    uint32_t skinSpell(const WorldObject& o) const;   // the highest rank the book holds for this corpse (0: none)
     const char* skinVerb(const WorldObject& o) const;   // Skin / Herb / Mine
     void skin(uint64_t corpse, uint32_t nowMs);   // CMSG_UNLEARN_SKILL (the server only allows the professions)
     // ---- mail (UI stage 6)

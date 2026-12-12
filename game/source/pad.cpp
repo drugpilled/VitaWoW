@@ -195,13 +195,14 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     bool lrCycle = false;
 #if defined(W3D_COMPAT)
     // WoWVita: the shoulder buttons are the hotbar sets (L the first, R the second, both the third, as L2 / R2), whatever the
-    // L2 / R2 setting says; with one held, Triangle cycles the targets instead of its slot (R enemies, L friends) - no
+    // L2 / R2 setting says; with one held, Triangle cycles the targets instead of its slot (R forward, L back) - no
     // targeting mode of their own. (With L2 / R2 set to "L / R" they arrive here as ZL / ZR.)
     {
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
         o.set |= (sL ? 1 : 0) | (sR ? 2 : 0);
         if ((sL || sR) && pressed(KEY_X)) {
-            o.mode = sR ? PadOut::Enemy : PadOut::Friend;   // (only for this press: which list to cycle)
+            o.mode = PadOut::Enemy;   // (only for this press) R + Triangle: next target, L + Triangle: back to the previous one
+            o.cycleDir = sR ? 1 : -1;
             o.cycle = true;
             lrCycle = true;
         }

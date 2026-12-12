@@ -274,7 +274,7 @@ private:
     void setTab(Tab t);
     void autoTabs(w3n::GameSession& g, const Input& in);
     void confirm(const std::string& question, Act act, int arg, uint64_t key = 0);
-    uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies) const;
+    uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir = 1) const;
     uint64_t aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const;
     void faceTarget(const w3n::GameSession& g, const Input& in, Output& out) const;
     std::vector<w3n::InvItem> listed(const w3n::GameSession& g) const;   // items of the current tab

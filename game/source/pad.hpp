@@ -132,6 +132,7 @@ struct PadOut {
     bool jump = false, cancel = false, interact = false, context = false, menu = false, freeCamera = false;
     bool ascend = false;              // the jump button held: swims up (stage 5.26)
     // Old 3DS extras
+    int cycleDir = 1;   // WoWVita: +1 next / -1 previous in the target list
     bool nextTarget = false, toggleAttack = false, chat = false, clearTarget = false;
     // hotbar
     int slot = -1;                    // pressed this frame (see addressing above)

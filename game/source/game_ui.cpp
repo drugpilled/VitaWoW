@@ -242,7 +242,7 @@ std::vector<uint32_t> GameUi::bookSpells(const w3n::GameSession& g) const {
 }
 
 // ------------------------------------------------------------------ targeting helpers
-uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies) const {
+uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir) const {
     struct C { float key; uint64_t guid; };
     std::vector<C> c;
     for (auto& [guid, o] : g.objects.all()) {
@@ -252,14 +252,14 @@ uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool ene
         o.positionAt(in.nowMs, p);
         float d = dist3(p, in.pos);
         if (d > 40.0f) continue;
-        float a = fabsf(remainderf(atan2f(p[1] - in.pos[1], p[0] - in.pos[0]) - in.yaw, 6.2831853f));
-        c.push_back({a * 8.0f + d, guid});
+        c.push_back({d, guid});   // by distance only: an order that turns with the camera / our facing re-sorted the list under every press
     }
     if (c.empty()) return 0;
     std::sort(c.begin(), c.end(), [](const C& a, const C& b) { return a.key != b.key ? a.key < b.key : a.guid < b.guid; });
-    for (size_t i = 0; i < c.size(); ++i)
-        if (c[i].guid == g.target()) return c[(i + 1) % c.size()].guid;
-    return c[0].guid;
+    const int n = (int)c.size();
+    for (int i = 0; i < n; ++i)
+        if (c[i].guid == g.target()) return c[((i + (dir < 0 ? -1 : 1)) % n + n) % n].guid;
+    return dir < 0 ? c[n - 1].guid : c[0].guid;
 }
 
 uint64_t GameUi::aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const {
@@ -1005,7 +1005,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->cycle) {
-        uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend);
+        uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend, p->cycleDir);
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }

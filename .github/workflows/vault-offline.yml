@@ -1,0 +1,23 @@
+name: Vault offline regression
+on:
+  push:
+    branches: [codex/vault-integration]
+    paths:
+      - 'net/**'
+      - 'tools/offline_data/**'
+      - 'tools/offline_train/**'
+      - '.github/workflows/vault-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and run synthetic offline regression suite
+        run: bash net/tests/run_offline.sh

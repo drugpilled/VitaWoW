@@ -830,6 +830,14 @@ int main(int argc, char** argv) {
         CHECK(w.questKillProgress(kPvpBountyQuest)==0,"ordinary creature cannot advance PvP bounty");
         for(int i=0;i<5;++i) w.questCreditForTest(kPvpBountyCredit,123+i);
         CHECK(w.questComplete(kPvpBountyQuest),"five authored hostile-player credits complete bounty");
+        w.setQuestCounter(kPvpBountyQuest,0,0);
+        Entity* rival=firstCreature(w,6);
+        CHECK(rival!=nullptr,"bounty has a hostile actor fixture");
+        if(rival) {
+            rival->objType=4; rival->pseudoPlayer=true; rival->npcFlags=0;
+            w.applyDamage(*w.player(),*rival,100000,0,0,b.now);
+            CHECK(w.questKillProgress(kPvpBountyQuest)==1,"a player kill of a hostile pseudoplayer grants bounty credit");
+        }
         b.session.leaveWorld(); remove("vault_bounty.w3d"); remove("vault_bounty.w3d.bak");
     }
     h.session.leaveWorld();

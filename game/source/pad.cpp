@@ -201,7 +201,8 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
         o.set |= (sL ? 1 : 0) | (sR ? 2 : 0);
         if ((sL || sR) && pressed(KEY_X)) {
-            o.mode = PadOut::Enemy;   // (only for this press) R + Triangle: next target, L + Triangle: back to the previous one
+            // R + Triangle: next target, L + Triangle: the previous one. No targeting mode (o.mode stays None): the ring / aim
+            // of the old hold-L / R targeting must not flash or take the stick for this press
             o.cycleDir = sR ? 1 : -1;
             o.cycle = true;
             lrCycle = true;

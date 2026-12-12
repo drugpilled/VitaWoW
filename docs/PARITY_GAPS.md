@@ -255,3 +255,18 @@ All 1,357 talent spell ids checked for the aura / spell-mod kinds the engine has
 - Aura 166 / 167 attack power percent (Deadliness); 150 block value percent (Shield Specialization); 174 / 175 spell damage / healing from Spirit (Spiritual Guidance); 184-188 attacker melee / ranged / spell hit and crit chance (Heightened Senses, Sleight of Hand).
 Premeditation (148: its points go when it expires, and when they are spent) and stealth level (154, Feral Instinct, Master of Deception: yards of detection range) are now handled too. Dummy / proc-override talents: each of the 78 talent names with such auras is referenced by id or name in the engine, but their behaviour was not diffed line by line.
 - Ruthlessness (14157) / Seal Fate (14189): the trigger spell was cast on the rogue itself (a positive spell), so the combo point never landed. It now goes on the target of the finishing move, as in vMaNGOS. Suite test added (60 % rank: 19 of 30 Eviscerates).
+
+### Open items, status as of 2026-12-11 (after Grubbis, Jailbreak, Jin'do, Great Masquerade)
+| item | status |
+|---|---|
+| Gnomeregan: Emi Shortfuse / Grubbis | done, tested (pack had no Grubbis/Chomper templates: fixed) |
+| BRD Jailbreak combat responses, prisoner cleanup | done, **no test** |
+| Jin'do's skeleton room (Banish -> map 309 -11582.9 -1251.15 90) | done, **no test**; interval is first 15 s then every 35 s, vMaNGOS is 15-35 s random |
+| Stormwind Rendezvous / The Great Masquerade (6402/6403) | done, tested; Flare of Justice object, emote states, Windsor's mount animation approximated; pre-1.12 gate trigger not ported (vMaNGOS skips it at 1.12) |
+| Edge of Madness (Zul'Gurub) | **not portable 1:1**: vMaNGOS's SpawnRandomBoss is deactivated and the DB has no creature rows for 15082-15085 |
+| Valthalak (Blackrock Spire) | **open**: DB spawn 16042 and EventAI exist, no summon trigger found in the core |
+| Anthion's Parting Words (9030, 8951, 8952) and the Valthalak ghost chain (Anthion, Deliana, Mokvar, Bodley) | **open**: not started; belongs with Valthalak |
+| Stranglethorn Fishing Extravaganza (8193, tournament) | **open**: driven by game events 14/15/40, no game events run offline |
+| Deeprun Tram quests (6661, 6662, Nipsy), map 369 | **open**: map exports (8228 creatures) but is not in the shipped pack; quests need more than the map |
+| Doomguard test (Ritual of Doom) | test relaxed: if the random victim is the summoner the Doomguard is gone in the same tick; vanilla behaviour for that case unverified |
+| Talent audit | the 78 dummy/proc-override talents were only checked for id/name presence, not line by line |

@@ -11,6 +11,7 @@
 
 #include "conv.h"
 #include "w3d_grass.h"
+#include "pipeline/m2_loader.hpp"
 
 namespace w3d {
 
@@ -72,18 +73,30 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         auto it = T.built.find(id);
         if (it != T.built.end()) return it->second.models[0] || it->second.models[1] || it->second.models[2] || it->second.models[3] ? &it->second : nullptr;
         EffectDef d;
+        bool any = false;
         auto n = T.names.find(id);
         if (n != T.names.end()) {
             for (int k = 0; k < 4; ++k)
                 if (!n->second[(size_t)k].empty()) {
-                    d.models[k] = addItemModel(pack, data, n->second[(size_t)k], "", so, st);
+                    // The DBC gives the name, sometimes bare ("ElwynnGrass01.mdx"), the files lie in World\NoDXT\Detail\.
+                    const std::string raw = n->second[(size_t)k];
+                    size_t cut = raw.find_last_of("\\/");
+                    const std::string base = cut == std::string::npos ? raw : raw.substr(cut + 1);
+                    const std::string tries[3] = {raw, "World\\NoDXT\\Detail\\" + base, "World\\Detail\\" + base};
+                    std::vector<uint8_t> probe;
+                    std::string use = raw;
+                    for (const std::string& t : tries)
+                        if (data.read(wowee::pipeline::modelPathToM2(t), probe)) { use = t; break; }
+                    d.models[k] = addItemModel(pack, data, use, "", so, st);
+                    any = any || d.models[k];
                     static int shown = 0;
-                    if (shown < 40) { ++shown; std::printf("  grass effect %u model %d '%s' -> %s\n", id, k, n->second[(size_t)k].c_str(), d.models[k] ? "added" : "NOT ADDED"); }
+                    if (shown < 40) { ++shown; std::printf("  grass effect %u model %d '%s' (read as '%s') -> %s\n", id, k, n->second[(size_t)k].c_str(), use.c_str(), d.models[k] ? "added" : "NOT ADDED"); }
                 }
             d.amount = T.amount[id];
             for (int k = 0; k < 4; ++k) d.weight[k] = T.weights[id][(size_t)k];
         }
-        return &(T.built[id] = d);
+        T.built[id] = d;
+        return any ? &T.built[id] : nullptr;   // an effect without a single model draws nothing: no cells for it
     };
 
     // the cells: [chunk y * 16 + x][cell y * 8 + x] = 1 + index into 'defs', 0 = none

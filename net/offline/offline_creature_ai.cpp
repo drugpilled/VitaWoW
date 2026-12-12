@@ -1655,6 +1655,28 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     if (e.dead) {
         if (e.summoned) { if (!e.despawnMs) e.despawnMs = nowMs + 60000; return; }
+        // WoWVita: a body with nothing left to take (no loot and not skinnable, or skinned and emptied) goes 30 s later; the spawn keeps
+        // its respawn time and comes back the usual way (the activation pass: Vanish now, a new creature at the respawn time)
+        bool hasLoot = e.lootMoney != 0;
+        for (int i = 0; i < e.lootCount; ++i) hasLoot = hasLoot || !e.loot[(size_t)i].taken;
+        if (e.objType == 3 && !e.bot && e.respawnAtMs > nowMs && (e.guid >> 48) == 0xF130 && e.skinState != 1 && !hasLoot) {
+            if (!e.corpseDoneMs) e.corpseDoneMs = nowMs + 30000;
+            if (nowMs >= e.corpseDoneMs) {
+                const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+                if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
+                    spawnRespawnAt_[idx - 1] = e.respawnAtMs;
+                    spawnActive_[idx - 1] = 0;
+                    emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+                    spellState_.erase(e.guid);
+                    brains_.erase(e.guid); chase_.erase(e.guid);
+                    for (Entity& o : pool_) if (o.used) { if (o.victim == e.guid) o.victim = 0; if (o.target == e.guid) o.target = 0; }
+                    e = Entity();
+                    return;
+                }
+            }
+        } else {
+            e.corpseDoneMs = 0;
+        }
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) {
             respawn(e, nowMs);
             brains_.erase(e.guid); chase_.erase(e.guid);   // a new life: SPAWNED again, timers from the start

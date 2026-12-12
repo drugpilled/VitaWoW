@@ -698,6 +698,13 @@ prof:
             CHECK(h.gs.lootWindow.open, "pressing interact on the looted corpse skins it and opens the skin's loot");
             lootAllOpen();
             CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
+            {   // the skinned, emptied body goes 30 s later
+                const uint64_t wg = wolf->guid;
+                safeRun(20000);
+                CHECK(w.entity(wg) != nullptr && wolf->used, "20 s after skinning the body is still there");
+                safeRun(14000);
+                CHECK(!wolf->used || wolf->guid != wg, "34 s after skinning the body is gone");
+            }
         }
         // batch K: Pick Pocket - a living humanoid's pockets once a life, in the pickpocketing loot window
         {

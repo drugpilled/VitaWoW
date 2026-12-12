@@ -773,6 +773,7 @@ struct Entity {
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
     bool pickpocketed = false;
     uint8_t reactState = 2;       // batch L: SET_REACT_STATE (0 passive, 1 defensive, 2 aggressive)    // batch K: its pockets already picked (this life)
+    uint32_t corpseDoneMs = 0;    // a corpse with nothing left to take (empty, or skinned and emptied): it despawns at this time (30 s after)
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)

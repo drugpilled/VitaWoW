@@ -2996,6 +2996,11 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
     const int keep = kKeep[std::min(rs.grass, 3)];
     const size_t cap = kCap[std::min(rs.grass, 3)];
     if (g_grassInst.capacity() < cap) g_grassInst.reserve(cap);   // (never grows past it while pointers are out)
+    // Every clump in range is a candidate; over the cap the NEAREST ones are drawn (the old code gave up the whole frame at the cap, so grass
+    // showed only where the chunk order happened to stay under it: in one spot, looking one way).
+    struct Cand { float d2; const Tile::GClump* g; };
+    static std::vector<Cand> cands;
+    cands.clear();
     int builds = 2;
     for (Tile* t : streamerReadyTiles()) {
         if (!t->grass || t->grassModels.empty()) continue;
@@ -3032,17 +3037,24 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (px * px + py * py > range * range) continue;
                 const float r = m->h->radius * g.scale;
                 if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
-                if (g_grassInst.size() >= cap) return;
-                Instance in{};
-                in.model = m;
-                memcpy(in.pos, g.pos, sizeof in.pos);
-                in.rot[2] = g.rotZ;
-                in.scale = g.scale;
-                in.radius = r;
-                sunInModel(in.rot, in.lightModel);
-                g_grassInst.push_back(in);
+                cands.push_back({px * px + py * py, &g});
             }
         }
+    }
+    if (cands.size() > cap) {
+        std::nth_element(cands.begin(), cands.begin() + (std::ptrdiff_t)cap, cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
+        cands.resize(cap);
+    }
+    for (const Cand& c : cands) {
+        const Tile::GClump& g = *c.g;
+        Instance in{};
+        in.model = g.m;
+        memcpy(in.pos, g.pos, sizeof in.pos);
+        in.rot[2] = g.rotZ;
+        in.scale = g.scale;
+        in.radius = g.m->h->radius * g.scale;
+        sunInModel(in.rot, in.lightModel);
+        g_grassInst.push_back(in);
     }
     for (const Instance& in : g_grassInst) {
         if (in.model->visible.empty()) g_activeModels.push_back(in.model);

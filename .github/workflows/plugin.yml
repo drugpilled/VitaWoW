@@ -19,6 +19,14 @@ jobs:
           git clone --depth 1 https://github.com/shoui520/vita-agent-use /src/vau
           git clone --depth 1 --branch mbedtls-3.6.7 --recurse-submodules --shallow-submodules https://github.com/Mbed-TLS/mbedtls /src/mbedtls
           git -C /src/vau rev-parse HEAD > /src/commit.txt
+      - name: Newest vita-toolchain
+        run: |
+          apt-get install -y libjansson-dev libzip-dev libelf-dev libssl-dev zlib1g-dev pkg-config 2>&1 | tail -1 || true
+          git clone --depth 1 https://github.com/vitasdk/vita-toolchain /src/vtc
+          cmake -S /src/vtc -B /src/vtc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$VITASDK
+          cmake --build /src/vtc/build -j2
+          cmake --install /src/vtc/build
+          git -C /src/vtc log -1 --format=%H > /src/vtc.txt
       - name: Build
         run: |
           cd /src/vau

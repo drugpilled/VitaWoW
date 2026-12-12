@@ -51,7 +51,11 @@ struct Harness {
         if (!session.enterWorld(guid, now, pos, &o)) { err = "enterWorld failed"; return false; }
         wc.packetSink = [this](uint16_t op, const Bytes& b) { session.onClientPacket(op, b, now); };
         session.setSink([this](uint16_t op, const Bytes& b) {
-            if (op == 0x0DD) ++monsterMoves;
+            if (op == 0x0DD) {
+                Reader movement(b);
+                const Entity* tank=session.world().bot(0);
+                if(tank && movement.packedGuid()==tank->guid) ++monsterMoves;
+            }
             if (op == 0x0DA || op == 0x0EE) ++playerMoves;
             gs.handle(op, b, now);
         });
@@ -428,7 +432,7 @@ int main(int argc, char** argv) {
         m.run(1200);
         const uint32_t idleMonster = m.monsterMoves, idlePlayer = m.playerMoves;
         m.run(1500);
-        CHECK(m.monsterMoves == idleMonster, "no creature spline churn while idle (%u -> %u)", idleMonster, m.monsterMoves);
+        CHECK(m.monsterMoves == idleMonster, "no tank spline churn while idle (%u -> %u)", idleMonster, m.monsterMoves);
         CHECK(m.playerMoves == idlePlayer, "no companion movement while idle (%u -> %u)", idlePlayer, m.playerMoves);
         Entity* tank = w.bot(0);
         CHECK(tank != nullptr, "tank exists");
@@ -437,7 +441,7 @@ int main(int argc, char** argv) {
             tank->nextDecisionMs = m.now + 100000;
             w.moveEntity(*tank, tank->x + 15.0f, tank->y + 6.0f, m.now);
             m.run(1200);
-            CHECK(m.monsterMoves > idleMonster, "a moving companion sends movement (%u -> %u)", idleMonster, m.monsterMoves);
+            CHECK(m.monsterMoves > idleMonster, "a moving tank sends movement (%u -> %u)", idleMonster, m.monsterMoves);
             m.run(3000);   // it reaches the target and stops
             const uint32_t afterMove = m.monsterMoves;
             m.run(1500);

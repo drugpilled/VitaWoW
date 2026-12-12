@@ -1007,8 +1007,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (!ambientKill && useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
-            if (player_ && !ambientKill && (side.self || side.bot) && hostileTowards(e,*player_)) {
-            questCredit(kPvpBountyCredit,e.guid);
+            if (player_ && !ambientKill && (side.self || side.bot)) {
                 const uint32_t xp = groupKillXp(e, *t);
                 if (xp) emit(SimEvent::CohesionXp, player_->guid, e.guid, 0, (int32_t)xp, 0);
                 addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
@@ -1028,7 +1027,8 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     } else if (e.pseudoPlayer || e.pseudoplayer) {
         // Wilderness pseudoplayers are temporary player kills: award normal level-scaled XP, with no loot or respawn.
         const Entity& side = sideOf(killer);
-        if (player_ && !ambientKill && (side.self || side.bot)) {
+        if (player_ && !ambientKill && (side.self || side.bot) && hostileTowards(e,*player_)) {
+            questCredit(kPvpBountyCredit,e.guid);
             CreatureTemplate xpTemplate;
             xpTemplate.minLevel = e.level;
             xpTemplate.xp = (uint32_t)e.level * 5u + 45u;

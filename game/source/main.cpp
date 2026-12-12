@@ -2254,7 +2254,7 @@ int main() {
             }
         }
         if (online) {   // 7.28: what each SMSG_UPDATE_OBJECT really carried (block by block)
-            static const char* kBlock[5] = {"values", "movement", "create", "out of range", "near"};
+            static const char* kBlock[6] = {"values", "movement", "create", "create (2)", "out of range", "near"};
             for (const auto& b : game->objects.takeBlockNotes()) {
                 if (b.kind == 1)
                     perf::event("update packet: %u blocks, %u bytes", (unsigned)b.entry, (unsigned)b.size);

@@ -3565,7 +3565,11 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
         if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
         const uint8_t code = world_.castSpell(*p, spell, target, (mask & 0x0040) ? dst : nullptr, nowMs, false, 0);
         if (code) sendEngineCastResult(spell, code);
-        if (trace && code) trace("cast " + std::to_string(spell) + " failed: " + std::to_string(code));
+        if (trace && (code || objectGuid)) {   // (the run log: what a cast at an object came to; failures of any cast)
+            char gb[40];
+            snprintf(gb, sizeof gb, "%llx", (unsigned long long)objectGuid);
+            trace("cast " + std::to_string(spell) + (objectGuid ? std::string(" at object ") + gb : std::string()) + (code ? " failed: " + std::to_string(code) : std::string(" started")));
+        }
         return;
     }
     // No unit target in the packet means: self / no explicit target. Ground-target spells are not
@@ -5152,6 +5156,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                         if (a->self) { Writer w; w.u32(0); send(MSG_CHANNEL_UPDATE, w.b); }
                     }
                     if (!channelEnd && a->self && e.spell) sendEngineCastResult(e.spell, e.flags);
+                    if (trace && a->self && !channelEnd) trace("cast " + std::to_string(e.spell) + " ended with result " + std::to_string((unsigned)e.flags));
                     break;
                 }
                 sendCastFailed(*a, e.spell, (uint8_t)e.value);
@@ -5212,7 +5217,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (data_) {
                     const ItemTemplate* it = data_->item((uint32_t)e.b);
-                    if (it) sendChat(0x0A, 0, "You receive loot: " + it->name + " x" + std::to_string((int)e.value) + ".");
+                    if (it) {   // SMSG_ITEM_PUSH_RESULT as vMaNGOS Player::SendNewItem: the client prints the line and plays the pick-up sound ("lootitem")
+                        Writer w;
+                        w.u64(world_.player() ? world_.player()->guid : 0);
+                        w.u32(0); w.u32(0); w.u32(1);   // received (0: loot), created, show in chat
+                        w.u8(0xFF); w.u32(0xFFFFFFFFu);   // bag, slot
+                        w.u32((uint32_t)e.b); w.u32(0); w.u32(0);   // item, suffix factor, random property
+                        w.u32((uint32_t)e.value);
+                        send(0x166, w.b);   // SMSG_ITEM_PUSH_RESULT
+                    }
                 }
                 break;
             case SimEvent::Looted:
@@ -5257,6 +5270,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     break;
                 }
                 if (e.flags == 0xFA) {   // WoWVita step 4: a gathered node / skinned corpse / caught fish: its loot
+                    if (trace) { char lb[80]; snprintf(lb, sizeof lb, "cast %u opened the loot of %llx: %s", (unsigned)e.spell, (unsigned long long)e.b, world_.entity(e.b) ? "found" : "NOT FOUND"); trace(lb); }
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }

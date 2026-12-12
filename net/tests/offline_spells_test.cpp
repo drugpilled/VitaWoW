@@ -581,6 +581,63 @@ prof:
                 CHECK(tried > 0 && viaClient == tried, "the client's interact reaches the server's object use (%d of %d)", viaClient, tried);
             }
         }
+        {   // plain `.dbg questobj` (every object type) through the client's interact button, object by object: what each one does
+            const float sx = p->x, sy = p->y, sz = p->z, so = p->o;
+            {   // the device has the converter's real locks.txt on both sides (the client casts what a lock asks for)
+                const char* lp = "/mnt/user-data/uploads/Downloads/WoWVita-converter-b474/wpkg/wowvita/locks.txt";
+                const bool a = h.gs.locks.load(lp), b2 = data.locks.load(lp);
+                printf("  real locks.txt loaded: client %d server %d\n", a ? 1 : 0, b2 ? 1 : 0);
+                for (const auto& sp : h.gs.locks.openSpells()) w.learnSpell(sp.first, false);
+            }
+            std::vector<uint64_t> before;
+            for (int i = 0; i < kMaxGameObjects; ++i) if (const Entity* g = w.gameObjectAt(i); g && g->used) before.push_back(g->guid);
+            h.gs.sendChat(0, ".dbg questobj", "", h.now);
+            h.run(600);
+            std::vector<uint64_t> fresh;
+            for (int i = 0; i < kMaxGameObjects; ++i)
+                if (const Entity* g = w.gameObjectAt(i); g && g->used && std::find(before.begin(), before.end(), g->guid) == before.end()) fresh.push_back(g->guid);
+            CHECK(fresh.size() >= 3, "plain `.dbg questobj` places objects (%zu)", fresh.size());
+            std::vector<std::string> tr;
+            h.session.trace = [&](const std::string& t) { tr.push_back(t); };
+            int worked = 0;
+            for (uint64_t gid : fresh) {
+                Entity* g = w.gameObject(gid);
+                if (!g) { printf("  questobj object %llx vanished\n", (unsigned long long)gid); continue; }
+                const bool visibleToClient = h.gs.objects.find(gid) != nullptr;
+                const uint32_t entry0 = g->entry;
+                p->x = g->x - 4.6f; p->y = g->y; p->z = g->z;   // (the button works from 5.5 yd: the player is not standing on the object)
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);   // (the client's mover follows the teleport: a moved player interrupts the cast)
+                calm(); safeRun(1000); waitCast();
+                if (h.gs.lootWindow.open) h.gs.closeLoot(h.now);
+                const float pos[3] = {p->x, p->y, p->z};
+                tr.clear();
+                const std::string why = h.gs.interact(gid, pos, h.now);
+                safeRun(600); calm(); waitCast();
+                const bool loot = h.gs.lootWindow.open;
+                for (const std::string& t : tr) printf("      trace: %s\n", t.c_str());
+                std::string seen;
+                for (const std::string& t : tr) if (t.rfind("object use", 0) == 0 || t.find("cast") != std::string::npos) { seen = t; break; }
+                const GoTemplate* tp = data.gameObject(entry0);
+                {
+                    const uint32_t lid = tp ? tp->data[0] : 0;
+                    const auto* lk = lid ? data.locks.lock(lid) : nullptr;
+                    printf("  [%u] lock %u:", g->entry, lid);
+                    if (lk) for (const auto& c : *lk) printf(" (type %u idx %u skill %u)", c.type, c.index, c.skill);
+                    for (uint32_t sid : {22810u, 8386u, 6477u, 6478u}) if (const SpellInfo* si = data.spellInfo(sid)) printf(" | spell %u eff %u misc %d", sid, (unsigned)si->effect[0], (int)si->miscValue[0]);
+                    printf(" | knows 22810 %d 8386 %d\n", h.gs.knowsSpell(22810) ? 1 : 0, h.gs.knowsSpell(8386) ? 1 : 0);
+                }
+                printf("  questobj %u type %d (%s): client sees it %d, interact '%s' via %s, loot window %d, server: %s\n", g->entry, tp ? (int)tp->type : -1,
+                       tp ? tp->name.c_str() : "?", visibleToClient ? 1 : 0, why.c_str(), h.gs.interactPath.c_str(), loot ? 1 : 0, seen.c_str());
+                const Entity* after = w.gameObject(gid);
+                const bool used = !after || !after->used || after->entry != entry0 || loot || !seen.empty();   // (a goober goes away or reports its use; a chest opens its loot)
+                if (visibleToClient && used) ++worked;
+                if (h.gs.lootWindow.open) h.gs.closeLoot(h.now);
+            }
+            h.session.trace = nullptr;
+            w.setPosition(*p, sx, sy, sz, so);
+            h.run(300);
+            CHECK(!fresh.empty() && worked == (int)fresh.size(), "every `.dbg questobj` object answers the interact button (%d of %zu)", worked, fresh.size());
+        }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
@@ -606,13 +663,24 @@ prof:
             CHECK(wolf->skinState == 1 && wo && h.gs.canSkin(*wo), "the looted corpse can be skinned (state %u)", wolf->skinState);
             const size_t bag0 = w.playerProfile().bagCount;
             calm();
+            // the way the player does it: the looted corpse offers "Skin" on the interact button, and pressing it casts Skinning
+            {
+                const char* verb = wo ? h.gs.useVerb(*wo) : nullptr;
+                CHECK(verb && !std::strcmp(verb, "Skin"), "the looted corpse offers Skin on the interact button (%s)", verb ? verb : "nothing");
+                uint64_t sg = 0; const char* sv = nullptr;
+                float pp[3] = {p->x, p->y, p->z};
+                sg = h.gs.softInteract(pp, 0.0f, h.now, &sv);
+                CHECK(sg == wolf->guid, "the interact button finds that corpse (found %llx)", (unsigned long long)sg);
+            }
             h.gs.setTarget(wolf->guid, h.now);
-            const bool sent = h.gs.castSpell(8613, h.now);
-            calm();   // the way the original does it: the corpse targeted, Skinning cast from the book
-            (void)sent;
+            {
+                float pos2[3] = {p->x, p->y, p->z};
+                h.gs.interact(wolf->guid, pos2, h.now);   // = the square button on the corpse
+            }
+            calm();
             safeRun(300);
             waitCast();
-            CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");
+            CHECK(h.gs.lootWindow.open, "pressing interact on the looted corpse skins it and opens the skin's loot");
             lootAllOpen();
             CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
         }

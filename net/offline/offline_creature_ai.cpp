@@ -197,6 +197,9 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
     if (ev.invPhaseMask & (1u << b.phase)) return false;
     const UnitSpellState* st = spellStateIf(e);
     if ((ev.flags & EFLAG_NOT_CASTING) && st && (st->castSpell || st->channelSpell)) return false;
+    // CreatureEventAI::ProcessEvent: the event's own condition (creature_ai_events.condition_id) - the Scourge Invasion's barkers in the
+    // capitals wait for their game event, which never runs offline (conditionMet: types 12 / 26 are false)
+    if (ev.condition && !conditionMet(ev.condition, invoker ? invoker : (e.victim ? entity(e.victim) : nullptr), &e)) return false;
     auto repeat = [&](int32_t mn, int32_t mx) {
         if (mn == mx) h.time = (uint32_t)std::max(0, mn);
         else if (mx > mn) h.time = randRange(rng_, (uint32_t)std::max(0, mn), (uint32_t)mx);

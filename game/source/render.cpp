@@ -83,7 +83,7 @@ int g_skyIndexCount = 0;
 constexpr int kSkyRings = 9, kSkySegs = 16;
 // 6.61: the sun and the moon: a bright disc inside a soft halo each, drawn added onto the dome; the vertices are rebuilt when the hour changes
 // (three buffers in turn so the GPU never reads one being written)
-constexpr int kCelSegs = 16, kCloudPuffs = 36, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
+constexpr int kCelSegs = 16, kCloudPuffs = 60, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
 W3dTerrainVertex* g_celBuf[3] = {nullptr, nullptr, nullptr};
 int g_celCur = 0, g_celCount = 0, g_celLight = 0;   // (g_celLight: the additive discs; the rest are the storm clouds, alpha-blended dark)
 constexpr float kSkyElev[kSkyRings + 1] = {-10, 0, 4, 8, 15, 22, 33, 45, 65, 90};   // degrees of each ring
@@ -3472,7 +3472,7 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
                 for (int j = 0; j < kBank; ++j) {
                     const int i = c * kBank + j;
                     // clouds fade in one by one as the cover grows: a clear sky keeps a couple, an overcast one all of them
-                    const float vis = std::clamp(cover * (float)(kCloudPuffs / kBank) * 1.0f - (float)c + 1.0f, 0.0f, 1.0f);
+                    const float vis = std::clamp(3.0f + 9.0f * cover - (float)c, 0.0f, 1.0f);   // (a clear sky keeps ~3 banks, 0.35 cover ~6, overcast all 10)
                     const float u = ((float)j / (kBank - 1) - 0.5f);   // -0.5..0.5 along the bank
                     const float mid = 1.0f - 1.2f * fabsf(u);          // the middle puffs are the big ones
                     const float az = az0 + u * span * 2.0f;

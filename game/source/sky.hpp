@@ -24,6 +24,7 @@ inline float climateCover(uint32_t zone) {
         case 130: case 11: case 618: case 36: case 361: case 4: case 1497: case 46: case 51: return 0.65f;   // Silverpine, Wetlands, Winterspring, Alterac, Felwood, Blasted Lands, Undercity, Burning Steppes, Searing Gorge
         case 440: case 1377: case 14: case 3: case 400: case 490: return 0.10f;   // Tanaris, Silithus, Durotar, Badlands, Thousand Needles, Un'Goro
         case 17: case 33: case 405: case 16: case 357: case 215: return 0.20f;   // Barrens, Stranglethorn, Desolace, Azshara, Feralas, Mulgore
+        case 12: case 40: return 0.45f;   // Elwynn Forest, Westfall: fair-weather cloud, plenty of it
         default: return 0.35f;
     }
 }

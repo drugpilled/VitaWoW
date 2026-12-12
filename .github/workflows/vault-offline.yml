@@ -26,4 +26,5 @@ jobs:
         if: failure()
         run: |
           if test -x build/offline/offline_test; then
-            gdb -batch -ex run -ex 'thread apply all bt' --args build/offline/offline_test build/offline/party.w3nn build/offline/offli
+            gdb -batch -ex run -ex 'thread apply all bt' --args build/offline/offline_test build/offline/party.w3nn build/offline/offline_sample.w3do
+          fi

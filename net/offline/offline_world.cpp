@@ -2890,4 +2890,71 @@ void World::setPartyCommand(int botIndex, uint8_t mode, uint32_t nowMs) {
     if (!b) return;
     b->tacticalMode = mode > 3 ? 1 : mode;
     b->nextDecisionMs = nowMs;
-    if (mode == 3) 
+    if (mode == 3) b->recoveringUntilMs = nowMs + 6000;   // retreat: break off for six seconds
+    else b->recoveringUntilMs = 0;
+    if (mode == 2 || mode == 3) { b->victim = 0; b->target = 0; }
+    emit(SimEvent::Message, b->guid, 0, 0, mode);
+}
+
+void World::setAllPartyCommands(uint8_t mode, uint32_t nowMs) {
+    for (int i = 0; i < kMaxGroup; ++i) setPartyCommand(i, mode, nowMs);
+}
+
+void World::handlePartyChat(const std::string& text, uint32_t nowMs) {
+    std::string t;
+    for (char c : text) t += (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+    // Commands may be prefixed with '!' or '@' so they never collide with normal party chat.
+    size_t at = 0;
+    while (at < t.size() && (t[at] == '!' || t[at] == '@' || t[at] == ' ')) ++at;
+    t = t.substr(at);
+    if (t == "follow" || t == "follow me") setAllPartyCommands(0, nowMs);
+    else if (t == "assist" || t == "attack") setAllPartyCommands(1, nowMs);
+    else if (t == "stay" || t == "hold") setAllPartyCommands(2, nowMs);
+    else if (t == "retreat" || t == "fall back") setAllPartyCommands(3, nowMs);
+    else if (t == "tank pull") { if (bot(0)) setPartyCommand(0, 1, nowMs); }
+    else if (t == "heal me") { if (bot(1)) setPartyCommand(1, 1, nowMs); }
+    else if (t.rfind("moon", 0) == 0) emitText(SimEvent::Message, player_ ? player_->guid : 0, "The party acknowledges with a moon.");
+    else emitText(SimEvent::Message, player_ ? player_->guid : 0, "Party commands: follow, assist, stay, retreat.");
+}
+
+// ---------------------------------------------------------------- resurrection
+void World::revive(Entity& e, int32_t hpPercent, uint32_t nowMs) {
+    if (e.alive()) return;
+    e.dead = false;
+    e.hp = (int32_t)std::max<int32_t>(1, (int32_t)e.maxHp * std::max<int32_t>(1, std::min<int32_t>(100, hpPercent)) / 100);
+    e.power = e.powerType == 1 ? 0 : (int32_t)e.maxPower;   // (rage starts empty)
+    e.victim = 0;
+    e.target = 0;
+    e.castSpell = 0;
+    e.auraCount = 0;
+    e.threatCount = 0;
+    e.nextSwingMs = 0;
+    e.respawnAtMs = 0;
+    e.aiState = 0;
+    if (!e.self && !e.bot) { e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; }
+    emit(SimEvent::Respawn, e.guid, 0, 0, hpPercent);
+    (void)nowMs;
+}
+
+// ---------------------------------------------------------------- profiles
+void World::syncProfileFromEntity(int index) {
+    Entity* e = index == 0 ? player_ : bot(index - 1);
+    if (!e) return;
+    CharacterProfile& p = (index == 0) ? profiles_[0] : profiles_[1 + (index - 1)];
+    recordPet(*e);   // parity pass: the pet that's out (save version 10)
+    p.level = e->level;
+    p.xp = e->levelXp;
+    p.nextXp = e->nextLevelXp;
+    p.hp = e->hp;
+    p.maxHp = e->maxHp;
+    p.power = e->power;
+    p.maxPower = e->maxPower;
+    p.powerType = e->powerType;
+    p.x = e->x; p.y = e->y; p.z = e->z; p.o = e->o;
+    p.money = e->money;
+    p.used = true;
+}
+
+}  // namespace offline
+}  // namespace w3n
+

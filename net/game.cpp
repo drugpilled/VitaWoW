@@ -581,4 +581,24 @@ void PacketLog::close() {
 bool readPacketLog(const char* path, std::vector<LoggedPacket>& out) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char magic
+    char magic[4];
+    bool ok = fread(magic, 1, 4, f) == 4 && memcmp(magic, "W3DL", 4) == 0;
+    uint8_t h[11];
+    while (ok && fread(h, 1, sizeof h, f) == sizeof h) {
+        LoggedPacket p;
+        uint32_t len;
+        memcpy(&p.ms, h, 4);
+        p.dir = h[4];
+        memcpy(&p.opcode, h + 5, 2);
+        memcpy(&len, h + 7, 4);
+        if (len > (16u << 20)) { ok = false; break; }
+        p.data.resize(len);
+        if (len && fread(p.data.data(), 1, len, f) != len) { ok = false; break; }
+        out.push_back(std::move(p));
+    }
+    fclose(f);
+    return ok;
+}
+
+}  // namespace w3n
+

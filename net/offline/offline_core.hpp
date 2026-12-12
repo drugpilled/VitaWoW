@@ -2580,4 +2580,58 @@ private:
     void rollLoot(Entity& e);
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }
-    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs,
+    void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
+    void applyGround(Entity& e);
+    void selectCreatureTarget(Entity& e, uint32_t nowMs);
+    void addAura(Entity& e, const Aura& a);
+    void removeAura(Entity& e, int index);
+
+    const WorldData* data_ = nullptr;
+    Entity pool_[kMaxEntities];
+    Entity* player_ = nullptr;
+    Entity* bots_[kMaxGroup] = {};
+    Entity* pseudoActors_[kMaxPseudoPlayers] = {}; // wilderness encounters
+    Entity* pseudoplayers_[kMaxGroup] = {}; // transient settlement population
+    CharacterProfile profiles_[kMaxCharacterSlots + 1];
+    uint16_t pseudoEncounterSerial_ = 0;
+    uint32_t nextPseudoEncounterMs_ = 0, pseudoEncounterMap_ = 0;
+    uint32_t pseudoAnchorId_ = 0xFFFFFFFFu, pseudoAnchorMap_ = 0xFFFFFFFFu, pseudoAnchorZone_ = 0xFFFFFFFFu;
+    std::array<PseudoSpot, 32> pseudoSpots_{};
+    int pseudoSpotCount_ = 0;
+    uint32_t pseudoNextTalkMs_ = 0;
+    uint64_t pseudoGuidSerial_ = 0, pseudoNameSerial_ = 0, pseudoTownRevision_ = 0;
+    float pseudoCenterX_=0, pseudoCenterY_=0, pseudoBindX_=0, pseudoBindY_=0;
+    uint32_t pseudoBindMap_=0;
+    std::vector<QuestLogEntry> questLog_;
+    std::vector<uint32_t> questsDone_;   // sorted
+    void questKill(const Entity& victim);
+    void questCredit(uint32_t entry, uint64_t guid);   // KilledMonsterCredit / TalkedToCreature (scripts)
+    void questEventHappens(uint32_t quest);            // AreaExploredOrEventHappens
+    void updateQuestComplete(QuestLogEntry& e, const QuestDef& q);
+    PartyCommandState commands_;
+    uint32_t curProcEx_ = 0; const SpellInfo* curProcSpell_ = nullptr; int32_t curProcAmount_ = 0;   // the proc being handled (dummy aura scripts read them)
+    uint8_t curCombo_ = 0;   // the combo points the spell being executed spent (aura durations scale with them)
+    SimEvent events_[kMaxEvents];
+    int eventCount_ = 0;
+    bool botsEnabled_ = true;
+    uint32_t hires_ = 0;
+    uint32_t meleeBase_[kMaxGroup][2] = {};
+    Rng rng_;
+    uint32_t seed_ = 1;
+    uint32_t now_ = 0, lastStepMs_ = 0;
+    uint64_t tick_ = 0;
+    bool (*groundFn_)(float, float, float, float*) = nullptr;
+};
+
+// The native player display id of a race / gender (the server's create blocks use it too).
+inline uint32_t nativeDisplayOf(uint8_t race, uint8_t gender) {
+    static const uint32_t kBase[9] = {49, 49, 51, 53, 55, 57, 59, 1563, 1478};
+    return (race < 9 ? kBase[race] : 49u) + gender;
+}
+
+// A tiny helper shared by the data loader, the server and the tests.
+inline uint32_t percentOf(uint32_t max, int pct) { return max * (uint32_t)pct / 100u; }
+
+}  // namespace offline
+}  // namespace w3n
+

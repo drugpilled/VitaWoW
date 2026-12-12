@@ -114,4 +114,9 @@ bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err
 // Tries 'path', then '<path>.bak'. Returns false with a reason when both are unusable.
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err);
 bool offlineSaveExists(const char* path);
-// Delete the save (the "delete character" path never removes the file, this is for a fres
+// Delete the save (the "delete character" path never removes the file, this is for a fresh start).
+bool deleteOfflineSave(const char* path, std::string& err);
+
+}  // namespace offline
+}  // namespace w3n
+

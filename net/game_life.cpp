@@ -338,7 +338,7 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
         if (!attackWanted_) startAttack(nowMs);
         return "";
     }
-    if (t->isUnitLike() && t->type == ObjType::Unit && t->field(UF::UNIT_NPC_FLAGS)) {
+    if (t->isUnitLike() && t->field(UF::UNIT_NPC_FLAGS)) {
         if (d > kInteractRange) return "You are too far away";
         if (lootWindow.open) closeLoot(nowMs);
         if (factions.loaded() && (uint8_t)reactionOf(*t) <= (uint8_t)Rank::Hostile) return "It is hostile to you";
@@ -560,3 +560,4 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
 }
 
 }  // namespace w3n
+

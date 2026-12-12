@@ -2359,4 +2359,42 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.textFit(4, rowY + 25, title, kTouchW - 8, kGold, true, Font::Small);
         static const char* slots[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                         "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
-        for (int sl 
+        for (int sl = 0; sl < 19; ++sl) {
+            const int x = 2 + (sl % cols) * cellW;
+            const int y = y0 + (sl / cols) * 22;
+            const bool selected = sl == compGearSlot_;
+            list_.rect(x, y, cellW - 1, 20, selected ? kRowSel : (sl & 1) ? kRowAlt : kRow);
+            if (selected) list_.outline(x, y, cellW - 1, 20, kGold);
+            const uint32_t entry = gear.equipment[(size_t)sl];
+            std::string item = entry ? g.itemName(entry) : tr("(empty)", "(пусто)");
+            const bool locked = (gear.lockedSlots & (1u << sl)) != 0;
+            list_.textFit(x + 2, y + 2, std::string(slots[sl]) + (locked ? " * " : " ") + item,
+                          cellW - 4, entry ? kText : kGrey, false, Font::Small);
+            Button& hit = region(x, y, cellW - 1, 20, Act::CompGearSlot, sl);
+            hit.infoKind = 1;
+            hit.infoId = entry;
+        }
+    }
+    const int by = kTabY - 22;
+    btn(2, by, 74, 20, tr("Auto-equip", "Автоэкип."), Act::CompGearAuto, 0, Style::Primary, Font::Small);
+    btn(78, by, 56, 20, tr("Give", "Дать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
+    btn(136, by, 56, 20, tr("Take", "Взять"), Act::CompGearTake, 0,
+        compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)] ? Style::Normal : Style::Disabled, Font::Small);
+    const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)];
+    btn(194, by, 80, 20, gear.lockedSlots & (1u << std::max(0, compGearSlot_)) ? tr("Unlock slot", "Откр. слот") : tr("Lock slot", "Закр. слот"),
+        Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
+    if (compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_]) {
+        const uint32_t entry = gear.equipment[(size_t)compGearSlot_];
+        const w3n::ItemInfo* item = g.itemInfo(entry);
+        std::string inspect = g.itemName(entry);
+        if (item) {
+            if (item->requiredLevel) inspect += "  L" + std::to_string(item->requiredLevel);
+            if (item->quality) inspect += "  Q" + std::to_string(item->quality);
+        }
+        list_.textFit(4, y0 + 4 * 22, inspect, kTouchW - 8, kGold, false, Font::Small);
+        if (gear.durabilityLost[(size_t)compGearSlot_])
+            list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
+    }
+}
+}
+

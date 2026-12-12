@@ -378,4 +378,13 @@ void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vect
                     if (q->reqItem[(size_t)k]) e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
                 bool d = true;
                 for (int k = 0; k < 4; ++k) {
-   
+                    if (q->killEntry[(size_t)k] && q->killCount[(size_t)k] && e.kills[k] < q->killCount[(size_t)k]) d = false;
+                    if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k] && e.items[k] < q->reqItemCount[(size_t)k]) d = false;
+                }
+                e.complete = d && !e.failed;
+            }
+}
+
+}  // namespace offline
+}  // namespace w3n
+

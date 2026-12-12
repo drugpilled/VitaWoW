@@ -8,6 +8,7 @@
 #include "offline_options.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <tuple>
 #include <cctype>
 #include <cmath>
@@ -1178,7 +1179,11 @@ void OfflineSession::mercenarySpeak(MercenaryLine event, uint32_t nowMs, int pre
                                             : (mercDialogueNextSlot_ + n) % kMaxGroup;
         const Entity* b = world_.bot(slot);
         if (!b || !b->alive() || !isMercDialogueProfile(world_.botProfile(slot))) continue;
-        const char* line = mercenaryLine(event, world_.botProfile(slot).race);
+        const auto& speaker=world_.botProfile(slot);
+        MercenaryLine selected=event;
+        const uint32_t capital[9]={0,1519,1637,1537,1657,1497,1638,1537,1637};
+        if(event==MercenaryLine::MajorCity && speaker.race<=8 && capital[speaker.race]==world_.zoneId) selected=MercenaryLine::WorldRacialCapital;
+        const char* line = mercenaryLine(selected, speaker.race);
         if (!line) continue;  // oddball races keep their own voice
         sendChat(0x00, b->guid, line);
         mercDialogueNextSlot_ = (slot + 1) % kMaxGroup;
@@ -1588,7 +1593,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (opt == 0 || opt == 2 || opt == 3) { sendInnkeeperMenu(npc, opt); return; }
             if (opt == 4) { close(); companionCommand("who", nowMs); return; }
-            if (opt == 6) { sendInnkeeperMenu(npc, 6); return; }
+            if (opt == 60) { sendInnkeeperMenu(npc, 6); return; }
             if (opt >= 5007 && opt <= 5010) { sendInnkeeperMenu(npc, opt - 5000); return; }
             if (opt==20) { sendInnkeeperMenu(npc,20); return; }
             if (opt>=7021 && opt<=7024) { sendInnkeeperMenu(npc,opt-7000); return; }
@@ -2653,8 +2658,8 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
                 active = active || (world_.bot(i) && world_.botProfile(i).skinLook[2] == q.skinLook[2]);
             if (sameFaction && !active) { availableQuestCompanion = true; break; }
         }
-        if (availableQuestCompanion && world_.botCount() < companionCap() && world_.botCount() < kMaxParty)
-            opts.push_back({6, 0, "Choose a quest companion."});
+        if (availableQuestCompanion)
+            opts.push_back({60, 0, "Manage quest companions and raid assignments."});
     } else if (page == 2) {
         text = kInnText + 1;
         static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
@@ -4137,7 +4142,7 @@ bool OfflineSession::recruitQuestCompanion(uint8_t id, uint32_t nowMs) {
 bool OfflineSession::inviteQuestCompanion(uint8_t id, uint32_t nowMs) {
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
     if (!nearInnkeeper()) { say("Quest companions join your party at an innkeeper."); return false; }
-    for (int i = 0; i < kMaxParty; ++i)
+    for (int i = 0; i < kMaxGroup; ++i)
         if (world_.bot(i) && world_.botProfile(i).skinLook[2] == id) {
             say("That quest companion is already in your party.");
             return false;
@@ -4923,7 +4928,16 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             if (target && target->alive()) {
                 const CreatureTemplate* tpl=data_ ? data_->creature(target->entry) : nullptr;
                 if (target->pseudoPlayer || target->pseudoplayer) {
-                    if (target->faction != world_.player()->faction) mercenarySpeak(MercenaryLine::WorldEnemyFaction,nowMs);
+                    if (world_.hostileTowards(*target,*world_.player())) mercenarySpeak(MercenaryLine::WorldEnemyFaction,nowMs);
+                    else {
+                        const auto& other=world_.profileOf(*target);
+                        for(int i=0;i<kMaxParty;++i) if(world_.bot(i)) {
+                            const auto& who=world_.botProfile(i);
+                            mercenarySpeak(who.race==other.race?MercenaryLine::WorldOwnRace:
+                                other.race==world_.playerProfile().race?MercenaryLine::WorldFamiliarRace:MercenaryLine::WorldUnfamiliarRace,nowMs,i);
+                            break;
+                        }
+                    }
                 } else if (tpl && data_->hostile(target->faction,world_.player()->faction)) {
                     std::string name=tpl->name;
                     std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return (char)std::tolower(c);});
@@ -5171,7 +5185,9 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
                     BagItem item = world_.playerProfile().bag[*it];
                     item.slot = cp.bagCount;
                     cp.bag[cp.bagCount++] = item;
+                    const uint8_t before=world_.playerProfile().bagCount;
                     world_.takeBagItem(*it);
+                    for(int k=*it;k<before;++k) { Writer gone; gone.u64((uint64_t)itemGuidFor(false,k)); send(0x0AA,gone.b); }
                 }
                 world_.companionAutoGear(slot);
                 world_.applyPassives(*recipient);
@@ -5287,12 +5303,16 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (r.bad || !p || !data_) return;
     if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); world_.questEventAreaTrigger(id, nowMs); }   // (batch G / I: a C++ script's trigger)
-    if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
+    if (data_->taverns.count(id) && !ghost_) {
+        mercenarySpeak(MercenaryLine::WorldSettlement,nowMs);   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
         world_.restTrigger = id;
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
     }
     auto it = data_->areaTeleports.find(id);
-    if (it == data_->areaTeleports.end()) return;
+    if (it == data_->areaTeleports.end()) {
+        if(!data_->taverns.count(id)) mercenarySpeak(MercenaryLine::WorldLandmark,nowMs);
+        return;
+    }
     const AreaTeleport& t = it->second;
     auto message = [&](const std::string& text) {
         Writer w;
@@ -5305,6 +5325,7 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     if (!p->alive() && !ghost_) return;
     if (ghost_ && !corpseInside && data_->isInstance(t.map)) { message("You can't enter while dead."); return; }
     if (!ghost_ && t.reqLevel && p->level < t.reqLevel) {
+        mercenarySpeak(MercenaryLine::WorldDungeonFound,nowMs);
         message(t.message.empty() ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter." : t.message);
         return;
     }
@@ -5499,7 +5520,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     const uint32_t idx = (uint32_t)(a->guid & 0xFFFFFF);
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
-                if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->objType == 3 && b && !b->pseudoPlayer && !b->pseudoplayer && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
                 if (a->objType == 3 && b && b->self) mercenarySpeak(MercenaryLine::CombatPlayerKill, nowMs);
                 else if (a->objType == 3 && b && b->bot && b->botIndex >= 0 && b->botIndex < kMaxGroup &&
                          isMercDialogueProfile(world_.botProfile(b->botIndex)))
@@ -6257,6 +6278,7 @@ void OfflineSession::update(uint32_t nowMs) {
                     else if (z == 14) line = MercenaryLine::RegionDurotar;
                     else if (z == 85) line = MercenaryLine::RegionTirisfal;
                     else if (z == 331) line = MercenaryLine::RegionAshenvale;
+                    else if(line==MercenaryLine::NewZone && (z%2)==0) line=MercenaryLine::ContextRegion;
                     mercenarySpeak(line, nowMs);
                 }
                 break;
@@ -6819,6 +6841,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
         world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
     raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);
+    if(data_ && data_->isInstance(map)) mercenarySpeak(MercenaryLine::WorldDungeonEnter,nowMs);
     saveSoon_ = true;
     if (trace) {
         char b[192];
@@ -7472,4 +7495,154 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             OfflineSaveData::Auction a;
             a.id = save_.nextAuctionId++;
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
-            a.deposit = deposit; a.expi
+            a.deposit = deposit; a.expireAt = now + minutes * 60u; a.owner = me; a.durLost = bi.durLost;
+            save_.auctions.push_back(a);
+            resendBag(before);
+            sendSelfFields();
+            result(a.id, 0, 0);
+            saveSoon_ = true;
+            return;
+        }
+        case 0x25A: {   // CMSG_AUCTION_PLACE_BID: u32 id, u32 price
+            const uint32_t id = r.u32(), price = r.u32();
+            if (r.bad) return;
+            OfflineSaveData::Auction* a = nullptr;
+            for (auto& x : save_.auctions) if (x.id == id) a = &x;
+            if (!a || a->expireAt <= now) { result(id, 2, 4); return; }
+            if (a->owner == me) { result(id, 2, 10); return; }
+            if (a->bid && price < a->bid + outBidOf(a->bid)) { result(id, 2, 7); return; }
+            if (!a->bid && price < a->startBid) { result(id, 2, 7); return; }
+            const uint32_t pay = a->bidder == me ? price - a->bid : price;   // (raising one's own bid)
+            if (p->money < pay) { result(id, 2, 3); return; }
+            p->money -= pay;
+            world_.playerProfileMutable().money = p->money;
+            if (a->bidder && a->bidder != me && a->bidder != 0xFF) auctionMail((uint8_t)(a->bidder - 1), a->house, 0, 0, a->bid, 0);   // (outbid: the money back)
+            a->bid = price;
+            a->bidder = me;
+            if (a->buyout && price >= a->buyout) {   // a buyout: won now
+                auctionFinish(*a, now);
+                save_.auctions.erase(std::remove_if(save_.auctions.begin(), save_.auctions.end(), [&](const OfflineSaveData::Auction& x) { return x.id == id; }), save_.auctions.end());
+            }
+            sendSelfFields();
+            result(id, 2, 0, 0);
+            saveSoon_ = true;
+            return;
+        }
+        case 0x257: {   // CMSG_AUCTION_REMOVE_ITEM: u32 id - one's own auction, its item back (a bid on it: refunded, a cut kept)
+            const uint32_t id = r.u32();
+            if (r.bad) return;
+            for (size_t i = 0; i < save_.auctions.size(); ++i) {
+                OfflineSaveData::Auction& a = save_.auctions[i];
+                if (a.id != id || a.owner != me) continue;
+                if (a.bid) {
+                    const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
+                    if (p->money < cut) { result(id, 1, 3); return; }
+                    p->money -= cut;
+                    world_.playerProfileMutable().money = p->money;
+                    if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, 0, 0, a.bid, 4);
+                }
+                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost);   // AUCTION_CANCELED
+                save_.auctions.erase(save_.auctions.begin() + (long)i);
+                sendSelfFields();
+                result(id, 1, 0);
+                saveSoon_ = true;
+                return;
+            }
+            result(id, 1, 4);
+            return;
+        }
+        default: break;
+    }
+    (void)nowMs;
+}
+
+// the end of an auction with a bid (won / bought out): the item to the bidder, the money (less the cut) to the seller
+void OfflineSession::auctionFinish(const OfflineSaveData::Auction& a, uint32_t now) {
+    (void)now;
+    if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost);   // AUCTION_WON
+    if (a.owner) {
+        const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
+        auctionMail((uint8_t)(a.owner - 1), a.house, 0, 0, a.bid + a.deposit - cut, 2);   // AUCTION_SUCCESSFUL
+    }
+}
+
+// the auction house bot (vMaNGOS AuctionHouseBot, simplified): it keeps each market stocked with what the world drops and
+// sells, buys the player's auctions that are fairly priced, and the auctions run out
+void OfflineSession::auctionSeed(uint32_t market) {
+    if (!data_ || !g_realm.auctionBot) return;
+    const uint32_t now = unixNow();
+    size_t have = 0;
+    for (const auto& a : save_.auctions) if (!a.owner && marketOf(a.house) == market && a.expireAt > now) ++have;
+    const size_t want = 250;
+    if (have >= want) return;
+    if (auctionPool_.empty())
+        for (const ItemTemplate& t : data_->items) {
+            const ItemStats* is = data_->itemStat(t.entry);
+            if (t.quality < 1 || t.quality > 4 || !auctionValue(t.entry) || (is && (is->bonding == 1 || is->bonding == 4))) continue;
+            if (t.cls == 12) continue;   // (quest items)
+            auctionPool_.push_back(t.entry);
+        }
+    if (auctionPool_.empty()) return;
+    uint32_t seed = (uint32_t)(now * 2654435761u) ^ market ^ (uint32_t)save_.nextAuctionId;
+    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
+    for (size_t k = have; k < want; ++k) {
+        // rarer the better: greens and blues less often than whites
+        uint32_t item = 0;
+        for (int tries = 0; tries < 6 && !item; ++tries) {
+            const uint32_t e = auctionPool_[rnd((uint32_t)auctionPool_.size())];
+            const ItemTemplate* t = data_->item(e);
+            if (!t) continue;
+            const uint32_t keep = t->quality <= 1 ? 100 : t->quality == 2 ? 45 : t->quality == 3 ? 15 : 3;
+            if (rnd(100) < keep) item = e;
+        }
+        if (!item) continue;
+        const ItemTemplate* t = data_->item(item);
+        OfflineSaveData::Auction a;
+        a.id = save_.nextAuctionId++;
+        a.house = (uint8_t)market;
+        a.item = item;
+        a.count = t->maxStack > 1 ? 1 + rnd(std::min<uint32_t>(t->maxStack, 20)) : 1;
+        const uint32_t value = auctionValue(item) * a.count;
+        a.startBid = std::max<uint32_t>(1, value * (80 + rnd(41)) / 100);
+        a.buyout = a.startBid * (125 + rnd(51)) / 100;
+        static const uint32_t kHours[] = {2, 8, 24};
+        a.expireAt = now + 600u + rnd(kHours[rnd(3)] * 3600u);   // (spread out: they don't all run out at once)
+        save_.auctions.push_back(a);
+    }
+    saveSoon_ = true;
+}
+
+void OfflineSession::auctionTick() {
+    if (save_.auctions.empty()) return;
+    const uint32_t now = unixNow();
+    uint32_t seed = now * 2246822519u;
+    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
+    bool changed = false;
+    for (size_t i = 0; i < save_.auctions.size();) {
+        OfflineSaveData::Auction& a = save_.auctions[i];
+        // the bot buys a player's auction now and then when its buyout is near what it's worth
+        if (a.owner && !a.bidder && g_realm.auctionBot && a.buyout) {
+            const uint32_t value = auctionValue(a.item) * a.count;
+            if (value && a.buyout <= value * 3 / 2 && rnd(1000) < 4) {   // (about once a quarter hour while the AH is visited)
+                a.bid = a.buyout; a.bidder = 0xFF;
+                auctionFinish(a, now);
+                save_.auctions.erase(save_.auctions.begin() + (long)i);
+                changed = true;
+                continue;
+            }
+        }
+        if (a.expireAt <= now) {
+            if (a.bidder) auctionFinish(a, now);
+            else if (a.owner) auctionMail((uint8_t)(a.owner - 1), a.house, a.item, a.count, 0, 3, a.durLost);   // AUCTION_EXPIRED
+            save_.auctions.erase(save_.auctions.begin() + (long)i);
+            changed = true;
+            continue;
+        }
+        ++i;
+    }
+    if (changed) saveSoon_ = true;
+}
+
+}  // namespace offline
+}  // namespace w3n
+

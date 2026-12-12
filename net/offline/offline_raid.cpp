@@ -41,7 +41,7 @@ void OfflineSession::releaseRaidAllies() {
         const Entity* b = world_.bot(i);
         if (!b) continue;
         if (target_ == b->guid) target_ = 0;
-        if (world_.botProfile(i).skinLook[0] != kCompanionProfileStartWithFour && i - kRaidAlly0 < kRaidReserveCount) {
+        if (!world_.botProfile(i).skinLook[2] && world_.botProfile(i).skinLook[0] != kCompanionProfileStartWithFour && i - kRaidAlly0 < kRaidReserveCount) {
             world_.syncProfileFromEntity(i + 1);
             save_.raidParty[(size_t)(i - kRaidAlly0)] = world_.botProfile(i);
         }
@@ -234,4 +234,12 @@ std::string OfflineSession::raidLockText() const {
         const int64_t left = l.resetAt - now;
         char b[128];
         snprintf(b, sizeof b, "%s: %u boss%s dead, resets in %dd %dh", nm.c_str(), (unsigned)l.dead.size(),
-                 l.dead.size
+                 l.dead.size() == 1 ? "" : "es", (int)(left / 86400), (int)(left % 86400 / 3600));
+        out += (out.empty() ? "" : "; ") + std::string(b);
+    }
+    return out.empty() ? "No raid lockouts." : out;
+}
+
+}  // namespace offline
+}  // namespace w3n
+

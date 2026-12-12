@@ -313,8 +313,8 @@ bool World::bestCompanionGearMatch(uint32_t entry, int* bestSlot, uint8_t* margi
     if (!data_ || !entry) return false;
     float best = -1e9f, second = -1e9f;
     int chosen = -1, active = 0;
-    for (int i = 0; i < kMaxGroup; ++i) {
-        if (!bot(i)) continue;
+    for (int i = 0; i < kMaxParty; ++i) {
+        if (!bot(i) || !botProfile(i).skinLook[2]) continue;
         ++active;
         const CharacterProfile& p = botProfile(i);
         const float score = fitsCompanion(*data_, p, entry, p.level) ? companionItemScore(i, entry) : 0.0f;
@@ -344,6 +344,7 @@ void World::companionAutoGear(int slot) {
             if (t->inventoryType == 15 || t->inventoryType == 25 || t->inventoryType == 26) dest = 17;
             if (t->inventoryType == 11) dest = companionItemScore(slot,p.equipment[10]) <= companionItemScore(slot,p.equipment[11]) ? 10 : 11;
             if (t->inventoryType == 12) dest = companionItemScore(slot,p.equipment[12]) <= companionItemScore(slot,p.equipment[13]) ? 12 : 13;
+            if((t->inventoryType==11 || t->inventoryType==12) && dest>=0 && (p.equipmentLockMask & (1u<<dest))) dest^=1;
             if (dest < 0 || (p.equipmentLockMask & (1u << dest))) continue;
             const ItemTemplate* main = data_->item(p.equipment[15]);
             if ((t->inventoryType == 17 && p.equipment[16]) || (dest == 16 && main && main->inventoryType == 17)) continue;
@@ -714,4 +715,23 @@ void World::companionTick(Entity& bot, uint32_t nowMs) {
     emit(SimEvent::CastFinished, bot.guid, target, spell, 0, 0);
     // how much it brings back: Rebirth / Redemption ranks by their base points, about a third to two thirds
     const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
-    int pct = 
+    int pct = 35;
+    if (s) {
+        const uint32_t lv = std::max(s->spellLevel, s->baseLevel);
+        pct = lv >= 50 ? 60 : lv >= 40 ? 50 : 35;
+        if (s->name == "Rebirth") pct = 50;
+    }
+    if (player_ && target == player_->guid) {   // the player is asked (SMSG_RESURRECT_REQUEST)
+        playerResOffer = ResOffer{bot.guid, spell, pct, bot.x, bot.y, bot.z};
+        return;
+    }
+    Entity* t = entity(target);
+    if (t && t->bot && !t->alive()) {
+        revive(*t, pct, nowMs);
+        if (engineBot(*t)) { applyPassives(*t); t->hp = std::max<int32_t>(1, (int32_t)t->maxHp * pct / 100); t->power = t->powerType == 0 ? (int32_t)t->maxPower * pct / 100 : 0; }
+    }
+}
+
+}  // namespace offline
+}  // namespace w3n
+

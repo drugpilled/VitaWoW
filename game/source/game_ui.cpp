@@ -2030,4 +2030,47 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             std::vector<w3n::InvItem> items = sellable(g);
             if (auctionSellItem_ < 0 || auctionSellItem_ >= (int)items.size()) break;
             static const uint32_t kMin[3] = {120, 480, 1440};
-            if (g.sellAuction(items[auctionSellItem_], auctionBid_, auctionBuyout_, kMin[auctionHou
+            if (g.sellAuction(items[auctionSellItem_], auctionBid_, auctionBuyout_, kMin[auctionHours_], now)) {
+                auctionSellItem_ = -1;
+                g.listOwnAuctions(now);
+            }
+            break;
+        }
+        case Act::AuctionCancel:
+            if (arg >= 0 && arg < (int)g.auction.owned.size()) {
+                if (!confirmed_) { confirm(tr("Cancel this auction? The deposit is lost.", "Снять лот? Залог не вернётся."), Act::AuctionCancel, arg); break; }
+                g.cancelAuction(g.auction.owned[arg].id, now);
+            }
+            break;
+        case Act::AuctionClose: g.closeAuction(); break;
+        // ---- trade (UI stage 6)
+        case Act::TradeAnswer: g.answerTrade(arg != 0, now); break;
+        case Act::TradePick: tradeSel_ = arg; break;
+        case Act::TradeOffer: {
+            std::vector<w3n::InvItem> items = sellable(g);
+            if (tradeSel_ < 0 || tradeSel_ >= (int)items.size()) { refuse(g, tr("Tap one of your items first", "Сначала выберите свой предмет"), now); break; }
+            int slot = -1;
+            for (int i = 0; i < 6 && slot < 0; ++i)
+                if (!g.trade.myItems[i].guid) slot = i;
+            if (slot < 0) { refuse(g, tr("All six slots are used", "Все шесть ячеек заняты"), now); break; }
+            g.offerTradeItem(slot, items[tradeSel_], now);
+            tradeSel_ = -1;
+            break;
+        }
+        case Act::TradeClear: g.clearTradeItem(arg, now); break;
+        case Act::TradeGold: {
+            askText(in, tr("Copper to give", "Сколько меди отдать"), g.trade.mine.gold ? std::to_string(g.trade.mine.gold) : "", true,
+                    [](w3n::GameSession& gg, uint32_t n, const std::string& v) { gg.offerTradeGold((uint32_t)strtoul(v.c_str(), nullptr, 10), n); });
+            break;
+        }
+        case Act::TradeAccept: g.acceptTrade(now); break;
+        case Act::TradeCancel: g.cancelTrade(now); break;
+        default: break;
+    }
+}
+
+bool companionsFileOn() {   // WoWVita
+    if (FILE* f = fopen("sdmc:/3ds/w3dproto/offline_party.txt", "rb")) { fclose(f); return true; }
+    return false;
+}
+

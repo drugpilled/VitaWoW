@@ -782,4 +782,35 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
     std::string first;
     if (loadFile(path, data, first)) return true;
-    const std::string bak = std::string(path) + ".bak";
+    const std::string bak = std::string(path) + ".bak";
+    std::string second;
+    if (loadFile(bak.c_str(), data, second)) {
+        err = "the main save was unreadable (" + first + "); restored the backup";
+        return true;
+    }
+    err = first + " / backup: " + second;
+    return false;
+}
+
+bool offlineSaveExists(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    fclose(f);
+    return true;
+}
+
+bool deleteOfflineSave(const char* path, std::string& err) {
+    const std::string p(path);
+    remove((p + ".tmp").c_str());
+    remove((p + ".bak").c_str());
+    if (remove(p.c_str()) != 0) {
+        FILE* f = fopen(p.c_str(), "rb");
+        if (f) { fclose(f); err = "could not delete the save"; return false; }
+    }
+    err.clear();
+    return true;
+}
+
+}  // namespace offline
+}  // namespace w3n
+

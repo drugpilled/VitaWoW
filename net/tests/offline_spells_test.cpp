@@ -522,6 +522,21 @@ prof:
             CHECK(false, "an ore vein nearby");
         }
         CHECK(w.professionPointsFree() == 0, "two professions: none left");
+        {   // the quest bush of `.dbg questobj` (Milly's Harvest, object 161557, a chest with a lock): Opening on it, as the interact button casts it
+            uint8_t why = 0;
+            w.acceptQuest(3904, h.now, &why, true);
+            Entity* bush = w.summonObject(161557, p->x + 2.0f, p->y, p->z, 0.0f, 600000, h.now);
+            CHECK(bush != nullptr, "the grape bush appears");
+            if (bush) {
+                calm();
+                data.locks.addLock(43, {{2, 13, 0}});   // (locks.txt of the converter: lock 43 = LockType 13, the quest "Opening", no skill)
+                w.learnSpell(6478, true);
+                const uint8_t r = w.castSpell(*p, 6478, bush->guid, nullptr, h.now, false, 0);
+                waitCast();
+                CHECK(r == 0 && h.gs.lootWindow.open, "Opening on the grape bush opens its loot (cast %u, window %d)", r, h.gs.lootWindow.open ? 1 : 0);
+                lootAllOpen();
+            }
+        }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife

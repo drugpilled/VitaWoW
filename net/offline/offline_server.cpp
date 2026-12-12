@@ -3546,7 +3546,8 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     }
     if (world_.useSpellEngine() && data_->spellInfo(spell)) {   // WoWVita step 2: the whole spell
         // the rest of SpellCastTargets (vMaNGOS SpellCastTargets::read): object, item, source, destination
-        if (mask & 0x0800) r.packedGuid();
+        uint64_t objectGuid = 0;
+        if (mask & 0x0800) objectGuid = r.packedGuid();   // TARGET_FLAG_OBJECT: herbs, ore veins, locked chests, quest bushes (the client does not select objects)
         uint64_t itemGuid = 0;
         if (mask & 0x1010) itemGuid = r.packedGuid();
         float src[3] = {}, dst[3] = {};
@@ -3560,6 +3561,7 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
                             : (low & 0xFFFFF000u) == (0x40000000u | 0x1000u) ? 100 + (int)(low & 0xFFFu) : -1;   // (a worn item: 100 + slot)
             if (index >= 0) { world_.setSpellItemTarget(index, itemGuid); if (!target) target = p->guid; }
         }
+        if (objectGuid) target = objectGuid;   // (the object, not the selection: a bush is never selected)
         if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
         const uint8_t code = world_.castSpell(*p, spell, target, (mask & 0x0040) ? dst : nullptr, nowMs, false, 0);
         if (code) sendEngineCastResult(spell, code);

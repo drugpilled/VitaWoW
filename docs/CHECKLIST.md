@@ -103,3 +103,6 @@ Send the consolidated log after each item that fails.
 - [x] Extra attacks (pending/locked rule, Flurry exclusion), Improved Sap never procs, vMaNGOS IsPositiveSpell for proc target/flags (2026-12-12)
 
 - [x] Login screen: the build number in the bottom left corner (own line under the client version); CI retries the link with W3D_TEXT_PAD when vita-elf-create runs out of room after the code segment (builds 576 and 579 failed that way) (2026-12-12)
+
+- [x] Quest objects / herbs / ore / locked chests: the interact button casts Opening at the object; the offline server dropped the object guid of the cast (TARGET_FLAG_OBJECT) and used the selection, so "invalid target / can't attack that target" (the `.dbg questobj` bush). Suite: Opening on the grape bush (2026-12-12)
+- [~] Grass: b574 log shows tiles with ground effects but no clumps built; the grass diagnostic now logs per tile (effects, models asked for / loaded) and the build counters (cells, no model, no ground height) to find why (2026-12-12)

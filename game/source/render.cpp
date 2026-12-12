@@ -2938,12 +2938,14 @@ static void sunInModel(const float rot[3], float out[3]) {
 // WoWVita: ground effects (grass clumps, flowers) - the GRAS entry of a tile (w3d_grass.h) says which effect each 8 x 8 cell has;
 // the clumps are placed by a hash (the same every time), kept per chunk once built, and only the ones near the camera are drawn.
 static std::vector<Instance> g_grassInst;
+static uint32_t g_gdChunks = 0, g_gdCells = 0, g_gdNoModel = 0, g_gdNoGround = 0, g_gdPlaced = 0;   // (the grass diagnostic)
 static uint32_t g_grassHash(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
     h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
     return h;
 }
 static void grassBuildChunk(Tile* t, int ci) {
+    ++g_gdChunks;
     const W3dGrassHeader* gh = (const W3dGrassHeader*)t->grass;
     const W3dGrassEffect* ge = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
     const uint8_t* cells = t->grass + sizeof(W3dGrassHeader) + gh->effectCount * sizeof(W3dGrassEffect);
@@ -2953,10 +2955,11 @@ static void grassBuildChunk(Tile* t, int ci) {
     for (int cell = 0; cell < 64; ++cell) {
         const int e = (int)cells[(size_t)ci * 64 + (size_t)cell] - 1;
         if (e < 0 || e >= (int)gh->effectCount) continue;
+        ++g_gdCells;
         const W3dGrassEffect& fx = ge[e];
         int wsum = 0;
         for (int k = 0; k < 4; ++k) if (t->grassModels[(size_t)e * 4 + (size_t)k]) wsum += fx.weight[k];
-        if (wsum <= 0) continue;
+        if (wsum <= 0) { ++g_gdNoModel; continue; }
         const int n = std::clamp((int)fx.amount, 1, 10);
         for (int i = 0; i < n; ++i) {
             const uint32_t h = g_grassHash((uint32_t)(t->tx * 64 + t->ty), (uint32_t)(ci * 64 + cell), (uint32_t)i);
@@ -2974,7 +2977,8 @@ static void grassBuildChunk(Tile* t, int ci) {
             g.m = m;
             g.pos[0] = minX + (1.0f - gX / 128.0f) * kTileSize;
             g.pos[1] = minY + (1.0f - gY / 128.0f) * kTileSize;
-            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) continue;
+            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) { ++g_gdNoGround; continue; }
+            ++g_gdPlaced;
             g.rotZ = (float)(h & 255) * (6.2831853f / 256.0f);
             g.scale = 0.8f + (float)((h >> 4) & 15) * (0.5f / 15.0f);
             g.keep = (uint8_t)(g_grassHash(h, 7, (uint32_t)i) & 255);
@@ -2998,7 +3002,15 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         const float minX = (32.0f - (float)t->ty - 1.0f) * kTileSize, minY = (32.0f - (float)t->tx - 1.0f) * kTileSize;
         if (fr.cam[0] < minX - range - 40 || fr.cam[0] > minX + kTileSize + range + 40 ||
             fr.cam[1] < minY - range - 40 || fr.cam[1] > minY + kTileSize + range + 40) continue;
-        if (t->grassChunks.empty()) { t->grassChunks.resize(256); t->grassBuilt.assign(256, 0); }
+        if (t->grassChunks.empty()) {
+            t->grassChunks.resize(256); t->grassBuilt.assign(256, 0);
+            const W3dGrassHeader* gh0 = (const W3dGrassHeader*)t->grass;
+            uint32_t want = 0, got = 0;
+            const W3dGrassEffect* ge0 = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
+            for (uint32_t e = 0; e < gh0->effectCount; ++e)
+                for (int k = 0; k < 4; ++k) if (ge0[e].model[k] && ge0[e].weight[k]) { ++want; if (t->grassModels[(size_t)e * 4 + (size_t)k]) ++got; }
+            perf::event("grass tile %d,%d near the camera: %u effects, %u models asked for, %u loaded", (int)t->tx, (int)t->ty, (unsigned)gh0->effectCount, want, got);
+        }
         const float cs = kTileSize / 16.0f;
         for (int ci = 0; ci < 256; ++ci) {
             const int cy = ci / 16, cx = ci % 16;
@@ -3050,7 +3062,7 @@ static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita d
             if (t->grass) ++withGrass;
             for (const auto& c : t->grassChunks) clumps += (uint32_t)c.size();
         }
-        perf::event("grass (setting %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u", rs.grass, tiles, withGrass, clumps, maxDrawn);
+        perf::event("grass (setting %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u | chunks built %u, cells %u, no model %u, no ground height %u, placed %u", rs.grass, tiles, withGrass, clumps, maxDrawn, g_gdChunks, g_gdCells, g_gdNoModel, g_gdNoGround, g_gdPlaced);
     }
     maxDrawn = 0;
     next = nowMs + 10000;

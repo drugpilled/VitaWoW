@@ -55,6 +55,14 @@ endif()
 
 add_executable(${EXE} ${GAME_SOURCES} ${NET_SOURCES} ${COMPAT_SOURCES} ${MATHS_SOURCES})
 add_dependencies(${EXE} shaders)
+# vita-elf-create needs ~4 KB of room between the end of the code segment and the data segment (placed at the next 64 KB
+# boundary); when a build's code ends within that last 4 KB it fails ("Cannot allocate 4064 bytes for SCE data ... segment 1
+# overlaps"). The CI retries with -DW3D_TEXT_PAD=12288: a block of code-segment padding that moves the end out of the zone.
+set(W3D_TEXT_PAD "0" CACHE STRING "bytes of padding in the code segment (see above)")
+if(W3D_TEXT_PAD GREATER 0)
+  file(WRITE ${CMAKE_BINARY_DIR}/text_pad.c "__attribute__((used, section(\".text.w3dpad\"))) const unsigned char w3d_text_pad[${W3D_TEXT_PAD}] = {1};\n")
+  target_sources(${EXE} PRIVATE ${CMAKE_BINARY_DIR}/text_pad.c)
+endif()
 target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common)
 # faster world streaming: glued reads + a second IO worker sharing the descriptors (game/source/streamer.cpp)
 target_compile_definitions(${EXE} PRIVATE W3D_IO_FAST=1)

@@ -10,6 +10,10 @@
 #include "ui_assets.hpp"
 #include "ui_style.hpp"
 
+#ifndef W3D_BUILD_NUM
+#define W3D_BUILD_NUM 0
+#endif
+
 using namespace ui;
 
 namespace {
@@ -483,7 +487,12 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     addTop(318, 186, 76, 20, GlueAction::Offline, 0, kButton);
     button(l, 318, 210, 76, 22, tr("Quit", "Выход"), true, focused(kButton, GlueAction::Quit, 0));
     addTop(318, 210, 76, 22, GlueAction::Quit, 0, kButton);
-    l.text(4, 226, "Version 1.12.1 (5875)", kGlueDim, true, Font::Small);
+    // bottom left: the build number on the last line, the client version just above it (the Login button starts at x 150)
+    const int lh = HudList::lineHeight(Font::Small);
+    char bn[32];
+    snprintf(bn, sizeof bn, "build %d", (int)W3D_BUILD_NUM);
+    l.text(4, kHudH - lh - 2, bn, kGlueDim, true, Font::Small);
+    l.text(4, kHudH - 2 * lh - 3, "Version 1.12.1 (5875)", kGlueDim, true, Font::Small);
 }
 
 void GlueUi::topRealms(HudList& l, const GlueModel& m) {

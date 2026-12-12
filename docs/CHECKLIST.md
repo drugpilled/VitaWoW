@@ -101,3 +101,5 @@ Send the consolidated log after each item that fails.
 - [ ] Talent audit: triggered effects of the talents listed under "Not audited" in docs/PARITY_GAPS.md
 
 - [x] Extra attacks (pending/locked rule, Flurry exclusion), Improved Sap never procs, vMaNGOS IsPositiveSpell for proc target/flags (2026-12-12)
+
+- [x] Login screen: the build number in the bottom left corner (own line under the client version); CI retries the link with W3D_TEXT_PAD when vita-elf-create runs out of room after the code segment (builds 576 and 579 failed that way) (2026-12-12)

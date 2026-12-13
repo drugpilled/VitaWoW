@@ -2061,6 +2061,7 @@ public:
     }
     std::vector<SavedAura> savedAuras(const Entity& e) const;
     std::vector<SavedCooldown> savedCooldowns(const Entity& e, int64_t unixNow) const;
+    std::vector<std::string> diag;   // one-line diagnostics the session drains into the run log (perf_events.txt)
     void restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };

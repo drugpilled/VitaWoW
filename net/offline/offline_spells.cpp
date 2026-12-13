@@ -306,6 +306,7 @@ void World::initPlayerFromTables(Entity& p) {
             if (c.endUnix <= pendingUnix_) continue;
             const uint32_t left = (uint32_t)std::min<int64_t>((int64_t)(c.endUnix - pendingUnix_) * 1000, 0x7FFFFFFF);
             (c.category ? cs.categoryEnd : cs.cooldownEnd)[c.id] = now_ + left;
+            if (left > 60000) { char b[120]; snprintf(b, sizeof b, "cooldown restore: %s %u, %u s left (saved end %u, now %lld)", c.category ? "category" : "spell", c.id, left / 1000u, (unsigned)c.endUnix, (long long)pendingUnix_); diag.push_back(b); }
         }
         pendingAuras_.clear();
         pendingCooldowns_.clear();
@@ -1217,12 +1218,23 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (st.pacified && s.dmgClass != 1) return 90;           // PACIFIED (physical)
         if ((s.attributes & ATTR_RANGED) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         auto cd = st.cooldownEnd.find(spellId);
+        if (cd != st.cooldownEnd.end() && caster.self && !castItem && s.recoveryTime && cd->second > nowMs && cd->second - nowMs > (uint32_t)s.recoveryTime + 1000u) {
+            // a cooldown can never be longer than the spell's own (spellmods only shorten it): playtest "deep freeze" (minutes on a 10-15 s spell)
+            char b[160]; snprintf(b, sizeof b, "cooldown clamp: spell %u had %u ms left, the spell's own is %d", spellId, cd->second - nowMs, (int)s.recoveryTime);
+            diag.push_back(b);
+            cd->second = nowMs + (uint32_t)s.recoveryTime;
+        }
         if (cd != st.cooldownEnd.end() && nowMs < cd->second) return 60;   // NOT_READY
         // (batch A: the target must be in sight - SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT spells excepted)
         if (targetGuid && targetGuid != caster.guid && !(s.attrEx2 & 0x4))
             if (const Entity* lt = entity(targetGuid)) if (lt->objType != 5 && !lineOfSight(caster, *lt)) return 42;   // LINE_OF_SIGHT
         if (s.category) {
             auto cc = st.categoryEnd.find(s.category);
+            if (cc != st.categoryEnd.end() && caster.self && !castItem && s.categoryRecoveryTime && cc->second > nowMs && cc->second - nowMs > s.categoryRecoveryTime + 1000u) {
+                char b[160]; snprintf(b, sizeof b, "cooldown clamp: category %u of spell %u had %u ms left, the spell's own is %u", s.category, spellId, cc->second - nowMs, (unsigned)s.categoryRecoveryTime);
+                diag.push_back(b);
+                cc->second = nowMs + s.categoryRecoveryTime;
+            }
             if (cc != st.categoryEnd.end() && nowMs < cc->second) return 60;
         }
         if (s.startRecoveryTime && nowMs < st.gcdEnd) return 60;

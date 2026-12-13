@@ -5532,7 +5532,14 @@ void OfflineSession::update(uint32_t nowMs) {
     if (!pendingFlight_.empty() && (int32_t)(nowMs - pendingFlightAt_) >= 0) {   // batch K: logged out in the air
         std::vector<uint32_t> route;
         route.swap(pendingFlight_);
-        if (!world_.resumeFlight(route, nowMs)) { sendSelfFields(); saveSoon_ = true; }
+        const bool resumed = world_.resumeFlight(route, nowMs);
+        if (trace) {
+            char b[200]; const Entity* fp = world_.player();
+            snprintf(b, sizeof b, "flight resume: route %u/%u (%zu entries) -> %s, inFlight %d, mount %u, at %.1f %.1f %.1f", route.empty() ? 0u : route[0], route.size() > 1 ? route[1] : 0u,
+                     route.size(), resumed ? "taken up" : "FAILED", world_.inFlight() ? 1 : 0, world_.mountDisplay(), fp ? fp->x : 0.f, fp ? fp->y : 0.f, fp ? fp->z : 0.f);
+            trace(b);
+        }
+        if (!resumed) { sendSelfFields(); saveSoon_ = true; }
     }
     if (world_.scriptedBossDied_) {   // batch H: Majordomo / Ragnaros beaten - their lockout
         raidBossDied(mapId_, 0x80000000u | world_.scriptedBossDied_);
@@ -5940,6 +5947,7 @@ void OfflineSession::update(uint32_t nowMs) {
 
     world_.setData(data_);
     world_.step(nowMs);    ++stats.steps;
+    if (!world_.diag.empty()) { if (trace) for (const std::string& d : world_.diag) trace(d); world_.diag.clear(); }
     if (godMode_) if (Entity* gp = world_.player(); gp && gp->alive()) gp->hp = (int32_t)gp->maxHp;
     if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends
         const uint64_t was = controlSent_, now = world_.steered();

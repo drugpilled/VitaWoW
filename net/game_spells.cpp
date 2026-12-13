@@ -248,7 +248,10 @@ std::vector<uint32_t> GameSession::barSpells() const {
 uint32_t GameSession::cooldownLeftMs(uint32_t spell, uint32_t nowMs) const {
     uint32_t left = 0;
     auto it = cooldownEnd_.find(spell);
-    if (it != cooldownEnd_.end() && it->second > nowMs) left = it->second - nowMs;
+    if (it != cooldownEnd_.end() && it->second > nowMs) {
+        left = it->second - nowMs;
+        if (auto len = cooldownLen_.find(spell); len != cooldownLen_.end() && left > len->second + 1000u) left = len->second;   // never longer than it was started for
+    }
     uint32_t cat = 0;   // UI stage 12: a shared category (potions, Shield Wall / Recklessness / Retaliation ...)
     if (auto c = spellCategory_.find(spell); c != spellCategory_.end()) cat = c->second;
     else if (const SpellNames::Cooldown* cd = spellNames.cooldown(spell)) cat = cd->category;

@@ -63,6 +63,19 @@ inline uint32_t computeDurabilityPct(const GameSession& g) {
     return durMax ? (uint32_t)(dur * 100ull / durMax) : 100;
 }
 
+// WoW's durability figure (DurabilityFrame): one percentage per part, 255 = nothing worn there / no durability.
+// Order: head, shoulders, chest, wrists, hands, waist, legs, feet, main hand, off hand, ranged.
+inline void computeDurabilityParts(const GameSession& g, uint8_t out[11]) {
+    static const uint8_t kSlots[11] = {0, 2, 4, 8, 9, 5, 6, 7, 15, 16, 17};
+    for (int i = 0; i < 11; ++i) out[i] = 255;
+    if (!g.selfObject()) return;
+    for (const InvItem& it : g.inventory()) {
+        if (it.bag != kBagSelf || it.slot >= 19 || !it.maxDurability) continue;
+        for (int i = 0; i < 11; ++i)
+            if (kSlots[i] == it.slot) out[i] = (uint8_t)std::min<uint32_t>(100u, it.durability * 100u / it.maxDurability);
+    }
+}
+
 inline CharSheet buildCharSheet(const GameSession& g) {
     CharSheet c;
     const WorldObject* me = g.selfObject();

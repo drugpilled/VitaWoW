@@ -1344,11 +1344,7 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
     if (in.pad && in.pad->show && !in.pad->mode && !in.old3ds && !in.charSheet) {
         const HudPadView& pv = *in.pad;
         const int y = hudTouchModY();
-        const uint32_t kRed = hudRgba(255, 60, 60);
-        char d[24];
-        snprintf(d, sizeof d, "%s %u%%", tr("Durability", "Прочность"), (unsigned)in.durabilityPct);
-        const uint32_t dcol = in.durabilityPct < 25 ? kRed : kGrey;
-        if (in.l2r2 == 0) {   // these are the real L2 / R2 touch buttons: keep them, the readout goes above the row
+        if (in.l2r2 == 0) {   // these are the real L2 / R2 touch buttons: keep them
             for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on; a tap switches it (main.cpp)
                 const bool on = (pv.set & (1 << k)) != 0;
                 const int x = k ? kHudW - 34 : 2;   // above its cluster: ZL over the D-pad, ZR over the face buttons
@@ -1359,9 +1355,30 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             char t[16];
             snprintf(t, sizeof t, "p%d", pv.page + 1);
             l.text(38, y + 3, t, kGrey);
-            l.textRight(kHudW - 2, y - 13, d, dcol);   // right side only: above ZR, over the face buttons
-        } else {   // L2 / R2 come from the rear touchpad or L / R: ZR's box isn't a button here, so durability takes its place
-            l.textRight(kHudW - 2, y + 2, d, dcol);
+        }
+        // WoW's durability figure (DurabilityFrame): a small armoured man with a sword, shield and bow, each worn piece tinted
+        // green / yellow / red by its durability; shown only while something is damaged. Right side, above ZR (or in ZR's place).
+        {
+            bool damaged = false;
+            for (int i = 0; i < 11; ++i) if (in.durParts[i] < 100) damaged = true;
+            if (damaged) {
+                const int fw = 54, fh = 38;
+                const int ox = kHudW - 2 - fw;
+                const int oy = (in.l2r2 == 0 ? y - 2 : y + 15) - fh;
+                auto col = [&](int i) { const int p = in.durParts[i]; return p > 50 ? hudRgba(70, 210, 70) : p > 25 ? hudRgba(235, 205, 40) : hudRgba(255, 60, 60); };
+                auto part = [&](int i, int x, int yy, int w, int h) { if (in.durParts[i] != 255) l.rect(ox + x, oy + yy, w, h, col(i)); };
+                part(8, 1, 6, 2, 18); part(8, 0, 24, 4, 2); part(8, 1, 26, 2, 4);          // main hand: the sword
+                part(0, 19, 0, 8, 7);                                                       // head
+                part(1, 12, 8, 6, 5); part(1, 28, 8, 6, 5);                                // shoulders
+                part(2, 18, 8, 10, 10);                                                     // chest
+                part(3, 11, 14, 4, 5); part(3, 31, 14, 4, 5);                              // wrists
+                part(4, 10, 20, 5, 4); part(4, 31, 20, 5, 4);                              // hands
+                part(5, 18, 18, 10, 3);                                                     // waist
+                part(6, 18, 21, 4, 12); part(6, 24, 21, 4, 12);                            // legs
+                part(7, 17, 33, 5, 4); part(7, 24, 33, 5, 4);                              // feet
+                part(9, 37, 8, 6, 9);                                                       // off hand: the shield
+                part(10, 46, 6, 2, 3); part(10, 48, 9, 2, 12); part(10, 46, 21, 2, 3);    // ranged: the bow
+            }
         }
     }
     drawMicroMenu(l, in);

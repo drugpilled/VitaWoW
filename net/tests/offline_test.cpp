@@ -854,7 +854,7 @@ int main(int argc, char** argv) {
         OfflineSaveData old = h.session.saveData();
         old.version = 29;
         old.rosterQuests[old.active].clear();
-        QuestLogEntry pending; pending.id = 82004; pending.kills[0] = 5; pending.complete = true;
+        w3n::offline::QuestLogEntry pending; pending.id = 82004; pending.kills[0] = 5; pending.complete = true;
         old.rosterQuests[old.active].push_back(pending);
         old.quests = old.rosterQuests[old.active];
         old.rosterDone[old.active].push_back(82003);

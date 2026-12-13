@@ -298,7 +298,7 @@ void GameUi::pressSpell(w3n::GameSession& g, uint32_t spell, const Input& in, Ou
     // soft target: without a living target, the enemy in front (melee range for Attack, 30 yd for spells)
     const bool onSelf = g.castsOnSelf(spell);   // 7.11: a helpful spell with an enemy / nothing selected goes at us
     const bool corpse = g.corpseSpell(spell);   // 7.13: Cannibalize works on the corpse, do not replace it with an enemy
-    if (!toggleOff && !g.spellNames.selfCast(spell) && !onSelf && !corpse && (!t || t->dead() || t->self)) {
+    if (!toggleOff && !g.spellNames.selfCast(spell) && !onSelf && !corpse && (!t || t->dead())) {   // (a selected self stays selected: a helpful spell without @friend data used to jump to the enemy ahead)
         uint64_t s = g.softEnemy(in.pos, in.yaw, spell == w3n::kSpellAttack ? 8.0f : 30.0f, 1.05f, in.nowMs);
         if (s) { g.setTarget(s, in.nowMs); t = g.objects.find(s); }
     }

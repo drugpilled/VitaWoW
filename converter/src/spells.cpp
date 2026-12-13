@@ -322,10 +322,13 @@ bool exportSpellNames(const DataDir& data, const std::string& path, bool verbose
             if (!id) continue;
             bool fr = false, foe = false;
             for (uint32_t k = 0; k < 3; ++k) {
-                if (!spell.u32(r, effC + k)) continue;
+                const uint32_t eff = spell.u32(r, effC + k);
+                if (!eff) continue;
+                const bool heals = eff == 10 || eff == 67;   // SPELL_EFFECT_HEAL / HEAL_MAX_HEALTH: never meant for an enemy
                 for (uint32_t t : {spell.u32(r, aC + k), spell.u32(r, bC + k)}) {
                     if (t == 21 || t == 57) fr = true;
-                    if (t == 6 || t == 25) foe = true;
+                    if (heals && t == 25) fr = true;   // Healing Wave and the like aim at "any single unit" (25): a heal on a neutral mob was the result
+                    if (t == 6 || (t == 25 && !heals)) foe = true;
                 }
             }
             if (!fr || foe) continue;

@@ -582,6 +582,7 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
         if (t->hasPos) {
             Marker mk;
             t->positionAt(nowMs, mk.pos);
+            if (t->self) { const w3n::MovementInfo& me = g.mover.info(); mk.pos[0] = me.x; mk.pos[1] = me.y; mk.pos[2] = me.z; }   // ourselves: the walker's position, not the server's object (it stood where the targeting began)
             mk.pos[2] += view.drawn(g.target()) ? 2.6f : 2.3f;
             mk.yaw = rs_markerSpin(nowMs);
             mk.height = 0.5f;
@@ -594,7 +595,8 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
             if (t->isUnitLike() && out.size() + 2 <= 256) {
                 Marker rg;
                 t->positionAt(nowMs, rg.pos);
-                rg.pos[2] = drawnZ(t->guid, rg.pos[2]) + 0.17f;   // 6.99: where the model stands, not the server's Z
+                if (t->self) { const w3n::MovementInfo& me = g.mover.info(); rg.pos[0] = me.x; rg.pos[1] = me.y; rg.pos[2] = me.z; }
+                rg.pos[2] = (t->self ? rg.pos[2] : drawnZ(t->guid, rg.pos[2])) + 0.17f;   // 6.99: where the model stands, not the server's Z
                 rg.yaw = 0;
                 rg.height = 1.0f;
                 float br = t->fieldF(w3n::UF::UNIT_BOUNDINGRADIUS);

@@ -36,3 +36,5 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 If a log looks old, this file says if the run wrote one. A log whose first lines don't match its run is a stale copy.
 
 `.dbg profiler fast`: the same flight with the GL layer's split timers off (their clock reads cost frame time). Use it for the true work/fps; `profiler test` keeps the draw-path split and reports what the timers cost.
+
+- `HEAP CORRUPT: malloc bin N is broken ... between "A" and "B"` (perf_events.txt, Vita only): every perf mark checks malloc's free-list bins; a broken pointer means something wrote over freed memory in that stretch of the main loop (A = last mark with a sane heap, B = the mark that found it). Read-only, at most 8 lines.

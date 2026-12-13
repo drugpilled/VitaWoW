@@ -1060,7 +1060,40 @@ void shutdown() {
 }  // namespace perf
 
 namespace perf {
+#if defined(__vita__)
+extern "C" void* __malloc_av_[];   // newlib's (dlmalloc 2.6) arena: bins of free chunks, a pair (fd, bk) each
+#endif
+// The malloc arena's bins checked at every mark: a crash in malloc ("data abort at 0x3", the bin's bk = 0xFFFFFFFF) is the heap
+// corrupted EARLIER by something else; this finds the stretch of the frame it happened in (perf_events "HEAP CORRUPT"). It only
+// reads (another thread may be inside malloc; a bin is read twice and reported only when both reads are bad).
+static void heapWatch(const char* where) {
+#if defined(__vita__)
+    static const char* lastOk = "start";
+    static int reported = 0;
+    for (int i = 1; i < 128; ++i) {
+        void* const* bin = &__malloc_av_[2 * i];            // the bin as a chunk: fd at +8, bk at +12
+        void* fd = __malloc_av_[2 * i + 2];
+        void* bk = __malloc_av_[2 * i + 3];
+        auto sane = [&](void* q) {
+            const uintptr_t v = (uintptr_t)q;
+            return v == (uintptr_t)bin || ((v & 7) == 0 && v >= 0x81000000u && v < 0xA0000000u);
+        };
+        if (sane(fd) && sane(bk)) continue;
+        if (sane(__malloc_av_[2 * i + 2]) && sane(__malloc_av_[2 * i + 3])) continue;   // a malloc was mid-change
+        if (reported < 8) {
+            ++reported;
+            event("HEAP CORRUPT: malloc bin %d is broken (fd %p bk %p) between \"%s\" and \"%s\" - the heap was damaged before this",
+                  i, fd, bk, lastOk, where);
+        }
+    }
+    lastOk = where;
+#else
+    (void)where;
+#endif
+}
+
 void vramWatch(const char* where) {   // (6.35b; out of the anonymous namespace: perflog.hpp declares it)
+    heapWatch(where);
     static u32 last = 0;
     static const char* lastWhere = "start";
     static int reported = 0;

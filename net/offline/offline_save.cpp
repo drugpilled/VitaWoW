@@ -6,6 +6,9 @@
 #include <condition_variable>
 #include <mutex>
 #include <pthread.h>
+#if defined(__vita__)
+#include <3ds.h>
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -406,8 +409,13 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
         a.bytes.swap(file.b);
         a.pending = true;
         if (!a.started) {
-            // pthread with a stack of our own (std::thread's default is tiny on the Vita, and a failed start THROWS: with nobody to
-            // catch it that was abort() -> an undefined-instruction crash 20 s into the game). If it cannot start, write here.
+            // The Vita: through the project's threadCreate like every other worker (streamer, log writer, pose thread) - it pins the
+            // thread to the cores and priority the game was arranged around. A bare pthread_create left it unpinned beside the main
+            // thread, and the game crashed at the first autosave (20 s in) in malloc, with the heap damaged. If it cannot start,
+            // the save is written here.
+#if defined(__vita__)
+            const int e = threadCreate([](void*) { asyncSaveThread(nullptr); }, nullptr, 256u << 10, 0x30 + 4, 1, true) ? 0 : 1;
+#else
             pthread_attr_t at;
             pthread_attr_init(&at);
             pthread_attr_setstacksize(&at, 256u << 10);
@@ -415,6 +423,7 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
             pthread_t th;
             const int e = pthread_create(&th, &at, asyncSaveThread, nullptr);
             pthread_attr_destroy(&at);
+#endif
             if (e) {
                 std::string path2 = a.path;
                 Bytes b2;

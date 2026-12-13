@@ -2311,7 +2311,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const int rowY = kTop + 48;
-    const int y0 = rowY + 42, cols = 5, cellW = (kTouchW - 4) / cols;
+    const int y0 = rowY + 42, slotH = 14, cols = 5, cellW = (kTouchW - 4) / cols;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2334,21 +2334,21 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const w3n::CompanionGearView& gear = g.companionGear;
-    const int pages=std::max(1,((int)gear.inventory.size()+7)/8);
-    btn(2,kTabY-45,80,20,compGearBagPage_<0?"Inventory":"Equipment",Act::CompGearBagPage,compGearBagPage_<0?0:-1,Style::Normal,Font::Small);
+    const int pages=std::max(1,((int)gear.inventory.size()+3)/4);
+    btn(2,rowY+24,80,16,compGearBagPage_<0?"Inventory":"Equipment",Act::CompGearBagPage,compGearBagPage_<0?0:-1,Style::Normal,Font::Small);
     if(compGearBagPage_>=0) {
         compGearBagPage_=std::min(compGearBagPage_,pages-1);
-        for(int j=0;j<8;++j) {
-            int i=compGearBagPage_*8+j; if(i>=(int)gear.inventory.size()) break;
+        for(int j=0;j<4;++j) {
+            int i=compGearBagPage_*4+j; if(i>=(int)gear.inventory.size()) break;
             const auto& item=gear.inventory[(size_t)i];
             std::string label=g.itemName(item.first)+" x"+std::to_string(item.second);
-            btn(4,y0+j*18,kTouchW-8,17,label.c_str(),Act::CompGearBagSlot,i,i==compGearBagSlot_?Style::ToggleOn:Style::Normal,Font::Small);
+            btn(4,y0+j*slotH,kTouchW-8,slotH-1,label.c_str(),Act::CompGearBagSlot,i,i==compGearBagSlot_?Style::ToggleOn:Style::Normal,Font::Small);
         }
-        btn(86,kTabY-45,45,20,"Prev",Act::CompGearBagPage,std::max(0,compGearBagPage_-1),Style::Normal,Font::Small);
-        btn(135,kTabY-45,45,20,"Next",Act::CompGearBagPage,std::min(pages-1,compGearBagPage_+1),Style::Normal,Font::Small);
+        btn(86,rowY+24,45,16,"Prev",Act::CompGearBagPage,std::max(0,compGearBagPage_-1),Style::Normal,Font::Small);
+        btn(135,rowY+24,45,16,"Next",Act::CompGearBagPage,std::min(pages-1,compGearBagPage_+1),Style::Normal,Font::Small);
         btn(2,kTabY-22,80,20,"Give",Act::CompGearGive,0,gear.named?Style::Normal:Style::Disabled,Font::Small);
         btn(86,kTabY-22,80,20,"Take",Act::CompGearTake,0,compGearBagSlot_>=0?Style::Normal:Style::Disabled,Font::Small);
-        if(gear.status) list_.text(4,rowY+25,gear.status==2?"Your bags are full.":"Cannot move this item.",kRed,false,Font::Small);
+        if(gear.status) list_.text(4,y0+4*slotH,gear.status==2?"Your bags are full.":"Cannot move this item.",kRed,false,Font::Small);
         return;
     }
 
@@ -2363,16 +2363,16 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                                         "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
         for (int sl = 0; sl < 19; ++sl) {
             const int x = 2 + (sl % cols) * cellW;
-            const int y = y0 + (sl / cols) * 22;
+            const int y = y0 + (sl / cols) * slotH;
             const bool selected = sl == compGearSlot_;
-            list_.rect(x, y, cellW - 1, 20, selected ? kRowSel : (sl & 1) ? kRowAlt : kRow);
-            if (selected) list_.outline(x, y, cellW - 1, 20, kGold);
+            list_.rect(x, y, cellW - 1, slotH-1, selected ? kRowSel : (sl & 1) ? kRowAlt : kRow);
+            if (selected) list_.outline(x, y, cellW - 1, slotH-1, kGold);
             const uint32_t entry = gear.equipment[(size_t)sl];
             std::string item = entry ? g.itemName(entry) : tr("(empty)", "(пусто)");
             const bool locked = (gear.lockedSlots & (1u << sl)) != 0;
             list_.textFit(x + 2, y + 2, std::string(slots[sl]) + (locked ? " * " : " ") + item,
                           cellW - 4, entry ? kText : kGrey, false, Font::Small);
-            Button& hit = region(x, y, cellW - 1, 20, Act::CompGearSlot, sl);
+            Button& hit = region(x, y, cellW - 1, slotH-1, Act::CompGearSlot, sl);
             hit.infoKind = 1;
             hit.infoId = entry;
         }
@@ -2393,9 +2393,9 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             if (item->requiredLevel) inspect += "  L" + std::to_string(item->requiredLevel);
             if (item->quality) inspect += "  Q" + std::to_string(item->quality);
         }
-        list_.textFit(4, y0 + 4 * 22, inspect, kTouchW - 8, kGold, false, Font::Small);
+        list_.textFit(4, y0 + 4 * slotH, inspect, kTouchW - 8, kGold, false, Font::Small);
         if (gear.durabilityLost[(size_t)compGearSlot_])
-            list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
+            list_.textRight(kTouchW - 4, y0 + 4 * slotH, tr("worn", "изношено"), kRed, false, Font::Small);
     }
 }
 

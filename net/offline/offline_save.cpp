@@ -398,6 +398,13 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
 }
 
 bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& err) {
+#if defined(__vita__)
+    // The Vita: written on the calling thread, as before b624. With the background writer the heap broke at the first autosave
+    // (perf_events: HEAP CORRUPT in the frame after the save was queued; dumps: malloc bin with bk = 0xFFFFFFFF), with a bare
+    // pthread (b649) and with threadCreate (b654) alike. A 50-200 ms hitch every 20 s beats a crash 20 s in. The thread stays for
+    // the PC build and the tests.
+    return saveOffline(path, d, err);
+#endif
     AsyncSave& a = asyncSave();
     Writer file;
     buildSaveFile(d, file);

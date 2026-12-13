@@ -82,7 +82,7 @@ What is still missing compared with vMaNGOS: [`docs/PARITY_GAPS.md`](docs/PARITY
 ## Reporting bugs
 
 [Open an issue](../../issues/new/choose) and attach **`perf_events.txt`** from `ux0:data/wowvita/`. Please don't attach
-or link game files.
+or link game files. Please also let me know whether you are playing online or in singleplayer.
 
 ## Building from source
 

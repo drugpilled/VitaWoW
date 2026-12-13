@@ -2642,7 +2642,13 @@ int OfflineSession::basicsDone() const {
 }
 
 int OfflineSession::companionCap() const {
-    if (partyEnabled_) return kMaxParty;   // "Start with 4" on: the old single-player party, no Basics limit
+    // Only an existing legacy starter party keeps the old four-slot exemption.
+    // A fresh character must progress through Party Management at the inn.
+    if (partyEnabled_)
+        for (const CharacterProfile& b : save_.bots)
+            if (b.used && b.cls && !b.skinLook[2] && b.skinLook[0] != kCompanionProfileDismissed &&
+                b.skinLook[0] != kCompanionProfileHired && b.skinLook[0] != kCompanionProfileMercenary)
+                return kMaxParty;
     return std::max(1, std::min(kMaxParty, basicsDone()));
 }
 

@@ -441,7 +441,7 @@ int main(int argc, char** argv) {
             if (e && e->used && (e->objType == 3 || e->pseudoplayer || e->pseudoPlayer)) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
         }
         for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 1, m.now);
-        m.run(1200);
+        m.run(3000); // the wider formation takes longer to reach before measuring idle packets
         const uint32_t idleMonster = m.monsterMoves, idlePlayer = m.playerMoves;
         m.run(1500);
         CHECK(m.monsterMoves == idleMonster, "no tank spline churn while idle (%u -> %u)", idleMonster, m.monsterMoves);
@@ -940,6 +940,7 @@ int main(int argc, char** argv) {
         CHECK(c.session.enterWorld(second,c.now,pos,&facing),"enter second character");
         CHECK(c.session.world().botCount()==0,
               "new character starts with no party or inherited contract");
+        CHECK(c.session.companionCap()==1,"new character starts with the first Party Management slot");
         c.session.leaveWorld();
         CHECK(c.session.enterWorld(first,c.now,pos,&facing),"return to first character");
         CHECK(c.session.world().bot(0) &&
@@ -956,6 +957,7 @@ int main(int argc, char** argv) {
         float pos[3]={}; float facing=0;
         if(!fresh->characters().empty() && fresh->enterWorld(fresh->characters()[0].guid,10000,pos,&facing)) {
             CHECK(fresh->world().botCount()==0,"fresh character must recruit before having a party");
+            CHECK(fresh->companionCap()==1,"fresh character must unlock further party slots at an inn");
             fresh->leaveWorld();
         } else CHECK(false,"fresh character enters world");
         remove("vault_fresh_party.w3d"); remove("vault_fresh_party.w3d.bak");

@@ -382,6 +382,9 @@ void World::companionAutoGear(int slot) {
     for (uint32_t e : items) {
         if (!fitsCompanion(*data_, p, e, level)) continue;
         const ItemTemplate* t = data_->item(e);
+        // Auto-generated gear should resemble equipment obtainable at this level. A low
+        // requiredLevel alone can admit much stronger world drops and quest rewards.
+        if (!t || t->itemLevel > level + 5u) continue;
         const float s = companionItemScore(slot, e);
         switch (t->inventoryType) {
             case 13: keepTwo(best1h, best1hS, e, s); break;

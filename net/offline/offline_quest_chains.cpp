@@ -10,6 +10,23 @@
 namespace w3n {
 namespace offline {
 
+bool World::questChainTalk(uint32_t entry, uint64_t guid) {
+    if (!data_ || !player_ || entry < 946000u || entry >= 946540u) return false;
+    auto evidence = data_->questTalkItem.find(entry);
+    if (evidence != data_->questTalkItem.end() && !countPlayerItem(evidence->second)) return false;
+    bool needed = false;
+    for (const QuestLogEntry& log : questLog_) {
+        if (log.complete) continue;
+        const QuestDef* q = data_->quest(log.id);
+        if (!q) continue;
+        for (int k = 0; k < 4; ++k)
+            if (q->killEntry[(size_t)k] == entry && log.kills[k] < q->killCount[(size_t)k]) needed = true;
+    }
+    if (!needed) return false;
+    questCredit(entry, guid);
+    return true;
+}
+
 bool World::startQuestChainEvent(Entity& prop, uint32_t nowMs) {
     if (!data_ || !player_ || prop.entry < 930000u || prop.entry >= 930540u) return false;
     const uint32_t serial = prop.entry - 930000u;
@@ -88,7 +105,7 @@ void World::tickQuestChainEvents(uint32_t nowMs) {
             for (uint64_t guid : run.enemies) if (Entity* e = entity(guid)) e->despawnMs = nowMs + 1000;
             if (player_ && active) emitText(SimEvent::Message, player_->guid,
                                             "The quest encounter failed. Use the marker to try again.");
-            questChainRuns_.erase(questChainRuns_.begin() + (ptrdiff_t)i);
+            questChainRuns_.erase(questChainRuns_.begin() + i);
             continue;
         }
         bool success = false;
@@ -132,7 +149,7 @@ void World::tickQuestChainEvents(uint32_t nowMs) {
             questUseObject(run.propEntry);
             for (uint64_t guid : run.allies) if (Entity* e = entity(guid)) e->despawnMs = nowMs + 3000;
             emitText(SimEvent::Message, player_->guid, "Quest encounter complete.");
-            questChainRuns_.erase(questChainRuns_.begin() + (ptrdiff_t)i);
+            questChainRuns_.erase(questChainRuns_.begin() + i);
         } else ++i;
     }
 }

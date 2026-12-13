@@ -12,6 +12,7 @@
 //
 // Usage: offline_test [nn_golden.txt]
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -848,6 +849,31 @@ int main(int argc, char** argv) {
             }
         CHECK(stageCount == 108 && objectiveCount >= 300,
               "108 authored stages and their distinct objectives are registered (%d objectives)", objectiveCount);
+    }
+    { // A pre-v30 in-progress kill-only stage restarts; finished quests remain earned.
+        OfflineSaveData old = h.session.saveData();
+        old.version = 29;
+        old.rosterQuests[old.active].clear();
+        QuestLogEntry pending; pending.id = 82004; pending.kills[0] = 5; pending.complete = true;
+        old.rosterQuests[old.active].push_back(pending);
+        old.quests = old.rosterQuests[old.active];
+        old.rosterDone[old.active].push_back(82003);
+        std::string err;
+        CHECK(saveOffline("vault_old_chain.w3d", old, err), "save old quest schema: %s", err.c_str());
+        if (FILE* f = fopen("vault_old_chain.w3d", "r+b")) {
+            const unsigned char version = 29;
+            fseek(f, 4, SEEK_SET); fwrite(&version, 1, 1, f); fclose(f);
+        }
+        OfflineSession migrated; migrated.setup(&data, "vault_old_chain.w3d");
+        CHECK(migrated.open(err), "migrate old quest schema: %s", err.c_str());
+        const OfflineSaveData& after = migrated.saveData();
+        CHECK(!after.rosterQuests[after.active].empty() &&
+              after.rosterQuests[after.active][0].kills[0] == 0 &&
+              !after.rosterQuests[after.active][0].complete,
+              "in-progress old chain counters restart under authored objectives");
+        CHECK(std::find(after.rosterDone[after.active].begin(), after.rosterDone[after.active].end(), 82003u) !=
+              after.rosterDone[after.active].end(), "completed chain stages survive migration");
+        remove("vault_old_chain.w3d"); remove("vault_old_chain.w3d.bak");
     }
     { // Named level and owned-gear lifecycle, without requiring a full data extraction.
         Harness n; std::string err;

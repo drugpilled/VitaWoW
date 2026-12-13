@@ -490,6 +490,21 @@ bool OfflineSession::open(std::string& err) {
         save_.active = 0;
         save_.seed = 0x57334F46u;
     }
+    if (save_.version < 30) {
+        // The 108 quest IDs are retained, but their old kill-only counters no
+        // longer describe the authored objectives. Keep completed stages and
+        // permanent recruits; restart only stages still in a character's log.
+        auto restart = [&](std::vector<QuestLogEntry>& log) {
+            for (QuestLogEntry& q : log) if (q.id >= 82003u && q.id <= 82110u) {
+                for (uint16_t& count : q.kills) count = 0;
+                for (uint16_t& count : q.items) count = 0;
+                q.complete = q.explored = q.failed = false;
+                saveSoon_ = true;
+            }
+        };
+        restart(save_.quests);
+        for (auto& log : save_.rosterQuests) restart(log);
+    }
     // Old contracts reserved 35 raiders. Keep their save format readable, but return the
     // price of the 20 slots that cannot join a 20-player raid and persist the trim.
     uint64_t raidCredit = 0;
@@ -1672,6 +1687,15 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_QUESTGIVER_HELLO:
         case CMSG_LIST_INVENTORY:
             if (!v) return;
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near &&
+                v->entry >= 946000u && v->entry < 946540u) {
+                if (world_.questChainTalk(v->entry, v->guid)) {
+                    sendChat(0x0A, 0, "You have spoken with " + data_->creature(v->entry)->name + ".");
+                    Writer done; send(SMSG_GOSSIP_COMPLETE, done.b);
+                    saveSoon_ = true;
+                } else errorLine("You have no new evidence for this contact.", nowMs);
+                return;
+            }
             if (innkeeper && op != CMSG_LIST_INVENTORY) {   // WoWVita: innkeeper services
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 sendInnkeeperMenu(npc, 0);

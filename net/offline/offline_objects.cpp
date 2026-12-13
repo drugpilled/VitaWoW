@@ -165,6 +165,18 @@ void World::rollGoLoot(Entity& e) {
 uint32_t World::goDynFlags(const Entity& go) const {
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return 0;
+    if (go.entry >= 930000u && go.entry < 930540u) {
+        if (!go.goState || !t->data[1] || !questInLog(t->data[1])) return 0;
+        if (t->data[4]) {
+            const uint32_t serial = go.entry - 930000u;
+            const QuestChainStage& stage = kQuestChainStages[serial / 5u];
+            const uint32_t slot = serial % 5u;
+            const uint32_t objective = stage.objectiveCount == 5 && slot > 0 ? slot + 1 : slot;
+            if (objective < stage.objectiveCount &&
+                countPlayerItem(t->data[4]) >= stage.objectives[objective].count) return 0;
+        }
+        return 1;
+    }
     if (go.goType == kGoGoober || go.goType == kGoChest || go.goType == kGoButton) {
         // an objective "use this object" of a quest in the log that is not done yet
         for (const QuestLogEntry& e : questLog_) {
@@ -208,6 +220,8 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
         }
         if (t->data[4]) {
             const uint32_t before = countPlayerItem(t->data[4]);
+            if (objective >= stage.objectiveCount ||
+                before >= stage.objectives[objective].count) return GoNothing;
             addItemToPlayer(t->data[4], 1, nowMs);
             if (countPlayerItem(t->data[4]) == before) {
                 emitText(SimEvent::Message, player_->guid, "Make room in your bags first.");
@@ -218,6 +232,8 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
         }
         questUseObject(go.entry);
         go.goState = 0;
+        if (objective < stage.objectiveCount && stage.objectives[objective].kind == 5)
+            go.despawnMs = nowMs + 1000;
         return GoQuestCredit;
     }
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)

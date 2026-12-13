@@ -488,6 +488,7 @@ struct WorldData {
     // WoWVita: world objects
     std::vector<GoTemplate> goTemplates;
     std::unordered_map<uint32_t, uint32_t> goIndex;                       // entry -> index in goTemplates
+    std::unordered_map<uint32_t, uint32_t> questTalkItem;                // authored contact -> required evidence item
     std::vector<GoSpawn> goSpawns;
     std::unordered_map<uint32_t, uint16_t> goPools;                       // pool -> how many show at once
     std::unordered_map<uint32_t, uint16_t> itemSetOf;   // parity pass: item -> its set (ISET)
@@ -1148,6 +1149,7 @@ public:
     bool startAttack(Entity& actor, uint64_t target, uint32_t nowMs);
     bool startQuestChainEvent(Entity& prop, uint32_t nowMs);
     void tickQuestChainEvents(uint32_t nowMs);
+    bool questChainTalk(uint32_t entry, uint64_t guid);
     void stopAttack(Entity& actor, uint32_t nowMs);
     bool tryCast(Entity& actor, uint32_t spellId, uint64_t targetGuid, uint32_t nowMs);
     void moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt = 0.4f);

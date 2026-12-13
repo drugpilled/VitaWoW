@@ -2379,11 +2379,25 @@ void addQuestCompanions(WorldData& w) {
                         sp.respawnMs = 30000;
                         w.spawns.push_back(sp); w.spawnExtra.push_back(SpawnExtra());
                     }
+                } else if (objective.kind == 6) {
+                    CreatureTemplate contact = giver;
+                    contact.entry = 946000u + serial;
+                    contact.name = objective.label;
+                    contact.npcFlags = 1u;
+                    contact.minLevel = contact.maxLevel = stage.questLevel;
+                    contact.speed = 0.0f;
+                    w.creatures.push_back(contact);
+                    Spawn sp; sp.entry = contact.entry; sp.map = d.mapId;
+                    sp.x = siteX + 6.0f; sp.y = siteY + 6.0f; sp.z = siteZ;
+                    w.spawns.push_back(sp); w.spawnExtra.push_back(SpawnExtra());
+                    q.killEntry[(size_t)slot] = contact.entry;
+                    q.killCount[(size_t)slot] = 1;
+                    if (lastEvidenceItem) w.questTalkItem[contact.entry] = lastEvidenceItem;
                 } else {
                     const uint32_t entry = 930000u + serial;
                     if (!combined) {
                         GoTemplate prop; prop.entry = entry; prop.type = 10; prop.displayId = propDisplay;
-                        prop.name = objective.text; prop.data[1] = q.id;
+                        prop.name = objective.label; prop.data[1] = q.id;
                         prop.data[2] = localTargets[(size_t)k].entry; // encounter opponent template
                         if ((std::string(objective.text).find("Deliver ") == 0 ||
                              std::string(objective.text).find("Return ") == 0) && lastEvidenceItem)
@@ -2391,7 +2405,7 @@ void addQuestCompanions(WorldData& w) {
                         if (objective.kind == 4) {
                             ItemTemplate evidence;
                             evidence.entry = 950000u + serial;
-                            evidence.name = objective.text;
+                            evidence.name = objective.label;
                             evidence.displayId = questItemDisplay;
                             evidence.cls = 12; evidence.maxStack = std::max<uint8_t>(1, objective.count);
                             w.items.push_back(evidence);
@@ -2409,7 +2423,7 @@ void addQuestCompanions(WorldData& w) {
                         if (objective.kind == 2 || objective.kind == 3) {
                             CreatureTemplate ally = giver;
                             ally.entry = 945000u + serial;
-                            ally.name = objective.kind == 2 ? "Escort survivor" : "Defended survivor";
+                            ally.name = objective.label;
                             ally.npcFlags = 0;
                             ally.minLevel = ally.maxLevel = stage.questLevel;
                             ally.speed = 2.5f;

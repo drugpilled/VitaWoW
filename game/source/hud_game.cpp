@@ -1359,9 +1359,9 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             char t[16];
             snprintf(t, sizeof t, "p%d", pv.page + 1);
             l.text(38, y + 3, t, kGrey);
-            l.textCentered(kHudW / 2, y - 13, d, dcol, false);
-        } else {   // L2 / R2 come from the rear touchpad or L / R: these boxes aren't buttons here, so show durability where they were
-            l.textCentered(kHudW / 2, y + 2, d, dcol, false);
+            l.textRight(kHudW - 2, y - 13, d, dcol);   // right side only: above ZR, over the face buttons
+        } else {   // L2 / R2 come from the rear touchpad or L / R: ZR's box isn't a button here, so durability takes its place
+            l.textRight(kHudW - 2, y + 2, d, dcol);
         }
     }
     drawMicroMenu(l, in);

@@ -2179,7 +2179,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     {
         const char* pages[4] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
         for (int i = 0; i < 4; ++i)
-            btn(2 + i * 72, y, 70, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+            btn(2 + i * 64, y, 62, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
         char b[40];
         if (g.party.raid) snprintf(b, sizeof b, "%d", (int)g.party.members.size() + 1);
         else snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
@@ -2353,12 +2353,12 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     }
 
     if (gear.status) {
-        list_.text(8, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
+        list_.text(86, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
                    tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
     } else {
         char title[96];
         snprintf(title, sizeof title, "%s  L%u  %s", gear.name.c_str(), (unsigned)gear.level, className(gear.cls));
-        list_.textFit(4, rowY + 25, title, kTouchW - 8, kGold, true, Font::Small);
+        list_.textFit(86, rowY + 25, title, kTouchW - 90, kGold, true, Font::Small);
         static const char* slots[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                         "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
         for (int sl = 0; sl < 19; ++sl) {

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
-#include <thread>
+#include <pthread.h>
 
 #include <cstdio>
 #include <cstring>
@@ -356,7 +356,7 @@ struct AsyncSave {
 };
 AsyncSave& asyncSave() { static AsyncSave* a = new AsyncSave; return *a; }   // (never destroyed: the thread may outlive the statics)
 
-void asyncSaveThread() {
+void* asyncSaveThread(void*) {
     AsyncSave& a = asyncSave();
     for (;;) {
         std::string path, err;
@@ -377,6 +377,7 @@ void asyncSaveThread() {
         }
         a.cv.notify_all();
     }
+    return nullptr;
 }
 }  // namespace
 
@@ -398,15 +399,34 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
     Writer file;
     buildSaveFile(d, file);
     {
-        std::lock_guard<std::mutex> g(a.m);
+        std::unique_lock<std::mutex> g(a.m);
         const bool hadFailed = a.failed;
         if (hadFailed) { err = a.error; a.failed = false; }
         a.path = path;
         a.bytes.swap(file.b);
         a.pending = true;
         if (!a.started) {
+            // pthread with a stack of our own (std::thread's default is tiny on the Vita, and a failed start THROWS: with nobody to
+            // catch it that was abort() -> an undefined-instruction crash 20 s into the game). If it cannot start, write here.
+            pthread_attr_t at;
+            pthread_attr_init(&at);
+            pthread_attr_setstacksize(&at, 256u << 10);
+            pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+            pthread_t th;
+            const int e = pthread_create(&th, &at, asyncSaveThread, nullptr);
+            pthread_attr_destroy(&at);
+            if (e) {
+                std::string path2 = a.path;
+                Bytes b2;
+                b2.swap(a.bytes);
+                a.pending = false;
+                g.unlock();
+                std::string werr;
+                const bool ok = writeSaveFile(path2, b2, werr);
+                if (!ok) err = werr;
+                return ok;
+            }
             a.started = true;
-            std::thread(asyncSaveThread).detach();
         }
         if (hadFailed) { a.cv.notify_all(); return false; }   // (the one before failed: said once; this one is queued all the same)
     }

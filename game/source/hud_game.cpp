@@ -109,7 +109,7 @@ std::string auraInitials(const std::string& name) {
 constexpr int kZoomX = 22, kZoomY = 42;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
 constexpr float kFrameScale = 0.55f;   // (0.72 was too big on the 3DS screen)
 constexpr int kPlayerFrameX = -9, kTargetFrameX = 124, kFrameY = -3;
-constexpr int kPartyX = 6, kPartyW = 118, kPartyHeaderH = 16, kPartyRowH = 14, kPartyRows = 4;
+constexpr int kPartyX = 76, kPartyW = 118, kPartyHeaderH = 16, kPartyRowH = 14, kPartyRows = 4;
 constexpr float kPortraitCx = 182, kPortraitCy = 44, kPortraitR = 31;   // the round hole of the portrait
 constexpr float kLevelCx = 203, kLevelCy = 66.5f;                        // the level's small circle
 constexpr float kBarX0 = 31, kBarX1 = 150;                               // name background and bars
@@ -368,10 +368,11 @@ void partyPanel(HudList& l, const HudInput& in) {
     const int y = partyPanelY(g);
     const int pages = ((int)g.party.members.size() + kPartyRows - 1) / kPartyRows;
     const int page = std::clamp(in.partyPage, 0, pages - 1);
-    const int rows = in.partyExpanded ? std::min(kPartyRows, (int)g.party.members.size() - page * kPartyRows) : 0;
+    const bool expanded = in.partyExpanded && !(in.pad && in.pad->mode); // targeting overlay occupies the lower middle
+    const int rows = expanded ? std::min(kPartyRows, (int)g.party.members.size() - page * kPartyRows) : 0;
     panel(l, kPartyX, y, kPartyW, kPartyHeaderH + rows * kPartyRowH);
-    l.text(kPartyX + 4, y + 2, in.partyExpanded ? "v Party" : "> Party", kGold, false, ui::Font::Small);
-    if (pages > 1 && in.partyExpanded) {
+    l.text(kPartyX + 4, y + 2, expanded ? "v Party" : "> Party", kGold, false, ui::Font::Small);
+    if (pages > 1 && expanded) {
         l.textRight(kPartyX + kPartyW - 4, y + 2,
                     std::to_string(page + 1) + "/" + std::to_string(pages) + " >", kGold, false, ui::Font::Small);
     } else {
@@ -1214,7 +1215,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 snprintf(t, sizeof t, "%s %s %d", btnName(Btn::X), ui::tr("set", "набор"), pv.set + 1);
                 l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
                 l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
-                l.text(in.partyExpanded && g.party.inGroup && !g.party.members.empty() ? 128 : 4, kHudH - 85,
+                l.text(in.partyExpanded && g.party.inGroup && !g.party.members.empty() ? 198 : 4, kHudH - 85,
                        btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
             }
             // (WoWVita: L2 / R2 and the page are touch buttons: hudBuildTouch)

@@ -1926,6 +1926,12 @@ void GameUi::drawSettings(const Input& in) {
             opt(220, 96, dl, c.dayOwn > 0.0f, 268);
         }
         y += 20;
+        label(tr("Grass distance", "Дальн. травы"));   // WoWVita: how far grass clumps are built and drawn, apart from their density above
+        {
+            const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
+            opt(120, 96, gd[std::clamp(c.grassDist, 0, 3)], c.grass != 0, 269);
+        }
+        y += 20;
         label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
         opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);
         opt(220, 96, c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267);

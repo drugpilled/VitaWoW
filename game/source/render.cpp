@@ -2989,16 +2989,19 @@ static void grassBuildChunk(Tile* t, int ci) {
 static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     g_grassInst.clear();
     if (rs.grass <= 0 || rs.underwater) return;
-    static const float kRange[4] = {0, 32.0f, 48.0f, 68.0f};
+    // Density (rs.grass: Low/Medium/High) and render distance (rs.grassDist: Near/Medium/Far/Max) are separate settings now;
+    // density still decides how much of what's in range is kept (keep, thinned by the clump's hashed "keep" value) and the
+    // instance cap, distance alone decides how far out clumps are built and drawn.
     static const int kKeep[4] = {0, 80, 150, 256};
     static const size_t kCap[4] = {0, 160, 300, 520};
-    const float range = kRange[std::min(rs.grass, 3)];
+    static const float kRangeDist[4] = {24.0f, 40.0f, 56.0f, 72.0f};
+    const float range = kRangeDist[std::clamp(rs.grassDist, 0, 3)];
     const int keep = kKeep[std::min(rs.grass, 3)];
     const size_t cap = kCap[std::min(rs.grass, 3)];
     if (g_grassInst.capacity() < cap) g_grassInst.reserve(cap);   // (never grows past it while pointers are out)
     // Every clump in range is a candidate; over the cap the NEAREST ones are drawn (the old code gave up the whole frame at the cap, so grass
     // showed only where the chunk order happened to stay under it: in one spot, looking one way).
-    struct Cand { float d2; const Tile::GClump* g; };
+    struct Cand { float d2; const Tile::GClump* g; float fade; };
     static std::vector<Cand> cands;
     cands.clear();
     int builds = 2;
@@ -3008,7 +3011,7 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         if (fr.cam[0] < minX - range - 40 || fr.cam[0] > minX + kTileSize + range + 40 ||
             fr.cam[1] < minY - range - 40 || fr.cam[1] > minY + kTileSize + range + 40) continue;
         if (t->grassChunks.empty()) {
-            t->grassChunks.resize(256); t->grassBuilt.assign(256, 0);
+            t->grassChunks.resize(256); t->grassBuilt.assign(256, 0); t->grassBuiltMs.assign(256, 0);
             const W3dGrassHeader* gh0 = (const W3dGrassHeader*)t->grass;
             uint32_t want = 0, got = 0;
             const W3dGrassEffect* ge0 = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
@@ -3027,8 +3030,10 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (builds <= 0) continue;
                 --builds;
                 t->grassBuilt[(size_t)ci] = 1;
+                t->grassBuiltMs[(size_t)ci] = g_nowMs;
                 grassBuildChunk(t, ci);
             }
+            const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kFadeMs)) : 1.0f;
             for (const Tile::GClump& g : t->grassChunks[(size_t)ci]) {
                 if (g.keep >= keep) continue;
                 Model* m = g.m;
@@ -3037,7 +3042,15 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (px * px + py * py > range * range) continue;
                 const float r = m->h->radius * g.scale;
                 if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
-                cands.push_back({px * px + py * py, &g});
+                // Grass fades in like any other object (chunkFade, from when its chunk was built) and dissolves over the
+                // last quarter of the render distance instead of popping out at the edge, the same as a small doodad.
+                float gf = chunkFade;
+                if (g_fadeOn) {
+                    const float d = sqrtf(px * px + py * py), lim = range * 0.75f;
+                    if (d > lim) gf = std::min(gf, (range - d) / (range - lim));
+                }
+                if (gf < 0.03f) continue;
+                cands.push_back({px * px + py * py, &g, std::min(gf, 1.0f)});
             }
         }
     }
@@ -3053,12 +3066,14 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         in.rot[2] = g.rotZ;
         in.scale = g.scale;
         in.radius = g.m->h->radius * g.scale;
+        in.fade = c.fade;
         sunInModel(in.rot, in.lightModel);
         g_grassInst.push_back(in);
     }
     for (const Instance& in : g_grassInst) {
         if (in.model->visible.empty()) g_activeModels.push_back(in.model);
         in.model->visible.push_back(&in);
+        if (in.fade < 1.0f) ++fc.fading;
     }
     fc.grassDrawn = (uint32_t)g_grassInst.size();
 }
@@ -3074,7 +3089,7 @@ static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita d
             if (t->grass) ++withGrass;
             for (const auto& c : t->grassChunks) clumps += (uint32_t)c.size();
         }
-        perf::event("grass (setting %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u | chunks built %u, cells %u, no model %u, no ground height %u, placed %u", rs.grass, tiles, withGrass, clumps, maxDrawn, g_gdChunks, g_gdCells, g_gdNoModel, g_gdNoGround, g_gdPlaced);
+        perf::event("grass (density %d, distance %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u | chunks built %u, cells %u, no model %u, no ground height %u, placed %u", rs.grass, rs.grassDist, tiles, withGrass, clumps, maxDrawn, g_gdChunks, g_gdCells, g_gdNoModel, g_gdNoGround, g_gdPlaced);
     }
     maxDrawn = 0;
     next = nowMs + 10000;

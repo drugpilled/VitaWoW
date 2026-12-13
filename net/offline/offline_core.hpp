@@ -1816,7 +1816,7 @@ public:
     bool companionAoe = true;
     uint32_t aoeNowUntilMs = 0;   // ".z aoe": area spells first for a few seconds
     // a companion's spells and swings grow with its level (level 10 = the kits' numbers); others: 1
-    static float companionPower(const Entity& e) { return (e.bot || e.pseudoPlayer) ? 0.5f + 0.05f * (float)e.level : 1.0f; }
+    static float companionPower(const Entity&) { return 1.0f; }   // player-equivalent weapon and kit damage at every level
     // profiles_[0] = the player, profiles_[1..4] = the four companions.
     CharacterProfile& playerProfile() { return profiles_[0]; }
     const CharacterProfile& playerProfile() const { return profiles_[0]; }

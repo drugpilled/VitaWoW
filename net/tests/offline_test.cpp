@@ -717,6 +717,7 @@ int main(int argc, char** argv) {
         // city and wilderness flags, then use the normal player kills as a control.
         if (kobold) {
             const uint32_t beforeXp = w.player()->levelXp;
+            const uint16_t beforeKills = w.questLog().empty() ? 0 : w.questLog()[0].kills[0];
             for (int ambient = 0; ambient < 2; ++ambient) {
                 w.player()->pseudoPlayer = ambient == 0;
                 w.player()->pseudoplayer = ambient == 1;
@@ -725,7 +726,7 @@ int main(int argc, char** argv) {
                 CHECK(kobold->dead && kobold->lootCount == 0 && kobold->lootMoney == 0 &&
                       kobold->skinState == 0 && kobold->looted, "ambient kill leaves no loot or skinning");
                 CHECK(w.player()->levelXp == beforeXp, "ambient kill grants no player XP");
-                CHECK(!w.questLog().empty() && w.questLog()[0].kills[0] == 0,
+                CHECK(!w.questLog().empty() && w.questLog()[0].kills[0] == beforeKills,
                       "ambient kill grants no player quest credit");
                 w.player()->pseudoPlayer = false;
                 w.player()->pseudoplayer = false;

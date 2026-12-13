@@ -3402,6 +3402,9 @@ int main() {
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hi.partyExpanded = partyExpanded;
+#if defined(W3D_COMPAT)
+            if (compatPanelIsOpen()) hi.partyExpanded = false; // leave the menu clear; restore on close
+#endif
             hi.partyPage = partyPage;
             hudBuildGame(hud, hi);
             // WoWVita: the touch buttons, on their own scale - not while a loading screen / portal covers the world (they would

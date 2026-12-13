@@ -19,4 +19,4 @@ These are coordinate-based mockups of the 400×240 HUD and 320×240 menus, not d
 - [Social group](previews/social-group.png)
 - [Companion orders](previews/companion-orders.png) and [companion gear](previews/companion-gear.png)
 
-The final four-row HUD preview places the party panel at x=6..124 and y=100..163 with a pet; the left action-button ring starts at y=165.
+The final four-row HUD preview places the party panel at x=6..124 and y=100..163 with a pet; the left action-button ring starts at y=165. Opening a floating menu temporarily folds the panel to its header.

@@ -346,7 +346,13 @@ bool GameSession::castsOnSelf(uint32_t spell) const {
     if (!spellNames.friendly(spell)) return false;
     if (!target_ || target_ == self_) return true;
     const WorldObject* t = objects.find(target_);
-    return !t || !t->isUnitLike() || t->dead() || enemyLike(*t);
+    if (!t || !t->isUnitLike() || t->dead()) return true;
+    if (!enemyLike(*t)) return false;
+    // only a hostile unit (red) sends a helpful spell back to us; a neutral one (yellow) is a unit like any other and gets the spell,
+    // the server says whether it may (the way the original lets the cast go at the selected unit)
+    if (!factions.loaded()) return true;
+    if (duel.fighting && t->guid == duel.opponent) return true;
+    return (uint8_t)reactionTo(*t) < (uint8_t)Rank::Neutral;
 }
 
 bool GameSession::corpseSpell(uint32_t spell) const {

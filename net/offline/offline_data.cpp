@@ -2873,7 +2873,7 @@ uint32_t mercenaryHireCost(int nth, uint16_t level) {
 
 uint32_t raidPartyHireCost(uint16_t level) {
     uint64_t total = 0;
-    for (int i = 0; i < kRaidReserveCount; ++i) total += mercenaryHireCost(i, level);
+    for (int i = 0; i < kRaidActiveReserveCount; ++i) total += mercenaryHireCost(i, level);
     return (uint32_t)std::min<uint64_t>(total, 0xFFFFFFFFu);
 }
 

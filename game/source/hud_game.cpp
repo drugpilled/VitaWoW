@@ -109,6 +109,7 @@ std::string auraInitials(const std::string& name) {
 constexpr int kZoomX = 22, kZoomY = 42;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
 constexpr float kFrameScale = 0.55f;   // (0.72 was too big on the 3DS screen)
 constexpr int kPlayerFrameX = -9, kTargetFrameX = 124, kFrameY = -3;
+constexpr int kPartyX = 6, kPartyW = 118, kPartyHeaderH = 16, kPartyRowH = 14, kPartyRows = 4;
 constexpr float kPortraitCx = 182, kPortraitCy = 44, kPortraitR = 31;   // the round hole of the portrait
 constexpr float kLevelCx = 203, kLevelCy = 66.5f;                        // the level's small circle
 constexpr float kBarX0 = 31, kBarX1 = 150;                               // name background and bars
@@ -352,6 +353,60 @@ void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y
         else if (g.pet.command == w3n::kPetStay) mark = ui::tr("stay", "стоять");
         else if (g.pet.command == w3n::kPetAttack) mark = ui::tr("attack", "атака");
         if (mark) l.textRight(x + w, y + h + 1, mark, kGrey);
+    }
+}
+
+
+int partyPanelY(const w3n::GameSession& g) {
+    const WorldObject* pet = g.petObject();
+    return pet && pet->isUnitLike() && !pet->self ? 111 : 76;
+}
+
+void partyPanel(HudList& l, const HudInput& in) {
+    const w3n::GameSession& g = *in.game;
+    if (!g.party.inGroup || g.party.members.empty()) return;
+    const int y = partyPanelY(g);
+    const int pages = ((int)g.party.members.size() + kPartyRows - 1) / kPartyRows;
+    const int page = std::clamp(in.partyPage, 0, pages - 1);
+    const int rows = in.partyExpanded ? std::min(kPartyRows, (int)g.party.members.size() - page * kPartyRows) : 0;
+    panel(l, kPartyX, y, kPartyW, kPartyHeaderH + rows * kPartyRowH);
+    l.text(kPartyX + 4, y + 2, in.partyExpanded ? "v Party" : "> Party", kGold, false, ui::Font::Small);
+    if (pages > 1 && in.partyExpanded) {
+        l.textRight(kPartyX + kPartyW - 4, y + 2,
+                    std::to_string(page + 1) + "/" + std::to_string(pages) + " >", kGold, false, ui::Font::Small);
+    } else {
+        l.textRight(kPartyX + kPartyW - 4, y + 2,
+                    std::to_string(g.party.members.size()), kGrey, false, ui::Font::Small);
+    }
+    for (int row = 0; row < rows; ++row) {
+        const w3n::PartyMember& raw = g.party.members[(size_t)(page * kPartyRows + row)];
+        const w3n::PartyMember pm = g.memberView(raw);
+        const WorldObject* u = g.objects.find(pm.guid);
+        const int ry = y + kPartyHeaderH + row * kPartyRowH;
+        if (row & 1) l.rect(kPartyX + 1, ry, kPartyW - 2, kPartyRowH, hudRgba(25, 25, 35, 125));
+        const bool selected = g.target() == pm.guid;
+        if (selected) l.outline(kPartyX + 1, ry, kPartyW - 2, kPartyRowH, kGold);
+        const float cx = (float)(kPartyX + 9), cy = (float)(ry + 7);
+        disc(l, cx, cy, 6.6f, selected ? kGold : kBorder);
+        disc(l, cx, cy, 5.4f, hudRgba(10, 10, 14));
+        ui::Image face;
+        if (selected && in.portrait[1].ok()) face = in.portrait[1];
+        else if (u && u->type == ObjType::Player) {
+            const uint32_t b0 = u->field(w3n::UF::UNIT_BYTES_0);
+            face = ui::assets().namedIcon(("race_" + std::to_string((b0 & 0xFF) * 2 + ((b0 >> 16) & 1))).c_str());
+        }
+        if (face.ok()) disc(l, cx, cy, 5.2f, kWhite, &face);
+        else l.textCentered((int)cx, ry + 1, pm.name.empty() ? "?" : pm.name.substr(0, 1), kGold, false, ui::Font::Small);
+        const bool dead = (pm.status & 4) != 0 || (u && u->dead());
+        const uint32_t hp = pm.hp, maxHp = pm.maxHp;
+        const std::string level = pm.level ? "L" + std::to_string(pm.level) : "";
+        l.textFit(kPartyX + 19, ry, pm.name, kPartyW - 23 - HudList::width(level, ui::Font::Small),
+                  dead ? kGrey : selected ? kGold : kWhite, false, ui::Font::Small);
+        if (!level.empty()) l.textRight(kPartyX + kPartyW - 3, ry, level, kGrey, false, ui::Font::Small);
+        const int bx = kPartyX + 20, bw = kPartyW - 24;
+        l.bar(bx, ry + 9, bw, 3, maxHp ? (float)hp / (float)maxHp : 0.0f,
+              dead ? hudRgba(125, 125, 125) : hudRgba(0, 220, 0));
+        if (pm.maxPower) l.bar(bx, ry + 12, bw, 2, (float)pm.power / (float)pm.maxPower, powerColor(pm.powerType));
     }
 }
 
@@ -956,6 +1011,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     // UI stage 13: the pet (hunter, warlock) under the player frame
     if (const WorldObject* pu = g.petObject())
         if (pu->isUnitLike() && !pu->self) petFrame(l, in, *pu, 6, kFrameY + (int)(100 * kFrameScale) + 22);
+    partyPanel(l, in);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);
@@ -1158,7 +1214,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 snprintf(t, sizeof t, "%s %s %d", btnName(Btn::X), ui::tr("set", "набор"), pv.set + 1);
                 l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
                 l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
-                l.text(4, kHudH - 85, btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
+                l.text(in.partyExpanded && g.party.inGroup && !g.party.members.empty() ? 128 : 4, kHudH - 85,
+                       btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
             }
             // (WoWVita: L2 / R2 and the page are touch buttons: hudBuildTouch)
         }
@@ -1366,4 +1423,20 @@ int hudZoomHit(int x, int y) {
 bool hudMinimapHit(int x, int y) {
     const float dx = x - miniCx(), dy = y - miniCy();
     return dx * dx + dy * dy <= (kMiniR + 4) * (kMiniR + 4);
+}
+
+int hudPartyHit(int x, int y, const w3n::GameSession& g, bool expanded, int page) {
+    if (!g.party.inGroup || g.party.members.empty()) return -1;
+    const int top = partyPanelY(g);
+    if (x < kPartyX || x >= kPartyX + kPartyW || y < top) return -1;
+    if (y < top + kPartyHeaderH) {
+        const int pages = ((int)g.party.members.size() + kPartyRows - 1) / kPartyRows;
+        return expanded && pages > 1 && x >= kPartyX + kPartyW - 38 ? -3 : -2;
+    }
+    if (!expanded) return -1;
+    const int current = std::clamp(page, 0, ((int)g.party.members.size() - 1) / kPartyRows);
+    const int row = (y - top - kPartyHeaderH) / kPartyRowH;
+    const int index = current * kPartyRows + row;
+    return row >= 0 && row < kPartyRows && index < (int)g.party.members.size() &&
+           y < top + kPartyHeaderH + kPartyRows * kPartyRowH ? index : -1;
 }

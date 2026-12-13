@@ -57,6 +57,8 @@ struct HudInput {
     int drawDistYd = 0, detailPct = 100;  // 6.72: the automatic draw distance while it trims (0: not trimming)
     int fading = -1;                      // stage 6.12: objects / units drawn fading last frame (shown with the FPS; -1 = hide)
     ui::Image portrait[2];                // UI stage 8: the rendered portraits, ours and the target's (!ok(): a fallback)
+    bool partyExpanded = true;             // compact party frames beneath the pet; header remains when collapsed
+    int partyPage = 0;                    // four members per page in a raid
     bool charSheet = false;               // UI stage 14: the Equipment tab is open: the character window instead of the HUD
     ui::Image doll;                       // ... its figure, rendered from the model (!ok(): "loading")
     bool xpBar = true;                    // UI stage 8: the experience bar along the bottom edge
@@ -81,6 +83,7 @@ int hudMicroMenuHit(int x, int y);   // (x, y in the touch canvas: hudTouchW x h
 void hudBuildTouch(HudList& out, const HudInput& in);   // WoWVita: L2 / R2 and the micro menu, on the touch canvas
 int hudTouchModY();                                     // WoWVita: the L2 / R2 buttons' top in the touch canvas
 int hudZoomHit(int x, int y);                           // WoWVita: the camera zoom buttons beside the player frame: +1 in, -1 out, 0 none (HUD canvas)
+int hudPartyHit(int x, int y, const w3n::GameSession& g, bool expanded, int page); // -2 fold, -3 next page, member index, or -1
 bool hudMinimapHit(int x, int y);                       // WoWVita: (x, y on the HUD canvas) is on the minimap
 int hudMicroMenuTab(int i);
 

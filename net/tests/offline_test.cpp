@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
     CHECK(data.creatures.size() == 4, "creatures: %zu", data.creatures.size());
     CHECK(data.spawns.size() == 10, "spawns: %zu", data.spawns.size());
     CHECK(data.spells.size() >= 10, "spells: %zu", data.spells.size());
+    CHECK(kRaidPartyLimit == 20 && kRaidActiveReserveCount == 15, "raid holds player, four party companions and fifteen reserves");
+    CHECK(raidPartyHireCost(60) == 2600000u, "level-60 raid contract charges for fifteen reserves only");
     CHECK(data.bots[0].role == Role::Tank && data.bots[1].role == Role::Healer, "bot roles");
 
     // A truncated / corrupted pack must be refused, not crash.
@@ -839,6 +841,25 @@ int main(int argc, char** argv) {
             CHECK(w.questKillProgress(kPvpBountyQuest)==1,"a player kill of a hostile pseudoplayer grants bounty credit");
         }
         b.session.leaveWorld(); remove("vault_bounty.w3d"); remove("vault_bounty.w3d.bak");
+    }
+    { // A pre-limit raid contract keeps its first fifteen reserves and refunds the other twenty once.
+        OfflineSaveData old=h.session.saveData();
+        old.roster[old.active].money=old.player.money=1000;
+        for(int i=0;i<kRaidReserveCount;++i) {
+            old.raidParty[(size_t)i]=old.bots[0];
+            old.raidParty[(size_t)i].used=true;
+            old.raidParty[(size_t)i].level=60;
+        }
+        std::string err;
+        CHECK(saveOffline("vault_legacy_raid.w3d",old,err),"save old raid contract: %s",err.c_str());
+        OfflineSession upgraded; upgraded.setup(&data,"vault_legacy_raid.w3d");
+        CHECK(upgraded.open(err),"open old raid contract: %s",err.c_str());
+        CHECK(upgraded.saveData().roster[old.active].money==4001000u,"unused old raid slots are refunded");
+        bool trimmed=true;
+        for(int i=kRaidActiveReserveCount;i<kRaidReserveCount;++i)
+            trimmed = trimmed && !upgraded.saveData().raidParty[(size_t)i].used;
+        CHECK(trimmed,"old raid contract trims reserves above the 20-player cap");
+        remove("vault_legacy_raid.w3d"); remove("vault_legacy_raid.w3d.bak");
     }
     h.session.leaveWorld();
     remove(savePath);

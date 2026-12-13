@@ -1,0 +1,12 @@
+# Companion and pseudoplayer design vault
+
+The original user-provided vault is preserved, unchanged, in [the ZIP](VitaWoW_Companion_Pseudoplayer_Complete_Vault.zip). It contains the companion roster, dialogue bank, pseudoplayer design, and party and raid rules used for this feature branch. The text is design source material; implementation status is in [VAULT_COMPLETION.md](../VAULT_COMPLETION.md).
+
+## Approved changes after the vault
+
+- The raid limit is **20 total**, including the player and the four immediate party slots. A generated raid contract now offers up to 15 reserve mercenaries; named quest companions may take reserve seats first.
+- The player wanted a compact, collapsible party panel beneath the pet frame. It shows four members per page, with additional raid members on further pages.
+- Tapping a party portrait targets that member when **Portrait targeting** is enabled. This setting is on by default.
+- The original vault says 40 total. The 20-member decision above supersedes that number. Older 35-member contracts retain their first 15 reserves and receive a credit for the unused 20.
+
+The vault ZIP is intentionally kept as supplied so future handoffs can compare implementation decisions with the source.

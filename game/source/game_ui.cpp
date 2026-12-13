@@ -1475,6 +1475,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 110: in.cfg->bigText = !in.cfg->bigText; break;
                 case 120: in.cfg->dimHud = !in.cfg->dimHud; break;
                 case 121: in.cfg->chatBubbles = !in.cfg->chatBubbles; break;
+                case 122: in.cfg->portraitTargeting = !in.cfg->portraitTargeting; break;
                 case 130: in.cfg->autoTabs = !in.cfg->autoTabs; break;
                 case 140: case 141: case 150: case 151: case 160: case 161: {
                     int& v = arg < 150 ? in.cfg->musicVol : arg < 160 ? in.cfg->sfxVol : in.cfg->ambVol;

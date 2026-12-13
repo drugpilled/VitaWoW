@@ -1,6 +1,7 @@
 // offline_options.cpp — WoWVita: the single-player realm's rules (Settings > Realm, offline_realm.conf).
 #include "offline_options.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +17,7 @@ namespace {
 constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
 constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
-constexpr float kRaidSize[] = {10.0f, 20.0f, 30.0f, 40.0f};
+constexpr float kRaidSize[] = {10.0f, 20.0f};
 constexpr float kDayLength[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 12.0f, 24.0f};   // (hours; 24 = the real clock)
 
 struct Opt {
@@ -55,7 +56,7 @@ Opt* table(int& n) {
         {"Damage.Fall", "Fall damage", "Long falls hurt (Safe Fall and slow fall protect)", &g_realm.fallDamage, nullptr, nullptr, 0, 0, true},
         {"Drowning", "Drowning", "Breath under water, deep-water fatigue and lava hurt", &g_realm.drowning, nullptr, nullptr, 0, 0, true},
         {"Raid.Allies", "Raid allies", "Entering a raid fills it with temporary allies; they leave with you", &g_realm.raidAllies, nullptr, nullptr, 0, 0, true},
-        {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 4, 40.0f, false},
+        {"Raid.Size", "Raid size", "The most a raid holds with its allies (the raid's own size at most)", nullptr, &g_realm.raidSize, kRaidSize, 2, 20.0f, false},
         {"Raid.MCRunes", "Molten Core runes", "Majordomo comes only once the seven runes are doused with Aqual Quintessence", &g_realm.mcRunes, nullptr, nullptr, 0, 0, true},
         {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
@@ -155,6 +156,7 @@ bool realmLoad(const char* path) {
         }
     }
     std::fclose(f);
+    g_realm.raidSize = std::min(g_realm.raidSize, 20.0f); // old realm files may still request 30 or 40
     return true;
 }
 

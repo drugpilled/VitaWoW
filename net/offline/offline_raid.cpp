@@ -1,5 +1,5 @@
 // offline_raid.cpp — WoWVita batch H: raids in single player.
-//   Everyday mercenaries use the four standard party slots. A separate 35-member contract is saved in the raid reserve
+//   Everyday mercenaries use the four standard party slots. A separate 15-member contract is saved in the raid reserve
 //   and deployed only inside raid instances, up to the instance's Raid.Size. Realm rules also control whether the
 //   contract deploys (Raid.Allies) and whether bosses remain dead until the raid's reset (Raid.Lockouts).
 #include <algorithm>
@@ -14,7 +14,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
-// names for allies: two syllables, so 35 differ
+// names for allies: two syllables, so raid members differ
 const char* const kHead[] = {"Ar", "Bel", "Cor", "Dra", "El", "Fen", "Gor", "Hal", "Ith", "Jor", "Kel", "Lor", "Mar", "Nor",
                              "Or", "Per", "Quel", "Ran", "Sol", "Tor", "Ul", "Val", "Wyn", "Yor", "Zan"};
 const char* const kTail[] = {"ak", "ion", "eth", "rin", "dor", "wen", "ras", "ith", "mar", "ul", "eon", "ira", "an", "us"};
@@ -31,7 +31,7 @@ int OfflineSession::raidSizeFor(uint32_t map) const {
     auto mi = data_->mapInfo.find(map);
     if (mi == data_->mapInfo.end() || mi->second.type != 2) return 0;
     const int limit = mi->second.playerLimit ? mi->second.playerLimit : 40;
-    return std::max(5, std::min(limit, (int)std::lround(g_realm.raidSize)));
+    return std::max(5, std::min({limit, kRaidPartyLimit, (int)std::lround(g_realm.raidSize)}));
 }
 
 void OfflineSession::releaseRaidAllies() {
@@ -55,7 +55,7 @@ bool OfflineSession::hasRaidParty() const {
     return std::any_of(save_.raidParty.begin(), save_.raidParty.end(), [](const CharacterProfile& p) { return p.used; });
 }
 
-// A raid contract reserves 35 generated raiders; player + four everyday companions + reserve = a 40-person raid.
+// A raid contract reserves 15 generated raiders; player + four everyday companions + reserve = a 20-person raid.
 bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
     (void)nowMs;
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
@@ -64,7 +64,7 @@ bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
     if (!me || !data_) return false;
     if (!level || level > me->level) level = me->level;
     const uint32_t cost = raidPartyHireCost(level);
-    if (me->money < cost) { say("Raid: the 35-member contract costs " + money(cost) + "; you do not have enough."); return false; }
+    if (me->money < cost) { say("Raid: the 15-member contract costs " + money(cost) + "; you do not have enough."); return false; }
 
     const bool horde = playerHorde();
     static const uint8_t tank[] = {1, 1, 11, 1};
@@ -73,14 +73,15 @@ bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
     static const uint8_t ranged[] = {8, 9, 3, 8, 5};
     std::vector<Want> plan;
     size_t ti = 0, hi = 0, mi = 0, ri = 0;
-    const size_t tankCount = 4, healCount = 10, meleeCount = 13, rangedCount = 8;
-    while (plan.size() < kRaidReserveCount) {
-        if (ti < tankCount && plan.size() < kRaidReserveCount) plan.push_back({tank[ti++ % 4], Role::Tank});
-        if (hi < healCount && plan.size() < kRaidReserveCount) { plan.push_back({horde ? healH[hi % 4] : healA[hi % 4], Role::Healer}); ++hi; }
-        if (mi < meleeCount && plan.size() < kRaidReserveCount) { plan.push_back({horde ? meleeH[mi % 5] : meleeA[mi % 5], Role::Dps}); ++mi; }
-        if (ri < rangedCount && plan.size() < kRaidReserveCount) { plan.push_back({ranged[ri % 5], Role::Caster}); ++ri; }
+    const size_t tankCount = 2, healCount = 4, meleeCount = 5, rangedCount = 4;
+    while (plan.size() < kRaidActiveReserveCount) {
+        if (ti < tankCount && plan.size() < kRaidActiveReserveCount) plan.push_back({tank[ti++ % 4], Role::Tank});
+        if (hi < healCount && plan.size() < kRaidActiveReserveCount) { plan.push_back({horde ? healH[hi % 4] : healA[hi % 4], Role::Healer}); ++hi; }
+        if (mi < meleeCount && plan.size() < kRaidActiveReserveCount) { plan.push_back({horde ? meleeH[mi % 5] : meleeA[mi % 5], Role::Dps}); ++mi; }
+        if (ri < rangedCount && plan.size() < kRaidActiveReserveCount) { plan.push_back({ranged[ri % 5], Role::Caster}); ++ri; }
     }
-    for (int i = 0; i < kRaidReserveCount; ++i) {
+    save_.raidParty.fill(CharacterProfile());
+    for (int i = 0; i < kRaidActiveReserveCount; ++i) {
         const Want& w = plan[(size_t)i];
         const Role role = companionCanFill(w.cls, w.role) ? w.role : companionDefaultRole(w.cls);
         const unsigned seed = (unsigned)(i * 7 + w.cls * 13);
@@ -101,9 +102,9 @@ bool OfflineSession::hireRaidParty(uint16_t level, uint32_t nowMs) {
     }
     world_.player()->money -= cost;
     sendSelfFields();
-    say("Raid: a generated 35-member raiding party is under contract for " + money(cost) + ". They join only inside raid locations.");
+    say("Raid: a generated 15-member raiding party is under contract for " + money(cost) + ". They join only inside raid locations.");
     saveSoon_ = true;
-    if (trace) trace(("raid party hired: 35 mercenaries at level " + std::to_string(level)).c_str());
+    if (trace) trace(("raid party hired: 15 mercenaries at level " + std::to_string(level)).c_str());
     return true;
 }
 
@@ -136,15 +137,18 @@ int OfflineSession::fillRaidAllies(uint32_t map, uint32_t nowMs) {
         bool present=false;
         for(int i=0;i<kMaxGroup;++i) if(world_.bot(i) && world_.botProfile(i).skinLook[2]==q.skinLook[2]) present=true;
         if(present) continue;
-        for(int slot=kRaidAlly0;slot<kMaxGroup;++slot) if(!world_.bot(slot)) {
+        for(int slot=kRaidAlly0;slot<kRaidAlly0+kRaidActiveReserveCount;++slot) if(!world_.bot(slot) && !world_.pseudoplayer(slot)) {
             if(world_.hireBot(slot,q,nowMs,false)) ++made;
             break;
         }
     }
 
-    for (int i = 0; i < kRaidReserveCount && 1 + world_.groupCount() < size; ++i) {
-        const int slot = kRaidAlly0 + i;
-        if (!save_.raidParty[(size_t)i].used || world_.bot(slot)) continue;
+    for (int i = 0; i < kRaidActiveReserveCount && 1 + world_.groupCount() < size; ++i) {
+        if (!save_.raidParty[(size_t)i].used) continue;
+        int slot = -1;
+        for (int s = kRaidAlly0; s < kRaidAlly0 + kRaidActiveReserveCount; ++s)
+            if (!world_.bot(s) && !world_.pseudoplayer(s)) { slot = s; break; }
+        if (slot < 0) break;
         if (!world_.hireBot(slot, save_.raidParty[(size_t)i], nowMs, true)) break;
         if (Entity* b = world_.bot(slot)) {
             const float ring = 4.0f + 2.5f * (float)(i / 8), a = (float)(i % 8) * 0.785f + 0.4f * (float)(i / 8);

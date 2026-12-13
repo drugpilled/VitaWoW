@@ -60,6 +60,7 @@ struct PadConfig {
     bool bigText = false;             // chat and lists on the touch screen in the bigger font
     bool chatBubbles = true;          // 6.67: say / yell / party lines in a bubble over the speaker
     bool dimHud = true;               // the top HUD fades out of combat
+    bool portraitTargeting = true;    // tapping a party portrait selects that member
     bool autoTabs = true;             // combat -> the Combat tab, after it -> the Map tab (unless a tab is pinned)
     int musicVol = 5, sfxVol = 8, ambVol = 5;   // sound volumes 0..10 (Settings, Graphics & sound page)
     // UI stage 10: ground spells (Blizzard, Flamestrike, bombs): 0 aim a ring with the C-Stick and press again to cast,

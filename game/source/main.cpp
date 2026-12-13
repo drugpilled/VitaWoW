@@ -1387,6 +1387,8 @@ int main() {
     CreatureInstance portraitInst[2] = {};                  // UI stage 8: ours and the target's, for the portraits
     const CreatureInstance* portraitUnit[2] = {nullptr, nullptr};
     uint64_t portraitGuid[2] = {0, 0};
+    bool partyExpanded = true;
+    int partyPage = 0;
     Bench bench;
     u64 lastTick = svcGetSystemTick(), fpsStart = lastTick, startTick = lastTick;
     u32 fpsFrames = 0;
@@ -1702,6 +1704,8 @@ int main() {
                 // (the buttons' boxes, generous for a finger: top-screen pixels around 2..34 / 366..398 x 151..166)
                 const bool wowLayout = compatLayoutMode() == 3;
                 const int micro = wowLayout && worldTap ? hudMicroMenuHit(touchTapX, touchTapY) : -1;
+                const int partyTap = worldTap && !compatPanelIsOpen() ?
+                    hudPartyHit(worldTapX, worldTapY, gs, partyExpanded, partyPage) : -1;
                 const bool touchMods = padCfg.l2r2 == 0;
                 const int zy = hudTouchModY();   // (the buttons' row in the touch canvas: hud_game.cpp)
                 const bool onZL = touchMods && worldTap && touchTapX < 52 && touchTapY >= zy - 15 && touchTapY < zy + 29;
@@ -1722,7 +1726,13 @@ int main() {
                     gameUi.openTab(GameUi::Tab::Map);   // WoWVita: a tap on the minimap opens the map
                     compatPanelOpen(1);
                 } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
-                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons   // WoWVita: the camera zoom buttons
+                    camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);
+                } else if (partyTap != -1) {
+                    if (partyTap == -2) partyExpanded = !partyExpanded;
+                    else if (partyTap == -3) {
+                        const int pages = ((int)gs.party.members.size() + 3) / 4;
+                        if (pages) partyPage = (partyPage + 1) % pages;
+                    } else if (padCfg.portraitTargeting) gs.setTarget(gs.party.members[(size_t)partyTap].guid, g_login.sessionMs());
                 } else if (wowLayout && worldTap && compatPanelIsOpen() && !gameUi.pinned()) {
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
@@ -3391,6 +3401,8 @@ int main() {
             if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
+            hi.partyExpanded = partyExpanded;
+            hi.partyPage = partyPage;
             hudBuildGame(hud, hi);
             // WoWVita: the touch buttons, on their own scale - not while a loading screen / portal covers the world (they would
             // be drawn over it: uiDraw(hudTouch) comes after the HUD list that holds the loading screen)

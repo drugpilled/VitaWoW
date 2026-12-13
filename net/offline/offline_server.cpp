@@ -490,6 +490,20 @@ bool OfflineSession::open(std::string& err) {
         save_.active = 0;
         save_.seed = 0x57334F46u;
     }
+    // Old contracts reserved 35 raiders. Keep their save format readable, but return the
+    // price of the 20 slots that cannot join a 20-player raid and persist the trim.
+    uint64_t raidCredit = 0;
+    for (int i = kRaidActiveReserveCount; i < kRaidReserveCount; ++i) {
+        CharacterProfile& b = save_.raidParty[(size_t)i];
+        if (b.used) raidCredit += mercenaryHireCost(i, b.level);
+        b = CharacterProfile();
+    }
+    if (raidCredit && save_.rosterCount) {
+        CharacterProfile& owner = save_.roster[save_.active];
+        owner.money = (uint32_t)std::min<uint64_t>(0xFFFFFFFFull, (uint64_t)owner.money + raidCredit);
+        save_.player = owner;
+        saveSoon_ = true;
+    }
     for (uint8_t i = 1; i < save_.rosterCount; ++i)   // two characters with one guid (an older save): the later one gets its own
         for (uint8_t j = 0; j < i; ++j)
             if (save_.roster[i].guid == save_.roster[j].guid) { save_.roster[i].guid = freeGuid(); break; }
@@ -2559,7 +2573,7 @@ std::string OfflineSession::companionStatus() const {
     if (world_.botCount() < companionCap())
         out += "; next mercenary contract " + money(mercenaryHireCost(world_.botCount(), p ? p->level : 1));
     out += hasRaidParty() ? "; raid party under contract" :
-        "; 35-member raid party contract " + money(raidPartyHireCost(p ? p->level : 1));
+        "; 15-member raid party contract " + money(raidPartyHireCost(p ? p->level : 1));
     for (const QuestLogEntry& e : world_.questLog()) {
         const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
         if (!q || !q->basics) continue;
@@ -2641,7 +2655,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         } else {
             const Entity* me = world_.player();
             const uint16_t level = me ? me->level : 1;
-            opts.push_back({6, 0, "Hire a generated 35-member raiding party (" + money(raidPartyHireCost(level)) + ")."});
+            opts.push_back({6, 0, "Hire a generated 15-member raiding party (" + money(raidPartyHireCost(level)) + ")."});
             const uint16_t localLevel = mercenaryRegionLevel();
             if (localLevel < level)
                 opts.push_back({7, 0, "Local-rate raiding party (level " + std::to_string(localLevel) + ", " +

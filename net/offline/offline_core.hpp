@@ -44,11 +44,13 @@ constexpr int kMaxCooldowns = 8;
 constexpr int kMaxLoot = 8;
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;    // companions (hired, saved)
-constexpr int kMaxGroup = 39;   // the whole group - four everyday slots and 35 raid-reserve slots
+constexpr int kMaxGroup = 39;   // legacy storage capacity; only 19 companions may deploy into a raid
+constexpr int kRaidPartyLimit = 20; // player plus at most 19 companions in a raid
+constexpr int kRaidActiveReserveCount = kRaidPartyLimit - 1 - kMaxParty; // 15 paid or recruited reserves
 constexpr int kMaxPseudoPlayers = 12; // bounded wilderness encounters: a five-player party or equal 5v5 skirmish
 constexpr int kMaxCharacterSlots = kMaxGroup + kMaxPseudoPlayers;
 constexpr int kRaidAlly0 = kMaxParty;
-constexpr int kRaidReserveCount = kMaxGroup - kMaxParty;  // 35 contracted raid-only mercenaries
+constexpr int kRaidReserveCount = kMaxGroup - kMaxParty;  // 35 save slots kept for old contracts
 constexpr int kMaxSpellsPerUnit = 12;
 
 // ---------------------------------------------------------------- deterministic RNG
@@ -1083,7 +1085,7 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
                       const std::string& name, CharacterProfile& out, int spec = -1, bool horde = false);
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
 uint32_t mercenaryHireCost(int nth, uint16_t level);               // one-time contract fee; no recurring wages
-uint32_t raidPartyHireCost(uint16_t level);                       // one generated 35-member contract
+uint32_t raidPartyHireCost(uint16_t level);                       // one generated 15-member contract
 
 // ---------------------------------------------------------------- the world
 class World {

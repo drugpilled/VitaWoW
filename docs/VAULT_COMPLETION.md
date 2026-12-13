@@ -1,6 +1,6 @@
 # Vault integration status
 
-Branch: `codex/vault-integration` (separate from main). The implementation below is provisional until the feature branch's offline and Vita builds pass and it is played on a device.
+Branch: `codex/vault-integration` (separate from main). The original user-provided design vault is preserved in [docs/design-vault](design-vault/README.md). The implementation below is provisional until the feature branch's offline and Vita builds pass and it is played on a device.
 
 1. **Quest companions.** The approved 36-character design roster is generated from available world data. Each generated recruit has a three-step quest chain in its region; completing the final quest grants a permanent, per-character profile. Dismissed recruits retain their level, XP, health, equipment, bag, and slot locks. The innkeeper roster controls the four immediate party seats and raid reserve assignments. Reserve recruits deploy only in raid instances; inactive recruits appear and socialize around the player's Hearthstone inn. The companion engine supplies class spells and preset talent builds. The current generator requires real regional spawns and safe locations and therefore may omit a recruit whose region lacks that data. Its quest objectives use local kill targets; the vault's individual scripted encounters remain unimplemented.
 
@@ -21,3 +21,7 @@ Branch: `codex/vault-integration` (separate from main). The implementation below
 ## Validation and remaining device checks
 
 `net/tests/run_offline.sh` is the feature branch CI gate. The local Windows sandbox has no C++ compiler. CI compiles the full offline engine, runs sample export, deterministic combat, neural policy, and integration tests. The Vita workflow checks compilation and packaging. A device playtest is still needed for actual recruit placement, city density, UI readability, raid performance, and economy tuning.
+
+## Raid and party HUD update
+
+Raids are capped at 20 total including the player, four immediate party companions and up to 15 reserves. New one-time raid contracts generate and charge for 15 mercenaries. Existing 35-member contracts retain the first 15 and credit the other 20 when the save opens. The realm's old 30/40 setting is clamped to 20. The top-screen party panel sits below the pet frame, shows four members per page, includes health and power, collapses to a header, and lets a portrait tap target the member when Portrait targeting is enabled (on by default). The supplied vault ZIP remains unchanged; its 40-member limit is superseded by the player's later 20-member decision.

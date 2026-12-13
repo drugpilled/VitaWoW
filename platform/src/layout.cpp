@@ -247,7 +247,9 @@ extern "C" void compatPanelClose(void) {
     compat::g_hidden = compat::g_drag = false;
     compat::g_gameTouch = false;
 }
-extern "C" int compatPanelIsOpen(void) { return compat::eff() >= 2 && compat::g_panel ? 1 : 0; }
+// Folded (mode 3, only the bar left - compat::g_hidden) does not count as open: main.cpp gates zoom, the portrait tap
+// and enemy targeting on "no panel open", so a folded window has to report closed or the screen stays unpressable.
+extern "C" int compatPanelIsOpen(void) { return compat::eff() >= 2 && compat::g_panel && !compat::g_hidden ? 1 : 0; }
 
 // ------------------------------------------------------------------ WoWVita: where L2 / R2 (the 3DS's ZL / ZR) come from
 // 0 on-screen touch buttons over the bars (main.cpp latches them), 1 the rear touchpad (left half L2, right half R2),

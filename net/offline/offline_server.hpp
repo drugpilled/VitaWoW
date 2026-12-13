@@ -261,6 +261,7 @@ private:
     bool learnTaxiAt(const Entity& npc, uint32_t nowMs);          // SMSG_NEW_TAXI_PATH (+ the line) when it is new
     void sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs);
     void sendBindPoint();
+    void sendCinematicStart(uint32_t cinematicId);   // SMSG_TRIGGER_CINEMATIC
     void sendFlightSpline(uint32_t nowMs);
     void travelTick(uint32_t nowMs);                              // teleports, the mount, ships
     void sendWorldAfterTransfer(uint32_t nowMs);                  // after SMSG_NEW_WORLD: everything again

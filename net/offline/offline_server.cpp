@@ -61,6 +61,7 @@ enum : uint16_t {
     SMSG_PARTY_MEMBER_STATS_FULL = 0x2F2,
     SMSG_CORPSE_RECLAIM_DELAY = 0x269,
     CMSG_LOGOUT_REQUEST = 0x04B,
+    SMSG_TRIGGER_CINEMATIC = 0x0FA, CMSG_COMPLETE_CINEMATIC = 0x0FC, CMSG_NEXT_CINEMATIC_CAMERA = 0x0FB,
     // WoWVita: vendors (layouts in net/game_vendor.cpp)
     CMSG_GOSSIP_HELLO = 0x17B, CMSG_LIST_INVENTORY = 0x19E, SMSG_LIST_INVENTORY = 0x19F, CMSG_SELL_ITEM = 0x1A0,
     SMSG_SELL_ITEM = 0x1A1, CMSG_BUY_ITEM = 0x1A2, SMSG_BUY_ITEM = 0x1A4, SMSG_BUY_FAILED = 0x1A5,
@@ -867,6 +868,7 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterFlight[slot].clear();
     save_.rosterAuras[slot].clear();
     save_.rosterCooldowns[slot].clear();
+    save_.rosterCinematicSeen[slot] = false;   // a (re)created character has not seen their race's intro yet
 }
 
 uint64_t OfflineSession::freeGuid() const {
@@ -900,6 +902,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
             save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
+            save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
         }
         clearSlotExtras((size_t)(save_.rosterCount - 1));
         save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
@@ -919,6 +922,8 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
     }
     return 0x3A;
 }
+
+static uint32_t raceCinematicSequence(uint8_t race);   // ChrRaces.dbc field 16; defined near sendCinematicStart below
 
 bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient) {
     if (!opened_ || !data_) return false;
@@ -3445,6 +3450,11 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     }
     if (afterTransfer) return;
     sendBindPoint();
+    if (!save_.rosterCinematicSeen[save_.active]) {   // vMaNGOS CharacterHandler.cpp: shown once, the first time this character logs in
+        save_.rosterCinematicSeen[save_.active] = true;
+        sendCinematicStart(raceCinematicSequence(world_.playerProfile().race));
+        saveSoon_ = true;
+    }
     sendInitialReputations();   // WoWVita step 7
     mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
@@ -5914,6 +5924,8 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_LOGOUT_REQUEST:
                 send(0x04D);   // SMSG_LOGOUT_COMPLETE
                 break;
+            case CMSG_COMPLETE_CINEMATIC: case CMSG_NEXT_CINEMATIC_CAMERA:
+                break;   // vMaNGOS: no server-side effect (the client ends its own camera)
             default:
                 if (trace && std::find(unhandledSeen_.begin(), unhandledSeen_.end(), op) == unhandledSeen_.end() &&
                     unhandledSeen_.size() < 64) {
@@ -6028,6 +6040,30 @@ void OfflineSession::sendBindPoint() {
     w.u32(world_.bind.map);
     w.u32(world_.bind.zone);
     send(SMSG_BINDPOINTUPDATE, w.b);
+}
+
+// SMSG_TRIGGER_CINEMATIC: u32 cinematic id (ChrRacesEntry::CinematicSequence; vMaNGOS Player::SendCinematicStart)
+void OfflineSession::sendCinematicStart(uint32_t cinematicId) {
+    if (!cinematicId) return;
+    Writer w;
+    w.u32(cinematicId);
+    send(SMSG_TRIGGER_CINEMATIC, w.b);
+}
+
+// ChrRaces.dbc (1.12.1), field 16: m_cinematicSequenceId, read from the retail client's dbc.MPQ - a race with no entry
+// here (or not in that DBC, such as a creature-only race) has no intro and returns 0.
+static uint32_t raceCinematicSequence(uint8_t race) {
+    switch (race) {
+        case 1: return 81;    // Human
+        case 2: return 21;    // Orc
+        case 3: return 41;    // Dwarf
+        case 4: return 61;    // Night Elf
+        case 5: return 2;     // Undead
+        case 6: return 141;   // Tauren
+        case 7: return 101;   // Gnome
+        case 8: return 121;   // Troll
+        default: return 0;
+    }
 }
 
 void OfflineSession::handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs) {

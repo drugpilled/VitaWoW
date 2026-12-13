@@ -34,6 +34,7 @@
 #include "creature_view.hpp"
 #include "game_ui.hpp"
 #include "hud_game.hpp"
+#include "charsheet.hpp"
 #include "zone_banner.hpp"
 #include "pad.hpp"
 #include "pacer.hpp"
@@ -3398,6 +3399,8 @@ int main() {
             hi.pad = &pv;
             hi.old3ds = padCfg.scheme == PadScheme::Old3DS;   // 7.21: the control hints follow the scheme
             hi.interactKey = btnName(hi.old3ds ? Btn::A : Btn::Y);   // WoWVita: the Vita button names
+            hi.l2r2 = padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2;
+            hi.durabilityPct = game ? w3n::computeDurabilityPct(*game) : 100;
             hi.questTracker = padCfg.questTracker;
             hi.minimap = padCfg.minimap;   // WoWVita
             hi.mapId = g_login.mapId();

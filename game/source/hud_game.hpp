@@ -46,6 +46,8 @@ struct HudInput {
     bool selfVisible = false;             // 6.89: the character is on screen (third person / free camera); else first person
     const HudPadView* pad = nullptr;      // controller bars (both schemes): crossbars, aim ring, interact prompt
     bool old3ds = false;                  // 7.21: the Old 3DS scheme: no ZL/ZR, no C-Stick, A interacts, Y chats
+    int l2r2 = 0;                         // WoWVita: where L2 / R2 come from (pad.txt l2r2): 0 these touch buttons, 1 rear touchpad, 2 L / R
+    uint32_t durabilityPct = 100;          // WoWVita: the worn gear's durability (computeDurabilityPct), shown by the L2 / R2 row
     const char* interactKey = "Y";        // the interact button's name ("Y" on the New 3DS, "A" on the Old 3DS)
     const std::vector<uint32_t>* followed = nullptr;   // 6.63: the followed quests (up to five), in the order they were followed
     bool questTracker = false;            // stage 5.14: objectives of the quest log (UI stage 2: right, under the buffs)

@@ -3033,7 +3033,12 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 t->grassBuiltMs[(size_t)ci] = g_nowMs;
                 grassBuildChunk(t, ci);
             }
-            const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kFadeMs)) : 1.0f;
+            // Grass fades in over kGrassFadeMs (longer than a doodad's kFadeMs: close underfoot detail needs a slower,
+            // clearly visible fade, not the half-second meant for a building popping in far away) and dissolves over
+            // the last 45% of the render distance rather than popping out at the edge - also wider than a doodad's,
+            // since the whole distance here is already short.
+            constexpr uint32_t kGrassFadeMs = 1200;
+            const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kGrassFadeMs)) : 1.0f;
             for (const Tile::GClump& g : t->grassChunks[(size_t)ci]) {
                 if (g.keep >= keep) continue;
                 Model* m = g.m;
@@ -3042,11 +3047,9 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (px * px + py * py > range * range) continue;
                 const float r = m->h->radius * g.scale;
                 if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
-                // Grass fades in like any other object (chunkFade, from when its chunk was built) and dissolves over the
-                // last quarter of the render distance instead of popping out at the edge, the same as a small doodad.
                 float gf = chunkFade;
                 if (g_fadeOn) {
-                    const float d = sqrtf(px * px + py * py), lim = range * 0.75f;
+                    const float d = sqrtf(px * px + py * py), lim = range * 0.55f;
                     if (d > lim) gf = std::min(gf, (range - d) / (range - lim));
                 }
                 if (gf < 0.03f) continue;

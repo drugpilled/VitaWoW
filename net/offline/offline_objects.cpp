@@ -7,6 +7,7 @@
 
 #include "offline_core.hpp"
 #include "offline_options.hpp"
+#include "offline_quest_chains.hpp"
 
 namespace w3n {
 namespace offline {
@@ -189,6 +190,36 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
+    // Authored recruitment props each count once. Without this guard a player
+    // could satisfy a multi-object objective by repeatedly tapping one prop.
+    if (go.entry >= 930000u && go.entry < 930540u) {
+        if (!t->data[1] || !questInLog(t->data[1])) return GoNeedsQuest;
+        if (go.goState == 0) return GoNothing;
+        const uint32_t serial = go.entry - 930000u;
+        const QuestChainStage& stage = kQuestChainStages[serial / 5u];
+        const uint32_t slot = serial % 5u;
+        const uint32_t objective = stage.objectiveCount == 5 && slot > 0 ? slot + 1 : slot;
+        if (t->data[3] && !countPlayerItem(t->data[3])) return GoNeedsQuest;
+        if (objective < stage.objectiveCount &&
+            (stage.objectives[objective].kind == 2 || stage.objectives[objective].kind == 3)) {
+            if (!startQuestChainEvent(go, nowMs)) return GoNothing;
+            go.goState = 0;
+            return GoToggled;
+        }
+        if (t->data[4]) {
+            const uint32_t before = countPlayerItem(t->data[4]);
+            addItemToPlayer(t->data[4], 1, nowMs);
+            if (countPlayerItem(t->data[4]) == before) {
+                emitText(SimEvent::Message, player_->guid, "Make room in your bags first.");
+                return GoNothing;
+            }
+            go.goState = 0;
+            return GoQuestCredit;
+        }
+        questUseObject(go.entry);
+        go.goState = 0;
+        return GoQuestCredit;
+    }
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
     switch (go.goType) {

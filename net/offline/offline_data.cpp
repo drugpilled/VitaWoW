@@ -1,5 +1,6 @@
 // offline_data.cpp — .w3do pack loader, referential-integrity validation and the built-in sample world.
 #include "offline_data.hpp"
+#include "offline_quest_chains.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -2218,7 +2219,8 @@ void addQuestCompanions(WorldData& w) {
         QuestCompanionDef d;
         d.id = id; d.name = seed.name; d.region = seed.region; d.regionId = seed.regionId;
         d.race = seed.race; d.cls = seed.cls; d.gender = seed.gender; d.role = (uint8_t)seed.role;
-        d.horde = seed.horde; d.level = seed.level; d.mapId = grave.map;
+        const QuestChainStage& finalStage = kQuestChainStages[n * 3 + 2];
+        d.horde = seed.horde; d.level = finalStage.companionLevel; d.mapId = grave.map;
         d.entry = 900000u + id; d.firstQuest = 82000u + 3u * id;
         // Start the search from the region reference, then move the giver to the first story beat's
         // hostile encampment. This keeps recruits out in the world instead of clustering at inns.
@@ -2231,8 +2233,9 @@ void addQuestCompanions(WorldData& w) {
                 if (c.displayId && lower(c.name).find(model) != std::string::npos) { d.displayId = c.displayId; break; }
         }
         for (int k = 0; k < 3; ++k) {
-            d.questTitle[(size_t)k] = seed.titles[k];
-            d.questDetails[(size_t)k] = seed.details[k];
+            const QuestChainStage& stage = kQuestChainStages[n * 3 + (size_t)k];
+            d.questTitle[(size_t)k] = stage.title;
+            d.questDetails[(size_t)k] = stage.description;
             d.targetName[(size_t)k] = seed.targets[k];
         }
         // Pick a real local hostile creature entry for each story beat. This keeps the authored chain
@@ -2247,7 +2250,7 @@ void addQuestCompanions(WorldData& w) {
                 const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
                 if (dist > 15000.0f || dist >= bestDist) continue;
                 const CreatureTemplate* c = w.creature(sp.entry);
-                if (!c || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
+                if (!c || c->entry >= 900000u || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
                 if (!w.hostile(c->faction, faction == 67u ? 29u : 12u)) continue;
                 if (!needle.empty() && lower(c->name).find(needle) == std::string::npos) continue;
                 bestDist = dist; best = c;
@@ -2260,7 +2263,7 @@ void addQuestCompanions(WorldData& w) {
                 const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
                 if (dist > 15000.0f || dist >= bestDist) continue;
                 const CreatureTemplate* c = w.creature(sp.entry);
-                if (!c || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
+                if (!c || c->entry >= 900000u || c->npcFlags || c->creatureType == 8 || c->creatureType == 11) continue;
                 if (!w.hostile(c->faction, faction == 67u ? 29u : 12u)) continue;
                 bestDist = dist; best = c;
             }
@@ -2314,21 +2317,120 @@ void addQuestCompanions(WorldData& w) {
         giverSpawn.z = d.z; giverSpawn.o = d.o; giverSpawn.respawnMs = 10000;
         w.spawns.push_back(giverSpawn);
         w.spawnExtra.push_back(SpawnExtra());
+        uint32_t propDisplay = 1;
+        for (const GoTemplate& go : w.goTemplates)
+            if (go.type == 10 && go.displayId) { propDisplay = go.displayId; break; }
+        uint32_t questItemDisplay = 1;
+        for (const ItemTemplate& item : w.items)
+            if (item.cls == 12 && item.displayId) { questItemDisplay = item.displayId; break; }
         for (int k = 0; k < 3; ++k) {
+            const QuestChainStage& stage = kQuestChainStages[n * 3 + (size_t)k];
             QuestDef q;
-            q.id = d.firstQuest + (uint32_t)k; q.level = d.level;
-            q.minLevel = d.level > 2 ? (uint16_t)(d.level - 2) : 1;
-            q.title = d.questTitle[(size_t)k]; q.details = d.questDetails[(size_t)k];
-            q.objectivesText = "Defeat " + std::to_string(3 + 2 * k) + " " + localTargets[(size_t)k].name + " near " + d.region + ".";
-            q.requestText = "Have you finished what we discussed, $N?";
-            q.rewardText = k == 2 ? d.name + " has decided to travel with you." : "The work is done. We have more to discuss.";
-            q.completion = q.requestText; q.givers.push_back(d.entry); q.enders.push_back(d.entry);
-            q.killEntry[0] = localTargets[(size_t)k].entry; q.killCount[0] = (uint16_t)(3 + 2 * k);
-            q.objText[0] = localTargets[(size_t)k].name;
+            q.id = d.firstQuest + (uint32_t)k; q.level = stage.questLevel;
+            // Later stages unlock on the preceding turn-in, without an added level wait.
+            q.minLevel = k == 0 ? stage.questLevel : 1;
+            q.title = stage.title; q.details = stage.description;
+            q.requestText = stage.progress; q.rewardText = stage.completion;
+            q.completion = stage.progress; q.givers.push_back(d.entry); q.enders.push_back(d.entry);
+            float siteX = d.x + 15.0f * (float)k, siteY = d.y + 12.0f * (float)k, siteZ = d.z;
+            float nearestSite = 1e30f;
+            for (const Spawn& sp : w.spawns) {
+                const uint16_t map = sp.map == 0xFFFF ? (uint16_t)w.mapId : sp.map;
+                if (map != d.mapId || sp.entry != localTargets[(size_t)k].entry) continue;
+                const float dist = std::hypot(sp.x - d.x, sp.y - d.y);
+                if (dist < nearestSite) { nearestSite = dist; siteX = sp.x; siteY = sp.y; siteZ = sp.z; }
+            }
+            uint32_t lastEvidenceItem = 0;
+            for (uint8_t j = 0; j < stage.objectiveCount; ++j) {
+                const QuestChainObjective& objective = stage.objectives[j];
+                if (j) q.objectivesText += "\n";
+                q.objectivesText += "- "; q.objectivesText += objective.text;
+                const bool combined = stage.objectiveCount == 5 && j == 1;
+                const int slot = stage.objectiveCount == 5 && j > 0 ? (int)j - 1 : (int)j;
+                if (combined) {
+                    // Rakka's five action beats use two distinct props under one tracker count.
+                    q.killCount[0] = 2;
+                    q.objText[0] += " / "; q.objText[0] += objective.text;
+                } else {
+                    q.objText[(size_t)slot] = objective.text;
+                }
+                const uint32_t serial = (uint32_t)(n * 3 + (size_t)k) * 5u + (uint32_t)slot;
+                const bool combat = objective.kind == 1;
+                if (combat) {
+                    CreatureTemplate foe = localTargets[(size_t)k];
+                    foe.entry = 940000u + serial;
+                    foe.minLevel = foe.maxLevel = stage.questLevel;
+                    foe.npcFlags = 0;
+                    if (objective.count == 1) {
+                        std::string name = objective.text;
+                        const size_t space = name.find(' ');
+                        if (space != std::string::npos) name.erase(0, space + 1);
+                        if (!name.empty() && name.back() == '.') name.pop_back();
+                        foe.name = name;
+                    }
+                    w.creatures.push_back(foe);
+                    q.killEntry[(size_t)slot] = foe.entry;
+                    q.killCount[(size_t)slot] = objective.count;
+                    for (int piece = 0; piece < objective.count; ++piece) {
+                        const float a = (float)(piece + (int)j * 2) * 2.39996f;
+                        const float radius = 12.0f + 3.0f * (float)(piece % 4);
+                        Spawn sp; sp.entry = foe.entry; sp.map = d.mapId;
+                        sp.x = siteX + std::cos(a) * radius; sp.y = siteY + std::sin(a) * radius; sp.z = siteZ;
+                        sp.respawnMs = 30000;
+                        w.spawns.push_back(sp); w.spawnExtra.push_back(SpawnExtra());
+                    }
+                } else {
+                    const uint32_t entry = 930000u + serial;
+                    if (!combined) {
+                        GoTemplate prop; prop.entry = entry; prop.type = 10; prop.displayId = propDisplay;
+                        prop.name = objective.text; prop.data[1] = q.id;
+                        prop.data[2] = localTargets[(size_t)k].entry; // encounter opponent template
+                        if ((std::string(objective.text).find("Deliver ") == 0 ||
+                             std::string(objective.text).find("Return ") == 0) && lastEvidenceItem)
+                            prop.data[3] = lastEvidenceItem;
+                        if (objective.kind == 4) {
+                            ItemTemplate evidence;
+                            evidence.entry = 950000u + serial;
+                            evidence.name = objective.text;
+                            evidence.displayId = questItemDisplay;
+                            evidence.cls = 12; evidence.maxStack = std::max<uint8_t>(1, objective.count);
+                            w.items.push_back(evidence);
+                            prop.data[4] = evidence.entry;
+                            q.reqItem[(size_t)slot] = evidence.entry;
+                            q.reqItemCount[(size_t)slot] = objective.count;
+                            lastEvidenceItem = evidence.entry;
+                        }
+                        w.goIndex[entry] = (uint32_t)w.goTemplates.size();
+                        w.goTemplates.push_back(prop);
+                        if (objective.kind != 4) {
+                            q.killEntry[(size_t)slot] = 0x80000000u | entry;
+                            q.killCount[(size_t)slot] = objective.kind == 2 || objective.kind == 3 ? 1 : objective.count;
+                        }
+                        if (objective.kind == 2 || objective.kind == 3) {
+                            CreatureTemplate ally = giver;
+                            ally.entry = 945000u + serial;
+                            ally.name = objective.kind == 2 ? "Escort survivor" : "Defended survivor";
+                            ally.npcFlags = 0;
+                            ally.minLevel = ally.maxLevel = stage.questLevel;
+                            ally.speed = 2.5f;
+                            w.creatures.push_back(ally);
+                        }
+                    }
+                    const int pieces = combined || objective.kind == 2 || objective.kind == 3
+                        ? 1 : std::max<int>(1, objective.count);
+                    for (int piece = 0; piece < pieces; ++piece) {
+                        const float a = (float)(piece + (int)j * 2) * 2.39996f;
+                        const float radius = 5.0f + 3.0f * (float)(piece % 4);
+                        GoSpawn sp; sp.entry = entry; sp.map = d.mapId;
+                        sp.x = siteX + std::cos(a) * radius; sp.y = siteY + std::sin(a) * radius; sp.z = siteZ;
+                        w.goSpawns.push_back(sp);
+                    }
+                }
+            }
             if (k) q.prev.push_back((int32_t)(q.id - 1));
             q.nextInChain = k < 2 ? q.id + 1 : 0;
             q.races = seed.horde ? ((1u<<1)|(1u<<4)|(1u<<5)|(1u<<7)) : ((1u<<0)|(1u<<2)|(1u<<3)|(1u<<6));
-            q.rewardXp = (uint32_t)d.level * (uint32_t)(20 + 10 * k);
+            q.rewardXp = (uint32_t)stage.questLevel * (uint32_t)(20 + 10 * k);
             if (k == 2) q.companionReward = id;
             w.quests.push_back(std::move(q));
         }

@@ -85,6 +85,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     goCellsFor_ = nullptr;
     eventCount_ = 0;
     questLog_.clear();
+    questChainRuns_.clear();
     questsDone_.clear();
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
@@ -2103,6 +2104,7 @@ void World::step(uint32_t nowMs) {
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
         if (!followers_.empty()) tickFollowers(now_);
         tickEkQuests(now_);   // EK audit
+        if (!questChainRuns_.empty()) tickQuestChainEvents(now_);
         if (grenka_.active || !magnets_.empty()) tickKalimdorSummons(now_);
         ++steps;
     }

@@ -15,6 +15,7 @@ CXX=${CXX:-g++}
 PY=${PYTHON:-python3}
 command -v "$PY" >/dev/null 2>&1 || PY=python
 mkdir -p "$OUT"
+"$PY" "$ROOT/tools/offline_data/generate_quest_chains.py" --check
 
 EXE=""
 LIBS=""

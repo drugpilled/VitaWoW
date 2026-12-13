@@ -24,6 +24,7 @@
 #include "../offline/offline_data.hpp"
 #include "../offline/offline_nn.hpp"
 #include "../offline/offline_server.hpp"
+#include "../offline/offline_quest_chains.hpp"
 
 using namespace w3n;
 using namespace w3n::offline;
@@ -805,6 +806,48 @@ int main(int argc, char** argv) {
         }
         CHECK(lines==320,"all 320 supplied dialogue lines available");
         CHECK(!mercenaryLine(MercenaryLine::CombatEnter,9),"unsupported races cannot use generic bank");
+    }
+    { // Every authored chain registers in a synthetic full-region fixture.
+        WorldData authored;
+        authored.name = "recruit chain fixture";
+        authored.mapId = 0;
+        authored.hostility.push_back({12, 29});
+        CreatureTemplate allianceEnemy; allianceEnemy.entry = 899001; allianceEnemy.name = "Alliance enemy";
+        allianceEnemy.faction = 12; allianceEnemy.displayId = 49;
+        CreatureTemplate hordeEnemy = allianceEnemy; hordeEnemy.entry = 899002;
+        hordeEnemy.name = "Horde enemy"; hordeEnemy.faction = 29; hordeEnemy.displayId = 51;
+        authored.creatures.push_back(allianceEnemy); authored.creatures.push_back(hordeEnemy);
+        const uint32_t regions[] = {12,1,38,11,331,10,405,3,14,85,130,17,406,400,33,40,148,44,51,267,357,440,15};
+        for (uint32_t region : regions) {
+            const float x = (float)region * 100.0f;
+            authored.safeLocs[region] = SafeLoc{0, x, 100.0f, 20.0f};
+            authored.graveyards.push_back(GraveyardLink{region, region, 0});
+            for (uint32_t enemy : {899001u, 899002u}) {
+                Spawn spawn; spawn.entry = enemy; spawn.map = 0;
+                spawn.x = x + 30.0f; spawn.y = 100.0f; spawn.z = 20.0f;
+                authored.spawns.push_back(spawn); authored.spawnExtra.push_back(SpawnExtra());
+            }
+        }
+        addQuestCompanions(authored);
+        CHECK(authored.questCompanions.size() == 36, "all 36 recruits have a generated regional chain");
+        int stageCount = 0, objectiveCount = 0;
+        for (const QuestCompanionDef& recruit : authored.questCompanions)
+            for (int k = 0; k < 3; ++k) {
+                const QuestChainStage& stage = kQuestChainStages[(recruit.id - 1) * 3 + k];
+                const QuestDef* quest = authored.quest(recruit.firstQuest + (uint32_t)k);
+                CHECK(quest && quest->title == stage.title && quest->details == stage.description,
+                      "authored quest %u-%d text is registered", recruit.id, k + 1);
+                if (!quest) continue;
+                ++stageCount;
+                CHECK(quest->requestText == stage.progress && quest->rewardText == stage.completion,
+                      "authored quest %u-%d dialogue is registered", recruit.id, k + 1);
+                if (k == 2) CHECK(quest->companionReward == recruit.id,
+                                  "authored quest %u grants its named recruit", recruit.id);
+                for (int j = 0; j < 4; ++j)
+                    if (quest->killCount[(size_t)j] || quest->reqItemCount[(size_t)j]) ++objectiveCount;
+            }
+        CHECK(stageCount == 108 && objectiveCount >= 300,
+              "108 authored stages and their distinct objectives are registered (%d objectives)", objectiveCount);
     }
     { // Named level and owned-gear lifecycle, without requiring a full data extraction.
         Harness n; std::string err;

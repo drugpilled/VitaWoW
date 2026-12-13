@@ -1146,6 +1146,8 @@ public:
 
     // ---- actions (also used by bots; the server layer uses the same entry points)
     bool startAttack(Entity& actor, uint64_t target, uint32_t nowMs);
+    bool startQuestChainEvent(Entity& prop, uint32_t nowMs);
+    void tickQuestChainEvents(uint32_t nowMs);
     void stopAttack(Entity& actor, uint32_t nowMs);
     bool tryCast(Entity& actor, uint32_t spellId, uint64_t targetGuid, uint32_t nowMs);
     void moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt = 0.4f);
@@ -2606,6 +2608,14 @@ private:
     float pseudoCenterX_=0, pseudoCenterY_=0, pseudoBindX_=0, pseudoBindY_=0;
     uint32_t pseudoBindMap_=0;
     std::vector<QuestLogEntry> questLog_;
+    struct QuestChainRun {
+        uint32_t questId = 0, propEntry = 0, deadlineMs = 0, nextWaveMs = 0;
+        uint64_t propGuid = 0;
+        uint8_t kind = 0, wave = 0;
+        float endX = 0, endY = 0, endZ = 0;
+        std::vector<uint64_t> allies, enemies;
+    };
+    std::vector<QuestChainRun> questChainRuns_;
     std::vector<uint32_t> questsDone_;   // sorted
     void questKill(const Entity& victim);
     void questCredit(uint32_t entry, uint64_t guid);   // KilledMonsterCredit / TalkedToCreature (scripts)

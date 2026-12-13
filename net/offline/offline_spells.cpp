@@ -670,8 +670,6 @@ void World::recalcStats(Entity& e) {
     e.maxHp = (uint32_t)std::max<int32_t>(1, (int32_t)((st.baseHp + hpFromSta + gearHp + auraHp) * hpPct));
     // Immediate-party companions must stay comparable to the player even if
     // a passive or imported statistic would otherwise multiply their health.
-    if (e.bot && e.botIndex >= 0 && e.botIndex < kMaxParty && player_)
-        e.maxHp = std::min(e.maxHp, std::max<uint32_t>(1, player_->maxHp));
     if (oldMaxHp && e.maxHp != oldMaxHp && e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
     // power type: the form decides (cat energy, bear rage), else the class
     uint8_t pt = (cls == 1) ? 1 : (cls == 4) ? 3 : 0;

@@ -405,7 +405,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     for (const auto& b : d.bots) { payload.u32(b.appearanceDisplayId); payload.u32(b.equipmentLockMask); }
     for (const auto& b : d.raidParty) { payload.u32(b.appearanceDisplayId); payload.u32(b.equipmentLockMask); }
     for (int c = 0; c < 4; ++c) payload.u8(d.rosterCinematicSeen[(size_t)c] ? 1 : 0);   // version 32
-    Writer file;
+    // Version 33: the working party above remains for older readers; these are the per-character contracts.
+    for (int c = 0; c < 4; ++c) {
+        for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putProfile(payload, b);
+        for (const CharacterProfile& b : d.rosterRaidParty[(size_t)c]) putProfile(payload, b);
+        for (uint32_t mask : d.rosterBotGiven[(size_t)c]) payload.u32(mask);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -881,6 +886,20 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (int c = 0; c < 4 && !p.bad; ++c) d.rosterCinematicSeen[(size_t)c] = p.u8() != 0;
     else
         d.rosterCinematicSeen.fill(true);   // existing characters should not replay their intro
+    if (ver >= 33) {
+        for (int c = 0; c < 4; ++c) {
+            for (CharacterProfile& b : d.rosterBots[(size_t)c])
+                if (!getProfile(p, b, true)) { err = "malformed character party"; return false; }
+            for (CharacterProfile& b : d.rosterRaidParty[(size_t)c])
+                if (!getProfile(p, b, true)) { err = "malformed character raid contract"; return false; }
+            for (uint32_t& mask : d.rosterBotGiven[(size_t)c]) mask = p.u32();
+        }
+    } else if (d.active < 4) {
+        // Old saves had one shared contract. Assign it to the last selected character on migration.
+        d.rosterBots[d.active] = d.bots;
+        d.rosterRaidParty[d.active] = d.raidParty;
+        d.rosterBotGiven[d.active] = d.botGiven;
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

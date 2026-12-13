@@ -69,6 +69,7 @@ enum : uint16_t {
     SMSG_GAMESPEED_SET = 0x047,
     SMSG_WEATHER = 0x2F4,
     CMSG_NAME_QUERY = 0x050, SMSG_NAME_QUERY_RESPONSE = 0x051,
+    CMSG_GROUP_UNINVITE = 0x075,
     CMSG_ITEM_QUERY_SINGLE = 0x056, SMSG_ITEM_QUERY_SINGLE_RESPONSE = 0x058,
     CMSG_GAMEOBJECT_QUERY = 0x05E, SMSG_GAMEOBJECT_QUERY_RESPONSE = 0x05F,
     CMSG_CREATURE_QUERY = 0x060, SMSG_CREATURE_QUERY_RESPONSE = 0x061,
@@ -952,6 +953,9 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
 // no other roster character has (two characters with one guid load as the same one)
 void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterCompanions[slot].clear();
+    save_.rosterBots[slot] = {};
+    save_.rosterRaidParty[slot] = {};
+    save_.rosterBotGiven[slot] = {};
     save_.rosterProgress[slot] = OfflineSaveData::CharacterProgress();
     save_.rosterTaxi[slot] = {};
     save_.rosterBind[slot] = OfflineSaveData::Bind();
@@ -981,6 +985,9 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
         for (uint8_t k = i; k + 1 < save_.rosterCount; ++k) {
             save_.roster[(size_t)k] = save_.roster[(size_t)k + 1];
             save_.rosterCompanions[k] = std::move(save_.rosterCompanions[k + 1]);
+            save_.rosterBots[k] = save_.rosterBots[k + 1];
+            save_.rosterRaidParty[k] = save_.rosterRaidParty[k + 1];
+            save_.rosterBotGiven[k] = save_.rosterBotGiven[k + 1];
             save_.rosterProgress[k] = std::move(save_.rosterProgress[k + 1]);
             save_.rosterQuests[(size_t)k] = save_.rosterQuests[(size_t)k + 1];
             save_.rosterDone[(size_t)k] = save_.rosterDone[(size_t)k + 1];
@@ -1013,6 +1020,9 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
         --save_.rosterCount;
         if (i < save_.active) --save_.active;
         if (save_.active >= save_.rosterCount) save_.active = 0;
+        save_.bots = save_.rosterBots[save_.active];
+        save_.raidParty = save_.rosterRaidParty[save_.active];
+        save_.botGiven = save_.rosterBotGiven[save_.active];
         refreshCharacters();
         save(nullptr);   // (it stays deleted)
         return CHAR_DELETE_SUCCESS;
@@ -1030,9 +1040,13 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         if (save_.roster[i].used && save_.roster[i].guid == guid) active = i;
     if (active < 0) return false;
     if (save_.active != (uint8_t)active) {
-        for (auto& b : save_.bots) if (b.skinLook[2]) {
-            b = CharacterProfile(); b.skinLook[0] = kCompanionProfileDismissed;
-        }
+        // The working party belongs to the previously selected character.
+        save_.rosterBots[save_.active] = save_.bots;
+        save_.rosterRaidParty[save_.active] = save_.raidParty;
+        save_.rosterBotGiven[save_.active] = save_.botGiven;
+        save_.bots = save_.rosterBots[(size_t)active];
+        save_.raidParty = save_.rosterRaidParty[(size_t)active];
+        save_.botGiven = save_.rosterBotGiven[(size_t)active];
     }
     save_.active = (uint8_t)active;
     save_.player = save_.roster[(size_t)active];
@@ -1067,6 +1081,11 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
+    // The player's level-table stats are ready only after setupEngineCharacter.
+    // Recompute hired mercenaries against those stats before showing the party.
+    for (int slot = 0; slot < kMaxParty; ++slot)
+        if (world_.bot(slot) && world_.botProfile(slot).skinLook[0] == kCompanionProfileMercenary)
+            world_.buildCompanion(slot, false);
     corpse_ = Corpse();
     envLastMs_ = 0; exploredSeen_ = 0; falling_ = false; breath_ = Mirror(); fatigue_ = Mirror();
     if (world_.useSpellEngine() && save_.player.logoutTime > 0) {   // (parity sweep 4: the rest gathered while logged out)
@@ -1117,6 +1136,9 @@ void OfflineSession::syncProfiles() {
         save_.raidParty[(size_t)i] = world_.botProfile(slot);
     }
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
+    save_.rosterBots[save_.active] = save_.bots;
+    save_.rosterRaidParty[save_.active] = save_.raidParty;
+    save_.rosterBotGiven[save_.active] = save_.botGiven;
     syncQuestCompanions();
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
@@ -6576,6 +6598,18 @@ void OfflineSession::update(uint32_t nowMs) {
                 break;
             }
             case 0x2A8: handleRepair(p.second, nowMs); break;        // WoWVita: CMSG_REPAIR_ITEM
+            case CMSG_GROUP_UNINVITE: {
+                Reader r(p.second);
+                const std::string name = r.cstr();
+                if (r.bad || name.empty()) break;
+                for (int slot = 0; slot < kMaxGroup; ++slot) {
+                    if (world_.bot(slot) && world_.botProfile(slot).name == name) {
+                        dismissCompanion(slot, nowMs);
+                        break;
+                    }
+                }
+                break;
+            }
             case CMSG_NAME_QUERY: case CMSG_CREATURE_QUERY: case CMSG_GAMEOBJECT_QUERY:
             case CMSG_ITEM_QUERY_SINGLE: case CMSG_REQUEST_PARTY_MEMBER_STATS: case CMSG_SET_SELECTION:
                 handleQuery(op, p.second, nowMs);

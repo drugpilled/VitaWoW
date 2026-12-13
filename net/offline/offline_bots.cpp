@@ -219,18 +219,18 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
     float back = 5.0f, side = 0.0f;
     if (bot.botIndex >= kRaidAlly0) {   // batch H: a raid ally - its rank behind us (rows of five, by subgroup)
         const int at = bot.botIndex - kRaidAlly0;
-        back = 8.0f + 2.5f * (float)(at / 5);
-        side = ((float)(at % 5) - 2.0f) * 2.2f;
-        if (role == (uint8_t)Role::Tank) back = -2.0f - 1.5f * (float)(at % 3);
+        back = 10.0f + 2.5f * (float)(at / 5);
+        side = ((float)(at % 5) - 2.0f) * 2.8f;
+        if (role == (uint8_t)Role::Tank) back = -5.0f - 1.5f * (float)(at % 3);
         const float c = std::cos(p->o), s = std::sin(p->o);
         *x = p->x - c * back - s * side;
         *y = p->y - s * back + c * side;
         return;
     }
-    if (role == (uint8_t)Role::Tank) { back = -2.0f; side = 0.0f; }          // ahead
-    else if (role == (uint8_t)Role::Healer) { back = 6.5f; side = 1.5f; }
-    else if (bot.botIndex == 2) { back = 5.0f; side = -2.5f; }
-    else { back = 5.0f; side = 2.5f; }
+    if (role == (uint8_t)Role::Tank) { back = -5.0f; side = 1.0f; }          // ahead, outside the player's reach
+    else if (role == (uint8_t)Role::Healer) { back = 8.0f; side = 1.5f; }
+    else if (bot.botIndex == 2) { back = 7.0f; side = -3.5f; }
+    else { back = 7.0f; side = 3.5f; }
     const float c = std::cos(p->o), s = std::sin(p->o);
     *x = p->x - c * back - s * side;
     *y = p->y - s * back + c * side;
@@ -368,6 +368,31 @@ void followSlot(World& w, Entity& bot, uint32_t nowMs) {
     float fx = bot.x, fy = bot.y;
     formationSlot(w, bot, &fx, &fy);
     const float d = dist2d(bot.x, bot.y, fx, fy);
+    if (bot.bot && bot.alive()) {
+        const Entity* player = w.player();
+        const bool tooFar = player && dist2d(bot.x, bot.y, player->x, player->y) > 55.0f;
+        if (!bot.followCheckMs || nowMs - bot.followCheckMs >= 8000u) {
+            const bool stalled = bot.followCheckMs && d > 10.0f &&
+                dist2d(bot.x, bot.y, bot.followCheckX, bot.followCheckY) < 1.0f;
+            bot.followCheckMs = nowMs;
+            bot.followCheckX = bot.x;
+            bot.followCheckY = bot.y;
+            if ((tooFar || stalled) && player) {
+                w.setPosition(bot, fx, fy, player->z, player->o);
+                bot.moving = false;
+                bot.netMoveState = 1; // send a position correction on the next movement tick
+                bot.followCheckX = fx; bot.followCheckY = fy;
+                return;
+            }
+        } else if (tooFar && player) {
+            w.setPosition(bot, fx, fy, player->z, player->o);
+            bot.moving = false;
+            bot.netMoveState = 1;
+            bot.followCheckMs = nowMs;
+            bot.followCheckX = fx; bot.followCheckY = fy;
+            return;
+        }
+    }
     const float dx = fx - bot.moveX, dy = fy - bot.moveY;
     const bool slotMoved = dx * dx + dy * dy > 6.25f;   // the player moved / turned enough to matter
     if (d > 2.6f && (slotMoved || !bot.moving)) w.moveEntity(bot, fx, fy, nowMs, 0.35f);

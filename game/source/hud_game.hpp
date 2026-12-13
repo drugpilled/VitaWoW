@@ -60,6 +60,7 @@ struct HudInput {
     int fading = -1;                      // stage 6.12: objects / units drawn fading last frame (shown with the FPS; -1 = hide)
     ui::Image portrait[2];                // UI stage 8: the rendered portraits, ours and the target's (!ok(): a fallback)
     bool partyExpanded = true;             // compact party frames beneath the pet; header remains when collapsed
+    int partyOpacity = 75;                  // matches the folded menu bar setting
     int partyPage = 0;                    // four members per page in a raid
     bool charSheet = false;               // UI stage 14: the Equipment tab is open: the character window instead of the HUD
     ui::Image doll;                       // ... its figure, rendered from the model (!ok(): "loading")

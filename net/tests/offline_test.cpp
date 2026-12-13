@@ -788,6 +788,12 @@ int main(int argc, char** argv) {
         q.bagCount=1; q.bag[0].entry=kCompanionRevivalItem; q.bag[0].count=1; q.bag[0].ench.perm=99; q.bag[0].durLost=7;
         original.rosterCompanions[0].push_back(q);
         original.rosterProgress[0].cohesionLevel=70;
+        CharacterProfile merc; merc.used=true; merc.name="Only first character";
+        merc.skinLook[0]=kCompanionProfileMercenary; merc.level=6; merc.maxHp=180;
+        original.rosterBots[0][0]=merc;
+        original.rosterBotGiven[0][0]=1u<<15;
+        CharacterProfile raidMerc=merc; raidMerc.name="Only second character";
+        original.rosterRaidParty[1][0]=raidMerc;
         std::string err;
         CHECK(saveOffline("vault_roundtrip.w3d",original,err),"save named roster: %s",err.c_str());
         OfflineSaveData loaded;
@@ -800,6 +806,11 @@ int main(int argc, char** argv) {
             CHECK(v.equipmentLockMask==(1u<<15) && v.appearanceDisplayId==1234,"locks and special appearance survive");
         }
         CHECK(loaded.rosterProgress[0].cohesionLevel==70,"existing cohesion preserved");
+        CHECK(loaded.rosterBots[0][0].name=="Only first character" &&
+              !loaded.rosterBots[1][0].used && loaded.rosterBotGiven[0][0]==(1u<<15) &&
+              loaded.rosterBotGiven[1][0]==0 && loaded.rosterRaidParty[1][0].name=="Only second character" &&
+              !loaded.rosterRaidParty[0][0].used,
+              "party, given gear and raid contracts stay with their own characters");
         remove("vault_roundtrip.w3d"); remove("vault_roundtrip.w3d.bak");
         int lines=0;
         for(int e=0;e<(int)MercenaryLine::Count;++e) for(uint8_t race=1;race<=8;++race) {
@@ -892,6 +903,21 @@ int main(int argc, char** argv) {
             CHECK(p.level==7 && p.xp==321,"named level and XP do not scale to the player or reset on sync");
         }
         n.session.leaveWorld(); remove("vault_named.w3d"); remove("vault_named.w3d.bak");
+    }
+    { // The Social kick button sends the normal group-uninvite packet.
+        Harness k; std::string err;
+        CHECK(k.start(data,"vault_kick.w3d",err),"party kick login: %s",err.c_str());
+        Entity* hire=k.session.world().bot(0);
+        CHECK(hire!=nullptr,"party kick has a companion");
+        if(hire) {
+            auto& profile=k.session.world().botProfile(0);
+            profile.skinLook[0]=kCompanionProfileMercenary;
+            Writer request; request.cstr(profile.name);
+            k.wc.packetSink(0x075,request.b);
+            k.run(200);
+            CHECK(!k.session.world().bot(0),"kicking a mercenary ends its active contract");
+        }
+        k.session.leaveWorld(); remove("vault_kick.w3d"); remove("vault_kick.w3d.bak");
     }
     { // Authored bounty counters are isolated from ordinary creatures.
         Harness b; std::string err;

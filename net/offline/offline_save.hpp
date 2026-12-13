@@ -22,7 +22,7 @@ namespace w3n {
 namespace offline {
 
 constexpr uint16_t kQuestCompanionCount = 36;
-constexpr uint16_t kSaveVersion = 32;   // 32: intro cinematic flags with companion records; 31: temporary instant recruitment quests; 30: authored quest-chain objective migration; 29: quest-companion assignment; 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
+constexpr uint16_t kSaveVersion = 33;   // 33: contracts per character; 32: intro cinematic flags with companion records; 31: temporary instant recruitment quests; 30: authored quest-chain objective migration; 29: quest-companion assignment; 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -37,6 +37,9 @@ struct OfflineSaveData {
     CharacterProfile player;
     std::array<CharacterProfile, kMaxParty> bots{};
     std::array<CharacterProfile, kRaidReserveCount> raidParty{};  // one paid contract; deployed only inside raids
+    std::array<std::array<CharacterProfile, kMaxParty>, 4> rosterBots{}; // v33: party contracts by character
+    std::array<std::array<CharacterProfile, kRaidReserveCount>, 4> rosterRaidParty{};
+    std::array<std::array<uint32_t, kMaxParty>, 4> rosterBotGiven{};
     struct Outfit { bool valid = false; std::array<uint32_t, 19> appearance{}; };
     struct CharacterProgress {
         uint16_t cohesionLevel = 1;

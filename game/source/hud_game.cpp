@@ -370,7 +370,9 @@ void partyPanel(HudList& l, const HudInput& in) {
     const int page = std::clamp(in.partyPage, 0, pages - 1);
     const bool expanded = in.partyExpanded && !(in.pad && in.pad->mode); // targeting overlay occupies the lower middle
     const int rows = expanded ? std::min(kPartyRows, (int)g.party.members.size() - page * kPartyRows) : 0;
-    panel(l, kPartyX, y, kPartyW, kPartyHeaderH + rows * kPartyRowH);
+    l.rect(kPartyX, y, kPartyW, kPartyHeaderH + rows * kPartyRowH,
+           hudRgba(8, 8, 16, (uint8_t)(std::clamp(in.partyOpacity, 25, 100) * 255 / 100)));
+    l.outline(kPartyX, y, kPartyW, kPartyHeaderH + rows * kPartyRowH, kBorder);
     l.text(kPartyX + 4, y + 2, expanded ? "v Party" : "> Party", kGold, false, ui::Font::Small);
     if (pages > 1 && expanded) {
         l.textRight(kPartyX + kPartyW - 4, y + 2,

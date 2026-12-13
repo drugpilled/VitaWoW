@@ -3465,6 +3465,7 @@ int main() {
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hi.partyExpanded = partyExpanded;
+            hi.partyOpacity = padCfg.barOpacity;
 #if defined(W3D_COMPAT)
             if (compatPanelIsOpen()) hi.partyExpanded = false; // leave the menu clear; restore on close
 #endif

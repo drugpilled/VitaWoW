@@ -919,6 +919,27 @@ int main(int argc, char** argv) {
         }
         k.session.leaveWorld(); remove("vault_kick.w3d"); remove("vault_kick.w3d.bak");
     }
+    { // Character selection cannot carry a paid contract into another character's party.
+        Harness c; std::string err;
+        CHECK(c.start(data,"vault_character_party.w3d",err),"character party login: %s",err.c_str());
+        const uint64_t first=c.session.playerGuid();
+        if(c.session.world().bot(0)) c.session.world().botProfile(0).skinLook[0]=kCompanionProfileMercenary;
+        c.session.leaveWorld();
+        CharCreateInfo next; next.name="Otherchar"; next.race=1; next.cls=1;
+        CHECK(c.session.createCharacter(next)==CHAR_CREATE_SUCCESS,"create second character");
+        const uint64_t second=c.session.characters().back().guid;
+        float pos[3]={}; float facing=0;
+        CHECK(c.session.enterWorld(second,c.now,pos,&facing),"enter second character");
+        CHECK(c.session.world().bot(0) &&
+              c.session.world().botProfile(0).skinLook[0]!=kCompanionProfileMercenary,
+              "second character has its own starter instead of the first contract");
+        c.session.leaveWorld();
+        CHECK(c.session.enterWorld(first,c.now,pos,&facing),"return to first character");
+        CHECK(c.session.world().bot(0) &&
+              c.session.world().botProfile(0).skinLook[0]==kCompanionProfileMercenary,
+              "first character retains its paid contract");
+        c.session.leaveWorld(); remove("vault_character_party.w3d"); remove("vault_character_party.w3d.bak");
+    }
     { // Authored bounty counters are isolated from ordinary creatures.
         Harness b; std::string err;
         CHECK(b.start(data,"vault_bounty.w3d",err),"bounty login: %s",err.c_str());

@@ -227,10 +227,11 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
         *y = p->y - s * back + c * side;
         return;
     }
-    if (role == (uint8_t)Role::Tank) { back = -5.0f; side = 1.0f; }          // ahead, outside the player's reach
-    else if (role == (uint8_t)Role::Healer) { back = 8.0f; side = 1.5f; }
-    else if (bot.botIndex == 2) { back = 7.0f; side = -3.5f; }
-    else { back = 7.0f; side = 3.5f; }
+    static constexpr float kSide[4] = {3.0f, -3.0f, -5.0f, 5.0f};
+    side = kSide[std::clamp<int>(bot.botIndex, 0, 3)];
+    if (role == (uint8_t)Role::Tank) back = -5.0f; // ahead, outside the player's reach
+    else if (role == (uint8_t)Role::Healer) back = 8.0f;
+    else back = 7.0f;
     const float c = std::cos(p->o), s = std::sin(p->o);
     *x = p->x - c * back - s * side;
     *y = p->y - s * back + c * side;

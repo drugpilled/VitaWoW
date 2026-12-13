@@ -526,6 +526,7 @@ bool OfflineSession::open(std::string& err) {
         if (b.used) raidCredit += mercenaryHireCost(i, b.level);
         b = CharacterProfile();
     }
+    save_.rosterRaidParty[save_.active] = save_.raidParty;
     if (raidCredit && save_.rosterCount) {
         CharacterProfile& owner = save_.roster[save_.active];
         owner.money = (uint32_t)std::min<uint64_t>(0xFFFFFFFFull, (uint64_t)owner.money + raidCredit);
@@ -1047,6 +1048,29 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         save_.bots = save_.rosterBots[(size_t)active];
         save_.raidParty = save_.rosterRaidParty[(size_t)active];
         save_.botGiven = save_.rosterBotGiven[(size_t)active];
+        // A newly created character has no contract records yet. Give it its
+        // own starter templates, rather than another character's hired party.
+        for (int slot = 0; slot < kMaxParty; ++slot) {
+            CharacterProfile& b = save_.bots[(size_t)slot];
+            if (b.used) continue;
+            const BotTemplate& t = data_->bots[(size_t)slot];
+            b.used = b.isBot = true;
+            b.guid = 0x0000000000000B01ull + (uint64_t)slot;
+            b.name = t.name; b.race = t.race; b.cls = t.cls; b.gender = t.gender;
+            b.skin = t.skin; b.face = t.face; b.hairStyle = t.hairStyle;
+            b.hairColor = t.hairColor; b.facialHair = t.facialHair;
+            b.role = (uint8_t)t.role; b.level = t.level;
+            b.maxHp = t.hp; b.hp = (int32_t)t.hp;
+            b.maxPower = t.power; b.power = (int32_t)t.power; b.powerType = t.powerType;
+            b.equipment = t.equipment; b.spellCount = t.spellCount;
+            for (uint8_t j = 0; j < t.spellCount; ++j) b.spells[j] = t.spells[j];
+            b.mapId = data_->mapId; b.zoneId = data_->zoneId;
+            b.x = data_->spawnX + 2.0f + (float)slot; b.y = data_->spawnY + 2.0f; b.z = data_->spawnZ;
+            if (!data_->spellInfos.empty()) {
+                const int spec = companionPickSpec(b.cls, (Role)b.role, -1);
+                if (spec >= 0) { b.skinLook[0] = kCompanionProfileStartWithFour; b.skinLook[1] = (uint8_t)spec; }
+            }
+        }
     }
     save_.active = (uint8_t)active;
     save_.player = save_.roster[(size_t)active];
@@ -1082,9 +1106,9 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
     // The player's level-table stats are ready only after setupEngineCharacter.
-    // Recompute hired mercenaries against those stats before showing the party.
+    // Recompute companions against those stats before showing the party.
     for (int slot = 0; slot < kMaxParty; ++slot)
-        if (world_.bot(slot) && world_.botProfile(slot).skinLook[0] == kCompanionProfileMercenary)
+        if (world_.bot(slot) && world_.useSpellEngine())
             world_.buildCompanion(slot, false);
     corpse_ = Corpse();
     envLastMs_ = 0; exploredSeen_ = 0; falling_ = false; breath_ = Mirror(); fatigue_ = Mirror();

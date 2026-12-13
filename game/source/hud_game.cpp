@@ -1356,28 +1356,41 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             snprintf(t, sizeof t, "p%d", pv.page + 1);
             l.text(38, y + 3, t, kGrey);
         }
-        // WoW's durability figure (DurabilityFrame): a small armoured man with a sword, shield and bow, each worn piece tinted
-        // green / yellow / red by its durability; shown only while something is damaged. Right side, above ZR (or in ZR's place).
+        // WoW's DurabilityFrame (FrameXML 1.12.1 DurabilityFrame.xml / .lua): the figure under the minimap, the parts cut from
+        // Interface\Durability\UI-Durability-Icons (skin sprites dur_*), laid out with the original's anchors. An item under 25%
+        // tints its part yellow, a broken one (0) red; the body parts then show, the others dim (alpha .5); the weapon, shield
+        // (a weapon in the off hand: the weapon art) and the bow show only while they alert. Nothing while no item alerts.
         {
-            bool damaged = false;
-            for (int i = 0; i < 11; ++i) if (in.durParts[i] < 100) damaged = true;
-            if (damaged) {
-                const int fw = 54, fh = 38;
-                const int ox = kHudW - 2 - fw;
-                const int oy = (in.l2r2 == 0 ? y - 2 : y + 15) - fh;
-                auto col = [&](int i) { const int p = in.durParts[i]; return p > 50 ? hudRgba(70, 210, 70) : p > 25 ? hudRgba(235, 205, 40) : hudRgba(255, 60, 60); };
-                auto part = [&](int i, int x, int yy, int w, int h) { if (in.durParts[i] != 255) l.rect(ox + x, oy + yy, w, h, col(i)); };
-                part(8, 1, 6, 2, 18); part(8, 0, 24, 4, 2); part(8, 1, 26, 2, 4);          // main hand: the sword
-                part(0, 19, 0, 8, 7);                                                       // head
-                part(1, 12, 8, 6, 5); part(1, 28, 8, 6, 5);                                // shoulders
-                part(2, 18, 8, 10, 10);                                                     // chest
-                part(3, 11, 14, 4, 5); part(3, 31, 14, 4, 5);                              // wrists
-                part(4, 10, 20, 5, 4); part(4, 31, 20, 5, 4);                              // hands
-                part(5, 18, 18, 10, 3);                                                     // waist
-                part(6, 18, 21, 4, 12); part(6, 24, 21, 4, 12);                            // legs
-                part(7, 17, 33, 5, 4); part(7, 24, 33, 5, 4);                              // feet
-                part(9, 37, 8, 6, 9);                                                       // off hand: the shield
-                part(10, 46, 6, 2, 3); part(10, 48, 9, 2, 12); part(10, 46, 21, 2, 3);    // ranged: the bow
+            int alert[11];
+            bool any = false;
+            for (int i = 0; i < 11; ++i) {
+                const int v = in.durParts[i];
+                alert[i] = v == 255 ? 0 : v == 0 ? 2 : v < 25 ? 1 : 0;
+                any = any || alert[i];
+            }
+            if (any) {
+                struct Part { const char* spr; float x, y, w, h; };   // x, y: top left in the frame's own pixels (centre x = 0), y down
+                static const Part kParts[11] = {
+                    {"dur_head", -9, 0, 18, 22},       {"dur_shoulders", -24, 6, 48, 22}, {"dur_chest", -10, 13, 20, 22},
+                    {"dur_wrists", -22, 21, 44, 22},   {"dur_hands", -21, 28, 42, 18},    {"dur_waist", -8, 29, 16, 5},
+                    {"dur_legs", -14.5f, 32, 29, 20},  {"dur_feet", -20.5f, 44, 41, 32},  {"dur_weapon", -42, 15.5f, 20, 45},
+                    {"dur_shield", 22, 6.5f, 25, 31},  {"dur_ranged", 20.5f, 32.5f, 28, 38}};
+                static const int kOrder[11] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+                const float k = 0.5f;                                   // the figure is 90 x 76 in the original; half of that here
+                const float right = (float)(kHudW - 2);
+                const float cx = right - 48.5f * k;
+                const float top = (float)(in.l2r2 == 0 ? y - 2 : y + 15) - 76.0f * k;
+                for (int idx : kOrder) {
+                    const bool separate = idx >= 8;
+                    if (separate && !alert[idx]) continue;
+                    Part pt = kParts[idx];
+                    if (idx == 9 && in.durOffWeapon) pt = {"dur_weapon", 22, 10.0f, 20, 45};   // OffWeapon: the weapon art right of the wrists
+                    const uint32_t col = alert[idx] == 2 ? hudRgba(237, 18, 18) : alert[idx] == 1 ? hudRgba(255, 209, 46) : hudRgba(255, 255, 255, 128);
+                    const float x0 = cx + pt.x * k, y0 = top + pt.y * k;
+                    ui::Image im = ui::assets().sprite(pt.spr);
+                    if (im.ok()) l.imagePartF(x0, y0, pt.w * k, pt.h * k, im, 0, 0, 1, 1, col);
+                    else l.quadF(x0, y0, x0 + pt.w * k, y0 + pt.h * k, 0, 0, 0, 0, col, ui::kTexNone, kHudFlat);   // no skin sprites (converter run without the file): a block
+                }
             }
         }
     }

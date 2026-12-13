@@ -73,7 +73,16 @@ def cpp_string(value: str) -> str:
 
 def objective_mode(text: str):
     verb = text.split()[0].lower()
-    if verb in {"defeat", "subdue", "repel", "strike"}:
+    lower = text.lower()
+    if verb == "strike" and "names from the register" in lower:
+        kind = 0  # alter a register, rather than attack a creature
+    elif verb == "move" and "supply bundles" in lower:
+        kind = 0  # carry supplies to a marked cache
+    elif verb == "repel" and "waves" in lower:
+        kind = 3  # survive an attack wave encounter
+    elif verb == "clear" and "predators" in lower:
+        kind = 1  # defeat the shelter predators
+    elif verb in {"defeat", "subdue", "repel", "strike"}:
         kind = 1  # combat
     elif verb in {"recover", "collect", "retrieve", "gather"}:
         kind = 4  # quest-owned item acquisition
@@ -89,6 +98,12 @@ def objective_mode(text: str):
         kind = 0  # world interaction or evidence collection
     number = re.search(r"\b(\d+)\b", text)
     count = min(20, int(number.group(1))) if number else 1
+    # A named leader followed by N adds describes N+1 targets, unlike
+    # "N enemies including the leader", which already counts the leader.
+    if kind == 1 and verb == "defeat" and not re.match(r"^Defeat \d+ ", text):
+        adds = re.search(r"\band (\d+) (?:pursuing |lesser )?(?:guards|hunters|predators|pursuers)\b", lower)
+        if adds:
+            count = min(20, int(adds.group(1)) + 1)
     return kind, count
 
 

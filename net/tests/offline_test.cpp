@@ -808,71 +808,72 @@ int main(int argc, char** argv) {
         CHECK(lines==320,"all 320 supplied dialogue lines available");
         CHECK(!mercenaryLine(MercenaryLine::CombatEnter,9),"unsupported races cannot use generic bank");
     }
-    { // Every authored chain registers in a synthetic full-region fixture.
-        WorldData authored;
-        authored.name = "recruit chain fixture";
-        authored.mapId = 0;
-        authored.hostility.push_back({12, 29});
+    { // The approved roster offers one immediate recruitment quest per NPC.
+        WorldData recruits;
+        recruits.name = "recruit fixture";
+        recruits.mapId = 0;
+        recruits.hostility.push_back({12, 29});
         CreatureTemplate allianceEnemy; allianceEnemy.entry = 899001; allianceEnemy.name = "Alliance enemy";
         allianceEnemy.faction = 12; allianceEnemy.displayId = 49;
         CreatureTemplate hordeEnemy = allianceEnemy; hordeEnemy.entry = 899002;
         hordeEnemy.name = "Horde enemy"; hordeEnemy.faction = 29; hordeEnemy.displayId = 51;
-        authored.creatures.push_back(allianceEnemy); authored.creatures.push_back(hordeEnemy);
+        recruits.creatures.push_back(allianceEnemy); recruits.creatures.push_back(hordeEnemy);
         const uint32_t regions[] = {12,1,38,11,331,10,405,3,14,85,130,17,406,400,33,40,148,44,51,267,357,440,15};
         for (uint32_t region : regions) {
             const float x = (float)region * 100.0f;
-            authored.safeLocs[region] = SafeLoc{0, x, 100.0f, 20.0f};
-            authored.graveyards.push_back(GraveyardLink{region, region, 0});
+            recruits.safeLocs[region] = SafeLoc{0, x, 100.0f, 20.0f};
+            recruits.graveyards.push_back(GraveyardLink{region, region, 0});
             for (uint32_t enemy : {899001u, 899002u}) {
                 Spawn spawn; spawn.entry = enemy; spawn.map = 0;
                 spawn.x = x + 30.0f; spawn.y = 100.0f; spawn.z = 20.0f;
-                authored.spawns.push_back(spawn); authored.spawnExtra.push_back(SpawnExtra());
+                recruits.spawns.push_back(spawn); recruits.spawnExtra.push_back(SpawnExtra());
             }
         }
-        addQuestCompanions(authored);
-        CHECK(authored.questCompanions.size() == 36, "all 36 recruits have a generated regional chain");
-        int stageCount = 0, objectiveCount = 0;
-        for (const QuestCompanionDef& recruit : authored.questCompanions)
-            for (int k = 0; k < 3; ++k) {
-                const QuestChainStage& stage = kQuestChainStages[(recruit.id - 1) * 3 + k];
-                const QuestDef* quest = authored.quest(recruit.firstQuest + (uint32_t)k);
-                CHECK(quest && quest->title == stage.title && quest->details == stage.description,
-                      "authored quest %u-%d text is registered", recruit.id, k + 1);
-                if (!quest) continue;
-                ++stageCount;
-                CHECK(quest->requestText == stage.progress && quest->rewardText == stage.completion,
-                      "authored quest %u-%d dialogue is registered", recruit.id, k + 1);
-                if (k == 2) CHECK(quest->companionReward == recruit.id,
-                                  "authored quest %u grants its named recruit", recruit.id);
-                for (int j = 0; j < 4; ++j)
-                    if (quest->killCount[(size_t)j] || quest->reqItemCount[(size_t)j]) ++objectiveCount;
-            }
-        CHECK(stageCount == 108 && objectiveCount >= 300,
-              "108 authored stages and their distinct objectives are registered (%d objectives)", objectiveCount);
+        addQuestCompanions(recruits);
+        CHECK(recruits.questCompanions.size() == 36 && recruits.quests.size() == 36,
+              "all 36 recruits have exactly one temporary quest");
+        for (const QuestCompanionDef& recruit : recruits.questCompanions) {
+            const QuestDef* quest = recruits.quest(recruit.firstQuest + 2u);
+            CHECK(quest && quest->companionReward == recruit.id,
+                  "temporary quest grants recruit %u", recruit.id);
+            if (!quest) continue;
+            CHECK(quest->minLevel > 0 && quest->races && quest->prev.empty() && !quest->nextInChain,
+                  "recruit %u keeps faction and level gates without chain prerequisites", recruit.id);
+            CHECK(quest->givers.size() == 1 && quest->givers[0] == recruit.entry &&
+                  quest->enders.size() == 1 && quest->enders[0] == recruit.entry,
+                  "recruit %u offers and completes their own quest", recruit.id);
+            bool objectives = false;
+            for (int j = 0; j < 4; ++j)
+                objectives = objectives || quest->killCount[(size_t)j] || quest->reqItemCount[(size_t)j];
+            CHECK(!objectives, "recruit %u quest can complete on acceptance", recruit.id);
+        }
+        CHECK(recruits.goSpawns.empty(), "provisional authored props are not spawned");
     }
-    { // A pre-v30 in-progress kill-only stage restarts; finished quests remain earned.
+    { // Pre-v31 in-progress chains become one instant turn-in; earned recruits survive.
         OfflineSaveData old = h.session.saveData();
-        old.version = 29;
+        old.version = 30;
         old.rosterQuests[old.active].clear();
-        w3n::offline::QuestLogEntry pending; pending.id = 82004; pending.kills[0] = 5; pending.complete = true;
+        w3n::offline::QuestLogEntry pending; pending.id = 82004; pending.kills[0] = 5;
         old.rosterQuests[old.active].push_back(pending);
+        pending.id = 82003; old.rosterQuests[old.active].push_back(pending);
         old.quests = old.rosterQuests[old.active];
-        old.rosterDone[old.active].push_back(82003);
+        old.rosterDone[old.active].push_back(82008);
         std::string err;
         CHECK(saveOffline("vault_old_chain.w3d", old, err), "save old quest schema: %s", err.c_str());
         if (FILE* f = fopen("vault_old_chain.w3d", "r+b")) {
-            const unsigned char version = 29;
+            const unsigned char version = 30;
             fseek(f, 4, SEEK_SET); fwrite(&version, 1, 1, f); fclose(f);
         }
         OfflineSession migrated; migrated.setup(&data, "vault_old_chain.w3d");
         CHECK(migrated.open(err), "migrate old quest schema: %s", err.c_str());
         const OfflineSaveData& after = migrated.saveData();
-        CHECK(!after.rosterQuests[after.active].empty() &&
-              after.rosterQuests[after.active][0].kills[0] == 0 &&
-              !after.rosterQuests[after.active][0].complete,
-              "in-progress old chain counters restart under authored objectives");
-        CHECK(std::find(after.rosterDone[after.active].begin(), after.rosterDone[after.active].end(), 82003u) !=
-              after.rosterDone[after.active].end(), "completed chain stages survive migration");
+        CHECK(after.rosterQuests[after.active].size() == 1 &&
+              after.rosterQuests[after.active][0].id == 82005 &&
+              after.rosterQuests[after.active][0].complete &&
+              after.rosterQuests[after.active][0].kills[0] == 0,
+              "unfinished old stages become one completed temporary quest");
+        CHECK(std::find(after.rosterDone[after.active].begin(), after.rosterDone[after.active].end(), 82008u) !=
+              after.rosterDone[after.active].end(), "completed recruit quest survives migration");
         remove("vault_old_chain.w3d"); remove("vault_old_chain.w3d.bak");
     }
     { // Named level and owned-gear lifecycle, without requiring a full data extraction.

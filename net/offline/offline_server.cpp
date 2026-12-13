@@ -490,20 +490,31 @@ bool OfflineSession::open(std::string& err) {
         save_.active = 0;
         save_.seed = 0x57334F46u;
     }
-    if (save_.version < 30) {
-        // The 108 quest IDs are retained, but their old kill-only counters no
-        // longer describe the authored objectives. Keep completed stages and
-        // permanent recruits; restart only stages still in a character's log.
-        auto restart = [&](std::vector<QuestLogEntry>& log) {
-            for (QuestLogEntry& q : log) if (q.id >= 82003u && q.id <= 82110u) {
-                for (uint16_t& count : q.kills) count = 0;
-                for (uint16_t& count : q.items) count = 0;
-                q.complete = q.explored = q.failed = false;
-                saveSoon_ = true;
+    if (save_.version < 31) {
+        // Earlier builds offered three provisional stages. Move any unfinished
+        // stage to that recruit's temporary turn-in quest. Completed recruits
+        // remain earned, and duplicate in-progress stages collapse to one.
+        auto convert = [&](std::vector<QuestLogEntry>& log, const std::vector<uint32_t>& done) {
+            std::vector<QuestLogEntry> migrated;
+            migrated.reserve(log.size());
+            for (QuestLogEntry q : log) {
+                if (q.id >= 82003u && q.id <= 82110u) {
+                    q.id = 82005u + 3u * ((q.id - 82003u) / 3u);
+                    saveSoon_ = true;
+                    if (std::find(done.begin(), done.end(), q.id) != done.end()) continue;
+                    if (std::find_if(migrated.begin(), migrated.end(),
+                                     [&](const QuestLogEntry& old) { return old.id == q.id; }) != migrated.end()) continue;
+                    for (uint16_t& count : q.kills) count = 0;
+                    for (uint16_t& count : q.items) count = 0;
+                    q.complete = true; q.explored = q.failed = false;
+                }
+                migrated.push_back(q);
             }
+            log = std::move(migrated);
         };
-        restart(save_.quests);
-        for (auto& log : save_.rosterQuests) restart(log);
+        convert(save_.quests, save_.rosterDone[save_.active]);
+        for (size_t i = 0; i < save_.rosterQuests.size(); ++i)
+            convert(save_.rosterQuests[i], save_.rosterDone[i]);
     }
     // Old contracts reserved 35 raiders. Keep their save format readable, but return the
     // price of the 20 slots that cannot join a 20-player raid and persist the trim.

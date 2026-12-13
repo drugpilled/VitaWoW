@@ -2,7 +2,7 @@
 
 The original user-provided vault is preserved, unchanged, in [the ZIP](VitaWoW_Companion_Pseudoplayer_Complete_Vault.zip). It contains the companion roster, dialogue bank, pseudoplayer design, and party and raid rules used for this feature branch. The text is design source material; implementation status is in [VAULT_COMPLETION.md](../VAULT_COMPLETION.md).
 
-The later [complete quest-chain vault](VitaWoW_Complete_Vault_with_Quest_Chains.zip) is also preserved unchanged. It adds 36 detailed chains and 108 quests. `tools/offline_data/generate_quest_chains.py` compiles their text and objective metadata into the offline build. The original ZIP remains available for comparison.
+The later [complete quest-chain vault](VitaWoW_Complete_Vault_with_Quest_Chains.zip) is also preserved unchanged. It adds 36 proposed chains and 108 quests. `tools/offline_data/generate_quest_chains.py` retains their text and objective metadata for redesign, but these chains are not currently offered in game. Each recruit instead offers one instant turn-in quest for testing. The original ZIP remains available for comparison.
 
 ## Approved changes after the vault
 

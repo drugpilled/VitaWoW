@@ -41,6 +41,11 @@ struct Sim {
 
     bool begin(const WorldData& data) {
         sessionCleanup();
+        // This benchmark intentionally measures the four-member legacy party.
+        // Product saves start empty, so supply the benchmark roster explicitly.
+        OfflineSaveData legacy;
+        for (CharacterProfile& b : legacy.bots) b.used = true;
+        if (!saveOffline(kTempSave, legacy, err)) { std::printf("cannot seed party: %s\n", err.c_str()); return false; }
         session.setup(&data, kTempSave);
         if (!session.open(err)) { std::printf("cannot open profile: %s\n", err.c_str()); return false; }
         if (session.characters().empty()) { std::printf("no characters\n"); return false; }

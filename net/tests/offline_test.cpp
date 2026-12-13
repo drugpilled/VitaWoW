@@ -930,9 +930,8 @@ int main(int argc, char** argv) {
         const uint64_t second=c.session.characters().back().guid;
         float pos[3]={}; float facing=0;
         CHECK(c.session.enterWorld(second,c.now,pos,&facing),"enter second character");
-        CHECK(c.session.world().bot(0) &&
-              c.session.world().botProfile(0).skinLook[0]!=kCompanionProfileMercenary,
-              "second character has its own starter instead of the first contract");
+        CHECK(c.session.world().botCount()==0,
+              "new character starts with no party or inherited contract");
         c.session.leaveWorld();
         CHECK(c.session.enterWorld(first,c.now,pos,&facing),"return to first character");
         CHECK(c.session.world().bot(0) &&

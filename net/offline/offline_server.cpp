@@ -473,7 +473,8 @@ bool OfflineSession::open(std::string& err) {
     if (!data_) { err = "no offline world data"; return false; }
     { auto blank = std::make_unique<OfflineSaveData>(); save_ = *blank; }   // (a 140 KB temporary on the heap: the main thread's stack is 256 KB)
     std::string loadErr;
-    if (offlineSaveExists(savePath_.c_str())) {
+    const bool freshSave = !offlineSaveExists(savePath_.c_str());
+    if (!freshSave) {
         if (!loadOffline(savePath_.c_str(), save_, loadErr)) {
             lastError_ = loadErr;
             err = "the offline save could not be read: " + loadErr;
@@ -597,6 +598,8 @@ bool OfflineSession::open(std::string& err) {
             b.z = data_->spawnZ;
         }
     }
+    if (freshSave && !partyEnabled_)
+        for (CharacterProfile& b : save_.bots) b.skinLook[0] = kCompanionProfileDismissed;
     refreshCharacters();
     opened_ = true;
     err.clear();
@@ -1048,28 +1051,13 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         save_.bots = save_.rosterBots[(size_t)active];
         save_.raidParty = save_.rosterRaidParty[(size_t)active];
         save_.botGiven = save_.rosterBotGiven[(size_t)active];
-        // A newly created character has no contract records yet. Give it its
-        // own starter templates, rather than another character's hired party.
+        // A newly created character has no contracts. Keep its party empty even
+        // when the previous character had hired companions.
         for (int slot = 0; slot < kMaxParty; ++slot) {
             CharacterProfile& b = save_.bots[(size_t)slot];
             if (b.used) continue;
-            const BotTemplate& t = data_->bots[(size_t)slot];
-            b.used = b.isBot = true;
-            b.guid = 0x0000000000000B01ull + (uint64_t)slot;
-            b.name = t.name; b.race = t.race; b.cls = t.cls; b.gender = t.gender;
-            b.skin = t.skin; b.face = t.face; b.hairStyle = t.hairStyle;
-            b.hairColor = t.hairColor; b.facialHair = t.facialHair;
-            b.role = (uint8_t)t.role; b.level = t.level;
-            b.maxHp = t.hp; b.hp = (int32_t)t.hp;
-            b.maxPower = t.power; b.power = (int32_t)t.power; b.powerType = t.powerType;
-            b.equipment = t.equipment; b.spellCount = t.spellCount;
-            for (uint8_t j = 0; j < t.spellCount; ++j) b.spells[j] = t.spells[j];
-            b.mapId = data_->mapId; b.zoneId = data_->zoneId;
-            b.x = data_->spawnX + 2.0f + (float)slot; b.y = data_->spawnY + 2.0f; b.z = data_->spawnZ;
-            if (!data_->spellInfos.empty()) {
-                const int spec = companionPickSpec(b.cls, (Role)b.role, -1);
-                if (spec >= 0) { b.skinLook[0] = kCompanionProfileStartWithFour; b.skinLook[1] = (uint8_t)spec; }
-            }
+            b.used = true;
+            b.skinLook[0] = kCompanionProfileDismissed;
         }
     }
     save_.active = (uint8_t)active;

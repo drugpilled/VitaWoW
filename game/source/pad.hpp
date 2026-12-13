@@ -38,6 +38,7 @@ struct PadConfig {
     int l2r2 = 0;                     // WoWVita: L2 / R2 from 0 the touch buttons over the bars, 1 the rear touchpad, 2 L / R
                                       // (then targeting is by tapping the world)
     float uiScale = 1.0f;             // WoWVita: size of the in-world HUD, 0.6..1.2 (Settings > Interface > UI scale)
+    bool tapPortrait = true;          // WoWVita: a tap on your own portrait targets yourself
     bool minimap = true;              // WoWVita: the minimap at the top right
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     int barOpacity = 75;              // WoWVita: how solid a folded window's bar stays, 25..100 %
@@ -81,6 +82,7 @@ struct PadConfig {
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;
     int grass = 2;                   // WoWVita: ground effects (grass, flowers) density: 0 Off, 1 Low, 2 Medium, 3 High (pad.txt 'grass')
+    int grassDist = 2;               // WoWVita: grass render distance, apart from its density above: 0 Near, 1 Medium, 2 Far, 3 Max (pad.txt 'grassdist')
     bool glare = true;               // WoWVita: the sun's glare, hidden by what stands in front of it (pad.txt 'glare')
     bool godRays = true;             // WoWVita: god rays through trees and gaps (pad.txt 'godrays')
     float dayOwn = 0.0f;             // WoWVita: 0 = the realm's day length (online) / the Realm page's (offline); else my own, in real hours (pad.txt 'dayown')
@@ -132,6 +134,7 @@ struct PadOut {
     bool jump = false, cancel = false, interact = false, context = false, menu = false, freeCamera = false;
     bool ascend = false;              // the jump button held: swims up (stage 5.26)
     // Old 3DS extras
+    int cycleDir = 1;   // WoWVita: +1 next / -1 previous in the target list
     bool nextTarget = false, toggleAttack = false, chat = false, clearTarget = false;
     // hotbar
     int slot = -1;                    // pressed this frame (see addressing above)

@@ -298,12 +298,14 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         return true;
     }
     if (s.name == "Vampiric Embrace" && a.caster == victim.guid && curProcSpell_ && curProcSpell_->school == 5 && curProcAmount_ > 0 && victim.alive()) {   // damage taken by the target heals the priest (and the party)
+        // (vMaNGOS: CastCustomSpell(pVictim, 15290, amount) - 15290 heals all party members around the priest)
         const int32_t pct = a.amount[0] > 0 ? a.amount[0] : 20;
-        engineHeal(victim, victim, std::max(1, curProcAmount_ * pct / 100), s.id, nowMs, false, false);
+        castCustom(victim, 15290, victim.guid, std::max(1, curProcAmount_ * pct / 100), nowMs);
         return true;
     }
     if (s.name == "Combustion" && s.aura[k] == 4 && curProcSpell_ && curProcSpell_->school == 2 && owner.alive()) {   // fire spells stack 10 % crit; a crit ends it
-        if (curProcEx_ & 0x2) { removeSpellAura(owner, 28682, 0); removeSpellAura(owner, s.id, 0); }
+        // (a crit has already used its charge: at the last one both go, otherwise the stack grows)
+        if ((curProcEx_ & 0x2) && a.charges == 0) { removeSpellAura(owner, 28682, 0); removeSpellAura(owner, s.id, 0); }
         else castSpell(owner, 28682, owner.guid, nullptr, nowMs, true, 0);
         return true;
     }
@@ -314,8 +316,11 @@ bool World::scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k
         emit(SimEvent::PowerChanged, owner.guid, 0, 0, owner.power);
         return true;
     }
-    if (s.name == "Eye for an Eye" && k == 0 && (curProcEx_ & 0x2) && curProcAmount_ > 0 && victim.alive() && owner.alive()) {   // a crit spell taken is answered with a share of its damage
-        engineDamage(owner, victim, std::max(1, curProcAmount_ * a.amount[0] / 100), 25997, 2, nowMs, 0, false);
+    // vMaNGOS HandleDummyAuraProc (9799 / 25988): only a crit by a magic spell (DmgClass MAGIC, not weapon specials); the share is
+    // a.amount % of the damage, at most half the owner's max health; 25997 is a holy spell (school 1)
+    if (s.name == "Eye for an Eye" && k == 0 && (curProcEx_ & 0x2) && curProcSpell_ && curProcSpell_->dmgClass == 1 && curProcAmount_ > 0 && victim.alive() && owner.alive()) {
+        const int32_t share = std::min<int32_t>(std::max(1, curProcAmount_ * a.amount[0] / 100), (int32_t)owner.maxHp / 2);
+        engineDamage(owner, victim, share, 25997, 1, nowMs, 0, false);
         return true;
     }
     if (s.name.rfind("Magic Absorption", 0) == 0 && k == 0 && owner.powerType == 0 && owner.alive() && owner.maxPower) {   // a harmful spell taken gives mana back

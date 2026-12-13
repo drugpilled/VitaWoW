@@ -243,6 +243,7 @@ struct Tile {
     struct GClump { Model* m; float pos[3]; float rotZ, scale; uint8_t keep; };   // keep: 0..255, shown when < the density
     std::vector<std::vector<GClump>> grassChunks;   // per chunk (256), built on first use near the camera
     std::vector<uint8_t> grassBuilt;
+    std::vector<uint32_t> grassBuiltMs;   // streamerNowMs() the chunk was built (fade-in start, like a doodad's drawableMs)
     std::vector<Instance> instances;
     std::vector<int32_t> plToInst;   // 6.54: PLCM index -> index in 'instances' (-1: no model); the PVS names doodads by PLCM index
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS covers this tile this frame
@@ -615,6 +616,7 @@ struct RenderSettings {
     bool modelsNoCull = false;
     float doodadRange = 45.0f;   // doodad view distance = 40 yd + doodadRange * radius
     int grass = 2;               // WoWVita: ground effects (w3d_grass.h): 0 off, 1 low, 2 medium, 3 high
+    int grassDist = 2;           // WoWVita: grass render distance, apart from its density above: 0 Near, 1 Medium, 2 Far, 3 Max
     int forceLod = -1;           // -1 = by distance
     float timeSec = 0;
     bool creatures = true;

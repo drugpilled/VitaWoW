@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <cstdint>
 #include <cstring>
@@ -749,6 +750,8 @@ struct Entity {
 
     uint64_t victim = 0, target = 0;
     uint32_t nextSwingMs = 0, respawnAtMs = 0;
+    uint8_t extraAtk = 0;      // Unit::m_extraAttacks: extra swings pending (non-zero for the whole extra swing)
+    bool extraMute = false;    // Unit::m_extraMute: inside the extra-attack loop
     uint32_t lastDamageMs = 0, lastThreatMs = 0;
     int32_t incomingDamage = 0;        // decayed "recent incoming damage" for features
 
@@ -789,7 +792,7 @@ struct Entity {
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
-    float lastStepSpeed = 0;   // the speed of its last step (moveToward): a runner is never thinned out when far (it would jump 5 times a second)
+    uint32_t pathRunUntilMs = 0;   // running along a waypoint path (patrolling guards): not thinned out when far (it would jump 5 times a second)
     uint32_t lastMoveSendMs = 0;
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
     float netO = 0;                    // the orientation the client was last told
@@ -804,6 +807,7 @@ struct Entity {
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
     bool pickpocketed = false;
     uint8_t reactState = 2;       // batch L: SET_REACT_STATE (0 passive, 1 defensive, 2 aggressive)    // batch K: its pockets already picked (this life)
+    uint32_t corpseDoneMs = 0;    // a corpse with nothing left to take (empty, or skinned and emptied): it despawns at this time (30 s after)
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
@@ -1512,6 +1516,14 @@ public:
     void tickScarletMonastery(uint32_t nowMs);
     void gnFace(int i, bool on, uint32_t nowMs);
     void tickGnomeregan(uint32_t nowMs);
+    void tickGrubbis(uint32_t nowMs);
+    bool gmWaypoint(Entity& npc, uint32_t point, uint32_t nowMs);
+    void gmWaypointStart(Entity& npc, uint32_t point, uint32_t nowMs);
+    void gmPhaseStep(Entity& npc, uint32_t nowMs);
+    void gmSummonPack(Entity& npc, int pack, uint32_t nowMs);
+    void gmCharge(int which, bool on, uint32_t nowMs);
+    void gmFail(uint32_t nowMs);
+    void gmStart(Entity& npc, uint32_t nowMs);
     static bool ekMap3(uint32_t map);
     void ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse3(Entity& go, uint32_t nowMs);
@@ -1631,6 +1643,33 @@ public:
         uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;
+    // The Great Masquerade (quest_stormwind_rendezvous.cpp): Squire Rowe's signal, Reginald Windsor's walk through Stormwind, the unmasking of Lady Katrana Prestor
+    struct SwEvent {
+        uint64_t rowe = 0, windsor = 0, mercutio = 0, katrana = 0;
+        int roweStep = 0; uint32_t roweAt = 0, roweFlags = 0;
+        bool windsorUp = false, roweKnows = false;
+        uint32_t at = 0, beginAt = 0, despawnAt = 0, finalAt = 0, katranaBackAt = 0;
+        int tick = 0;
+        bool begin = false, summonHorse = false, shooHorse = false, greet = false, beginQuest = false, accepted = false, needCheck = false;
+        bool phaseFinale = false, combatEnded = false, over = false;
+        uint64_t guards[30] = {}, drags[10] = {};
+        bool guardNeed[6] = {};
+        uint32_t guardAt[6] = {};
+        std::deque<std::vector<WaypointNode>> paths;
+        struct Home { uint64_t guid; float x, y, z, o; };
+        std::vector<Home> homes;
+    } sw_;
+    struct SwHomePt { float x, y, z, o; };
+    SwHomePt swHomeOf(const Entity& e) const;
+    const char* swGossipText(const Entity& e) const;
+    bool swGossipSelect(Entity& e, uint32_t nowMs);
+    void swQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
+    void tickStormwind(uint32_t nowMs);
+    void swWalk(Entity& e, float x, float y, float z, bool run, uint32_t nowMs);
+    void swTickRowe(uint32_t nowMs);
+    void swUpdate(Entity& w, uint32_t nowMs);
+    void swPokeRowe(uint32_t nowMs);
+    void swEndScene(Entity& w, uint32_t nowMs);
     void staveDespawn(EkQuests::Stave& s, Entity& d, bool cleaner, uint32_t nowMs);
 
     struct EKDungeon {
@@ -1657,6 +1696,13 @@ public:
         std::vector<uint64_t> myrmidons;
         struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
+        // Gnomeregan: Blastmaster Emi Shortfuse's walk (Grubbis)
+        uint64_t gmEmi = 0, gmGrubbis = 0;
+        std::vector<uint64_t> gmSummons;
+        uint8_t gmPhase = 0;
+        int32_t gmTimer = 0;
+        uint32_t gmLast = 0, gmResumeAt = 0, gmStartNext = 0;
+        bool gmSouthOpen = false, gmNorthOpen = false, gmAggroSaid = false;
         // Gnomeregan
         uint64_t therm = 0;
         uint32_t gnFace[6] = {};
@@ -1691,6 +1737,7 @@ public:
         std::vector<uint32_t> brdBraziers, brdCoffers;
         std::vector<uint64_t> brdKegs;
         uint64_t brdJailWindsor = 0, brdJailReginald = 0;
+        bool brdWindsorFight = false, brdReginaldFight = false;
         uint8_t brdJailReginaldPause = 0;
         bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
@@ -2271,6 +2318,7 @@ public:
     const Entity* spellModOwner(const Entity& e) const;
     float takenFlatBonus(const Entity& t, uint8_t school, float coef, float dmg) const;
     static bool spellIsPositive(const SpellInfo& s);   // (the engine's isPositiveSpell)
+    bool spellIsPositiveVm(const SpellInfo& s) const;   // (vMaNGOS IsPositiveSpell: what the proc code decides by)
     void aiJustDied(Entity& e, Entity* killer, uint32_t nowMs);
     void aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs);
     void aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs);
@@ -2338,6 +2386,7 @@ private:
     size_t cellsSpawnCount_ = 0;
     uint32_t cellsMap_ = 0xFFFFFFFF, goCellsMap_ = 0xFFFFFFFF;   // WoWVita: the continent the cells were built for
     uint32_t nextActivationMs_ = 0;
+    float lastActX_ = 0, lastActY_ = 0;   // where the last activation pass saw the player (a jump is a teleport: no spreading)
     // WoWVita step 2: the spell engine
     std::unordered_map<uint64_t, UnitSpellState> spellState_;
     std::vector<uint32_t> spellBook_;             // the player's
@@ -2364,6 +2413,11 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
+    // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
+    int castDepth_ = 0;
+    std::vector<std::pair<uint32_t, uint64_t>> procFiredLog_;
+    std::vector<std::pair<uint64_t, int32_t>> healLog_;
     int procHand_ = 15;   // the equipment slot of the weapon whose swing is being resolved (15 main hand, 16 off hand): its procs and enchants
 
     // step 5

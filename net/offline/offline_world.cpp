@@ -566,7 +566,6 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
-    e.lastStepSpeed = e.speed;
     (void)nowMs;
     applyGround(e);
 }
@@ -1896,7 +1895,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
             if (p->self || p->bot || p->pseudoPlayer) {
                 const UnitSpellState* ps = spellStateIf(*p);
                 if (ps && ps->stealthed && d >= 0.388f) {
-                    float vis = 10.5f - auraTypeSum(*p, 16) / 100.0f + (float)((int)e.level - (int)p->level);
+                    float vis = 10.5f - auraTypeSum(*p, 16) / 100.0f + (float)((int)e.level - (int)p->level) - auraTypeSum(*p, 154) / 6.0f;   // MOD_STEALTH_LEVEL (Feral Instinct, Master of Deception): a stealth point is 5/6 yd / 5 against a creature
                     vis = std::min(30.0f, std::max(0.0f, vis));
                     float da = std::atan2(p->y - e.y, p->x - e.x) - e.o;
                     while (da > 3.14159265f) da -= 6.2831853f;
@@ -2022,7 +2021,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         const bool idleFar = player_ && !e.victim && !e.castSpell && !e.petOwner && !e.summoned && !e.charmedBy && e.threatCount == 0 &&
                              !e.keepFar && nowMs - e.lastDamageMs > 8000 && e.aiState == 0 &&
                              dist2d(e.x, e.y, player_->x, player_->y) > 45.0f &&
-                             !(e.moving && e.lastStepSpeed > 4.0f);   // (a running one - Stormwind's patrolling guards - would jump 1.4 yd five times a second: it ticks every step)
+                             nowMs >= e.pathRunUntilMs;   // (a running one - Stormwind's patrolling guards - would jump 1.4 yd five times a second: it ticks every step)
         if (idleFar) {
             if (((nowMs / kSimStepMs) + (uint32_t)(e.guid & 3)) & 3u) return;
             stepMul_ = 4.0f;
@@ -2215,7 +2214,18 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             }
         }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    // WoWVita (perf): walking into a crowded place (Orgrimmar: dozens of spawns inside 100 yd) made all of them at once - 80 to 480 ms
+    // frames. After the first few a pass leaves the rest (the nearest were first) for the next one, a tenth of a second later.
+    // (A load, a teleport: `initial`, behind the loading screen - everything at once, as before.)
+    constexpr int kSpawnsPerPass = 6;
+    // (only for walking, riding and flying: a jump of more than 150 yd since the last pass is a teleport, a port, a flight's end -
+    // everything is there at once, as before)
+    const bool walked = !inst_.map && std::fabs(px - lastActX_) < 150.0f && std::fabs(py - lastActY_) < 150.0f;   // (not in an instance: those load behind their own screen)
+    lastActX_ = px; lastActY_ = py;
+    int madeNow = 0;
     for (const Cand& c : cands) {
+        if (!initial && walked && madeNow >= kSpawnsPerPass) { nextActivationMs_ = nowMs + 100; break; }
+        ++madeNow;
         if (used >= kMaxEntities - kSummonReserve) break;   // (the last slots are for summons: a pet, a totem, an event's adds - a full pool dropped them silently)
         const Spawn& sp = data_->spawns[c.idx];
         spawnCreature(sp, nowMs, (int)c.idx);

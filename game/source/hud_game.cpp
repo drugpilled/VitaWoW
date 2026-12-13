@@ -1397,21 +1397,31 @@ int hudTouchModY() {
 // WoWVita: the touch buttons of the top screen on their own canvas (hudSetTouchScale): L2 / R2 and the page over the bar
 // clusters (New 3DS scheme), the micro menu (WoW-style layout). Drawn after the HUD.
 void hudBuildTouch(HudList& l, const HudInput& in) {
+    using ui::tr;
     l.clear();
     hudUseTouchCanvas(true);
     if (in.pad && in.pad->show && !in.pad->mode && !in.old3ds && !in.charSheet) {
         const HudPadView& pv = *in.pad;
         const int y = hudTouchModY();
-        for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on; a tap switches it (main.cpp)
-            const bool on = (pv.set & (1 << k)) != 0;
-            const int x = k ? kHudW - 34 : 2;   // above its cluster: ZL over the D-pad, ZR over the face buttons
-            l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
-            l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
-            l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
+        const uint32_t kRed = hudRgba(255, 60, 60);
+        char d[24];
+        snprintf(d, sizeof d, "%s %u%%", tr("Durability", "Прочность"), (unsigned)in.durabilityPct);
+        const uint32_t dcol = in.durabilityPct < 25 ? kRed : kGrey;
+        if (in.l2r2 == 0) {   // these are the real L2 / R2 touch buttons: keep them, the readout goes above the row
+            for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on; a tap switches it (main.cpp)
+                const bool on = (pv.set & (1 << k)) != 0;
+                const int x = k ? kHudW - 34 : 2;   // above its cluster: ZL over the D-pad, ZR over the face buttons
+                l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
+                l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
+                l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
+            }
+            char t[16];
+            snprintf(t, sizeof t, "p%d", pv.page + 1);
+            l.text(38, y + 3, t, kGrey);
+            l.textRight(kHudW - 2, y - 13, d, dcol);   // right side only: above ZR, over the face buttons
+        } else {   // L2 / R2 come from the rear touchpad or L / R: ZR's box isn't a button here, so durability takes its place
+            l.textRight(kHudW - 2, y + 2, d, dcol);
         }
-        char t[16];
-        snprintf(t, sizeof t, "p%d", pv.page + 1);
-        l.text(38, y + 3, t, kGrey);
     }
     drawMicroMenu(l, in);
     hudUseTouchCanvas(false);
@@ -1420,6 +1430,12 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
 int hudZoomHit(int x, int y) {
     if (x < kZoomX - 3 || x >= kZoomX + 34 || y < kZoomY - 3 || y >= kZoomY + 17) return 0;
     return x < kZoomX + 15 ? 1 : -1;
+}
+
+bool hudPlayerPortraitHit(int x, int y) {   // WoWVita: the round portrait of the player's frame (a finger's margin round it)
+    const FrameGeo fg{kPlayerFrameX, kFrameY, true};
+    const float dx = x - fg.x(kPortraitCx), dy = y - fg.y(kPortraitCy), r = kPortraitR * kFrameScale + 5.0f;
+    return dx * dx + dy * dy <= r * r;
 }
 
 bool hudMinimapHit(int x, int y) {

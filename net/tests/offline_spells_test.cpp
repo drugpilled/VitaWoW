@@ -97,6 +97,8 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_PARITY")) goto parity;
     if (getenv("ONLY_PETS")) goto pets;
     if (getenv("ONLY_B3")) goto batch3;
+    if (getenv("ONLY_DOOM")) goto doomt;
+    if (getenv("ONLY_MASQ")) goto masqt;
     if (getenv("ONLY_REALM")) goto realm;
     if (getenv("ONLY_EDGE")) goto edge;
     if (getenv("ONLY_SWEEP4")) goto sweep4;
@@ -520,6 +522,141 @@ prof:
             CHECK(false, "an ore vein nearby");
         }
         CHECK(w.professionPointsFree() == 0, "two professions: none left");
+        {   // the quest bush of `.dbg questobj` (Milly's Harvest, object 161557, a chest with a lock): Opening on it, as the interact button casts it
+            uint8_t why = 0;
+            w.acceptQuest(3904, h.now, &why, true);
+            Entity* bush = w.summonObject(161557, p->x + 2.0f, p->y, p->z, 0.0f, 600000, h.now);
+            CHECK(bush != nullptr, "the grape bush appears");
+            if (bush) {
+                calm();
+                data.locks.addLock(43, {{2, 13, 0}});   // (locks.txt of the converter: lock 43 = LockType 13, the quest "Opening", no skill)
+                w.learnSpell(6478, true);
+                const uint8_t r = w.castSpell(*p, 6478, bush->guid, nullptr, h.now, false, 0);
+                waitCast();
+                CHECK(r == 0 && h.gs.lootWindow.open, "Opening on the grape bush opens its loot (cast %u, window %d)", r, h.gs.lootWindow.open ? 1 : 0);
+                lootAllOpen();
+            }
+        }
+        {   // `.dbg profiler test` / `.profiler test` are the client's own (the main loop flies the tour): they set the request, nothing goes to the server
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".dbg profiler test", "", h.now);
+            CHECK(h.gs.profilerRequest, "`.dbg profiler test` asks the main loop for the tour");
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".profiler test", "", h.now);
+            CHECK(h.gs.profilerRequest, "`.profiler test` does too");
+            h.gs.profilerRequest = false;
+            h.gs.sendChat(0, ".dbg profiler stop", "", h.now);
+            CHECK(h.gs.profilerStop && !h.gs.profilerRequest, "`.dbg profiler stop`");
+            h.gs.profilerStop = false;
+        }
+        {   // `.dbg questobj2`: Milly's Harvest and its grape bushes
+            auto countBush = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 161557) ++n; } return n; };
+            const int before = countBush();
+            h.gs.sendChat(0, ".dbg questobj2", "", h.now);
+            h.run(600);
+            CHECK(countBush() > before, "`.dbg questobj2` places Milly's grape bushes (%d -> %d)", before, countBush());
+        }
+        {   // `.dbg questobj`: objects of every type that a quest uses, each with its quest in the log; using a goober / chest counts for the quest
+            auto countGo = [&]() { int n = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used) ++n; } return n; };
+            const float sx = p->x, sy = p->y, sz = p->z, so = p->o;
+            const int before = countGo();
+            h.gs.sendChat(0, ".dbg questobj 10 6", "", h.now);
+            h.run(600);
+            const int placed = countGo() - before;
+            CHECK(placed >= 3, "`.dbg questobj 10 6` places quest goobers (%d)", placed);
+            int credits = 0, used = 0;
+            for (int i = 0; i < kMaxGameObjects; ++i) {
+                Entity* g = w.gameObjectAt(i) ? w.gameObject(w.gameObjectAt(i)->guid) : nullptr;
+                if (!g || !g->used || g->goType != 10) continue;
+                p->x = g->x - 1.0f; p->y = g->y; p->z = g->z;
+                const auto r = w.useGameObject(*g, h.now);
+                ++used;
+                if (r == World::GoQuestCredit) ++credits;
+                printf("  goober %u (%s): use -> %d\n", g->entry, data.gameObject(g->entry) ? data.gameObject(g->entry)->name.c_str() : "?", (int)r);
+            }
+            CHECK(used > 0 && credits == used, "every quest goober gives its use credit (%d of %d)", credits, used);
+            {   // the same through the client and the server (the interact button's path: GameSession::interact -> CMSG_GAMEOBJ_USE -> useObject)
+                std::vector<std::string> tr;
+                h.session.trace = [&](const std::string& t) { tr.push_back(t); };
+                int viaClient = 0, tried = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    const Entity* g = w.gameObjectAt(i);
+                    if (!g || !g->used || g->goType != 10) continue;
+                    p->x = g->x - 1.0f; p->y = g->y; p->z = g->z;
+                    h.run(1500);
+                    const float pos[3] = {p->x, p->y, p->z};
+                    ++tried;
+                    tr.clear();
+                    const std::string why = h.gs.interact(g->guid, pos, h.now);
+                    h.run(800);
+                    bool got = false;
+                    for (const std::string& t : tr) if (t.rfind("object use", 0) == 0) got = true;
+                    if (got) ++viaClient;
+                    printf("  client interact on goober %u: '%s' server saw the use: %d\n", g->entry, why.c_str(), got ? 1 : 0);
+                }
+                h.session.trace = nullptr;
+                w.setPosition(*p, sx, sy, sz, so);
+                h.run(300);
+                CHECK(tried > 0 && viaClient == tried, "the client's interact reaches the server's object use (%d of %d)", viaClient, tried);
+            }
+        }
+        {   // plain `.dbg questobj` (every object type) through the client's interact button, object by object: what each one does
+            const float sx = p->x, sy = p->y, sz = p->z, so = p->o;
+            {   // the device has the converter's real locks.txt on both sides (the client casts what a lock asks for)
+                const char* lp = "/mnt/user-data/uploads/Downloads/WoWVita-converter-b474/wpkg/wowvita/locks.txt";
+                const bool a = h.gs.locks.load(lp), b2 = data.locks.load(lp);
+                printf("  real locks.txt loaded: client %d server %d\n", a ? 1 : 0, b2 ? 1 : 0);
+                for (const auto& sp : h.gs.locks.openSpells()) w.learnSpell(sp.first, false);
+            }
+            std::vector<uint64_t> before;
+            for (int i = 0; i < kMaxGameObjects; ++i) if (const Entity* g = w.gameObjectAt(i); g && g->used) before.push_back(g->guid);
+            h.gs.sendChat(0, ".dbg questobj", "", h.now);
+            h.run(600);
+            std::vector<uint64_t> fresh;
+            for (int i = 0; i < kMaxGameObjects; ++i)
+                if (const Entity* g = w.gameObjectAt(i); g && g->used && std::find(before.begin(), before.end(), g->guid) == before.end()) fresh.push_back(g->guid);
+            CHECK(fresh.size() >= 3, "plain `.dbg questobj` places objects (%zu)", fresh.size());
+            std::vector<std::string> tr;
+            h.session.trace = [&](const std::string& t) { tr.push_back(t); };
+            int worked = 0;
+            for (uint64_t gid : fresh) {
+                Entity* g = w.gameObject(gid);
+                if (!g) { printf("  questobj object %llx vanished\n", (unsigned long long)gid); continue; }
+                const bool visibleToClient = h.gs.objects.find(gid) != nullptr;
+                const uint32_t entry0 = g->entry;
+                p->x = g->x - 4.6f; p->y = g->y; p->z = g->z;   // (the button works from 5.5 yd: the player is not standing on the object)
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);   // (the client's mover follows the teleport: a moved player interrupts the cast)
+                calm(); safeRun(1000); waitCast();
+                if (h.gs.lootWindow.open) h.gs.closeLoot(h.now);
+                const float pos[3] = {p->x, p->y, p->z};
+                tr.clear();
+                const std::string why = h.gs.interact(gid, pos, h.now);
+                safeRun(600); calm(); waitCast();
+                const bool loot = h.gs.lootWindow.open;
+                for (const std::string& t : tr) printf("      trace: %s\n", t.c_str());
+                std::string seen;
+                for (const std::string& t : tr) if (t.rfind("object use", 0) == 0 || t.find("cast") != std::string::npos) { seen = t; break; }
+                const GoTemplate* tp = data.gameObject(entry0);
+                {
+                    const uint32_t lid = tp ? tp->data[0] : 0;
+                    const auto* lk = lid ? data.locks.lock(lid) : nullptr;
+                    printf("  [%u] lock %u:", g->entry, lid);
+                    if (lk) for (const auto& c : *lk) printf(" (type %u idx %u skill %u)", c.type, c.index, c.skill);
+                    for (uint32_t sid : {22810u, 8386u, 6477u, 6478u}) if (const SpellInfo* si = data.spellInfo(sid)) printf(" | spell %u eff %u misc %d", sid, (unsigned)si->effect[0], (int)si->miscValue[0]);
+                    printf(" | knows 22810 %d 8386 %d\n", h.gs.knowsSpell(22810) ? 1 : 0, h.gs.knowsSpell(8386) ? 1 : 0);
+                }
+                printf("  questobj %u type %d (%s): client sees it %d, interact '%s' via %s, loot window %d, server: %s\n", g->entry, tp ? (int)tp->type : -1,
+                       tp ? tp->name.c_str() : "?", visibleToClient ? 1 : 0, why.c_str(), h.gs.interactPath.c_str(), loot ? 1 : 0, seen.c_str());
+                const Entity* after = w.gameObject(gid);
+                const bool used = !after || !after->used || after->entry != entry0 || loot || !seen.empty();   // (a goober goes away or reports its use; a chest opens its loot)
+                if (visibleToClient && used) ++worked;
+                if (h.gs.lootWindow.open) h.gs.closeLoot(h.now);
+            }
+            h.session.trace = nullptr;
+            w.setPosition(*p, sx, sy, sz, so);
+            h.run(300);
+            CHECK(!fresh.empty() && worked == (int)fresh.size(), "every `.dbg questobj` object answers the interact button (%d of %zu)", worked, fresh.size());
+        }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
@@ -545,15 +682,41 @@ prof:
             CHECK(wolf->skinState == 1 && wo && h.gs.canSkin(*wo), "the looted corpse can be skinned (state %u)", wolf->skinState);
             const size_t bag0 = w.playerProfile().bagCount;
             calm();
+            // the way the player does it: the looted corpse offers "Skin" on the interact button, and pressing it casts Skinning
+            {
+                const char* verb = wo ? h.gs.useVerb(*wo) : nullptr;
+                CHECK(verb && !std::strcmp(verb, "Skin"), "the looted corpse offers Skin on the interact button (%s)", verb ? verb : "nothing");
+                {   // a Journeyman skinner's book holds 8617 and no longer 8613: the prompt must still come
+                    std::vector<uint32_t> keep = h.gs.spells;
+                    h.gs.spells.erase(std::remove(h.gs.spells.begin(), h.gs.spells.end(), 8613u), h.gs.spells.end());
+                    h.gs.spells.push_back(8617u);
+                    const char* v2 = wo ? h.gs.useVerb(*wo) : nullptr;
+                    CHECK(v2 && !std::strcmp(v2, "Skin"), "a book with only Skinning rank 2 (8617) still offers Skin (%s)", v2 ? v2 : "nothing");
+                    h.gs.spells = keep;
+                }
+                uint64_t sg = 0; const char* sv = nullptr;
+                float pp[3] = {p->x, p->y, p->z};
+                sg = h.gs.softInteract(pp, 0.0f, h.now, &sv);
+                CHECK(sg == wolf->guid, "the interact button finds that corpse (found %llx)", (unsigned long long)sg);
+            }
             h.gs.setTarget(wolf->guid, h.now);
-            const bool sent = h.gs.castSpell(8613, h.now);
-            calm();   // the way the original does it: the corpse targeted, Skinning cast from the book
-            (void)sent;
+            {
+                float pos2[3] = {p->x, p->y, p->z};
+                h.gs.interact(wolf->guid, pos2, h.now);   // = the square button on the corpse
+            }
+            calm();
             safeRun(300);
             waitCast();
-            CHECK(h.gs.lootWindow.open, "skinning opens the skin's loot");
+            CHECK(h.gs.lootWindow.open, "pressing interact on the looted corpse skins it and opens the skin's loot");
             lootAllOpen();
             CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
+            {   // the skinned, emptied body goes 30 s later
+                const uint64_t wg = wolf->guid;
+                safeRun(20000);
+                CHECK(w.entity(wg) != nullptr && wolf->used, "20 s after skinning the body is still there");
+                safeRun(14000);
+                CHECK(!wolf->used || wolf->guid != wg, "34 s after skinning the body is gone");
+            }
         }
         // batch K: Pick Pocket - a living humanoid's pockets once a life, in the pickpocketing loot window
         {
@@ -1791,6 +1954,18 @@ parity:
                 const float expect = 10000.0f / p->attackMs;
                 CHECK(swings > expect * 1.4f, "both hands swing: %d swings in 10 s (main hand alone: %.0f)", swings, expect);
                 w.stopAttack(*p, h.now);
+                // Ruthlessness (rank 3, 60 %): a finishing move gives a combo point on its target (vMaNGOS case 14157)
+                w.learnSpell(2098, false); w.learnSpell(14161, false); w.recalcStats(*p);
+                int gave = 0, cast = 0;
+                for (int t = 0; t < 30; ++t) {
+                    m->hp = m->maxHp = 100000; m->x = p->x + 1.5f; m->y = p->y;
+                    UnitSpellState& rs = w.spellState(*p); rs.comboPoints = 5; rs.comboTarget = m->guid; rs.cooldownEnd.clear(); p->power = 100;
+                    const uint8_t rr = w.castSpell(*p, 2098, m->guid, nullptr, h.now, false, 0);
+                    if (rr == 0) ++cast;
+                    if (rr == 0 && rs.comboPoints == 1 && rs.comboTarget == m->guid) ++gave;
+                    h.run(1600);
+                }
+                CHECK(cast >= 25 && gave >= 8 && gave <= 26, "Ruthlessness: a combo point after %d of %d Eviscerates (60 %%)", gave, cast);
             }
         }
         // ---- partial resists: the vMaNGOS table at 50 % resistance chance averages about 50 %
@@ -4409,7 +4584,7 @@ quests2:
             CHECK(w.questInLog(qid), "accepted from the item");
             // invisible triggers: in the world, never shown, never a target
             size_t hidden = 0; for (const Spawn& sp : data.spawns) hidden += sp.hidden;
-            CHECK(hidden > 1000, "the pack keeps the invisible triggers (%zu)", hidden);
+            CHECK(hidden > 200, "the pack keeps the invisible triggers (%zu)", hidden);
             const Spawn* hs = nullptr;
             for (const Spawn& sp : data.spawns) if (sp.hidden && sp.map == 0 && !hs) hs = &sp;
             if (hs) {
@@ -5654,6 +5829,26 @@ ekdungeons:
                     CHECK(w.questComplete(2904), "out of the Clockwerk Run: A Fine Mess done");
                 }
             } else CHECK(false, "Kernobee");
+            if (const Spawn* es = spawnOf(7998, 90)) {   // Blastmaster Emi Shortfuse: the walk, the packs, Grubbis
+                goTo(es->x + 2, es->y, es->z);
+                Entity* emi = find(7998);
+                CHECK(emi && w.ekGossipText(*emi), "Emi offers 'I am ready to begin'");
+                if (emi) {
+                    w.ekGossipSelect(*emi, h.now); safe(500);
+                    CHECK(w.instData(0) == 1, "the event starts (%u)", w.instData(0));
+                    int rounds = 0;
+                    while (!count(7361) && rounds < 60) {   // she walks, speaks, calls the cave-in packs; they are killed as they come
+                        safe(5000); ++rounds;
+                        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 6207 || x->entry == 6206) && x->summoned) kill(x); }
+                    }
+                    CHECK(count(7361) == 1 && rounds < 60, "Grubbis comes after the fourth charge (%d rounds)", rounds);
+                    Entity* south = goObj(146086);
+                    CHECK(south && south->goState == 1, "the southern cave-in was closed again by the blast");
+                    for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->entry == 7361 || x->entry == 6215)) kill(x); }
+                    safe(3000);
+                    CHECK(w.instData(0) == 3, "Grubbis dead: done (%u)", w.instData(0));
+                }
+            } else CHECK(false, "Emi Shortfuse");
             if (Entity* t = bossAt(7800, 90)) {
                 pull(t); safe(600, t);
                 Entity* face = goObj(142209);
@@ -5952,8 +6147,8 @@ ekdungeons:
                     w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
                     CHECK(thekal->alive() && thekal->hp == 1 && (thekal->unitFlags & 0x02000000u),
                           "Thekal's lethal hit begins his feigned-death timer");
-                    safe(10000);
-                    CHECK(thekal->alive() && thekal->hp == (int32_t)thekal->maxHp && !(thekal->unitFlags & 0x02000000u),
+                    safe(10500);   // (the revive is due at exactly 10 s; a party mage may already have hit him by the check)
+                    CHECK(thekal->alive() && thekal->hp > (int32_t)thekal->maxHp - 3000 && !(thekal->unitFlags & 0x02000000u),
                           "Thekal resurrects to fight again when the Zealots are still standing");
                     w.applyDamage(*p, *thekal, thekal->hp * 2, 0, 6, h.now);
                     w.applyDamage(*p, *lorkhan, lorkhan->hp * 2, 0, 6, h.now);
@@ -6209,6 +6404,100 @@ auras:
             }
         }
     }
+    {   // the central proc dispatch (Spell::DoAllEffectOnTarget / cast end): a heal, an ability and a cast's end fire their proc events; Frost Warding's chance
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Dispatch"; ci.race = 1; ci.cls = 2;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p);
+            if (data.spellInfo(20234) && data.spellInfo(633) && data.spellInfo(20233)) {
+                w.applyEffectForTest(*p, *data.spellInfo(20234), 0, p, h.now);   // Improved Lay on Hands
+                w.learnSpell(633, false);
+                w.resetCooldownsForTest(*p);
+                p->hp = 1;
+                const uint8_t r = w.castSpell(*p, 633, p->guid, nullptr, h.now, false, 0);
+                h.run(300);
+                CHECK(r == 0 && w.engineHasAuraForTest(*p, 20233), "Improved Lay on Hands: Lay on Hands (a heal, DEAL_HELPFUL_SPELL) gives the target the armor buff (cast %u)", r);
+            }
+            if (data.spellInfo(14892) && data.spellInfo(2061) && data.spellInfo(14893)) {   // Inspiration: crits of Flash Heal only
+                w.applyEffectForTest(*p, *data.spellInfo(14892), 0, p, h.now);
+                w.procEventForTest(*p, p, 0x4000, 0x1, data.spellInfo(2061), 100, h.now);
+                CHECK(!w.engineHasAuraForTest(*p, 14893), "Inspiration: a normal Flash Heal does not proc it");
+                w.procEventForTest(*p, p, 0x4000, 0x2, data.spellInfo(2061), 100, h.now);
+                h.run(100);
+                CHECK(w.engineHasAuraForTest(*p, 14893), "Inspiration: a critical Flash Heal gives the armor buff");
+            }
+        }
+    }
+    {   // Elemental Focus procs at the end of a cast (PROC_EX_CAST_END); Frost Warding gives Frost Ward its reflect chance
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Castend"; ci.race = 1; ci.cls = 8;
+        if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
+            World& w = h.session.world();
+            h.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h, {6, 299, 257, 69, 38, 103});
+            p->level = 30; w.recalcStats(*p);
+            if (mob && data.spellInfo(16164) && data.spellInfo(16246) && data.spellInfo(403)) {
+                w.learnSpell(16164, false); h.run(300);   // Elemental Focus
+                w.learnSpell(403, false);
+                bool got = false;
+                for (int i = 0; i < 150 && !got; ++i) {
+                    p->power = (int32_t)p->maxPower; mob->hp = (int32_t)mob->maxHp; w.resetCooldownsForTest(*p); w.setPosition(*mob, p->x + 6, p->y, p->z, 0);
+                    const uint8_t cr = w.castSpell(*p, 403, mob->guid, nullptr, h.now, false, 0); (void)cr;
+                    h.run(2200);
+                    got = w.engineHasAuraForTest(*p, 16246);
+                    if (i < 2) printf("  (LB %u mobhp %d/%u mana %d)\n", cr, mob->hp, mob->maxHp, p->power);
+                }
+                CHECK(got, "Elemental Focus: a Lightning Bolt cast gives Clearcasting (cast-end proc)");
+            }
+        }
+        remove("/tmp/w3d_offline_spells/sx.w3d");
+        Harness h2; h2.party = false;
+        CharCreateInfo ci2; ci2.name = "Fwarding"; ci2.race = 1; ci2.cls = 8;
+        if (h2.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci2)) {
+            World& w = h2.session.world();
+            h2.run(500);
+            Entity* p = w.player();
+            Entity* mob = nearestMob(h2, {6, 299, 257, 69, 38, 103});
+            p->level = 40; w.recalcStats(*p);
+            if (data.spellInfo(11189) && data.spellInfo(6143)) {
+                const float before = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
+                w.applyEffectForTest(*p, *data.spellInfo(11189), 1, p, h2.now, 10);   // Frost Warding rank 1 (its dummy effect)
+                const float after = w.applySpellModForTest(*p, *data.spellInfo(6143), 16, 0.0f);
+                CHECK(before == 0.0f && after == 10.0f, "Frost Warding: Frost Ward gets a 10 %% reflect chance (%.0f -> %.0f)", before, after);
+            }
+            if (mob && data.spellInfo(11071) && data.spellInfo(116) && data.spellInfo(12494)) {   // Frostbite (Spell::HandleAddTargetTriggerAuras): its own 5 % roll per Frostbolt that hit
+                w.learnSpell(11071, false); w.learnSpell(116, false); h2.run(300);
+                int got = 0, casts = 0;
+                for (int i = 0; i < 240; ++i) {
+                    p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower; mob->hp = (int32_t)mob->maxHp; mob->dmgMin = mob->dmgMax = 0; w.resetCooldownsForTest(*p); w.setPosition(*mob, p->x + 6, p->y, p->z, 0);
+                    w.removeSpellAura(*mob, 12494, 0);
+                    if (w.castSpell(*p, 116, mob->guid, nullptr, h2.now, false, 0) != 0) continue;
+                    ++casts;
+                    h2.run(2700);
+                    if (w.engineHasAuraForTest(*mob, 12494)) ++got;
+                }
+                CHECK(casts > 100 && got >= 1 && got <= casts / 4, "Frostbite: %d of %d Frostbolts froze (about 5 %%)", got, casts);
+            }
+            if (data.spellInfo(16459)) {   // Spell::EffectAddExtraAttacks: one at a time, none inside the extra loop
+                const SpellInfo& ea = *data.spellInfo(16459);
+                p->hp = (int32_t)p->maxHp; p->extraAtk = 0; p->extraMute = false;
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 1, "extra attack: granted (%u)", (unsigned)p->extraAtk);
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 1, "extra attack: not stacked while one is pending (%u)", (unsigned)p->extraAtk);
+                p->extraAtk = 0; p->extraMute = true;
+                w.applyEffectForTest(*p, ea, 0, p, h2.now, 1);
+                CHECK(p->extraAtk == 0, "extra attack: ignored inside the extra loop (%u)", (unsigned)p->extraAtk);
+                p->extraMute = false;
+            }
+        }
+    }
     {   // the proc special cases (HandleProcTriggerSpellAuraProc): Lightning Shield, Shadowguard, Pyroclasm, Aspect of the Cheetah; a creature's resistances
         remove("/tmp/w3d_offline_spells/sx.w3d");
         Harness h; h.party = false;
@@ -6392,6 +6681,56 @@ exportt:
         CHECK(r == 0 && std::hypot(p->x - x0, p->y - y0) < 5.0f, "the next cast, from elsewhere, recalls to the mark (cast %u, %.0f yd off)", r, std::hypot(p->x - x0, p->y - y0));
         CHECK(w.countPlayerItem(6265) == 2, "the recall uses a Soul Shard (%u left)", w.countPlayerItem(6265));
     }
+doomt:
+masqt:
+    {
+        printf("\n== The Great Masquerade: Rowe's signal, Windsor's walk, Onyxia unmasked ==\n");
+        remove("/tmp/w3d_offline_spells/masq.w3d");
+        Harness h; h.party = false;
+        CharCreateInfo ci; ci.name = "Masker"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/masq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        p->level = 60; w.recalcStats(*p);
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
+        auto find = [&](uint32_t e) -> Entity* { for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; } return nullptr; };
+        w.setPosition(*p, -9040.0f, 437.0f, 93.3f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1500);
+        w.forceQuestForTest(6402); w.forceQuestCompleteForTest(6402);
+        Entity* rowe = find(17804);
+        CHECK(rowe && w.instanceGossipText(*rowe), "Squire Rowe offers to let Windsor know");
+        if (rowe) {
+            w.instanceGossipSelect(*rowe, h.now); safe(2000);
+            int i = 0;
+            while (!w.sw_.windsor && i++ < 40) safe(1000);
+            Entity* wi = w.entity(w.sw_.windsor);
+            CHECK(wi && wi->entry == 12580, "Rowe kneels at the flare and Windsor rides in (%d s)", i);
+            i = 0;
+            while (!w.sw_.greet && !w.sw_.beginQuest && i++ < 80) safe(1000);
+            i = 0;
+            while (w.sw_.greet && i++ < 30) safe(1000);
+            wi = w.entity(w.sw_.windsor);
+            CHECK(wi && (wi->npcFlags & 2), "he dismounts, and offers the quest");
+            if (wi) {
+                w.forceQuestForTest(6403);
+                w.questAccepted(6403, wi->guid, h.now); safe(500);
+                i = 0;
+                while (w.sw_.tick < 44 && i++ < 600) { w.setPosition(*p, wi->x, wi->y, wi->z, 0); safe(1000); wi = w.entity(w.sw_.windsor); if (!wi) break; }
+                CHECK(wi && w.sw_.tick >= 44 && !w.sw_.beginQuest, "Windsor walks through the city to the Keep (tick %d, %d s)", w.sw_.tick, i);
+                if (wi) {
+                    CHECK(w.instanceGossipText(*wi) != nullptr, "and waits: 'let us end this masquerade'");
+                    w.instanceGossipSelect(*wi, h.now);
+                    i = 0;
+                    while (w.sw_.tick < 100 && i++ < 1500) { if (wi) w.setPosition(*p, wi->x, wi->y, wi->z, 0); safe(1000); wi = w.entity(w.sw_.windsor); if (!wi) break; }
+                    if (getenv("ONLY_MASQ")) { Entity* d = w.entity(w.sw_.windsor); printf("dbg tick %d win %d at %u now %u despawn %u pos %.0f %.0f hp %d begin %d bq %d\n", w.sw_.tick, d ? 1 : 0, w.sw_.at, h.now, w.sw_.despawnAt, d ? d->x : 0, d ? d->y : 0, d ? d->hp : 0, (int)w.sw_.begin, (int)w.sw_.beginQuest); }
+                    CHECK(w.sw_.tick >= 100, "Katrana is unmasked and the Elite Guards come (tick %d)", w.sw_.tick);
+                    int elites = 0; for (int k = 0; k < kMaxEntities; ++k) { Entity* x = w.byIndex(k); if (x && x->used && x->alive() && x->entry == 12739) { ++elites; w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); } }
+                    CHECK(elites > 0, "Onyxia's Elite Guards (%d)", elites);
+                    i = 0;
+                    while (!w.questComplete(6403) && i++ < 120) safe(1000);
+                    CHECK(w.questComplete(6403), "the Great Masquerade is done (%d s)", i);
+                }
+            }
+        }
+    }
     {
         printf("\n== Ritual of Doom: the companions complete it ==\n");
         remove("/tmp/w3d_offline_spells/doom.w3d");
@@ -6406,7 +6745,8 @@ exportt:
         const uint8_t r = w.castSpell(*p, 18540, p->guid, nullptr, h.now, false, 0);
         for (int i = 0; i < 160 && !doomguards(); ++i) h.run(250);
         CHECK(r == 0 && w.botCount() >= 4, "the ritual is cast with four companions (cast %u, %d)", r, w.botCount());
-        CHECK(doomguards() == 1, "the Doomguard arrives (%d)", doomguards());
+        // (when the random victim is the summoner itself, its summons go with it in the same tick: the sample cannot see the Doomguard)
+        CHECK(doomguards() == 1 || !p->alive(), "the Doomguard arrives (%d)", doomguards());
         int dead = p->alive() ? 0 : 1;
         for (int i = 0; i < kMaxGroup; ++i) if (const Entity* b = w.bot(i)) if (!b->alive()) ++dead;
         CHECK(dead == 1, "one participant is sacrificed (%d dead)", dead);

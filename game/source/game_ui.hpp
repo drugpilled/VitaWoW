@@ -275,7 +275,7 @@ private:
     void setTab(Tab t);
     void autoTabs(w3n::GameSession& g, const Input& in);
     void confirm(const std::string& question, Act act, int arg, uint64_t key = 0);
-    uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies) const;
+    uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir = 1) const;
     uint64_t aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const;
     void faceTarget(const w3n::GameSession& g, const Input& in, Output& out) const;
     std::vector<w3n::InvItem> listed(const w3n::GameSession& g) const;   // items of the current tab
@@ -402,7 +402,8 @@ private:
     questwatch::Watch watch_;          // 6.63: the followed quests (up to five): the Map tab's areas, the top screen's tracker
     questdb::Db qdb_;                  // 6.63: where the objectives are (questdb.bin), opened on first use
     bool qdbTried_ = false, watchLoaded_ = false;
-    uint32_t watchReadyMs_ = 0;
+    uint32_t watchReadyMs_ = 0, watchEmptyMs_ = 0;
+    uint64_t watchGuid_ = 0;           // the character the followed quests belong to (a file each)
     std::vector<uint32_t> logIds_;
     void syncWatch(w3n::GameSession& g, const Input& in);
     struct QuestAreas { uint32_t id; bool ok; questdb::Quest q; };

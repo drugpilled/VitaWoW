@@ -34,6 +34,7 @@
 #include "creature_view.hpp"
 #include "game_ui.hpp"
 #include "hud_game.hpp"
+#include "charsheet.hpp"
 #include "zone_banner.hpp"
 #include "pad.hpp"
 #include "pacer.hpp"
@@ -49,6 +50,7 @@
 #include "godrays.hpp"
 #include "shadows.hpp"
 #include "crash.hpp"
+#include "profiler.hpp"
 #include "perflog.hpp"
 #include "pvs.hpp"
 #include "sky.hpp"
@@ -581,6 +583,7 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
         if (t->hasPos) {
             Marker mk;
             t->positionAt(nowMs, mk.pos);
+            if (t->self) { const w3n::MovementInfo& me = g.mover.info(); mk.pos[0] = me.x; mk.pos[1] = me.y; mk.pos[2] = me.z; }   // ourselves: the walker's position, not the server's object (it stood where the targeting began)
             mk.pos[2] += view.drawn(g.target()) ? 2.6f : 2.3f;
             mk.yaw = rs_markerSpin(nowMs);
             mk.height = 0.5f;
@@ -593,7 +596,8 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
             if (t->isUnitLike() && out.size() + 2 <= 256) {
                 Marker rg;
                 t->positionAt(nowMs, rg.pos);
-                rg.pos[2] = drawnZ(t->guid, rg.pos[2]) + 0.17f;   // 6.99: where the model stands, not the server's Z
+                if (t->self) { const w3n::MovementInfo& me = g.mover.info(); rg.pos[0] = me.x; rg.pos[1] = me.y; rg.pos[2] = me.z; }
+                rg.pos[2] = (t->self ? rg.pos[2] : drawnZ(t->guid, rg.pos[2])) + 0.17f;   // 6.99: where the model stands, not the server's Z
                 rg.yaw = 0;
                 rg.height = 1.0f;
                 float br = t->fieldF(w3n::UF::UNIT_BOUNDINGRADIUS);
@@ -894,15 +898,15 @@ static int menuAnchor(GameUi::Tab t) {
 
 // The unit drawn under top-screen pixel (x, y): its box from the feet to the head (by its scale), widened to a finger;
 // of several the nearest to the camera, else the one whose middle is nearest within 28 px. 0: none.
-static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int y, uint32_t now) {
+static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int y, uint32_t now, float camDist0 = 5.0f) {
     HudInput hi;
     memcpy(hi.camPos, cam.pos, sizeof hi.camPos);
     hi.camYaw = cam.yaw;
     hi.camPitch = cam.pitch;
-    uint64_t best = 0, near = 0;
+    uint64_t best = 0, near = 0, selfHit = 0;
     float bestDist = 1e9f, nearPx = 28.0f;
     for (auto& [guid, o] : g.objects.all()) {
-        if (!o.hasPos || !o.isUnitLike() || o.self) continue;
+        if (!o.hasPos || !o.isUnitLike() || (o.self && camDist0 < 1.0f)) continue;   // (our own character: only with the camera behind it)
         float p[3];
         o.positionAt(now, p);
         const float dx = p[0] - cam.pos[0], dy = p[1] - cam.pos[1], dz = p[2] - cam.pos[2];
@@ -915,13 +919,15 @@ static uint64_t unitAtScreen(w3n::GameSession& g, const Camera& cam, int x, int 
         if (!hudProject(hi, feet, &fx, &fy) || !hudProject(hi, head, &hx, &hy)) continue;
         const float h = std::max(fy - hy, 8.0f), halfW = std::max(h * 0.3f, 10.0f), cx = (fx + hx) * 0.5f;
         if (x >= cx - halfW && x <= cx + halfW && y >= hy - 6 && y <= fy + 6) {
+            if (o.self) { if (!selfHit) selfHit = guid; continue; }   // (yourself only when nothing else is under the finger)
             if (dist < bestDist) { bestDist = dist; best = guid; }
         } else {
+            if (o.self) continue;
             const float mx = x - cx, my = y - (fy + hy) * 0.5f, d = sqrtf(mx * mx + my * my);
             if (d < nearPx) { nearPx = d; near = guid; }
         }
     }
-    return best ? best : near;
+    return best ? best : selfHit ? selfHit : near;
 }
 #endif
 // A common-time snapshot of server-announced ships, including their REAL GUIDs. Validate its clock against a ship
@@ -1404,6 +1410,8 @@ int main() {
     // Loading (stage 5.25): after entering the world or any teleport the character is frozen under the map's loading screen
     // until the ground and the collision under it are ready, so nobody falls through floors that are not streamed yet.
     bool loadingWorld = false;
+    float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
+    uint32_t profMask = 1;
     float loadElapsed = 0, loadShown = 0;
     auto beginLoading = [&](uint32_t mapId, bool alreadyClosed) {
         portal.setPicture(ui::assets().loadingScreen(mapId));
@@ -1739,8 +1747,13 @@ int main() {
                     if (onZL) latchZL = !latchZL;
                     else latchZR = !latchZR;
                 } else if (worldTap) {
-                    const uint64_t hit = unitAtScreen(gs, cam, worldTapX, worldTapY, g_login.sessionMs());
-                    if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
+                    if (padCfg.tapPortrait && compatLayoutMode() >= 2 && hudPlayerPortraitHit(worldTapX, worldTapY) && !compatPanelIsOpen()) {
+                        gs.setTarget(gs.selfGuid(), g_login.sessionMs());   // WoWVita: a tap on your own portrait targets you
+                        perf::event("input: portrait tap: target self");
+                    } else
+                    if (const uint64_t hit = unitAtScreen(gs, cam, worldTapX, worldTapY, g_login.sessionMs(), camDist); hit && hit == gs.selfGuid()) {
+                        if (hit != gs.target()) gs.setTarget(hit, g_login.sessionMs());   // a tap on your own character targets you (no interact with yourself)
+                    } else if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
                     else if (hit) gs.setTarget(hit, g_login.sessionMs());
                 }
             }
@@ -2264,7 +2277,7 @@ int main() {
             }
         }
         if (online) {   // 7.28: what each SMSG_UPDATE_OBJECT really carried (block by block)
-            static const char* kBlock[5] = {"values", "movement", "create", "out of range", "near"};
+            static const char* kBlock[6] = {"values", "movement", "create", "create (2)", "out of range", "near"};
             for (const auto& b : game->objects.takeBlockNotes()) {
                 if (b.kind == 1)
                     perf::event("update packet: %u blocks, %u bytes", (unsigned)b.entry, (unsigned)b.size);
@@ -2606,6 +2619,52 @@ int main() {
                         charYaw = fy;
                     }
                 }
+                // WoWVita: `.dbg profiler test` - a measured flight over Goldshire, Undercity and Orgrimmar (profiler.hpp)
+                profSpeed = 0;
+                if (game->profilerStop) {
+                    game->profilerStop = false;
+                    prof::stop();
+                    game->dbgFly = game->dbgNoclip = false;
+                }
+                if (game->profilerRequest) {
+                    game->profilerRequest = false;
+                    if (!g_login.offlineWorld()) {
+                        game->addSystem(".dbg: the profiler flight is for the offline world", netMs);
+                    } else if (!prof::active()) {
+                        profMask = 1;
+                        for (uint32_t pm = 1; pm < 4; ++pm) {   // which maps have a pack (a leg without one is left out)
+                            char pp[128];
+                            snprintf(pp, sizeof pp, "%s/map%lu.w3dp", kOutDir, (unsigned long)pm);
+                            if (FILE* pf = fopen(pp, "rb")) { profMask |= 1u << pm; fclose(pf); }
+                        }
+                        char st[320];
+                        snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
+                                 cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
+                                 (int)padCfg.autoDetail, (unsigned)profMask);
+                        prof::request(st, game->profilerFast);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
+                    }
+                }
+                if (prof::active()) {
+                    float gz = 0;
+                    bool hole = false;
+                    const bool gok = streamerGroundHeightEx(pl[0], pl[1], &gz, &hole) && !hole;
+                    const prof::Steer ps = prof::update(dt, loadingWorld, pl, gok, gz, profMask);
+                    if (ps.chat) game->sendChat(0, std::string(".dbg tele ") + ps.chat, "", netMs);
+                    if (ps.fly && !loadingWorld) {
+                        game->dbgFly = game->dbgNoclip = true;
+                        charYaw = ps.heading;
+                        cam.yaw = ps.heading;
+                        cam.pitch = -0.12f;
+                        po.dir = w3n::MoveFlag::Forward;
+                        profSpeed = ps.speed;
+                        profZ = ps.z;
+                    }
+                    if (ps.finished) {
+                        game->dbgFly = game->dbgNoclip = false;
+                        game->addSystem(".dbg: profiler done - the report is in perf_events.txt", netMs);
+                    }
+                }
                 // WoW movement is digital: keys (from the stick by pad.cpp), walk or run. Keys are frozen in the air.
                 uint32_t dir = 0;
                 if (!airborne) {
@@ -2678,13 +2737,15 @@ int main() {
                     // .dbg fly / .dbg noclip (offline test mode): the walker flies along the look direction; noclip passes the walls too
                     const float fx = (dir & w3n::MoveFlag::Forward) ? 1.f : (dir & w3n::MoveFlag::Backward) ? -1.f : 0.f;
                     const float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
-                    const float cp = fx != 0 ? std::clamp(cam.pitch, -1.2f, 1.2f) : 0.0f;
+                    const float cp = fx != 0 && profSpeed <= 0 ? std::clamp(cam.pitch, -1.2f, 1.2f) : 0.0f;
+                    if (profSpeed > 0) speed = profSpeed;   // the profiler's tour: its own speed, height by profZ below
                     const float a = charYaw + atan2f(sx, fx);
                     const float h = dir ? speed * dt * (fx != 0 ? cosf(cp) : 1.0f) : 0.0f;
                     float nx = pl[0] + cosf(a) * h, ny = pl[1] + sinf(a) * h;
                     if (!game->dbgNoclip) wallHit |= streamerCollideMove(pl[0], pl[1], pl[2], &nx, &ny);
                     pl[0] = nx; pl[1] = ny;
                     pl[2] += (fx != 0 ? speed * sinf(cp) * fx * dt : 0.0f) + ((po.jump || po.ascend) && !uiOut.blockJump ? speed * dt : 0.0f);
+                    if (profSpeed > 0) pl[2] += (profZ - pl[2]) * std::min(1.0f, 4.0f * dt);
                     airborne = jumped = false; plVz = 0;
                 } else {
                 if (dir) {
@@ -3348,6 +3409,8 @@ int main() {
             hi.pad = &pv;
             hi.old3ds = padCfg.scheme == PadScheme::Old3DS;   // 7.21: the control hints follow the scheme
             hi.interactKey = btnName(hi.old3ds ? Btn::A : Btn::Y);   // WoWVita: the Vita button names
+            hi.l2r2 = padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2;
+            hi.durabilityPct = game ? w3n::computeDurabilityPct(*game) : 100;
             hi.questTracker = padCfg.questTracker;
             hi.minimap = padCfg.minimap;   // WoWVita
             hi.mapId = g_login.mapId();
@@ -3736,7 +3799,7 @@ int main() {
         {   // 6.72: the automatic draw distance (autodetail.hpp): aims at the pacer's frame time (30 FPS with the pacer off); the
             // streamer keeps the chosen distance, the renderer gets the shortened one (fog, buildings, ground; doodads below)
             const float chosen = kDrawDists[distIdx];
-            const bool on = padCfg.autoDetail && !loginUi && !bench.running && !g_gpuTest.running && !loadingWorld && !portal.active();
+            const bool on = padCfg.autoDetail && !prof::active() && !loginUi && !bench.running && !g_gpuTest.running && !loadingWorld && !portal.active();
             const float target = pacer.active() ? (float)pacer.interval() * FramePacer::kPeriodMs : 2.0f * FramePacer::kPeriodMs;
             const float cost = pacer.active() ? pacer.busyMs() : frameMs;
             const bool wasTrimming = autoDetail.level() > 0;
@@ -3882,6 +3945,7 @@ int main() {
         {   // 6.51: the doodad distance: pad.txt, less in the wide mode, the debug key's near / normal / far, the GPU test's phase
             static const float kDetailMul[3] = {25.0f / 45.0f, 1.0f, 80.0f / 45.0f};
             rs.grass = padCfg.grass;
+            rs.grassDist = padCfg.grassDist;
             rs.doodadRange = padCfg.doodadRange * (topModeNow == 1 ? padCfg.doodadWide : 1.0f) * kDetailMul[detailIdx] * gtRangeMul;
             // 6.72: shortened in heavy scenes, but not under the PVS file's limit when it held before (the PVS would switch off)
             const float trimmed = rs.doodadRange * autoDetail.doodadMul(), occ = pvs::occRange();

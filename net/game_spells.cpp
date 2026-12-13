@@ -346,6 +346,8 @@ bool GameSession::castsOnSelf(uint32_t spell) const {
     if (!spellNames.friendly(spell)) return false;
     if (!target_ || target_ == self_) return true;
     const WorldObject* t = objects.find(target_);
+    // an attackable unit (hostile, or a neutral creature such as a wolf or bat) sends a helpful spell back at us; only friendly
+    // units (town NPCs, guards, party) are healed
     return !t || !t->isUnitLike() || t->dead() || enemyLike(*t);
 }
 

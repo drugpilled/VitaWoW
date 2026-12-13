@@ -65,7 +65,7 @@ void GameUi::reset() {
     vendorMode_ = 0; vendorSel_ = -1; vendorPage_ = 0; vendorNpc_ = 0;
     trainerSel_ = -1;
     questScroll_ = 0; rewardPick_ = -1; questKey_ = 0;
-    logView_ = 0; logSel_ = 0; watch_.clear(); watchLoaded_ = false; watchReadyMs_ = 0; logIds_.clear();
+    logView_ = 0; logSel_ = 0; watch_.clear(); watchLoaded_ = false; watchReadyMs_ = watchEmptyMs_ = 0; watchGuid_ = 0; logIds_.clear();
     subBags_ = subSpells_ = subSocial_ = subSettings_ = 0;
     chatChannel_ = chatScroll_ = 0;
     phrases_ = false;
@@ -243,7 +243,7 @@ std::vector<uint32_t> GameUi::bookSpells(const w3n::GameSession& g) const {
 }
 
 // ------------------------------------------------------------------ targeting helpers
-uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies) const {
+uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir) const {
     struct C { float key; uint64_t guid; };
     std::vector<C> c;
     for (auto& [guid, o] : g.objects.all()) {
@@ -253,14 +253,14 @@ uint64_t GameUi::cycleUnits(const w3n::GameSession& g, const Input& in, bool ene
         o.positionAt(in.nowMs, p);
         float d = dist3(p, in.pos);
         if (d > 40.0f) continue;
-        float a = fabsf(remainderf(atan2f(p[1] - in.pos[1], p[0] - in.pos[0]) - in.yaw, 6.2831853f));
-        c.push_back({a * 8.0f + d, guid});
+        c.push_back({d, guid});   // by distance only: an order that turns with the camera / our facing re-sorted the list under every press
     }
     if (c.empty()) return 0;
     std::sort(c.begin(), c.end(), [](const C& a, const C& b) { return a.key != b.key ? a.key < b.key : a.guid < b.guid; });
-    for (size_t i = 0; i < c.size(); ++i)
-        if (c[i].guid == g.target()) return c[(i + 1) % c.size()].guid;
-    return c[0].guid;
+    const int n = (int)c.size();
+    for (int i = 0; i < n; ++i)
+        if (c[i].guid == g.target()) return c[((i + (dir < 0 ? -1 : 1)) % n + n) % n].guid;
+    return dir < 0 ? c[n - 1].guid : c[0].guid;
 }
 
 uint64_t GameUi::aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const {
@@ -299,7 +299,7 @@ void GameUi::pressSpell(w3n::GameSession& g, uint32_t spell, const Input& in, Ou
     // soft target: without a living target, the enemy in front (melee range for Attack, 30 yd for spells)
     const bool onSelf = g.castsOnSelf(spell);   // 7.11: a helpful spell with an enemy / nothing selected goes at us
     const bool corpse = g.corpseSpell(spell);   // 7.13: Cannibalize works on the corpse, do not replace it with an enemy
-    if (!toggleOff && !g.spellNames.selfCast(spell) && !onSelf && !corpse && (!t || t->dead() || t->self)) {
+    if (!toggleOff && !g.spellNames.selfCast(spell) && !onSelf && !corpse && (!t || t->dead())) {   // (a selected self stays selected: a helpful spell without @friend data used to jump to the enemy ahead)
         uint64_t s = g.softEnemy(in.pos, in.yaw, spell == w3n::kSpellAttack ? 8.0f : 30.0f, 1.05f, in.nowMs);
         if (s) { g.setTarget(s, in.nowMs); t = g.objects.find(s); }
     }
@@ -497,7 +497,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     const bool usableNear = g.life() == w3n::Life::Alive && !(t && g.enemyLike(*t)) && g.softInteract(in.pos, in.yaw, in.nowMs) != 0;
     const bool attackBranch = new3ds && g.life() == w3n::Life::Alive && !g.attackWanted() &&
         ((t && g.enemyLike(*t)) || (g.inCombat() && (!t || t->dead()) && !lootCorpse && !usableNear));
-    perf::event("interact: target %llx type %d entry %u dead %d enemyLike %d inCombat %d new3ds %d usableNear %d lootCorpse %d -> %s",
+    perf::event("interact: target %llx type %d entry %u dead %d enemyLike %d inCombat %d twinstick %d usableNear %d lootCorpse %d -> %s",
                 (unsigned long long)g.target(), t ? (int)t->type : -1, t ? t->entry() : 0, t && t->dead() ? 1 : 0,
                 t && g.enemyLike(*t) ? 1 : 0, g.inCombat() ? 1 : 0, new3ds ? 1 : 0, usableNear ? 1 : 0, lootCorpse ? 1 : 0,
                 attackBranch ? "ATTACK" : "interact");
@@ -531,8 +531,8 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     std::string why = g.interact(use, in.pos, in.nowMs);
     {   // (the consolidated log: what the button used and what came of it)
         const w3n::WorldObject* uo = use ? g.objects.find(use) : nullptr;
-        perf::event("interact: used %llx type %d entry %u (soft %d, targetOk %d) -> '%s'", (unsigned long long)use, uo ? (int)uo->type : -1,
-                    uo ? uo->entry() : 0, use != g.target() ? 1 : 0, targetOk ? 1 : 0, why.c_str());
+        perf::event("interact: used %llx type %d entry %u (soft %d, targetOk %d) -> '%s' via %s", (unsigned long long)use, uo ? (int)uo->type : -1,
+                    uo ? uo->entry() : 0, use != g.target() ? 1 : 0, targetOk ? 1 : 0, why.c_str(), g.interactPath.empty() ? "(nothing sent)" : g.interactPath.c_str());
     }
     if (FILE* tf = fopen("sdmc:/3ds/w3dproto/offline_trace.txt", "r+")) {   // WoWVita: the offline diagnostics
         fseek(tf, 0, SEEK_END);
@@ -746,29 +746,50 @@ GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking
     return out;
 }
 
-// 6.63: the quest watch: loaded once from the card, kept to the quests in the log (new ones followed while there is room, as the
-// original does on accepting), saved when it changes.
-static const char* kWatchFile = "sdmc:/3ds/w3dproto/quests_followed.txt";
+// 6.63: the quest watch: kept to the quests in the log (new ones followed while there is room, as the original does on accepting),
+// saved when it changes. One file for each character (the file used to be shared, so a second character wiped the first one's
+// followed quests), and an empty log only counts as real once it has stayed empty for a while (a character's object is empty for
+// a moment on entering the world, on a teleport, on a switch: that used to wipe the followed quests and save the wipe).
+static const char* kWatchFileOld = "sdmc:/3ds/w3dproto/quests_followed.txt";
+static std::string watchFileOf(uint64_t guid) {
+    char b[96];
+    snprintf(b, sizeof b, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)guid);
+    return b;
+}
+static bool readWatch(const char* path, std::string* out) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char buf[256];
+    const size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    *out = buf;
+    return true;
+}
 void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
-    if (!watchLoaded_) {
+    const uint64_t me = g.selfObject() ? g.selfGuid() : 0;
+    if (!me) { watchEmptyMs_ = 0; return; }   // not in the world: nothing is learned, wiped or saved
+    if (me != watchGuid_) {                   // a (different) character: its own followed quests
+        watchGuid_ = me;
+        watch_.clear();
+        std::string text;
+        if (readWatch(watchFileOf(me).c_str(), &text) || readWatch(kWatchFileOld, &text)) watch_.parse(text);   // (the old shared file: pruned to this log below)
         watchLoaded_ = true;
-        if (FILE* f = fopen(kWatchFile, "rb")) {
-            char buf[256];
-            const size_t n = fread(buf, 1, sizeof buf - 1, f);
-            fclose(f);
-            buf[n] = 0;
-            watch_.parse(buf);
-        }
+        watchEmptyMs_ = 0;
         watchReadyMs_ = in.nowMs ? in.nowMs : 1;
     }
     std::vector<w3n::QuestLogEntry> log = g.questLog();
     logIds_.clear();
     for (const w3n::QuestLogEntry& e : log) logIds_.push_back(e.id);
-    // the log has arrived when it has a quest, or the world has been ours for a while (a really empty log)
-    const bool ready = !logIds_.empty() || (watchReadyMs_ && in.nowMs - watchReadyMs_ > 20000);
+    bool ready = false;
+    if (!logIds_.empty()) { watchEmptyMs_ = 0; ready = true; }
+    else {
+        if (!watchEmptyMs_) watchEmptyMs_ = in.nowMs ? in.nowMs : 1;
+        ready = in.nowMs - watchEmptyMs_ > 8000 && in.nowMs - watchReadyMs_ > 20000;
+    }
     if (watch_.sync(logIds_, ready)) dirty_ = true;
     if (watch_.changedSinceSave()) {
-        uiWriteFileAsync(kWatchFile, watch_.serialize());
+        uiWriteFileAsync(watchFileOf(me).c_str(), watch_.serialize());
         watch_.saved();
     }
 }
@@ -1005,7 +1026,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->cycle) {
-        uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend);
+        uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend, p->cycleDir);
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }
@@ -1442,6 +1463,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 262: in.cfg->dayLight = !in.cfg->dayLight; break;   // WoWVita (main.cpp reads both every frame)
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
                 case 273: in.cfg->grass = (in.cfg->grass + 1) % 4; break;   // WoWVita: grass density
+                case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; break;   // WoWVita: grass render distance (separate from density)
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 272: g_unstuckRequest = true; break;   // WoWVita: main.cpp moves the character to the last solid ground (or up)
                 case 270: in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
@@ -1462,6 +1484,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
+                case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you
                 case 250: in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
                 case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
                 case 252: in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons

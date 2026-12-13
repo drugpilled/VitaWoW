@@ -527,8 +527,9 @@ const SafeLoc* World::closestGraveyard(uint32_t map, float x, float y, uint32_t 
     const uint32_t team = (race == 2 || race == 5 || race == 6 || race == 8) ? 67 : 469;
     const SafeLoc* best = nullptr;
     float bd = 1e30f;
+    const SafeLoc* far = nullptr;   // GetClosestGraveYard's entryFar: a linked graveyard on another map (Naxxramas -> Eastern Plaguelands)
     auto consider = [&](const SafeLoc& s) {
-        if (s.map != map) return;
+        if (s.map != map) { if (!far) far = &s; return; }
         const float d = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y);
         if (d < bd) { bd = d; best = &s; }
     };
@@ -538,12 +539,14 @@ const SafeLoc* World::closestGraveyard(uint32_t map, float x, float y, uint32_t 
         if (it != data_->safeLocs.end()) consider(it->second);
     }
     if (best) return best;
+    const SafeLoc* zoneFar = far;
+    far = nullptr;
     for (const GraveyardLink& g : data_->graveyards) {   // (no graveyard for the zone: the nearest of our side on the map)
         if (g.faction && g.faction != team) continue;
         auto it = data_->safeLocs.find(g.safeLoc);
         if (it != data_->safeLocs.end()) consider(it->second);
     }
-    return best;
+    return best ? best : zoneFar;
 }
 
 }  // namespace offline

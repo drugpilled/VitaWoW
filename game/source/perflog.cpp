@@ -15,6 +15,7 @@
 #include "audio.hpp"
 #include "fx.hpp"
 #include "perf_core.hpp"
+#include "profiler.hpp"
 #include "ui_render.hpp"
 #include "world.h"
 
@@ -240,6 +241,17 @@ void writeHeader() {
     u32 cpuLimit = 0;
     APT_GetAppCpuTimeLimit(&cpuLimit);
     std::string h;
+#if defined(__vita__)
+    // WoWVita: this is the Vita build; the 3DS names below are the compatibility layer's, not the device
+    snprintf(b, sizeof b, "== WoWVita perf log, %s\nconsole: PS Vita (quad Cortex-A9); perf writer on thread core %d\n", when, g_w.core);
+    h += b;
+    snprintf(b, sizeof b, "memory: game heap %lu KB (used here %lu KB); texture / render budget free now %lu KB (largest block %lu KB)\n",
+             (unsigned long)(__ctru_heap_size / 1024), (unsigned long)(osGetMemRegionUsed(MEMREGION_APPLICATION) / 1024),
+             (unsigned long)(vramSpaceFree() / 1024), (unsigned long)(vramLargest() / 1024));
+    h += b;
+    h += "launch: VPK (LiveArea bubble; packs, settings and logs in ux0:data/wowvita)\n";
+    (void)n3ds; (void)cpuLimit;
+#else
     snprintf(b, sizeof b, "== w3dproto perf log, %s\nconsole: %s; core 1 time limit %lu%%; perf writer on core %d\n", when,
              n3ds ? "New 3DS (804 MHz, L2)" : "Old 3DS / 2DS (268 MHz)", (unsigned long)cpuLimit, g_w.core);
     h += b;
@@ -257,6 +269,7 @@ void writeHeader() {
                                                          "(an old CIA, one built with CIA_MEMORY=124MB, or started through another title)" : "");
         h += b;
     }
+#endif
     snprintf(b, sizeof b, "rows: one per second in perf.csv (legend: docs/PERFLOG.md); hitch = a frame over %.0f ms (at most %d a second are "
                           "written below)\n\n", kHitchMs, kHitchesPerSecond);
     h += b;
@@ -292,9 +305,14 @@ void openFiles() {
 
 std::string settingsLine(const Context& c) {
     char b[192];
+#if defined(__vita__)
+    snprintf(b, sizeof b, "draw distance %.0f, doodads %s (range %.0f), fog %s, particles %d, crowd %d, controls %s, GPU %s", c.drawDist,
+             c.doodads ? "on" : "off", c.doodadRange, c.fog ? "on" : "off", c.effects, c.crowdCap, c.scheme ? "single-stick layout" : "twin-stick layout", c.gpuKick ? "early" : "at end");
+#else
     snprintf(b, sizeof b, "draw distance %.0f, doodads %s (range %.0f), fog %s, particles %d, crowd %d, top screen %s, scheme %s, GPU %s", c.drawDist,
              c.doodads ? "on" : "off", c.doodadRange, c.fog ? "on" : "off", c.effects, c.crowdCap,
              c.topMode == 1 ? "800x240" : c.topMode == 2 ? "3D" : "400x240", c.scheme ? "Old 3DS" : "New 3DS", c.gpuKick ? "early" : "at end");
+#endif
     if (strlen(b) + 12 < sizeof b) strcat(b, c.vsync ? ", vsync" : ", no vsync");
     return b;
 }
@@ -458,6 +476,11 @@ void endFrame(const FrameCounters& fc) {
         g_ses.phaseSum[p] += v;
     }
     ++g_ses.phaseFrames;
+    if (prof::active()) {   // `.dbg profiler test`
+        float pm[kPhases];
+        for (int p = 0; p < kPhases; ++p) pm[p] = (float)ms(g_state.cur[p]);
+        prof::onFrame((float)total, (float)wait, pm, kPhases, fc);
+    }
     for (int k = 0; k < FrameCounters::kPasses; ++k) {
         w.passMs[k].add(fc.passMs[k]);
         w.passDraws[k].add(fc.passDraws[k]);
@@ -1037,7 +1060,40 @@ void shutdown() {
 }  // namespace perf
 
 namespace perf {
+#if defined(__vita__)
+extern "C" void* __malloc_av_[];   // newlib's (dlmalloc 2.6) arena: bins of free chunks, a pair (fd, bk) each
+#endif
+// The malloc arena's bins checked at every mark: a crash in malloc ("data abort at 0x3", the bin's bk = 0xFFFFFFFF) is the heap
+// corrupted EARLIER by something else; this finds the stretch of the frame it happened in (perf_events "HEAP CORRUPT"). It only
+// reads (another thread may be inside malloc; a bin is read twice and reported only when both reads are bad).
+static void heapWatch(const char* where) {
+#if defined(__vita__)
+    static const char* lastOk = "start";
+    static int reported = 0;
+    for (int i = 1; i < 128; ++i) {
+        void* const* bin = &__malloc_av_[2 * i];            // the bin as a chunk: fd at +8, bk at +12
+        void* fd = __malloc_av_[2 * i + 2];
+        void* bk = __malloc_av_[2 * i + 3];
+        auto sane = [&](void* q) {
+            const uintptr_t v = (uintptr_t)q;
+            return v == (uintptr_t)bin || ((v & 7) == 0 && v >= 0x81000000u && v < 0xA0000000u);
+        };
+        if (sane(fd) && sane(bk)) continue;
+        if (sane(__malloc_av_[2 * i + 2]) && sane(__malloc_av_[2 * i + 3])) continue;   // a malloc was mid-change
+        if (reported < 8) {
+            ++reported;
+            event("HEAP CORRUPT: malloc bin %d is broken (fd %p bk %p) between \"%s\" and \"%s\" - the heap was damaged before this",
+                  i, fd, bk, lastOk, where);
+        }
+    }
+    lastOk = where;
+#else
+    (void)where;
+#endif
+}
+
 void vramWatch(const char* where) {   // (6.35b; out of the anonymous namespace: perflog.hpp declares it)
+    heapWatch(where);
     static u32 last = 0;
     static const char* lastWhere = "start";
     static int reported = 0;

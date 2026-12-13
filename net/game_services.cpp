@@ -361,7 +361,16 @@ bool GameSession::canSkin(const WorldObject& o) const {
     const uint32_t tf = objects.creatureTypeFlags(o.entry());
     if (tf & 0x100) return knowsSpell(2366) || knowsSpell(2368) || knowsSpell(3570) || knowsSpell(11993);   // Herb Gathering (parity pass)
     if (tf & 0x200) return knowsSpell(2575) || knowsSpell(2576) || knowsSpell(3564) || knowsSpell(10248);   // Mining
-    return knowsSpell(8613);
+    return skinSpell(o) != 0;   // Skinning: the book holds only the highest rank (8617 / 8618 / 10768 replace 8613)
+}
+
+// the spell of the highest rank the book holds for what this corpse gives (0: none)
+uint32_t GameSession::skinSpell(const WorldObject& o) const {
+    const uint32_t tf = objects.creatureTypeFlags(o.entry());
+    static const uint32_t kSkin[] = {10768, 8618, 8617, 8613}, kHerb[] = {11993, 3570, 2368, 2366}, kMine[] = {10248, 3564, 2576, 2575};
+    const uint32_t* list = (tf & 0x100) ? kHerb : (tf & 0x200) ? kMine : kSkin;
+    for (int i = 0; i < 4; ++i) if (knowsSpell(list[i])) return list[i];
+    return 0;
 }
 
 const char* GameSession::skinVerb(const WorldObject& o) const {
@@ -370,8 +379,10 @@ const char* GameSession::skinVerb(const WorldObject& o) const {
 }
 
 void GameSession::skin(uint64_t corpse, uint32_t nowMs) {
+    const WorldObject* o = objects.find(corpse);
+    const uint32_t spell = o ? skinSpell(*o) : 0;
     Writer w;
-    w.u32(8613);   // Skinning (the one spell of every rank; the skill decides)
+    w.u32(spell ? spell : 8613);   // the highest rank the book holds (a Journeyman skinner no longer has 8613)
     w.u16(0x0002);
     w.packedGuid(corpse);
     send(0x12E, w.b, nowMs);   // CMSG_CAST_SPELL

@@ -46,6 +46,8 @@ struct HudInput {
     bool selfVisible = false;             // 6.89: the character is on screen (third person / free camera); else first person
     const HudPadView* pad = nullptr;      // controller bars (both schemes): crossbars, aim ring, interact prompt
     bool old3ds = false;                  // 7.21: the Old 3DS scheme: no ZL/ZR, no C-Stick, A interacts, Y chats
+    int l2r2 = 0;                         // WoWVita: where L2 / R2 come from (pad.txt l2r2): 0 these touch buttons, 1 rear touchpad, 2 L / R
+    uint32_t durabilityPct = 100;          // WoWVita: the worn gear's durability (computeDurabilityPct), shown by the L2 / R2 row
     const char* interactKey = "Y";        // the interact button's name ("Y" on the New 3DS, "A" on the Old 3DS)
     const std::vector<uint32_t>* followed = nullptr;   // 6.63: the followed quests (up to five), in the order they were followed
     bool questTracker = false;            // stage 5.14: objectives of the quest log (UI stage 2: right, under the buffs)
@@ -84,6 +86,7 @@ void hudBuildTouch(HudList& out, const HudInput& in);   // WoWVita: L2 / R2 and 
 int hudTouchModY();                                     // WoWVita: the L2 / R2 buttons' top in the touch canvas
 int hudZoomHit(int x, int y);                           // WoWVita: the camera zoom buttons beside the player frame: +1 in, -1 out, 0 none (HUD canvas)
 int hudPartyHit(int x, int y, const w3n::GameSession& g, bool expanded, int page); // -2 fold, -3 next page, member index, or -1
+bool hudPlayerPortraitHit(int x, int y);                // WoWVita: (x, y on the HUD canvas) is on the player's portrait
 bool hudMinimapHit(int x, int y);                       // WoWVita: (x, y on the HUD canvas) is on the minimap
 int hudMicroMenuTab(int i);
 

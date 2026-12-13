@@ -3,6 +3,12 @@
 #include "offline_save.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <pthread.h>
+#if defined(__vita__)
+#include <3ds.h>
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -156,7 +162,12 @@ bool getQuestCompanionProfile(Reader& r, CharacterProfile& p, uint16_t version) 
 
 }  // namespace
 
-bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
+namespace {
+bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string& err);
+}
+
+// The serialised save (header, payload, checksum) - no file work in it.
+static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     Writer payload;
     payload.u32(d.version);
     payload.u32(d.seed);
@@ -393,6 +404,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     }
     for (const auto& b : d.bots) { payload.u32(b.appearanceDisplayId); payload.u32(b.equipmentLockMask); }
     for (const auto& b : d.raidParty) { payload.u32(b.appearanceDisplayId); payload.u32(b.equipmentLockMask); }
+    for (int c = 0; c < 4; ++c) payload.u8(d.rosterCinematicSeen[(size_t)c] ? 1 : 0);   // version 32
     Writer file;
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -400,8 +412,13 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     file.u32((uint32_t)payload.b.size());
     file.raw(payload.b);
     file.u32(fnv(payload.b.data(), payload.b.size()));
+}
 
-    const std::string finalPath(path);
+namespace {
+// The file work (the temp file, the journal, the renames): 50-200 ms on the SD card - it stalled the frame every 20 s.
+bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string& err) {
+    Writer file;
+    file.b = bytes;
     const std::string tmp = finalPath + ".tmp";
     const std::string bak = finalPath + ".bak";
     FILE* f = fopen(tmp.c_str(), "wb");
@@ -425,6 +442,109 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
         err = "the save could not be moved into place";
         return false;
     }
+    err.clear();
+    return true;
+}
+
+// The autosave's writer: one thread, the newest save wins (an older one still waiting is replaced).
+struct AsyncSave {
+    std::mutex m;
+    std::condition_variable cv;
+    std::string path;
+    Bytes bytes;
+    bool pending = false, busy = false, started = false, failed = false;
+    std::string error;
+};
+AsyncSave& asyncSave() { static AsyncSave* a = new AsyncSave; return *a; }   // (never destroyed: the thread may outlive the statics)
+
+void* asyncSaveThread(void*) {
+    AsyncSave& a = asyncSave();
+    for (;;) {
+        std::string path, err;
+        Bytes bytes;
+        {
+            std::unique_lock<std::mutex> g(a.m);
+            a.cv.wait(g, [&] { return a.pending; });
+            path = a.path;
+            bytes.swap(a.bytes);
+            a.pending = false;
+            a.busy = true;
+        }
+        const bool ok = writeSaveFile(path, bytes, err);
+        {
+            std::lock_guard<std::mutex> g(a.m);
+            a.busy = false;
+            if (!ok) { a.failed = true; a.error = err; }
+        }
+        a.cv.notify_all();
+    }
+    return nullptr;
+}
+}  // namespace
+
+void saveOfflineFlush() {
+    AsyncSave& a = asyncSave();
+    std::unique_lock<std::mutex> g(a.m);
+    a.cv.wait(g, [&] { return !a.pending && !a.busy; });
+}
+
+bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
+    saveOfflineFlush();   // (an autosave still being written must not land after this one)
+    Writer file;
+    buildSaveFile(d, file);
+    return writeSaveFile(path, file.b, err);
+}
+
+bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& err) {
+#if defined(__vita__)
+    // The Vita: written on the calling thread, as before b624. With the background writer the heap broke at the first autosave
+    // (perf_events: HEAP CORRUPT in the frame after the save was queued; dumps: malloc bin with bk = 0xFFFFFFFF), with a bare
+    // pthread (b649) and with threadCreate (b654) alike. A 50-200 ms hitch every 20 s beats a crash 20 s in. The thread stays for
+    // the PC build and the tests.
+    return saveOffline(path, d, err);
+#endif
+    AsyncSave& a = asyncSave();
+    Writer file;
+    buildSaveFile(d, file);
+    {
+        std::unique_lock<std::mutex> g(a.m);
+        const bool hadFailed = a.failed;
+        if (hadFailed) { err = a.error; a.failed = false; }
+        a.path = path;
+        a.bytes.swap(file.b);
+        a.pending = true;
+        if (!a.started) {
+            // The Vita: through the project's threadCreate like every other worker (streamer, log writer, pose thread) - it pins the
+            // thread to the cores and priority the game was arranged around. A bare pthread_create left it unpinned beside the main
+            // thread, and the game crashed at the first autosave (20 s in) in malloc, with the heap damaged. If it cannot start,
+            // the save is written here.
+#if defined(__vita__)
+            const int e = threadCreate([](void*) { asyncSaveThread(nullptr); }, nullptr, 256u << 10, 0x30 + 4, 1, true) ? 0 : 1;
+#else
+            pthread_attr_t at;
+            pthread_attr_init(&at);
+            pthread_attr_setstacksize(&at, 256u << 10);
+            pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+            pthread_t th;
+            const int e = pthread_create(&th, &at, asyncSaveThread, nullptr);
+            pthread_attr_destroy(&at);
+#endif
+            if (e) {
+                std::string path2 = a.path;
+                Bytes b2;
+                b2.swap(a.bytes);
+                a.pending = false;
+                g.unlock();
+                std::string werr;
+                const bool ok = writeSaveFile(path2, b2, werr);
+                if (!ok) err = werr;
+                return ok;
+            }
+            a.started = true;
+        }
+        if (hadFailed) { a.cv.notify_all(); return false; }   // (the one before failed: said once; this one is queued all the same)
+    }
+    a.cv.notify_all();
     err.clear();
     return true;
 }
@@ -720,7 +840,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             auto& m = d.rosterMark[(size_t)c];
             m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
         }
-    if (ver >= 26)
+    const bool branchLayout = ver >= 27 || (ver == 26 && p.n - p.pos > 4);
+    if (branchLayout)
         for (CharacterProfile& b : d.raidParty)
             if (!getProfile(p, b, ver >= 27)) { err = "malformed raid-party profile"; return false; }
     if (ver >= 27) {
@@ -756,6 +877,10 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (auto& b : d.bots) { b.appearanceDisplayId = p.u32(); b.equipmentLockMask = p.u32(); }
         for (auto& b : d.raidParty) { b.appearanceDisplayId = p.u32(); b.equipmentLockMask = p.u32(); }
     }
+    if ((ver == 26 && !branchLayout) || ver >= 32)
+        for (int c = 0; c < 4 && !p.bad; ++c) d.rosterCinematicSeen[(size_t)c] = p.u8() != 0;
+    else
+        d.rosterCinematicSeen.fill(true);   // existing characters should not replay their intro
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;
@@ -780,6 +905,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
 }  // namespace
 
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
+    saveOfflineFlush();
     std::string first;
     if (loadFile(path, data, first)) return true;
     const std::string bak = std::string(path) + ".bak";

@@ -97,6 +97,7 @@ enum : uint16_t {
     SMSG_PARTY_MEMBER_STATS_FULL = 0x2F2,
     SMSG_CORPSE_RECLAIM_DELAY = 0x269,
     CMSG_LOGOUT_REQUEST = 0x04B,
+    SMSG_TRIGGER_CINEMATIC = 0x0FA, CMSG_COMPLETE_CINEMATIC = 0x0FC, CMSG_NEXT_CINEMATIC_CAMERA = 0x0FB,
     // WoWVita: vendors (layouts in net/game_vendor.cpp)
     CMSG_GOSSIP_HELLO = 0x17B, CMSG_LIST_INVENTORY = 0x19E, SMSG_LIST_INVENTORY = 0x19F, CMSG_SELL_ITEM = 0x1A0,
     SMSG_SELL_ITEM = 0x1A1, CMSG_BUY_ITEM = 0x1A2, SMSG_BUY_ITEM = 0x1A4, SMSG_BUY_FAILED = 0x1A5,
@@ -962,6 +963,7 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterFlight[slot].clear();
     save_.rosterAuras[slot].clear();
     save_.rosterCooldowns[slot].clear();
+    save_.rosterCinematicSeen[slot] = false;   // a (re)created character has not seen their race's intro yet
 }
 
 uint64_t OfflineSession::freeGuid() const {
@@ -997,6 +999,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
             save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
+            save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
         }
         clearSlotExtras((size_t)(save_.rosterCount - 1));
         save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
@@ -1016,6 +1019,8 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
     }
     return 0x3A;
 }
+
+static uint32_t raceCinematicSequence(uint8_t race);   // ChrRaces.dbc field 16; defined near sendCinematicStart below
 
 bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient) {
     mercContextAt_=mercLowManaMask_=mercDialogueNextMs_=0; mercContextTarget_=0; mercWasCombat_=false;
@@ -1158,6 +1163,19 @@ bool OfflineSession::save(std::string* errOut) {
     syncProfiles();
     if (save_.playTimeSec == 0) save_.playTimeSec = 1;
     if (!saveOffline(savePath_.c_str(), save_, err)) {
+        lastError_ = err;
+        if (errOut) *errOut = err;
+        return false;
+    }
+    if (errOut) errOut->clear();
+    return true;
+}
+
+bool OfflineSession::saveAsync(std::string* errOut) {
+    std::string err;
+    syncProfiles();
+    if (save_.playTimeSec == 0) save_.playTimeSec = 1;
+    if (!saveOfflineAsync(savePath_.c_str(), save_, err)) {
         lastError_ = err;
         if (errOut) *errOut = err;
         return false;
@@ -3731,6 +3749,11 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     }
     if (afterTransfer) return;
     sendBindPoint();
+    if (!save_.rosterCinematicSeen[save_.active]) {   // vMaNGOS CharacterHandler.cpp: shown once, the first time this character logs in
+        save_.rosterCinematicSeen[save_.active] = true;
+        sendCinematicStart(raceCinematicSequence(world_.playerProfile().race));
+        saveSoon_ = true;
+    }
     sendInitialReputations();   // WoWVita step 7
     mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
@@ -3845,7 +3868,8 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     }
     if (world_.useSpellEngine() && data_->spellInfo(spell)) {   // WoWVita step 2: the whole spell
         // the rest of SpellCastTargets (vMaNGOS SpellCastTargets::read): object, item, source, destination
-        if (mask & 0x0800) r.packedGuid();
+        uint64_t objectGuid = 0;
+        if (mask & 0x0800) objectGuid = r.packedGuid();   // TARGET_FLAG_OBJECT: herbs, ore veins, locked chests, quest bushes (the client does not select objects)
         uint64_t itemGuid = 0;
         if (mask & 0x1010) itemGuid = r.packedGuid();
         float src[3] = {}, dst[3] = {};
@@ -3859,10 +3883,15 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
                             : (low & 0xFFFFF000u) == (0x40000000u | 0x1000u) ? 100 + (int)(low & 0xFFFu) : -1;   // (a worn item: 100 + slot)
             if (index >= 0) { world_.setSpellItemTarget(index, itemGuid); if (!target) target = p->guid; }
         }
+        if (objectGuid) target = objectGuid;   // (the object, not the selection: a bush is never selected)
         if (!target && !(mask & 0x0040)) target = target_ ? target_ : 0;   // the client leaves the selection out of self casts
         const uint8_t code = world_.castSpell(*p, spell, target, (mask & 0x0040) ? dst : nullptr, nowMs, false, 0);
         if (code) sendEngineCastResult(spell, code);
-        if (trace && code) trace("cast " + std::to_string(spell) + " failed: " + std::to_string(code));
+        if (trace && (code || objectGuid)) {   // (the run log: what a cast at an object came to; failures of any cast)
+            char gb[40];
+            snprintf(gb, sizeof gb, "%llx", (unsigned long long)objectGuid);
+            trace("cast " + std::to_string(spell) + (objectGuid ? std::string(" at object ") + gb : std::string()) + (code ? " failed: " + std::to_string(code) : std::string(" started")));
+        }
         return;
     }
     // No unit target in the packet means: self / no explicit target. Ground-target spells are not
@@ -3895,6 +3924,7 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
     if (op == CMSG_GAMEOBJ_USE) {   // WoWVita: a world object
         const uint64_t g = r.u64();
         if (world_.useSpellEngine()) world_.removeAurasByInterrupt(*p, 0x800u);   // LOOTING_CANCELS (objects)
+        if (trace) { char b[120]; snprintf(b, sizeof b, "object use: request %llx %s", (unsigned long long)g, world_.gameObject(g) ? "found" : "NOT FOUND"); trace(b); }
         if (!r.bad) useObject(g, nowMs);
         return;
     }
@@ -5814,6 +5844,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                         if (a->self) { Writer w; w.u32(0); send(MSG_CHANNEL_UPDATE, w.b); }
                     }
                     if (!channelEnd && a->self && e.spell) sendEngineCastResult(e.spell, e.flags);
+                    if (trace && a->self && !channelEnd) trace("cast " + std::to_string(e.spell) + " ended with result " + std::to_string((unsigned)e.flags));
                     break;
                 }
                 sendCastFailed(*a, e.spell, (uint8_t)e.value);
@@ -5875,7 +5906,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (data_) {
                     const ItemTemplate* it = data_->item((uint32_t)e.b);
-                    if (it) sendChat(0x0A, 0, "You receive loot: " + it->name + " x" + std::to_string((int)e.value) + ".");
+                    if (it) {   // SMSG_ITEM_PUSH_RESULT as vMaNGOS Player::SendNewItem: the client prints the line and plays the pick-up sound ("lootitem")
+                        Writer w;
+                        w.u64(world_.player() ? world_.player()->guid : 0);
+                        w.u32(0); w.u32(0); w.u32(1);   // received (0: loot), created, show in chat
+                        w.u8(0xFF); w.u32(0xFFFFFFFFu);   // bag, slot
+                        w.u32((uint32_t)e.b); w.u32(0); w.u32(0);   // item, suffix factor, random property
+                        w.u32((uint32_t)e.value);
+                        send(0x166, w.b);   // SMSG_ITEM_PUSH_RESULT
+                    }
                     int best = -1;
                     if (world_.bestCompanionGearMatch((uint32_t)e.b, &best, nullptr) && best >= 0)
                         sendChat(0x0A, 0, world_.botProfile(best).name + " thinks " + data_->item((uint32_t)e.b)->name +
@@ -5925,6 +5964,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     break;
                 }
                 if (e.flags == 0xFA) {   // WoWVita step 4: a gathered node / skinned corpse / caught fish: its loot
+                    if (trace) { char lb[80]; snprintf(lb, sizeof lb, "cast %u opened the loot of %llx: %s", (unsigned)e.spell, (unsigned long long)e.b, world_.entity(e.b) ? "found" : "NOT FOUND"); trace(lb); }
                     if (Entity* t = world_.entity(e.b)) sendLootWindow(*t);
                     break;
                 }
@@ -6566,6 +6606,8 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_LOGOUT_REQUEST:
                 send(0x04D);   // SMSG_LOGOUT_COMPLETE
                 break;
+            case CMSG_COMPLETE_CINEMATIC: case CMSG_NEXT_CINEMATIC_CAMERA:
+                break;   // vMaNGOS: no server-side effect (the client ends its own camera)
             default:
                 if (trace && std::find(unhandledSeen_.begin(), unhandledSeen_.end(), op) == unhandledSeen_.end() &&
                     unhandledSeen_.size() < 64) {
@@ -6622,7 +6664,7 @@ void OfflineSession::update(uint32_t nowMs) {
         lastSave_ = nowMs;
         saveSoon_ = false;
         std::string serr;
-        const bool ok = save(&serr);
+        const bool ok = saveAsync(&serr);   // (the SD card's 50-200 ms are a background thread's, not a frame's)
         if (trace && (!ok || !saveTraced_)) {
             saveTraced_ = ok;
             trace(ok ? std::string("save ok: ") + savePath_ : "save FAILED: " + serr);
@@ -6680,6 +6722,30 @@ void OfflineSession::sendBindPoint() {
     w.u32(world_.bind.map);
     w.u32(world_.bind.zone);
     send(SMSG_BINDPOINTUPDATE, w.b);
+}
+
+// SMSG_TRIGGER_CINEMATIC: u32 cinematic id (ChrRacesEntry::CinematicSequence; vMaNGOS Player::SendCinematicStart)
+void OfflineSession::sendCinematicStart(uint32_t cinematicId) {
+    if (!cinematicId) return;
+    Writer w;
+    w.u32(cinematicId);
+    send(SMSG_TRIGGER_CINEMATIC, w.b);
+}
+
+// ChrRaces.dbc (1.12.1), field 16: m_cinematicSequenceId, read from the retail client's dbc.MPQ - a race with no entry
+// here (or not in that DBC, such as a creature-only race) has no intro and returns 0.
+static uint32_t raceCinematicSequence(uint8_t race) {
+    switch (race) {
+        case 1: return 81;    // Human
+        case 2: return 21;    // Orc
+        case 3: return 41;    // Dwarf
+        case 4: return 61;    // Night Elf
+        case 5: return 2;     // Undead
+        case 6: return 141;   // Tauren
+        case 7: return 101;   // Gnome
+        case 8: return 121;   // Troll
+        default: return 0;
+    }
 }
 
 void OfflineSession::handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs) {

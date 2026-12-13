@@ -82,7 +82,7 @@ uint16_t World::skillValue(uint16_t skill) const {
         if (const UnitSpellState* st = spellStateIf(*player_))
             for (int i = 0; i < st->auraCount; ++i)
                 for (int k = 0; k < 3; ++k)
-                    if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == A_MOD_SKILL && st->auras[i].misc[k] == skill)
+                    if ((st->auras[i].effMask & (1 << k)) && (st->auras[i].type[k] == A_MOD_SKILL || st->auras[i].type[k] == 98) && st->auras[i].misc[k] == skill)   // 30 and MOD_SKILL_TALENT (98, Anticipation, the weapon specialisations)
                         v += st->auras[i].amount[k];
     return (uint16_t)std::max(0, v);
 }
@@ -338,7 +338,7 @@ uint32_t World::blockValueOf(const Entity& e) const {
     const ItemStats* is = data_ ? data_->itemStat(profileOf(e).equipment[16]) : nullptr;
     const UnitSpellState* st = spellStateIf(e);
     const float v = (float)(is ? is->block : 0) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
-    return (uint32_t)std::max(0.0f, v);
+    return (uint32_t)std::max(0.0f, v * (1.0f + auraTypeSum(e, 150) / 100.0f));   // MOD_SHIELD_BLOCKVALUE_PCT (Shield Specialization)
 }
 
 World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult) {
@@ -370,6 +370,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         if (s && aPlayer) hit = applySpellMod(a, *s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         if (fullSkillDiff < -10 && hit > 0) hit -= 1.0f;
         miss -= hit;
+        miss -= auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 185 : 184);   // MOD_ATTACKER_MELEE / RANGED_HIT_CHANCE (the victim's auras)
         miss = std::min(60.0f, std::max(0.0f, miss));
         const int32_t m = (int32_t)(miss * 100);
         if (m > 0 && roll < (sum += m)) return MeleeMiss;
@@ -444,6 +445,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     if (!s || !(s->attributes & 0x20000000)) {
         float crit = aPlayer ? (as ? as->crit : 0.0f) : 5.0f + (as ? as->crit : 0.0f);
         if (s && aPlayer) crit = applySpellMod(a, *s, 7, crit);   // SPELLMOD_CRITICAL_CHANCE
+        crit += auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 188 : 187);   // MOD_ATTACKER_MELEE / RANGED_CRIT_CHANCE (Sleight of Hand ...)
         const int32_t sd = W - D, capped = std::min(attackerMax, W) - D;
         crit += (bPlayer || sd > 0) ? sd * 0.04f : capped * 0.2f;
         const int32_t c = (int32_t)(std::max(0.0f, crit) * 100);
@@ -576,6 +578,13 @@ float World::applySpellMod(const Entity& caster, const SpellInfo& s, uint32_t op
         if (!src || src->family != s.family) continue;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
+            // Frost Warding (11189, 28332) / Improved Fire Ward (11094, 13043): the dummy aura becomes a flat RESIST_MISS_CHANCE
+            // spellmod on the ward (Frost Ward 0x100, Fire Ward 0x8) - the ward's reflect chance (SpellAuras HandleAuraModifier)
+            if (op == 16 && a.type[k] == 4 && (a.spell == 11189 || a.spell == 28332 || a.spell == 11094 || a.spell == 13043)) {
+                const uint64_t wardMask = (a.spell == 11189 || a.spell == 28332) ? 0x100ull : 0x8ull;
+                if (s.familyFlags & wardMask) flat += (float)a.amount[k];
+                continue;
+            }
             if (a.type[k] != A_ADD_FLAT_MODIFIER && a.type[k] != A_ADD_PCT_MODIFIER) continue;
             if ((uint32_t)a.misc[k] != op) continue;
             if (!(s.familyFlags & data_->affectMask(*src, k))) continue;
@@ -608,6 +617,9 @@ static uint32_t overrideScriptTrigger(int32_t script, const Entity& victim, cons
             if (!druid("Rejuvenation")) return 0;
             return victim.powerType == 0 ? 28722 : victim.powerType == 1 ? 28723 : victim.powerType == 3 ? 28724 : 0;
         case 4537: return druid("Regrowth") ? 28750 : 0;                     // Druid T3 (Regrowth)
+        case 836: case 988: case 989:                                        // Improved Blizzard (ranks 1-3): a Blizzard hit chills its target
+            if (!procSpell || procSpell->visual != 259) return 0;
+            return script == 836 ? 12484 : script == 988 ? 12485 : 12486;
         default: return 0;
     }
 }
@@ -627,6 +639,10 @@ static uint32_t judgementTrigger(uint32_t aura) {
 
 void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                       int32_t amount, uint32_t nowMs) {
+    if (procSpell && other && (procFlags & 0x15554u) && !(procEx & 0x80000u)) {   // a deal-side hit of a spell: its event for this target is out
+        if (procFiredLog_.size() > 256) procFiredLog_.clear();
+        procFiredLog_.push_back({procSpell->id, other->guid});
+    }
     if (!data_ || procDepth_ > 2) return;
     auto it = spellState_.find(actor.guid);
     if (it == spellState_.end()) return;
@@ -651,22 +667,50 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         }
         const uint32_t flags = ev && ev->procFlags ? ev->procFlags : s->procFlags;
         if (!(flags & procFlags)) continue;
-        // procEx: none = on a hit (normal or critical); else one of its outcomes
-        const uint32_t ex = ev ? ev->procEx : 0;
-        if (!(ex & 0x10000)) {   // PROC_EX_EX_TRIGGER_ALWAYS
-            if (!(ex & 0xFFFF)) { if (!(procEx & 0x3)) continue; }
-            else if (!(ex & procEx)) continue;
+        const uint32_t evEx = ev ? ev->procEx : 0;
+        if (s->procCharges && procSpell && !(procEx & 0x80000u) && a.startMs == nowMs) continue;   // a charged buff the cast's end just gave (Clearcasting) is for the next cast, not this one's hit
+        const bool isVictimSide = (procFlags & 0x1AAAA8u) != 0;   // the TAKE_* flags
+        // SpellMgr::IsSpellProcEventCanTriggeredBy: a proc is either for a cast's end or for its hit
+        if ((procEx & 0x80000u) != (evEx & 0x80000u)) continue;
+        // (Unit::IsTriggeredAtSpellProcEvent: the hard-coded checks before the proc event data)
+        if (procSpell && !(procEx & 0x80000u)) {
+            if (a.spell == 9799 || a.spell == 25988) { if (!((procFlags & 0x20000u) && (procEx & 0x2u))) continue; }   // Eye for an Eye
+            if (s->icon == 79 && s->family == 10) {   // Improved Lay on Hands: only Lay on Hands, from the paladin's own side
+                if (!(procSpell->family == 10 && procSpell->icon == 79 && procSpell->category == 56 && !isVictimSide)) continue;
+            }
+            if (s->icon == 79 && s->family == 6) {   // Inspiration: a crit of Prayer of Healing, Heal, Flash Heal or Greater Heal
+                if (!((procSpell->family == 6 && (procSpell->familyFlags & 0x10001E00ull)) && (procEx & 0x2u) && (procFlags & 0x4000u))) continue;
+            }
+            if (a.spell == 16864) continue;   // Omen of Clarity: white hits only
         }
-        if (ev && procSpell) {
-            if (ev->schoolMask && !(ev->schoolMask & (1u << std::min<uint32_t>(procSpell->school, 6)))) continue;
-            if (ev->family && ev->family != procSpell->family) continue;
-            if ((ev->mask[0] | ev->mask[1] | ev->mask[2]) &&
-                !(procSpell->familyFlags & (ev->mask[0] | ev->mask[1] | ev->mask[2])))
-                continue;
-        } else if (ev && !procSpell && (ev->family || ev->mask[0])) {
-            continue;   // a proc tied to spells of a family: not a white swing
+        const bool alwaysTrigger = (flags & (0x1u | 0x2u | 0x200000u)) != 0;   // heartbeat, kill, trap activation
+        if (!alwaysTrigger) {
+            if (ev) {
+                if (!procSpell) { if (ev->schoolMask && !(ev->schoolMask & 1u)) continue; }   // a swing is Normal school
+                else {
+                    if (ev->schoolMask && !(ev->schoolMask & (1u << std::min<uint32_t>(procSpell->school, 6)))) continue;
+                    if (ev->family && ev->family != procSpell->family) continue;
+                }
+            }
+            if (evEx == 0) {
+                if ((procFlags & 0xC0000u) && (procEx & 0x40000u)) continue;   // no periodic heals without an extra requirement
+                if (!(procEx & 0x3u)) continue;
+            } else if (!(evEx & 0x10000u)) {   // PROC_EX_EX_TRIGGER_ALWAYS
+                if ((evEx & 0x20000u) && ((procFlags & 0xC0000u) || (procSpell && (procSpell->aura[0] == 3 || procSpell->aura[1] == 3 || procSpell->aura[2] == 3 || procSpell->aura[0] == 8 || procSpell->aura[1] == 8 || procSpell->aura[2] == 8)))) continue;   // PROC_EX_NO_PERIODIC
+                if (!(evEx & procEx)) continue;
+            }
         }
         if (procSpell && procSpell->id == a.spell) continue;
+        if (a.spell == 14076 || a.spell == 14094 || a.spell == 14095) continue;   // Improved Sap is rolled in the Sap cast, never as a proc
+        if (actor.extraAtk) {   // Flurry can't proc on additional windfury attacks; no extra attack spell at an extra attack (Reckoning's excepted)
+            if (s->icon == 108 && s->visual == 2759) continue;
+            bool blocked = false;
+            for (int k = 0; k < 3; ++k)
+                if (a.type[k] == A_PROC_TRIGGER_SPELL && s->triggerSpell[k] && s->triggerSpell[k] != 20178)
+                    if (const SpellInfo* ts = data_->spellInfo(s->triggerSpell[k]))
+                        if (ts->effect[0] == 19 || ts->effect[1] == 19 || ts->effect[2] == 19) blocked = true;
+            if (blocked) continue;
+        }
         if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;
         if (a.spell == 28200 && procSpell && (procSpell->effect[0] == 77 || procSpell->targetA[0] == 7 || procSpell->targetA[0] == 8 || procSpell->targetA[0] == 15 || procSpell->targetA[0] == 16 || procSpell->targetA[0] == 20 || procSpell->targetA[0] == 24 || procSpell->targetA[0] == 28 || procSpell->targetA[0] == 30 || procSpell->targetA[0] == 31 || procSpell->targetA[0] == 33 || procSpell->targetA[0] == 34 || procSpell->targetA[0] == 37 || procSpell->targetA[0] == 52 || procSpell->targetA[0] == 56 || procSpell->targetA[0] == 61)) continue;   // Talisman of Ascendance: not on area or script-effect spells
         if (s->family == 5 && s->icon == 11 && other == &actor) continue;               // Consequences (Flames of ...): not on itself
@@ -678,15 +722,64 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         if (ev && ev->chance > 0) chance = ev->chance;
         if (ev && ev->ppm > 0) chance = (float)std::max<uint32_t>(1000, actor.attackMs) * ev->ppm / 600.0f;   // GetPPMProcChance (%)
         if (chance <= 0) chance = 100.0f;
+        chance = applySpellMod(actor, *s, 18, chance);   // SPELLMOD_CHANCE_OF_SUCCESS (Improved Aspect of the Hawk, Improved Drain Soul ...)
         if (a.procReadyMs && nowMs < a.procReadyMs) continue;
         if (frand01(rng_) * 100.0f >= chance) continue;
         if (ev && ev->cooldownMs) a.procReadyMs = nowMs + ev->cooldownMs;
         bool used = false;
         bool fireDummy = false;
+        bool anyEff = false, failed = false, anyOk = false;   // (the aura-proc handler results: a FAILED one keeps the charge)
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
+            // Unit::HandleTriggers / Aura::CanProcFrom, per effect: the proc event's family mask of the effect, else the aura's own
+            // class mask (spell_affect); with neither (or a school mask) only an active hit or crit counts
+            if (procSpell) {
+                bool ok;
+                if (ev && ev->mask[k]) ok = (procSpell->familyFlags & ev->mask[k]) != 0;
+                else {
+                    uint64_t mask = data_->affectMask(*s, k);
+                    if (!mask && ev) mask = ev->mask[k];
+                    if ((ev && ev->schoolMask) || !mask) {
+                        if (evEx & 0x10000u) ok = true;
+                        else if (evEx == 0) ok = (procEx & 0x3u) && amount != 0;
+                        else ok = !((evEx & 0x3u & procEx) && amount == 0 && !(evEx & 0x1FCu & procEx));
+                    } else ok = (mask & procSpell->familyFlags) != 0;
+                }
+                if (!ok) continue;
+            }
+            if (a.type[k] == 85 || a.type[k] == 149) continue;   // HandleCantTrigger (MOD_POWER_REGEN, RESIST_PUSHBACK)
+            anyEff = true;
+            {   // the aura types with a proc handler of their own (UnitAuraProcHandler.cpp)
+                bool hf = false;
+                const uint32_t schoolBit = procSpell ? (1u << std::min<uint32_t>(procSpell->school, 6)) : 1u;
+                switch (a.type[k]) {
+                    case 138:   // HandleHasteAuraProc: Flurry's last-charge crit re-applies the buff and keeps the charge
+                        hf = s->icon == 108 && s->visual == 2759 && a.charges <= 1 && (procEx & 0x2u); break;
+                    case 65:    // HandleModCastingSpeedNotStackAuraProc (Nature's Grace): only a spell with a cast time
+                        hf = !(procSpell && data_->castTimeMs(*procSpell, actor.level) != 0); break;
+                    case 72: case 73:   // HandleModPowerCostSchoolAuraProc (Elemental Focus ...): a spell of the school that costs something
+                        hf = !procSpell || (procSpell->manaCost == 0 && procSpell->manaCostPct == 0) || !((uint32_t)a.misc[k] & schoolBit); break;
+                    case 74:    // HandleReflectSpellsSchoolAuraProc
+                        hf = !procSpell || !((uint32_t)a.misc[k] & schoolBit); break;
+                    case 77: case 117:   // HandleMechanicImmuneResistanceAuraProc
+                        hf = !procSpell || procSpell->mechanic != (uint32_t)a.misc[k]; break;
+                    case 13:    // HandleModDamageAuraProc: the aura's school mask against the spell's (a swing is physical)
+                        hf = !(((uint32_t)a.misc[k]) & (procSpell ? schoolBit : 1u)); break;
+                    case 22:    // HandleModResistanceAuraProc: Inner Fire only at real damage
+                        hf = s->family == 6 && (s->familyFlags & 0x2ull) && amount == 0; break;
+                    default: break;
+                }
+                if (hf) failed = true; else anyOk = true;
+            }
             if (a.type[k] == 109 && s->triggerSpell[k] && other) {   // SPELL_AURA_ADD_TARGET_TRIGGER (Frostbite, Improved Scorch, Shadow Weaving, Healing Way): the victim of the hit gets the spell
-                fire.push_back({s->triggerSpell[k], other->guid, 0, 0});
+                // Unit::HandleAddTargetTriggerAuraProc: its own roll of the first effect's raw base points (a Blizzard tick: an eighth);
+                // three spells give the trigger to the caster, a hit on itself fails
+                float tchance = (float)s->basePoints[0];
+                if (s->family == 3 && (s->familyFlags & 0x80ull)) tchance /= 8.0f;
+                if (s->basePoints[0] == -1 || frand01(rng_) * 100.0f >= tchance) { failed = true; continue; }
+                const bool onSelf = s->id == 17768 || s->id == 24392 || s->id == 14179;
+                if (!onSelf && other == &actor) { failed = true; continue; }
+                fire.push_back({s->triggerSpell[k], onSelf ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (s->triggerSpell[k] == 28598 && a.type[k] == A_PROC_TRIGGER_SPELL && other) {   // Touch of Weakness (PriestTouchOfWeaknessScript): the rank's debuff on the attacker
                 const uint32_t deb = a.spell == 2652 ? 2943 : a.spell == 19261 ? 19249 : a.spell == 19262 ? 19251 : a.spell == 19264 ? 19252 : a.spell == 19265 ? 19253 : a.spell == 19266 ? 19254 : 0;
@@ -700,7 +793,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 used = true;
             } else if (a.type[k] == 112 && other && overrideScriptProc(a.misc[k], a.amount[k], actor, *other, procFlags, procSpell, 0) && ((a.misc[k] != 4086 && a.misc[k] != 4087) || frand01(rng_) * 100.0f < (float)a.amount[k])) {   // HandleOverrideClassScriptAuraProc
                 const uint32_t trig = overrideScriptTrigger(a.misc[k], *other, procSpell);
-                fire.push_back({trig, (procFlags & 0x4000u) ? other->guid : actor.guid, 0, 0});
+                // (vMaNGOS TriggerProccedSpell(pVictim): the victim gets it; a self-target spell lands on the caster anyway)
+                const SpellInfo* ts = data_->spellInfo(trig);
+                const bool selfTarget = ts && ts->targetA[0] == 1;
+                fire.push_back({trig, (selfTarget || !other) ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == A_PROC_TRIGGER_SPELL && s->family == 11 && s->visual == 37 && a.spell != 23551 && a.spell != 23552 && other) {   // Lightning Shield: the rank's damage spell on the attacker (not in the data)
                 static const uint32_t kLs[][2] = {{324, 26364}, {325, 26365}, {905, 26366}, {945, 26367}, {8134, 26369}, {10431, 26370}, {10432, 26363}};
@@ -741,9 +837,9 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 // Unit::HandleProcTriggerSpellAuraProc: the unit that did it gets a positive spell, unless the proc was a helpful spell
                 // cast (a heal: the spell goes to who was healed); Curse of Mending and Improved Lay on Hands go to the victim
                 const SpellInfo* t = data_->spellInfo(s->triggerSpell[k]);
-                const bool positive = !t || spellIsPositive(*t);
+                const bool positive = !t || spellIsPositiveVm(*t);
                 const uint32_t trig = s->triggerSpell[k];
-                const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233;
+                const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233 || trig == 14157 || trig == 14189;   // (Ruthlessness / Seal Fate: the combo point goes on the target of the finishing move, vMaNGOS case 14157 / 14189)
                 fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == 4 && other && !fireDummy) {   // a dummy aura's proc (Seal of Righteousness): its script
@@ -755,7 +851,9 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 used = true;
             }
         }
-        if (s->procCharges && a.charges > 0) {
+        // Combustion (vMaNGOS MageCombustionProcScript): only a critical hit uses a charge
+        const bool burns = (s->attributes & 0x1u) != 0;   // SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE inverts it
+        if (s->procCharges && a.charges > 0 && anyEff && (burns ? !anyOk : !failed) && (s->name != "Combustion" || (procEx & 0x2))) {
             used = true;
             if (--a.charges == 0) a.endMs = nowMs;
         }

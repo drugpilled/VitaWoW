@@ -49,6 +49,20 @@ struct CharSheet {
 
 inline int charsheetTwoShortSum(uint32_t v) { return (int)(int16_t)(v & 0xFFFF) - (int)(int16_t)(v >> 16); }
 
+// The gameplay HUD's durability readout (hud_game.cpp hudBuildTouch) needs only this one number every frame; the rest
+// of buildCharSheet (stats, resistances, the worn item levels) is for the character sheet only and costs more to build.
+inline uint32_t computeDurabilityPct(const GameSession& g) {
+    const WorldObject* me = g.selfObject();
+    if (!me) return 100;
+    uint32_t dur = 0, durMax = 0;
+    for (const InvItem& it : g.inventory()) {
+        if (it.bag != kBagSelf || it.slot >= 19) continue;
+        dur += it.durability;
+        durMax += it.maxDurability;
+    }
+    return durMax ? (uint32_t)(dur * 100ull / durMax) : 100;
+}
+
 inline CharSheet buildCharSheet(const GameSession& g) {
     CharSheet c;
     const WorldObject* me = g.selfObject();

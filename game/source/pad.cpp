@@ -47,6 +47,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
+        else if (!strcmp(key, "tapportrait")) tapPortrait = v != 0;   // WoWVita
         else if (!strcmp(key, "touchscale") && v >= 0.79f && v <= 1.31f) touchScale = v;
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
@@ -93,6 +94,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "godrays")) godRays = v != 0;                         // WoWVita
         else if (!strcmp(key, "shadows") && v >= 0 && v <= 3) shadows = (int)v;   // WoWVita
         else if (!strcmp(key, "grass") && v >= 0 && v <= 3) grass = (int)v;       // WoWVita
+        else if (!strcmp(key, "grassdist") && v >= 0 && v <= 3) grassDist = (int)v;   // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
         else if (!strcmp(key, "hlod") && (v == 0 || (v >= 80 && v <= 600))) hlod = (int)v;   // 6.57
     }
@@ -111,11 +113,11 @@ std::string PadConfig::text() const {
     n += snprintf(b + n, sizeof b - (size_t)n, "music %d\nsfx %d\nambience %d\ntopmode %d\nfsr %d\neffects %d\nstats %d\nground %d\nperflog %d\ngpuearly %d\nvsync %d\nfadein %d\nhorizon %d\nstaticbatch %d\nlodpx %.2f\ndoodadrange %.1f\ndoodadwide %.2f\npvs %d\ninteriors %d\nhlod %d\n", musicVol, sfxVol,
             ambVol, topMode, fsr, effects, showStats ? 1 : 0, groundCast, perfLog ? 1 : 0, gpuKick ? 1 : 0, vsync ? 1 : 0, fadeIn ? 1 : 0, horizon,
             staticBatch ? 1 : 0, lodPixels, doodadRange, doodadWide, pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "grass %d\n", grass);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "grass %d\ngrassdist %d\n", grass, grassDist);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "baropacity %d\n", barOpacity);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "baropacity %d\ntapportrait %d\n", barOpacity, tapPortrait ? 1 : 0);
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }
@@ -196,13 +198,15 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     bool lrCycle = false;
 #if defined(W3D_COMPAT)
     // WoWVita: the shoulder buttons are the hotbar sets (L the first, R the second, both the third, as L2 / R2), whatever the
-    // L2 / R2 setting says; with one held, Triangle cycles the targets instead of its slot (R enemies, L friends) - no
+    // L2 / R2 setting says; with one held, Triangle cycles the targets instead of its slot (R forward, L back) - no
     // targeting mode of their own. (With L2 / R2 set to "L / R" they arrive here as ZL / ZR.)
     {
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
         o.set |= (sL ? 1 : 0) | (sR ? 2 : 0);
         if ((sL || sR) && pressed(KEY_X)) {
-            o.mode = sR ? PadOut::Enemy : PadOut::Friend;   // (only for this press: which list to cycle)
+            // R + Triangle: next target, L + Triangle: the previous one. No targeting mode (o.mode stays None): the ring / aim
+            // of the old hold-L / R targeting must not flash or take the stick for this press
+            o.cycleDir = sR ? 1 : -1;
             o.cycle = true;
             lrCycle = true;
         }

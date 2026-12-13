@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gui_core.h"
+#include "gui_text.h"
 
 namespace w3vita {
 

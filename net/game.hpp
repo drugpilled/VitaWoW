@@ -577,6 +577,7 @@ struct XpGain { uint32_t xp = 0, ms = 0; bool kill = false; };
 
 class GameSession {
 public:
+    bool profilerRequest = false, profilerStop = false, profilerFast = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
     bool dbgFly = false, dbgNoclip = false;   // .dbg fly / .dbg noclip (offline test mode, client side)
     // Hooks WorldClient::onPacket. Position/orientation from SMSG_LOGIN_VERIFY_WORLD.
     void attach(WorldClient& wc, uint32_t nowMs);
@@ -799,6 +800,7 @@ public:
     // "Use"), or nullptr when nothing (stage 5.18: game objects - quest chests and quest givers, chests, goobers).
     const char* useVerb(const WorldObject& o) const;
     void useGameObject(uint64_t guid, uint32_t nowMs);   // CMSG_GAMEOBJ_USE
+    std::string interactPath;                             // what the last interact() did (the run log)
     // How a game object is used (chests, herbs and ore are opened by casting the OPEN_LOCK spell that matches their
     // lock, locks.txt): the prompt verb, the spell (0 = CMSG_GAMEOBJ_USE) and, when we cannot, why not.
     struct ObjectAction { const char* verb = nullptr; uint32_t spell = 0; std::string why; bool weak = false; };   // weak: not flagged usable for our quest
@@ -1114,6 +1116,7 @@ public:
     uint32_t zoneSent_ = 0;
     // skinning: a looted corpse the server flagged skinnable (UNIT_FLAG_SKINNABLE) and a Skinning spell we know
     bool canSkin(const WorldObject& o) const;
+    uint32_t skinSpell(const WorldObject& o) const;   // the highest rank the book holds for this corpse (0: none)
     const char* skinVerb(const WorldObject& o) const;   // Skin / Herb / Mine
     void skin(uint64_t corpse, uint32_t nowMs);   // CMSG_UNLEARN_SKILL (the server only allows the professions)
     // ---- mail (UI stage 6)

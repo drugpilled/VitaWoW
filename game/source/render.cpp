@@ -83,7 +83,7 @@ int g_skyIndexCount = 0;
 constexpr int kSkyRings = 9, kSkySegs = 16;
 // 6.61: the sun and the moon: a bright disc inside a soft halo each, drawn added onto the dome; the vertices are rebuilt when the hour changes
 // (three buffers in turn so the GPU never reads one being written)
-constexpr int kCelSegs = 16, kCloudPuffs = 36, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
+constexpr int kCelSegs = 16, kCloudPuffs = 60, kDarkPuffs = 14, kCelVerts = (2 * 2 + kCloudPuffs * 2 + kDarkPuffs) * kCelSegs * 3;   // (sun, moon) x (halo, core), and the clouds' discs: x segments x 3
 W3dTerrainVertex* g_celBuf[3] = {nullptr, nullptr, nullptr};
 int g_celCur = 0, g_celCount = 0, g_celLight = 0;   // (g_celLight: the additive discs; the rest are the storm clouds, alpha-blended dark)
 constexpr float kSkyElev[kSkyRings + 1] = {-10, 0, 4, 8, 15, 22, 33, 45, 65, 90};   // degrees of each ring
@@ -2938,12 +2938,14 @@ static void sunInModel(const float rot[3], float out[3]) {
 // WoWVita: ground effects (grass clumps, flowers) - the GRAS entry of a tile (w3d_grass.h) says which effect each 8 x 8 cell has;
 // the clumps are placed by a hash (the same every time), kept per chunk once built, and only the ones near the camera are drawn.
 static std::vector<Instance> g_grassInst;
+static uint32_t g_gdChunks = 0, g_gdCells = 0, g_gdNoModel = 0, g_gdNoGround = 0, g_gdPlaced = 0;   // (the grass diagnostic)
 static uint32_t g_grassHash(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
     h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
     return h;
 }
 static void grassBuildChunk(Tile* t, int ci) {
+    ++g_gdChunks;
     const W3dGrassHeader* gh = (const W3dGrassHeader*)t->grass;
     const W3dGrassEffect* ge = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
     const uint8_t* cells = t->grass + sizeof(W3dGrassHeader) + gh->effectCount * sizeof(W3dGrassEffect);
@@ -2953,10 +2955,11 @@ static void grassBuildChunk(Tile* t, int ci) {
     for (int cell = 0; cell < 64; ++cell) {
         const int e = (int)cells[(size_t)ci * 64 + (size_t)cell] - 1;
         if (e < 0 || e >= (int)gh->effectCount) continue;
+        ++g_gdCells;
         const W3dGrassEffect& fx = ge[e];
         int wsum = 0;
         for (int k = 0; k < 4; ++k) if (t->grassModels[(size_t)e * 4 + (size_t)k]) wsum += fx.weight[k];
-        if (wsum <= 0) continue;
+        if (wsum <= 0) { ++g_gdNoModel; continue; }
         const int n = std::clamp((int)fx.amount, 1, 10);
         for (int i = 0; i < n; ++i) {
             const uint32_t h = g_grassHash((uint32_t)(t->tx * 64 + t->ty), (uint32_t)(ci * 64 + cell), (uint32_t)i);
@@ -2974,7 +2977,8 @@ static void grassBuildChunk(Tile* t, int ci) {
             g.m = m;
             g.pos[0] = minX + (1.0f - gX / 128.0f) * kTileSize;
             g.pos[1] = minY + (1.0f - gY / 128.0f) * kTileSize;
-            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) continue;
+            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) { ++g_gdNoGround; continue; }
+            ++g_gdPlaced;
             g.rotZ = (float)(h & 255) * (6.2831853f / 256.0f);
             g.scale = 0.8f + (float)((h >> 4) & 15) * (0.5f / 15.0f);
             g.keep = (uint8_t)(g_grassHash(h, 7, (uint32_t)i) & 255);
@@ -2985,20 +2989,36 @@ static void grassBuildChunk(Tile* t, int ci) {
 static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     g_grassInst.clear();
     if (rs.grass <= 0 || rs.underwater) return;
-    static const float kRange[4] = {0, 32.0f, 48.0f, 68.0f};
+    // Density (rs.grass: Low/Medium/High) and render distance (rs.grassDist: Near/Medium/Far/Max) are separate settings now;
+    // density still decides how much of what's in range is kept (keep, thinned by the clump's hashed "keep" value) and the
+    // instance cap, distance alone decides how far out clumps are built and drawn.
     static const int kKeep[4] = {0, 80, 150, 256};
     static const size_t kCap[4] = {0, 160, 300, 520};
-    const float range = kRange[std::min(rs.grass, 3)];
+    static const float kRangeDist[4] = {24.0f, 40.0f, 56.0f, 72.0f};
+    const float range = kRangeDist[std::clamp(rs.grassDist, 0, 3)];
     const int keep = kKeep[std::min(rs.grass, 3)];
     const size_t cap = kCap[std::min(rs.grass, 3)];
     if (g_grassInst.capacity() < cap) g_grassInst.reserve(cap);   // (never grows past it while pointers are out)
+    // Every clump in range is a candidate; over the cap the NEAREST ones are drawn (the old code gave up the whole frame at the cap, so grass
+    // showed only where the chunk order happened to stay under it: in one spot, looking one way).
+    struct Cand { float d2; const Tile::GClump* g; float fade; };
+    static std::vector<Cand> cands;
+    cands.clear();
     int builds = 2;
     for (Tile* t : streamerReadyTiles()) {
         if (!t->grass || t->grassModels.empty()) continue;
         const float minX = (32.0f - (float)t->ty - 1.0f) * kTileSize, minY = (32.0f - (float)t->tx - 1.0f) * kTileSize;
         if (fr.cam[0] < minX - range - 40 || fr.cam[0] > minX + kTileSize + range + 40 ||
             fr.cam[1] < minY - range - 40 || fr.cam[1] > minY + kTileSize + range + 40) continue;
-        if (t->grassChunks.empty()) { t->grassChunks.resize(256); t->grassBuilt.assign(256, 0); }
+        if (t->grassChunks.empty()) {
+            t->grassChunks.resize(256); t->grassBuilt.assign(256, 0); t->grassBuiltMs.assign(256, 0);
+            const W3dGrassHeader* gh0 = (const W3dGrassHeader*)t->grass;
+            uint32_t want = 0, got = 0;
+            const W3dGrassEffect* ge0 = (const W3dGrassEffect*)(t->grass + sizeof(W3dGrassHeader));
+            for (uint32_t e = 0; e < gh0->effectCount; ++e)
+                for (int k = 0; k < 4; ++k) if (ge0[e].model[k] && ge0[e].weight[k]) { ++want; if (t->grassModels[(size_t)e * 4 + (size_t)k]) ++got; }
+            perf::event("grass tile %d,%d near the camera: %u effects, %u models asked for, %u loaded", (int)t->tx, (int)t->ty, (unsigned)gh0->effectCount, want, got);
+        }
         const float cs = kTileSize / 16.0f;
         for (int ci = 0; ci < 256; ++ci) {
             const int cy = ci / 16, cx = ci % 16;
@@ -3010,8 +3030,15 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (builds <= 0) continue;
                 --builds;
                 t->grassBuilt[(size_t)ci] = 1;
+                t->grassBuiltMs[(size_t)ci] = g_nowMs;
                 grassBuildChunk(t, ci);
             }
+            // Grass fades in over kGrassFadeMs (longer than a doodad's kFadeMs: close underfoot detail needs a slower,
+            // clearly visible fade, not the half-second meant for a building popping in far away) and dissolves over
+            // the last 45% of the render distance rather than popping out at the edge - also wider than a doodad's,
+            // since the whole distance here is already short.
+            constexpr uint32_t kGrassFadeMs = 1200;
+            const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kGrassFadeMs)) : 1.0f;
             for (const Tile::GClump& g : t->grassChunks[(size_t)ci]) {
                 if (g.keep >= keep) continue;
                 Model* m = g.m;
@@ -3020,21 +3047,36 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (px * px + py * py > range * range) continue;
                 const float r = m->h->radius * g.scale;
                 if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
-                if (g_grassInst.size() >= cap) return;
-                Instance in{};
-                in.model = m;
-                memcpy(in.pos, g.pos, sizeof in.pos);
-                in.rot[2] = g.rotZ;
-                in.scale = g.scale;
-                in.radius = r;
-                sunInModel(in.rot, in.lightModel);
-                g_grassInst.push_back(in);
+                float gf = chunkFade;
+                if (g_fadeOn) {
+                    const float d = sqrtf(px * px + py * py), lim = range * 0.55f;
+                    if (d > lim) gf = std::min(gf, (range - d) / (range - lim));
+                }
+                if (gf < 0.03f) continue;
+                cands.push_back({px * px + py * py, &g, std::min(gf, 1.0f)});
             }
         }
+    }
+    if (cands.size() > cap) {
+        std::nth_element(cands.begin(), cands.begin() + (std::ptrdiff_t)cap, cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
+        cands.resize(cap);
+    }
+    for (const Cand& c : cands) {
+        const Tile::GClump& g = *c.g;
+        Instance in{};
+        in.model = g.m;
+        memcpy(in.pos, g.pos, sizeof in.pos);
+        in.rot[2] = g.rotZ;
+        in.scale = g.scale;
+        in.radius = g.m->h->radius * g.scale;
+        in.fade = c.fade;
+        sunInModel(in.rot, in.lightModel);
+        g_grassInst.push_back(in);
     }
     for (const Instance& in : g_grassInst) {
         if (in.model->visible.empty()) g_activeModels.push_back(in.model);
         in.model->visible.push_back(&in);
+        if (in.fade < 1.0f) ++fc.fading;
     }
     fc.grassDrawn = (uint32_t)g_grassInst.size();
 }
@@ -3050,7 +3092,7 @@ static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita d
             if (t->grass) ++withGrass;
             for (const auto& c : t->grassChunks) clumps += (uint32_t)c.size();
         }
-        perf::event("grass (setting %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u", rs.grass, tiles, withGrass, clumps, maxDrawn);
+        perf::event("grass (density %d, distance %d): tiles ready %u, with ground effects %u, clumps built %u, most drawn in a frame in 10 s %u | chunks built %u, cells %u, no model %u, no ground height %u, placed %u", rs.grass, rs.grassDist, tiles, withGrass, clumps, maxDrawn, g_gdChunks, g_gdCells, g_gdNoModel, g_gdNoGround, g_gdPlaced);
     }
     maxDrawn = 0;
     next = nowMs + 10000;
@@ -3460,7 +3502,7 @@ void rendererSetCelestial(const float sunDir[3], float sunStrength, const float 
                 for (int j = 0; j < kBank; ++j) {
                     const int i = c * kBank + j;
                     // clouds fade in one by one as the cover grows: a clear sky keeps a couple, an overcast one all of them
-                    const float vis = std::clamp(cover * (float)(kCloudPuffs / kBank) * 1.0f - (float)c + 1.0f, 0.0f, 1.0f);
+                    const float vis = std::clamp(3.0f + 9.0f * cover - (float)c, 0.0f, 1.0f);   // (a clear sky keeps ~3 banks, 0.35 cover ~6, overcast all 10)
                     const float u = ((float)j / (kBank - 1) - 0.5f);   // -0.5..0.5 along the bank
                     const float mid = 1.0f - 1.2f * fabsf(u);          // the middle puffs are the big ones
                     const float az = az0 + u * span * 2.0f;

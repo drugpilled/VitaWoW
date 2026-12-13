@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -82,6 +83,9 @@ struct TexRec {
 
 std::mutex g_texLock;                         // the streamer's threads flush their buffers too
 std::map<uintptr_t, TexRec> g_texByData;      // keyed by the start of tex->data
+std::atomic<u32> g_texGen{1};                 // up with every record erased (g_texLock held): the render thread's cache below is then stale
+struct TexCache { uintptr_t key = 0; u32 gen = 0; TexRec* rec = nullptr; };
+TexCache g_texCache[64];
 std::vector<uintptr_t> g_eagerQ;              // WoWVita: textures flushed since, to upload ahead of their first draw
 std::vector<GLuint> g_glTexToDelete;          // GL work happens on the render thread only
 
@@ -161,29 +165,75 @@ void markDirtyRange(const void* p, u32 size) {
 
 // The GL buffer holding at least `need` bytes from p (made / brought up to date now, bound to target); 0 when p is not
 // GPU memory. *maxIndex (index views of `count` u8 / u16 indices): the largest index, kept until the data changes.
+// WoWVita profiler: what the draw path does, counted (compatGlStats; the game takes the differences per frame). drawMs: the time inside
+// C3D_DrawArrays / C3D_DrawElements (this file's state work plus the GL driver's), measured only while the profiler asks for it.
+struct GlCounters {
+    uint32_t draws = 0, tris = 0, programSwitches = 0, uniformCalls = 0, bufferViews = 0, bufferUploads = 0, texBindCalls = 0;
+    uint64_t bufferUploadBytes = 0;
+    uint32_t timerCalls = 0;   // the clock reads the timers below made
+    double drawMs = 0, viewMs = 0, texMs = 0, driverMs = 0;   // (the parts of drawMs; profiler only)
+};
+GlCounters g_gl;
+bool g_glTiming = false;
+
+// glBindBuffer without the repeats (a draw binds a handful of buffers; 0xFFFFFFFF: not known)
+GLuint g_arrayBuf = 0xFFFFFFFF, g_elemBuf = 0xFFFFFFFF;
+inline void bindBuf(GLenum target, GLuint id) {
+    GLuint& cur = target == GL_ARRAY_BUFFER ? g_arrayBuf : g_elemBuf;
+    if (cur == id) return;
+    cur = id;
+    glBindBuffer(target, id);
+}
+
+double nowMs();
+// time spent in a part of the draw path, added to *acc (only while the profiler asks)
+struct PartTimer {
+    double* acc; double t0;
+    explicit PartTimer(double* a) : acc(g_glTiming ? a : nullptr), t0(g_glTiming ? nowMs() : 0.0) { if (acc) g_gl.timerCalls += 2; }
+    ~PartTimer() { if (acc) *acc += nowMs() - t0; }
+};
+
+// the last views looked up (render thread): the allocation and the view of an address, valid until an allocation changes
+u32 g_bufGen = 1;   // (g_bufLock held to change it)
+struct ViewCache { uintptr_t key = 0; u32 gen = 0; View* v = nullptr; uintptr_t allocEnd = 0; };
+ViewCache g_viewCache[128];
+
 GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16idx = false, u32* maxIndex = nullptr) {
     if (!g_useVbo || !p) return 0;
     const uintptr_t a = (uintptr_t)p;
+    ++g_gl.bufferViews;
     std::lock_guard<std::mutex> g(g_bufLock);
-    auto al = allocOf(a);
-    if (al == g_bufs.end()) return 0;
-    const u32 room = (u32)(al->first + al->second.size - a);
+    ViewCache& vc = g_viewCache[((a >> 4) ^ (a >> 11)) & 127];
+    View* vp;
+    u32 room;
+    if (vc.key == a && vc.gen == g_bufGen) {
+        vp = vc.v;
+        room = (u32)(vc.allocEnd - a);
+    } else {
+        auto al = allocOf(a);
+        if (al == g_bufs.end()) return 0;
+        vp = &al->second.views[a];
+        room = (u32)(al->first + al->second.size - a);
+        vc.key = a; vc.gen = g_bufGen; vc.v = vp; vc.allocEnd = al->first + al->second.size;
+    }
     if (need > room) need = room;
     if (!need) return 0;
-    View& v = al->second.views[a];
+    View& v = *vp;
     if (!v.gl || v.len < need) {
         if (!v.gl) glGenBuffers(1, &v.gl);
-        glBindBuffer(target, v.gl);
+        bindBuf(target, v.gl);
         v.len = std::max(need, v.len);
         if (v.len > room) v.len = room;
         glBufferData(target, v.len, p, GL_STATIC_DRAW);
+        ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.len;
         v.dirtyLo = 0xFFFFFFFF;
         v.dirtyHi = 0;
         v.maxCount = -1;
     } else {
-        glBindBuffer(target, v.gl);
+        bindBuf(target, v.gl);
         if (v.dirtyLo < v.dirtyHi) {
             glBufferSubData(target, v.dirtyLo, v.dirtyHi - v.dirtyLo, (const u8*)p + v.dirtyLo);
+            ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.dirtyHi - v.dirtyLo;
             v.dirtyLo = 0xFFFFFFFF;
             v.dirtyHi = 0;
         }
@@ -892,8 +942,7 @@ std::string genFragment(const Dialect& d, u32 outMask, u32& texUsed) {
     return s;
 }
 
-std::string tevKeyString(u32 vsId) {
-    TevKey k;
+void fillTevKey(TevKey& k) {
     memset(&k, 0, sizeof k);
     for (int i = 0; i < 6; ++i) {
         const C3D_TexEnv& e = S.env[i];
@@ -906,6 +955,11 @@ std::string tevKeyString(u32 vsId) {
         k.op[i] = e.opAll & 0xFFFFFF;
     }
     k.alphaFunc = S.alphaTest ? (u8)S.alphaFunc : (u8)GPU_ALWAYS;
+}
+
+std::string tevKeyString(u32 vsId) {
+    TevKey k;
+    fillTevKey(k);
     std::string s((const char*)&k, sizeof k);
     s.append((const char*)&vsId, sizeof vsId);
     return s;
@@ -932,14 +986,26 @@ void rememberProgram(const std::string& key) {
     }
 }
 
+TevKey g_lastKey;
+u32 g_lastVs = 0;
+Program* g_lastProg = nullptr;   // (reset when the programs are all deleted)
+
 Program* currentProgram() {
     if (!S.program || !S.program->vertexShader || !S.program->vertexShader->dvle) return nullptr;
     DVLE_s* dv = S.program->vertexShader->dvle;
+    // the draw before's program again (nearly always): no key string, no hashing - this ran for every draw
+    TevKey k;
+    fillTevKey(k);
+    if (g_lastProg && g_lastVs == dv->id && !memcmp(&k, &g_lastKey, sizeof k)) return g_lastProg;
     const std::string key = tevKeyString(dv->id);
     auto it = g_programs.find(key);
-    if (it != g_programs.end()) return it->second.failed ? nullptr : &it->second;
-    Program* p = buildProgram(key, dv);
-    if (p) rememberProgram(key);
+    Program* p;
+    if (it != g_programs.end()) p = it->second.failed ? nullptr : &it->second;
+    else {
+        p = buildProgram(key, dv);
+        if (p) rememberProgram(key);
+    }
+    if (p) { g_lastKey = k; g_lastVs = dv->id; g_lastProg = p; }
     return p;
 }
 
@@ -1126,17 +1192,30 @@ void bindTextures(Program& p, float flip[6]) {
         void* data = S.texData[u];
         GLuint gl = 0;
         TexRec* rec = nullptr;
-        {
-            std::lock_guard<std::mutex> g(g_texLock);
-            auto it = data ? g_texByData.find((uintptr_t)data) : g_texByData.end();
-            if (it != g_texByData.end()) rec = &it->second;
+        if (data) {
+            // the textures drawn lately: a record stays where it is until the texture is deleted (g_texGen)
+            const uintptr_t a = (uintptr_t)data;
+            TexCache& tc = g_texCache[((a >> 4) ^ (a >> 10)) & 63];
+            if (tc.key == a && tc.gen == g_texGen.load(std::memory_order_acquire)) {
+                rec = tc.rec;
+            } else {
+                std::lock_guard<std::mutex> g(g_texLock);
+                auto it = g_texByData.find(a);
+                if (it != g_texByData.end()) {
+                    rec = &it->second;
+                    tc.key = a; tc.gen = g_texGen.load(std::memory_order_relaxed); tc.rec = rec;
+                }
+            }
         }
         if (G.activeUnit != u) { glActiveTexture(GL_TEXTURE0 + u); G.activeUnit = u; }
         if (rec) {
             if (!rec->gl) glGenTextures(1, &rec->gl);
             gl = rec->gl;
-            glBindTexture(GL_TEXTURE_2D, gl);
-            G.boundTex[u] = gl;
+            if (G.boundTex[u] != gl) {   // (the shadow is dropped wherever a texture is bound by hand)
+                glBindTexture(GL_TEXTURE_2D, gl);
+                G.boundTex[u] = gl;
+            }
+            ++g_gl.texBindCalls;
             if (rec->dirty && !rec->target) {
                 if (uploadFits(*rec)) {
                     rec->dirty = false;
@@ -1176,11 +1255,19 @@ GLenum attrType(int fmt) {
     }
 }
 
+// the vertex attribute pointers last set through the draw path (vbo 0xFFFFFFFF: not known)
+struct AttribPtr { GLuint vbo; int cnt; GLenum type; int stride, off; };
+AttribPtr g_attribPtr[16] = {{0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
+                             {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}};
+inline void forgetAttribPtrs() { for (AttribPtr& a : g_attribPtr) a.vbo = 0xFFFFFFFF; }
+
 bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
     Program* p = currentProgram();
     if (!p) return false;
-    if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; }
+    if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; ++g_gl.programSwitches; }
     // vertex uniforms c[0..numRegs-1] (PICA vectors are stored w z y x)
     static float c[C3D_FVUNIF_COUNT * 4];
     const int n = std::min(p->numRegs, C3D_FVUNIF_COUNT);
@@ -1192,7 +1279,7 @@ bool prepareDraw(u32 vertices) {
             c[i * 4 + 2] = v.z;
             c[i * 4 + 3] = v.w;
         }
-        if (p->uC >= 0) glUniform4fv(p->uC, n, c);
+        if (p->uC >= 0) { glUniform4fv(p->uC, n, c); ++g_gl.uniformCalls; }
         memcpy(p->lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec) * n);
         p->cValid = true;
     }
@@ -1202,14 +1289,14 @@ bool prepareDraw(u32 vertices) {
     if (!p->constValid || memcmp(consts, p->lastConst, sizeof consts)) {
         float k[24];
         for (int i = 0; i < 6; ++i) colorToVec(consts[i], k + i * 4);
-        if (p->uConst >= 0) glUniform4fv(p->uConst, 6, k);
+        if (p->uConst >= 0) { glUniform4fv(p->uConst, 6, k); ++g_gl.uniformCalls; }
         memcpy(p->lastConst, consts, sizeof consts);
         p->constValid = true;
     }
     float bufc[4];
     colorToVec(S.envBufColor, bufc);
     if (memcmp(bufc, p->lastBuf, sizeof bufc)) {
-        if (p->uBuf >= 0) glUniform4fv(p->uBuf, 1, bufc);
+        if (p->uBuf >= 0) { glUniform4fv(p->uBuf, 1, bufc); ++g_gl.uniformCalls; }
         memcpy(p->lastBuf, bufc, sizeof bufc);
     }
     const float ref = S.alphaRef / 255.0f;
@@ -1218,10 +1305,13 @@ bool prepareDraw(u32 vertices) {
         p->lastMisc = ref;
     }
     float flip[6];
-    bindTextures(*p, flip);
+    {
+        PartTimer pt(&g_gl.texMs);
+        bindTextures(*p, flip);
+    }
     if (memcmp(flip, p->lastFlip, sizeof flip)) {
         float f[12] = {flip[0], flip[1], 0, 0, flip[2], flip[3], 0, 0, flip[4], flip[5], 0, 0};
-        if (p->uFlip >= 0) glUniform4fv(p->uFlip, 3, f);
+        if (p->uFlip >= 0) { glUniform4fv(p->uFlip, 3, f); ++g_gl.uniformCalls; }
         memcpy(p->lastFlip, flip, sizeof flip);
     }
     applyFragmentOps();
@@ -1234,8 +1324,12 @@ bool prepareDraw(u32 vertices) {
         const int stride = (int)((bc.flags[1] >> 16) & 0xFFF);
         const u64 perm = (u64)bc.flags[0] | ((u64)(bc.flags[1] & 0xFFFF) << 32);
         // one GL buffer for this vertex buffer: every vertex the draw can reach (its attributes are inside a stride)
-        const GLuint vbo = viewFor(bc.ptr, vertices * (u32)std::max(stride, 1), GL_ARRAY_BUFFER);
-        if (!vbo) glBindBuffer(GL_ARRAY_BUFFER, 0);
+        GLuint vbo;
+        {
+            PartTimer pt(&g_gl.viewMs);
+            vbo = viewFor(bc.ptr, vertices * (u32)std::max(stride, 1), GL_ARRAY_BUFFER);
+        }
+        if (!vbo) bindBuf(GL_ARRAY_BUFFER, 0);
         int off = 0;
         for (int k = 0; k < count; ++k) {
             const int loader = (int)((perm >> (4 * k)) & 0xF);
@@ -1248,8 +1342,17 @@ bool prepareDraw(u32 vertices) {
             const int csz = fmt == GPU_FLOAT ? 4 : fmt == GPU_SHORT ? 2 : 1;
             off = (off + csz - 1) / csz * csz;
             const int reg = (int)((ai.permutation >> (loader * 4)) & 0xF);
-            if (vbo) glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const void*)(uintptr_t)off);
-            else glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const u8*)bc.ptr + off);
+            if (vbo) {
+                // (the same pointer as this register's last one - a model's instances share a buffer: nothing to send)
+                AttribPtr& ap = g_attribPtr[reg & 15];
+                if (ap.vbo != vbo || ap.cnt != cnt || ap.type != attrType(fmt) || ap.stride != stride || ap.off != off) {
+                    glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const void*)(uintptr_t)off);
+                    ap = {vbo, cnt, attrType(fmt), stride, off};
+                }
+            } else {
+                glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const u8*)bc.ptr + off);
+                g_attribPtr[reg & 15].vbo = 0xFFFFFFFF;
+            }
             enabled |= 1u << reg;
             off += attrSize(fmt, cnt);
         }
@@ -1263,7 +1366,7 @@ bool prepareDraw(u32 vertices) {
         }
     }
     G.attribEnabled = enabled;
-    glBindBuffer(GL_ARRAY_BUFFER, 0);   // (the pointers above keep their buffers; client arrays elsewhere need 0)
+    // (the pointers above keep their buffers; the array buffer stays bound: client arrays elsewhere unbind it, see unbindArray)
     return true;
 }
 
@@ -1347,6 +1450,9 @@ void blitTex(GLuint tex, compat::Rect r, bool rowZeroTop) {
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    bindBuf(GL_ARRAY_BUFFER, 0);
+    G.boundTex[0] = G.boundTex[1] = G.boundTex[2] = 0xFFFFFFFF;   // (bound here by hand)
+    forgetAttribPtrs();
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1368,6 +1474,7 @@ void blitConsole(compat::Rect r) {
         px = nullptr;
     }
     glBindTexture(GL_TEXTURE_2D, g_consoleTex);
+    G.boundTex[0] = G.boundTex[1] = G.boundTex[2] = 0xFFFFFFFF;
     if (px) {
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 320, 240, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -1420,6 +1527,8 @@ void compose() {
                 glUniform4f(g_solidCol, r, g, b, alpha);
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                bindBuf(GL_ARRAY_BUFFER, 0);
+                forgetAttribPtrs();
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
                 glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1642,6 +1751,7 @@ void C3D_Fini(void) {
     for (auto& kv : g_programs)
         if (kv.second.prog) glDeleteProgram(kv.second.prog);
     g_programs.clear();
+    g_lastProg = nullptr;
     for (auto& kv : g_vs)
         if (kv.second.shader) glDeleteShader(kv.second.shader);
     g_vs.clear();
@@ -1667,31 +1777,81 @@ void C3D_SetScissor(GPU_SCISSORMODE mode, u32 left, u32 top, u32 right, u32 bott
     if (mode == GPU_SCISSOR_DISABLE) glDisable(GL_SCISSOR_TEST);
 }
 
+namespace {
+inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
+    return primitive == GPU_TRIANGLES ? (uint32_t)(n / 3) : n >= 3 ? (uint32_t)(n - 2) : 0u;   // (strips and fans)
+}
+}  // namespace
+
 void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
-    if (size <= 0 || !prepareDraw((u32)(first + size))) return;
-    glDrawArrays(glPrim(primitive), first, size);
+    const double t0 = g_glTiming ? nowMs() : 0.0;
+    if (g_glTiming) g_gl.timerCalls += 2;
+    if (size > 0 && prepareDraw((u32)(first + size))) {
+        {
+            PartTimer pt(&g_gl.driverMs);
+            glDrawArrays(glPrim(primitive), first, size);
+        }
+        ++g_gl.draws;
+        g_gl.tris += primTris(primitive, size);
+    }
+    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
 }
 
+static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices);
 void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
+    const double t0 = g_glTiming ? nowMs() : 0.0;
+    if (g_glTiming) g_gl.timerCalls += 2;
+    drawElementsImpl(primitive, count, type, indices);
+    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
+}
+
+static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices) {
     if (count <= 0 || !S.drawOn) return;
     const bool u16idx = type == C3D_UNSIGNED_SHORT;
     const GLenum t = u16idx ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
     // the index list first: its largest index says how much of the vertex buffers the draw reads
     u32 maxIndex = 0;
-    const GLuint ibo = viewFor(indices, (u32)count * (u16idx ? 2 : 1), GL_ELEMENT_ARRAY_BUFFER, count, u16idx, &maxIndex);
+    GLuint ibo;
+    {
+        PartTimer pt(&g_gl.viewMs);
+        ibo = viewFor(indices, (u32)count * (u16idx ? 2 : 1), GL_ELEMENT_ARRAY_BUFFER, count, u16idx, &maxIndex);
+    }
     if (!ibo) {
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        bindBuf(GL_ELEMENT_ARRAY_BUFFER, 0);
         if (u16idx) { const u16* q = (const u16*)indices; for (int i = 0; i < count; ++i) maxIndex = std::max<u32>(maxIndex, q[i]); }
         else { const u8* q = (const u8*)indices; for (int i = 0; i < count; ++i) maxIndex = std::max<u32>(maxIndex, q[i]); }
     }
     if (!prepareDraw(maxIndex + 1)) return;
-    if (ibo) {
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-        glDrawElements(glPrim(primitive), count, t, nullptr);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    } else {
-        glDrawElements(glPrim(primitive), count, t, indices);
+    {
+        PartTimer pt(&g_gl.driverMs);
+        if (ibo) {
+            bindBuf(GL_ELEMENT_ARRAY_BUFFER, ibo);
+            glDrawElements(glPrim(primitive), count, t, nullptr);
+        } else {
+            glDrawElements(glPrim(primitive), count, t, indices);
+        }
     }
+    ++g_gl.draws;
+    g_gl.tris += primTris(primitive, count);
+}
+
+// WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
+extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
+                              uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs) {
+    *draws = g_gl.draws; *tris = g_gl.tris; *programSwitches = g_gl.programSwitches; *uniformCalls = g_gl.uniformCalls;
+    *bufferViews = g_gl.bufferViews; *bufferUploads = g_gl.bufferUploads; *bufferUploadBytes = g_gl.bufferUploadBytes;
+    *texBindCalls = g_gl.texBindCalls; *drawMs = g_gl.drawMs; *viewMs = g_gl.viewMs; *texMs = g_gl.texMs; *driverMs = g_gl.driverMs;
+}
+extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
+extern "C" uint32_t compatGlTimerCalls() { return g_gl.timerCalls; }
+// what one clock read costs (us): the timers' own price, which the profile takes off
+extern "C" double compatGlTimerCostUs() {
+    const double t0 = nowMs();
+    double sink = 0;
+    for (int i = 0; i < 20000; ++i) sink += nowMs();
+    const double t1 = nowMs();
+    (void)sink;
+    return (t1 - t0) * 1000.0 / 20001.0;
 }
 
 void C3D_ImmDrawBegin(GPU_Primitive_t primitive) { (void)primitive; }
@@ -1871,6 +2031,7 @@ void C3D_TexDelete(C3D_Tex* tex) {
                 gpuMemGiven(it->second.total);   // (the free-memory estimate: gpuMemFree)
             }
             g_texByData.erase(it);
+            g_texGen.fetch_add(1, std::memory_order_release);
         }
     }
     (void)vram;
@@ -1911,6 +2072,7 @@ static Target* newTarget(int w, int h, bool screen, GLuint colorTex, bool depth)
     } else {
         glGenTextures(1, &t->color);
         glBindTexture(GL_TEXTURE_2D, t->color);
+        G.boundTex[0] = G.boundTex[1] = G.boundTex[2] = 0xFFFFFFFF;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1978,6 +2140,7 @@ C3D_RenderTarget* C3D_RenderTargetCreateFromTex(C3D_Tex* tex, GPU_TEXFACE face, 
         gl = it->second.gl;
     }
     glBindTexture(GL_TEXTURE_2D, gl);
+    G.boundTex[0] = G.boundTex[1] = G.boundTex[2] = 0xFFFFFFFF;
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tex->width, tex->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -2077,6 +2240,8 @@ bool C3D_FrameBegin(u8 flags) {
         std::lock_guard<std::mutex> g(g_bufLock);
         if (!g_glBufToDelete.empty()) {
             glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
+            forgetAttribPtrs();   // (the ids may come back for other buffers)
+            g_arrayBuf = g_elemBuf = 0xFFFFFFFF;
             g_glBufToDelete.clear();
         }
     }
@@ -2193,6 +2358,7 @@ void gpuMemAdded(void* p, size_t size) {
     BufRec& r = g_bufs[(uintptr_t)p];
     r.size = (u32)size;
     r.views.clear();
+    ++g_bufGen;
 }
 void gpuMemRemoved(void* p) {
     std::lock_guard<std::mutex> g(g_bufLock);
@@ -2201,5 +2367,6 @@ void gpuMemRemoved(void* p) {
     for (auto& kv : it->second.views)
         if (kv.second.gl) g_glBufToDelete.push_back(kv.second.gl);
     g_bufs.erase(it);
+    ++g_bufGen;
 }
 }  // namespace compat

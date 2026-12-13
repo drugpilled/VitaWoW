@@ -42,7 +42,13 @@ jobs:
             -DW3D_BUILD_NUM=${{ github.run_number }} \
             -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g
           set -o pipefail
-          cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log
+          cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee build-vita.log || true
+          if ! test -f build-vita/VitaWoW.vpk && grep -q "Cannot allocate" build-vita.log; then
+            # vita-elf-create: the code segment ends within 4 KB of the data segment - pad it (a relink)
+            echo "::warning::code segment ends too close to the data segment: relinking with W3D_TEXT_PAD"
+            cmake -S . -B build-vita -DW3D_TEXT_PAD=12288
+            cmake --build build-vita -j"$(nproc)" -- -k 2>&1 | tee -a build-vita.log || true
+          fi
           test -f build-vita/VitaWoW.vpk
           # the build number in the file name (also in perf_events.txt's first lines)
           cp build-vita/VitaWoW.vpk "build-vita/VitaWoW-b${{ github.run_number }}.vpk"
@@ -55,7 +61,11 @@ jobs:
           cmake -S . -B build-lite -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
             -DW3D_BUILD_NUM=${{ github.run_number }} -DW3D_LITE=ON
           set -o pipefail
-          cmake --build build-lite -j"$(nproc)" -- -k 2>&1 | tee build-lite.log
+          cmake --build build-lite -j"$(nproc)" -- -k 2>&1 | tee build-lite.log || true
+          if ! test -f build-lite/VitaWoWLite.vpk && grep -q "Cannot allocate" build-lite.log; then
+            cmake -S . -B build-lite -DW3D_TEXT_PAD=12288
+            cmake --build build-lite -j"$(nproc)" -- -k 2>&1 | tee -a build-lite.log || true
+          fi
           test -f build-lite/VitaWoWLite.vpk
           cp build-lite/VitaWoWLite.vpk "build-lite/VitaWoWLite-b${{ github.run_number }}.vpk"
       - name: netcheck.vpk

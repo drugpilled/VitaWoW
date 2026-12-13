@@ -5,12 +5,15 @@
 // uses and, per chunk and cell, which one - the game scatters the clumps itself, near the camera (a GRAS entry, w3d_grass.h).
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
 
 #include "conv.h"
 #include "w3d_grass.h"
+#include "pipeline/m2_loader.hpp"
 
 namespace w3d {
 
@@ -43,7 +46,34 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         DbcTable gt, gd;
         if (gt.load(data, "GroundEffectTexture.dbc") && gd.load(data, "GroundEffectDoodad.dbc") && gt.fields >= 6) {   // 1.12.1: ID, doodad[4], amount, terrain (7 fields, no weights); later clients add weights[4] (11)
             std::map<uint32_t, std::string> doodad;
-            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, 1);
+            // Which column holds the model file name: the one whose strings start at a string boundary and end in .mdl/.mdx/.m2 (the log of a
+            // real client showed names cut at the front: column 1 was not the string offset there).
+            auto isModel = [](const std::string& n) {
+                std::string l;
+                for (char c : n) l += (char)std::tolower((unsigned char)c);
+                auto ends = [&](const char* e) { const size_t k = std::strlen(e); return l.size() > k && l.compare(l.size() - k, k, e) == 0; };
+                return ends(".mdl") || ends(".mdx") || ends(".m2");
+            };
+            uint32_t col = 1;
+            size_t bestHits = 0;
+            for (uint32_t c = 0; c < gd.fields; ++c) {
+                size_t hits = 0;
+                for (uint32_t r = 0; r < gd.records; ++r) {
+                    const uint32_t off = gd.u32(r, c);
+                    if (!off || off >= gd.strSize) continue;
+                    const size_t base = 20 + (size_t)gd.records * gd.recSize;
+                    if (gd.b[base + off - 1] != 0) continue;   // not the start of a string
+                    if (isModel(gd.str(r, c))) ++hits;
+                }
+                std::printf("  GroundEffectDoodad column %u: %zu of %u rows are model names\n", c, hits, gd.records);
+                if (hits > bestHits) { bestHits = hits; col = c; }
+            }
+            for (uint32_t r = 0; r < gd.records && r < 6; ++r) {
+                std::printf("  GroundEffectDoodad row %u (recSize %u):", r, gd.recSize);
+                for (uint32_t c = 0; c < gd.fields; ++c) std::printf(" %u", gd.u32(r, c));
+                std::printf("  -> '%s'\n", gd.str(r, col).c_str());
+            }
+            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, col);
             for (uint32_t r = 0; r < gt.records; ++r) {
                 const uint32_t id = gt.u32(r, 0);
                 std::array<std::string, 4> n;
@@ -67,18 +97,35 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
     Options so = o;
     so.itemModelTris = 120;   // a clump is a few quads
     so.itemTex = std::min(o.itemTex, 128);
+    so.verbose = true;   // (a missing grass model is reported: a pack without any grass models has no grass)
     auto effectOf = [&](uint32_t id) -> const EffectDef* {
         auto it = T.built.find(id);
         if (it != T.built.end()) return it->second.models[0] || it->second.models[1] || it->second.models[2] || it->second.models[3] ? &it->second : nullptr;
         EffectDef d;
+        bool any = false;
         auto n = T.names.find(id);
         if (n != T.names.end()) {
             for (int k = 0; k < 4; ++k)
-                if (!n->second[(size_t)k].empty()) d.models[k] = addItemModel(pack, data, n->second[(size_t)k], "", so, st);
+                if (!n->second[(size_t)k].empty()) {
+                    // The DBC gives the name, sometimes bare ("ElwynnGrass01.mdx"), the files lie in World\NoDXT\Detail\.
+                    const std::string raw = n->second[(size_t)k];
+                    size_t cut = raw.find_last_of("\\/");
+                    const std::string base = cut == std::string::npos ? raw : raw.substr(cut + 1);
+                    const std::string tries[3] = {raw, "World\\NoDXT\\Detail\\" + base, "World\\Detail\\" + base};
+                    std::vector<uint8_t> probe;
+                    std::string use = raw;
+                    for (const std::string& t : tries)
+                        if (data.read(wowee::pipeline::modelPathToM2(t), probe)) { use = t; break; }
+                    d.models[k] = addItemModel(pack, data, use, "", so, st);
+                    any = any || d.models[k];
+                    static int shown = 0;
+                    if (shown < 40) { ++shown; std::printf("  grass effect %u model %d '%s' (read as '%s') -> %s\n", id, k, n->second[(size_t)k].c_str(), use.c_str(), d.models[k] ? "added" : "NOT ADDED"); }
+                }
             d.amount = T.amount[id];
             for (int k = 0; k < 4; ++k) d.weight[k] = T.weights[id][(size_t)k];
         }
-        return &(T.built[id] = d);
+        T.built[id] = d;
+        return any ? &T.built[id] : nullptr;   // an effect without a single model draws nothing: no cells for it
     };
 
     // the cells: [chunk y * 16 + x][cell y * 8 + x] = 1 + index into 'defs', 0 = none

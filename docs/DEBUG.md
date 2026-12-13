@@ -16,7 +16,9 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg fly` | fly: forward goes where the camera looks, jump = up, walls still stop you. Turning it off in the air makes you fall (use `god`) |
 | `.dbg noclip` | fly through walls and floors too (toggle again to switch off) |
 | `.dbg tele x y z [map]` | teleport (any continent or instance map) |
-| `.dbg questobj` | puts the quest Milly's Harvest in the log and four of its grape bushes (object 161557) 3-9 yards in front of you: the test for using quest objects with the interact button |
+| `.dbg profiler test` (also `.profiler test`; `.dbg profiler stop`) | a measured flight, about 3 minutes, offline only: teleports to Goldshire, Undercity and Orgrimmar one after the other (a leg whose map has no pack on the card is skipped, with a note), loads each, and flies a loop of 20 yd/s through it at 2-6 yd over the ground with fly + noclip on. Auto-detail is off meanwhile, so the full detail is measured. The report goes into perf_events.txt (the run's one log) as `PROFILE ...` lines, per stage (`load X`, `fly X`): frames per second, frame-time percentiles, how much of the frame is waiting (GPU / vsync / pacer) against work, the phases by size, the renderer's counters, the GL layer's counters (draws, program switches, uniform uploads, bind calls, buffer uploads, time inside the draw calls) and the five worst frames with where they were. The first lines are the settings of the run. |
+| `.dbg questobj2 [quest id or title]` | one quest and its objects around you (5-9 yards, 30 minutes): the quest is force-accepted, its use-object objectives and the chests whose (quest) loot holds its items are placed. Default: Milly's Harvest (quest 3904: 6 grape bushes of object 161557) |
+| `.dbg questobj [type] [n]` | puts objects that quests use around you (5-9 yards, 30 minutes) and force-accepts their quests (at most 16): `n` (default 3) of each game object type spread over the whole list, so the obscure ones turn up too. Types: 10 goober, 3 chest, 1 button, 0 door, 9 text, 22 spell caster, 18 ritual. A goober / chest uses the quest in its own data (goober data1, chest data8), the rest the quest whose objective is to use them. `.dbg questobj 10 8` = eight quest goobers. Each object is listed in the chat (type, name, entry, quest). |
 | `.dbg goto <name>` | teleport next to the first spawn of a creature whose name contains the text (trainers, bosses, vendors) |
 | `.dbg level N` | raise your level (1-60), with the level-up stats |
 | `.dbg money GOLD` | add gold |
@@ -32,3 +34,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 `sdmc:/3ds/w3dproto/last_run.txt` = build number, compile time, and one line saying whether the perf log files opened
 (`perf log writing (csv ok errno 0, events ok errno 0)`, `NOT fully opened ... errno N`, or `OFF by the setting`).
 If a log looks old, this file says if the run wrote one. A log whose first lines don't match its run is a stale copy.
+
+`.dbg profiler fast`: the same flight with the GL layer's split timers off (their clock reads cost frame time). Use it for the true work/fps; `profiler test` keeps the draw-path split and reports what the timers cost.
+
+- `HEAP CORRUPT: malloc bin N is broken ... between "A" and "B"` (perf_events.txt, Vita only): every perf mark checks malloc's free-list bins; a broken pointer means something wrote over freed memory in that stretch of the main loop (A = last mark with a sane heap, B = the mark that found it). Read-only, at most 8 lines.

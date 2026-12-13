@@ -22,7 +22,7 @@ namespace w3n {
 namespace offline {
 
 constexpr uint16_t kQuestCompanionCount = 36;
-constexpr uint16_t kSaveVersion = 31;   // 31: temporary instant recruitment quests; 30: authored quest-chain objective migration; 29: quest-companion assignment; 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
+constexpr uint16_t kSaveVersion = 32;   // 32: intro cinematic flags with companion records; 31: temporary instant recruitment quests; 30: authored quest-chain objective migration; 29: quest-companion assignment; 27: per-character cohesion / wardrobe plus appearance-only profile overrides; 26: contracted raid-party profiles; 25: Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: bank bags; 21: worn bags; 20: per-character hearthstone; 19: flight; 18: raid lockouts; 17: bank, auctions, mail; 16: pet loyalty; 15: enchantments; 14: bag flags; 13: failed quests; 12: explored zones, rest; 11: ghost corpse; 10: pet; 9: given companion items; 8: durability; 7: exploration objectives; 2: per-character quests; 3: spell book; 4: skills and talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -66,6 +66,7 @@ struct OfflineSaveData {
     std::array<std::array<uint32_t, 8>, 4> rosterTaxi{};
     std::array<Bind, 4> rosterBind{};
     std::array<Bind, 4> rosterMark{};   // save 25: Ritual of Summoning's recall point
+    std::array<bool, 4> rosterCinematicSeen{};   // save 26: the race's intro cinematic has already played for this character
     // version 6: reputation (per reputation list id: standing on top of the base, flags; known = 0x80 in flags)
     struct Rep { int32_t standing = 0; uint8_t flags = 0; };
     std::array<std::array<Rep, 64>, 4> rosterRep{};
@@ -111,6 +112,9 @@ struct OfflineSaveData {
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);
+// The autosave: the same bytes, written by a background thread (the SD card's 50-200 ms are not the frame's). false: the one before failed (err).
+bool saveOfflineAsync(const char* path, const OfflineSaveData& data, std::string& err);
+void saveOfflineFlush();   // waits for a pending autosave
 // Tries 'path', then '<path>.bak'. Returns false with a reason when both are unusable.
 bool loadOffline(const char* path, OfflineSaveData& data, std::string& err);
 bool offlineSaveExists(const char* path);

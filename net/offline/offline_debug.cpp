@@ -41,8 +41,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     const std::string cmd = tok.empty() ? "help" : lower(tok[0]);
     char b[200];
     if (cmd == "help") {
-        say("pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
-        say("questobj (a quest object test: Milly's Harvest and its grape bushes in front of you) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
+        say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
+        say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
         say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id>");
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
@@ -69,17 +69,111 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         }
         transferTo(pl->map, pl->x, pl->y, pl->z, p->o, nowMs, 0, nullptr);
         say(std::string("at ") + pl->name);
-    } else if (cmd == "questobj") {   // the quest-object test: Milly's Harvest (3904) in the log and four of its grape bushes (object 161557) in front of you
-        uint8_t why = 0;
-        const bool had = !world_.acceptQuest(3904, nowMs, &why, true) && why == 13;
-        sendQuestLog();
-        int made = 0;
-        for (int i = 0; i < 4; ++i) {
-            const float d = 3.0f + 2.0f * (float)i, side = ((i % 2) ? 1.5f : -1.5f);
-            const float x = p->x + std::cos(p->o) * d - std::sin(p->o) * side, y = p->y + std::sin(p->o) * d + std::cos(p->o) * side;
-            if (world_.summonObject(161557, x, y, p->z, p->o + 3.14159f, 900000, nowMs)) ++made;
+    } else if (cmd == "questobj") {   // the quest-object test: objects of every type that a quest uses, with their quests in the log, in a ring around you
+        // `.dbg questobj [type] [per type]`: the quest objects (a quest's use-object objective, a quest chest's data8, a goober's
+        // data1), a few of each game object type spread over the list (goobers 10, chests 3, buttons 1, texts 9, spell casters 22,
+        // rituals 18, doors 0 ...); `.dbg questobj 10 8` = eight goobers. At most 16 quests go into the log.
+        const int onlyType = tok.size() >= 2 ? atoi(tok[1].c_str()) : -1;
+        const int per = tok.size() >= 3 ? std::clamp(atoi(tok[2].c_str()), 1, 16) : 3;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> byGo;   // object entry -> the quests that use it
+        for (const QuestDef& q : data_->quests)
+            for (int k = 0; k < 4; ++k)
+                if ((q.killEntry[(size_t)k] & 0x80000000u) && q.killCount[(size_t)k]) byGo[q.killEntry[(size_t)k] & 0x7FFFFFFFu].push_back(q.id);
+        std::map<uint32_t, std::vector<std::pair<uint32_t, uint32_t>>> cand;   // type -> (object, quest)
+        for (const GoTemplate& g : data_->goTemplates) {
+            if (onlyType >= 0 && (int)g.type != onlyType) continue;
+            // the quest the object itself asks for (a goober's data1, a chest's data8) first: without it in the log using it fails
+            uint32_t quest = 0;
+            if (g.type == 3 && g.data[8] && data_->quest(g.data[8])) quest = g.data[8];
+            else if (g.type == 10 && g.data[1] && data_->quest(g.data[1])) quest = g.data[1];
+            else if (auto it = byGo.find(g.entry); it != byGo.end() && !(g.type == 10 && g.data[1]) && !(g.type == 3 && g.data[8])) quest = it->second.front();
+            if (quest && data_->quest(quest)) cand[g.type].push_back({g.entry, quest});
         }
-        snprintf(b, sizeof b, "quest 3904 (Milly's Harvest) %s; %d grape bushes placed in front of you (15 minutes): use them with the interact button", had ? "was already in the log" : "added", made);
+        std::vector<std::pair<uint32_t, uint32_t>> picks;
+        std::vector<uint32_t> usedQuests;
+        for (auto& [type, v] : cand) {
+            const size_t n = std::min<size_t>((size_t)per, v.size());
+            for (size_t i = 0; i < n; ++i) {
+                const auto& c = v[(i * v.size()) / n];   // spread over the list: the obscure ones too
+                if (std::find(usedQuests.begin(), usedQuests.end(), c.second) != usedQuests.end() || usedQuests.size() >= 16) continue;
+                usedQuests.push_back(c.second);
+                picks.push_back(c);
+            }
+        }
+        int made = 0;
+        for (size_t i = 0; i < picks.size(); ++i) {
+            uint8_t why = 0;
+            world_.acceptQuest(picks[i].second, nowMs, &why, true);
+            const float ang = p->o + 3.14159f * 0.5f + (float)i * 6.28318f / (float)std::max<size_t>(picks.size(), 1);
+            const float d = 5.0f + 2.0f * (float)(i % 3);
+            const float x = p->x + std::cos(ang) * d, y = p->y + std::sin(ang) * d;
+            if (world_.summonObject(picks[i].first, x, y, p->z, ang + 3.14159f, 1800000, nowMs)) {
+                ++made;
+                const GoTemplate* g = data_->gameObject(picks[i].first);
+                const QuestDef* q = data_->quest(picks[i].second);
+                snprintf(b, sizeof b, "type %u: %s (object %u), quest %u %s", g ? (unsigned)g->type : 0u, g ? g->name.c_str() : "?", (unsigned)picks[i].first,
+                         (unsigned)picks[i].second, q ? q->title.c_str() : "");
+                say(b);
+            }
+        }
+        sendQuestLog();
+        snprintf(b, sizeof b, "%d quest objects placed around you (30 minutes), their %d quests are in the log: use them with the interact button", made, (int)usedQuests.size());
+        say(b);
+    } else if (cmd == "questobj2") {   // `.dbg questobj2 [quest id | part of its title]`: one quest's objects around you (default Milly's Harvest)
+        const std::string want = tok.size() >= 2 ? lower(rest(1)) : std::string("milly's harvest");
+        const QuestDef* q = nullptr;
+        if (isNumber(want)) q = data_->quest((uint32_t)atoi(want.c_str()));
+        else {
+            size_t bestLen = 1u << 30;
+            for (const QuestDef& d : data_->quests) {
+                const std::string n = lower(d.title);
+                if (n.find(want) == std::string::npos || n.size() >= bestLen) continue;
+                q = &d; bestLen = n.size();
+                if (n == want) break;
+            }
+        }
+        if (!q) { say("no such quest"); return; }
+        uint8_t why = 0;
+        world_.acceptQuest(q->id, nowMs, &why, true);
+        int made = 0;
+        for (int k = 0; k < 4; ++k) {
+            if (!(q->killEntry[(size_t)k] & 0x80000000u) || !q->killCount[(size_t)k]) continue;
+            const uint32_t go = q->killEntry[(size_t)k] & 0x7FFFFFFFu;
+            const GoTemplate* g = data_->gameObject(go);
+            const int n = std::clamp((int)q->killCount[(size_t)k] + 1, 1, 12);   // (one more than the quest needs)
+            for (int i = 0; i < n; ++i) {
+                const float ang = p->o + 3.14159f * 0.5f + (float)made * 6.28318f / 8.0f;
+                const float d = 5.0f + 2.0f * (float)(made % 3);
+                if (world_.summonObject(go, p->x + std::cos(ang) * d, p->y + std::sin(ang) * d, p->z, ang + 3.14159f, 1800000, nowMs)) ++made;
+            }
+            snprintf(b, sizeof b, "object %u: %s (type %d)", (unsigned)go, g ? g->name.c_str() : "?", g ? (int)g->type : -1);
+            say(b);
+        }
+        // an item objective: the chests whose loot holds the item (Milly's Harvest: the grape bushes)
+        for (int k = 0; k < 4; ++k) {
+            if (!q->reqItem[(size_t)k]) continue;
+            int sources = 0;
+            for (const GoTemplate& g : data_->goTemplates) {
+                if (!g.data[1] || sources >= 2) continue;
+                bool has = false;
+                if (auto lt = data_->goLoot.find(g.data[1]); lt != data_->goLoot.end())
+                    for (const LootItem& li : lt->second.items) if (li.item == q->reqItem[(size_t)k]) has = true;
+                if (auto qt = data_->goQuestLoot.find(g.data[1]); qt != data_->goQuestLoot.end())   // (loot only a quest in the log asks for)
+                    for (const LootItem& li : qt->second) if (li.item == q->reqItem[(size_t)k]) has = true;
+                if (!has) continue;
+                ++sources;
+                for (int i = 0; i < std::clamp((int)q->reqItemCount[(size_t)k] + 1, 2, 6); ++i) {
+                    const float ang = p->o + 3.14159f * 0.5f + (float)made * 6.28318f / 8.0f;
+                    const float d = 5.0f + 2.0f * (float)(made % 3);
+                    if (world_.summonObject(g.entry, p->x + std::cos(ang) * d, p->y + std::sin(ang) * d, p->z, ang + 3.14159f, 1800000, nowMs)) ++made;
+                }
+                snprintf(b, sizeof b, "object %u: %s (chest) holds quest item %u", (unsigned)g.entry, g.name.c_str(), (unsigned)q->reqItem[(size_t)k]);
+                say(b);
+            }
+        }
+        sendQuestLog();
+        snprintf(b, sizeof b, "quest %u %s is in the log; %d of its objects placed around you (30 minutes)%s", (unsigned)q->id, q->title.c_str(), made,
+                 made ? "" : " (no use-object or chest objective)");
         say(b);
     } else if (cmd == "speed") {
         dbgSpeed_ = tok.size() >= 2 ? std::clamp((float)atof(tok[1].c_str()), 1.0f, 30.0f) : 1.0f;

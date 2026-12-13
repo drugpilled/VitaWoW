@@ -1840,7 +1840,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Show", "Показывать"));   // each button toggles; lit = shown
         opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
         opt(186, 64, tr("Minimap", "Миникарта"), c.minimap, 254);
-        opt(252, 64, tr("Portrait", "Портрет"), c.portraitTargeting, 122);
+        opt(252, 64, tr("Tap target", "Цель кас."), c.portraitTargeting, 122);
         y += 20;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);

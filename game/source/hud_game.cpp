@@ -109,7 +109,7 @@ std::string auraInitials(const std::string& name) {
 constexpr int kZoomX = 22, kZoomY = 42;   // WoWVita: the camera zoom buttons (the empty strip under the player frame)
 constexpr float kFrameScale = 0.55f;   // (0.72 was too big on the 3DS screen)
 constexpr int kPlayerFrameX = -9, kTargetFrameX = 124, kFrameY = -3;
-constexpr int kPartyX = 76, kPartyW = 118, kPartyHeaderH = 16, kPartyRowH = 14, kPartyRows = 4;
+constexpr int kPartyX = 6, kPartyW = 118, kPartyHeaderH = 15, kPartyRowH = 12, kPartyRows = 4;
 constexpr float kPortraitCx = 182, kPortraitCy = 44, kPortraitR = 31;   // the round hole of the portrait
 constexpr float kLevelCx = 203, kLevelCy = 66.5f;                        // the level's small circle
 constexpr float kBarX0 = 31, kBarX1 = 150;                               // name background and bars
@@ -322,7 +322,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
 // ---------------------------------------------------------------- the pet's frame (UI stage 13)
 // A small frame under the player's: name, level, health, power, the pet's mood (hunter pets: a green / yellow / red dot) and
 // a mark for what it was told (attack / stay / passive). The original draws a portrait; the pet has no rendered one here.
-void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y) {
+void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y, bool showOrder) {
     const w3n::GameSession& g = *in.game;
     const int w = 118, h = 24;
     const bool dead = u.dead();
@@ -346,7 +346,7 @@ void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y
         disc(l, (float)(x + w - 7), (float)(y + 6), 3.0f, c);
     }
     // what it was told: an arrow-less text mark under the frame
-    if (g.pet.active) {
+    if (g.pet.active && showOrder) {
         const char* mark = nullptr;
         if (!g.pet.enabled) mark = ui::tr("away", "нет");
         else if (g.pet.react == w3n::kPetPassive) mark = ui::tr("passive", "пассив.");
@@ -359,7 +359,7 @@ void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y
 
 int partyPanelY(const w3n::GameSession& g) {
     const WorldObject* pet = g.petObject();
-    return pet && pet->isUnitLike() && !pet->self ? 111 : 76;
+    return pet && pet->isUnitLike() && !pet->self ? 100 : 76;
 }
 
 void partyPanel(HudList& l, const HudInput& in) {
@@ -387,27 +387,27 @@ void partyPanel(HudList& l, const HudInput& in) {
         if (row & 1) l.rect(kPartyX + 1, ry, kPartyW - 2, kPartyRowH, hudRgba(25, 25, 35, 125));
         const bool selected = g.target() == pm.guid;
         if (selected) l.outline(kPartyX + 1, ry, kPartyW - 2, kPartyRowH, kGold);
-        const float cx = (float)(kPartyX + 9), cy = (float)(ry + 7);
-        disc(l, cx, cy, 6.6f, selected ? kGold : kBorder);
-        disc(l, cx, cy, 5.4f, hudRgba(10, 10, 14));
+        const float cx = (float)(kPartyX + 8), cy = (float)(ry + 6);
+        disc(l, cx, cy, 5.7f, selected ? kGold : kBorder);
+        disc(l, cx, cy, 4.8f, hudRgba(10, 10, 14));
         ui::Image face;
         if (selected && in.portrait[1].ok()) face = in.portrait[1];
         else if (u && u->type == ObjType::Player) {
             const uint32_t b0 = u->field(w3n::UF::UNIT_BYTES_0);
             face = ui::assets().namedIcon(("race_" + std::to_string((b0 & 0xFF) * 2 + ((b0 >> 16) & 1))).c_str());
         }
-        if (face.ok()) disc(l, cx, cy, 5.2f, kWhite, &face);
-        else l.textCentered((int)cx, ry + 1, pm.name.empty() ? "?" : pm.name.substr(0, 1), kGold, false, ui::Font::Small);
+        if (face.ok()) disc(l, cx, cy, 4.6f, kWhite, &face);
+        else l.textCentered((int)cx, ry, pm.name.empty() ? "?" : pm.name.substr(0, 1), kGold, false, ui::Font::Small);
         const bool dead = (pm.status & 4) != 0 || (u && u->dead());
         const uint32_t hp = pm.hp, maxHp = pm.maxHp;
         const std::string level = pm.level ? "L" + std::to_string(pm.level) : "";
-        l.textFit(kPartyX + 19, ry, pm.name, kPartyW - 23 - HudList::width(level, ui::Font::Small),
+        l.textFit(kPartyX + 17, ry - 1, pm.name, kPartyW - 21 - HudList::width(level, ui::Font::Small),
                   dead ? kGrey : selected ? kGold : kWhite, false, ui::Font::Small);
-        if (!level.empty()) l.textRight(kPartyX + kPartyW - 3, ry, level, kGrey, false, ui::Font::Small);
-        const int bx = kPartyX + 20, bw = kPartyW - 24;
-        l.bar(bx, ry + 9, bw, 3, maxHp ? (float)hp / (float)maxHp : 0.0f,
+        if (!level.empty()) l.textRight(kPartyX + kPartyW - 3, ry - 1, level, kGrey, false, ui::Font::Small);
+        const int bx = kPartyX + 18, bw = kPartyW - 22;
+        l.bar(bx, ry + 7, bw, 3, maxHp ? (float)hp / (float)maxHp : 0.0f,
               dead ? hudRgba(125, 125, 125) : hudRgba(0, 220, 0));
-        if (pm.maxPower) l.bar(bx, ry + 12, bw, 2, (float)pm.power / (float)pm.maxPower, powerColor(pm.powerType));
+        if (pm.maxPower) l.bar(bx, ry + 10, bw, 2, (float)pm.power / (float)pm.maxPower, powerColor(pm.powerType));
     }
 }
 
@@ -1011,7 +1011,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
     if (const WorldObject* pu = g.petObject())
-        if (pu->isUnitLike() && !pu->self) petFrame(l, in, *pu, 6, kFrameY + (int)(100 * kFrameScale) + 22);
+        if (pu->isUnitLike() && !pu->self) petFrame(l, in, *pu, 6, kFrameY + (int)(100 * kFrameScale) + 22,
+                                                !g.party.inGroup || g.party.members.empty());
     partyPanel(l, in);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
@@ -1215,7 +1216,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 snprintf(t, sizeof t, "%s %s %d", btnName(Btn::X), ui::tr("set", "набор"), pv.set + 1);
                 l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
                 l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
-                l.text(in.partyExpanded && g.party.inGroup && !g.party.members.empty() ? 198 : 4, kHudH - 85,
+                l.text(in.partyExpanded && g.party.inGroup && !g.party.members.empty() ? 128 : 4, kHudH - 85,
                        btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
             }
             // (WoWVita: L2 / R2 and the page are touch buttons: hudBuildTouch)

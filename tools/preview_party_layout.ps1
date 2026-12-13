@@ -32,6 +32,11 @@ function Portrait([int]$x,[int]$y,[string]$letter) {
     $script:g.FillEllipse($brush,$x,$y,13,13); $script:g.DrawEllipse($pen,$x,$y,13,13)
     $brush.Dispose();$pen.Dispose(); Txt ($x+3) ($y+2) $letter 7 (C 242 240 215)
 }
+function SmallPortrait([int]$x,[int]$y,[string]$letter) {
+    $brush=[Drawing.SolidBrush]::new((C 45 77 119)); $pen=[Drawing.Pen]::new((C 241 191 80),1)
+    $script:g.FillEllipse($brush,$x,$y,11,11); $script:g.DrawEllipse($pen,$x,$y,11,11)
+    $brush.Dispose();$pen.Dispose(); Txt ($x+2) ($y+1) $letter 7 (C 242 240 215)
+}
 function Save-Canvas([string]$name) {
     $p=Join-Path $outDir $name
     $script:bmp.Save($p,[Drawing.Imaging.ImageFormat]::Png)
@@ -39,7 +44,7 @@ function Save-Canvas([string]$name) {
     Write-Output $p
 }
 
-# HUD: exact 400x240 logical canvas; party panel is x6..124, y111..183 with a pet.
+# HUD: exact 400x240 logical canvas; party panel is x6..124, y100..163 with a pet.
 New-Canvas 400 240
 Box 0 0 400 240 (C 28 43 54) (C 65 77 88)
 Box 0 0 129 53 (C 20 24 36) (C 180 142 62)
@@ -53,21 +58,22 @@ Box 271 65 119 63 (C 18 25 31) (C 64 75 84);Txt 276 70 'Quest tracker' 9 (C 244 
 Txt 276 88 '0/5 objectives' 8;Txt 276 102 'Collect supplies' 8
 Box 6 74 118 24 (C 10 13 21) (C 181 146 68)
 Txt 10 75 'Pet  L60' 8 (C 245 210 105);Bar 9 86 112 6 0.73 (C 44 206 75);Bar 9 93 112 3 0.59 (C 39 91 221)
-Box 76 111 118 72 (C 11 14 22) (C 181 146 68)
-Box 76 111 118 16 (C 20 25 38) (C 181 146 68)
-Txt 80 113 'v Party' 8 (C 245 210 105);Txt 165 113 '1/5 >' 8 (C 245 210 105)
+Box 6 100 118 63 (C 11 14 22) (C 181 146 68)
+Box 6 100 118 15 (C 20 25 38) (C 181 146 68)
+Txt 10 102 'v Party' 8 (C 245 210 105);Txt 95 102 '1/5 >' 8 (C 245 210 105)
 $names=@('Brom','Elara','Mira','Rik');$hp=@(.86,.55,.72,1.0);$power=@(.45,.78,.34,.62)
 for($i=0;$i -lt 4;$i++) {
-    $y=127+$i*14
-    Portrait 79 $y $names[$i][0]
-    Txt 95 ($y-1) ($names[$i]+'  L60') 7 (C 238 236 225)
-    Bar 96 ($y+8) 94 3 $hp[$i] (C 44 206 75)
-    Bar 96 ($y+11) 94 2 $power[$i] (C 39 91 221)
+    $y=115+$i*12
+    SmallPortrait 9 $y $names[$i][0]
+    Txt 24 ($y-1) ($names[$i]+'  L60') 7 (C 238 236 225)
+    Bar 24 ($y+7) 96 3 $hp[$i] (C 44 206 75)
+    Bar 24 ($y+10) 96 2 $power[$i] (C 39 91 221)
 }
-Txt 198 155 'L: target   R: attack' 7 (C 198 202 210)
+Txt 128 155 'L: target   R: attack' 7 (C 198 202 210)
 Box 2 187 70 48 (C 13 17 26) (C 151 124 69);Txt 14 202 'Action bar' 9
 Box 328 187 70 48 (C 13 17 26) (C 151 124 69);Txt 338 202 'Action bar' 9
-Txt 198 174 'panel clears controls' 7 (C 244 212 110)
+Box 22 165 30 30 (C 22 26 38) (C 151 124 69);Txt 29 174 'Up' 8
+Txt 76 167 '2 px gap above button ring' 7 (C 244 212 110)
 Save-Canvas 'hud-party-pet.png'
 
 # Same HUD with the party folded to its header.
@@ -78,7 +84,7 @@ Box 124 0 129 53 (C 20 24 36) (C 180 142 62);Txt 151 7 'Target frame' 10 (C 245 
 Box 335 2 58 58 (C 29 61 70) (C 204 171 82);Txt 342 23 'Map' 11
 Box 6 74 118 24 (C 10 13 21) (C 181 146 68);Txt 10 75 'Pet  L60' 8 (C 245 210 105)
 Bar 9 86 112 6 0.73 (C 44 206 75)
-Box 76 111 118 16 (C 20 25 38) (C 181 146 68);Txt 80 113 '> Party' 8 (C 245 210 105);Txt 180 113 '4' 8
+Box 6 100 118 15 (C 20 25 38) (C 181 146 68);Txt 10 102 '> Party' 8 (C 245 210 105);Txt 110 102 '4' 8
 Box 2 187 70 48 (C 13 17 26) (C 151 124 69);Txt 14 202 'Action bar' 9
 Box 328 187 70 48 (C 13 17 26) (C 151 124 69);Txt 338 202 'Action bar' 9
 Save-Canvas 'hud-party-collapsed.png'

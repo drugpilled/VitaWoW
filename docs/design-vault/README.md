@@ -5,7 +5,7 @@ The original user-provided vault is preserved, unchanged, in [the ZIP](VitaWoW_C
 ## Approved changes after the vault
 
 - The raid limit is **20 total**, including the player and the four immediate party slots. A generated raid contract now offers up to 15 reserve mercenaries; named quest companions may take reserve seats first.
-- The player wanted a compact, collapsible party panel beside and below the pet frame. It shows four members per page, with additional raid members on further pages.
+- The player wanted a compact, collapsible party panel directly below the pet frame. It shows four members per page, with additional raid members on further pages.
 - Tapping a party portrait targets that member when **Portrait targeting** is enabled. This setting is on by default.
 - The original vault says 40 total. The 20-member decision above supersedes that number. Older 35-member contracts retain their first 15 reserves and receive a credit for the unused 20.
 
@@ -18,3 +18,5 @@ These are coordinate-based mockups of the 400×240 HUD and 320×240 menus, not d
 - [HUD with party and pet](previews/hud-party-pet.png) and [collapsed party](previews/hud-party-collapsed.png)
 - [Social group](previews/social-group.png)
 - [Companion orders](previews/companion-orders.png) and [companion gear](previews/companion-gear.png)
+
+The final four-row HUD preview places the party panel at x=6..124 and y=100..163 with a pet; the left action-button ring starts at y=165.

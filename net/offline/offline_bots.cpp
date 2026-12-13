@@ -1364,8 +1364,9 @@ void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs) {
                 if (spot) {
                     const float a = (float)w.rng().below(628) / 100.0f;
                     actor.pseudoActivity = 1;
-                    actor.pseudoActivityX = spot->x + std::cos(a) * 2.2f;
-                    actor.pseudoActivityY = spot->y + std::sin(a) * 2.2f;
+                    const float standOff = 4.0f + (float)(actor.pseudoSocialGroup % 3) * 1.5f;
+                    actor.pseudoActivityX = spot->x + std::cos(a) * standOff;
+                    actor.pseudoActivityY = spot->y + std::sin(a) * standOff;
                     actor.pseudoActivityZ = spot->z;
                     actor.pseudoActivityTarget = spot->vendorGuid;
                     w.moveEntity(actor, actor.pseudoActivityX, actor.pseudoActivityY, nowMs, 2.0f);
@@ -1380,9 +1381,12 @@ void pseudoplayerThink(World& w, Entity& actor, uint32_t nowMs) {
             }
             if (members) { sx /= members; sy /= members; sz /= members; }
             else { sx = actor.homeX; sy = actor.homeY; sz = actor.homeZ; }
+            // Keep each member's original formation offset. Sending all four to the
+            // exact centroid made them converge and continuously repath in city crowds.
+            const float ox = actor.homeX - sx, oy = actor.homeY - sy;
             actor.pseudoActivity = 3;
-            actor.pseudoActivityX = sx; actor.pseudoActivityY = sy; actor.pseudoActivityZ = sz;
-            w.moveEntity(actor, sx, sy, nowMs, 2.0f);
+            actor.pseudoActivityX = sx + ox; actor.pseudoActivityY = sy + oy; actor.pseudoActivityZ = sz;
+            w.moveEntity(actor, actor.pseudoActivityX, actor.pseudoActivityY, nowMs, 2.0f);
             return;
         }
         if (!actor.moving && nowMs >= actor.moveTargetValidUntil) {

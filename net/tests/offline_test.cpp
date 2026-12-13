@@ -44,6 +44,14 @@ struct Harness {
     uint32_t monsterMoves = 0, playerMoves = 0;
 
     bool start(const WorldData& data, const char* savePath, std::string& err) {
+        // Most older fixture tests exercise the explicit legacy four-member mode.
+        // Product saves now begin with no party, so seed that fixture deliberately.
+        if (FILE* existing = fopen(savePath, "rb")) fclose(existing);
+        else {
+            OfflineSaveData legacy;
+            for (CharacterProfile& b : legacy.bots) b.used = true;
+            if (!saveOffline(savePath, legacy, err)) return false;
+        }
         session.setup(&data, savePath);
         if (!session.open(err)) return false;
         if (session.characters().empty()) { err = "no characters"; return false; }
@@ -938,6 +946,19 @@ int main(int argc, char** argv) {
               c.session.world().botProfile(0).skinLook[0]==kCompanionProfileMercenary,
               "first character retains its paid contract");
         c.session.leaveWorld(); remove("vault_character_party.w3d"); remove("vault_character_party.w3d.bak");
+    }
+    { // A truly fresh player save is empty even when the legacy party toggle is enabled.
+        remove("vault_fresh_party.w3d"); remove("vault_fresh_party.w3d.bak");
+        auto fresh=std::make_unique<OfflineSession>();
+        fresh->setParty(true); fresh->setup(&data,"vault_fresh_party.w3d");
+        std::string err;
+        CHECK(fresh->open(err),"fresh character opens: %s",err.c_str());
+        float pos[3]={}; float facing=0;
+        if(!fresh->characters().empty() && fresh->enterWorld(fresh->characters()[0].guid,10000,pos,&facing)) {
+            CHECK(fresh->world().botCount()==0,"fresh character must recruit before having a party");
+            fresh->leaveWorld();
+        } else CHECK(false,"fresh character enters world");
+        remove("vault_fresh_party.w3d"); remove("vault_fresh_party.w3d.bak");
     }
     { // Authored bounty counters are isolated from ordinary creatures.
         Harness b; std::string err;

@@ -598,7 +598,7 @@ bool OfflineSession::open(std::string& err) {
             b.z = data_->spawnZ;
         }
     }
-    if (freshSave && !partyEnabled_)
+    if (freshSave)
         for (CharacterProfile& b : save_.bots) b.skinLook[0] = kCompanionProfileDismissed;
     refreshCharacters();
     opened_ = true;

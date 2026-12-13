@@ -2312,7 +2312,7 @@ void addQuestCompanions(WorldData& w) {
         q.id = d.firstQuest + 2u; q.level = seed.level;
         q.minLevel = seed.level;
         q.title = "Recruit " + d.name;
-        q.details = d.name + " is ready to join your party. This temporary recruitment quest can be turned in immediately.";
+        q.details = d.name + " is ready to join your party. Confirm the arrangement to welcome them.";
         q.requestText = "We can make this official now.";
         q.rewardText = "I'll join your party.";
         q.completion = q.rewardText;

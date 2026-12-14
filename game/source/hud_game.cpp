@@ -318,42 +318,115 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
     }
 }
 
-// ---------------------------------------------------------------- the pet's frame (UI stage 13)
-// A small frame under the player's: name, level, health, power, the pet's mood (hunter pets: a green / yellow / red dot) and
-// a mark for what it was told (attack / stay / passive). The original draws a portrait; the pet has no rendered one here.
-void petFrame(HudList& l, const HudInput& in, const WorldObject& u, int x, int y) {
+// ---------------------------------------------------------------- party and pet frames (UI stage 13, WoWVita)
+// The original's PartyMemberFrame / PetFrame, a bit smaller for the Vita: a round portrait, name, level, health and power,
+// stacked under the player's frame, the pet FIRST, then the party (companions). A tap on a portrait targets it; the little
+// button under the stack folds all of them away. (Portraits: the race's icon for players, the name's initial otherwise - the
+// rendered head exists only for the player and the target.)
+namespace {
+struct PartyHit { int x, y, w, h; uint64_t guid; };
+std::vector<PartyHit> g_partyHits;                 // filled while the HUD is drawn: the tappable portraits
+int g_partyBtn[4] = {0, 0, 0, 0};                  // the fold button's rectangle (w = 0: none)
+bool g_partyFolded = false;
+constexpr int kPfW = 104, kPfH = 27, kPfStep = 28;
+
+struct PfData {
+    uint64_t guid = 0;
+    std::string name;
+    uint32_t level = 0, hp = 0, hpMax = 0, power = 0, powerMax = 0;
+    uint8_t powerType = 0;
+    bool known = false, online = true, dead = false, ghost = false, leader = false, pet = false;
+    const WorldObject* obj = nullptr;
+};
+
+void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     const w3n::GameSession& g = *in.game;
-    const int w = 118, h = 24;
-    const bool dead = u.dead();
-    l.rect(x, y, w, h, hudRgba(0, 0, 0, 140));
-    if (g.target() == u.guid) l.outline(x - 1, y - 1, w + 2, h + 2, kGold);
-    else l.outline(x - 1, y - 1, w + 2, h + 2, kBorder);
-    std::string nm = g.petName();
+    const bool tgt = g.target() == d.guid;
+    l.rect(x, y, kPfW, kPfH, hudRgba(0, 0, 0, 140));
+    l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGold : kBorder);
+    const bool grey = d.dead || d.ghost || !d.online;
+    const float pcx = (float)x + 13.5f, pcy = (float)y + kPfH * 0.5f, pr = 11.0f;
+    disc(l, pcx, pcy, pr + 1.5f, tgt ? kGold : hudRgba(150, 120, 50));
+    disc(l, pcx, pcy, pr, hudRgba(10, 10, 14));
+    const uint32_t tint = grey ? hudRgba(110, 110, 110) : hudRgba(255, 255, 255);
+    ui::Image icon;
+    if (d.obj && d.obj->type == ObjType::Player) {
+        const uint32_t b0 = d.obj->field(w3n::UF::UNIT_BYTES_0);
+        icon = ui::assets().namedIcon(("race_" + std::to_string((b0 & 0xFF) * 2 + (((b0 >> 16) & 0xFF) & 1))).c_str());
+    }
+    if (icon.ok()) disc(l, pcx, pcy, pr * 0.86f, tint, &icon);
+    else {
+        size_t i = 0;
+        std::string ini;
+        if (!d.name.empty()) { ui::nextCodepoint(d.name, i); ini = d.name.substr(0, i); }
+        if (ini.empty()) ini = "?";
+        l.textCentered((int)pcx, (int)(pcy - HudList::lineHeight(ui::Font::Normal) * 0.5f), ini, grey ? kGrey : kGold, true, ui::Font::Normal);
+    }
+    if (d.pet) {   // the hunter pet's mood: a dot on the portrait (1 unhappy, 2 content, 3 happy)
+        const int mood = g.petHappiness();
+        if (mood) {
+            const uint32_t c = mood == 3 ? hudRgba(60, 230, 60) : mood == 2 ? hudRgba(255, 220, 40) : hudRgba(240, 50, 40);
+            disc(l, pcx + 8, pcy + 8, 3.5f, hudRgba(0, 0, 0));
+            disc(l, pcx + 8, pcy + 8, 2.5f, c);
+        }
+    }
+    const int tx = x + 28, tw = kPfW - 31;
+    const std::string lv = d.level ? std::to_string(d.level) : "";
+    std::string nm = (d.leader ? "◆" : "") + d.name;
     if (nm.empty()) nm = "...";
-    const std::string lv = u.level() ? "L" + std::to_string(u.level()) : "";
-    l.text(x + 3, y + 1, HudList::fit(nm, w - 6 - HudList::width(lv) - 12), dead ? kGrey : kGold);
-    if (!lv.empty()) l.textRight(x + w - 14, y + 1, lv, kGrey);
-    const uint32_t hp = u.health(), hpMax = u.maxHealth();
-    l.bar(x + 3, y + 12, w - 6, 6, hpMax ? (float)hp / (float)hpMax : 0, dead ? hudRgba(128, 128, 128) : hudRgba(0, 220, 0));
-    Power pw = powerOf(u);
-    if (pw.max) l.bar(x + 3, y + 19, w - 6, 3, (float)pw.cur / (float)pw.max, powerColor(pw.type));
-    // mood: 1 unhappy, 2 content, 3 happy (hunter pets only)
-    const int mood = g.petHappiness();
-    if (mood) {
-        const uint32_t c = mood == 3 ? hudRgba(60, 230, 60) : mood == 2 ? hudRgba(255, 220, 40) : hudRgba(240, 50, 40);
-        disc(l, (float)(x + w - 7), (float)(y + 6), 4.0f, hudRgba(0, 0, 0));
-        disc(l, (float)(x + w - 7), (float)(y + 6), 3.0f, c);
+    l.text(tx, y + 1, HudList::fit(nm, tw - HudList::width(lv) - 3), grey ? kGrey : d.leader ? kGold : kWhite);
+    if (!lv.empty()) l.textRight(x + kPfW - 3, y + 1, lv, kGrey);
+    const int by = y + 12;
+    l.rect(tx, by, tw, 7, hudRgba(0, 0, 0, 160));
+    if (d.known && !grey && d.hpMax) l.bar(tx, by, tw, 7, std::min(1.0f, (float)d.hp / (float)d.hpMax), hudRgba(0, 220, 0));
+    const char* state = !d.online ? ui::tr("Offline", "Не в сети") : d.ghost ? ui::tr("Ghost", "Призрак") : d.dead ? ui::tr("Dead", "Мёртв") : nullptr;
+    if (d.pet && g.pet.active && !state) {   // what it was told, over its health bar
+        if (!g.pet.enabled) state = ui::tr("away", "нет");
+        else if (g.pet.react == w3n::kPetPassive) state = ui::tr("passive", "пассив.");
+        else if (g.pet.command == w3n::kPetStay) state = ui::tr("stay", "стоять");
+        else if (g.pet.command == w3n::kPetAttack) state = ui::tr("attack", "атака");
     }
-    // what it was told: an arrow-less text mark under the frame
-    if (g.pet.active) {
-        const char* mark = nullptr;
-        if (!g.pet.enabled) mark = ui::tr("away", "нет");
-        else if (g.pet.react == w3n::kPetPassive) mark = ui::tr("passive", "пассив.");
-        else if (g.pet.command == w3n::kPetStay) mark = ui::tr("stay", "стоять");
-        else if (g.pet.command == w3n::kPetAttack) mark = ui::tr("attack", "атака");
-        if (mark) l.textRight(x + w, y + h + 1, mark, kGrey);
-    }
+    if (state) l.textCentered(tx + tw / 2, by - 1, state, kWhite, false);
+    if (d.known && !grey && d.powerMax) l.bar(tx, y + 20, tw, 4, std::min(1.0f, (float)d.power / (float)d.powerMax), powerColor(d.powerType));
+    g_partyHits.push_back({(int)(pcx - pr) - 4, (int)(pcy - pr) - 4, (int)(2 * pr) + 8, (int)(2 * pr) + 8, d.guid});
 }
+
+void partyStack(HudList& l, const HudInput& in, int x, int y) {
+    const w3n::GameSession& g = *in.game;
+    g_partyHits.clear();
+    g_partyBtn[2] = 0;
+    std::vector<PfData> rows;
+    if (const WorldObject* pu = g.petObject())   // the pet first
+        if (pu->isUnitLike() && !pu->self) {
+            PfData d;
+            d.guid = pu->guid; d.name = g.petName(); d.level = pu->level(); d.hp = pu->health(); d.hpMax = pu->maxHealth();
+            const Power pw = powerOf(*pu);
+            d.power = pw.cur; d.powerMax = pw.max; d.powerType = (uint8_t)pw.type; d.known = true; d.dead = pu->dead(); d.pet = true; d.obj = pu;
+            rows.push_back(d);
+        }
+    int shown = 0;
+    for (const w3n::PartyMember& pm : g.party.members) {
+        if (shown++ >= 4) break;   // (a raid: the groups page has the rest)
+        const w3n::PartyMember v = g.memberView(pm);
+        PfData d;
+        d.guid = pm.guid; d.name = pm.name; d.level = v.level; d.hp = v.hp; d.hpMax = v.maxHp; d.power = v.power; d.powerMax = v.maxPower;
+        d.powerType = v.powerType; d.known = v.statsKnown; d.online = pm.online(); d.ghost = (pm.status & 0x8) != 0;
+        d.dead = (pm.status & 0x4) || (v.statsKnown && v.maxHp && !v.hp);
+        d.leader = g.party.leader == pm.guid;
+        d.obj = g.objects.find(pm.guid);
+        rows.push_back(d);
+    }
+    if (rows.empty()) return;
+    if (!g_partyFolded)
+        for (const PfData& d : rows) { partyFrame(l, in, d, x, y); y += kPfStep; }
+    // the fold button at the end of the stack
+    const int bw = 22, bh = 11;
+    l.rect(x, y, bw, bh, hudRgba(0, 0, 0, 150));
+    l.outline(x, y, bw, bh, kBorder);
+    l.textCentered(x + bw / 2, y, g_partyFolded ? "+" : "-", kGold, false);
+    g_partyBtn[0] = x - 3; g_partyBtn[1] = y - 3; g_partyBtn[2] = bw + 6; g_partyBtn[3] = bh + 6;
+}
+}  // namespace
 
 // ---------------------------------------------------------------- cooldowns (UI stage 12)
 // The original's clock: the time still to wait is a dark sector that shrinks clockwise from 12 o'clock; drawn as runs of
@@ -954,8 +1027,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.textCentered(x + sz / 2, y + sz, cdText(hc.ms), hc.ms <= 5000 ? hudRgba(255, 80, 60) : kWhite);
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
-    if (const WorldObject* pu = g.petObject())
-        if (pu->isUnitLike() && !pu->self) petFrame(l, in, *pu, 6, kFrameY + (int)(100 * kFrameScale) + 22);
+    partyStack(l, in, 6, kFrameY + (int)(100 * kFrameScale) + 22);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);
@@ -1401,6 +1473,18 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
 int hudZoomHit(int x, int y) {
     if (x < kZoomX - 3 || x >= kZoomX + 34 || y < kZoomY - 3 || y >= kZoomY + 17) return 0;
     return x < kZoomX + 15 ? 1 : -1;
+}
+
+// (g_partyHits / g_partyBtn / g_partyFolded live in the file's anonymous namespace above)
+int hudPartyTap(int x, int y, uint64_t* guid) {
+    if (g_partyBtn[2] && x >= g_partyBtn[0] && y >= g_partyBtn[1] && x < g_partyBtn[0] + g_partyBtn[2] && y < g_partyBtn[1] + g_partyBtn[3]) {
+        g_partyFolded = !g_partyFolded;
+        return 2;
+    }
+    if (!g_partyFolded)
+        for (const PartyHit& h : g_partyHits)
+            if (x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) { if (guid) *guid = h.guid; return 1; }
+    return 0;
 }
 
 bool hudPlayerPortraitHit(int x, int y) {   // WoWVita: the round portrait of the player's frame (a finger's margin round it)

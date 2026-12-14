@@ -1737,6 +1737,14 @@ int main() {
                     if (onZL) latchZL = !latchZL;
                     else latchZR = !latchZR;
                 } else if (worldTap) {
+                    uint64_t partyGuid = 0;
+                    const int partyTap = compatLayoutMode() >= 2 && !compatPanelIsOpen() ? hudPartyTap(worldTapX, worldTapY, &partyGuid) : 0;
+                    if (partyTap == 2) {
+                        perf::event("input: party frames folded / unfolded");   // WoWVita: the button at the end of the pet / party stack
+                    } else if (partyTap == 1) {
+                        gs.setTarget(partyGuid, g_login.sessionMs());   // WoWVita: a tap on a pet / party portrait targets it
+                        perf::event("input: portrait tap: target %llu", (unsigned long long)partyGuid);
+                    } else
                     if (padCfg.tapPortrait && compatLayoutMode() >= 2 && hudPlayerPortraitHit(worldTapX, worldTapY) && !compatPanelIsOpen()) {
                         gs.setTarget(gs.selfGuid(), g_login.sessionMs());   // WoWVita: a tap on your own portrait targets you
                         perf::event("input: portrait tap: target self");
@@ -1745,6 +1753,10 @@ int main() {
                         if (hit != gs.target()) gs.setTarget(hit, g_login.sessionMs());   // a tap on your own character targets you (no interact with yourself)
                     } else if (hit && hit == gs.target()) down |= padCfg.scheme == PadScheme::Old3DS ? padPlaces(KEY_A) : KEY_Y;   // (the pad's interact)
                     else if (hit) gs.setTarget(hit, g_login.sessionMs());
+                    else if (padCfg.tapClear && gs.target() && !compatPanelIsOpen()) {
+                        gs.setTarget(0, g_login.sessionMs());   // WoWVita (controls: Touch taps): a tap on nothing clears the target
+                        perf::event("input: empty tap: target cleared");
+                    }
                 }
             }
             const u32 latched = (latchZL ? KEY_ZL : 0) | (latchZR ? KEY_ZR : 0);

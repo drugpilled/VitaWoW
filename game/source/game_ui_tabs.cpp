@@ -1776,8 +1776,9 @@ void GameUi::drawSettings(const Input& in) {
         opt(220, 96, tr("At target", "В цель"), c.groundCast == 1, 191);
 #if defined(W3D_COMPAT)
         y += rs;
-        label(tr("Tap portrait", "Тап по портрету"));   // WoWVita: a tap on your own portrait targets yourself
-        opt(120, 96, tr("Target self", "Себя"), c.tapPortrait, 255);
+        label(tr("Touch taps", "Тапы"));   // WoWVita: a tap on your own portrait targets you; a tap on nothing clears the target
+        opt(120, 96, tr("Portrait: self", "Портрет: себя"), c.tapPortrait, 255);
+        opt(220, 96, tr("Empty: clear", "Пусто: сброс"), c.tapClear, 256);
 #endif
         // (SELECT + ◀/▶ turns the tabs: no room for that line since the ground spells' row)
     } else if (subSettings_ == 1) {

@@ -755,6 +755,8 @@ struct Entity {
     uint32_t nextDecisionMs = 0;
     uint8_t lastAction = 7;            // previous action category (feature 24)
     uint32_t moveTargetValidUntil = 0;
+    float followX = 0, followY = 0;   // WoWVita: a following companion's position at the start of its stuck check
+    uint32_t followSinceMs = 0;       // ... and when that was (0: not checking)
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
@@ -1100,6 +1102,7 @@ public:
     void stopAttack(Entity& actor, uint32_t nowMs);
     bool tryCast(Entity& actor, uint32_t spellId, uint64_t targetGuid, uint32_t nowMs);
     void moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt = 0.4f);
+    void placeEntity(Entity& e, float x, float y, float z);   // WoWVita: put it there (a stuck companion brought to the player)
     void setPosition(Entity& e, float x, float y, float z, float o);
     void applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs);
     void applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs);

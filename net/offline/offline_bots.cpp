@@ -227,10 +227,10 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
         *y = p->y - s * back + c * side;
         return;
     }
-    if (role == (uint8_t)Role::Tank) { back = -2.0f; side = 0.0f; }          // ahead
-    else if (role == (uint8_t)Role::Healer) { back = 6.5f; side = 1.5f; }
-    else if (bot.botIndex == 2) { back = 5.0f; side = -2.5f; }
-    else { back = 5.0f; side = 2.5f; }
+    if (role == (uint8_t)Role::Tank) { back = -4.5f; side = 0.0f; }          // ahead
+    else if (role == (uint8_t)Role::Healer) { back = 7.5f; side = 2.0f; }
+    else if (bot.botIndex == 2) { back = 6.0f; side = -3.5f; }
+    else { back = 6.0f; side = 3.5f; }
     const float c = std::cos(p->o), s = std::sin(p->o);
     *x = p->x - c * back - s * side;
     *y = p->y - s * back + c * side;
@@ -367,11 +367,32 @@ namespace {
 void followSlot(World& w, Entity& bot, uint32_t nowMs) {
     float fx = bot.x, fy = bot.y;
     formationSlot(w, bot, &fx, &fy);
+    const Entity* pl = w.player();
     const float d = dist2d(bot.x, bot.y, fx, fy);
+    const float dPl = pl ? dist2d(bot.x, bot.y, pl->x, pl->y) : 0.0f;
+    // stuck (or lost) companions come to you: far away at once, otherwise after a few seconds without getting closer
+    if (pl && bot.botIndex < kRaidAlly0) {
+        const bool wants = d > 6.0f;
+        if (dPl > 90.0f) {
+            w.placeEntity(bot, fx, fy, pl->z); bot.followSinceMs = 0;
+            return;
+        }
+        if (!wants) bot.followSinceMs = 0;
+        else if (!bot.followSinceMs) { bot.followSinceMs = nowMs ? nowMs : 1; bot.followX = bot.x; bot.followY = bot.y; }
+        else if (nowMs - bot.followSinceMs >= 5000) {
+            if (dist2d(bot.x, bot.y, bot.followX, bot.followY) < 3.0f || dPl > 45.0f) {   // no headway in five seconds, or a long way off
+                w.placeEntity(bot, fx, fy, pl->z); bot.followSinceMs = 0;
+                return;
+            }
+            bot.followSinceMs = nowMs; bot.followX = bot.x; bot.followY = bot.y;   // moving fine: look again in five seconds
+        }
+    }
     const float dx = fx - bot.moveX, dy = fy - bot.moveY;
     const bool slotMoved = dx * dx + dy * dy > 6.25f;   // the player moved / turned enough to matter
-    if (d > 2.6f && (slotMoved || !bot.moving)) w.moveEntity(bot, fx, fy, nowMs, 0.35f);
-    else if (d < 1.4f) bot.moving = false;
+    // a companion in your face (under 3.5 yards from you) goes back to its place; otherwise it only follows when it falls behind
+    const bool crowding = pl && dPl < 3.5f;
+    if ((d > 4.0f || crowding) && (slotMoved || !bot.moving || crowding)) w.moveEntity(bot, fx, fy, nowMs, 0.6f);
+    else if (d < 2.0f) bot.moving = false;
 }
 
 void orderMoveToTarget(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {

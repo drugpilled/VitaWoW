@@ -457,6 +457,14 @@ bool OfflineSession::open(std::string& err) {
     for (uint8_t i = 1; i < save_.rosterCount; ++i)   // two characters with one guid (an older save): the later one gets its own
         for (uint8_t j = 0; j < i; ++j)
             if (save_.roster[i].guid == save_.roster[j].guid) { save_.roster[i].guid = freeGuid(); break; }
+    prepareCompanions();
+    refreshCharacters();
+    opened_ = true;
+    err.clear();
+    return true;
+}
+
+void OfflineSession::prepareCompanions() {
     // Refresh the four companion templates (names/roles/equipment may come from a newer pack) while
     // keeping the progression the player earned.
     for (int i = 0; i < kMaxParty; ++i) {
@@ -502,10 +510,6 @@ bool OfflineSession::open(std::string& err) {
             b.z = data_->spawnZ;
         }
     }
-    refreshCharacters();
-    opened_ = true;
-    err.clear();
-    return true;
 }
 
 void OfflineSession::refreshCharacters() {
@@ -868,6 +872,8 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterFlight[slot].clear();
     save_.rosterAuras[slot].clear();
     save_.rosterCooldowns[slot].clear();
+    save_.rosterBots[slot] = {};
+    save_.rosterBotGiven[slot] = {};
     save_.rosterCinematicSeen[slot] = false;   // a (re)created character has not seen their race's intro yet
 }
 
@@ -903,6 +909,8 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
             save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
             save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
+            save_.rosterBots[(size_t)k] = save_.rosterBots[(size_t)k + 1];
+            save_.rosterBotGiven[(size_t)k] = save_.rosterBotGiven[(size_t)k + 1];
         }
         clearSlotExtras((size_t)(save_.rosterCount - 1));
         save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
@@ -932,6 +940,9 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         if (save_.roster[i].used && save_.roster[i].guid == guid) active = i;
     if (active < 0) return false;
     save_.active = (uint8_t)active;
+    save_.bots = save_.rosterBots[(size_t)active];   // save 27: this character's own companions
+    save_.botGiven = save_.rosterBotGiven[(size_t)active];
+    prepareCompanions();
     save_.player = save_.roster[(size_t)active];
     if (save_.player.x == 0 && save_.player.y == 0 && data_) {
         save_.player.x = data_->spawnX; save_.player.y = data_->spawnY; save_.player.z = data_->spawnZ;
@@ -1001,6 +1012,10 @@ void OfflineSession::syncProfiles() {
     save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
     for (int i = 0; i < kMaxParty; ++i) save_.botGiven[(size_t)i] = world_.companionGivenMask(i);
+    if (save_.active < 4) {   // save 27: they belong to this character
+        save_.rosterBots[save_.active] = save_.bots;
+        save_.rosterBotGiven[save_.active] = save_.botGiven;
+    }
     save_.quests = world_.questLog();
     if (save_.active < 4) {   // WoWVita: the character's own quests
         save_.rosterQuests[save_.active] = world_.questLog();
@@ -4661,7 +4676,7 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
                 const ItemTemplate* t = data_->item(entry);
                 CharacterProfile probe = world_.botProfile(slot);
                 (void)probe;
-                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level) {
+                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level || t->itemLevel > (uint32_t)world_.botProfile(slot).level + 7u) {
                     sendChat(0x0A, 0, "Companions: " + who + " can't use " + (t ? t->name : std::string("that")) + ".");
                     status(3); reset(); return;
                 }
@@ -5564,6 +5579,22 @@ void OfflineSession::update(uint32_t nowMs) {
                 break;
             case 0x175: case 0x176: case 0x177: case 0x052: case 0x2EA: case 0x2F3:   // the pet (parity pass)
                 handlePet(op, p.second, nowMs);
+                break;
+            case 0x075: {   // CMSG_GROUP_UNINVITE name: kicks a companion (the party list's "Kick", /uninvite Name)
+                Reader gr(p.second);
+                std::string nm = gr.cstr();
+                std::string ln = nm;
+                for (char& c : ln) c = (char)std::tolower((unsigned char)c);
+                for (int i = 0; i < kMaxGroup; ++i) {
+                    if (!world_.bot(i)) continue;
+                    std::string bn = world_.botProfile(i).name;
+                    for (char& c : bn) c = (char)std::tolower((unsigned char)c);
+                    if (bn == ln) { dismissCompanion(i, nowMs); break; }
+                }
+                break;
+            }
+            case 0x07B:   // CMSG_GROUP_DISBAND ("Leave party"): the companions all go
+                for (int i = 0; i < kMaxGroup; ++i) if (world_.bot(i)) dismissCompanion(i, nowMs);
                 break;
             case 0x26D:   // CMSG_CANCEL_AUTO_REPEAT_SPELL (parity pass)
                 if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);

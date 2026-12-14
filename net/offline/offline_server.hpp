@@ -94,6 +94,7 @@ private:
     // ---- setup / profile
     void defaultPlayer();
     void refreshCharacters();
+    void prepareCompanions();   // the active character's companions: templates refreshed, new ones made
     void syncProfiles();
     void loginPackets(uint32_t nowMs, bool afterTransfer = false);
 

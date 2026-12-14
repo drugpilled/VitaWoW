@@ -309,6 +309,10 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(m.map); payload.u32(m.zone); payload.f32(m.x); payload.f32(m.y); payload.f32(m.z);
     }
     for (int c = 0; c < 4; ++c) payload.u8(d.rosterCinematicSeen[(size_t)c] ? 1 : 0);   // version 26
+    for (int c = 0; c < 4; ++c) {   // version 27: each character's own companions
+        for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putProfile(payload, b);
+        for (uint32_t g : d.rosterBotGiven[(size_t)c]) payload.u32(g);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -747,6 +751,17 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (int c = 0; c < 4 && !p.bad; ++c) d.rosterCinematicSeen[(size_t)c] = p.u8() != 0;
     else
         d.rosterCinematicSeen.fill(true);   // an older save: these characters exist already, so their intro has played
+    if (ver >= 27) {
+        for (int c = 0; c < 4 && !p.bad; ++c) {
+            for (CharacterProfile& b : d.rosterBots[(size_t)c])
+                if (!getProfile(p, b)) { err = "malformed companion profile"; return false; }
+            for (uint32_t& g : d.rosterBotGiven[(size_t)c]) g = p.u32();
+        }
+        if (d.active < 4) { d.bots = d.rosterBots[d.active]; d.botGiven = d.rosterBotGiven[d.active]; }
+    } else if (d.active < 4) {   // an older save kept one set for the whole save: the character last played keeps it
+        d.rosterBots[d.active] = d.bots;
+        d.rosterBotGiven[d.active] = d.botGiven;
+    }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;

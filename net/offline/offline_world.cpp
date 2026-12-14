@@ -521,6 +521,12 @@ void World::moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.moveTargetValidUntil = now_ + 2000;
 }
 
+void World::placeEntity(Entity& e, float x, float y, float z) {
+    e.x = x; e.y = y; e.z = z;
+    e.moving = false;
+    applyGround(e);
+}
+
 void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
     const float dx = tx - e.x, dy = ty - e.y;
     const float d = std::sqrt(dx * dx + dy * dy);

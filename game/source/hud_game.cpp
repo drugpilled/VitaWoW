@@ -417,6 +417,9 @@ void partyStack(HudList& l, const HudInput& in, int x, int y) {
         rows.push_back(d);
     }
     if (rows.empty()) return;
+    const int savedFade = l.fade;
+    l.fade = savedFade * std::max(25, std::min(100, in.barOpacity)) / 100;   // as solid as a folded window's bar
+    struct Restore { HudList& l; int f; ~Restore() { l.fade = f; } } restoreFade{l, savedFade};
     if (!g_partyFolded)
         for (const PfData& d : rows) { partyFrame(l, in, d, x, y); y += kPfStep; }
     // the fold button at the end of the stack

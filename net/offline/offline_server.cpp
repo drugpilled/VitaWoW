@@ -4676,7 +4676,7 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
                 const ItemTemplate* t = data_->item(entry);
                 CharacterProfile probe = world_.botProfile(slot);
                 (void)probe;
-                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level || t->itemLevel > (uint32_t)world_.botProfile(slot).level + 7u) {
+                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level || t->itemLevel > (uint32_t)world_.botProfile(slot).level + 5u) {
                     sendChat(0x0A, 0, "Companions: " + who + " can't use " + (t ? t->name : std::string("that")) + ".");
                     status(3); reset(); return;
                 }

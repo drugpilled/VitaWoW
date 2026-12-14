@@ -900,6 +900,11 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
+    if (g.wardrobe.opened != wardrobeSeen_) {   // a Transmogrifier was spoken to: the wardrobe page
+        wardrobeSeen_ = g.wardrobe.opened;
+        setTab(Tab::Social); subSocial_ = 4; compPage_ = 4;
+        open_ = Panel::Tabs; dirty_ = true;
+    }
     if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
         const std::vector<w3n::InvItem> ts = g.spellItemTargets(isp);
         if (ts.empty()) refuse(g, tr("No item to use this on.", "Не на что применить."), in.nowMs);
@@ -1531,7 +1536,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::CompPage: {
-            compPage_ = std::max(0, std::min(3, arg));
+            compPage_ = std::max(0, std::min(4, arg));
+            if (compPage_ == 4 && in.offline) g.requestWardrobe(now);
             if (compPage_ == 3 && in.offline && !g.party.members.empty()) {
                 if (!compGearGuid_) compGearGuid_ = g.party.members[0].guid;
                 g.requestCompanionGear(compGearGuid_, now);
@@ -1565,6 +1571,21 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (compGearGuid_ && compGearSlot_ >= 0)
                 g.companionGearAction(2, compGearGuid_, (uint8_t)compGearSlot_, now);
             break;
+        case Act::LookTarget:
+            if (arg >= 0 && arg < (int)g.wardrobe.targets.size()) lookTarget_ = g.wardrobe.targets[(size_t)arg].guid;
+            break;
+        case Act::LookPreset:
+            lookPreset_ = std::max(0, std::min(9, arg));
+            if (g.wardrobe.used & (1u << lookPreset_)) lookDraft_ = g.wardrobe.outfits[(size_t)lookPreset_];   // a saved outfit loads into the editor
+            break;
+        case Act::LookSlot: lookSlot_ = std::max(0, std::min(18, arg)); lookPage_ = 0; break;
+        case Act::LookPick:   // arg: the entry of the item (0 = bare)
+            lookDraft_[(size_t)lookSlot_] = (uint32_t)arg;
+            break;
+        case Act::LookPage: lookPage_ = std::max(0, lookPage_ + arg); break;
+        case Act::LookSave: g.wardrobeSave((uint8_t)lookPreset_, lookDraft_, now); break;
+        case Act::LookApply: g.wardrobeApply((uint8_t)lookPreset_, lookTarget_, now); break;
+        case Act::LookClear: g.wardrobeClear(lookTarget_, now); break;
         case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
         case Act::CompClass: {   // a class: its first spec's role (so Hire is never "a rogue cannot tank" by default)
             static const int kDefRole[9] = {0, 0, 3, 2, 1, 2, 3, 3, 0};

@@ -2199,9 +2199,9 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     const int x0 = 50;
     // ---- the page chips
     {
-        const char* pages[4] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
-        for (int i = 0; i < 4; ++i)
-            btn(2 + i * 72, y, 70, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        const char* pages[5] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж."), tr("Looks", "Облик")};
+        for (int i = 0; i < 5; ++i)
+            btn(2 + i * 50, y, 48, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
         char b[40];
         if (g.party.raid) snprintf(b, sizeof b, "%d", (int)g.party.members.size() + 1);
         else snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
@@ -2211,6 +2211,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 24;
     }
     if (compPage_ == 3) { drawCompanionGear(g, in); return; }
+    if (compPage_ == 4) { drawWardrobe(g, in); return; }
     auto label = [&](const char* t) { list_.text(4, y + 5, t, kGold, false, Font::Small); };
     auto rowOf = [&](const char* title, const CompCmd* c, int n) {
         label(title);
@@ -2324,6 +2325,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             list_.text(4, y, l, kGrey, false, Font::Small);
             y += HudList::lineHeight(Font::Small);
         }
+}
 
 void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     if (!in.offline) {
@@ -2401,4 +2403,108 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
     }
 }
+
+// ------------------------------------------------------------------ Transmog: the wardrobe (Social > Allies > Looks)
+// Pick who to dress (you or a companion), a slot, and one of the appearances unlocked on this character; save the outfit to one of
+// ten presets (1 gold) and apply a preset to the target (1 gold). Display only: no gear or stat changes. Needs a Transmogrifier near.
+void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
+    if (!in.offline) {
+        list_.text(8, kTop + 32, tr("The Transmogrifier is available in single player.", "Трансмогрификатор доступен в одиночной игре."),
+                   kGrey, true, Font::Small);
+        return;
+    }
+    const w3n::WardrobeView& wv = g.wardrobe;
+    if (!wv.loaded) {
+        list_.text(8, kTop + 56, tr("Loading wardrobe...", "Загрузка гардероба..."), kGrey, true, Font::Small);
+        return;
+    }
+    int y = kTop + 46;
+    // who
+    {
+        const int n = std::max(1, std::min(5, (int)wv.targets.size()));
+        const int bw = (kTouchW - 4) / n;
+        bool have = false;
+        for (const auto& t : wv.targets) if (t.guid == lookTarget_) have = true;
+        if (!have && !wv.targets.empty()) lookTarget_ = wv.targets[0].guid;
+        for (int i = 0; i < n && i < (int)wv.targets.size(); ++i) {
+            const auto& t = wv.targets[(size_t)i];
+            btn(2 + i * bw, y, bw - 2, 18, (t.name + (t.active ? " *" : "")).c_str(), Act::LookTarget, i,
+                t.guid == lookTarget_ ? Style::ToggleOn : Style::Toggle, Font::Small);
+        }
+        y += 20;
+    }
+    // presets
+    {
+        const int bw = (kTouchW - 4) / 10;
+        for (int i = 0; i < 10; ++i) {
+            char b[4]; snprintf(b, sizeof b, "%d", i + 1);
+            btn(2 + i * bw, y, bw - 2, 18, b, Act::LookPreset, i,
+                lookPreset_ == i ? Style::ToggleOn : (wv.used & (1u << i)) ? Style::Normal : Style::Toggle, Font::Small);
+        }
+        y += 20;
+    }
+    // the slots of the outfit being built
+    static const char* slotName[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
+                                       "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
+    static const int kShown[13] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 17};   // (+ tabard below)
+    const int cols = 5, cellW = (kTouchW - 4) / cols;
+    for (int k = 0; k < 14; ++k) {
+        const int sl = k < 13 ? kShown[k] : 18;
+        const int x = 2 + (k % cols) * cellW, yy = y + (k / cols) * 20;
+        const uint32_t e = lookDraft_[(size_t)sl];
+        list_.rect(x, yy, cellW - 1, 18, sl == lookSlot_ ? kRowSel : (k & 1) ? kRowAlt : kRow);
+        if (sl == lookSlot_) list_.outline(x, yy, cellW - 1, 18, kGold);
+        list_.textFit(x + 2, yy + 2, std::string(slotName[sl]) + " " + (e ? g.itemName(e) : std::string("-")), cellW - 4,
+                      e ? kText : kGrey, false, Font::Small);
+        region(x, yy, cellW - 1, 18, Act::LookSlot, sl);
+    }
+    y += 3 * 20 + 2;
+    // what the chosen slot can show
+    std::vector<uint32_t> fit;
+    for (uint32_t e : wv.items) {
+        const w3n::ItemInfo* it = g.itemInfo(e);
+        if (!it) continue;
+        const uint32_t inv = it->inventoryType;
+        bool ok = false;
+        switch (lookSlot_) {
+            case 0: ok = inv == 1; break;       case 2: ok = inv == 3; break;      case 3: ok = inv == 4; break;
+            case 4: ok = inv == 5 || inv == 20; break;                           case 5: ok = inv == 6; break;
+            case 6: ok = inv == 7; break;       case 7: ok = inv == 8; break;      case 8: ok = inv == 9; break;
+            case 9: ok = inv == 10; break;      case 14: ok = inv == 16; break;    case 18: ok = inv == 19; break;
+            case 15: ok = inv == 13 || inv == 17 || inv == 21; break;
+            case 16: ok = inv == 13 || inv == 14 || inv == 22 || inv == 23; break;
+            case 17: ok = inv == 15 || inv == 25 || inv == 26; break;
+            default: break;
+        }
+        if (ok) fit.push_back(e);
+    }
+    const int perPage = 4, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
+    lookPage_ = std::min(lookPage_, pages - 1);
+    list_.text(4, y + 1, std::string(slotName[lookSlot_]) + ": " + std::to_string(fit.size()) + tr(" unlocked", " открыто"), kGold, false, Font::Small);
+    btn(kTouchW - 62, y - 1, 28, 18, "<", Act::LookPage, -1, lookPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    btn(kTouchW - 32, y - 1, 28, 18, ">", Act::LookPage, 1, lookPage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
+    y += 20;
+    btn(2, y, kTouchW - 4, 17, tr("(bare)", "(пусто)"), Act::LookPick, 0, lookDraft_[(size_t)lookSlot_] ? Style::Normal : Style::ToggleOn, Font::Small);
+    y += 18;
+    for (int i = lookPage_ * perPage; i < (int)fit.size() && i < (lookPage_ + 1) * perPage && y < kTabY - 46; ++i) {
+        Button& b = region(2, y, kTouchW - 4, 17, Act::LookPick, (int)fit[(size_t)i]);
+        b.infoKind = 1; b.infoId = fit[(size_t)i];
+        list_.rect(2, y, kTouchW - 4, 17, lookDraft_[(size_t)lookSlot_] == fit[(size_t)i] ? kRowSel : (i & 1) ? kRowAlt : kRow);
+        list_.textFit(5, y + 2, g.itemName(fit[(size_t)i]), kTouchW - 10, kText, false, Font::Small);
+        y += 18;
+    }
+    // the actions
+    const int by = kTabY - 40;
+    const bool near = wv.nearNpc;
+    char b[40];
+    snprintf(b, sizeof b, "%s %d (1g)", tr("Save", "Сохр."), lookPreset_ + 1);
+    btn(2, by, 104, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
+    snprintf(b, sizeof b, "%s %d (1g)", tr("Apply", "Надеть"), lookPreset_ + 1);
+    btn(108, by, 104, 18, b, Act::LookApply, 0, near && (wv.used & (1u << lookPreset_)) ? Style::Primary : Style::Disabled, Font::Small);
+    btn(214, by, 104, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
+    const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :
+                      wv.status == 1 ? tr("Not enough gold.", "Не хватает золота.") :
+                      wv.status == 3 ? tr("That outfit has a piece you have not unlocked.", "Не открытая вещь в наборе.") :
+                      wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") : "";
+    list_.textFit(4, by + 22, msg, kTouchW - 8, wv.status ? kRed : kGrey, false, Font::Small);
 }

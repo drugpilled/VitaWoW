@@ -502,6 +502,19 @@ struct TradeState {
     bool open() const { return phase == Phase::Open; }
 };
 
+// Transmog (single player): the wardrobe window's data from the offline server
+struct WardrobeView {
+    struct Target { uint64_t guid = 0; std::string name; bool active = false; std::array<uint32_t, 19> look{}; };
+    bool loaded = false;
+    bool nearNpc = false;                      // a Transmogrifier is close enough to use
+    uint8_t status = 0;                        // the last request: 0 ok, 1 not enough gold, 2 no Transmogrifier near, 3 bad outfit, 4 bad target
+    uint16_t used = 0;                         // bit n: outfit n is saved
+    std::array<std::array<uint32_t, 19>, 10> outfits{};
+    std::vector<uint32_t> items;               // the unlocked appearances (sorted item entries)
+    std::vector<Target> targets;               // the player first, then the companions
+    uint32_t opened = 0;                       // counts the Transmogrifier's "open" messages
+};
+
 struct CompanionGearView {
     uint64_t guid = 0;
     std::string name;
@@ -1169,6 +1182,11 @@ public:
     // Offline Social > Allies: inspect and manage an active companion's equipment.
     CompanionGearView companionGear;
     void requestCompanionGear(uint64_t guid, uint32_t nowMs);
+    WardrobeView wardrobe;
+    void requestWardrobe(uint32_t nowMs);
+    void wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs);
+    void wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs);
+    void wardrobeClear(uint64_t target, uint32_t nowMs);
     void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
 
     // ---- pets (UI stage 13)
@@ -1305,6 +1323,7 @@ private:
     void sendQueries(uint32_t nowMs);
     bool handleSocial(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleCompanionGear(uint16_t opcode, const Bytes& data);
+    bool handleWardrobe(uint16_t opcode, const Bytes& data);
     void addLine(ChatLine l);
     uint32_t chatLanguage() const;
 

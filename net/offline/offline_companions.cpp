@@ -363,7 +363,7 @@ void World::companionAutoGear(int slot) {
     const uint32_t given = givenMask_[(size_t)slot];
     for (int s = 0; s < 19; ++s) {
         if (s == 3 || s == 18) continue;   // shirt, tabard: as they are
-        if (p.equipmentLockMask & (1u << s)) continue;   // player-locked slots are left untouched
+        if ((p.equipmentLockMask & (1u << s)) && (!p.equipment[(size_t)s] || fitsCompanion(*data_, p, p.equipment[(size_t)s], level))) continue;   // player-locked slots are left untouched (unless the item is over the companion's level)
         const uint32_t cur = p.equipment[(size_t)s];
         if ((given & (1u << s)) && cur) {
             const bool stillWearable = fitsCompanion(*data_, p, cur, level);

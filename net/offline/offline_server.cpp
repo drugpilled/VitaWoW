@@ -227,6 +227,10 @@ void setEnchantFields(FieldSet& it, const ItemEnchants& en, const WorldData* d) 
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 4), en.temp ? en.tempMs : 0);
     it.set((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + 5), en.temp ? en.charges : 0);
 }
+// the item shown on the model in a slot: the display-only outfit when one is on, else what is really worn
+uint32_t visibleItem(const CharacterProfile& p, int slot) {
+    return p.appearanceActive ? p.appearanceEquipment[(size_t)slot] : p.equipment[(size_t)slot];
+}
 uint64_t bagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x4000 + j); }   // bags: a worn bag's container object
 uint64_t bankBagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x5000 + j); }   // a bank bag's container object
 uint64_t bankGuidFor(int i) { return 0x40000000u | (uint32_t)(0x3000 + i); }   // batch F
@@ -328,7 +332,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
                                 ((uint32_t)pr.hairColor << 24));
     f.set(UF::PLAYER_BYTES_2, (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16));
     for (int slot = 0; slot < 19; ++slot)
-        f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), pr.equipment[(size_t)slot]);
+        f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleItem(pr, slot));
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
@@ -1173,7 +1177,7 @@ void OfflineSession::sendInventory() {
     // Worn items are visible on the model: PLAYER_VISIBLE_ITEM_1_0 + 12 * slot.
     for (int slot = 0; slot < 19; ++slot) {
         const uint32_t entry = pr.equipment[(size_t)slot];
-        self.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), entry);
+        self.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleItem(pr, slot));
         if (!entry) {   // WoWVita: an emptied slot (an off hand moved to the backpack)
             const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + slot * 2);
             self.set(f, 0);
@@ -1569,6 +1573,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x100u)) {   // batch F: a banker
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 Writer w; w.u64(npc); send(0x1B8, w.b);   // SMSG_SHOW_BANK
+                return;
+            }
+            if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x4000u)) {   // a tabard designer is the Transmogrifier
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                unlockAppearances();
+                sendTransmogState(0);
+                Writer w; w.u64(npc); send(0x7FF2, w.b);   // open the wardrobe
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x1000u)) {   // batch F: an auctioneer
@@ -4595,7 +4606,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         now.maxHp = b->maxHp;
         now.maxPower = b->maxPower;
         now.level = b->level;
-        for (int s = 0; s < 19; ++s) now.items[(size_t)s] = pr.equipment[(size_t)s];
+        for (int s = 0; s < 19; ++s) now.items[(size_t)s] = visibleItem(pr, s);
         CompSent& was = compSent_[(size_t)i];
         if (was.guid != now.guid) { was = now; continue; }   // (its create block had these)
         if (!(now == was) || world_.companionGearDirty[(size_t)i]) {
@@ -4619,6 +4630,165 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             saveSoon_ = true;
         }
     }
+}
+
+
+// ---------------------------------------------------------------- transmog (appearance only)
+// The wardrobe belongs to the character: a visible piece of gear unlocks the first time the character holds it (worn, bags,
+// bank, mail) and stays unlocked. Ten saved outfits (slot -> item entry); saving one and applying one cost 1 gold each. An
+// outfit is shown on the player or any companion in the party (hired ones too) and changes no gear and no stats. The
+// Transmogrifier is a tabard designer (npc flag 0x4000).
+namespace {
+constexpr uint32_t kTransmogCost = 10000;
+// InventoryType -> the equipment slot an appearance goes in (-1: not a visible slot we transmog)
+int transmogSlotFor(uint32_t inv) {
+    switch (inv) {
+        case 1: return 0;  case 3: return 2;  case 4: return 3;  case 5: case 20: return 4;  case 6: return 5;
+        case 7: return 6;  case 8: return 7;  case 9: return 8;  case 10: return 9;  case 16: return 14;
+        case 19: return 18;
+        case 13: case 17: case 21: return 15;
+        case 14: case 22: case 23: return 16;
+        case 15: case 25: case 26: return 17;
+        default: return -1;
+    }
+}
+bool slotTakes(int slot, uint32_t inv) {   // does an item of this inventory type go in this slot of an outfit?
+    const int s = transmogSlotFor(inv);
+    if (s == slot) return true;
+    if (slot == 16 && (inv == 13 || inv == 17 || inv == 21)) return inv == 13;   // one-handers may sit in either hand
+    if (slot == 15 && inv == 13) return true;
+    if (slot == 16 && inv == 14) return true;
+    return false;
+}
+}  // namespace
+
+bool OfflineSession::nearTransmogrifier() const {
+    const Entity* p = world_.player();
+    if (!p) return false;
+    for (int i = 0; i < kMaxEntities; ++i) {
+        const Entity* e = world_.byIndex(i);
+        if (!e || !e->used || !e->alive() || !(e->npcFlags & 0x4000u)) continue;
+        if (std::hypot(e->x - p->x, e->y - p->y) <= 12.0f) return true;
+    }
+    return false;
+}
+
+void OfflineSession::unlockAppearances() {
+    if (!data_ || save_.active >= 4 || !world_.player()) return;
+    std::vector<uint32_t>& wd = save_.rosterWardrobe[save_.active];
+    bool changed = false;
+    auto add = [&](uint32_t entry) {
+        if (!entry) return;
+        const ItemTemplate* t = data_->item(entry);
+        if (!t || (t->cls != 2 && t->cls != 4) || transmogSlotFor(t->inventoryType) < 0) return;
+        const auto at = std::lower_bound(wd.begin(), wd.end(), entry);
+        if (at != wd.end() && *at == entry) return;
+        wd.insert(at, entry);
+        changed = true;
+    };
+    const CharacterProfile& pr = world_.playerProfile();
+    for (uint32_t e : pr.equipment) add(e);
+    for (int i = 0; i < pr.bagCount; ++i) add(pr.bag[i].entry);
+    for (int i = 0; i < pr.bankCount; ++i) add(pr.bank[(size_t)i].entry);
+    for (const auto& m : save_.rosterMail[save_.active]) add(m.item);
+    if (changed) saveSoon_ = true;
+}
+
+void OfflineSession::sendTransmogState(uint8_t status) {
+    if (save_.active >= 4) return;
+    Writer w;
+    w.u8(status);
+    w.u8(nearTransmogrifier() ? 1 : 0);
+    w.u16(save_.rosterOutfitUsed[save_.active]);
+    for (const auto& o : save_.rosterOutfits[save_.active]) for (uint32_t e : o) w.u32(e);
+    const std::vector<uint32_t>& wd = save_.rosterWardrobe[save_.active];
+    w.u32((uint32_t)wd.size());
+    for (uint32_t e : wd) w.u32(e);
+    // who can be dressed: the player, then each companion in the party
+    std::vector<std::pair<uint64_t, const CharacterProfile*>> who;
+    if (const Entity* p = world_.player()) who.push_back({p->guid, &world_.playerProfile()});
+    for (int i = 0; i < kMaxGroup; ++i)
+        if (const Entity* b = world_.bot(i); b && i < kMaxParty) who.push_back({b->guid, &world_.botProfile(i)});
+    w.u8((uint8_t)who.size());
+    for (const auto& [guid, pr] : who) {
+        w.u64(guid); w.u8(pr->appearanceActive ? 1 : 0); w.cstr(pr->name);
+        for (uint32_t e : pr->appearanceEquipment) w.u32(pr->appearanceActive ? e : 0);
+    }
+    send(0x7FF3, w.b);
+}
+
+void OfflineSession::handleTransmog(const Bytes& data, uint32_t nowMs) {
+    (void)nowMs;
+    if (!data_ || save_.active >= 4 || !world_.player()) return;
+    Reader r(data);
+    const uint8_t op = r.u8();
+    if (r.bad) return;
+    const uint8_t a = save_.active;
+    uint8_t status = 0;
+    unlockAppearances();
+    auto charge = [&]() {
+        Entity* p = world_.player();
+        if (p->money < kTransmogCost) return false;
+        p->money -= kTransmogCost;
+        world_.syncMoney();
+        return true;
+    };
+    auto targetProfile = [&](uint64_t guid, int* botSlot) -> CharacterProfile* {
+        *botSlot = -1;
+        if (!guid || guid == world_.player()->guid) return &world_.playerProfile();
+        const int slot = world_.botSlotOf(guid);
+        if (slot < 0 || slot >= kMaxParty || !world_.bot(slot)) return nullptr;
+        *botSlot = slot;
+        return &world_.botProfile(slot);
+    };
+    if (op == 1 || op == 2 || op == 3) {
+        if (!nearTransmogrifier()) status = 2;
+    }
+    if (status == 0 && op == 1) {   // apply outfit: u8 preset, u64 target
+        const uint8_t preset = r.u8();
+        const uint64_t guid = r.u64();
+        int bs = -1;
+        CharacterProfile* t = targetProfile(guid, &bs);
+        if (r.bad || preset >= 10 || !(save_.rosterOutfitUsed[a] & (1u << preset)) || !t) status = 4;
+        else if (!charge()) status = 1;
+        else {
+            t->appearanceActive = true;
+            t->appearanceEquipment = save_.rosterOutfits[a][preset];
+            if (bs >= 0) world_.companionGearDirty[(size_t)bs] = true; else sendInventory();
+            saveSoon_ = true;
+        }
+    } else if (status == 0 && op == 2) {   // save outfit: u8 preset, 19 x u32
+        const uint8_t preset = r.u8();
+        std::array<uint32_t, 19> items{};
+        for (uint32_t& e : items) e = r.u32();
+        const std::vector<uint32_t>& wd = save_.rosterWardrobe[a];
+        bool ok = !r.bad && preset < 10;
+        for (int s = 0; ok && s < 19; ++s) {
+            if (!items[(size_t)s]) continue;
+            const ItemTemplate* t = data_->item(items[(size_t)s]);
+            if (!t || !std::binary_search(wd.begin(), wd.end(), items[(size_t)s]) || !slotTakes(s, t->inventoryType)) ok = false;
+        }
+        if (!ok) status = 3;
+        else if (!charge()) status = 1;
+        else {
+            save_.rosterOutfits[a][preset] = items;
+            save_.rosterOutfitUsed[a] |= (uint16_t)(1u << preset);
+            saveSoon_ = true;
+        }
+    } else if (status == 0 && op == 3) {   // back to the real gear: u64 target
+        const uint64_t guid = r.u64();
+        int bs = -1;
+        CharacterProfile* t = r.bad ? nullptr : targetProfile(guid, &bs);
+        if (!t) status = 4;
+        else {
+            t->appearanceActive = false;
+            t->appearanceEquipment = {};
+            if (bs >= 0) world_.companionGearDirty[(size_t)bs] = true; else sendInventory();
+            saveSoon_ = true;
+        }
+    }
+    if (status == 0 || status == 1) sendSelfFields();   // the gold
+    sendTransmogState(status);
 }
 
 // Trading a companion (Microbot: trade it an item and it wears it). INITIATE -> OPEN_WINDOW at once; the items the
@@ -5968,7 +6138,8 @@ void OfflineSession::update(uint32_t nowMs) {
                 resurrect(o.pct, false, nowMs);
                 break;
             }
-            case 0x7FF0: handleCompanionGear(p.second, nowMs); break;  // Social > Allies: active companion gear manager
+            case 0x7FF0: handleCompanionGear(p.second, nowMs); break;
+            case 0x7FF2: handleTransmog(p.second, nowMs); break;   // the wardrobe window  // Social > Allies: active companion gear manager
             case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:
                 handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
                 break;
@@ -6047,6 +6218,7 @@ void OfflineSession::update(uint32_t nowMs) {
     dispatchEvents(nowMs);
     travelTick(nowMs);     // WoWVita step 5: teleports, the mount, ships and zeppelins
     durabilityTick();      // WoWVita: worn-down and repaired items
+    if (nowMs - lastWardrobeScan_ >= 2000) { lastWardrobeScan_ = nowMs; unlockAppearances(); }   // transmog: what the character holds is unlocked
     companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
     environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava

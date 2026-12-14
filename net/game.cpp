@@ -334,7 +334,46 @@ void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slo
     send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }
 
+void GameSession::requestWardrobe(uint32_t nowMs) { Writer w; w.u8(0); send(0x7FF2, w.b, nowMs); }
+void GameSession::wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs) {
+    Writer w; w.u8(1); w.u8(preset); w.u64(target); send(0x7FF2, w.b, nowMs);
+}
+void GameSession::wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs) {
+    Writer w; w.u8(2); w.u8(preset);
+    for (uint32_t e : items) w.u32(e);
+    send(0x7FF2, w.b, nowMs);
+}
+void GameSession::wardrobeClear(uint64_t target, uint32_t nowMs) { Writer w; w.u8(3); w.u64(target); send(0x7FF2, w.b, nowMs); }
+
+bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
+    if (op == 0x7FF2) { ++wardrobe.opened; return true; }
+    if (op != 0x7FF3) return false;
+    Reader r(data);
+    WardrobeView v;
+    v.status = r.u8();
+    v.nearNpc = r.u8() != 0;
+    v.used = r.u16();
+    for (auto& o : v.outfits) for (uint32_t& e : o) e = r.u32();
+    const uint32_t n = r.u32();
+    if (r.bad || n > 20000) return true;
+    v.items.resize(n);
+    for (uint32_t& e : v.items) e = r.u32();
+    const uint8_t nt = r.u8();
+    for (uint8_t i = 0; i < nt && !r.bad; ++i) {
+        WardrobeView::Target t;
+        t.guid = r.u64(); t.active = r.u8() != 0; t.name = r.cstr();
+        for (uint32_t& e : t.look) e = r.u32();
+        v.targets.push_back(std::move(t));
+    }
+    if (r.bad) return true;
+    v.loaded = true;
+    v.opened = wardrobe.opened;
+    wardrobe = std::move(v);
+    return true;
+}
+
 bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
+    if (handleWardrobe(op, data)) return true;
     if (op != SMSG_VITA_COMPANION_GEAR) return false;
     Reader r(data);
     CompanionGearView view;

@@ -313,6 +313,20 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putProfile(payload, b);
         for (uint32_t g : d.rosterBotGiven[(size_t)c]) payload.u32(g);
     }
+    auto putLook = [&](const CharacterProfile& pr) {   // version 28: slot locks and the display-only appearance
+        payload.u32(pr.equipmentLockMask);
+        payload.u8(pr.appearanceActive ? 1 : 0);
+        for (uint32_t e : pr.appearanceEquipment) payload.u32(e);
+    };
+    for (int c = 0; c < 4; ++c) {
+        const auto& wd = d.rosterWardrobe[(size_t)c];
+        payload.u32((uint32_t)wd.size());
+        for (uint32_t e : wd) payload.u32(e);
+        payload.u16(d.rosterOutfitUsed[(size_t)c]);
+        for (const auto& o : d.rosterOutfits[(size_t)c]) for (uint32_t e : o) payload.u32(e);
+        putLook(d.roster[(size_t)c]);
+        for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putLook(b);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -756,6 +770,24 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (CharacterProfile& b : d.rosterBots[(size_t)c])
                 if (!getProfile(p, b)) { err = "malformed companion profile"; return false; }
             for (uint32_t& g : d.rosterBotGiven[(size_t)c]) g = p.u32();
+        }
+        if (ver >= 28) {
+            auto getLook = [&](CharacterProfile& pr) {
+                pr.equipmentLockMask = p.u32();
+                pr.appearanceActive = p.u8() != 0;
+                for (uint32_t& e : pr.appearanceEquipment) e = p.u32();
+            };
+            for (int c = 0; c < 4 && !p.bad; ++c) {
+                const uint32_t n = p.u32();
+                if (n > 20000) { p.bad = true; break; }
+                d.rosterWardrobe[(size_t)c].resize(n);
+                for (uint32_t& e : d.rosterWardrobe[(size_t)c]) e = p.u32();
+                d.rosterOutfitUsed[(size_t)c] = p.u16();
+                for (auto& o : d.rosterOutfits[(size_t)c]) for (uint32_t& e : o) e = p.u32();
+                getLook(d.roster[(size_t)c]);
+                for (CharacterProfile& b : d.rosterBots[(size_t)c]) getLook(b);
+            }
+            if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
         }
         if (d.active < 4) { d.bots = d.rosterBots[d.active]; d.botGiven = d.rosterBotGiven[d.active]; }
     } else if (d.active < 4) {   // an older save kept one set for the whole save: the character last played keeps it

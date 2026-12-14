@@ -959,6 +959,9 @@ struct CharacterProfile {
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
+    // Transmog (appearance only): while active, the visible items come from appearanceEquipment[] (0 = a bare slot); equipment[] and stats are untouched
+    bool appearanceActive = false;
+    std::array<uint32_t, 19> appearanceEquipment{};
     std::array<uint32_t, kMaxSpellsPerUnit> spells{};
     uint8_t spellCount = 0;
     BagItem bag[kMaxBag];

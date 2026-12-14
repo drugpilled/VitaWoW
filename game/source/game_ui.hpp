@@ -168,6 +168,7 @@ public:
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
         CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
+        LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -359,6 +360,12 @@ private:
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);
+    void drawWardrobe(w3n::GameSession& g, const Input& in);
+    // Transmog editor: the outfit being built (slot -> item entry), the chosen slot / preset / target, the item list's page
+    std::array<uint32_t, 19> lookDraft_{};
+    int lookSlot_ = 0, lookPreset_ = 0, lookPage_ = 0;
+    uint64_t lookTarget_ = 0;
+    uint32_t wardrobeSeen_ = 0;
     uint32_t bookPage_ = 0;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;

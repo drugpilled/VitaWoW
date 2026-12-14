@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 27;   // 27: each character's own companions; 26: whether the character has seen their race's intro cinematic; 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 28;   // 28: companion slot locks, the wardrobe and outfits, display-only appearances; 27: each character's own companions; 26: whether the character has seen their race's intro cinematic; 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -55,6 +55,10 @@ struct OfflineSaveData {
     // save 27: each character's own companions (bots / botGiven are the active character's working copy)
     std::array<std::array<CharacterProfile, kMaxParty>, 4> rosterBots{};
     std::array<std::array<uint32_t, kMaxParty>, 4> rosterBotGiven{};
+    // save 28: transmog - each character's unlocked appearances (item entries) and ten saved outfits (slot -> item entry)
+    std::array<std::vector<uint32_t>, 4> rosterWardrobe{};
+    std::array<std::array<std::array<uint32_t, 19>, 10>, 4> rosterOutfits{};
+    std::array<uint16_t, 4> rosterOutfitUsed{};
     std::array<bool, 4> rosterCinematicSeen{};   // save 26: the race's intro cinematic has already played for this character
     // version 6: reputation (per reputation list id: standing on top of the base, flags; known = 0x80 in flags)
     struct Rep { int32_t standing = 0; uint8_t flags = 0; };

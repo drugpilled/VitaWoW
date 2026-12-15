@@ -616,6 +616,55 @@ prof:
             for (uint16_t id : lines)
                 CHECK(!rw.skills().count(id), "Recovery does not grant untrained Riding line %u", id);
         }
+        // Human Horse Riding: exercise the actual exported trainer purchase path.
+        {
+            const char* save = "/tmp/w3d_offline_spells/riding_purchase.w3d";
+            remove(save);
+            Harness ride; ride.party = false;
+            CharCreateInfo ci; ci.name = "Rider"; ci.race = 1; ci.cls = 1;
+            if (!ride.start(data, save, err, -1, &ci)) return 1;
+            World& rw = ride.session.world();
+            Entity* rp = rw.player();
+            const TrainerLine* line = nullptr;
+            uint32_t entry = 0;
+            for (const auto& pair : data.trainers) {
+                for (const auto& l : pair.second.lines) {
+                    const SpellInfo* sp = data.spellInfo(l.spell);
+                    bool teaches = l.spell == 824;
+                    if (sp) for (int k = 0; k < 3; ++k)
+                        teaches = teaches || (sp->effect[k] == 36 && sp->triggerSpell[k] == 824);
+                    if (teaches && (!line || pair.first < entry)) { line = &l; entry = pair.first; }
+                }
+            }
+            CHECK(line, "Horse Riding trainer record exported");
+            if (line) {
+                rp->level = 60; rw.recalcStats(*rp);
+                Entity* npc = rw.summonCreature(entry, rp->x + 2, rp->y, rp->z, 0, 600000, ride.now);
+                CHECK(npc, "Horse Riding trainer spawned");
+                if (npc) {
+                    auto buy = [&]() {
+                        Writer packet; packet.u64(npc->guid); packet.u32(line->spell);
+                        ride.session.onClientPacket(0x1B2, packet.b, ride.now);
+                        ride.run(100);
+                    };
+                    const auto slots = rw.professionPointsFree();
+                    rp->money = 0;
+                    buy();
+                    CHECK(!rw.skills().count(148), "Horse Riding rejects insufficient funds");
+                    rp->money = 1000000;
+                    const uint32_t cost = (uint32_t)std::lround((float)line->cost * rw.repPriceMod(*npc));
+                    buy();
+                    CHECK(rp->money == 1000000 - cost, "Horse Riding charges discounted price");
+                    CHECK(rw.skills().count(148) && rw.skills().at(148).value == rw.skills().at(148).max &&
+                          rw.skills().at(148).max > 0, "Horse Riding purchase initializes at cap");
+                    CHECK(rw.professionPointsFree() == slots, "Riding consumes no profession slot");
+                    const auto paid = rp->money;
+                    const auto book = rw.spellBook();
+                    buy();
+                    CHECK(rp->money == paid && rw.spellBook() == book, "Duplicate Riding purchase rejected");
+                }
+            }
+        }
         // Mining rank regression in an isolated character, using the real exported spells.
         {
             remove("/tmp/w3d_offline_spells/mining_rank.w3d");

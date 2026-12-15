@@ -3282,13 +3282,18 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         w.u64(npc); w.u32(spell); w.u32(why);
         send(SMSG_TRAINER_BUY_FAILED, w.b);
     };
-    if (!p || !v || !v->alive() || std::hypot(v->x - p->x, v->y - p->y) > 15.0f) { fail(0); return; }
+    if (!p || !p->alive() || !v || !v->alive() ||
+        std::hypot(v->x - p->x, v->y - p->y) > 15.0f ||
+        std::fabs(v->z - p->z) > 15.0f) {
+        errorLine("You must be alive and near the trainer.", nowMs);
+        fail(0); return;
+    }
     const TrainerInfo* t = trainerFor(*v);
     if (!t || !trainerCanTeach(*t)) { errorLine("This trainer cannot teach you this ability.", nowMs); fail(0); return; }
     const TrainerLine* line = nullptr;
     for (const TrainerLine& l : t->lines)
         if (l.spell == spell) line = &l;
-    if (!line) { fail(0); return; }
+    if (!line) { errorLine("This trainer does not offer that ability.", nowMs); fail(0); return; }
     uint32_t learned = 0;
     const uint8_t state = trainerState(*line, &learned);
     if (state != 0) {

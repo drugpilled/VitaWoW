@@ -436,8 +436,9 @@ void partyStack(HudList& l, const HudInput& in, int x, int y) {
     struct Restore { HudList& l; int f; ~Restore() { l.fade = f; } } restoreFade{l, savedFade};
     if (!g_partyFolded)
         for (const PfData& d : rows) { partyFrame(l, in, d, x, y); y += kPfStep; }
-    // the fold button at the end of the stack
+    // Right-align the fold button with the party frames, leaving the screen edge free.
     const int bw = 22, bh = 11;
+    x += kPfW - bw;
     l.rect(x, y, bw, bh, hudRgba(0, 0, 0, 150));
     l.outline(x, y, bw, bh, kBorder);
     l.textCentered(x + bw / 2, y, g_partyFolded ? "+" : "-", kGold, false);
@@ -1061,7 +1062,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.textCentered(x + sz / 2, y + sz, cdText(hc.ms), hc.ms <= 5000 ? hudRgba(255, 80, 60) : kWhite);
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
-    partyStack(l, in, 6, kFrameY + (int)(100 * kFrameScale) + 22);
+    partyStack(l, in, 1, kFrameY + (int)(100 * kFrameScale) + 22);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);

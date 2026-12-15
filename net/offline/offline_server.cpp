@@ -6229,8 +6229,15 @@ void OfflineSession::update(uint32_t nowMs) {
             }
             case 0x7FF0: handleCompanionGear(p.second, nowMs); break;
             case 0x7FF4:
-                if (Entity* pl = world_.player())
-                    if (!world_.inFlight() && world_.useSpellEngine()) world_.dismount(*pl, nowMs);
+                if (Entity* pl = world_.player()) {
+                    // The client reports indoor geometry. Only notify on an actual
+                    // mounted-to-unmounted transition, not repeated queued reports.
+                    if (pl->mountDisplay && !world_.inFlight() && world_.useSpellEngine()) {
+                        world_.dismount(*pl, nowMs);
+                        if (!pl->mountDisplay)
+                            errorLine("You cannot ride a mount indoors.", nowMs);
+                    }
+                }
                 break;
             case 0x7FF2: handleTransmog(p.second, nowMs); break;   // the wardrobe window  // Social > Allies: active companion gear manager
             case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:

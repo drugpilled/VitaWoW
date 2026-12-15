@@ -1562,7 +1562,6 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
 
 // ------------------------------------------------------------------ Social: group, guild, friends, ignore
 void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
-    if (subSocial_ == 4 && compPage_ == 4) { drawWardrobe(g, in); return; }
     if (in.offline) {
         const char* names[] = {tr("Party", "Группа"), tr("Gear", "Снаряж."), tr("Orders", "Приказы")};
         const int ids[] = {0, 5, 6};
@@ -2218,7 +2217,6 @@ const char* const kCompSpecs[9][3] = {
 void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     int y = kTop + 24;
     const int x0 = 50;
-    if (compPage_ == 4) { drawWardrobe(g, in); return; }
     if (compPage_ == 1) compPage_ = 0;
     // ---- the page chips (online only)
     if (!in.offline) {
@@ -2396,7 +2394,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     }
 }
 
-// ------------------------------------------------------------------ Transmog: the wardrobe (Social > Allies > Looks)
+// ------------------------------------------------------------------ Transmog: standalone wardrobe
 // Pick who to dress (you or a companion), a slot, and one of the appearances unlocked on this character; save the outfit to one of
 // ten presets (1 gold) and apply a preset to the target (1 gold). Display only: no gear or stat changes. Needs a Transmogrifier near.
 void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
@@ -2474,8 +2472,6 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     const int perPage = 6, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
     lookPage_ = std::min(lookPage_, pages - 1);
     const int rx = kTouchW - 110;
-    const auto preview = portrait::doll(lookTarget_);
-    if (preview.ok()) list_.image(140, gridY+38, rx-144, 92, preview);
     list_.textFit(144, gridY, std::string(slotName[lookSlot_]), rx-148, kGold, false, Font::Small);
     btn(144, gridY+18, rx-148, 18, "-", Act::LookPick, 0, Style::Normal, Font::Small);
     for (int k=0; k<perPage; ++k) {

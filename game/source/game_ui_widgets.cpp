@@ -344,6 +344,7 @@ std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
         case Panel::Binder: return npcName(g.binderConfirm, tr("Innkeeper", "Хозяин таверны"));
         case Panel::Book: return g.book.title.empty() ? std::string(tr("Reading", "Чтение")) : g.book.title;
         case Panel::Bank: return tr("Bank", "Банк");
+        case Panel::Wardrobe: return "Transmogrification";
         case Panel::Taxi: return g.dbgPlaces.open ? std::string("Teleport") : std::string(tr("Flight master", "Распорядитель полётов"));
         case Panel::Mail: return tr("Mailbox", "Почтовый ящик");
         case Panel::Auction: return tr("Auction house", "Аукцион");
@@ -391,6 +392,7 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
         case Panel::Buffs: drawBuffs(g, in); break;
         case Panel::Confirm: drawConfirm(); break;
         case Panel::Bank: drawBank(g, in); break;
+        case Panel::Wardrobe: drawWardrobe(g, in); break;
         case Panel::Taxi: drawTaxi(g, in); break;
         case Panel::Mail: drawMail(g, in); break;
         case Panel::Auction: drawAuction(g, in); break;

@@ -590,6 +590,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Trainer) { g.closeTrainer(); return; }
     if (p == Panel::Binder) { g.binderConfirm = 0; return; }
     if (p == Panel::Bank) { g.closeBank(); return; }
+    if (p == Panel::Wardrobe) { open_ = Panel::Tabs; return; }
     if (p == Panel::Taxi) { g.closeTaxi(); return; }
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
     if (p == Panel::Auction) { g.closeAuction(); return; }
@@ -868,7 +869,7 @@ void GameUi::soundEvents(w3n::GameSession& g, const Input& in, Output& out) {
     auto panelSound = [](Panel q, bool open) -> const char* {
         switch (q) {
             case Panel::Vendor: case Panel::Gossip: case Panel::Quest: case Panel::Trainer: case Panel::Binder:
-            case Panel::Bank: case Panel::Taxi: case Panel::Mail: case Panel::Trade:
+            case Panel::Wardrobe: case Panel::Bank: case Panel::Taxi: case Panel::Mail: case Panel::Trade:
                 return open ? "npcopen" : "npcclose";
             case Panel::Auction: return open ? "auctionopen" : "auctionclose";
             case Panel::Menu: case Panel::Settings: return open ? "open" : "close";
@@ -903,8 +904,8 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     craftTick(g, in);   // 6.38: Create All
     if (g.wardrobe.opened != wardrobeSeen_) {   // a Transmogrifier was spoken to: the wardrobe page
         wardrobeSeen_ = g.wardrobe.opened;
-        setTab(Tab::Social); subSocial_ = 4; compPage_ = 4;
-        open_ = Panel::Tabs; dirty_ = true;
+        g.closeGossip();
+        open_ = Panel::Wardrobe; lookPage_ = 0; dirty_ = true;
     }
     if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
         const std::vector<w3n::InvItem> ts = g.spellItemTargets(isp);

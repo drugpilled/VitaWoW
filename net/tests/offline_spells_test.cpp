@@ -563,7 +563,7 @@ prof:
                 CHECK(data.spellInfo(id), "Class mount %u exported", id);
                 if (!data.spellInfo(id)) continue;
                 pw.learnSpell(id, true);
-                for (uint16_t sk : {148, 149, 150, 152, 533, 713, 762})
+                for (uint16_t sk : {148, 149, 150, 152, 533, 554, 713, 762})
                     CHECK(!pw.skills().count(sk), "Class mount %u needs no riding line %u", id, sk);
                 pp->power = (int32_t)pp->maxPower;
                 const int before = pal.failures;
@@ -584,7 +584,7 @@ prof:
             Harness riding; riding.party = false;
             if (!riding.start(data, "/tmp/w3d_offline_spells/riding_rank.w3d", err)) return 1;
             World& rw = riding.session.world();
-            const uint16_t lines[] = {148, 149, 150, 152, 533, 713, 762};
+            const uint16_t lines[] = {148, 149, 150, 152, 533, 554, 713, 762};
             for (uint16_t id : lines) {
                 SpellInfo step{};
                 step.miscValue[0] = id;
@@ -619,7 +619,7 @@ prof:
         // Native racial Riding: exercise the actual exported trainer purchase path.
         const struct { uint8_t race; uint16_t skill; uint32_t spell; } ridingCases[] = {
             {1, 148, 824}, {2, 149, 825}, {3, 152, 826},
-            {4, 150, 828}, {8, 533, 10861}, {6, 713, 18995}
+            {4, 150, 828}, {8, 533, 10861}, {6, 713, 18995}, {5, 554, 10906}
         };
         for (const auto& rc : ridingCases) {
             const char* save = "/tmp/w3d_offline_spells/riding_purchase.w3d";

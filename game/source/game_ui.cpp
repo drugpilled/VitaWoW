@@ -1471,6 +1471,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; break;   // WoWVita: grass render distance (separate from density)
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 272: g_unstuckRequest = true; break;   // WoWVita: main.cpp moves the character to the last solid ground (or up)
+                case 274: in.cfg->companionClassIcons = !in.cfg->companionClassIcons; break;
                 case 270: in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
                 case 271: in.cfg->barOpacity = std::min(100, in.cfg->barOpacity + 5); break;
                 case 267: in.cfg->godRays = !in.cfg->godRays; break;   // WoWVita

@@ -599,6 +599,43 @@ prof:
                 };
                 mp->level = 60;
                 mw.recalcStats(*mp);
+                auto rejected = [&](const char* reason) {
+                    const auto skills = mw.skills();
+                    const auto book = mw.spellBook();
+                    const auto free = mw.professionPointsFree();
+                    const auto money = mp->money;
+                    buy(npc->guid, line->spell);
+                    bool same = skills.size() == mw.skills().size();
+                    for (const auto& kv : skills) {
+                        auto it = mw.skills().find(kv.first);
+                        same = same && it != mw.skills().end() &&
+                               it->second.value == kv.second.value && it->second.max == kv.second.max;
+                    }
+                    CHECK(same && mw.spellBook() == book && mw.professionPointsFree() == free &&
+                          mp->money == money, "Mining rejection preserves state: %s", reason);
+                };
+                mp->money = 1000000;
+                if (!i) {
+                    // A separate character avoids modifying the successful rank progression fixture.
+                    remove("/tmp/w3d_offline_spells/mining_full.w3d");
+                    Harness full; full.party = false;
+                    if (!full.start(data, "/tmp/w3d_offline_spells/mining_full.w3d", err)) return 1;
+                    World& fw = full.session.world();
+                    Entity* fp = fw.player();
+                    fp->level = 60; fw.recalcStats(*fp); fp->money = 1000000;
+                    fw.learnSpell(2366, true); fw.learnSpell(8613, true);
+                    CHECK(fw.professionPointsFree() == 0, "fixture has two primary professions");
+                    Entity* fn = fw.summonCreature(entry, fp->x + 2, fp->y, fp->z, 0, 600000, full.now);
+                    CHECK(fn, "full profession fixture trainer");
+                    if (fn) {
+                        const auto book = fw.spellBook();
+                        Writer packet; packet.u64(fn->guid); packet.u32(line->spell);
+                        full.session.onClientPacket(0x1B2, packet.b, full.now);
+                        CHECK(fp->money == 1000000 && fw.spellBook() == book &&
+                              !fw.skills().count(186) && fw.professionPointsFree() == 0,
+                              "third primary profession purchase is rejected");
+                    }
+                }
                 if (i) {
                     if (!mw.skills().count(186)) break;
                     mw.skills_[186].value = requirements[i] - 1;
@@ -607,6 +644,9 @@ prof:
                     CHECK(mp->money == 1000000 && mw.skills().at(186).max == i * 75,
                           "Mining rank %d rejects insufficient skill", i + 1);
                     mw.skills_[186].value = requirements[i];
+                    mp->level = 1;
+                    rejected("insufficient character level");
+                    mp->level = 60;
                 }
                 const size_t before = mw.spellBook().size();
                 mp->money = 0;
@@ -621,6 +661,11 @@ prof:
                 CHECK(mw.skills().count(186) && mw.skills().at(186).value == requirements[i] &&
                       mw.skills().at(186).max == (i + 1) * 75, "Mining purchase sets rank %d skill and cap", i + 1);
                 CHECK(mw.professionPointsFree() == 1, "Mining purchase consumes only one profession slot");
+                bool refreshed = false;
+                for (const auto& ts : m.gs.trainer.spells)
+                    if (ts.spell == line->spell && ts.state == 2) refreshed = true;
+                CHECK(m.gs.trainer.open && m.gs.trainer.npc == npc->guid && refreshed,
+                      "successful Mining purchase refreshes trainer with learned state");
                 CHECK(mw.knowsWholeSpell(2580) && mw.knowsWholeSpell(2656) && mw.knowsWholeSpell(2657),
                       "Mining purchase grants or retains initial abilities");
                 const uint32_t paid = mp->money;

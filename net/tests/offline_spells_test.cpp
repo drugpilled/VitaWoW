@@ -1208,6 +1208,28 @@ travel:
             float mp[3] = {h.gs.mover.info().x, h.gs.mover.info().y, 0};
             CHECK(std::hypot(p->x - farley->x, p->y - farley->y) < 5 && std::hypot(mp[0] - farley->x, mp[1] - farley->y) < 5, "back at the inn (%.0f %.0f), the client too", p->x, p->y);
         }
+        // #13: hidden passive effects must not exhaust the active aura pool.
+        w.clearAurasForTest(*p);
+        UnitSpellState& saturated = w.spellState(*p);
+        const int originalCount = saturated.auraCount;
+        while (saturated.auraCount < 37) {
+            EAura passive;
+            passive.spell = 0x70000000u + saturated.auraCount;
+            passive.caster = p->guid;
+            passive.passive = true;
+            saturated.auras[saturated.auraCount++] = passive;
+        }
+        const uint32_t buffs[] = {1459, 1243, 1126, 19740, 19742};
+        for (uint32_t id : buffs) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "aura saturation fixture spell %u exists", id);
+            if (!si) continue;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6) w.addEngineAura(*p, *p, *si, k, 1, h.now);
+        }
+        h.run(100);
+        for (uint32_t id : buffs)
+            CHECK(hasAura(h, p->guid, id), "active buff %u visible with 37 passive entries", id);
         // a riding mount shows
         w.learnSpell(458, true);
         w.castSpell(*p, 458, p->guid, nullptr, h.now, false, 0);
@@ -1216,6 +1238,16 @@ travel:
         CHECK(me && me->field(UF::UNIT_MOUNTDISPLAYID) != 0, "Brown Horse: the mount shows (display %u)", me ? me->field(UF::UNIT_MOUNTDISPLAYID) : 0);
         w.removeSpellAura(*p, 458, 0);
         h.run(300);
+        for (uint32_t id : buffs)
+            CHECK(hasAura(h, p->guid, id), "buff %u survives mounting and dismounting", id);
+        w.clearAurasForTest(*p);
+        for (int i = saturated.auraCount - 1; i >= 0; --i)
+            if (saturated.auras[i].spell >= 0x70000000u) {
+                saturated.auras[i] = saturated.auras[--saturated.auraCount];
+                saturated.auras[saturated.auraCount] = EAura();
+            }
+        saturated.auraFieldsDirty = true;
+        (void)originalCount;
         // another continent: Teleport: Darnassus (spell_target_position on map 1)
         w.learnSpell(3565, true);
         w.addItemToPlayer(17031, 1, h.now);

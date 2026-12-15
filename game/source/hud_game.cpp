@@ -1241,6 +1241,15 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 l.outline(x - 1, y - 1, cs + 2, cs + 2, c.active ? hudRgba(255, 210, 40) : pv.binding ? hudRgba(90, 230, 255) : kBorder);
                 l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
             }
+#if defined(W3D_COMPAT)
+            // Shoulder feedback in the empty centre of each crossbar. No touch hit region.
+            for (int k = 0; k < 2; ++k) {
+                if (!(k ? pv.rightHeld : pv.leftHeld)) continue;
+                const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
+                l.rect(cx - 9, cy - 7, 18, 14, hudRgba(120, 90, 20, 230));
+                l.outline(cx - 9, cy - 7, 18, 14, kGold);
+            }
+#endif
             if (old) {
                 // 7.21: X cycles the four sets; there are no ZL/ZR modifiers. The D-pad is the hotbar (4 slots of the set).
                 char t[48];

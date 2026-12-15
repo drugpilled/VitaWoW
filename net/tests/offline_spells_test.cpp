@@ -546,6 +546,44 @@ prof:
             return nullptr;
         };
         auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
+        // #13: trained riding is fixed at the rank cap; ordinary professions are not.
+        {
+            remove("/tmp/w3d_offline_spells/riding_rank.w3d");
+            Harness riding; riding.party = false;
+            if (!riding.start(data, "/tmp/w3d_offline_spells/riding_rank.w3d", err)) return 1;
+            World& rw = riding.session.world();
+            const uint16_t lines[] = {148, 149, 150, 152, 533, 713, 762};
+            for (uint16_t id : lines) {
+                SpellInfo step{};
+                step.miscValue[0] = id;
+                rw.skillStepEffect(step, 0, 1);
+                CHECK(rw.skills().count(id) && rw.skills().at(id).value == 75 &&
+                      rw.skills().at(id).max == 75, "Riding line %u initializes at cap", id);
+            }
+            SpellInfo step{};
+            step.miscValue[0] = 762;
+            rw.skillStepEffect(step, 0, 2);
+            CHECK(rw.skills().at(762).value == 150 && rw.skills().at(762).max == 150,
+                  "Unified Riding advances to 150/150");
+            std::vector<uint32_t> legacy;
+            for (uint16_t id : lines) {
+                legacy.push_back(id);
+                legacy.push_back(1u | ((id == 762 ? 150u : 75u) << 16));
+            }
+            legacy.push_back(186); legacy.push_back(35u | (75u << 16));
+            rw.setSkills(legacy);
+            for (uint16_t id : lines)
+                CHECK(rw.skills().at(id).value == rw.skills().at(id).max,
+                      "Legacy Riding line %u recovers on load", id);
+            CHECK(rw.skills().at(186).value == 35 && rw.skills().at(186).max == 75,
+                  "Riding recovery preserves Mining progression");
+            const auto saved = rw.skillsBlob();
+            rw.setSkills(saved);
+            CHECK(rw.skillsBlob() == saved, "Recovered skill blob round trips");
+            rw.setSkills({186u, 35u | (75u << 16)});
+            for (uint16_t id : lines)
+                CHECK(!rw.skills().count(id), "Recovery does not grant untrained Riding line %u", id);
+        }
         // Mining rank regression in an isolated character, using the real exported spells.
         {
             remove("/tmp/w3d_offline_spells/mining_rank.w3d");

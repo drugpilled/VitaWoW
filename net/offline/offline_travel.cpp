@@ -419,6 +419,7 @@ bool World::isCompanion(uint64_t guid) const {
 
 void World::teleportPlayer(float x, float y, float z, float o) {
     if (!player_) return;
+    indoorState_ = -1; // destination geometry must be classified afresh
     setPosition(*player_, x, y, z, o);
     profiles_[0].x = x; profiles_[0].y = y; profiles_[0].z = z; profiles_[0].o = o;
     for (int i = 0; i < kMaxGroup; ++i)
@@ -433,6 +434,7 @@ void World::teleportPlayer(float x, float y, float z, float o) {
 
 void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs) {
     if (!player_) return;
+    indoorState_ = -1; // destination geometry must be classified afresh
     const uint32_t oldMap = currentMap();
     stashPets(nowMs);   // parity pass: the pets come along (summoned again on the other side)
     // everything of the old continent goes (creatures, objects); the player and the companions come along. The dead

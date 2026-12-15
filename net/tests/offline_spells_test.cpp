@@ -696,6 +696,11 @@ prof:
                     // The 5875 pack uses the 1.12.1 unified apprentice training offer.
                     CHECK(line->spell == 33389 && line->cost == 900000 && line->reqLevel == 40,
                           "Race %u exports patch 1.12.1 apprentice Riding offer", rc.race);
+                    bool journeyman = false;
+                    for (const auto& offer : data.trainers.at(entry).lines)
+                        if (offer.spell == 33392 && offer.cost == 9000000 && offer.reqLevel == 60)
+                            journeyman = true;
+                    CHECK(journeyman, "Race %u exports patch 1.12.1 journeyman Riding offer", rc.race);
                     const auto slots = rw.professionPointsFree();
                     rp->level = 1;
                     rp->money = 1000000;

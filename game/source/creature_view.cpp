@@ -417,7 +417,7 @@ namespace {
 int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool drawn, int out[3]) {
     const int inv = c.equipInv[slot];
     const bool player = c.look != 0;
-    const bool handsFree = !player || drawn;   // weapons in hand (6.93: players' follow the reach animation, not the flag)
+    const bool handsFree = !player || drawn || c.wardrobePreview;   // weapons in hand (6.93: players' follow the reach animation, not the flag)
     int n = 0;
     auto add = [&](int a) { out[n++] = a; };
     switch (slot) {
@@ -445,7 +445,7 @@ int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool dr
         case W3D_EQ_RANGED:
             if (shooting) { add(inv == 15 ? W3D_ATT_LHAND : W3D_ATT_RHAND); }                  // bow / crossbow in the left hand
             else if (inv == 15 || (inv == 26 && !player)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }   // bows, guns on the back
-            else if (inv == 26) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }
+            else if (inv == 26 || (c.wardrobePreview && inv == 25)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }
             break;
         default: break;
     }

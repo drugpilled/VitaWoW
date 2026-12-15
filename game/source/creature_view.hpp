@@ -28,6 +28,7 @@ struct CreatureSeen {
     // what the unit is doing (main.cpp fills it from the session; creature_view.cpp picks the animation)
     float speed = 0;             // current ground speed, yd/s
     uint32_t moveFlags = 0;      // w3n::MoveFlag: 0x2 backward, 0x4 / 0x8 strafe, 0x2000 jumping, 0x4000 falling far
+    bool wardrobePreview = false; // isolated paper doll: show held items without combat animation
     bool dead = false;
     bool swimming = false;
     bool inCombat = false;       // UNIT_FLAG_IN_COMBAT: ready stance

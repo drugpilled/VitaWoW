@@ -3253,12 +3253,15 @@ int main() {
                     CreatureSeen preview = source;
                     const auto& draft = gameUi.wardrobeDraft();
                     for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
-                        if (slot == W3D_EQ_MAINHAND || slot == W3D_EQ_OFFHAND || slot == W3D_EQ_RANGED || !draft[slot]) continue;
+                        if (!draft[slot]) continue;
                         if (const w3n::ItemInfo* item = game->itemInfo(draft[slot])) {
                             preview.equip[slot] = item->displayId;
                             preview.equipInv[slot] = (uint8_t)item->inventoryType;
                         }
                     }
+                    preview.wardrobePreview = true;
+                    preview.rangedStance = CastLook::Spell;
+                    preview.castGoMs = 0;
                     preview.mountDisplay = 0;
                     preview.farFade = 1.0f;
                     wardrobeSeen.push_back(preview);

@@ -637,6 +637,28 @@ prof:
                     }
                 }
                 if (i) {
+                    // Deliberately inconsistent skill-only fixture: isolate the missing rank
+                    // from the level, money and skill checks.
+                    remove("/tmp/w3d_offline_spells/mining_prereq.w3d");
+                    Harness missing; missing.party = false;
+                    if (!missing.start(data, "/tmp/w3d_offline_spells/mining_prereq.w3d", err)) return 1;
+                    World& pw = missing.session.world();
+                    Entity* pp = pw.player();
+                    pp->level = 60; pw.recalcStats(*pp); pp->money = 1000000;
+                    pw.skills_[186] = {requirements[i], (uint16_t)(i * 75)};
+                    Entity* pn = pw.summonCreature(entry, pp->x + 2, pp->y, pp->z, 0, 600000, missing.now);
+                    CHECK(pn && !pw.knowsWholeSpell(ranks[i-1]), "missing prerequisite fixture rank %d", i + 1);
+                    if (pn) {
+                        const auto book = pw.spellBook();
+                        const auto free = pw.professionPointsFree();
+                        Writer packet; packet.u64(pn->guid); packet.u32(line->spell);
+                        missing.session.onClientPacket(0x1B2, packet.b, missing.now);
+                        CHECK(pp->money == 1000000 && pw.spellBook() == book &&
+                              pw.professionPointsFree() == free && pw.skills().count(186) &&
+                              pw.skills().at(186).value == requirements[i] &&
+                              pw.skills().at(186).max == i * 75,
+                              "Mining rank %d rejects missing preceding rank", i + 1);
+                    }
                     if (!mw.skills().count(186)) break;
                     mw.skills_[186].value = requirements[i] - 1;
                     mp->money = 1000000;

@@ -1877,6 +1877,9 @@ void GameUi::drawSettings(const Input& in) {
 #endif
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
+        label(tr("Companion icons", "Иконки спутников"));
+        opt(120, 196, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        y += 20;
         label(tr("Log / Frame", "Лог / Кадр"));
         opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
         opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);

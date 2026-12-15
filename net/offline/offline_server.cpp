@@ -5987,6 +5987,26 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (r.bad || uix < 0 || !world_.useSpellEngine()) break;
                 const uint8_t before = world_.playerProfile().bagCount;
                 const uint32_t entry = worn ? world_.playerProfile().equipment[slot] : world_.playerProfile().bag[uix].entry;
+                // Explain item eligibility failures before invoking the spell engine.
+                const auto& profile = world_.playerProfile();
+                const ItemTemplate* item = data_->item(entry);
+                const ItemStats* stats = data_->itemStat(entry);
+                const Entity* user = world_.player();
+                std::string requirement;
+                if (!item || !stats) requirement = "Item data is unavailable.";
+                else if (stats->allowableRace && !(stats->allowableRace & (1u << (profile.race - 1))))
+                    requirement = "Your race cannot use this item.";
+                else if (stats->allowableClass && !(stats->allowableClass & (1u << (profile.cls - 1))))
+                    requirement = "Your class cannot use this item.";
+                else if (user && user->level < item->requiredLevel)
+                    requirement = "Requires character level " + std::to_string(item->requiredLevel) + ".";
+                else if (stats->requiredSkill && (!world_.skillValue(stats->requiredSkill) ||
+                         world_.skillValue(stats->requiredSkill) < stats->requiredSkillRank))
+                    requirement = "Requires training in the item's required skill (rank " +
+                                  std::to_string(stats->requiredSkillRank) + ").";
+                else if (!world_.repAllowsItem(entry))
+                    requirement = "You do not meet this item's reputation requirement.";
+                if (!requirement.empty()) { errorLine(requirement, nowMs); break; }
                 const uint8_t why = world_.useItem(worn ? -1 : uix, tg, nowMs, (mask & 0x0040) ? udst : nullptr, worn ? (int)slot : -1);
                 if (why) {
                     uint32_t sp = 0;

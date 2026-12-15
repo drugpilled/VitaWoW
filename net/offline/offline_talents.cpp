@@ -80,7 +80,15 @@ void World::setSkills(const std::vector<uint32_t>& blob) {
 
 std::vector<uint32_t> World::skillsBlob() const {
     std::vector<uint32_t> out;
-    for (const auto& kv : skills_) { out.push_back(kv.first); out.push_back(kv.second.value | (uint32_t)kv.second.max << 16); }
+    std::vector<uint16_t> ids;
+    ids.reserve(skills_.size());
+    for (const auto& kv : skills_) ids.push_back(kv.first);
+    std::sort(ids.begin(), ids.end());
+    for (uint16_t id : ids) {
+        const auto& v = skills_.at(id);
+        out.push_back(id);
+        out.push_back(v.value | (uint32_t)v.max << 16);
+    }
     return out;
 }
 

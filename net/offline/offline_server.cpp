@@ -1537,6 +1537,13 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendInnkeeperMenu(npc, 0);
                 return;
             }
+            if (v->alive() && (v->npcFlags & 0x400u)) {   // a tabard designer is the Transmogrifier
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                unlockAppearances();
+                sendTransmogState(0);
+                Writer w; w.u64(npc); send(0x7FF2, w.b);   // open the wardrobe
+                return;
+            }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 10936)   // (EK audit: Joseph Redpath - GossipHello's credit)
                 if (Entity* jv = world_.entity(npc)) world_.josephHello(*jv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
@@ -1573,13 +1580,6 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x100u)) {   // batch F: a banker
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 Writer w; w.u64(npc); send(0x1B8, w.b);   // SMSG_SHOW_BANK
-                return;
-            }
-            if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x4000u)) {   // a tabard designer is the Transmogrifier
-                if (!near) { errorLine("You are too far away.", nowMs); return; }
-                unlockAppearances();
-                sendTransmogState(0);
-                Writer w; w.u64(npc); send(0x7FF2, w.b);   // open the wardrobe
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x1000u)) {   // batch F: an auctioneer
@@ -4637,7 +4637,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 // The wardrobe belongs to the character: a visible piece of gear unlocks the first time the character holds it (worn, bags,
 // bank, mail) and stays unlocked. Ten saved outfits (slot -> item entry); saving one and applying one cost 1 gold each. An
 // outfit is shown on the player or any companion in the party (hired ones too) and changes no gear and no stats. The
-// Transmogrifier is a tabard designer (npc flag 0x4000).
+// Transmogrifier is a tabard designer (npc flag 0x400).
 namespace {
 constexpr uint32_t kTransmogCost = 10000;
 // InventoryType -> the equipment slot an appearance goes in (-1: not a visible slot we transmog)
@@ -4667,7 +4667,7 @@ bool OfflineSession::nearTransmogrifier() const {
     if (!p) return false;
     for (int i = 0; i < kMaxEntities; ++i) {
         const Entity* e = world_.byIndex(i);
-        if (!e || !e->used || !e->alive() || !(e->npcFlags & 0x4000u)) continue;
+        if (!e || !e->used || !e->alive() || !(e->npcFlags & 0x400u)) continue;
         if (std::hypot(e->x - p->x, e->y - p->y) <= 12.0f) return true;
     }
     return false;

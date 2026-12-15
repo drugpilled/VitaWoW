@@ -254,6 +254,13 @@ GameSession::ObjectAction GameSession::objectAction(const WorldObject& o) const 
         return a;
     }
     if (type == kGoQuestGiver) { a.verb = "Quest"; return a; }
+    if (type == 0) {   // ordinary doors; scripted/locked doors are not manual interactions
+        const auto* gi = objects.goInfo(o.entry());
+        if (!gi || gi->data[1] || (o.field(UF::GAMEOBJECT_FLAGS) & 0x33u)) return a;
+        a.verb = o.goState() == 1 ? "Open" : "Close";
+        a.weak = true;
+        return a;
+    }
     // 6.73: quest objects of other types too - buttons (1), readable texts (9), summoning rituals (18), spell casters (22): the
     // original client lets you click any of them and the server decides (a quest credit, a spell, "nothing happens")
     if (type == kGoButton || type == kGoText || type == kGoRitual || type == kGoSpellCaster) {

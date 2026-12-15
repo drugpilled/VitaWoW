@@ -566,14 +566,30 @@ prof:
                 for (uint16_t sk : {148, 149, 150, 152, 533, 553, 554, 713, 762})
                     CHECK(!pw.skills().count(sk), "Class mount %u needs no riding line %u", id, sk);
                 pp->power = (int32_t)pp->maxPower;
+                const SpellInfo* mount = data.spellInfo(id);
+                CHECK(mount->attributes & 0x8000u, "Class mount %u has outdoor-only attribute", id);
+                pw.setIndoorState(true);
+                const auto powerBefore = pp->power;
+                const uint8_t denied = pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
+                CHECK(denied == 85 && !pp->mountDisplay && pp->power == powerBefore &&
+                      !pw.spellState(*pp).castSpell, "Indoor mount %u rejected before cast or power cost", id);
+                pw.setIndoorState(false);
                 const int before = pal.failures;
-                pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
+                const uint8_t accepted = pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
+                CHECK(accepted == 0, "Outdoor mount %u accepted", id);
                 pal.run(5000);
                 const WorldObject* me = pal.gs.selfObject();
                 CHECK(pal.failures == before && me && me->field(UF::UNIT_MOUNTDISPLAYID),
                       "Class mount %u casts and displays without racial Riding", id);
-                pw.removeSpellAura(*pp, id, 0);
+                pal.session.onClientPacket(0x7FF4, Bytes{1}, pal.now);
                 pal.run(500);
+                CHECK(!pp->mountDisplay, "Indoor transition dismounts class mount %u", id);
+                pal.session.onClientPacket(0x7FF4, Bytes{1}, pal.now);
+                pal.run(100);
+                CHECK(!pp->mountDisplay, "Repeated indoor report leaves player unmounted");
+                pal.session.onClientPacket(0x7FF4, Bytes{0}, pal.now);
+                pal.run(100);
+                pw.setIndoorState(false);
                 me = pal.gs.selfObject();
                 CHECK(me && !me->field(UF::UNIT_MOUNTDISPLAYID), "Class mount %u dismounts", id);
             }

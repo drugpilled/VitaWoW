@@ -2561,7 +2561,7 @@ private:
     void tickEntity(Entity& e, uint32_t nowMs, bool isPlayer);
     void tickCreature(Entity& e, uint32_t nowMs);
     void tickBot(Entity& e, uint32_t nowMs);
-    void spawnBot(int i, uint32_t nowMs);
+    void spawnBot(int i, uint32_t nowMs, bool freshHire = false);
     void tickAuras(Entity& e, uint32_t nowMs);
     void tickRegen(Entity& e, uint32_t nowMs);
     void finishCast(Entity& e, uint32_t nowMs);

@@ -2583,7 +2583,7 @@ void OfflineSession::sendCreatureQuery(uint32_t entry) {
     w.u32(entry);
     w.cstr(t->name);
     w.cstr(""); w.cstr(""); w.cstr("");
-    w.cstr(t->subname);
+    w.cstr((t->npcFlags & 0x400u) ? std::string("Transmogrifier") : t->subname);
     {   // type flags (parity pass: herb / mine / tameable for the client's verbs), the beast family
         uint32_t tf = 0;
         if (auto it = data_->skinning.find(entry); it != data_->skinning.end()) tf = it->second.typeFlags;

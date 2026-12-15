@@ -3132,7 +3132,15 @@ const TrainerInfo* OfflineSession::trainerFor(const Entity& v) const {
 bool OfflineSession::trainerCanTeach(const TrainerInfo& t) const {
     const CharacterProfile& pr = world_.playerProfile();
     if (t.type == 0 && t.cls && t.cls != pr.cls) return false;       // a class trainer of another class
-    if (t.type == 1 && t.race && t.race != pr.race) return false;    // a mount trainer of another race
+    if (t.type == 1 && t.race && t.race != pr.race) {
+        // Vanilla racial riding trainers accept same-faction outsiders at Exalted.
+        // Item-specific race restrictions remain independent of training.
+        static constexpr uint32_t city[] = {0, 72, 76, 47, 69, 68, 81, 54, 530};
+        static constexpr bool horde[] = {false, false, true, false, false, true, true, false, true};
+        if (!pr.race || pr.race > 8 || t.race > 8 ||
+            horde[pr.race] != horde[t.race] ||
+            world_.repRank(city[t.race]) < 7) return false;
+    }
     if (t.type == 3 && pr.cls != 3) return false;                    // pet trainers: hunters
     return true;
 }

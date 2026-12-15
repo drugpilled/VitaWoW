@@ -592,7 +592,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Trainer) { g.closeTrainer(); return; }
     if (p == Panel::Binder) { g.binderConfirm = 0; return; }
     if (p == Panel::Bank) { g.closeBank(); return; }
-    if (p == Panel::Wardrobe) { g.wardrobe.npc = 0; open_ = Panel::Tabs; return; }
+    if (p == Panel::Wardrobe) { g.closeWardrobe(); open_ = Panel::Tabs; return; }
     if (p == Panel::Taxi) { g.closeTaxi(); return; }
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
     if (p == Panel::Auction) { g.closeAuction(); return; }
@@ -973,7 +973,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (p->jump) {
         // Old 3DS: B closes the window; nobody jumps while dead
         if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
-        else if (!new3ds && pnl == Panel::Wardrobe) { g.wardrobe.npc = 0; out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Wardrobe) { g.closeWardrobe(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Gossip) { g.closeGossip(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Quest) { g.closeQuestDialog(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Vendor) { g.closeVendor(); out.blockJump = true; }
@@ -1519,7 +1519,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             out.configChanged = true;
             break;
-        case Act::ClosePanel: if (panel(g) == Panel::Wardrobe) g.wardrobe.npc = 0; open_ = Panel::Tabs; bindArmed_ = false; break;
+        case Act::ClosePanel: if (panel(g) == Panel::Wardrobe) g.closeWardrobe(); open_ = Panel::Tabs; bindArmed_ = false; break;
         case Act::OpenItem: {
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ >= 0 && selected_ < (int)items.size()) g.openItem(items[selected_], now);

@@ -1185,6 +1185,7 @@ public:
     CompanionGearView companionGear;
     void requestCompanionGear(uint64_t guid, uint32_t nowMs);
     WardrobeView wardrobe;
+    void closeWardrobe() { wardrobe.npc = 0; }
     void requestWardrobe(uint32_t nowMs);
     void wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs);
     void wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs);

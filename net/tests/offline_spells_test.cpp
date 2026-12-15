@@ -70,6 +70,26 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     return false;
 }
 int main(int argc, char** argv) {
+    {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
+        GameSession gs;
+        const uint64_t npc = 0xF130000012345678ULL;
+        Writer open; open.u64(npc);
+        Writer state; state.u8(0); state.u8(1); state.u16(0);
+        for (int i = 0; i < 190; ++i) state.u32(0);
+        state.u32(0); state.u8(0);
+        for (int i = 0; i < 3; ++i) {
+            gs.handle(0x7FF3, state.b, 1000);
+            CHECK(gs.wardrobe.npc == 0, "wardrobe data alone does not open a window");
+            gs.handle(0x7FF2, open.b, 1001);
+            CHECK(gs.wardrobe.npc == npc, "wardrobe opens on visit %d", i + 1);
+            gs.handle(0x7FF3, state.b, 1002);
+            CHECK(gs.wardrobe.loaded && gs.wardrobe.npc == npc, "refresh preserves active wardrobe");
+            gs.closeWardrobe();
+            CHECK(gs.wardrobe.npc == 0, "wardrobe closes on visit %d", i + 1);
+        }
+        gs.handle(0x7FF2, Bytes{}, 1003);
+        CHECK(gs.wardrobe.npc == 0, "truncated open packet cannot open wardrobe");
+    }
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
     if (argc > 2 && argv[2][0]) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));

@@ -618,6 +618,11 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             if (o.verbose) std::fprintf(stderr, "  creature model failed: %s (%s)\n", m2.c_str(), mi.info.error.c_str());
             return mi;
         }
+        if (character) {
+            const size_t sourceTris = m.indices.size() / 3;
+            std::printf("  character geometry %s: source index triangles=%zu, output triangles=%zu, budget=%d, source vertices=%zu, lossy weights=%zu\n",
+                        m2.c_str(), sourceTris, mi.info.tris, o.playerTris, m.vertices.size(), mi.info.lossyVerts);
+        }
         if (!character && !o.noFx) {   // 6.13: particles (a brazier's fire and smoke, a forge's sparks) behind the CMDL blob
             std::vector<W3dFxEmitter> em;
             std::vector<W3dFxGlow> glows;

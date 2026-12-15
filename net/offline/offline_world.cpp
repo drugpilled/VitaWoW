@@ -824,7 +824,13 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
         else dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
     }
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
-    if (dst.self && &src != &dst && !flightActive_ && useSpellEngine()) dismount(dst, nowMs);   // a mounted player who is hit is thrown off
+    if (dst.self && &src != &dst && !flightActive_ && useSpellEngine() && hasAuraTypeRaw(dst, 78)) {
+        if (dst.hp <= 0) dismount(dst, nowMs);
+        else if (!spell && src.objType == 3 && rng_.below(100) < 20) {
+            if (hasAuraTypeRaw(dst, 33) || rng_.below(100) < 10) dismount(dst, nowMs);
+            else if (data_ && data_->spellInfo(1604)) castSpell(src, 1604, dst.guid, nullptr, nowMs, true, 0);
+        }
+    }
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
     if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }

@@ -342,8 +342,11 @@ struct PfData {
 void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     const w3n::GameSession& g = *in.game;
     const bool tgt = g.target() == d.guid;
-    l.rect(x, y, kPfW, kPfH, hudRgba(0, 0, 0, 140));
-    l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGold : kBorder);
+    const ui::Image art = ui::assets().sprite("unitframe");
+    if (!art.ok()) {
+        l.rect(x, y, kPfW, kPfH, hudRgba(0, 0, 0, 140));
+        l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGold : kBorder);
+    }
     const bool grey = d.dead || d.ghost || !d.online;
     const float pcx = (float)x + 13.5f, pcy = (float)y + kPfH * 0.5f, pr = 11.0f;
     disc(l, pcx, pcy, pr + 1.5f, tgt ? kGold : hudRgba(150, 120, 50));
@@ -388,6 +391,11 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     }
     if (state) l.textCentered(tx + tw / 2, by - 1, state, kWhite, false);
     if (d.known && !grey && d.powerMax) l.bar(tx, y + 20, tw, 4, std::min(1.0f, (float)d.power / (float)d.powerMax), powerColor(d.powerType));
+    if (art.ok()) {
+        // Same mirrored player frame art, fitted to the existing compact party footprint.
+        // Crop the unused outer texture margin; keep the portrait and bar borders.
+        l.imagePart(x, y, kPfW, kPfH, art, 1, 0.18f, 0, 0.76f);
+    }
     g_partyHits.push_back({(int)(pcx - pr) - 4, (int)(pcy - pr) - 4, (int)(2 * pr) + 8, (int)(2 * pr) + 8, d.guid});
 }
 
@@ -1437,13 +1445,11 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
         // (a weapon in the off hand: the weapon art) and the bow show only while they alert. Nothing while no item alerts.
         {
             int alert[11];
-            bool any = false;
             for (int i = 0; i < 11; ++i) {
                 const int v = in.durParts[i];
                 alert[i] = v == 255 ? 0 : v == 0 ? 2 : v < 25 ? 1 : 0;
-                any = any || alert[i];
             }
-            if (any) {
+            {
                 struct Part { const char* spr; float x, y, w, h; };   // x, y: top left in the frame's own pixels (centre x = 0), y down
                 static const Part kParts[11] = {
                     {"dur_head", -9, 0, 18, 22},       {"dur_shoulders", -24, 6, 48, 22}, {"dur_chest", -10, 13, 20, 22},
@@ -1457,7 +1463,7 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
                 const float top = (float)(in.l2r2 == 0 ? y - 2 : y + 15) - 76.0f * k;
                 for (int idx : kOrder) {
                     const bool separate = idx >= 8;
-                    if (separate && !alert[idx]) continue;
+                    if (separate && in.durParts[idx] == 255) continue;
                     Part pt = kParts[idx];
                     if (idx == 9 && in.durOffWeapon) pt = {"dur_weapon", 22, 10.0f, 20, 45};   // OffWeapon: the weapon art right of the wrists
                     const uint32_t col = alert[idx] == 2 ? hudRgba(237, 18, 18) : alert[idx] == 1 ? hudRgba(255, 209, 46) : hudRgba(255, 255, 255, 128);

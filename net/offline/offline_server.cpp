@@ -6206,6 +6206,12 @@ void OfflineSession::update(uint32_t nowMs) {
     }
 
     world_.setData(data_);
+    // Regen changes the authoritative values without necessarily emitting combat events.
+    const Entity* beforeRegen = world_.player();
+    const int32_t hpBefore = beforeRegen ? beforeRegen->hp : 0;
+    const int32_t powerBefore = beforeRegen ? beforeRegen->power : 0;
+    const uint32_t maxHpBefore = beforeRegen ? beforeRegen->maxHp : 0;
+    const uint32_t maxPowerBefore = beforeRegen ? beforeRegen->maxPower : 0;
     world_.step(nowMs);    ++stats.steps;
     if (!world_.diag.empty()) { if (trace) for (const std::string& d : world_.diag) trace(d); world_.diag.clear(); }
     if (godMode_) if (Entity* gp = world_.player(); gp && gp->alive()) gp->hp = (int32_t)gp->maxHp;
@@ -6227,6 +6233,9 @@ void OfflineSession::update(uint32_t nowMs) {
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
     environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
+    if (const Entity* p = world_.player(); p &&
+        (p->hp != hpBefore || p->power != powerBefore ||
+         p->maxHp != maxHpBefore || p->maxPower != maxPowerBefore)) sendSelfFields();
     sendMovementToClient(nowMs);
     if (nowMs - lastPartyStats_ >= 1000) {
         lastPartyStats_ = nowMs;

@@ -909,6 +909,17 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         lookTarget_ = 0; lookDraft_.fill(0); lookPreset_ = 0; lookSlot_ = 0;
         lookPage_ = 0; dirty_ = true;
     }
+    if (g.wardrobe.npc && g.wardrobe.loaded) {
+        const auto& targets = g.wardrobe.targets;
+        bool found = false;
+        for (const auto& t : targets) if (t.guid == lookTarget_) { found = true; break; }
+        if (!found) {
+            lookTarget_ = targets.empty() ? 0 : targets.front().guid;
+            lookDraft_.fill(0);
+            if (!targets.empty()) lookDraft_ = targets.front().look;
+            lookPage_ = 0; dirty_ = true;
+        }
+    }
     if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
         const std::vector<w3n::InvItem> ts = g.spellItemTargets(isp);
         if (ts.empty()) refuse(g, tr("No item to use this on.", "Не на что применить."), in.nowMs);

@@ -3249,6 +3249,12 @@ int main() {
             creatureView.update(seen, netMs, creatures);
             // A separate streamed view owns preview assets; never modify the world unit or its equipment.
             wardrobeSeen.clear();
+            static uint64_t lastPreviewTarget = 0;
+            const uint64_t previewTarget = gameUi.wardrobeOpen(*game) ? (gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid()) : 0;
+            if (previewTarget != lastPreviewTarget) {
+                wardrobeInstances.clear(); wardrobeView.clear();
+                lastPreviewTarget = previewTarget;
+            }
             if (gameUi.wardrobeOpen(*game)) {
                 const uint64_t guid = gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid();
                 for (const CreatureSeen& source : seen) {

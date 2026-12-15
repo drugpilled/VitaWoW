@@ -3985,6 +3985,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendUpdateObject(u.finish());
     sendPartyList();
     sendPartyStats();
+    sendTransmogState(0);
     say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
         roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
@@ -4005,6 +4006,7 @@ bool OfflineSession::dismissCompanion(int slot, uint32_t nowMs) {
     w.u64(guid);
     send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
     sendPartyList();
+    sendTransmogState(0);
     sendChat(0x0A, 0, "Companions: " + name + " leaves your party.");
     saveSoon_ = true;
     if (trace) trace(("companion dismissed: slot " + std::to_string(slot) + " " + name).c_str());

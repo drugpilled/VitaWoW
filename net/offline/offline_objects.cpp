@@ -231,6 +231,9 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             return GoNothing;
         }
         case kGoDoor:
+            // Door data1 is its lock ID; never bypass scripted or locked doors.
+            if (t->data[1] || (t->flags & 0x33u)) return GoNeedsQuest;
+            [[fallthrough]];
         case kGoButton:
             questUseObject(go.entry);
             go.goState = go.goState ? 0 : 1;

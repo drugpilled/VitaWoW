@@ -2278,7 +2278,7 @@ bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
 }
 
 // WoWVita: one companion into the world (at entry, or hired later like on Microbot)
-void World::spawnBot(int i, uint32_t nowMs) {
+void World::spawnBot(int i, uint32_t nowMs, bool freshHire) {
     if (i < 0 || i >= kMaxGroup || bots_[(size_t)i] || !player_) return;
     CharacterProfile& p = profiles_[1 + i];
     Entity& e = allocate(p.guid);
@@ -2323,9 +2323,8 @@ void World::spawnBot(int i, uint32_t nowMs) {
     if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
-        // Saved equipment is authoritative on spawn; starter generation is only for an empty new profile.
-        const bool empty = std::none_of(p.equipment.begin(), p.equipment.end(), [](uint32_t item) { return item != 0; });
-        buildCompanion(i, empty, empty);
+        // Only the explicit hire path may generate starter gear. Empty saved equipment is valid.
+        buildCompanion(i, freshHire, freshHire);
         e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
         if (e.powerType == 0) e.power = (int32_t)e.maxPower;
     }
@@ -2341,7 +2340,7 @@ bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
     p.skinLook[0] = 1;
     p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
     botsEnabled_ = true;
-    spawnBot(slot, nowMs);
+    spawnBot(slot, nowMs, true);
     return bots_[(size_t)slot] != nullptr;
 }
 

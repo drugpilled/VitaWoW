@@ -223,6 +223,7 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < 8; ++i) packet.push_back((uint8_t)(llane->guid >> (8 * i)));
                 for (int i = 0; i < 4; ++i) packet.push_back((uint8_t)(spell >> (8 * i)));
                 h.session.onClientPacket(0x1B2, packet, h.now);
+                h.run(100);
             };
             const uint32_t moneyBefore = p->money;
             const size_t spellsBefore = w.spellBook().size();
@@ -596,6 +597,7 @@ prof:
                 auto buy = [&](uint64_t guid, uint32_t spell) {
                     Writer packet; packet.u64(guid); packet.u32(spell);
                     m.session.onClientPacket(0x1B2, packet.b, m.now);
+                    m.run(100);
                 };
                 mp->level = 60;
                 mw.recalcStats(*mp);
@@ -631,6 +633,7 @@ prof:
                         const auto book = fw.spellBook();
                         Writer packet; packet.u64(fn->guid); packet.u32(line->spell);
                         full.session.onClientPacket(0x1B2, packet.b, full.now);
+                        full.run(100);
                         CHECK(fp->money == 1000000 && fw.spellBook() == book &&
                               !fw.skills().count(186) && fw.professionPointsFree() == 0,
                               "third primary profession purchase is rejected");
@@ -653,6 +656,7 @@ prof:
                         const auto free = pw.professionPointsFree();
                         Writer packet; packet.u64(pn->guid); packet.u32(line->spell);
                         missing.session.onClientPacket(0x1B2, packet.b, missing.now);
+                        missing.run(100);
                         CHECK(pp->money == 1000000 && pw.spellBook() == book &&
                               pw.professionPointsFree() == free && pw.skills().count(186) &&
                               pw.skills().at(186).value == requirements[i] &&

@@ -546,6 +546,8 @@ prof:
             return nullptr;
         };
         auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
+        CHECK(castResultText(82) == "Can only use indoors", "Indoor-only failure explains restriction");
+        CHECK(castResultText(85) == "Can only use outside", "Outdoor-only failure explains restriction");
         // #13: class mounts must work without buying racial Riding.
         for (uint8_t cls : {2, 9}) {
             const char* save = cls == 2 ? "/tmp/w3d_offline_spells/paladin_mount.w3d" :
@@ -576,6 +578,10 @@ prof:
                 // A same-map teleport must discard the old indoor classification.
                 pw.teleportPlayer(pp->x, pp->y, pp->z, pp->o);
                 CHECK(pw.indoorState_ == -1, "Teleport invalidates indoor classification");
+                pw.setIndoorState(true);
+                pw.changeMap(pw.currentMap(), pp->x, pp->y, pp->z, pp->o, pal.now);
+                pp = pw.player();
+                CHECK(pw.indoorState_ == -1, "Map transfer invalidates indoor classification");
                 const int before = pal.failures;
                 const uint8_t accepted = pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
                 CHECK(accepted == 0, "Mount %u accepted with unknown destination geometry", id);

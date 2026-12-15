@@ -1170,6 +1170,9 @@ int main() {
     std::vector<Marker> markers;
     markers.reserve(260);
     CreatureView creatureView;
+    CreatureView wardrobeView;
+    std::vector<CreatureSeen> wardrobeSeen;
+    std::vector<CreatureInstance> wardrobeInstances;
     g_deckView = &creatureView;   // (transportDeck: an elevator's deck from its model)
     // Stage 5.29: the 3D scene of the login screens (a GLUE entry: a static backdrop model, its camera and the character's
     // mark) and the character standing in it.
@@ -1474,7 +1477,7 @@ int main() {
         const u64 perfT0 = svcGetSystemTick();
         char oldPath[128];
         snprintf(oldPath, sizeof oldPath, "%s", index.path);
-        creatureView.clear();
+        creatureView.clear(); wardrobeView.clear(); wardrobeInstances.clear(); wardrobeSeen.clear();
         spellView.clear();
         spellModels.clear();
         streamerShutdown();
@@ -3241,6 +3244,28 @@ int main() {
             gs0 = svcGetSystemTick();
             gameSplit[1] = ticksToMs(gs0 - gs1);
             creatureView.update(seen, netMs, creatures);
+            // A separate streamed view owns preview assets; never modify the world unit or its equipment.
+            wardrobeSeen.clear();
+            if (gameUi.wardrobeOpen(*game)) {
+                const uint64_t guid = gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid();
+                for (const CreatureSeen& source : seen) {
+                    if (source.guid != guid || !source.look) continue;
+                    CreatureSeen preview = source;
+                    const auto& draft = gameUi.wardrobeDraft();
+                    for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
+                        if (slot == W3D_EQ_MAINHAND || slot == W3D_EQ_OFFHAND || slot == W3D_EQ_RANGED || !draft[slot]) continue;
+                        if (const w3n::ItemInfo* item = game->itemInfo(draft[slot])) {
+                            preview.equip[slot] = item->displayId;
+                            preview.equipInv[slot] = (uint8_t)item->inventoryType;
+                        }
+                    }
+                    preview.mountDisplay = 0;
+                    preview.farFade = 1.0f;
+                    wardrobeSeen.push_back(preview);
+                    break;
+                }
+            }
+            wardrobeView.update(wardrobeSeen, netMs, wardrobeInstances);
             gs1 = svcGetSystemTick();
             gameSplit[2] = ticksToMs(gs1 - gs0);
             for (const std::string& d : creatureView.takeDiag()) perf::event("%s", d.c_str());   // 6.36: models that cannot move
@@ -3306,7 +3331,7 @@ int main() {
         } else {
             markers.clear();
             creatures.clear();
-            if (creatureView.tracked()) creatureView.clear();
+            if (creatureView.tracked()) creatureView.clear(); wardrobeView.clear(); wardrobeInstances.clear(); wardrobeSeen.clear();
             if (spellView.loaded() || !spellModels.empty()) { spellView.clear(); spellModels.clear(); }
         }
 
@@ -4159,6 +4184,7 @@ int main() {
                 const uint64_t guid = wardrobe && gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : portraitGuid[0];
                 const CreatureInstance* unit = guid == portraitGuid[0] ? portraitUnit[0] : nullptr;
                 if (!unit) for (const auto& c : creatures) if (c.guid == guid) { unit = &c; break; }
+                if (wardrobe) for (const auto& c : wardrobeInstances) if (c.guid == guid) { unit = &c; break; }
                 portrait::frameDoll(unit, guid, wardrobeTurn, netMs, fc);
             }
             else if (dollShown) portrait::dollForget();
@@ -4515,7 +4541,7 @@ int main() {
     perf::shutdown();
     writeReport(bench.frameMs.empty() ? nullptr : &bench, cam.drawDist, rs);
     g_login.shutdown();
-    creatureView.clear();
+    creatureView.clear(); wardrobeView.clear(); wardrobeInstances.clear(); wardrobeSeen.clear();
     spellView.clear();
     spellModels.clear();
     streamerShutdown();

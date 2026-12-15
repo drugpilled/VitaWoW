@@ -118,6 +118,7 @@ public:
     bool charSheetOpen(const w3n::GameSession& g) const { return tab_ == Tab::Bags && subBags_ == 1 && panel(g) == Panel::Tabs; }
     bool wardrobeOpen(const w3n::GameSession& g) const { return panel(g) == Panel::Wardrobe; }
     uint64_t wardrobeTarget() const { return lookTarget_; }
+    const std::array<uint32_t, 19>& wardrobeDraft() const { return lookDraft_; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars

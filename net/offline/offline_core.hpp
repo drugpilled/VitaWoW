@@ -2212,6 +2212,7 @@ public:
     bool resumingFlight_ = false;
     uint32_t flightPathId_ = 0;
     void trimFlightToPlayer();
+    void setIndoorState(bool indoor) { indoorState_ = indoor ? 1 : 0; }
     bool inFlight() const { return flightActive_; }
     const std::vector<Vec3f>& flightPath() const { return flightPts_; }
     uint32_t flightMountDisplay() const { return flightMount_; }
@@ -2366,6 +2367,7 @@ private:
     int procHand_ = 15;   // the equipment slot of the weapon whose swing is being resolved (15 main hand, 16 off hand): its procs and enchants
 
     // step 5
+    int8_t indoorState_ = -1; // unknown until client geometry is available
     bool flightActive_ = false;
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
     struct Brain {

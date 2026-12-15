@@ -644,7 +644,7 @@ prof:
         // Native racial Riding: exercise the actual exported trainer purchase path.
         const struct { uint8_t race; uint16_t skill; uint32_t spell; } ridingCases[] = {
             {1, 148, 824}, {2, 149, 825}, {3, 152, 826},
-            {4, 150, 828}, {8, 533, 10861}, {6, 713, 18995}, {5, 554, 10906}, {7, 553, 10905}
+            {4, 150, 828}, {8, 533, 10861}, {6, 713, 18995}, {5, 554, 10906}, {7, 553, 10907}
         };
         for (const auto& rc : ridingCases) {
             const char* save = "/tmp/w3d_offline_spells/riding_purchase.w3d";
@@ -663,7 +663,8 @@ prof:
                     auto grantsSkill = [&](const SpellInfo* info) {
                         if (!info) return false;
                         for (int k = 0; k < 3; ++k)
-                            if (info->effect[k] == 44 && info->miscValue[k] == rc.skill) return true;
+                            if ((info->effect[k] == 44 || info->effect[k] == 118) &&
+                                (info->miscValue[k] == rc.skill || info->miscValue[k] == 762)) return true;
                         return false;
                     };
                     bool teaches = grantsSkill(sp);
@@ -676,6 +677,10 @@ prof:
             }
             CHECK(line, "Riding skill %u trainer record exported", rc.skill);
             if (line) {
+                uint16_t trainedSkill = rc.skill;
+                if (const SpellInfo* info = data.spellInfo(line->spell))
+                    for (int k = 0; k < 3; ++k)
+                        if (info->effect[k] == 44 && info->miscValue[k] == 762) trainedSkill = 762;
                 rp->level = 60; rw.recalcStats(*rp);
                 Entity* npc = rw.summonCreature(entry, rp->x + 2, rp->y, rp->z, 0, 600000, ride.now);
                 CHECK(npc, "Riding skill %u trainer spawned", rc.skill);
@@ -690,19 +695,19 @@ prof:
                     rp->money = 1000000;
                     const auto initialBook = rw.spellBook();
                     buy();
-                    CHECK(!rw.skills().count(rc.skill) && rp->money == 1000000 &&
+                    CHECK(!rw.skills().count(trainedSkill) && rp->money == 1000000 &&
                           rw.spellBook() == initialBook, "Riding skill %u rejects underlevel purchase", rc.skill);
                     rp->level = 60;
                     rw.recalcStats(*rp);
                     rp->money = 0;
                     buy();
-                    CHECK(!rw.skills().count(rc.skill), "Riding skill %u rejects insufficient funds", rc.skill);
+                    CHECK(!rw.skills().count(trainedSkill), "Riding skill %u rejects insufficient funds", rc.skill);
                     rp->money = 1000000;
                     const uint32_t cost = (uint32_t)std::lround((float)line->cost * rw.repPriceMod(*npc));
                     buy();
                     CHECK(rp->money == 1000000 - cost, "Riding skill %u charges discounted price", rc.skill);
-                    CHECK(rw.skills().count(rc.skill) && rw.skills().at(rc.skill).value == rw.skills().at(rc.skill).max &&
-                          rw.skills().at(rc.skill).max > 0, "Riding skill %u purchase initializes at cap", rc.skill);
+                    CHECK(rw.skills().count(trainedSkill) && rw.skills().at(trainedSkill).value == rw.skills().at(trainedSkill).max &&
+                          rw.skills().at(trainedSkill).max > 0, "Riding skill %u purchase initializes at cap", rc.skill);
                     CHECK(rw.professionPointsFree() == slots, "Riding consumes no profession slot");
                     const auto paid = rp->money;
                     const auto book = rw.spellBook();

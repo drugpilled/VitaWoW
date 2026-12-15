@@ -724,6 +724,38 @@ prof:
                     const auto book = rw.spellBook();
                     buy();
                     CHECK(rp->money == paid && rw.spellBook() == book, "Duplicate Riding purchase rejected");
+                    const TrainerLine* advanced = nullptr;
+                    for (const auto& offer : data.trainers.at(entry).lines)
+                        if (offer.spell == 33392) { advanced = &offer; break; }
+                    if (advanced) {
+                        auto upgrade = [&]() {
+                            Writer packet; packet.u64(npc->guid); packet.u32(advanced->spell);
+                            ride.session.onClientPacket(0x1B2, packet.b, ride.now);
+                            ride.run(100);
+                        };
+                        const auto oldSkills = rw.skillsBlob();
+                        const auto oldBook = rw.spellBook();
+                        rp->level = 59; rp->money = 10000000;
+                        upgrade();
+                        CHECK(rp->money == 10000000 && rw.skillsBlob() == oldSkills &&
+                              rw.spellBook() == oldBook, "Race %u rejects early Journeyman training", rc.race);
+                        rp->level = 60; rp->money = 0;
+                        upgrade();
+                        CHECK(rp->money == 0 && rw.skillsBlob() == oldSkills &&
+                              rw.spellBook() == oldBook, "Race %u rejects unfunded Journeyman training", rc.race);
+                        rp->money = 10000000;
+                        const uint32_t upgradeCost = (uint32_t)std::lround((float)advanced->cost * rw.repPriceMod(*npc));
+                        upgrade();
+                        CHECK(rp->money == 10000000 - upgradeCost, "Race %u pays Journeyman training price", rc.race);
+                        CHECK(rw.skills().count(762) && rw.skills().at(762).value == 150 &&
+                              rw.skills().at(762).max == 150, "Race %u reaches unified Riding 150/150", rc.race);
+                        CHECK(rw.professionPointsFree() == slots, "Journeyman Riding consumes no profession slot");
+                        const auto upgradedMoney = rp->money;
+                        const auto upgradedBook = rw.spellBook();
+                        upgrade();
+                        CHECK(rp->money == upgradedMoney && rw.spellBook() == upgradedBook,
+                              "Duplicate Journeyman purchase rejected");
+                    }
                 }
             }
         }

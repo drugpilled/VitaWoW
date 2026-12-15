@@ -2453,19 +2453,20 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     // the slots of the outfit being built
     static const char* slotName[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                        "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
-    static const int kShown[13] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 17};   // (+ tabard below)
-    const int cols = 5, cellW = (kTouchW - 4) / cols;
+    static const int slots[] = {0,2,14,4,3,18,8,9,5,6,7,15,16,17};
+    const int gridY = y, cs = 30, step = 34;
     for (int k = 0; k < 14; ++k) {
-        const int sl = k < 13 ? kShown[k] : 18;
-        const int x = 2 + (k % cols) * cellW, yy = y + (k / cols) * 20;
-        const uint32_t e = lookDraft_[(size_t)sl];
-        list_.rect(x, yy, cellW - 1, 18, sl == lookSlot_ ? kRowSel : (k & 1) ? kRowAlt : kRow);
-        if (sl == lookSlot_) list_.outline(x, yy, cellW - 1, 18, kGold);
-        list_.textFit(x + 2, yy + 2, std::string(slotName[sl]) + " " + (e ? g.itemName(e) : std::string("-")), cellW - 4,
-                      e ? kText : kGrey, false, Font::Small);
-        region(x, yy, cellW - 1, 18, Act::LookSlot, sl);
+        const int sl = slots[k], x = 4 + (k % 4)*step, yy = gridY + (k / 4)*step;
+        const uint32_t e = lookDraft_[sl];
+        if (e) iconBox(x, yy, cs, itemIcon(g,e), g.itemName(e), kFrameDim);
+        else {
+            auto bg = assets().namedIcon(("slot_" + std::to_string(sl)).c_str());
+            if (bg.ok()) list_.image(x, yy, cs, cs, bg, hudRgba(150,150,150));
+            else list_.rect(x, yy, cs, cs, kRowAlt);
+        }
+        list_.outline(x-1, yy-1, cs+2, cs+2, sl == lookSlot_ ? kGold : kFrameDim);
+        region(x, yy, cs, cs, Act::LookSlot, sl);
     }
-    y += 3 * 20 + 2;
     // what the chosen slot can show
     std::vector<uint32_t> fit;
     for (uint32_t e : wv.items) {
@@ -2485,21 +2486,22 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         }
         if (ok) fit.push_back(e);
     }
-    const int perPage = 4, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
+    const int perPage = 6, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
     lookPage_ = std::min(lookPage_, pages - 1);
-    list_.text(4, y + 1, std::string(slotName[lookSlot_]) + ": " + std::to_string(fit.size()) + tr(" unlocked", " открыто"), kGold, false, Font::Small);
-    btn(kTouchW - 62, y - 1, 28, 18, "<", Act::LookPage, -1, lookPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
-    btn(kTouchW - 32, y - 1, 28, 18, ">", Act::LookPage, 1, lookPage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
-    y += 20;
-    btn(2, y, kTouchW - 4, 17, tr("(bare)", "(пусто)"), Act::LookPick, 0, lookDraft_[(size_t)lookSlot_] ? Style::Normal : Style::ToggleOn, Font::Small);
-    y += 18;
-    for (int i = lookPage_ * perPage; i < (int)fit.size() && i < (lookPage_ + 1) * perPage && y < kTabY - 46; ++i) {
-        Button& b = region(2, y, kTouchW - 4, 17, Act::LookPick, (int)fit[(size_t)i]);
-        b.infoKind = 1; b.infoId = fit[(size_t)i];
-        list_.rect(2, y, kTouchW - 4, 17, lookDraft_[(size_t)lookSlot_] == fit[(size_t)i] ? kRowSel : (i & 1) ? kRowAlt : kRow);
-        list_.textFit(5, y + 2, g.itemName(fit[(size_t)i]), kTouchW - 10, kText, false, Font::Small);
-        y += 18;
+    const int rx = kTouchW - 110;
+    list_.textFit(144, gridY, std::string(slotName[lookSlot_]), rx-148, kGold, false, Font::Small);
+    btn(144, gridY+18, rx-148, 18, "-", Act::LookPick, 0, Style::Normal, Font::Small);
+    for (int k=0; k<perPage; ++k) {
+        const int i=lookPage_*perPage+k, x=rx+(k%2)*44, yy=gridY+(k/2)*34;
+        if (i >= (int)fit.size()) { list_.rect(x,yy,30,30,kRowAlt); continue; }
+        const uint32_t e=fit[i];
+        iconBox(x,yy,30,itemIcon(g,e),g.itemName(e),kFrameDim);
+        if (lookDraft_[lookSlot_] == e) list_.outline(x-1,yy-1,32,32,kGold);
+        Button& b=region(x,yy,30,30,Act::LookPick,(int)e);
+        b.infoKind=1; b.infoId=e;
     }
+    btn(rx, gridY+104, 38, 18, "<", Act::LookPage, -1, lookPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    btn(rx+44, gridY+104, 38, 18, ">", Act::LookPage, 1, lookPage_+1 < pages ? Style::Normal : Style::Disabled, Font::Small);
     // the actions
     const int by = kTabY - 40;
     const bool near = wv.nearNpc;

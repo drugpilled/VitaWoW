@@ -1562,12 +1562,22 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
 
 // ------------------------------------------------------------------ Social: group, guild, friends, ignore
 void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
-    // WoWVita: a fifth page, the companions (Microbot's .z commands online, the single-player party offline)
-    const char* names[5] = {tr("Group", "Группа"), tr("Guild", "Гильдия"), tr("Friends", "Друзья"), tr("Ignore", "Игнор"),
-                            tr("Allies", "Союзники")};
-    for (int i = 0; i < 5; ++i)
-        btn(2 + i * 63, kTop + 2, 61, 18, names[i], Act::SubView, i, subSocial_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
-    if (subSocial_ == 4) { drawCompanions(g, in); return; }
+    if (subSocial_ == 4 && compPage_ == 4) { drawWardrobe(g, in); return; }
+    if (in.offline) {
+        const char* names[] = {tr("Party", "Группа"), tr("Gear", "Снаряж."), tr("Orders", "Приказы")};
+        const int ids[] = {0, 5, 6};
+        if (subSocial_ != 0 && subSocial_ != 5 && subSocial_ != 6) subSocial_ = 0;
+        for (int i = 0; i < 3; ++i)
+            btn(2 + i * 105, kTop + 2, 103, 18, names[i], Act::SubView, ids[i], subSocial_ == ids[i] ? Style::ToggleOn : Style::Toggle, Font::Small);
+        if (subSocial_ == 5) { drawCompanionGear(g, in); return; }
+        if (subSocial_ == 6) { compPage_ = 0; drawCompanions(g, in); return; }
+    } else {
+        const char* names[] = {tr("Group", "Группа"), tr("Guild", "Гильдия"), tr("Friends", "Друзья"), tr("Ignore", "Игнор"), tr("Allies", "Союзники")};
+        if (subSocial_ > 4) subSocial_ = 0;
+        for (int i = 0; i < 5; ++i)
+            btn(2 + i * 63, kTop + 2, 61, 18, names[i], Act::SubView, i, subSocial_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        if (subSocial_ == 4) { drawCompanions(g, in); return; }
+    }
     const bool raidPages = subSocial_ == 0 && g.party.members.size() > 5;   // (batch H: a raid - shorter rows, page buttons under)
     const int top = kTop + 24, rowH = raidPages ? 20 : 24, per = 5, by = kTabY - 24;
     auto row = [&](int k, bool sel) {
@@ -1595,16 +1605,23 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, (int)i);
         }
         int x = 2;
-        btn(x, by, 84, 22, tr("Invite", "Пригласить"), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 86;
+        if (!in.offline) { btn(x, by, 84, 22, tr("Invite", "Пригласить"), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 86; }
         if (g.party.inGroup) { btn(x, by, 70, 22, tr("Leave", "Выйти"), Act::GroupLeave, 0, Style::Danger, Font::Small); x += 72; }
-        if (!(socialSel_ >= 0 && socialSel_ < (int)g.party.members.size()) && (!g.party.inGroup || g.isLeader())) {   // CMSG_RESET_INSTANCES
+        if (!in.offline && !(socialSel_ >= 0 && socialSel_ < (int)g.party.members.size()) && (!g.party.inGroup || g.isLeader())) {   // CMSG_RESET_INSTANCES
             btn(x, by, 96, 22, tr("Reset dungeons", "Сброс подзем."), Act::ResetInstances, 0, Style::Normal, Font::Small); x += 98;
         }
         if (socialSel_ >= 0 && socialSel_ < (int)g.party.members.size()) {
+            if (in.offline) {
+                for (int role = 0; role < 4; ++role) {
+                    const char* roles[] = {"Tank", "Heal", "Melee", "Ranged"};
+                    btn(x, by, 58, 22, roles[role], Act::CompSetRole, role, Style::Normal, Font::Small); x += 60;
+                }
+            } else {
             btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 56;
             if (g.isLeader()) {
                 btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small); x += 48;
                 btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small);
+            }
             }
         }
         if (gpages > 1) {   // (batch H: a raid's pages, a subgroup each)
@@ -2203,8 +2220,8 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     const int x0 = 50;
     if (compPage_ == 4) { drawWardrobe(g, in); return; }
     if (compPage_ == 1) compPage_ = 0;
-    // ---- the page chips
-    {
+    // ---- the page chips (online only)
+    if (!in.offline) {
         const char* pages[3] = {tr("Orders", "Приказы"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
         const int ids[3] = {0, 2, 3};
         for (int i = 0; i < 3; ++i)
@@ -2244,7 +2261,8 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
         else help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.",
                                "Кто: приказы только для них. Атака / пулл: ваша цель. Наём у трактирщика."));
-    } else {
+    }
+    if (in.offline || compPage_ == 2) {
         if (in.offline) {
             label(tr("Target", "Цель"));
             btn(x0, y, 86, 22, tr("Focus it", "Фокус"), Act::Companion, 18, Style::Primary, Font::Small);
@@ -2253,7 +2271,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             y += 25;
             help.push_back(tr("Single player marks your current target: Focus = they kill it first, CC = they leave it alone.",
                               "Одиночная игра: метка на вашу цель. Фокус - её первой, CC - не трогать."));
-            showOfflineSettings = true;
+            showOfflineSettings = false;
         } else {
             const int w = (kTouchW - x0 - 2) / 8;
             label(tr("Focus", "Фокус"));

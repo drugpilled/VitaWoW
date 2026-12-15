@@ -187,14 +187,41 @@ int main(int argc, char** argv) {
             h.run(400);
             if (h.gs.gossip.open) { for (size_t i = 0; i < h.gs.gossip.options.size(); ++i) if (h.gs.gossip.options[i].text.find("Train") != std::string::npos) h.gs.selectGossip(i, h.now); h.run(400); }
             CHECK(h.gs.trainer.open, "trainer window (%zu lines)", h.gs.trainer.spells.size());
+            // Send purchase packets directly so client-side disabled buttons cannot hide server failures.
+            auto buy = [&](uint32_t spell) {
+                Bytes packet;
+                for (int i = 0; i < 8; ++i) packet.push_back((uint8_t)(llane->guid >> (8 * i)));
+                for (int i = 0; i < 4; ++i) packet.push_back((uint8_t)(spell >> (8 * i)));
+                h.session.onClientPacket(CMSG_TRAINER_BUY_SPELL, packet, h.now);
+            };
+            const uint32_t moneyBefore = p->money;
+            const size_t spellsBefore = w.spellBook().size();
+            buy(0);
+            CHECK(p->money == moneyBefore && w.spellBook().size() == spellsBefore,
+                  "unoffered training leaves money and spellbook unchanged");
             size_t learnable = 0, which = 0;
             for (size_t i = 0; i < h.gs.trainer.spells.size(); ++i) if (h.gs.trainer.spells[i].state == 0) { if (!learnable) which = i; ++learnable; }
             printf("  learnable now: %zu\n", learnable);
             if (learnable) {
                 const size_t bookBefore = w.spellBook().size();
+                const uint32_t selected = h.gs.trainer.spells[which].spell;
+                const uint32_t price = h.gs.trainer.spells[which].cost;
+                if (price) {
+                    p->money = 0;
+                    buy(selected);
+                    CHECK(p->money == 0 && w.spellBook().size() == bookBefore,
+                          "unaffordable training leaves money and spellbook unchanged");
+                    p->money = moneyBefore;
+                }
                 h.gs.trainSpell(which, h.now);
                 h.run(500);
                 CHECK(w.spellBook().size() == bookBefore + 1, "a spell bought (money left %u)", p->money);
+                CHECK(p->money + price == moneyBefore, "successful training charges exactly the listed price");
+                const uint32_t paidBalance = p->money;
+                const size_t paidBook = w.spellBook().size();
+                buy(selected);
+                CHECK(p->money == paidBalance && w.spellBook().size() == paidBook,
+                      "duplicate purchase does not charge or grant again");
             }
         }
         const size_t book = w.spellBook().size();

@@ -178,6 +178,7 @@ void frameDoll(const CreatureInstance* unit, uint64_t guid, float turn, uint32_t
     pose.seq = creaturePickSeq(unit->disp->model->blob, false, 0, false, false, &rate, &loop);   // standing
     pose.timeMs = nowMs;
     pose.loop = loop;
+    g_doll.guid = 0; // a cleared render target must not advertise its previous contents
     if (rendererDrawPortrait(pose, g_corr, fc, true, turn)) {
         g_doll.guid = guid;
         g_doll.drawnMs = nowMs;

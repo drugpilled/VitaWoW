@@ -3274,7 +3274,10 @@ int main() {
                     break;
                 }
             }
-            wardrobeView.update(wardrobeSeen, netMs, wardrobeInstances);
+            if (wardrobeSeen.empty()) {
+                wardrobeInstances.clear();
+                if (wardrobeView.tracked()) wardrobeView.clear();
+            } else wardrobeView.update(wardrobeSeen, netMs, wardrobeInstances);
             gs1 = svcGetSystemTick();
             gameSplit[2] = ticksToMs(gs1 - gs0);
             for (const std::string& d : creatureView.takeDiag()) perf::event("%s", d.c_str());   // 6.36: models that cannot move
@@ -4182,6 +4185,7 @@ int main() {
         if (online && !loginUi && !bench.running) portrait::frame(portraitUnit, portraitGuid, netMs, fc);   // (its own targets)
         {   // UI stage 14: the figure of the character window (only while it is shown; nothing is drawn otherwise)
             static bool dollShown = false;
+            static bool dollWasWardrobe = false;
             const bool wardrobe = game && gameUi.wardrobeOpen(*game);
             const bool want = online && !loginUi && !bench.running && game && (gameUi.charSheetOpen(*game) || wardrobe);
             static float wardrobeTurn = 0.0f;
@@ -4189,11 +4193,17 @@ int main() {
                 if (held & KEY_L) wardrobeTurn -= dt * 2.0f;
                 if (held & KEY_R) wardrobeTurn += dt * 2.0f;
             } else wardrobeTurn = 0.0f;
+            if (wardrobe != dollWasWardrobe) portrait::dollForget();
+            dollWasWardrobe = wardrobe;
             if (want) {
                 const uint64_t guid = wardrobe && gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : portraitGuid[0];
                 const CreatureInstance* unit = guid == portraitGuid[0] ? portraitUnit[0] : nullptr;
                 if (!unit) for (const auto& c : creatures) if (c.guid == guid) { unit = &c; break; }
-                if (wardrobe) for (const auto& c : wardrobeInstances) if (c.guid == guid) { unit = &c; break; }
+                if (wardrobe) {
+                    unit = nullptr; // never substitute the live world appearance while draft assets load
+                    for (const auto& c : wardrobeInstances) if (c.guid == guid) { unit = &c; break; }
+                    if (!unit) portrait::dollForget();
+                }
                 portrait::frameDoll(unit, guid, wardrobeTurn, netMs, fc);
             }
             else if (dollShown) portrait::dollForget();

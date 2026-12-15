@@ -368,7 +368,7 @@ private:
     std::array<uint32_t, 19> lookDraft_{};
     int lookSlot_ = 0, lookPreset_ = 0, lookPage_ = 0;
     uint64_t lookTarget_ = 0;
-    uint32_t wardrobeSeen_ = 0;
+    uint64_t wardrobeSeen_ = 0;
     uint32_t bookPage_ = 0;
     uint32_t lastChat_ = 0, lastDrawMs_ = 0;
     Tab tab_ = Tab::Map;

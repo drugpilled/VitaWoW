@@ -104,6 +104,7 @@ GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
     if (g.stable.open) return Panel::Stable;
     if (g.mail.open) return Panel::Mail;
     if (g.auction.open) return Panel::Auction;
+    if (g.wardrobe.npc) return Panel::Wardrobe;
     if (g.gossip.open) return Panel::Gossip;
     return open_ == Panel::Settings ? Panel::Tabs : open_;
 }
@@ -488,6 +489,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
         return;
     }
     if (p == Panel::Binder) { g.acceptBinder(in.nowMs); return; }
+    if (p == Panel::Wardrobe) return;
     if (p == Panel::Taxi) { if (taxiSel_ > 0) { if (g.dbgPlaces.open) teleportPick(g, in.nowMs); else g.flyTo((uint32_t)taxiSel_, in.nowMs); } return; }
     if (g.life() == w3n::Life::Dead && !g.resurrectOffer.active) { g.releaseSpirit(in.nowMs); return; }
     const w3n::WorldObject* t = g.objects.find(g.target());
@@ -590,7 +592,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Trainer) { g.closeTrainer(); return; }
     if (p == Panel::Binder) { g.binderConfirm = 0; return; }
     if (p == Panel::Bank) { g.closeBank(); return; }
-    if (p == Panel::Wardrobe) { open_ = Panel::Tabs; return; }
+    if (p == Panel::Wardrobe) { g.wardrobe.npc = 0; open_ = Panel::Tabs; return; }
     if (p == Panel::Taxi) { g.closeTaxi(); return; }
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
     if (p == Panel::Auction) { g.closeAuction(); return; }
@@ -902,10 +904,9 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
-    if (g.wardrobe.opened != wardrobeSeen_) {   // a Transmogrifier was spoken to: the wardrobe page
-        wardrobeSeen_ = g.wardrobe.opened;
-        g.closeGossip();
-        open_ = Panel::Wardrobe; lookPage_ = 0; dirty_ = true;
+    if (g.wardrobe.npc != wardrobeSeen_) {
+        wardrobeSeen_ = g.wardrobe.npc;
+        lookPage_ = 0; dirty_ = true;
     }
     if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
         const std::vector<w3n::InvItem> ts = g.spellItemTargets(isp);
@@ -972,6 +973,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (p->jump) {
         // Old 3DS: B closes the window; nobody jumps while dead
         if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Wardrobe) { g.wardrobe.npc = 0; out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Gossip) { g.closeGossip(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Quest) { g.closeQuestDialog(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Vendor) { g.closeVendor(); out.blockJump = true; }
@@ -1517,7 +1519,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             out.configChanged = true;
             break;
-        case Act::ClosePanel: open_ = Panel::Tabs; bindArmed_ = false; break;
+        case Act::ClosePanel: if (panel(g) == Panel::Wardrobe) g.wardrobe.npc = 0; open_ = Panel::Tabs; bindArmed_ = false; break;
         case Act::OpenItem: {
             std::vector<w3n::InvItem> items = listed(g);
             if (selected_ >= 0 && selected_ < (int)items.size()) g.openItem(items[selected_], now);

@@ -512,7 +512,7 @@ struct WardrobeView {
     std::array<std::array<uint32_t, 19>, 10> outfits{};
     std::vector<uint32_t> items;               // the unlocked appearances (sorted item entries)
     std::vector<Target> targets;               // the player first, then the companions
-    uint32_t opened = 0;                       // counts the Transmogrifier's "open" messages
+    uint64_t npc = 0;                          // active NPC interaction; zero when closed
 };
 
 struct CompanionGearView {

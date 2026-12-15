@@ -346,7 +346,12 @@ void GameSession::wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& i
 void GameSession::wardrobeClear(uint64_t target, uint32_t nowMs) { Writer w; w.u8(3); w.u64(target); send(0x7FF2, w.b, nowMs); }
 
 bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
-    if (op == 0x7FF2) { ++wardrobe.opened; return true; }
+    if (op == 0x7FF2) {
+        Reader r(data);
+        const uint64_t npc = r.u64();
+        if (!r.bad && npc) { closeGossip(); wardrobe.npc = npc; }
+        return true;
+    }
     if (op != 0x7FF3) return false;
     Reader r(data);
     WardrobeView v;
@@ -367,7 +372,7 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     }
     if (r.bad) return true;
     v.loaded = true;
-    v.opened = wardrobe.opened;
+    v.npc = wardrobe.npc;
     wardrobe = std::move(v);
     return true;
 }

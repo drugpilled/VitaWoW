@@ -67,7 +67,7 @@ void World::setSkills(const std::vector<uint32_t>& blob) {
         // Never create an untrained skill or increase its saved rank cap.
         if (v.value && v.max) {
             switch ((uint16_t)blob[i]) {
-                case 148: case 149: case 150: case 152: case 533: case 554: case 713: case 762:
+                case 148: case 149: case 150: case 152: case 533: case 553: case 554: case 713: case 762:
                     v.value = v.max;
                     break;
                 default: break;

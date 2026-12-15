@@ -317,6 +317,7 @@ bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
 }
 
 bool World::canAttack(const Entity& a0, const Entity& b0) const {
+    if (a0.petKind == 4 || b0.petKind == 4) return false; // cosmetic companions never fight
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
     if (b0.hidden) return false;                  // batch I: an invisible trigger is nobody's target
     if (duelActive_ && duelPair(a0, b0) && a0.alive() && b0.alive()) return true;   // batch C2

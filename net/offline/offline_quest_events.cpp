@@ -56,6 +56,22 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
     if (!player_) return false;
     if (inst_.map) dungeonEventObject(go, nowMs);   // (Stratholme's postboxes ...)
     if (ekQuestObject(go, nowMs)) return true;      // (the Eastern Kingdoms audit: Lard's Picnic Basket ...)
+    // Of Forgotten Memories (5781): disturbing the grave calls Mercutio and three Crypt Robbers.
+    if (go.entry == 177240) {
+        if (!questInLog(5781) || questComplete(5781) || !player_->alive()) return true;
+        // Do not duplicate an active encounter or replace an unlooted corpse.
+        for (const Entity& e : pool_) {
+            if (!e.used || e.objType != 3 || (e.entry != 11886 && e.entry != 11887)) continue;
+            if (std::hypot(e.x - go.x, e.y - go.y) < 60.0f && (e.alive() || e.entry == 11886)) return true;
+        }
+        if (Entity* m = summonCreature(11886, go.x + 3.0f, go.y, go.z, go.o, 300000, nowMs)) {
+            sendAt(*m, *player_);
+            for (int i = 0; i < 3; ++i)
+                if (Entity* a = summonCreature(11887, go.x + 4.0f, go.y + (i - 1) * 2.0f, go.z, go.o, 300000, nowMs))
+                    sendAt(*a, *player_);
+        }
+        return true;
+    }
     if (go.entry == GO_BRAZIER_HERALD) {
         if (nearestAlive(NPC_KIRTONOS, go.x, go.y, 200.0f)) return true;
         summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);

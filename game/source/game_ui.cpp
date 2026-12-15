@@ -113,6 +113,7 @@ std::vector<GameUi::Tab> GameUi::tabOrder() const {
 }
 
 void GameUi::setTab(Tab t) {
+    if (compPage_ == 4) compPage_ = 0; // wardrobe must be reopened by its NPC
     if (t != tab_) {
         selected_ = page_ = 0;
         selTapped_ = false;
@@ -1537,8 +1538,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::CompPage: {
-            compPage_ = std::max(0, std::min(4, arg));
-            if (compPage_ == 4 && in.offline) g.requestWardrobe(now);
+            compPage_ = std::max(0, std::min(3, arg));
             if (compPage_ == 3 && in.offline && !g.party.members.empty()) {
                 if (!compGearGuid_) compGearGuid_ = g.party.members[0].guid;
                 g.requestCompanionGear(compGearGuid_, now);

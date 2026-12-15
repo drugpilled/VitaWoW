@@ -269,6 +269,7 @@ namespace compat {
 namespace { int g_l2r2 = 0; }
 int l2r2Source() { return g_l2r2; }
 u32 applyL2R2(u32 keys, bool rearL, bool rearR) {
+    if (g_wardrobe) return keys; // physical shoulders belong to the preview, regardless of combat binding
     if (g_l2r2 == 2) {
         const u32 l = (keys & KEY_L) ? KEY_ZL : 0, r = (keys & KEY_R) ? KEY_ZR : 0;
         keys = (keys & ~(u32)(KEY_L | KEY_R)) | l | r;

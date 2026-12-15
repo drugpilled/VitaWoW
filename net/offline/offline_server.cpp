@@ -6234,9 +6234,9 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (Entity* pl = world_.player()) {
                     // The client reports indoor geometry. Only notify on an actual
                     // mounted-to-unmounted transition, not repeated queued reports.
-                    if (pl->mountDisplay && !world_.inFlight() && world_.useSpellEngine()) {
+                    if (world_.mountDisplay() && !world_.inFlight() && world_.useSpellEngine()) {
                         world_.dismount(*pl, nowMs);
-                        if (!pl->mountDisplay)
+                        if (!world_.mountDisplay())
                             errorLine("You cannot ride a mount indoors.", nowMs);
                     }
                 }

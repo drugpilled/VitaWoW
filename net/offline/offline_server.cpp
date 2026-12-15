@@ -6229,6 +6229,8 @@ void OfflineSession::update(uint32_t nowMs) {
             }
             case 0x7FF0: handleCompanionGear(p.second, nowMs); break;
             case 0x7FF4:
+                if (!p.second.empty()) world_.setIndoorState(p.second[0] != 0);
+                if (!p.second.empty() && !p.second[0]) break;
                 if (Entity* pl = world_.player()) {
                     // The client reports indoor geometry. Only notify on an actual
                     // mounted-to-unmounted transition, not repeated queued reports.

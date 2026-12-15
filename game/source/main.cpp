@@ -3466,7 +3466,6 @@ int main() {
             hi.zoneSmall = g_zoneBanner.small().c_str();
             hi.charSheet = gameUi.charSheetOpen(*game);   // UI stage 14: the Equipment tab = the character window up here
 #if defined(W3D_COMPAT)
-            if (compatLayoutMode() >= 2 && !compatPanelIsOpen()) hi.charSheet = false;   // (only while its window is shown)
 #endif
             if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());

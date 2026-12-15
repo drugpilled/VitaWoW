@@ -348,14 +348,20 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
         l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGold : kBorder);
     }
     const bool grey = d.dead || d.ghost || !d.online;
-    const float pcx = (float)x + 13.5f, pcy = (float)y + kPfH * 0.5f, pr = 11.0f;
-    disc(l, pcx, pcy, pr + 1.5f, tgt ? kGold : hudRgba(150, 120, 50));
+    // Use the same texture coordinates as the player frame, with one transform
+    // for both the artwork and its contents. Keep the compact stack height.
+    const float sx = kPfW / 232.0f, sy = kPfH / 64.0f;
+    const auto fx = [&](float u) { return x + (256.0f - u) * sx; };
+    const auto fy = [&](float v) { return y + (v - 16.0f) * sy; };
+    const float pcx = fx(kPortraitCx), pcy = fy(kPortraitCy), pr = kPortraitR * sy;
+    if (!art.ok() || tgt) disc(l, pcx, pcy, pr + 1.5f, tgt ? kGold : hudRgba(150, 120, 50));
     disc(l, pcx, pcy, pr, hudRgba(10, 10, 14));
     const uint32_t tint = grey ? hudRgba(110, 110, 110) : hudRgba(255, 255, 255);
     ui::Image icon;
     if (d.obj && d.obj->type == ObjType::Player) {
         const uint32_t b0 = d.obj->field(w3n::UF::UNIT_BYTES_0);
-        icon = ui::assets().namedIcon(("race_" + std::to_string((b0 & 0xFF) * 2 + (((b0 >> 16) & 0xFF) & 1))).c_str());
+        if (in.companionClassIcons && !d.pet) icon = ui::assets().namedIcon(("class_" + std::to_string((b0 >> 8) & 0xFF)).c_str());
+        if (!icon.ok()) icon = ui::assets().namedIcon(("race_" + std::to_string((b0 & 0xFF) * 2 + (((b0 >> 16) & 0xFF) & 1))).c_str());
     }
     if (icon.ok()) disc(l, pcx, pcy, pr * 0.86f, tint, &icon);
     else {
@@ -373,15 +379,14 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
             disc(l, pcx + 8, pcy + 8, 2.5f, c);
         }
     }
-    const int tx = x + 28, tw = kPfW - 31;
+    const int tx = (int)lroundf(fx(kBarX1)), tw = (int)lroundf(fx(kBarX0)) - tx;
     const std::string lv = d.level ? std::to_string(d.level) : "";
     std::string nm = (d.leader ? "◆" : "") + d.name;
     if (nm.empty()) nm = "...";
-    l.text(tx, y + 1, HudList::fit(nm, tw - HudList::width(lv) - 3), grey ? kGrey : d.leader ? kGold : kWhite);
-    if (!lv.empty()) l.textRight(x + kPfW - 3, y + 1, lv, kGrey);
-    const int by = y + 12;
-    l.rect(tx, by, tw, 7, hudRgba(0, 0, 0, 160));
-    if (d.known && !grey && d.hpMax) l.bar(tx, by, tw, 7, std::min(1.0f, (float)d.hp / (float)d.hpMax), hudRgba(0, 220, 0));
+    l.text(tx, (int)fy(kNameY0), HudList::fit(nm, tw - HudList::width(lv) - 3), grey ? kGrey : d.leader ? kGold : kWhite);
+    const int by = (int)lroundf(fy(kHealthY0)), hh = (int)lroundf(fy(kHealthY1)) - by;
+    l.rect(tx, by, tw, hh, hudRgba(0, 0, 0, 160));
+    if (d.known && !grey && d.hpMax) l.bar(tx, by, tw, hh, std::min(1.0f, (float)d.hp / (float)d.hpMax), hudRgba(0, 220, 0));
     const char* state = !d.online ? ui::tr("Offline", "Не в сети") : d.ghost ? ui::tr("Ghost", "Призрак") : d.dead ? ui::tr("Dead", "Мёртв") : nullptr;
     if (d.pet && g.pet.active && !state) {   // what it was told, over its health bar
         if (!g.pet.enabled) state = ui::tr("away", "нет");
@@ -390,12 +395,13 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
         else if (g.pet.command == w3n::kPetAttack) state = ui::tr("attack", "атака");
     }
     if (state) l.textCentered(tx + tw / 2, by - 1, state, kWhite, false);
-    if (d.known && !grey && d.powerMax) l.bar(tx, y + 20, tw, 4, std::min(1.0f, (float)d.power / (float)d.powerMax), powerColor(d.powerType));
+    if (d.known && !grey && d.powerMax) l.bar(tx, (int)lroundf(fy(kHealthY1 + 1)), tw, (int)lroundf(fy(kManaY1)-fy(kHealthY1+1)), std::min(1.0f, (float)d.power / (float)d.powerMax), powerColor(d.powerType));
     if (art.ok()) {
         // Same mirrored player frame art, fitted to the existing compact party footprint.
         // Crop the unused outer texture margin; keep the portrait and bar borders.
-        l.imagePart(x, y, kPfW, kPfH, art, 1, 0.18f, 0, 0.76f);
+        l.imagePart(x, y, kPfW, kPfH, art, 1, 0.16f, 0, 0.80f);
     }
+    if (!lv.empty()) l.textCentered((int)fx(kLevelCx), (int)fy(kLevelCy) - HudList::lineHeight(ui::Font::Small)/2, lv, kGold, true, ui::Font::Small);
     g_partyHits.push_back({(int)(pcx - pr) - 4, (int)(pcy - pr) - 4, (int)(2 * pr) + 8, (int)(2 * pr) + 8, d.guid});
 }
 

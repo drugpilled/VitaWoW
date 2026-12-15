@@ -400,7 +400,8 @@ void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t 
 
 // ---------------------------------------------------------------- setup
 static bool isTransmogTemplate(const CreatureTemplate* t) {
-    return t && (t->subname == "Tabard Vendor" || t->subname == "Tabard Designer");
+    return t && (t->subname == "Tabard Vendor" || t->subname == "Tabard Designer" ||
+                 t->subname == "Guild Tabard Vendor" || t->subname == "Guild Tabard Designer");
 }
 
 void OfflineSession::setup(const WorldData* data, const char* savePath) {

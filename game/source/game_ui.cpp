@@ -904,8 +904,8 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
-    if (g.wardrobe.npc != wardrobeSeen_) {
-        wardrobeSeen_ = g.wardrobe.npc;
+    if (g.wardrobe.revision != wardrobeSeen_) {
+        wardrobeSeen_ = g.wardrobe.revision;
         lookTarget_ = 0; lookDraft_.fill(0); lookPreset_ = 0; lookSlot_ = 0;
         lookPage_ = 0; dirty_ = true;
     }

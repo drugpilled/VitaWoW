@@ -349,7 +349,7 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     if (op == 0x7FF2) {
         Reader r(data);
         const uint64_t npc = r.u64();
-        if (!r.bad && npc) { closeGossip(); wardrobe.npc = npc; }
+        if (!r.bad && npc) { closeGossip(); wardrobe.npc = npc; ++wardrobe.revision; }
         return true;
     }
     if (op != 0x7FF3) return false;
@@ -374,6 +374,7 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     if (r.bad) return true;
     v.loaded = true;
     v.npc = wardrobe.npc;
+    v.revision = wardrobe.revision;
     wardrobe = std::move(v);
     return true;
 }

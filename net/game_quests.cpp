@@ -359,7 +359,7 @@ void GameSession::updateQuests(uint32_t nowMs) {
     if (gossip.open && tooFar(gossip.npc)) gossip = GossipMenu();
     if (trainer.open && tooFar(trainer.npc)) trainer = TrainerWindow();
     if (binderConfirm && tooFar(binderConfirm)) binderConfirm = 0;
-    if (wardrobe.npc && tooFar(wardrobe.npc)) closeWardrobe();
+    if (wardrobe.npc && (!objects.find(wardrobe.npc) || tooFar(wardrobe.npc) || life() != Life::Alive)) closeWardrobe();
 }
 
 // ------------------------------------------------------------------ server packets

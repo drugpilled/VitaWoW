@@ -115,6 +115,8 @@ public:
     void testOpenAllies(int page) { tab_ = Tab::Social; subSocial_ = 4; compPage_ = page; }   // PC test (W3D_TEST_ALLIES)
     void testOpenRealm(int page) { tab_ = Tab::Settings; subSettings_ = 4; realmPage_ = page; }   // PC test (W3D_TEST_REALM)
     bool charSheetOpen(const w3n::GameSession& g) const { return tab_ == Tab::Bags && subBags_ == 1 && panel(g) == Panel::Tabs; }
+    bool wardrobeOpen(const w3n::GameSession& g) const { return tab_ == Tab::Social && subSocial_ == 4 && compPage_ == 4 && panel(g) == Panel::Tabs; }
+    uint64_t wardrobeTarget() const { return lookTarget_; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars

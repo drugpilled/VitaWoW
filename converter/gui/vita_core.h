@@ -1,3 +1,4 @@
+#include <algorithm>
 // w3dvita core (portable, tested on Linux by tests/vita_core_test.cpp): what each button of the WoWVita converter window runs.
 // The steps are the ones of tools/windows/*.cmd, so the window and the scripts make the same files.
 #pragma once
@@ -35,7 +36,7 @@ inline std::string parentOf(const std::string& p) {
     const size_t c = p.find_last_of("\\/");
     return c == std::string::npos ? std::string() : p.substr(0, c);
 }
-inline std::string findDataDir(const std::string& dropped, const std::function<bool(const std::string&)>& exists) {
+inline std::string findDataDir(const std::string& dropped, const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false) {
     std::string p = stripSlash(dropped);
     for (int up = 0; up < 3 && !p.empty(); ++up) {   // the dropped item, then its parents (a file or a Data\enUS folder)
         if (exists(w3gui::joinPath(p, "terrain.MPQ"))) return p;
@@ -57,6 +58,10 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         s.logFile = log;
         s.args = {"--data", data};
         for (auto& x : a) s.args.push_back(x);
+        if (uncappedPlayers && (pr == Preset::All || (pr == Preset::Test && std::find(a.begin(), a.end(), "--players") != a.end()))) {
+            s.args.push_back("--player-tris");
+            s.args.push_back("0");
+        }
         return s;
     };
     auto horizon = [&](bool onlyExisting) {

@@ -659,9 +659,18 @@ prof:
             for (const auto& pair : data.trainers) {
                 for (const auto& l : pair.second.lines) {
                     const SpellInfo* sp = data.spellInfo(l.spell);
-                    bool teaches = l.spell == rc.spell;
+                    // Match the actual skill granted by the trainer spell or its learn effects.
+                    auto grantsSkill = [&](const SpellInfo* info) {
+                        if (!info) return false;
+                        for (int k = 0; k < 3; ++k)
+                            if (info->effect[k] == 44 && info->miscValue[k] == rc.skill) return true;
+                        return false;
+                    };
+                    bool teaches = grantsSkill(sp);
                     if (sp) for (int k = 0; k < 3; ++k)
-                        teaches = teaches || (sp->effect[k] == 36 && sp->triggerSpell[k] == rc.spell);
+                        if (sp->effect[k] == 36)
+                            teaches = teaches || grantsSkill(data.spellInfo(sp->triggerSpell[k]));
+                    if (pair.second.type != 1 || pair.second.race != rc.race) continue;
                     if (teaches && (!line || pair.first < entry)) { line = &l; entry = pair.first; }
                 }
             }

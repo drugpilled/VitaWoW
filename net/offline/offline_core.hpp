@@ -757,6 +757,10 @@ struct Entity {
     uint32_t moveTargetValidUntil = 0;
     float followX = 0, followY = 0;   // WoWVita: a following companion's position at the start of its stuck check
     uint32_t followSinceMs = 0;       // ... and when that was (0: not checking)
+    float followAnchorX = 0, followAnchorY = 0, followAnchorZ = 0, followGoalX = 0, followGoalY = 0;
+    float followBestDistance = 0;
+    bool followAnchorValid = false, followSettled = false;
+    uint32_t followRetryMs = 0;
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;

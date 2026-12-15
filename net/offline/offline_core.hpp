@@ -2120,6 +2120,7 @@ public:
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)
+    std::string itemUseRequirement(uint32_t entry) const;
     uint8_t useItem(int index, uint64_t target, uint32_t nowMs, const float* dest = nullptr, int wornSlot = -1);   // wornSlot: a worn item (trinkets); dest: a ground target (quest items)
     // a click on our bobber: 0 not hooked yet, 1 the fish escaped, 2 caught (the bobber's loot is rolled), 3 not ours
     uint8_t useBobber(Entity& bobber, uint32_t nowMs);

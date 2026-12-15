@@ -497,6 +497,34 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- using items (CMSG_USE_ITEM)
+std::string World::itemUseRequirement(uint32_t entry) const {
+    if (!player_ || !data_) return "Item data is unavailable.";
+    const auto& p = profiles_[0];
+    const ItemTemplate* it = data_->item(entry);
+    const ItemStats* is = data_->itemStat(entry);
+    if (!it || !is) return "Item data is unavailable.";
+    if (is->allowableRace && !(is->allowableRace & (1u << (p.race - 1))))
+        return "Your race cannot use this item.";
+    if (is->allowableClass && !(is->allowableClass & (1u << (p.cls - 1))))
+        return "Your class cannot use this item.";
+    if (it->requiredLevel > player_->level)
+        return "Requires character level " + std::to_string(it->requiredLevel) + ".";
+    if (is->requiredSkill && (!skillValue(is->requiredSkill) ||
+        skillValue(is->requiredSkill) < is->requiredSkillRank)) {
+        const auto* skill = data_->skillLines.find(is->requiredSkill);
+        const std::string name = skill && !skill->name.empty() ? skill->name : "skill " + std::to_string(is->requiredSkill);
+        return "Requires " + name + (is->requiredSkillRank ? " (" + std::to_string(is->requiredSkillRank) + ")" : "") + ".";
+    }
+    if (!repAllowsItem(entry)) {
+        const auto& req = data_->itemRep.at(entry);
+        const auto* faction = data_->factionEntry(req.faction);
+        static const char* ranks[] = {"Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted"};
+        return std::string("Requires ") + ranks[std::min<unsigned>(req.rank, 7)] + " reputation with " +
+            (faction && !faction->name.empty() ? faction->name : "faction " + std::to_string(req.faction)) + ".";
+    }
+    return {};
+}
+
 uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* dest, int wornSlot) {
     if (!player_ || !data_) return 28;
     CharacterProfile& p = profiles_[0];
@@ -507,14 +535,7 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     const ItemTemplate* it = data_->item(entry);
     const ItemStats* is = data_->itemStat(entry);
     if (!it || !is) return 28;
-    // vMaNGOS Player::CanUseItem: validate before learning, casting or consuming.
-    // Zero masks in our exported data represent unrestricted items.
-    if ((is->allowableRace && !(is->allowableRace & (1u << (p.race - 1)))) ||
-        (is->allowableClass && !(is->allowableClass & (1u << (p.cls - 1))))) return 44;
-    if (it->requiredLevel > player_->level) return 44;
-    if (is->requiredSkill && (!skillValue(is->requiredSkill) ||
-        skillValue(is->requiredSkill) < is->requiredSkillRank)) return 44;
-    if (!repAllowsItem(entry)) return 44;
+    if (!itemUseRequirement(entry).empty()) return 44;
     UnitSpellState& st = spellState(*player_);
     // a recipe / a book: its "learn" spell (trigger 6)
     for (const ItemSpell& sp : is->spells)

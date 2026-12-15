@@ -1093,8 +1093,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             else if (tab_ == Tab::Spells) { subSpells_ = arg; page_ = 0; talentSel_ = -1; skillSel_ = 0; craftPick_ = false; }
             else if (tab_ == Tab::Social) {
                 subSocial_ = arg; socialSel_ = -1; page_ = 0;
-                if (arg == 1) g.requestGuildRoster(now);
-                if (arg >= 2 && !g.friendsSeen) g.requestFriendList(now);
+                if (!in.offline && arg == 1) g.requestGuildRoster(now);
+                if (!in.offline && arg >= 2 && !g.friendsSeen) g.requestFriendList(now);
             } else if (tab_ == Tab::Settings) subSettings_ = arg;
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
             break;
@@ -1610,6 +1610,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::CompRole: compRole_ = std::max(0, std::min(3, arg)); break;
         case Act::CompHire:
         case Act::CompSetRole: {
+            if (act == Act::CompSetRole && in.offline && subSocial_ == 0) {
+                if (socialSel_ < 0 || socialSel_ >= (int)g.party.members.size()) break;
+                compRole_ = std::max(0, std::min(3, arg));
+                g.setTarget(g.party.members[socialSel_].guid, now);
+            }
             static const char* kClass[9] = {"warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"};
             static const char* kRole[4] = {"tank", "healer", "mdps", "rdps"};
             static const char* kSpec[9][3] = {{"protection", "arms", "fury"}, {"might", "magic", nullptr},

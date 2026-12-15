@@ -126,6 +126,12 @@ void World::refreshSkills() {
             }
             skillsDirty = true;
         }
+    // Snapshot IDs because learning spells can add skills.
+    std::vector<uint16_t> professions;
+    for (const auto& kv : skills_)
+        if (skillCategory(kv.first) == 11 || skillCategory(kv.first) == 9)
+            professions.push_back(kv.first);
+    for (uint16_t id : professions) rewardProfessionSpells(id, false);
 }
 
 uint16_t World::weaponSkillOf(const Entity& e, bool ranged) const {

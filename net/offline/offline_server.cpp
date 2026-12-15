@@ -4787,6 +4787,7 @@ void OfflineSession::sendTransmogState(uint8_t status) {
     for (const auto& [guid, pr] : who) {
         w.u64(guid); w.u8(pr->appearanceActive ? 1 : 0); w.cstr(pr->name);
         for (uint32_t e : pr->appearanceEquipment) w.u32(pr->appearanceActive ? e : 0);
+        for (uint32_t e : pr->equipment) w.u32(e);
     }
     send(0x7FF3, w.b);
 }

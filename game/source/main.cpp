@@ -3252,9 +3252,12 @@ int main() {
                     if (source.guid != guid || !source.look) continue;
                     CreatureSeen preview = source;
                     const auto& draft = gameUi.wardrobeDraft();
+                    const w3n::WardrobeView::Target* target = nullptr;
+                    for (const auto& t : game->wardrobe.targets) if (t.guid == guid) { target = &t; break; }
                     for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
-                        if (!draft[slot]) continue;
-                        if (const w3n::ItemInfo* item = game->itemInfo(draft[slot])) {
+                        const uint32_t entry = draft[slot] ? draft[slot] : target ? target->real[slot] : 0;
+                        if (!entry) { if (target) { preview.equip[slot] = 0; preview.equipInv[slot] = 0; } continue; }
+                        if (const w3n::ItemInfo* item = game->itemInfo(entry)) {
                             preview.equip[slot] = item->displayId;
                             preview.equipInv[slot] = (uint8_t)item->inventoryType;
                         }

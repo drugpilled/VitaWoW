@@ -504,7 +504,7 @@ struct TradeState {
 
 // Transmog (single player): the wardrobe window's data from the offline server
 struct WardrobeView {
-    struct Target { uint64_t guid = 0; std::string name; bool active = false; std::array<uint32_t, 19> look{}; };
+    struct Target { uint64_t guid = 0; std::string name; bool active = false; std::array<uint32_t, 19> look{}; std::array<uint32_t, 19> real{}; };
     bool loaded = false;
     bool nearNpc = false;                      // a Transmogrifier is close enough to use
     uint8_t status = 0;                        // the last request: 0 ok, 1 not enough gold, 2 no Transmogrifier near, 3 bad outfit, 4 bad target

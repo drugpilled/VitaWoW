@@ -368,6 +368,7 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
         WardrobeView::Target t;
         t.guid = r.u64(); t.active = r.u8() != 0; t.name = r.cstr();
         for (uint32_t& e : t.look) e = r.u32();
+        for (uint32_t& e : t.real) e = r.u32();
         v.targets.push_back(std::move(t));
     }
     if (r.bad) return true;

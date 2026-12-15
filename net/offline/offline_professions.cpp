@@ -60,25 +60,29 @@ void World::skillStepEffect(const SpellInfo& s, int k, int32_t value) {
     const uint16_t step = (uint16_t)std::max(1, value);
     SkillValue& v = skills_[skill];
     v.max = std::max<uint16_t>(v.max, (uint16_t)(step * 75));
-    const bool newlyAcquired = !v.value;
     if (!v.value) v.value = 1;
     skillsDirty = true;
-    // SkillLineAbility acquisition method 2: learned when the skill is acquired.
-    if (newlyAcquired && data_ && player_) {
-        const CharacterProfile& pr = profiles_[0];
-        const uint32_t race = pr.race ? 1u << (pr.race - 1) : 0;
-        const uint32_t cls = pr.cls ? 1u << (pr.cls - 1) : 0;
-        std::vector<uint32_t> grants;
-        for (const auto& kv : data_->skillBySpell) {
-            const SkillAbility& a = kv.second;
-            if (a.skill != skill || a.learnOnGet != 2 || a.reqSkillValue > 1 ||
-                (a.raceMask && !(a.raceMask & race)) || (a.classMask && !(a.classMask & cls)) ||
-                !data_->spellInfo(a.spell)) continue;
-            if (a.supersededBy && knowsWholeSpell(a.supersededBy)) continue;
-            grants.push_back(a.spell);
-        }
-        for (uint32_t id : grants) learnSpell(id, true);
+    rewardProfessionSpells(skill, true);
+}
+
+void World::rewardProfessionSpells(uint16_t skill, bool announce) {
+    if (!data_ || !player_) return;
+    const auto it = skills_.find(skill);
+    if (it == skills_.end() || !it->second.value) return;
+    const uint16_t value = it->second.value;
+    const CharacterProfile& pr = profiles_[0];
+    const uint32_t race = pr.race ? 1u << (pr.race - 1) : 0;
+    const uint32_t cls = pr.cls ? 1u << (pr.cls - 1) : 0;
+    std::vector<uint32_t> grants;
+    // vMaNGOS UpdateSkillTrainedSpells accepts every nonzero acquisition method.
+    for (const auto& kv : data_->skillBySpell) {
+        const SkillAbility& a = kv.second;
+        if (a.skill != skill || !a.learnOnGet || a.reqSkillValue > value ||
+            (a.raceMask && !(a.raceMask & race)) || (a.classMask && !(a.classMask & cls)) ||
+            !data_->spellInfo(a.spell)) continue;
+        grants.push_back(a.spell);
     }
+    for (uint32_t id : grants) learnSpell(id, announce);
 }
 
 void World::gatherSkillGain(uint16_t skill, uint16_t req) {
@@ -88,6 +92,7 @@ void World::gatherSkillGain(uint16_t skill, uint16_t req) {
     if (chance > 0 && (int32_t)(rng_.below(1000) + 1) <= chance) {
         ++it->second.value;
         skillsDirty = true;
+        rewardProfessionSpells(skill, true);
     }
 }
 
@@ -102,6 +107,7 @@ void World::craftSkillGain(uint32_t spell) {
         if (chance > 0 && (int32_t)(rng_.below(1000) + 1) <= chance) {
             ++it->second.value;
             skillsDirty = true;
+            rewardProfessionSpells(a.skill, true);
         }
         break;
     }

@@ -3230,7 +3230,7 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
         const SpellInfo* ls = data_->spellInfo(learned);
         w.u32(l->spell);
         w.u8(state);
-        w.u32(l->cost);
+        w.u32((uint32_t)std::lround((float)l->cost * world_.repPriceMod(v)));
         w.u32(0); w.u32(0);
         w.u8((uint8_t)(l->reqLevel ? l->reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0)));
         w.u32(l->reqSkill);
@@ -3335,7 +3335,8 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         }
         fail(0); return;
     }
-    if (p->money < line->cost) { errorLine("Not enough money.", nowMs); fail(1); return; }
+    const uint32_t cost = (uint32_t)std::lround((float)line->cost * world_.repPriceMod(*v));
+    if (p->money < cost) { errorLine("Not enough money.", nowMs); fail(1); return; }
     std::vector<uint32_t> grants;
     if (const SpellInfo* teaching = data_->spellInfo(spell))
         for (int k = 0; k < 3; ++k)
@@ -3349,7 +3350,7 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
     if (!orderTrainerGrants(*data_, world_, grants, ordered)) {
         errorLine("Requires a prerequisite ability or rank.", nowMs); fail(0); return;
     }
-    p->money -= line->cost;
+    p->money -= cost;
     for (uint32_t id : ordered) if (world_.learnSpell(id, false)) {
         Writer w; w.u32(id); send(SMSG_LEARNED_SPELL, w.b);
     }
@@ -3361,7 +3362,7 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
     sendTrainerList(npc, *v);
     sendSelfFields();
     saveSoon_ = true;
-    if (trace) trace("trainer: learned " + std::to_string(learned) + " for " + std::to_string(line->cost) + " copper");
+    if (trace) trace("trainer: learned " + std::to_string(learned) + " for " + std::to_string(cost) + " copper");
     (void)nowMs;
 }
 

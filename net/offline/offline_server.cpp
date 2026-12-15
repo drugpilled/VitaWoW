@@ -3129,17 +3129,14 @@ const TrainerInfo* OfflineSession::trainerFor(const Entity& v) const {
     return it == data_->trainers.end() || it->second.lines.empty() ? nullptr : &it->second;
 }
 
-bool OfflineSession::trainerCanTeach(const TrainerInfo& t) const {
+bool OfflineSession::trainerCanTeach(const TrainerInfo& t, const Entity& v) const {
     const CharacterProfile& pr = world_.playerProfile();
     if (t.type == 0 && t.cls && t.cls != pr.cls) return false;       // a class trainer of another class
     if (t.type == 1 && t.race && t.race != pr.race) {
-        // Vanilla racial riding trainers accept same-faction outsiders at Exalted.
-        // Item-specific race restrictions remain independent of training.
-        static constexpr uint32_t city[] = {0, 72, 76, 47, 69, 68, 81, 54, 530};
-        static constexpr bool horde[] = {false, false, true, false, false, true, true, false, true};
-        if (!pr.race || pr.race > 8 || t.race > 8 ||
-            horde[pr.race] != horde[t.race] ||
-            world_.repRank(city[t.race]) < 7) return false;
+        // vMaNGOS Creature::IsTrainerOf: use the actual trainer faction template.
+        const FactionTpl* faction = data_ ? data_->factionTpl(v.faction) : nullptr;
+        if (!faction || !faction->faction || world_.repRank(faction->faction) != 7)
+            return false;
     }
     if (t.type == 3 && pr.cls != 3) return false;                    // pet trainers: hunters
     return true;
@@ -3225,7 +3222,7 @@ void OfflineSession::sendTalentResetMenu(uint64_t npc) {
 void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     const TrainerInfo* t = trainerFor(v);
     if (!t) return;
-    if (!trainerCanTeach(*t)) {
+    if (!trainerCanTeach(*t, v)) {
         sendChat(0x0B, npc, "I can't help you.", creatureName(v));   // (it says so above its head, as a speaking NPC does)
         return;
     }
@@ -3321,7 +3318,7 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         fail(0); return;
     }
     const TrainerInfo* t = trainerFor(*v);
-    if (!t || !trainerCanTeach(*t)) { errorLine("This trainer cannot teach you this ability.", nowMs); fail(0); return; }
+    if (!t || !trainerCanTeach(*t, *v)) { errorLine("This trainer cannot teach you this ability.", nowMs); fail(0); return; }
     const TrainerLine* line = nullptr;
     for (const TrainerLine& l : t->lines)
         if (l.spell == spell) line = &l;

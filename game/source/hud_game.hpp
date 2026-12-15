@@ -29,6 +29,7 @@ struct HudPadView {
     uint64_t aim = 0;                 // unit under the C-Stick ring
     uint64_t soft = 0;                // what the interact button would use now
     const char* softVerb = "";
+    bool leftHeld = false, rightHeld = false;
     bool binding = false;             // the next button press binds a spell / item
 };
 

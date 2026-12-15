@@ -2408,7 +2408,7 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         list_.text(8, kTop + 56, tr("Loading wardrobe...", "Загрузка гардероба..."), kGrey, true, Font::Small);
         return;
     }
-    int y = kTop + 24;
+    int y = kTop + 2;
     // who
     {
         const int n = std::max(1, std::min(5, (int)wv.targets.size()));
@@ -2437,9 +2437,10 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     static const char* slotName[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
                                        "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
     static const int slots[] = {0,2,14,4,3,18,8,9,5,6,7,15,16,17};
-    const int gridY = y, cs = 30, step = 34;
+    const int gridY = y + 13, cs = 23, step = 25;
+    list_.text(4, y, "Equipment slots", kGold, false, Font::Small);
     for (int k = 0; k < 14; ++k) {
-        const int sl = slots[k], x = 4 + (k % 4)*step, yy = gridY + (k / 4)*step;
+        const int sl = slots[k], x = 4 + (k % 5)*step, yy = gridY + (k / 5)*step;
         const uint32_t e = lookDraft_[sl];
         if (e) iconBox(x, yy, cs, itemIcon(g,e), g.itemName(e), kFrameDim);
         else {
@@ -2469,34 +2470,38 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         }
         if (ok) fit.push_back(e);
     }
-    const int perPage = 6, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
-    lookPage_ = std::min(lookPage_, pages - 1);
-    const int rx = kTouchW - 110;
-    list_.textFit(144, gridY, std::string(slotName[lookSlot_]), rx-148, kGold, false, Font::Small);
-    btn(144, gridY+18, rx-148, 18, "-", Act::LookPick, 0, Style::Normal, Font::Small);
-    for (int k=0; k<perPage; ++k) {
-        const int i=lookPage_*perPage+k, x=rx+(k%2)*44, yy=gridY+(k/2)*34;
-        if (i >= (int)fit.size()) { list_.rect(x,yy,30,30,kRowAlt); continue; }
-        const uint32_t e=fit[i];
-        iconBox(x,yy,30,itemIcon(g,e),g.itemName(e),kFrameDim);
-        if (lookDraft_[lookSlot_] == e) list_.outline(x-1,yy-1,32,32,kGold);
-        Button& b=region(x,yy,30,30,Act::LookPick,(int)e);
-        b.infoKind=1; b.infoId=e;
+    const int rx = 136, rw = kTouchW - rx - 4, cell = 23, pitch = 25;
+    const int cols = std::max(1, rw / pitch), perPage = cols * 2;
+    const int pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
+    lookPage_ = std::max(0, std::min(lookPage_, pages - 1));
+    list_.textFit(rx, y, std::string(slotName[lookSlot_]) + " appearances", rw, kGold, false, Font::Small);
+    for (int k = 0; k < perPage; ++k) {
+        const int i = lookPage_ * perPage + k, x = rx + (k % cols) * pitch, yy = gridY + (k / cols) * pitch;
+        if (i >= (int)fit.size()) { list_.rect(x, yy, cell, cell, kRowAlt); continue; }
+        const uint32_t e = fit[i];
+        iconBox(x, yy, cell, itemIcon(g,e), g.itemName(e), kFrameDim);
+        if (lookDraft_[lookSlot_] == e) list_.outline(x-1, yy-1, cell+2, cell+2, kGold);
+        Button& b = region(x, yy, cell, cell, Act::LookPick, (int)e);
+        b.infoKind = 1; b.infoId = e;
     }
-    btn(rx, gridY+104, 38, 18, "<", Act::LookPage, -1, lookPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
-    btn(rx+44, gridY+104, 38, 18, ">", Act::LookPage, 1, lookPage_+1 < pages ? Style::Normal : Style::Disabled, Font::Small);
+    const int py = gridY + 51;
+    btn(rx, py, 26, 18, "<", Act::LookPage, -1, lookPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    btn(rx + rw - 26, py, 26, 18, ">", Act::LookPage, 1, lookPage_+1 < pages ? Style::Normal : Style::Disabled, Font::Small);
+    list_.textCentered(rx + rw / 2, py + 3, std::to_string(lookPage_+1) + "/" + std::to_string(pages), kGrey, false, Font::Small);
+    btn(4, gridY + 76, 122, 16, "Use real item", Act::LookPick, 0, Style::Normal, Font::Small);
     // the actions
-    const int by = kTabY - 40;
+    const int by = kTabY - 26;
     const bool near = wv.nearNpc;
     char b[40];
     snprintf(b, sizeof b, "%s %d (1g)", tr("Save", "Сохр."), lookPreset_ + 1);
-    btn(2, by, 104, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
+    btn(2, by, 76, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
     snprintf(b, sizeof b, "%s %d (1g)", tr("Apply", "Надеть"), lookPreset_ + 1);
-    btn(108, by, 104, 18, b, Act::LookApply, 0, near && (wv.used & (1u << lookPreset_)) ? Style::Primary : Style::Disabled, Font::Small);
-    btn(214, by, 104, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
+    btn(80, by, 76, 18, b, Act::LookApply, 0, near && (wv.used & (1u << lookPreset_)) ? Style::Primary : Style::Disabled, Font::Small);
+    btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
     const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :
                       wv.status == 1 ? tr("Not enough gold.", "Не хватает золота.") :
                       wv.status == 3 ? tr("That outfit has a piece you have not unlocked.", "Не открытая вещь в наборе.") :
                       wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") : "";
-    list_.textFit(4, by + 22, msg, kTouchW - 8, wv.status ? kRed : kGrey, false, Font::Small);
+    btn(240, by, kTouchW - 242, 18, "Close", Act::ClosePanel, 0, Style::Normal, Font::Small);
+    list_.textFit(rx, gridY + 76, msg, rw, wv.status ? kRed : kGrey, false, Font::Small);
 }

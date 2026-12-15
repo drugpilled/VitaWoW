@@ -616,12 +616,16 @@ prof:
             for (uint16_t id : lines)
                 CHECK(!rw.skills().count(id), "Recovery does not grant untrained Riding line %u", id);
         }
-        // Human Horse Riding: exercise the actual exported trainer purchase path.
-        {
+        // Native racial Riding: exercise the actual exported trainer purchase path.
+        const struct { uint8_t race; uint16_t skill; uint32_t spell; } ridingCases[] = {
+            {1, 148, 824}, {2, 149, 825}, {3, 152, 826},
+            {4, 150, 828}, {8, 533, 10861}, {6, 713, 18995}
+        };
+        for (const auto& rc : ridingCases) {
             const char* save = "/tmp/w3d_offline_spells/riding_purchase.w3d";
             remove(save);
             Harness ride; ride.party = false;
-            CharCreateInfo ci; ci.name = "Rider"; ci.race = 1; ci.cls = 1;
+            CharCreateInfo ci; ci.name = "Rider"; ci.race = rc.race; ci.cls = 1;
             if (!ride.start(data, save, err, -1, &ci)) return 1;
             World& rw = ride.session.world();
             Entity* rp = rw.player();
@@ -630,17 +634,17 @@ prof:
             for (const auto& pair : data.trainers) {
                 for (const auto& l : pair.second.lines) {
                     const SpellInfo* sp = data.spellInfo(l.spell);
-                    bool teaches = l.spell == 824;
+                    bool teaches = l.spell == rc.spell;
                     if (sp) for (int k = 0; k < 3; ++k)
-                        teaches = teaches || (sp->effect[k] == 36 && sp->triggerSpell[k] == 824);
+                        teaches = teaches || (sp->effect[k] == 36 && sp->triggerSpell[k] == rc.spell);
                     if (teaches && (!line || pair.first < entry)) { line = &l; entry = pair.first; }
                 }
             }
-            CHECK(line, "Horse Riding trainer record exported");
+            CHECK(line, "Riding skill %u trainer record exported", rc.skill);
             if (line) {
                 rp->level = 60; rw.recalcStats(*rp);
                 Entity* npc = rw.summonCreature(entry, rp->x + 2, rp->y, rp->z, 0, 600000, ride.now);
-                CHECK(npc, "Horse Riding trainer spawned");
+                CHECK(npc, "Riding skill %u trainer spawned", rc.skill);
                 if (npc) {
                     auto buy = [&]() {
                         Writer packet; packet.u64(npc->guid); packet.u32(line->spell);
@@ -648,15 +652,23 @@ prof:
                         ride.run(100);
                     };
                     const auto slots = rw.professionPointsFree();
+                    rp->level = 1;
+                    rp->money = 1000000;
+                    const auto initialBook = rw.spellBook();
+                    buy();
+                    CHECK(!rw.skills().count(rc.skill) && rp->money == 1000000 &&
+                          rw.spellBook() == initialBook, "Riding skill %u rejects underlevel purchase", rc.skill);
+                    rp->level = 60;
+                    rw.recalcStats(*rp);
                     rp->money = 0;
                     buy();
-                    CHECK(!rw.skills().count(148), "Horse Riding rejects insufficient funds");
+                    CHECK(!rw.skills().count(rc.skill), "Riding skill %u rejects insufficient funds", rc.skill);
                     rp->money = 1000000;
                     const uint32_t cost = (uint32_t)std::lround((float)line->cost * rw.repPriceMod(*npc));
                     buy();
-                    CHECK(rp->money == 1000000 - cost, "Horse Riding charges discounted price");
-                    CHECK(rw.skills().count(148) && rw.skills().at(148).value == rw.skills().at(148).max &&
-                          rw.skills().at(148).max > 0, "Horse Riding purchase initializes at cap");
+                    CHECK(rp->money == 1000000 - cost, "Riding skill %u charges discounted price", rc.skill);
+                    CHECK(rw.skills().count(rc.skill) && rw.skills().at(rc.skill).value == rw.skills().at(rc.skill).max &&
+                          rw.skills().at(rc.skill).max > 0, "Riding skill %u purchase initializes at cap", rc.skill);
                     CHECK(rw.professionPointsFree() == slots, "Riding consumes no profession slot");
                     const auto paid = rp->money;
                     const auto book = rw.spellBook();

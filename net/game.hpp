@@ -1067,6 +1067,7 @@ public:
     int bankBagSlots() const;                            // bank bag slots bought (PLAYER_BYTES_2 byte 2)
     void depositItem(const InvItem& it, uint32_t nowMs); // CMSG_AUTOBANK_ITEM: from the bags into the bank
     void withdrawItem(const InvItem& it, uint32_t nowMs);   // CMSG_AUTOSTORE_BANK_ITEM: from the bank into the bags
+    void equipBankBag(const InvItem& it, int slot, uint32_t nowMs);
     void buyBankSlot(uint32_t nowMs);                    // CMSG_BUY_BANK_SLOT
     void closeBank() { bank = BankWindow(); }
     // ---- flight masters (UI stage 6)

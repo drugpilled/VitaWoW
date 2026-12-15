@@ -60,7 +60,16 @@ void World::skillStepEffect(const SpellInfo& s, int k, int32_t value) {
     const uint16_t step = (uint16_t)std::max(1, value);
     SkillValue& v = skills_[skill];
     v.max = std::max<uint16_t>(v.max, (uint16_t)(step * 75));
-    if (!v.value) v.value = 1;
+    // Riding is trained to its rank cap, not improved by riding a mount.
+    // Vanilla racial riding lines plus the unified line for compatible data packs.
+    switch (skill) {
+        case 148: case 149: case 150: case 152: case 533: case 713: case 762:
+            v.value = v.max;
+            break;
+        default:
+            if (!v.value) v.value = 1;
+            break;
+    }
     skillsDirty = true;
     rewardProfessionSpells(skill, true);
 }

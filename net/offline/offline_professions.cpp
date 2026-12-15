@@ -145,11 +145,17 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
         }
         if (!ok) return 25;   // EQUIPPED_ITEM_CLASS
     }
-    // tools in the bags (Mining Pick, Skinning Knife, Blacksmith Hammer, Arclight Spanner ...)
+    // Required tools may be carried or equipped; keep output capacity checks bag-only.
+    auto hasTool = [&](uint32_t entry) {
+        if (hasItemInBags(entry)) return true;
+        for (int slot = 0; slot < 19; ++slot)
+            if (p.equipment[slot] == entry) return true;
+        return false;
+    };
     auto tt = data_->spellTotems.find(s.id);
     if (tt != data_->spellTotems.end()) {
-        if (tt->second.first && !hasItemInBags(tt->second.first)) return 120;    // TOTEMS
-        if (tt->second.second && !hasItemInBags(tt->second.second)) return 120;
+        if (tt->second.first && !hasTool(tt->second.first)) return 120;    // TOTEMS
+        if (tt->second.second && !hasTool(tt->second.second)) return 120;
     }
     // a spell focus nearby (an anvil, a forge, a campfire ...)
     if (s.requiresSpellFocus) {

@@ -573,7 +573,7 @@ prof:
                 pw.setIndoorState(true);
                 const auto powerBefore = pp->power;
                 const uint8_t denied = pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
-                CHECK(denied == 85 && !pp->mountDisplay && pp->power == powerBefore &&
+                CHECK(denied == 85 && !pw.mountDisplay() && pp->power == powerBefore &&
                       !pw.spellState(*pp).castSpell, "Indoor mount %u rejected before cast or power cost", id);
                 // A same-map teleport must discard the old indoor classification.
                 pw.teleportPlayer(pp->x, pp->y, pp->z, pp->o);
@@ -588,14 +588,14 @@ prof:
                 pw.setIndoorState(false);
                 pal.run(5000);
                 const WorldObject* me = pal.gs.selfObject();
-                CHECK(pal.failures == before && me && me->field(UF::UNIT_MOUNTDISPLAYID),
+                CHECK(pal.failures == before && pw.mountDisplay() && me && me->field(UF::UNIT_MOUNTDISPLAYID) == pw.mountDisplay(),
                       "Class mount %u casts and displays without racial Riding", id);
                 pal.session.onClientPacket(0x7FF4, Bytes{1}, pal.now);
                 pal.run(500);
-                CHECK(!pp->mountDisplay, "Indoor transition dismounts class mount %u", id);
+                CHECK(!pw.mountDisplay(), "Indoor transition dismounts class mount %u", id);
                 pal.session.onClientPacket(0x7FF4, Bytes{1}, pal.now);
                 pal.run(100);
-                CHECK(!pp->mountDisplay, "Repeated indoor report leaves player unmounted");
+                CHECK(!pw.mountDisplay(), "Repeated indoor report leaves player unmounted");
                 pal.session.onClientPacket(0x7FF4, Bytes{0}, pal.now);
                 pal.run(100);
                 pw.setIndoorState(false);

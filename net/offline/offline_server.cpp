@@ -229,7 +229,7 @@ void setEnchantFields(FieldSet& it, const ItemEnchants& en, const WorldData* d) 
 }
 // the item shown on the model in a slot: the display-only outfit when one is on, else what is really worn
 uint32_t visibleItem(const CharacterProfile& p, int slot) {
-    return p.appearanceActive ? p.appearanceEquipment[(size_t)slot] : p.equipment[(size_t)slot];
+    return p.appearanceActive && p.appearanceEquipment[(size_t)slot] ? p.appearanceEquipment[(size_t)slot] : p.equipment[(size_t)slot];
 }
 uint64_t bagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x4000 + j); }   // bags: a worn bag's container object
 uint64_t bankBagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x5000 + j); }   // a bank bag's container object

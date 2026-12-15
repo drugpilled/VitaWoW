@@ -2503,12 +2503,13 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     snprintf(b, sizeof b, "%s %d (1g)", tr("Save", "Сохр."), lookPreset_ + 1);
     btn(2, by, 76, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
     snprintf(b, sizeof b, "%s %d (1g)", tr("Apply", "Надеть"), lookPreset_ + 1);
-    btn(80, by, 76, 18, b, Act::LookApply, 0, near && (wv.used & (1u << lookPreset_)) ? Style::Primary : Style::Disabled, Font::Small);
+    btn(80, by, 76, 18, b, Act::LookApply, 0, near && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_] ? Style::Primary : Style::Disabled, Font::Small);
     btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
     const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :
                       wv.status == 1 ? tr("Not enough gold.", "Не хватает золота.") :
                       wv.status == 3 ? tr("That outfit has a piece you have not unlocked.", "Не открытая вещь в наборе.") :
-                      wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") : "";
+                      wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") :
+                      (wv.used & (1u << lookPreset_)) && lookDraft_ != wv.outfits[(size_t)lookPreset_] ? tr("Save changes before applying.", "Сохраните изменения.") : "";
     btn(240, by, kTouchW - 242, 18, "Close", Act::ClosePanel, 0, Style::Normal, Font::Small);
     list_.textFit(rx, gridY + 76, msg, rw, wv.status ? kRed : kGrey, false, Font::Small);
 }

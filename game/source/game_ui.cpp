@@ -1605,7 +1605,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::LookPage: lookPage_ = std::max(0, lookPage_ + arg); break;
         case Act::LookSave: g.wardrobeSave((uint8_t)lookPreset_, lookDraft_, now); break;
-        case Act::LookApply: g.wardrobeApply((uint8_t)lookPreset_, lookTarget_, now); break;
+        case Act::LookApply:
+            if (lookTarget_ && (g.wardrobe.used & (1u << lookPreset_)) && lookDraft_ == g.wardrobe.outfits[(size_t)lookPreset_])
+                g.wardrobeApply((uint8_t)lookPreset_, lookTarget_, now);
+            break;
         case Act::LookClear: lookDraft_.fill(0); g.wardrobeClear(lookTarget_, now); break;
         case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
         case Act::CompClass: {   // a class: its first spec's role (so Hire is never "a rogue cannot tank" by default)

@@ -3133,6 +3133,28 @@ bool OfflineSession::trainerCanTeach(const TrainerInfo& t) const {
 }
 
 // 0 can learn, 1 not yet (level / previous rank / skill), 2 known
+// Shared dependency planner for trainer eligibility and purchase execution.
+static bool orderTrainerGrants(const WorldData& data, const World& world,
+                               std::vector<uint32_t> pending, std::vector<uint32_t>& ordered) {
+    ordered.clear();
+    while (!pending.empty()) {
+        auto ready = std::find_if(pending.begin(), pending.end(), [&](uint32_t id) {
+            if (world.knowsWholeSpell(id)) return true;
+            auto ch = data.spellChain.find(id);
+            if (ch == data.spellChain.end()) return true;
+            auto available = [&](uint32_t req) {
+                return !req || world.knowsWholeSpell(req) ||
+                    std::find(ordered.begin(), ordered.end(), req) != ordered.end();
+            };
+            return available(ch->second.prev) && available(ch->second.req);
+        });
+        if (ready == pending.end()) return false;
+        ordered.push_back(*ready);
+        pending.erase(ready);
+    }
+    return true;
+}
+
 uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut) const {
     const SpellInfo* s = data_->spellInfo(l.spell);
     std::vector<uint32_t> grants;
@@ -3146,26 +3168,8 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (learnedOut) *learnedOut = id;
     }
     if (!missing) return 2;
-    // Resolve the package in dependency order, rejecting missing external prerequisites and cycles.
-    std::vector<uint32_t> pending = grants, resolved;
-    while (!pending.empty()) {
-        auto ready = std::find_if(pending.begin(), pending.end(), [&](uint32_t id) {
-            if (world_.knowsWholeSpell(id)) return true;
-            auto ch = data_->spellChain.find(id);
-            if (ch == data_->spellChain.end()) return true;
-            auto available = [&](uint32_t req) {
-                return !req || world_.knowsWholeSpell(req) ||
-                    std::find(resolved.begin(), resolved.end(), req) != resolved.end();
-            };
-            return available(ch->second.prev) && available(ch->second.req);
-        });
-        if (ready == pending.end()) {
-            if (learnedOut) *learnedOut = pending.front();
-            return 1;
-        }
-        resolved.push_back(*ready);
-        pending.erase(ready);
-    }
+    std::vector<uint32_t> resolved;
+    if (!orderTrainerGrants(*data_, world_, grants, resolved)) return 1;
     if (!s || (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue)) return 1;
     const Entity* p = world_.player();
     std::vector<uint16_t> newProfessions;
@@ -3341,24 +3345,9 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         if (trace) trace("trainer: missing learned spell " + std::to_string(id));
         errorLine("Training data is incomplete.", nowMs); fail(0); return;
     }
-    // Build the same dependency order before charging, so no partial purchase is possible.
     std::vector<uint32_t> ordered;
-    while (!grants.empty()) {
-        auto ready = std::find_if(grants.begin(), grants.end(), [&](uint32_t id) {
-            if (world_.knowsWholeSpell(id)) return true;
-            auto ch = data_->spellChain.find(id);
-            if (ch == data_->spellChain.end()) return true;
-            auto available = [&](uint32_t req) {
-                return !req || world_.knowsWholeSpell(req) ||
-                    std::find(ordered.begin(), ordered.end(), req) != ordered.end();
-            };
-            return available(ch->second.prev) && available(ch->second.req);
-        });
-        if (ready == grants.end()) {
-            errorLine("Requires a prerequisite ability or rank.", nowMs); fail(0); return;
-        }
-        ordered.push_back(*ready);
-        grants.erase(ready);
+    if (!orderTrainerGrants(*data_, world_, grants, ordered)) {
+        errorLine("Requires a prerequisite ability or rank.", nowMs); fail(0); return;
     }
     p->money -= line->cost;
     for (uint32_t id : ordered) if (world_.learnSpell(id, false)) {

@@ -2334,24 +2334,21 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const int rowY = kTop + 48;
-    const int y0 = rowY + 42, cols = 5, cellW = (kTouchW - 4) / cols;
+    const int y0 = rowY + 23;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
     }
     const int n = std::min(4, (int)g.party.members.size());
-    const int bw = (kTouchW - 8) / n;
-    for (int i = 0; i < n; ++i) {
-        const auto& m = g.party.members[(size_t)i];
-        const int x = 2 + i * bw;
-        const bool on = m.guid == compGearGuid_;
-        btn(x, rowY, bw - 2, 20, m.name.c_str(), Act::CompGearMember, i,
-            on ? Style::ToggleOn : Style::Toggle, Font::Small);
-    }
-    if (!compGearGuid_) {
-        compGearGuid_ = g.party.members[0].guid;
+    int current = 0;
+    for (int i = 0; i < n; ++i) if (g.party.members[(size_t)i].guid == compGearGuid_) current = i;
+    if (compGearGuid_ != g.party.members[(size_t)current].guid) {
+        compGearGuid_ = g.party.members[(size_t)current].guid;
         g.requestCompanionGear(compGearGuid_, in.nowMs);
     }
+    btn(4, rowY, 28, 20, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small);
+    btn(kTouchW - 32, rowY, 28, 20, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small);
+    list_.textCentered(kTouchW / 2, rowY + 4, g.party.members[(size_t)current].name, kGold, true, Font::Small);
     if (g.companionGear.guid != compGearGuid_) {
         list_.text(8, rowY + 28, tr("Loading companion gear...", "Загрузка снаряжения..."), kGrey, true, Font::Small);
         return;
@@ -2363,24 +2360,31 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     } else {
         char title[96];
         snprintf(title, sizeof title, "%s  L%u  %s", gear.name.c_str(), (unsigned)gear.level, className(gear.cls));
-        list_.textFit(4, rowY + 25, title, kTouchW - 8, kGold, true, Font::Small);
-        static const char* slots[19] = {"Head","Neck","Shldr","Shirt","Chest","Waist","Legs","Feet","Wrist","Hands",
-                                        "Ring","Ring","Trink","Trink","Back","Main","Off","Ranged","Tabard"};
-        for (int sl = 0; sl < 19; ++sl) {
-            const int x = 2 + (sl % cols) * cellW;
-            const int y = y0 + (sl / cols) * 22;
-            const bool selected = sl == compGearSlot_;
-            list_.rect(x, y, cellW - 1, 20, selected ? kRowSel : (sl & 1) ? kRowAlt : kRow);
-            if (selected) list_.outline(x, y, cellW - 1, 20, kGold);
+        list_.textCentered(kTouchW / 2, y0, title, kGold, true, Font::Small);
+        static const int left[8] = {0,1,2,14,4,3,18,8}, right[8] = {9,5,6,7,10,11,12,13};
+        const int cs = 20, step = 23;
+        auto cell = [&](int sl, int x, int y) {
             const uint32_t entry = gear.equipment[(size_t)sl];
-            std::string item = entry ? g.itemName(entry) : tr("(empty)", "(пусто)");
-            const bool locked = (gear.lockedSlots & (1u << sl)) != 0;
-            list_.textFit(x + 2, y + 2, std::string(slots[sl]) + (locked ? " * " : " ") + item,
-                          cellW - 4, entry ? kText : kGrey, false, Font::Small);
-            Button& hit = region(x, y, cellW - 1, 20, Act::CompGearSlot, sl);
-            hit.infoKind = 1;
-            hit.infoId = entry;
+            if (entry) {
+                const w3n::ItemInfo* info = g.itemInfo(entry);
+                iconBox(x, y, cs, itemIcon(g, entry), g.itemName(entry), qualityColor(info ? info->quality : 1));
+            } else {
+                ui::Image bg = assets().namedIcon(("slot_" + std::to_string(sl)).c_str());
+                if (bg.ok()) list_.image(x, y, cs, cs, bg, hudRgba(150,150,150));
+                else list_.rect(x, y, cs, cs, kRowAlt);
+                list_.outline(x, y, cs, cs, kFrameDim);
+            }
+            if (sl == compGearSlot_) list_.outline(x-1,y-1,cs+2,cs+2,kGold);
+            if (gear.lockedSlots & (1u << sl)) list_.text(x+1,y+1,"*",kGold,false,Font::Small);
+            Button& hit = region(x,y,cs,cs,Act::CompGearSlot,sl);
+            hit.infoKind = 1; hit.infoId = entry;
+        };
+        for (int i=0;i<8;++i) {
+            cell(left[i],4+(i%2)*step,y0+(i/2)*step);
+            cell(right[i],kTouchW-4-cs-(1-i%2)*step,y0+(i/2)*step);
         }
+        for (int i=0;i<3;++i) cell(15+i,(kTouchW-3*step)/2+i*step,y0+3*step);
+
     }
     const int by = kTabY - 22;
     btn(2, by, 74, 20, tr("Auto-equip", "Автоэкип."), Act::CompGearAuto, 0, Style::Primary, Font::Small);
@@ -2398,9 +2402,9 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             if (item->requiredLevel) inspect += "  L" + std::to_string(item->requiredLevel);
             if (item->quality) inspect += "  Q" + std::to_string(item->quality);
         }
-        list_.textFit(4, y0 + 4 * 22, inspect, kTouchW - 8, kGold, false, Font::Small);
+        list_.textFit(54, y0 + 23, inspect, kTouchW - 108, kGold, false, Font::Small);
         if (gear.durabilityLost[(size_t)compGearSlot_])
-            list_.textRight(kTouchW - 4, y0 + 4 * 22, tr("worn", "изношено"), kRed, false, Font::Small);
+            list_.textRight(kTouchW - 54, y0 + 36, tr("worn", "изношено"), kRed, false, Font::Small);
     }
 }
 

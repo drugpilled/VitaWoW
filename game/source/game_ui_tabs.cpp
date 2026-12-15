@@ -2202,11 +2202,13 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     int y = kTop + 24;
     const int x0 = 50;
     if (compPage_ == 4) { drawWardrobe(g, in); return; }
+    if (compPage_ == 1) compPage_ = 0;
     // ---- the page chips
     {
-        const char* pages[4] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
-        for (int i = 0; i < 4; ++i)
-            btn(2 + i * 50, y, 48, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        const char* pages[3] = {tr("Orders", "Приказы"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
+        const int ids[3] = {0, 2, 3};
+        for (int i = 0; i < 3; ++i)
+            btn(2 + i * 50, y, 48, 20, pages[i], Act::CompPage, ids[i], compPage_ == ids[i] ? Style::ToggleOn : Style::Toggle, Font::Small);
         char b[40];
         if (g.party.raid) snprintf(b, sizeof b, "%d", (int)g.party.members.size() + 1);
         else snprintf(b, sizeof b, "%d/4", (int)g.party.members.size());
@@ -2242,37 +2244,6 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
         else help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.",
                                "Кто: приказы только для них. Атака / пулл: ваша цель. Наём у трактирщика."));
-    } else if (compPage_ == 1) {
-        label(tr("Class", "Класс"));
-        const int w = (kTouchW - x0 - 2) / 5;
-        for (int i = 0; i < 9; ++i) {
-            if (i == 5) { y += 24; }
-            const int col = i < 5 ? i : i - 5;
-            btn(x0 + col * w, y, w - 2, 22, kCompClassShort[i], Act::CompClass, i,
-                compClass_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
-        }
-        y += 25;
-        label(tr("Role", "Роль"));
-        {
-            const int rw = (kTouchW - x0 - 2) / 4;
-            for (int i = 0; i < 4; ++i)
-                btn(x0 + i * rw, y, rw - 2, 22, kCompRoleLabel[i], Act::CompRole, i,
-                    compRole_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
-            y += 25;
-        }
-        label(tr("Spec", "Спек"));
-        {
-            const int sw = (kTouchW - x0 - 2) / 4;
-            btn(x0, y, sw - 2, 22, tr("Any", "Любой"), Act::CompSpec, -1, compSpec_ < 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
-            for (int i = 0; i < 3; ++i)
-                if (const char* sp = kCompSpecs[compClass_ % 9][i])
-                    btn(x0 + (i + 1) * sw, y, sw - 2, 22, sp, Act::CompSpec, i, compSpec_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
-            y += 25;
-        }
-        btn(2, y, 90, 22, tr("Hire", "Нанять"), Act::CompHire, 0, Style::Primary, Font::Small);
-        btn(94, y, 110, 22, tr("Dismiss target", "Уволить цель"), Act::Companion, 14, Style::Danger, Font::Small);
-        btn(206, y, 112, 22, tr("Target: set role", "Цели: роль"), Act::CompSetRole, 0, Style::Normal, Font::Small);
-        y += 25;
     } else {
         if (in.offline) {
             label(tr("Target", "Цель"));

@@ -4039,6 +4039,40 @@ int main() {
             const float viewer[3] = {pl[0], pl[1], pl[2] + 1.0f};
             rendererSetViewer(loginUi ? nullptr : viewer);
         }
+        // Indoor mount restrictions use the player's position, not the camera.
+        // Existing packs already carry the interior-only WMO group flag.
+        if (online && !loginUi && !loadingWorld && g_login.offlineWorld()) {
+            static uint32_t lastIndoorCheck = 0;
+            const auto* me = game->selfObject();
+            if (me && !me->taxiFlight() && me->field(w3n::UF::UNIT_MOUNTDISPLAYID) &&
+                !game->controlGuid() && netMs - lastIndoorCheck >= 250) {
+                lastIndoorCheck = netMs;
+                const float point[3] = {pl[0], pl[1], pl[2] + 1.0f};
+                bool interior = false, exterior = false;
+                for (const Tile* tile : streamerReadyTiles()) {
+                    for (const Instance& in : tile->instances) {
+                        const Model* m = in.model;
+                        if (!m || !m->building || !m->h || in.scale <= 0.0f) continue;
+                        const float d[3] = {point[0]-in.pos[0], point[1]-in.pos[1], point[2]-in.pos[2]};
+                        if (d[0]*d[0]+d[1]*d[1]+d[2]*d[2] > (in.radius+2)*(in.radius+2)) continue;
+                        float local[3];
+                        wmoportal::unrotate(in.rot, d, local);
+                        bool inside = true;
+                        for (int k = 0; k < 3; ++k) {
+                            local[k] /= in.scale;
+                            if (local[k] < m->h->bmin[k] || local[k] > m->h->bmax[k]) inside = false;
+                        }
+                        if (inside) {
+                            if (m->interior) interior = true;
+                            else exterior = true;
+                        }
+                    }
+                }
+                float ground;
+                const bool underground = streamerGroundHeight(point[0], point[1], &ground) && point[2] < ground - 6.0f;
+                if ((interior && !exterior) || underground) game->noteIndoorMount(netMs);
+            }
+        }
         if (!loginUi) rendererPrepare(cam, rs, fc, &spellModels, &creatures);
         perf::mark("C3D_FrameBegin (waiting for the GPU)");
         perf::lap(perf::kPrepare);

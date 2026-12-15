@@ -166,6 +166,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
         }
         return p;
     }
+    if (kind == 4) { p->petReact = 0; return p; }
     if (kind == 1) {
         if (os >= 0) petOf_[(size_t)os] = p->guid;
         p->petNumber = ++petNumberCounter_;
@@ -270,6 +271,16 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
     const uint32_t entry = (uint32_t)std::max<int32_t>(0, s.miscValue[k]);
     const uint32_t dur = data_ ? (uint32_t)std::max<int32_t>(0, data_->durationMs(s, caster.level)) : 0;
     switch (eff) {
+        case 97: { // SUMMON_CRITTER: independent cosmetic companion
+            if (!entry || !data_ || !data_->creature(entry)) return true;
+            bool toggle = false;
+            for (Entity& p : pool_) if (p.used && p.petOwner == caster.guid && p.petKind == 4) {
+                toggle = toggle || p.entry == entry;
+                despawnSummon(p, nowMs);
+            }
+            if (!toggle) summonFor(caster, entry, 4, dur, -1, nowMs);
+            return true;
+        }
         case 56: {   // SUMMON_PET: a demon, or (entry 0) Call Pet
             if (!entry) {
                 if (!petOf(caster) && !callHunterPet(caster, nowMs))   // (no pet / dead: SMSG_PET_TAME_FAILURE NOPETAVAILABLE / DEAD)

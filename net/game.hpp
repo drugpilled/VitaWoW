@@ -942,6 +942,7 @@ public:
     Power selfPower() const;
     // ---- auras (stage 5.16)
     std::vector<AuraView> auras(const WorldObject& o, uint32_t nowMs) const;   // buffs first, then debuffs
+    void noteIndoorMount(uint32_t nowMs) { send(0x7FF4, {}, nowMs); }
     bool cancelAura(uint32_t spell, uint32_t nowMs);   // CMSG_CANCEL_AURA (our own buffs that can be cancelled)
     uint64_t targetOfTarget() const { return targetOf(target_); }
 

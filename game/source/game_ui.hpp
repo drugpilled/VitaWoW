@@ -141,7 +141,7 @@ public:
         SkillPick, SkillHeader, SkillAbandon, TalentWipe,   // 6.19: the skills page
         SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, ResetInstances, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,
-        BankPick, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
+        BankPick, BankEquipBag, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
         TaxiPick, TaxiFly, TaxiClose,
         MailPick, MailTakeMoney, MailTakeItem, MailDelete, MailCompose, MailSend, MailClose, MailBack, MailField,
         AuctionMode, AuctionSearch, AuctionPick, AuctionBuyout, AuctionBid, AuctionSell, AuctionSellPick,

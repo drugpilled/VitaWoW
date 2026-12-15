@@ -233,8 +233,8 @@ const char* GameSession::useVerb(const WorldObject& o) const {
     if (o.dead()) return !ghost && (o.field(UF::UNIT_DYNAMIC_FLAGS) & 1) ? "Loot" : !ghost && canSkin(o) ? skinVerb(o) : nullptr;
     uint32_t f = o.field(UF::UNIT_NPC_FLAGS);
     if (!f) return nullptr;
-    if (factions.loaded() && (uint8_t)reactionOf(o) <= (uint8_t)Rank::Hostile) return nullptr;
     if (ghost) return (f & kNpcSpiritHealer) ? "Talk" : nullptr;
+    if (factions.loaded() && (uint8_t)reactionOf(o) <= (uint8_t)Rank::Hostile) return nullptr;
     uint32_t qs = questGiverStatus(o.guid);
     if (qs == QuestMark::Available || qs == QuestMark::RewardRep || qs == QuestMark::Reward2 || qs == QuestMark::RewardOld) return "Quest";
     if ((f & kNpcVendor) && !(f & kNpcGossip)) return "Buy";
@@ -321,6 +321,12 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
     t->positionAt(nowMs, p);
     float d = std::sqrt((p[0] - pos[0]) * (p[0] - pos[0]) + (p[1] - pos[1]) * (p[1] - pos[1]) +
                         (p[2] - pos[2]) * (p[2] - pos[2]));
+    // Graveyard healer spawn heights can be below the walkable surface.
+    if (healer && l == Life::Ghost) {
+        if (dist2d(pos, p[0], p[1]) > kInteractRange) return "You are too far away";
+        talkTo(guid, nowMs);
+        return "";
+    }
     if (t->isUnitLike() && t->dead()) {
         if (!(t->field(UF::UNIT_DYNAMIC_FLAGS) & 1) && canSkin(*t)) {   // WoWVita step 4
             if (d > kLootRange) return "You are too far away";

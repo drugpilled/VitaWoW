@@ -2200,10 +2200,11 @@ const char* const kCompSpecs[9][3] = {
 void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
     int y = kTop + 24;
     const int x0 = 50;
+    if (compPage_ == 4) { drawWardrobe(g, in); return; }
     // ---- the page chips
     {
-        const char* pages[5] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж."), tr("Looks", "Облик")};
-        for (int i = 0; i < 5; ++i)
+        const char* pages[4] = {tr("Orders", "Приказы"), tr("Hire", "Наём"), tr("Marks", "Метки"), tr("Gear", "Снаряж.")};
+        for (int i = 0; i < 4; ++i)
             btn(2 + i * 50, y, 48, 20, pages[i], Act::CompPage, i, compPage_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
         char b[40];
         if (g.party.raid) snprintf(b, sizeof b, "%d", (int)g.party.members.size() + 1);
@@ -2214,7 +2215,6 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 24;
     }
     if (compPage_ == 3) { drawCompanionGear(g, in); return; }
-    if (compPage_ == 4) { drawWardrobe(g, in); return; }
     auto label = [&](const char* t) { list_.text(4, y + 5, t, kGold, false, Font::Small); };
     auto rowOf = [&](const char* title, const CompCmd* c, int n) {
         label(title);
@@ -2425,7 +2425,7 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         list_.text(8, kTop + 56, tr("Loading wardrobe...", "Загрузка гардероба..."), kGrey, true, Font::Small);
         return;
     }
-    int y = kTop + 46;
+    int y = kTop + 24;
     // who
     {
         const int n = std::max(1, std::min(5, (int)wv.targets.size()));

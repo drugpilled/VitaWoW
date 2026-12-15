@@ -1209,6 +1209,11 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         setStandState(caster, 0);
     if (!triggered) {
         if (caster.self && !castItem && !scriptCast_ && !knowsWholeSpell(spellId)) return 56;   // NOT_KNOWN
+        if (caster.self && !flightActive_ && hasAuraTypeRaw(caster, A_MOUNTED) &&
+            (s.aura[0] == A_MOUNTED || s.aura[1] == A_MOUNTED || s.aura[2] == A_MOUNTED)) {
+            dismount(caster, nowMs);
+            return 0;
+        }
         if ((s.attributes & ATTR_PASSIVE) && !scriptCast_) return 99;              // SPELL_UNAVAILABLE
         if (st.castSpell || st.channelSpell) return 97;          // SPELL_IN_PROGRESS
         if (st.stunned) return 100;                              // STUNNED

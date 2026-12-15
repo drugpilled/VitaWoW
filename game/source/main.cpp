@@ -3329,6 +3329,8 @@ int main() {
             pv = HudPadView();
             if (walk && gameUi.gamePage()) {   // UI stage 2: the crossbar in both schemes
                 pv.show = true;
+                pv.leftHeld = (held & KEY_L) != 0;
+                pv.rightHeld = (held & KEY_R) != 0;
                 pv.set = gameUi.shownSet();
                 pv.page = bars.page;
                 pv.mode = po.mode;

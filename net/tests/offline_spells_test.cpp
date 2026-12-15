@@ -677,6 +677,9 @@ prof:
             }
             CHECK(line, "Riding skill %u trainer record exported", rc.skill);
             if (line) {
+                printf("RIDING DATA: race=%u trainer=%u spell=%u cost=%u level=%u\n",
+                       (unsigned)rc.race, (unsigned)entry, (unsigned)line->spell,
+                       (unsigned)line->cost, (unsigned)line->reqLevel);
                 uint16_t trainedSkill = rc.skill;
                 if (const SpellInfo* info = data.spellInfo(line->spell))
                     for (int k = 0; k < 3; ++k)

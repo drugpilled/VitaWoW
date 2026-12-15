@@ -3413,6 +3413,7 @@ int main() {
             hi.interactKey = btnName(hi.old3ds ? Btn::A : Btn::Y);   // WoWVita: the Vita button names
             hi.l2r2 = padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2;
             hi.barOpacity = padCfg.barOpacity;
+            hi.companionClassIcons = padCfg.companionClassIcons;
             hi.durabilityPct = game ? w3n::computeDurabilityPct(*game) : 100;
             if (game) w3n::computeDurabilityParts(*game, hi.durParts, &hi.durOffWeapon);
             hi.questTracker = padCfg.questTracker;

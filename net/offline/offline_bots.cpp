@@ -371,34 +371,52 @@ TacticalAction utilityChoose(const World& w, const Entity& bot, uint32_t legalMa
 namespace {
 
 void followSlot(World& w, Entity& bot, uint32_t nowMs) {
-    float fx = bot.x, fy = bot.y;
-    formationSlot(w, bot, &fx, &fy);
     const Entity* pl = w.player();
-    const float d = dist2d(bot.x, bot.y, fx, fy);
-    const float dPl = pl ? dist2d(bot.x, bot.y, pl->x, pl->y) : 0.0f;
-    // stuck (or lost) companions come to you: far away at once, otherwise after a few seconds without getting closer
-    if (pl && bot.botIndex < kRaidAlly0) {
-        const bool wants = d > 6.0f;
-        if (dPl > 90.0f) {
-            w.placeEntity(bot, fx, fy, pl->z); bot.followSinceMs = 0;
-            return;
-        }
-        if (!wants) bot.followSinceMs = 0;
-        else if (!bot.followSinceMs) { bot.followSinceMs = nowMs ? nowMs : 1; bot.followX = bot.x; bot.followY = bot.y; }
-        else if (nowMs - bot.followSinceMs >= 5000) {
-            if (dist2d(bot.x, bot.y, bot.followX, bot.followY) < 3.0f || dPl > 45.0f) {   // no headway in five seconds, or a long way off
-                w.placeEntity(bot, fx, fy, pl->z); bot.followSinceMs = 0;
-                return;
-            }
-            bot.followSinceMs = nowMs; bot.followX = bot.x; bot.followY = bot.y;   // moving fine: look again in five seconds
-        }
+    if (!pl) { bot.moving = false; return; }
+    const float dPl = dist2d(bot.x, bot.y, pl->x, pl->y);
+    const bool changed = !bot.followAnchorValid ||
+        dist2d(pl->x, pl->y, bot.followAnchorX, bot.followAnchorY) > 3.0f ||
+        std::fabs(pl->z - bot.followAnchorZ) > 3.0f;
+    if (changed) {
+        bot.followAnchorValid = true;
+        bot.followAnchorX = pl->x; bot.followAnchorY = pl->y; bot.followAnchorZ = pl->z;
+        formationSlot(w, bot, &bot.followGoalX, &bot.followGoalY);
+        bot.followSettled = false;
+        bot.followSinceMs = bot.followRetryMs = 0;
     }
-    const float dx = fx - bot.moveX, dy = fy - bot.moveY;
-    const bool slotMoved = dx * dx + dy * dy > 6.25f;   // the player moved / turned enough to matter
-    // a companion in your face (under 3.5 yards from you) goes back to its place; otherwise it only follows when it falls behind
-    const bool crowding = pl && dPl < 3.5f;
-    if ((d > 4.0f || crowding) && (slotMoved || !bot.moving || crowding)) w.moveEntity(bot, fx, fy, nowMs, 0.6f);
-    else if (d < 2.0f) bot.moving = false;
+    const float fx = bot.followGoalX, fy = bot.followGoalY;
+    const float d = dist2d(bot.x, bot.y, fx, fy);
+    const bool regular = bot.botIndex < kRaidAlly0;
+    if (regular && dPl > 90.0f) {
+        w.placeEntity(bot, fx, fy, pl->z);
+        bot.followSinceMs = 0; bot.followSettled = true;
+        return;
+    }
+    if (d <= 2.0f || (bot.followSettled && dPl < 14.0f)) {
+        bot.moving = false;
+        bot.followSettled = true; bot.followSinceMs = 0;
+        return;
+    }
+    if (bot.followSettled) { bot.followSettled = false; bot.followSinceMs = 0; }
+    if (bot.followRetryMs && nowMs < bot.followRetryMs) { bot.moving = false; return; }
+    if (!bot.followSinceMs || d + 0.75f < bot.followBestDistance) {
+        bot.followSinceMs = nowMs ? nowMs : 1;
+        bot.followBestDistance = d;
+    } else if (nowMs - bot.followSinceMs >= 3000) {
+        bot.moving = false; bot.followSinceMs = 0;
+        if (regular && dPl > 45.0f) {
+            w.placeEntity(bot, fx, fy, pl->z);
+            bot.followSettled = true;
+        } else if (dPl < 14.0f) {
+            // A nearby reachable position is preferable to fighting a wall.
+            bot.followSettled = true;
+        } else {
+            bot.followRetryMs = nowMs + 3000;
+        }
+        return;
+    }
+    if (!bot.moving || dist2d(bot.moveX, bot.moveY, fx, fy) > 0.5f)
+        w.moveEntity(bot, fx, fy, nowMs, 1.5f);
 }
 
 void orderMoveToTarget(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {
@@ -1174,6 +1192,7 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
         if (bot.victim) w.stopAttack(bot, nowMs);
         return;
     }
+    bot.followAnchorValid = false; // establish a new formation after combat
     const Rotation* rot = rotationOf(w, bot);
     const bool isHealer = bot.botRole == (uint8_t)Role::Healer;
     const bool melee = bot.botRole == (uint8_t)Role::Tank || bot.botRole == (uint8_t)Role::Dps;

@@ -776,6 +776,18 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
 
 void hudBuildGame(HudList& l, const HudInput& in) {
     l.clear();
+    if (in.wardrobePreview) {
+        l.fade = 255;
+        l.rect(0, 0, kHudW, kHudH, hudRgba(10, 8, 6, 245));
+        l.outline(1, 1, kHudW - 2, kHudH - 2, kBorder);
+        l.textCentered(kHudW / 2, 5, "Appearance preview", kGold);
+        const int ds = std::min(kHudW - 16, kHudH - 38);
+        const int dx = (kHudW - ds) / 2, dy = 20;
+        if (in.doll.ok()) l.image(dx, dy, ds, ds, in.doll);
+        else l.textCentered(kHudW / 2, dy + ds / 2, "Loading preview...", kGrey);
+        l.textCentered(kHudW / 2, kHudH - 14, "L / R: rotate", kGrey);
+        return;
+    }
     if (in.charSheet) { drawCharSheet(l, in); return; }   // UI stage 14: the character window instead of the HUD
     const w3n::GameSession& g = *in.game;
     const uint32_t now = in.nowMs;
@@ -1439,7 +1451,7 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
     using ui::tr;
     l.clear();
     hudUseTouchCanvas(true);
-    if (in.pad && in.pad->show && !in.pad->mode && !in.old3ds && !in.charSheet) {
+    if (in.pad && in.pad->show && !in.pad->mode && !in.old3ds && !in.charSheet && !in.wardrobePreview) {
         const HudPadView& pv = *in.pad;
         const int y = hudTouchModY();
         if (in.l2r2 == 0) {   // these are the real L2 / R2 touch buttons: keep them

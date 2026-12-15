@@ -3468,7 +3468,9 @@ int main() {
             hi.charSheet = gameUi.charSheetOpen(*game);   // UI stage 14: the Equipment tab = the character window up here
 #if defined(W3D_COMPAT)
 #endif
-            if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
+            hi.wardrobePreview = gameUi.wardrobeOpen(*game);
+            if (hi.wardrobePreview) hi.doll = portrait::doll(gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid());
+            else if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hudBuildGame(hud, hi);

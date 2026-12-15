@@ -906,6 +906,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     craftTick(g, in);   // 6.38: Create All
     if (g.wardrobe.npc != wardrobeSeen_) {
         wardrobeSeen_ = g.wardrobe.npc;
+        lookTarget_ = 0; lookDraft_.fill(0); lookPreset_ = 0; lookSlot_ = 0;
         lookPage_ = 0; dirty_ = true;
     }
     if (const uint32_t isp = g.takeItemPick()) {   // a spell that goes on an item (Disenchant, Pick Lock): which one?
@@ -1576,11 +1577,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 g.companionGearAction(2, compGearGuid_, (uint8_t)compGearSlot_, now);
             break;
         case Act::LookTarget:
-            if (arg >= 0 && arg < (int)g.wardrobe.targets.size()) lookTarget_ = g.wardrobe.targets[(size_t)arg].guid;
+            if (arg >= 0 && arg < (int)g.wardrobe.targets.size()) {
+                const auto& target = g.wardrobe.targets[(size_t)arg];
+                if (lookTarget_ != target.guid) { lookTarget_ = target.guid; lookDraft_ = target.look; lookPage_ = 0; }
+            }
             break;
         case Act::LookPreset:
             lookPreset_ = std::max(0, std::min(9, arg));
-            if (g.wardrobe.used & (1u << lookPreset_)) lookDraft_ = g.wardrobe.outfits[(size_t)lookPreset_];   // a saved outfit loads into the editor
+            if (g.wardrobe.used & (1u << lookPreset_)) lookDraft_ = g.wardrobe.outfits[(size_t)lookPreset_];
+            else lookDraft_.fill(0);
+            lookPage_ = 0;
             break;
         case Act::LookSlot: lookSlot_ = std::max(0, std::min(18, arg)); lookPage_ = 0; break;
         case Act::LookPick:   // arg: the entry of the item (0 = bare)
@@ -1589,7 +1595,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::LookPage: lookPage_ = std::max(0, lookPage_ + arg); break;
         case Act::LookSave: g.wardrobeSave((uint8_t)lookPreset_, lookDraft_, now); break;
         case Act::LookApply: g.wardrobeApply((uint8_t)lookPreset_, lookTarget_, now); break;
-        case Act::LookClear: g.wardrobeClear(lookTarget_, now); break;
+        case Act::LookClear: lookDraft_.fill(0); g.wardrobeClear(lookTarget_, now); break;
         case Act::CompFilter: compFilter_ = std::max(0, std::min(4, arg)); break;
         case Act::CompClass: {   // a class: its first spec's role (so Hire is never "a rogue cannot tank" by default)
             static const int kDefRole[9] = {0, 0, 3, 2, 1, 2, 3, 3, 0};

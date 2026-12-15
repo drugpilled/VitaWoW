@@ -2415,8 +2415,10 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         int selected = 0;
         for (int i = 0; i < n; ++i)
             if (wv.targets[(size_t)i].guid == lookTarget_) selected = i;
-        if (n) lookTarget_ = wv.targets[(size_t)selected].guid;
-        else lookTarget_ = 0;
+        if (n) {
+            const auto& target = wv.targets[(size_t)selected];
+            if (lookTarget_ != target.guid) { lookTarget_ = target.guid; lookDraft_ = target.look; lookPage_ = 0; }
+        } else { lookTarget_ = 0; lookDraft_.fill(0); }
         const int arrow = 30;
         btn(2, y, arrow, 18, "<", Act::LookTarget, n ? (selected + n - 1) % n : 0,
             n > 1 ? Style::Normal : Style::Disabled, Font::Small);

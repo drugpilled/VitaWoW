@@ -38,6 +38,7 @@ struct HudCooldown { ui::Image icon; std::string name; uint32_t ms = 0, totalMs 
 
 struct HudInput {
     const w3n::GameSession* game = nullptr;
+    bool companionClassIcons = false;
     int barOpacity = 100;                 // WoWVita: the party / pet frames are as solid as a folded window's bar (25..100 %)
     uint32_t nowMs = 0;
     float camPos[3] = {0, 0, 0};

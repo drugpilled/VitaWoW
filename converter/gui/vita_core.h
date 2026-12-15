@@ -36,7 +36,7 @@ inline std::string parentOf(const std::string& p) {
     const size_t c = p.find_last_of("\\/");
     return c == std::string::npos ? std::string() : p.substr(0, c);
 }
-inline std::string findDataDir(const std::string& dropped, const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false) {
+inline std::string findDataDir(const std::string& dropped, const std::function<bool(const std::string&)>& exists) {
     std::string p = stripSlash(dropped);
     for (int up = 0; up < 3 && !p.empty(); ++up) {   // the dropped item, then its parents (a file or a Data\enUS folder)
         if (exists(w3gui::joinPath(p, "terrain.MPQ"))) return p;
@@ -48,7 +48,7 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
 inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
-                                      const std::function<bool(const std::string&)>& exists) {
+                                      const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false) {
     using w3gui::Step;
     using w3gui::joinPath;
     std::vector<Step> v;

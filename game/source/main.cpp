@@ -4089,7 +4089,7 @@ int main() {
         if (online && !loginUi && !loadingWorld && g_login.offlineWorld()) {
             static uint32_t lastIndoorCheck = 0;
             const auto* me = game->selfObject();
-            if (me && !me->taxiFlight() && me->field(w3n::UF::UNIT_MOUNTDISPLAYID) &&
+            if (me && !me->taxiFlight() &&
                 !game->controlGuid() && netMs - lastIndoorCheck >= 250) {
                 lastIndoorCheck = netMs;
                 const float point[3] = {pl[0], pl[1], pl[2] + 1.0f};
@@ -4130,8 +4130,9 @@ int main() {
                     if (!parent || parent == area) break;
                     area = parent;
                 }
-                if (!undercity && ((interior && !exterior && covered) ||
-                                   (underground && !exterior))) game->noteIndoorMount(netMs);
+                const bool indoors = !undercity && ((interior && !exterior && covered) ||
+                                      (underground && !exterior));
+                game->noteIndoorState(indoors, netMs);
             }
         }
         if (!loginUi) rendererPrepare(cam, rs, fc, &spellModels, &creatures);

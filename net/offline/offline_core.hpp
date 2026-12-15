@@ -1784,8 +1784,8 @@ public:
         const std::vector<uint32_t>& b = bookOf(e);
         return std::find(b.begin(), b.end(), spell) != b.end();
     }
-    void buildCompanion(int slot, bool regear);            // its spell book, talents, gear, stats for its level and spec
-    void companionAutoGear(int slot);                      // the best items it can find for its level (keeps better given ones)
+    void buildCompanion(int slot, bool regear, bool starter = false);            // its spell book, talents, gear, stats for its level and spec
+    void companionAutoGear(int slot, bool starter = false);                      // the best items it can find for its level (keeps better given ones)
     int companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut);   // a traded item: 0 worn, else why not
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }

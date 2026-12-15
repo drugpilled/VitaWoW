@@ -824,11 +824,20 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
         else dst.power = std::min<int32_t>(dst.power + 5, (int32_t)dst.maxPower);
     }
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
-    if (dst.self && &src != &dst && !flightActive_ && useSpellEngine() && hasAuraTypeRaw(dst, 78)) {
-        if (dst.hp <= 0) dismount(dst, nowMs);
-        else if (!spell && src.objType == 3 && rng_.below(100) < 20) {
-            if (hasAuraTypeRaw(dst, 33) || rng_.below(100) < 10) dismount(dst, nowMs);
-            else if (data_ && data_->spellInfo(1604)) castSpell(src, 1604, dst.guid, nullptr, nowMs, true, 0);
+    // vMaNGOS Unit::RollDazeOutcome: damaging rear melee hits by unowned creatures.
+    if (useSpellEngine() && &src != &dst && !(dst.self && flightActive_)) {
+        if (dst.self && dst.hp <= 0) dismount(dst, nowMs);
+        else if (dst.hp > 0 && !spell && src.objType == 3 && !src.self && !src.bot &&
+                 !src.playerLike && !src.petOwner && !src.charmedBy && !(dst.self && testUnkillable_) &&
+                 (src.x-dst.x)*std::cos(dst.o) + (src.y-dst.y)*std::sin(dst.o) < 0.0f) {
+            const float base = dst.level < 30 ? 0.65f * dst.level + 0.5f : 20.0f;
+            const float chance = std::max(0.0f, std::min(40.0f, base +
+                (float(src.level * 5) - float(defenseSkillOf(dst))) * 0.2f));
+            if (rng_.below(10000) < chance * 100.0f && data_ && data_->spellInfo(1604)) {
+                // VitaWoW mount policy: a second successful daze dismounts, not an unrelated slow.
+                if (dst.self && hasAuraTypeRaw(dst, 78) && hasAura(dst, 1604)) dismount(dst, nowMs);
+                castSpell(src, 1604, dst.guid, nullptr, nowMs, true, 0);
+            }
         }
     }
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)

@@ -3270,26 +3270,53 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
     };
     if (!p || !v || !v->alive() || std::hypot(v->x - p->x, v->y - p->y) > 15.0f) { fail(0); return; }
     const TrainerInfo* t = trainerFor(*v);
-    if (!t || !trainerCanTeach(*t)) { fail(0); return; }
+    if (!t || !trainerCanTeach(*t)) { errorLine("This trainer cannot teach you this ability.", nowMs); fail(0); return; }
     const TrainerLine* line = nullptr;
     for (const TrainerLine& l : t->lines)
         if (l.spell == spell) line = &l;
     if (!line) { fail(0); return; }
     uint32_t learned = 0;
-    if (trainerState(*line, &learned) != 0) { fail(0); return; }
-    if (p->money < line->cost) { fail(1); return; }
+    const uint8_t state = trainerState(*line, &learned);
+    if (state != 0) {
+        const SpellInfo* ls = data_->spellInfo(learned);
+        const uint32_t level = line->reqLevel ? line->reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0);
+        if (state == 2) errorLine("You already know this ability.", nowMs);
+        else {
+            std::string why;
+            if (p->level < level) why += "Requires character level " + std::to_string(level) + ". ";
+            if (line->reqSkill && world_.skillValue(line->reqSkill) < line->reqSkillValue)
+                why += "Requires profession skill " + std::to_string(line->reqSkillValue) + ". ";
+            auto ch = data_->spellChain.find(learned);
+            if (ch != data_->spellChain.end() && ((ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) ||
+                (ch->second.req && !world_.knowsWholeSpell(ch->second.req)))) why += "Requires a prerequisite ability or rank. ";
+            if (ls) for (int k = 0; k < 3; ++k)
+                if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession((uint16_t)ls->miscValue[k]) &&
+                    !world_.skills().count((uint16_t)ls->miscValue[k]) && !world_.professionPointsFree())
+                    why += "You already have two primary professions. ";
+            errorLine(why.empty() ? "Training requirements not met." : why, nowMs);
+        }
+        fail(0); return;
+    }
+    if (p->money < line->cost) { errorLine("Not enough money.", nowMs); fail(1); return; }
+    std::vector<uint32_t> grants;
+    if (const SpellInfo* teaching = data_->spellInfo(spell))
+        for (int k = 0; k < 3; ++k)
+            if (teaching->effect[k] == 36 && teaching->triggerSpell[k]) grants.push_back(teaching->triggerSpell[k]);
+    if (grants.empty()) grants.push_back(learned);
+    for (uint32_t id : grants) if (!data_->spellInfo(id)) {
+        if (trace) trace("trainer: missing learned spell " + std::to_string(id));
+        errorLine("Training data is incomplete.", nowMs); fail(0); return;
+    }
     p->money -= line->cost;
-    world_.learnSpell(learned, false);
+    for (uint32_t id : grants) if (world_.learnSpell(id, false)) {
+        Writer w; w.u32(id); send(SMSG_LEARNED_SPELL, w.b);
+    }
     {
         Writer w;
         w.u64(npc); w.u32(spell);
         send(SMSG_TRAINER_BUY_SUCCEEDED, w.b);
     }
-    {
-        Writer w;
-        w.u32(learned);   // (the client reads a u16 id; the high half is 0)
-        send(SMSG_LEARNED_SPELL, w.b);
-    }
+    sendTrainerList(npc, *v);
     sendSelfFields();
     saveSoon_ = true;
     if (trace) trace("trainer: learned " + std::to_string(learned) + " for " + std::to_string(line->cost) + " copper");

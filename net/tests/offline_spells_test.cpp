@@ -546,6 +546,35 @@ prof:
             return nullptr;
         };
         auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
+        // #13: class mounts must work without buying racial Riding.
+        {
+            remove("/tmp/w3d_offline_spells/paladin_mount.w3d");
+            Harness pal; pal.party = false;
+            CharCreateInfo ci; ci.name = "Horseman"; ci.race = 1; ci.cls = 2;
+            if (!pal.start(data, "/tmp/w3d_offline_spells/paladin_mount.w3d", err, -1, &ci)) return 1;
+            World& pw = pal.session.world();
+            Entity* pp = pw.player();
+            pal.run(800);
+            pp->level = 60; pw.recalcStats(*pp);
+            for (uint32_t id : {13819u, 23214u}) {
+                CHECK(data.spellInfo(id), "Paladin mount %u exported", id);
+                if (!data.spellInfo(id)) continue;
+                pw.learnSpell(id, true);
+                for (uint16_t sk : {148, 149, 150, 152, 533, 713, 762})
+                    CHECK(!pw.skills().count(sk), "Paladin mount %u needs no riding line %u", id, sk);
+                pp->power = (int32_t)pp->maxPower;
+                const int before = pal.failures;
+                pw.castSpell(*pp, id, pp->guid, nullptr, pal.now, false, 0);
+                pal.run(5000);
+                const WorldObject* me = pal.gs.selfObject();
+                CHECK(pal.failures == before && me && me->field(UF::UNIT_MOUNTDISPLAYID),
+                      "Paladin mount %u casts and displays without racial Riding", id);
+                pw.removeSpellAura(*pp, id, 0);
+                pal.run(500);
+                me = pal.gs.selfObject();
+                CHECK(me && !me->field(UF::UNIT_MOUNTDISPLAYID), "Paladin mount %u dismounts", id);
+            }
+        }
         // #13: trained riding is fixed at the rank cap; ordinary professions are not.
         {
             remove("/tmp/w3d_offline_spells/riding_rank.w3d");

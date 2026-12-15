@@ -849,7 +849,8 @@ struct EAura {
     uint32_t procReadyMs = 0;   // WoWVita step 3: a proc with a cooldown (spell_proc_event) fires again from here
 };
 struct UnitSpellState {
-    static constexpr int kMaxAuras = 40;
+    // Internal effects include hidden passives and equipment bonuses, not just the 48 wire slots.
+    static constexpr int kMaxAuras = 128;
     EAura auras[kMaxAuras];
     int auraCount = 0;
     bool auraFieldsDirty = true, statsDirty = true;

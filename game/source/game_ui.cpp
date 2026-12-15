@@ -1848,6 +1848,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         // ---- bank (UI stage 6)
         case Act::BankMode: bankMode_ = arg; bankSel_ = -1; page_ = 0; break;
         case Act::BankPick: bankSel_ = arg; break;
+        case Act::BankEquipBag: {
+            const auto items = sellable(g);
+            if (bankMode_ == 1 && bankSel_ >= 0 && bankSel_ < (int)items.size()) {
+                g.equipBankBag(items[bankSel_], arg, now);
+                bankSel_ = -1;
+            }
+            break;
+        }
         case Act::BankDeposit: {
             std::vector<w3n::InvItem> items = sellable(g);
             if (bankSel_ >= 0 && bankSel_ < (int)items.size()) { g.depositItem(items[bankSel_], now); bankSel_ = -1; }
@@ -1855,6 +1863,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::BankWithdraw: {
             std::vector<w3n::InvItem> items = g.bankItems();
+            items.erase(std::remove_if(items.begin(), items.end(), [](const w3n::InvItem& it) {
+                return it.bag == w3n::kBagSelf && it.slot >= w3n::kSlotBankBagFirst;
+            }), items.end());
             if (bankSel_ >= 0 && bankSel_ < (int)items.size()) { g.withdrawItem(items[bankSel_], now); bankSel_ = -1; }
             break;
         }

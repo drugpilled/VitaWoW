@@ -1241,15 +1241,15 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 l.outline(x - 1, y - 1, cs + 2, cs + 2, c.active ? hudRgba(255, 210, 40) : pv.binding ? hudRgba(90, 230, 255) : kBorder);
                 l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
             }
-#if defined(W3D_COMPAT)
-            // Shoulder feedback in the empty centre of each crossbar. No touch hit region.
-            for (int k = 0; k < 2; ++k) {
-                if (!(k ? pv.rightHeld : pv.leftHeld)) continue;
+            // Crossbar modifier feedback is HUD geometry, not a platform-specific touch control.
+            // Draw inactive markers too, so the two section indicators never disappear.
+            if (!old) for (int k = 0; k < 2; ++k) {
+                const bool on = (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
                 const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
-                l.rect(cx - 9, cy - 7, 18, 14, hudRgba(120, 90, 20, 230));
-                l.outline(cx - 9, cy - 7, 18, 14, kGold);
+                l.rect(cx - 8, cy - 5, 16, 10, on ? hudRgba(120, 90, 20, 245) : hudRgba(0, 0, 0, 190));
+                l.outline(cx - 8, cy - 5, 16, 10, on ? kGold : hudRgba(150, 150, 150, 220));
+                l.rect(cx - 3, cy - 1, 6, 2, on ? kGold : hudRgba(150, 150, 150, 220));
             }
-#endif
             if (old) {
                 // 7.21: X cycles the four sets; there are no ZL/ZR modifiers. The D-pad is the hotbar (4 slots of the set).
                 char t[48];

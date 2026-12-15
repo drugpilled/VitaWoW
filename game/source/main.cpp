@@ -4119,7 +4119,19 @@ int main() {
                 // Require overhead collision as corroboration, not just a group flag.
                 float ceiling;
                 const bool covered = streamerCeilingAbove(point[0], point[1], point[2], &ceiling);
-                if ((interior && !exterior && covered) || underground) game->noteIndoorMount(netMs);
+                // Undercity is a mountable capital despite being a roofed WMO below terrain.
+                // Resolve the same area hierarchy used by the HUD, but do not use its
+                // depth-only fallback here: nearby Tirisfal caves are not city streets.
+                uint32_t area = audio::area();
+                bool undercity = false;
+                for (int i = 0; area && area != ~0u && i < 8; ++i) {
+                    if (area == 1497) { undercity = true; break; }
+                    const uint32_t parent = zoneParentOf(area);
+                    if (!parent || parent == area) break;
+                    area = parent;
+                }
+                if (!undercity && ((interior && !exterior && covered) ||
+                                   (underground && !exterior))) game->noteIndoorMount(netMs);
             }
         }
         if (!loginUi) rendererPrepare(cam, rs, fc, &spellModels, &creatures);

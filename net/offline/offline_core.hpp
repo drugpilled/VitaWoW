@@ -2510,6 +2510,7 @@ private:
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
     void gatherSkillGain(uint16_t skill, uint16_t req);
     void craftSkillGain(uint32_t spell);
+    void rewardProfessionSpells(uint16_t skill, bool announce);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);
     void tickSummonedObjects(uint32_t nowMs);
     // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it

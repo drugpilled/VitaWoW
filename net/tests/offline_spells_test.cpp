@@ -222,7 +222,7 @@ int main(int argc, char** argv) {
                 Bytes packet;
                 for (int i = 0; i < 8; ++i) packet.push_back((uint8_t)(llane->guid >> (8 * i)));
                 for (int i = 0; i < 4; ++i) packet.push_back((uint8_t)(spell >> (8 * i)));
-                h.session.onClientPacket(CMSG_TRAINER_BUY_SPELL, packet, h.now);
+                h.session.onClientPacket(0x1B2, packet, h.now);
             };
             const uint32_t moneyBefore = p->money;
             const size_t spellsBefore = w.spellBook().size();
@@ -566,6 +566,68 @@ prof:
                 CHECK(!mw.knowsWholeSpell(3304), "Smelt Tin is not automatically granted");
             }
             CHECK(mw.professionPointsFree() == 1, "four Mining ranks consume only one profession slot");
+        }
+        // Exercise real trainer purchase packets with exported Mining teaching records.
+        {
+            remove("/tmp/w3d_offline_spells/mining_purchase.w3d");
+            Harness m; m.party = false;
+            if (!m.start(data, "/tmp/w3d_offline_spells/mining_purchase.w3d", err)) return 1;
+            World& mw = m.session.world();
+            Entity* mp = mw.player();
+            const uint32_t ranks[] = {2575, 2576, 3564, 10248};
+            const uint16_t requirements[] = {1, 50, 125, 200};
+            for (int i = 0; i < 4; ++i) {
+                const TrainerLine* line = nullptr;
+                uint32_t entry = 0;
+                for (const auto& pair : data.trainers) {
+                    for (const auto& l : pair.second.lines) {
+                        const SpellInfo* sp = data.spellInfo(l.spell);
+                        bool teaches = l.spell == ranks[i];
+                        if (sp) for (int k = 0; k < 3; ++k)
+                            teaches = teaches || (sp->effect[k] == 36 && sp->triggerSpell[k] == ranks[i]);
+                        if (teaches && (!line || pair.first < entry)) { line = &l; entry = pair.first; }
+                    }
+                }
+                CHECK(line, "exported trainer offers Mining rank %d", i + 1);
+                if (!line) break;
+                Entity* npc = mw.summonCreature(entry, mp->x + 2, mp->y, mp->z, 0, 600000, m.now);
+                CHECK(npc, "Mining trainer fixture rank %d", i + 1);
+                if (!npc) break;
+                auto buy = [&](uint64_t guid, uint32_t spell) {
+                    Writer packet; packet.u64(guid); packet.u32(spell);
+                    m.session.onClientPacket(0x1B2, packet.b, m.now);
+                };
+                mp->level = 60;
+                mw.recalcStats(*mp);
+                if (i) {
+                    if (!mw.skills().count(186)) break;
+                    mw.skills_[186].value = requirements[i] - 1;
+                    mp->money = 1000000;
+                    buy(npc->guid, line->spell);
+                    CHECK(mp->money == 1000000 && mw.skills().at(186).max == i * 75,
+                          "Mining rank %d rejects insufficient skill", i + 1);
+                    mw.skills_[186].value = requirements[i];
+                }
+                const size_t before = mw.spellBook().size();
+                mp->money = 0;
+                buy(npc->guid, line->spell);
+                CHECK(mp->money == 0 && mw.spellBook().size() == before, "Mining rank %d rejects insufficient funds", i + 1);
+                mp->money = 1000000;
+                buy(0, line->spell);
+                CHECK(mp->money == 1000000 && mw.spellBook().size() == before, "invalid trainer cannot sell Mining");
+                const uint32_t cost = (uint32_t)std::lround((float)line->cost * mw.repPriceMod(*npc));
+                buy(npc->guid, line->spell);
+                CHECK(mp->money == 1000000 - cost, "Mining rank %d charges exact discounted price", i + 1);
+                CHECK(mw.skills().count(186) && mw.skills().at(186).value == requirements[i] &&
+                      mw.skills().at(186).max == (i + 1) * 75, "Mining purchase sets rank %d skill and cap", i + 1);
+                CHECK(mw.professionPointsFree() == 1, "Mining purchase consumes only one profession slot");
+                CHECK(mw.knowsWholeSpell(2580) && mw.knowsWholeSpell(2656) && mw.knowsWholeSpell(2657),
+                      "Mining purchase grants or retains initial abilities");
+                const uint32_t paid = mp->money;
+                const size_t learned = mw.spellBook().size();
+                buy(npc->guid, line->spell);
+                CHECK(mp->money == paid && mw.spellBook().size() == learned, "duplicate Mining purchase is harmless");
+            }
         }
         // herbalism
         w.learnSpell(2366, true);

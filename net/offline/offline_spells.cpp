@@ -1214,6 +1214,11 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             dismount(caster, nowMs);
             return 0;
         }
+        // vMaNGOS Spell::CheckCast: only enforce known geometry classification.
+        if (caster.self && indoorState_ >= 0) {
+            if (indoorState_ == 1 && (s.attributes & 0x8000u)) return 85; // ONLY_OUTDOORS
+            if (indoorState_ == 0 && (s.attributes & 0x4000u)) return 82; // ONLY_INDOORS
+        }
         if ((s.attributes & ATTR_PASSIVE) && !scriptCast_) return 99;              // SPELL_UNAVAILABLE
         if (st.castSpell || st.channelSpell) return 97;          // SPELL_IN_PROGRESS
         if (st.stunned) return 100;                              // STUNNED

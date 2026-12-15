@@ -1,3 +1,4 @@
+#include "portrait.hpp"
 // game_ui_tabs.cpp — the eight tabs of the touch screen (UI stages 3/4/6) and the START menu / target menu.
 #include <cstdio>
 #include <cmath>
@@ -2489,6 +2490,8 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     const int perPage = 6, pages = std::max(1, ((int)fit.size() + perPage - 1) / perPage);
     lookPage_ = std::min(lookPage_, pages - 1);
     const int rx = kTouchW - 110;
+    const auto preview = portrait::doll(lookTarget_);
+    if (preview.ok()) list_.image(140, gridY+38, rx-144, 92, preview);
     list_.textFit(144, gridY, std::string(slotName[lookSlot_]), rx-148, kGold, false, Font::Small);
     btn(144, gridY+18, rx-148, 18, "-", Act::LookPick, 0, Style::Normal, Font::Small);
     for (int k=0; k<perPage; ++k) {

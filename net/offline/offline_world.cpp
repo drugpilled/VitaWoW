@@ -2323,7 +2323,9 @@ void World::spawnBot(int i, uint32_t nowMs) {
     if (engineBot(e)) {   // WoWVita step 8: a whole character (its book, talents, gear and stats)
         // (its saved health: the same share of the new maximum; a fresh hire: full)
         const float hpF = e.maxHp && e.hp > 0 ? std::min(1.0f, (float)e.hp / (float)e.maxHp) : 1.0f;
-        buildCompanion(i, true);
+        // Saved equipment is authoritative on spawn; starter generation is only for an empty new profile.
+        const bool empty = std::none_of(p.equipment.begin(), p.equipment.end(), [](uint32_t item) { return item != 0; });
+        buildCompanion(i, empty, empty);
         e.hp = std::max<int32_t>(1, (int32_t)(hpF * (float)e.maxHp));
         if (e.powerType == 0) e.power = (int32_t)e.maxPower;
     }

@@ -1838,7 +1838,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     value = scriptEffectValue(caster, s, k, t, value);              // (parity pass: the original's spell scripts)
     if ((s.effect[k] == E_DUMMY || s.effect[k] == E_SCRIPT) && scriptEffect(caster, s, k, t, value, nowMs)) return;
     switch (s.effect[k]) {   // pets, demons, totems, guardians (offline_pets.cpp)
-        case 28: case 41: case 42: case 55: case 56: case 87: case 88: case 89: case 90: case 102: case 109: case 112:
+        case 28: case 41: case 42: case 55: case 56: case 87: case 88: case 89: case 90: case 97: case 102: case 109: case 112:
             if (summonEffect(caster, s, k, t, nowMs)) return;
             break;
         default: break;

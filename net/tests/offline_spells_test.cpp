@@ -488,6 +488,28 @@ prof:
             return nullptr;
         };
         auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
+        // Mining rank regression in an isolated character, using the real exported spells.
+        {
+            remove("/tmp/w3d_offline_spells/mining_rank.w3d");
+            Harness mining;
+            mining.party = false;
+            if (!mining.start(data, "/tmp/w3d_offline_spells/mining_rank.w3d", err)) return 1;
+            World& mw = mining.session.world();
+            CHECK(!mw.skills().count(186), "fresh character has no Mining");
+            const uint32_t ranks[] = {2575, 2576, 3564, 10248};
+            const uint16_t requirements[] = {1, 50, 125, 200};
+            for (int i = 0; i < 4; ++i) {
+                if (i && !mw.skills().count(186)) break;
+                if (i) mw.skills_[186].value = requirements[i];
+                CHECK(mw.learnSpell(ranks[i], true), "learn Mining rank %d", i + 1);
+                CHECK(mw.skills().count(186) && mw.skills().at(186).value == requirements[i] &&
+                      mw.skills().at(186).max == (i + 1) * 75, "Mining rank %d preserves skill and sets cap", i + 1);
+                CHECK(mw.knowsWholeSpell(2580) && mw.knowsWholeSpell(2656) &&
+                      mw.knowsWholeSpell(2657), "Mining rank %d grants or retains automatic abilities", i + 1);
+                CHECK(!mw.knowsWholeSpell(3304), "Smelt Tin is not automatically granted");
+            }
+            CHECK(mw.professionPointsFree() == 1, "four Mining ranks consume only one profession slot");
+        }
         // herbalism
         w.learnSpell(2366, true);
         safeRun(200);

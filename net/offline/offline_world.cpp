@@ -80,6 +80,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     for (Entity& e : goPool_) e = Entity();
     goCellsFor_ = nullptr;
     eventCount_ = 0;
+    indoorState_ = -1;
     questLog_.clear();
     questsDone_.clear();
     spellState_.clear();

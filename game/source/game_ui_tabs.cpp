@@ -2319,7 +2319,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                    kGrey, true, Font::Small);
         return;
     }
-    const int rowY = kTop + 48;
+    // Start directly below the Social sub-tabs; leave the fixed action row clear.
+    const int rowY = kTop + 24;
     const int y0 = rowY + 23;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);

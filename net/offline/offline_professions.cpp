@@ -507,8 +507,14 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     const ItemTemplate* it = data_->item(entry);
     const ItemStats* is = data_->itemStat(entry);
     if (!it || !is) return 28;
+    // vMaNGOS Player::CanUseItem: validate before learning, casting or consuming.
+    // Zero masks in our exported data represent unrestricted items.
+    if ((is->allowableRace && !(is->allowableRace & (1u << (p.race - 1)))) ||
+        (is->allowableClass && !(is->allowableClass & (1u << (p.cls - 1))))) return 44;
     if (it->requiredLevel > player_->level) return 44;
-    if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) return 44;
+    if (is->requiredSkill && (!skillValue(is->requiredSkill) ||
+        skillValue(is->requiredSkill) < is->requiredSkillRank)) return 44;
+    if (!repAllowsItem(entry)) return 44;
     UnitSpellState& st = spellState(*player_);
     // a recipe / a book: its "learn" spell (trigger 6)
     for (const ItemSpell& sp : is->spells)

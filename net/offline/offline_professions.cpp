@@ -63,7 +63,7 @@ void World::skillStepEffect(const SpellInfo& s, int k, int32_t value) {
     // Riding is trained to its rank cap, not improved by riding a mount.
     // Vanilla racial riding lines plus the unified line for compatible data packs.
     switch (skill) {
-        case 148: case 149: case 150: case 152: case 533: case 554: case 713: case 762:
+        case 148: case 149: case 150: case 152: case 533: case 553: case 554: case 713: case 762:
             v.value = v.max;
             break;
         default:

@@ -4115,7 +4115,11 @@ int main() {
                 }
                 float ground;
                 const bool underground = streamerGroundHeight(point[0], point[1], &ground) && point[2] < ground - 6.0f;
-                if ((interior && !exterior) || underground) game->noteIndoorMount(netMs);
+                // A WMO bounding box can cover open streets and courtyards.
+                // Require overhead collision as corroboration, not just a group flag.
+                float ceiling;
+                const bool covered = streamerCeilingAbove(point[0], point[1], point[2], &ceiling);
+                if ((interior && !exterior && covered) || underground) game->noteIndoorMount(netMs);
             }
         }
         if (!loginUi) rendererPrepare(cam, rs, fc, &spellModels, &creatures);

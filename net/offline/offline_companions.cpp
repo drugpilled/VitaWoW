@@ -288,7 +288,7 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 }
 }  // namespace
 
-void World::companionAutoGear(int slot) {
+void World::companionAutoGear(int slot, bool starter) {
     if (!data_ || slot < 0 || slot >= kMaxGroup) return;
     CharacterProfile& p = profiles_[1 + slot];
     if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
@@ -313,7 +313,7 @@ void World::companionAutoGear(int slot) {
     for (uint32_t e : items) {
         if (!fitsCompanion(*data_, p, e, level)) continue;
         const ItemTemplate* t = data_->item(e);
-        if (t->quality != 1) continue;   // common baseline; limited green upgrades below
+        if (starter && t->quality != 1) continue;   // common baseline; limited green upgrades below
         const float s = companionItemScore(slot, e);
         switch (t->inventoryType) {
             case 13: keepTwo(best1h, best1hS, e, s); break;
@@ -360,6 +360,7 @@ void World::companionAutoGear(int slot) {
     }
     best[15] = mh; best[16] = oh; best[17] = bestRanged;
     best[10] = ring[0]; best[11] = ring[1]; best[12] = trinket[0]; best[13] = trinket[1];
+    if (starter) {
     // Starter gear: sparse at low levels, progressively fill the wearable slots.
     if (level <= 10) {
         for (int i = 0; i < 15; ++i) if (i != 4 && i != 7) best[i] = 0;
@@ -391,12 +392,14 @@ void World::companionAutoGear(int slot) {
         }
         if (pick) { best[sl] = pick; --greens; }
     }
+    }
     // a given item stays while it is at least as good (and its slot's partner)
     const uint32_t given = givenMask_[(size_t)slot];
     for (int s = 0; s < 19; ++s) {
         if (s == 3 || s == 18) continue;   // shirt, tabard: as they are
         if ((p.equipmentLockMask & (1u << s)) && (!p.equipment[(size_t)s] || fitsCompanion(*data_, p, p.equipment[(size_t)s], level))) continue;   // player-locked slots are left untouched (unless the item is over the companion's level)
         const uint32_t cur = p.equipment[(size_t)s];
+        if (!starter && cur && (!best[(size_t)s] || companionItemScore(slot, cur) >= companionItemScore(slot, best[(size_t)s]))) continue;
         if ((given & (1u << s)) && cur) {
             const bool stillWearable = fitsCompanion(*data_, p, cur, level);
             if (stillWearable && (!best[(size_t)s] || companionItemScore(slot, cur) >= companionItemScore(slot, best[(size_t)s]))) continue;
@@ -455,7 +458,7 @@ int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* r
 }
 
 // ---------------------------------------------------------------- the whole companion
-void World::buildCompanion(int slot, bool regear) {
+void World::buildCompanion(int slot, bool regear, bool starter) {
     if (!data_ || slot < 0 || slot >= kMaxGroup || !useSpellEngine()) return;
     Entity* e = bots_[(size_t)slot];
     CharacterProfile& p = profiles_[1 + slot];
@@ -566,7 +569,7 @@ void World::buildCompanion(int slot, bool regear) {
         auto it = bestLevel.find(si->name);
         if (it == bestLevel.end() || lv >= it->second) { bestLevel[si->name] = lv; best[si->name] = s; }
     }
-    if (regear) companionAutoGear(slot);
+    if (regear) companionAutoGear(slot, starter);
     if (e) {
         e->level = (uint8_t)level;
         const float hpF = e->maxHp && e->alive() ? (float)e->hp / (float)e->maxHp : 1.0f;

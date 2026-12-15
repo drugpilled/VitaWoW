@@ -130,6 +130,14 @@ void GameSession::withdrawItem(const InvItem& it, uint32_t nowMs) {
     send(CMSG_AUTOSTORE_BANK_ITEM, w.b, nowMs);
 }
 
+void GameSession::equipBankBag(const InvItem& it, int slot, uint32_t nowMs) {
+    if (!bank.open || slot < 0 || slot >= bankBagSlots() || slot >= 6) return;
+    Writer w;
+    w.u8(kBagSelf); w.u8((uint8_t)(kSlotBankBagFirst + slot));
+    w.u8(it.bag); w.u8(it.slot);
+    send(0x10C, w.b, nowMs);
+}
+
 void GameSession::buyBankSlot(uint32_t nowMs) {
     if (!bank.open) return;
     Writer w;

@@ -1843,6 +1843,7 @@ int main() {
             pi.down = down;
             pi.held = held;
             pi.up = upKeys;
+            if (gameUi.wardrobeOpen(gs)) { pi.down &= ~(KEY_L | KEY_R); pi.held &= ~(KEY_L | KEY_R); pi.up &= ~(KEY_L | KEY_R); }
 #if defined(W3D_COMPAT)
             pi.up |= latchedBefore & ~latched;
 #endif
@@ -4111,8 +4112,19 @@ int main() {
         if (online && !loginUi && !bench.running) portrait::frame(portraitUnit, portraitGuid, netMs, fc);   // (its own targets)
         {   // UI stage 14: the figure of the character window (only while it is shown; nothing is drawn otherwise)
             static bool dollShown = false;
-            const bool want = online && !loginUi && !bench.running && game && gameUi.charSheetOpen(*game);
-            if (want) portrait::frameDoll(portraitUnit[0], portraitGuid[0], 0.0f, netMs, fc);
+            const bool wardrobe = game && gameUi.wardrobeOpen(*game);
+            const bool want = online && !loginUi && !bench.running && game && (gameUi.charSheetOpen(*game) || wardrobe);
+            static float wardrobeTurn = 0.0f;
+            if (wardrobe) {
+                if (held & KEY_L) wardrobeTurn -= dt * 2.0f;
+                if (held & KEY_R) wardrobeTurn += dt * 2.0f;
+            } else wardrobeTurn = 0.0f;
+            if (want) {
+                const uint64_t guid = wardrobe && gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : portraitGuid[0];
+                const CreatureInstance* unit = guid == portraitGuid[0] ? portraitUnit[0] : nullptr;
+                if (!unit) for (const auto& c : creatures) if (c.guid == guid) { unit = &c; break; }
+                portrait::frameDoll(unit, guid, wardrobeTurn, netMs, fc);
+            }
             else if (dollShown) portrait::dollForget();
             dollShown = want;
         }

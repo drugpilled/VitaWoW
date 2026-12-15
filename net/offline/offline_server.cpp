@@ -3129,17 +3129,20 @@ const TrainerInfo* OfflineSession::trainerFor(const Entity& v) const {
     return it == data_->trainers.end() || it->second.lines.empty() ? nullptr : &it->second;
 }
 
-bool OfflineSession::trainerCanTeach(const TrainerInfo& t, const Entity& v) const {
+std::string OfflineSession::trainerRequirement(const TrainerInfo& t, const Entity& v) const {
     const CharacterProfile& pr = world_.playerProfile();
-    if (t.type == 0 && t.cls && t.cls != pr.cls) return false;       // a class trainer of another class
+    if (t.type == 0 && t.cls && t.cls != pr.cls) return "This trainer teaches a different class.";
     if (t.type == 1 && t.race && t.race != pr.race) {
-        // vMaNGOS Creature::IsTrainerOf: use the actual trainer faction template.
         const FactionTpl* faction = data_ ? data_->factionTpl(v.faction) : nullptr;
-        if (!faction || !faction->faction || world_.repRank(faction->faction) != 7)
-            return false;
+        if (!faction || !faction->faction) return "This Riding trainer cannot train your race.";
+        if (world_.repRank(faction->faction) != 7) {
+            const auto* f = data_->factionEntry(faction->faction);
+            return "Requires Exalted reputation with " +
+                (f && !f->name.empty() ? f->name : "faction " + std::to_string(faction->faction)) + ".";
+        }
     }
-    if (t.type == 3 && pr.cls != 3) return false;                    // pet trainers: hunters
-    return true;
+    if (t.type == 3 && pr.cls != 3) return "Only hunters can use this pet trainer.";
+    return {};
 }
 
 // 0 can learn, 1 not yet (level / previous rank / skill), 2 known
@@ -3222,8 +3225,8 @@ void OfflineSession::sendTalentResetMenu(uint64_t npc) {
 void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     const TrainerInfo* t = trainerFor(v);
     if (!t) return;
-    if (!trainerCanTeach(*t, v)) {
-        sendChat(0x0B, npc, "I can't help you.", creatureName(v));   // (it says so above its head, as a speaking NPC does)
+    if (const std::string why = trainerRequirement(*t, v); !why.empty()) {
+        sendChat(0x0B, npc, why, creatureName(v));
         return;
     }
     Writer w;
@@ -3318,7 +3321,8 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         fail(0); return;
     }
     const TrainerInfo* t = trainerFor(*v);
-    if (!t || !trainerCanTeach(*t, *v)) { errorLine("This trainer cannot teach you this ability.", nowMs); fail(0); return; }
+    if (!t) { errorLine("This NPC does not offer training.", nowMs); fail(0); return; }
+    if (const std::string why = trainerRequirement(*t, *v); !why.empty()) { errorLine(why, nowMs); fail(0); return; }
     const TrainerLine* line = nullptr;
     for (const TrainerLine& l : t->lines)
         if (l.spell == spell) line = &l;

@@ -873,6 +873,7 @@ extern "C" int compatWorldTap(int* x, int* y);
 extern "C" int compatLayoutMode(void);
 extern "C" void compatLayoutSet(int mode);
 extern "C" void compatPanelOpen(int anchor);
+extern "C" void compatWardrobeLayout(int enabled);
 extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
@@ -1735,6 +1736,7 @@ int main() {
                 } else if (worldTap && !compatPanelIsOpen() && hudZoomHit(worldTapX, worldTapY) != 0) {
                     camDist = std::clamp(camDist - hudZoomHit(worldTapX, worldTapY) * 2.0f, 0.0f, 15.0f);   // WoWVita: the camera zoom buttons   // WoWVita: the camera zoom buttons
                 } else if (wowLayout && worldTap && compatPanelIsOpen() && !gameUi.pinned()) {
+                    if (gameUi.wardrobeOpen(gs)) gs.closeWardrobe();
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
                     if (onZL) latchZL = !latchZL;
@@ -1973,6 +1975,7 @@ int main() {
                 static GameUi::Panel lastPanel = GameUi::Panel::Tabs;
                 static GameUi::Tab lastTab = GameUi::Tab::Map;
                 const GameUi::Panel p = gameUi.panel(gs);
+                compatWardrobeLayout(p == GameUi::Panel::Wardrobe);
                 if (gameUi.tab() != lastTab) autoOpened = false;   // (a tab chosen in the window: it stays open)
                 lastTab = gameUi.tab();
                 if (compatLayoutMode() >= 2) {

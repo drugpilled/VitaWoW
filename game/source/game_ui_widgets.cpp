@@ -479,8 +479,8 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     list_.clip(0, kTop, kTouchW, kContentH);
     drawPanel(g, in);
     list_.noClip();
-    tabBar();
-    if (bindArmed_ || drag_.active) {
+    if (p != Panel::Wardrobe) tabBar();
+    if (p != Panel::Wardrobe && (bindArmed_ || drag_.active)) {
         list_.clip(0, kTop, kTouchW, kContentH);
         crossbarPicker(g, in);
         list_.noClip();

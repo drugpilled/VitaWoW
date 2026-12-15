@@ -34,6 +34,7 @@ int g_mode = 3;
 #else
 int g_mode = 0;   // the PC test's scripts are written for mode 0 (W3D_LAYOUT changes it)
 #endif
+bool g_wardrobe = false;
 bool g_panel = false;      // modes 2 / 3: the touch-screen panel is open
 int g_anchor = 2;          // mode 3: where the panel sits - 0 left, 1 middle, 2 right
 bool g_wasDown = false;
@@ -61,6 +62,7 @@ const int kTapSlop = 28;   // display pixels a finger may slide and still tap (a
 
 Rect panelRect() {
     const int W = displayWidth(), H = displayHeight();
+    if (g_wardrobe) return {W * 44 / 100, 0, W - W * 44 / 100, H};
     const int a = eff() == 3 ? g_anchor : 2;
     if (eff() == 3 && g_custom) {
         const int x = g_px < 0 ? 0 : g_px > W - kPanelW ? W - kPanelW : g_px;
@@ -107,10 +109,11 @@ void layoutSetMode(int mode) {
 }
 void layoutNextMode() { layoutSetMode((g_mode + 1) % 4); }
 bool layoutPanelOpen() { return eff() < 2 || g_panel; }
-bool layoutBottomVisible() { return eff() != 3 || g_panel; }
+bool layoutBottomVisible() { return g_wardrobe || eff() != 3 || g_panel; }
 
 Rect layoutTop() {
     const int W = displayWidth(), H = displayHeight();
+    if (g_wardrobe) return {0, 0, W * 44 / 100, H};
     if (eff() != 0) {
 #if defined(__vita__)
         return {0, 0, W, H};   // WoWVita: the whole 960x544 (the 906-wide picture left a strip at each side; 6 % wider pixels, taps map linearly)
@@ -132,6 +135,7 @@ Rect layoutTopMax() {
 
 Rect layoutBottom() {
     const int W = displayWidth(), H = displayHeight();
+    if (g_wardrobe) return panelRect();
     if (eff() == 3) return g_panel && !g_hidden ? panelRect() : Rect{0, 0, 0, 0};
     if (eff() == 2) return g_panel ? panelRect() : Rect{W - kThumbW - kMargin, H - kThumbH - kMargin, kThumbW, kThumbH};
     if (eff() == 1) return {W - 256 - 8, H - 192 - 8, 256, 192};
@@ -139,7 +143,7 @@ Rect layoutBottom() {
 }
 
 bool layoutToTouch(int dx, int dy, int* tx, int* ty) {
-    if (eff() >= 2 && !g_panel) return false;
+    if (!g_wardrobe && eff() >= 2 && !g_panel) return false;
     const Rect r = layoutBottom();
     if (!inside(r, dx, dy)) return false;
     toTouch(r, dx, dy, tx, ty);
@@ -152,7 +156,7 @@ int g_barOpacityPct = 75;
 int layoutBarOpacity() { return g_barOpacityPct; }
 
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden) {
-    if (eff() != 3 || !g_panel) return false;
+    if (g_wardrobe || eff() != 3 || !g_panel) return false;
     const Rect r = panelRect();
     *bar = {r.x, r.y - kBarH, r.w, kBarH};
     *hideBtn = {r.x + r.w - kBarBtn, r.y - kBarH, kBarBtn, kBarH};
@@ -229,6 +233,13 @@ extern "C" int compatWorldTap(int* x, int* y) {
 }
 
 // game/source/main.cpp (WoWVita): the screen layout from the settings, and the mode 3 panel
+extern "C" void compatWardrobeLayout(int enabled) {
+    const bool next = enabled != 0;
+    if (compat::g_wardrobe == next) return;
+    compat::g_wardrobe = next;
+    compat::g_panel = next;
+    compat::g_hidden = compat::g_drag = compat::g_gameTouch = compat::g_tapPending = false;
+}
 extern "C" int compatLayoutMode(void) { return compat::layoutMode(); }
 extern "C" void compatLayoutSet(int mode) {
     if (mode != compat::layoutMode()) compat::layoutSetMode(mode);

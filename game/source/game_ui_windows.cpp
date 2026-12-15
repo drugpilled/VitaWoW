@@ -661,7 +661,18 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
     if (bankMode_ == 0)   // the bank bags themselves are not moved from here
         items.erase(std::remove_if(items.begin(), items.end(), [](const w3n::InvItem& it) {
                         return it.bag == w3n::kBagSelf && it.slot >= w3n::kSlotBankBagFirst; }), items.end());
-    const int cols = 7, per = 21, cell = 42;
+    const auto stored = g.bankItems();
+    const bool fitting = bankMode_ == 1 && bankSel_ >= 0 && bankSel_ < (int)items.size() &&
+        g.itemInfo(items[bankSel_].entry) && g.itemInfo(items[bankSel_].entry)->inventoryType == 18;
+    for (int j = 0; j < 6; ++j) {
+        const int x = 6 + j * 49, y = kTop + 24;
+        const w3n::InvItem* bag = nullptr;
+        for (const auto& it : stored) if (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBankBagFirst + j) bag = &it;
+        if (bag) iconBox(x, y, 25, itemIcon(g, bag->entry), g.itemName(bag->entry), kGrey);
+        else btn(x, y, 43, 25, j < g.bankBagSlots() ? "+" : "-", Act::BankEquipBag, j, Style::Normal, Font::Small);
+        if (fitting && j < g.bankBagSlots()) region(x, y, 43, 25, Act::BankEquipBag, j);
+    }
+    const int cols = 7, per = 14, cell = 42;
     const int pages = std::max(1, ((int)items.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     if (bankSel_ >= (int)items.size()) bankSel_ = -1;
@@ -670,7 +681,7 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         int idx = page_ * per + k;
         if (idx >= (int)items.size()) break;
         const w3n::InvItem& it = items[idx];
-        const int x = 6 + (k % cols) * cell, y = kTop + 24 + (k / cols) * cell;
+        const int x = 6 + (k % cols) * cell, y = kTop + 54 + (k / cols) * cell;
         const w3n::ItemInfo* info = g.itemInfo(it.entry);
         itemGlow(it, x + 1, y + 1, cell - 4);
         iconBox(x + 1, y + 1, cell - 4, itemIcon(g, it.entry), g.itemName(it.entry), qualityColor(info ? info->quality : 1));

@@ -206,7 +206,7 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
     list.clear();
     for (uint32_t e : s) {
         const ItemTemplate* t = d.item(e);
-        if (!t || t->quality < 1 || t->quality > 4 || !t->inventoryType) continue;
+        if (!t || t->quality < 1 || t->quality > 2 || !t->inventoryType) continue;
         if (t->cls != 2 && t->cls != 4) continue;
         list.push_back(e);
     }
@@ -313,6 +313,7 @@ void World::companionAutoGear(int slot) {
     for (uint32_t e : items) {
         if (!fitsCompanion(*data_, p, e, level)) continue;
         const ItemTemplate* t = data_->item(e);
+        if (t->quality != 1) continue;   // common baseline; limited green upgrades below
         const float s = companionItemScore(slot, e);
         switch (t->inventoryType) {
             case 13: keepTwo(best1h, best1hS, e, s); break;
@@ -359,6 +360,37 @@ void World::companionAutoGear(int slot) {
     }
     best[15] = mh; best[16] = oh; best[17] = bestRanged;
     best[10] = ring[0]; best[11] = ring[1]; best[12] = trinket[0]; best[13] = trinket[1];
+    // Starter gear: sparse at low levels, progressively fill the wearable slots.
+    if (level <= 10) {
+        for (int i = 0; i < 15; ++i) if (i != 4 && i != 7) best[i] = 0;
+    } else if (level <= 20) {
+        for (int i : {0, 1, 12, 13}) best[i] = 0;
+    } else if (level < 30) {
+        best[12] = best[13] = 0;
+    }
+    int greens = level <= 10 ? 0 : level < 30 ? 1 + (slot % 2) : 2 + (slot % 2);
+    // Upgrade compatible occupied slots first; use empty accessory slots if no common exists.
+    const int order[] = {4, 15, 7, 6, 9, 5, 2, 8, 14, 0, 1, 10, 11, 12, 13, 16, 17};
+    for (int sl : order) {
+        if (!greens) break;
+        if (level <= 20 && (sl == 0 || sl == 1 || sl == 12 || sl == 13)) continue;
+        if (level < 30 && (sl == 12 || sl == 13)) continue;
+        const ItemTemplate* base = data_->item(best[sl]);
+        if (!base && (sl < 10 || sl >= 15)) continue;
+        uint32_t pick = 0; float score = -1e9f;
+        for (uint32_t e : items) {
+            const ItemTemplate* t = data_->item(e);
+            if (!t || t->quality != 2 || !fitsCompanion(*data_, p, e, level)) continue;
+            if (base ? t->inventoryType != base->inventoryType :
+                (sl == 10 || sl == 11) ? t->inventoryType != 11 :
+                (sl == 12 || sl == 13) ? t->inventoryType != 12 : slotForInvType(t->inventoryType) != sl) continue;
+            if (base && t->cls == 2 && t->subclass != base->subclass) continue;
+            if (std::find(best.begin(), best.end(), e) != best.end()) continue;
+            const float v = companionItemScore(slot, e);
+            if (v > score) { score = v; pick = e; }
+        }
+        if (pick) { best[sl] = pick; --greens; }
+    }
     // a given item stays while it is at least as good (and its slot's partner)
     const uint32_t given = givenMask_[(size_t)slot];
     for (int s = 0; s < 19; ++s) {

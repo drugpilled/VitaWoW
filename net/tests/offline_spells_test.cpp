@@ -76,16 +76,26 @@ int main(int argc, char** argv) {
         Writer open; open.u64(npc);
         Writer state; state.u8(0); state.u8(1); state.u16(0);
         for (int i = 0; i < 190; ++i) state.u32(0);
-        state.u32(0); state.u8(0);
+        state.u32(0); state.u8(1);
+        state.u64(42); state.u8(1); state.cstr("Preview target");
+        for (int i = 0; i < 19; ++i) state.u32(i == 4 ? 123 : 0);
+        for (int i = 0; i < 19; ++i) state.u32(i == 4 ? 456 : 0);
         for (int i = 0; i < 3; ++i) {
+            const uint64_t revision = gs.wardrobe.revision;
             gs.handle(0x7FF3, state.b, 1000);
             CHECK(gs.wardrobe.npc == 0, "wardrobe data alone does not open a window");
             gs.handle(0x7FF2, open.b, 1001);
             CHECK(gs.wardrobe.npc == npc, "wardrobe opens on visit %d", i + 1);
             gs.handle(0x7FF3, state.b, 1002);
             CHECK(gs.wardrobe.loaded && gs.wardrobe.npc == npc, "refresh preserves active wardrobe");
+            CHECK(gs.wardrobe.revision == revision + 1, "refresh preserves interaction revision");
+            CHECK(gs.wardrobe.targets.size() == 1 && gs.wardrobe.targets[0].look[4] == 123 && gs.wardrobe.targets[0].real[4] == 456, "wardrobe distinguishes cosmetic and actual equipment");
+            Bytes truncated = state.b; truncated.pop_back();
+            gs.handle(0x7FF3, truncated, 1002);
+            CHECK(gs.wardrobe.targets.size() == 1 && gs.wardrobe.targets[0].real[4] == 456, "truncated refresh preserves valid wardrobe");
             gs.closeWardrobe();
             CHECK(gs.wardrobe.npc == 0, "wardrobe closes on visit %d", i + 1);
+            CHECK(gs.wardrobe.revision == revision + 2, "close advances interaction revision");
         }
         gs.handle(0x7FF2, Bytes{}, 1003);
         CHECK(gs.wardrobe.npc == 0, "truncated open packet cannot open wardrobe");

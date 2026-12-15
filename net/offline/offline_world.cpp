@@ -286,6 +286,8 @@ float World::distance(const Entity& a, const Entity& b) const {
 
 bool World::inMeleeRange(const Entity& a, const Entity& b) const {
     if ((a.entry == 15369 || b.entry == 15369) && kd_.ayaUp) return false;   // (Ayamiss in the air: out of reach - Kalimdor dungeons)
+    // Companion swings must not hit through floors between tactical decisions.
+    if (a.bot && (std::fabs(a.z - b.z) > 4.0f || !lineOfSight(a, b))) return false;
     return dist2d(a.x, a.y, b.x, b.y) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
 }
 

@@ -33,6 +33,12 @@ float dist2d(float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
+// Companion combat must not acquire enemies on another floor, even when the
+// collision callback is unavailable or the horizontal LOS shortcut applies.
+bool companionCanReach(const World& w, const Entity& bot, const Entity& target) {
+    return std::fabs(bot.z - target.z) <= 4.0f && w.lineOfSight(bot, target);
+}
+
 int classOf(const World& w, const Entity& bot) {
     const WorldData* d = w.data();
     if (!d || bot.botIndex < 0 || bot.botIndex >= kMaxGroup) return 1;
@@ -148,19 +154,19 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
     // WoWVita: ".z ccmark": that one is left alone; ".z focusmark": that one first
     if (bot.victim && bot.victim != w.ccGuid) {
         const Entity* t = w.entity(bot.victim);
-        if (t && t->alive()) {
+        if (t && t->alive() && w.canAttack(bot, *t) && companionCanReach(w, bot, *t)) {
             const Entity* f = w.focusGuid && bot.tacticalMode == 1 ? w.entity(w.focusGuid) : nullptr;
-            if (!f || !f->alive() || !w.canAttack(bot, *f)) return t->guid;
+            if (!f || !f->alive() || !w.canAttack(bot, *f) || !companionCanReach(w, bot, *f)) return t->guid;
         }
     }
     const bool assist = bot.tacticalMode == 1;
     if (!assist) return 0;
     if (const Entity* f = w.focusGuid ? w.entity(w.focusGuid) : nullptr)
-        if (f->alive() && w.canAttack(bot, *f) && f->guid != w.ccGuid) return f->guid;
+        if (f->alive() && w.canAttack(bot, *f) && companionCanReach(w, bot, *f) && f->guid != w.ccGuid) return f->guid;
     if (const Entity* p = w.player()) {
         if (p->victim && p->victim != w.ccGuid) {
             const Entity* t = w.entity(p->victim);
-            if (t && t->alive() && w.canAttack(bot, *t)) return t->guid;
+            if (t && t->alive() && w.canAttack(bot, *t) && companionCanReach(w, bot, *t)) return t->guid;
         }
     }
     // The tank leads; the others assist the tank's target.
@@ -168,12 +174,12 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
         if (const Entity* t = tankOf(w)) {
             if (t->victim && t->victim != w.ccGuid) {
                 const Entity* v = w.entity(t->victim);
-                if (v && v->alive() && w.canAttack(bot, *v)) return v->guid;
+                if (v && v->alive() && w.canAttack(bot, *v) && companionCanReach(w, bot, *v)) return v->guid;
             }
         }
     }
     const bool playerInCombat = w.player() && w.player()->victim != 0;
-    const float reach = bot.botRole == (uint8_t)Role::Tank ? 14.0f : 24.0f;
+    const float reach = bot.botRole == (uint8_t)Role::Tank ? 10.0f : 12.0f;
     uint64_t best = 0;
     float bestD = reach;
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -183,7 +189,7 @@ uint64_t chooseTarget(const World& w, const Entity& bot, uint32_t nowMs) {
         if (e->guid == w.ccGuid) continue;
         if (w.ccHeld(*e)) continue;   // (batch D: held by a companion's crowd control: left alone)
         const float d = dist2d(bot.x, bot.y, e->x, e->y);
-        if (d >= bestD) continue;
+        if (d >= bestD || !w.canAttack(bot, *e) || !companionCanReach(w, bot, *e)) continue;
         // Pull discipline: do not grab a fresh pack unless it is the only one nearby and the party
         // is already fighting (or it is already close to the player).
         if (!playerInCombat) {
@@ -965,7 +971,7 @@ bool crowdControl(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {
             const Entity* e = w.byIndex(i);
             if (!e || !e->used || e->objType != 3 || !e->alive() || e->victim != bot.guid) continue;
             if (target && e->guid == target->guid) continue;
-            if (crowdControlled(w, *e) || dist2d(bot.x, bot.y, e->x, e->y) > 12.0f) continue;
+            if (!companionCanReach(w, bot, *e) || crowdControlled(w, *e) || dist2d(bot.x, bot.y, e->x, e->y) > 12.0f) continue;
             return tryCompanionCast(w, bot, trap, bot, nowMs);
         }
         return false;
@@ -990,7 +996,7 @@ bool crowdControl(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {
             if (!e || !e->used || e->objType != 3 || !e->alive() || e->petOwner || e->charmedBy) continue;
             const Entity* v = e->victim ? w.entity(e->victim) : nullptr;
             const bool onParty = v && (v->self || v->bot || v->petOwner);
-            if (!onParty && e->guid != w.ccGuid) continue;
+            if ((!onParty && e->guid != w.ccGuid) || !companionCanReach(w, bot, *e)) continue;
             ++engaged;
             if ((target && e->guid == target->guid) || e->guid == tankTarget || e->guid == playerTarget) continue;
             if (types && !(types & (1u << (e->creatureType - 1)))) continue;
@@ -1137,6 +1143,14 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
     const bool fight = bot.tacticalMode == 1 || bot.victim != 0;
     Entity* target = w.entity(chooseTarget(w, bot, nowMs));
     if (target && !target->alive()) target = nullptr;
+    if (bot.victim) {
+        const Entity* old = w.entity(bot.victim);
+        if (!old || !old->alive() || !companionCanReach(w, bot, *old)) {
+            w.stopAttack(bot, nowMs);
+            bot.moving = false;
+        }
+    }
+    if (!target) bot.target = 0;
     const bool combat = (target && fight) || bot.victim || enemyOn(w, bot);
     // a sitting companion gets up for a fight, or when the party walks away
     if (w.companionSitting(bot)) {

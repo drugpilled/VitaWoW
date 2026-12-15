@@ -3135,28 +3135,42 @@ bool OfflineSession::trainerCanTeach(const TrainerInfo& t) const {
 // 0 can learn, 1 not yet (level / previous rank / skill), 2 known
 uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut) const {
     const SpellInfo* s = data_->spellInfo(l.spell);
-    uint32_t learned = l.spell;
-    if (s)
-        for (int k = 0; k < 3; ++k)
-            if (s->effect[k] == 36 && s->triggerSpell[k]) learned = s->triggerSpell[k];
-    if (learnedOut) *learnedOut = learned;
-    if (world_.knowsWholeSpell(learned)) return 2;
-    const Entity* p = world_.player();
-    const SpellInfo* ls = data_->spellInfo(learned);
-    uint32_t reqLevel = l.reqLevel ? l.reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0);
-    if (p && p->level < reqLevel) return 1;
-    auto ch = data_->spellChain.find(learned);
-    if (ch != data_->spellChain.end()) {
-        if (ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) return 1;
-        if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
+    std::vector<uint32_t> grants;
+    if (s) for (int k = 0; k < 3; ++k)
+        if (s->effect[k] == 36 && s->triggerSpell[k]) grants.push_back(s->triggerSpell[k]);
+    if (grants.empty()) grants.push_back(l.spell);
+    if (learnedOut) *learnedOut = grants.back();
+    bool missing = false;
+    for (uint32_t id : grants) if (!world_.knowsWholeSpell(id)) {
+        missing = true;
+        if (learnedOut) *learnedOut = id;
     }
-    // WoWVita step 4: the skill a recipe / a rank wants (Journeyman at 50 ...), and two primary professions at most
-    if (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue) return 1;
-    if (ls)
-        for (int k = 0; k < 3; ++k)
-            if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession((uint16_t)ls->miscValue[k]) &&
-                !world_.skills().count((uint16_t)ls->miscValue[k]) && !world_.professionPointsFree())
-                return 1;
+    if (!missing) return 2;
+    if (!s || (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue)) return 1;
+    const Entity* p = world_.player();
+    std::vector<uint16_t> newProfessions;
+    for (uint32_t id : grants) {
+        if (world_.knowsWholeSpell(id)) continue;
+        const SpellInfo* ls = data_->spellInfo(id);
+        if (!ls) return 1;
+        if (learnedOut) *learnedOut = id;
+        const uint32_t level = l.reqLevel ? l.reqLevel : std::max(ls->spellLevel, ls->baseLevel);
+        if (p && p->level < level) return 1;
+        auto ch = data_->spellChain.find(id);
+        if (ch != data_->spellChain.end()) {
+            if (ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) return 1;
+            if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
+        }
+        for (int k = 0; k < 3; ++k) {
+            const uint16_t skill = (uint16_t)ls->miscValue[k];
+            if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession(skill) &&
+                !world_.skills().count(skill) &&
+                std::find(newProfessions.begin(), newProfessions.end(), skill) == newProfessions.end()) {
+                newProfessions.push_back(skill);
+                if (newProfessions.size() > world_.professionPointsFree()) return 1;
+            }
+        }
+    }
     return 0;
 }
 

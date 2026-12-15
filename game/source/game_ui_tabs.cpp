@@ -2226,7 +2226,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 25;
     };
     std::vector<std::string> help;
-    bool showStart4 = false;
+    bool showOfflineSettings = false;
     if (compPage_ == 0) {
         label(tr("Who", "Кто"));
         {
@@ -2282,7 +2282,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             y += 25;
             help.push_back(tr("Single player marks your current target: Focus = they kill it first, CC = they leave it alone.",
                               "Одиночная игра: метка на вашу цель. Фокус - её первой, CC - не трогать."));
-            showStart4 = true;
+            showOfflineSettings = true;
         } else {
             const int w = (kTouchW - x0 - 2) / 8;
             label(tr("Focus", "Фокус"));
@@ -2302,12 +2302,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         btn(x0 + 88, y, 86, 22, tr("AoE now", "АоЕ сейчас"), Act::Companion, 20, Style::Normal, Font::Small);
         btn(x0 + 176, y, 92, 22, tr("Use target", "Исп. цель"), Act::Companion, 15, Style::Normal, Font::Small);
         y += 25;
-        if (showStart4) {   // single player: the old party of four (sandbox: no Basics limit) - from the next time in the world
-            const bool on = companionsFileOn();
-            btn(2, y, 150, 20, on ? tr("Start with 4: on", "Начинать с 4: вкл") : tr("Start with 4: off", "Начинать с 4: выкл"),
-                Act::CompanionsFile, 0, on ? Style::ToggleOn : Style::Toggle, Font::Small);
-            list_.textFit(156, y + 4, tr("(next time in the world)", "(со следующего входа)"), kTouchW - 160, kGrey, false, Font::Small);
-            y += 23;
+        if (showOfflineSettings) {   // single-player settings
             // WoWVita step 6: social aggro (a pulled creature's neighbours join) - right away
             const bool sa = w3n::offline::g_socialAggro;
             btn(2, y, 150, 20, sa ? tr("Social aggro: on", "Соц. агро: вкл") : tr("Social aggro: off", "Соц. агро: выкл"),

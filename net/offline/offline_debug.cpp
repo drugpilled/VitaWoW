@@ -253,7 +253,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         for (bool again = true; again;) {   // (ranks and chains: a pass can open the next one)
             again = false;
             for (const auto& [npc, t] : data_->trainers) {
-                if (t.cls != cls || t.lines.empty() || !trainerCanTeach(t)) continue;
+                if (t.type != 0 || t.cls != cls || t.lines.empty()) continue;
                 for (const TrainerLine& l : t.lines) {
                     uint32_t learned = 0;
                     if (trainerState(l, &learned) != 0 || !learned) continue;

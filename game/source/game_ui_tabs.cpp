@@ -2409,18 +2409,23 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
         return;
     }
     int y = kTop + 2;
-    // who
+    // Cycle all eligible characters; the existing LookTarget action takes an absolute index.
     {
-        const int n = std::max(1, std::min(5, (int)wv.targets.size()));
-        const int bw = (kTouchW - 4) / n;
-        bool have = false;
-        for (const auto& t : wv.targets) if (t.guid == lookTarget_) have = true;
-        if (!have && !wv.targets.empty()) lookTarget_ = wv.targets[0].guid;
-        for (int i = 0; i < n && i < (int)wv.targets.size(); ++i) {
-            const auto& t = wv.targets[(size_t)i];
-            btn(2 + i * bw, y, bw - 2, 18, (t.name + (t.active ? " *" : "")).c_str(), Act::LookTarget, i,
-                t.guid == lookTarget_ ? Style::ToggleOn : Style::Toggle, Font::Small);
-        }
+        const int n = (int)wv.targets.size();
+        int selected = 0;
+        for (int i = 0; i < n; ++i)
+            if (wv.targets[(size_t)i].guid == lookTarget_) selected = i;
+        if (n) lookTarget_ = wv.targets[(size_t)selected].guid;
+        else lookTarget_ = 0;
+        const int arrow = 30;
+        btn(2, y, arrow, 18, "<", Act::LookTarget, n ? (selected + n - 1) % n : 0,
+            n > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        btn(kTouchW - arrow - 2, y, arrow, 18, ">", Act::LookTarget, n ? (selected + 1) % n : 0,
+            n > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        list_.rect(36, y, kTouchW - 72, 18, kRowAlt);
+        list_.outline(36, y, kTouchW - 72, 18, kFrameDim);
+        const std::string name = n ? wv.targets[(size_t)selected].name : tr("No character", "Нет персонажа");
+        list_.textCentered(kTouchW / 2, y + 3, HudList::fit(name, kTouchW - 80), kGold, false, Font::Small);
         y += 20;
     }
     // presets

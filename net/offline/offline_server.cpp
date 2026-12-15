@@ -399,6 +399,10 @@ void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t 
 }  // namespace
 
 // ---------------------------------------------------------------- setup
+static bool isTransmogTemplate(const CreatureTemplate* t) {
+    return t && (t->subname == "Tabard Vendor" || t->subname == "Tabard Designer");
+}
+
 void OfflineSession::setup(const WorldData* data, const char* savePath) {
     data_ = data;
     savePath_ = savePath ? savePath : "";
@@ -1537,7 +1541,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendInnkeeperMenu(npc, 0);
                 return;
             }
-            if (v->alive() && (v->npcFlags & 0x400u)) {   // a tabard designer is the Transmogrifier
+            if (v->alive() && isTransmogTemplate(data_->creature(v->entry))) {   // only tabard specialists
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 unlockAppearances();
                 sendTransmogState(0);
@@ -2583,7 +2587,7 @@ void OfflineSession::sendCreatureQuery(uint32_t entry) {
     w.u32(entry);
     w.cstr(t->name);
     w.cstr(""); w.cstr(""); w.cstr("");
-    w.cstr((t->npcFlags & 0x400u) ? std::string("Transmogrifier") : t->subname);
+    w.cstr(isTransmogTemplate(t) ? std::string("Transmogrifier") : t->subname);
     {   // type flags (parity pass: herb / mine / tameable for the client's verbs), the beast family
         uint32_t tf = 0;
         if (auto it = data_->skinning.find(entry); it != data_->skinning.end()) tf = it->second.typeFlags;
@@ -4707,7 +4711,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 // The wardrobe belongs to the character: a visible piece of gear unlocks the first time the character holds it (worn, bags,
 // bank, mail) and stays unlocked. Ten saved outfits (slot -> item entry); saving one and applying one cost 1 gold each. An
 // outfit is shown on the player or any companion in the party (hired ones too) and changes no gear and no stats. The
-// Transmogrifier is a tabard designer (npc flag 0x400).
+// Transmogrifier is a tabard specialist, not every guild NPC.
 namespace {
 constexpr uint32_t kTransmogCost = 10000;
 // InventoryType -> the equipment slot an appearance goes in (-1: not a visible slot we transmog)
@@ -4737,7 +4741,7 @@ bool OfflineSession::nearTransmogrifier() const {
     if (!p) return false;
     for (int i = 0; i < kMaxEntities; ++i) {
         const Entity* e = world_.byIndex(i);
-        if (!e || !e->used || !e->alive() || !(e->npcFlags & 0x400u)) continue;
+        if (!e || !e->used || !e->alive() || !isTransmogTemplate(data_->creature(e->entry))) continue;
         if (std::hypot(e->x - p->x, e->y - p->y) <= 12.0f) return true;
     }
     return false;

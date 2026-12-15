@@ -3146,6 +3146,26 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (learnedOut) *learnedOut = id;
     }
     if (!missing) return 2;
+    // Resolve the package in dependency order, rejecting missing external prerequisites and cycles.
+    std::vector<uint32_t> pending = grants, resolved;
+    while (!pending.empty()) {
+        auto ready = std::find_if(pending.begin(), pending.end(), [&](uint32_t id) {
+            if (world_.knowsWholeSpell(id)) return true;
+            auto ch = data_->spellChain.find(id);
+            if (ch == data_->spellChain.end()) return true;
+            auto available = [&](uint32_t req) {
+                return !req || world_.knowsWholeSpell(req) ||
+                    std::find(resolved.begin(), resolved.end(), req) != resolved.end();
+            };
+            return available(ch->second.prev) && available(ch->second.req);
+        });
+        if (ready == pending.end()) {
+            if (learnedOut) *learnedOut = pending.front();
+            return 1;
+        }
+        resolved.push_back(*ready);
+        pending.erase(ready);
+    }
     if (!s || (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue)) return 1;
     const Entity* p = world_.player();
     std::vector<uint16_t> newProfessions;
@@ -3156,11 +3176,6 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (learnedOut) *learnedOut = id;
         const uint32_t level = l.reqLevel ? l.reqLevel : std::max(ls->spellLevel, ls->baseLevel);
         if (p && p->level < level) return 1;
-        auto ch = data_->spellChain.find(id);
-        if (ch != data_->spellChain.end()) {
-            if (ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) return 1;
-            if (ch->second.req && !world_.knowsWholeSpell(ch->second.req)) return 1;
-        }
         for (int k = 0; k < 3; ++k) {
             const uint16_t skill = (uint16_t)ls->miscValue[k];
             if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession(skill) &&
@@ -3326,8 +3341,27 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
         if (trace) trace("trainer: missing learned spell " + std::to_string(id));
         errorLine("Training data is incomplete.", nowMs); fail(0); return;
     }
+    // Build the same dependency order before charging, so no partial purchase is possible.
+    std::vector<uint32_t> ordered;
+    while (!grants.empty()) {
+        auto ready = std::find_if(grants.begin(), grants.end(), [&](uint32_t id) {
+            if (world_.knowsWholeSpell(id)) return true;
+            auto ch = data_->spellChain.find(id);
+            if (ch == data_->spellChain.end()) return true;
+            auto available = [&](uint32_t req) {
+                return !req || world_.knowsWholeSpell(req) ||
+                    std::find(ordered.begin(), ordered.end(), req) != ordered.end();
+            };
+            return available(ch->second.prev) && available(ch->second.req);
+        });
+        if (ready == grants.end()) {
+            errorLine("Requires a prerequisite ability or rank.", nowMs); fail(0); return;
+        }
+        ordered.push_back(*ready);
+        grants.erase(ready);
+    }
     p->money -= line->cost;
-    for (uint32_t id : grants) if (world_.learnSpell(id, false)) {
+    for (uint32_t id : ordered) if (world_.learnSpell(id, false)) {
         Writer w; w.u32(id); send(SMSG_LEARNED_SPELL, w.b);
     }
     {

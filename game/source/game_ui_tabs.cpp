@@ -2450,7 +2450,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         // the bag
         list_.text(5, top + 2, tr("Pouch", "Сумка"), kText, true, Font::Small);
         list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
-        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearTab, 1, Style::Disabled, Font::Small);
+        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small);
         const int cols = 6, cell = 22, stepX = 24, perPage = 12;
         const int pages = std::max(1, ((int)gear.bagCap + perPage - 1) / perPage);
         compGearScroll_ = std::max(0, std::min(compGearScroll_, pages - 1));
@@ -2574,10 +2574,13 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
     const w3n::CompanionGearView& gear = g.companionGear;
     const int top = kTop + 22 + 18;   // 60: below the switcher
     list_.rect(2, top, 316, 112, kRow);
-    list_.textFit(6, top + 3, std::string(tr("GIVE ITEMS TO ", "ОТДАТЬ: ")) + gear.name, 250, kGold, true, Font::Small);
+    list_.textFit(6, top + 3, std::string(compChangeBag_ ? tr("CHANGE BAG: ", "СМЕНИТЬ: ") : tr("GIVE ITEMS TO ", "ОТДАТЬ: ")) + gear.name, 250, kGold, true, Font::Small);
     btn(kTouchW - 28, top + 1, 24, 14, "X", Act::CompGiveClose, 0, Style::Normal, Font::Small);
     std::vector<w3n::InvItem> items;
-    for (const w3n::InvItem& it : g.inventory()) if (!it.equipped() && !it.isBagSlot()) items.push_back(it);
+    for (const w3n::InvItem& it : g.inventory()) if (!it.equipped() && !it.isBagSlot()) {
+        const auto* ii = g.itemInfo(it.entry);
+        if (!compChangeBag_ || (ii && ii->containerSlots && ii->cls == 1 && ii->subclass == 0)) items.push_back(it);
+    }
     const int cols = 6, cell = 22, stepX = 25, stepY = 24, rows = 3, perPage = cols * rows;
     const int pages = std::max(1, ((int)items.size() + perPage - 1) / perPage);
     compGivePage_ = std::max(0, std::min(compGivePage_, pages - 1));
@@ -2627,7 +2630,7 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
         btn(278, top + 90, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
     } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
     btn(2, top + 116, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
-    btn(166, top + 116, 152, 20, tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, sel ? Style::Primary : Style::Disabled, Font::Small);
+    btn(166, top + 116, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, sel ? Style::Primary : Style::Disabled, Font::Small);
 }
 
 

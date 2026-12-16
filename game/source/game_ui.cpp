@@ -1600,6 +1600,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             g.companionGearAction(1, compGearGuid_, 0, now);
             break;
         case Act::CompGearGive:
+            compChangeBag_ = arg == 1;
             compGiveOpen_ = true; compGiveSel_ = -1; compGivePage_ = 0; compGiveQty_ = 1;
             break;
         case Act::CompGearView:
@@ -1637,7 +1638,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::CompGiveGo:
             if (compGearGuid_ && compGiveSel_ >= 0) {
-                g.companionBagAction(4, compGearGuid_, (uint16_t)compGiveSel_, now, (uint16_t)compGiveQty_, false);
+                g.companionBagAction(compChangeBag_ ? 10 : 4, compGearGuid_, (uint16_t)compGiveSel_, now, (uint16_t)compGiveQty_, false);
+                if (compChangeBag_) { compGiveOpen_ = false; compChangeBag_ = false; }
                 compGiveSel_ = -1; compGiveQty_ = 1;
             }
             break;

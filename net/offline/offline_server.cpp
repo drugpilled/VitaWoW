@@ -4922,11 +4922,11 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         return;
     }
     const bool lootAction = action == 7;   // 7: a loot slot straight to the companion (u8 loot slot, u8 wear)
-    const bool bagAction = action >= 4 && action <= 6;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
+    const bool bagAction = (action >= 4 && action <= 6) || action == 10;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
     uint16_t bagIdx = 0, giveCount = 1;
     bool force = false;
     uint8_t lootSlot = 0;
-    if (action == 4) {
+    if (action == 4 || action == 10) {
         const uint8_t bg = r.u8(), sl = r.u8();
         const int ix = r.bad ? -1 : storedIndex(bg, sl);
         bagIdx = ix < 0 ? 0xFFFF : (uint16_t)ix;
@@ -4935,7 +4935,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     else if (bagAction) bagIdx = r.u16();
     else if (lootAction) { lootSlot = r.u8(); force = r.u8() != 0; }
     const uint8_t equipSlot = action && !bagAction && !lootAction ? r.u8() : 0;
-    if (r.bad || action > 8 || equipSlot >= 19) return;
+    if (r.bad || action > 10 || equipSlot >= 19) return;
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
@@ -4974,7 +4974,26 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                           why == 4 ? " has AutoGear on and " + nm + " is no real upgrade." : " can't use " + nm + "."));
     };
     if (bagAction) {
-        if (action == 4) {   // give: wear it when it is wanted, else it goes into the companion's bag
+        if (action == 10) {
+            auto& player = world_.playerProfile();
+            if (bagIdx >= player.bagCount) status = 1;
+            else {
+                const BagItem incoming = player.bag[bagIdx];
+                const ItemTemplate* t = data_->item(incoming.entry);
+                const ItemStats* st = data_->itemStat(incoming.entry);
+                if (!t || t->cls != 1 || t->subclass != 0 || !st || !st->containerSlots || incoming.count != 1) {
+                    status = 1; sendChat(0x0A, 0, "Companions: Select a general-purpose bag.");
+                } else if (profile.bagCount > std::min<uint32_t>(20, st->containerSlots)) {
+                    status = 4; sendChat(0x0A, 0, "Companions: Remove items before equipping a smaller bag.");
+                } else {
+                    // Swap in place: the old bag occupies the incoming bag's player inventory slot.
+                    BagItem old; old.entry = profile.bagEntry; old.count = 1; old.slot = incoming.slot;
+                    player.bag[bagIdx] = old;
+                    profile.bagEntry = incoming.entry;
+                    sendInventory(); saveSoon_ = true;
+                }
+            }
+        } else if (action == 4) {   // give: wear it when it is wanted, else it goes into the companion's bag
             const CharacterProfile& pr = world_.playerProfile();
             if (bagIdx >= pr.bagCount) status = 1;
             else {

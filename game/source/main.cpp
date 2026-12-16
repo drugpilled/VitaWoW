@@ -875,6 +875,7 @@ extern "C" void compatLayoutSet(int mode);
 extern "C" void compatPanelOpen(int anchor);
 extern "C" void compatWardrobeLayout(int enabled);
 extern "C" void compatCharacterPreviewInput(int enabled);
+extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH);
 extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
@@ -3517,8 +3518,11 @@ int main() {
 #if defined(W3D_COMPAT)
 #endif
             hi.wardrobePreview = gameUi.wardrobeOpen(*game);
+#if !defined(W3D_COMPAT)
             if (hi.wardrobePreview) hi.doll = portrait::doll(gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid());
-            else if (hi.charSheet) hi.doll = portrait::doll(game->selfGuid());
+            else
+#endif
+            if (hi.charSheet && !hi.wardrobePreview) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
             hudBuildGame(hud, hi);
@@ -4211,6 +4215,8 @@ int main() {
         perf::lap(perf::kStream);
         perf::mark("portraits");
         if (online && !loginUi && !bench.running) portrait::frame(portraitUnit, portraitGuid, netMs, fc);   // (its own targets)
+        const CreatureInstance* directWardrobe = nullptr;
+        float directWardrobeTurn = 0.0f;
         {   // UI stage 14: the figure of the character window (only while it is shown; nothing is drawn otherwise)
             static bool dollShown = false;
             static bool dollWasWardrobe = false;
@@ -4232,6 +4238,12 @@ int main() {
                     for (const auto& c : wardrobeInstances) if (c.guid == guid) { unit = &c; break; }
                     if (!unit) portrait::dollForget();
                 }
+#if defined(W3D_COMPAT)
+                if (wardrobe) {
+                    directWardrobe = unit;
+                    directWardrobeTurn = wardrobeTurn;
+                } else
+#endif
                 portrait::frameDoll(unit, guid, wardrobeTurn, netMs, fc);
             }
             else if (dollShown) portrait::dollForget();
@@ -4334,6 +4346,16 @@ int main() {
                         uiDraw(cineHud, kHudW);
                     } else {
                         uiDraw(hud, hudW(), hudH());
+#if defined(W3D_COMPAT)
+                        if (directWardrobe && directWardrobe->disp && directWardrobe->disp->ready()) {
+                            const int ds = std::min(kHudW - 16, kHudH - 38);
+                            const int dw = std::min(kHudW - 16, ds * kHudW * 544 / (kHudH * 422));
+                            compatWardrobeViewport((kHudW - dw) / 2, 20, dw, ds, hudW(), hudH());
+                            const float upright[4] = {1, 0, 0, 1};
+                            rendererDrawPortrait(*directWardrobe, upright, fc, true, directWardrobeTurn);
+                            compatWardrobeViewport(0, 0, 0, 0, 0, 0);
+                        }
+#endif
                         uiDraw(hudTouch, hudTouchW(), hudTouchH());   // WoWVita
                     }
                 }

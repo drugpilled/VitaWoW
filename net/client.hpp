@@ -171,6 +171,8 @@ public:
     bool playCinematics = false;
     uint32_t takeCinematic() { const uint32_t c = cinematicPending_; cinematicPending_ = 0; return c; }
     void completeCinematic();
+    // Shared online/offline handling of the first-login cinematic payload.
+    void receiveCinematic(const Bytes& payload);
     int cinematicsPlayed() const { return cinematicsPlayed_; }
     // Called for every packet not consumed by the session itself.
     std::function<void(const Packet&)> onPacket;

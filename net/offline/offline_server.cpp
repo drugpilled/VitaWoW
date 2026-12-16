@@ -4926,7 +4926,8 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     CharacterProfile& profile = world_.botProfile(slot);
     uint8_t status = 0;
     if (action == 1) {
-        world_.companionAutoGear(slot);
+        profile.autoGear = !profile.autoGear;
+        if (profile.autoGear) world_.companionAutoGear(slot);
         saveSoon_ = true;
     } else if (action == 2) {
         if (!profile.equipment[equipSlot]) status = 1;
@@ -4935,6 +4936,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     } else if (action == 3) {
         const uint32_t entry = profile.equipment[equipSlot];
         if (!entry) status = 1;
+        else if (profile.heirloomEquipMask & (1u << equipSlot)) status = 3;   // "That isn't yours."
         else {
             BagItem item;
             item.entry = entry; item.count = 1; item.durLost = profile.durLost[equipSlot];
@@ -4945,6 +4947,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 profile.durLost[equipSlot] = 0;
                 profile.equipEnch[equipSlot] = ItemEnchants();
                 profile.equipmentLockMask &= ~(1u << equipSlot);
+                profile.recruitEquipMask &= ~(1u << equipSlot);
                 world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~(1u << equipSlot));
                 world_.applyPassives(*bot);
                 world_.companionGearDirty[(size_t)slot] = true;
@@ -4959,6 +4962,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     for (size_t i = 0; i < profile.equipment.size(); ++i) {
         w.u32(profile.equipment[i]); w.u16(profile.durLost[i]);
     }
+    w.u8(profile.autoGear ? 1 : 0); w.u32(profile.heirloomEquipMask); w.u32(profile.recruitEquipMask);
     send(SMSG_VITA_COMPANION_GEAR, w.b);
 }
 
@@ -5021,25 +5025,27 @@ void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32
                 }
             }
             status(4);   // they accept
-            std::vector<uint32_t> back;
+            std::vector<BagItem> back;
             for (auto it = idx.rbegin(); it != idx.rend(); ++it) {   // (from the end: the backpack moves up behind)
                 const BagItem bi = world_.playerProfile().bag[*it];
-                uint32_t returned = 0;
-                const int why = world_.companionGive(slot, bi.entry, bi.durLost, &returned);
+                BagItem returned;
+                const int why = world_.companionGive(slot, bi, &returned);
                 if (why != 0) {
                     const ItemTemplate* t = data_->item(bi.entry);
-                    sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " : " can't use ") +
-                                      (t ? t->name : std::string("that")) + ".");
+                    const std::string nm = t ? t->name : std::string("that");
+                    sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " + nm + "." :
+                                      why == 3 ? " has that slot locked, so " + nm + " stays with you." :
+                                      why == 4 ? " has AutoGear on and " + nm + " is no real upgrade." : " can't use " + nm + "."));
                     continue;
                 }
                 const uint8_t before = world_.playerProfile().bagCount;
                 world_.takeBagItem(*it);
                 for (int k = *it; k < before; ++k) { Writer w; w.u64((uint64_t)itemGuidFor(false, k)); send(0x0AA, w.b); }
-                if (returned) back.push_back(returned);
+                if (returned.entry) back.push_back(returned);
                 const ItemTemplate* t = data_->item(bi.entry);
                 sendChat(0x0A, 0, "Companions: " + who + " now wears " + (t ? t->name : std::string("it")) + ".");
             }
-            for (uint32_t e : back) world_.addItemToPlayer(e, 1, nowMs);   // its earlier gift (yours) comes back
+            for (const BagItem& e : back) world_.addItemToPlayer(e, nowMs);   // its earlier gift (yours) comes back, worn as it was
             sendInventory();
             status(8);   // TRADE_COMPLETE
             reset();

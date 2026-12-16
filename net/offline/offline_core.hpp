@@ -1800,8 +1800,11 @@ public:
         return std::find(b.begin(), b.end(), spell) != b.end();
     }
     void buildCompanion(int slot, bool regear, bool starter = false);            // its spell book, talents, gear, stats for its level and spec
-    void companionAutoGear(int slot, bool starter = false);                      // the best items it can find for its level (keeps better given ones)
-    int companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut);   // a traded item: 0 worn, else why not
+    void companionAutoGear(int slot, bool starter = false);                      // restores an emptied heirloom slot (it no longer conjures gear)
+    std::array<uint32_t, 19> companionPickGear(int slot, bool starter) const;    // the level's kit from the pack's own items (pure)
+    void companionGenerateStart(int slot);                                       // a new hire's starting equipment, once (Casual heirlooms / Hardcore recruitment gear)
+    void companionRescaleHeirlooms(int slot);                                    // worn heirlooms follow the level
+    int companionGive(int slot, const BagItem& given, BagItem* returnedOut);   // a traded item: 0 worn, else why not (see offline_companions.cpp)
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;

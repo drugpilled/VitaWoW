@@ -524,6 +524,8 @@ struct CompanionGearView {
     uint32_t lockedSlots = 0;
     std::array<uint32_t, 19> equipment{};
     std::array<uint16_t, 19> durabilityLost{};
+    bool autoGear = true;
+    uint32_t heirloomMask = 0, recruitMask = 0;
 };
 
 // ---------------------------------------------------------------- liquids (stage 5.26)

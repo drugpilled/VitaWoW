@@ -389,6 +389,7 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
     for (size_t i = 0; i < view.equipment.size(); ++i) {
         view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();
     }
+    if (r.left() >= 9) { view.autoGear = r.u8() != 0; view.heirloomMask = r.u32(); view.recruitMask = r.u32(); }
     if (!r.bad) companionGear = std::move(view);
     return true;
 }

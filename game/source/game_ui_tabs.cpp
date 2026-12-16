@@ -2343,6 +2343,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     const w3n::CompanionGearView& gear = g.companionGear;
     if (gear.status) {
         list_.text(8, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
+                   gear.status == 3 ? tr("That isn't yours.", "Это не ваше.") :
                    tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
     } else {
         char title[96];
@@ -2354,7 +2355,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             const uint32_t entry = gear.equipment[(size_t)sl];
             if (entry) {
                 const w3n::ItemInfo* info = g.itemInfo(entry);
-                iconBox(x, y, cs, itemIcon(g, entry), g.itemName(entry), qualityColor(info ? info->quality : 1));
+                iconBox(x, y, cs, itemIcon(g, entry), g.itemName(entry),
+                        (gear.heirloomMask & (1u << sl)) ? hudRgba(0, 220, 200) : qualityColor(info ? info->quality : 1));
             } else {
                 ui::Image bg = assets().namedIcon(("slot_" + std::to_string(sl)).c_str());
                 if (bg.ok()) list_.image(x, y, cs, cs, bg, hudRgba(150,150,150));
@@ -2374,7 +2376,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
 
     }
     const int by = kTabY - 22;
-    btn(2, by, 74, 20, tr("Auto-equip", "Автоэкип."), Act::CompGearAuto, 0, Style::Primary, Font::Small);
+    btn(2, by, 74, 20, gear.autoGear ? tr("AutoGear: On", "Автоэкип: Вкл") : tr("AutoGear: Off", "Автоэкип: Выкл"), Act::CompGearAuto, 0,
+        gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
     btn(78, by, 56, 20, tr("Give", "Дать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
     btn(136, by, 56, 20, tr("Take", "Взять"), Act::CompGearTake, 0,
         compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)] ? Style::Normal : Style::Disabled, Font::Small);

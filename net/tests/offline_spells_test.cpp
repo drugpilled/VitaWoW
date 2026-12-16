@@ -845,9 +845,29 @@ riding:
                 for (uint32_t id = 0x70001001; id <= 0x70001005; ++id)
                     w.removeSpellAura(*p, id, 0);
 
-                w.dismount(*p, h.now);
+                const auto toggle = w.useItem(epicIndex, p->guid, h.now);
+                h.run(500);
+                CHECK(toggle == 0, "Reusing active mount accepts dismount request");
                 CHECK(!w.mountDisplay() && std::abs(w.spellState(*p).speedMult - 1.0f) < 0.01f,
                       "Epic dismount restores baseline run speed");
+                const auto* stats = data.itemStat(18777);
+                if (stats) {
+                    uint32_t mountSpell = 0;
+                    for (const auto& itemSpell : stats->spells) {
+                        const auto* si = data.spellInfo(itemSpell.spell);
+                        if (!si) continue;
+                        for (int k = 0; k < 3; ++k)
+                            if (si->effect[k] == 6 && si->aura[k] == 78) mountSpell = si->id;
+                    }
+                    CHECK(mountSpell != 0, "Epic mount has a mount spell");
+                    if (mountSpell) {
+                        w.learnSpell(mountSpell, true);
+                        p->victim = 0x12345678;
+                        const auto denied = w.castSpell(*p, mountSpell, p->guid, nullptr, h.now, false, 0);
+                        p->victim = 0;
+                        CHECK(denied == 255 && !w.mountDisplay(), "Mount cast rejected during combat");
+                    }
+                }
             }
             CHECK(!w.itemUseRequirement(13331).empty(), "Human cannot use racial skeletal horse");
         }

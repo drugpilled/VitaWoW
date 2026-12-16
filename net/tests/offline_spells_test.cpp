@@ -866,6 +866,25 @@ riding:
                         const auto denied = w.castSpell(*p, mountSpell, p->guid, nullptr, h.now, false, 0);
                         p->victim = 0;
                         CHECK(denied == 255 && !w.mountDisplay(), "Mount cast rejected during combat");
+                        const auto accepted = w.useItem(epicIndex, p->guid, h.now);
+                        h.run(5000);
+                        CHECK(accepted == 0 && w.mountDisplay(), "Mount usable again after combat ends");
+                        const auto* daze = data.spellInfo(1604);
+                        CHECK(daze != nullptr, "Daze spell exists in exported data");
+                        if (daze) {
+                            bool slow = false;
+                            for (int k = 0; k < 3; ++k)
+                                if (daze->effect[k] == 6 && daze->aura[k] == 33) {
+                                    slow = true;
+                                    w.addEngineAura(*p, *p, *daze, k, daze->basePoints[k] + 1, h.now);
+                                }
+                            CHECK(slow && w.spellState(*p).speedMult < 2.0f, "Real Daze aura slows mounted movement");
+                            CHECK(w.mountDisplay(), "First Daze aura does not directly remove mount");
+                            w.removeSpellAura(*p, 1604, 0);
+                            CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Daze removal restores mounted speed");
+                        }
+                        w.dismount(*p, h.now);
+
                     }
                 }
             }

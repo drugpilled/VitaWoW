@@ -266,10 +266,10 @@ extern "C" int compatPanelIsOpen(void) { return compat::eff() >= 2 && compat::g_
 // 0 on-screen touch buttons over the bars (main.cpp latches them), 1 the rear touchpad (left half L2, right half R2),
 // 2 the shoulder buttons (L / R become L2 / R2; targeting is then the touch screen's). Set by the game from its settings.
 namespace compat {
-namespace { int g_l2r2 = 0; }
+namespace { int g_l2r2 = 0; bool g_characterPreviewInput = false; }
 int l2r2Source() { return g_l2r2; }
 u32 applyL2R2(u32 keys, bool rearL, bool rearR) {
-    if (g_wardrobe) return keys; // physical shoulders belong to the preview, regardless of combat binding
+    if (g_wardrobe || g_characterPreviewInput) return keys; // physical shoulders belong to the preview, regardless of combat binding
     if (g_l2r2 == 2) {
         const u32 l = (keys & KEY_L) ? KEY_ZL : 0, r = (keys & KEY_R) ? KEY_ZR : 0;
         keys = (keys & ~(u32)(KEY_L | KEY_R)) | l | r;
@@ -290,3 +290,5 @@ extern "C" void compatSetInWorld(int inWorld) {
     compat::g_gameTouch = false;
     compat::g_tapPending = false;
 }
+
+extern "C" void compatCharacterPreviewInput(int enabled) { compat::g_characterPreviewInput = enabled != 0; }

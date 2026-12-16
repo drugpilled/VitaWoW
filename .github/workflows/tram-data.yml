@@ -22,6 +22,35 @@ jobs:
           test -s /tmp/db/mysql-dump/mangos.sql
           mkdir -p candidate
           python3 tools/offline_data/export_world_sql.py --sql /tmp/db/mysql-dump/mangos.sql --map 0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,349,369,389,409,429,469,509,531,533 --out candidate/offline_ek.w3do
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: host-ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: host-ccache-${{ runner.os }}-
+      - name: Compile regression harness
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ zlib1g-dev ccache
+          mkdir -p /tmp/host-objects /tmp/w3d_offline_spells
+          printf '%s\n' net/tests/offline_spells_test.cpp net/*.cpp net/offline/*.cpp | xargs -P 2 -I '{}' sh -c 'ccache g++ -std=c++20 -O1 -Wall -Inet -c "$1" -o "/tmp/host-objects/$(echo "$1" | tr / _).o"' _ '{}'
+          g++ /tmp/host-objects/*.o -lz -o /tmp/offline_spells_test
+      - name: Validate tram candidate
+        run: ONLY_TRAM=1 /tmp/offline_spells_test candidate/offline_ek.w3do
+      - name: Compare candidate and baseline regressions
+        if: always()
+        run: |
+          test -x /tmp/offline_spells_test
+          for pack in data/offline_ek.w3do candidate/offline_ek.w3do; do
+            label=baseline
+            if [[ "$pack" == candidate/* ]]; then label=candidate; fi
+            for mode in ONLY_RIDING ONLY_AURAS ONLY_PROF; do
+              env "$mode=1" /tmp/offline_spells_test "$pack" > "candidate/$label-$mode.log" 2>&1 || true
+              grep -E 'FAIL:|SPELL TEST:' "candidate/$label-$mode.log" > "candidate/$label-$mode.failures" || true
+            done
+          done
+          for mode in ONLY_RIDING ONLY_AURAS ONLY_PROF; do
+            diff -u "candidate/baseline-$mode.failures" "candidate/candidate-$mode.failures" || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

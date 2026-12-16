@@ -5186,6 +5186,29 @@ void OfflineSession::handleRepair(const Bytes& data, uint32_t nowMs) {
     if (std::hypot(v->x - p->x, v->y - p->y) > 10.0f) { errorLine("You are too far away.", nowMs); return; }
     if (!g_durability) return;
     const float discount = world_.repPriceMod(*v);
+    // Offline-only extension: trailing mode and companion GUID; zero GUID means the active party.
+    if (r.left()) {
+        const uint8_t mode = r.u8();
+        const uint64_t target = r.u64();
+        const int slot = target ? world_.botSlotOf(target) : -1;
+        if (r.bad || (mode != 1 && mode != 2) || (target && (slot < 0 || !world_.bot(slot)))) {
+            errorLine("Invalid companion repair target.", nowMs); return;
+        }
+        uint32_t quote = world_.companionRepairCost(slot, discount);
+        if (mode == 2) {
+            if (!quote) { errorLine("No equipped companion items need repair.", nowMs); return; }
+            if (!world_.repairCompanions(slot, discount, quote)) {
+                errorLine("You do not have enough money to repair companion equipment.", nowMs); return;
+            }
+            saveSoon_ = true;
+            durabilityTick();
+            sendInventory();
+        }
+        // Reuse the offline companion gear channel with a distinct reply status.
+        Writer reply; reply.u8(0xFE); reply.u64(target); reply.u8(mode); reply.u32(quote);
+        send(SMSG_VITA_COMPANION_GEAR, reply.b);
+        return;
+    }
     uint32_t cost = 0;
     if (!item) cost = world_.repairAll(discount);
     else {

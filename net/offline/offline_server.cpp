@@ -4946,7 +4946,11 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         const uint32_t stackMax = tt ? std::max<uint32_t>(1u, tt->maxStack) : 1u;
         if (stackMax > 1)
             for (uint8_t k = 0; k < profile.bagCount; ++k)
-                if (profile.bag[k].entry == it.entry && profile.bag[k].count + it.count <= stackMax) { profile.bag[k].count = (uint16_t)(profile.bag[k].count + it.count); return true; }
+                if (profile.bag[k].entry == it.entry && profile.bag[k].durLost == it.durLost &&
+                    profile.bag[k].flags == it.flags && profile.bag[k].ench.perm == it.ench.perm &&
+                    profile.bag[k].ench.temp == it.ench.temp && profile.bag[k].ench.tempMs == it.ench.tempMs &&
+                    profile.bag[k].ench.charges == it.ench.charges && profile.bag[k].ench.prop == it.ench.prop &&
+                    profile.bag[k].count + it.count <= stackMax) { profile.bag[k].count = (uint16_t)(profile.bag[k].count + it.count); return true; }
         if (profile.bagCount >= bagCap() || profile.bagCount >= 20) return false;
         BagItem b = it; b.slot = profile.bagCount;
         profile.bag[profile.bagCount++] = b;

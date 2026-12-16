@@ -7498,7 +7498,7 @@ exportt:
         }
     }
     {
-        printf("\n== Companion gear fields: save 29 round trip ==\n");
+        printf("\n== Companion gear fields: save 30 round trip ==\n");
         const std::string path = "/tmp/w3d_offline_spells/cgear.w3d";
         OfflineSaveData sd;
         sd.roster[0].used = true; sd.roster[0].guid = 77; sd.roster[0].name = "Owner"; sd.rosterCount = 1; sd.active = 0;
@@ -7507,11 +7507,20 @@ exportt:
         b.used = true; b.isBot = true; b.name = "Pal"; b.guid = 0xB02;
         b.autoGear = false; b.equipInit = true; b.recruitType = 1; b.recruitEquipMask = 0x6; b.heirloomEquipMask = 0x18;
         b.bagEntry = 4496; b.heirloomReserve = {111, 222};
+        b.bagCount = 1; b.bag[0].entry = 333; b.bag[0].count = 1;
+        b.bag[0].durLost = 7; b.bag[0].flags = 1; b.bag[0].ench = {11, 12, 1300, 2, 14};
+        b.equipment[15] = 444; b.durLost[15] = 9; b.equipEnch[15] = {21, 22, 2300, 3, 24};
         std::string e2;
         const bool saved = saveOffline(path.c_str(), sd, e2);
         OfflineSaveData back;
         const bool ok = saved && loadOffline(path.c_str(), back, e2);
         const CharacterProfile& r = back.rosterBots[0][1];
+        CHECK(ok && r.bagCount == 1 && r.bag[0].entry == 333 && r.bag[0].durLost == 7 && r.bag[0].flags == 1 &&
+              r.bag[0].ench.perm == 11 && r.bag[0].ench.temp == 12 && r.bag[0].ench.tempMs == 1300 &&
+              r.bag[0].ench.charges == 2 && r.bag[0].ench.prop == 14, "companion bag metadata survives save");
+        CHECK(ok && r.equipment[15] == 444 && r.durLost[15] == 9 && r.equipEnch[15].perm == 21 &&
+              r.equipEnch[15].temp == 22 && r.equipEnch[15].tempMs == 2300 && r.equipEnch[15].charges == 3 &&
+              r.equipEnch[15].prop == 24 && back.bots[1].durLost[15] == 9, "worn companion metadata survives save");
         CHECK(ok && !r.autoGear && r.equipInit && r.recruitType == 1 && r.recruitEquipMask == 0x6 && r.heirloomEquipMask == 0x18 &&
               r.bagEntry == 4496 && r.heirloomReserve.size() == 2 && r.heirloomReserve[1] == 222 && back.roster[0].partyMode == 1,
               "AutoGear, recruitment origin, heirlooms, the bag and Party Management survive a save (%s)", e2.c_str());

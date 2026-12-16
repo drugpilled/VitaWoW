@@ -344,6 +344,16 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         putGear(d.roster[(size_t)c]);
         for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putGear(b);
     }
+    // Version 30: metadata for every character's companions, in roster order.
+    auto putEnchant = [&](const ItemEnchants& e) {
+        payload.u32(e.perm); payload.u32(e.temp); payload.u32(e.tempMs); payload.u16(e.charges); payload.u32(e.prop);
+    };
+    for (const auto& set : d.rosterBots) for (const CharacterProfile& b : set) {
+        for (size_t i = 0; i < b.equipment.size(); ++i) { payload.u16(b.durLost[i]); putEnchant(b.equipEnch[i]); }
+        for (uint8_t i = 0; i < b.bagCount && i < 20; ++i) {
+            payload.u16(b.bag[i].durLost); payload.u8(b.bag[i].flags); putEnchant(b.bag[i].ench);
+        }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -824,6 +834,17 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 }
             }
             if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
+        }
+        if (ver >= 30) {
+            auto getEnchant = [&](ItemEnchants& e) {
+                e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
+            };
+            for (auto& set : d.rosterBots) for (CharacterProfile& b : set) {
+                for (size_t i = 0; i < b.equipment.size(); ++i) { b.durLost[i] = p.u16(); getEnchant(b.equipEnch[i]); }
+                for (uint8_t i = 0; i < b.bagCount && !p.bad; ++i) {
+                    b.bag[i].durLost = p.u16(); b.bag[i].flags = p.u8(); getEnchant(b.bag[i].ench);
+                }
+            }
         }
         if (d.active < 4) { d.bots = d.rosterBots[d.active]; d.botGiven = d.rosterBotGiven[d.active]; }
     } else if (d.active < 4) {   // an older save kept one set for the whole save: the character last played keeps it

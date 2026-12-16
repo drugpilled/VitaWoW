@@ -2611,7 +2611,11 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
     if (sel) {
         const w3n::ItemInfo* ii = g.itemInfo(sel->entry);
         list_.textFit(160, top + 16, g.itemName(sel->entry), 156, qualityColor(ii ? ii->quality : 1), true, Font::Small);
-        if (ii && ii->equippable()) {
+        if (compChangeBag_ && ii) {
+            const unsigned capacity = std::min<unsigned>(20, ii->containerSlots);
+            list_.textFit(160, top + 28, "Capacity: " + std::to_string(gear.bagCap) + " -> " + std::to_string(capacity), 156, kText, true, Font::Small);
+            list_.textFit(160, top + 40, gear.bag.size() > capacity ? "Remove items first" : "Old bag returned to you", 156, gear.bag.size() > capacity ? kRed : kGreen, true, Font::Small);
+        } else if (ii && ii->equippable()) {
             const int bad = gearcalc::suitable(*ii, gear.cls, gear.level);
             if (!bad) {
                 list_.textFit(160, top + 28, std::string(tr("Suitable for ", "Подходит: ")) + gear.name, 156, kGreen, true, Font::Small);
@@ -2624,13 +2628,17 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
         compGiveQty_ = std::max(1, std::min(compGiveQty_, have));
         char cap[48]; snprintf(cap, sizeof cap, "%s %u / %u", tr("Companion inventory", "Сумка"), (unsigned)gear.bag.size(), (unsigned)gear.bagCap);
         list_.textFit(160, top + 70, cap, 156, kGrey, true, Font::Small);
+        if (!compChangeBag_) {
         list_.text(160, top + 94, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
         btn(226, top + 90, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
         list_.textCentered(262, top + 94, std::to_string(compGiveQty_), kText, true, Font::Small);
         btn(278, top + 90, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        }
     } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
     btn(2, top + 116, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
-    btn(166, top + 116, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, sel ? Style::Primary : Style::Disabled, Font::Small);
+    const auto* selectedInfo = sel ? g.itemInfo(sel->entry) : nullptr;
+    const bool canTransfer = sel && (!compChangeBag_ || (selectedInfo && gear.bag.size() <= std::min<unsigned>(20, selectedInfo->containerSlots)));
+    btn(166, top + 116, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small);
 }
 
 

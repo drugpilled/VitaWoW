@@ -647,9 +647,10 @@ void GameUi::openCard(uint32_t entry, const w3n::InvItem* inst) {
 
 void GameUi::showInfo(w3n::GameSession& g, const Button& b) {
     infoReturn_ = open_;
-    if (b.infoKind == 1 || b.infoKind == 4 || b.infoKind == 5) {
+    if (b.infoKind == 1 || b.infoKind == 4 || b.infoKind == 5 || b.infoKind == 6) {
         infoEntry_ = b.infoId;
         infoItem_ = w3n::InvItem();
+        if (b.infoKind == 6) { infoItem_.entry = b.infoId; infoItem_.companionHeirloom = true; }
         if (b.infoKind == 5 && b.guid == g.companionGear.guid && b.arg >= 0 &&
             (size_t)b.arg < g.companionGear.bagDetails.size()) {
             infoItem_ = g.companionGear.bagDetails[(size_t)b.arg]; infoEntry_ = infoItem_.entry;

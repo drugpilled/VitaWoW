@@ -2428,7 +2428,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                 if (sl == compGearSlot_) list_.outline(x - 1, y - 1, cs + 2, cs + 2, kGold);
                 if (gear.lockedSlots & (1u << sl)) list_.text(x + 1, y + 1, "*", kGold, false, Font::Small);
                 Button& hit = region(x, y, cs, cs, Act::CompGearSlot, sl);
-                hit.infoKind = 1; hit.infoId = entry;
+                hit.infoKind = (gear.heirloomMask & (1u << sl)) ? 6 : 1; hit.infoId = entry;
             }
         // totals
         uint32_t armor = 0; int st[8] = {0};

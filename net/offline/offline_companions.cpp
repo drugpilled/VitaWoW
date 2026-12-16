@@ -311,6 +311,7 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
         else if (s > sc[1] && e != ids[0]) { ids[1] = e; sc[1] = s; }
     };
     for (uint32_t e : items) {
+        if (e == 21524) continue;   // Red Winter Hat is not recruitment gear
         if (!fitsCompanion(*data_, p, e, level)) continue;
         const ItemTemplate* t = data_->item(e);
         if (starter && t->quality != 1) continue;   // common baseline; limited green upgrades below
@@ -375,6 +376,7 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
         if (!base && (sl < 10 || sl >= 15)) continue;
         uint32_t pick = 0; float score = -1e9f;
         for (uint32_t e : items) {
+        if (e == 21524) continue;   // Red Winter Hat is not recruitment gear
             const ItemTemplate* t = data_->item(e);
             if (!t || t->quality != 2 || !fitsCompanion(*data_, p, e, level)) continue;
             if (base ? t->inventoryType != base->inventoryType :

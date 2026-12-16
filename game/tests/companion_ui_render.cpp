@@ -178,3 +178,6 @@ int main(int argc, char** argv) {
     }
     return 0;
 }
+
+#include <cstdarg>
+namespace perf { void event(const char*, ...) {} }

@@ -912,6 +912,8 @@ riding:
                             CHECK(fullDaze == 0, "Complete Daze spell executes (result %u)", (unsigned)fullDaze);
                             CHECK(bool(w.mountDisplay()) == !dispelsMount,
                                   "Complete Daze respects exported mount dispel mechanic");
+                            CHECK(p->alive() && std::abs(w.spellState(*p).speedMult - 0.5f) < 0.01f,
+                                  "Complete Daze dismount leaves living rider slowed by 50 percent");
                             w.removeSpellAura(*p, 1604, 0);
                             if (!w.mountDisplay()) {
                                 h.run(6000);

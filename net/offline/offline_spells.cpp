@@ -1988,7 +1988,19 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         case E_ATTACK_ME:
             if (t->objType == 3) { t->victim = caster.guid; t->target = caster.guid; addThreat(*t, caster.guid, 100); }
             break;
-        case E_DISPEL: case E_DISPEL_MECHANIC: {
+        case E_DISPEL_MECHANIC: {
+            // vMaNGOS EffectDispelMechanic: remove every matching mechanic,
+            // independently of faction, aura polarity and ordinary dispel resistance.
+            auto it = spellState_.find(t->guid);
+            if (it == spellState_.end()) break;
+            for (int i = it->second.auraCount - 1; i >= 0; --i) {
+                const SpellInfo* as = data_->spellInfo(it->second.auras[i].spell);
+                if (as && (int32_t)as->mechanic == s.miscValue[k])
+                    removeEngineAura(*t, i, false, nowMs);
+            }
+            break;
+        }
+        case E_DISPEL: {
             // remove up to value auras of the dispel type (misc): the caster's enemy loses buffs, a friend loses debuffs
             UnitSpellState* ts = spellState_.count(t->guid) ? &spellState_[t->guid] : nullptr;
             if (!ts) break;
@@ -1997,7 +2009,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             for (int i = ts->auraCount - 1; i >= 0 && left > 0; --i) {
                 const SpellInfo* as = data_->spellInfo(ts->auras[i].spell);
                 if (!as || ts->auras[i].passive) continue;
-                const bool match = s.effect[k] == E_DISPEL ? (int32_t)as->dispel == s.miscValue[k] : (int32_t)as->mechanic == s.miscValue[k];
+                const bool match = (int32_t)as->dispel == s.miscValue[k];
                 if (!match || ts->auras[i].positive != enemy) continue;
                 if (const Entity* ac = entity(ts->auras[i].caster)) {   // SPELLMOD_RESIST_DISPEL_CHANCE (Vile Poisons): the aura caster's talents can make the dispel fail (it still uses up one)
                     const float miss = applySpellMod(*ac, *as, 28, 0.0f);

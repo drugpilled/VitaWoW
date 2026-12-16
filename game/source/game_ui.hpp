@@ -376,7 +376,6 @@ private:
     int lootPick_ = -1;           // the loot row whose Give and Equip picker is open
     uint64_t lootAsked_ = 0;      // the corpse whose companions' gear was requested
     void drawGiveItems(w3n::GameSession& g, const Input& in);
-    void drawLootPicker(w3n::GameSession& g);
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);

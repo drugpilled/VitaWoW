@@ -1,7 +1,7 @@
 #pragma once
 // Client-side gear comparison for the companion Gear screen and the loot window. An estimate only: the server decides what a
 // companion can wear and what AutoGear accepts.
-#include "net/game.hpp"
+#include "game.hpp"
 
 namespace gearcalc {
 

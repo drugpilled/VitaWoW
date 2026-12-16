@@ -190,7 +190,9 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 // persistence: the save file round trip keeps skills, spells and items
                 w.learnSpell(2576, true);
                 setMining(77, 150);
-                OfflineSaveData sd;
+                std::unique_ptr<OfflineSaveData> sdp(new OfflineSaveData()), backp(new OfflineSaveData());   // large: off the Vita's small stack
+                OfflineSaveData& sd = *sdp;
+                OfflineSaveData& back = *backp;
                 sd.active = 0;
                 sd.player = w.playerProfile();
                 sd.roster[0] = sd.player;
@@ -198,11 +200,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 sd.rosterSkills[0] = w.skillsBlob();
                 const std::string tmp = savePath_ + ".jobtest";
                 std::string serr;
-                OfflineSaveData back;
                 const bool saved = saveOffline(tmp.c_str(), sd, serr), loaded = saved && loadOffline(tmp.c_str(), back, serr);
                 std::remove(tmp.c_str());
                 check(saved && loaded, "Mining character writes and reads a save file");
                 if (saved && loaded) {
+                    sandbox.reset();   // one extra World in memory at a time
                     std::unique_ptr<World> again(new World());
                     again->setData(data_);
                     again->reset(t, 12345, back.roster[0], {}, false);

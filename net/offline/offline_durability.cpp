@@ -146,6 +146,23 @@ uint32_t World::repairItem(bool equipped, int index, float discount, bool pay) {
     return cost;
 }
 
+uint32_t World::companionRepairCost(int slot, float discount) const {
+    if (!g_durability || !player_ || slot < -1 || slot >= kMaxGroup) return 0;
+    const float rate = g_realm.partyHardcore ? 0.50f : 0.25f;
+    uint32_t total = 0;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        if ((slot >= 0 && i != slot) || !bots_[i]) continue;
+        const auto& p = profiles_[1 + i];
+        for (int s = 0; s < 19; ++s) {
+            const uint32_t maximum = maxDurability(p.equipment[s]);
+            const uint32_t lost = std::min<uint32_t>(maximum, p.durLost[s]);
+            if (!lost) continue;
+            total += std::max<uint32_t>(1, (uint32_t)(repairCost(p.equipment[s], lost) * discount * rate + 0.5f));
+        }
+    }
+    return total;
+}
+
 uint32_t World::repairAll(float discount) {
     if (!player_) return 0;
     uint32_t total = 0;

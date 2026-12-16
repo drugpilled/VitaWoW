@@ -120,7 +120,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     if (go.lootMoney) w.takeLootMoney(go, t);
                     w.gameObjectLooted(go, t);
                 };
-                auto setMining = [&](uint32_t v, uint32_t mx) { w.setSkills({186u | (v << 16), mx}); };
+                auto setMining = [&](uint32_t v, uint32_t mx) { w.setSkills({186u | (mx << 16), v}); };
                 w.learnSpell(2575, true);
                 w.addItemToPlayer(2901, 1, t);
                 const GoTemplate* ct = data_->gameObject(1731);

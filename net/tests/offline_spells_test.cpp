@@ -1256,6 +1256,31 @@ prof:
             CHECK(mithril && gw.castSpell(*gp, 2575, mithril->guid, nullptr, gh.now, false, 0) == 44, "Mithril Deposit needs Mining 175 (\"Requires Mining 175\")");
             CHECK(!gh.gs.lootWindow.open, "a refused mining cast opens no loot");
         }
+        {   // Smelting (Mining): forge needed, reagents consumed, bar produced, Mining skill rises; isolated character
+            remove("/tmp/w3d_offline_spells/mining_smelt.w3d");
+            Harness sh; sh.party = false;
+            if (!sh.start(data, "/tmp/w3d_offline_spells/mining_smelt.w3d", err)) return 1;
+            World& sw = sh.session.world();
+            Entity* sp = sw.player();
+            sw.learnSpell(2575, true);
+            const SpellInfo* smelt = data.spellInfo(2657);
+            CHECK(smelt && smelt->requiresSpellFocus && smelt->reagent[0] == 2770 && smelt->itemType[0] == 2840, "Smelt Copper wants a forge and Copper Ore, makes Copper Bar");
+            auto countOf = [&](uint32_t e) { uint32_t n = 0; const auto& pr = sw.playerProfile(); for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) n += pr.bag[i].count; return n; };
+            sw.addItemToPlayer(2770, 1, sh.now);
+            sp->victim = 0;
+            CHECK(sw.castSpell(*sp, 2657, sp->guid, nullptr, sh.now, false, 0) == 94, "smelting away from a forge: 'Requires Forge'");
+            CHECK(countOf(2770) == 1 && countOf(2840) == 0, "a refused smelt keeps the ore");
+            Entity* forge = sw.summonObject(1685, sp->x + 1.0f, sp->y, sp->z, 0.0f, 600000, sh.now);
+            CHECK(forge != nullptr, "a forge can be placed");
+            const uint16_t v0 = sw.skills().at(186).value;
+            const uint8_t r = sw.castSpell(*sp, 2657, sp->guid, nullptr, sh.now, false, 0);
+            sh.run(6000);
+            CHECK(r == 0 && countOf(2770) == 0 && countOf(2840) == 1, "smelting at the forge turns 1 Copper Ore into 1 Copper Bar (cast %u, ore %u, bar %u)", r, countOf(2770), countOf(2840));
+            CHECK(sw.skills().at(186).value == v0 + 1, "an orange smelt raises Mining (%u -> %u)", v0, sw.skills().at(186).value);
+            sp->victim = 0;
+            CHECK(sw.castSpell(*sp, 2657, sp->guid, nullptr, sh.now, false, 0) == 92, "smelting without ore: missing reagents");
+            CHECK(countOf(2840) == 1, "a refused smelt makes nothing");
+        }
         // herbalism
         w.learnSpell(2366, true);
         safeRun(200);

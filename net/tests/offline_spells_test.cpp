@@ -914,6 +914,32 @@ riding:
             CHECK(!w.itemUseRequirement(13331).empty(), "Human cannot use racial skeletal horse");
         }
     }
+    // Exercise the same chat command that will be used on the Vita.
+    {
+        const char* save = "/tmp/w3d_offline_spells/riding_jobtest.w3d";
+        remove(save);
+        Harness h; h.party = false;
+        if (!h.start(data, save, err)) return 1;
+        World& w = h.session.world();
+        const auto skills = w.skillsBlob();
+        const auto spells = w.spellBook();
+        const auto money = w.player()->money;
+        const auto bags = w.playerProfile().bagCount;
+        const auto mount = w.mountDisplay();
+        std::string report;
+        h.session.trace = [&](const std::string& line) {
+            if (line.rfind("jobtest riding:", 0) == 0) printf("%s\n", line.c_str());
+            if (line.rfind("Riding data and runtime audit:", 0) == 0) report = line;
+        };
+        h.gs.sendChat(0, ".dbg jobtest riding", "", h.now);
+        h.run(200);
+        h.session.trace = nullptr;
+        CHECK(!report.empty() && report.find(", 0 failed.") != std::string::npos,
+              "Riding diagnostic completes without failures (%s)", report.c_str());
+        CHECK(w.skillsBlob() == skills && w.spellBook() == spells &&
+              w.player()->money == money && w.playerProfile().bagCount == bags &&
+              w.mountDisplay() == mount, "Riding diagnostic preserves live character state");
+    }
     if (getenv("ONLY_RIDING")) return fails ? 1 : 0;
 prof:
     // ================= 7. step 4: professions

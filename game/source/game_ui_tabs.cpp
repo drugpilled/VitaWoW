@@ -2320,7 +2320,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                    kGrey, true, Font::Small);
         return;
     }
-    const bool roomy = companionEnlarged(in.offline) && !compGiveOpen_ && compGearView_ == 0;
+    const bool roomy = companionEnlarged(in.offline) && !compGiveOpen_;
     const int rowY = kTop + (roomy ? 12 : 22);
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
@@ -2455,12 +2455,14 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
         btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small);
         const int cols = 6, cell = 22, stepX = 24, perPage = 12;
+        const int bagRowStep = roomy ? 29 : 25;
+        const int pageY = top + paneH - 12;
         const int pages = std::max(1, ((int)gear.bagCap + perPage - 1) / perPage);
         compGearScroll_ = std::max(0, std::min(compGearScroll_, pages - 1));
         for (int k = 0; k < perPage; ++k) {
             const int idx = compGearScroll_ * perPage + k;
             if (idx >= (int)gear.bagCap) break;
-            const int x = 4 + (k % cols) * stepX, y = top + 30 + (k / cols) * 25;
+            const int x = 4 + (k % cols) * stepX, y = top + 30 + (k / cols) * bagRowStep;
             if (idx < (int)gear.bag.size()) {
                 const uint32_t e = gear.bag[(size_t)idx].first;
                 const w3n::ItemInfo* info = g.itemInfo(e);
@@ -2480,9 +2482,9 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             }
         }
         if (pages > 1) {
-            btn(4, top + 82, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
-            btn(126, top + 82, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
-            list_.textCentered(76, top + 83, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
+            btn(4, pageY, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
+            btn(126, pageY, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            list_.textCentered(76, pageY + 1, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
         }
         list_.text(158, top + 2, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
         if (!pick) list_.text(158, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
@@ -2499,7 +2501,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         if (bad == 2) { list_.textFit(158, y, std::string(tr("Requires level ", "Требуется уровень ")) + std::to_string(ii->requiredLevel), 156, kRed, true, Font::Small); return; }
         const w3n::ItemInfo* cur = slotOut >= 0 && gear.equipment[(size_t)slotOut] ? g.itemInfo(gear.equipment[(size_t)slotOut]) : nullptr;
         const int dArmor = (int)ii->armor - (int)(cur ? cur->armor : 0);
-        if (dArmor) { char b[48]; snprintf(b, sizeof b, "%+d %s", dArmor, tr("Armor", "Брон.")); list_.text(158, y, b, dArmor > 0 ? kGreen : kRed, true, Font::Small); y += 10; }
+        if (dArmor && y + 10 <= top + paneH - 12) { char b[48]; snprintf(b, sizeof b, "%+d %s", dArmor, tr("Armor", "Брон.")); list_.text(158, y, b, dArmor > 0 ? kGreen : kRed, true, Font::Small); y += 10; }
         static const char* kStat[] = {"", "", "", "Agi", "Str", "Int", "Spi", "Sta"};
         for (int t = 3; t <= 7 && y + 10 <= top + paneH - 12; ++t) {
             int a = 0, b2 = 0;

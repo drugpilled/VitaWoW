@@ -269,13 +269,13 @@ float World::companionItemScore(int slot, uint32_t entry) const {
 }
 
 namespace {
-bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry, uint16_t level, bool generated = true) {
+bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry, uint16_t level) {
     const ItemTemplate* t = d.item(entry);
     if (!t || t->requiredLevel > level) return false;
     // level-equal gear only: end-game set pieces and raid items carry required level 0 in the data (a level-6 hire wore Zandalar and
     // Chromatic Flight armour: 2000+ health, one-shot kills). Real items run at item level = required level + 0..5 (checked against the
     // vMaNGOS item_template), so level + 5 keeps everything of its own tier and drops the rest.
-    if (generated && t->itemLevel > (uint32_t)level + 5u) return false;
+    if (t->itemLevel > (uint32_t)level + 5u) return false;
     if (const ItemStats* is = d.itemStat(entry)) {
         const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
         if (cm && cm != 0x7FF && !(cm & (1u << (p.cls - 1)))) return false;
@@ -456,8 +456,7 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
     const ItemTemplate* t = data_->item(entry);
     if (!t) return 1;
     if (t->requiredLevel > p.level) return 2;
-    // Player-supplied gear follows actual equip requirements, not recruitment item-level limits.
-    if (!fitsCompanion(*data_, p, entry, p.level, false)) return 1;
+    if (!fitsCompanion(*data_, p, entry, p.level)) return 1;
     int s = -1;
     switch (t->inventoryType) {
         case 13: case 21: case 17: s = 15; break;

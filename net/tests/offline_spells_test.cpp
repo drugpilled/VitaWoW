@@ -2707,6 +2707,36 @@ companions:
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
             CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
         }
+        // Epic bind-on-pickup items must be transferable even when not wearable.
+        {
+            uint32_t epic = 0;
+            for (const auto& it : data.items) {
+                const auto* st = data.itemStat(it.entry);
+                if (it.quality == 4 && st && st->bonding == 1 && it.requiredLevel > 40 &&
+                    (it.cls == 2 || it.cls == 4) && it.inventoryType) { epic = it.entry; break; }
+            }
+            CHECK(epic != 0, "epic bind-on-pickup transfer fixture");
+            if (epic) {
+                auto& gear = w.botProfile(2);
+                BagItem item; item.entry = epic; item.count = 1; item.durLost = 3;
+                const auto before = w.countPlayerItem(epic);
+                CHECK(w.addItemToPlayer(item, h.now), "epic pickup fits player inventory");
+                h.run(300);
+                int index = -1;
+                for (const auto& it : h.gs.inventory()) if (it.entry == epic && !it.equipped() && !it.isBagSlot()) index = (it.bag << 8) | it.slot;
+                CHECK(index >= 0, "epic pickup visible to transfer picker");
+                if (index >= 0) {
+                    h.gs.companionBagAction(4, mag->guid, (uint16_t)index, h.now, 1, false); h.run(400);
+                    int stored = -1;
+                    for (int i = 0; i < gear.bagCount; ++i) if (gear.bag[i].entry == epic) stored = i;
+                    CHECK(stored >= 0 && w.countPlayerItem(epic) == before, "epic bind-on-pickup transfers into companion bag despite level restriction");
+                    if (stored >= 0) {
+                        h.gs.companionBagAction(6, mag->guid, (uint16_t)stored, h.now, 1, false); h.run(400);
+                        CHECK(w.countPlayerItem(epic) == before + 1, "epic bind-on-pickup returns to player");
+                    }
+                }
+            }
+        }
         // Companion repair pricing and atomicity (equipped items only).
         {
             auto& a = w.botProfile(2);

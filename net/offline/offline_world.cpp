@@ -836,8 +836,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
             const float chance = std::max(0.0f, std::min(40.0f, base +
                 (float(src.level * 5) - float(defenseSkillOf(dst))) * 0.2f));
             if (rng_.below(10000) < chance * 100.0f && data_ && data_->spellInfo(1604)) {
-                // VitaWoW mount policy: a second successful daze dismounts, not an unrelated slow.
-                if (dst.self && hasAuraTypeRaw(dst, 78) && hasAura(dst, 1604)) dismount(dst, nowMs);
+                // Let the Daze spell's dispel-mechanic effect determine mount removal.
                 castSpell(src, 1604, dst.guid, nullptr, nowMs, true, 0);
             }
         }

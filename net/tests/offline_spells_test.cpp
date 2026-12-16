@@ -978,6 +978,30 @@ riding:
     }
     if (getenv("ONLY_RIDING")) return fails ? 1 : 0;
 prof:
+    {
+        const char* save = "/tmp/w3d_offline_spells/mining_jobtest.w3d";
+        remove(save);
+        Harness h; h.party = false;
+        if (!h.start(data, save, err)) return 1;
+        World& w = h.session.world();
+        const auto skills = w.skillsBlob();
+        const auto spells = w.spellBook();
+        const auto money = w.player()->money;
+        const auto bags = w.playerProfile().bagCount;
+        std::string report;
+        h.session.trace = [&](const std::string& line) {
+            if (line.rfind("jobtest mining:", 0) == 0) printf("%s\n", line.c_str());
+            if (line.rfind("Mining data and runtime audit:", 0) == 0) report = line;
+        };
+        h.gs.sendChat(0, ".dbg jobtest mining", "", h.now);
+        h.run(200);
+        h.session.trace = nullptr;
+        CHECK(!report.empty() && report.find(", 0 failed.") != std::string::npos,
+              "Mining diagnostic completes without failures (%s)", report.c_str());
+        CHECK(w.skillsBlob() == skills && w.spellBook() == spells &&
+              w.player()->money == money && w.playerProfile().bagCount == bags,
+              "Mining diagnostic preserves live character state");
+    }
     // ================= 7. step 4: professions
     {
         remove("/tmp/w3d_offline_spells/pr.w3d");

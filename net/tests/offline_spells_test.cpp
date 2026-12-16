@@ -2707,6 +2707,50 @@ companions:
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
             CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
         }
+        // Companion repair pricing and atomicity (equipped items only).
+        {
+            auto& a = w.botProfile(2);
+            auto& b = w.botProfile(0);
+            const auto savedA = a, savedB = b;
+            const auto savedMoney = p->money;
+            const bool savedMode = g_realm.partyHardcore, savedDurability = g_durability;
+            g_durability = true;
+            uint32_t entry = 0;
+            for (const auto& it : data.items) {
+                const auto* st = data.itemStat(it.entry);
+                if (it.cls == 2 && it.inventoryType == 17 && st && st->maxDurability >= 8 && w.repairCost(it.entry, 8) >= 8) { entry = it.entry; break; }
+            }
+            CHECK(entry != 0, "repair fixture has priced durable equipment");
+            if (entry) {
+                a.durLost.fill(0); b.durLost.fill(0);
+                a.equipment[15] = b.equipment[15] = entry;
+                a.durLost[15] = b.durLost[15] = 8;
+                a.bagCount = 1; a.bag[0].entry = entry; a.bag[0].count = 1; a.bag[0].durLost = 7;
+                g_realm.partyHardcore = false;
+                const uint32_t base = w.repairCost(entry, 8);
+                const uint32_t casual = w.companionRepairCost(2, 1.0f);
+                CHECK(casual == std::max<uint32_t>(1, (uint32_t)(base * .25f + .5f)), "casual repair discount");
+                g_realm.partyHardcore = true;
+                const uint32_t hardcore = w.companionRepairCost(2, 1.0f);
+                CHECK(hardcore == std::max<uint32_t>(1, (uint32_t)(base * .50f + .5f)), "hardcore repair discount");
+                uint32_t charged = 0;
+                p->money = hardcore - 1;
+                CHECK(!w.repairCompanions(2, 1.0f, charged) && p->money == hardcore - 1 && a.durLost[15] == 8, "insufficient funds leaves equipment and gold unchanged");
+                p->money = hardcore + 100;
+                CHECK(w.repairCompanions(2, 1.0f, charged) && charged == hardcore && p->money == 100 && !a.durLost[15] && b.durLost[15] == 8, "individual repair charges only selected companion");
+                CHECK(a.bag[0].durLost == 7, "stored gear remains damaged");
+                a.durLost[15] = 8;
+                const uint32_t total = w.companionRepairCost(-1, 1.0f);
+                p->money = total - 1;
+                CHECK(!w.repairCompanions(-1, 1.0f, charged) && a.durLost[15] == 8 && b.durLost[15] == 8 && p->money == total - 1, "whole-party repair is atomic");
+                p->money = total + 100;
+                CHECK(w.repairCompanions(-1, 1.0f, charged) && charged == total && p->money == 100 && !a.durLost[15] && !b.durLost[15], "whole-party repair restores equipped durability");
+                CHECK(a.bag[0].durLost == 7, "whole-party repair excludes stored gear");
+            }
+            a = savedA; b = savedB;
+            p->money = savedMoney; w.playerProfile().money = savedMoney;
+            g_realm.partyHardcore = savedMode; g_durability = savedDurability;
+        }
         // Companion bag exchange: use actual exported general-purpose containers.
         {
             auto& gear = w.botProfile(2);

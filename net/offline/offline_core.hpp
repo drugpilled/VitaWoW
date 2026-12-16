@@ -1158,6 +1158,7 @@ public:
     // ---- loot (called by the server on CMSG_LOOT / loot take)
     bool openLoot(Entity& corpse, uint32_t nowMs, std::string* why = nullptr);
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
+    bool claimLoot(Entity& corpse, int slot, BagItem& out);   // the item for a companion (not the player's bags)
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
     void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
     bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear

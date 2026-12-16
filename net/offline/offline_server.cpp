@@ -4918,12 +4918,21 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     const uint8_t action = r.u8();
     const uint64_t guid = r.u64();
-    const bool bagAction = action >= 4 && action <= 6;   // 4: give a backpack item (bag, slot); 5: wear a companion-bag item; 6: take it back (index)
-    uint16_t bagIdx = 0;
-    if (action == 4) { const uint8_t bg = r.u8(), sl = r.u8(); const int ix = r.bad ? -1 : storedIndex(bg, sl); bagIdx = ix < 0 ? 0xFFFF : (uint16_t)ix; }
+    const bool lootAction = action == 7;   // 7: a loot slot straight to the companion (u8 loot slot, u8 wear)
+    const bool bagAction = action >= 4 && action <= 6;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
+    uint16_t bagIdx = 0, giveCount = 1;
+    bool force = false;
+    uint8_t lootSlot = 0;
+    if (action == 4) {
+        const uint8_t bg = r.u8(), sl = r.u8();
+        const int ix = r.bad ? -1 : storedIndex(bg, sl);
+        bagIdx = ix < 0 ? 0xFFFF : (uint16_t)ix;
+        giveCount = r.u16(); force = r.u8() != 0;
+    }
     else if (bagAction) bagIdx = r.u16();
-    const uint8_t equipSlot = action && !bagAction ? r.u8() : 0;
-    if (r.bad || action > 6 || equipSlot >= 19) return;
+    else if (lootAction) { lootSlot = r.u8(); force = r.u8() != 0; }
+    const uint8_t equipSlot = action && !bagAction && !lootAction ? r.u8() : 0;
+    if (r.bad || action > 7 || equipSlot >= 19) return;
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
@@ -4935,6 +4944,11 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         return (uint8_t)std::min<uint32_t>(20, bt && bt->containerSlots ? bt->containerSlots : 6);
     };
     auto bagAdd = [&](const BagItem& it) {
+        const ItemTemplate* tt = data_->item(it.entry);
+        const uint32_t stackMax = tt ? std::max<uint32_t>(1u, tt->maxStack) : 1u;
+        if (stackMax > 1)
+            for (uint8_t k = 0; k < profile.bagCount; ++k)
+                if (profile.bag[k].entry == it.entry && profile.bag[k].count + it.count <= stackMax) { profile.bag[k].count = (uint16_t)(profile.bag[k].count + it.count); return true; }
         if (profile.bagCount >= bagCap() || profile.bagCount >= 20) return false;
         BagItem b = it; b.slot = profile.bagCount;
         profile.bag[profile.bagCount++] = b;
@@ -4959,18 +4973,20 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 const BagItem bi = pr.bag[bagIdx];
                 const ItemTemplate* t = data_->item(bi.entry);
                 const bool wearable = t && (t->cls == 2 || t->cls == 4) && t->inventoryType;
+                const uint16_t have = bi.count ? bi.count : 1;
+                const uint16_t cnt = (uint16_t)std::max<int>(1, std::min<int>(giveCount, have));
                 BagItem returned;
-                const int why = wearable ? world_.companionGive(slot, bi, &returned) : 1;
+                const int why = wearable ? world_.companionGive(slot, bi, &returned, force) : 1;
                 const bool worn = why == 0;
-                if (!worn && profile.bagCount >= bagCap()) { status = 4; if (wearable && why != 0) whyNot(why, bi.entry); }
+                BagItem moved = bi; moved.count = cnt;
+                if (!worn && !bagAdd(moved)) { status = 4; if (wearable) whyNot(why, bi.entry); }
                 else {
-                    if (!worn) bagAdd(bi);
                     const uint8_t before = world_.playerProfile().bagCount;
-                    world_.takeBagItem(bagIdx);
-                    for (int k = bagIdx; k < before; ++k) { Writer gw; gw.u64((uint64_t)itemGuidFor(false, k)); send(0x0AA, gw.b); }
+                    if (worn || cnt >= have) world_.takeBagItem(bagIdx);
+                    else world_.playerProfile().bag[bagIdx].count = (uint16_t)(have - cnt);
                     if (returned.entry) world_.addItemToPlayer(returned, nowMs);
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
-                    sendInventory();
+                    resendBag(std::max(before, world_.playerProfile().bagCount));
                     saveSoon_ = true;
                 }
             }
@@ -4989,6 +5005,29 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         } else {   // 6: back to your bags
             if (!world_.addItemToPlayer(profile.bag[bagIdx], nowMs)) status = 2;
             else { bagRemove(bagIdx); sendInventory(); saveSoon_ = true; }
+        }
+    } else if (lootAction) {   // straight from the loot window to the companion: worn when wanted, else into its bag
+        Entity* corpse = world_.entity(lootGuid_);
+        const LootSlotState* ls = corpse && lootSlot < corpse->lootCount ? &corpse->loot[lootSlot] : nullptr;
+        const ItemTemplate* t = ls && !ls->taken ? data_->item(ls->item) : nullptr;
+        if (!t) status = 1;
+        else {
+            const bool wearable = (t->cls == 2 || t->cls == 4) && t->inventoryType && ls->count == 1;
+            BagItem got;
+            if (!world_.claimLoot(*corpse, lootSlot, got)) status = 1;
+            else {
+                BagItem returned;
+                const int why = wearable ? world_.companionGive(slot, got, &returned, force) : 1;
+                const bool worn = why == 0;
+                if (!worn && !bagAdd(got) && !world_.addItemToPlayer(got, nowMs)) { status = 4; corpse->loot[lootSlot].taken = false; }
+                else {
+                    if (returned.entry && !bagAdd(returned)) world_.addItemToPlayer(returned, nowMs);
+                    Writer lw; lw.u8(lootSlot); send(SMSG_LOOT_REMOVED, lw.b);
+                    sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(got.entry) + (worn ? "." : " in its bag."));
+                    sendInventory();
+                    saveSoon_ = true;
+                }
+            }
         }
     } else if (action == 1) {
         profile.autoGear = !profile.autoGear;

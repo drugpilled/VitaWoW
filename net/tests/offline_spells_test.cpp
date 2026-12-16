@@ -7536,6 +7536,7 @@ exportt:
             Bytes pk; pk.push_back(action);
             for (int k = 0; k < 8; ++k) pk.push_back((uint8_t)(guid >> (8 * k)));
             pk.push_back(a); if (two) pk.push_back(b);
+            if (action == 4) { pk.push_back(1); pk.push_back(0); pk.push_back(0); }   // count 1, no force
             h.session.injectForTest(0x7FF0, pk); h.run(300);
         };
         auto tier = [&](const CharacterProfile& c, bool& rareOrBetter) {
@@ -7587,6 +7588,24 @@ exportt:
             CHECK(w.botProfile(0).bagCount == cnt + 1 && w.botProfile(0).bag[cnt].entry == kHearth, "Give puts a non-wearable into its bag");
             act(6, g0, (uint8_t)(w.botProfile(0).bagCount - 1), 0, true);
             CHECK(w.botProfile(0).bagCount == cnt, "and it can be taken back");
+        }
+        {   // a partial stack: 2 of 5 go over, 3 stay
+            const uint32_t kCloth = 2589;
+            w.addItemToPlayerForTest(kCloth, 5, h.now);
+            h.run(100);
+            int ci2 = -1;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == kCloth) ci2 = i;
+            if (ci2 >= 0 && data.item(kCloth) && data.item(kCloth)->maxStack >= 5) {
+                Bytes pk; pk.push_back(4);
+                for (int k = 0; k < 8; ++k) pk.push_back((uint8_t)(g0 >> (8 * k)));
+                pk.push_back(255); pk.push_back((uint8_t)(23 + w.playerProfile().bag[ci2].slot));
+                pk.push_back(2); pk.push_back(0); pk.push_back(0);
+                h.session.injectForTest(0x7FF0, pk); h.run(300);
+                uint32_t mine = 0, theirs = 0;
+                for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == kCloth) mine += w.playerProfile().bag[i].count;
+                for (int i = 0; i < w.botProfile(0).bagCount; ++i) if (w.botProfile(0).bag[i].entry == kCloth) theirs += w.botProfile(0).bag[i].count;
+                CHECK(mine == 3 && theirs == 2, "Give with a quantity splits the stack (%u / %u)", mine, theirs);
+            }
         }
         // Hardcore: ordinary recruitment gear, yours to take
         g_realm.partyHardcore = true;

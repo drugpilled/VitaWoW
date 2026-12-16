@@ -767,6 +767,39 @@ riding:
         }
         CHECK(mountOffers > 0, "Exported mount vendor catalog is nonempty");
     }
+    // Native human mount purchase and use requirements, independent of trainer fixtures.
+    {
+        const char* save = "/tmp/w3d_offline_spells/riding_vendor.w3d";
+        remove(save);
+        Harness h; h.party = false;
+        CharCreateInfo info; info.name = "MountBuyer"; info.race = 1; info.cls = 1;
+        if (!h.start(data, save, err, -1, &info)) return 1;
+        World& w = h.session.world();
+        Entity* p = w.player();
+        p->level = 40; w.recalcStats(*p);
+        const uint32_t mount = 5655;
+        const auto* item = data.item(mount);
+        CHECK(item && item->buyPrice == 100000, "Normal horse base price is ten gold");
+        if (item) {
+            int why = 0;
+            p->money = item->buyPrice - 1;
+            const auto before = w.playerProfile().bagCount;
+            CHECK(!w.buyItem(mount, 1, item->buyPrice, h.now, &why) && why == 1 &&
+                  p->money == item->buyPrice - 1 && w.playerProfile().bagCount == before,
+                  "Unaffordable mount purchase leaves money and inventory unchanged");
+            p->money = item->buyPrice;
+            CHECK(w.buyItem(mount, 1, item->buyPrice, h.now, &why) && p->money == 0 &&
+                  w.playerProfile().bagCount == before + 1, "Mount purchase charges once and grants item");
+            CHECK(!w.itemUseRequirement(mount).empty(), "Purchased mount requires Riding");
+            w.setSkills({762u | (75u << 16), 75u});
+            CHECK(w.itemUseRequirement(mount).empty(), "Native horse usable with Apprentice Riding");
+            CHECK(!w.itemUseRequirement(18777).empty(), "Epic horse rejected with Apprentice Riding");
+            p->level = 60; w.recalcStats(*p);
+            w.setSkills({762u | (150u << 16), 150u});
+            CHECK(w.itemUseRequirement(18777).empty(), "Epic horse usable with Journeyman Riding");
+            CHECK(!w.itemUseRequirement(13331).empty(), "Human cannot use racial skeletal horse");
+        }
+    }
     if (getenv("ONLY_RIDING")) return fails ? 1 : 0;
 prof:
     // ================= 7. step 4: professions

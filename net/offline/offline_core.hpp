@@ -972,7 +972,7 @@ struct CharacterProfile {
     uint8_t partyMode = 0;                      // a player character's Party Management: 0 Casual, 1 Hardcore (applies to new hires)
     uint32_t recruitEquipMask = 0;              // worn slots holding recruitment gear (sold at a reduced value)
     uint32_t heirloomEquipMask = 0;             // worn slots holding companion heirlooms (cannot be taken or sold)
-    uint32_t bagEntry = 0;                      // the bag it carries (0: the default 6-slot pouch)
+    uint32_t bagEntry = 0;                      // companion bag item (legacy 0 migrates to Small Brown Pouch)
     std::vector<uint32_t> heirloomReserve;      // heirlooms not worn: kept apart from the bag, never counted against its space
     // Transmog (appearance only): while active, the visible items come from appearanceEquipment[] (0 = a bare slot); equipment[] and stats are untouched
     bool appearanceActive = false;

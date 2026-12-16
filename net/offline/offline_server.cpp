@@ -4937,9 +4937,10 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     CharacterProfile& profile = world_.botProfile(slot);
     uint8_t status = 0;
     const std::string who = profile.name;
+    if (!profile.bagEntry) { profile.bagEntry = 4496; saveSoon_ = true; }
     auto bagCap = [&]() -> uint8_t {
         const ItemStats* bt = profile.bagEntry ? data_->itemStat(profile.bagEntry) : nullptr;
-        return (uint8_t)std::min<uint32_t>(20, bt && bt->containerSlots ? bt->containerSlots : 6);
+        return (uint8_t)std::min<uint32_t>(20, std::max<uint32_t>(profile.bagCount, bt && bt->containerSlots ? bt->containerSlots : 6));
     };
     auto bagAdd = [&](const BagItem& it) {
         const ItemTemplate* tt = data_->item(it.entry);

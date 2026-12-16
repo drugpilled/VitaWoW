@@ -397,6 +397,7 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
 void World::companionGenerateStart(int slot) {
     if (!data_ || slot < 0 || slot >= kMaxGroup) return;
     CharacterProfile& p = profiles_[1 + slot];
+    if (!p.bagEntry) p.bagEntry = 4496;   // Small Brown Pouch, six slots
     if (p.equipInit) return;
     p.equipInit = true;
     const bool casual = !g_realm.partyHardcore;
@@ -518,6 +519,7 @@ void World::buildCompanion(int slot, bool regear, bool starter) {
     Entity* e = bots_[(size_t)slot];
     CharacterProfile& p = profiles_[1 + slot];
     if (p.skinLook[0] != 1 && p.skinLook[0] != 3) return;   // (1 hired, 3 a "Start with 4" companion)
+    if (!p.bagEntry) p.bagEntry = 4496;
     const uint8_t cls = p.cls, race = p.race;
     const uint16_t level = std::max<uint16_t>(1, std::min<uint16_t>(60, p.level));
     std::vector<uint32_t>& book = botBook_[(size_t)slot];

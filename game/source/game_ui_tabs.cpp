@@ -2321,7 +2321,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const bool roomy = companionEnlarged(in.offline) && !compGiveOpen_;
-    const int rowY = kTop + (roomy ? 12 : 22);
+    const int rowY = kTop + (roomy ? 12 : (compGiveOpen_ && companionEnlarged(in.offline) ? 16 : 22));
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2583,18 +2583,22 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
 }
 
 // The Give Items window: your backpack in a grid, what the selected item is worth to this companion, a quantity, Transfer.
-void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
+void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
     const w3n::CompanionGearView& gear = g.companionGear;
-    const int top = kTop + 22 + 18;   // 60: below the switcher
-    list_.rect(2, top, 316, 112, kRow);
-    list_.textFit(6, top + 3, std::string(compChangeBag_ ? tr("CHANGE BAG: ", "СМЕНИТЬ: ") : tr("GIVE ITEMS TO ", "ОТДАТЬ: ")) + gear.name, 250, kGold, true, Font::Small);
+    const bool roomy = companionEnlarged(in.offline);
+    const int top = kTop + (roomy ? 16 : 22) + 18;
+    const int paneH = roomy ? 116 : 112;
+    const int pageY = top + paneH - 12;
+    const int qtyY = top + paneH - 22;
+    list_.rect(2, top, 316, paneH, kRow);
+    list_.textFit(6, top + 3, std::string(compChangeBag_ ? tr("CHANGE BAG: ", "СМЕНИТЬ: ") : tr("GIVE ITEMS TO ", "ОТДАТЬ: ")) + gear.name, 148, kGold, true, Font::Small);
     btn(kTouchW - 28, top + 1, 24, 14, "X", Act::CompGiveClose, 0, Style::Normal, Font::Small);
     std::vector<w3n::InvItem> items;
     for (const w3n::InvItem& it : g.inventory()) if (!it.equipped() && !it.isBagSlot()) {
         const auto* ii = g.itemInfo(it.entry);
         if (!compChangeBag_ || (ii && ii->containerSlots && ii->cls == 1 && ii->subclass == 0)) items.push_back(it);
     }
-    const int cols = 6, cell = 22, stepX = 25, stepY = 24, rows = 3, perPage = cols * rows;
+    const int cols = 6, cell = 22, stepX = 25, stepY = roomy ? 27 : 24, rows = 3, perPage = cols * rows;
     const int pages = std::max(1, ((int)items.size() + perPage - 1) / perPage);
     compGivePage_ = std::max(0, std::min(compGivePage_, pages - 1));
     for (int k = 0; k < perPage; ++k) {
@@ -2614,13 +2618,13 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
             list_.outline(x, y, cell, cell, kFrameDim);
         }
     }
-    btn(4, top + 100, 22, 11, "<", Act::CompGivePage, -1, Style::Normal, Font::Small);
-    btn(126, top + 100, 22, 11, ">", Act::CompGivePage, 1, Style::Normal, Font::Small);
-    list_.textCentered(76, top + 101, std::to_string(compGivePage_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
+    btn(4, pageY, 22, 11, "<", Act::CompGivePage, -1, Style::Normal, Font::Small);
+    btn(126, pageY, 22, 11, ">", Act::CompGivePage, 1, Style::Normal, Font::Small);
+    list_.textCentered(76, pageY + 1, std::to_string(compGivePage_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
 
     const w3n::InvItem* sel = nullptr;
     for (const w3n::InvItem& it : items) if (((it.bag << 8) | it.slot) == compGiveSel_) sel = &it;
-    list_.text(160, top + 3, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
+    list_.textFit(160, top + 3, tr("SELECTED ITEM", "ВЫБРАНО"), 128, kGrey, true, Font::Small);
     if (sel) {
         const w3n::ItemInfo* ii = g.itemInfo(sel->entry);
         list_.textFit(160, top + 16, g.itemName(sel->entry), 156, qualityColor(ii ? ii->quality : 1), true, Font::Small);
@@ -2642,16 +2646,16 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
         char cap[48]; snprintf(cap, sizeof cap, "%s %u / %u", tr("Companion inventory", "Сумка"), (unsigned)gear.bag.size(), (unsigned)gear.bagCap);
         list_.textFit(160, top + 70, cap, 156, kGrey, true, Font::Small);
         if (!compChangeBag_) {
-        list_.text(160, top + 94, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
-        btn(226, top + 90, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
-        list_.textCentered(262, top + 94, std::to_string(compGiveQty_), kText, true, Font::Small);
-        btn(278, top + 90, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        list_.text(160, qtyY + 4, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
+        btn(226, qtyY, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        list_.textCentered(262, qtyY + 4, std::to_string(compGiveQty_), kText, true, Font::Small);
+        btn(278, qtyY, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
         }
     } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
-    btn(2, top + 116, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
+    btn(2, top + paneH + 4, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
     const auto* selectedInfo = sel ? g.itemInfo(sel->entry) : nullptr;
     const bool canTransfer = sel && (!compChangeBag_ || (selectedInfo && gear.bag.size() <= std::min<unsigned>(20, selectedInfo->containerSlots)));
-    btn(166, top + 116, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small);
+    btn(166, top + paneH + 4, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small);
 }
 
 

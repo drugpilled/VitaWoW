@@ -1,7 +1,8 @@
 """Append map 369 records without replacing unrelated world data."""
 import struct
 import sys
-from export_offline_data import read_pack, write_pack
+from export_offline_data import read_pack, MAGIC
+import zlib
 
 def u(b,p=0): return struct.unpack_from("<I",b,p)[0]
 def count(n): return struct.pack("<I",n)
@@ -38,7 +39,7 @@ def add_templates(old,new,needed):
     assert needed <= have|{u(x) for x in extra}
     return old+extra
 
-_,a=read_pack(sys.argv[1]); _,b=read_pack(sys.argv[2])
+version,a=read_pack(sys.argv[1]); _,b=read_pack(sys.argv[2])
 am,ag=maps(a["MAP2"]); bm,bg=maps(b["MAP2"])
 tram=struct.pack("<H",369)
 assert tram not in am+ag
@@ -64,7 +65,17 @@ ah,ar=hooks(a["SHOK"]); _,br=hooks(b["SHOK"])
 assert len(ar)==len(ao) and len(br)==len(bo)
 a["SHOK"]=ah+pack(ar+[br[i] for i in gi])
 a["MAP2"]=pack(am+[tram]*len(ci))+pack(ag+[tram]*len(gi))
-write_pack(sys.argv[3],a,compress=True)
+# Preserve even sections unknown to the older exporter's TAGS whitelist.
+offset=12+16*len(a)
+table=bytearray()
+payload=bytearray()
+for tag,raw in a.items():
+    stored=zlib.compress(raw,9)
+    table+=struct.pack("<4sIII",tag.encode("ascii"),offset,len(stored),1)
+    payload+=stored
+    offset+=len(stored)
+with open(sys.argv[3],"wb") as f:
+    f.write(MAGIC+struct.pack("<HHI",version,0,len(a))+table+payload)
 _,check=read_pack(sys.argv[3])
 assert check==a
 print("Appended",len(ci),"creatures and",len(gi),"objects")

@@ -2,7 +2,7 @@ name: Deeprun Tram world data candidate
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/tram-data.yml"]
+    paths: [".github/workflows/tram-data.yml", "tools/offline_data/merge_tram.py"]
 permissions:
   contents: read
 jobs:

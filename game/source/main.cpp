@@ -4355,11 +4355,12 @@ int main() {
                         uiDraw(hud, hudW(), hudH());
 #if defined(W3D_COMPAT)
                         if (directWardrobe && directWardrobe->disp && directWardrobe->disp->ready()) {
-                            const int ds = std::min(kHudW - 16, kHudH - 38);
-                            const int dw = std::min(kHudW - 16, ds * kHudW * 544 / (kHudH * 422));
-                            compatWardrobeViewport((kHudW - dw) / 2, 20, dw, ds, hudW(), hudH());
+                            // Use the actual HUD canvas, not the legacy fixed screen dimensions.
+                            const int cw = hudW(), ch = hudH();
+                            const int margin = 6, top = 18, bottom = 18;
+                            compatWardrobeViewport(margin, top, cw - 2 * margin, ch - top - bottom, cw, ch);
                             const float upright[4] = {1, 0, 0, 1};
-                            rendererDrawPortrait(*directWardrobe, upright, fc, true, directWardrobeTurn);
+                            rendererDrawPortrait(*directWardrobe, upright, fc, true, directWardrobeTurn, (422.0f / 544.0f) * ((cw - 2.0f * margin) / cw) / ((ch - top - bottom) / (float)ch));
                             compatWardrobeViewport(0, 0, 0, 0, 0, 0);
                         }
 #endif

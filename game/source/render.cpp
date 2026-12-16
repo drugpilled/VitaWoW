@@ -3387,7 +3387,7 @@ void rendererDrawScene(const Camera& cam, float vfovDeg, float nearZ, float farZ
     g_far = keepFar;
 }
 
-bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], FrameCounters& fc, bool body, float turn) {
+bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], FrameCounters& fc, bool body, float turn, float previewAspect) {
     const CreatureDisplay* d = ciIn.disp;
     if (!d || !d->ready()) return false;
     const uint8_t* blob = d->model->blob;
@@ -3417,7 +3417,7 @@ bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], Fra
     float half = std::clamp(0.16f * height, 0.12f, 4.0f);
     float focus[3] = {head[0], head[1], head[2]};
     if (body) {
-        half = 0.56f * height;
+        half = (previewAspect > 0 ? 0.54f : 0.56f) * height;
         focus[0] = 0.5f * (h->bmin[0] + h->bmax[0]) * s;
         focus[1] = 0.5f * (h->bmin[1] + h->bmax[1]) * s;
         focus[2] = (h->bmin[2] + 0.5f * (h->bmax[2] - h->bmin[2])) * s;
@@ -3437,7 +3437,7 @@ bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], Fra
     g_near = std::max(0.05f, dist * 0.25f);
     g_far = cam.drawDist + 5.0f;
     C3D_Mtx p, c;
-    Mtx_Persp(&p, C3D_AngleFromDegrees(fov), 1.0f, g_near, g_far, false);
+    Mtx_Persp(&p, C3D_AngleFromDegrees(fov), previewAspect > 0 ? previewAspect : 1.0f, g_near, g_far, false);
     Mtx_Identity(&c);   // the orientation fix: clip x' = corr0 x + corr1 y, y' = corr2 x + corr3 y
     c.r[0].x = corr[0]; c.r[0].y = corr[1];
     c.r[1].x = corr[2]; c.r[1].y = corr[3];

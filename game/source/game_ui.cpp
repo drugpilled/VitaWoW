@@ -1140,6 +1140,19 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::HealerYes: g.acceptSpiritHealer(now); break;
         case Act::HealerNo: g.spiritHealerConfirm = 0; break;
+        case Act::LootEquip:
+            if (arg >= 0 && arg < (int)g.lootWindow.items.size()) {
+                if (arg < 16 && lootSingle_[arg]) g.companionLootGive(lootSingle_[arg], g.lootWindow.items[(size_t)arg].slot, true, now);
+                else lootPick_ = arg;
+            }
+            break;
+        case Act::LootPickGo:
+            if (lootPick_ >= 0 && lootPick_ < (int)g.lootWindow.items.size() && arg >= 0 && arg < (int)g.companionGearCache.size())
+                g.companionLootGive(g.companionGearCache[(size_t)arg].guid, g.lootWindow.items[(size_t)lootPick_].slot, true, now);
+            lootPick_ = -1;
+            break;
+        case Act::LootPickClose: lootPick_ = -1; break;
+        case Act::LootPick: break;
         case Act::LootItem: g.takeLoot((size_t)arg, now); break;
         case Act::LootMoney: g.takeLootMoney(now); break;
         case Act::LootAll: g.takeAllLoot(now); break;
@@ -1563,25 +1576,60 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::CompGearMember:
             if (arg >= 0 && arg < (int)g.party.members.size()) {
                 compGearGuid_ = g.party.members[(size_t)arg].guid;
-                compGearSlot_ = -1;
+                compGearSlot_ = -1; compGearSel_ = -1; compGearScroll_ = 0; compGiveOpen_ = false; compGiveSel_ = -1;
                 g.requestCompanionGear(compGearGuid_, now);
             }
             break;
         case Act::CompGearSlot:
             compGearSlot_ = std::max(-1, std::min(18, arg));
-            if (g.companionGear.guid == compGearGuid_ && compGearSlot_ >= 0 &&
-                g.companionGear.equipment[(size_t)compGearSlot_])
-                openCard(g.companionGear.equipment[(size_t)compGearSlot_]);
+            compGearSel_ = -1; compGearScroll_ = 0;
+            break;
+        case Act::CompGearTab:
+            compGearView_ = arg ? 1 : 0; compGearSel_ = -1; compGearScroll_ = 0;
             break;
         case Act::CompGearAuto:
             g.companionGearAction(1, compGearGuid_, 0, now);
             break;
         case Act::CompGearGive:
-            if (compGearGuid_) g.proposeTrade(compGearGuid_, now);
+            compGiveOpen_ = true; compGiveSel_ = -1; compGivePage_ = 0; compGiveQty_ = 1;
+            break;
+        case Act::CompGearView:
+            break;
+        case Act::CompGearScroll:
+            compGearScroll_ = std::max(0, compGearScroll_ + arg);
+            break;
+        case Act::CompGearItem:
+            compGearSel_ = arg;
+            break;
+        case Act::CompGearEquip:
+            if (!compGearGuid_ || compPickArg_ < 0) break;
+            if (compPickInBag_) g.companionBagAction(5, compGearGuid_, (uint16_t)compPickArg_, now);
+            else g.companionBagAction(4, compGearGuid_, (uint16_t)compPickArg_, now, 1, true);
+            compGearSel_ = -1;
             break;
         case Act::CompGearTake:
-            if (compGearGuid_ && compGearSlot_ >= 0)
-                g.companionGearAction(3, compGearGuid_, (uint8_t)compGearSlot_, now);
+            if (compGearGuid_ && compGearView_ == 1 && compPickInBag_ && compPickArg_ >= 0) {
+                g.companionBagAction(6, compGearGuid_, (uint16_t)compPickArg_, now);
+                compGearSel_ = -1;
+            }
+            break;
+        case Act::CompGiveItem:
+            compGiveSel_ = arg; compGiveQty_ = 1;
+            break;
+        case Act::CompGivePage:
+            compGivePage_ = std::max(0, compGivePage_ + arg);
+            break;
+        case Act::CompGiveQty:
+            compGiveQty_ = std::max(1, compGiveQty_ + arg);
+            break;
+        case Act::CompGiveGo:
+            if (compGearGuid_ && compGiveSel_ >= 0) {
+                g.companionBagAction(4, compGearGuid_, (uint16_t)compGiveSel_, now, (uint16_t)compGiveQty_, false);
+                compGiveSel_ = -1; compGiveQty_ = 1;
+            }
+            break;
+        case Act::CompGiveClose:
+            compGiveOpen_ = false; compGiveSel_ = -1;
             break;
         case Act::CompGearLock:
             if (compGearGuid_ && compGearSlot_ >= 0)

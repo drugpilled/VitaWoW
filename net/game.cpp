@@ -334,6 +334,20 @@ void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slo
     send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }
 
+void GameSession::companionBagAction(uint8_t action, uint64_t guid, uint16_t index, uint32_t nowMs, uint16_t count, bool force) {
+    if (!guid || action < 4 || action > 6) return;
+    Writer w; w.u8(action); w.u64(guid);
+    if (action == 4) { w.u8((uint8_t)(index >> 8)); w.u8((uint8_t)(index & 0xFF)); w.u16(count ? count : 1); w.u8(force ? 1 : 0); }   // (bag << 8 | slot)
+    else w.u16(index);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
+}
+
+void GameSession::companionLootGive(uint64_t guid, uint8_t lootSlot, bool wear, uint32_t nowMs) {
+    if (!guid) return;
+    Writer w; w.u8(7); w.u64(guid); w.u8(lootSlot); w.u8(wear ? 1 : 0);
+    send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
+}
+
 void GameSession::requestWardrobe(uint32_t nowMs) { Writer w; w.u8(0); send(0x7FF2, w.b, nowMs); }
 void GameSession::wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs) {
     Writer w; w.u8(1); w.u8(preset); w.u64(target); send(0x7FF2, w.b, nowMs);
@@ -389,7 +403,18 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
     for (size_t i = 0; i < view.equipment.size(); ++i) {
         view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();
     }
-    if (!r.bad) companionGear = std::move(view);
+    if (r.left() >= 9) { view.autoGear = r.u8() != 0; view.heirloomMask = r.u32(); view.recruitMask = r.u32(); }
+    if (r.left() >= 2) {
+        view.bagCap = r.u8();
+        const uint8_t n = r.u8();
+        for (uint8_t i = 0; i < n && !r.bad; ++i) { const uint32_t e = r.u32(); const uint16_t c = r.u16(); view.bag.push_back({e, c}); }
+    }
+    if (!r.bad) {
+        bool found = false;
+        for (CompanionGearView& c : companionGearCache) if (c.guid == view.guid) { c = view; found = true; }
+        if (!found) companionGearCache.push_back(view);
+        companionGear = std::move(view);
+    }
     return true;
 }
 

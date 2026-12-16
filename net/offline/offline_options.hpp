@@ -21,7 +21,6 @@ struct RealmRules {
     float dropItems = 1.0f, dropMoney = 1.0f; // Rate.Drop.Item.* / Rate.Drop.Money
     float respawn = 1.0f;                    // creature respawn time multiplier (1 = the database's times)
     bool groupXp = true;        // companions count as a group for kill XP (vMaNGOS Group::RewardGroupAtKill), else solo XP
-    bool companionGear = true;  // companions equip what suits them by themselves (items you gave them stay either way)
     bool companionPets = true;  // hunter / warlock companions keep a pet, shamans drop totems (partybots)
     bool companionCc = true;
     bool auctionBot = true;     // batch F: the auction house bot stocks the auction houses and buys fair auctions    // batch D: companions crowd-control a second enemy (Polymorph, Shackle, traps ...)
@@ -38,9 +37,13 @@ struct RealmRules {
     float raidSize = 40.0f;     // batch H: the most a raid holds here (the raid's own limit at most) - fewer is lighter on the Vita
     bool mcRunes = true;        // batch J: Molten Core's runes must be doused (Aqual Quintessence) for Majordomo (vMaNGOS go_rune_MC)
     bool raidLockouts = false;
+    bool partyHardcore = false;   // Party Management: false Casual (heirloom starting gear), true Hardcore (ordinary recruitment gear)
     float dayLength = 2.0f;     // WoWVita: real hours a game day takes (the sky, the light); a realm keeps the real clock (24)  // batch H: raid bosses stay dead until the raid's weekly / 5 / 3 day reset (off: like a dungeon)
 };
 inline RealmRules g_realm;
+// The old realm-wide "Companion.AutoGear" switch, replaced by each companion's own AutoGear. Only read from the conf (and
+// written back unchanged) so a save older than version 29 can carry it over to its companions once.
+inline bool g_legacyCompanionAutoGear = true;
 
 constexpr const char* kRealmConfPath = "sdmc:/3ds/w3dproto/offline_realm.conf";
 // (the first two switches' old files: present = off; read when there is no offline_realm.conf yet)

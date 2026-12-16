@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "game_ui.hpp"
+#include "game_ui_gear.hpp"
 #include "buttons.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
@@ -116,9 +117,18 @@ void GameUi::drawDeath(w3n::GameSession& g, const Input& in) {
 }
 
 // ------------------------------------------------------------------ loot
-void GameUi::drawLoot(w3n::GameSession& g) {
+void GameUi::drawLoot(w3n::GameSession& g, const Input& in) {
     window(4, kTop + 2, kTouchW - 8, kContentH - 4, true);
     const w3n::LootWindow& w = g.lootWindow;
+    if (in.offline && lootAsked_ != g.lootOpen()) {
+        lootAsked_ = g.lootOpen();
+        for (const auto& m : g.party.members) g.requestCompanionGear(m.guid, in.nowMs);
+    }
+    if (lootPick_ >= 0 && lootPick_ < (int)w.items.size()) {
+        drawLootPicker(g);
+        return;
+    }
+    lootPick_ = -1;
     int y = kTop + 8;
     if (w.money) {
         list_.rect(10, y, kTouchW - 20, 24, kRow);
@@ -131,18 +141,65 @@ void GameUi::drawLoot(w3n::GameSession& g) {
     for (size_t i = 0; i < w.items.size() && y + 24 <= kTabY - 30; ++i) {
         const w3n::LootSlot& s = w.items[i];
         const w3n::ItemInfo* info = g.itemInfo(s.itemId);
-        list_.rect(10, y, kTouchW - 20, 24, i % 2 ? kRowAlt : kRow);
+        // who (of the party) would improve with this item
+        int best = 0, nBetter = 0; uint64_t bestGuid = 0; std::string bestName;
+        if (in.offline && info && info->equippable() && s.count == 1) {
+            for (const w3n::CompanionGearView& v : g.companionGearCache) {
+                if (v.status || gearcalc::suitable(*info, v.cls, v.level)) continue;
+                const int pct = gearcalc::improvement(g, v, s.itemId);
+                if (pct > 0) {
+                    ++nBetter;
+                    if (pct > best) { best = pct; bestGuid = v.guid; bestName = v.name; }
+                }
+            }
+        }
+        const int h = nBetter ? 36 : 24;
+        if (y + h > kTabY - 30) break;
+        list_.rect(10, y, kTouchW - 20, h, i % 2 ? kRowAlt : kRow);
         iconBox(12, y + 1, 21, itemIcon(g, s.itemId), g.itemName(s.itemId), qualityColor(info ? info->quality : 1));
         std::string nm = g.itemName(s.itemId) + (s.count > 1 ? " x" + std::to_string(s.count) : std::string());
-        list_.textFit(38, y + 4, nm, kTouchW - 60, qualityColor(info ? info->quality : 1), true, Font::Normal);
-        Button& b = region(10, y, kTouchW - 20, 24, Act::LootItem, (int)i);
+        const int textW = nBetter ? kTouchW - 110 : kTouchW - 60;
+        list_.textFit(38, y + 4, nm, textW, qualityColor(info ? info->quality : 1), true, Font::Normal);
+        Button& b = region(10, y, nBetter ? kTouchW - 100 : kTouchW - 20, h, Act::LootItem, (int)i);
         b.infoKind = 1;
         b.infoId = s.itemId;
-        y += 26;
+        if (nBetter) {
+            char u[96];
+            if (nBetter > 1) snprintf(u, sizeof u, "\xE2\x96\xB2 %s %+d%%", tr("Upgrade for party", "Улучшение"), best);
+            else snprintf(u, sizeof u, "\xE2\x96\xB2 %s %s %+d%%", tr("Upgrade for", "Улучшение:"), bestName.c_str(), best);
+            list_.textFit(38, y + 20, u, textW, kGreen, true, Font::Small);
+            if (nBetter > 1) btn(kTouchW - 94, y + 8, 80, 20, tr("Give...", "Отдать..."), Act::LootEquip, (int)i, Style::Primary, Font::Small);
+            else btn(kTouchW - 94, y + 8, 80, 20, tr("Equip", "Надеть"), Act::LootEquip, (int)i, Style::Primary, Font::Small);
+            if (nBetter == 1) lootSingle_[i < 16 ? i : 15] = bestGuid;
+            else lootSingle_[i < 16 ? i : 15] = 0;
+        }
+        y += h + 2;
     }
     if (!w.money && w.items.empty()) list_.text(14, y + 4, tr("(empty)", "(пусто)"), kGrey, true, Font::Normal);
     btn(10, kTabY - 28, 140, 24, tr("Take all", "Взять всё"), Act::LootAll, 0, Style::Primary);
     btn(kTouchW - 100, kTabY - 28, 90, 24, tr("Close", "Закрыть"), Act::LootClose, 0, Style::Normal);
+}
+
+// "Give and equip": every companion this loot item would improve, with the estimated gain and an Equip button.
+void GameUi::drawLootPicker(w3n::GameSession& g) {
+    const w3n::LootSlot& s = g.lootWindow.items[(size_t)lootPick_];
+    const w3n::ItemInfo* info = g.itemInfo(s.itemId);
+    list_.text(10, kTop + 8, tr("GIVE AND EQUIP", "ОТДАТЬ И НАДЕТЬ"), kGold, true, Font::Small);
+    btn(kTouchW - 30, kTop + 5, 24, 14, "X", Act::LootPickClose, 0, Style::Normal, Font::Small);
+    list_.textFit(10, kTop + 22, g.itemName(s.itemId), kTouchW - 20, qualityColor(info ? info->quality : 1), true, Font::Normal);
+    int y = kTop + 42;
+    if (info) for (const w3n::CompanionGearView& v : g.companionGearCache) {
+        if (v.status || gearcalc::suitable(*info, v.cls, v.level)) continue;
+        const int pct = gearcalc::improvement(g, v, s.itemId);
+        if (pct <= 0 || y + 26 > kTabY - 30) continue;
+        list_.rect(10, y, kTouchW - 20, 24, kRow);
+        list_.textFit(14, y + 3, v.name + " - " + className(v.cls), 150, kText, true, Font::Small);
+        char b[32]; snprintf(b, sizeof b, "%+d%%", pct);
+        list_.text(14, y + 13, b, kGreen, true, Font::Small);
+        btn(kTouchW - 94, y + 2, 80, 20, tr("Equip", "Надеть"), Act::LootPickGo, (int)(&v - &g.companionGearCache[0]), Style::Primary, Font::Small);
+        y += 26;
+    }
+    btn(10, kTabY - 28, kTouchW - 20, 24, tr("Cancel", "Отмена"), Act::LootPickClose, 0, Style::Normal);
 }
 
 // ------------------------------------------------------------------ group loot roll (6.88)

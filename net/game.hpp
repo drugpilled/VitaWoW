@@ -524,6 +524,10 @@ struct CompanionGearView {
     uint32_t lockedSlots = 0;
     std::array<uint32_t, 19> equipment{};
     std::array<uint16_t, 19> durabilityLost{};
+    bool autoGear = true;
+    uint32_t heirloomMask = 0, recruitMask = 0;
+    uint8_t bagCap = 6;
+    std::vector<std::pair<uint32_t, uint16_t>> bag;   // what its bag holds (entry, count)
 };
 
 // ---------------------------------------------------------------- liquids (stage 5.26)
@@ -1184,6 +1188,7 @@ public:
 
     // Offline Social > Allies: inspect and manage an active companion's equipment.
     CompanionGearView companionGear;
+    std::vector<CompanionGearView> companionGearCache;   // the last view of each companion asked about (loot upgrade hints)
     void requestCompanionGear(uint64_t guid, uint32_t nowMs);
     WardrobeView wardrobe;
     void closeWardrobe() { if (wardrobe.npc) { wardrobe.npc = 0; ++wardrobe.revision; } }
@@ -1192,6 +1197,8 @@ public:
     void wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs);
     void wardrobeClear(uint64_t target, uint32_t nowMs);
     void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
+    void companionBagAction(uint8_t action, uint64_t guid, uint16_t index, uint32_t nowMs, uint16_t count = 1, bool force = false);   // 4 give a backpack item (count; force = wear even if AutoGear disagrees), 5 wear a bag item, 6 take it back
+    void companionLootGive(uint64_t guid, uint8_t lootSlot, bool wear, uint32_t nowMs);   // a loot slot straight to a companion
 
     // ---- pets (UI stage 13)
     PetState pet;

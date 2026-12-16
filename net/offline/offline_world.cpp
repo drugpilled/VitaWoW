@@ -1198,6 +1198,23 @@ bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
     return true;
 }
 
+// Like takeLoot, but the item goes to the caller (a companion) instead of the player's bags.
+bool World::claimLoot(Entity& corpse, int slot, BagItem& out) {
+    if (slot < 0 || slot >= corpse.lootCount) return false;
+    LootSlotState& s = corpse.loot[(size_t)slot];
+    if (s.taken || !s.item) return false;
+    s.taken = true;
+    out = BagItem();
+    out.entry = s.item;
+    out.count = s.count;
+    if (data_) out.ench.prop = data_->rollRandomProperty(s.item, rng_);
+    bool left = false;
+    for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
+    if (!left && !corpse.lootMoney) corpse.looted = true;
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
+    return true;
+}
+
 uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     const uint32_t m = corpse.lootMoney;
     corpse.lootMoney = 0;
@@ -2354,6 +2371,10 @@ bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
     p.used = true;
     p.isBot = true;
     p.skinLook[0] = 1;
+    p.equipInit = false; p.recruitType = 0; p.recruitEquipMask = 0; p.heirloomEquipMask = 0; p.heirloomReserve.clear();
+    p.equipment.fill(0); p.durLost.fill(0); p.equipEnch.fill(ItemEnchants()); p.equipmentLockMask = 0;   // (the template's kit is not the hire's: companionGenerateStart decides)
+    givenMask_[(size_t)slot] = 0;
+    p.autoGear = true;
     p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
     botsEnabled_ = true;
     spawnBot(slot, nowMs, true);

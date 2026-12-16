@@ -965,6 +965,15 @@ struct CharacterProfile {
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
+    // Companion equipment overhaul (save 29)
+    bool autoGear = true;                       // this companion equips the upgrades it is given or finds by itself
+    bool equipInit = false;                     // its starting equipment has been decided (never regenerated afterwards)
+    uint8_t recruitType = 0;                    // 0 legacy / not hired under a mode, 1 Casual (heirlooms), 2 Hardcore (recruitment gear)
+    uint8_t partyMode = 0;                      // a player character's Party Management: 0 Casual, 1 Hardcore (applies to new hires)
+    uint32_t recruitEquipMask = 0;              // worn slots holding recruitment gear (sold at a reduced value)
+    uint32_t heirloomEquipMask = 0;             // worn slots holding companion heirlooms (cannot be taken or sold)
+    uint32_t bagEntry = 0;                      // the bag it carries (0: the default 6-slot pouch)
+    std::vector<uint32_t> heirloomReserve;      // heirlooms not worn: kept apart from the bag, never counted against its space
     // Transmog (appearance only): while active, the visible items come from appearanceEquipment[] (0 = a bare slot); equipment[] and stats are untouched
     bool appearanceActive = false;
     std::array<uint32_t, 19> appearanceEquipment{};
@@ -1149,6 +1158,7 @@ public:
     // ---- loot (called by the server on CMSG_LOOT / loot take)
     bool openLoot(Entity& corpse, uint32_t nowMs, std::string* why = nullptr);
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
+    bool claimLoot(Entity& corpse, int slot, BagItem& out);   // the item for a companion (not the player's bags)
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
     void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
     bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear
@@ -1791,8 +1801,11 @@ public:
         return std::find(b.begin(), b.end(), spell) != b.end();
     }
     void buildCompanion(int slot, bool regear, bool starter = false);            // its spell book, talents, gear, stats for its level and spec
-    void companionAutoGear(int slot, bool starter = false);                      // the best items it can find for its level (keeps better given ones)
-    int companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut);   // a traded item: 0 worn, else why not
+    void companionAutoGear(int slot, bool starter = false);                      // restores an emptied heirloom slot (it no longer conjures gear)
+    std::array<uint32_t, 19> companionPickGear(int slot, bool starter) const;    // the level's kit from the pack's own items (pure)
+    void companionGenerateStart(int slot);                                       // a new hire's starting equipment, once (Casual heirlooms / Hardcore recruitment gear)
+    void companionRescaleHeirlooms(int slot);                                    // worn heirlooms follow the level
+    int companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force = false);   // a traded item: 0 worn, else why not (see offline_companions.cpp)
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;

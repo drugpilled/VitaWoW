@@ -288,12 +288,12 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 }
 }  // namespace
 
-void World::companionAutoGear(int slot, bool starter) {
-    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
-    CharacterProfile& p = profiles_[1 + slot];
-    if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
-        for (uint32_t it : p.equipment) if (it) return;
-    }
+// The level-appropriate kit the pack's own items offer this companion (never rare or better: the catalog is common and
+// uncommon only). starter: recruitment gear (commons plus a few greens); otherwise the best of each slot (heirlooms).
+// Pure: it changes nothing; companionGenerateStart / companionRescaleHeirlooms are what wear it.
+std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const {
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return {};
+    const CharacterProfile& p = profiles_[1 + slot];
     const uint16_t level = p.level;
     const Role role = (Role)p.role;
     const std::vector<uint32_t>& items = obtainableItems(*data_);
@@ -361,20 +361,15 @@ void World::companionAutoGear(int slot, bool starter) {
     best[15] = mh; best[16] = oh; best[17] = bestRanged;
     best[10] = ring[0]; best[11] = ring[1]; best[12] = trinket[0]; best[13] = trinket[1];
     if (starter) {
-    // Starter gear: sparse at low levels, progressively fill the wearable slots.
-    if (level <= 10) {
-        for (int i = 0; i < 15; ++i) if (i != 4 && i != 7) best[i] = 0;
-    } else if (level <= 20) {
-        for (int i : {0, 1, 12, 13}) best[i] = 0;
-    } else if (level < 30) {
-        best[12] = best[13] = 0;
-    }
-    int greens = level <= 10 ? 0 : level < 30 ? 1 + (slot % 2) : 2 + (slot % 2);
+    // Recruitment gear: every armour slot and the weapons from the start, jewellery from level 20, trinkets from 30.
+    if (level < 20) best[10] = best[11] = 0;
+    if (level < 30) best[12] = best[13] = 0;
+    int greens = level <= 5 ? 1 : level < 30 ? 2 + (slot % 2) : 3 + (slot % 2);
     // Upgrade compatible occupied slots first; use empty accessory slots if no common exists.
     const int order[] = {4, 15, 7, 6, 9, 5, 2, 8, 14, 0, 1, 10, 11, 12, 13, 16, 17};
     for (int sl : order) {
         if (!greens) break;
-        if (level <= 20 && (sl == 0 || sl == 1 || sl == 12 || sl == 13)) continue;
+        if (level < 20 && (sl == 10 || sl == 11)) continue;
         if (level < 30 && (sl == 12 || sl == 13)) continue;
         const ItemTemplate* base = data_->item(best[sl]);
         if (!base && (sl < 10 || sl >= 15)) continue;
@@ -393,33 +388,66 @@ void World::companionAutoGear(int slot, bool starter) {
         if (pick) { best[sl] = pick; --greens; }
     }
     }
-    // a given item stays while it is at least as good (and its slot's partner)
-    const uint32_t given = givenMask_[(size_t)slot];
+    best[3] = best[18] = 0;   // shirt, tabard: never generated
+    return best;
+}
+
+// A new hire's starting equipment, once (equipInit): the character's Party Management decides what it is. Casual: heirlooms
+// (kept level-appropriate, not tradeable or sellable); Hardcore: ordinary recruitment gear. Empty slots only.
+void World::companionGenerateStart(int slot) {
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
+    CharacterProfile& p = profiles_[1 + slot];
+    if (p.equipInit) return;
+    p.equipInit = true;
+    const bool casual = !g_realm.partyHardcore;
+    profiles_[0].partyMode = casual ? 0 : 1;
+    p.recruitType = casual ? 1 : 2;
+    const std::array<uint32_t, 19> best = companionPickGear(slot, !casual);
     for (int s = 0; s < 19; ++s) {
-        if (s == 3 || s == 18) continue;   // shirt, tabard: as they are
-        if ((p.equipmentLockMask & (1u << s)) && (!p.equipment[(size_t)s] || fitsCompanion(*data_, p, p.equipment[(size_t)s], level))) continue;   // player-locked slots are left untouched (unless the item is over the companion's level)
-        const uint32_t cur = p.equipment[(size_t)s];
-        if (!starter && cur && (!best[(size_t)s] || companionItemScore(slot, cur) >= companionItemScore(slot, best[(size_t)s]))) continue;
-        if ((given & (1u << s)) && cur) {
-            const bool stillWearable = fitsCompanion(*data_, p, cur, level);
-            if (stillWearable && (!best[(size_t)s] || companionItemScore(slot, cur) >= companionItemScore(slot, best[(size_t)s]))) continue;
-            companionReturns.push_back({slot, cur});   // replaced by something better: back to the player by mail
-            givenMask_[(size_t)slot] &= ~(1u << s);
-        }
-        if ((given & (1u << 15)) && s == 16 && p.equipment[15]) {   // the off hand follows a given two-hander
-            const ItemTemplate* mt = data_->item(p.equipment[15]);
-            if (mt && mt->inventoryType == 17) { p.equipment[16] = 0; continue; }
-        }
+        if (!best[(size_t)s] || p.equipment[(size_t)s]) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
+        p.durLost[(size_t)s] = 0;
+        (casual ? p.heirloomEquipMask : p.recruitEquipMask) |= 1u << s;
     }
     if (!p.equipment[3] && data_->item(38)) p.equipment[3] = 38;   // a shirt
     companionGearDirty[(size_t)slot] = true;
 }
 
-// A traded item (Microbot: trade a companion an item and it wears it). 0 worn; 1 it can't use that; 2 its level is too low
-int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* returnedOut) {
-    (void)durLost;
-    if (returnedOut) *returnedOut = 0;
+// Heirlooms follow the companion's level: each worn heirloom becomes the level's best for its slot. Nothing else is touched.
+void World::companionRescaleHeirlooms(int slot) {
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
+    CharacterProfile& p = profiles_[1 + slot];
+    if (p.recruitType != 1 || !p.heirloomEquipMask) return;
+    const std::array<uint32_t, 19> best = companionPickGear(slot, false);
+    for (int s = 0; s < 19; ++s) {
+        if (!(p.heirloomEquipMask & (1u << s))) continue;
+        if (!best[(size_t)s] || best[(size_t)s] == p.equipment[(size_t)s]) continue;
+        p.equipment[(size_t)s] = best[(size_t)s];
+        p.durLost[(size_t)s] = 0;
+        p.equipEnch[(size_t)s] = ItemEnchants();
+    }
+    companionGearDirty[(size_t)slot] = true;
+}
+
+// The AutoGear button used to conjure the best of the pack's catalog. It now only restores what the companion's own
+// recruitment grants would give an empty slot (a heirloom whose slot was emptied by taking a gift back).
+void World::companionAutoGear(int slot, bool) {
+    if (!data_ || slot < 0 || slot >= kMaxGroup) return;
+    CharacterProfile& p = profiles_[1 + slot];
+    if (p.recruitType != 1) return;
+    const std::array<uint32_t, 19> best = companionPickGear(slot, false);
+    for (int s = 0; s < 19; ++s) {
+        if (p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s))) continue;
+        p.equipment[(size_t)s] = best[(size_t)s];
+    }
+    companionGearDirty[(size_t)slot] = true;
+}
+
+// A traded item (Microbot: trade a companion an item and it wears it). 0 worn; 1 it can't use that; 2 its level is too low;
+// 3 the slot is locked; 4 AutoGear is on and it is no real upgrade
+int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force) {
+    const uint32_t entry = given.entry;
+    if (returnedOut) *returnedOut = BagItem();
     if (!data_ || slot < 0 || slot >= kMaxGroup || !bots_[(size_t)slot]) return 1;
     CharacterProfile& p = profiles_[1 + slot];
     const ItemTemplate* t = data_->item(entry);
@@ -443,14 +471,37 @@ int World::companionGive(int slot, uint32_t entry, uint16_t durLost, uint32_t* r
         const bool dualKnown = std::find(bk.begin(), bk.end(), 674u) != bk.end();
         if (!(p.cls == 4 || p.cls == 3 || (p.cls == 1 && dualKnown))) return 1;
     }
+    if (p.equipmentLockMask & (1u << s)) return 3;
     const uint32_t old = p.equipment[(size_t)s];
-    if (old && (givenMask_[(size_t)slot] & (1u << s)) && returnedOut) *returnedOut = old;   // the player's earlier gift comes back
+    if (!force && p.autoGear && old && companionItemScore(slot, entry) < companionItemScore(slot, old) * 1.05f) return 4;   // (AutoGear: only a real upgrade)
+    // whatever the new item replaces: the player's own gift goes back (with its wear and enchants), a heirloom is set aside
+    // for good, recruitment gear is simply replaced
+    auto displace = [&](int sl) {
+        const uint32_t was = p.equipment[(size_t)sl];
+        if (!was) return;
+        const uint32_t bit = 1u << sl;
+        if (givenMask_[(size_t)slot] & bit) {
+            if (returnedOut && !returnedOut->entry && sl == s) {
+                returnedOut->entry = was; returnedOut->count = 1;
+                returnedOut->durLost = p.durLost[(size_t)sl]; returnedOut->ench = p.equipEnch[(size_t)sl];
+            } else companionReturns.push_back({slot, was});
+            givenMask_[(size_t)slot] &= ~bit;
+        } else if ((p.heirloomEquipMask & bit) && p.heirloomReserve.size() < 19) p.heirloomReserve.push_back(was);
+        p.heirloomEquipMask &= ~bit;
+        p.recruitEquipMask &= ~bit;
+        p.equipment[(size_t)sl] = 0;
+        p.durLost[(size_t)sl] = 0;
+        p.equipEnch[(size_t)sl] = ItemEnchants();
+    };
+    displace(s);
     p.equipment[(size_t)s] = entry;
+    p.durLost[(size_t)s] = given.durLost;
+    p.equipEnch[(size_t)s] = given.ench;
     givenMask_[(size_t)slot] |= 1u << s;
-    if (t->inventoryType == 17) p.equipment[16] = 0;
+    if (t->inventoryType == 17) displace(16);
     if (s == 16) {
         const ItemTemplate* mt = data_->item(p.equipment[15]);
-        if (mt && mt->inventoryType == 17) p.equipment[15] = 0;
+        if (mt && mt->inventoryType == 17) displace(15);
     }
     companionGearDirty[(size_t)slot] = true;
     if (Entity* b = bots_[(size_t)slot]) applyPassives(*b);
@@ -569,7 +620,10 @@ void World::buildCompanion(int slot, bool regear, bool starter) {
         auto it = bestLevel.find(si->name);
         if (it == bestLevel.end() || lv >= it->second) { bestLevel[si->name] = lv; best[si->name] = s; }
     }
-    if (regear) companionAutoGear(slot, starter);
+    if (regear) {
+        if (starter) companionGenerateStart(slot);
+        else companionRescaleHeirlooms(slot);
+    }
     if (e) {
         e->level = (uint8_t)level;
         const float hpF = e->maxHp && e->alive() ? (float)e->hp / (float)e->maxHp : 1.0f;

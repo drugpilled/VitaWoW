@@ -381,7 +381,7 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
     const Panel p = panel(g);
     switch (p) {
         case Panel::Death: drawDeath(g, in); break;
-        case Panel::Loot: drawLoot(g); break;
+        case Panel::Loot: drawLoot(g, in); break;
         case Panel::Roll: drawRoll(g, in); break;
         case Panel::Gossip: drawGossip(g); break;
         case Panel::Vendor: drawVendor(g, in); break;

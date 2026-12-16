@@ -171,7 +171,9 @@ public:
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
-        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
+        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock, CompGearView, CompGearScroll, CompGearItem,
+        CompGearTab, CompGearEquip, CompGiveItem, CompGivePage, CompGiveQty, CompGiveGo, CompGiveClose,   // the Gear / Inventory tabs and the Give Items window
+        LootEquip, LootPick, LootPickGo, LootPickClose,   // loot: give an upgrade to a companion, the Give and Equip picker
         LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
@@ -315,7 +317,9 @@ private:
     void drawSocial(w3n::GameSession& g, const Input& in);
     void drawSettings(const Input& in);
     void drawDeath(w3n::GameSession& g, const Input& in);
-    void drawLoot(w3n::GameSession& g);
+    void drawLoot(w3n::GameSession& g, const Input& in);
+    void drawLootPicker(w3n::GameSession& g);
+    uint64_t lootSingle_[16] = {};   // the one companion a loot row would improve (for its Equip button)
     void drawRoll(w3n::GameSession& g, const Input& in);   // 6.88
     void drawGossip(w3n::GameSession& g);
     void drawVendor(w3n::GameSession& g, const Input& in);
@@ -361,6 +365,17 @@ private:
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
     uint64_t compGearGuid_ = 0;
     int compGearSlot_ = -1;
+    int compGearView_ = 0;     // 0 Equipment tab, 1 Inventory tab
+    int compGearScroll_ = 0;   // the page of the Available list / the bag grid
+    int compGearSel_ = -1;     // the picked row of the Available list / bag slot of the Inventory tab
+    int compPickArg_ = -1;     // set by the draw: bag<<8|slot of the picked pack item, or the companion-bag index
+    bool compPickInBag_ = false;
+    bool compGearReturn_ = false;
+    bool compGiveOpen_ = false;   // the Give Items window
+    int compGiveSel_ = -1, compGivePage_ = 0, compGiveQty_ = 1;
+    int lootPick_ = -1;           // the loot row whose Give and Equip picker is open
+    uint64_t lootAsked_ = 0;      // the corpse whose companions' gear was requested
+    void drawGiveItems(w3n::GameSession& g, const Input& in);
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);

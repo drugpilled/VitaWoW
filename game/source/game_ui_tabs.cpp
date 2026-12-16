@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "game_ui.hpp"
+#include "game_ui_gear.hpp"
 #include "buttons.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
@@ -2319,9 +2320,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                    kGrey, true, Font::Small);
         return;
     }
-    // Start directly below the Social sub-tabs; leave the fixed action row clear.
-    const int rowY = kTop + 24;
-    const int y0 = rowY + 23;
+    const int rowY = kTop + 22;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2333,67 +2332,298 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         compGearGuid_ = g.party.members[(size_t)current].guid;
         g.requestCompanionGear(compGearGuid_, in.nowMs);
     }
-    btn(4, rowY, 28, 20, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small);
-    btn(kTouchW - 32, rowY, 28, 20, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small);
-    list_.textCentered(kTouchW / 2, rowY + 4, g.party.members[(size_t)current].name, kGold, true, Font::Small);
+    // the switcher: < portrait  Name - Lv. N Class >
+    btn(2, rowY, 24, 16, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small);
+    btn(kTouchW - 26, rowY, 24, 16, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small);
     if (g.companionGear.guid != compGearGuid_) {
-        list_.text(8, rowY + 28, tr("Loading companion gear...", "Загрузка снаряжения..."), kGrey, true, Font::Small);
+        list_.textCentered(kTouchW / 2, rowY + 3, g.party.members[(size_t)current].name, kGold, true, Font::Small);
+        list_.text(8, rowY + 40, tr("Loading companion gear...", "Загрузка снаряжения..."), kGrey, true, Font::Small);
         return;
     }
     const w3n::CompanionGearView& gear = g.companionGear;
-    if (gear.status) {
-        list_.text(8, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
-                   tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
-    } else {
+    list_.rect(30, rowY, 16, 16, kRowAlt);
+    list_.outline(30, rowY, 16, 16, kFrameDim);
+    {
         char title[96];
-        snprintf(title, sizeof title, "%s  L%u  %s", gear.name.c_str(), (unsigned)gear.level, className(gear.cls));
-        list_.textCentered(kTouchW / 2, y0, title, kGold, true, Font::Small);
-        static const int left[8] = {0,1,2,14,4,3,18,8}, right[8] = {9,5,6,7,10,11,12,13};
-        const int cs = 20, step = 23;
-        auto cell = [&](int sl, int x, int y) {
-            const uint32_t entry = gear.equipment[(size_t)sl];
-            if (entry) {
-                const w3n::ItemInfo* info = g.itemInfo(entry);
-                iconBox(x, y, cs, itemIcon(g, entry), g.itemName(entry), qualityColor(info ? info->quality : 1));
-            } else {
-                ui::Image bg = assets().namedIcon(("slot_" + std::to_string(sl)).c_str());
-                if (bg.ok()) list_.image(x, y, cs, cs, bg, hudRgba(150,150,150));
-                else list_.rect(x, y, cs, cs, kRowAlt);
-                list_.outline(x, y, cs, cs, kFrameDim);
-            }
-            if (sl == compGearSlot_) list_.outline(x-1,y-1,cs+2,cs+2,kGold);
-            if (gear.lockedSlots & (1u << sl)) list_.text(x+1,y+1,"*",kGold,false,Font::Small);
-            Button& hit = region(x,y,cs,cs,Act::CompGearSlot,sl);
-            hit.infoKind = 1; hit.infoId = entry;
-        };
-        for (int i=0;i<8;++i) {
-            cell(left[i],4+(i%2)*step,y0+(i/2)*step);
-            cell(right[i],kTouchW-4-cs-(1-i%2)*step,y0+(i/2)*step);
-        }
-        for (int i=0;i<3;++i) cell(15+i,(kTouchW-3*step)/2+i*step,y0+3*step);
-
+        snprintf(title, sizeof title, "%s - %s %u %s", gear.name.c_str(), tr("Lv.", "Ур."), (unsigned)gear.level, className(gear.cls));
+        list_.textFit(50, rowY + 3, title, kTouchW - 80, kGold, true, Font::Small);
     }
-    const int by = kTabY - 22;
-    btn(2, by, 74, 20, tr("Auto-equip", "Автоэкип."), Act::CompGearAuto, 0, Style::Primary, Font::Small);
-    btn(78, by, 56, 20, tr("Give", "Дать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
-    btn(136, by, 56, 20, tr("Take", "Взять"), Act::CompGearTake, 0,
-        compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)] ? Style::Normal : Style::Disabled, Font::Small);
-    const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)];
-    btn(194, by, 80, 20, gear.lockedSlots & (1u << std::max(0, compGearSlot_)) ? tr("Unlock slot", "Откр. слот") : tr("Lock slot", "Закр. слот"),
-        Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-    if (compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_]) {
-        const uint32_t entry = gear.equipment[(size_t)compGearSlot_];
-        const w3n::ItemInfo* item = g.itemInfo(entry);
-        std::string inspect = g.itemName(entry);
-        if (item) {
-            if (item->requiredLevel) inspect += "  L" + std::to_string(item->requiredLevel);
-            if (item->quality) inspect += "  Q" + std::to_string(item->quality);
+    if (compGiveOpen_) { drawGiveItems(g, in); return; }
+    // Equipment | Inventory
+    btn(60, rowY + 18, 98, 15, tr("EQUIPMENT", "СНАРЯЖЕНИЕ"), Act::CompGearTab, 0, compGearView_ == 0 ? Style::Primary : Style::Normal, Font::Small);
+    btn(162, rowY + 18, 98, 15, tr("INVENTORY", "ИНВЕНТАРЬ"), Act::CompGearTab, 1, compGearView_ == 1 ? Style::Primary : Style::Normal, Font::Small);
+    const int top = rowY + 36;   // 58..: the two panes
+    list_.rect(2, top, 150, 94, kRow);
+    list_.rect(154, top, 164, 94, kRow);
+    if (gear.status) {
+        list_.text(158, top + 2, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
+                   gear.status == 3 ? tr("That isn't yours.", "Это не ваше.") :
+                   gear.status == 4 ? tr("Its bag is full.", "Сумка полна.") :
+                   tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
+    }
+
+    // the item the right pane is about: -1 none; a pack item (bag << 8 | slot) or a companion bag index
+    struct Cand { uint32_t entry; uint32_t count; int arg; bool inBag; };
+    std::vector<Cand> cands;
+    const int sel = compGearSlot_;
+    const std::vector<w3n::InvItem> pack = g.inventory();
+    if (compGearView_ == 0) {
+        if (sel >= 0) {
+            for (const w3n::InvItem& it : pack) {
+                const w3n::ItemInfo* ii = it.equipped() || it.isBagSlot() ? nullptr : g.itemInfo(it.entry);
+                if (ii && (gearcalc::slotMask(ii->inventoryType) & (1u << sel))) cands.push_back({it.entry, it.count, (it.bag << 8) | it.slot, false});
+            }
+            for (size_t i = 0; i < gear.bag.size(); ++i) {
+                const w3n::ItemInfo* ii = g.itemInfo(gear.bag[i].first);
+                if (ii && (gearcalc::slotMask(ii->inventoryType) & (1u << sel))) cands.push_back({gear.bag[i].first, gear.bag[i].second, (int)i, true});
+            }
         }
-        list_.textFit(54, y0 + 23, inspect, kTouchW - 108, kGold, false, Font::Small);
-        if (gear.durabilityLost[(size_t)compGearSlot_])
-            list_.textRight(kTouchW - 54, y0 + 36, tr("worn", "изношено"), kRed, false, Font::Small);
+    } else {
+        for (size_t i = 0; i < gear.bag.size(); ++i) cands.push_back({gear.bag[i].first, gear.bag[i].second, (int)i, true});
+    }
+    auto statLine = [&](const w3n::ItemInfo* ii) {
+        std::string s;
+        if (!ii) return s;
+        if (ii->armor) s += std::to_string(ii->armor) + " " + tr("Armor", "Брон.");
+        static const char* kStat[] = {"", "", "", "Agi", "Str", "Int", "Spi", "Sta"};
+        for (int k = 0; k < 10; ++k)
+            if (ii->statValue[k] > 0 && ii->statType[k] >= 3 && ii->statType[k] <= 7) {
+                if (!s.empty()) s += " | ";
+                s += "+" + std::to_string(ii->statValue[k]) + " " + kStat[ii->statType[k]];
+            }
+        if (ii->delayMs && ii->dmgMax > 0) {
+            char b[32]; snprintf(b, sizeof b, "%.1f dps", (ii->dmgMin + ii->dmgMax) * 0.5f / ((float)ii->delayMs / 1000.0f));
+            if (!s.empty()) s += " | ";
+            s += b;
+        }
+        return s;
+    };
+    // selection: a row of the list
+    const int selRow = std::max(-1, std::min(compGearSel_, (int)cands.size() - 1));
+    const Cand* pick = selRow >= 0 ? &cands[(size_t)selRow] : nullptr;
+    compPickArg_ = pick ? pick->arg : -1; compPickInBag_ = pick && pick->inBag;
+    const std::string myName = gear.name;
+
+    if (compGearView_ == 0) {
+        // EQUIPPED: three rows of seven
+        static const int grid[3][7] = {{0, 1, 2, 14, 4, 3, 18}, {8, 9, 5, 6, 7, 10, 11}, {12, 13, 15, 16, 17, -1, -1}};
+        list_.text(5, top + 2, tr("EQUIPPED", "НАДЕТО"), kGrey, true, Font::Small);
+        const int cs = 19, step = 21;
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 7; ++col) {
+                const int sl = grid[row][col];
+                if (sl < 0) continue;
+                const int x = 4 + col * step, y = top + 14 + row * 21;
+                const uint32_t entry = gear.equipment[(size_t)sl];
+                if (entry) {
+                    const w3n::ItemInfo* info = g.itemInfo(entry);
+                    iconBox(x, y, cs, itemIcon(g, entry), g.itemName(entry),
+                            (gear.heirloomMask & (1u << sl)) ? hudRgba(0, 220, 200) : qualityColor(info ? info->quality : 1));
+                } else {
+                    ui::Image bg = assets().namedIcon(("slot_" + std::to_string(sl)).c_str());
+                    if (bg.ok()) list_.image(x, y, cs, cs, bg, hudRgba(150, 150, 150));
+                    else list_.rect(x, y, cs, cs, kRowAlt);
+                    list_.outline(x, y, cs, cs, kFrameDim);
+                }
+                if (sl == compGearSlot_) list_.outline(x - 1, y - 1, cs + 2, cs + 2, kGold);
+                if (gear.lockedSlots & (1u << sl)) list_.text(x + 1, y + 1, "*", kGold, false, Font::Small);
+                Button& hit = region(x, y, cs, cs, Act::CompGearSlot, sl);
+                hit.infoKind = 1; hit.infoId = entry;
+            }
+        // totals
+        uint32_t armor = 0; int st[8] = {0};
+        for (uint32_t e : gear.equipment) if (const w3n::ItemInfo* ii = e ? g.itemInfo(e) : nullptr) {
+            armor += ii->armor;
+            for (int k = 0; k < 10; ++k) if (ii->statType[k] >= 3 && ii->statType[k] <= 7) st[ii->statType[k]] += ii->statValue[k];
+        }
+        char tot[96];
+        snprintf(tot, sizeof tot, "%s %u  %s %d  %s %d", tr("Armor", "Брон."), (unsigned)armor, tr("Str", "Сил"), st[4], tr("Sta", "Вын"), st[7]);
+        list_.textFit(5, top + 79, tot, 146, kText, true, Font::Small);
+
+        // AVAILABLE - <slot>
+        std::string head = tr("AVAILABLE", "ДОСТУПНО");
+        if (sel >= 0) head += std::string(" - ") + w3n::equipSlotName((uint8_t)sel);
+        list_.textFit(158, top + 2, head, 156, kGrey, true, Font::Small);
+        if (sel < 0) list_.text(158, top + 16, tr("Tap a slot.", "Выберите слот."), kGrey, true, Font::Small);
+        else if (cands.empty()) list_.text(158, top + 16, tr("Nothing to wear here.", "Нечего надеть."), kGrey, true, Font::Small);
+    } else {
+        // the bag
+        list_.text(5, top + 2, tr("Pouch", "Сумка"), kText, true, Font::Small);
+        list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
+        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearTab, 1, Style::Disabled, Font::Small);
+        const int cols = 6, cell = 22, stepX = 24, perPage = 12;
+        const int pages = std::max(1, ((int)gear.bagCap + perPage - 1) / perPage);
+        compGearScroll_ = std::max(0, std::min(compGearScroll_, pages - 1));
+        for (int k = 0; k < perPage; ++k) {
+            const int idx = compGearScroll_ * perPage + k;
+            if (idx >= (int)gear.bagCap) break;
+            const int x = 4 + (k % cols) * stepX, y = top + 30 + (k / cols) * 25;
+            if (idx < (int)gear.bag.size()) {
+                const uint32_t e = gear.bag[(size_t)idx].first;
+                const w3n::ItemInfo* info = g.itemInfo(e);
+                iconBox(x, y, cell, itemIcon(g, e), g.itemName(e), qualityColor(info ? info->quality : 1));
+                if (gear.bag[(size_t)idx].second > 1) list_.textRight(x + cell - 1, y + cell - 10, std::to_string(gear.bag[(size_t)idx].second), kWhite, true, Font::Small);
+                if (idx == compGearSel_) list_.outline(x - 1, y - 1, cell + 2, cell + 2, kGold);
+                Button& hit = region(x, y, cell, cell, Act::CompGearItem, idx);
+                hit.infoKind = 1; hit.infoId = e;
+            } else {
+                list_.rect(x, y, cell, cell, kRowAlt);
+                list_.outline(x, y, cell, cell, kFrameDim);
+            }
+        }
+        if (pages > 1) {
+            btn(4, top + 82, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
+            btn(126, top + 82, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            list_.textCentered(76, top + 83, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
+        }
+        list_.text(158, top + 2, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
+        if (!pick) list_.text(158, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
+    }
+
+    // the right pane: the list of candidates (Equipment) or the tooltip (Inventory), and the comparison
+    auto compare = [&](const Cand& c, int y) {
+        const w3n::ItemInfo* ii = g.itemInfo(c.entry);
+        if (!ii) return;
+        int slotOut = -1;
+        const int pct = gearcalc::improvement(g, gear, c.entry, &slotOut);
+        const int bad = gearcalc::suitable(*ii, gear.cls, gear.level);
+        if (bad == 1) { list_.textFit(158, y, std::string(tr("Cannot be used by ", "Не подходит: ")) + myName, 156, kRed, true, Font::Small); return; }
+        if (bad == 2) { list_.textFit(158, y, std::string(tr("Requires level ", "Требуется уровень ")) + std::to_string(ii->requiredLevel), 156, kRed, true, Font::Small); return; }
+        const w3n::ItemInfo* cur = slotOut >= 0 && gear.equipment[(size_t)slotOut] ? g.itemInfo(gear.equipment[(size_t)slotOut]) : nullptr;
+        const int dArmor = (int)ii->armor - (int)(cur ? cur->armor : 0);
+        if (dArmor) { char b[48]; snprintf(b, sizeof b, "%+d %s", dArmor, tr("Armor", "Брон.")); list_.text(158, y, b, dArmor > 0 ? kGreen : kRed, true, Font::Small); y += 10; }
+        static const char* kStat[] = {"", "", "", "Agi", "Str", "Int", "Spi", "Sta"};
+        for (int t = 3; t <= 7 && y < kTop + 22 + 36 + 94 - 22; ++t) {
+            int a = 0, b2 = 0;
+            for (int k = 0; k < 10; ++k) { if (ii->statType[k] == t) a += ii->statValue[k]; if (cur && cur->statType[k] == t) b2 += cur->statValue[k]; }
+            if (a == b2) continue;
+            char b[48]; snprintf(b, sizeof b, "%+d %s", a - b2, kStat[t]);
+            list_.text(158, y, b, a > b2 ? kGreen : kRed, true, Font::Small); y += 10;
+        }
+        char line[64];
+        snprintf(line, sizeof line, "%s %+d%%", tr("Estimated improvement:", "Улучшение:"), pct);
+        list_.textFit(158, kTop + 22 + 36 + 94 - 12, line, 158, pct > 0 ? kGreen : kGrey, true, Font::Small);
+    };
+
+    if (compGearView_ == 0 && sel >= 0 && !cands.empty()) {
+        const int rows = 2, perPage = rows;
+        const int pages = std::max(1, ((int)cands.size() + perPage - 1) / perPage);
+        compGearScroll_ = std::max(0, std::min(compGearScroll_, pages - 1));
+        for (int k = 0; k < perPage; ++k) {
+            const int idx = compGearScroll_ * perPage + k;
+            if (idx >= (int)cands.size()) break;
+            const Cand& c = cands[(size_t)idx];
+            const int y = top + 14 + k * 21;
+            const w3n::ItemInfo* info = g.itemInfo(c.entry);
+            list_.rect(156, y, 160, 19, idx == selRow ? kRowAlt : kRow);
+            iconBox(157, y, 19, itemIcon(g, c.entry), g.itemName(c.entry), qualityColor(info ? info->quality : 1));
+            list_.textFit(180, y + 1, g.itemName(c.entry) + (c.inBag ? "  (bag)" : ""), 134, qualityColor(info ? info->quality : 1), true, Font::Small);
+            list_.textFit(180, y + 10, statLine(info), 134, kGrey, true, Font::Small);
+            if (idx == selRow) list_.outline(156, y, 160, 19, kGold);
+            Button& hit = region(156, y, 160, 19, Act::CompGearItem, idx);
+            hit.infoKind = 1; hit.infoId = c.entry;
+        }
+        if (pages > 1) {
+            btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
+            btn(292, top + 57, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            list_.textCentered(236, top + 58, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
+        }
+        if (pick) {
+            list_.rect(156, top + 69, 160, 1, kFrameDim);
+            list_.textFit(158, top + 71, g.itemName(pick->entry), 156, kGold, true, Font::Small);
+            compare(*pick, top + 71 + 10);
+        }
+    } else if (compGearView_ == 1 && pick) {
+        const w3n::ItemInfo* ii = g.itemInfo(pick->entry);
+        list_.textFit(158, top + 14, g.itemName(pick->entry), 156, qualityColor(ii ? ii->quality : 1), true, Font::Small);
+        if (ii) {
+            list_.textFit(158, top + 24, std::string(w3n::inventoryTypeName(ii->inventoryType)) + (ii->cls == 4 ? std::string("  ") + w3n::itemSubclassName(ii->cls, ii->subclass) : std::string()), 156, kGrey, true, Font::Small);
+            list_.textFit(158, top + 34, statLine(ii), 156, kText, true, Font::Small);
+            if (ii->requiredLevel) list_.text(158, top + 44, std::string(tr("Requires level ", "Требуется уровень ")) + std::to_string(ii->requiredLevel), kGrey, true, Font::Small);
+            if (ii->equippable()) {
+                list_.text(158, top + 56, tr("Compared to equipped item:", "По сравнению с надетым:"), kGrey, true, Font::Small);
+                compare(*pick, top + 66);
+            }
+        }
+    }
+
+    // the action row
+    const int by = top + 98;
+    if (compGearView_ == 0) {
+        btn(2, by, 90, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
+            gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
+        const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_];
+        btn(96, by, 106, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
+            Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
+        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+    } else {
+        btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
+        btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small);
+        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
     }
 }
+
+// The Give Items window: your backpack in a grid, what the selected item is worth to this companion, a quantity, Transfer.
+void GameUi::drawGiveItems(w3n::GameSession& g, const Input&) {
+    const w3n::CompanionGearView& gear = g.companionGear;
+    const int top = kTop + 22 + 18;   // 60: below the switcher
+    list_.rect(2, top, 316, 112, kRow);
+    list_.textFit(6, top + 3, std::string(tr("GIVE ITEMS TO ", "ОТДАТЬ: ")) + gear.name, 250, kGold, true, Font::Small);
+    btn(kTouchW - 28, top + 1, 24, 14, "X", Act::CompGiveClose, 0, Style::Normal, Font::Small);
+    std::vector<w3n::InvItem> items;
+    for (const w3n::InvItem& it : g.inventory()) if (!it.equipped() && !it.isBagSlot()) items.push_back(it);
+    const int cols = 6, cell = 22, stepX = 25, stepY = 24, rows = 3, perPage = cols * rows;
+    const int pages = std::max(1, ((int)items.size() + perPage - 1) / perPage);
+    compGivePage_ = std::max(0, std::min(compGivePage_, pages - 1));
+    for (int k = 0; k < perPage; ++k) {
+        const int x = 6 + (k % cols) * stepX, y = top + 17 + (k / cols) * stepY;
+        const int idx = compGivePage_ * perPage + k;
+        if (idx < (int)items.size()) {
+            const w3n::InvItem& it = items[(size_t)idx];
+            const w3n::ItemInfo* info = g.itemInfo(it.entry);
+            iconBox(x, y, cell, itemIcon(g, it.entry), g.itemName(it.entry), qualityColor(info ? info->quality : 1));
+            if (it.count > 1) list_.textRight(x + cell - 1, y + cell - 10, std::to_string(it.count), kWhite, true, Font::Small);
+            const int arg = (it.bag << 8) | it.slot;
+            if (arg == compGiveSel_) list_.outline(x - 1, y - 1, cell + 2, cell + 2, kGold);
+            Button& hit = region(x, y, cell, cell, Act::CompGiveItem, arg);
+            hit.infoKind = 1; hit.infoId = it.entry;
+        } else {
+            list_.rect(x, y, cell, cell, kRowAlt);
+            list_.outline(x, y, cell, cell, kFrameDim);
+        }
+    }
+    btn(4, top + 100, 22, 11, "<", Act::CompGivePage, -1, Style::Normal, Font::Small);
+    btn(126, top + 100, 22, 11, ">", Act::CompGivePage, 1, Style::Normal, Font::Small);
+    list_.textCentered(76, top + 101, std::to_string(compGivePage_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
+
+    const w3n::InvItem* sel = nullptr;
+    for (const w3n::InvItem& it : items) if (((it.bag << 8) | it.slot) == compGiveSel_) sel = &it;
+    list_.text(160, top + 3, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
+    if (sel) {
+        const w3n::ItemInfo* ii = g.itemInfo(sel->entry);
+        list_.textFit(160, top + 16, g.itemName(sel->entry), 156, qualityColor(ii ? ii->quality : 1), true, Font::Small);
+        if (ii && ii->equippable()) {
+            const int bad = gearcalc::suitable(*ii, gear.cls, gear.level);
+            if (!bad) {
+                list_.textFit(160, top + 28, std::string(tr("Suitable for ", "Подходит: ")) + gear.name, 156, kGreen, true, Font::Small);
+                const int pct = gearcalc::improvement(g, gear, sel->entry);
+                char b[48]; snprintf(b, sizeof b, "%s %+d%%", tr("Estimated improvement:", "Улучшение:"), pct);
+                list_.textFit(160, top + 38, b, 156, pct > 0 ? kGreen : kGrey, true, Font::Small);
+            } else list_.textFit(160, top + 28, bad == 2 ? tr("Level too low", "Уровень мал") : tr("Cannot be used", "Не подходит"), 156, kRed, true, Font::Small);
+        }
+        const int have = (int)sel->count;
+        compGiveQty_ = std::max(1, std::min(compGiveQty_, have));
+        char cap[48]; snprintf(cap, sizeof cap, "%s %u / %u", tr("Companion inventory", "Сумка"), (unsigned)gear.bag.size(), (unsigned)gear.bagCap);
+        list_.textFit(160, top + 70, cap, 156, kGrey, true, Font::Small);
+        list_.text(160, top + 94, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
+        btn(226, top + 90, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        list_.textCentered(262, top + 94, std::to_string(compGiveQty_), kText, true, Font::Small);
+        btn(278, top + 90, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+    } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
+    btn(2, top + 116, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
+    btn(166, top + 116, 152, 20, tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, sel ? Style::Primary : Style::Disabled, Font::Small);
+}
+
 
 // ------------------------------------------------------------------ Transmog: standalone wardrobe
 // Pick who to dress (you or a companion), a slot, and one of the appearances unlocked on this character; save the outfit to one of

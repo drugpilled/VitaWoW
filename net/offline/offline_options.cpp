@@ -41,7 +41,6 @@ Opt* table(int& n) {
         {"Rate.Drop.Money", "Money drops", "Multiplies the money creatures drop", nullptr, &g_realm.dropMoney, kRates, 6, 1.0f, false},
         {"Rate.Respawn", "Respawn time", "x0.5 = creatures come back twice as fast", nullptr, &g_realm.respawn, kRespawn, 4, 1.0f, false},
         {"Group.XP", "Group XP", "Companions share kill XP like a group; off: full solo XP", &g_realm.groupXp, nullptr, nullptr, 0, 0, true},
-        {"Companion.AutoGear", "Companion gear", "Companions equip upgrades by themselves", &g_realm.companionGear, nullptr, nullptr, 0, 0, true},
         {"Companion.Pets", "Companion pets", "Hunters and warlocks keep a pet, shamans drop totems", &g_realm.companionPets, nullptr, nullptr, 0, 0, true},
         {"AuctionHouseBot", "Auction house bot", "Stocks the auction houses and buys fairly priced auctions", &g_realm.auctionBot, nullptr, nullptr, 0, 0, true},
         {"Companion.CrowdControl", "Companion crowd control", "Companions sheep, shackle, banish or trap a second enemy", &g_realm.companionCc, nullptr, nullptr, 0, 0, true},
@@ -59,6 +58,7 @@ Opt* table(int& n) {
         {"Raid.MCRunes", "Molten Core runes", "Majordomo comes only once the seven runes are doused with Aqual Quintessence", &g_realm.mcRunes, nullptr, nullptr, 0, 0, true},
         {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
+        {"Party.Hardcore", "Party Management", "Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.", &g_realm.partyHardcore, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);
     return t;
@@ -92,7 +92,7 @@ const char* realmOptionValue(int i) {
     static char buf[16];
     const Opt* o = at(i);
     if (!o) return "";
-    if (o->b) return *o->b ? "On" : "Off";
+    if (o->b) return o->b == &g_realm.partyHardcore ? (*o->b ? "Hardcore" : "Casual") : *o->b ? "On" : "Off";
     std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : o->choices == kDayLength ? "%g h" : "x%g", (double)*o->f);   // (a raid size is a head count)
     return buf;
 }
@@ -122,6 +122,7 @@ void realmResetDefaults() {
 
 bool realmLoad(const char* path) {
     realmResetDefaults();
+    g_legacyCompanionAutoGear = true;
     FILE* f = std::fopen(path, "rb");
     if (!f) {   // (no realm file yet: the two old switch files still count)
         g_socialAggro = !fileExists(kSocialAggroOffPath);
@@ -141,6 +142,12 @@ bool realmLoad(const char* path) {
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
         char* v = eq + 1;
         while (*v == ' ' || *v == '\t' || *v == '"') ++v;
+        if (key == "Companion.AutoGear") {
+            char w[8] = {};
+            for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
+            g_legacyCompanionAutoGear = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
+            continue;
+        }
         for (int i = 0; i < n; ++i) {
             if (key != t[i].key) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case)
@@ -163,6 +170,8 @@ bool realmSave(const char* path) {
     if (!f) return false;
     std::fputs("# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"
                "# Switches: 1 on, 0 off. Rates: any number (1 = stock vMaNGOS).\n\n", f);
+    std::fprintf(f, "# Old realm-wide companion AutoGear switch: now each companion's own setting; kept only to carry it over from an older save.\n"
+                    "Companion.AutoGear = %d\n\n", g_legacyCompanionAutoGear ? 1 : 0);
     int n = 0;
     Opt* t = table(n);
     for (int i = 0; i < n; ++i) {

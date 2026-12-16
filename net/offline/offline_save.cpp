@@ -1,6 +1,7 @@
 // offline_save.cpp — journaled, checksummed, versioned offline save.
 #include <memory>
 #include "offline_save.hpp"
+#include "offline_options.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -326,6 +327,22 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (const auto& o : d.rosterOutfits[(size_t)c]) for (uint32_t e : o) payload.u32(e);
         putLook(d.roster[(size_t)c]);
         for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putLook(b);
+    }
+    auto putGear = [&](const CharacterProfile& pr) {   // version 29: companion equipment overhaul
+        payload.u8(pr.autoGear ? 1 : 0);
+        payload.u8(pr.equipInit ? 1 : 0);
+        payload.u8(pr.recruitType);
+        payload.u8(pr.partyMode);
+        payload.u32(pr.recruitEquipMask);
+        payload.u32(pr.heirloomEquipMask);
+        payload.u32(pr.bagEntry);
+        const size_t n = std::min<size_t>(pr.heirloomReserve.size(), 19);
+        payload.u8((uint8_t)n);
+        for (size_t i = 0; i < n; ++i) payload.u32(pr.heirloomReserve[i]);
+    };
+    for (int c = 0; c < 4; ++c) {
+        putGear(d.roster[(size_t)c]);
+        for (const CharacterProfile& b : d.rosterBots[(size_t)c]) putGear(b);
     }
     file.u32(kMagic);
     file.u16(kSaveVersion);
@@ -787,6 +804,25 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 getLook(d.roster[(size_t)c]);
                 for (CharacterProfile& b : d.rosterBots[(size_t)c]) getLook(b);
             }
+            if (ver >= 29) {
+                auto getGear = [&](CharacterProfile& pr) {
+                    pr.autoGear = p.u8() != 0;
+                    pr.equipInit = p.u8() != 0;
+                    pr.recruitType = p.u8();
+                    pr.partyMode = p.u8();
+                    pr.recruitEquipMask = p.u32();
+                    pr.heirloomEquipMask = p.u32();
+                    pr.bagEntry = p.u32();
+                    const uint8_t n = p.u8();
+                    if (n > 19) { p.bad = true; return; }
+                    pr.heirloomReserve.resize(n);
+                    for (uint32_t& e : pr.heirloomReserve) e = p.u32();
+                };
+                for (int c = 0; c < 4 && !p.bad; ++c) {
+                    getGear(d.roster[(size_t)c]);
+                    for (CharacterProfile& b : d.rosterBots[(size_t)c]) getGear(b);
+                }
+            }
             if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
         }
         if (d.active < 4) { d.bots = d.rosterBots[d.active]; d.botGiven = d.rosterBotGiven[d.active]; }
@@ -795,6 +831,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         d.rosterBotGiven[d.active] = d.botGiven;
     }
     if (p.bad) { err = "malformed save payload"; return false; }
+    if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs
+        auto carry = [](CharacterProfile& b) { if (b.used) { b.equipInit = true; b.autoGear = g_legacyCompanionAutoGear; } };
+        for (CharacterProfile& b : d.bots) carry(b);
+        for (auto& set : d.rosterBots) for (CharacterProfile& b : set) carry(b);
+    }
     if (ver < 20) {   // WoWVita: a hearthstone for each character of an older save, once (the save is version 20 from now on)
         constexpr uint32_t kHearthstone = 6948;
         auto hasHearth = [](const CharacterProfile& c) {

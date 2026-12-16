@@ -886,6 +886,26 @@ riding:
                             w.removeSpellAura(*p, 1604, 0);
                             CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Daze removal restores mounted speed");
                         }
+                        if (w.mountDisplay()) {
+                            std::string se;
+                            CHECK(h.session.save(&se), "Mounted character saves successfully");
+                            Harness restored; restored.party = false;
+                            if (restored.start(data, save, err, -1)) {
+                                restored.run(1000);
+                                World& rw = restored.session.world();
+                                CHECK(rw.skills().count(762) && rw.skills().at(762).value == 150,
+                                      "Journeyman Riding survives save and reload");
+                                bool retained = false;
+                                for (int i = 0; i < rw.playerProfile().bagCount; ++i)
+                                    if (rw.playerProfile().bag[i].entry == 18777) retained = true;
+                                CHECK(retained, "Epic mount item survives save and reload");
+                                printf("RIDING RELOAD: mount display=%u speed=%.2f\n",
+                                       rw.mountDisplay(), rw.spellState(*rw.player()).speedMult);
+                            } else CHECK(false, "Mounted character reload succeeds");
+                            w.engineDamageForTest(*p, *p, p->hp + 100, 0, 0, h.now, 0, false);
+                            h.run(200);
+                            CHECK(!p->alive() && !w.mountDisplay(), "Death removes mounted state");
+                        }
                         w.dismount(*p, h.now);
 
                     }

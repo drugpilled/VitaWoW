@@ -1,0 +1,180 @@
+// Draws the companion gear screens (Social > Gear: worn gear, Give list, companion bag, refusals) with the PC rasteriser
+// from a synthetic session, so they can be looked at without a console. Not a test: it writes PNGs.
+//   companion_ui_render outdir
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <queue>
+#include <set>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#define private public
+#define protected public
+#include "game_ui.hpp"
+#include "ui_raster.hpp"
+#undef private
+#undef protected
+
+void uiWriteFileAsync(const char* path, const std::string& data) {
+    if (FILE* f = fopen(path, "wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
+}
+
+using namespace w3n;
+
+static void addItem(GameSession& s, uint32_t entry, const char* name, uint32_t quality, uint32_t invType, uint32_t reqLevel) {
+    ItemInfo& i = s.items_[entry];
+    i.entry = entry; i.name = name; i.quality = quality; i.inventoryType = invType; i.requiredLevel = reqLevel; i.itemLevel = reqLevel;
+    i.maxStack = 20;
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : ".";
+    GameSession s;
+    s.selfName = "Testone";
+
+    // the player: a backpack with a few things to give
+    const uint64_t selfGuid = 1;
+    {
+        WorldObject me;
+        me.guid = selfGuid; me.type = ObjType::Player; me.self = true;
+        me.fields.assign(UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * kSlotBackpackEnd + 4, 0);
+        s.objects.objs_[selfGuid] = me;
+        s.objects.setSelf(selfGuid);
+        s.self_ = selfGuid;
+    }
+    struct Bp { uint32_t entry; uint32_t count; const char* name; uint32_t q, inv, lvl; };
+    const Bp pack[] = {
+        {9101, 1, "Ironforge Breastplate", 2, 5, 38}, {9102, 1, "Thornfang Dagger", 2, 13, 37}, {9103, 5, "Linen Bandage", 1, 0, 0},
+        {9104, 3, "Elixir of Fortitude", 1, 0, 0}, {9105, 1, "Staff of the Shade", 3, 17, 40}, {9106, 12, "Silk Cloth", 1, 0, 0},
+        {9107, 1, "Hearthstone", 1, 0, 0},
+    };
+    {
+        WorldObject* me = s.objects.find(selfGuid);
+        uint64_t g = 500;
+        uint8_t slot = kSlotBackpackFirst;
+        for (const Bp& b : pack) {
+            addItem(s, b.entry, b.name, b.q, b.inv, b.lvl);
+            WorldObject it;
+            it.guid = ++g; it.type = ObjType::Item;
+            it.fields.assign(UF::ITEM_FIELD_ENCHANTMENT + 8, 0);
+            it.fields[UF::OBJECT_ENTRY] = b.entry;
+            it.fields[UF::ITEM_FIELD_STACK_COUNT] = b.count;
+            s.objects.objs_[it.guid] = it;
+            me->fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * slot] = (uint32_t)it.guid;
+            ++slot;
+        }
+    }
+
+    // the companion's items (slot -> name)
+    static const char* const kNames[19] = {"Helm", "Amulet", "Pauldrons", "Shirt", "Breastplate", "Girdle", "Legguards", "Boots", "Bracers", "Gauntlets",
+                                            "Ring", "Ring", "Trinket", "Trinket", "Cloak", "Sword", "Shield", "Bow", "Tabard"};
+    auto fill = [&](CompanionGearView& v, const char* prefix, uint32_t mask, uint32_t quality) {
+        for (int sl = 0; sl < 19; ++sl) {
+            if (!(mask & (1u << sl))) continue;
+            static std::vector<std::string> keep;
+            keep.push_back(std::string(prefix) + " " + kNames[sl]);
+            const uint32_t entry = 9200 + (uint32_t)sl;
+            addItem(s, entry, keep.back().c_str(), quality, 1, 38);
+            v.equipment[(size_t)sl] = entry;
+        }
+    };
+    s.party.inGroup = true;
+    PartyMember m1; m1.guid = 0xB01; m1.name = "Thrall"; m1.status = 1; m1.level = 40;
+    PartyMember m2; m2.guid = 0xB02; m2.name = "Jaina"; m2.status = 1; m2.level = 40;
+    s.party.members = {m1, m2};
+
+    PadConfig cfg;
+    ActionLayout bars;
+    float pos[3] = {0, 0, 0};
+    GameUi ui;
+    GameUi::Input in{0, false, 0, 0, pos, 0.0f, 1000, "Testone", nullptr, &cfg, &bars};
+    in.offline = true;
+    ui.setTab(GameUi::Tab::Social);
+    ui.subSocial_ = 5;
+
+    auto shot = [&](const char* name) {
+        in.nowMs += 300;
+        ui.draw(s, in, 30.0f, 85);
+        Canvas c(kTouchW, kTouchH);
+        c.backdrop();
+        c.draw(ui.screen());
+        c.png(dir + "/comp_" + name + ".png");
+        printf("wrote comp_%s.png\n", name);
+    };
+
+    // Casual: heirlooms (teal), AutoGear on, a heirloom weapon inspected
+    {
+        CompanionGearView v;
+        v.guid = 0xB01; v.name = "Thrall"; v.level = 40; v.cls = 1; v.autoGear = true; v.bagCap = 6;
+        v.heirloomMask = 0x3FFF7;
+        fill(v, "Heirloom", v.heirloomMask, 2);
+        s.companionGear = v;
+        ui.compGearGuid_ = 0xB01;
+        ui.compGearSlot_ = 15;
+        shot("1_casual_gear");
+    }
+    // Hardcore: recruitment gear, AutoGear off, two locked slots, a worn piece
+    {
+        CompanionGearView v;
+        v.guid = 0xB01; v.name = "Thrall"; v.level = 40; v.cls = 1; v.autoGear = false; v.bagCap = 6;
+        v.recruitMask = 0x3CFF5;
+        fill(v, "Recruit's", v.recruitMask, 1);
+        v.lockedSlots = (1u << 0) | (1u << 4);
+        v.durabilityLost[4] = 18;
+        s.companionGear = v;
+        ui.compGearSlot_ = 4;
+        shot("2_hardcore_gear");
+    }
+    // Give: the player's backpack
+    {
+        ui.compGearView_ = 1; ui.compGearScroll_ = 0;
+        shot("3_give_list");
+    }
+    // Bag: what the companion carries, then the same list in Return mode
+    {
+        s.companionGear.bag = {{9104, 3}, {9103, 5}, {9106, 12}, {9107, 1}};
+        ui.compGearView_ = 2; ui.compGearReturn_ = false;
+        shot("4_bag_wear");
+        ui.compGearReturn_ = true;
+        shot("5_bag_return");
+        s.companionGear.bag.clear();
+        shot("6_bag_empty");
+    }
+    // Refusals shown in place of the doll
+    {
+        ui.compGearView_ = 0; ui.compGearReturn_ = false;
+        s.companionGear.status = 4;
+        shot("7_bag_full");
+        s.companionGear.status = 3;
+        shot("8_not_yours");
+        s.companionGear.status = 0;
+    }
+    // Second companion not loaded yet
+    {
+        ui.compGearGuid_ = 0xB02;
+        s.companionGear.guid = 0xB01;
+        shot("9_loading");
+    }
+    return 0;
+}

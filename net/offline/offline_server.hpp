@@ -79,6 +79,8 @@ public:
 
 private:
     std::vector<uint16_t> unhandledSeen_;
+    bool companionMenuOpen_ = false;
+    uint32_t companionResumeAt_ = 0;
     bool saveSoon_ = false, saveTraced_ = false;
     float clockDayLength_ = -1.0f;   // WoWVita: the day length the client was last told
     void sendClock(uint16_t op);

@@ -1198,6 +1198,7 @@ public:
     void wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs);
     void wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs);
     void wardrobeClear(uint64_t target, uint32_t nowMs);
+    void companionMenuState(bool open, uint32_t nowMs);
     void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
     void companionBagAction(uint8_t action, uint64_t guid, uint16_t index, uint32_t nowMs, uint16_t count = 1, bool force = false);   // 4 give a backpack item (count; force = wear even if AutoGear disagrees), 5 wear a bag item, 6 take it back
     void companionLootGive(uint64_t guid, uint8_t lootSlot, bool wear, uint32_t nowMs);   // a loot slot straight to a companion

@@ -440,7 +440,7 @@ void World::companionAutoGear(int slot, bool) {
     if (p.recruitType != 1) return;
     const std::array<uint32_t, 19> best = companionPickGear(slot, false);
     for (int s = 0; s < 19; ++s) {
-        if (p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s))) continue;
+        if (((p.equipmentLockMask | companionTempLocks[(size_t)slot]) & (1u << s)) || p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s))) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
     }
     companionGearDirty[(size_t)slot] = true;
@@ -474,7 +474,7 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
         const bool dualKnown = std::find(bk.begin(), bk.end(), 674u) != bk.end();
         if (!(p.cls == 4 || p.cls == 3 || (p.cls == 1 && dualKnown))) return 1;
     }
-    if (p.equipmentLockMask & (1u << s)) return 3;
+    if ((p.equipmentLockMask | (force ? 0u : companionTempLocks[(size_t)slot])) & (1u << s)) return 3;
     const uint32_t old = p.equipment[(size_t)s];
     if (!force && p.autoGear && old && companionItemScore(slot, entry) < companionItemScore(slot, old) * 1.05f) return 4;   // (AutoGear: only a real upgrade)
     // whatever the new item replaces: the player's own gift goes back (with its wear and enchants), a heirloom is set aside

@@ -4916,6 +4916,11 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     const uint8_t action = r.u8();
     const uint64_t guid = r.u64();
+    if (action == 9) {
+        const bool open = r.u8() != 0;
+        if (!r.bad) { companionMenuOpen_ = open; companionResumeAt_ = open ? 0 : nowMs + 60000u; }
+        return;
+    }
     const bool lootAction = action == 7;   // 7: a loot slot straight to the companion (u8 loot slot, u8 wear)
     const bool bagAction = action >= 4 && action <= 6;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
     uint16_t bagIdx = 0, giveCount = 1;
@@ -5052,6 +5057,8 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 status = 4; sendChat(0x0A, 0, "Companions: No room to unequip that item.");
             } else {
                 if (heirloom) profile.heirloomReserve.push_back(entry);
+                world_.companionTempLocks[(size_t)slot] |= bit;
+                if (!companionMenuOpen_) companionResumeAt_ = nowMs + 60000u;
                 profile.equipment[equipSlot] = 0;
                 profile.durLost[equipSlot] = 0;
                 profile.equipEnch[equipSlot] = ItemEnchants();
@@ -5937,6 +5944,41 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
 void OfflineSession::update(uint32_t nowMs) {
     if (!inWorld_) return;
     ++stats.updates;
+    if (!companionMenuOpen_ && companionResumeAt_ && (int32_t)(nowMs - companionResumeAt_) >= 0) {
+        companionResumeAt_ = 0;
+        for (int slot = 0; slot < kMaxGroup; ++slot) {
+            const uint32_t mask = world_.companionTempLocks[(size_t)slot];
+            world_.companionTempLocks[(size_t)slot] = 0;
+            Entity* bot = world_.bot(slot);
+            if (!mask || !bot) continue;
+            CharacterProfile& pr = world_.botProfile(slot);
+            if (!pr.autoGear) continue;
+            for (int i = 0; i < pr.bagCount; ++i) {
+                const BagItem item = pr.bag[i];
+                const ItemTemplate* t = data_->item(item.entry);
+                if (!t || !t->inventoryType || item.count != 1) continue;
+                // Only restore to an empty slot; never replace existing gear on expiry.
+                int target = -1;
+                switch (t->inventoryType) {
+                    case 13: case 21: case 17: target = 15; break;
+                    case 14: case 22: case 23: target = 16; break;
+                    case 15: case 25: case 26: target = 17; break;
+                    case 1: target = 0; break; case 2: target = 1; break;
+                    case 3: target = 2; break; case 4: target = 3; break;
+                    case 5: case 20: target = 4; break; case 6: target = 5; break;
+                    case 7: target = 6; break; case 8: target = 7; break;
+                    case 9: target = 8; break; case 10: target = 9; break;
+                    case 16: target = 14; break; case 19: target = 18; break;
+                }
+                if (target < 0 || !(mask & (1u << target)) || pr.equipment[target]) continue;
+                if ((target == 15 && t->inventoryType == 17 && pr.equipment[16]) || (target == 16 && pr.equipment[15] && data_->item(pr.equipment[15]) && data_->item(pr.equipment[15])->inventoryType == 17)) continue;
+                BagItem returned;
+                if (world_.companionGive(slot, item, &returned, false) != 0) continue;
+                for (int k = i; k + 1 < pr.bagCount; ++k) { pr.bag[k] = pr.bag[k+1]; pr.bag[k].slot = (uint8_t)k; }
+                --pr.bagCount; --i; saveSoon_ = true;
+            }
+        }
+    }
     if (g_realm.dayLength != clockDayLength_) sendClock(SMSG_GAMESPEED_SET);   // (the Realm page changed the day length)
     weatherUpdate(nowMs);
     if (!pendingFlight_.empty() && !pendingFlightAt_) pendingFlightAt_ = nowMs + 1500;

@@ -363,6 +363,7 @@ private:
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
+    bool companionMenuReported_ = false;
     uint64_t compGearGuid_ = 0;
     int compGearSlot_ = -1;
     int compGearView_ = 0;     // 0 Equipment tab, 1 Inventory tab

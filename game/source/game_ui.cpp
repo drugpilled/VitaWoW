@@ -750,6 +750,9 @@ GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking
     clicked_ = false;
     syncWatch(g, in);
     Output out = updateInner(g, in, walking);
+    const bool companionMenu = in.offline && tab_ == Tab::Social && (open_ == Panel::Tabs || open_ == Panel::ItemInfo || open_ == Panel::Confirm);
+    if (in.offline && companionMenu != companionMenuReported_) g.companionMenuState(companionMenu, in.nowMs);
+    companionMenuReported_ = companionMenu;
     updatePlace(g, in, out);   // UI stage 10: the ground spell's ring follows the C-Stick
     soundEvents(g, in, out);
     return out;

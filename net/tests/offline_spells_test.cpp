@@ -1210,6 +1210,52 @@ prof:
                 CHECK(mp->money == paid && mw.spellBook().size() == learned, "duplicate Mining purchase is harmless");
             }
         }
+        {   // Mining deposits (vMaNGOS chest data4..data5: successful opens before it goes), required skill, one skill-up per node; isolated character
+            remove("/tmp/w3d_offline_spells/mining_gather.w3d");
+            Harness gh; gh.party = false;
+            if (!gh.start(data, "/tmp/w3d_offline_spells/mining_gather.w3d", err)) return 1;
+            World& gw = gh.session.world();
+            Entity* gp = gw.player();
+            data.locks.addLock(379, {{2, 3, 175}});  // Mithril Deposit: Mining 175
+            gw.learnSpell(2575, true);
+            gw.addItemToPlayer(2901, 1, gh.now);
+            const GoTemplate* ct = data.gameObject(1731);
+            CHECK(ct && ct->gather == 2 && ct->data[4] >= 1 && ct->data[5] >= ct->data[4], "Copper Vein exports its opens range (%u-%u)",
+                  ct ? ct->data[4] : 0u, ct ? ct->data[5] : 0u);
+            if (ct) {
+                int minOpens = 100, maxOpens = 0;
+                for (int trial = 0; trial < 12; ++trial) {
+                    gw.skills_[186].value = 1;
+                    Entity* vein = gw.summonObject(1731, gp->x + 1.5f, gp->y, gp->z, 0.0f, 3600000, gh.now);
+                    if (!vein) { CHECK(false, "a Copper Vein can be placed"); break; }
+                    const uint64_t vg = vein->guid;
+                    int opens = 0, skillUps = 0;
+                    for (int n = 0; n < 8; ++n) {
+                        Entity* cur = gw.gameObject(vg);
+                        if (!cur || !cur->used) break;
+                        gp->victim = 0;
+                        const uint16_t before = gw.skills().at(186).value;
+                        const uint8_t r = gw.castSpell(*gp, 2575, vg, nullptr, gh.now, false, 0);
+                        gh.run(4000);
+                        if (r != 0 || !gh.gs.lootWindow.open) { CHECK(false, "Copper Vein opens (cast %u)", r); break; }
+                        ++opens;
+                        if (gw.skills().at(186).value > before) ++skillUps;
+                        for (int i = 0; i < 6 && gh.gs.lootWindow.open && !gh.gs.lootWindow.items.empty(); ++i) { gh.gs.takeLoot(0, gh.now); gh.run(300); }
+                        if (gh.gs.lootWindow.money) { gh.gs.takeLootMoney(gh.now); gh.run(200); }
+                        gh.gs.closeLoot(gh.now); gh.run(300);
+                    }
+                    CHECK(skillUps <= 1, "one Mining skill-up per vein (%d)", skillUps);
+                    CHECK(!gw.gameObject(vg) || !gw.gameObject(vg)->used, "the vein is gone after its opens");
+                    minOpens = std::min(minOpens, opens); maxOpens = std::max(maxOpens, opens);
+                }
+                CHECK(minOpens >= (int)ct->data[4] && maxOpens <= (int)ct->data[5] && maxOpens > 1,
+                      "a Copper Vein is mined %u-%u times (saw %d-%d)", ct->data[4], ct->data[5], minOpens, maxOpens);
+            }
+            gw.skills_[186].value = 1;
+            Entity* mithril = gw.summonObject(2040, gp->x + 1.5f, gp->y, gp->z, 0.0f, 600000, gh.now);
+            CHECK(mithril && gw.castSpell(*gp, 2575, mithril->guid, nullptr, gh.now, false, 0) == 44, "Mithril Deposit needs Mining 175 (\"Requires Mining 175\")");
+            CHECK(!gh.gs.lootWindow.open, "a refused mining cast opens no loot");
+        }
         // herbalism
         w.learnSpell(2366, true);
         safeRun(200);
@@ -1242,45 +1288,6 @@ prof:
             lootAllOpen();
         } else {
             CHECK(false, "an ore vein nearby");
-        }
-        {   // Mining deposits (vMaNGOS chest data4..data5: successful opens before it goes), required skill, one skill-up per node
-            data.locks.addLock(38, {{2, 3, 1}});     // Copper Vein: Mining 1
-            data.locks.addLock(379, {{2, 3, 175}});  // Mithril Deposit: Mining 175
-            const GoTemplate* ct = data.gameObject(1731);
-            CHECK(ct && ct->gather == 2 && ct->data[4] >= 1 && ct->data[5] >= ct->data[4], "Copper Vein exports its opens range (%u-%u)",
-                  ct ? ct->data[4] : 0u, ct ? ct->data[5] : 0u);
-            if (ct) {
-                int minOpens = 100, maxOpens = 0;
-                for (int trial = 0; trial < 12; ++trial) {
-                    w.skills_[186].value = 1;
-                    Entity* vein = w.summonObject(1731, p->x + 1.5f, p->y, p->z, 0.0f, 3600000, h.now);
-                    if (!vein) { CHECK(false, "a Copper Vein can be placed"); break; }
-                    const uint64_t vg = vein->guid;
-                    int opens = 0, skillUps = 0;
-                    for (int n = 0; n < 8; ++n) {
-                        Entity* cur = w.gameObject(vg);
-                        if (!cur || !cur->used) break;
-                        calm();
-                        const uint16_t before = w.skills().at(186).value;
-                        const uint8_t r = w.castSpell(*p, 2575, vg, nullptr, h.now, false, 0);
-                        waitCast();
-                        if (r != 0 || !h.gs.lootWindow.open) { CHECK(false, "Copper Vein opens (cast %u)", r); break; }
-                        ++opens;
-                        if (w.skills().at(186).value > before) ++skillUps;
-                        lootAllOpen();
-                    }
-                    CHECK(skillUps <= 1, "one Mining skill-up per vein (%d)", skillUps);
-                    CHECK(!w.gameObject(vg) || !w.gameObject(vg)->used, "the vein is gone after its opens");
-                    minOpens = std::min(minOpens, opens); maxOpens = std::max(maxOpens, opens);
-                }
-                CHECK(minOpens >= (int)ct->data[4] && maxOpens <= (int)ct->data[5] && maxOpens > 1,
-                      "a Copper Vein is mined %u-%u times (saw %d-%d)", ct->data[4], ct->data[5], minOpens, maxOpens);
-            }
-            w.skills_[186].value = 1;
-            Entity* mithril = w.summonObject(2040, p->x + 1.5f, p->y, p->z, 0.0f, 600000, h.now);
-            CHECK(mithril && w.castSpell(*p, 2575, mithril->guid, nullptr, h.now, false, 0) == 44, "Mithril Deposit needs Mining 175 (\"Requires Mining 175\")");
-            CHECK(!h.gs.lootWindow.open, "a refused mining cast opens no loot");
-            if (mithril) { mithril->despawnMs = h.now + 1; safeRun(500); }
         }
         CHECK(w.professionPointsFree() == 0, "two professions: none left");
         {   // the quest bush of `.dbg questobj` (Milly's Harvest, object 161557, a chest with a lock): Opening on it, as the interact button casts it

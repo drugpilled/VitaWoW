@@ -866,12 +866,15 @@ riding:
                         const auto denied = w.castSpell(*p, mountSpell, p->guid, nullptr, h.now, false, 0);
                         p->victim = 0;
                         CHECK(denied == 255 && !w.mountDisplay(), "Mount cast rejected during combat");
+                        // Allow the preceding item use and spell recovery timers to expire.
+                        h.run(6000);
                         const auto accepted = w.useItem(epicIndex, p->guid, h.now);
                         h.run(5000);
-                        CHECK(accepted == 0 && w.mountDisplay(), "Mount usable again after combat ends");
+                        CHECK(accepted == 0 && w.mountDisplay(), "Mount usable again after combat ends (result %u, display %u)",
+                              (unsigned)accepted, w.mountDisplay());
                         const auto* daze = data.spellInfo(1604);
                         CHECK(daze != nullptr, "Daze spell exists in exported data");
-                        if (daze) {
+                        if (daze && w.mountDisplay()) {
                             bool slow = false;
                             for (int k = 0; k < 3; ++k)
                                 if (daze->effect[k] == 6 && daze->aura[k] == 33) {

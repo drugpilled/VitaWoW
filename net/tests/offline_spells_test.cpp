@@ -7498,7 +7498,7 @@ exportt:
         }
     }
     {
-        printf("\n== Companion gear fields: save 30 round trip ==\n");
+        printf("\n== Companion gear fields: save 31 round trip ==\n");
         const std::string path = "/tmp/w3d_offline_spells/cgear.w3d";
         OfflineSaveData sd;
         sd.roster[0].used = true; sd.roster[0].guid = 77; sd.roster[0].name = "Owner"; sd.rosterCount = 1; sd.active = 0;
@@ -7510,10 +7510,22 @@ exportt:
         b.bagCount = 1; b.bag[0].entry = 333; b.bag[0].count = 1;
         b.bag[0].durLost = 7; b.bag[0].flags = 1; b.bag[0].ench = {11, 12, 1300, 2, 14};
         b.equipment[15] = 444; b.durLost[15] = 9; b.equipEnch[15] = {21, 22, 2300, 3, 24};
+        OfflineSaveData::Letter returned;
+        returned.id = 1; returned.subject = "Returned equipment";
+        returned.item = 555; returned.itemCount = 1; returned.itemDurLost = 17;
+        returned.itemFlags = 1; returned.itemEnch = {31, 32, 3300, 4, 34};
+        sd.rosterMail[0].push_back(returned);
         std::string e2;
         const bool saved = saveOffline(path.c_str(), sd, e2);
         OfflineSaveData back;
         const bool ok = saved && loadOffline(path.c_str(), back, e2);
+        CHECK(ok && back.rosterMail[0].size() == 1, "returned equipment letter survives save");
+        if (ok && back.rosterMail[0].size() == 1) {
+            const auto& m = back.rosterMail[0][0];
+            CHECK(m.item == 555 && m.itemCount == 1 && m.itemDurLost == 17 && m.itemFlags == 1 &&
+                  m.itemEnch.perm == 31 && m.itemEnch.temp == 32 && m.itemEnch.tempMs == 3300 &&
+                  m.itemEnch.charges == 4 && m.itemEnch.prop == 34, "returned equipment mail metadata survives save");
+        }
         const CharacterProfile& r = back.rosterBots[0][1];
         CHECK(ok && r.bagCount == 1 && r.bag[0].entry == 333 && r.bag[0].durLost == 7 && r.bag[0].flags == 1 &&
               r.bag[0].ench.perm == 11 && r.bag[0].ench.temp == 12 && r.bag[0].ench.tempMs == 1300 &&

@@ -793,6 +793,23 @@ riding:
             CHECK(!w.itemUseRequirement(mount).empty(), "Purchased mount requires Riding");
             w.setSkills({762u | (75u << 16), 75u});
             CHECK(w.itemUseRequirement(mount).empty(), "Native horse usable with Apprentice Riding");
+            int mountIndex = -1;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i)
+                if (w.playerProfile().bag[i].entry == mount) mountIndex = i;
+            CHECK(mountIndex >= 0, "Purchased horse remains in inventory");
+            if (mountIndex >= 0) {
+                w.setIndoorState(false);
+                const auto result = w.useItem(mountIndex, p->guid, h.now);
+                h.run(5000);
+                CHECK(result == 0 && w.mountDisplay(), "Purchased horse activates mounted aura");
+                CHECK(w.playerProfile().bag[mountIndex].entry == mount &&
+                      w.playerProfile().bag[mountIndex].count == 1, "Mount item is reusable");
+                w.setIndoorState(true);
+                h.run(200);
+                CHECK(!w.mountDisplay(), "Purchased horse dismounts indoors");
+                w.setIndoorState(false);
+            }
+
             CHECK(!w.itemUseRequirement(18777).empty(), "Epic horse rejected with Apprentice Riding");
             p->level = 60; w.recalcStats(*p);
             w.setSkills({762u | (150u << 16), 150u});

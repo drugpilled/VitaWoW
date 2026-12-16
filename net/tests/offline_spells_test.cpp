@@ -804,9 +804,10 @@ riding:
                 CHECK(result == 0 && w.mountDisplay(), "Purchased horse activates mounted aura");
                 CHECK(w.playerProfile().bag[mountIndex].entry == mount &&
                       w.playerProfile().bag[mountIndex].count == 1, "Mount item is reusable");
-                w.setIndoorState(true);
-                h.run(200);
+                h.session.onClientPacket(0x7FF4, Bytes{1}, h.now);
+                h.run(500);
                 CHECK(!w.mountDisplay(), "Purchased horse dismounts indoors");
+                h.session.onClientPacket(0x7FF4, Bytes{0}, h.now);
                 w.setIndoorState(false);
             }
 

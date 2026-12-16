@@ -1,0 +1,70 @@
+"""Append map 369 records without replacing unrelated world data."""
+import struct
+import sys
+from export_offline_data import read_pack, write_pack
+
+def u(b,p=0): return struct.unpack_from("<I",b,p)[0]
+def count(n): return struct.pack("<I",n)
+def fixed(b,w):
+    n=u(b)
+    assert len(b)==4+n*w
+    return [b[4+i*w:4+(i+1)*w] for i in range(n)]
+def pack(rows): return count(len(rows))+b"".join(rows)
+def string_end(b,p): return p+2+struct.unpack_from("<H",b,p)[0]
+def templates(b,go):
+    p=4; rows=[]
+    for _ in range(u(b)):
+        start=p
+        if go: p=string_end(b,p+24)+96+9
+        else:
+            p=string_end(b,p+4); p=string_end(b,p)
+            p+=67
+            n=b[p]; p+=1+4*n
+        rows.append(b[start:p])
+    return rows,p
+def objects(b):
+    ts,p=templates(b,True)
+    n=u(b,p); end=p+4+n*45
+    return ts,fixed(b[p:end],45),b[end:]
+def maps(b):
+    p=4+2*u(b)
+    return fixed(b[:p],2),fixed(b[p:],2)
+def hooks(b):
+    p=4+u(b)*28
+    return b[:p],fixed(b[p:],4)
+def add_templates(old,new,needed):
+    have={u(x) for x in old}
+    extra=[x for x in new if u(x) in needed-have]
+    assert needed <= have|{u(x) for x in extra}
+    return old+extra
+
+_,a=read_pack(sys.argv[1]); _,b=read_pack(sys.argv[2])
+am,ag=maps(a["MAP2"]); bm,bg=maps(b["MAP2"])
+tram=struct.pack("<H",369)
+assert tram not in am+ag
+ci=[i for i,m in enumerate(bm) if m==tram]
+gi=[i for i,m in enumerate(bg) if m==tram]
+assert ci and gi
+ac=fixed(a["SPWN"],25); bc=fixed(b["SPWN"],25)
+assert len(ac)==len(am) and len(bc)==len(bm)
+newc=[bc[i] for i in ci]
+at,ap=templates(a["CREA"],False); bt,bp=templates(b["CREA"],False)
+assert ap==len(a["CREA"]) and bp==len(b["CREA"])
+a["CREA"]=pack(add_templates(at,bt,{u(x) for x in newc}))
+a["SPWN"]=pack(ac+newc)
+a["SPWX"]=pack(fixed(a["SPWX"],9)+[fixed(b["SPWX"],9)[i] for i in ci])
+hidden={u(x) for x in fixed(b["SPWH"],4)}
+a["SPWH"]=pack(fixed(a["SPWH"],4)+[count(len(ac)+j) for j,i in enumerate(ci) if i in hidden])
+at,ao,tail=objects(a["GOBJ"]); bt,bo,_=objects(b["GOBJ"])
+assert len(ao)==len(ag) and len(bo)==len(bg)
+newo=[bo[i] for i in gi]
+assert all(u(x,40)==0 for x in newo), "tram object pools need explicit merge"
+a["GOBJ"]=pack(add_templates(at,bt,{u(x) for x in newo}))+pack(ao+newo)+tail
+ah,ar=hooks(a["SHOK"]); _,br=hooks(b["SHOK"])
+assert len(ar)==len(ao) and len(br)==len(bo)
+a["SHOK"]=ah+pack(ar+[br[i] for i in gi])
+a["MAP2"]=pack(am+[tram]*len(ci))+pack(ag+[tram]*len(gi))
+write_pack(sys.argv[3],a,compress=True)
+_,check=read_pack(sys.argv[3])
+assert check==a
+print("Appended",len(ci),"creatures and",len(gi),"objects")

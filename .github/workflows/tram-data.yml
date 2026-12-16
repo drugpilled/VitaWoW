@@ -22,6 +22,10 @@ jobs:
           test -s /tmp/db/mysql-dump/mangos.sql
           mkdir -p candidate
           python3 tools/offline_data/export_world_sql.py --sql /tmp/db/mysql-dump/mangos.sql --map 0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,349,369,389,409,429,469,509,531,533 --out candidate/offline_ek.w3do
+      - name: Merge only tram records
+        run: |
+          mv candidate/offline_ek.w3do /tmp/full-candidate.w3do
+          python3 tools/offline_data/merge_tram.py data/offline_ek.w3do /tmp/full-candidate.w3do candidate/offline_ek.w3do
       - uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache

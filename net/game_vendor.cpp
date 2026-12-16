@@ -137,6 +137,12 @@ bool GameSession::buybackItem(const BuybackItem& b, uint32_t nowMs) {
     return true;
 }
 
+void GameSession::companionRepair(uint64_t guid, bool pay, uint32_t nowMs) {
+    if (!vendor.open || !vendor.canRepair) return;
+    Writer w; w.u64(vendor.npc); w.u64(0); w.u8(pay ? 2 : 1); w.u64(guid);
+    send(CMSG_REPAIR_ITEM, w.b, nowMs);
+}
+
 void GameSession::repairAll(uint32_t nowMs) {
     if (!vendor.open || !vendor.canRepair) { fail("This merchant cannot repair.", nowMs); return; }
     Writer w;

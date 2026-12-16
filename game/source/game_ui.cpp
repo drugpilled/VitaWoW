@@ -1214,6 +1214,24 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::VendorRepair: g.repairAll(now); break;
+        case Act::VendorCompRepair:
+            if (!in.offline) break;
+            vendorMode_ = arg ? 3 : 0;
+            g.companionRepairQuotes.clear();
+            if (arg) {
+                g.companionRepair(0, false, now);
+                for (const auto& v : g.companionGearCache) if (!v.status) g.companionRepair(v.guid, false, now);
+            }
+            break;
+        case Act::VendorCompPay:
+            if (!in.offline) break;
+            if (!confirmed_) { confirm("Repair equipped companion gear?", Act::VendorCompPay, arg); break; }
+            if (arg == -1) g.companionRepair(0, true, now);
+            else if (arg >= 0 && arg < (int)g.companionGearCache.size()) g.companionRepair(g.companionGearCache[arg].guid, true, now);
+            g.companionRepairQuotes.clear();
+            g.companionRepair(0, false, now);
+            for (const auto& v : g.companionGearCache) if (!v.status) g.companionRepair(v.guid, false, now);
+            break;
         case Act::VendorClose: g.closeVendor(); break;
         case Act::TrainerPick: trainerSel_ = arg; break;
         case Act::TrainerTrain: if (trainerSel_ >= 0) g.trainSpell((size_t)trainerSel_, now); break;

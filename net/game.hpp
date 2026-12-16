@@ -962,6 +962,8 @@ public:
     bool sellItem(const InvItem& it, uint32_t nowMs);            // CMSG_SELL_ITEM (the whole stack)
     std::vector<BuybackItem> buybackItems() const;
     bool buybackItem(const BuybackItem& b, uint32_t nowMs);      // CMSG_BUYBACK_ITEM
+    std::vector<std::pair<uint64_t, uint32_t>> companionRepairQuotes;
+    void companionRepair(uint64_t guid, bool pay, uint32_t nowMs);
     void repairAll(uint32_t nowMs);                               // CMSG_REPAIR_ITEM with item 0
     void closeVendor() { vendor = VendorWindow(); }
     uint32_t sellValue(const InvItem& it) const;       // what the vendor pays (0 = cannot be sold / unknown)

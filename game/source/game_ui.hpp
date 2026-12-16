@@ -131,7 +131,7 @@ public:
         UseOnItem, UseOnBack,   // 7.16: an item applied to another item (a lure on the fishing pole, a weapon oil)
         BarCell, BindSpell, ClearSlot, MenuItem, ContextItem, Setting, ClosePanel,
         // stages 5.12-5.14
-        GossipQuest, VendorMode, VendorPick, VendorBuy, VendorSell, VendorSellJunk, VendorBuyback, VendorRepair, VendorClose,
+        GossipQuest, VendorMode, VendorPick, VendorBuy, VendorSell, VendorSellJunk, VendorBuyback, VendorRepair, VendorCompRepair, VendorCompPay, VendorClose,
         QuestPick, QuestAccept, QuestContinue, QuestComplete, QuestReward, QuestClose, QuestScroll,
         LogSelect, LogBack, LogAbandon, LogReputation,
         TrainerPick, TrainerTrain, TrainerClose, TrainerFilter, BinderYes, BinderNo,

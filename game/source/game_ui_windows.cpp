@@ -279,13 +279,43 @@ void GameUi::drawGossip(w3n::GameSession& g) {
 
 // ------------------------------------------------------------------ vendor
 void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
-    (void)in;
     const w3n::VendorWindow& v = g.vendor;
+    if (in.offline && v.canRepair && vendorMode_ == 3) {
+        auto quote = [&](uint64_t guid) -> int64_t {
+            for (const auto& q : g.companionRepairQuotes) if (q.first == guid) return q.second;
+            return -1;
+        };
+        auto price = [](int64_t c) -> std::string {
+            if (c < 0) return "Loading...";
+            if (!c) return "Fully repaired";
+            return std::to_string(c / 10000) + "g " + std::to_string(c / 100 % 100) + "s " + std::to_string(c % 100) + "c";
+        };
+        list_.text(6, kTop + 5, "Companion repairs", kGold, true, Font::Normal);
+        int y = kTop + 26;
+        for (size_t i = 0; i < g.companionGearCache.size() && y + 24 < kTabY - 48; ++i) {
+            const auto& c = g.companionGearCache[i];
+            if (c.status) continue;
+            const int64_t cost = quote(c.guid);
+            list_.rect(2, y, kTouchW - 4, 24, kRow);
+            list_.textFit(6, y + 5, c.name, 108, kGold, true, Font::Small);
+            list_.textFit(116, y + 5, price(cost), 116, kGrey, true, Font::Small);
+            btn(kTouchW - 76, y + 2, 72, 20, "Repair", Act::VendorCompPay, (int)i, cost > 0 && cost <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
+            y += 26;
+        }
+        const int64_t total = quote(0);
+        list_.text(6, kTabY - 46, "Total: " + price(total), kGold, true, Font::Small);
+        btn(2, kTabY - 24, 60, 22, "Back", Act::VendorCompRepair, 0, Style::Normal, Font::Small);
+        btn(66, kTabY - 24, kTouchW - 68, 22, "Repair All Companions", Act::VendorCompPay, -1, total > 0 && total <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
+        return;
+    }
     const char* modes[3] = {tr("Buy", "Купить"), tr("Sell", "Продать"), tr("Buyback", "Выкуп")};
     for (int m = 0; m < 3; ++m) btn(2 + m * 66, kTop + 2, 64, 19, modes[m], Act::VendorMode, m, vendorMode_ == m ? Style::ToggleOn : Style::Toggle, Font::Small);
-    if (v.canRepair) btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small);
+    if (v.canRepair && in.offline) {
+        btn(202, kTop + 2, 60, 19, "Repair", Act::VendorRepair, 0, Style::Normal, Font::Small);
+        btn(2, kTop + 24, kTouchW - 4, 19, "Repair Companions", Act::VendorCompRepair, 1, Style::Normal, Font::Small);
+    } else if (v.canRepair) btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::VendorClose, 0, Style::Normal, Font::Small);
-    const int rows = 5, top = kTop + 24, rowH = 25, by = kTabY - 24;
+    const int rows = in.offline && v.canRepair ? 4 : 5, top = kTop + (in.offline && v.canRepair ? 46 : 24), rowH = 25, by = kTabY - 24;
     auto pageOf = [&](int n) {
         int pages = std::max(1, (n + rows - 1) / rows);
         vendorPage_ = std::min(vendorPage_, pages - 1);

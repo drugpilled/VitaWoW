@@ -403,7 +403,16 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
     if (op != SMSG_VITA_COMPANION_GEAR) return false;
     Reader r(data);
     CompanionGearView view;
-    view.status = r.u8(); view.guid = r.u64(); view.level = r.u16();
+    view.status = r.u8();
+    if (view.status == 0xFE) {
+        const uint64_t guid = r.u64(); const uint8_t mode = r.u8(); const uint32_t cost = r.u32();
+        if (!r.bad) {
+            for (auto it = companionRepairQuotes.begin(); it != companionRepairQuotes.end(); ++it)
+                if (it->first == guid) { companionRepairQuotes.erase(it); break; }
+            if (mode == 1) companionRepairQuotes.push_back({guid, cost});
+        }
+        return true;
+    } view.guid = r.u64(); view.level = r.u16();
     view.cls = r.u8(); view.role = r.u8(); view.lockedSlots = r.u32(); view.name = r.cstr();
     for (size_t i = 0; i < view.equipment.size(); ++i) {
         view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();

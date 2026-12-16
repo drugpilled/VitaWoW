@@ -76,6 +76,20 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             }
             for (uint32_t id : {2580u, 2656u, 2657u, 3304u})
                 check(data_->spellInfo(id) != nullptr, "Mining ability " + std::to_string(id));
+            unsigned deposits = 0;
+            for (const GoTemplate& t : data_->goTemplates) {
+                if (t.gather != 2) continue;
+                ++deposits;
+                const std::string tag = "deposit " + std::to_string(t.entry) + " " + t.name;
+                check(t.type == 3 && t.data[0] != 0, tag + " is a locked chest");
+                auto loot = data_->goLoot.find(t.data[1]);
+                check(loot != data_->goLoot.end() && !loot->second.items.empty(), tag + " has a loot table");
+                if (loot != data_->goLoot.end())
+                    for (const auto& li : loot->second.items)
+                        check(data_->item(li.item) != nullptr, tag + " loot item " + std::to_string(li.item) + " exists");
+                check(t.data[4] >= 1 && t.data[5] >= t.data[4], tag + " has a valid opens range");
+            }
+            check(deposits > 0, "mineral deposit templates exported");
             std::unique_ptr<World> sandbox(new World());
             CharacterProfile fixture{};
             fixture.name = "MiningTest"; fixture.race = 1; fixture.cls = 1; fixture.level = 60;

@@ -776,6 +776,7 @@ struct Entity {
     int32_t goSpawn = -1;
     bool goRolled = false;
     int16_t goCharges = -1;   // a spellcaster object with limited charges (Lightwell): -1 not counted yet
+    uint8_t goUses = 0, goMaxUses = 0;   // a chest emptied goUses times; it goes after goMaxUses (rolled from data4..data5, 0 = not rolled)
     bool gatherSkillup = false;   // WoWVita step 4: one skill-up per node until it respawns (vMaNGOS skill-up list)
     bool pickpocketed = false;
     uint8_t reactState = 2;       // batch L: SET_REACT_STATE (0 passive, 1 defensive, 2 aggressive)    // batch K: its pockets already picked (this life)

@@ -249,6 +249,20 @@ void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
     bool left = go.lootMoney != 0;
     for (int i = 0; i < go.lootCount; ++i) left = left || !go.loot[(size_t)i].taken;
     if (left) return;
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (t && t->gather) {   // a vein or herb with several successful opens (chest data4 min, data5 max): the loot rolls again
+        if (!go.goMaxUses) {
+            const uint32_t lo = std::max<uint32_t>(1, t->data[4]), hi = std::max(lo, t->data[5]);
+            go.goMaxUses = (uint8_t)std::min<uint32_t>(255, lo + rng_.below(hi - lo + 1));
+        }
+        if (++go.goUses < go.goMaxUses) {
+            go.goRolled = false;
+            go.looted = false;
+            go.lootCount = 0;
+            go.lootMoney = 0;
+            return;
+        }
+    }
     objectGone(go, nowMs);
 }
 

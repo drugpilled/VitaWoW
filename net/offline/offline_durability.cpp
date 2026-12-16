@@ -163,6 +163,32 @@ uint32_t World::companionRepairCost(int slot, float discount) const {
     return total;
 }
 
+bool World::repairCompanions(int slot, float discount, uint32_t& cost) {
+    cost = 0;
+    if (!g_durability || !player_ || slot < -1 || slot >= kMaxGroup || (slot >= 0 && !bots_[slot])) return false;
+    cost = companionRepairCost(slot, discount);
+    if (player_->money < cost) return false;
+    if (!cost) return true;
+    player_->money -= cost;
+    profiles_[0].money = player_->money;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        if ((slot >= 0 && i != slot) || !bots_[i]) continue;
+        auto& p = profiles_[1 + i];
+        bool changed = false;
+        for (int s = 0; s < 19; ++s) {
+            if (!p.durLost[s] || !maxDurability(p.equipment[s])) continue;
+            p.durLost[s] = 0;
+            changed = true;
+        }
+        if (changed) {
+            applyPassives(*bots_[i]);
+            companionGearDirty[i] = true;
+        }
+    }
+    durabilityDirty_ = true;
+    return true;
+}
+
 uint32_t World::repairAll(float discount) {
     if (!player_) return 0;
     uint32_t total = 0;

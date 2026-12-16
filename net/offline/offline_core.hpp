@@ -2311,6 +2311,7 @@ public:
     uint32_t repairCost(uint32_t entry, uint32_t lost) const;
     uint32_t repairItem(bool equipped, int index, float discount, bool pay);   // -> the cost (0 also when nothing)
     uint32_t repairAll(float discount);
+    bool repairCompanions(int slot, float discount, uint32_t& cost);
     uint32_t companionRepairCost(int slot, float discount) const; // -1: all active companions
     bool durabilityDirty_ = false;                         // the server re-sends the items' durability
     bool durabilityDeathMsg_ = false;                      // SMSG_DURABILITY_DAMAGE_DEATH                 // AreaTrigger: the quests it explores

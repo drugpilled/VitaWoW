@@ -116,6 +116,7 @@ int main(int argc, char** argv) {
 
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
+    if (getenv("ONLY_RIDING")) goto riding;
     if (getenv("ONLY_PROF")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
@@ -491,61 +492,8 @@ int main(int argc, char** argv) {
             }
         }
     }
-prof:
-    // ================= 7. step 4: professions
+riding:
     {
-        remove("/tmp/w3d_offline_spells/pr.w3d");
-        Harness h;
-        if (!h.start(data, "/tmp/w3d_offline_spells/pr.w3d", err)) return 1;
-        World& w = h.session.world();
-        h.run(800);
-        Entity* p = w.player();
-        auto safeRun = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };   // (nothing kills the tester)
-        auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
-            for (int i = 0; i < kMaxEntities; ++i) {
-                Entity* e = w.byIndex(i);
-                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
-                    e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
-                }
-            }
-            p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
-        };
-        auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) { calm(); safeRun(200); } safeRun(400); };
-        p->level = 20; w.refreshSkills(); w.recalcStats(*p);
-        w.liquidLevel = [](float, float, float z, float* lv) { *lv = z - 1.0f; return true; };   // (water everywhere)
-        auto spawnedNode = [&](uint8_t gather) -> Entity* {
-            static const float kSpots[][2] = {{-9300, -400}, {-9500, 100}, {-9800, 400}, {-9100, 300}, {-9400, -900}, {-9700, -1100}, {-9900, -600}};
-            for (const auto& sp : kSpots) {
-                p->x = sp[0]; p->y = sp[1]; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1000);
-                Entity* best = nullptr; float bd = 1e9f;
-                for (int i = 0; i < kMaxGameObjects; ++i) {
-                    const Entity* g = w.gameObjectAt(i);
-                    const GoTemplate* t = g ? data.gameObject(g->entry) : nullptr;
-                    if (!t || t->gather != gather) continue;
-                    const float d = std::hypot(g->x - p->x, g->y - p->y);
-                    if (d < bd) { bd = d; best = w.gameObject(g->guid); }
-                }
-                if (best) { p->x = best->x - 1.5f; p->y = best->y; p->z = best->z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(600); return best; }
-            }
-            return nullptr;
-        };
-        auto nodeNear = [&](uint8_t gather) -> const GoSpawn* {
-            const GoSpawn* best = nullptr; float bd = 1e9f;
-            for (const GoSpawn& sp : data.goSpawns) {
-                const GoTemplate* t = data.gameObject(sp.entry);
-                if (!t || t->gather != gather || sp.map != 0) continue;
-                const float d = std::hypot(sp.x + 9000.0f, sp.y - 0.0f);
-                if (d < bd && !sp.pool) { bd = d; best = &sp; }
-            }
-            if (!best) for (const GoSpawn& sp : data.goSpawns) { const GoTemplate* t = data.gameObject(sp.entry); if (t && t->gather == gather && sp.map == 0) { best = &sp; break; } }
-            return best;
-        };
-        auto goTo2 = [&](float x, float y, float z) { p->x = x - 1.5f; p->y = y; p->z = z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1500); p->hp = (int32_t)p->maxHp; p->dead = false; };
-        auto goAt = [&](const GoSpawn& sp) -> Entity* {
-            for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && std::fabs(g->x - sp.x) < 0.1f && std::fabs(g->y - sp.y) < 0.1f) return w.gameObject(g->guid); }
-            return nullptr;
-        };
-        auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
         CHECK(castResultText(82) == "Can only use indoors", "Indoor-only failure explains restriction");
         CHECK(castResultText(85) == "Can only use outside", "Outdoor-only failure explains restriction");
         // #13: class mounts must work without buying racial Riding.
@@ -759,6 +707,63 @@ prof:
                 }
             }
         }
+    }
+    if (getenv("ONLY_RIDING")) return fails ? 1 : 0;
+prof:
+    // ================= 7. step 4: professions
+    {
+        remove("/tmp/w3d_offline_spells/pr.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/pr.w3d", err)) return 1;
+        World& w = h.session.world();
+        h.run(800);
+        Entity* p = w.player();
+        auto safeRun = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };   // (nothing kills the tester)
+        auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
+                    e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
+                }
+            }
+            p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
+        };
+        auto waitCast = [&]() { for (int t = 0; t < 100 && (w.spellState(*p).castSpell || w.spellState(*p).channelSpell); ++t) { calm(); safeRun(200); } safeRun(400); };
+        p->level = 20; w.refreshSkills(); w.recalcStats(*p);
+        w.liquidLevel = [](float, float, float z, float* lv) { *lv = z - 1.0f; return true; };   // (water everywhere)
+        auto spawnedNode = [&](uint8_t gather) -> Entity* {
+            static const float kSpots[][2] = {{-9300, -400}, {-9500, 100}, {-9800, 400}, {-9100, 300}, {-9400, -900}, {-9700, -1100}, {-9900, -600}};
+            for (const auto& sp : kSpots) {
+                p->x = sp[0]; p->y = sp[1]; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1000);
+                Entity* best = nullptr; float bd = 1e9f;
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    const Entity* g = w.gameObjectAt(i);
+                    const GoTemplate* t = g ? data.gameObject(g->entry) : nullptr;
+                    if (!t || t->gather != gather) continue;
+                    const float d = std::hypot(g->x - p->x, g->y - p->y);
+                    if (d < bd) { bd = d; best = w.gameObject(g->guid); }
+                }
+                if (best) { p->x = best->x - 1.5f; p->y = best->y; p->z = best->z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(600); return best; }
+            }
+            return nullptr;
+        };
+        auto nodeNear = [&](uint8_t gather) -> const GoSpawn* {
+            const GoSpawn* best = nullptr; float bd = 1e9f;
+            for (const GoSpawn& sp : data.goSpawns) {
+                const GoTemplate* t = data.gameObject(sp.entry);
+                if (!t || t->gather != gather || sp.map != 0) continue;
+                const float d = std::hypot(sp.x + 9000.0f, sp.y - 0.0f);
+                if (d < bd && !sp.pool) { bd = d; best = &sp; }
+            }
+            if (!best) for (const GoSpawn& sp : data.goSpawns) { const GoTemplate* t = data.gameObject(sp.entry); if (t && t->gather == gather && sp.map == 0) { best = &sp; break; } }
+            return best;
+        };
+        auto goTo2 = [&](float x, float y, float z) { p->x = x - 1.5f; p->y = y; p->z = z; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safeRun(1500); p->hp = (int32_t)p->maxHp; p->dead = false; };
+        auto goAt = [&](const GoSpawn& sp) -> Entity* {
+            for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && std::fabs(g->x - sp.x) < 0.1f && std::fabs(g->y - sp.y) < 0.1f) return w.gameObject(g->guid); }
+            return nullptr;
+        };
+        auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
         // Mining rank regression in an isolated character, using the real exported spells.
         {
             remove("/tmp/w3d_offline_spells/mining_rank.w3d");

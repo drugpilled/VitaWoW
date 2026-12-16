@@ -1698,7 +1698,9 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
         case CMSG_BUY_ITEM: {
             const uint32_t item = r.u32();
             const uint8_t bundles = r.u8();
-            if (r.bad || !isVendor || !near) return;
+            if (r.bad) return;
+            if (!isVendor) { errorLine("This NPC does not sell items.", nowMs); return; }
+            if (!near) { errorLine("You are too far away.", nowMs); return; }
             const auto& goods = data_->vendors.at(v->entry);
             uint32_t slot = 0;
             const VendorGoods* g = nullptr;
@@ -1710,21 +1712,22 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 w.u64(npc); w.u32(item); w.u8(why);
                 send(SMSG_BUY_FAILED, w.b);
             };
-            if (!g || !t) { fail(0); return; }   // BUY_ERR_CANT_FIND_ITEM
+            if (!g || !t) { fail(0); errorLine("This vendor does not sell that item.", nowMs); return; }   // BUY_ERR_CANT_FIND_ITEM
             const uint32_t n = std::max<uint32_t>(1, bundles);
-            if (!world_.repAllowsItem(item)) { fail(12); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
+            if (!world_.repAllowsItem(item)) { fail(12); errorLine("Your reputation is too low to purchase this item.", nowMs); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
             const Entity* ve = world_.entity(npc);
             const uint32_t price = (uint32_t)std::lround((float)t->buyPrice * (ve ? world_.repPriceMod(*ve) : 1.0f));
             int why = 0;
             if (!world_.buyItem(item, n * g->buyCount, price * n, nowMs, &why)) {
-                if (why == 1) fail(2);           // BUY_ERR_NOT_ENOUGHT_MONEY
-                else equipError(50);             // EQUIP_ERR_INVENTORY_FULL (batch K)
+                if (why == 1) { fail(2); errorLine("You do not have enough money.", nowMs); }           // BUY_ERR_NOT_ENOUGHT_MONEY
+                else { equipError(50); errorLine("Your inventory is full.", nowMs); }             // EQUIP_ERR_INVENTORY_FULL (batch K)
                 return;
             }
             Writer w;
             w.u64(npc); w.u32(slot); w.u32(0xFFFFFFFFu); w.u32(n * g->buyCount);
             send(SMSG_BUY_ITEM, w.b);
             sendSelfFields();   // the money
+            saveSoon_ = true;
             return;
         }
         case CMSG_SELL_ITEM: {

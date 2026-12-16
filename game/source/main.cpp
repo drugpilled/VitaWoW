@@ -874,6 +874,7 @@ extern "C" int compatLayoutMode(void);
 extern "C" void compatLayoutSet(int mode);
 extern "C" void compatPanelOpen(int anchor);
 extern "C" void compatWardrobeLayout(int enabled);
+extern "C" void compatCharacterPreviewInput(int enabled);
 extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
@@ -1542,6 +1543,9 @@ int main() {
         // (perf log: the frame's marks start in perf::endFrame of the previous one, so nothing between frames is lost)
 
         perf::mark("input");
+#if defined(W3D_COMPAT)
+        compatCharacterPreviewInput(g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate);
+#endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
 #if defined(W3D_COMPAT)
@@ -1641,6 +1645,7 @@ int main() {
         if (glueTouching) hidTouchRead(&glueTouch);
         perf::lap(perf::kInput);
         perf::mark("login / network");
+        g_login.worldClientMut().playCinematics = haveCine; // set before processing first-login packets
         const bool loginUi = g_login.update(down, held, glueTouching, glueTouch.px, glueTouch.py, dt);
         perf::mark("game UI");
         perf::lap(perf::kNet);
@@ -2060,7 +2065,7 @@ int main() {
         const bool online = g_login.online();
         w3n::GameSession* game = online ? &g_login.game() : nullptr;
         const uint32_t netMs = online ? g_login.sessionMs() : 0;
-        g_login.worldClientMut().playCinematics = haveCine;   // 7.04 (the connection may be a new one)
+
         if (online) {   // 7.04: an intro the server started, and the one playing
             w3n::WorldClient& wcm = g_login.worldClientMut();
             if (const uint32_t id = wcm.takeCinematic()) {

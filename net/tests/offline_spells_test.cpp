@@ -885,6 +885,30 @@ riding:
                             CHECK(w.mountDisplay(), "First Daze aura does not directly remove mount");
                             w.removeSpellAura(*p, 1604, 0);
                             CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Daze removal restores mounted speed");
+                            // Exercise the complete exported spell, not only its slow aura.
+                            for (int k = 0; k < 3; ++k)
+                                printf("DAZE DATA: effect=%u aura=%u misc=%d\\n",
+                                       (unsigned)daze->effect[k], (unsigned)daze->aura[k], (int)daze->miscValue[k]);
+                            const auto* mountedSpell = data.spellInfo(mountSpell);
+                            bool dispelsMount = false;
+                            if (mountedSpell) {
+                                printf("MOUNT DATA: mechanic=%u\\n", (unsigned)mountedSpell->mechanic);
+                                for (int k = 0; k < 3; ++k)
+                                    if (daze->effect[k] == 108 && daze->miscValue[k] == mountedSpell->mechanic)
+                                        dispelsMount = true;
+                            }
+                            const auto fullDaze = w.castSpell(*p, 1604, p->guid, nullptr, h.now, true, 0);
+                            h.run(100);
+                            CHECK(fullDaze == 0, "Complete Daze spell executes");
+                            CHECK(bool(w.mountDisplay()) == !dispelsMount,
+                                  "Complete Daze respects exported mount dispel mechanic");
+                            w.removeSpellAura(*p, 1604, 0);
+                            if (!w.mountDisplay()) {
+                                h.run(6000);
+                                w.useItem(epicIndex, p->guid, h.now);
+                                h.run(5000);
+                            }
+
                         }
                         if (w.mountDisplay()) {
                             std::string se;

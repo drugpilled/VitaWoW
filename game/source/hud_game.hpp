@@ -66,6 +66,7 @@ struct HudInput {
     ui::Image portrait[2];                // UI stage 8: the rendered portraits, ours and the target's (!ok(): a fallback)
     bool charSheet = false;               // UI stage 14: the Equipment tab is open: the character window instead of the HUD
     bool wardrobePreview = false;
+    bool wardrobeDirectReady = false; // native preview is drawn after the HUD
     ui::Image doll;                       // ... its figure, rendered from the model (!ok(): "loading")
     bool xpBar = true;                    // UI stage 8: the experience bar along the bottom edge
     const char* placeHint = nullptr;      // UI stage 10: a ground spell is being aimed (its name): the controls under it

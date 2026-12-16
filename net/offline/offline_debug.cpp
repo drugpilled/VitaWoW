@@ -91,7 +91,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             }
             check(deposits > 0, "mineral deposit templates exported");
             std::unique_ptr<World> sandbox(new World());
-            CharacterProfile fixture{};
+            std::unique_ptr<CharacterProfile> fixtureP(new CharacterProfile());   // big: keep it off the Vita's small stack
+            CharacterProfile& fixture = *fixtureP;
             fixture.name = "MiningTest"; fixture.race = 1; fixture.cls = 1; fixture.level = 60;
             sandbox->setData(data_);
             sandbox->reset(nowMs, 12345, fixture, {}, false);
@@ -263,7 +264,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         // Separate heap-allocated world: never change the live character or save.
         {
             std::unique_ptr<World> sandbox(new World());
-            CharacterProfile fixture{};
+            std::unique_ptr<CharacterProfile> fixtureP(new CharacterProfile());   // big: keep it off the Vita's small stack
+            CharacterProfile& fixture = *fixtureP;
             fixture.name = "RidingTest";
             fixture.race = 1; fixture.cls = 1; fixture.level = 60;
             fixture.money = 2000000;

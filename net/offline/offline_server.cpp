@@ -4918,14 +4918,79 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     const uint8_t action = r.u8();
     const uint64_t guid = r.u64();
-    const uint8_t equipSlot = action ? r.u8() : 0;
-    if (r.bad || action > 3 || equipSlot >= 19) return;
+    const bool bagAction = action >= 4 && action <= 6;   // 4: give a backpack item (bag, slot); 5: wear a companion-bag item; 6: take it back (index)
+    uint16_t bagIdx = 0;
+    if (action == 4) { const uint8_t bg = r.u8(), sl = r.u8(); const int ix = r.bad ? -1 : storedIndex(bg, sl); bagIdx = ix < 0 ? 0xFFFF : (uint16_t)ix; }
+    else if (bagAction) bagIdx = r.u16();
+    const uint8_t equipSlot = action && !bagAction ? r.u8() : 0;
+    if (r.bad || action > 6 || equipSlot >= 19) return;
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
     CharacterProfile& profile = world_.botProfile(slot);
     uint8_t status = 0;
-    if (action == 1) {
+    const std::string who = profile.name;
+    auto bagCap = [&]() -> uint8_t {
+        const ItemTemplate* bt = profile.bagEntry ? data_->item(profile.bagEntry) : nullptr;
+        return (uint8_t)std::min<uint32_t>(20, bt && bt->containerSlots ? bt->containerSlots : 6);
+    };
+    auto bagAdd = [&](const BagItem& it) {
+        if (profile.bagCount >= bagCap() || profile.bagCount >= 20) return false;
+        BagItem b = it; b.slot = profile.bagCount;
+        profile.bag[profile.bagCount++] = b;
+        return true;
+    };
+    auto bagRemove = [&](int i) {
+        for (int k = i; k + 1 < profile.bagCount; ++k) { profile.bag[k] = profile.bag[k + 1]; profile.bag[k].slot = (uint8_t)k; }
+        if (profile.bagCount) --profile.bagCount;
+    };
+    auto itemName = [&](uint32_t e) { const ItemTemplate* t = data_->item(e); return t ? t->name : std::string("that"); };
+    auto whyNot = [&](int why, uint32_t e) {
+        const std::string nm = itemName(e);
+        sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " + nm + "." :
+                          why == 3 ? " has that slot locked, so " + nm + " stays in the bag." :
+                          why == 4 ? " has AutoGear on and " + nm + " is no real upgrade." : " can't use " + nm + "."));
+    };
+    if (bagAction) {
+        if (action == 4) {   // give: wear it when it is wanted, else it goes into the companion's bag
+            const CharacterProfile& pr = world_.playerProfile();
+            if (bagIdx >= pr.bagCount) status = 1;
+            else {
+                const BagItem bi = pr.bag[bagIdx];
+                const ItemTemplate* t = data_->item(bi.entry);
+                const bool wearable = t && (t->cls == 2 || t->cls == 4) && t->inventoryType;
+                BagItem returned;
+                const int why = wearable ? world_.companionGive(slot, bi, &returned) : 1;
+                const bool worn = why == 0;
+                if (!worn && profile.bagCount >= bagCap()) { status = 4; if (wearable && why != 0) whyNot(why, bi.entry); }
+                else {
+                    if (!worn) bagAdd(bi);
+                    const uint8_t before = world_.playerProfile().bagCount;
+                    world_.takeBagItem(bagIdx);
+                    for (int k = bagIdx; k < before; ++k) { Writer gw; gw.u64((uint64_t)itemGuidFor(false, k)); send(0x0AA, gw.b); }
+                    if (returned.entry) world_.addItemToPlayer(returned, nowMs);
+                    sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
+                    sendInventory();
+                    saveSoon_ = true;
+                }
+            }
+        } else if (bagIdx >= profile.bagCount) {
+            status = 1;
+        } else if (action == 5) {   // wear what is in its bag (your choice: AutoGear does not refuse it)
+            const BagItem bi = profile.bag[bagIdx];
+            BagItem returned;
+            const int why = world_.companionGive(slot, bi, &returned, true);
+            if (why != 0) whyNot(why, bi.entry);
+            else {
+                bagRemove(bagIdx);
+                if (returned.entry && !bagAdd(returned)) world_.addItemToPlayer(returned, nowMs);
+                saveSoon_ = true;
+            }
+        } else {   // 6: back to your bags
+            if (!world_.addItemToPlayer(profile.bag[bagIdx], nowMs)) status = 2;
+            else { bagRemove(bagIdx); sendInventory(); saveSoon_ = true; }
+        }
+    } else if (action == 1) {
         profile.autoGear = !profile.autoGear;
         if (profile.autoGear) world_.companionAutoGear(slot);
         saveSoon_ = true;
@@ -4963,6 +5028,8 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         w.u32(profile.equipment[i]); w.u16(profile.durLost[i]);
     }
     w.u8(profile.autoGear ? 1 : 0); w.u32(profile.heirloomEquipMask); w.u32(profile.recruitEquipMask);
+    w.u8(bagCap()); w.u8(profile.bagCount);
+    for (uint8_t i = 0; i < profile.bagCount; ++i) { w.u32(profile.bag[i].entry); w.u16(profile.bag[i].count); }
     send(SMSG_VITA_COMPANION_GEAR, w.b);
 }
 

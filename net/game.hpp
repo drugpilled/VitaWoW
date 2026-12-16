@@ -526,6 +526,8 @@ struct CompanionGearView {
     std::array<uint16_t, 19> durabilityLost{};
     bool autoGear = true;
     uint32_t heirloomMask = 0, recruitMask = 0;
+    uint8_t bagCap = 6;
+    std::vector<std::pair<uint32_t, uint16_t>> bag;   // what its bag holds (entry, count)
 };
 
 // ---------------------------------------------------------------- liquids (stage 5.26)
@@ -1194,6 +1196,7 @@ public:
     void wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs);
     void wardrobeClear(uint64_t target, uint32_t nowMs);
     void companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs);
+    void companionBagAction(uint8_t action, uint64_t guid, uint16_t index, uint32_t nowMs);   // 4 give a backpack item, 5 wear a bag item, 6 take it back
 
     // ---- pets (UI stage 13)
     PetState pet;

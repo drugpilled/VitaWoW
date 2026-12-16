@@ -445,7 +445,7 @@ void World::companionAutoGear(int slot, bool) {
 
 // A traded item (Microbot: trade a companion an item and it wears it). 0 worn; 1 it can't use that; 2 its level is too low;
 // 3 the slot is locked; 4 AutoGear is on and it is no real upgrade
-int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut) {
+int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force) {
     const uint32_t entry = given.entry;
     if (returnedOut) *returnedOut = BagItem();
     if (!data_ || slot < 0 || slot >= kMaxGroup || !bots_[(size_t)slot]) return 1;
@@ -473,7 +473,7 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut) {
     }
     if (p.equipmentLockMask & (1u << s)) return 3;
     const uint32_t old = p.equipment[(size_t)s];
-    if (p.autoGear && old && companionItemScore(slot, entry) < companionItemScore(slot, old) * 1.05f) return 4;   // (AutoGear: only a real upgrade)
+    if (!force && p.autoGear && old && companionItemScore(slot, entry) < companionItemScore(slot, old) * 1.05f) return 4;   // (AutoGear: only a real upgrade)
     // whatever the new item replaces: the player's own gift goes back (with its wear and enchants), a heirloom is set aside
     // for good, recruitment gear is simply replaced
     auto displace = [&](int sl) {

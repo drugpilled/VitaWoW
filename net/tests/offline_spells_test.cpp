@@ -7518,6 +7518,93 @@ exportt:
               "AutoGear, recruitment origin, heirlooms, the bag and Party Management survive a save (%s)", e2.c_str());
     }
     {
+        printf("\n== Companion equipment: Casual heirlooms, Hardcore recruitment gear, bag, AutoGear ==\n");
+        remove("/tmp/w3d_offline_spells/cequip.w3d");
+        Harness h; h.party = true; h.session.setParty(true);
+        CharCreateInfo ci; ci.name = "Leader"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/cequip.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        Entity* p = w.player();
+        h.run(800);
+        for (int i = 0; i < kMaxParty; ++i) if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+        h.run(200);
+        p->level = 40; p->money = 10000000;
+        Entity* inn = nullptr;
+        for (int i = 0; i < kMaxEntities && !inn; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive()) inn = e; }
+        auto keepInn = [&] { if (inn) { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = p->x + 2.0f; inn->y = p->y; inn->z = p->z; } };
+        auto act = [&](uint8_t action, uint64_t guid, uint8_t a, uint8_t b = 0, bool two = true) {
+            Bytes pk; pk.push_back(action);
+            for (int k = 0; k < 8; ++k) pk.push_back((uint8_t)(guid >> (8 * k)));
+            pk.push_back(a); if (two) pk.push_back(b);
+            h.session.injectForTest(0x7FF0, pk); h.run(300);
+        };
+        auto tier = [&](const CharacterProfile& c, bool& rareOrBetter) {
+            rareOrBetter = false;
+            for (uint32_t e : c.equipment) if (const ItemTemplate* t = data.item(e)) rareOrBetter = rareOrBetter || t->quality > 2;
+        };
+        g_realm.partyHardcore = false;
+        keepInn();
+        CHECK(h.session.hireCompanionForTest(1, (int)Role::Tank, 1, 0, h.now, companionSpecByName(1, "protection")), "hire a warrior (Casual)");
+        h.run(500);
+        const CharacterProfile& cp = w.botProfile(0);
+        bool rare = true; tier(cp, rare);
+        CHECK(cp.equipInit && cp.recruitType == 1 && cp.heirloomEquipMask != 0 && cp.recruitEquipMask == 0, "Casual: a heirloom kit (mask %x)", cp.heirloomEquipMask);
+        CHECK(!rare, "Casual: nothing better than uncommon is conjured");
+        CHECK(cp.equipment[15] && data.item(cp.equipment[15]) && data.item(cp.equipment[15])->itemLevel >= 25, "Casual: a weapon for level 40");
+        const uint64_t g0 = w.bot(0) ? w.bot(0)->guid : 0;
+        // AutoGear is a per-companion toggle
+        CHECK(cp.autoGear, "AutoGear starts on");
+        act(1, g0, 0);
+        CHECK(!cp.autoGear, "the toggle turns AutoGear off");
+        act(1, g0, 0);
+        CHECK(cp.autoGear, "and on again");
+        // a heirloom cannot be taken
+        int hs = -1; for (int s = 0; s < 19; ++s) if (cp.heirloomEquipMask & (1u << s)) { hs = s; break; }
+        if (hs >= 0) {
+            const uint32_t before = cp.equipment[(size_t)hs];
+            act(3, g0, (uint8_t)hs, 0, false);
+            CHECK(cp.equipment[(size_t)hs] == before, "a heirloom stays (\"That isn't yours.\")");
+        }
+        // scaling: a higher level re-picks the kit
+        const uint32_t oldChest = cp.equipment[4];
+        w.botProfile(0).level = 55;
+        w.companionRescaleHeirlooms(0);
+        const ItemTemplate* nc = data.item(cp.equipment[4]);
+        CHECK(!oldChest || (nc && cp.heirloomEquipMask & (1u << 4)), "heirlooms follow the level (chest %u -> %u)", oldChest, cp.equipment[4]);
+        tier(cp, rare);
+        CHECK(!rare, "scaling never conjures rare equipment");
+        w.botProfile(0).level = 40;
+        // the bag: a non-wearable goes into it, and back
+        const uint32_t kHearth = 6948;
+        w.addItemToPlayerForTest(kHearth, 1, h.now);
+        h.run(100);
+        int bi = -1;
+        for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == kHearth) bi = i;
+        CHECK(bi >= 0 && w.playerProfile().bag[bi].slot < 16, "an item in the backpack");
+        if (bi >= 0) {
+            const int cnt = w.botProfile(0).bagCount;
+            act(4, g0, 255, (uint8_t)(23 + w.playerProfile().bag[bi].slot));
+            CHECK(w.botProfile(0).bagCount == cnt + 1 && w.botProfile(0).bag[cnt].entry == kHearth, "Give puts a non-wearable into its bag");
+            act(6, g0, (uint8_t)(w.botProfile(0).bagCount - 1), 0, true);
+            CHECK(w.botProfile(0).bagCount == cnt, "and it can be taken back");
+        }
+        // Hardcore: ordinary recruitment gear, yours to take
+        g_realm.partyHardcore = true;
+        keepInn();
+        CHECK(h.session.hireCompanionForTest(5, (int)Role::Healer, 1, 1, h.now, companionSpecByName(5, "holy")), "hire a priest (Hardcore)");
+        h.run(500);
+        const CharacterProfile& hp = w.botProfile(1);
+        tier(hp, rare);
+        CHECK(hp.recruitType == 2 && hp.recruitEquipMask != 0 && hp.heirloomEquipMask == 0 && !rare, "Hardcore: recruitment gear, no heirlooms (mask %x)", hp.recruitEquipMask);
+        int rs = -1; for (int s = 0; s < 19; ++s) if (s != 3 && (hp.recruitEquipMask & (1u << s))) { rs = s; break; }
+        if (rs >= 0) {
+            const uint32_t before = hp.equipment[(size_t)rs];
+            act(3, w.bot(1) ? w.bot(1)->guid : 0, (uint8_t)rs, 0, false);
+            CHECK(hp.equipment[(size_t)rs] == 0 && before != 0, "Hardcore gear can be taken");
+        }
+        g_realm.partyHardcore = false;
+    }
+    {
         printf("\n== Ritual of Summoning: mark and recall ==\n");
         remove("/tmp/w3d_offline_spells/mark.w3d");
         Harness h; h.party = false;

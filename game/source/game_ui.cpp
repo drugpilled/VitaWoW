@@ -1577,9 +1577,21 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             g.companionGearAction(1, compGearGuid_, 0, now);
             break;
         case Act::CompGearGive:
-            if (compGearGuid_) g.proposeTrade(compGearGuid_, now);
+            compGearView_ = compGearView_ == 1 ? 0 : 1; compGearScroll_ = 0;
+            break;
+        case Act::CompGearView:
+            compGearView_ = compGearView_ == 2 ? 0 : 2; compGearScroll_ = 0;
+            break;
+        case Act::CompGearScroll:
+            compGearScroll_ = std::max(0, compGearScroll_ + arg);
+            break;
+        case Act::CompGearItem:   // a row of the give list (bag << 8 | slot) or of its bag (index; tap wears, hold the Take button to return)
+            if (!compGearGuid_) break;
+            if (compGearView_ == 1) g.companionBagAction(4, compGearGuid_, (uint16_t)arg, now);
+            else if (compGearView_ == 2) g.companionBagAction(compGearReturn_ ? 6 : 5, compGearGuid_, (uint16_t)arg, now);
             break;
         case Act::CompGearTake:
+            if (compGearView_ == 2) { compGearReturn_ = !compGearReturn_; break; }
             if (compGearGuid_ && compGearSlot_ >= 0)
                 g.companionGearAction(3, compGearGuid_, (uint8_t)compGearSlot_, now);
             break;

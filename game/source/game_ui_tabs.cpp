@@ -2344,6 +2344,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     if (gear.status) {
         list_.text(8, rowY + 27, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
                    gear.status == 3 ? tr("That isn't yours.", "Это не ваше.") :
+                   gear.status == 4 ? tr("Its bag is full.", "Сумка полна.") :
                    tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
     } else {
         char title[96];
@@ -2368,23 +2369,59 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             Button& hit = region(x,y,cs,cs,Act::CompGearSlot,sl);
             hit.infoKind = 1; hit.infoId = entry;
         };
+        if (compGearView_) {
+            struct Row { uint32_t entry; uint32_t count; int arg; };
+            std::vector<Row> rows;
+            if (compGearView_ == 1) {
+                for (const w3n::InvItem& it : g.inventory())
+                    if (!it.equipped() && !it.isBagSlot()) rows.push_back({it.entry, it.count, (it.bag << 8) | it.slot});
+            } else {
+                for (size_t i = 0; i < gear.bag.size(); ++i) rows.push_back({gear.bag[i].first, gear.bag[i].second, (int)i});
+            }
+            char head[96];
+            if (compGearView_ == 1) snprintf(head, sizeof head, "%s", tr("Tap an item to give it", "Нажмите предмет, чтобы отдать"));
+            else snprintf(head, sizeof head, "%s %u/%u%s", tr("Bag", "Сумка"), (unsigned)gear.bag.size(), (unsigned)gear.bagCap,
+                          compGearReturn_ ? tr("  (tap returns)", "  (вернуть)") : tr("  (tap wears)", "  (надеть)"));
+            list_.text(4, y0 + 14, head, kGrey, true, Font::Small);
+            const int rowH = 22, top = y0 + 28, maxRows = std::max(1, (kTabY - 28 - top) / rowH);
+            compGearScroll_ = std::min(compGearScroll_, std::max(0, (int)rows.size() - maxRows));
+            btn(kTouchW - 58, y0 + 12, 26, 16, "^", Act::CompGearScroll, -maxRows, Style::Normal, Font::Small);
+            btn(kTouchW - 30, y0 + 12, 26, 16, "v", Act::CompGearScroll, maxRows, Style::Normal, Font::Small);
+            if (rows.empty()) list_.text(8, top + 4, compGearView_ == 1 ? tr("Your bags are empty.", "Ваши сумки пусты.") :
+                                                      tr("Its bag is empty.", "Его сумка пуста."), kGrey, true, Font::Small);
+            for (int k = 0; k < maxRows && compGearScroll_ + k < (int)rows.size(); ++k) {
+                const Row& rw = rows[(size_t)(compGearScroll_ + k)];
+                const int ry = top + k * rowH;
+                const w3n::ItemInfo* info = g.itemInfo(rw.entry);
+                list_.rect(2, ry, kTouchW - 4, rowH - 2, k % 2 ? kRowAlt : kRow);
+                iconBox(4, ry, 20, itemIcon(g, rw.entry), g.itemName(rw.entry), qualityColor(info ? info->quality : 1));
+                std::string nm = g.itemName(rw.entry);
+                if (rw.count > 1) nm += " x" + std::to_string(rw.count);
+                list_.textFit(28, ry + 4, nm, kTouchW - 36, qualityColor(info ? info->quality : 1), false, Font::Small);
+                Button& hit = region(2, ry, kTouchW - 4, rowH - 2, Act::CompGearItem, rw.arg);
+                hit.infoKind = 1; hit.infoId = rw.entry;
+            }
+        }
+        else {
         for (int i=0;i<8;++i) {
             cell(left[i],4+(i%2)*step,y0+(i/2)*step);
             cell(right[i],kTouchW-4-cs-(1-i%2)*step,y0+(i/2)*step);
         }
         for (int i=0;i<3;++i) cell(15+i,(kTouchW-3*step)/2+i*step,y0+3*step);
-
+        }
     }
     const int by = kTabY - 22;
     btn(2, by, 74, 20, gear.autoGear ? tr("AutoGear: On", "Автоэкип: Вкл") : tr("AutoGear: Off", "Автоэкип: Выкл"), Act::CompGearAuto, 0,
         gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
-    btn(78, by, 56, 20, tr("Give", "Дать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
-    btn(136, by, 56, 20, tr("Take", "Взять"), Act::CompGearTake, 0,
-        compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)] ? Style::Normal : Style::Disabled, Font::Small);
-    const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)];
-    btn(194, by, 80, 20, gear.lockedSlots & (1u << std::max(0, compGearSlot_)) ? tr("Unlock slot", "Откр. слот") : tr("Lock slot", "Закр. слот"),
+    btn(78, by, 44, 20, tr("Give", "Дать"), Act::CompGearGive, 0, compGearView_ == 1 ? Style::Primary : Style::Normal, Font::Small);
+    btn(124, by, 44, 20, tr("Bag", "Сумка"), Act::CompGearView, 0, compGearView_ == 2 ? Style::Primary : Style::Normal, Font::Small);
+    btn(170, by, 52, 20, compGearView_ == 2 ? (compGearReturn_ ? tr("Wear", "Надеть") : tr("Return", "Вернуть")) : tr("Take", "Взять"),
+        Act::CompGearTake, 0,
+        compGearView_ == 2 || (compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)]) ? Style::Normal : Style::Disabled, Font::Small);
+    const bool canLock = compGearView_ == 0 && compGearSlot_ >= 0 && gear.equipment[(size_t)std::max(0, compGearSlot_)];
+    btn(224, by, 64, 20, gear.lockedSlots & (1u << std::max(0, compGearSlot_)) ? tr("Unlock", "Откр.") : tr("Lock", "Закр."),
         Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-    if (compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_]) {
+    if (compGearView_ == 0 && compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_]) {
         const uint32_t entry = gear.equipment[(size_t)compGearSlot_];
         const w3n::ItemInfo* item = g.itemInfo(entry);
         std::string inspect = g.itemName(entry);

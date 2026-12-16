@@ -171,7 +171,7 @@ public:
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
-        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock,
+        CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock, CompGearView, CompGearScroll, CompGearItem,
         LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
@@ -361,6 +361,9 @@ private:
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
     uint64_t compGearGuid_ = 0;
     int compGearSlot_ = -1;
+    int compGearView_ = 0;     // 0 worn gear, 1 give a backpack item, 2 its bag
+    int compGearScroll_ = 0;
+    bool compGearReturn_ = false;   // in its bag: a tap returns the item to you instead of putting it on
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);

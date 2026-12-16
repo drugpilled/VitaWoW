@@ -1280,6 +1280,7 @@ prof:
             Entity* mithril = w.summonObject(2040, p->x + 1.5f, p->y, p->z, 0.0f, 600000, h.now);
             CHECK(mithril && w.castSpell(*p, 2575, mithril->guid, nullptr, h.now, false, 0) == 44, "Mithril Deposit needs Mining 175 (\"Requires Mining 175\")");
             CHECK(!h.gs.lootWindow.open, "a refused mining cast opens no loot");
+            if (mithril) { mithril->despawnMs = h.now + 1; safeRun(500); }
         }
         CHECK(w.professionPointsFree() == 0, "two professions: none left");
         {   // the quest bush of `.dbg questobj` (Milly's Harvest, object 161557, a chest with a lock): Opening on it, as the interact button casts it

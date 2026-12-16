@@ -769,6 +769,7 @@ void LoginFlow::networkOffline() {
                 offlineSession_.onClientPacket(op, d, sessionMs());
             };
             offlineSession_.setSink([this](uint16_t op, const w3n::Bytes& d) {
+                if (op == 0x0FA) world_.receiveCinematic(d); // SMSG_TRIGGER_CINEMATIC: session-level packet
                 game_.handle(op, d, sessionMs());
             });
             world_.beginOffline(c.guid, offlineSession_.characters(), offlineSession_.mapId(), pos, o);

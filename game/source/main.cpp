@@ -2770,6 +2770,7 @@ int main() {
                     float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
                     float a = charYaw + atan2f(sx, fx);
                     float nx = pl[0] + cosf(a) * speed * dt, ny = pl[1] + sinf(a) * speed * dt;
+                    const float attemptedX = nx, attemptedY = ny;
                     // Walls first (the corrected position is what the server gets), then the floor there.
                     u64 w0 = svcGetSystemTick();
                     wallHit = ride.guid ? false : streamerCollideMove(pl[0], pl[1], pl[2], &nx, &ny);   // no walls on a ship (yet)
@@ -2807,6 +2808,26 @@ int main() {
                             lastLiftLog = netMs;
                             perf::event("step refused: nothing to stand on at the feet's height there (ground %.1f yd above the feet, 0 = height only held), z %.1f at %.1f %.1f",
                                         ground - pl[2], pl[2], pl[0], pl[1]);
+                        }
+                    }
+                    // Tram entrance diagnostics: distinguish a blocked approach from missing trigger data.
+                    if (wallHit && (curMap == 0 || curMap == 369)) {
+                        static uint32_t lastTramProbe = 0;
+                        if (netMs - lastTramProbe >= 3000) {
+                            for (const auto& trigger : game->areaTriggers.all()) {
+                                if (trigger.map != curMap || (trigger.id != 2173 && trigger.id != 2175 &&
+                                    trigger.id != 2166 && trigger.id != 2171)) continue;
+                                const float dx = trigger.x - pl[0], dy = trigger.y - pl[1], dz = trigger.z - pl[2];
+                                if (dx*dx + dy*dy + dz*dz > 900.0f) continue;
+                                const float attempted[3] = {attemptedX, attemptedY, pl[2]};
+                                const float corrected[3] = {nx, ny, pl[2]};
+                                perf::event("tram trigger %u map %u center %.2f %.2f %.2f radius %.2f box %.2f %.2f %.2f yaw %.2f; feet %.2f %.2f %.2f attempted %.2f %.2f corrected %.2f %.2f inside %d/%d/%d",
+                                    (unsigned)trigger.id, (unsigned)curMap, trigger.x, trigger.y, trigger.z, trigger.radius,
+                                    trigger.length, trigger.width, trigger.height, trigger.yaw, pl[0], pl[1], pl[2],
+                                    attemptedX, attemptedY, nx, ny, (int)w3n::AreaTriggerTable::inside(trigger, pl),
+                                    (int)w3n::AreaTriggerTable::inside(trigger, attempted), (int)w3n::AreaTriggerTable::inside(trigger, corrected));
+                                lastTramProbe = netMs;
+                            }
                         }
                     }
                     if (floorW(nx, ny, pl[2], &ground)) { pl[0] = nx; pl[1] = ny; }

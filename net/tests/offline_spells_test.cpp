@@ -887,19 +887,21 @@ riding:
                             CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Daze removal restores mounted speed");
                             // Exercise the complete exported spell, not only its slow aura.
                             for (int k = 0; k < 3; ++k)
-                                printf("DAZE DATA: effect=%u aura=%u misc=%d\\n",
+                                printf("DAZE DATA: effect=%u aura=%u misc=%d\n",
                                        (unsigned)daze->effect[k], (unsigned)daze->aura[k], (int)daze->miscValue[k]);
                             const auto* mountedSpell = data.spellInfo(mountSpell);
                             bool dispelsMount = false;
                             if (mountedSpell) {
-                                printf("MOUNT DATA: mechanic=%u\\n", (unsigned)mountedSpell->mechanic);
+                                printf("MOUNT DATA: mechanic=%u\n", (unsigned)mountedSpell->mechanic);
                                 for (int k = 0; k < 3; ++k)
                                     if (daze->effect[k] == 108 && daze->miscValue[k] == mountedSpell->mechanic)
                                         dispelsMount = true;
                             }
-                            const auto fullDaze = w.castSpell(*p, 1604, p->guid, nullptr, h.now, true, 0);
+                            Entity* dazer = w.summonCreature(6, p->x + 2, p->y, p->z, 0, 600000, h.now);
+                            CHECK(dazer != nullptr, "Hostile Daze caster spawned");
+                            const auto fullDaze = dazer ? w.castSpell(*dazer, 1604, p->guid, nullptr, h.now, true, 0) : 255;
                             h.run(100);
-                            CHECK(fullDaze == 0, "Complete Daze spell executes");
+                            CHECK(fullDaze == 0, "Complete Daze spell executes (result %u)", (unsigned)fullDaze);
                             CHECK(bool(w.mountDisplay()) == !dispelsMount,
                                   "Complete Daze respects exported mount dispel mechanic");
                             w.removeSpellAura(*p, 1604, 0);

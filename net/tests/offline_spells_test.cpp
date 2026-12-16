@@ -802,11 +802,13 @@ riding:
                 const auto result = w.useItem(mountIndex, p->guid, h.now);
                 h.run(5000);
                 CHECK(result == 0 && w.mountDisplay(), "Purchased horse activates mounted aura");
+                CHECK(std::abs(w.spellState(*p).speedMult - 1.6f) < 0.01f, "Normal mount increases run speed by 60 percent");
                 CHECK(w.playerProfile().bag[mountIndex].entry == mount &&
                       w.playerProfile().bag[mountIndex].count == 1, "Mount item is reusable");
                 h.session.onClientPacket(0x7FF4, Bytes{1}, h.now);
                 h.run(500);
                 CHECK(!w.mountDisplay(), "Purchased horse dismounts indoors");
+                CHECK(std::abs(w.spellState(*p).speedMult - 1.0f) < 0.01f, "Dismount restores baseline run speed");
                 h.session.onClientPacket(0x7FF4, Bytes{0}, h.now);
                 w.setIndoorState(false);
             }
@@ -815,6 +817,21 @@ riding:
             p->level = 60; w.recalcStats(*p);
             w.setSkills({762u | (150u << 16), 150u});
             CHECK(w.itemUseRequirement(18777).empty(), "Epic horse usable with Journeyman Riding");
+            w.addItemToPlayer(18777, 1, h.now);
+            int epicIndex = -1;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i)
+                if (w.playerProfile().bag[i].entry == 18777) epicIndex = i;
+            CHECK(epicIndex >= 0, "Epic mount fixture in inventory");
+            if (epicIndex >= 0) {
+                w.setIndoorState(false);
+                const auto result = w.useItem(epicIndex, p->guid, h.now);
+                h.run(5000);
+                CHECK(result == 0 && w.mountDisplay(), "Epic mount activates");
+                CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Epic mount increases run speed by 100 percent");
+                w.dismount(*p, h.now);
+                CHECK(!w.mountDisplay() && std::abs(w.spellState(*p).speedMult - 1.0f) < 0.01f,
+                      "Epic dismount restores baseline run speed");
+            }
             CHECK(!w.itemUseRequirement(13331).empty(), "Human cannot use racial skeletal horse");
         }
     }

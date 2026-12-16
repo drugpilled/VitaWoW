@@ -2320,7 +2320,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                    kGrey, true, Font::Small);
         return;
     }
-    const int rowY = kTop + 22;
+    const bool roomy = companionEnlarged(in.offline) && !compGiveOpen_ && compGearView_ == 0;
+    const int rowY = kTop + (roomy ? 12 : 22);
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2352,9 +2353,10 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     // Equipment | Inventory
     btn(60, rowY + 18, 98, 15, tr("EQUIPMENT", "СНАРЯЖЕНИЕ"), Act::CompGearTab, 0, compGearView_ == 0 ? Style::Primary : Style::Normal, Font::Small);
     btn(162, rowY + 18, 98, 15, tr("INVENTORY", "ИНВЕНТАРЬ"), Act::CompGearTab, 1, compGearView_ == 1 ? Style::Primary : Style::Normal, Font::Small);
-    const int top = rowY + 36;   // 58..: the two panes
-    list_.rect(2, top, 150, 94, kRow);
-    list_.rect(154, top, 164, 94, kRow);
+    const int top = rowY + 36;
+    const int paneH = roomy ? 104 : 94;   // 58..: the two panes
+    list_.rect(2, top, 150, paneH, kRow);
+    list_.rect(154, top, 164, paneH, kRow);
     if (gear.status) {
         list_.text(158, top + 2, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
                    gear.status == 3 ? tr("That isn't yours.", "Это не ваше.") :
@@ -2409,11 +2411,12 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         static const int grid[3][7] = {{0, 1, 2, 14, 4, 3, 18}, {8, 9, 5, 6, 7, 10, 11}, {12, 13, 15, 16, 17, -1, -1}};
         list_.text(5, top + 2, tr("EQUIPPED", "НАДЕТО"), kGrey, true, Font::Small);
         const int cs = 19, step = 21;
+        const int rowStep = roomy ? 24 : 21;
         for (int row = 0; row < 3; ++row)
             for (int col = 0; col < 7; ++col) {
                 const int sl = grid[row][col];
                 if (sl < 0) continue;
-                const int x = 4 + col * step, y = top + 14 + row * 21;
+                const int x = 4 + col * step, y = top + 14 + row * rowStep;
                 const uint32_t entry = gear.equipment[(size_t)sl];
                 if (entry) {
                     const w3n::ItemInfo* info = g.itemInfo(entry);
@@ -2438,7 +2441,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
         char tot[96];
         snprintf(tot, sizeof tot, "%s %u  %s %d  %s %d", tr("Armor", "Брон."), (unsigned)armor, tr("Str", "Сил"), st[4], tr("Sta", "Вын"), st[7]);
-        list_.textFit(5, top + 79, tot, 146, kText, true, Font::Small);
+        list_.textFit(5, top + (roomy ? 88 : 79), tot, 146, kText, true, Font::Small);
 
         // AVAILABLE - <slot>
         std::string head = tr("AVAILABLE", "ДОСТУПНО");
@@ -2498,7 +2501,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         const int dArmor = (int)ii->armor - (int)(cur ? cur->armor : 0);
         if (dArmor) { char b[48]; snprintf(b, sizeof b, "%+d %s", dArmor, tr("Armor", "Брон.")); list_.text(158, y, b, dArmor > 0 ? kGreen : kRed, true, Font::Small); y += 10; }
         static const char* kStat[] = {"", "", "", "Agi", "Str", "Int", "Spi", "Sta"};
-        for (int t = 3; t <= 7 && y < kTop + 22 + 36 + 94 - 22; ++t) {
+        for (int t = 3; t <= 7 && y + 10 <= top + paneH - 12; ++t) {
             int a = 0, b2 = 0;
             for (int k = 0; k < 10; ++k) { if (ii->statType[k] == t) a += ii->statValue[k]; if (cur && cur->statType[k] == t) b2 += cur->statValue[k]; }
             if (a == b2) continue;
@@ -2507,7 +2510,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
         char line[64];
         snprintf(line, sizeof line, "%s %+d%%", tr("Estimated improvement:", "Улучшение:"), pct);
-        list_.textFit(158, kTop + 22 + 36 + 94 - 12, line, 158, pct > 0 ? kGreen : kGrey, true, Font::Small);
+        list_.textFit(158, top + paneH - 12, line, 158, pct > 0 ? kGreen : kGrey, true, Font::Small);
     };
 
     if (compGearView_ == 0 && sel >= 0 && !cands.empty()) {
@@ -2536,7 +2539,15 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         if (pick) {
             list_.rect(156, top + 69, 160, 1, kFrameDim);
             list_.textFit(158, top + 71, g.itemName(pick->entry), 156, kGold, true, Font::Small);
-            compare(*pick, top + 71 + 10);
+            if (roomy) {
+                // Keep the comparison within its own two-line area, above the action bar.
+                list_.textFit(158, top + 81, statLine(g.itemInfo(pick->entry)), 156, kText, true, Font::Small);
+                const int pct = gearcalc::improvement(g, gear, pick->entry);
+                const auto* ii = g.itemInfo(pick->entry);
+                const int bad = ii ? gearcalc::suitable(*ii, gear.cls, gear.level) : 0;
+                std::string summary = bad == 1 ? tr("Cannot equip", "Не подходит") : bad == 2 ? tr("Level too low", "Низкий уровень") : std::string(tr("Estimated improvement: ", "Улучшение: ")) + (pct > 0 ? "+" : "") + std::to_string(pct) + "%";
+                list_.textFit(158, top + 92, summary, 156, bad ? kRed : pct > 0 ? kGreen : kGrey, true, Font::Small);
+            } else compare(*pick, top + 81);
         }
     } else if (compGearView_ == 1 && pick) {
         const w3n::ItemInfo* ii = g.itemInfo(pick->entry);
@@ -2553,7 +2564,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     }
 
     // the action row
-    const int by = top + 98;
+    const int by = top + paneH + 4;
     if (compGearView_ == 0) {
         btn(2, by, 76, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
             gear.autoGear ? Style::Primary : Style::Normal, Font::Small);

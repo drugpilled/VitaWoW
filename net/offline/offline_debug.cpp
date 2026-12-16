@@ -118,9 +118,44 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                         for (uint32_t dt = 50; dt <= 5000; dt += 50) w.step(nowMs + dt);
                         check(result == 0 && w.mountDisplay(), "epic mount summons");
                         check(std::abs(w.spellState(*rider).speedMult - 2.0f) < 0.01f, "epic mount speed");
+                        if (w.mountDisplay()) {
+                            const auto* daze = data_->spellInfo(1604);
+                            if (daze) {
+                                bool applied = false;
+                                for (int k = 0; k < 3; ++k)
+                                    if (daze->effect[k] == 6 && daze->aura[k] == 33) {
+                                        w.addEngineAura(*rider, *rider, *daze, k, daze->basePoints[k] + 1, nowMs + 5000);
+                                        applied = true;
+                                    }
+                                check(applied && w.mountDisplay() && w.spellState(*rider).speedMult < 2.0f,
+                                      "Daze slows mounted rider");
+                                w.removeSpellAura(*rider, 1604, 0);
+                                check(std::abs(w.spellState(*rider).speedMult - 2.0f) < 0.01f,
+                                      "Daze removal restores mounted speed");
+                            }
+                        }
                         w.dismount(*rider, nowMs + 5000);
                         check(!w.mountDisplay() && std::abs(w.spellState(*rider).speedMult - 1.0f) < 0.01f,
                               "dismount restores speed");
+                        uint32_t mountSpell = 0;
+                        if (const auto* stats = data_->itemStat(18777))
+                            for (const auto& itemSpell : stats->spells)
+                                if (const auto* si = data_->spellInfo(itemSpell.spell))
+                                    for (int k = 0; k < 3; ++k)
+                                        if (si->effect[k] == 6 && si->aura[k] == 78) mountSpell = si->id;
+                        check(mountSpell != 0, "epic mount spell resolved");
+                        if (mountSpell) {
+                            w.learnSpell(mountSpell, true);
+                            for (uint32_t dt = 5050; dt <= 11000; dt += 50) w.step(nowMs + dt);
+                            rider->victim = 0x12345678;
+                            const auto denied = w.castSpell(*rider, mountSpell, rider->guid, nullptr, nowMs + 11000, false, 0);
+                            rider->victim = 0;
+                            check(denied == 255 && !w.mountDisplay(), "combat mounting rejected");
+                            w.setIndoorState(true);
+                            const auto indoor = w.castSpell(*rider, mountSpell, rider->guid, nullptr, nowMs + 11000, false, 0);
+                            check(indoor == 85 && !w.mountDisplay(), "indoor mounting rejected");
+                            w.setIndoorState(false);
+                        }
                     }
                 } else check(false, "epic mount template exists");
             } else check(false, "isolated rider created");

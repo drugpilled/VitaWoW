@@ -109,6 +109,112 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             }
             check(!w.knowsWholeSpell(3304), "Smelt Tin requires separate training");
             check(w.professionPointsFree() == 1, "Mining ranks consume one profession slot");
+            // Gathering, smelting and persistence: every check runs here, in the isolated world.
+            {
+                uint32_t t = nowMs + 1000;
+                Entity* me = w.player();
+                auto settle = [&]() { for (int i = 0; i < 80 && (w.spellState(*me).castSpell || w.spellState(*me).channelSpell); ++i) w.step(t += 100); w.step(t += 100); };
+                auto countOf = [&](uint32_t e) { uint32_t n = 0; const auto& pr = w.playerProfile(); for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) n += pr.bag[i].count; return n; };
+                auto lootAll = [&](Entity& go) {
+                    for (int i = 0; i < go.lootCount; ++i) w.takeLoot(go, i, t);
+                    if (go.lootMoney) w.takeLootMoney(go, t);
+                    w.gameObjectLooted(go, t);
+                };
+                auto setMining = [&](uint32_t v, uint32_t mx) { w.setSkills({186u | (v << 16), mx}); };
+                w.learnSpell(2575, true);
+                w.addItemToPlayer(2901, 1, t);
+                const GoTemplate* ct = data_->gameObject(1731);
+                check(ct && ct->gather == 2, "Copper Vein template is a mineral deposit");
+                if (ct) {
+                    int minOpens = 100, maxOpens = 0, badSkillUps = 0, stuck = 0;
+                    for (int trial = 0; trial < 12; ++trial) {
+                        setMining(1, 75);
+                        Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 3600000, t);
+                        if (!vein) { check(false, "a Copper Vein can be placed"); break; }
+                        const uint64_t vg = vein->guid;
+                        int opens = 0, ups = 0;
+                        for (int n = 0; n < 8; ++n) {
+                            Entity* cur = w.gameObject(vg);
+                            if (!cur || !cur->used) break;
+                            const uint16_t before = w.skills().at(186).value;
+                            const uint8_t r = w.castSpell(*me, 2575, vg, nullptr, t, false, 0);
+                            settle();
+                            cur = w.gameObject(vg);
+                            if (r != 0 || !cur || !(cur->lootCount || cur->lootMoney)) { ++stuck; break; }
+                            ++opens;
+                            if (w.skills().at(186).value > before) ++ups;
+                            lootAll(*cur);
+                        }
+                        if (ups > 1) ++badSkillUps;
+                        if (const Entity* g = w.gameObject(vg)) if (g->used) ++stuck;
+                        minOpens = std::min(minOpens, opens); maxOpens = std::max(maxOpens, opens);
+                    }
+                    check(stuck == 0, "every Copper Vein opens and is gone after its last open");
+                    check(badSkillUps == 0, "at most one Mining skill-up per vein");
+                    check(minOpens >= (int)ct->data[4] && maxOpens <= (int)ct->data[5] && maxOpens > 1,
+                          "Copper Vein mined " + std::to_string(ct->data[4]) + "-" + std::to_string(ct->data[5]) + " times (saw " +
+                          std::to_string(minOpens) + "-" + std::to_string(maxOpens) + ")");
+                }
+                // required skill: needs the converter's locks.txt (the host CI pack has none)
+                if (data_->locks.lock(379)) {
+                    setMining(1, 75);
+                    Entity* mithril = w.summonObject(2040, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
+                    check(mithril && w.castSpell(*me, 2575, mithril->guid, nullptr, t, false, 0) == 44, "Mithril Deposit refused at Mining 1 (needs 175)");
+                    if (mithril) { mithril->despawnMs = t + 1; w.step(t += 200); }
+                } else if (trace) trace("jobtest mining: skill requirement check skipped (no locks.txt)");
+                // no Mining Pick: refused, state unchanged
+                {
+                    Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
+                    const uint32_t pick = countOf(2901);
+                    w.removePlayerItems(2901, 1);
+                    check(vein && w.castSpell(*me, 2575, vein->guid, nullptr, t, false, 0) == 120, "mining without a Mining Pick is refused");
+                    if (pick) w.addItemToPlayer(2901, 1, t);
+                    if (vein) { vein->despawnMs = t + 1; w.step(t += 200); }
+                }
+                // smelting
+                const SpellInfo* smelt = data_->spellInfo(2657);
+                check(smelt && smelt->requiresSpellFocus && smelt->reagent[0] == 2770 && smelt->itemType[0] == 2840, "Smelt Copper wants a forge and Copper Ore and makes Copper Bar");
+                setMining(1, 75);
+                w.addItemToPlayer(2770, 1, t);
+                check(w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0) == 94, "smelting away from a forge is refused (Requires Forge)");
+                check(countOf(2770) == 1 && countOf(2840) == 0, "a refused smelt keeps the ore");
+                Entity* forge = w.summonObject(1685, me->x + 1.0f, me->y, me->z, 0.0f, 600000, t);
+                check(forge != nullptr, "a forge can be placed");
+                const uint16_t v0 = w.skills().at(186).value;
+                const uint8_t sr = w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0);
+                settle();
+                check(sr == 0 && countOf(2770) == 0 && countOf(2840) == 1, "smelting at the forge turns 1 Copper Ore into 1 Copper Bar");
+                check(w.skills().at(186).value == v0 + 1, "an orange smelt raises Mining");
+                check(w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0) == 92 && countOf(2840) == 1, "smelting without ore is refused and makes nothing");
+                // persistence: the save file round trip keeps skills, spells and items
+                setMining(77, 75);
+                w.learnSpell(2576, true);
+                OfflineSaveData sd;
+                sd.active = 0;
+                sd.player = w.playerProfile();
+                sd.roster[0] = sd.player;
+                sd.rosterBook[0] = w.spellBook();
+                sd.rosterSkills[0] = w.skillsBlob();
+                const std::string tmp = savePath_ + ".jobtest";
+                std::string serr;
+                OfflineSaveData back;
+                const bool saved = saveOffline(tmp.c_str(), sd, serr), loaded = saved && loadOffline(tmp.c_str(), back, serr);
+                std::remove(tmp.c_str());
+                check(saved && loaded, "Mining character writes and reads a save file");
+                if (saved && loaded) {
+                    std::unique_ptr<World> again(new World());
+                    again->setData(data_);
+                    again->reset(t, 12345, back.roster[0], {}, false);
+                    again->setSpellBook(back.rosterBook[0]);
+                    again->setSkills(back.rosterSkills[0]);
+                    const auto it = again->skills().find(186);
+                    check(it != again->skills().end() && it->second.value == 77 && it->second.max == 150, "Mining skill and rank survive save and reload");
+                    check(again->knowsWholeSpell(2575) && again->knowsWholeSpell(2576) && again->knowsWholeSpell(2580) && again->knowsWholeSpell(2657), "Mining spells survive save and reload");
+                    uint32_t bars = 0; const auto& pr = again->playerProfile();
+                    for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 2840) bars += pr.bag[i].count;
+                    check(bars == 1, "smelted Copper Bar survives save and reload");
+                }
+            }
             const std::string summary = "Mining data and runtime audit: " + std::to_string(passed) + " passed, " +
                 std::to_string(failed) + " failed. Live character unchanged.";
             say(summary);

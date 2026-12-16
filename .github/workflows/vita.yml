@@ -3,8 +3,10 @@
 name: Vita build
 
 on:
-  schedule:
-    - cron: '0 8 * * *'
+  push:
+    paths-ignore:
+      - 'net/tests/**'
+      - '.github/workflows/host-regression.yml'
   workflow_dispatch:
     inputs:
       lite:
@@ -15,7 +17,7 @@ on:
 permissions:
   contents: write
 
-# One build at a time. Nightly and manually requested milestone builds only.
+# One build at a time: newer relevant pushes cancel older runs; test-only pushes do not trigger builds.
 concurrency:
   group: vita-${{ github.ref }}
   cancel-in-progress: true

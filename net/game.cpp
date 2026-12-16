@@ -409,6 +409,16 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
         const uint8_t n = r.u8();
         for (uint8_t i = 0; i < n && !r.bad; ++i) { const uint32_t e = r.u32(); const uint16_t c = r.u16(); view.bag.push_back({e, c}); }
     }
+    if (!r.bad && r.left()) {
+        for (const auto& pair : view.bag) {
+            InvItem it; it.entry = pair.first; it.count = pair.second;
+            it.durability = r.u32(); it.maxDurability = r.u32();
+            it.randomProp = r.u32();
+            for (int k = 0; k < 5; ++k) it.enchant[k].id = r.u32();
+            it.enchant[1].leftMs = (int32_t)r.u32(); it.enchant[1].charges = r.u16();
+            view.bagDetails.push_back(it);
+        }
+    }
     if (!r.bad) {
         bool found = false;
         for (CompanionGearView& c : companionGearCache) if (c.guid == view.guid) { c = view; found = true; }

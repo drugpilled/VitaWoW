@@ -2465,7 +2465,12 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                 if (gear.bag[(size_t)idx].second > 1) list_.textRight(x + cell - 1, y + cell - 10, std::to_string(gear.bag[(size_t)idx].second), kWhite, true, Font::Small);
                 if (idx == compGearSel_) list_.outline(x - 1, y - 1, cell + 2, cell + 2, kGold);
                 Button& hit = region(x, y, cell, cell, Act::CompGearItem, idx);
-                hit.infoKind = 1; hit.infoId = e;
+                hit.infoKind = 5; hit.infoId = e; hit.guid = gear.guid;
+                if ((size_t)idx < gear.bagDetails.size()) {
+                    const auto& it = gear.bagDetails[(size_t)idx];
+                    if (it.maxDurability && it.durability * 4 < it.maxDurability)
+                        list_.text(x + 2, y + 1, "!", kRed, true, Font::Small);
+                }
             } else {
                 list_.rect(x, y, cell, cell, kRowAlt);
                 list_.outline(x, y, cell, cell, kFrameDim);

@@ -5071,6 +5071,15 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     w.u8(profile.autoGear ? 1 : 0); w.u32(profile.heirloomEquipMask); w.u32(profile.recruitEquipMask);
     w.u8(bagCap()); w.u8(profile.bagCount);
     for (uint8_t i = 0; i < profile.bagCount; ++i) { w.u32(profile.bag[i].entry); w.u16(profile.bag[i].count); }
+    for (uint8_t i = 0; i < profile.bagCount; ++i) {
+        const BagItem& b = profile.bag[i];
+        const ItemStats* st = data_->itemStat(b.entry);
+        const uint32_t maxDur = st ? st->maxDurability : 0;
+        w.u32(maxDur > b.durLost ? maxDur - b.durLost : 0); w.u32(maxDur);
+        w.u32(b.ench.prop);
+        for (uint32_t id : data_->itemEnchantIds(b.ench)) w.u32(id);
+        w.u32(b.ench.tempMs); w.u16(b.ench.charges);
+    }
     send(SMSG_VITA_COMPANION_GEAR, w.b);
 }
 

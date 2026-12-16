@@ -292,9 +292,11 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
         };
         list_.text(6, kTop + 5, "Companion repairs", kGold, true, Font::Normal);
         int y = kTop + 26;
-        for (size_t i = 0; i < g.companionGearCache.size() && y + 24 < kTabY - 48; ++i) {
-            const auto& c = g.companionGearCache[i];
-            if (c.status) continue;
+        const int per = 4;
+        const int pages = std::max(1, ((int)g.party.members.size() + per - 1) / per);
+        vendorPage_ = std::min(vendorPage_, pages - 1);
+        for (size_t i = (size_t)(vendorPage_ * per); i < g.party.members.size() && i < (size_t)((vendorPage_ + 1) * per) && y + 24 < kTabY - 48; ++i) {
+            const auto& c = g.party.members[i];
             const int64_t cost = quote(c.guid);
             list_.rect(2, y, kTouchW - 4, 24, kRow);
             list_.textFit(6, y + 5, c.name, 108, kGold, true, Font::Small);
@@ -304,6 +306,11 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
         }
         const int64_t total = quote(0);
         list_.text(6, kTabY - 46, "Total: " + price(total), kGold, true, Font::Small);
+        if (pages > 1) {
+            btn(kTouchW - 92, kTabY - 48, 26, 19, "<", Act::VendorCompPage, -1, vendorPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            list_.text(kTouchW - 62, kTabY - 44, std::to_string(vendorPage_ + 1) + "/" + std::to_string(pages), kGrey, false, Font::Small);
+            btn(kTouchW - 28, kTabY - 48, 26, 19, ">", Act::VendorCompPage, 1, vendorPage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
+        }
         btn(2, kTabY - 24, 60, 22, "Back", Act::VendorCompRepair, 0, Style::Normal, Font::Small);
         btn(66, kTabY - 24, kTouchW - 68, 22, "Repair All Companions", Act::VendorCompPay, -1, total > 0 && total <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
         return;

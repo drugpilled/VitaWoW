@@ -3808,7 +3808,7 @@ void OfflineSession::handleLoot(uint16_t op, const Bytes& data, uint32_t nowMs) 
         }
         if (Entity* go = (lootGuid_ >> 48) == 0xF110 ? world_.gameObject(lootGuid_) : nullptr) {
             world_.gameObjectLooted(*go, nowMs);
-            if (go->used && go->despawnMs) go->despawnMs = nowMs;   // WoWVita step 4: the bobber goes once looted
+            if (go->used && go->despawnMs && go->goType != 3) go->despawnMs = nowMs;   // WoWVita step 4: the bobber goes once looted
         }
         // WoWVita step 4: an emptied corpse is no longer lootable (UNIT_DYNAMIC_FLAGS), as on the original
         if (Entity* c = (lootGuid_ >> 48) != 0xF110 ? world_.entity(lootGuid_) : nullptr)

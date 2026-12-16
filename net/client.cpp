@@ -427,6 +427,17 @@ void WorldClient::completeCinematic() {   // 7.04
     ++cinematicsPlayed_;
 }
 
+void WorldClient::receiveCinematic(const Bytes& payload) {
+    if (playCinematics && payload.size() >= 4) {
+        Reader r(payload);
+        cinematicPending_ = r.u32();
+        if (!cinematicPending_) cinematicPending_ = ~0u;
+        return;
+    }
+    send(CMSG_COMPLETE_CINEMATIC, {});
+    ++cinematicsSkipped_;
+}
+
 void WorldClient::handle(Packet& p) {
     Reader r(p.data);
     switch (p.opcode) {
@@ -530,13 +541,7 @@ void WorldClient::handle(Packet& p) {
             // "fixed" it because the intro only plays on the first login.
             // 7.04: a client that plays intros (playCinematics, the 3DS with cinematics.txt) takes the sequence id and says
             // it is over itself (completeCinematic) - when the flight ends or is skipped
-            if (playCinematics && p.data.size() >= 4) {
-                cinematicPending_ = p.data[0] | (p.data[1] << 8) | (p.data[2] << 16) | ((uint32_t)p.data[3] << 24);
-                if (!cinematicPending_) cinematicPending_ = ~0u;
-                break;
-            }
-            send(CMSG_COMPLETE_CINEMATIC, {});
-            ++cinematicsSkipped_;
+            receiveCinematic(p.data);
             break;   // passed on to onPacket too
         case SMSG_WARDEN_DATA:
             wardenSeen_ = true;

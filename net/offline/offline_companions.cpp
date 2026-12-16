@@ -484,7 +484,11 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
             if (returnedOut && !returnedOut->entry && sl == s) {
                 returnedOut->entry = was; returnedOut->count = 1;
                 returnedOut->durLost = p.durLost[(size_t)sl]; returnedOut->ench = p.equipEnch[(size_t)sl];
-            } else companionReturns.push_back({slot, was});
+            } else {
+                BagItem item; item.entry = was; item.count = 1;
+                item.durLost = p.durLost[(size_t)sl]; item.ench = p.equipEnch[(size_t)sl];
+                companionReturns.push_back({slot, item});
+            }
             givenMask_[(size_t)slot] &= ~bit;
         } else if ((p.heirloomEquipMask & bit) && p.heirloomReserve.size() < 19) p.heirloomReserve.push_back(was);
         p.heirloomEquipMask &= ~bit;

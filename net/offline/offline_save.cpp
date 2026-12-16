@@ -354,6 +354,10 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
             payload.u16(b.bag[i].durLost); payload.u8(b.bag[i].flags); putEnchant(b.bag[i].ench);
         }
     }
+    // Version 31: full metadata on mail attachments.
+    for (const auto& box : d.rosterMail) for (const auto& m : box) {
+        payload.u8(m.itemFlags); putEnchant(m.itemEnch);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -850,6 +854,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     } else if (d.active < 4) {   // an older save kept one set for the whole save: the character last played keeps it
         d.rosterBots[d.active] = d.bots;
         d.rosterBotGiven[d.active] = d.botGiven;
+    }
+    if (ver >= 31) for (auto& box : d.rosterMail) for (auto& m : box) {
+        m.itemFlags = p.u8();
+        auto& e = m.itemEnch;
+        e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

@@ -21,7 +21,8 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 30;   // 30: companion bag and worn item metadata; 29: companion AutoGear, starting-equipment origin, heirlooms, carried bag, per-character Party Management; 28: companion slot locks, the wardrobe and outfits, display-only appearances; 27: each character's own companions; 26: whether the character has seen their race's intro cinematic; 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
+constexpr uint16_t kSaveVersion = 31;   // 31: mail attachment metadata;
+//   // 30: companion bag and worn item metadata; 29: companion AutoGear, starting-equipment origin, heirlooms, carried bag, per-character Party Management; 28: companion slot locks, the wardrobe and outfits, display-only appearances; 27: each character's own companions; 26: whether the character has seen their race's intro cinematic; 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
 struct OfflineSaveData {
@@ -73,6 +74,8 @@ struct OfflineSaveData {
         std::string subject, body;
         uint32_t item = 0, itemCount = 0, money = 0, cod = 0, flags = 0;   // flags: 1 read, 2 returned
         uint32_t deliverAt = 0, expireAt = 0;                              // unix seconds
+        ItemEnchants itemEnch{};
+        uint8_t itemFlags = 0;
         uint16_t itemDurLost = 0;                                          // version 8: the item's wear
         uint32_t mailTemplate = 0;                                         // version 17: MailTemplate.dbc (a quest's letter)
     };

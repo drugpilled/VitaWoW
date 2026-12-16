@@ -4666,11 +4666,9 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     }
     if (!world_.playerResOffer.from) resOfferSent_ = false;
     // given items an upgrade replaced: back in the bags (a letter when they are full)
-    for (const auto& [slot, entry] : world_.companionReturns) {
+    for (const auto& [slot, item] : world_.companionReturns) {
         const std::string who = world_.botProfile(slot).name;
-        const uint8_t before = world_.playerProfile().bagCount;
-        if (before < 16) world_.addItemToPlayer(entry, 1, nowMs);
-        if (world_.playerProfile().bagCount > before) {
+        if (world_.addItemToPlayer(item, nowMs)) {
             sendInventory();
             sendChat(0x0A, 0, "Companions: " + who + " found something better and gives you back your item.");
             continue;
@@ -4680,13 +4678,15 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         m.type = 0;
         m.senderSlot = (uint8_t)save_.active;
         m.subject = who + " returns your item";
-        m.item = entry;
-        m.itemCount = 1;
+        m.item = item.entry;
+        m.itemCount = item.count;
+        m.itemDurLost = item.durLost; m.itemFlags = item.flags; m.itemEnch = item.ench;
         m.deliverAt = (uint32_t)std::time(nullptr);
         m.expireAt = m.deliverAt + 30u * 86400u;
         save_.rosterMail[(size_t)save_.active].push_back(m);
         sendChat(0x0A, 0, "Companions: " + who + " mailed you back an item it replaced (your bags are full).");
     }
+    if (!world_.companionReturns.empty()) saveSoon_ = true;
     world_.companionReturns.clear();
     // batch F: quests' reward letters; the auction houses (once a few seconds)
     for (const World::PendingMail& pm : world_.pendingMail) {
@@ -4986,7 +4986,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                     const uint8_t before = world_.playerProfile().bagCount;
                     if (worn || cnt >= have) world_.takeBagItem(bagIdx);
                     else world_.playerProfile().bag[bagIdx].count = (uint16_t)(have - cnt);
-                    if (returned.entry) world_.addItemToPlayer(returned, nowMs);
+                    if (returned.entry && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
                     resendBag(std::max(before, world_.playerProfile().bagCount));
                     saveSoon_ = true;
@@ -5001,7 +5001,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
             if (why != 0) whyNot(why, bi.entry);
             else {
                 bagRemove(bagIdx);
-                if (returned.entry && !bagAdd(returned)) world_.addItemToPlayer(returned, nowMs);
+                if (returned.entry && !bagAdd(returned) && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
                 saveSoon_ = true;
             }
         } else {   // 6: back to your bags
@@ -5023,7 +5023,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 const bool worn = why == 0;
                 if (!worn && !bagAdd(got) && !world_.addItemToPlayer(got, nowMs)) { status = 4; corpse->loot[lootSlot].taken = false; }
                 else {
-                    if (returned.entry && !bagAdd(returned)) world_.addItemToPlayer(returned, nowMs);
+                    if (returned.entry && !bagAdd(returned) && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
                     Writer lw; lw.u8(lootSlot); send(SMSG_LOOT_REMOVED, lw.b);
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(got.entry) + (worn ? "." : " in its bag."));
                     sendInventory();
@@ -7033,6 +7033,11 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             // TAKE_ITEM (cash on delivery: paid now, the money goes to the sender in a letter)
             if (!m->item) { result(id, 2, 6); return; }
             if (!world_.freeBagSlots()) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (bags full)
+            if (m->cod && p->money < m->cod) { result(id, 2, 3); return; }
+            BagItem attachment; attachment.entry = m->item;
+            attachment.count = (uint16_t)std::max<uint32_t>(1, m->itemCount);
+            attachment.durLost = m->itemDurLost; attachment.flags = m->itemFlags; attachment.ench = m->itemEnch;
+            if (!world_.addItemToPlayer(attachment, nowMs)) { result(id, 2, 1); return; }
             if (m->cod) {
                 if (p->money < m->cod) { result(id, 2, 3); return; }
                 p->money -= m->cod;
@@ -7050,15 +7055,8 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 }
                 m->cod = 0;
             }
-            {
-                const uint8_t before = world_.playerProfile().bagCount;
-                world_.addItemToPlayer(m->item, (uint16_t)std::max<uint32_t>(1, m->itemCount), nowMs);
-                CharacterProfile& pr = world_.playerProfileMutable();
-                if (m->itemDurLost && pr.bagCount > before && pr.bag[pr.bagCount - 1].entry == m->item)
-                    pr.bag[pr.bagCount - 1].durLost = m->itemDurLost;
-            }
             m->item = 0;
-            m->itemDurLost = 0;
+            m->itemDurLost = 0; m->itemFlags = 0; m->itemEnch = ItemEnchants();
             m->itemCount = 0;
             sendInventory();
             sendSelfFields();

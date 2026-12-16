@@ -1896,7 +1896,7 @@ public:
     struct ResOffer { uint64_t from = 0; uint32_t spell = 0; int pct = 0; float x = 0, y = 0, z = 0; };
     ResOffer playerResOffer;                               // a companion resurrected the player: the session asks it
     std::array<bool, kMaxGroup> companionGearDirty{};      // (the server re-sends its visible items)
-    std::vector<std::pair<int, uint32_t>> companionReturns;   // given items an upgrade replaced: mailed back (slot, entry)
+    std::vector<std::pair<int, BagItem>> companionReturns;   // given items an upgrade replaced: mailed back (slot, entry)
     float playerCorpse[4] = {0, 0, 0, 0};                  // [3] = 1: the player's body lies there (the session sets it)
     bool playerCorpseSet = false;
     uint32_t playerCorpseMap = 0;

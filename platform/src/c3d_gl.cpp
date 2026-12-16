@@ -1767,6 +1767,25 @@ void C3D_FrameSync(void) {}
 u32 C3D_FrameCounter(int id) { (void)id; return 0; }
 
 void C3D_BindProgram(shaderProgram_s* program) { S.program = program; }
+// Native-resolution subviewport for the wardrobe, in top-screen UI coordinates.
+extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH) {
+    if (!S.drawOn) return;
+    Target* t = S.drawOn;
+    if (w <= 0 || h <= 0 || canvasW <= 0 || canvasH <= 0) {
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, t->w, t->h);
+        return;
+    }
+    const int left = x * t->w / canvasW, right = (x + w) * t->w / canvasW;
+    const int bottom = (canvasH - y - h) * t->h / canvasH, top = (canvasH - y) * t->h / canvasH;
+    glViewport(left, bottom, right - left, top - bottom);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(left, bottom, right - left, top - bottom);
+    glDepthMask(GL_TRUE);
+    G.depthMask = 1;
+    glClear(GL_DEPTH_BUFFER_BIT);
+}
+
 void C3D_SetViewport(u32 x, u32 y, u32 w, u32 h) {
     if (!S.drawOn) return;
     // the game's viewport is in tilted 3DS units on screens; only full-target viewports are used, keep it full

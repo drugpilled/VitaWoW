@@ -742,6 +742,31 @@ riding:
             }
         }
     }
+    // Audit exported mount offers by their mounted aura rather than localized names.
+    {
+        unsigned mountOffers = 0;
+        for (const auto& vendor : data.vendors) {
+            for (const auto& goods : vendor.second) {
+                const auto* stats = data.itemStat(goods.item);
+                if (!stats) continue;
+                bool mount = false;
+                for (const auto& itemSpell : stats->spells) {
+                    const auto* spell = data.spellInfo(itemSpell.spell);
+                    if (!spell) continue;
+                    for (int k = 0; k < 3; ++k)
+                        if (spell->effect[k] == 6 && spell->aura[k] == 78) mount = true;
+                }
+                if (!mount) continue;
+                ++mountOffers;
+                const auto* item = data.item(goods.item);
+                CHECK(item && goods.buyCount == 1, "Mount vendor %u item %u has valid single-item offer", vendor.first, goods.item);
+                if (item) printf("MOUNT DATA: vendor=%u item=%u price=%u skill=%u rank=%u races=%u\n",
+                    vendor.first, goods.item, item->buyPrice, (unsigned)stats->requiredSkill,
+                    (unsigned)stats->requiredSkillRank, stats->allowableRace);
+            }
+        }
+        CHECK(mountOffers > 0, "Exported mount vendor catalog is nonempty");
+    }
     if (getenv("ONLY_RIDING")) return fails ? 1 : 0;
 prof:
     // ================= 7. step 4: professions

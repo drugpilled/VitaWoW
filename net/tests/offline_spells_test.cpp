@@ -649,6 +649,40 @@ riding:
                         if (offer.spell == 33392 && offer.cost == 9000000 && offer.reqLevel == 60)
                             journeyman = true;
                     CHECK(journeyman, "Race %u exports patch 1.12.1 journeyman Riding offer", rc.race);
+                    // Same-faction non-native trainer: test the actual purchase handler.
+                    const uint8_t otherRace = rc.race == 1 ? 3 : rc.race == 2 ? 5 :
+                        (rc.race == 3 || rc.race == 4 || rc.race == 7) ? 1 : 2;
+                    const char* crossSave = "/tmp/w3d_offline_spells/riding_cross.w3d";
+                    remove(crossSave);
+                    Harness cross; cross.party = false;
+                    CharCreateInfo crossInfo; crossInfo.name = "CrossRider"; crossInfo.race = otherRace; crossInfo.cls = 1;
+                    if (!cross.start(data, crossSave, err, -1, &crossInfo)) return 1;
+                    World& cw = cross.session.world();
+                    Entity* cp = cw.player();
+                    cp->level = 60; cw.recalcStats(*cp); cp->money = 1000000;
+                    Entity* cn = cw.summonCreature(entry, cp->x + 2, cp->y, cp->z, 0, 600000, cross.now);
+                    const auto* cf = cn ? data.factionTpl(cn->faction) : nullptr;
+                    CHECK(cf && cf->faction, "Race %u cross-racial trainer has faction", rc.race);
+                    if (cf && cf->faction) {
+                        auto crossBuy = [&]() {
+                            Writer packet; packet.u64(cn->guid); packet.u32(line->spell);
+                            cross.session.onClientPacket(0x1B2, packet.b, cross.now);
+                            cross.run(100);
+                        };
+                        cw.modifyReputation(cf->faction, 41999 - cw.reputationOf(cf->faction), true);
+                        const auto initialSkills = cw.skillsBlob();
+                        const auto initialSpells = cw.spellBook();
+                        CHECK(cw.repRank(cf->faction) == 6, "Cross-racial fixture at Revered");
+                        crossBuy();
+                        CHECK(cp->money == 1000000 && cw.skillsBlob() == initialSkills &&
+                              cw.spellBook() == initialSpells, "Race %u rejects cross-racial training at Revered", rc.race);
+                        cw.modifyReputation(cf->faction, 42000 - cw.reputationOf(cf->faction), true);
+                        CHECK(cw.repRank(cf->faction) == 7, "Cross-racial fixture at Exalted");
+                        const uint32_t crossCost = (uint32_t)std::lround((float)line->cost * cw.repPriceMod(*cn));
+                        crossBuy();
+                        CHECK(cp->money == 1000000 - crossCost && cw.skills().count(trainedSkill),
+                              "Race %u accepts cross-racial training at Exalted", rc.race);
+                    }
                     const auto slots = rw.professionPointsFree();
                     rp->level = 1;
                     rp->money = 1000000;

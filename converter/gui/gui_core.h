@@ -221,6 +221,7 @@ inline std::vector<Step> buildSteps(const Settings& s) {
         if (s.creatures) d.args.push_back("--creatures");
         if (s.players) d.args.push_back("--players");
         if (s.players && !s.items) d.args.push_back("--no-items");
+        if (s.transports) d.args.push_back("--transports");
         if (s.gameobjects) d.args.push_back("--gameobjects");
         if (s.quality > 0) { d.args.push_back("--tex-quality"); d.args.push_back(s.quality == 1 ? "medium" : "high"); }
         d.args.push_back("-o");

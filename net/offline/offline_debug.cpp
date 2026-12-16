@@ -44,10 +44,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | jobtest riding");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | jobtest riding|mining");
     } else if (cmd == "jobtest") {
-        if (tok.size() != 2 || lower(tok[1]) != "riding") {
-            say("Usage: .dbg jobtest riding (other jobs not implemented yet)");
+        const std::string job = tok.size() == 2 ? lower(tok[1]) : "";
+        if (job != "riding" && job != "mining") {
+            say("Usage: .dbg jobtest riding|mining");
             return;
         }
         // Read-only first phase: audit the actual converted data without touching the save.
@@ -55,9 +56,51 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         auto check = [&](bool ok, const std::string& name) {
             if (ok) ++passed; else ++failed;
             const std::string line = std::string(ok ? "PASS: " : "FAIL: ") + name;
-            if (trace) trace("jobtest riding: " + line);
+            if (trace) trace("jobtest " + job + ": " + line);
             if (!ok) say(line);
         };
+        if (job == "mining") {
+            const uint32_t ranks[] = {2575, 2576, 3564, 10248};
+            const uint16_t requirements[] = {1, 50, 125, 200};
+            for (uint32_t rank : ranks) {
+                check(data_->spellInfo(rank) != nullptr, "Mining rank spell " + std::to_string(rank));
+                bool offered = false;
+                for (const auto& trainer : data_->trainers)
+                    for (const auto& line : trainer.second.lines) {
+                        if (line.spell == rank) offered = true;
+                        if (const auto* sp = data_->spellInfo(line.spell))
+                            for (int k = 0; k < 3; ++k)
+                                if (sp->effect[k] == 36 && sp->triggerSpell[k] == rank) offered = true;
+                    }
+                check(offered, "trainer offer for Mining rank " + std::to_string(rank));
+            }
+            for (uint32_t id : {2580u, 2656u, 2657u, 3304u})
+                check(data_->spellInfo(id) != nullptr, "Mining ability " + std::to_string(id));
+            std::unique_ptr<World> sandbox(new World());
+            CharacterProfile fixture{};
+            fixture.name = "MiningTest"; fixture.race = 1; fixture.cls = 1; fixture.level = 60;
+            sandbox->setData(data_);
+            sandbox->reset(nowMs, 12345, fixture, {}, false);
+            World& w = *sandbox;
+            check(w.player() != nullptr, "isolated miner created");
+            check(!w.skills().count(186), "fresh character has no Mining");
+            for (int i = 0; i < 4; ++i) {
+                if (i) w.setSkills({186u | (uint32_t(i * 75) << 16), requirements[i]});
+                check(w.learnSpell(ranks[i], true), "learn Mining rank " + std::to_string(i + 1));
+                const auto it = w.skills().find(186);
+                check(it != w.skills().end() && it->second.value == requirements[i] &&
+                      it->second.max == (i + 1) * 75, "Mining skill and cap at rank " + std::to_string(i + 1));
+                check(w.knowsWholeSpell(2580) && w.knowsWholeSpell(2656) && w.knowsWholeSpell(2657),
+                      "automatic Mining abilities at rank " + std::to_string(i + 1));
+            }
+            check(!w.knowsWholeSpell(3304), "Smelt Tin requires separate training");
+            check(w.professionPointsFree() == 1, "Mining ranks consume one profession slot");
+            const std::string summary = "Mining data and runtime audit: " + std::to_string(passed) + " passed, " +
+                std::to_string(failed) + " failed. Live character unchanged.";
+            say(summary);
+            if (trace) trace(summary);
+            return;
+        }
         // Validate both unified Riding ranks for every playable race in this data pack.
         for (unsigned race = 1; race <= 8; ++race) {
             bool apprentice = false, journeyman = false;

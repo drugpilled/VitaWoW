@@ -2707,6 +2707,42 @@ companions:
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
             CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
         }
+        // Companion bag exchange: use actual exported general-purpose containers.
+        {
+            auto& gear = w.botProfile(2);
+            uint32_t larger = 0;
+            for (const auto& it : data.items) {
+                const auto* st = data.itemStat(it.entry);
+                if (it.cls == 1 && it.subclass == 0 && st && st->containerSlots >= 8) { larger = it.entry; break; }
+            }
+            CHECK(larger != 0, "a larger general-purpose bag exists");
+            if (larger) {
+                gear.bagEntry = 4496;
+                BagItem incoming; incoming.entry = larger; incoming.count = 1;
+                CHECK(w.addItemToPlayer(incoming, h.now), "replacement bag fits in player inventory");
+                h.run(300);
+                int index = -1;
+                for (const auto& it : h.gs.inventory()) if (it.entry == larger && !it.equipped() && !it.isBagSlot()) index = (it.bag << 8) | it.slot;
+                CHECK(index >= 0, "replacement bag is visible to client");
+                if (index >= 0) {
+                    const auto oldCount = w.countPlayerItem(4496);
+                    h.gs.companionBagAction(10, mag->guid, (uint16_t)index, h.now, 1, false); h.run(300);
+                    CHECK(gear.bagEntry == larger && w.countPlayerItem(4496) == oldCount + 1, "bag upgrade returns old pouch");
+                    const auto original = gear;
+                    gear.bagCount = 7;
+                    for (int i = 0; i < 7; ++i) { gear.bag[i].entry = 4496; gear.bag[i].count = 1; gear.bag[i].slot = i; }
+                    int pouch = -1;
+                    for (const auto& it : h.gs.inventory()) if (it.entry == 4496 && !it.equipped() && !it.isBagSlot()) pouch = (it.bag << 8) | it.slot;
+                    CHECK(pouch >= 0, "returned pouch is visible");
+                    if (pouch >= 0) {
+                        h.gs.companionBagAction(10, mag->guid, (uint16_t)pouch, h.now, 1, false); h.run(300);
+                        CHECK(gear.bagEntry == larger && gear.bagCount == 7 && gear.bag[6].entry == 4496, "unsafe downsizing preserves contents and equipped bag");
+                        CHECK(w.countPlayerItem(4496) == oldCount + 1, "refused swap does not consume pouch");
+                    }
+                    gear = original;
+                }
+            }
+        }
         // the player dies; the priest resurrects it
         p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
         for (int t = 0; t < 30 && !h.gs.resurrectOffer.active; ++t) h.run(500);

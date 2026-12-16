@@ -358,6 +358,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     for (const auto& box : d.rosterMail) for (const auto& m : box) {
         payload.u8(m.itemFlags); putEnchant(m.itemEnch);
     }
+    for (const auto& set : d.rosterBots) for (const auto& b : set) {
+        for (size_t i = 0; i < b.heirloomReserve.size() && i < 19; ++i) {
+            const BagItem item = i < b.heirloomReserveDetails.size() ? b.heirloomReserveDetails[i] : BagItem();
+            payload.u16(item.durLost); putEnchant(item.ench);
+        }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -859,6 +865,18 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         m.itemFlags = p.u8();
         auto& e = m.itemEnch;
         e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
+    }
+    if (ver >= 32) {
+        for (auto& set : d.rosterBots) for (auto& b : set) {
+            b.heirloomReserveDetails.resize(b.heirloomReserve.size());
+            for (size_t i = 0; i < b.heirloomReserve.size(); ++i) {
+                auto& item = b.heirloomReserveDetails[i];
+                item.entry = b.heirloomReserve[i]; item.count = 1; item.durLost = p.u16();
+                auto& e = item.ench;
+                e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
+            }
+        }
+        if (d.active < 4) d.bots = d.rosterBots[d.active];
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

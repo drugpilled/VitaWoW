@@ -502,7 +502,11 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
                 companionReturns.push_back({slot, item});
             }
             givenMask_[(size_t)slot] &= ~bit;
-        } else if ((p.heirloomEquipMask & bit) && p.heirloomReserve.size() < 19) p.heirloomReserve.push_back(was);
+        } else if ((p.heirloomEquipMask & bit) && p.heirloomReserve.size() < 19) {
+            p.heirloomReserveDetails.resize(p.heirloomReserve.size());
+            BagItem item; item.entry = was; item.count = 1; item.durLost = p.durLost[sl]; item.ench = p.equipEnch[sl];
+            p.heirloomReserve.push_back(was); p.heirloomReserveDetails.push_back(item);
+        }
         p.heirloomEquipMask &= ~bit;
         p.recruitEquipMask &= ~bit;
         p.equipment[(size_t)sl] = 0;

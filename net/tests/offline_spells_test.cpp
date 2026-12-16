@@ -2679,6 +2679,7 @@ companions:
             CHECK(w.countPlayerItem(staff) == 0, "it left the bags");
             CHECK(w.botProfile(2).durLost[15] == 3 && w.botProfile(2).equipEnch[15].perm == 41,
                   "forced equip preserves the gift's durability and enchantment");
+            CHECK(w.companionGive(2, gift, nullptr, false, 15) != 0, "automatic restoration cannot replace occupied slot");
             BagItem replacement = gift; replacement.durLost = 5; replacement.ench.perm = 42;
             BagItem displaced;
             CHECK(w.companionGive(2, replacement, &displaced, true) == 0, "forced replacement succeeds");
@@ -7517,6 +7518,7 @@ exportt:
         b.used = true; b.isBot = true; b.name = "Pal"; b.guid = 0xB02;
         b.autoGear = false; b.equipInit = true; b.recruitType = 1; b.recruitEquipMask = 0x6; b.heirloomEquipMask = 0x18;
         b.bagEntry = 4496; b.heirloomReserve = {111, 222};
+        b.heirloomReserveDetails.resize(2); b.heirloomReserveDetails[1].durLost = 8; b.heirloomReserveDetails[1].ench.perm = 71;
         b.bagCount = 1; b.bag[0].entry = 333; b.bag[0].count = 1;
         b.bag[0].durLost = 7; b.bag[0].flags = 1; b.bag[0].ench = {11, 12, 1300, 2, 14};
         b.equipment[15] = 444; b.durLost[15] = 9; b.equipEnch[15] = {21, 22, 2300, 3, 24};
@@ -7543,6 +7545,7 @@ exportt:
         CHECK(ok && r.equipment[15] == 444 && r.durLost[15] == 9 && r.equipEnch[15].perm == 21 &&
               r.equipEnch[15].temp == 22 && r.equipEnch[15].tempMs == 2300 && r.equipEnch[15].charges == 3 &&
               r.equipEnch[15].prop == 24 && back.bots[1].durLost[15] == 9, "worn companion metadata survives save");
+        CHECK(ok && r.heirloomReserveDetails.size() == 2 && r.heirloomReserveDetails[1].durLost == 8 && r.heirloomReserveDetails[1].ench.perm == 71, "reserved heirloom metadata survives save");
         CHECK(ok && !r.autoGear && r.equipInit && r.recruitType == 1 && r.recruitEquipMask == 0x6 && r.heirloomEquipMask == 0x18 &&
               r.bagEntry == 4496 && r.heirloomReserve.size() == 2 && r.heirloomReserve[1] == 222 && back.roster[0].partyMode == 1,
               "AutoGear, recruitment origin, heirlooms, the bag and Party Management survive a save (%s)", e2.c_str());

@@ -5056,7 +5056,10 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
             if (heirloom ? profile.heirloomReserve.size() >= 19 : !bagAdd(item)) {
                 status = 4; sendChat(0x0A, 0, "Companions: No room to unequip that item.");
             } else {
-                if (heirloom) profile.heirloomReserve.push_back(entry);
+                if (heirloom) {
+                    profile.heirloomReserveDetails.resize(profile.heirloomReserve.size());
+                    profile.heirloomReserve.push_back(entry); profile.heirloomReserveDetails.push_back(item);
+                }
                 world_.companionTempLocks[(size_t)slot] |= bit;
                 if (!companionMenuOpen_) companionResumeAt_ = nowMs + 60000u;
                 profile.equipment[equipSlot] = 0;
@@ -5968,7 +5971,8 @@ void OfflineSession::update(uint32_t nowMs) {
                 --pr.bagCount; --i; saveSoon_ = true;
             }
             for (size_t i = 0; i < pr.heirloomReserve.size();) {
-                BagItem item; item.entry = pr.heirloomReserve[i]; item.count = 1;
+                BagItem item = i < pr.heirloomReserveDetails.size() ? pr.heirloomReserveDetails[i] : BagItem();
+                item.entry = pr.heirloomReserve[i]; item.count = 1;
                 bool equipped = false;
                 for (int target = 0; target < 19; ++target) {
                     const uint32_t bit = 1u << target;
@@ -5979,7 +5983,7 @@ void OfflineSession::update(uint32_t nowMs) {
                     world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~bit);
                     equipped = true; break;
                 }
-                if (equipped) { pr.heirloomReserve.erase(pr.heirloomReserve.begin() + i); saveSoon_ = true; }
+                if (equipped) { pr.heirloomReserve.erase(pr.heirloomReserve.begin() + i); if (i < pr.heirloomReserveDetails.size()) pr.heirloomReserveDetails.erase(pr.heirloomReserveDetails.begin() + i); saveSoon_ = true; }
                 else ++i;
             }
         }

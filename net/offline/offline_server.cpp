@@ -1,4 +1,4 @@
-// offline_server.cpp — the server-equivalent packet layer of offline mode.
+// offline_server.cpp â€” the server-equivalent packet layer of offline mode.
 //
 // Every SMSG here is the exact 1.12.1 layout the existing GameSession already parses; every CMSG is
 // the packet GameSession already sends. The placeholders of the online path (realm, SRP, sockets,
@@ -3171,6 +3171,30 @@ static bool orderTrainerGrants(const WorldData& data, const World& world,
     return true;
 }
 
+// Profession rank spells (skill step N) are not in spell_chain; rank N needs a known rank N-1 (or higher) of the same skill.
+static uint32_t skillStepOf(const SpellInfo& s, int k) {
+    const uint32_t extra = s.dieSides[k] > 1 ? 1u : std::max<uint32_t>(s.baseDice[k], s.dieSides[k] ? 1u : s.baseDice[k]);
+    return (uint32_t)std::max<int32_t>(1, s.basePoints[k] + (int32_t)extra);
+}
+
+static bool professionRankPrereqMet(const WorldData& data, const World& world, const SpellInfo& ls) {
+    for (int k = 0; k < 3; ++k) {
+        if ((ls.effect[k] != 44 && ls.effect[k] != 118) || !world.isPrimaryProfession((uint16_t)ls.miscValue[k])) continue;
+        const uint32_t step = skillStepOf(ls, k);
+        if (step < 2) continue;
+        bool found = false;
+        for (uint32_t id : world.spellBook()) {
+            const SpellInfo* known = data.spellInfo(id);
+            if (!known) continue;
+            for (int j = 0; j < 3 && !found; ++j)
+                found = (known->effect[j] == 44 || known->effect[j] == 118) && known->miscValue[j] == ls.miscValue[k] && skillStepOf(*known, j) >= step - 1;
+            if (found) break;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
 uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut) const {
     const SpellInfo* s = data_->spellInfo(l.spell);
     std::vector<uint32_t> grants;
@@ -3193,6 +3217,7 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (world_.knowsWholeSpell(id)) continue;
         const SpellInfo* ls = data_->spellInfo(id);
         if (!ls) return 1;
+        if (!professionRankPrereqMet(*data_, world_, *ls)) return 1;
         if (learnedOut) *learnedOut = id;
         const uint32_t level = l.reqLevel ? l.reqLevel : std::max(ls->spellLevel, ls->baseLevel);
         if (p && p->level < level) return 1;
@@ -3344,6 +3369,7 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
             auto ch = data_->spellChain.find(learned);
             if (ch != data_->spellChain.end() && ((ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) ||
                 (ch->second.req && !world_.knowsWholeSpell(ch->second.req)))) why += "Requires a prerequisite ability or rank. ";
+            if (ls && !professionRankPrereqMet(*data_, world_, *ls)) why += "Requires the previous profession rank. ";
             if (ls) for (int k = 0; k < 3; ++k)
                 if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession((uint16_t)ls->miscValue[k]) &&
                     !world_.skills().count((uint16_t)ls->miscValue[k]) && !world_.professionPointsFree())

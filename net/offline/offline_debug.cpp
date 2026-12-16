@@ -58,6 +58,21 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             if (trace) trace("jobtest riding: " + line);
             if (!ok) say(line);
         };
+        // Validate both unified Riding ranks for every playable race in this data pack.
+        for (unsigned race = 1; race <= 8; ++race) {
+            bool apprentice = false, journeyman = false;
+            for (const auto& trainer : data_->trainers) {
+                if (trainer.second.type != 1 || trainer.second.race != race) continue;
+                for (const auto& offer : trainer.second.lines) {
+                    if (offer.spell == 33389 && offer.cost == 900000 && offer.reqLevel == 40)
+                        apprentice = true;
+                    if (offer.spell == 33392 && offer.cost == 9000000 && offer.reqLevel == 60)
+                        journeyman = true;
+                }
+            }
+            check(apprentice, "race " + std::to_string(race) + " apprentice trainer offer");
+            check(journeyman, "race " + std::to_string(race) + " journeyman trainer offer");
+        }
         unsigned offers = 0;
         for (const auto& vendor : data_->vendors) {
             for (const auto& goods : vendor.second) {

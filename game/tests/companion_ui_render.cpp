@@ -115,9 +115,9 @@ int main(int argc, char** argv) {
 
     auto shot = [&](const char* name) {
         in.nowMs += 300;
-        ui.draw(s, in, 30.0f, 85);
+        const bool dr = ui.draw(s, in, 30.0f, 85);
+        fprintf(stderr, "draw=%d buttons=%zu tab=%d sub=%d\n", (int)dr, ui.buttons().size(), (int)ui.tab(), ui.subSocial_);
         Canvas c(kTouchW, kTouchH);
-        c.backdrop();
         c.draw(ui.screen());
         c.png(dir + "/comp_" + name + ".png");
         printf("wrote comp_%s.png\n", name);

@@ -4931,7 +4931,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     uint8_t status = 0;
     const std::string who = profile.name;
     auto bagCap = [&]() -> uint8_t {
-        const ItemTemplate* bt = profile.bagEntry ? data_->item(profile.bagEntry) : nullptr;
+        const ItemStats* bt = profile.bagEntry ? data_->itemStat(profile.bagEntry) : nullptr;
         return (uint8_t)std::min<uint32_t>(20, bt && bt->containerSlots ? bt->containerSlots : 6);
     };
     auto bagAdd = [&](const BagItem& it) {

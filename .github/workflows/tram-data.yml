@@ -19,10 +19,9 @@ jobs:
           find /tmp/db -type f
       - name: Export candidate world pack
         run: |
-          mapfile -t dumps < <(find /tmp/db -type f \( -iname '*world*.sql' -o -iname '*world*.sql.gz' \) | sort)
-          test "${#dumps[@]}" -gt 0
+          test -s /tmp/db/mysql-dump/mangos.sql
           mkdir -p candidate
-          python3 tools/offline_data/export_world_sql.py --sql "${dumps[@]}" --map 0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,349,369,389,409,429,469,509,531,533 --out candidate/offline_ek.w3do
+          python3 tools/offline_data/export_world_sql.py --sql /tmp/db/mysql-dump/mangos.sql --map 0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,349,369,389,409,429,469,509,531,533 --out candidate/offline_ek.w3do
       - uses: actions/upload-artifact@v4
         if: always()
         with:

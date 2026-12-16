@@ -2687,6 +2687,23 @@ companions:
                   "displaced gift retains original metadata");
             CHECK(w.botProfile(2).durLost[15] == 5 && w.botProfile(2).equipEnch[15].perm == 42,
                   "replacement retains its own metadata");
+            auto& gear = w.botProfile(2);
+            gear.autoGear = true;
+            gear.equipmentLockMask &= ~(1u << 15);
+            h.gs.companionMenuState(true, h.now); h.run(200);
+            h.gs.companionGearAction(8, mag->guid, 15, h.now); h.run(300);
+            CHECK(!gear.equipment[15] && (w.companionTempLocks[2] & (1u << 15)), "unequip protects the empty slot");
+            CHECK(w.companionGive(2, replacement, nullptr, false, 15) == 3, "automatic equip respects temporary protection");
+            h.gs.companionMenuState(false, h.now); h.run(30000);
+            CHECK(!gear.equipment[15], "gear stays off during grace period");
+            h.gs.companionMenuState(true, h.now); h.run(31000);
+            CHECK(!gear.equipment[15], "reopening suspends the countdown");
+            h.gs.companionMenuState(false, h.now); h.run(59000);
+            CHECK(!gear.equipment[15], "closing restarts the full grace period");
+            h.run(1500);
+            CHECK(gear.equipment[15] == staff && gear.durLost[15] == 5 && gear.equipEnch[15].perm == 42,
+                  "expiry restores the stored staff with metadata");
+            CHECK(!(w.companionTempLocks[2] & (1u << 15)), "temporary protection expires");
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
             CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
         }

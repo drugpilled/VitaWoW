@@ -790,7 +790,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
 #endif
         const int dx = (kHudW - dw) / 2, dy = 20;
         if (in.doll.ok()) l.image(dx, dy, dw, ds, in.doll);
-        else l.textCentered(kHudW / 2, dy + ds / 2, "Loading preview...", kGrey);
+        else if (!in.wardrobeDirectReady) l.textCentered(kHudW / 2, dy + ds / 2, "Loading preview...", kGrey);
         l.textCentered(kHudW / 2, kHudH - 14, "L / R: rotate", kGrey);
         return;
     }

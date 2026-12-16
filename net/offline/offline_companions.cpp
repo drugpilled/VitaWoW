@@ -399,7 +399,8 @@ void World::companionGenerateStart(int slot) {
     CharacterProfile& p = profiles_[1 + slot];
     if (p.equipInit) return;
     p.equipInit = true;
-    const bool casual = profiles_[0].partyMode == 0;
+    const bool casual = !g_realm.partyHardcore;
+    profiles_[0].partyMode = casual ? 0 : 1;
     p.recruitType = casual ? 1 : 2;
     const std::array<uint32_t, 19> best = companionPickGear(slot, !casual);
     for (int s = 0; s < 19; ++s) {

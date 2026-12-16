@@ -37,6 +37,7 @@ struct RealmRules {
     float raidSize = 40.0f;     // batch H: the most a raid holds here (the raid's own limit at most) - fewer is lighter on the Vita
     bool mcRunes = true;        // batch J: Molten Core's runes must be doused (Aqual Quintessence) for Majordomo (vMaNGOS go_rune_MC)
     bool raidLockouts = false;
+    bool partyHardcore = false;   // Party Management: false Casual (heirloom starting gear), true Hardcore (ordinary recruitment gear)
     float dayLength = 2.0f;     // WoWVita: real hours a game day takes (the sky, the light); a realm keeps the real clock (24)  // batch H: raid bosses stay dead until the raid's weekly / 5 / 3 day reset (off: like a dungeon)
 };
 inline RealmRules g_realm;

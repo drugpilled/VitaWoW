@@ -2355,6 +2355,8 @@ bool World::hireBot(int slot, const CharacterProfile& profile, uint32_t nowMs) {
     p.isBot = true;
     p.skinLook[0] = 1;
     p.equipInit = false; p.recruitType = 0; p.recruitEquipMask = 0; p.heirloomEquipMask = 0; p.heirloomReserve.clear();
+    p.equipment.fill(0); p.durLost.fill(0); p.equipEnch.fill(ItemEnchants()); p.equipmentLockMask = 0;   // (the template's kit is not the hire's: companionGenerateStart decides)
+    givenMask_[(size_t)slot] = 0;
     p.autoGear = true;
     p.guid = guid;   // a new guid: the client must not mix it up with the companion that had this slot
     botsEnabled_ = true;

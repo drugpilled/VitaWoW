@@ -3518,6 +3518,13 @@ int main() {
 #if defined(W3D_COMPAT)
 #endif
             hi.wardrobePreview = gameUi.wardrobeOpen(*game);
+#if defined(W3D_COMPAT)
+            if (hi.wardrobePreview) {
+                const uint64_t guid = gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid();
+                for (const auto& c : wardrobeInstances)
+                    if (c.guid == guid && c.disp && c.disp->ready()) hi.wardrobeDirectReady = true;
+            }
+#endif
 #if !defined(W3D_COMPAT)
             if (hi.wardrobePreview) hi.doll = portrait::doll(gameUi.wardrobeTarget() ? gameUi.wardrobeTarget() : game->selfGuid());
             else

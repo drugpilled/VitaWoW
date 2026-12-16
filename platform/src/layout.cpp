@@ -35,6 +35,7 @@ int g_mode = 3;
 int g_mode = 0;   // the PC test's scripts are written for mode 0 (W3D_LAYOUT changes it)
 #endif
 bool g_wardrobe = false;
+bool g_enlarged = false;
 bool g_panel = false;      // modes 2 / 3: the touch-screen panel is open
 int g_anchor = 2;          // mode 3: where the panel sits - 0 left, 1 middle, 2 right
 bool g_wasDown = false;
@@ -63,6 +64,10 @@ const int kTapSlop = 28;   // display pixels a finger may slide and still tap (a
 Rect panelRect() {
     const int W = displayWidth(), H = displayHeight();
     if (g_wardrobe) return {W * 44 / 100, 0, W - W * 44 / 100, H};
+    if (g_enlarged && eff() >= 2) {
+        const int h = H - 80, w = h * 4 / 3;
+        return {(W - w) / 2, (H - h) / 2, w, h};
+    }
     const int a = eff() == 3 ? g_anchor : 2;
     if (eff() == 3 && g_custom) {
         const int x = g_px < 0 ? 0 : g_px > W - kPanelW ? W - kPanelW : g_px;
@@ -245,6 +250,7 @@ extern "C" void compatLayoutSet(int mode) {
     if (mode != compat::layoutMode()) compat::layoutSetMode(mode);
 }
 extern "C" void compatSetBarOpacity(int percent) { compat::g_barOpacityPct = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
+extern "C" void compatPanelEnlarged(int enabled) { compat::g_enlarged = enabled != 0; }
 extern "C" void compatPanelOpen(int anchor) {
     if (compat::eff() < 2) return;
     compat::g_hidden = false;

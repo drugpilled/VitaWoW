@@ -119,6 +119,8 @@ public:
     bool wardrobeOpen(const w3n::GameSession& g) const { return panel(g) == Panel::Wardrobe; }
     uint64_t wardrobeTarget() const { return lookTarget_; }
     const std::array<uint32_t, 19>& wardrobeDraft() const { return lookDraft_; }
+    bool companionResizeAvailable(bool offline) const { return offline && tab_ == Tab::Social && subSocial_ == 5; }
+    bool companionEnlarged(bool offline) const { return companionResizeAvailable(offline) && compEnlarged_; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars
@@ -137,7 +139,7 @@ public:
         TrainerPick, TrainerTrain, TrainerClose, TrainerFilter, BinderYes, BinderNo,
         ItemInfo, InfoBack, BuffPick, BuffCancel, InviteYes, InviteNo, OpenItem,
         // UI stages 1-6
-        Pin, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, SpellPick,
+        Pin, Enlarge, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, SpellPick,
         MapMode, MapZoom, MapTap, MapUnits, MapQuests, ChatChannel, ChatWrite, ChatScroll, ChatPhrases, PhrasePick,
         TalentTree, TalentPick, TalentLearn,
         SkillPick, SkillHeader, SkillAbandon, TalentWipe,   // 6.19: the skills page
@@ -363,6 +365,8 @@ private:
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
+    bool compEnlarged_ = false;
+    bool compResizeAvailable_ = false;
     bool compChangeBag_ = false;
     bool companionMenuReported_ = false;
     uint64_t compGearGuid_ = 0;

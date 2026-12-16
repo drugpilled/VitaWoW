@@ -223,11 +223,20 @@ void GameUi::header(w3n::GameSession& g, const std::string& title) {
     list_.outline(kTouchW - 22, 2, 20, kTop - 5, pinned_ ? kGold : kFrameDim);
     list_.textCentered(kTouchW - 12, 3, "◆", pinned_ ? kGold : kGrey);
     region(kTouchW - 26, 0, 26, kTop, Act::Pin, 0);
-    int mw = money(kTouchW - 28, 4, g.money(), Font::Small);
+    const int resizeWidth = compResizeAvailable_ ? 24 : 0;
+    if (compResizeAvailable_) {
+        const int x = kTouchW - 48;
+        list_.rect(x, 2, 20, kTop - 5, compEnlarged_ ? kRowSel : kRow);
+        list_.outline(x, 2, 20, kTop - 5, kFrameDim);
+        if (compEnlarged_) list_.outline(x + 8, 4, 8, 8, kGrey);
+        list_.outline(x + 5, compEnlarged_ ? 7 : 5, 10, 9, kGold);
+        region(x, 0, 22, kTop, Act::Enlarge, 0);
+    }
+    int mw = money(kTouchW - 28 - resizeWidth, 4, g.money(), Font::Small);
     const bool hinting = !hint_.empty() && lastDrawMs_ - hintMs_ < 4000;
     std::string t = hinting ? trText(hint_) : title;
     Font f = hinting ? Font::Small : Font::Normal;
-    list_.textFit(6, hinting ? 5 : 2, t, kTouchW - 40 - mw, hinting ? kCyan : kGold, true, f);
+    list_.textFit(6, hinting ? 5 : 2, t, kTouchW - 40 - mw - resizeWidth, hinting ? kCyan : kGold, true, f);
 }
 
 std::vector<GameUi::Tab> tabOrderStatic() {

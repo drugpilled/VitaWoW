@@ -747,9 +747,11 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
 }
 
 GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking) {
+    compResizeAvailable_ = companionResizeAvailable(in.offline);
     clicked_ = false;
     syncWatch(g, in);
     Output out = updateInner(g, in, walking);
+    compResizeAvailable_ = companionResizeAvailable(in.offline);
     const bool companionMenu = in.offline && tab_ == Tab::Social && (open_ == Panel::Tabs || open_ == Panel::ItemInfo || open_ == Panel::Confirm);
     if (in.offline && companionMenu != companionMenuReported_) g.companionMenuState(companionMenu, in.nowMs);
     companionMenuReported_ = companionMenu;
@@ -1106,6 +1108,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             setTab((Tab)arg);
             break;
+        case Act::Enlarge: if (companionResizeAvailable(in.offline)) compEnlarged_ = !compEnlarged_; break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
         case Act::SubView:

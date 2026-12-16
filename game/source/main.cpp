@@ -873,6 +873,7 @@ extern "C" int compatWorldTap(int* x, int* y);
 extern "C" int compatLayoutMode(void);
 extern "C" void compatLayoutSet(int mode);
 extern "C" void compatPanelOpen(int anchor);
+extern "C" void compatPanelEnlarged(int enabled);
 extern "C" void compatWardrobeLayout(int enabled);
 extern "C" void compatCharacterPreviewInput(int enabled);
 extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH);
@@ -1975,6 +1976,7 @@ int main() {
 #endif
             uiOut = gameUi.update(gs, uiIn, walk);
 #if defined(W3D_COMPAT)
+            compatPanelEnlarged(gameUi.companionEnlarged(uiIn.offline) && (gameUi.panel(gs) == GameUi::Panel::Tabs || gameUi.panel(gs) == GameUi::Panel::ItemInfo || gameUi.panel(gs) == GameUi::Panel::Confirm));
             {   // modes 2 / 3: an NPC window (vendor, loot, gossip ...), the START menu, death - the window opens by itself, on
                 // the left like the original's, and closes again when the game is done with it (unless it was open before)
                 static bool autoOpened = false;

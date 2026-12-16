@@ -25,6 +25,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg item <id or name> [n]` | add an item (name: shortest match) |
 | `.dbg learn <spell id>` | learn one spell |
 | `.dbg learnall` | every class-trainer spell of your class you could train at your level (ranks included) |
+| `.dbg jobtest riding` / `.dbg jobtest mining` | fully automatic profession audit in an isolated world (your character is untouched). Mining covers ranks, every ore deposit, multi-use veins, skill and Mining Pick refusals, smelting at a forge and the save round trip. Failures are listed in chat; the last line is the summary. No walking or fetching needed |
 | `.dbg cd` | clear spell cooldowns |
 | `.dbg heal` | full health and power |
 | `.dbg god` | toggle: health refilled every step |

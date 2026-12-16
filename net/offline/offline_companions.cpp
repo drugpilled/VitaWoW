@@ -470,13 +470,13 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
     if (t->inventoryType == 4) s = 3;
     if (t->inventoryType == 19) s = 18;
     if (emptySlot >= 0) {
-        if (emptySlot >= 19 || p.equipment[emptySlot]) return 1;
+        if (emptySlot >= 19 || (!force && p.equipment[emptySlot])) return 1;
         if (t->inventoryType == 11 && (emptySlot == 10 || emptySlot == 11)) s = emptySlot;
         else if (t->inventoryType == 12 && (emptySlot == 12 || emptySlot == 13)) s = emptySlot;
         else if (s != emptySlot) return 1;
-        if (t->inventoryType == 17 && p.equipment[16]) return 1;
+        if (!force && t->inventoryType == 17 && p.equipment[16]) return 1;
         const ItemTemplate* main = data_->item(p.equipment[15]);
-        if (s == 16 && main && main->inventoryType == 17) return 1;
+        if (!force && s == 16 && main && main->inventoryType == 17) return 1;
     }
     if (s < 0) return 1;
     if (s == 16 && t->inventoryType == 22) {   // a second weapon: only who can dual wield

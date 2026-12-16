@@ -376,6 +376,7 @@ private:
     int compGearSel_ = -1;     // the picked row of the Available list / bag slot of the Inventory tab
     int compPickArg_ = -1;     // set by the draw: bag<<8|slot of the picked pack item, or the companion-bag index
     bool compPickInBag_ = false;
+    bool compPickHeirloom_ = false;
     bool compGearReturn_ = false;
     bool compGiveOpen_ = false;   // the Give Items window
     int compGiveSel_ = -1, compGivePage_ = 0, compGiveQty_ = 1;

@@ -2366,7 +2366,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     }
 
     // the item the right pane is about: -1 none; a pack item (bag << 8 | slot) or a companion bag index
-    struct Cand { uint32_t entry; uint32_t count; int arg; bool inBag; };
+    struct Cand { uint32_t entry; uint32_t count; int arg; bool inBag; bool heirloom = false; };
     std::vector<Cand> cands;
     const int sel = compGearSlot_;
     const std::vector<w3n::InvItem> pack = g.inventory();
@@ -2380,6 +2380,11 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                 const w3n::ItemInfo* ii = g.itemInfo(gear.bag[i].first);
                 if (ii && (gearcalc::slotMask(ii->inventoryType) & (1u << sel))) cands.push_back({gear.bag[i].first, gear.bag[i].second, (int)i, true});
             }
+        }
+        if (sel >= 0) for (size_t i = 0; i < gear.heirloomReserve.size(); ++i) {
+            const uint32_t e = gear.heirloomReserve[i];
+            const auto* ii = g.itemInfo(e);
+            if (ii && (gearcalc::slotMask(ii->inventoryType) & (1u << sel))) cands.push_back({e, 1, (int)i, false, true});
         }
     } else {
         for (size_t i = 0; i < gear.bag.size(); ++i) cands.push_back({gear.bag[i].first, gear.bag[i].second, (int)i, true});
@@ -2404,7 +2409,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     // selection: a row of the list
     const int selRow = std::max(-1, std::min(compGearSel_, (int)cands.size() - 1));
     const Cand* pick = selRow >= 0 ? &cands[(size_t)selRow] : nullptr;
-    compPickArg_ = pick ? pick->arg : -1; compPickInBag_ = pick && pick->inBag;
+    compPickArg_ = pick ? pick->arg : -1; compPickInBag_ = pick && pick->inBag; compPickHeirloom_ = pick && pick->heirloom;
     const std::string myName = gear.name;
 
     if (compGearView_ == 0) {
@@ -2528,11 +2533,11 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             const w3n::ItemInfo* info = g.itemInfo(c.entry);
             list_.rect(156, y, 160, 19, idx == selRow ? kRowAlt : kRow);
             iconBox(157, y, 19, itemIcon(g, c.entry), g.itemName(c.entry), qualityColor(info ? info->quality : 1));
-            list_.textFit(180, y + 1, g.itemName(c.entry) + (c.inBag ? "  (bag)" : ""), 134, qualityColor(info ? info->quality : 1), true, Font::Small);
+            list_.textFit(180, y + 1, g.itemName(c.entry) + (c.heirloom ? "  (heirloom)" : c.inBag ? "  (bag)" : ""), 134, qualityColor(info ? info->quality : 1), true, Font::Small);
             list_.textFit(180, y + 10, statLine(info), 134, kGrey, true, Font::Small);
             if (idx == selRow) list_.outline(156, y, 160, 19, kGold);
             Button& hit = region(156, y, 160, 19, Act::CompGearItem, idx);
-            hit.infoKind = 1; hit.infoId = c.entry;
+            hit.infoKind = c.heirloom ? 6 : 1; hit.infoId = c.entry;
         }
         if (pages > 1) {
             btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);

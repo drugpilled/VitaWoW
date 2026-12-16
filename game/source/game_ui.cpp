@@ -1635,7 +1635,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::CompGearEquip:
             if (!compGearGuid_ || compPickArg_ < 0) break;
-            if (compPickInBag_) g.companionBagAction(5, compGearGuid_, (uint16_t)compPickArg_, now);
+            if (compPickHeirloom_ && compGearSlot_ >= 0) g.companionBagAction(11, compGearGuid_, (uint16_t)((compGearSlot_ << 8) | compPickArg_), now);
+            else if (compPickInBag_) g.companionBagAction(5, compGearGuid_, (uint16_t)compPickArg_, now);
             else g.companionBagAction(4, compGearGuid_, (uint16_t)compPickArg_, now, 1, true);
             compGearSel_ = -1;
             break;

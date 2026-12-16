@@ -4922,7 +4922,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         return;
     }
     const bool lootAction = action == 7;   // 7: a loot slot straight to the companion (u8 loot slot, u8 wear)
-    const bool bagAction = (action >= 4 && action <= 6) || action == 10;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
+    const bool bagAction = (action >= 4 && action <= 6) || action == 10 || action == 11;   // 4: give a backpack item (bag, slot, count, wear); 5: wear a companion-bag item; 6: take it back (index)
     uint16_t bagIdx = 0, giveCount = 1;
     bool force = false;
     uint8_t lootSlot = 0;
@@ -4935,7 +4935,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     else if (bagAction) bagIdx = r.u16();
     else if (lootAction) { lootSlot = r.u8(); force = r.u8() != 0; }
     const uint8_t equipSlot = action && !bagAction && !lootAction ? r.u8() : 0;
-    if (r.bad || action > 10 || equipSlot >= 19) return;
+    if (r.bad || action > 11 || equipSlot >= 19) return;
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
@@ -5015,6 +5015,31 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
                     resendBag(std::max(before, world_.playerProfile().bagCount));
                     saveSoon_ = true;
+                }
+            }
+        } else if (action == 11) {
+            const size_t idx = bagIdx & 0xFFu;
+            const int target = bagIdx >> 8;
+            if (idx >= profile.heirloomReserve.size() || target >= 19) status = 1;
+            else {
+                profile.heirloomReserveDetails.resize(profile.heirloomReserve.size());
+                BagItem item = profile.heirloomReserveDetails[idx];
+                item.entry = profile.heirloomReserve[idx]; item.count = 1;
+                // Remove first so a displaced heirloom has room in the reserve.
+                profile.heirloomReserve.erase(profile.heirloomReserve.begin() + idx);
+                profile.heirloomReserveDetails.erase(profile.heirloomReserveDetails.begin() + idx);
+                BagItem returned;
+                const int why = world_.companionGive(slot, item, &returned, true, target);
+                if (why) {
+                    profile.heirloomReserve.insert(profile.heirloomReserve.begin() + idx, item.entry);
+                    profile.heirloomReserveDetails.insert(profile.heirloomReserveDetails.begin() + idx, item);
+                    whyNot(why, item.entry);
+                } else {
+                    const uint32_t bit = 1u << target;
+                    profile.heirloomEquipMask |= bit;
+                    world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~bit);
+                    if (returned.entry && !bagAdd(returned) && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
+                    sendInventory(); saveSoon_ = true;
                 }
             }
         } else if (bagIdx >= profile.bagCount) {
@@ -5133,6 +5158,8 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         for (uint32_t id : data_->itemEnchantIds(b.ench)) w.u32(id);
         w.u32(b.ench.tempMs); w.u16(b.ench.charges);
     }
+    w.u8((uint8_t)profile.heirloomReserve.size());
+    for (uint32_t entry : profile.heirloomReserve) w.u32(entry);
     send(SMSG_VITA_COMPANION_GEAR, w.b);
 }
 

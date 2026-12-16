@@ -529,6 +529,7 @@ struct CompanionGearView {
     uint32_t heirloomMask = 0, recruitMask = 0;
     uint8_t bagCap = 6;
     std::vector<std::pair<uint32_t, uint16_t>> bag;   // what its bag holds (entry, count)
+    std::vector<uint32_t> heirloomReserve;
     std::vector<InvItem> bagDetails;   // instance metadata, same order as bag
 };
 

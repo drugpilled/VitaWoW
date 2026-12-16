@@ -43,7 +43,45 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id>");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | jobtest riding");
+    } else if (cmd == "jobtest") {
+        if (tok.size() != 2 || lower(tok[1]) != "riding") {
+            say("Usage: .dbg jobtest riding (other jobs not implemented yet)");
+            return;
+        }
+        // Read-only first phase: audit the actual converted data without touching the save.
+        unsigned passed = 0, failed = 0;
+        auto check = [&](bool ok, const std::string& name) {
+            if (ok) ++passed; else ++failed;
+            const std::string line = std::string(ok ? "PASS: " : "FAIL: ") + name;
+            if (trace) trace("jobtest riding: " + line);
+            if (!ok) say(line);
+        };
+        unsigned offers = 0;
+        for (const auto& vendor : data_->vendors) {
+            for (const auto& goods : vendor.second) {
+                const auto* stats = data_->itemStat(goods.item);
+                if (!stats) continue;
+                bool mount = false;
+                for (const auto& itemSpell : stats->spells) {
+                    const auto* spell = data_->spellInfo(itemSpell.spell);
+                    if (!spell) continue;
+                    for (int k = 0; k < 3; ++k)
+                        if (spell->effect[k] == 6 && spell->aura[k] == 78) mount = true;
+                }
+                if (!mount) continue;
+                ++offers;
+                check(data_->item(goods.item) && goods.buyCount == 1,
+                      "vendor " + std::to_string(vendor.first) + " mount " + std::to_string(goods.item));
+            }
+        }
+        check(offers > 0, "mount vendor catalog exists");
+        for (uint32_t id : {13819u, 23214u, 5784u, 23161u, 1604u})
+            check(data_->spellInfo(id) != nullptr, "spell " + std::to_string(id) + " exists");
+        const std::string summary = "Riding data audit: " + std::to_string(passed) + " passed, " +
+            std::to_string(failed) + " failed. Character unchanged. Runtime tests not yet included.";
+        say(summary);
+        if (trace) trace(summary);
     } else if (cmd == "pos") {
         snprintf(b, sizeof b, "map %u  x %.1f y %.1f z %.1f o %.2f  level %u", (unsigned)mapId_, p->x, p->y, p->z, p->o, (unsigned)p->level);
         say(b);

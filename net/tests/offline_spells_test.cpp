@@ -7499,6 +7499,25 @@ exportt:
         }
     }
     {
+        printf("\n== Companion gear fields: save 29 round trip ==\n");
+        const std::string path = "/tmp/w3d_offline_spells/cgear.w3d";
+        OfflineSaveData sd;
+        sd.roster[0].used = true; sd.roster[0].guid = 77; sd.roster[0].name = "Owner"; sd.rosterCount = 1; sd.active = 0;
+        sd.roster[0].partyMode = 1;
+        CharacterProfile& b = sd.rosterBots[0][1];
+        b.used = true; b.isBot = true; b.name = "Pal"; b.guid = 0xB02;
+        b.autoGear = false; b.equipInit = true; b.recruitType = 1; b.recruitEquipMask = 0x6; b.heirloomEquipMask = 0x18;
+        b.bagEntry = 4496; b.heirloomReserve = {111, 222};
+        std::string e2;
+        const bool saved = saveOffline(path.c_str(), sd, e2);
+        OfflineSaveData back;
+        const bool ok = saved && loadOffline(path.c_str(), back, e2);
+        const CharacterProfile& r = back.rosterBots[0][1];
+        CHECK(ok && !r.autoGear && r.equipInit && r.recruitType == 1 && r.recruitEquipMask == 0x6 && r.heirloomEquipMask == 0x18 &&
+              r.bagEntry == 4496 && r.heirloomReserve.size() == 2 && r.heirloomReserve[1] == 222 && back.roster[0].partyMode == 1,
+              "AutoGear, recruitment origin, heirlooms, the bag and Party Management survive a save (%s)", e2.c_str());
+    }
+    {
         printf("\n== Ritual of Summoning: mark and recall ==\n");
         remove("/tmp/w3d_offline_spells/mark.w3d");
         Harness h; h.party = false;

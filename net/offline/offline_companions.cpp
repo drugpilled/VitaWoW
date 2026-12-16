@@ -291,7 +291,7 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
 void World::companionAutoGear(int slot, bool starter) {
     if (!data_ || slot < 0 || slot >= kMaxGroup) return;
     CharacterProfile& p = profiles_[1 + slot];
-    if (!g_realm.companionGear) {   // (realm rule off: gear at the hire only, then what you give it)
+    if (!p.autoGear) {   // (this companion's AutoGear is off: gear at the hire only, then what you give it)
         for (uint32_t it : p.equipment) if (it) return;
     }
     const uint16_t level = p.level;

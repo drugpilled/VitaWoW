@@ -965,6 +965,15 @@ struct CharacterProfile {
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
+    // Companion equipment overhaul (save 29)
+    bool autoGear = true;                       // this companion equips the upgrades it is given or finds by itself
+    bool equipInit = false;                     // its starting equipment has been decided (never regenerated afterwards)
+    uint8_t recruitType = 0;                    // 0 legacy / not hired under a mode, 1 Casual (heirlooms), 2 Hardcore (recruitment gear)
+    uint8_t partyMode = 0;                      // a player character's Party Management: 0 Casual, 1 Hardcore (applies to new hires)
+    uint32_t recruitEquipMask = 0;              // worn slots holding recruitment gear (sold at a reduced value)
+    uint32_t heirloomEquipMask = 0;             // worn slots holding companion heirlooms (cannot be taken or sold)
+    uint32_t bagEntry = 0;                      // the bag it carries (0: the default 6-slot pouch)
+    std::vector<uint32_t> heirloomReserve;      // heirlooms not worn: kept apart from the bag, never counted against its space
     // Transmog (appearance only): while active, the visible items come from appearanceEquipment[] (0 = a bare slot); equipment[] and stats are untouched
     bool appearanceActive = false;
     std::array<uint32_t, 19> appearanceEquipment{};

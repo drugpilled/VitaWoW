@@ -2668,7 +2668,8 @@ companions:
             if (it.inventoryType == 17 && it.cls == 2 && it.subclass == 10 && it.requiredLevel > 30 && it.requiredLevel <= 40 && it.quality >= 3) { staff = it.entry; break; }
         CHECK(staff, "a staff to give");
         if (staff) {
-            w.addItemToPlayer(staff, 1, h.now); h.run(300);
+            BagItem gift; gift.entry = staff; gift.count = 1; gift.durLost = 3; gift.ench.perm = 41;
+            CHECK(w.addItemToPlayer(gift, h.now), "metadata-bearing staff fits in player inventory"); h.run(300);
             InvItem give;
             for (const InvItem& it : h.gs.inventory()) if (it.entry == staff) give = it;
             h.gs.proposeTrade(mag->guid, h.now); h.run(200);
@@ -2676,6 +2677,15 @@ companions:
             h.gs.companionBagAction(4, mag->guid, (uint16_t)((give.bag << 8) | give.slot), h.now, 1, true); h.run(400);
             CHECK(w.botProfile(2).equipment[15] == staff && (w.companionGivenMask(2) & (1u << 15)), "the mage wields the staff it was given");
             CHECK(w.countPlayerItem(staff) == 0, "it left the bags");
+            CHECK(w.botProfile(2).durLost[15] == 3 && w.botProfile(2).equipEnch[15].perm == 41,
+                  "forced equip preserves the gift's durability and enchantment");
+            BagItem replacement = gift; replacement.durLost = 5; replacement.ench.perm = 42;
+            BagItem displaced;
+            CHECK(w.companionGive(2, replacement, &displaced, true) == 0, "forced replacement succeeds");
+            CHECK(displaced.entry == staff && displaced.durLost == 3 && displaced.ench.perm == 41,
+                  "displaced gift retains original metadata");
+            CHECK(w.botProfile(2).durLost[15] == 5 && w.botProfile(2).equipEnch[15].perm == 42,
+                  "replacement retains its own metadata");
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)
             CHECK(w.botProfile(2).equipment[15] == staff, "a better given item stays over auto gear");
         }

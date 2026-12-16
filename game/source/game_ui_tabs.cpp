@@ -2321,7 +2321,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         return;
     }
     const bool roomy = companionEnlarged(in.offline) && !compGiveOpen_;
-    const int rowY = kTop + (roomy ? 12 : (compGiveOpen_ && companionEnlarged(in.offline) ? 16 : 22));
+    // Social sub-tabs occupy kTop+2 through kTop+20 in both sizes.
+    const int rowY = kTop + 22;
     if (g.party.members.empty()) {
         list_.text(8, rowY + 8, tr("No active companions.", "Нет активных спутников."), kGrey, true, Font::Normal);
         return;
@@ -2354,7 +2355,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     btn(60, rowY + 18, 98, 15, tr("EQUIPMENT", "СНАРЯЖЕНИЕ"), Act::CompGearTab, 0, compGearView_ == 0 ? Style::Primary : Style::Normal, Font::Small);
     btn(162, rowY + 18, 98, 15, tr("INVENTORY", "ИНВЕНТАРЬ"), Act::CompGearTab, 1, compGearView_ == 1 ? Style::Primary : Style::Normal, Font::Small);
     const int top = rowY + 36;
-    const int paneH = roomy ? 104 : 94;   // 58..: the two panes
+    const int paneH = kTabY - top - 24;   // 58..: the two panes
     list_.rect(2, top, 150, paneH, kRow);
     list_.rect(154, top, 164, paneH, kRow);
     if (gear.status) {
@@ -2411,7 +2412,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         static const int grid[3][7] = {{0, 1, 2, 14, 4, 3, 18}, {8, 9, 5, 6, 7, 10, 11}, {12, 13, 15, 16, 17, -1, -1}};
         list_.text(5, top + 2, tr("EQUIPPED", "НАДЕТО"), kGrey, true, Font::Small);
         const int cs = 19, step = 21;
-        const int rowStep = roomy ? 24 : 21;
+        const int rowStep = roomy ? 22 : 21;
         for (int row = 0; row < 3; ++row)
             for (int col = 0; col < 7; ++col) {
                 const int sl = grid[row][col];
@@ -2441,7 +2442,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
         char tot[96];
         snprintf(tot, sizeof tot, "%s %u  %s %d  %s %d", tr("Armor", "Брон."), (unsigned)armor, tr("Str", "Сил"), st[4], tr("Sta", "Вын"), st[7]);
-        list_.textFit(5, top + (roomy ? 88 : 79), tot, 146, kText, true, Font::Small);
+        list_.textFit(5, top + 79, tot, 146, kText, true, Font::Small);
 
         // AVAILABLE - <slot>
         std::string head = tr("AVAILABLE", "ДОСТУПНО");
@@ -2455,7 +2456,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
         btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small);
         const int cols = 6, cell = 22, stepX = 24, perPage = 12;
-        const int bagRowStep = roomy ? 29 : 25;
+        const int bagRowStep = roomy ? 26 : 25;
         const int pageY = top + paneH - 12;
         const int pages = std::max(1, ((int)gear.bagCap + perPage - 1) / perPage);
         compGearScroll_ = std::max(0, std::min(compGearScroll_, pages - 1));
@@ -2540,16 +2541,22 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
         if (pick) {
             list_.rect(156, top + 69, 160, 1, kFrameDim);
-            list_.textFit(158, top + 71, g.itemName(pick->entry), 156, kGold, true, Font::Small);
+            if (!roomy) list_.textFit(158, top + 71, g.itemName(pick->entry), 156, kGold, true, Font::Small);
             if (roomy) {
                 // Keep the comparison within its own two-line area, above the action bar.
-                list_.textFit(158, top + 81, statLine(g.itemInfo(pick->entry)), 156, kText, true, Font::Small);
+                list_.textFit(158, top + 70, statLine(g.itemInfo(pick->entry)), 156, kText, true, Font::Small);
                 const int pct = gearcalc::improvement(g, gear, pick->entry);
                 const auto* ii = g.itemInfo(pick->entry);
                 const int bad = ii ? gearcalc::suitable(*ii, gear.cls, gear.level) : 0;
                 std::string summary = bad == 1 ? tr("Cannot equip", "Не подходит") : bad == 2 ? tr("Level too low", "Низкий уровень") : std::string(tr("Estimated improvement: ", "Улучшение: ")) + (pct > 0 ? "+" : "") + std::to_string(pct) + "%";
-                list_.textFit(158, top + 92, summary, 156, bad ? kRed : pct > 0 ? kGreen : kGrey, true, Font::Small);
-            } else compare(*pick, top + 81);
+                list_.textFit(158, top + paneH - 12, summary, 156, bad ? kRed : pct > 0 ? kGreen : kGrey, true, Font::Small);
+            } else {
+                const auto* ii = g.itemInfo(pick->entry);
+                const int bad = ii ? gearcalc::suitable(*ii, gear.cls, gear.level) : 0;
+                const int pct = gearcalc::improvement(g, gear, pick->entry);
+                const std::string summary = bad == 1 ? tr("Cannot equip", "Не подходит") : bad == 2 ? tr("Level too low", "Низкий уровень") : std::string(tr("Estimated improvement: ", "Улучшение: ")) + (pct > 0 ? "+" : "") + std::to_string(pct) + "%";
+                list_.textFit(158, top + paneH - 12, summary, 156, bad ? kRed : pct > 0 ? kGreen : kGrey, true, Font::Small);
+            }
         }
     } else if (compGearView_ == 1 && pick) {
         const w3n::ItemInfo* ii = g.itemInfo(pick->entry);
@@ -2586,8 +2593,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
 void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
     const w3n::CompanionGearView& gear = g.companionGear;
     const bool roomy = companionEnlarged(in.offline);
-    const int top = kTop + (roomy ? 16 : 22) + 18;
-    const int paneH = roomy ? 116 : 112;
+    const int top = kTop + 22 + 18;
+    const int paneH = kTabY - top - 24;
     const int pageY = top + paneH - 12;
     const int qtyY = top + paneH - 22;
     list_.rect(2, top, 316, paneH, kRow);
@@ -2598,7 +2605,7 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
         const auto* ii = g.itemInfo(it.entry);
         if (!compChangeBag_ || (ii && ii->containerSlots && ii->cls == 1 && ii->subclass == 0)) items.push_back(it);
     }
-    const int cols = 6, cell = 22, stepX = 25, stepY = roomy ? 27 : 24, rows = 3, perPage = cols * rows;
+    const int cols = 6, cell = 22, stepX = 25, stepY = roomy ? 26 : 24, rows = 3, perPage = cols * rows;
     const int pages = std::max(1, ((int)items.size() + perPage - 1) / perPage);
     compGivePage_ = std::max(0, std::min(compGivePage_, pages - 1));
     for (int k = 0; k < perPage; ++k) {

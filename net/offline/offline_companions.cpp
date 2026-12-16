@@ -275,7 +275,8 @@ bool fitsCompanion(const WorldData& d, const CharacterProfile& p, uint32_t entry
     // level-equal gear only: end-game set pieces and raid items carry required level 0 in the data (a level-6 hire wore Zandalar and
     // Chromatic Flight armour: 2000+ health, one-shot kills). Real items run at item level = required level + 0..5 (checked against the
     // vMaNGOS item_template), so level + 5 keeps everything of its own tier and drops the rest.
-    if (t->itemLevel > (uint32_t)level + 5u) return false;
+    // At the Classic level cap, raid gear progression exceeds character level.
+    if (level < 60 && t->itemLevel > (uint32_t)level + 5u) return false;
     if (const ItemStats* is = d.itemStat(entry)) {
         const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
         if (cm && cm != 0x7FF && !(cm & (1u << (p.cls - 1)))) return false;

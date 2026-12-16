@@ -506,6 +506,8 @@ void World::recalcStats(Entity& e) {
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, castMult = 1, threat = 1;
+    float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1;
+    const bool mounted = hasAuraTypeRaw(e, A_MOUNTED);
     float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
     int32_t mp5 = 0, hp5 = 0;
     int32_t resOfInt[7] = {};   // aura 182: a percent of intellect as resistance (Arcane Resilience: armor)
@@ -573,7 +575,12 @@ void World::recalcStats(Entity& e) {
                 case A_HIT_CHANCE: hitMod += (float)v; break;
                 case A_SPELL_HIT: spellHitMod += (float)v; break;
                 case 182: for (int sc = 0; sc < 7; ++sc) if (m & (1 << sc)) resOfInt[sc] += v; break;
-                case A_INCREASE_SPEED: case A_SPEED_ALWAYS: case A_MOUNTED_SPEED: case 172: speedUp = std::max(speedUp, v / 100.0f); break;
+                case A_INCREASE_SPEED: speedUp = std::max(speedUp, v / 100.0f); break;
+                case A_MOUNTED_SPEED: mountedUp = std::max(mountedUp, v / 100.0f); break;
+                case A_SPEED_ALWAYS: runStack *= 1.0f + v / 100.0f; break;
+                case 130: mountStack *= 1.0f + v / 100.0f; break;
+                case 171: runNonStack = std::max(runNonStack, 1.0f + v / 100.0f); break;
+                case 172: mountNonStack = std::max(mountNonStack, 1.0f + v / 100.0f); break;
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
                 case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
                 case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
@@ -632,7 +639,7 @@ void World::recalcStats(Entity& e) {
             e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         }
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
-        st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
+        st.speedMult = std::max(0.1f, (mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack)) * (1.0f + speedDown));
         e.speed = st.bSpeed * st.speedMult;
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((auraResist[i] + (i > 0 && cx ? cx->resist[i - 1] : 0)) * (i > 0 && cx ? resistPct[i] : 1.0f));
@@ -785,7 +792,7 @@ void World::recalcStats(Entity& e) {
     st.spellCrit = std::max(0.0f, sc[0] + intel / (sc[1] + sc[2] * lvl) + spellCritMod);
     st.hit = hitMod;
     st.spellHit = spellHitMod;
-    st.speedMult = std::max(0.1f, (1.0f + speedUp) * (1.0f + speedDown));
+    st.speedMult = std::max(0.1f, (mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack)) * (1.0f + speedDown));
     st.meleeHasteMult = hasteMult;
     st.castSpeedMult = castMult;
     st.threatMult = threat;

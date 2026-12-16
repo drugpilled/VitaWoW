@@ -828,6 +828,23 @@ riding:
                 h.run(5000);
                 CHECK(result == 0 && w.mountDisplay(), "Epic mount activates");
                 CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Epic mount increases run speed by 100 percent");
+                // Synthetic aura fixtures isolate the vMaNGOS stacking categories.
+                auto speedAura = [&](uint32_t id, int type, int amount) {
+                    SpellInfo si{};
+                    si.id = id; si.effect[0] = 6; si.aura[0] = type;
+                    w.addEngineAura(*p, *p, si, 0, amount, h.now);
+                };
+                speedAura(0x70001001, 31, 40);
+                CHECK(std::abs(w.spellState(*p).speedMult - 2.0f) < 0.01f, "Ordinary run bonus ignored while mounted");
+                speedAura(0x70001002, 130, 10);
+                speedAura(0x70001003, 130, 10);
+                speedAura(0x70001004, 172, 15);
+                CHECK(std::abs(w.spellState(*p).speedMult - 2.42f) < 0.01f, "Mounted stacking bonuses multiply and beat nonstacking bonus");
+                speedAura(0x70001005, 33, -50);
+                CHECK(std::abs(w.spellState(*p).speedMult - 1.21f) < 0.01f, "Strongest slow applies after mounted bonuses");
+                for (uint32_t id = 0x70001001; id <= 0x70001005; ++id)
+                    w.removeSpellAura(*p, id, 0);
+
                 w.dismount(*p, h.now);
                 CHECK(!w.mountDisplay() && std::abs(w.spellState(*p).speedMult - 1.0f) < 0.01f,
                       "Epic dismount restores baseline run speed");

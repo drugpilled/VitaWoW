@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <memory>
 
 #include "offline_server.hpp"
 
@@ -78,8 +79,54 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         check(offers > 0, "mount vendor catalog exists");
         for (uint32_t id : {13819u, 23214u, 5784u, 23161u, 1604u})
             check(data_->spellInfo(id) != nullptr, "spell " + std::to_string(id) + " exists");
-        const std::string summary = "Riding data audit: " + std::to_string(passed) + " passed, " +
-            std::to_string(failed) + " failed. Character unchanged. Runtime tests not yet included.";
+        // Separate heap-allocated world: never change the live character or save.
+        {
+            std::unique_ptr<World> sandbox(new World());
+            CharacterProfile fixture{};
+            fixture.name = "RidingTest";
+            fixture.race = 1; fixture.cls = 1; fixture.level = 60;
+            fixture.money = 2000000;
+            sandbox->setData(data_);
+            sandbox->reset(nowMs, 12345, fixture, {}, false);
+            World& w = *sandbox;
+            Entity* rider = w.player();
+            if (rider) {
+                w.recalcStats(*rider);
+                w.setIndoorState(false);
+                w.setSkills({});
+                check(!w.itemUseRequirement(5655).empty(), "untrained mount rejected");
+                w.setSkills({762u | (75u << 16), 75u});
+                check(w.itemUseRequirement(5655).empty(), "normal mount with Apprentice Riding");
+                check(!w.itemUseRequirement(18777).empty(), "epic mount rejected with Apprentice Riding");
+                w.setSkills({762u | (150u << 16), 150u});
+                check(w.itemUseRequirement(18777).empty(), "epic mount with Journeyman Riding");
+                const auto* item = data_->item(18777);
+                if (item) {
+                    int why = 0;
+                    rider->money = item->buyPrice - 1;
+                    check(!w.buyItem(18777, 1, item->buyPrice, nowMs, &why) && why == 1 &&
+                          rider->money == item->buyPrice - 1, "unaffordable purchase rejected");
+                    rider->money = item->buyPrice;
+                    check(w.buyItem(18777, 1, item->buyPrice, nowMs, &why) && rider->money == 0,
+                          "epic mount purchase charges correct amount");
+                    int index = -1;
+                    for (int i = 0; i < w.playerProfile().bagCount; ++i)
+                        if (w.playerProfile().bag[i].entry == 18777) index = i;
+                    check(index >= 0, "purchased mount in inventory");
+                    if (index >= 0) {
+                        const auto result = w.useItem(index, rider->guid, nowMs);
+                        for (uint32_t dt = 50; dt <= 5000; dt += 50) w.step(nowMs + dt);
+                        check(result == 0 && w.mountDisplay(), "epic mount summons");
+                        check(std::abs(w.spellState(*rider).speedMult - 2.0f) < 0.01f, "epic mount speed");
+                        w.dismount(*rider, nowMs + 5000);
+                        check(!w.mountDisplay() && std::abs(w.spellState(*rider).speedMult - 1.0f) < 0.01f,
+                              "dismount restores speed");
+                    }
+                } else check(false, "epic mount template exists");
+            } else check(false, "isolated rider created");
+        }
+        const std::string summary = "Riding data and runtime audit: " + std::to_string(passed) + " passed, " +
+            std::to_string(failed) + " failed. Live character unchanged.";
         say(summary);
         if (trace) trace(summary);
     } else if (cmd == "pos") {

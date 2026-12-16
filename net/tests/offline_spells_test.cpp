@@ -899,7 +899,14 @@ riding:
                             }
                             Entity* dazer = w.summonCreature(6, p->x + 2, p->y, p->z, 0, 600000, h.now);
                             CHECK(dazer != nullptr, "Hostile Daze caster spawned");
-                            const auto fullDaze = dazer ? w.castSpell(*dazer, 1604, p->guid, nullptr, h.now, true, 0) : 255;
+                            if (dazer) dazer->level = p->level;
+                            unsigned fullDaze = 255;
+                            // Cast acceptance is not a hit: allow repeated attempts if resisted.
+                            for (int attempt = 0; dazer && attempt < 32 && !w.hasAura(*p, 1604); ++attempt) {
+                                fullDaze = w.castSpell(*dazer, 1604, p->guid, nullptr, h.now, true, 0);
+                                h.run(100);
+                            }
+                            CHECK(w.hasAura(*p, 1604), "Complete Daze actually lands");
                             h.run(100);
                             CHECK(fullDaze == 0, "Complete Daze spell executes (result %u)", (unsigned)fullDaze);
                             CHECK(bool(w.mountDisplay()) == !dispelsMount,

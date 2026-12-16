@@ -114,6 +114,33 @@ int main(int argc, char** argv) {
         if (data.pageTexts.size() < 1000 || !chained) { printf("FAIL: page_text missing from the pack\n"); }
     }
 
+    if (getenv("ONLY_TRAM")) {
+        CHECK(data.hasMap(369), "Deeprun Tram map 369 is present");
+        unsigned inbound = 0, outbound = 0, trains = 0, npcs = 0;
+        for (uint32_t id : {2173u, 2175u, 2166u, 2171u}) {
+            auto it = data.areaTeleports.find(id);
+            CHECK(it != data.areaTeleports.end(), "tram trigger %u exists", id);
+            if (it == data.areaTeleports.end()) continue;
+            const auto& t = it->second;
+            printf("tram trigger %u -> map %u (%s) %.2f %.2f %.2f\\n", id, (unsigned)t.map, t.name.c_str(), t.x, t.y, t.z);
+            inbound += t.map == 369;
+            outbound += t.map == 0;
+        }
+        CHECK(inbound == 2 && outbound == 2, "two entrances and two exits (%u/%u)", inbound, outbound);
+        for (const auto& sp : data.goSpawns) {
+            if (sp.map != 369) continue;
+            auto it = data.goIndex.find(sp.entry);
+            if (it == data.goIndex.end()) continue;
+            const auto& t = data.goTemplates[it->second];
+            if (t.type != 11) continue;
+            printf("tram transport %u display %u (%s) state %u at %.2f %.2f %.2f\\n", sp.entry, t.displayId, t.name.c_str(), (unsigned)sp.state, sp.x, sp.y, sp.z);
+            if (t.displayId && !(sp.state & 0x80)) ++trains;
+        }
+        for (const auto& sp : data.spawns) if (sp.map == 369) ++npcs;
+        CHECK(trains >= 2, "at least two active tram transport spawns (%u)", trains);
+        CHECK(npcs > 0, "tram station creature spawns (%u)", npcs);
+        return fails ? 1 : 0;
+    }
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_RIDING")) goto riding;

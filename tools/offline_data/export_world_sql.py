@@ -1046,6 +1046,9 @@ def build_dungeons(tables, sec, report, I, F):
 
 def build(tables, factions, map_id, report, player_faction=1, maps=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
+    # Deeprun Tram is public Eastern Kingdoms transit, not an optional dungeon.
+    if 0 in maps:
+        maps.add(369)
     sample = build_sample()
     templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
     items_db = newest_patch(tables.get("item_template", []), ("entry",))

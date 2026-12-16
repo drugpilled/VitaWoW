@@ -1280,6 +1280,20 @@ prof:
             sp->victim = 0;
             CHECK(sw.castSpell(*sp, 2657, sp->guid, nullptr, sh.now, false, 0) == 92, "smelting without ore: missing reagents");
             CHECK(countOf(2840) == 1, "a refused smelt makes nothing");
+            sw.skills_[186].value = 77;   // (Journeyman cap 150 after the rank spell)
+            sw.learnSpell(2576, true);
+            std::string se;
+            CHECK(sh.session.save(&se), "Mining character saves");
+            Harness again; again.party = false;
+            if (again.start(data, "/tmp/w3d_offline_spells/mining_smelt.w3d", err, -1)) {
+                again.run(1000);
+                World& aw = again.session.world();
+                CHECK(aw.skills().count(186) && aw.skills().at(186).value == 77 && aw.skills().at(186).max == 150, "Mining skill and rank survive save and reload");
+                CHECK(aw.knowsWholeSpell(2575) && aw.knowsWholeSpell(2576) && aw.knowsWholeSpell(2580) && aw.knowsWholeSpell(2657), "Mining spells survive save and reload");
+                uint32_t bars = 0; const auto& pr = aw.playerProfile();
+                for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 2840) bars += pr.bag[i].count;
+                CHECK(bars == 1, "smelted Copper Bar survives save and reload");
+            } else CHECK(false, "Mining character reload succeeds");
         }
         // herbalism
         w.learnSpell(2366, true);

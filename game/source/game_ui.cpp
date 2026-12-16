@@ -1614,6 +1614,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             compGearSel_ = -1;
             break;
         case Act::CompGearTake:
+            if (compGearGuid_ && compGearView_ == 0 && compGearSlot_ >= 0) {
+                g.companionGearAction(8, compGearGuid_, (uint8_t)compGearSlot_, now);
+                break;
+            }
             if (compGearGuid_ && compGearView_ == 1 && compPickInBag_ && compPickArg_ >= 0) {
                 g.companionBagAction(6, compGearGuid_, (uint16_t)compPickArg_, now);
                 compGearSel_ = -1;

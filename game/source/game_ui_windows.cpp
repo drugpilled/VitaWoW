@@ -430,7 +430,7 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
         itemGlow(infoItem_, 12, kTop + 10, 32);
         iconBox(12, kTop + 10, 32, itemIcon(g, infoEntry_), info->name, infoItem_.companionHeirloom ? hudRgba(0, 220, 200) : qualityColor(info->quality));
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.entry ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
-        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom");
+        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom - You cannot take this item.");
         int y = kTop + 10;
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
@@ -462,7 +462,7 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
     } else {
         if (infoItem_.guid) g.refreshItem(infoItem_);   // 7.16: the enchant timers count down while the card is open
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.entry ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
-        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom");
+        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom - You cannot take this item.");
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
             if (l.empty()) continue;

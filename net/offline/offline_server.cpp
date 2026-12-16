@@ -4930,7 +4930,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     else if (bagAction) bagIdx = r.u16();
     else if (lootAction) { lootSlot = r.u8(); force = r.u8() != 0; }
     const uint8_t equipSlot = action && !bagAction && !lootAction ? r.u8() : 0;
-    if (r.bad || action > 7 || equipSlot >= 19) return;
+    if (r.bad || action > 8 || equipSlot >= 19) return;
     const int slot = world_.botSlotOf(guid);
     Entity* bot = slot >= 0 ? world_.bot(slot) : nullptr;
     if (!bot || !world_.player()) return;
@@ -5040,6 +5040,29 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         if (!profile.equipment[equipSlot]) status = 1;
         else profile.equipmentLockMask ^= 1u << equipSlot;
         saveSoon_ = true;
+    } else if (action == 8) {
+        const uint32_t bit = 1u << equipSlot;
+        const uint32_t entry = profile.equipment[equipSlot];
+        if (!entry) status = 1;
+        else {
+            BagItem item; item.entry = entry; item.count = 1;
+            item.durLost = profile.durLost[equipSlot]; item.ench = profile.equipEnch[equipSlot];
+            const bool heirloom = (profile.heirloomEquipMask & bit) != 0;
+            if (heirloom ? profile.heirloomReserve.size() >= 19 : !bagAdd(item)) {
+                status = 4; sendChat(0x0A, 0, "Companions: No room to unequip that item.");
+            } else {
+                if (heirloom) profile.heirloomReserve.push_back(entry);
+                profile.equipment[equipSlot] = 0;
+                profile.durLost[equipSlot] = 0;
+                profile.equipEnch[equipSlot] = ItemEnchants();
+                profile.heirloomEquipMask &= ~bit;
+                profile.recruitEquipMask &= ~bit;
+                world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~bit);
+                world_.applyPassives(*bot);
+                world_.companionGearDirty[(size_t)slot] = true;
+                saveSoon_ = true;
+            }
+        }
     } else if (action == 3) {
         const uint32_t entry = profile.equipment[equipSlot];
         if (!entry) status = 1;

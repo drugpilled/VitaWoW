@@ -329,7 +329,7 @@ void GameSession::requestCompanionGear(uint64_t guid, uint32_t nowMs) {
 }
 
 void GameSession::companionGearAction(uint8_t action, uint64_t guid, uint8_t slot, uint32_t nowMs) {
-    if (!guid || action < 1 || action > 3) return;
+    if (!guid || action < 1 || (action > 3 && action != 8)) return;
     Writer w; w.u8(action); w.u64(guid); w.u8(slot);
     send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }

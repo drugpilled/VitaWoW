@@ -2555,12 +2555,13 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     // the action row
     const int by = top + 98;
     if (compGearView_ == 0) {
-        btn(2, by, 90, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
+        btn(2, by, 76, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
             gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
         const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_];
-        btn(96, by, 106, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
+        btn(80, by, 76, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
             Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
+        btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
     } else {
         btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
         btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small);

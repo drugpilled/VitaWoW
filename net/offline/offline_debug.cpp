@@ -175,6 +175,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 const SpellInfo* smelt = data_->spellInfo(2657);
                 check(smelt && smelt->requiresSpellFocus && smelt->reagent[0] == 2770 && smelt->itemType[0] == 2840, "Smelt Copper wants a forge and Copper Ore and makes Copper Bar");
                 setMining(1, 75);
+                w.removePlayerItems(2770, countOf(2770)); w.removePlayerItems(2840, countOf(2840));
                 w.addItemToPlayer(2770, 1, t);
                 check(w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0) == 94, "smelting away from a forge is refused (Requires Forge)");
                 check(countOf(2770) == 1 && countOf(2840) == 0, "a refused smelt keeps the ore");
@@ -187,8 +188,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 check(w.skills().at(186).value == v0 + 1, "an orange smelt raises Mining");
                 check(w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0) == 92 && countOf(2840) == 1, "smelting without ore is refused and makes nothing");
                 // persistence: the save file round trip keeps skills, spells and items
-                setMining(77, 75);
                 w.learnSpell(2576, true);
+                setMining(77, 150);
                 OfflineSaveData sd;
                 sd.active = 0;
                 sd.player = w.playerProfile();

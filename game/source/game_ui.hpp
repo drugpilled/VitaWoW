@@ -335,7 +335,7 @@ private:
     void drawBuffs(w3n::GameSession& g, const Input& in);
     void drawQuest(w3n::GameSession& g);
     void drawMenu(w3n::GameSession& g);
-    void drawContext(w3n::GameSession& g);
+    void drawContext(w3n::GameSession& g, const Input& in);
     void drawInspect(w3n::GameSession& g);
     void drawConfirm();
     void drawBank(w3n::GameSession& g, const Input& in);

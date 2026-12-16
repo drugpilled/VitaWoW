@@ -228,7 +228,6 @@ private:
     void sendPetSpells();
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
-    void handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleCompanionGear(const Bytes& data, uint32_t nowMs);
     // Transmog (appearance only): the wardrobe, ten outfits, display-only looks for the player and hired companions
     void handleTransmog(const Bytes& data, uint32_t nowMs);
@@ -236,8 +235,6 @@ private:
     void unlockAppearances();
     bool nearTransmogrifier() const;
     uint32_t lastWardrobeScan_ = 0;
-    struct TradeSession { int slot = -1; uint64_t with = 0; int items[6] = {-1, -1, -1, -1, -1, -1}; bool accepted = false; };
-    TradeSession trade_;
     bool resOfferSent_ = false;
     uint32_t lastCompanionFields_ = 0;
     struct CompSent {

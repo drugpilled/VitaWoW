@@ -2672,9 +2672,8 @@ companions:
             InvItem give;
             for (const InvItem& it : h.gs.inventory()) if (it.entry == staff) give = it;
             h.gs.proposeTrade(mag->guid, h.now); h.run(200);
-            CHECK(h.gs.trade.open(), "the trade window opens");
-            h.gs.offerTradeItem(0, give, h.now); h.run(200);
-            h.gs.acceptTrade(h.now); h.run(400);
+            CHECK(h.gs.trade.phase == TradeState::Phase::None, "legacy offline trade is refused");
+            h.gs.companionBagAction(4, mag->guid, (uint16_t)((give.bag << 8) | give.slot), h.now, 1, true); h.run(400);
             CHECK(w.botProfile(2).equipment[15] == staff && (w.companionGivenMask(2) & (1u << 15)), "the mage wields the staff it was given");
             CHECK(w.countPlayerItem(staff) == 0, "it left the bags");
             w.buildCompanion(2, true);   // (a level-up: auto gear runs again)

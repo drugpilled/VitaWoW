@@ -4907,8 +4907,6 @@ void OfflineSession::handleTransmog(const Bytes& data, uint32_t nowMs) {
     sendTransmogState(status);
 }
 
-// Trading a companion (Microbot: trade it an item and it wears it). INITIATE -> OPEN_WINDOW at once; the items the
-// player puts up; ACCEPT: the companion takes those it can wear (anything else: the trade is refused, nothing moves)
 namespace {
 constexpr uint16_t CMSG_VITA_COMPANION_GEAR = 0x7FF0;
 constexpr uint16_t SMSG_VITA_COMPANION_GEAR = 0x7FF1;
@@ -5070,96 +5068,6 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
     w.u8(bagCap()); w.u8(profile.bagCount);
     for (uint8_t i = 0; i < profile.bagCount; ++i) { w.u32(profile.bag[i].entry); w.u16(profile.bag[i].count); }
     send(SMSG_VITA_COMPANION_GEAR, w.b);
-}
-
-void OfflineSession::handleCompanionTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
-    Reader r(data);
-    auto status = [&](uint32_t s) { Writer w; w.u32(s); send(0x120, w.b); };
-    auto reset = [&]() { trade_ = TradeSession(); };
-    switch (op) {
-        case 0x116: {   // CMSG_INITIATE_TRADE
-            const uint64_t who = r.u64();
-            const int slot = world_.botSlotOf(who);
-            Entity* p = world_.player();
-            const Entity* b = world_.entity(who);
-            if (slot < 0 || !b || !p) { status(6); return; }   // TRADE_STATUS_NO_TARGET (single player: companions only)
-            if (!b->alive()) { status(18); return; }
-            if (!p->alive()) { status(17); return; }
-            if (std::hypot(b->x - p->x, b->y - p->y) > 11.0f) { status(10); return; }   // too far
-            reset();
-            trade_.slot = slot;
-            trade_.with = who;
-            status(2);   // OPEN_WINDOW
-            return;
-        }
-        case 0x117: return;   // (BEGIN_TRADE: the companion never asks)
-        case 0x11D: {   // CMSG_SET_TRADE_ITEM: u8 trade slot, u8 bag, u8 slot
-            const uint8_t ts = r.u8(), bag = r.u8(), sl = r.u8();
-            if (r.bad || trade_.slot < 0 || ts >= 6) return;
-            const int ti = storedIndex(bag, sl);
-            if (ti < 0) { status(3); reset(); return; }
-            trade_.items[ts] = ti;
-            trade_.accepted = false;
-            return;
-        }
-        case 0x11E: {
-            const uint8_t ts = r.u8();
-            if (!r.bad && ts < 6) trade_.items[ts] = -1;
-            return;
-        }
-        case 0x11F: return;   // gold: companions are paid at hiring, they don't take money
-        case 0x11B: trade_.accepted = false; return;
-        case 0x11C: if (trade_.slot >= 0) status(3); reset(); return;   // cancelled
-        case 0x11A: {   // CMSG_ACCEPT_TRADE: the companion checks and accepts at once
-            if (trade_.slot < 0) return;
-            const int slot = trade_.slot;
-            const std::string who = world_.botProfile(slot).name;
-            const CharacterProfile& pr = world_.playerProfile();
-            std::vector<int> idx;
-            for (int k = 0; k < 6; ++k) if (trade_.items[k] >= 0 && trade_.items[k] < pr.bagCount) idx.push_back(trade_.items[k]);
-            std::sort(idx.begin(), idx.end());
-            idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
-            // can it use all of them?
-            for (int i : idx) {
-                const uint32_t entry = pr.bag[i].entry;
-                const ItemTemplate* t = data_->item(entry);
-                CharacterProfile probe = world_.botProfile(slot);
-                (void)probe;
-                if (!t || (t->cls != 2 && t->cls != 4) || !t->inventoryType || t->requiredLevel > world_.botProfile(slot).level || t->itemLevel > (uint32_t)world_.botProfile(slot).level + 5u) {
-                    sendChat(0x0A, 0, "Companions: " + who + " can't use " + (t ? t->name : std::string("that")) + ".");
-                    status(3); reset(); return;
-                }
-            }
-            status(4);   // they accept
-            std::vector<BagItem> back;
-            for (auto it = idx.rbegin(); it != idx.rend(); ++it) {   // (from the end: the backpack moves up behind)
-                const BagItem bi = world_.playerProfile().bag[*it];
-                BagItem returned;
-                const int why = world_.companionGive(slot, bi, &returned);
-                if (why != 0) {
-                    const ItemTemplate* t = data_->item(bi.entry);
-                    const std::string nm = t ? t->name : std::string("that");
-                    sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " + nm + "." :
-                                      why == 3 ? " has that slot locked, so " + nm + " stays with you." :
-                                      why == 4 ? " has AutoGear on and " + nm + " is no real upgrade." : " can't use " + nm + "."));
-                    continue;
-                }
-                const uint8_t before = world_.playerProfile().bagCount;
-                world_.takeBagItem(*it);
-                for (int k = *it; k < before; ++k) { Writer w; w.u64((uint64_t)itemGuidFor(false, k)); send(0x0AA, w.b); }
-                if (returned.entry) back.push_back(returned);
-                const ItemTemplate* t = data_->item(bi.entry);
-                sendChat(0x0A, 0, "Companions: " + who + " now wears " + (t ? t->name : std::string("it")) + ".");
-            }
-            for (const BagItem& e : back) world_.addItemToPlayer(e, nowMs);   // its earlier gift (yours) comes back, worn as it was
-            sendInventory();
-            status(8);   // TRADE_COMPLETE
-            reset();
-            saveSoon_ = true;
-            return;
-        }
-        default: return;
-    }
 }
 
 // ---- WoWVita: durability
@@ -6383,9 +6291,9 @@ void OfflineSession::update(uint32_t nowMs) {
                 }
                 break;
             case 0x7FF2: handleTransmog(p.second, nowMs); break;   // the wardrobe window  // Social > Allies: active companion gear manager
-            case 0x116: case 0x117: case 0x11A: case 0x11B: case 0x11C: case 0x11D: case 0x11E: case 0x11F:
-                handleCompanionTrade(op, p.second, nowMs);   // WoWVita step 8: trading companions items
-                break;
+            case 0x116: { // obsolete offline trade request: decline instead of leaving the client waiting
+                Writer w; w.u32(6); send(0x120, w.b); break;
+            }
             case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
             case 0x31D: {   // batch J: CMSG_RESET_INSTANCES - SMSG_INSTANCE_RESET (u32 map) each, a line naming it
                 if (data_ && data_->isInstance(mapId_)) {   // (inside one: that one cannot be)

@@ -1429,7 +1429,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                     break;
                 }
                 case 8: g.leaveGroup(now); break;
-                case 9: {   // UI stage 6: trade, add friend, guild invite
+                case 9: {   // multiplayer trade
+                    if (in.offline) { refuse(g, "Use the companion Gear menu instead", now); break; }
                     const w3n::WorldObject* t = g.objects.find(g.target());
                     if (t && t->type == w3n::ObjType::Player && !t->self) g.proposeTrade(t->guid, now);
                     else refuse(g, "Target a player first", now);

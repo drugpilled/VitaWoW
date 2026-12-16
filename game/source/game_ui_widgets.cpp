@@ -433,7 +433,7 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
             break;
         case Panel::Book: drawBook(g, in); break;   // WoWVita
         case Panel::Menu: drawMenu(g); break;
-        case Panel::Context: drawContext(g); break;
+        case Panel::Context: drawContext(g, in); break;
         case Panel::Inspect: drawInspect(g); break;
         case Panel::Keyboard: drawKeyboard(g, in); break;
         case Panel::Pet: drawPet(g, in); break;

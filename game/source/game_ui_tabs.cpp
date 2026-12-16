@@ -2049,7 +2049,7 @@ void GameUi::drawMenu(w3n::GameSession& g) {
     btn(kTouchW - 80, kTabY - 28, 70, 22, tr("Close", "Закрыть"), Act::ClosePanel, 0, Style::Normal, Font::Small);
 }
 
-void GameUi::drawContext(w3n::GameSession& g) {
+void GameUi::drawContext(w3n::GameSession& g, const Input& in) {
     // the original's unit menu (UnitPopup): for a player Whisper, Inspect, Invite, Trade, Follow, Duel, Add friend, Ignore ...
     window(4, kTop + 2, kTouchW - 8, kContentH - 4, true);
     const w3n::WorldObject* t = g.objects.find(g.target());
@@ -2064,7 +2064,7 @@ void GameUi::drawContext(w3n::GameSession& g) {
             items.push_back(3);                                                        // whisper
             items.push_back(12);                                                       // inspect
             if (!member && (!g.party.inGroup || g.isLeader())) items.push_back(5);    // invite
-            items.push_back(9);                                                        // trade
+            if (!in.offline) items.push_back(9);                                       // multiplayer trade
             items.push_back(g.following == t->guid ? 16 : 13);                         // follow / stop following
             if (!g.duel.active()) items.push_back(14);                                 // duel
             items.push_back(10);                                                       // add friend

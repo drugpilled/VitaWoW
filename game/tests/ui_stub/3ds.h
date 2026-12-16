@@ -28,3 +28,5 @@ inline SwkbdButton swkbdInputText(SwkbdState*, char* buf, size_t n) {
     t.clear();
     return SWKBD_BUTTON_RIGHT;
 }
+#define SYSCLOCK_ARM11 268111856ULL
+inline u64 svcGetSystemTick() { return 0; }

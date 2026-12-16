@@ -448,7 +448,7 @@ void World::companionAutoGear(int slot, bool) {
 
 // A traded item (Microbot: trade a companion an item and it wears it). 0 worn; 1 it can't use that; 2 its level is too low;
 // 3 the slot is locked; 4 AutoGear is on and it is no real upgrade
-int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force) {
+int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force, int emptySlot) {
     const uint32_t entry = given.entry;
     if (returnedOut) *returnedOut = BagItem();
     if (!data_ || slot < 0 || slot >= kMaxGroup || !bots_[(size_t)slot]) return 1;
@@ -468,6 +468,15 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
     }
     if (t->inventoryType == 4) s = 3;
     if (t->inventoryType == 19) s = 18;
+    if (emptySlot >= 0) {
+        if (emptySlot >= 19 || p.equipment[emptySlot]) return 1;
+        if (t->inventoryType == 11 && (emptySlot == 10 || emptySlot == 11)) s = emptySlot;
+        else if (t->inventoryType == 12 && (emptySlot == 12 || emptySlot == 13)) s = emptySlot;
+        else if (s != emptySlot) return 1;
+        if (t->inventoryType == 17 && p.equipment[16]) return 1;
+        const ItemTemplate* main = data_->item(p.equipment[15]);
+        if (s == 16 && main && main->inventoryType == 17) return 1;
+    }
     if (s < 0) return 1;
     if (s == 16 && t->inventoryType == 22) {   // a second weapon: only who can dual wield
         const std::vector<uint32_t>& bk = botBook_[(size_t)slot];

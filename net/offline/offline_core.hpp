@@ -1805,7 +1805,7 @@ public:
     std::array<uint32_t, 19> companionPickGear(int slot, bool starter) const;    // the level's kit from the pack's own items (pure)
     void companionGenerateStart(int slot);                                       // a new hire's starting equipment, once (Casual heirlooms / Hardcore recruitment gear)
     void companionRescaleHeirlooms(int slot);                                    // worn heirlooms follow the level
-    int companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force = false);   // a traded item: 0 worn, else why not (see offline_companions.cpp)
+    int companionGive(int slot, const BagItem& given, BagItem* returnedOut, bool force = false, int emptySlot = -1);   // a traded item: 0 worn, else why not (see offline_companions.cpp)
     uint32_t companionGivenMask(int slot) const { return slot >= 0 && slot < kMaxGroup ? givenMask_[(size_t)slot] : 0; }
     void setCompanionGivenMask(int slot, uint32_t m) { if (slot >= 0 && slot < kMaxGroup) givenMask_[(size_t)slot] = m; }
     float companionItemScore(int slot, uint32_t entry) const;

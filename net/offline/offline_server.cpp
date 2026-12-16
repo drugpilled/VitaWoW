@@ -5957,25 +5957,30 @@ void OfflineSession::update(uint32_t nowMs) {
                 const BagItem item = pr.bag[i];
                 const ItemTemplate* t = data_->item(item.entry);
                 if (!t || !t->inventoryType || item.count != 1) continue;
-                // Only restore to an empty slot; never replace existing gear on expiry.
-                int target = -1;
-                switch (t->inventoryType) {
-                    case 13: case 21: case 17: target = 15; break;
-                    case 14: case 22: case 23: target = 16; break;
-                    case 15: case 25: case 26: target = 17; break;
-                    case 1: target = 0; break; case 2: target = 1; break;
-                    case 3: target = 2; break; case 4: target = 3; break;
-                    case 5: case 20: target = 4; break; case 6: target = 5; break;
-                    case 7: target = 6; break; case 8: target = 7; break;
-                    case 9: target = 8; break; case 10: target = 9; break;
-                    case 16: target = 14; break; case 19: target = 18; break;
+                bool equipped = false;
+                for (int target = 0; target < 19; ++target) {
+                    if (!(mask & (1u << target)) || pr.equipment[target]) continue;
+                    BagItem returned;
+                    if (world_.companionGive(slot, item, &returned, false, target) == 0) { equipped = true; break; }
                 }
-                if (target < 0 || !(mask & (1u << target)) || pr.equipment[target]) continue;
-                if ((target == 15 && t->inventoryType == 17 && pr.equipment[16]) || (target == 16 && pr.equipment[15] && data_->item(pr.equipment[15]) && data_->item(pr.equipment[15])->inventoryType == 17)) continue;
-                BagItem returned;
-                if (world_.companionGive(slot, item, &returned, false) != 0) continue;
+                if (!equipped) continue;
                 for (int k = i; k + 1 < pr.bagCount; ++k) { pr.bag[k] = pr.bag[k+1]; pr.bag[k].slot = (uint8_t)k; }
                 --pr.bagCount; --i; saveSoon_ = true;
+            }
+            for (size_t i = 0; i < pr.heirloomReserve.size();) {
+                BagItem item; item.entry = pr.heirloomReserve[i]; item.count = 1;
+                bool equipped = false;
+                for (int target = 0; target < 19; ++target) {
+                    const uint32_t bit = 1u << target;
+                    if (!(mask & bit) || pr.equipment[target]) continue;
+                    BagItem returned;
+                    if (world_.companionGive(slot, item, &returned, false, target) != 0) continue;
+                    pr.heirloomEquipMask |= bit;
+                    world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~bit);
+                    equipped = true; break;
+                }
+                if (equipped) { pr.heirloomReserve.erase(pr.heirloomReserve.begin() + i); saveSoon_ = true; }
+                else ++i;
             }
         }
     }

@@ -1,3 +1,4 @@
+#include "w3d_doodad_light.h"
 // render.cpp — sky, terrain, doodads and water for all streamed tiles.
 //
 // Everything is drawn camera-relative: the CPU builds per-object modelView
@@ -1625,7 +1626,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 const Instance* in = m->visible[vi];
                 if (in->fade < 1.0f ? !blendedPass : fadeOnly) continue;   // (fading ones are drawn in the transparent pass only)
                 const bool authored = in->hasAuthoredLight && !colored;
-                const bool indoor = bakedInterior || authored;
+                const bool indoor = w3d_doodad_indoor(bakedInterior, colored, in->hasAuthoredLight);
                 if (indoor != indoorEnv) {
                     resetStages(fogStage(2, true, colored, indoor));
                     indoorEnv = indoor;
@@ -1635,11 +1636,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     flatLight = indoor;
                 }
                 auto applyAuthored = [&](u32 rgba) {
-                    if (!authored || unlit != 0.f) return rgba;
-                    u32 result = rgba & 0xff000000u;
-                    for (int k=0;k<3;++k)
-                        result |= ((((rgba >> (8*k)) & 255u) * in->authoredLight[k] + 127u)/255u) << (8*k);
-                    return result;
+                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : nullptr, unlit != 0.f);
                 };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)

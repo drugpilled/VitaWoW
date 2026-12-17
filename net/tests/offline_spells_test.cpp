@@ -102,6 +102,23 @@ int main(int argc, char** argv) {
     }
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
+    if (std::getenv("ONLY_INNKEEPERS")) {
+        unsigned count = 0;
+        printf("INNKEEPER_ROSTER map entry faction_template faction display x y z name\n");
+        for (const auto& sp : data.spawns) {
+            const auto* ct = data.creature(sp.entry);
+            if (!ct || !(ct->npcFlags & 0x80u) || sp.hidden) continue;
+            const auto* ft = data.factionTpl(ct->faction);
+            printf("INN %u %u %u %u %u %.2f %.2f %.2f %s\n",
+                unsigned(sp.map == 0xFFFF ? data.mapId : sp.map), ct->entry,
+                ct->faction, ft ? ft->faction : 0u, ct->displayId,
+                sp.x, sp.y, sp.z, ct->name.c_str());
+            ++count;
+        }
+        printf("INNKEEPER_COUNT %u\n", count);
+        return count ? 0 : 1;
+    }
+
     if (argc > 2 && argv[2][0]) printf("spell index: %d\n", (int)loadSpellIndex(argv[2], data));
     const char* talentsPath = argc > 3 ? argv[3] : nullptr;   // a talents.txt (the converter's) for the talent checks
     if (talentsPath) printf("talents: %d\n", (int)data.talents.load(talentsPath));

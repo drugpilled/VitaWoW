@@ -4,6 +4,9 @@ on:
     paths:
       - 'converter/**'
       - 'common/**'
+      - 'game/source/static_batch.*'
+      - 'game/tests/static_batch_test.cpp'
+      - 'game/tests/run_static_batch.sh'
       - '.github/workflows/lighting-converter.yml'
   workflow_dispatch:
 jobs:
@@ -19,3 +22,5 @@ jobs:
         run: |
           ./build-lighting/uv_range_test
           ./build-lighting/wmo_lod_test
+      - name: Run static batch regressions
+        run: bash game/tests/run_static_batch.sh

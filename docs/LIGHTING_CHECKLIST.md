@@ -267,3 +267,5 @@ Next: 2.08–2.10, optional serialized color stream, backward compatibility and 
 ### Verification update
 - Added raw MOCV parser regression tests and coincident color-seam regression test in uv_range_test. Gradient simplification regression remains outstanding; 2.10 remains open until tested.
 - Push workflow for fdfdf04 was cancelled (run 49960768710); no successful build established. Next: verify latest workflow and add gradient regression before runtime work.
+
+- Added interior light peak regression on a flat 9x9 grid under a 32-triangle budget. Test execution pending; run 49962514551 was in progress when inspected.

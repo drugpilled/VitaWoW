@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <chrono>
 
 #include "../game.hpp"
 #include "../movement.hpp"
@@ -343,7 +344,10 @@ uint32_t elevatorProgress(const WorldData* d, const Entity& e) {
     if (!d || e.goType != 11) return 0xFFFFFFFFu;
     const w3n::ElevatorAnim* a = d->pathNodes.elevator(e.entry);
     if (!a || !a->valid()) return 0xFFFFFFFFu;
-    return (uint32_t)(((uint64_t)std::time(nullptr) * 1000ull) % a->total());
+    // Match the millisecond client extrapolation when carriages enter visibility at different times.
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    return (uint32_t)((uint64_t)now % a->total());
 }
 
 // WoWVita: a world object's create block (1.12: no LIVING block, its position, its fields)

@@ -5116,8 +5116,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         if (profile.autoGear) world_.companionAutoGear(slot);
         saveSoon_ = true;
     } else if (action == 2) {
-        if (!profile.equipment[equipSlot]) status = 1;
-        else profile.equipmentLockMask ^= 1u << equipSlot;
+        profile.equipmentLockMask ^= 1u << equipSlot;
         saveSoon_ = true;
     } else if (action == 8) {
         const uint32_t bit = 1u << equipSlot;
@@ -5162,7 +5161,6 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 profile.equipCount[equipSlot] = 1;
                 profile.durLost[equipSlot] = 0;
                 profile.equipEnch[equipSlot] = ItemEnchants();
-                profile.equipmentLockMask &= ~(1u << equipSlot);
                 profile.recruitEquipMask &= ~(1u << equipSlot);
                 world_.setCompanionGivenMask(slot, world_.companionGivenMask(slot) & ~(1u << equipSlot));
                 world_.applyPassives(*bot);

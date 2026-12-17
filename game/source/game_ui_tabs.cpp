@@ -2383,7 +2383,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         list_.text(158, top + 2, gear.status == 2 ? tr("Your bags are full.", "Сумки заполнены.") :
                    gear.status == 3 ? tr("That isn't yours.", "Это не ваше.") :
                    gear.status == 4 ? tr("Its bag is full.", "Сумка полна.") :
-                   tr("That slot is empty or cannot be locked.", "Слот пуст или его нельзя закрепить."), kRed, true, Font::Small);
+                   tr("That equipment action is unavailable.", "Действие со снаряжением недоступно."), kRed, true, Font::Small);
     }
 
     // the item the right pane is about: -1 none; a pack item (bag << 8 | slot) or a companion bag index
@@ -2603,10 +2603,11 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
     if (compGearView_ == 0) {
         btn(2, by, 76, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
             gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
-        const bool canLock = compGearSlot_ >= 0 && gear.equipment[(size_t)compGearSlot_];
+        const bool canLock = compGearSlot_ >= 0 && compGearSlot_ < 19;
+        const bool canUnequip = canLock && gear.equipment[(size_t)compGearSlot_];
         btn(80, by, 76, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
             Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
+        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canUnequip ? Style::Normal : Style::Disabled, Font::Small);
         btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
     } else {
         btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small);

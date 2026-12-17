@@ -12,6 +12,7 @@
 //   - companionGive: a traded item goes on (vMaNGOS CanUseItem rules for the class: armor, weapons, level)
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstring>
 #include <unordered_set>
 
@@ -176,6 +177,23 @@ Weights weightsFor(uint8_t cls, Role role) {
     }
 }
 
+// Seasonal costumes are not ordinary generated companion equipment.
+bool seasonalCompanionGear(const ItemTemplate& t) {
+    if (t.entry == 21524 || t.entry == 21525 || t.entry == 21154 ||
+        t.entry == 21541 || t.entry == 21542 || t.entry == 21543 ||
+        t.entry == 21544 || t.entry == 21538 || t.entry == 21539) return true;
+    std::string name = t.name + " " + t.description;
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    for (const char* tag : {"winter hat", "winter veil", "winter's veil", "hallow's end",
+                            "hallow's", "lunar festival", "festival dress", "festival suit",
+                            "midsummer", "noblegarden", "love is in the air",
+                            "lovely dress", "dinner suit", "santa hat", "holiday hat",
+                            "pilgrim's", "brewfest", "pumpkin head"})
+        if (name.find(tag) != std::string::npos) return true;
+    return false;
+}
+
 // every item a character can come by in this pack: creature / chest loot, quest rewards, vendors
 const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
     static const WorldData* built = nullptr;
@@ -208,6 +226,7 @@ const std::vector<uint32_t>& obtainableItems(const WorldData& d) {
         const ItemTemplate* t = d.item(e);
         if (!t || t->quality < 1 || t->quality > 2 || !t->inventoryType) continue;
         if (t->cls != 2 && t->cls != 4) continue;
+        if (seasonalCompanionGear(*t)) continue;
         list.push_back(e);
     }
     std::sort(list.begin(), list.end());
@@ -312,7 +331,6 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
         else if (s > sc[1] && e != ids[0]) { ids[1] = e; sc[1] = s; }
     };
     for (uint32_t e : items) {
-        if (e == 21524) continue;   // Red Winter Hat is not recruitment gear
         if (!fitsCompanion(*data_, p, e, level)) continue;
         const ItemTemplate* t = data_->item(e);
         if (starter && t->quality != 1) continue;   // common baseline; limited green upgrades below
@@ -377,7 +395,6 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
         if (!base && (sl < 10 || sl >= 15)) continue;
         uint32_t pick = 0; float score = -1e9f;
         for (uint32_t e : items) {
-        if (e == 21524) continue;   // Red Winter Hat is not recruitment gear
             const ItemTemplate* t = data_->item(e);
             if (!t || t->quality != 2 || !fitsCompanion(*data_, p, e, level)) continue;
             if (base ? t->inventoryType != base->inventoryType :
@@ -424,7 +441,7 @@ void World::companionRescaleHeirlooms(int slot) {
     if (p.recruitType != 1 || !p.heirloomEquipMask) return;
     const std::array<uint32_t, 19> best = companionPickGear(slot, false);
     for (int s = 0; s < 19; ++s) {
-        if (!(p.heirloomEquipMask & (1u << s))) continue;
+        if (!(p.heirloomEquipMask & (1u << s)) || (p.equipmentLockMask & (1u << s))) continue;
         if (!best[(size_t)s] || best[(size_t)s] == p.equipment[(size_t)s]) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
         p.durLost[(size_t)s] = 0;

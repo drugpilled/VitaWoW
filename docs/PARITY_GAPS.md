@@ -239,7 +239,7 @@ The converted packs on the user's PC (`wowvita/map0.w3dp` 1.1 GB, `map1.w3dp` 1.
 | approx | offline_server.cpp, creature_view.cpp | Stealth / invisibility show as UNIT_FIELD_BYTES_1 byte 3 (0x02); the client fades such units to 40 %. vMaNGOS shows allies translucent and hides enemies completely unless detected; here enemies are translucent too. | Detection ranges and full hiding for enemies. |
 | approx | offline_talents.cpp `equipWhy` | Equip refusals name the reason (level, class, race, skill rank, armor / weapon proficiency) instead of the stock text. Our client only. | None. |
 | approx | platform/src/layout.cpp | Vita: the world picture is stretched over the whole 960x544 (pixels ~6 % wider than square). | An option to keep the aspect. |
-| open | offline_world.cpp (entry 620) | The chicken's npc_chicken_cluck script: vMaNGOS clears the quest-giver flag at reset and sets it again after the /chicken emote for the CLUCK! quest. Here the chicken is never a quest giver. | The emote path. |
+| done | offline_creature_ai.cpp `chickenEmote` | The chicken's npc_chicken_cluck script (CLUCK! 3861): a /chicken (1 in 30, quest never taken) or, with the quest complete, a /cheer makes it a friendly quest giver (faction 35, text 4714 / 5170); 20 s later it resets (faction 31, no flag). Test: ONLY_GAPS. | |
 | approx | game/source/render.cpp `rendererSetCelestial` | The zone sky models (LightSkybox) are off; the clouds are procedural puffs added onto the sky, tinted by the horizon colour. | Sky models as in the original, once they draw correctly (pad.txt `skymodels 1` to try them). |
 
 ### Converter data checked against the code (2026-12-11, real b474 output)

@@ -185,9 +185,39 @@ void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint3
     if (!c || c->objType != 3 || !c->alive() || !textEmote) return;
     // (Kalimdor audit: npc_shenthul - the Shattered Salute is a /salute to Shenthul)
     if (c->entry == 3401 && textEmote == 78 && questInLog(2460) && !questComplete(2460)) questEventHappens(2460);
+    if (c->entry == 620) chickenEmote(*c, who, textEmote, nowMs);
     heardEmote_ = textEmote;
     aiEventsOf(*c, brain(*c, nowMs), EV_RECEIVE_EMOTE, &who, nowMs);
     heardEmote_ = 0;
+}
+
+// vMaNGOS npc_chicken_cluck (quest 3861 CLUCK!): the chicken is a quest giver only after a /chicken (one time in 30, while the
+// quest was never taken) or, with the quest complete in the log, a /cheer; it turns friendly (faction 35) for that time and goes back
+// to faction 31 with no quest-giver flag 20 s later (Reset), on respawn too (spawnCreature clears the flag).
+void World::chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs) {
+    if (!who.self) return;
+    constexpr uint32_t kQuestCluck = 3861, kTextChicken = 22, kTextCheer = 21;
+    bool open = false;
+    int32_t text = 0;
+    if (textEmote == kTextChicken && rng_.below(30) == 0 && !questInLog(kQuestCluck) && !questDone(kQuestCluck)) { open = true; text = 4714; }
+    if (textEmote == kTextCheer && questInLog(kQuestCluck) && questComplete(kQuestCluck)) { open = true; text = 5170; }
+    if (!open) return;
+    c.npcFlags |= 0x2u;
+    c.faction = 35;
+    emit(SimEvent::UnitField, c.guid, 0, kFieldNpcFlags, (int32_t)c.npcFlags, 0, 0);
+    emit(SimEvent::UnitField, c.guid, 0, kFieldFaction, (int32_t)c.faction, 0, 0);
+    chickenResetAt_[c.guid] = nowMs + 20000;
+    aiSay(c, text, -1, &who);
+}
+
+void World::tickChicken(Entity& c, uint32_t nowMs) {
+    auto it = chickenResetAt_.find(c.guid);
+    if (it == chickenResetAt_.end() || nowMs < it->second) return;
+    chickenResetAt_.erase(it);
+    c.npcFlags &= ~0x2u;
+    c.faction = 31;
+    emit(SimEvent::UnitField, c.guid, 0, kFieldNpcFlags, (int32_t)c.npcFlags, 0, 0);
+    emit(SimEvent::UnitField, c.guid, 0, kFieldFaction, (int32_t)c.faction, 0, 0);
 }
 
 // ---------------------------------------------------------------- EventAI
@@ -1628,6 +1658,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
 void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     Brain& b = brain(e, nowMs);
     if (!e.used) return;
+    if (e.entry == 620 && !chickenResetAt_.empty()) tickChicken(e, nowMs);
     const uint32_t diff = nowMs - b.lastTick;
     b.lastTick = nowMs;
     // generic scripts' delayed steps

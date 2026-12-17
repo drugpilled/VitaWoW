@@ -74,6 +74,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     for (const AuraView& a : h.gs.auras(*o, h.now)) if (a.spell == spell) return true;
     return false;
 }
+#include "offline_gaps_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         GameSession gs;
@@ -354,6 +355,7 @@ int main(int argc, char** argv) {
         CHECK(npcs > 0, "tram station creature spawns (%u)", npcs);
         return fails ? 1 : 0;
     }
+    if (getenv("ONLY_GAPS")) return parityGapTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_RIDING")) goto riding;

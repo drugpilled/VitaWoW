@@ -2225,6 +2225,9 @@ public:
     // param2 a condition on the player)
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);
     uint32_t heardEmote_ = 0, movedPoint_ = 0;
+    std::unordered_map<uint64_t, uint32_t> chickenResetAt_;   // npc_chicken_cluck: when an opened chicken resets
+    void chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
+    void tickChicken(Entity& c, uint32_t nowMs);
     uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);

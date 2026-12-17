@@ -3,6 +3,9 @@
 #include <atomic>
 #include "w3d_format.h"
 #include "w3d_fx.h"
+#include "w3d_local_light.h"
+#include <cmath>
+#include <algorithm>
 
 #include <cstdint>
 #include <cstdio>
@@ -326,6 +329,8 @@ extern LodStats g_lodStats;   // (for the log: how much the LODs saved)
 bool readFileFast(const std::string& path, std::vector<uint8_t>& out);
 
 struct ConvStats {
+    struct LocalLightSrc { W3dLocalLight light{}; std::vector<W3dLocalLightGroup> groups; };
+    std::vector<LocalLightSrc> localLights;
     size_t collOrphanTiles = 0;   // collision tiles dropped because the map has no terrain tile there
     size_t tiles = 0, waterTris = 0, wmoSkipped = 0;
     size_t grassCells = 0;           // WoWVita: cells with a ground effect (GRAS)
@@ -550,6 +555,45 @@ bool placementOwner(const Options& o, float x, float y, int& tx, int& ty);
 // Grey 8x8 stand-in so every texture reference resolves.
 uint32_t addPlaceholderTexture(PackWriter& pack, uint8_t fmt);
 
+// One catalog record per placed source light. Tile references are deduplicated.
+inline std::vector<uint8_t> localLightBlob(const ConvStats& st,const std::function<bool(uint32_t)>& hasTile) {
+    std::vector<W3dLocalLight> lights;
+    std::vector<W3dLocalLightGroup> groups;
+    std::vector<W3dLocalLightTileRef> refs;
+    constexpr double ts=1600.0/3.0;
+    for(const auto& src:st.localLights) {
+        auto l=src.light;
+        if(!std::isfinite(l.pos[0])||!std::isfinite(l.pos[1])||!std::isfinite(l.pos[2])||
+           !std::isfinite(l.intensity)||!std::isfinite(l.attenuationStart)||!std::isfinite(l.attenuationEnd)) continue;
+        std::set<uint32_t> tiles;
+        l.firstGroup=uint32_t(groups.size());
+        for(auto g:src.groups) if(hasTile(g.tileId)) { groups.push_back(g); tiles.insert(g.tileId); }
+        l.groupCount=uint32_t(groups.size())-l.firstGroup;
+        // Conservative XY coverage; group-owner tiles also retain references.
+        const double r=std::max(0.0,double(l.attenuationEnd));
+        auto clampTile=[](double v){return int(std::max(0.0,std::min(63.0,std::floor(v))));};
+        const int x0=clampTile(32-(l.pos[1]+r)/ts), x1=clampTile(32-(l.pos[1]-r)/ts);
+        const int y0=clampTile(32-(l.pos[0]+r)/ts), y1=clampTile(32-(l.pos[0]-r)/ts);
+        for(int x=x0;x<=x1;++x) for(int y=y0;y<=y1;++y) {
+            uint32_t t=w3d_tile_id(x,y); if(hasTile(t)) tiles.insert(t);
+        }
+        if(tiles.empty()) {groups.resize(l.firstGroup);continue;}
+        uint32_t id=uint32_t(lights.size()); lights.push_back(l);
+        for(auto t:tiles) refs.push_back({t,id});
+    }
+    if(lights.empty()) return {};
+    std::sort(refs.begin(),refs.end(),[](auto a,auto b){return a.tileId<b.tileId || (a.tileId==b.tileId && a.lightId<b.lightId);});
+    W3dLocalLightHeader h{W3D_LOCAL_LIGHT_VERSION,uint32_t(lights.size()),uint32_t(groups.size()),uint32_t(refs.size())};
+    std::vector<uint8_t> b;
+    auto append=[&](const void* p,size_t n){if(n){auto q=static_cast<const uint8_t*>(p);b.insert(b.end(),q,q+n);}};
+    append(&h,sizeof h);append(lights.data(),lights.size()*sizeof(W3dLocalLight));
+    append(groups.data(),groups.size()*sizeof(W3dLocalLightGroup));append(refs.data(),refs.size()*sizeof(W3dLocalLightTileRef));
+    return b;
+}
+inline void emitLocalLights(PackWriter& pack,const ConvStats& st) {
+    auto b=localLightBlob(st,[&](uint32_t t){return pack.has(W3D_ENTRY_PLACEMENT,t);});
+    if(!b.empty()) pack.add(W3D_ENTRY_LOCAL_LIGHT,0,std::move(b));
+}
 inline std::vector<uint8_t> placementBlob(const std::vector<W3dPlacement>& placements, const std::vector<W3dPlacementLight>& lights) {
     Blob b;
     W3dPlacementHeader h{};

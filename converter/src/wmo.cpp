@@ -40,7 +40,7 @@ struct WmoAsset {
     struct Group { uint32_t modelId; glm::vec3 center; };
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
-    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; };
+    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; };
     std::vector<std::vector<Doodad>> sets;     // per doodad set
     // Liquids (stage 5.26): wet MLIQ cells of every group, WMO space, corners in order, with their kind.
     struct LiquidCell { glm::vec3 p[4]; uint8_t kind; };
@@ -201,15 +201,22 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
     if (w.nGroups == 0) { ++st.wmoFailed; return a; }
     std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
-    for (uint32_t gi = 0; gi < w.nGroups; ++gi)
+    std::vector<uint8_t> membership(w.doodads.size(), 0);
+    bool membershipComplete = true;
+    for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
+        bool parsed = false;
         for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
+            parsed = addDoodadMembership(gb, membership);
             wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
             break;
         }
+
+        membershipComplete &= parsed;
+    }
 
     size_t untextured = 0, untexLogged = 0;
     // Textures used by this WMO: MOTX offset -> TEX id (per blend capability).
@@ -547,7 +554,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             local *= glm::mat4_cast(q);
             local = glm::scale(local, glm::vec3(d.scale));
             // Preserve normalized RGBA from MODD; alpha is metadata, not mesh opacity.
-            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di});
+            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete)});
         }
     }
     a.ok = groupsOk > 0;

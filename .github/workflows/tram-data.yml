@@ -49,7 +49,7 @@ jobs:
             if [[ "$pack" == candidate/* ]]; then label=candidate; fi
             for mode in ONLY_RIDING ONLY_AURAS ONLY_PROF; do
               env "$mode=1" /tmp/offline_spells_test "$pack" > "candidate/$label-$mode.log" 2>&1 || true
-              grep -E 'FAIL:|SPELL TEST:' "candidate/$label-$mode.log" > "candidate/$label-$mode.failures" || true
+              grep -E 'FAIL:|SPELL TEST:|load: pack validation failed' "candidate/$label-$mode.log" > "candidate/$label-$mode.failures" || true
             done
           done
           for mode in ONLY_RIDING ONLY_AURAS ONLY_PROF; do

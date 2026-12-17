@@ -51,7 +51,25 @@ assert len(ac)==len(am) and len(bc)==len(bm)
 newc=[bc[i] for i in ci]
 at,ap=templates(a["CREA"],False); bt,bp=templates(b["CREA"],False)
 assert ap==len(a["CREA"]) and bp==len(b["CREA"])
-a["CREA"]=pack(add_templates(at,bt,{u(x) for x in newc}))
+merged=add_templates(at,bt,{u(x) for x in newc})
+a["CREA"]=pack(merged)
+def variable(b,end):
+    p=4; rows=[]
+    for _ in range(u(b)):
+        q=end(b,p); rows.append(b[p:q]); p=q
+    assert p==len(b)
+    return rows
+def loot_end(b,p): return p+14+10*struct.unpack_from("<H",b,p+12)[0]
+def item_end(b,p): return string_end(b,string_end(b,p+4))+56
+def group_end(b,p): return p+7+struct.unpack_from("<H",b,p+5)[0]
+needed={u(x,len(x)-5) for x in merged[len(at):]}-{0}
+al=variable(a["LOOT"],loot_end); bl=variable(b["LOOT"],loot_end)
+ml=add_templates(al,bl,needed)
+a["LOOT"]=pack(ml)
+items={u(x,p) for x in ml[len(al):] for p in range(14,len(x),10)}
+a["ITEM"]=pack(add_templates(variable(a["ITEM"],item_end),variable(b["ITEM"],item_end),items))
+newids={u(x) for x in ml[len(al):]}
+a["LGRP"]=pack(variable(a["LGRP"],group_end)+[x for x in variable(b["LGRP"],group_end) if x[0]==0 and u(x,1) in newids])
 a["SPWN"]=pack(ac+newc)
 a["SPWX"]=pack(fixed(a["SPWX"],9)+[fixed(b["SPWX"],9)[i] for i in ci])
 hidden={u(x) for x in fixed(b["SPWH"],4)}

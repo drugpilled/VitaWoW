@@ -44,7 +44,70 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | jobtest riding|mining");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | jobtest riding|mining");
+    } else if (cmd == "ammotest") {
+        unsigned passed = 0, failed = 0;
+        auto check = [&](bool ok, const std::string& name) {
+            if (ok) ++passed; else ++failed;
+            const std::string line = std::string(ok ? "PASS: " : "FAIL: ") + name;
+            if (trace) trace("ammotest: " + line);
+            if (!ok) say(line);
+        };
+        // Real converted templates, isolated world; never mutate the live character.
+        const uint32_t bow = 2504, gun = 2508, arrow = 2512, bullet = 2516, other = 2515;
+        const uint32_t wand = 11287, thrown = 2947;
+        bool ready = true;
+        for (uint32_t id : {bow, gun, arrow, bullet, other, wand, thrown}) {
+            const bool found = data_->item(id) != nullptr;
+            check(found, "fixture item " + std::to_string(id));
+            ready = ready && found;
+        }
+        if (ready) {
+            std::unique_ptr<World> sandbox(new World());
+            std::unique_ptr<CharacterProfile> fixture(new CharacterProfile());
+            fixture->name = "AmmoTest"; fixture->race = 1; fixture->cls = 3; fixture->level = 60;
+            sandbox->setData(data_);
+            sandbox->reset(nowMs, 12345, *fixture, {}, false);
+            World& w = *sandbox;
+            Entity* me = w.player();
+            check(me != nullptr, "isolated hunter created");
+            if (me) {
+                auto& pr = w.playerProfile();
+                pr.equipment[17] = bow;
+                pr.bagCount = 4;
+                pr.bag[0] = BagItem(); pr.bag[0].entry = arrow; pr.bag[0].count = 1; pr.bag[0].slot = 23;
+                pr.bag[1] = BagItem(); pr.bag[1].entry = arrow; pr.bag[1].count = 2; pr.bag[1].slot = 24;
+                pr.bag[2] = BagItem(); pr.bag[2].entry = other; pr.bag[2].count = 5; pr.bag[2].slot = 25;
+                pr.bag[3] = BagItem(); pr.bag[3].entry = bullet; pr.bag[3].count = 5; pr.bag[3].slot = 26;
+                auto count = [&](uint32_t id) { unsigned n = 0; for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == id) n += pr.bag[i].count; return n; };
+                auto loaded = [&]() { const auto* a = w.loadedAmmo(*me); return a ? a->entry : 0u; };
+                pr.selectedAmmo = 0;
+                check(w.needsAmmo(*me) && !loaded(), "no automatic selection");
+                pr.selectedAmmo = bullet;
+                check(!loaded(), "bow rejects bullets");
+                pr.selectedAmmo = arrow;
+                check(loaded() == arrow, "bow uses selected arrows");
+                const auto* am = data_->item(arrow);
+                const float expected = (am->dmgMin + am->dmgMax) * 0.5f;
+                for (unsigned remaining = 3; remaining > 0; --remaining) {
+                    const float dps = w.takeAmmo(*me);
+                    check(dps == expected && count(arrow) == remaining - 1, "one round and correct damage bonus, remaining " + std::to_string(remaining - 1));
+                }
+                check(!loaded() && w.takeAmmo(*me) == 0 && count(other) == 5, "depleted selection never falls back to other arrows");
+                pr.equipment[17] = gun;
+                pr.selectedAmmo = other;
+                check(!loaded(), "gun rejects arrows");
+                pr.selectedAmmo = bullet;
+                check(loaded() == bullet, "gun accepts bullets");
+                w.takeAmmo(*me);
+                check(count(bullet) == 4, "gun consumes selected bullet");
+                pr.equipment[17] = wand;
+                check(!w.needsAmmo(*me) && w.takeAmmo(*me) == 0, "wand does not consume ammo");
+                pr.equipment[17] = thrown;
+                check(!w.needsAmmo(*me) && w.takeAmmo(*me) == 0 && count(bullet) == 4, "thrown weapon does not consume ammo");
+            }
+        }
+        say("ammotest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (isolated world)");
     } else if (cmd == "jobtest") {
         const std::string job = tok.size() == 2 ? lower(tok[1]) : "";
         if (job != "riding" && job != "mining") {

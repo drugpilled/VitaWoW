@@ -1540,6 +1540,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             bindProgram(colored ? g_modelColorSh : g_modelSh);
             C3D_SetAttrInfo(colored ? &g_modelColorAttr : &g_modelAttr);
             C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_DirtyTexEnv(env);
             resetStages(fogStage(2, true, colored));
             setFogUniform(*g_boundModelSh, rs.fog, true);
         }
@@ -1668,6 +1669,14 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     }
     // 6.44: the merged small doodads (opaque / cut-out parts only), sorted by texture
     if (!blendedPass && !g_activeBatches.empty()) {
+        if (coloredPath) {
+            bindProgram(g_modelSh);
+            C3D_SetAttrInfo(&g_modelAttr);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_DirtyTexEnv(env);
+            resetStages(fogStage(2));
+            setFogUniform(g_modelSh, rs.fog, true);
+        }
         if (!g_batchesSorted) {
             std::sort(g_activeBatches.begin(), g_activeBatches.end(), [](const ActiveBatch& a, const ActiveBatch& b) {
                 const Tile::StaticBatch& x = a.t->sbatches[a.batch];

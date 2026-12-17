@@ -437,6 +437,8 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
         // the fishing bobber (stage 5.26) always comes with the creatures: it is small and every angler needs it
         if (o.creatures && lm.find("fishingbobber") != std::string::npos) isG = true;
         if (o.transports) for (auto& w : words) isT = isT || lm.find(w) != std::string::npos;
+        // Vanilla Subway carriage: always export as a moving deck when transports are enabled.
+        if (o.transports && gdi.u32(r, 0) == 3831u) isT = true;
         if (o.gameobjects) for (auto& w : goWords) isG = isG || lm.find(w) != std::string::npos;
         for (auto& w : defWords) isDef = isDef || lm.find(w) != std::string::npos;
         if (o.creatures && o.defaultObjects && defWords.empty()) isDef = true;   // stage 6.12: every object model by default
@@ -499,6 +501,10 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
         if (isDef && !isT) {   // what the default set costs (6.12: also when --gameobjects asked for the same model): the display, its model and the textures it was the first to need
             ++st.defaultObjectDisplays;
             st.defaultObjectBytes += (size_t)(stored() - bytesBefore);
+        }
+        if (gdi.u32(r, 0) == 3831u && isT) {
+            if (mi.deckOk) std::printf("  Deeprun Tram deck: z %.3f x %.3f..%.3f y %.3f..%.3f area %.3f (%s)\n", mi.deck.z, mi.deck.x0, mi.deck.x1, mi.deck.y0, mi.deck.y1, mi.deck.area, mi.deck.fromMesh ? "render mesh" : "collision mesh");
+            else std::fprintf(stderr, "  Deeprun Tram: display 3831 has no usable boarding deck\n");
         }
         if (mi.deckOk && isT) {
             transportDecks()[gdi.u32(r, 0)] = mi.deck;

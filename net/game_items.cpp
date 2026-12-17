@@ -537,6 +537,14 @@ void GameSession::setAmmo(uint32_t entry, uint32_t nowMs) {
 }
 
 void GameSession::equipItem(const InvItem& it, uint32_t nowMs) {
+    // Projectiles are selected by item entry, not moved into a paper-doll inventory slot.
+    const ItemInfo* info = itemInfoIfKnown(it.entry);
+    if (info && info->inventoryType == 24) {
+        if (!it.equipped() && !it.isBagSlot() && it.count && info->cls == 6 &&
+            (info->subclass == 2 || info->subclass == 3))
+            setAmmo(it.entry, nowMs);
+        return;
+    }
     Writer w;
     w.u8(it.bag);
     w.u8(it.slot);

@@ -95,6 +95,7 @@ struct Model {
     // per-frame visibility bucket (filled by the renderer)
     std::vector<const struct Instance*> visible;
     uint32_t mvBase = 0;             // stage 6.10: where its visible instances' matrices start (renderer, per frame)
+    const uint8_t* vertexColors = nullptr; // validated optional RGBA8 stream, owned by blob
     const W3dPortalTable* portals = nullptr;   // 6.42: the portals of a WMO group (its doors to the neighbouring groups), null: none in this pack
     const W3dUvAnimTable* uva = nullptr;   // 6.41: moving textures of its submeshes (M2 texture transforms), null: none
     const W3dSubLod* lods = nullptr; // stage 6.12: lighter versions of the submeshes (null: none in this pack)

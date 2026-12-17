@@ -3031,7 +3031,12 @@ companions:
         CHECK(!mag->alive(), "the mage dies");
         h.run(16000);
         CHECK(mag->alive() && mag->hp * 100 < (int)mag->maxHp * 70, "the priest resurrected it (%d%% health)", mag->maxHp ? mag->hp * 100 / (int)mag->maxHp : 0);
-        // eating and drinking
+        // eating and drinking (everyone is healthy first: a healer that sees a hurt ally gets up to heal it, as it should)
+        for (Entity* e : {war, mag, pri, p}) if (e) e->hp = (int32_t)e->maxHp;
+        // the resurrected mage lost its buffs: let the priest renew them with full mana before it runs dry
+        pri->power = (int32_t)pri->maxPower;
+        h.run(6000);
+        for (Entity* e : {war, mag, pri, p}) if (e) e->hp = (int32_t)e->maxHp;
         pri->power = (int32_t)pri->maxPower / 5;
         h.run(1500);
         CHECK(w.companionSitting(*pri) && w.hasAuraNamed(*pri, "Drink"), "the priest sits down to drink");
@@ -4567,12 +4572,12 @@ scripts:
                     CHECK(!w.aiCommandForTest(startGroup, a, p, h.now), "START_SCRIPT_ON_GROUP selects and starts one generic script");
                     CHECK(std::fabs(a->o - angleA) < 0.001f && std::fabs(b->o - angleB) < 0.001f,
                           "START_SCRIPT_ON_GROUP runs for the source and its loaded group member");
-                    h.run(512);
+                    h.run(600);   // (the 500 ms cast plus the 50 ms simulation step it is finished on)
                     CHECK(w.entity(guidAt(indices[0])) == a,
                           "a DB script loaded spawn stays active while its map grid remains loaded");
                     CHECK(!w.busyCasting(*a), "the timed spawn spell finishes normally");
                     a->dead = true; a->hp = 0; a->respawnAtMs = h.now + 16;
-                    h.run(128);
+                    h.run(160);
                     CHECK(a->alive() && w.busyCasting(*a), "the template spawn spell is cast again on respawn");
                     h.run(512);
                     ScriptStep loadOne; loadOne.command = 91; loadOne.datalong[0] = ids[0];
@@ -4888,6 +4893,8 @@ items:
         };
         auto bagIndex = [&](uint32_t entry) { for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == entry) return i; return -1; };
         auto pkt = [&](uint16_t op, std::initializer_list<uint8_t> bytes) { Bytes b(bytes); h.session.onClientPacket(op, b, h.now); h.run(100); };
+        // the backpack slot the client addresses a stored item by (items keep their own virtual slots, not their array order)
+        auto packSlot = [&](int idx) -> uint8_t { for (int sl = 0; sl < 16; ++sl) { int v = 0; if (w.addrToVSlot(255, (uint8_t)(23 + sl), &v) && w.indexAtVSlot(v) == idx) return (uint8_t)(23 + sl); } return (uint8_t)(23 + idx); };
         auto takeAll = [&]() {
             for (int sl = 0; sl < 8; ++sl) pkt(0x108, {(uint8_t)sl});   // CMSG_AUTOSTORE_LOOT_ITEM
             pkt(0x15F, {0, 0, 0, 0, 0, 0, 0, 0});                       // CMSG_LOOT_RELEASE (the guid is the session's)
@@ -4904,7 +4911,7 @@ items:
             w.addItemToPlayer(sack, 1, h.now);
             const int idx = bagIndex(sack);
             const int before = lootWindows;
-            pkt(0x0AC, {255, (uint8_t)(23 + idx)});   // CMSG_OPEN_ITEM
+            pkt(0x0AC, {255, packSlot(idx)});   // CMSG_OPEN_ITEM
             CHECK(lootWindows > before, "opening it shows its loot");
             const uint8_t bc = w.playerProfile().bagCount;
             takeAll();
@@ -4921,7 +4928,7 @@ items:
             w.addItemToPlayer(box, 1, h.now);
             int idx = bagIndex(box);
             int before = lootWindows;
-            pkt(0x0AC, {255, (uint8_t)(23 + idx)});
+            pkt(0x0AC, {255, packSlot(idx)});
             CHECK(lootWindows == before, "locked: it doesn't open");
             w.learnSpell(1804, false);
             w.addItemToPlayer(5060, 1, h.now);   // (Thieves' Tools)
@@ -4933,7 +4940,7 @@ items:
             idx = bagIndex(box);
             CHECK(idx >= 0 && (w.playerProfile().bag[idx].flags & kBagUnlocked), "Pick Lock opens it");
             before = lootWindows;
-            if (idx >= 0) pkt(0x0AC, {255, (uint8_t)(23 + idx)});
+            if (idx >= 0) pkt(0x0AC, {255, packSlot(idx)});
             CHECK(lootWindows > before, "and now it opens");
             takeAll();
         }
@@ -7433,6 +7440,7 @@ ekdungeons:
                 CHECK(w.instData(4) == 3, "the six statues in their order: the circle done (%u)", w.instData(4));
                 goTo(as->x + 3, as->y, as->z);
                 CHECK(a && !a->hidden && goObj(148838), "Atal'alarion appears, the Idol of Hakkar");
+                goTo(-466.8673f, 268.0f, -90.7441f);   // (the Eternal Flames burn in the Avatar's chamber: creatures 100+ yd from the player leave the pool)
                 w.sunkenTempleEvent(8502, h.now); safe(3500);
                 CHECK(w.instData(7) == 1 && count(8437) >= 1, "the Eternal Flame event begins and its first Hakkari wave arrives (data %u, minions %d, shade %d)", w.instData(7), count(8437), count(8440));
                 for (uint32_t flame : {148418u, 148419u, 148420u, 148421u}) use(flame, 109);

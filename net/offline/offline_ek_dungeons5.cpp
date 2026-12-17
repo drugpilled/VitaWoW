@@ -180,6 +180,7 @@ void World::tickThekal(uint32_t nowMs) {
             thekal->hp = (int32_t)thekal->maxHp;
             castSpell(*thekal, SPELL_THEKAL_TIGER_FORM, thekal->guid, nullptr, nowMs, true, 0);
             castSpell(*thekal, SPELL_THEKAL_RESURRECT, thekal->guid, nullptr, nowMs, true, 0);
+            brain(*thekal, nowMs).invincibleHp = 0;   // (his template is UNKILLABLE - the 1 HP floor held him up in the Tiger phase; the script lets him die there)
             ek_.zgThekalTiger = true;
             ek_.zgThekalTigerPending = false;
             ek_.zgThekalFeigned[0] = false;

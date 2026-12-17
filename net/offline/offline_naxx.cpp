@@ -298,6 +298,7 @@ void World::tickNaxx(uint32_t nowMs) {
     if (Entity* h = aqBossNear(NPC_HEIGAN, 200.0f); h && (engaged(*h) || n.heigDance)) {
         if (!n.heigOn) {
             n.heigOn = true; n.heigDance = false; n.heigPhase = 0;
+            h->keepFar = true;   // (the port sends three of the raid to the far corridor: the boss must not leave the pool with nobody near)
             n.hT[0] = nowMs + 30000; n.hT[1] = nowMs + 90000; n.hT[2] = nowMs + 15000; n.hT[3] = nowMs + 15000; n.hT[4] = nowMs + 40000; n.hT[5] = 0;
             aiSay(*h, 13041 + (int32_t)rng_.below(3), -1, nullptr);
         }
@@ -349,8 +350,11 @@ void World::tickNaxx(uint32_t nowMs) {
                 n.hT[4] = nowMs + 18000; n.hT[5] = nowMs + 48000;
             }
         }
-        if (group.empty()) n.heigOn = false;
-    } else n.heigOn = false;
+        if (group.empty()) { n.heigOn = false; h->keepFar = false; }
+    } else {
+        n.heigOn = false;
+        if (Entity* hb = aqBossNear(NPC_HEIGAN, 200.0f)) hb->keepFar = false;
+    }
 
     // ---- Loatheb: spores every 13 s, Corrupted Mind, Poisonous Aura, Inevitable Doom, Remove Curse
     if (Entity* l = aqBossNear(NPC_LOATHEB, 150.0f); l && engaged(*l)) {

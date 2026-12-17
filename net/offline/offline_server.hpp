@@ -31,6 +31,8 @@ public:
     using PacketSink = std::function<void(uint16_t opcode, const Bytes& data)>;
 
     void setup(const WorldData* data, const char* savePath);
+    static std::vector<std::string> jobSuiteNames();              // `.dbg jobtest` suites (offline_jobtest.cpp)
+    static std::string jobSuiteTitle(const std::string& job);
 
     // WoWVita: the four companions (the game turns them off unless offline_party.txt exists - see login.cpp)
 
@@ -131,6 +133,9 @@ private:
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
     void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...
+    // offline_jobtest.cpp: the `.dbg jobtest <job>` suites past Mining and Riding (false: no such suite)
+    bool runJobSuite(const std::string& job, uint32_t nowMs, const std::function<void(bool, const std::string&)>& check);
+
     bool godMode_ = false;
     float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
     bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);

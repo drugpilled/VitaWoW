@@ -2485,6 +2485,7 @@ private:
     bool itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
     void companionWeaponEnchant(Entity& bot, const SpellInfo& s, int k);
     friend class OfflineSession;   // (.dbg questobj)
+    friend class JobTestWorld;     // (.dbg jobtest, offline_jobtest.cpp)
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);

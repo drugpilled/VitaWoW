@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_RIDING")) goto riding;
-    if (getenv("ONLY_PROF")) goto prof;
+    if (getenv("ONLY_PROF") || getenv("ONLY_JOBS")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
     if (getenv("ONLY_AI")) goto creatureai;   // (step 6 alone)
     if (getenv("ONLY_REP")) goto reputation;   // (step 7 alone)
@@ -1117,6 +1117,34 @@ prof:
               w.player()->money == money && w.playerProfile().bagCount == bags,
               "Mining diagnostic preserves live character state");
     }
+    // the other `.dbg jobtest` suites (offline_jobtest.cpp), each through the chat command on a live character that must not change
+    for (const std::string& job : OfflineSession::jobSuiteNames()) {
+        if (job == "mining" || job == "riding") continue;
+        if (const char* only = getenv("ONLY_JOB"); only && job != only) continue;
+        const std::string save = "/tmp/w3d_offline_spells/jobtest_" + job + ".w3d";
+        remove(save.c_str());
+        Harness h; h.party = false;
+        if (!h.start(data, save.c_str(), err)) return 1;
+        World& w = h.session.world();
+        const auto skills = w.skillsBlob();
+        const auto spells = w.spellBook();
+        const auto money = w.player()->money;
+        const auto bags = w.playerProfile().bagCount;
+        std::string report;
+        const std::string title = OfflineSession::jobSuiteTitle(job);
+        h.session.trace = [&](const std::string& line) {
+            if (line.rfind("jobtest " + job + ": FAIL", 0) == 0 || getenv("JOB_VERBOSE")) if (line.rfind("jobtest", 0) == 0) printf("%s\n", line.c_str());
+            if (line.rfind(title + " data and runtime audit:", 0) == 0) report = line;
+        };
+        h.gs.sendChat(0, ".dbg jobtest " + job, "", h.now);
+        h.run(200);
+        h.session.trace = nullptr;
+        CHECK(!report.empty() && report.find(", 0 failed.") != std::string::npos && report.find("Live character unchanged.") != std::string::npos,
+              "jobtest %s completes without failures (%s)", job.c_str(), report.c_str());
+        CHECK(w.skillsBlob() == skills && w.spellBook() == spells && w.player()->money == money && w.playerProfile().bagCount == bags,
+              "jobtest %s preserves live character state", job.c_str());
+    }
+    if (getenv("ONLY_JOBS")) return fails ? 1 : 0;
     // ================= 7. step 4: professions
     {
         remove("/tmp/w3d_offline_spells/pr.w3d");

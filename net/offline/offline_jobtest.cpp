@@ -1,0 +1,543 @@
+// offline_jobtest.cpp - `.dbg jobtest <profession>`: automatic audits of the professions in an isolated world. Each suite
+// builds a throwaway character in its own World (heap allocated, never the live one), gives it skills, tools, reagents,
+// trainers' spells and objects as it needs them, asserts what vMaNGOS (1.12) would do, and reports PASS / FAIL lines and a
+// summary. Mining and Riding live in offline_debug.cpp (they came first); everything else is here. The live character, its
+// bags, money, spells and save are never touched; a save round trip writes and deletes "<save>.jobtest".
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "offline_server.hpp"
+
+namespace w3n {
+namespace offline {
+
+// The isolated test world: one character, nothing else of the player's (a friend of World)
+class JobTestWorld {
+public:
+    JobTestWorld(const WorldData* data, uint32_t nowMs) : t(nowMs + 1000), data_(data) {}
+    World& w() { return *world_; }
+    Entity* me = nullptr;
+    uint32_t t;
+
+    bool fresh(uint8_t race, uint8_t cls, uint16_t level, const char* name) {
+        world_.reset();
+        world_.reset(new World());
+        std::unique_ptr<CharacterProfile> fp(new CharacterProfile());   // big: off the Vita's small stack
+        fp->name = name; fp->race = race; fp->cls = cls; fp->level = level; fp->money = 0;
+        world_->setData(data_);
+        world_->reset(t, 12345, *fp, {}, false);
+        me = world_->player();
+        if (me) { world_->recalcStats(*me); me->hp = (int32_t)me->maxHp; }
+        return me != nullptr;
+    }
+    void release() { world_.reset(); me = nullptr; }
+    void step(uint32_t ms = 100) { world_->step(t += ms); }
+    void settle() {
+        for (int i = 0; i < 200 && (world_->spellState(*me).castSpell || world_->spellState(*me).channelSpell); ++i) step(100);
+        step(100);
+    }
+    uint32_t countOf(uint32_t entry) const { return world_->countPlayerItem(entry); }
+    void clearBags() {
+        std::vector<std::pair<uint32_t, uint32_t>> left;
+        const CharacterProfile& pr = world_->playerProfile();
+        for (uint8_t i = 0; i < pr.bagCount; ++i) if (pr.bag[i].slot < kKeyringV) left.push_back({pr.bag[i].entry, pr.bag[i].count});
+        for (auto& [e, c] : left) world_->removePlayerItems(e, c);
+    }
+    void fillBags(uint32_t filler) { while (world_->freeBagSlots()) { const uint32_t f = world_->freeBagSlots(); world_->addItemToPlayer(filler, 1, t); if (world_->freeBagSlots() == f) break; } }
+    void setSkill(uint16_t skill, uint16_t value, uint16_t max) {
+        auto& v = world_->skills_[skill];
+        v.value = value; v.max = max;
+        world_->skillsDirty = true;
+    }
+    uint16_t skill(uint16_t id) const { auto it = world_->skills().find(id); return it == world_->skills().end() ? 0 : it->second.value; }
+    uint16_t skillMax(uint16_t id) const { auto it = world_->skills().find(id); return it == world_->skills().end() ? 0 : it->second.max; }
+    Entity* object(uint32_t entry, float dx = 1.5f) { return world_->summonObject(entry, me->x + dx, me->y, me->z, 0.0f, 3600000, t); }
+    Entity* creature(uint32_t entry, float dx = 2.0f) { return world_->summonCreature(entry, me->x + dx, me->y, me->z, 0.0f, 3600000, t); }
+    void remove(Entity* e) { if (e && e->used) { e->despawnMs = t + 1; step(200); } }
+    void removeGuid(uint64_t g) { if (Entity* e = world_->gameObject(g)) remove(e); else if (Entity* c = world_->entity(g)) remove(c); }
+    // a cast to its end: 0 done, else the refusal at the start or the failure at the end
+    uint8_t cast(uint32_t spell, uint64_t target = 0) {
+        world_->spellState(*me).gcdEnd = 0;
+        world_->spellState(*me).cooldownEnd.clear();
+        world_->spellState(*me).categoryEnd.clear();
+        world_->clearEvents();
+        const uint8_t r = world_->castSpell(*me, spell, target ? target : me->guid, nullptr, t, false, 0);
+        if (r) return r;
+        uint8_t fail = 0;
+        auto scan = [&]() {
+            for (int e = 0; e < world_->eventCount(); ++e)
+                if (world_->events()[e].type == SimEvent::CastFailed && world_->events()[e].spell == spell) fail = world_->events()[e].flags ? world_->events()[e].flags : 255;
+        };
+        scan();
+        for (int i = 0; i < 200 && !fail && (world_->spellState(*me).castSpell || world_->spellState(*me).channelSpell); ++i) { step(100); scan(); }
+        step(100); scan();
+        return fail;
+    }
+    // a cast on a bag item (an enchantment, Disenchant): index into the bags, or 100 + slot for a worn item
+    uint8_t castOnItem(uint32_t spell, int index) {
+        world_->setSpellItemTarget(index, 0x40000000ull | (0x2000u + (uint32_t)std::max(0, index)));
+        return cast(spell);
+    }
+    int bagIndex(uint32_t entry) const {
+        const CharacterProfile& pr = world_->playerProfile();
+        for (uint8_t i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == entry) return i;
+        return -1;
+    }
+    // a game object of this type and data0 (a forge, an anvil, a cooking fire ...) from the pack's templates
+    uint32_t focusTemplate(uint32_t focus) const {
+        for (const GoTemplate& g : data_->goTemplates) if (g.type == 8 && g.data[0] == focus) return g.entry;
+        return 0;
+    }
+    // World's own (friend): the profession internals a suite drives directly
+    void gatherGain(uint16_t skill, uint16_t req) { world_->gatherSkillGain(skill, req); }
+    void craftGain(uint32_t spell) { world_->craftSkillGain(spell); }
+    bool unlearn(uint16_t skill) { return world_->unlearnSkill(skill); }
+    const WorldData* data_;
+
+private:
+    std::unique_ptr<World> world_;
+};
+
+
+namespace {
+
+using Check = std::function<void(bool, const std::string&)>;
+std::string num(long long v) { return std::to_string(v); }
+
+// One rank of a profession: the trainer's teaching spell (0 = not from a trainer), the rank spell it teaches, how
+// else it is learned (a book item or a quest), and the skill a trainer asks for it
+struct Rank { uint32_t teach, learned, book, quest; uint16_t reqSkill; };
+struct Spec {
+    const char* key;
+    const char* name;
+    uint16_t skill;
+    bool primary;
+    Rank ranks[4];
+};
+
+// The rank spells and how 1.12 teaches them (vMaNGOS npc_trainer / item_template / quest_template)
+const Spec kSpecs[] = {
+    {"herbalism", "Herbalism", 182, true, {{2372, 2366, 0, 0, 0}, {2373, 2368, 0, 0, 50}, {3571, 3570, 0, 0, 125}, {11994, 11993, 0, 0, 200}}},
+    {"skinning", "Skinning", 393, true, {{8615, 8613, 0, 0, 0}, {8619, 8617, 0, 0, 50}, {8620, 8618, 0, 0, 125}, {10769, 10768, 0, 0, 200}}},
+    {"blacksmithing", "Blacksmithing", 164, true, {{2020, 2018, 0, 0, 0}, {2021, 3100, 0, 0, 50}, {3539, 3538, 0, 0, 125}, {9786, 9785, 0, 0, 200}}},
+    {"engineering", "Engineering", 202, true, {{4039, 4036, 0, 0, 0}, {4040, 4037, 0, 0, 50}, {4041, 4038, 0, 0, 125}, {12657, 12656, 0, 0, 200}}},
+    {"alchemy", "Alchemy", 171, true, {{2275, 2259, 0, 0, 0}, {2280, 3101, 0, 0, 50}, {3465, 3464, 0, 0, 125}, {11612, 11611, 0, 0, 200}}},
+    {"leatherworking", "Leatherworking", 165, true, {{2155, 2108, 0, 0, 0}, {2154, 3104, 0, 0, 50}, {3812, 3811, 0, 0, 125}, {10663, 10662, 0, 0, 200}}},
+    {"tailoring", "Tailoring", 197, true, {{3911, 3908, 0, 0, 0}, {3912, 3909, 0, 0, 50}, {3913, 3910, 0, 0, 125}, {12181, 12180, 0, 0, 200}}},
+    {"enchanting", "Enchanting", 333, true, {{7414, 7411, 0, 0, 0}, {7415, 7412, 0, 0, 50}, {7416, 7413, 0, 0, 125}, {13921, 13920, 0, 0, 200}}},
+    // secondary skills: Apprentice and Journeyman from a trainer, Expert from a book, Artisan from a quest
+    {"fishing", "Fishing", 356, false, {{7733, 7620, 0, 0, 0}, {7734, 7731, 0, 0, 50}, {0, 7732, 16083, 0, 125}, {0, 18248, 0, 6607, 200}}},
+    {"cooking", "Cooking", 185, false, {{2551, 2550, 0, 0, 0}, {3412, 3102, 0, 0, 50}, {0, 3413, 16072, 0, 125}, {0, 18260, 0, 6610, 200}}},
+    {"firstaid", "First Aid", 129, false, {{3279, 3273, 0, 0, 0}, {3280, 3274, 0, 0, 50}, {0, 7924, 16084, 0, 125}, {0, 10846, 0, 6622, 200}}},
+};
+
+const Spec* specOf(const std::string& key) {
+    for (const Spec& s : kSpecs) if (key == s.key) return &s;
+    return nullptr;
+}
+
+// The automatic abilities of a skill at a value, for this race and class (vMaNGOS UpdateSkillTrainedSpells)
+std::vector<uint32_t> autoAbilities(const WorldData& d, uint16_t skill, uint16_t value, uint8_t race, uint8_t cls) {
+    std::vector<uint32_t> out;
+    for (const auto& kv : d.skillBySpell) {
+        const SkillAbility& a = kv.second;
+        if (a.skill != skill || !a.learnOnGet || a.reqSkillValue > value || !d.spellInfo(a.spell)) continue;
+        if (a.raceMask && !(a.raceMask & (1u << (race - 1)))) continue;
+        if (a.classMask && !(a.classMask & (1u << (cls - 1)))) continue;
+        out.push_back(a.spell);
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+// ---------------------------------------------------------------- the shared parts
+// Ranks: the data (trainer offers, books, quests), learning each in turn (skill and cap), the automatic abilities, the
+// profession slot, the cap, unlearning and learning again, and the save round trip of skill, rank and a known spell.
+void rankSuite(JobTestWorld& j, const Spec& sp, const Check& check, const std::string& savePath) {
+    const WorldData& d = *j.data_;
+    for (int i = 0; i < 4; ++i) {
+        const Rank& r = sp.ranks[i];
+        const std::string tag = std::string(sp.name) + " rank " + num(i + 1) + " (" + num(r.learned) + ")";
+        const SpellInfo* ls = d.spellInfo(r.learned);
+        bool step = false;
+        if (ls) for (int k = 0; k < 3; ++k) if ((ls->effect[k] == 118 || ls->effect[k] == 44) && ls->miscValue[k] == sp.skill) step = true;
+        check(ls && step, tag + " spell sets the skill");
+        if (r.teach) {
+            const TrainerLine* offer = nullptr;
+            for (const auto& tr : d.trainers) for (const TrainerLine& l : tr.second.lines) if (l.spell == r.teach) offer = &l;
+            const SpellInfo* ts = d.spellInfo(r.teach);
+            bool teaches = false;
+            if (ts) for (int k = 0; k < 3; ++k) if (ts->effect[k] == 36 && ts->triggerSpell[k] == r.learned) teaches = true;
+            check(offer && teaches, tag + " is offered by a trainer (" + num(r.teach) + ")");
+            if (offer) check(offer->reqSkillValue == r.reqSkill && (!r.reqSkill || offer->reqSkill == sp.skill),
+                             tag + " trainer asks " + std::string(sp.name) + " " + num(r.reqSkill) + " (data: " + num(offer->reqSkillValue) + ")");
+        }
+        if (r.book) {
+            const ItemStats* is = d.itemStat(r.book);
+            bool teaches = false;
+            if (is) for (const ItemSpell& s : is->spells) {
+                const SpellInfo* bs = d.spellInfo(s.spell);
+                if (bs) for (int k = 0; k < 3; ++k) if (bs->effect[k] == 36 && bs->triggerSpell[k] == r.learned) teaches = true;
+            }
+            check(d.item(r.book) && teaches && is->requiredSkill == sp.skill && is->requiredSkillRank == r.reqSkill,
+                  tag + " is taught by the book " + num(r.book) + " at " + num(r.reqSkill));
+        }
+        if (r.quest) {
+            auto q = d.questSpells.find(r.quest);
+            check(q != d.questSpells.end() && q->second.learn == r.learned, tag + " is the reward of quest " + num(r.quest));
+        }
+    }
+    if (!j.fresh(1, 1, 60, "JobTest")) { check(false, "isolated character created"); return; }
+    World& w = j.w();
+    check(!w.skills().count(sp.skill), "a fresh character has no " + std::string(sp.name));
+    const uint32_t slots0 = w.professionPointsFree();
+    for (int i = 0; i < 4; ++i) {
+        const Rank& r = sp.ranks[i];
+        if (i) j.setSkill(sp.skill, r.reqSkill, (uint16_t)(i * 75));
+        w.learnSpell(r.learned, true);
+        const std::string tag = std::string(sp.name) + " rank " + num(i + 1);
+        check(j.skill(sp.skill) == (i ? r.reqSkill : 1) && j.skillMax(sp.skill) == (i + 1) * 75,
+              tag + ": skill " + num(j.skill(sp.skill)) + "/" + num(j.skillMax(sp.skill)) + " (" + num(i ? r.reqSkill : 1) + "/" + num((i + 1) * 75) + " expected)");
+        bool all = true;
+        std::string missing;
+        for (uint32_t a : autoAbilities(d, sp.skill, j.skill(sp.skill), 1, 1))
+            if (!w.knowsWholeSpell(a)) { all = false; missing += " " + num(a); }
+        check(all, tag + ": automatic abilities known" + (missing.empty() ? std::string() : " (missing" + missing + ")"));
+    }
+    check(w.professionPointsFree() == (sp.primary ? slots0 - 1 : slots0),
+          std::string(sp.name) + (sp.primary ? " takes one primary profession slot" : " takes no primary profession slot"));
+    // the cap
+    j.setSkill(sp.skill, 300, 300);
+    j.gatherGain(sp.skill, 300);
+    check(j.skill(sp.skill) == 300, "no skill-up past 300");
+    // the save round trip
+    {
+        j.setSkill(sp.skill, 212, 300);
+        std::unique_ptr<OfflineSaveData> sdp(new OfflineSaveData()), backp(new OfflineSaveData());
+        OfflineSaveData& sd = *sdp;
+        sd.active = 0;
+        sd.player = w.playerProfile();
+        sd.roster[0] = sd.player;
+        sd.rosterBook[0] = w.spellBook();
+        sd.rosterSkills[0] = w.skillsBlob();
+        const std::string tmp = savePath + ".jobtest";
+        std::string err;
+        const bool ok = saveOffline(tmp.c_str(), sd, err) && loadOffline(tmp.c_str(), *backp, err);
+        std::remove(tmp.c_str());
+        bool kept = false;
+        if (ok) {
+            const auto& book = backp->rosterBook[0];
+            const bool hasRank = std::find(book.begin(), book.end(), sp.ranks[3].learned) != book.end();
+            const auto& blob = backp->rosterSkills[0];
+            for (size_t i = 0; i + 1 < blob.size(); i += 2)
+                if ((blob[i] & 0xFFFF) == sp.skill && (blob[i + 1] & 0xFFFF) == 212 && (blob[i + 1] >> 16) == 300) kept = hasRank;
+        }
+        check(ok && kept, std::string(sp.name) + " 212/300 and its Artisan rank survive a save and reload");
+    }
+    // unlearning, and learning again
+    {
+        const std::vector<uint32_t> abilities = autoAbilities(d, sp.skill, 300, 1, 1);
+        check(j.unlearn(sp.skill), std::string(sp.name) + " can be unlearned");
+        bool left = false;
+        for (int i = 0; i < 4; ++i) left = left || w.knowsWholeSpell(sp.ranks[i].learned);
+        for (uint32_t a : abilities) left = left || w.knowsWholeSpell(a);
+        check(!w.skills().count(sp.skill) && !left, "unlearning removes the skill, its ranks and its abilities");
+        check(w.professionPointsFree() == slots0, "unlearning gives the profession slot back");
+        w.learnSpell(sp.ranks[0].learned, true);
+        check(j.skill(sp.skill) == 1 && j.skillMax(sp.skill) == 75 && !w.knowsWholeSpell(sp.ranks[1].learned),
+              "learning Apprentice again starts at 1/75");
+        j.unlearn(sp.skill);
+    }
+}
+
+// A crafting recipe: tool, spell focus, reagents, the made item and its stack, a full pack, the skill-up only when an item
+// was made, the cast interrupted by moving; then the difficulty colours (vMaNGOS UpdateCraftSkill: orange < yellow <
+// green ((yellow + grey) / 2) < grey). The character must know the skill; the recipe is learned here.
+struct Recipe {
+    uint32_t spell;
+    const char* name;
+    uint32_t equipTool = 0;   // a tool that can be worn instead (the Blacksmith Hammer is a mace): checked in the hand too
+};
+
+void recipeSuite(JobTestWorld& j, uint16_t skill, const Recipe& rc, const Check& check) {
+    World& w = j.w();
+    const WorldData& d = *j.data_;
+    const SpellInfo* s = d.spellInfo(rc.spell);
+    const std::string n = rc.name;
+    check(s != nullptr, n + ": recipe " + num(rc.spell) + " in the pack");
+    if (!s) return;
+    uint32_t made = 0;
+    for (int k = 0; k < 3; ++k) if (s->effect[k] == 24) made = s->itemType[k];
+    const ItemTemplate* mt = d.item(made);
+    check(made && mt, n + ": makes item " + num(made));
+    const SkillAbility* ab = nullptr;
+    for (auto r = d.skillBySpell.equal_range(rc.spell); r.first != r.second; ++r.first) if (r.first->second.skill == skill) ab = &r.first->second;
+    check(ab && ab->maxValue > ab->minValue, n + ": has its difficulty (yellow " + num(ab ? ab->minValue : 0) + ", grey " + num(ab ? ab->maxValue : 0) + ")");
+    w.learnSpell(rc.spell, false);
+    const uint16_t low = ab && ab->minValue > 1 ? (uint16_t)(ab->minValue - 1) : 1;   // orange: a skill-up every time
+    j.setSkill(skill, low, 300);
+    j.clearBags();
+    std::vector<std::pair<uint32_t, uint32_t>> reag;
+    for (int r = 0; r < 8; ++r) if (s->reagent[r] && s->reagentCount[r]) reag.push_back({s->reagent[r], s->reagentCount[r]});
+    auto giveReagents = [&](uint32_t times) { for (auto& [e, c] : reag) w.addItemToPlayer(e, (uint16_t)(c * times), j.t); };
+    auto reagentsHeld = [&](uint32_t times) { for (auto& [e, c] : reag) if (j.countOf(e) != c * times) return false; return true; };
+    // the tool(s)
+    auto tt = d.spellTotems.find(rc.spell);
+    std::vector<uint32_t> tools;
+    if (tt != d.spellTotems.end()) { if (tt->second.first) tools.push_back(tt->second.first); if (tt->second.second) tools.push_back(tt->second.second); }
+    // the focus
+    Entity* focus = nullptr;
+    if (s->requiresSpellFocus) {
+        const uint32_t ft = j.focusTemplate(s->requiresSpellFocus);
+        check(ft != 0, n + ": a spell focus object for focus " + num(s->requiresSpellFocus) + " exists");
+        giveReagents(1);
+        for (uint32_t tl : tools) w.addItemToPlayer(tl, 1, j.t);
+        check(j.cast(rc.spell) == 94 && reagentsHeld(1), n + ": refused away from its spell focus, nothing used");
+        if (ft) focus = j.object(ft, 1.0f);
+        j.clearBags();
+    }
+    if (!tools.empty()) {
+        giveReagents(1);
+        check(j.cast(rc.spell) == 120 && reagentsHeld(1), n + ": refused without its tool, nothing used");
+        j.clearBags();
+    }
+    // no reagents
+    if (!reag.empty()) {
+        for (uint32_t tl : tools) w.addItemToPlayer(tl, 1, j.t);
+        const uint32_t before = made ? j.countOf(made) : 0;
+        check(j.cast(rc.spell) == 92 && (!made || j.countOf(made) == before), n + ": refused without its reagents");
+        j.clearBags();
+    }
+    // made: reagents used, the item in the bags, the tool kept, an orange recipe teaches
+    {
+        for (uint32_t tl : tools) w.addItemToPlayer(tl, 1, j.t);
+        giveReagents(1);
+        const uint16_t v0 = j.skill(skill);
+        const uint8_t r = j.cast(rc.spell);
+        bool toolsKept = true;
+        for (uint32_t tl : tools) toolsKept = toolsKept && j.countOf(tl) == 1;
+        check(r == 0 && reagentsHeld(0) && made && j.countOf(made) >= 1, n + ": made (cast " + num(r) + "), its reagents used");
+        check(toolsKept, n + ": its tools are not used up");
+        check(j.skill(skill) == v0 + 1, n + ": an orange recipe raises the skill (" + num(v0) + " -> " + num(j.skill(skill)) + ")");
+        j.clearBags();
+    }
+    // the tool in the hand (a worn hammer counts)
+    if (rc.equipTool) {
+        giveReagents(1);
+        CharacterProfile& pr = w.playerProfileMutable();
+        const uint32_t was = pr.equipment[15];
+        pr.equipment[15] = rc.equipTool;
+        const uint8_t r = j.cast(rc.spell);
+        check(r == 0 && j.countOf(made) >= 1, n + ": a worn " + std::string(d.item(rc.equipTool) ? d.item(rc.equipTool)->name : "tool") + " counts (cast " + num(r) + ")");
+        pr.equipment[15] = was;
+        j.clearBags();
+    }
+    // a full pack: refused before anything is used (vMaNGOS CheckItems -> CanStoreNewItem)
+    if (made && mt) {
+        for (uint32_t tl : tools) w.addItemToPlayer(tl, 1, j.t);
+        giveReagents(1);
+        const uint16_t v0 = j.skill(skill);
+        j.fillBags(6256);   // (fishing poles: one per slot)
+        const uint8_t r = j.cast(rc.spell);
+        check(r == 23 && reagentsHeld(1) && !j.countOf(made) && j.skill(skill) == v0, n + ": a full pack refuses it, nothing used, no skill (cast " + num(r) + ")");
+        j.clearBags();
+    }
+    // interrupted by moving: nothing used, nothing made
+    if (made && d.castTimeMs(*s, 60) > 0) {
+        for (uint32_t tl : tools) w.addItemToPlayer(tl, 1, j.t);
+        giveReagents(1);
+        w.spellState(*j.me).gcdEnd = 0;
+        const uint8_t r = w.castSpell(*j.me, rc.spell, j.me->guid, nullptr, j.t, false, 0);
+        j.step(200);
+        w.playerMoved(*j.me, j.t);
+        j.settle();
+        check(r == 0 && reagentsHeld(1) && !j.countOf(made), n + ": moving interrupts it, nothing used or made");
+        j.clearBags();
+    }
+    // the difficulty colours: grey never, green 25%, yellow 75% (vMaNGOS SkillChance defaults)
+    if (ab && ab->maxValue > ab->minValue) {
+        auto rate = [&](uint16_t value, int n2) {
+            int ups = 0;
+            for (int i = 0; i < n2; ++i) { j.setSkill(skill, value, 300); j.craftGain(rc.spell); if (j.skill(skill) > value) ++ups; }
+            return ups;
+        };
+        const uint16_t green = (uint16_t)((ab->minValue + ab->maxValue) / 2);
+        const int yellow = rate(ab->minValue, 1000), greenUps = rate(green, 1000), grey = rate(ab->maxValue, 300);
+        check(yellow > 700 && yellow < 800, n + ": yellow at " + num(ab->minValue) + " raises the skill 75% of the time (" + num(yellow / 10) + "%)");
+        check(greenUps > 200 && greenUps < 300, n + ": green at " + num(green) + " 25% (" + num(greenUps / 10) + "%)");
+        check(grey == 0, n + ": grey at " + num(ab->maxValue) + " never");
+    }
+    if (focus) j.remove(focus);
+}
+
+// ---------------------------------------------------------------- the professions
+// Herbalism: like Mining's nodes (offline_debug.cpp) - herbs open once (data4..5 = 1), no tool, Find Herbs.
+void herbalismSuite(JobTestWorld& j, const Check& check) {
+    const WorldData& d = *j.data_;
+    unsigned herbs = 0, known = 0, agree = 0, compared = 0, single = 0;
+    for (const GoTemplate& g : d.goTemplates) {
+        if (g.gather != 1) continue;
+        ++herbs;
+        if (gatherLockFallback(g.data[0]) >= 0) ++known;
+        if (g.data[4] <= 1 && g.data[5] <= 1) ++single;
+        auto loot = d.goLoot.find(g.data[1]);
+        check(g.type == 3 && loot != d.goLoot.end() && !loot->second.items.empty(), "herb " + num(g.entry) + " " + g.name + " is a chest with loot");
+        if (const auto* lk = d.locks.lock(g.data[0]))
+            for (const LockCase& c : *lk) if (c.type == 2 && c.index == 2) { ++compared; if ((int32_t)c.skill == gatherLockFallback(g.data[0])) ++agree; }
+    }
+    check(herbs > 0, "herb templates exported (" + num(herbs) + ")");
+    check(known == herbs, "every herb lock has a Herbalism requirement (" + num(known) + "/" + num(herbs) + ")");
+    check(agree == compared, "locks.txt agrees with the 1.12 fallback (" + num(agree) + "/" + num(compared) + ")");
+    check(single == herbs, "herbs are picked once (data4..5 at most 1: " + num(single) + "/" + num(herbs) + ")");
+    {   // world spawns: herbs are placed, come back after a respawn time, and most stand in a spawn pool (a random member)
+        std::set<uint32_t> herbEntries;
+        for (const GoTemplate& g : d.goTemplates) if (g.gather == 1) herbEntries.insert(g.entry);
+        unsigned spawns = 0, timed = 0, pooled = 0;
+        for (const GoSpawn& gs : d.goSpawns) {
+            if (!herbEntries.count(gs.entry)) continue;
+            ++spawns;
+            if (gs.respawnMs > 0) ++timed;
+            if (gs.pool) ++pooled;
+        }
+        check(spawns > 0 && timed == spawns, "herb spawns exported with respawn times (" + num(timed) + "/" + num(spawns) + ", " + num(pooled) + " in pools)");
+    }
+    if (!j.fresh(1, 1, 60, "HerbTest")) { check(false, "isolated herbalist created"); return; }
+    World& w = j.w();
+    w.learnSpell(2366, true);
+    check(w.knowsWholeSpell(2383), "Find Herbs comes with Apprentice Herbalism");
+    // Peacebloom (lock 29, skill 0): never fails from 25, gives a herb, one skill-up, then it is gone
+    const uint32_t peace = [&] { for (const GoTemplate& g : d.goTemplates) if (g.gather == 1 && g.data[0] == 29) return g.entry; return 0u; }();
+    const uint32_t lotus = [&] { for (const GoTemplate& g : d.goTemplates) if (g.gather == 1 && g.data[0] == 1124) return g.entry; return 0u; }();
+    const uint32_t kings = [&] { for (const GoTemplate& g : d.goTemplates) if (g.gather == 1 && g.data[0] == 45) return g.entry; return 0u; }();
+    check(peace && lotus && kings, "Peacebloom, Kingsblood and Black Lotus templates");
+    if (!peace || !lotus || !kings) return;
+    {
+        j.setSkill(182, 25, 75);
+        Entity* h = j.object(peace);
+        const uint64_t g = h ? h->guid : 0;
+        const uint32_t bag0 = w.playerProfile().bagCount;
+        const uint8_t r = h ? j.cast(2366, g) : 255;
+        Entity* cur = w.gameObject(g);
+        check(r == 0 && cur && cur->lootCount > 0, "Peacebloom opens at Herbalism 25 (cast " + num(r) + ")");
+        if (cur) {
+            for (int i = 0; i < cur->lootCount; ++i) w.takeLoot(*cur, i, j.t);
+            w.gameObjectLooted(*cur, j.t);
+        }
+        check(w.playerProfile().bagCount > bag0, "the herb is in the bags");
+        cur = w.gameObject(g);
+        check(!cur || !cur->used, "a picked herb is gone (one gathering per herb)");
+        if (cur) j.remove(cur);
+    }
+    // the requirement, with and without locks.txt
+    {
+        j.setSkill(182, 120, 150);
+        Entity* h = j.object(kings);
+        check(h && j.cast(2366, h->guid) == 44, "Kingsblood refused at Herbalism 120 (needs 125)");
+        if (h) j.remove(h);
+        j.setSkill(182, 299, 300);
+        h = j.object(lotus);
+        check(h && j.cast(2366, h->guid) == 44, "Black Lotus refused at Herbalism 299 (needs 300)");
+        if (h) j.remove(h);
+        j.setSkill(182, 300, 300);
+        int fails = 0, ok = 0;
+        for (int i = 0; i < 20; ++i) {
+            h = j.object(lotus);
+            if (!h) break;
+            const uint64_t g = h->guid;
+            const uint8_t r = j.cast(2366, g);
+            if (r == 122) ++fails; else if (r == 0) ++ok;
+            j.removeGuid(g);
+        }
+        check(ok == 20 && fails == 0, "Black Lotus at Herbalism 300 never fails (" + num(ok) + " picked, " + num(fails) + " failed)");
+    }
+    // failed attempts (orange, vMaNGOS CheckCast): Kingsblood at 125 fails often; a failure keeps the herb and gives nothing
+    {
+        int fails = 0, bad = 0;
+        for (int i = 0; i < 60; ++i) {
+            j.setSkill(182, 125, 150);
+            Entity* h = j.object(kings);
+            if (!h) break;
+            const uint64_t g = h->guid;
+            const uint32_t bag0 = w.playerProfile().bagCount;
+            const uint8_t r = j.cast(2366, g);
+            Entity* cur = w.gameObject(g);
+            if (r == 122) { ++fails; if (!cur || !cur->used || cur->lootCount || j.skill(182) != 125 || w.playerProfile().bagCount != bag0) ++bad; }
+            j.removeGuid(g);
+        }
+        check(fails > 10 && fails < 50, "Kingsblood at Herbalism 125 sometimes fails (" + num(fails) + " of 60; about 40% expected)");
+        check(bad == 0, "a failed attempt keeps the herb and gives no herb or skill");
+    }
+    // skill-up chances: Herbalism has no 75-point steps (yellow 75% at any skill)
+    {
+        int ups = 0;
+        for (int i = 0; i < 1000; ++i) { j.setSkill(182, 150, 225); j.gatherGain(182, 125); if (j.skill(182) > 150) ++ups; }
+        check(ups > 700 && ups < 800, "Herbalism 150 on a yellow herb: " + num(ups / 10) + "% skill-ups (75% expected, no steps)");
+        ups = 0;
+        for (int i = 0; i < 1000; ++i) { j.setSkill(182, 175, 225); j.gatherGain(182, 125); if (j.skill(182) > 175) ++ups; }
+        check(ups > 200 && ups < 300, "a green herb: " + num(ups / 10) + "% (25% expected)");
+        ups = 0;
+        for (int i = 0; i < 300; ++i) { j.setSkill(182, 225, 225); j.gatherGain(182, 125); if (j.skill(182) > 225) ++ups; }
+        check(ups == 0, "a herb at its cap teaches nothing");
+    }
+    // tracking: Find Herbs and Find Minerals are one tracker at a time
+    {
+        w.learnSpell(2580, true);
+        const uint8_t r1 = j.cast(2383);
+        int herbsOn = 0, minOn = 0;
+        for (int i = 0; i < w.spellState(*j.me).auraCount; ++i) { herbsOn += w.spellState(*j.me).auras[i].spell == 2383; minOn += w.spellState(*j.me).auras[i].spell == 2580; }
+        check(r1 == 0 && herbsOn == 1, "Find Herbs is on");
+        const uint8_t r2 = j.cast(2580);
+        herbsOn = minOn = 0;
+        for (int i = 0; i < w.spellState(*j.me).auraCount; ++i) { herbsOn += w.spellState(*j.me).auras[i].spell == 2383; minOn += w.spellState(*j.me).auras[i].spell == 2580; }
+        check(r2 == 0 && minOn == 1 && herbsOn == 0, "Find Minerals replaces Find Herbs");
+        j.unlearn(182);
+        check(!w.knowsWholeSpell(2383), "unlearning Herbalism takes Find Herbs");
+    }
+    // interrupted: no herb, no skill
+    {
+        w.learnSpell(2366, true);
+        j.setSkill(182, 25, 75);
+        Entity* h = j.object(peace);
+        const uint64_t g = h ? h->guid : 0;
+        const uint8_t r = h ? w.castSpell(*j.me, 2366, g, nullptr, j.t, false, 0) : 255;
+        j.step(500);
+        w.playerMoved(*j.me, j.t);
+        j.settle();
+        Entity* cur = w.gameObject(g);
+        check(r == 0 && cur && cur->used && !cur->lootCount && j.skill(182) == 25, "moving interrupts herb gathering: no herb, no skill");
+        j.removeGuid(g);
+    }
+}
+
+}  // namespace
+
+// `.dbg jobtest <job>` for the suites of this file; false: not one of them
+bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const std::function<void(bool, const std::string&)>& check) {
+    const Spec* sp = specOf(job);
+    if (!sp || !data_) return false;
+    JobTestWorld j(data_, nowMs);
+    rankSuite(j, *sp, check, savePath_);
+    if (job == "herbalism") herbalismSuite(j, check);
+    j.release();
+    return true;
+}
+
+std::vector<std::string> OfflineSession::jobSuiteNames() {
+    std::vector<std::string> v{"mining", "riding"};
+    for (const Spec& s : kSpecs) v.push_back(s.key);
+    return v;
+}
+
+std::string OfflineSession::jobSuiteTitle(const std::string& job) {
+    if (const Spec* s = specOf(job)) return s->name;
+    return job;
+}
+
+}  // namespace offline
+}  // namespace w3n

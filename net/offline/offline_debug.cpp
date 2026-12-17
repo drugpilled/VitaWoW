@@ -44,7 +44,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | jobtest riding|mining");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | jobtest <profession>|all");
     } else if (cmd == "ammotest") {
         unsigned passed = 0, failed = 0;
         auto check = [&](bool ok, const std::string& name) {
@@ -314,8 +314,36 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         say("ammotest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (isolated world)");
     } else if (cmd == "jobtest") {
         const std::string job = tok.size() == 2 ? lower(tok[1]) : "";
+        const std::vector<std::string> jobs = jobSuiteNames();
+        if (job == "all") {   // every suite in turn (each prints its own summary line)
+            for (const std::string& jb : jobs) debugCommand("jobtest " + jb, nowMs);
+            return;
+        }
+        if (std::find(jobs.begin(), jobs.end(), job) == jobs.end()) {
+            std::string list;
+            for (const std::string& jb : jobs) list += (list.empty() ? "" : "|") + jb;
+            say("Usage: .dbg jobtest " + list + "|all");
+            return;
+        }
         if (job != "riding" && job != "mining") {
-            say("Usage: .dbg jobtest riding|mining");
+            unsigned passed = 0, failed = 0;
+            auto check = [&](bool ok, const std::string& name) {
+                if (ok) ++passed; else ++failed;
+                const std::string line = std::string(ok ? "PASS: " : "FAIL: ") + name;
+                if (trace) trace("jobtest " + job + ": " + line);
+                if (!ok) say(line);
+            };
+            const std::string before = world_.playerProfile().name + "|" + std::to_string(world_.playerProfile().money) + "|" +
+                                       std::to_string(world_.spellBook().size()) + "|" + std::to_string(world_.playerProfile().bagCount);
+            const auto skills0 = world_.skillsBlob();
+            runJobSuite(job, nowMs, check);
+            const std::string after = world_.playerProfile().name + "|" + std::to_string(world_.playerProfile().money) + "|" +
+                                      std::to_string(world_.spellBook().size()) + "|" + std::to_string(world_.playerProfile().bagCount);
+            const bool untouched = before == after && skills0 == world_.skillsBlob();
+            const std::string summary = jobSuiteTitle(job) + " data and runtime audit: " + std::to_string(passed) + " passed, " +
+                std::to_string(failed) + " failed. " + (untouched ? "Live character unchanged." : "LIVE CHARACTER CHANGED.");
+            say(summary);
+            if (trace) trace(summary);
             return;
         }
         // Read-only first phase: audit the actual converted data without touching the save.

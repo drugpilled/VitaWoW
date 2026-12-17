@@ -34,6 +34,11 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_RIDING=1 /tmp/offline_spells_test data/offline_ek.w3do
+      - name: Run profession job suites (.dbg jobtest)
+        if: always()
+        run: |
+          mkdir -p /tmp/w3d_offline_spells
+          ONLY_JOBS=1 /tmp/offline_spells_test data/offline_ek.w3do
       - name: Run profession regressions
         if: always()
         run: |

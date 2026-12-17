@@ -948,7 +948,7 @@ bool loadScene(Packs& packs, Scene& sc, float x0, float y0, float x1, float y1, 
             ++sc.placements;
             ModelData& m = sc.models[p.modelId];
             if (!m.ok && m.blob.empty()) {
-                if (packs.read(W3D_ENTRY_MODEL, p.modelId, m.blob) && m.blob.size() >= sizeof(W3dModelHeader)) {
+                if (packs.read(W3D_ENTRY_MODEL, p.modelId, m.blob) && m.blob.size() >= W3D_MODEL_HDR_LODERR_END) {
                     m.h = reinterpret_cast<const W3dModelHeader*>(m.blob.data());
                     const uint64_t subEnd = (uint64_t)m.h->offSubmeshes + (uint64_t)m.h->submeshCount * sizeof(W3dSubmesh);
                     const uint64_t vEnd = (uint64_t)m.h->offVertices + (uint64_t)m.h->vertexCount * sizeof(W3dModelVertex);

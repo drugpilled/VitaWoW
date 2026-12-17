@@ -57,6 +57,8 @@
 	add r4.x, lightParams.xxxx, r4.x
 	max r4.x, lightParams.wwww, r4.x
 	mul r6.xyz, inrgba.xyz, colorScale.xxxx
+	; exterior uses directional light; interior uses authored RGB alone
+	mul r6.xyz, r6.xyz, r4.xxx
 	max outclr.xyz, r6.xyz, lightParams.wwww
 
 	; fog visibility = clamp(fogY - dist * fogX) -> colour green

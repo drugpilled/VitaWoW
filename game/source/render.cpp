@@ -1153,7 +1153,7 @@ static bool staticPlan(Tile* t) {
     for (uint32_t i = 0; i < t->instances.size(); ++i) {
         const Instance& in = t->instances[i];
         const Model* m = in.model;
-        if (!m->h || m->building || m->fx || m->meshHidden || m->fxAnim.a || m->uva || in.bldg || in.hasAuthoredLight || !(in.scale > 0)) continue;
+        if (!m->h || m->building || m->fx || m->meshHidden || m->fxAnim.a || m->uva || in.bldg || !(in.scale > 0)) continue;
         const float r = m->h->radius * in.scale;
         const int b = sbatch::bucketOf(r);
         if (b < 0 || !sbatch::eligibleModel(m->blob, m->size)) continue;
@@ -1213,9 +1213,13 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         memcpy(mi.rot, in.rot, sizeof mi.rot);
         mi.scale = in.scale;
         mi.texKeys = keys[k].data();
+        mi.authoredLight = in.hasAuthoredLight ? in.authoredLight : nullptr;
         mem.push_back(mi);
     }
     std::vector<sbatch::BatchOut> out = sbatch::build(mem, g.center);
+    uint64_t required = 0;
+    for (const auto& o : out) required += o.v.size()*sizeof(W3dModelVertex)+o.idx.size()*sizeof(uint16_t)+o.rgba.size();
+    if (required + g_staticBytes > kStaticCapBytes) return false;
     const uint32_t first = (uint32_t)t->sbatches.size();
     for (sbatch::BatchOut& o : out) {
         Tile::StaticBatch b;
@@ -1225,9 +1229,11 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         const size_t vb = o.v.size() * sizeof(W3dModelVertex), ib = o.idx.size() * sizeof(uint16_t);
         b.v = (W3dModelVertex*)linearMemAlign(vb, 16);
         b.idx = (uint16_t*)linearAlloc(ib);
-        if (!b.v || !b.idx) {   // out of linear memory: this group stays single (what was made of it is freed with the tile)
+        if (!o.rgba.empty()) b.rgba = (uint8_t*)linearMemAlign(o.rgba.size(),16);
+        if (!b.v || !b.idx || (!o.rgba.empty() && !b.rgba)) {   // out of linear memory: this group stays single (what was made of it is freed with the tile)
             if (b.v) linearFree(b.v);
             if (b.idx) linearFree(b.idx);
+            if (b.rgba) linearFree(b.rgba);
             g.state = 2;
             g.firstBatch = first;
             g.batchCount = 0;
@@ -1237,6 +1243,7 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         b.iBytes = (uint32_t)ib;
         memcpy(b.v, o.v.data(), vb);
         memcpy(b.idx, o.idx.data(), ib);
+        if (b.rgba) { memcpy(b.rgba,o.rgba.data(),o.rgba.size()); GSPGPU_FlushDataCache(b.rgba,o.rgba.size()); }
         GSPGPU_FlushDataCache(b.v, vb);
         GSPGPU_FlushDataCache(b.idx, ib);
         memcpy(b.first, o.first, sizeof b.first);
@@ -1245,8 +1252,8 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         memcpy(b.offset, o.offset, sizeof b.offset);
         b.uvScale = o.uvScale;
         t->sbatches.push_back(b);
-        t->sbytes += (uint32_t)(vb + ib);
-        g_staticBytes += (uint32_t)(vb + ib);
+        t->sbytes += (uint32_t)(vb + ib + o.rgba.size());
+        g_staticBytes += (uint32_t)(vb + ib + o.rgba.size());
     }
     g.firstBatch = first;
     g.batchCount = (uint32_t)(t->sbatches.size() - first);
@@ -1717,6 +1724,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
         mvsLight(0.30f, 0.40f, 0.866f, 0);   // (world space: the batches are not turned)
         const Tile::StaticGroup* lastG = nullptr;
         float lastUnlit = -1;
+        bool batchIndoor = false;
         for (const ActiveBatch& ab : g_activeBatches) {
             if (ab.batch >= ab.t->sbatches.size() || ab.group >= ab.t->sgroups.size()) continue;   // (never: a guard)
             const Tile::StaticBatch& b = ab.t->sbatches[ab.batch];
@@ -1724,6 +1732,20 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             const int lod = ab.lod < 3 ? ab.lod : 2;
             if (!b.count[lod] || !b.v || !b.idx) continue;
             if ((g_gtOff & kGtAlphaKey) && b.blend == W3D_BLEND_ALPHAKEY) continue;   // 6.51: the GPU test
+            const bool indoor = b.rgba != nullptr;
+            if (indoor != batchIndoor) {
+                batchIndoor = indoor;
+                bindProgram(indoor ? g_modelColorSh : g_modelSh);
+                C3D_SetAttrInfo(indoor ? &g_modelColorAttr : &g_modelAttr);
+                C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, indoor ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+                C3D_DirtyTexEnv(env);
+                resetStages(fogStage(2,true,indoor,indoor));
+                setFogUniform(*g_boundModelSh,rs.fog,true);
+                setUvIdentity();
+                mvsLight(0.30f,0.40f,0.866f,0);
+                lastG = nullptr;
+                lastUnlit = -1;
+            }
             if (g != lastG) {
                 C3D_Mtx mv;
                 camRelative(&mv, view, g->center, cam.pos);
@@ -1739,12 +1761,13 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             C3D_BufInfo* buf = C3D_GetBufInfo();
             BufInfo_Init(buf);
             BufInfo_Add(buf, bv, sizeof(W3dModelVertex), 3, 0x210);
+            if (indoor) BufInfo_Add(buf,b.rgba,4,1,0x3);
             mvsScale(b.scale[0], b.scale[1], b.scale[2], b.uvScale);
             mvsOffset(b.offset[0], b.offset[1], b.offset[2], 0);
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, 0.55f, 0.6f, 0, unlit);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? 1.f : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);

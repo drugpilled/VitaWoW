@@ -76,6 +76,45 @@ static int footwear_tests(bool strict) {
     check("gnome missing 501", 7, {0, 1, 502, 503}, 0, 502, true);
     check("tauren only 505", 6, {0, 1, 505}, 0, 505, true);
     check("no shin group", 4, {0, 1, 1301}, 0, 0, true);
+    // Leg armor GG2 controls group 9 independently of footwear GG1.
+    // Synthetic fixture; mapping still requires Vanilla asset verification.
+    const std::vector<uint16_t> legModel{0, 1, 501, 502, 902, 903, 1301};
+    W3dItemDisplay leggings{};
+    auto legCheck = [&](const char* name, uint16_t shin, uint16_t knee) {
+        W3dEquipResolved er;
+        w3d_equip_resolve(worn, 1, &er);
+        uint16_t g[W3D_DISPLAY_GEOSETS];
+        int n = w3d_humanoid_geosets(legModel.data(), (int)legModel.size(), 4,
+                                    1, 0, 0, 0, &er.geo, g, W3D_DISPLAY_GEOSETS);
+        std::vector<uint16_t> shins, knees;
+        for (int i = 0; i < n; ++i) {
+            if (g[i] / 100 == 5) shins.push_back(g[i]);
+            if (g[i] / 100 == 9) knees.push_back(g[i]);
+        }
+        bool shinOK = shins == std::vector<uint16_t>{shin};
+        bool kneeOK = knees == (knee ? std::vector<uint16_t>{knee} : std::vector<uint16_t>{});
+        std::printf("%s leggings %s: shin\n", shinOK ? "ok  " : "FAIL", name);
+        std::printf("%s leggings %s: knee\n", kneeOK ? "ok  " : (strict ? "FAIL" : "XFAIL"), name);
+        bad += !shinOK;
+        bad += !kneeOK && strict;
+    };
+    worn[W3D_EQ_LEGS] = &leggings;
+    legCheck("zero metadata", 501, 0);
+    leggings.gg[1] = 1;
+    legCheck("variant one", 501, 902);
+    leggings.gg[1] = 2;
+    legCheck("variant two", 501, 903);
+    leggings.gg[1] = 1;
+    boot.gg[0] = 1;
+    worn[W3D_EQ_FEET] = &boot;
+    legCheck("boots and leggings", 502, 902);
+    worn[W3D_EQ_FEET] = nullptr;
+    legCheck("boots removed", 501, 902);
+    worn[W3D_EQ_FEET] = &boot;
+    worn[W3D_EQ_LEGS] = nullptr;
+    legCheck("leggings removed", 502, 0);
+    worn[W3D_EQ_FEET] = nullptr;
+    legCheck("both removed", 501, 0);
     return bad;
 }
 

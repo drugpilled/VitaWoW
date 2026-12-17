@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
             CHECK(it != data.areaTeleports.end(), "tram trigger %u exists", id);
             if (it == data.areaTeleports.end()) continue;
             const auto& t = it->second;
-            printf("tram trigger %u -> map %u (%s) %.2f %.2f %.2f\\n", id, (unsigned)t.map, t.name.c_str(), t.x, t.y, t.z);
+            printf("tram trigger %u -> map %u (%s) %.2f %.2f %.2f\n", id, (unsigned)t.map, t.name.c_str(), t.x, t.y, t.z);
             inbound += t.map == 369;
             outbound += t.map == 0;
         }
@@ -133,11 +133,39 @@ int main(int argc, char** argv) {
             if (it == data.goIndex.end()) continue;
             const auto& t = data.goTemplates[it->second];
             if (t.type != 11) continue;
-            printf("tram transport %u display %u (%s) state %u at %.2f %.2f %.2f\\n", sp.entry, t.displayId, t.name.c_str(), (unsigned)sp.state, sp.x, sp.y, sp.z);
+            printf("tram transport %u display %u (%s) state %u at %.2f %.2f %.2f\n", sp.entry, t.displayId, t.name.c_str(), (unsigned)sp.state, sp.x, sp.y, sp.z);
             if (t.displayId && !(sp.state & 0x80)) ++trains;
         }
         for (const auto& sp : data.spawns) if (sp.map == 369) ++npcs;
-        CHECK(trains >= 2, "at least two active tram transport spawns (%u)", trains);
+        CHECK(trains == 6, "all six tram transport spawns (%u)", trains);
+        Harness h;
+        std::string err;
+        const char* save = "/tmp/vitawow-tram-regression.save";
+        std::remove(save);
+        const bool started = h.start(data, save, err);
+        CHECK(started, "tram runtime session starts: %s", err.c_str());
+        if (started) {
+            World& w = h.session.world();
+            auto activeTrains = [&]() {
+                unsigned n = 0;
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    const Entity* g = w.gameObjectAt(i);
+                    if (g && g->used && g->goType == 11 && g->entry >= 176080 && g->entry <= 176085) ++n;
+                }
+                return n;
+            };
+            w.changeMap(369, 67.76f, 2490.98f, -4.30f, 0, h.now);
+            h.run(1000);
+            CHECK(activeTrains() == 6, "all six carriages active at Stormwind station (%u)", activeTrains());
+            Entity* p = w.player();
+            w.setPosition(*p, 69.23f, 10.39f, -4.30f, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(1000);
+            CHECK(activeTrains() == 6, "all six carriages remain active at Ironforge station (%u)", activeTrains());
+            w.changeMap(0, -8354.23f, 524.07f, 91.80f, 0, h.now);
+            h.run(1000);
+            CHECK(activeTrains() == 0, "tram carriages removed on leaving map 369");
+        }
         CHECK(npcs > 0, "tram station creature spawns (%u)", npcs);
         return fails ? 1 : 0;
     }

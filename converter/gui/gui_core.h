@@ -213,11 +213,15 @@ inline std::vector<Step> buildSteps(const Settings& s) {
         addLocale(w);
         v.push_back(w);
     }
-    if (s.dungeons) {
+    // Public transit belongs to Eastern Kingdoms, even without optional instances.
+    const bool tramOnly = !s.dungeons && s.packWorld && s.world && continentOf(s.map) == 0;
+    if (s.dungeons || tramOnly) {
         Step d;
-        d.title = "Dungeons: every instance map (map<ID>.w3dp)";
-        d.logFile = "log_dungeons.txt";
-        d.args = {"--data", s.data, "--dungeons"};
+        d.title = tramOnly ? "Deeprun Tram (map369.w3dp)" : "Dungeons: every instance map (map<ID>.w3dp)";
+        d.logFile = tramOnly ? "log_tram.txt" : "log_dungeons.txt";
+        d.args = {"--data", s.data};
+        if (tramOnly) { d.args.push_back("--map"); d.args.push_back("DeeprunTram"); }
+        else d.args.push_back("--dungeons");
         if (s.creatures) d.args.push_back("--creatures");
         if (s.players) d.args.push_back("--players");
         if (s.players && !s.items) d.args.push_back("--no-items");
@@ -225,7 +229,7 @@ inline std::vector<Step> buildSteps(const Settings& s) {
         if (s.gameobjects) d.args.push_back("--gameobjects");
         if (s.quality > 0) { d.args.push_back("--tex-quality"); d.args.push_back(s.quality == 1 ? "medium" : "high"); }
         d.args.push_back("-o");
-        d.args.push_back(s.out);
+        d.args.push_back(tramOnly ? joinPath(s.out, "map369.w3dp") : s.out);
         d.args.push_back("-v");
         addLocale(d);
         v.push_back(d);

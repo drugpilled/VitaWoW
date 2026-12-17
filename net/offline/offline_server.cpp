@@ -2949,6 +2949,10 @@ void OfflineSession::sendActionBar() {
 }
 
 void OfflineSession::sendEngineCastResult(uint32_t spell, uint8_t code) {
+    if (code == 23 && data_)   // DONT_REPORT from a full pack: vMaNGOS sends the equip error itself ("Inventory is full")
+        if (const SpellInfo* s = data_->spellInfo(spell))
+            for (int k = 0; k < 3; ++k)
+                if (s->effect[k] == 24 && s->itemType[k]) { equipError(50); break; }
     if (code == 35) {   // interrupted
         Writer f;
         f.u64(playerGuid_);
@@ -3372,8 +3376,14 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
             if (line->reqSkill && world_.skillValue(line->reqSkill) < line->reqSkillValue)
                 why += "Requires profession skill " + std::to_string(line->reqSkillValue) + ". ";
             auto ch = data_->spellChain.find(learned);
-            if (ch != data_->spellChain.end() && ((ch->second.prev && !world_.knowsWholeSpell(ch->second.prev)) ||
-                (ch->second.req && !world_.knowsWholeSpell(ch->second.req)))) why += "Requires a prerequisite ability or rank. ";
+            if (ch != data_->spellChain.end())
+                for (uint32_t need : {ch->second.prev, ch->second.req}) {
+                    if (!need || world_.knowsWholeSpell(need)) continue;
+                    // name the missing rank (Journeyman Riding without Apprentice: "Requires Riding (Apprentice).")
+                    const SpellInfo* ns = data_->spellInfo(need);
+                    why += ns && !ns->name.empty() ? "Requires " + ns->name + (ns->rank.empty() ? "" : " (" + ns->rank + ")") + ". "
+                                                   : std::string("Requires a prerequisite ability or rank. ");
+                }
             if (ls && !professionRankPrereqMet(*data_, world_, *ls)) why += "Requires the previous profession rank. ";
             if (ls) for (int k = 0; k < 3; ++k)
                 if ((ls->effect[k] == 118 || ls->effect[k] == 44) && world_.isPrimaryProfession((uint16_t)ls->miscValue[k]) &&

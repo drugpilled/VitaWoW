@@ -779,6 +779,37 @@ riding:
                     rp->money = 0;
                     buy();
                     CHECK(!rw.skills().count(trainedSkill), "Riding skill %u rejects insufficient funds", rc.skill);
+                    // Issue #13 / R03: a level 60 Paladin with Summon Warhorse but no Apprentice Riding asks for Journeyman.
+                    // vMaNGOS GetTrainerSpellState: 33392 teaches 33391, whose spell_chain prev is 33388 (Apprentice), so the
+                    // offer is red; the class mount does not stand in for it. No charge, no skill, and the reason names the rank.
+                    for (const auto& offer : data.trainers.at(entry).lines) {
+                        if (offer.spell != 33392) continue;
+                        const auto chainIt = data.spellChain.find(33391);
+                        CHECK(chainIt != data.spellChain.end() && chainIt->second.prev == 33388,
+                              "Race %u: Journeyman Riding (33391) chains from Apprentice (33388)", rc.race);
+                        const bool hadMount = rw.knowsWholeSpell(13819);
+                        rw.learnSpell(13819, true);   // the Paladin class mount, learned without any Riding
+                        rp->money = 10000000;
+                        const auto book0 = rw.spellBook();
+                        const size_t chat0 = ride.gs.chat.size();
+                        Writer packet; packet.u64(npc->guid); packet.u32(offer.spell);
+                        ride.session.onClientPacket(0x1B2, packet.b, ride.now);
+                        ride.run(100);
+                        std::string refusal;
+                        for (size_t c = chat0; c < ride.gs.chat.size(); ++c)
+                            if (ride.gs.chat[c].text.find("Requires Riding") != std::string::npos) refusal = ride.gs.chat[c].text;
+                        CHECK(rp->money == 10000000 && !rw.skills().count(762) && !rw.knowsWholeSpell(33391) && rw.spellBook() == book0,
+                              "Race %u: Journeyman Riding without Apprentice is refused with no charge (class mount known)", rc.race);
+                        CHECK(!refusal.empty(), "Race %u: the refusal names the missing Apprentice Riding rank (%s)", rc.race,
+                              refusal.empty() ? "no such line" : refusal.c_str());
+                        if (!hadMount) {
+                            auto bk = rw.spellBook();
+                            bk.erase(std::remove(bk.begin(), bk.end(), 13819u), bk.end());
+                            rw.setSpellBook(bk);
+                        }
+                        rp->money = 0;
+                        break;
+                    }
                     rp->money = 1000000;
                     const uint32_t cost = (uint32_t)std::lround((float)line->cost * rw.repPriceMod(*npc));
                     buy();
@@ -1697,6 +1728,41 @@ prof:
             const uint8_t ur = w.useItem(bidx, p->guid, h.now);
             for (int t = 0; t < 45 && w.spellState(*p).channelSpell; ++t) h.run(200);   // (no top-ups while bandaging)
             CHECK(ur == 0 && p->hp > 60, "the bandage heals (use %u, hp %d)", ur, p->hp);
+        }
+        {   // M11 / shared crafting: a full pack. vMaNGOS CheckItems refuses before any reagent is taken; a full stack of the
+            // output is no room; one open place in that stack is enough. No item, no reagent loss and no skill-up on refusal.
+            auto clearBags = [&]() {
+                std::vector<std::pair<uint32_t, uint32_t>> left;
+                for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i)
+                    if (w.playerProfile().bag[i].slot < kKeyringV) left.push_back({w.playerProfile().bag[i].entry, w.playerProfile().bag[i].count});
+                for (auto& [e, c] : left) w.removePlayerItems(e, c);
+            };
+            auto bandagesHeld = [&]() { return w.countPlayerItem(1251); };
+            waitCast();   // (the bandage channel above may still run)
+            clearBags();
+            const ItemTemplate* bt = data.item(1251);
+            const uint16_t bstack = bt ? (uint16_t)std::max<uint32_t>(1u, bt->maxStack) : 20;
+            w.addItemToPlayer(2589, 2, h.now);          // Linen Cloth: one slot
+            w.addItemToPlayer(1251, bstack, h.now);     // a full stack of Linen Bandages: one slot
+            while (w.freeBagSlots()) w.addItemToPlayer(6256, 1, h.now);   // the rest: fishing poles (no stacking)
+            safeRun(200);
+            const uint16_t faFull = w.skills().count(129) ? w.skills().at(129).value : 0;
+            w.spellState(*p).gcdEnd = 0;
+            const uint8_t full = w.castSpell(*p, 3275, p->guid, nullptr, h.now, false, 0);
+            waitCast();
+            CHECK(full == 23 && w.countPlayerItem(2589) == 2 && bandagesHeld() == bstack &&
+                  (w.skills().count(129) ? w.skills().at(129).value : 0) == faFull,
+                  "a full pack with a full bandage stack refuses Linen Bandage and keeps the cloth (cast %u, cloth %u, bandages %u)",
+                  full, w.countPlayerItem(2589), bandagesHeld());
+            w.removePlayerItems(1251, 1);   // one open place in that stack
+            safeRun(200);
+            w.spellState(*p).gcdEnd = 0;
+            const uint8_t open = w.castSpell(*p, 3275, p->guid, nullptr, h.now, false, 0);
+            waitCast();
+            CHECK(open == 0 && w.countPlayerItem(2589) == 1 && bandagesHeld() == bstack,
+                  "one open place in the bandage stack is room enough (cast %u, cloth %u, bandages %u)", open, w.countPlayerItem(2589), bandagesHeld());
+            clearBags();
+            safeRun(200);
         }
         // smelting needs a forge
         w.learnSpell(2657, true);

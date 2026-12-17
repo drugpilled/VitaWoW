@@ -214,7 +214,15 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
                 break;
             }
             case E_CREATE_ITEM:
-                if (s.itemType[k] && !freeBagSlots() && !hasItemInBags(s.itemType[k])) return 23;   // (inventory full)
+                // vMaNGOS Spell::CheckItems: CanStoreNewItem for the count the effect makes, or INVENTORY_FULL and
+                // DONT_REPORT (23) before any reagent is taken. A full stack of the same item is no room; open stacks
+                // and free slots in worn bags are.
+                if (s.itemType[k]) {
+                    const ItemTemplate* made = data_->item(s.itemType[k]);
+                    const uint32_t stackMax = made ? std::max<uint32_t>(1u, made->maxStack) : 1u;
+                    const uint32_t need = std::min<uint32_t>(stackMax, (uint32_t)std::max<int32_t>(1, s.basePoints[k] + 1));
+                    if (roomFor(s.itemType[k]) < need) return 23;   // (inventory full)
+                }
                 break;
             case E_TRANS_DOOR: case E_SUMMON_OBJECT_WILD: {
                 const GoTemplate* t = data_->gameObject((uint32_t)s.miscValue[k]);
@@ -323,9 +331,15 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
     emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
 }
 
+// vMaNGOS Spell::DoCreateItem: as many as fit are made, and the craft skill can rise only once at least one was
 void World::createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs) {
     if (!caster.self || !s.itemType[k]) return;
-    addItemToPlayer(s.itemType[k], (uint16_t)std::max(1, count), nowMs);
+    const ItemTemplate* made = data_ ? data_->item(s.itemType[k]) : nullptr;
+    const uint32_t stackMax = made ? std::max<uint32_t>(1u, made->maxStack) : 1u;
+    const uint32_t want = std::min<uint32_t>(stackMax, (uint32_t)std::max(1, count));
+    const uint32_t fit = std::min<uint32_t>(want, roomFor(s.itemType[k]));
+    if (!fit) return;
+    addItemToPlayer(s.itemType[k], (uint16_t)fit, nowMs);
     craftSkillGain(s.id);
 }
 

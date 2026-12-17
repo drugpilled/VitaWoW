@@ -1,3 +1,4 @@
+#include "w3d_doodad_light.h"
 // A long tiled quad (WMO street): UVs far past the old +-8 limit must survive quantisation (per-model uvScale).
 #include <cmath>
 #include <cstdio>
@@ -201,7 +202,20 @@ static void testPlacementLights() {
     CHECK(sizeof(W3dPlacement)==32 && sizeof(W3dPlacementHeader)==16,"legacy strides");
 }
 
+static void testDoodadTint() {
+    const uint8_t light[]={255,128,0,0};
+    CHECK(w3d_doodad_tint(0x80ffffffu,light,false)==0x800080ffu,"authored RGB preserves fade alpha");
+    CHECK(w3d_doodad_tint(0x40804020u,light,false)==0x40002020u,"animated tint modulation");
+    CHECK(w3d_doodad_tint(0x40804020u,light,true)==0x40804020u,"unlit unchanged");
+    CHECK(w3d_doodad_tint(0x40804020u,nullptr,false)==0x40804020u,"legacy unchanged");
+    CHECK(w3d_doodad_indoor(false,false,true),"indoor instance");
+    CHECK(!w3d_doodad_indoor(false,false,false),"outdoor instance of same model");
+    CHECK(w3d_doodad_indoor(false,false,true),"return to indoor instance");
+    CHECK(!w3d_doodad_indoor(false,true,true),"avoid double lighting exterior colored model");
+    CHECK(w3d_doodad_indoor(true,true,false),"baked interior unchanged");
+}
 int main() {
+    testDoodadTint();
     testPlacementLights();
     testMembership();
     testColorGradient();

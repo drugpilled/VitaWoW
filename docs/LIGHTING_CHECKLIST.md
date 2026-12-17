@@ -275,3 +275,5 @@ Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 - Added model_color.v.pica and optional GPU RGBA attribute in drawModels. RGB is raw authored color (unlit materials white); fog uses primary alpha. Shader generation, compatibility translator, batching and original blending still require verification. No device test yet.
 
 - Shader generation uses CMake glob for all *.v.pica; Vita compatibility layer supports unsigned-byte attributes and primary alpha combiner. Static batches already exclude buildings; now explicitly exclude any colored model and restore uncolored shader/combiner before batch draws. Build 49968902773 in progress at inspection. Exact Vanilla blending remains open.
+
+- Colored interior WMO groups now bypass outdoor world-hour tint while retaining fog and ghost grading. Colored exterior and uncolored models retain previous tint behavior. This is a provisional indoor rule, not a verified Vanilla ambient formula. Run 49968994240 in progress.

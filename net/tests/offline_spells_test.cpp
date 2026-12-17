@@ -3009,7 +3009,10 @@ parity:
                     h.run(200);
                     CHECK(clientCount(2512) == 3 && h.gs.selectedAmmo() == 2512, "packet fixture: same-batch depletion and replenishment");
                     // Compare identical seeded shots, differing only in remaining durability.
-                    WorldData thrownData = data;
+                    WorldData thrownData;
+                    thrownData.items = data.items;
+                    thrownData.itemStats = data.itemStats;
+                    thrownData.spellInfos = data.spellInfos;
                     const uint32_t thrown = 2947;
                     auto ti = std::find_if(thrownData.items.begin(), thrownData.items.end(),
                         [&](const ItemTemplate& it) { return it.entry == thrown; });

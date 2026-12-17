@@ -71,7 +71,7 @@ void World::durabilityLossAll(double percent, bool inventory) {
         broke |= losePoints(p.durLost[(size_t)s], m, std::max(1, (int)(m * percent)));
     }
     if (inventory)
-        for (int i = 0; i < p.bagCount && i < 20; ++i) {
+        for (int i = 0; i < p.bagCount; ++i) {   // (every bag, not just the first 20 items)
             const uint32_t m = maxDurability(p.bag[i].entry);
             if (m) losePoints(p.bag[i].durLost, m, std::max(1, (int)(m * percent)));
         }
@@ -88,7 +88,7 @@ void World::durabilityPointsLossAll(int points, bool inventory) {
         if (m) broke |= losePoints(p.durLost[(size_t)s], m, points);
     }
     if (inventory)
-        for (int i = 0; i < p.bagCount && i < 20; ++i) {
+        for (int i = 0; i < p.bagCount; ++i) {   // (every bag, not just the first 20 items)
             const uint32_t m = maxDurability(p.bag[i].entry);
             if (m) losePoints(p.bag[i].durLost, m, points);
         }
@@ -193,7 +193,7 @@ uint32_t World::repairAll(float discount) {
     if (!player_) return 0;
     uint32_t total = 0;
     for (int s = 0; s < 19; ++s) total += repairItem(true, s, discount, true);
-    for (int i = 0; i < profiles_[0].bagCount && i < 20; ++i) total += repairItem(false, i, discount, true);
+    for (int i = 0; i < profiles_[0].bagCount; ++i) total += repairItem(false, i, discount, true);
     return total;
 }
 

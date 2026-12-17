@@ -72,7 +72,7 @@ Device checks the owner needs to run are collected at the end.
 | I4 | Random properties (of the Bear ...) | offline_items.cpp | ItemEnchantmentMgr, Item::GenerateItemRandomPropertyId | Outstanding | |
 | I5 | Use spells, on-equip spells, chance on hit | offline_items.cpp | Player::CastItemUseSpell, ApplyItemEquipSpell | Outstanding | |
 | I6 | Bags, stacking, splitting, bag families | offline_world.cpp | Player::CanStoreItem | Outstanding | |
-| I7 | Durability loss and repair cost | offline_durability.cpp | Player::DurabilityLoss*, DurabilityRepair, durability_costs / quality mods | Outstanding | |
+| I7 | Durability loss and repair cost | offline_durability.cpp | Player::DurabilityLoss*, DurabilityRepair, durability_costs / quality mods | Regression verified | Defect fixed: the spirit healer's 25 % loss and repair all only reached the first 20 bag items (an old bag limit); now every bag. Death 10 % (not to players, also to the world), 0.5 % a hit taken / done on a random slot, broken items lose stats, repair cost (DurabilityCosts x DurabilityQuality, discount, at least 1c, per item) match. Test: ONLY_AUDIT. |
 | I8 | Food and drink | offline_spells.cpp | aura 23 / 24 periodic, interrupt flags | Outstanding | |
 | I9 | Temporary enchants, poisons, sharpening stones | offline_items.cpp | Spell::EffectEnchantItemTmp | Outstanding | |
 
@@ -88,7 +88,7 @@ Device checks the owner needs to run are collected at the end.
 | S6 | Mail: postage, delivery delay, expiry, COD, returns | game_mail.cpp, offline_server.cpp | MailHandler.cpp, Mail.cpp | Regression verified | Defects fixed: a letter with an item or money arrived at once; vMaNGOS delays it an hour (MailDeliveryDelay, every character, alts too) and counts the 30 / 3 day expiry from arrival; a letter once read now has at most 3 days left (HandleMailMarkAsRead). Postage 30c, COD only with an item, COD payment letter, return of expired letters, 100 letter cap match. Test: ONLY_MAIL. |
 | S7 | Auction house: deposit, cut, durations, neutral house | offline_server.cpp, game_auction.cpp | AuctionHouseMgr::GetAuctionDeposit, GetAuctionCut | Regression verified | Defect fixed: faction houses charged a 15 % deposit; AuctionHouse.dbc says 5 (5 / 20 / 60 % of the vendor price for 2 / 8 / 24 h), goblins 25. No 1 copper minimum (Auction.Deposit.Min 0). Cut 5 / 15 %, outbid step, cancel cut and the seller's mail (bid + deposit - cut) match. Test: ONLY_AUDIT. |
 | S8 | Innkeeper bind, hearthstone | offline_travel.cpp | Spell::EffectBind, Hearthstone cooldown | Outstanding | |
-| S9 | Spirit healer, resurrection sickness, corpse run | offline_world.cpp | Player::RepopAtGraveyard, ResurrectPlayer, SPELL_ID_PASSIVE_RESURRECTION_SICKNESS | Outstanding | |
+| S9 | Spirit healer, resurrection sickness, corpse run | offline_world.cpp | Player::RepopAtGraveyard, ResurrectPlayer, SPELL_ID_PASSIVE_RESURRECTION_SICKNESS | Regression verified | Defect fixed: a rogue came back at full energy; ResurrectPlayer restores energy by the same percent as health and mana (rage 0). Resurrection sickness (level 11+, level - 10 minutes below 20), 25 % durability at the spirit healer (also below level 11, as vMaNGOS), 30 s reclaim delay match. Test: ONLY_AUDIT. |
 | S10 | Money from quests at max level | offline_quests.cpp | Quest::GetRewMoneyMaxLevel | Outstanding | |
 
 ## Quests

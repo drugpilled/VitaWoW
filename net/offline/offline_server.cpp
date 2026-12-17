@@ -4532,7 +4532,8 @@ void OfflineSession::resurrect(int percent, bool sickness, uint32_t nowMs) {
     world_.playerResOffer = World::ResOffer();
     world_.revive(*p, percent, nowMs);
     if (world_.useSpellEngine()) world_.restorePets(nowMs);   // (bug pass: ResummonPetTemporaryUnSummonedIfAny)
-    p->power = p->powerType == 0 ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->power;
+    // Player::ResurrectPlayer: mana and energy come back by the same percent, rage is empty
+    p->power = (p->powerType == 0 || p->powerType == 3) ? (int32_t)(p->maxPower * (uint32_t)percent / 100) : p->powerType == 1 ? 0 : p->power;
     if (sickness) world_.durabilityLossAll(0.25, true);   // vMaNGOS HandleSpiritHealerActivateOpcode: 25 %, the bags too
     if (sickness && g_realm.deathSickness && p->level >= 11 && data_ && data_->spellInfo(15007)) {   // (realm rule)
         world_.castSpell(*p, 15007, p->guid, nullptr, nowMs, true, 0);

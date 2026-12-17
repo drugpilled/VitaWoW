@@ -963,6 +963,9 @@ struct CharacterProfile {
     float x = 0, y = 0, z = 0, o = 0;
     uint32_t mapId = 0, zoneId = 0;
     std::array<uint32_t, 19> equipment{};
+    // Legacy and newly initialized equipment defaults to one item per occupied slot.
+    // Empty slots ignore this value; equipment[] remains the occupancy authority.
+    std::array<uint16_t, 19> equipCount{{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}};
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
     uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear

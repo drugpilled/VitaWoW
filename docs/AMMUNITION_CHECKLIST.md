@@ -47,3 +47,8 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [x] Diagnostic distinguishes partial and structural consumption flags.
 - [ ] Packet-level assertions, breaking-shot damage and mixed non-ItemGained mutation audit remain outstanding.
 - [ ] Verify latest build; prior synthetic fixture commit compiled on host with 17 unchanged failures; Vita cancelled.
+
+### Phase C packet verification
+- [x] Host run 50018928475 compiled and passed all four new real-client ammunition packet assertions (cdbaac0); 17 baseline failures remain.
+- [x] Controlled seeded normal versus breaking thrown shot fixture added (eb563cb).
+- [ ] Execute breaking-shot fixture, verify Vita compilation and audit other mixed structural mutations before closing C.

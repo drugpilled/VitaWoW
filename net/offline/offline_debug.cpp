@@ -137,7 +137,17 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 const auto* am = data_->item(arrow);
                 const float expected = (am->dmgMin + am->dmgMax) * 0.5f;
                 for (unsigned remaining = 3; remaining > 0; --remaining) {
+                    w.clearEvents();
+                    const auto oldBagCount = pr.bagCount;
                     const float dps = w.takeAmmo(*me);
+                    unsigned consumed = 0, gained = 0;
+                    for (int e = 0; e < w.eventCount(); ++e) {
+                        const auto& ev = w.events()[e];
+                        if (ev.type == SimEvent::ItemConsumed && ev.b == arrow &&
+                            ev.spell == oldBagCount && ev.value == 1 && ev.flags == 0) ++consumed;
+                        if (ev.type == SimEvent::ItemGained) ++gained;
+                    }
+                    check(consumed == 1 && gained == 0, "silent consumption event with pre-removal bag count");
                     check(dps == expected && count(arrow) == remaining - 1, "one round and correct damage bonus, remaining " + std::to_string(remaining - 1));
                 }
                 check(!loaded() && w.takeAmmo(*me) == 0 && count(other) == 5, "depleted selection never falls back to other arrows");

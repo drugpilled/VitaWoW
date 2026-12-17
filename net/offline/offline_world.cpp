@@ -1648,7 +1648,12 @@ bool World::destroyItem(bool worn, int slot, int count) {
     CharacterProfile& p = profiles_[0];
     if (worn) {
         if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return false;
+        if (count > 0 && count < (int)p.equipCount[(size_t)slot]) {
+            p.equipCount[(size_t)slot] = (uint16_t)(p.equipCount[(size_t)slot] - count);
+            return true;
+        }
         p.equipment[(size_t)slot] = 0;
+        p.equipCount[(size_t)slot] = 1;
         p.durLost[(size_t)slot] = 0;
         p.equipEnch[(size_t)slot] = ItemEnchants();
         recomputeGear();

@@ -75,7 +75,7 @@ typedef struct {
 // Entry types that belong to a map (by tile id); everything else goes to the pool.
 static inline int w3d_is_tile_entry(uint32_t type) {
     return type == W3D_ENTRY_TERRAIN || type == W3D_ENTRY_PLACEMENT || type == W3D_ENTRY_WATER || type == W3D_ENTRY_LIQUID ||
-           type == W3D_ENTRY_COLLISION || type == W3D_ENTRY_GROUND || type == W3D_ENTRY_FARLOD || type == W3D_ENTRY_FAROBJ || type == W3D_ENTRY_GRASS;
+           type == W3D_ENTRY_COLLISION || type == W3D_ENTRY_GROUND || type == W3D_ENTRY_FARLOD || type == W3D_ENTRY_FAROBJ || type == W3D_ENTRY_GRASS || type == W3D_ENTRY_LOCAL_LIGHT;
 }
 
 typedef struct {

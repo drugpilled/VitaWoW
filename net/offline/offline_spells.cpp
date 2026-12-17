@@ -20,6 +20,10 @@ namespace w3n {
 namespace offline {
 
 namespace {
+// vMaNGOS Spell::TakeAmmo: ranged effects that do not consume projectiles.
+constexpr bool ammoExempt(uint32_t spell) {
+    return spell == 2094 || spell == 13099 || spell == 13119 || spell == 23577;
+}
 inline float frand01(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
 inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
 inline float d3(const Entity& a, const Entity& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
@@ -1203,7 +1207,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         const float maxR = std::max(5.0f, data_->rangeMax(s)) + t->boundingRadius + caster.boundingRadius;
         if (d > maxR) return 89;
         if (w->subclass != 19 && d < 8.0f) return 118;           // TOO_CLOSE (bows, guns, thrown)
-        if (needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
+        if (!ammoExempt(s.id) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         if (!lineOfSight(caster, *t)) return 42;                 // LINE_OF_SIGHT (batch A)
         st.autoRepeatSpell = spellId;
         st.autoRepeatTarget = targetGuid;
@@ -1233,7 +1237,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (st.confused) return 22;                              // CONFUSED
         if (st.silenced && s.dmgClass == 1) return 96;           // SILENCED (magic)
         if (st.pacified && s.dmgClass != 1) return 90;           // PACIFIED (physical)
-        if ((s.attributes & ATTR_RANGED) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
+        if ((s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         auto cd = st.cooldownEnd.find(spellId);
         if (cd != st.cooldownEnd.end() && caster.self && !castItem && s.recoveryTime && cd->second > nowMs && cd->second - nowMs > (uint32_t)s.recoveryTime + 1000u) {
             // a cooldown can never be longer than the spell's own (spellmods only shorten it): playtest "deep freeze" (minutes on a 10-15 s spell)
@@ -1496,7 +1500,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
-        shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
+        shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
         // cooldowns
         if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
         if (s.category && s.categoryRecoveryTime) st.categoryEnd[s.category] = nowMs + s.categoryRecoveryTime;
@@ -2949,7 +2953,7 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     a.o = std::atan2(t.y - a.y, t.x - a.x);
     const SpellInfo* s = data_->spellInfo(spell);
     float ammoDps = 0;
-    if (needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
+    if (!ammoExempt(spell) && needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
         if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
         ammoDps = takeAmmo(a);
     }

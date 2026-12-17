@@ -1268,7 +1268,12 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     const std::string tramPath = lowerStr(m2Path);
     const bool tramAnim = !o.fxSpell && !o.noFx && !particlesOnly && !collisionOnly &&
         (tramPath.find("deeprun") != std::string::npos || tramPath.find("subway") != std::string::npos ||
-         tramPath.find("tram") != std::string::npos) && !mdl.bones.empty() && !mdl.sequences.empty();
+         tramPath.find("tram") != std::string::npos ||
+         // the tunnel mouths of the Tram: INSTANCEPORTAL_WHITE (two bones, 18 rotation keys each: the opposed rings) and the
+         // gnome king's gears (GnomeKingGear / GearSmall / SpiralGear / WormGear / Pistons) have rotation tracks, but their
+         // paths hold none of the words above, so they were baked in their bind pose and stood still
+         tramPath.find("gnomeking") != std::string::npos || tramPath.find("instanceportal") != std::string::npos) &&
+        !mdl.bones.empty() && !mdl.sequences.empty();
     if (!o.fxSpell && !tramAnim && !particlesOnly && !collisionOnly && poseDoodad(mdl, src)) {
         ++st.doodadsPosed;
         if (o.verbose) std::printf("    posed: %s stands in its Stand pose (bones %zu)\n", m2Path.c_str(), mdl.bones.size());

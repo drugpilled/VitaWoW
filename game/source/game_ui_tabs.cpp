@@ -1741,12 +1741,12 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
     const int nTabs = 5;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution): a World page instead
     names[3] = tr("World", "Мир");
-    if (subSettings_ > 4) subSettings_ = 0;
+    if (subSettings_ > 5) subSettings_ = 0;
 #else
     const int nTabs = 5;
 #endif
     for (int i = 0; i < nTabs; ++i)
-        btn(2 + i * (320 / nTabs), kTop + 2, 320 / nTabs - 2, 18, names[i], Act::SubView, i, subSettings_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(2 + i * (320 / nTabs), kTop + 2, 320 / nTabs - 2, 18, names[i], Act::SubView, i, (subSettings_ == i || (i == 2 && subSettings_ == 5)) ? Style::ToggleOn : Style::Toggle, Font::Small);
     if (subSettings_ == 4) { drawRealm(); return; }   // WoWVita: the single-player realm's rules
     if (!in.cfg) return;
     const PadConfig& c = *in.cfg;
@@ -1890,10 +1890,9 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
         label(tr("Show", "Показывать"));   // each button toggles; lit = shown
-        opt(120, 47, tr("Quests", "Квесты"), c.questTracker, 62);
-        opt(169, 47, tr("Map", "Карта"), c.minimap, 254);
-        opt(218, 47, "FPS", c.showStats, 182);
-        opt(267, 49, tr("Quest dir", "Цель"), c.compassQuest, 276);   // 5.35e
+        opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
+        opt(186, 64, tr("Minimap", "Карта"), c.minimap, 254);
+        opt(252, 64, "FPS", c.showStats, 182);
         y += 20;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
@@ -1918,14 +1917,10 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
         label(tr("Companion icons", "Иконки спутников"));
-        opt(120, 96, c.companionClassIcons ? tr("Classes", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
-        opt(220, 96, tr("Compass", "Компас"), c.compass, 275);
-        y += 20;
-        label(tr("Log / Frame", "Лог / Кадр"));
-        opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
-        opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
+        opt(120, 196, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        btn(2, kTabY - 20, 314, 19, tr("Navigation / more >", "Навигация / ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
 #else
-        label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));   // stage 6: perf.csv; 6.3: the early GPU kick; 6.4: vsync (each button toggles)
+        label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));
         opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
         opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), c.gpuKick, 203);
         opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);   // 6.71
@@ -1937,6 +1932,17 @@ void GameUi::drawSettings(const Input& in) {
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
 #endif
 #if defined(W3D_COMPAT)
+    } else if (subSettings_ == 5) {
+        label(tr("Navigation", "Навигация"));
+        opt(120, 96, tr("Compass", "Компас"), c.compass, 275);
+        opt(220, 96, tr("Quest direction", "Цель квеста"), c.compassQuest, 276);
+        y += 26;
+        list_.textFit(6, y, tr("Compass follows camera; quest marker uses first pinned quest.", "Компас следует за камерой; цель первого квеста."), 308, kGrey, false, Font::Small);
+        y += 26;
+        label(tr("Log / Frame", "Лог / Кадр"));
+        opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
+        opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
+        btn(2, kTabY - 20, 314, 19, tr("< Interface", "< Интерфейс"), Act::SubView, 2, Style::Normal, Font::Small);
     } else if (subSettings_ == 3) {   // WoWVita: the World page - the far scenery and the speed-up files
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};

@@ -1860,6 +1860,7 @@ public:
     uint8_t scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target);
     int32_t scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value);
     bool scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs);
+    bool scriptItemEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);   // spell_item.cpp: true = the effect is skipped
     void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);
     static int igniteRank(uint32_t spell);   // 1..5 for the Ignite talent's ranks, else 0
@@ -2237,6 +2238,8 @@ public:
     void receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs);
     uint32_t heardEmote_ = 0, movedPoint_ = 0;
     std::unordered_map<uint64_t, uint32_t> chickenResetAt_;   // npc_chicken_cluck: when an opened chicken resets
+    struct GdrState { uint64_t target = 0; int32_t dmg = 0; };
+    std::unordered_map<uint64_t, GdrState> gdr_;   // Gnomish Death Ray (GDRPeriodicDamageScript): the target, the damage the ray took from its user
     void chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
     void tickChicken(Entity& c, uint32_t nowMs);
     void loadEquipment(Entity& e, uint32_t equipmentId);   // Creature::LoadEquipment (force): 0 takes the weapons away

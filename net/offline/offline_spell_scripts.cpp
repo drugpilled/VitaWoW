@@ -66,16 +66,16 @@ bool isPowerWordShield(const SpellInfo& s) { return s.name == "Power Word: Shiel
 uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target) {
     if (isConflagrate(s.id)) {   // Immolate of ours on the target
         if (!target) return 10;
-        if (!hasAuraNamed(*target, "Immolate", caster.guid)) return 94;   // TARGET_AURASTATE
+        if (!hasAuraNamed(*target, "Immolate", caster.guid)) return 103;   // TARGET_AURASTATE
     }
     if (target && (s.id == 1495 || s.id == 14269 || s.id == 14270 || s.id == 14271) && target->guid != spellState(caster).reactiveTarget[1]) return 10;   // Mongoose Bite: only on who made you dodge
     if (target && (s.id == 19306 || s.id == 20909 || s.id == 20910) && target->guid != spellState(caster).reactiveTarget[2]) return 10;   // Counterattack: only on who made you parry
-    if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 94;
+    if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 103;   // TARGET_AURASTATE
     if (isLifeTap(s.id)) {
         const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * data_->bonusCoefficient(s, 0));
         if (caster.hp <= cost) return 29;   // SPELL_FAILED_FIZZLE (WarlockLifeTapScript::OnCheckCast)
     }
-    if (isBubble(s.id) && target && hasAuraNamed(*target, "Forbearance")) return 94;
+    if (isBubble(s.id) && target && hasAuraNamed(*target, "Forbearance")) return 103;
     if (s.id == 20577) {   // Cannibalize (Spell::SetTargetMap, CannibalizeObjectCheck): a humanoid or undead corpse, not friendly, in range
         const float range = std::max(5.0f, data_->rangeMax(s));
         const FactionTpl* cf = data_->factionTpl(caster.faction);
@@ -89,6 +89,14 @@ uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* targe
         }
         if (!found) return 134;   // SPELL_FAILED_NO_EDIBLE_CORPSES
     }
+    // the item scripts (spell_item.cpp)
+    if (s.id == 2833 && curItemTargetEntry_)   // Heavy Armor Kit: not on an item below level 15
+        if (const ItemTemplate* it = data_->item(curItemTargetEntry_); it && it->itemLevel < 15) return 43;   // SPELL_FAILED_LOWLEVEL
+    if (s.id == 25860 && !hasAuraTypeRaw(caster, 78)) return 83;   // Reindeer Transformation: SPELL_FAILED_ONLY_MOUNTED
+    if (s.id == 25720 && (caster.self || caster.bot) && !hasAuraFrom(caster, 25688)) return 103;   // Bag of Gold: Narain's Turban on
+    if (s.id == 18153 && hasAuraFrom(caster, 18172)) return 40;   // Kodo Kombobulator: not with the quest credit on (ITEM_NOT_READY)
+    if (s.id == 21050 && (!target || target->entry != 13016)) return 10;   // Melodious Rapture: a Deeprun Rat only
+    if (s.id == 26656 && hasAuraTypeRaw(caster, 78)) { dismount(caster, now_); return 23; }   // Black Qiraji tank: off the mount first (DONT_REPORT)
     return 0;
 }
 
@@ -275,6 +283,85 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
     }
     (void)nowMs;
     return false;
+}
+
+// ---- the item scripts (vMaNGOS spell_item.cpp OnEffectExecute): any effect; true = the engine's effect is skipped
+bool World::scriptItemEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
+    const bool player = caster.self || caster.bot;
+    auto chance = [&](uint32_t pct) { return rng_.below(100) < pct; };
+    switch (s.id) {
+        case 8063:   // Deviate Fish: one of six on the eater
+            if (k != 0 || !player) return k == 0;
+            { static const uint32_t kFish[] = {8064, 8065, 8066, 8067, 8068, 8070};
+              castSpell(caster, kFish[rng_.below(6)], caster.guid, nullptr, nowMs, true, 0); }   // Sleepy, Invigorate, Shrink, Party Time!, Healthy Spirit, Rejuvenation
+            return true;
+        case 8213: {   // Cooked Deviate Fish (after 1.5: ninja or pirate, by gender)
+            if (k != 0 || !player) return k == 0;
+            const bool male = profileOf(caster).gender == 0;
+            castSpell(caster, rng_.below(2) ? (male ? 8221u : 8222u) : (male ? 8219u : 8220u), caster.guid, nullptr, nowMs, true, 0);   // Yaaarrrr / Flip Out
+            return true;
+        }
+        case 16589: {   // Noggenfogger Elixir: skeleton 60 %, smaller 20 %, slow fall 20 %
+            if (k != 0 || !player) return k == 0;
+            const uint32_t r = 1 + rng_.below(10);
+            castSpell(caster, r <= 2 ? 16595u : r <= 4 ? 16593u : 16591u, caster.guid, nullptr, nowMs, true, 0);
+            return true;
+        }
+        case 15712:   // Linken's Boomerang: the disarm 1 in 31, the knockdown 1 in 11
+            if (k == 1) return rng_.below(31) != 0;
+            if (k == 2) return rng_.below(11) != 0;
+            return false;
+        case 6410:   // Scorpid Surprise: the poison sac 1 in 11
+            return k == 1 && rng_.below(11) != 0;
+        case 29284:   // Brittle Armor (Zandalarian Hero Badge)
+            if (k == 0 && t) castSpell(caster, 24575, t->guid, nullptr, nowMs, true, 0);
+            return true;
+        case 29286:   // Mercurial Shield (Petrified Scarab)
+            if (k == 0 && t) castSpell(caster, 26464, t->guid, nullptr, nowMs, true, 0);
+            return true;
+        case 23442:   // Dimensional Ripper - Everlook: 4 in 12 an evil twin, 1 in 12 on fire (the teleport goes on)
+            if (k == 0) {
+                const uint32_t r = rng_.below(120);
+                if (r >= 70) castSpell(caster, r < 100 ? 23445u : 23449u, caster.guid, nullptr, nowMs, true, 0);
+            }
+            return false;
+        case 8342:   // Goblin Jumper Cables: 67 % they fail and shock the user
+            if (k == 0 && chance(67)) { castSpell(caster, 8338, caster.guid, nullptr, nowMs, true, 0); return true; }
+            return false;
+        case 22999:   // Goblin Jumper Cables XL: 50 %
+            if (k == 0 && chance(50)) { castSpell(caster, 23055, caster.guid, nullptr, nowMs, true, 0); return true; }
+            return false;
+        case 5166:   // Harvest Silithid Egg (Digging Claw): no hatchling beside another, else 1 in 5
+            if ((k == 1 || k == 2) && s.miscValue[k]) {
+                for (const Entity& o : pool_)
+                    if (o.used && o.objType == 3 && o.alive() && o.entry == (uint32_t)s.miscValue[k] &&
+                        (o.x - caster.x) * (o.x - caster.x) + (o.y - caster.y) * (o.y - caster.y) + (o.z - caster.z) * (o.z - caster.z) <= 100.0f) return true;
+                return !chance(20);
+            }
+            return false;
+        case 11759: case 11760: case 11761:   // Tanaris field sampling: half the samples are good
+            return k == 0 && !chance(50);
+        case 26374: {   // Elune's Candle: an Omen gets a random firework, a Minion of Omen 26624, the rest 26636
+            if (k != 0) return false;
+            static const uint32_t kOmen[] = {26622, 26623, 26624, 26625, 26649};
+            uint32_t sp = 26636;
+            if (t && t->entry == 15467) sp = kOmen[rng_.below(5)];
+            else if (t && t->entry == 15466) sp = 26624;
+            castSpell(caster, sp, t ? t->guid : 0, nullptr, nowMs, true, 0);
+            return true;
+        }
+        case 17770:   // Wolfshead Helm: the energy
+            if (k == 0) castSpell(caster, 29940, caster.guid, nullptr, nowMs, true, 0);
+            return true;
+        case 13278:   // Gnomish Death Ray: the channel starts the ray on its user (GDRChannelScript)
+            if (k == 1) {
+                if (t) gdr_[caster.guid] = GdrState{t->guid, 0};
+                castSpell(caster, 13493, caster.guid, nullptr, nowMs, true, 0);
+                return true;
+            }
+            return false;
+        default: return false;
+    }
 }
 
 // ---- after a spell landed (OnHit / OnSuccessfulFinish)

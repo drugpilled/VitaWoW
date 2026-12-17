@@ -321,6 +321,12 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             const int count = std::max(1, effectValue(caster, s, k, 0));
             for (int i = 0; i < std::min(count, 5); ++i) {
                 Entity* sm = summonFor(caster, entry, 2, dur ? dur : 60000, -1, nowMs);
+                if (sm && (s.id == 4071 || s.id == 4072 || s.id == 19805)) {   // TargetDummyScript: the caster's faction, UNIT_FLAG_PLAYER_CONTROLLED
+                    sm->faction = caster.faction;
+                    sm->unitFlags = 0x8;
+                    sm->petCommand = 0;
+                }
+                if (sm && s.id == 26391) sm->petCommand = 0;   // VanquishedTentacleofCthunScript: it stays where it was called
                 // Inferno (WarlockInfernoScript::OnSummon): the infernal lands with Inferno Effect (22703: the damage and the stun round it);
                 // Enslave Demon 20882 is the guardian here already; the short root (22707) first, then Inferno Effect
                 if (sm && (s.id == 1122 || s.id == 24670)) {

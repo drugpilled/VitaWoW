@@ -85,7 +85,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questsDone_.clear();
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
-    groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear();
+    groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear();
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -594,10 +594,10 @@ bool World::knowsSpell(const Entity& e, uint32_t spell) const {
     return false;
 }
 
-bool World::hasAura(const Entity& e, uint32_t spell) const {
+bool World::hasAura(const Entity& e, uint32_t spell) const {   // (the old aura list, or the spell engine's)
     for (uint8_t i = 0; i < e.auraCount; ++i)
         if (e.auras[i].spell == spell) return true;
-    return false;
+    return hasAuraFrom(e, spell);
 }
 
 void World::addAura(Entity& e, const Aura& a) {

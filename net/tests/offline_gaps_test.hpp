@@ -269,6 +269,122 @@ static int parityGapTests(const WorldData& data) {
             p->hp = (int32_t)p->maxHp;
         }
     }
+    {   // item spell scripts (spell_item.cpp)
+        printf("\n== Item spell scripts ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_items.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Tinker"; ci.race = 7; ci.cls = 1; ci.gender = 0;   // a gnome warrior, male
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_items.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        auto has = [&](Entity& e, uint32_t spell) { const UnitSpellState* st = w.spellStateIf(e); if (st) for (int i = 0; i < st->auraCount; ++i) if (st->auras[i].spell == spell) return true; return false; };
+        auto clear = [&](Entity& e, std::initializer_list<uint32_t> ids) { for (uint32_t id : ids) w.removeSpellAura(e, id, 0); };
+        auto heal = [&]() { p->hp = (int32_t)p->maxHp; p->dead = false; };
+        if (data.spellInfo(8063) && data.spellInfo(8064)) {   // Deviate Fish: several of its six
+            int kinds = 0; bool seen[4] = {};
+            const uint32_t ids[4] = {8064, 8066, 8067, 8068};
+            for (int i = 0; i < 40; ++i) {
+                w.castSpell(*p, 8063, p->guid, nullptr, h.now, true, 0); h.run(50);
+                for (int j = 0; j < 4; ++j) if (has(*p, ids[j])) seen[j] = true;
+                clear(*p, {8064, 8066, 8067, 8068}); heal();
+            }
+            for (bool b : seen) kinds += b;
+            CHECK(kinds >= 3, "Deviate Fish: %d of the four aura results seen in 40 meals", kinds);
+        }
+        if (data.spellInfo(8213) && data.spellInfo(8219)) {   // Cooked Deviate Fish: ninja or pirate, the male forms
+            int male = 0, female = 0;
+            for (int i = 0; i < 20; ++i) {
+                w.castSpell(*p, 8213, p->guid, nullptr, h.now, true, 0); h.run(50);
+                male += has(*p, 8219) || has(*p, 8221); female += has(*p, 8220) || has(*p, 8222);
+                clear(*p, {8219, 8220, 8221, 8222});
+            }
+            CHECK(male == 20 && female == 0, "Cooked Deviate Fish: a male gnome flips out or turns pirate as a man (%d / %d)", male, female);
+        }
+        if (data.spellInfo(16589) && data.spellInfo(16591)) {   // Noggenfogger: skeleton 60 %, small 20 %, slow fall 20 %
+            int n[3] = {};
+            for (int i = 0; i < 200; ++i) {
+                w.castSpell(*p, 16589, p->guid, nullptr, h.now, true, 0); h.run(20);
+                n[0] += has(*p, 16591); n[1] += has(*p, 16595); n[2] += has(*p, 16593);
+                clear(*p, {16591, 16595, 16593});
+            }
+            CHECK(n[0] > 95 && n[0] < 145 && n[1] > 20 && n[2] > 20 && n[0] + n[1] + n[2] == 200,
+                  "Noggenfogger: skeleton %d, smaller %d, slow fall %d of 200", n[0], n[1], n[2]);
+        }
+        Entity* dummy = nullptr;   // a target that does nothing back
+        for (const CreatureTemplate& ct : data.creatures)
+            if (ct.minLevel >= 50 && ct.minLevel <= 60 && ct.creatureType == 7 && data.hostile(ct.faction, 1)) {
+                dummy = w.summonCreature(ct.entry, p->x + 4, p->y, p->z, 0, 900000, h.now); break; }
+        if (dummy) { dummy->reactState = 0; dummy->victim = 0; dummy->level = 60; }
+        if (dummy && data.spellInfo(15712) && data.spellInfo(15752) && data.spellInfo(15753)) {   // Linken's Boomerang
+            int disarm = 0, down = 0;
+            for (int i = 0; i < 310; ++i) {
+                dummy->hp = (int32_t)dummy->maxHp; dummy->dead = false;
+                w.castSpell(*p, 15712, dummy->guid, nullptr, h.now, true, 0); h.run(20);
+                disarm += has(*dummy, 15752); down += has(*dummy, 15753);
+                clear(*dummy, {15752, 15753});
+            }
+            CHECK(disarm >= 2 && disarm <= 25 && down >= 12 && down <= 50, "Linken's Boomerang: disarm %d, knockdown %d of 310 throws", disarm, down);
+        }
+        if (data.spellInfo(6410) && data.spellInfo(6411)) {   // Scorpid Surprise: the poison sac 1 in 11
+            int sac = 0;
+            for (int i = 0; i < 220; ++i) {
+                w.castSpell(*p, 6410, p->guid, nullptr, h.now, true, 0); h.run(20);
+                sac += has(*p, 6411);
+                clear(*p, {6410, 6411}); heal();
+            }
+            CHECK(sac >= 8 && sac <= 40, "Scorpid Surprise: a poison sac in %d of 220 meals", sac);
+        }
+        if (data.spellInfo(29284) && data.spellInfo(24575)) {
+            w.castSpell(*p, 29284, p->guid, nullptr, h.now, true, 0); h.run(50);
+            CHECK(has(*p, 24575), "Zandalarian Hero Badge: Brittle Armor");
+        }
+        if (data.spellInfo(29286) && data.spellInfo(26464)) {
+            w.castSpell(*p, 29286, p->guid, nullptr, h.now, true, 0); h.run(50);
+            CHECK(has(*p, 26464), "Petrified Scarab: Mercurial Shield");
+        }
+        if (data.spellInfo(8342) && data.spellInfo(8338)) {   // Goblin Jumper Cables: two in three shock the user
+            int shock = 0;
+            for (int i = 0; i < 60; ++i) {
+                w.castSpell(*p, 8342, p->guid, nullptr, h.now, true, 0); h.run(20);
+                shock += has(*p, 8338); clear(*p, {8338}); heal();
+            }
+            CHECK(shock >= 30 && shock <= 52, "Goblin Jumper Cables: %d shocks in 60 uses", shock);
+        }
+        // the checks before the cast
+        for (uint32_t id : {25860u, 21050u, 18153u, 13278u}) if (data.spellInfo(id)) w.learnSpell(id, false);
+        if (data.spellInfo(25860)) CHECK(w.castSpell(*p, 25860, p->guid, nullptr, h.now, false, 0) == 83, "Reindeer Transformation on foot: only while mounted");
+        if (data.spellInfo(21050)) CHECK(w.castSpell(*p, 21050, p->guid, nullptr, h.now, false, 0) == 10, "Rat Catcher's Flute on yourself: invalid target");
+        if (data.spellInfo(18153) && data.spellInfo(18172)) {
+            w.castSpell(*p, 18172, p->guid, nullptr, h.now, true, 0); h.run(50);
+            if (has(*p, 18172)) { const uint8_t kr = w.castSpell(*p, 18153, dummy ? dummy->guid : p->guid, nullptr, h.now, false, 0); CHECK(kr == 40, "Kodo Kombobulator with the credit on: item not ready (rc=%d)", kr); }
+        }
+        // Discombobulate: off the mount
+        if (data.spellInfo(4060) && data.spellInfo(458) && dummy) {
+            w.castSpell(*p, 458, p->guid, nullptr, h.now, true, 0); h.run(50);
+            const bool mounted = has(*p, 458);
+            w.castSpell(*dummy, 4060, p->guid, nullptr, h.now, true, 0); h.run(50);
+            CHECK(mounted && !has(*p, 458) && has(*p, 4060), "Discombobulator Ray throws the target off its mount (was mounted: %d)", (int)mounted);
+            clear(*p, {4060});
+        }
+        // Target Dummy: on the user's side, player controlled
+        if (data.spellInfo(4071)) {
+            w.castSpell(*p, 4071, p->guid, nullptr, h.now, true, 0); h.run(100);
+            Entity* td = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) if (Entity* e = w.byIndex(i); e && e->used && e->entry == 2673 && e->alive()) td = e;
+            CHECK(td && td->faction == p->faction && (td->unitFlags & 0x8), "Target Dummy: the user's faction, player controlled (%u / %u)", td ? td->faction : 0, td ? td->unitFlags : 0);
+        }
+        // Gnomish Death Ray: the ray hurts its user while channelled, then that much hits the target
+        if (dummy && data.spellInfo(13278) && data.spellInfo(13493) && data.spellInfo(13279)) {
+            dummy->maxHp = 200000; dummy->hp = 200000; heal();
+            const int32_t before = dummy->hp;
+            const uint8_t rc = w.castSpell(*p, 13278, dummy->guid, nullptr, h.now, false, 0);
+            int32_t lost = 0;
+            for (int i = 0; i < 40 && (has(*p, 13493)); ++i) { const int32_t hp0 = p->hp; h.run(1000); lost += std::max(0, hp0 - p->hp); if (p->hp < 2000) p->hp = (int32_t)p->maxHp; }
+            h.run(500);
+            CHECK(rc == 0 && lost > 0 && dummy->hp < before, "Gnomish Death Ray: the user lost %d, the target %d (rc=%d)", lost, before - dummy->hp, rc);
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

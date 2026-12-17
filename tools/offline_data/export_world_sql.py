@@ -340,6 +340,44 @@ def xp_for(level, rank, ctype, mult):
 
 
 
+SPL2_U32 = ["school", "category", "dispel", "mechanic", "attributes", "attributesEx", "attributesEx2", "attributesEx3",
+            "attributesEx4", "stances", "stancesNot", "targets", "targetCreatureType", "requiresSpellFocus",
+            "casterAuraState", "targetAuraState", "castingTimeIndex", "recoveryTime", "categoryRecoveryTime",
+            "interruptFlags", "auraInterruptFlags", "channelInterruptFlags", "procFlags", "procChance", "procCharges",
+            "maxLevel", "baseLevel", "spellLevel", "durationIndex", "powerType", "manaCost", "manCostPerLevel",
+            "manaPerSecond", "rangeIndex", "stackAmount", "equippedItemClass", "equippedItemSubClassMask",
+            "equippedItemInventoryTypeMask", "spellVisual1", "spellIconId", "manaCostPercentage",
+            "startRecoveryCategory", "startRecoveryTime", "maxTargetLevel", "spellFamilyName", "maxAffectedTargets",
+            "dmgClass", "preventionType", "customFlags"]
+SPL2_E_U32 = ["effect", "effectDieSides", "effectBaseDice", "effectBasePoints", "effectMechanic", "effectImplicitTargetA",
+              "effectImplicitTargetB", "effectRadiusIndex", "effectApplyAuraName", "effectAmplitude", "effectChainTarget",
+              "effectItemType", "effectMiscValue", "effectTriggerSpell"]
+SPL2_E_F32 = ["effectDicePerLevel", "effectRealPointsPerLevel", "effectBonusCoefficient", "effectMultipleValue",
+              "effectPointsPerComboPoint", "dmgMultiplier"]
+
+
+def spell_record(sb, sid, r, I, F):
+    """One SPL2 spell record (spell_template row r)."""
+    sb.u32(sid)
+    for k in SPL2_U32:
+        sb.u32(I(g(r, k)) & 0xFFFFFFFF)
+    fam = I(g(r, "spellFamilyFlags"))
+    sb.u32(fam & 0xFFFFFFFF); sb.u32((fam >> 32) & 0xFFFFFFFF)
+    sb.f32(F(g(r, "speed")))
+    for i in range(1, 9):
+        sb.u32(I(g(r, f"reagent{i}")))
+    for i in range(1, 9):
+        sb.u32(I(g(r, f"reagentCount{i}")))
+    for k in SPL2_E_U32:
+        for i in (1, 2, 3):
+            sb.u32(I(g(r, f"{k}{i}")) & 0xFFFFFFFF)
+    for k in SPL2_E_F32:
+        for i in (1, 2, 3):
+            sb.f32(F(g(r, f"{k}{i}")))
+    sb.s(str(g(r, "name", default="")))
+    sb.s(str(g(r, "nameSubtext", default="")))
+
+
 def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report, I, F):
     """WoWVita step 6: what the creatures' AI needs (vMaNGOS CreatureAI / CreatureEventAI / movement / groups)."""
     used_set = set(used)
@@ -2083,43 +2121,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         stot.u32(sid); stot.u32(t1); stot.u32(t2)
     sec_stot = stot.b
 
-    U32 = ["school", "category", "dispel", "mechanic", "attributes", "attributesEx", "attributesEx2", "attributesEx3",
-           "attributesEx4", "stances", "stancesNot", "targets", "targetCreatureType", "requiresSpellFocus",
-           "casterAuraState", "targetAuraState", "castingTimeIndex", "recoveryTime", "categoryRecoveryTime",
-           "interruptFlags", "auraInterruptFlags", "channelInterruptFlags", "procFlags", "procChance", "procCharges",
-           "maxLevel", "baseLevel", "spellLevel", "durationIndex", "powerType", "manaCost", "manCostPerLevel",
-           "manaPerSecond", "rangeIndex", "stackAmount", "equippedItemClass", "equippedItemSubClassMask",
-           "equippedItemInventoryTypeMask", "spellVisual1", "spellIconId", "manaCostPercentage",
-           "startRecoveryCategory", "startRecoveryTime", "maxTargetLevel", "spellFamilyName", "maxAffectedTargets",
-           "dmgClass", "preventionType", "customFlags"]
-    E_U32 = ["effect", "effectDieSides", "effectBaseDice", "effectBasePoints", "effectMechanic", "effectImplicitTargetA",
-             "effectImplicitTargetB", "effectRadiusIndex", "effectApplyAuraName", "effectAmplitude", "effectChainTarget",
-             "effectItemType", "effectMiscValue", "effectTriggerSpell"]
-    E_F32 = ["effectDicePerLevel", "effectRealPointsPerLevel", "effectBonusCoefficient", "effectMultipleValue",
-             "effectPointsPerComboPoint", "dmgMultiplier"]
     sb = Bin()
     sb.u32(len(spell_ids))
-    sb.u32(len(U32)); sb.u32(len(E_U32)); sb.u32(len(E_F32))   # (the reader checks the layout)
+    sb.u32(len(SPL2_U32)); sb.u32(len(SPL2_E_U32)); sb.u32(len(SPL2_E_F32))   # (the reader checks the layout)
     for sid in spell_ids:
-        r = spells_db[sid]
-        sb.u32(sid)
-        for k in U32:
-            sb.u32(I(g(r, k)) & 0xFFFFFFFF)
-        fam = I(g(r, "spellFamilyFlags"))
-        sb.u32(fam & 0xFFFFFFFF); sb.u32((fam >> 32) & 0xFFFFFFFF)
-        sb.f32(F(g(r, "speed")))
-        for i in range(1, 9):
-            sb.u32(I(g(r, f"reagent{i}")))
-        for i in range(1, 9):
-            sb.u32(I(g(r, f"reagentCount{i}")))
-        for k in E_U32:
-            for i in (1, 2, 3):
-                sb.u32(I(g(r, f"{k}{i}")) & 0xFFFFFFFF)
-        for k in E_F32:
-            for i in (1, 2, 3):
-                sb.f32(F(g(r, f"{k}{i}")))
-        sb.s(str(g(r, "name", default="")))
-        sb.s(str(g(r, "nameSubtext", default="")))
+        spell_record(sb, sid, spells_db[sid], I, F)
     sec_spl2 = sb.b
     # ranks
     chb = Bin()

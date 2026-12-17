@@ -1392,7 +1392,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         target = &caster;
     }
     // the cast
-    int32_t castMs = triggered ? 0 : (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME
+    int32_t castMs = triggered || s.id == 4067 || s.id == 13237 ? 0 :   // (InstantCastScript: Big Bronze Bomb, Goblin Mortar)
+                      (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME
     if (castMs > 0) castMs = (int32_t)(castMs / std::max(0.1f, st.castSpeedMult));
     if (isChanneled(s)) castMs = 0;
     if (!triggered && s.startRecoveryTime) st.gcdEnd = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 21, (float)s.startRecoveryTime));
@@ -1938,6 +1939,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     const uint8_t school = (uint8_t)std::min<uint32_t>(s.school, 6);
     const float coef = s.id == 20424 ? 0.20f : data_->bonusCoefficient(s, k);   // (Seal of Command: CalculateCustomCoefficient)
     value = scriptEffectValue(caster, s, k, t, value);              // (parity pass: the original's spell scripts)
+    if (scriptItemEffect(caster, s, k, t, nowMs)) return;            // (the item scripts: a chance, a random spell)
     if ((s.effect[k] == E_DUMMY || s.effect[k] == E_SCRIPT) && scriptEffect(caster, s, k, t, value, nowMs)) return;
     switch (s.effect[k]) {   // pets, demons, totems, guardians (offline_pets.cpp)
         case 28: case 41: case 42: case 55: case 56: case 87: case 88: case 89: case 90: case 97: case 102: case 109: case 112:
@@ -2250,6 +2252,8 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
 // ---------------------------------------------------------------- auras
 void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs) {
     UnitSpellState& ts = spellState(target);
+    if (k == 0 && s.id == 4060) dismount(target, nowMs);   // DiscombobulateAuraScript: off the mount
+    if (k == 0 && s.id == 13493) value = 100 + (int32_t)rng_.below(401);   // GDRPeriodicDamageScript: urand(100, 500) a tick
     if (k == 0 && s.id == 20580 && (target.self || target.bot) && data_->spellInfo(21009) && !hasAuraFrom(target, 21009))   // ShadowmeldAuraScript: Elusiveness with it
         castSpell(target, 21009, target.guid, nullptr, nowMs, true, 0);
     if (k == 0 && s.id == 20594 && (s.attrEx & 0x8000u))   // StoneformAuraScript: immune to disease and poison; IMMUNITY_PURGES_EFFECT takes those on it now
@@ -2501,6 +2505,15 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         emit(SimEvent::UnitField, e.guid, 0, 148, 0, 0, 0);
     }
     if (gone.spell == 20580 && (gone.effMask & 1) && (e.self || e.bot)) removeSpellAura(e, 21009, 0);   // ShadowmeldAuraScript: Elusiveness goes
+    if (gone.spell == 13493) {   // GDRPeriodicDamageScript: at its end (expired) the damage taken goes at the target
+        auto g = gdr_.find(e.guid);
+        if (g != gdr_.end()) {
+            const GdrState gs = g->second;
+            gdr_.erase(g);
+            Entity* tg = entity(gs.target);
+            if (expired && gs.dmg > 0 && tg && tg->alive()) castCustom(e, 13279, tg->guid, gs.dmg, nowMs);
+        }
+    }
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
     {   // Wyvern Sting (HunterWyvernStingScript): when the sleep ends, however it ends, the poison starts
@@ -2546,13 +2559,19 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
             const uint8_t school = s ? (uint8_t)std::min<uint32_t>(s->school, 6) : 0;
             const int32_t v = a.amount[k] * std::max<uint8_t>(1, a.stacks);
             switch (a.type[k]) {
-                case A_PERIODIC_DAMAGE:
-                    engineDamage(src, e, v, a.spell, school, nowMs, 0, true);
+                case A_PERIODIC_DAMAGE: {
+                    int32_t dv = v;
+                    if (a.spell == 13493) {   // GDRPeriodicDamageScript: only while the ray is channelled; what it took is fired at the end
+                        if (st.channelSpell != 13278) dv = 0;
+                        gdr_[e.guid].dmg += dv;
+                    }
+                    engineDamage(src, e, dv, a.spell, school, nowMs, 0, true);
                     if (s) {   // ON_DO_PERIODIC / ON_TAKE_PERIODIC procs
                         procEvent(src, &e, 0x40000, 0x1, s, v, nowMs);
                         if (e.alive() && &src != &e) procEvent(e, &src, 0x80000, 0x1, s, v, nowMs);
                     }
                     break;
+                }
                 case A_PERIODIC_DAMAGE_PCT:
                     engineDamage(src, e, (int32_t)e.maxHp * v / 100, a.spell, school, nowMs, 0, true);
                     break;

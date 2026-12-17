@@ -94,7 +94,23 @@ public:
         return 0;
     }
     // World's own (friend): the profession internals a suite drives directly
-    void gatherGain(uint16_t skill, uint16_t req) { world_->gatherSkillGain(skill, req); }
+    void gatherGain(uint16_t skill, uint16_t req, uint32_t mult = 1) { world_->gatherSkillGain(skill, req, mult); }
+    uint8_t finalCheck(uint32_t spell, Entity* target) { const SpellInfo* s = data_->spellInfo(spell); return s ? world_->tradeCastFinalCheck(*me, *s, target, nullptr) : 255; }
+    // a dead creature of this level (and rank), its loot rolled as a kill rolls it
+    Entity* corpse(uint32_t entry, uint16_t level, uint8_t rank = 0) {
+        Entity* c = creature(entry, 2.0f);
+        if (!c) return nullptr;
+        c->level = (uint8_t)level; c->rank = rank;
+        world_->engineDamageForTest(*me, *c, (int32_t)c->hp + 100000, 0, 0, t, 0, false);
+        step(100);
+        return c;
+    }
+    // loot it all (the corpse then becomes skinnable)
+    void lootAll(Entity& c) {
+        for (int i = 0; i < c.lootCount; ++i) world_->takeLoot(c, i, t);
+        world_->takeLootMoney(c, t);
+        if (!c.lootCount && !c.lootMoney && !c.looted) { c.looted = true; world_->markSkinnable(c); }
+    }
     void craftGain(uint32_t spell) { world_->craftSkillGain(spell); }
     bool unlearn(uint16_t skill) { return world_->unlearnSkill(skill); }
     const WorldData* data_;
@@ -107,6 +123,7 @@ private:
 namespace {
 
 using Check = std::function<void(bool, const std::string&)>;
+constexpr uint16_t kSkinning = 393, kFishing = 356, kEnchanting = 333, kLockpicking = 633;
 std::string num(long long v) { return std::to_string(v); }
 
 // One rank of a profession: the trainer's teaching spell (0 = not from a trainer), the rank spell it teaches, how
@@ -515,6 +532,165 @@ void herbalismSuite(JobTestWorld& j, const Check& check) {
     }
 }
 
+
+// Skinning: vMaNGOS Spell::CheckCast SKINNING + EffectSkinning + Player::UpdateGatherSkill (75-point steps, elites x2)
+void skinningSuite(JobTestWorld& j, const Check& check) {
+    const WorldData& d = *j.data_;
+    World& w = j.w();
+    if (!j.fresh(4, 3, 60, "Jobtest")) { check(false, "a test hunter"); return; }
+    w.learnSpell(8613, false);
+    j.setSkill(kSkinning, 300, 300);
+    // the data
+    auto tt = d.spellTotems.find(8613);
+    check(tt != d.spellTotems.end() && tt->second.first == 7005, "Skinning needs a Skinning Knife (tool 7005)");
+    uint32_t skinnable = 0, withLoot = 0;
+    for (auto& [e, si] : d.skinning) { if (d.creature(e)) ++skinnable; if (d.creature(e) && d.skinLoot.count(si.lootId)) ++withLoot; }
+    check(skinnable > 200 && withLoot * 100 >= skinnable * 95, "skinnable creatures have skinning loot (" + num(withLoot) + "/" + num(skinnable) + ")");
+    const uint32_t beast = 3466, elite = 5056;   // Zhevra Courser, Deviate Dreadfang (elite)
+    check(d.skinning.count(beast) && d.skinning.count(elite) && d.creature(elite) && d.creature(elite)->rank == 1, "the test beasts are skinnable (3466, 5056 elite)");
+    uint32_t notSkinnable = 0;
+    for (const auto& c : d.creatures) if (c.entry && !d.skinning.count(c.entry) && c.entry != beast) { notSkinnable = c.entry; break; }
+    j.clearBags();
+    // a living beast: nothing to skin
+    if (Entity* live = j.creature(beast)) {
+        w.addItemToPlayer(7005, 1, j.t);
+        const uint8_t r = j.cast(8613, live->guid);
+        check(r == 10 || r == 116, "a living beast cannot be skinned (cast " + num(r) + ")");
+        j.remove(live);
+    }
+    // not looted yet
+    Entity* c = j.corpse(beast, 20);
+    check(c && c->dead, "a beast killed for the test");
+    if (!c) return;
+    c->lootCount = 1; c->loot[0].item = 2934; c->loot[0].count = 1; c->loot[0].taken = false; c->looted = false; c->skinState = 0;
+    uint8_t r = j.cast(8613, c->guid);
+    check(r == 112, "an unlooted corpse: \"Not looted\" (cast " + num(r) + ")");
+    j.lootAll(*c);
+    check(c->skinState == 1, "looted, it becomes skinnable");
+    j.clearBags();
+    r = j.cast(8613, c->guid);
+    check(r == 120 && c->skinState == 1, "without a Skinning Knife: refused, still skinnable (cast " + num(r) + ")");
+    w.addItemToPlayer(7005, 1, j.t);
+    // the level requirement: level 20 needs 100 (refused at 99), level 15 needs 50, below 10 anyone
+    j.setSkill(kSkinning, 99, 300);
+    r = j.cast(8613, c->guid);
+    check(r == 44 && c->skinState == 1, "a level 20 beast at Skinning 99: \"Requires Skinning 100\" (cast " + num(r) + ")");
+    j.setSkill(kSkinning, 100, 300);
+    check(j.finalCheck(8613, c) != 44, "and allowed at 100");
+    c->level = 15; j.setSkill(kSkinning, 49, 300);
+    check(j.cast(8613, c->guid) == 44, "a level 15 beast needs 50 (refused at 49)");
+    c->level = 9; j.setSkill(kSkinning, 1, 300);
+    check(j.finalCheck(8613, c) == 0, "a level 9 beast: Skinning 1 is enough, it cannot fail");
+    // failed attempts: req 100 at 100 fails when 100 > 75..137 (25 in 63: 40%); never at 125 and up
+    c->level = 20;
+    {
+        int fails = 0;
+        j.setSkill(kSkinning, 100, 300);
+        for (int i = 0; i < 1000; ++i) if (j.finalCheck(8613, c) == 122) ++fails;
+        check(fails > 340 && fails < 450, "level 20 at Skinning 100 fails 40% of the time (" + num(fails / 10) + "%)");
+        j.setSkill(kSkinning, 125, 300);
+        fails = 0;
+        for (int i = 0; i < 300; ++i) if (j.finalCheck(8613, c) == 122) ++fails;
+        check(fails == 0, "and never at 125");
+        j.setSkill(kSkinning, 300, 300);
+        c->level = 60;
+        fails = 0;
+        for (int i = 0; i < 300; ++i) if (j.finalCheck(8613, c) == 122) ++fails;
+        check(fails == 0, "a level 60 beast at Skinning 300 never fails (no roll at the cap)");
+        c->level = 20;
+    }
+    // moving interrupts it
+    {
+        j.setSkill(kSkinning, 150, 300);
+        w.spellState(*j.me).gcdEnd = 0;
+        const uint8_t r0 = w.castSpell(*j.me, 8613, c->guid, nullptr, j.t, false, 0);
+        j.step(200);
+        w.playerMoved(*j.me, j.t);
+        j.settle();
+        check(r0 == 0 && c->skinState == 1, "moving interrupts it, still skinnable (cast " + num(r0) + ", state " + num(c->skinState) + ")");
+    }
+    // skinned: the skin, the knife kept, once only
+    if (c->skinState == 1) {
+        j.setSkill(kSkinning, 150, 300);
+        const uint16_t v0 = j.skill(kSkinning);
+        r = j.cast(8613, c->guid);
+        check(r == 0 && c->skinState == 2, "skinned (cast " + num(r) + ")");
+        check(c->lootCount >= 1 || c->looted, "it leaves skinning loot (" + num(c->lootCount) + " items)");
+        uint32_t skins = 0;
+        for (int i = 0; i < c->lootCount; ++i) skins += c->loot[i].count;
+        j.lootAll(*c);
+        check(j.countOf(7005) == 1, "the knife is kept");
+        check(j.skill(kSkinning) >= v0, "the skill does not fall");
+        r = j.cast(8613, c->guid);
+        check(r == 116, "skinned once: a second Skinning is refused (cast " + num(r) + ")");
+        (void)skins;
+    }
+    j.remove(c);
+    // a failed attempt leaves it skinnable (fresh corpses until one fails)
+    {
+        j.setSkill(kSkinning, 100, 300);
+        uint8_t got = 0;
+        Entity* f = nullptr;
+        for (int i = 0; i < 40 && got != 122; ++i) {
+            if (f) j.remove(f);
+            f = j.corpse(beast, 20);
+            if (!f) break;
+            j.clearBags(); w.addItemToPlayer(7005, 1, j.t);
+            j.lootAll(*f);
+            got = j.cast(8613, f->guid);
+        }
+        check(got == 122 && f && f->skinState == 1, "a failed attempt (\"Failed attempt\"): the corpse is still skinnable");
+        if (f) j.remove(f);
+    }
+    if (notSkinnable) {
+        Entity* h = j.corpse(notSkinnable, 10);
+        if (h) { j.lootAll(*h); r = j.cast(8613, h->guid); check(r == 116, "a creature with no skin (" + num(notSkinnable) + "): \"Unskinnable\" (cast " + num(r) + ")"); j.remove(h); }
+    }
+    // the skill-up chance: yellow 75%, green 25%, grey 0, halved every 75 points; elites count twice
+    auto rate = [&](uint16_t value, uint16_t req, uint32_t mult, int n) {
+        int ups = 0;
+        for (int i = 0; i < n; ++i) { j.setSkill(kSkinning, value, 300); j.gatherGain(kSkinning, req, mult); if (j.skill(kSkinning) > value) ++ups; }
+        return ups;
+    };
+    {
+        const int y = rate(30, 0, 1, 1000), g = rate(60, 0, 1, 1000), gr = rate(100, 0, 1, 300), st = rate(150, 125, 1, 2000);
+        check(y > 700 && y < 800, "yellow (30 for a requirement of 0): 75% (" + num(y / 10) + "%)");
+        check(g > 200 && g < 300, "green (60 for 0): 25% (" + num(g / 10) + "%)");
+        check(gr == 0, "grey (100 for 0): never");
+        check(st > 300 && st < 450, "150 for 125: 75% halved once: 18.75% (" + num(st / 20) + "%)");
+        const int ey = rate(30, 0, 2, 300), est = rate(150, 125, 2, 2000), eg = rate(100, 0, 2, 300);
+        check(ey == 300, "an elite, yellow: always (75% x2)");
+        check(est > 650 && est < 850, "an elite, 150 for 125: 37.5% (" + num(est / 20) + "%)");
+        check(eg == 0, "an elite, grey: still never");
+        j.setSkill(kSkinning, 75, 75);
+        j.gatherGain(kSkinning, 0, 2);
+        check(j.skill(kSkinning) == 75, "the cap (75/75) holds");
+    }
+    // the real thing counts an elite twice: Skinning 150, level 25 (req 125) -> ~37.5% vs ~18.75%
+    {
+        int bad = 0;
+        auto realUps = [&](uint32_t entry, uint8_t rank, int n) {
+            int ups = 0;
+            for (int i = 0; i < n; ++i) {
+                Entity* k = j.corpse(entry, 25, rank);
+                if (!k) break;
+                j.clearBags();
+                w.addItemToPlayer(7005, 1, j.t);
+                j.lootAll(*k);
+                j.setSkill(kSkinning, 150, 300);
+                const uint8_t rr = k->skinState == 1 ? j.cast(8613, k->guid) : 254;
+                if (rr) ++bad;
+                if (rr == 0 && j.skill(kSkinning) > 150) ++ups;
+                j.remove(k);
+            }
+            return ups;
+        };
+        const int nb = realUps(beast, 0, 200), ne = realUps(elite, 1, 200);
+        check(!bad && ne > nb && ne >= 50 && nb <= 55, "skinning an elite counts twice (" + num(ne) + " vs " + num(nb) + " skill-ups in 200; " + num(bad) + " casts not done)");
+    }
+    j.release();
+}
+
 }  // namespace
 
 // `.dbg jobtest <job>` for the suites of this file; false: not one of them
@@ -524,6 +700,7 @@ bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const s
     JobTestWorld j(data_, nowMs);
     rankSuite(j, *sp, check, savePath_);
     if (job == "herbalism") herbalismSuite(j, check);
+    if (job == "skinning") skinningSuite(j, check);
     j.release();
     return true;
 }

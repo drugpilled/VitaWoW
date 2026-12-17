@@ -10,6 +10,7 @@
 //   wmoMatrix = T(pos) * Rz * Ry * Rx (placementEuler), doodad = wmoMatrix * T * R(quat) * S.
 #include "conv.h"
 #include "wmo_colors.hpp"
+#include "wmo_lights.hpp"
 #include "w3d_collision.h"
 
 #include "pipeline/m2_loader.hpp"
@@ -198,6 +199,18 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         ++st.wmoFailed;
         return a;
     }
+    std::vector<RawWmoLight> rawLights;
+    const bool lightsValid=rootLights(bytes,rawLights);
+    if(o.verbose) {
+        std::fprintf(stderr,"  MOLT %s: valid=%d count=%zu\n",path.c_str(),int(lightsValid),rawLights.size());
+        for(size_t i=0;i<rawLights.size();++i) {
+            const auto& l=rawLights[i]; const auto rgba=l.rgba();
+            std::fprintf(stderr,"    light %zu type=%u flags=%02x/%02x/%02x RGBA=%u/%u/%u/%u xyz=%g,%g,%g intensity=%g attenuation=%g,%g\n",
+                i,unsigned(l.type()),unsigned(l.raw[1]),unsigned(l.raw[2]),unsigned(l.raw[3]),
+                unsigned(rgba[0]),unsigned(rgba[1]),unsigned(rgba[2]),unsigned(rgba[3]),
+                l.value(8),l.value(12),l.value(16),l.value(20),l.value(24),l.value(28));
+        }
+    }
     wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
     if (w.nGroups == 0) { ++st.wmoFailed; return a; }
     std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
@@ -209,6 +222,13 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
             parsed = addDoodadMembership(gb, membership);
+            std::vector<uint16_t> refs;
+            const bool refsValid=lightsValid && groupLightRefs(gb,rawLights.size(),refs);
+            if(o.verbose) {
+                std::fprintf(stderr,"    MOLR %s group=%u valid=%d refs=",path.c_str(),gi,int(refsValid));
+                for(auto id:refs) std::fprintf(stderr," %u",unsigned(id));
+                std::fprintf(stderr,"\n");
+            }
             wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());

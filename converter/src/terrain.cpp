@@ -88,16 +88,16 @@ bool convertTile(const Options& o, const DataDir& data, PackWriter& pack, ConvSt
         else ++st.texturesFailed;
     }
     auto modelFor = [&](const std::string& name) { return addModelFromGame(pack, data, name, o, st); };
-    std::function<void(std::vector<W3dPlacement>&)> wmoPlace;
+    std::function<void(std::vector<W3dPlacement>&, std::vector<W3dPlacementLight>&)> wmoPlace;
     if (!o.noWmo)
-        wmoPlace = [&](std::vector<W3dPlacement>& out) {
+        wmoPlace = [&](std::vector<W3dPlacement>& out, std::vector<W3dPlacementLight>& lights) {
             for (const auto& p : adt.wmoPlacements) {
                 if (p.nameId >= adt.wmoNames.size()) continue;
                 auto w = wowee::core::coords::adtToWorld(p.position[0], p.position[1], p.position[2]);
                 if (!claimPlacement(o, st.seenWmoUid, p.uniqueId, w.x, w.y)) { ++st.duplicatesSkipped; continue; }
                 float pos[3] = {w.x, w.y, w.z}, rot[3];
                 placementEuler(p.rotation, rot);
-                placeWmo(pack, data, adt.wmoNames[p.nameId], pos, rot, p.doodadSet, o, st, modelFor, out);
+                placeWmo(pack, data, adt.wmoNames[p.nameId], pos, rot, p.doodadSet, o, st, modelFor, out, &lights);
             }
         };
     if (!o.noFarLod) collectFarTile(o, &data, adt, st);   // 6.24: the far ground's heights and colours of this tile
@@ -366,7 +366,7 @@ std::vector<uint8_t> buildGround(const Options& o, const wowee::pipeline::ADTTer
 
 bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const std::vector<uint32_t>& texIds,
               const std::vector<uint16_t>& mtexToSlot, const std::function<uint32_t(const std::string&)>& modelFor,
-              PackWriter& pack, ConvStats& st, const std::function<void(std::vector<W3dPlacement>&)>& wmoPlace,
+              PackWriter& pack, ConvStats& st, const std::function<void(std::vector<W3dPlacement>&, std::vector<W3dPlacementLight>&)>& wmoPlace,
               const std::vector<uint8_t>* adtBytes) {
     // Tile min corner in render space (WoWee terrain_mesh.cpp convention).
     const float minX = (32.0f - (float)o.tileY - 1.0f) * TS;
@@ -797,14 +797,10 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
         addPlacementCollision(o, st, pl);
     }
     size_t doodadCount = placements.size();
-    if (wmoPlace) wmoPlace(placements);
+    std::vector<W3dPlacementLight> lights;
+    if (wmoPlace) wmoPlace(placements, lights);
     else st.wmoSkipped += adt.wmoPlacements.size();
-    Blob pb;
-    W3dPlacementHeader ph{};
-    ph.count = (uint32_t)placements.size();
-    pb.put(ph);
-    pb.putArray(placements);
-    pack.add(W3D_ENTRY_PLACEMENT, w3d_tile_id(o.tileX, o.tileY), std::move(pb.data));
+    pack.add(W3D_ENTRY_PLACEMENT, w3d_tile_id(o.tileX, o.tileY), placementBlob(placements, lights));
     st.placements += doodadCount;
     return true;
 }

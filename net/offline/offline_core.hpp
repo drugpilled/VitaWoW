@@ -1832,6 +1832,7 @@ public:
     void rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs);
     // batch K: ammo (Player::_ApplyAmmoBonuses / Spell::TakeAmmo / CheckItems NO_AMMO) - the player's bow, crossbow or gun
     // fires the arrows / bullets in the bags (no paper-doll ammo slot in this client: the best usable stack is loaded)
+    uint8_t selectAmmo(uint32_t entry); // inventory error code; zero on success
     bool needsAmmo(const Entity& a) const;
     const ItemTemplate* loadedAmmo(const Entity& a) const;
     float takeAmmo(Entity& a);   // one round used: its damage a second (0 = none)

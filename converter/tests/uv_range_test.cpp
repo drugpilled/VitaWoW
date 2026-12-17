@@ -1,3 +1,4 @@
+#include "../../game/source/local_lights.hpp"
 #include "w3d_local_light.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "wmo_lights.hpp"
@@ -288,6 +289,33 @@ static void testLocalLightCatalog() {
 }
 int main() {
     testLocalLightCatalog();
+    {
+        ConvStats st;
+        ConvStats::LocalLightSrc src;
+        src.light.pos[0]=1;src.light.pos[1]=1;src.light.attenuationEnd=10;
+        st.localLights.push_back(src);
+        auto t1=w3d_tile_id(31,31),t2=w3d_tile_id(32,31);
+        auto b=localLightBlob(st,[&](uint32_t t){return t==t1||t==t2;});
+        LocalLightCatalog catalog;
+        std::vector<uint32_t> a,bids;
+        CHECK(catalog.load(b.data(),b.size())&&catalog.size()==1,"stream catalog load");
+        CHECK(!catalog.active(0),"inactive before tiles ready");
+        catalog.attach(t1,a);auto p=catalog.active(0);
+        CHECK(p&&catalog.references(0)==1,"first tile activates");
+        catalog.attach(t1,a);
+        CHECK(catalog.references(0)==1,"duplicate attach idempotent");
+        catalog.attach(t2,bids);
+        CHECK(catalog.active(0)==p&&catalog.references(0)==2,"shared identity");
+        catalog.detach(a);catalog.detach(a);
+        CHECK(catalog.active(0)==p&&catalog.references(0)==1,"first unload retains light");
+        catalog.detach(bids);
+        CHECK(!catalog.active(0),"last unload deactivates");
+        catalog.attach(t1,a);CHECK(catalog.active(0)==p,"reload same identity");
+        catalog.detach(a);catalog.clear();
+        CHECK(!catalog.active(0)&&catalog.size()==0,"map shutdown");
+        CHECK(!catalog.load(nullptr,0)&&catalog.size()==0,"legacy absent catalog");
+        CHECK(!catalog.load(b.data(),b.size()-1)&&catalog.size()==0,"malformed catalog fallback");
+    }
     {
         ConvStats st;
         CHECK(localLightBlob(st,[](uint32_t){return true;}).empty(),"legacy no catalog");

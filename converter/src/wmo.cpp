@@ -40,7 +40,7 @@ struct WmoAsset {
     struct Group { uint32_t modelId; glm::vec3 center; };
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
-    struct Doodad { std::string path; glm::mat4 local; };
+    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; };
     std::vector<std::vector<Doodad>> sets;     // per doodad set
     // Liquids (stage 5.26): wet MLIQ cells of every group, WMO space, corners in order, with their kind.
     struct LiquidCell { glm::vec3 p[4]; uint8_t kind; };
@@ -546,7 +546,8 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             local = glm::translate(local, d.position);
             local *= glm::mat4_cast(q);
             local = glm::scale(local, glm::vec3(d.scale));
-            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local});
+            // Preserve normalized RGBA from MODD; alpha is metadata, not mesh opacity.
+            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di});
         }
     }
     a.ok = groupsOk > 0;

@@ -1234,6 +1234,17 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
             if (b.v) linearFree(b.v);
             if (b.idx) linearFree(b.idx);
             if (b.rgba) linearFree(b.rgba);
+            // No batch from this group has been queued yet: roll back partial allocations.
+            for (size_t i=first;i<t->sbatches.size();++i) {
+                auto& old=t->sbatches[i];
+                const uint32_t bytes=old.vBytes+old.iBytes+(old.rgba ? old.vBytes/sizeof(W3dModelVertex)*4 : 0);
+                if(old.v) linearFree(old.v);
+                if(old.idx) linearFree(old.idx);
+                if(old.rgba) linearFree(old.rgba);
+                t->sbytes-=bytes;
+                g_staticBytes-=bytes;
+            }
+            t->sbatches.resize(first);
             g.state = 2;
             g.firstBatch = first;
             g.batchCount = 0;

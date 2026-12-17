@@ -122,6 +122,8 @@ struct Instance {
     float fade = 1.0f;               // stage 6.11: opacity this frame (the renderer sets it while the instance appears / at the edge)
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
+    uint8_t authoredLight[4] = {255,255,255,255}; // MODD RGBA; alpha is not opacity
+    bool hasAuthoredLight = false;
     uint32_t pl = 0;                 // 6.54: its index in the tile's PLCM (buildChunks reorders 'instances')
 };
 

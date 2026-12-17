@@ -257,6 +257,7 @@ bool World::itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t
     if (s.effect[k] == 53 || s.effect[k] == 54) {   // an enchantment: on the item; its effects if worn (Player::ApplyEnchantment)
         ItemEnchants* en = itemTargetEnchants(idx);
         const uint32_t id = (uint32_t)s.miscValue[k];
+        if (s.effect[k] == 53) craftSkillGain(s.id);   // vMaNGOS EffectEnchantItemPerm: UpdateCraftSkill (the recipe's colour)
         if (!en || !id) return true;
         if (s.effect[k] == 53) en->perm = id;
         else {
@@ -296,7 +297,7 @@ bool World::itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t
         itemLootEntry_ = p.bag[idx].entry;
         itemLootDisenchant_ = true;
         fillLoot(itemLoot_, dl->second);
-        if (const ItemTemplate* it = data_->item(itemLootEntry_)) gatherSkillGain(kEnchanting, disenchantSkillFor(*it));
+        craftSkillGain(s.id);   // vMaNGOS EffectDisEnchant: UpdateCraftSkill(Disenchant) - its own colours (yellow 20, grey 60)
         emit(SimEvent::Message, caster.guid, itemLoot_.guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
         return true;
     }

@@ -2553,6 +2553,7 @@ private:
     uint16_t lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock) const;
     bool hasItemInBags(uint32_t entry) const;
     void markSkinnable(Entity& corpse);
+    bool toolsHeld(const SpellInfo& s) const;   // vMaNGOS CheckItems Totem[]
     void finishSpellCast(Entity& e, uint32_t nowMs);
     void executeSpell(Entity& caster, const SpellInfo& s, uint64_t target, const float* dest, uint32_t nowMs,
                       uint32_t castItem, bool triggered);

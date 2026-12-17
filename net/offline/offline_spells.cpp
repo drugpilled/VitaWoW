@@ -1332,6 +1332,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             const float maxR = std::max(5.0f, data_->rangeMax(s)) + target->boundingRadius + caster.boundingRadius;
             if (d3(caster, *target) > maxR) return 89;
         }
+    } else if (!triggered && caster.self && !toolsHeld(s)) {
+        return 120;   // vMaNGOS CheckItems: any spell's tools (Enchant Bracer's Runed Copper Rod)
     }
     if (trade) {
         if (!target) target = &caster;

@@ -3591,6 +3591,8 @@ pets:
             World& w = h.session.world(); Entity* p = w.player(); h.run(800);
             p->level = 20; w.recalcStats(*p);
             for (uint32_t s : {3599u, 5394u}) w.learnSpell(s, false);
+            CHECK(w.castSpell(*p, 3599, p->guid, nullptr, h.now, false, 0) == 120, "no Fire Totem in the bags: Searing Totem is refused (vMaNGOS CheckItems Totem[])");
+            for (uint32_t t : {5176u, 5177u}) w.addItemToPlayer(t, 1, h.now);   // (the Fire and Water Totems the quests give)
             Entity* m = mobNear(w, p, 80.0f);
             CHECK(m, "a target");
             if (m) {

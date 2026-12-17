@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <string>
@@ -691,6 +692,102 @@ void skinningSuite(JobTestWorld& j, const Check& check) {
     j.release();
 }
 
+// Enchanting: the rod, enchanting a bracer (in the bags and worn), disenchanting (vMaNGOS EffectEnchantItemPerm,
+// EffectDisEnchant: both UpdateCraftSkill with their own colours)
+void enchantingSuite(JobTestWorld& j, const Check& check) {
+    const WorldData& d = *j.data_;
+    World& w = j.w();
+    if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    w.learnSpell(7418, false);
+    w.learnSpell(13262, false);
+    const uint32_t bracer = 2853, sword = 25;   // Copper Bracers (mail wrist), Worn Shortsword
+    check(d.item(bracer) && d.item(sword), "the test items (Copper Bracers, Worn Shortsword) are in the pack");
+    auto give = [&](std::initializer_list<uint32_t> items) { j.clearBags(); for (uint32_t e : items) w.addItemToPlayer(e, 1, j.t); };
+    // Enchant Bracer - Minor Health (7418): Strange Dust, the Runed Copper Rod, a wrist item
+    give({bracer, 10940});
+    uint8_t r = j.castOnItem(7418, j.bagIndex(bracer));
+    check(r == 120 && j.countOf(10940) == 1, "Enchant Bracer without a Runed Copper Rod: refused, the dust kept (cast " + num(r) + ")");
+    give({sword, 10940, 6218});
+    r = j.castOnItem(7418, j.bagIndex(sword));
+    check(r == 25 && j.countOf(10940) == 1, "Enchant Bracer on a sword: \"must be a bracer\" (cast " + num(r) + ")");
+    give({bracer, 6218});
+    r = j.castOnItem(7418, j.bagIndex(bracer));
+    check(r == 92, "Enchant Bracer without Strange Dust: refused (cast " + num(r) + ")");
+    give({bracer, 10940, 6218});
+    j.setSkill(333, 69, 300);
+    r = j.castOnItem(7418, j.bagIndex(bracer));
+    {
+        const int bi = j.bagIndex(bracer);
+        const uint32_t perm = bi >= 0 ? w.playerProfile().bag[bi].ench.perm : 0;
+        check(r == 0 && perm == 41, "Enchant Bracer - Minor Health on a bracer in the bags: enchantment 41 (cast " + num(r) + ", enchantment " + num(perm) + ")");
+        check(!j.countOf(10940) && j.countOf(6218) == 1, "the dust used, the rod kept");
+        check(j.skill(333) == 70, "an orange enchant raises Enchanting (69 -> " + num(j.skill(333)) + ") (vMaNGOS EffectEnchantItemPerm)");
+    }
+    // worn: its health counts at once
+    {
+        give({10940, 6218});
+        CharacterProfile& pr = w.playerProfileMutable();
+        pr.equipment[9] = bracer;
+        pr.equipEnch[9] = ItemEnchants();
+        w.recalcStats(*j.me);
+        const uint32_t hp0 = j.me->maxHp;
+        r = j.castOnItem(7418, 109);
+        check(r == 0 && pr.equipEnch[9].perm == 41, "on worn bracers: enchanted in place (cast " + num(r) + ")");
+        if (d.enchant(41)) check(j.me->maxHp == hp0 + 5, "worn: +5 health at once (" + num(hp0) + " -> " + num(j.me->maxHp) + ")");
+        else check(true, "worn: health not checked (no enchantment table in this data pack; the Vita's has one)");
+        pr.equipment[9] = 0; pr.equipEnch[9] = ItemEnchants();
+        w.recalcStats(*j.me);
+    }
+    // the enchanting colours: yellow 70, green 90, grey 110 for this recipe
+    {
+        auto rate = [&](uint32_t spell, uint16_t value, int n) { int ups = 0; for (int i = 0; i < n; ++i) { j.setSkill(333, value, 300); j.craftGain(spell); if (j.skill(333) > value) ++ups; } return ups; };
+        const int y = rate(7418, 70, 1000), g = rate(7418, 90, 1000), gr = rate(7418, 110, 300);
+        check(y > 700 && y < 800 && g > 200 && g < 300 && gr == 0, "Enchant Bracer: yellow 75% (" + num(y / 10) + "%), green 25% (" + num(g / 10) + "%), grey never");
+        const int dy = rate(13262, 20, 1000), dg = rate(13262, 40, 1000), dgr = rate(13262, 60, 300);
+        check(dy > 700 && dy < 800 && dg > 200 && dg < 300 && dgr == 0, "Disenchant: yellow at 20 75% (" + num(dy / 10) + "%), green at 40 25% (" + num(dg / 10) + "%), grey at 60 never");
+    }
+    // Disenchant: a low green item gives dust or essence and is gone; white items and Enchanting too low are refused
+    uint32_t green = 0, greenHigh = 0;
+    for (const ItemTemplate& it : d.items) {
+        if (it.quality != 2 || (it.cls != 2 && it.cls != 4)) continue;
+        const ItemExtra* x = d.itemExtraOf(it.entry);
+        if (!x || !x->disenchant || !d.disenchantLoot.count(x->disenchant)) continue;
+        if (!green && it.itemLevel <= 20) green = it.entry;
+        if (!greenHigh && it.itemLevel >= 36 && it.itemLevel <= 40) greenHigh = it.entry;
+    }
+    check(green && greenHigh, "disenchantable green items in the pack (" + num(green) + ", " + num(greenHigh) + ")");
+    if (green) {
+        give({sword});
+        j.setSkill(333, 19, 300);
+        r = j.castOnItem(13262, j.bagIndex(sword));
+        check(r == 14, "a white item cannot be disenchanted (cast " + num(r) + ")");
+        if (greenHigh) {
+            give({greenHigh});
+            r = j.castOnItem(13262, j.bagIndex(greenHigh));
+            check(r == 44 && j.countOf(greenHigh) == 1, "a level 36-40 green needs Enchanting 100 (refused at 19, cast " + num(r) + ")");
+        }
+        give({green});
+        r = j.castOnItem(13262, j.bagIndex(green));
+        Entity* h = w.itemLootHolder(0x40000000ull | (0x2000u + (uint32_t)std::max(0, j.bagIndex(green))));
+        uint32_t got = 0;
+        if (h) for (int i = 0; i < h->lootCount; ++i) got += h->loot[i].count;
+        check(r == 0 && h && got > 0, "disenchanted: " + num(got) + " enchanting materials (cast " + num(r) + ")");
+        check(j.skill(333) == 20, "an orange Disenchant raises Enchanting (19 -> " + num(j.skill(333)) + ")");
+        if (h) {
+            for (int i = 0; i < h->lootCount; ++i) w.takeLoot(*h, i, j.t);
+            w.itemLootReleased();
+        }
+        check(!j.countOf(green), "the item is gone once the loot is taken");
+    }
+    j.release();
+}
+
+// the crafting professions: each recipe through recipeSuite (a fresh character for the lot)
+void craftSuite(JobTestWorld& j, uint16_t skill, std::initializer_list<Recipe> recipes, const Check& check) {
+    if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    for (const Recipe& r : recipes) recipeSuite(j, skill, r, check);
+}
+
 }  // namespace
 
 // `.dbg jobtest <job>` for the suites of this file; false: not one of them
@@ -701,6 +798,14 @@ bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const s
     rankSuite(j, *sp, check, savePath_);
     if (job == "herbalism") herbalismSuite(j, check);
     if (job == "skinning") skinningSuite(j, check);
+    if (job == "blacksmithing") craftSuite(j, 164, {{2660, "Rough Sharpening Stone"}, {2663, "Copper Bracers", 5956}}, check);
+    if (job == "engineering") craftSuite(j, 202, {{3918, "Rough Blasting Powder"}, {3922, "Handful of Copper Bolts", 5956}, {3923, "Rough Copper Bomb"}}, check);
+    if (job == "alchemy") craftSuite(j, 171, {{2330, "Minor Healing Potion"}, {17187, "Transmute: Arcanite"}}, check);
+    if (job == "leatherworking") craftSuite(j, 165, {{2152, "Light Armor Kit"}, {2149, "Handstitched Leather Boots"}}, check);
+    if (job == "tailoring") craftSuite(j, 197, {{2963, "Bolt of Linen Cloth"}, {3755, "Linen Bag"}}, check);
+    if (job == "enchanting") { craftSuite(j, 333, {{7421, "Runed Copper Rod"}}, check); enchantingSuite(j, check); }
+    if (job == "cooking") craftSuite(j, 185, {{2538, "Charred Wolf Meat"}}, check);
+    if (job == "firstaid") craftSuite(j, 129, {{3275, "Linen Bandage"}, {7934, "Anti-Venom"}}, check);
     j.release();
     return true;
 }

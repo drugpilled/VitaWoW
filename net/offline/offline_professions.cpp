@@ -246,6 +246,20 @@ bool World::spellFocusNear(const Entity& caster, const SpellInfo& s) const {
     return false;
 }
 
+// vMaNGOS Spell::CheckItems, Totem[]: the tools a spell needs (a pick, a hammer, an enchanter's rod), carried or worn
+bool World::toolsHeld(const SpellInfo& s) const {
+    if (!data_) return true;
+    auto tt = data_->spellTotems.find(s.id);
+    if (tt == data_->spellTotems.end()) return true;
+    const CharacterProfile& p = profiles_[0];
+    auto has = [&](uint32_t entry) {
+        if (!entry || hasItemInBags(entry)) return true;
+        for (int slot = 0; slot < 19; ++slot) if (p.equipment[slot] == entry) return true;
+        return false;
+    };
+    return has(tt->second.first) && has(tt->second.second);
+}
+
 // ---------------------------------------------------------------- the checks of trade spells (Spell::CheckCast)
 uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest) {
     if (!caster.self || !data_) return 0;
@@ -259,18 +273,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
         }
         if (!ok) return 25;   // EQUIPPED_ITEM_CLASS
     }
-    // Required tools may be carried or equipped; keep output capacity checks bag-only.
-    auto hasTool = [&](uint32_t entry) {
-        if (hasItemInBags(entry)) return true;
-        for (int slot = 0; slot < 19; ++slot)
-            if (p.equipment[slot] == entry) return true;
-        return false;
-    };
-    auto tt = data_->spellTotems.find(s.id);
-    if (tt != data_->spellTotems.end()) {
-        if (tt->second.first && !hasTool(tt->second.first)) return 120;    // TOTEMS
-        if (tt->second.second && !hasTool(tt->second.second)) return 120;
-    }
+    if (!toolsHeld(s)) return 120;   // TOTEMS
     // (the spell focus is checked in castSpell ahead of the reagents: spellFocusNear)
     for (int k = 0; k < 3; ++k) {
         switch (s.effect[k]) {

@@ -3,13 +3,15 @@
 ## A — Source and diagnostic correctness
 - [x] A.01 Baseline 97f15e3 Vita and host compile passed (runs 49999287983, 49999288110).
 - [x] A.02 Identify ranged regression fixture missing explicit selection; corrected in 143294b.
-- [ ] A.03 Confirm ranged regression recovery and investigate remaining profession/other failures (21 baseline failures, four ranged assertions).
+- [x] A.03 Four ranged failures resolved; host run 50002938655 has 17 remaining non-ranged failures. Investigate separately; causality unknown.
 - [x] A.04 Verify setSkills format in offline_talents.cpp: {id, value | max << 16}; WorldData::item lazily indexes items.
 - [x] A.05 Dwarf hunter and weapon skill initialization corrected in f0b9b30.
 - [ ] A.06 Verify post-fix host/Vita compilation and diagnostic execution; check all declarations and fixture setup.
 
 ## B — Multiplayer protocol
-- [ ] Verify PLAYER_AMMO_ID, CMSG_SET_AMMO, payload, clear semantics, error codes and server authority against vMaNGOS.
+- [x] B.01–B.03 Vanilla 1.12.1 field 0x4C7, opcode 0x268, u32 entry, zero clears; client reads server field.
+- [x] B.04–B.07 Match ownership-first, dead/charmed precedence, same-entry early return and error codes 7/8/10/2/23/38/39 (5a64512); diagnostic fixtures updated (f95ba26).
+- [ ] Verify build and execute diagnostics; audit required spell/honor rank metadata availability and zero mask semantics. Offline charm application currently excludes player targets; guard tested synthetically. Retained arrow/bullet type guard.
 ## C — Inventory synchronization
 - [ ] Audit ItemGained misuse; dedicated consumption event, stack updates, final object destruction, equipment GUID/visible fields, stats, save and no loot notifications.
 ## D — Equipment transfers

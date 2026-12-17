@@ -47,12 +47,18 @@ public:
     void add(const SkillLine& s) { lines_[s.id] = s; }
     const SkillLine* find(uint32_t id) const { auto it = lines_.find(id); return it == lines_.end() ? nullptr : &it->second; }
     // batch M: SkillRaceClassInfo.dbc's flags for this race / class (0 = no row; 0x10 always at the maximum)
-    struct RaceClass { uint32_t skill = 0, raceMask = 0, classMask = 0, flags = 0; };
+    struct RaceClass { uint32_t skill = 0, raceMask = 0, classMask = 0, flags = 0, reqLevel = 0; };
     void addRaceClass(const RaceClass& r) { raceClass_.push_back(r); }
-    uint32_t raceClassFlags(uint32_t skill, uint32_t raceMask, uint32_t classMask) const {
+    bool hasRaceClass() const { return !raceClass_.empty(); }
+    // vMaNGOS GetSkillRaceClassInfo: the first row that fits the race and class, or none
+    const RaceClass* raceClass(uint32_t skill, uint32_t raceMask, uint32_t classMask) const {
         for (const RaceClass& r : raceClass_)
-            if (r.skill == skill && (!r.raceMask || (r.raceMask & raceMask)) && (!r.classMask || (r.classMask & classMask))) return r.flags;
-        return 0;
+            if (r.skill == skill && (!r.raceMask || (r.raceMask & raceMask)) && (!r.classMask || (r.classMask & classMask))) return &r;
+        return nullptr;
+    }
+    uint32_t raceClassFlags(uint32_t skill, uint32_t raceMask, uint32_t classMask) const {
+        const RaceClass* r = raceClass(skill, raceMask, classMask);
+        return r ? r->flags : 0;
     }
 private:
     std::unordered_map<uint32_t, SkillLine> lines_;

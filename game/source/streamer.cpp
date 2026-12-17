@@ -13,6 +13,7 @@
 // models, water and texture staging use the linear heap; textures go to VRAM
 // first and fall back to linear memory.
 #include "world.h"
+#include "local_lights.hpp"
 #include "hlod.hpp"
 #include "vram_guard.hpp"
 #include "w3d_collision.h"
@@ -274,7 +275,9 @@ float readKey(const float a[3], uint8_t cls) {
 }
 
 struct CollLoad;
+static LocalLightCatalog g_localLights;
 struct TileExt : Tile {
+    std::vector<uint32_t> localLightIds;
     bool doomed = false;             // released while jobs were in flight
     uint32_t waterSize = 0;
     // COLL (floors + walls) is loaded only for tiles near the camera, not with the tile: a city tile
@@ -994,6 +997,7 @@ TileExt* findTile(int tx, int ty) {
 }
 
 void finishTileRelease(TileExt* t) {
+    g_localLights.detach(t->localLightIds);
     g_stats.bldgClosed -= t->bldgsClosed;   // (stage 6.11)
     for (GpuTex* x : t->ttex) releaseTex(x);
     for (GpuTex* x : t->wtex) releaseTex(x);
@@ -1025,6 +1029,7 @@ void finishTileRelease(TileExt* t) {
 }
 
 void releaseTile(TileExt* t) {
+    g_localLights.detach(t->localLightIds);
     t->doomed = true;
     t->state = TileState::Loading;   // drop out of the render list right away
     if (t->pendingJobs == 0) finishTileRelease(t);
@@ -2112,6 +2117,14 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
 
     farLoad();   // 6.24 (after the worker: the atlas is read like any texture)
     farObjLoad();   // 6.29
+    g_localLights.clear();
+    const uint32_t lightSize=streamerEntrySize(W3D_ENTRY_LOCAL_LIGHT,0);
+    // Optional data: cap allocation and retain legacy appearance on failure.
+    if(lightSize && lightSize<=8u*1024u*1024u) {
+        std::vector<uint8_t> b(lightSize);
+        if(streamerReadEntry(W3D_ENTRY_LOCAL_LIGHT,0,b.data(),lightSize))
+            g_localLights.load(b.data(),b.size());
+    }
     return true;
 }
 
@@ -2186,6 +2199,7 @@ void streamerShutdown() {
         if (f >= 0) close(f);
         f = -1;
     }
+    g_localLights.clear();
     g_index = nullptr;
     C3D_TexDelete(&g_white.tex);
 }
@@ -2329,6 +2343,7 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             for (GpuTex* x : t->ttex) if (x->state != AssetState::Ready) { ground = false; break; }
             if (!ground) continue;
             t->state = TileState::Ready;
+            g_localLights.attach(w3d_tile_id(t->tx,t->ty),t->localLightIds);
             t->readyMs = nowMs;
             double ms = ticksToMs(svcGetSystemTick() - t->requestTick);
             g_stats.tileLoads++;

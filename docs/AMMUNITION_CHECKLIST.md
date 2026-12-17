@@ -41,3 +41,9 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [ ] Execute fixtures; durability must be enabled. Verify actual breaking attack damage and ability path.
 - [ ] Packet-level tests and targeted partial-stack updates: current bag GUIDs depend on compact array indices; use value-only updates only when no structural inventory changes occurred in the batch. Retain conservative reconstruction until verified.
 - [ ] Latest host/Vita build and diagnostic execution; prior host compiled with 17 unchanged failures, Vita cancelled.
+
+### Targeted synchronization
+- [x] Quantity-only consumption emits value updates; structural depletion and mixed ItemGained batches retain reconstruction (b1ff67e, 5fbb0d1).
+- [x] Diagnostic distinguishes partial and structural consumption flags.
+- [ ] Packet-level assertions, breaking-shot damage and mixed non-ItemGained mutation audit remain outstanding.
+- [ ] Verify latest build; prior synthetic fixture commit compiled on host with 17 unchanged failures; Vita cancelled.

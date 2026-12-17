@@ -2983,7 +2983,8 @@ float World::takeAmmo(Entity& a) {
     const uint32_t before = playerProfile().bagCount;
     if (!removePlayerItems(am->entry, 1)) return 0.0f;
     refreshQuestItems();
-    emit(SimEvent::ItemConsumed, a.guid, am->entry, before, 1);
+    emit(SimEvent::ItemConsumed, a.guid, am->entry, before, 1, 0,
+         playerProfile().bagCount < before ? 2 : 0);
     return dps;
 }
 

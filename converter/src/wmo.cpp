@@ -402,7 +402,8 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         glm::vec3 center = 0.5f * (lo + hi);
 
         ModelSource src;
-        if (gi < groupColors.size() && !groupColors[gi].empty())
+        src.hasVertexColors = gi < groupColors.size() && !groupColors[gi].empty();
+        if (src.hasVertexColors)
             trace("WMO %s group %u: %zu authored vertex colors", path.c_str(), gi, groupColors[gi].size());
         src.verts.resize(g.vertices.size());
         for (size_t i = 0; i < g.vertices.size(); ++i) {
@@ -411,6 +412,8 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             d.p[0] = v.position.x - center.x; d.p[1] = v.position.y - center.y; d.p[2] = v.position.z - center.z;
             d.n[0] = v.normal.x; d.n[1] = v.normal.y; d.n[2] = v.normal.z;
             d.uv[0] = v.texCoord.x; d.uv[1] = v.texCoord.y;
+            if (src.hasVertexColors)
+                for (int k = 0; k < 4; ++k) d.rgba[k] = groupColors[gi][i][k] / 255.0f;
         }
         std::map<uint32_t, uint32_t> slot;   // TEX id -> slot in this model's table
         for (const auto& b : g.batches) {

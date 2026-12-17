@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <glm/glm.hpp>
 
 namespace w3d {
 struct RawWmoLight {
@@ -15,6 +16,10 @@ struct RawWmoLight {
         float f; std::memcpy(&f,&bits,4); return f;
     }
 };
+// Raw WMO XYZ, same local basis as group geometry (verify on original assets).
+inline glm::vec3 placedLightPosition(const RawWmoLight& l,const glm::mat4& world) {
+    return glm::vec3(world*glm::vec4(l.value(8),l.value(12),l.value(16),1.f));
+}
 inline uint32_t lightU32(const uint8_t* p) {
     return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24;
 }

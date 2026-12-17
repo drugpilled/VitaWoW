@@ -23,3 +23,13 @@ jobs:
         run: |
           g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Icommon converter/tests/start_outfit_test.cpp -o start_outfit_test
           ./start_outfit_test
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure converter
+        run: cmake -S converter -B build -DW3D_TESTS=ON
+      - name: Build converter and desktop test tools
+        run: cmake --build build --parallel 2 --target w3dconv w3dpreview creature_test
+      - name: Run full desktop character suite
+        run: bash converter/tests/run_player_tests.sh "$PWD/build"

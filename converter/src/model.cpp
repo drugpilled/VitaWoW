@@ -138,7 +138,7 @@ std::vector<std::vector<uint32_t>> cardLods(const uint32_t* idx, size_t n, const
 
 std::vector<std::vector<uint32_t>> simplifyLods(const uint32_t* idx, size_t n, const float* pos, size_t vcount, size_t posStride,
                                                 const float* uv, size_t uvStride, const unsigned char* lock, bool lockBorder,
-                                                const float* absErr, bool cards) {
+                                                const float* absErr, bool cards, bool colored) {
     if (cards) {   // 6.84: foliage
         ++g_lodStats.subs;
         g_lodStats.tris0 += n / 3;
@@ -165,7 +165,7 @@ std::vector<std::vector<uint32_t>> simplifyLods(const uint32_t* idx, size_t n, c
     static const float kRatioShare[W3D_MODEL_LODS] = {0.5f, 0.25f}, kRatioAbs[W3D_MODEL_LODS] = {0.1f, 0.03f};
     const float* kRatio = absErr ? kRatioAbs : kRatioShare;
     static const float kErr[W3D_MODEL_LODS] = {0.03f, 0.08f};   // of the mesh's extent
-    static const float attrW[2] = {0.3f, 0.3f};
+    static const float attrW[6] = {0.3f, 0.3f, 1.f, 1.f, 1.f, 1.f};
     // 6.15: the error is a share of the mesh's extent - and a street lamp is tall: 8% of 4 yards is 0.3, three times the radius
     // of its post, which the simplifier then simply removed (a lantern hanging in the air). A thin part must survive: the error is
     // also bounded by a share of the model's smallest real dimension (a lamp: its width, a fence: its thickness).
@@ -190,7 +190,7 @@ std::vector<std::vector<uint32_t>> simplifyLods(const uint32_t* idx, size_t n, c
         const float errRel = ext > 1e-6f ? std::min(kErr[k], kThin[k] * thin / ext) : kErr[k];
         const unsigned opts = (lockBorder ? meshopt_SimplifyLockBorder : 0) | (absErr ? meshopt_SimplifyErrorAbsolute : 0);
         size_t got = meshopt_simplifyWithAttributes(r.data(), prev.data(), prev.size(), pos, vcount, posStride, uv, uvStride, attrW,
-                                                    uv ? 2 : 0, lock, target, absErr ? absErr[k] : errRel, opts, &err);
+                                                    uv ? (colored ? 6 : 2) : 0, lock, target, absErr ? absErr[k] : errRel, opts, &err);
         // not much lighter than the level below: not worth an extra index range (6.47: a building's next level has a larger error
         // and may still be worth it - tried from the same mesh)
         if (got < 3 || (float)got > 0.8f * (float)prev.size()) {
@@ -310,6 +310,7 @@ std::vector<ModelChunk> splitModelSource(const ModelSource& src, float cell, siz
     }
     for (const auto& [b, e] : leaves) {
         ModelChunk ch;
+        ch.src.hasVertexColors = src.hasVertexColors;
         ch.src.texIds = src.texIds;
         ch.src.uvTracks = src.uvTracks;
         std::vector<uint32_t> remap(src.verts.size(), UINT32_MAX);
@@ -523,6 +524,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
                     if (w.p[0] != v.p[0] || w.p[1] != v.p[1] || w.p[2] != v.p[2] || std::fabs(w.uv[0] - v.uv[0]) > 1e-4f ||
                         std::fabs(w.uv[1] - v.uv[1]) > 1e-4f)
                         continue;
+                    if (m.hasVertexColors && std::memcmp(v.rgba, w.rgba, sizeof v.rgba) != 0) continue;
                     const float wl = std::sqrt(w.n[0] * w.n[0] + w.n[1] * w.n[1] + w.n[2] * w.n[2]);
                     const float dot = (v.n[0] * w.n[0] + v.n[1] * w.n[1] + v.n[2] * w.n[2]);
                     if ((nl < 1e-6f && wl < 1e-6f) || dot >= 0.985f * nl * wl) { to = j; break; }
@@ -588,7 +590,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
         };
         const float floorRel = relFor(maxErrYd);
         const float wallRel = wallErrYd > 0 ? relFor(wallErrYd) : floorRel;
-        static const float attrW[2] = {0.5f, 0.5f};
+        static const float attrW[6] = {0.5f, 0.5f, 1.f, 1.f, 1.f, 1.f};
         auto simplifyPart = [&](std::vector<uint32_t>& idx, float errRel) {
             if (idx.size() < 3 * 2) return;
             size_t target = std::max<size_t>(3, (size_t)(idx.size() * ratio) / 3 * 3);
@@ -597,7 +599,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
             // Error-bounded only, UVs kept: the old "sloppy" fallback (100% error allowed) tore big buildings (Stormwind) into
             // slabs. A mesh that cannot reach the budget within the error keeps more triangles.
             size_t n = meshopt_simplifyWithAttributes(out.data(), idx.data(), idx.size(), pos, m.verts.size(), stride,
-                                                      &m.verts[0].uv[0], stride, attrW, 2, nullptr, target, errRel,
+                                                      &m.verts[0].uv[0], stride, attrW, m.hasVertexColors ? 6 : 2, nullptr, target, errRel,
                                                       meshopt_SimplifyLockBorder, &err);
             out.resize(n);
             if (n >= 3) idx.swap(out);
@@ -681,7 +683,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
                                    // (beams, trims, rails: nearly every vertex on a border) did not simplify at all (7u log:
                                    // Stromgarde, Fenris Keep, a Stormwind group kept 100% at both levels).
                                    bsub && (lodLockBorder || !lodErrYd), bsub ? lodErrYd : nullptr,
-                                   !bsub && d.blend == W3D_BLEND_ALPHAKEY);   // 6.84: crown cards go whole
+                                   !bsub && d.blend == W3D_BLEND_ALPHAKEY, m.hasVertexColors);   // 6.84: crown cards go whole
             size_t drawn = d.indexCount / 3;   // (6.47: what level k draws - the lightest there is up to k)
             for (int k = 0; k < W3D_MODEL_LODS; ++k) {
                 if (!lv[k].empty()) drawn = lv[k].size() / 3;

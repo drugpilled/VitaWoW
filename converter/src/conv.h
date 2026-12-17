@@ -261,11 +261,12 @@ uint32_t addTextureFromGame(PackWriter& pack, const DataDir& data, const std::st
 
 // ------------------------------------------------------------ geometry
 struct ModelSource {               // engine-neutral mesh before packing
-    struct V { float p[3]; float n[3]; float uv[2]; };
+    struct V { float p[3]; float n[3]; float uv[2]; float rgba[4] = {1, 1, 1, 1}; };
     struct Sub { uint32_t texId; uint8_t blend, flags; std::vector<uint32_t> idx; uint16_t tag = 0, uvAnim = 0xFFFF; };   // tag: stage 5.35; uvAnim: 6.41, an index into uvTracks - both kept apart in the merge
     struct UvTrack { uint32_t periodMs = 0; std::vector<W3dUvKey> keys; };   // 6.41: one baked texture transform (see w3d_format.h)
     std::vector<UvTrack> uvTracks;
     std::vector<W3dPortal> portals;   // 6.42: the portals of a WMO group (w3d_format.h), written behind the UV table
+    bool hasVertexColors = false;
     std::vector<V> verts;
     std::vector<Sub> subs;
     std::vector<uint32_t> texIds;   // TEX entry ids referenced by Sub::texId (index)

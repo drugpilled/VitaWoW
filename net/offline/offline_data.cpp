@@ -1602,6 +1602,14 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("OKRP"): ok = readOnKillRep(b, out); break;
             case fourcc("RSPL"): ok = readRepSpillover(b, out); break;
             case fourcc("QREP"): ok = readQuestRep(b, out); break;
+            case fourcc("QRXP"): {   // parity audit: quest_template.RewXP (u32 n, n x {u32 quest, u32 xp})
+                const uint32_t n = b.u32();
+                if (b.bad || n > kMaxQuests) { ok = false; break; }
+                out.questRewXp.reserve(n);
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); out.questRewXp[q] = b.u32(); }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("QSKL"): {   // Kalimdor audit: a quest's required skill
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint16_t sk = b.u16(), sv = b.u16(); out.questSkill[q] = {sk, sv}; }

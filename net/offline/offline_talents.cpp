@@ -393,12 +393,24 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     const int32_t parrySkillBonus = bPlayer ? 4 * skillDiff : cappedSkillDiff < -10 ? 60 * cappedSkillDiff : 20 * cappedSkillDiff;
     const int32_t roll = (int32_t)rng_.below(10000);
     int32_t sum = 0;
-    // miss (GetMeleeMissChance)
-    {
+    // ranged attacks (Auto Shot, wands, ranged abilities): vMaNGOS rolls only miss and crit for them
+    const bool ranged = procHand_ == 17 || (s && (s->dmgClass == 3 || (s->attrEx3 & 0x8000u)));
+    const CreatureAIInfo* bai = (!bPlayer && data_) ? data_->creatureAIInfo(b.entry) : nullptr;
+    const CreatureAIInfo* aai = (!aPlayer && data_) ? data_->creatureAIInfo(a.entry) : nullptr;
+    // miss (GetMeleeMissChance): none against a victim that is not standing, nor for ALWAYS_HIT spells
+    if (b.standState == 0 && !(s && (s->attrEx3 & 0x40000u))) {
         float miss = 5.0f;
-        if (!s && aPlayer && apr.equipment[16])   // dual wield: white swings miss 19% more
-            if (const ItemTemplate* oh = data_->item(apr.equipment[16]))
-                if (oh->cls == 2) miss += 19.0f;
+        // dual wield: white swings miss 19 % more (creatures with an off-hand too), but not while a next-swing spell
+        // (Heroic Strike, Cleave) is queued or a physical spell is being cast
+        if (!s && !ranged) {
+            bool offhand = false;
+            if (aPlayer) {
+                if (apr.equipment[16])
+                    if (const ItemTemplate* oh = data_->item(apr.equipment[16])) offhand = oh->cls == 2;
+            }   // (creatures do not swing an off hand here)
+            const SpellInfo* cur = as && as->castSpell ? data_->spellInfo(as->castSpell) : nullptr;
+            if (offhand && !(as && as->nextSwingSpell) && !(cur && cur->school == 0)) miss += 19.0f;
+        }
         const float bonus = bPlayer ? fullSkillDiff * 0.04f : fullSkillDiff < -10 ? fullSkillDiff * 0.2f : fullSkillDiff * 0.1f;
         miss -= bonus;
         if (!bPlayer && b.level < 10) miss *= b.level / 10.0f;
@@ -411,7 +423,14 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         const int32_t m = (int32_t)(miss * 100);
         if (m > 0 && roll < (sum += m)) return MeleeMiss;
     }
-    if (bPlayer && b.standState != 0 && (!s || !(s->attributes & 0x20000000)) && (!aPlayer || (as && as->crit > 0)))
+    // SpellEntry::CanCrit: not with SPELL_ATTR_EX2_CANT_CRIT, and only for spells that deal damage or heal
+    bool canCrit = !s || !(s->attrEx2 & 0x20000000u);
+    if (s && canCrit) {
+        canCrit = false;
+        for (int k = 0; k < 3; ++k)
+            switch (s->effect[k]) { case 2: case 9: case 10: case 17: case 31: case 58: case 62: case 121: case 136: canCrit = true; break; default: break; }
+    }
+    if (canCrit && bPlayer && b.standState != 0 && (!aPlayer || (as && as->crit > 0)))
         return MeleeCrit;   // RollMeleeOutcomeAgainst: a player who is not standing is always crit
     const bool behind = [&] {
         float d = std::atan2(a.y - b.y, a.x - b.x) - b.o;
@@ -421,11 +440,18 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     }();
     const bool busy = (bs && (bs->castSpell || bs->channelSpell || bs->stunned)) || b.castSpell || b.stunnedUntilMs > now_;
     bool canDodge = !(bPlayer && behind), canParry = !behind, canBlock = !behind;
-    const bool canGlance = aPlayer && !bPlayer && (!s || (s->attributes & 0x404));
-    const bool canCrush = !aPlayer && !a.bot && (!s || (s->attributes & 0x404));
-    if (s && (s->attributes & 0x20000000)) {}   // (CANT_CRIT is handled with the crit)
-    if (s) canBlock = canBlock && (s->attributes & 0x404);   // only next-swing spells can be blocked
-    if (s && (s->attributes & 0x2)) { canParry = false; canBlock = !behind; }   // ranged (parity pass): not parried, blocked from the front
+    // glancing: the player's (and its pets') swings at creatures; crushing: creatures, not pets, not NO_CRUSHING_BLOWS
+    const bool aPlayerSide = aPlayer || (a.petOwner && entity(a.petOwner) && engineChar(*entity(a.petOwner)));
+    const bool bPlayerSide = bPlayer || (b.petOwner && entity(b.petOwner) && engineChar(*entity(b.petOwner)));
+    bool canGlance = aPlayerSide && !bPlayerSide && (!s || (s->attributes & 0x404));
+    bool canCrush = !aPlayer && !a.bot && !a.petOwner && !(data_ && (data_->staticFlags2(a.entry) & 0x10u)) && (!s || (s->attributes & 0x404));
+    // only spells with SPELL_ATTR_EX3_COMPLETELY_BLOCKED (and white swings) can be blocked
+    if (s) canBlock = canBlock && (s->attrEx3 & 0x8u);
+    if (bai && (bai->flagsExtra & 0x4u)) canParry = false;    // CREATURE_FLAG_EXTRA_NO_PARRY
+    if (bai && (bai->flagsExtra & 0x10u)) canBlock = false;   // CREATURE_FLAG_EXTRA_NO_BLOCK
+    if (!bPlayer && b.creatureType == 11) canDodge = canParry = canBlock = false;   // totems
+    if (s && (s->attributes & 0x200000u)) canDodge = canParry = canBlock = false;   // SPELL_ATTR_NO_ACTIVE_DEFENSE
+    if (ranged) canDodge = canParry = canBlock = canGlance = canCrush = false;
     // dodge
     if (canDodge && !busy) {
         int32_t dodge = (int32_t)((bPlayer ? (bs ? bs->dodge : 0.0f) : 5.0f + (bs ? bs->dodge : 0.0f)) * 100) - dodgeSkillBonus;
@@ -466,7 +492,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         float base;
         if (bPlayer) {
             const ItemStats* sh = data_ ? data_->itemStat(bpr.equipment[16]) : nullptr;
-            base = bs && sh && sh->block ? bs->block : 0.0f;
+            base = bs && sh && sh->block && !(b.self && slotBroken(16)) ? bs->block : 0.0f;   // (GetUnitBlockChance: not with a broken shield)
         } else {
             base = 5.0f + (bs ? bs->block : 0.0f);
         }
@@ -478,7 +504,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         }
     }
     // crit (GetUnitCriticalChance)
-    if (!s || !(s->attributes & 0x20000000)) {
+    if (canCrit) {
         float crit = aPlayer ? (as ? as->crit : 0.0f) : 5.0f + (as ? as->crit : 0.0f);
         if (s && aPlayer) crit = applySpellMod(a, *s, 7, crit);   // SPELLMOD_CRITICAL_CHANCE
         crit += auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 188 : 187);   // MOD_ATTACKER_MELEE / RANGED_CRIT_CHANCE (Sleight of Hand ...)
@@ -489,6 +515,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     }
     // crushing blows (creatures 3+ levels above the player)
     if (canCrush) {
+        if (aai && (aai->flagsExtra & 0x2000u)) return MeleeCrushing;   // CREATURE_FLAG_EXTRA_ALWAYS_CRUSH
         int32_t t = std::min(D, victimMax);
         t = attackerMax - t;
         if (t >= 15) {

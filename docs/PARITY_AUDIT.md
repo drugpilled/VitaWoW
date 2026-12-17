@@ -23,7 +23,7 @@ Device checks the owner needs to run are collected at the end.
 | C2 | Derived stats: attack power, ranged AP, armor from agility, health / mana from stamina / intellect | offline_spells.cpp | StatSystem.cpp UpdateAttackPowerAndDamage, UpdateMaxHealth, UpdateMaxPower, UpdateArmor | Outstanding | |
 | C3 | Crit, dodge, parry, block from stats and skill | offline_spells.cpp | StatSystem.cpp UpdateCritPercentage, UpdateDodgePercentage, GetMeleeCritFromAgility, GetDodgeFromAgility | Outstanding | |
 | C4 | Spell crit from intellect | offline_spells.cpp | GetSpellCritFromIntellect, UpdateSpellCritChance | Outstanding | |
-| C5 | Health and mana regeneration (spirit, five-second rule, in combat) | offline_world.cpp | Player::RegenerateHealth, RegenerateMana, OCTRegenMPPerSpirit, OCTRegenHPPerSpirit | Outstanding | |
+| C5 | Health and mana regeneration (spirit, five-second rule, in combat) | offline_world.cpp | Player::RegenerateHealth, RegenerateMana, OCTRegenMPPerSpirit, OCTRegenHPPerSpirit | Source verified | Spirit regen per class (GetRegenHPPerSpirit / GetRegenMPPerSpirit), the 2 s tick, the five-second rule with MOD_MANA_REGEN_INTERRUPT (capped 100 %), mp5 outside the rule, sitting x 1.5, food, MOD_REGEN_DURING_COMBAT, MOD_HEALTH_REGEN_IN_COMBAT, health fraction carry and polymorph regen match Player::RegenerateAll. |
 | C6 | Rage generation and decay, energy regeneration | offline_spells.cpp, offline_world.cpp | Unit::RewardRage, Player::Regenerate(POWER_RAGE / ENERGY) | Outstanding | |
 | C7 | Weapon and defense skill gain | offline_talents.cpp | Player::UpdateCombatSkills, UpdateWeaponSkill, UpdateDefenseSkill | Outstanding | |
 | C8 | XP table and level up | offline_world.cpp | player_xp_for_level, Player::GiveXP | Outstanding | |
@@ -34,7 +34,7 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| F1 | Melee attack table (miss, dodge, parry, glancing, block, crit, crushing) | offline_spells.cpp | Unit::RollMeleeOutcomeAgainst, MeleeMissChanceCalc | Outstanding | |
+| F1 | Melee attack table (miss, dodge, parry, glancing, block, crit, crushing) | offline_spells.cpp | Unit::RollMeleeOutcomeAgainst, MeleeMissChanceCalc | Regression verified | Defects fixed: ranged attacks could be dodged and blocked (vMaNGOS rolls only miss and crit for them); a sitting victim could be missed; the dual wield +19 % stayed while Heroic Strike / Cleave was queued; CANT_CRIT read the wrong attribute word (Attributes instead of AttributesEx2) and spells without a damage or heal effect could crit; spells were blockable when ON_NEXT_SWING instead of EX3_COMPLETELY_BLOCKED; NO_ACTIVE_DEFENSE spells could be dodged; pets did not glance and could crush; NO_PARRY / NO_BLOCK / ALWAYS_CRUSH creature flags, NO_CRUSHING_BLOWS static flag, totems and broken shields were ignored. Not done: the mechanic resistance roll of melee spells. Test: ONLY_AUDIT. |
 | F2 | Dual wield: off-hand damage and miss penalty | offline_spells.cpp | Unit::CalculateMeleeDamage, MeleeMissChanceCalc | Outstanding | |
 | F3 | Armor mitigation | offline_spells.cpp | Unit::CalcArmorReducedDamage | Outstanding | |
 | F4 | Weapon damage, swing timer, haste | offline_spells.cpp | Unit::CalculateDamage, AttackerStateUpdate | Outstanding | |
@@ -80,7 +80,7 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Outstanding | |
+| S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Confirmed defect | Patched: the price of several bundles is rounded once after the reputation discount (BuyItemFromVendor), not per bundle. Discount (honored: 10 %, honor ranks out of scope) matches. Open: limited-stock items (npc_vendor maxcount / incrtime: rare recipes and the like) are left out of the pack entirely; needs a stock section, restock timers and the list's count field. |
 | S2 | Buyback | offline_server.cpp | Player::AddItemToBuyBackSlot | Outstanding | |
 | S3 | Trainers: costs, requirements, discount | offline_talents.cpp | WorldSession::HandleTrainerBuySpellOpcode | Outstanding | |
 | S4 | Talent reset cost | offline_talents.cpp | Player::resetTalentsCost | Regression verified | Defect fixed: the cost decayed back to 1 gold and the multiplier went up to 50. vMaNGOS caps it at 10 and, once it reached 2, decays to 10 gold at the lowest (Rate.RespecMinMultiplier). Test: ONLY_AUDIT. |
@@ -97,7 +97,7 @@ Device checks the owner needs to run are collected at the end.
 |---|---|---|---|---|---|
 | Q1 | Availability: level, race, class, prerequisites, exclusive groups, reputation, skill | offline_quests.cpp | Player::CanTakeQuest, SatisfyQuest* | Outstanding | |
 | Q2 | Objectives: kills, items, explore, spell casts, timers | offline_quests.cpp | Player::KilledMonster, ItemAddedQuestCheck | Outstanding | |
-| Q3 | Rewards: XP by level difference, money, items, choice, spells, reputation | offline_quests.cpp | Player::RewardQuest, Quest::XPValue | Outstanding | |
+| Q3 | Rewards: XP by level difference, money, items, choice, spells, reputation | offline_quests.cpp | Player::RewardQuest, Quest::XPValue | Regression verified | Defect fixed: quest XP was derived from RewMoneyMaxLevel / 0.6 with rounding, which differed from vMaNGOS for 2,316 of 4,258 quests (Kobold Camp Cleanup 150 instead of 170) and gave 0 to 76 quests. The pack now carries quest_template.RewXP (new section QRXP, tools/offline_data/add_quest_xp.py) and Quest::XPValue's 6+ level scaling with ceilf. Max-level gold, Rate.XP.Quest match. Test: ONLY_AUDIT. |
 | Q4 | Repeatable and daily-style quests, abandon | offline_quests.cpp | Quest::IsRepeatable | Outstanding | |
 | Q5 | Escorts and quest events | offline_db_scripts.cpp | escort scripts | Outstanding | |
 | Q6 | Quest greeting, gossip menus, conditions | offline_server.cpp | GossipDef, Conditions.cpp | Outstanding | |

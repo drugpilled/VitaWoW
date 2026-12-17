@@ -275,7 +275,22 @@ uint32_t World::questXp(const QuestDef& q) const { return (uint32_t)((float)ques
 
 uint32_t World::questXpBase(const QuestDef& q) const {
     if (q.rewardXp) return q.rewardXp;   // the old packs' explicit XP, The Basics
-    if (!q.moneyMaxLevel || !player_) return 0;
+    if (!player_) return 0;
+    if (data_ && !data_->questRewXp.empty()) {
+        // vMaNGOS Quest::XPValue: the database's RewXP, less when the player is 6+ levels above the quest (ceilf)
+        const auto it = data_->questRewXp.find(q.id);
+        const float full = it == data_->questRewXp.end() ? 0.0f : (float)it->second;
+        if (full <= 0.0f) return 0;
+        const int pl = (int)player_->level, ql = (int)q.level;
+        if (pl <= ql + 5) return (uint32_t)std::ceil(full);
+        if (pl == ql + 6) return (uint32_t)std::ceil(full * 0.8f);
+        if (pl == ql + 7) return (uint32_t)std::ceil(full * 0.6f);
+        if (pl == ql + 8) return (uint32_t)std::ceil(full * 0.4f);
+        if (pl == ql + 9) return (uint32_t)std::ceil(full * 0.2f);
+        return (uint32_t)std::ceil(full * 0.1f);
+    }
+    // (an older pack without QRXP: an approximation from RewMoneyMaxLevel)
+    if (!q.moneyMaxLevel) return 0;
     // mangos (classic) Quest::XPValue: the full XP for a quest of level <= 60 is RewMoneyMaxLevel / 0.6, less
     // when the player is 6+ levels above the quest, rounded like the original
     double full = q.moneyMaxLevel / 0.6;

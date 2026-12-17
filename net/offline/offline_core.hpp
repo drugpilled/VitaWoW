@@ -493,6 +493,7 @@ struct WorldData {
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
+    std::unordered_map<uint32_t, uint32_t> questRewXp;   // QRXP: quest_template.RewXP (empty: an older pack, derived from RewMoneyMaxLevel)
     std::array<uint32_t, 64> exploreBaseXp{};                          // exploration_basexp by level
     struct AreaInfo { uint16_t map = 0; uint32_t zone = 0; uint16_t exploreBit = 0; uint32_t flags = 0; int16_t level = 0; };
     std::unordered_map<uint32_t, AreaInfo> areas;                      // AreaTable.dbc (converter: safelocs.txt "A" lines)
@@ -555,6 +556,7 @@ struct WorldData {
     struct ScriptTarget { uint8_t type = 1; uint32_t entry = 0, condition = 0; };
     std::unordered_map<uint32_t, std::vector<ScriptTarget>> scriptTargets;
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> staticFlags;   // CSTF: creature_template static_flags1 / 2
+    uint32_t staticFlags2(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.second; }
     uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template

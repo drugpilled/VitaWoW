@@ -1735,9 +1735,10 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             const uint32_t n = std::max<uint32_t>(1, bundles);
             if (!world_.repAllowsItem(item)) { fail(12); errorLine("Your reputation is too low to purchase this item.", nowMs); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
             const Entity* ve = world_.entity(npc);
-            const uint32_t price = (uint32_t)std::lround((float)t->buyPrice * (ve ? world_.repPriceMod(*ve) : 1.0f));
+            // Player::BuyItemFromVendor: the price of all the bundles, then the reputation discount, rounded once
+            const uint32_t price = (uint32_t)((float)(t->buyPrice * n) * (ve ? world_.repPriceMod(*ve) : 1.0f) + 0.5f);
             int why = 0;
-            if (!world_.buyItem(item, n * g->buyCount, price * n, nowMs, &why)) {
+            if (!world_.buyItem(item, n * g->buyCount, price, nowMs, &why)) {
                 if (why == 1) { fail(2); errorLine("You do not have enough money.", nowMs); }           // BUY_ERR_NOT_ENOUGHT_MONEY
                 else { equipError(50); errorLine("Your inventory is full.", nowMs); }             // EQUIP_ERR_INVENTORY_FULL (batch K)
                 return;

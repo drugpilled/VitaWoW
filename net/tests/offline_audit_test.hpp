@@ -68,6 +68,69 @@ static int parityAuditTests(const WorldData& data) {
         h.gs.reclaimCorpse(h.now); h.run(16);
         CHECK(h.gs.life() == Life::Alive && p->power == (int32_t)p->maxPower / 2, "a rogue reclaims at half energy (%d / %u)", p->power, p->maxPower);
     }
+    {   // Q3: Quest::XPValue - the database's RewXP (QRXP), scaled down 6+ levels above the quest, ceilf
+        printf("\n== Q3 quest experience ==\n");
+        remove("/tmp/w3d_offline_spells/audit_qxp.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Questor"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_qxp.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        CHECK(data.questRewXp.size() > 3000, "the pack has RewXP for %zu quests", data.questRewXp.size());
+        if (const QuestDef* q = data.quest(7)) {   // Kobold Camp Cleanup: level 2, RewXP 170 (RewMoneyMaxLevel 90 would say 150)
+            p->level = 2;  CHECK(w.questXpBase(*q) == 170, "Kobold Camp Cleanup gives 170 (%u)", w.questXpBase(*q));
+            p->level = 7;  CHECK(w.questXpBase(*q) == 170, "still 170 five levels above (%u)", w.questXpBase(*q));
+            p->level = 8;  CHECK(w.questXpBase(*q) == 136, "80 %% six above (%u)", w.questXpBase(*q));
+            p->level = 11; CHECK(w.questXpBase(*q) == 34, "20 %% nine above (%u)", w.questXpBase(*q));
+            p->level = 30; CHECK(w.questXpBase(*q) == 17, "10 %% beyond (%u)", w.questXpBase(*q));
+        } else printf("  (no quest 7 in this pack)\n");
+        p->level = 1;
+    }
+    {   // F1: SpellCaster::RollMeleeOutcomeAgainst
+        printf("\n== F1 attack table ==\n");
+        remove("/tmp/w3d_offline_spells/audit_table.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Tabler"; ci.race = 1; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_table.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;   // Kobold Vermin
+        CHECK(m, "a kobold to hit");
+        const SpellInfo* shot = data.spellInfo(75);
+        if (m && shot) {
+            m->level = p->level; m->o = std::atan2(p->y - m->y, p->x - m->x);   // (facing the player: everything is possible from the front)
+            int counts[8] = {};
+            for (int i = 0; i < 4000; ++i) ++counts[w.rollMelee(*p, *m, shot, nullptr)];
+            CHECK(!counts[World::MeleeDodge] && !counts[World::MeleeParry] && !counts[World::MeleeBlock] && !counts[World::MeleeGlancing],
+                  "Auto Shot is never dodged, parried, blocked or glancing (%d / %d / %d / %d)", counts[World::MeleeDodge], counts[World::MeleeParry],
+                  counts[World::MeleeBlock], counts[World::MeleeGlancing]);
+            CHECK(counts[World::MeleeMiss] > 0 && counts[World::MeleeCrit] > 0, "but it can miss and crit (%d / %d)", counts[World::MeleeMiss], counts[World::MeleeCrit]);
+            int melee[8] = {};
+            for (int i = 0; i < 4000; ++i) ++melee[w.rollMelee(*p, *m, nullptr, nullptr)];
+            CHECK(melee[World::MeleeDodge] > 0 && melee[World::MeleeParry] > 0, "a white swing from the front can be dodged and parried (%d / %d)", melee[World::MeleeDodge], melee[World::MeleeParry]);
+            // a sitting player is never missed and always crit by a creature
+            p->standState = 1;
+            int sit[8] = {};
+            for (int i = 0; i < 2000; ++i) ++sit[w.rollMelee(*m, *p, nullptr, nullptr)];
+            CHECK(sit[World::MeleeCrit] == 2000, "a sitting player is always crit, never missed (%d crits, %d misses)", sit[World::MeleeCrit], sit[World::MeleeMiss]);
+            p->standState = 0;
+            // dual wield: +19 % miss on white swings, unless Heroic Strike is queued
+            CharacterProfile& pr = w.playerProfileMutable();
+            uint32_t sword = 0;
+            for (const ItemTemplate& t : data.items) if (!sword && t.cls == 2 && t.subclass == 7 && t.inventoryType == 13 && t.requiredLevel <= 1) sword = t.entry;
+            if (sword) {
+                const auto keep = pr.equipment;
+                pr.equipment[15] = sword; pr.equipment[16] = sword;
+                m->level = p->level + 3;
+                auto missRate = [&] { int n = 0; for (int i = 0; i < 6000; ++i) n += w.rollMelee(*p, *m, nullptr, nullptr) == World::MeleeMiss; return n / 60.0f; };
+                const float dw = missRate();
+                UnitSpellState& st = w.spellState(*p);
+                st.nextSwingSpell = 78;
+                const float hs = missRate();
+                st.nextSwingSpell = 0;
+                CHECK(dw > hs + 5.0f, "dual wielding misses 19 %% more (x 0.4 against a level 4 kobold), not with Heroic Strike queued (%.1f %% vs %.1f %%)", dw, hs);
+                pr.equipment = keep;
+            }
+        }
+    }
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

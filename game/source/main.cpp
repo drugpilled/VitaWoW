@@ -661,6 +661,16 @@ static uint32_t undercityFix(uint32_t mapId, uint32_t zone, const float p[3], ui
     return zone;
 }
 
+// Ironforge sits inside the Dun Morogh terrain, so the terrain area there reads Dun Morogh (1). The city's spawns
+// (vMaNGOS creature table, map 0) lie in x -5150..-4604, y -1191..-783, z 495..512; the surface around it is z ~390-410.
+// The band is a measured footprint, not a verified one: confirm on device.
+static uint32_t ironforgeFix(uint32_t mapId, uint32_t zone, const float p[3]) {
+    if (mapId != 0 || zone != 1) return zone;
+    if (p[0] >= -5150.0f && p[0] <= -4600.0f && p[1] >= -1200.0f && p[1] <= -780.0f && p[2] >= 470.0f && p[2] <= 560.0f)
+        return 1537;
+    return zone;
+}
+
 static const char* findPack() {
     // map0.w3dp: the Eastern Kingdoms of 'w3dconv --all' (stage 5.27, with the shared pool common*.w3dp); test.w3dp: a region
     static const char* candidates[] = {"sdmc:/3ds/w3dproto/map0.w3dp", "sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp",
@@ -1918,6 +1928,7 @@ int main() {
                     zone = p;
                 }
                 zone = undercityFix(g_login.mapId(), zone, pl, audio::area() == ~0u ? 0 : audio::area());
+                zone = ironforgeFix(g_login.mapId(), zone, pl);
                 uiIn.zone = zone;
                 g_climateZone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
@@ -3530,6 +3541,7 @@ int main() {
                 }
                 const uint32_t zoneUp = zone;
                 zone = undercityFix(g_login.mapId(), zone, pl, rawArea);
+                zone = ironforgeFix(g_login.mapId(), zone, pl);
                 if (zone != zoneUp) sub = zoneNameOf(zone);   // (Undercity, not the area of the ruins above)
                 hi.zone = zone;
                 hi.zoneName = !sub.empty() ? sub : zone ? zoneNameOf(zone) : std::string();

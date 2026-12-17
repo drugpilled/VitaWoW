@@ -77,10 +77,10 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [ ] 2.19 Verify transparent and emissive materials
 - [ ] 2.20 Avoid double lighting
 - [ ] 2.21 Verify old data compatibility
-- [ ] 2.22 Build VPK
+- [x] 2.22 Build VPK
 - [ ] 2.23 Investigate lighting-only reconversion
-- [ ] 2.24 Prepare converter and VPK
-- [ ] 2.25 Test Undercity
+- [x] 2.24 Prepare converter and VPK
+- [x] 2.25 Test Undercity (device: correct appearance, no noticeable FPS loss)
 - [ ] 2.26 Test Ironforge
 - [ ] 2.27 Test dungeons
 - [ ] 2.28 Test outdoors
@@ -90,7 +90,7 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 ## Phase 3: Static doodad lighting
 
 - [ ] 3.01 Verify MODD semantics
-- [ ] 3.02 Inspect doodad conversion
+- [x] 3.02 Inspect doodad conversion
 - [ ] 3.03 Import placement colors
 - [ ] 3.04 Preserve placement colors
 - [ ] 3.05 Update runtime loading
@@ -284,3 +284,6 @@ Next: verify Vita shader build, audit fog/transparency and legacy model readers;
 
 ## Partial reconversion safety gate
 Full conversion pools model and texture entries into common.w3dp and numbered parts. PackWriter::keyId can salt hash collisions. Existing packed vertices have no source-vertex provenance; welding and color-aware simplification can change topology. Do not attach colors by vertex index or blindly replace hashed entries. First implement a comparison gate for regenerated WMO blobs: verify model identity, texture IDs, vertex/index geometry, portal metadata and bounds before allowing a color-only replacement; reject mismatches and require full reconversion. Preserve original packs until a replacement has been validated. No partial conversion implementation yet.
+
+## Phase 3 initial audit
+Device report: Undercity architectural lighting looks correct and no noticeable performance drop. Windows converter run 49973456534 and Vita VPK publication run 49973456390 succeeded. WMO doodad set conversion currently copies only path and transform; both world placements and WMO game-object parts discard MODD color. W3dPlacement is a fixed 32-byte record shared by collision and object readers. Prefer an optional parallel placement-color table, not a stride change; retain per-instance color and audit static batches before enabling rendering. MODD alpha semantics and indoor/outdoor group membership still require verification. Partial reconversion remains deferred.

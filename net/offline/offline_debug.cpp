@@ -144,7 +144,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     for (int e = 0; e < w.eventCount(); ++e) {
                         const auto& ev = w.events()[e];
                         if (ev.type == SimEvent::ItemConsumed && ev.b == arrow &&
-                            ev.spell == oldBagCount && ev.value == 1 && ev.flags == 0) ++consumed;
+                            ev.spell == oldBagCount && ev.value == 1 && ev.flags == (pr.bagCount < oldBagCount ? 2 : 0)) ++consumed;
                         if (ev.type == SimEvent::ItemGained) ++gained;
                     }
                     check(consumed == 1 && gained == 0, "silent consumption event with pre-removal bag count");

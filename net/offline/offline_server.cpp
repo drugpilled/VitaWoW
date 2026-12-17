@@ -2523,14 +2523,27 @@ static uint16_t recruitmentPool(const WorldData* data, const Entity* inn, uint32
     auto add = [&](uint8_t race) {
         if (race && companionRaceFits(race, 1, horde)) pool |= uint16_t(1u << race);
     };
-    add(recruitmentRace(*data, inn->faction, inn->displayId));
-    // Only Ironforge and the Crossroads have mixed recruitment populations.
-    // Use the innkeeper's stable creature entry, not nearby visitors.
-    if (map == 0 && (inn->entry == 5111 || inn->entry == 5127)) {
-        add(3); add(7);
-    } else if (map == 1 && inn->entry == 3934) {
-        add(2); add(6); add(8);
+    // Verified world-pack innkeeper entries. Settlement population takes
+    // precedence over the innkeeper's personal or reputation faction.
+    if (map == 0) {
+        switch (inn->entry) {
+            case 5111: add(3); add(7); return pool; // Ironforge
+            case 14731: add(8); return pool; // Revantusk
+            case 7744: add(3); return pool; // Aerie Peak
+            case 6807: case 16256: add(1); return pool; // Booty Bay, Light's Hope
+        }
+    } else if (map == 1) {
+        switch (inn->entry) {
+            case 3934: add(2); add(6); add(8); return pool; // Crossroads
+            case 11106: add(8); return pool; // Shadowprey
+            case 6747: case 7737: add(6); return pool; // Taurajo, Mojache
+            case 6272: case 7733: add(1); return pool; // Theramore, Gadgetzan
+            case 6791: add(2); return pool; // Ratchet
+            case 11118: add(3); return pool; // Everlook
+            case 15174: add(4); return pool; // Cenarion Hold
+        }
     }
+    add(recruitmentRace(*data, inn->faction, inn->displayId));
     return pool;
 }
 

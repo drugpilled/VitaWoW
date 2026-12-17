@@ -106,9 +106,9 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     rules.allowableRace = 1u << (pr.race - 1);
                     check(w.selectAmmo(arrow) == 0, "allowed race accepted");
                     rules.requiredSkill = 186; rules.requiredSkillRank = 75;
-                    w.setSkills({186u, 1u | (75u << 16)});
+                    w.setSkills({186u | (1u << 16), 75u});
                     check(w.selectAmmo(arrow) == 4, "insufficient skill rank rejected");
-                    w.setSkills({186u, 75u | (75u << 16)});
+                    w.setSkills({186u | (75u << 16), 75u});
                     check(w.selectAmmo(arrow) == 0, "sufficient skill rank accepted");
                     w.setData(data_);
                 }
@@ -153,6 +153,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     sd->roster[1] = sd->player;
                     sd->roster[1].name = "AmmoTest2";
                     sd->roster[1].selectedAmmo = bullet;
+                    sd->roster[1].equipment[17] = thrown;
+                    sd->roster[1].equipCount[17] = 7;
                     const std::string tmp = savePath_ + ".ammotest";
                     std::remove(tmp.c_str());
                     std::remove((tmp + ".bak").c_str());
@@ -166,6 +168,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                         check(back->player.selectedAmmo == other && back->roster[0].selectedAmmo == other,
                               "active ammunition selection survives reload");
                         check(back->roster[1].selectedAmmo == bullet, "independent roster ammunition survives reload");
+                        check(back->roster[1].equipment[17] == thrown && back->roster[1].equipCount[17] == 7, "equipped thrown stack survives reload");
                         unsigned remaining = 0;
                         for (int i = 0; i < back->player.bagCount; ++i)
                             if (back->player.bag[i].entry == other) remaining += back->player.bag[i].count;
@@ -174,8 +177,43 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 }
                 pr.equipment[17] = wand;
                 check(!w.needsAmmo(*me) && w.takeAmmo(*me) == 0, "wand does not consume ammo");
-                pr.equipment[17] = thrown;
-                check(!w.needsAmmo(*me) && w.takeAmmo(*me) == 0 && count(bullet) == 4, "thrown weapon does not consume ammo");
+                // Use real stackable thrown weapons and the production transfer/shot paths.
+                const auto* tw = data_->item(thrown);
+                check(tw->inventoryType == 25 && tw->maxStack > 1, "stackable thrown fixture");
+                if (tw->inventoryType == 25 && tw->maxStack > 1) {
+                    w.setSkills({176u | (300u << 16), 300u});
+                    pr.equipment[17] = 0; pr.equipCount[17] = 1;
+                    pr.bagCount = 1; pr.bag[0] = BagItem();
+                    pr.bag[0].entry = thrown; pr.bag[0].count = 3; pr.bag[0].slot = 23;
+                    int slots[2];
+                    check(w.equipFromBag(0, slots) == 0 && pr.equipCount[17] == 3, "equip thrown stack");
+                    check(w.unequipToBag(17) == 0 && count(thrown) == 3 && pr.equipCount[17] == 1, "unequip preserves stack");
+                    check(w.equipFromBag(0, slots) == 0 && pr.equipCount[17] == 3, "reequip thrown stack");
+                    if (pr.equipment[17] == thrown && pr.equipCount[17] == 3) {
+                        pr.bagCount = 1; pr.bag[0] = BagItem();
+                        pr.bag[0].entry = thrown; pr.bag[0].count = 2; pr.bag[0].slot = 23;
+                        check(w.equipFromBag(0, slots) == 0 && pr.equipCount[17] == 2 && count(thrown) == 3, "swap preserves both stacks");
+                        w.recomputeGear();
+                        // Self target keeps the shot entirely within the isolated simulation.
+                        for (uint32_t id : {2094u, 13099u, 13119u, 23577u}) {
+                            w.rangedShot(*me, *me, id, nowMs);
+                            check(pr.equipCount[17] == 2, "exempt shot " + std::to_string(id));
+                        }
+                        w.takeAmmo(*me);
+                        check(pr.equipment[17] == thrown && pr.equipCount[17] == 1, "consume one equipped projectile");
+                        w.rangedShot(*me, *me, 2764, nowMs);
+                        check(!pr.equipment[17] && pr.equipCount[17] == 1, "final thrown projectile removed");
+                    }
+                }
+                // Find a durability-based thrown weapon in the actual converted data.
+                const ItemTemplate* durable = nullptr;
+                for (const auto& it : data_->items)
+                    if (it.inventoryType == 25 && it.maxStack <= 1 && w.maxDurability(it.entry)) { durable = &it; break; }
+                if (durable) {
+                    pr.equipment[17] = durable->entry; pr.equipCount[17] = 1; pr.durLost[17] = 0;
+                    w.takeAmmo(*me);
+                    check(pr.equipment[17] == durable->entry && pr.durLost[17] == 1, "nonstackable thrown weapon loses durability");
+                } else if (trace) trace("ammotest: SKIP: no durability-based thrown template in converted data");
             }
         }
         say("ammotest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (isolated world)");

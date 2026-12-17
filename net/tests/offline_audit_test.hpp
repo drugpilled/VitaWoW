@@ -215,6 +215,28 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(fit == listed.size(), "every listed spell fits a human (%zu of %zu)", fit, listed.size());
         }
     }
+    {   // C8: player_xp_for_level, Player::GiveXP / GiveLevel
+        printf("\n== C8 XP table and level up ==\n");
+        static const uint32_t table[60] = {400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600, 8800, 10100, 11400, 12900, 14400, 16000,
+            17700, 19400, 21300, 23200, 25200, 27300, 29400, 31700, 34000, 36400, 38900, 41400, 44300, 47400, 50800, 54500, 58600, 62800,
+            67100, 71600, 76100, 80800, 85700, 90700, 95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500, 153900,
+            160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800, 217400};
+        remove("/tmp/w3d_offline_spells/audit_xp.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Climber"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_xp.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        int wrong = 0;
+        for (uint32_t l = 1; l < 60; ++l) if (w.xpToNext(l) != table[l - 1]) { if (!wrong) printf("    level %u: %u, not %u\n", l, w.xpToNext(l), table[l - 1]); ++wrong; }
+        CHECK(!wrong, "the XP for each level is player_xp_for_level's (%d differ)", wrong);
+        p->power = 10;
+        w.addXp(*p, 450, h.now);
+        CHECK(p->level == 2 && p->levelXp == 50, "450 XP at level 1: level 2 with 50 over (%u, %u)", p->level, p->levelXp);
+        CHECK(p->power == (int32_t)p->maxPower, "a rogue's energy is full at the new level (%d of %u)", p->power, p->maxPower);
+        p->hp = 0;
+        w.addXp(*p, 100, h.now);
+        CHECK(p->levelXp == 50, "the dead gain nothing (%u)", p->levelXp);
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

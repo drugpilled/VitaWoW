@@ -16,6 +16,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
+constexpr uint32_t kMaxLevel = 60;   // (the last level, CONFIG_UINT32_MAX_PLAYER_LEVEL)
 
 constexpr float kMeleeReach = 5.0f;         // vMaNGOS ATTACK_DISTANCE
 constexpr float kAggroLeash = 30.0f;        // a creature gives up beyond this from its home
@@ -1024,7 +1025,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
             if (side.self || side.bot || tapped) {   // (the loot recipient: a guard's killing blow on the player's kill still counts)
                 const uint32_t xp = (uint32_t)std::nearbyint((float)groupKillXp(e, *t) * xpShare);
-                addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
+                addXp(*player_, xp, nowMs, e.guid, xp && player_->alive() && player_->level < kMaxLevel ? restedBonusFor(xp) : 0);   // (GiveXP: none for the dead or at the cap)   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
                 questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
@@ -1802,11 +1803,12 @@ void World::addMoneyToPlayer(uint32_t copper, uint32_t nowMs) {
 void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint32_t rested) {
     if (!e.self && !e.bot) return;
     if (!xp && !rested) return;
-    if (e.self && e.level >= 60) return;   // (parity sweep 4: no XP past the last level)
+    if (e.self && e.level >= kMaxLevel) return;   // (parity sweep 4: no XP past the last level)
+    if (e.self && !e.alive()) return;            // (Player::GiveXP: the dead gain nothing)
     xp += rested;
     e.levelXp += xp;
     emit(SimEvent::XpGain, e.guid, victim, rested, (int32_t)xp, victim ? 0 : 1);   // (school: 0 a kill, 1 anything else)
-    while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < 60) {
+    while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < kMaxLevel) {
         e.levelXp -= e.nextLevelXp;
         ++e.level;
         if (useSpellEngine() && e.self) {   // WoWVita: the pack's XP table and level stats
@@ -1814,7 +1816,9 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint3
             refreshSkills();   // WoWVita step 3: weapon / defense maxima
             recalcStats(e);
             e.hp = (int32_t)e.maxHp;
-            if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+            // Player::GiveLevel: mana and energy full, rage capped at its maximum
+            if (e.powerType == 0 || e.powerType == 3) e.power = (int32_t)e.maxPower;
+            else if (e.power > (int32_t)e.maxPower) e.power = (int32_t)e.maxPower;
         } else {
             e.nextLevelXp = xpForNextLevel(e.level);
             e.maxHp += 20;

@@ -218,6 +218,30 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         membershipComplete &= parsed;
     }
 
+    const bool tramAudit = o.verbose && DataDir::normalize(path).find("deepruntram") != std::string::npos;
+    auto textureName = [&](uint32_t offset) -> const char* {
+        auto it = w.textureOffsetToIndex.find(offset);
+        return it != w.textureOffsetToIndex.end() && it->second < w.textures.size()
+            ? w.textures[it->second].c_str() : "<unresolved>";
+    };
+    // Raw Vanilla MOMT records: retain secondary offsets in the audit even though
+    // the current single-texture material conversion does not consume them.
+    if (tramAudit) {
+        for (size_t p = 0; p + 8 <= bytes.size();) {
+            uint32_t len;
+            std::memcpy(&len, &bytes[p+4], 4);
+            if (len > bytes.size()-p-8) break;
+            if (!std::memcmp(&bytes[p], "TMOM", 4)) {
+                for (size_t k = 0; k + 64 <= len; k += 64) {
+                    uint32_t m[16];
+                    std::memcpy(m, &bytes[p+8+k], sizeof m);
+                    std::printf("TRAM MOMT %zu flags=%x shader=%u blend=%u tex1=%u (%s) tex2=%u (%s) tex3=%u (%s)\n",
+                        k/64, m[0], m[1], m[2], m[3], textureName(m[3]), m[6], textureName(m[6]), m[9], textureName(m[9]));
+                }
+            }
+            p += 8 + len;
+        }
+    }
     size_t untextured = 0, untexLogged = 0;
     // Textures used by this WMO: MOTX offset -> TEX id (per blend capability).
     std::map<std::pair<uint32_t, bool>, uint32_t> texCache;
@@ -405,6 +429,10 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
                 s.blend = mapWmoBlend(m.blendMode);
                 s.flags |= (uint8_t)(((m.flags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((m.flags & 0x1) ? W3D_SUBF_UNLIT : 0));
                 uint32_t tid = texFor(m.texture1, s.blend != W3D_BLEND_OPAQUE);
+                if (tramAudit)
+                    std::printf("TRAM BATCH group=%u groupFlags=%x material=%u indices=%u texture=%s id=%u vertexColors=%d\n",
+                        gi, (unsigned)g.flags, (unsigned)b.materialId, (unsigned)b.indexCount,
+                        textureName(m.texture1), tid, (int)src.hasVertexColors);
                 if (!tid) {   // the batch is drawn untextured (flat grey): say why
                     ++untextured;
                     if (o.verbose && untexLogged++ < 12) {
@@ -547,6 +575,9 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             if (di >= w.doodads.size()) break;
             const auto& d = w.doodads[di];
             auto nm = w.doodadNames.find(d.nameIndex);
+            if (tramAudit && nm != w.doodadNames.end())
+                std::printf("TRAM DOODAD set=%zu index=%u path=%s pos=%.2f,%.2f,%.2f\n",
+                    si, di, nm->second.c_str(), d.position.x, d.position.y, d.position.z);
             if (nm == w.doodadNames.end() || nm->second.empty()) continue;
             glm::quat q(d.rotation.w, d.rotation.x, d.rotation.y, d.rotation.z);
             glm::mat4 local(1.0f);

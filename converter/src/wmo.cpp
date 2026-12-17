@@ -113,6 +113,38 @@ RootPortals rootPortals(const std::vector<uint8_t>& b) {
     return r;
 }
 
+// Classic group chunks use reversed FourCCs. Read the first complete MOCV
+// independently of chunk ordering and the upstream loader's white fallback.
+// Keep authored alpha intact; its rendering semantics are resolved separately.
+static std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<uint8_t>& b, size_t count) {
+    for (size_t p = 0; p + 8 <= b.size();) {
+        uint32_t len;
+        std::memcpy(&len, &b[p + 4], 4);
+        if (len > b.size() - p - 8) return {};
+        if (!std::memcmp(&b[p], "PGOM", 4) && len >= 68) {
+            const size_t end = p + 8 + len;
+            for (size_t q = p + 8 + 68; q + 8 <= end;) {
+                uint32_t n;
+                std::memcpy(&n, &b[q + 4], 4);
+                if (n > end - q - 8) return {};
+                if (!std::memcmp(&b[q], "VCOM", 4)) {
+                    if (!count || n % 4 || n / 4 != count) return {};
+                    std::vector<std::array<uint8_t, 4>> colors(count);
+                    for (size_t i = 0; i < count; ++i) {
+                        const uint8_t* v = &b[q + 8 + i * 4];
+                        colors[i] = {v[2], v[1], v[0], v[3]};
+                    }
+                    return colors;
+                }
+                q += 8 + n;
+            }
+            return {};
+        }
+        p += 8 + len;
+    }
+    return {};
+}
+
 std::map<std::string, WmoAsset> g_wmoCache;    // normalized path -> converted asset
 
 uint8_t mapWmoBlend(uint32_t b) {
@@ -199,11 +231,14 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     }
     wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
     if (w.nGroups == 0) { ++st.wmoFailed; return a; }
+    std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
     for (uint32_t gi = 0; gi < w.nGroups; ++gi)
         for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
             wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
+            if (gi < w.groups.size())
+                groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
             break;
         }
 
@@ -367,6 +402,8 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         glm::vec3 center = 0.5f * (lo + hi);
 
         ModelSource src;
+        if (gi < groupColors.size() && !groupColors[gi].empty())
+            trace("WMO %s group %u: %zu authored vertex colors", path.c_str(), gi, groupColors[gi].size());
         src.verts.resize(g.vertices.size());
         for (size_t i = 0; i < g.vertices.size(); ++i) {
             const auto& v = g.vertices[i];

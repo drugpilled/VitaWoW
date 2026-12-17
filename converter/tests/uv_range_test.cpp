@@ -1,3 +1,4 @@
+#include <glm/gtc/matrix_transform.hpp>
 #include "wmo_lights.hpp"
 #include "w3d_doodad_light.h"
 // A long tiled quad (WMO street): UVs far past the old +-8 limit must survive quantisation (per-model uvScale).
@@ -236,6 +237,17 @@ static void testRawLights() {
         CHECK(l.type()==i&&color[0]==30&&color[2]==10&&color[3]==40,"type and BGRA");
         CHECK(l.value(8)==1&&l.value(20)==4&&l.value(24)==5&&l.value(28)==6,"position and attenuation");
         CHECK(!std::memcmp(l.raw.data(),payload.data()+48*i,48),"all raw bytes preserved");
+    }
+    if(lights.size()==4) {
+        const auto& l=lights[0];
+        auto p=placedLightPosition(l,glm::mat4(1.f));
+        CHECK(glm::length(p-glm::vec3(1,2,3))<0.0001f,"identity light placement");
+        auto w=glm::translate(glm::mat4(1.f),glm::vec3(100,200,300));
+        w=glm::rotate(w,1.57079632679f,glm::vec3(0,0,1));
+        p=placedLightPosition(l,w);
+        CHECK(glm::length(p-glm::vec3(98,201,303))<0.0001f,"rotated translated light");
+        auto q=placedLightPosition(l,glm::translate(glm::mat4(1.f),glm::vec3(-10,0,0)));
+        CHECK(glm::length(q-glm::vec3(-9,2,3))<0.0001f,"independent repeated placement");
     }
     auto dup=root; dup.insert(dup.end(),root.begin(),root.end());
     CHECK(!rootLights(dup,lights)&&lights.empty(),"duplicate MOLT");

@@ -78,11 +78,16 @@ void findVisColumns(const DbcTable& idi, const DbcTable& vis, uint32_t& male, ui
 
 int inspectHumanOutfits(const DataDir& data) {
     DbcTable outfits, idi;
-    if (!outfits.load(data, "CharStartOutfit.dbc") || outfits.fields != 38 ||
-        !idi.load(data, "ItemDisplayInfo.dbc") || idi.fields != 23) {
-        std::fprintf(stderr, "Expected Vanilla 38/23-field outfit/display DBCs\n");
+    const bool haveOutfits = outfits.load(data, "CharStartOutfit.dbc");
+    const bool haveDisplays = idi.load(data, "ItemDisplayInfo.dbc");
+    std::printf("CharStartOutfit: loaded=%d fields=%u records=%u\n", (int)haveOutfits, outfits.fields, outfits.records);
+    std::printf("ItemDisplayInfo: loaded=%d fields=%u records=%u\n", (int)haveDisplays, idi.fields, idi.records);
+    if (!haveOutfits || outfits.fields < 8 || (outfits.fields - 2) % 3 != 0 ||
+        !haveDisplays || idi.fields < 22) {
+        std::fprintf(stderr, "Missing DBC or unsupported field layout\n");
         return 1;
     }
+    const unsigned slots = (outfits.fields - 2) / 3;
     const std::string path = "Character\\Human\\Male\\HumanMale.m2";
     std::vector<uint8_t> bytes;
     if (!data.read(path, bytes)) { std::fprintf(stderr, "Missing %s\n", path.c_str()); return 1; }
@@ -114,8 +119,8 @@ int inspectHumanOutfits(const DataDir& data) {
             std::printf("\n%s outfit row=%u key=%u\n", names[c], outfits.u32(r, 0), outfits.u32(r, 1));
             W3dItemDisplay items[W3D_EQ_SLOTS]{};
             const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};
-            for (unsigned i = 0; i < 12; ++i) {
-                unsigned item = outfits.u32(r, 2+i), display = outfits.u32(r, 14+i), inv = outfits.u32(r, 26+i);
+            for (unsigned i = 0; i < slots; ++i) {
+                unsigned item = outfits.u32(r, 2+i), display = outfits.u32(r, 2+slots+i), inv = outfits.u32(r, 2+2*slots+i);
                 int slot = -1;
                 switch (inv) {
                     case 1: slot=W3D_EQ_HEAD; break;
@@ -129,7 +134,7 @@ int inspectHumanOutfits(const DataDir& data) {
                     case 16: slot=W3D_EQ_BACK; break;
                     case 19: slot=W3D_EQ_TABARD; break;
                 }
-                if (!display && !item) continue;
+                if (!display || display == 0xffffffffu || !inv || inv > 28) continue;
                 std::printf(" item=%u display=%u inventory=%u", item, display, inv);
                 auto it = rows.find(display);
                 if (it == rows.end()) { std::puts(" missing display record"); if (slot >= 0) ok=false; continue; }

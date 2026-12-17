@@ -79,7 +79,7 @@ bool exportSkills(const DataDir& data, const std::string& path, bool verbose) {
                firstLocale(t, r, 12, 20) + "\n";
         ++n;
     }
-    // batch M: "R skill raceMask classMask flags" per SkillRaceClassInfo.dbc row (1.12: ID 0, SkillID 1, RaceMask 2,
+    // batch M: "R skill raceMask classMask flags minLevel" per SkillRaceClassInfo.dbc row (1.12: ID 0, SkillID 1, RaceMask 2,
     // ClassMask 3, Flags 4, MinLevel 5, SkillTierID 6, SkillCostIndex 7) - flag 0x10 SKILL_FLAG_ALWAYS_MAX_VALUE
     size_t rc = 0;
     {
@@ -88,7 +88,7 @@ bool exportSkills(const DataDir& data, const std::string& path, bool verbose) {
             for (uint32_t r = 0; r < ri.records; ++r) {
                 if (!ri.u32(r, 1)) continue;
                 out += "R\t" + std::to_string(ri.u32(r, 1)) + "\t" + std::to_string(ri.u32(r, 2)) + "\t" + std::to_string(ri.u32(r, 3)) +
-                       "\t" + std::to_string(ri.u32(r, 4)) + "\n";
+                       "\t" + std::to_string(ri.u32(r, 4)) + "\t" + std::to_string(ri.fields >= 6 ? ri.u32(r, 5) : 0) + "\n";
                 ++rc;
             }
     }

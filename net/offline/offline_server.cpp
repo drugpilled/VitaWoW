@@ -3358,6 +3358,52 @@ static bool professionRankPrereqMet(const WorldData& data, const World& world, c
     return true;
 }
 
+// vMaNGOS Player::IsSpellFitByClassAndRace: a spell with SkillLineAbility rows needs one for this race and class, and that skill
+// needs a SkillRaceClassInfo row that is not NONTRAINABLE (0x100) and whose minimum level the player has (the level only at train).
+// Without the SkillRaceClassInfo rows (a pack without the client's skills.txt) only the ability masks are checked.
+static bool spellFitsClassRace(const WorldData& data, const World& world, uint32_t spell, bool checkLevel) {
+    auto range = data.skillBySpell.equal_range(spell);
+    if (range.first == range.second) return true;
+    const Entity* p = world.player();
+    if (!p) return true;
+    const CharacterProfile& pr = world.profileOf(*p);
+    const uint32_t raceMask = pr.race ? 1u << (pr.race - 1) : 0, classMask = pr.cls ? 1u << (pr.cls - 1) : 0;
+    for (auto it = range.first; it != range.second; ++it) {
+        const SkillAbility& a = it->second;
+        if (a.raceMask && !(a.raceMask & raceMask)) continue;
+        if (a.classMask && !(a.classMask & classMask)) continue;
+        if (!data.skillLines.hasRaceClass()) return true;
+        const SkillTable::RaceClass* rc = data.skillLines.raceClass(a.skill, raceMask, classMask);
+        if (!rc || (rc->flags & 0x100u)) return false;
+        return !checkLevel || !rc->reqLevel || p->level >= rc->reqLevel;
+    }
+    return false;
+}
+
+// the spell a trainer line teaches (vMaNGOS: EffectTriggerSpell[0] of the trainer spell)
+static uint32_t trainerTaught(const WorldData& data, uint32_t spell) {
+    const SpellInfo* s = data.spellInfo(spell);
+    if (s) for (int k = 0; k < 3; ++k)
+        if (s->effect[k] == 36 && s->triggerSpell[k]) return s->triggerSpell[k];
+    return spell;
+}
+
+// vMaNGOS SendTrainerSpellHelper / GetTrainerSpellState: the level shown and required is the line's, else the taught spell's spellLevel
+static uint32_t trainerLineLevel(const WorldData& data, const TrainerLine& l) {
+    if (l.reqLevel) return l.reqLevel;
+    const SpellInfo* ls = data.spellInfo(trainerTaught(data, l.spell));
+    return ls ? ls->spellLevel : 0;
+}
+
+// vMaNGOS IsPrimaryProfessionFirstRankSpell: the taught spell is the first rank of a primary profession
+static bool primaryProfessionFirstRank(const WorldData& data, const World& world, uint32_t spell) {
+    const SpellInfo* ls = data.spellInfo(spell);
+    if (!ls) return false;
+    for (int k = 0; k < 3; ++k)
+        if (ls->effect[k] == 118 && world.isPrimaryProfession((uint16_t)ls->miscValue[k]) && skillStepOf(*ls, k) == 1) return true;
+    return false;
+}
+
 uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut) const {
     const SpellInfo* s = data_->spellInfo(l.spell);
     std::vector<uint32_t> grants;
@@ -3371,6 +3417,7 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (learnedOut) *learnedOut = id;
     }
     if (!missing) return 2;
+    if (!spellFitsClassRace(*data_, world_, trainerTaught(*data_, l.spell), true)) return 1;
     std::vector<uint32_t> resolved;
     if (!orderTrainerGrants(*data_, world_, grants, resolved)) return 1;
     if (!s || (l.reqSkill && world_.skillValue(l.reqSkill) < l.reqSkillValue)) return 1;
@@ -3382,7 +3429,7 @@ uint8_t OfflineSession::trainerState(const TrainerLine& l, uint32_t* learnedOut)
         if (!ls) return 1;
         if (!professionRankPrereqMet(*data_, world_, *ls)) return 1;
         if (learnedOut) *learnedOut = id;
-        const uint32_t level = l.reqLevel ? l.reqLevel : std::max(ls->spellLevel, ls->baseLevel);
+        const uint32_t level = l.reqLevel ? l.reqLevel : ls->spellLevel;
         if (p && p->level < level) return 1;
         for (int k = 0; k < 3; ++k) {
             const uint16_t skill = (uint16_t)ls->miscValue[k];
@@ -3424,23 +3471,30 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
     w.u64(npc);
     w.u32(t->type);
     std::vector<const TrainerLine*> lines;
+    // vMaNGOS SendTrainerList: lines whose taught spell does not fit the race and class are left out
     for (const TrainerLine& l : t->lines)
-        if (data_->spellInfo(l.spell) && lines.size() < 400) lines.push_back(&l);
+        if (data_->spellInfo(l.spell) && spellFitsClassRace(*data_, world_, trainerTaught(*data_, l.spell), false) && lines.size() < 400)
+            lines.push_back(&l);
+    const bool canLearnPrimary = world_.professionPointsFree() > 0;
     w.u32((uint32_t)lines.size());
     for (const TrainerLine* l : lines) {
         uint32_t learned = 0;
         const uint8_t state = trainerState(*l, &learned);
-        auto ch = data_->spellChain.find(learned);
-        const SpellInfo* ls = data_->spellInfo(learned);
+        const uint32_t taught = trainerTaught(*data_, l->spell);
+        auto ch = data_->spellChain.find(taught);
+        const bool firstRank = primaryProfessionFirstRank(*data_, world_, taught);
         w.u32(l->spell);
         w.u8(state);
         w.u32((uint32_t)std::lround((float)l->cost * world_.repPriceMod(v)));
-        w.u32(0); w.u32(0);
-        w.u8((uint8_t)(l->reqLevel ? l->reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0)));
+        w.u32(firstRank && canLearnPrimary ? 1 : 0);   // the primary profession confirmation box
+        w.u32(firstRank ? 1 : 0);
+        w.u8((uint8_t)trainerLineLevel(*data_, *l));
         w.u32(l->reqSkill);
         w.u32(l->reqSkillValue);
-        w.u32(ch != data_->spellChain.end() ? ch->second.prev : 0);
-        w.u32(ch != data_->spellChain.end() ? ch->second.req : 0);
+        // the client wants the second requirement only after a first one
+        const uint32_t prev = ch != data_->spellChain.end() ? ch->second.prev : 0, req = ch != data_->spellChain.end() ? ch->second.req : 0;
+        w.u32(req ? req : prev);
+        w.u32(req ? prev : 0);
         w.u32(0);
     }
     w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
@@ -3522,7 +3576,7 @@ void OfflineSession::trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs) {
     const uint8_t state = trainerState(*line, &learned);
     if (state != 0) {
         const SpellInfo* ls = data_->spellInfo(learned);
-        const uint32_t level = line->reqLevel ? line->reqLevel : (ls ? std::max(ls->spellLevel, ls->baseLevel) : 0);
+        const uint32_t level = trainerLineLevel(*data_, *line);
         if (state == 2) errorLine("You already know this ability.", nowMs);
         else {
             std::string why;

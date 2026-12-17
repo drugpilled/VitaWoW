@@ -69,7 +69,8 @@ bool SkillTable::load(const char* path) {
             if (s.id) lines_[s.id] = s;
         } else if (c[0] == "R" && c.size() >= 5) {   // batch M: SkillRaceClassInfo
             raceClass_.push_back({num(c[1]), (uint32_t)strtoul(c[2].c_str(), nullptr, 10), (uint32_t)strtoul(c[3].c_str(), nullptr, 10),
-                                  (uint32_t)strtoul(c[4].c_str(), nullptr, 10)});
+                                  (uint32_t)strtoul(c[4].c_str(), nullptr, 10),
+                                  c.size() >= 6 ? (uint32_t)strtoul(c[5].c_str(), nullptr, 10) : 0u});
         }
     }
     fclose(f);

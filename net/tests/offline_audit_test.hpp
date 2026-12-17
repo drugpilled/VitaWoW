@@ -168,6 +168,53 @@ static int parityAuditTests(const WorldData& data) {
             h.session.vendorClockSkewForTest = 0;
         }
     }
+    {   // S3: SendTrainerList / IsSpellFitByClassAndRace - another race's racial spells stay off a class trainer's list
+        printf("\n== S3 trainer list by race ==\n");
+        remove("/tmp/w3d_offline_spells/audit_trainer.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Acolyte"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_trainer.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        auto taught = [&](uint32_t spell) {
+            if (const SpellInfo* s = data.spellInfo(spell)) for (int k = 0; k < 3; ++k) if (s->effect[k] == 36 && s->triggerSpell[k]) return s->triggerSpell[k];
+            return spell;
+        };
+        auto otherRaceOnly = [&](uint32_t spell) {
+            auto r = data.skillBySpell.equal_range(spell);
+            if (r.first == r.second) return false;
+            for (auto it = r.first; it != r.second; ++it) if (!it->second.raceMask || (it->second.raceMask & 1u)) return false;
+            return true;
+        };
+        uint32_t trainer = 0, foreign = 0;
+        for (const auto& kv : data.trainers) {
+            if (trainer || kv.second.type != 0 || kv.second.cls != 5 || !data.creature(kv.first)) continue;
+            for (const TrainerLine& l : kv.second.lines) if (otherRaceOnly(taught(l.spell))) { trainer = kv.first; foreign = l.spell; break; }
+        }
+        Entity* v = trainer ? w.summonCreature(trainer, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v, "a priest trainer (%u) with another race's spell (%u)", trainer, foreign);
+        if (v) {
+            v->npcFlags |= 0x10; v->faction = 35;
+            std::vector<uint32_t> listed; bool got = false;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                if (op == 0x1B1 && b.size() >= 16) {
+                    got = true; listed.clear();
+                    const uint32_t n = b[12] | b[13] << 8 | b[14] << 16 | (uint32_t)b[15] << 24;
+                    for (uint32_t i = 0; i < n && 16 + (i + 1) * 38 <= b.size(); ++i) {
+                        const size_t o = 16 + i * 38;
+                        listed.push_back(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24);
+                    }
+                }
+                h.gs.handle(op, b, h.now);
+            });
+            Writer x; x.u64(v->guid);
+            h.session.injectForTest(0x1B0, x.b); h.run(200);
+            CHECK(got && !listed.empty(), "the trainer lists %zu spells", listed.size());
+            CHECK(std::find(listed.begin(), listed.end(), foreign) == listed.end(), "without the other race's spell %u", foreign);
+            size_t fit = 0;
+            for (uint32_t s : listed) if (!otherRaceOnly(taught(s))) ++fit;
+            CHECK(fit == listed.size(), "every listed spell fits a human (%zu of %zu)", fit, listed.size());
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

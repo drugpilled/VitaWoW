@@ -474,6 +474,104 @@ static int parityGapTests(const WorldData& data) {
             }
         }
     }
+    {   // talents' triggered effects (the "not audited line by line" list): the proc gives the right spell to the right unit
+        printf("\n== Talent procs ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_talents.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Talents"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_talents.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& ct : data.creatures) if (!entry && ct.minLevel >= 50 && ct.minLevel <= 60 && ct.creatureType == 7 && data.hostile(ct.faction, p->faction)) entry = ct.entry;
+        Entity* mob = entry ? w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        if (mob) { mob->reactState = 0; mob->victim = 0; mob->maxHp = mob->hp = 1000000; }
+        auto give = [&](uint32_t id) { if (const SpellInfo* si = data.spellInfo(id)) for (int k = 0; k < 3; ++k) if (si->effect[k] == 6) w.applyEffectForTest(*p, *si, k, p, h.now); };
+        auto take = [&](uint32_t id) { w.removeSpellAura(*p, id, 0); };
+        // run the event up to n times; true when the spell 'want' lands on 'on' (and never on the other one)
+        auto procs = [&](uint32_t talent, uint32_t want, Entity& on, Entity& other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int n, bool actorIsMob = false) {
+            if (!mob || !data.spellInfo(talent) || !data.spellInfo(want)) return -1;
+            give(talent);
+            int got = 0, wrong = 0;
+            for (int i = 0; i < n && !got; ++i) {
+                if (actorIsMob) w.procEventForTest(*p, mob, flags, ex, sp, 100, h.now);
+                else w.procEventForTest(*p, mob, flags, ex, sp, 100, h.now);
+                h.run(20);
+                got += w.hasAura(on, want); wrong += w.hasAura(other, want);
+                w.resetCooldownsForTest(*p);
+            }
+            take(talent); w.removeSpellAura(on, want, 0); w.removeSpellAura(other, want, 0);
+            return wrong ? 0 : got;
+        };
+        if (mob) {
+            int r;
+            r = procs(15326, 15269, *mob, *p, 0x10000, 0x1, data.spellInfo(589), 300);   // Blackout: a shadow spell stuns the victim
+            CHECK(r != 0, "Blackout: Shadow Word: Pain's hit stuns the victim (%d)", r);
+            r = procs(11180, 12579, *mob, *p, 0x10000, 0x1, data.spellInfo(116), 300);   // Winter's Chill
+            CHECK(r != 0, "Winter's Chill: Frostbolt's hit puts it on the victim (%d)", r);
+            r = procs(30160, 30165, *p, *mob, 0x10000, 0x2, data.spellInfo(403), 50);   // Elemental Devastation: a spell crit, the melee crit buff on self
+            CHECK(r != 0, "Elemental Devastation: a Lightning Bolt crit gives the buff (%d)", r);
+            r = procs(12284, 5530, *mob, *p, 0x4, 0x1, nullptr, 400);   // Mace Specialization: a melee hit stuns
+            CHECK(r != 0, "Mace Specialization: a melee hit can stun the victim (%d)", r);
+            r = procs(20049, 20050, *p, *mob, 0x4, 0x2, nullptr, 50);   // Vengeance: a melee crit
+            CHECK(r != 0, "Vengeance: a melee crit gives the damage buff (%d)", r);
+            r = procs(14531, 14743, *p, *mob, 0x8, 0x2, nullptr, 50);   // Martyrdom: crit by a blow
+            CHECK(r != 0, "Martyrdom: a melee crit taken gives Focused Casting (%d)", r);
+            r = procs(14144, 14143, *p, *mob, 0x2, 0x0, nullptr, 50);   // Remorseless Attacks: a kill that gives XP
+            CHECK(r != 0, "Remorseless Attacks: a kill gives the crit buff (%d)", r);
+            r = procs(19184, 19185, *mob, *p, 0x200000, 0x1, data.spellInfo(13810), 200);   // Entrapment: Frost Trap's aura roots
+            CHECK(r != 0, "Entrapment: Frost Trap roots the victim (%d)", r);
+            // Unbridled Wrath / Shield Specialization: rage
+            if (data.spellInfo(12322) && data.spellInfo(12964)) {
+                give(12322); p->powerType = 1; p->power = 0; int got = 0;
+                for (int i = 0; i < 300 && !got; ++i) { w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(20); got = p->power > 0; }
+                take(12322);
+                CHECK(got && p->power == 1, "Unbridled Wrath: a melee hit can give 1 rage (power %d)", p->power);
+            }
+            if (data.spellInfo(12298) && data.spellInfo(23602)) {
+                give(12298); p->powerType = 1; p->power = 0; int got = 0;
+                for (int i = 0; i < 300 && !got; ++i) { w.procEventForTest(*p, mob, 0x8, 0x40, nullptr, 100, h.now); h.run(20); got = p->power > 0; }
+                take(12298);
+                CHECK(got && p->power == 1, "Shield Specialization: a block can give 1 rage (power %d)", p->power);
+            }
+            // Blessing of Sanctuary / Holy Shield: a block hurts the attacker (PROC_TRIGGER_DAMAGE)
+            for (uint32_t id : {20914u, 20925u}) {
+                if (!data.spellInfo(id)) continue;
+                give(id); const int32_t before = mob->hp; int got = 0;
+                for (int i = 0; i < 20 && !got; ++i) { w.procEventForTest(*p, mob, 0x8, 0x40, nullptr, 100, h.now); h.run(20); got = mob->hp < before; }
+                take(id);
+                CHECK(got, "%s: a block hurts the attacker (%d)", id == 20914 ? "Blessing of Sanctuary" : "Holy Shield", before - mob->hp);
+            }
+        }
+    }
+    {   // Furor (a druid's form change) and Tactical Mastery (a warrior's stance change)
+        printf("\n== Furor, Tactical Mastery ==\n");
+        for (int cls : {11, 1}) {
+            remove("/tmp/w3d_offline_spells/gaps_forms.w3d");
+            GAP_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = cls == 11 ? "Furor" : "Tactics"; ci.race = cls == 11 ? 4 : 1; ci.cls = (uint8_t)cls;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_forms.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(500);
+            Entity* p = w.player();
+            p->level = 60; w.recalcStats(*p);
+            if (cls == 11 && data.spellInfo(17061) && data.spellInfo(5487) && data.spellInfo(768)) {
+                w.applyEffectForTest(*p, *data.spellInfo(17061), 0, p, h.now);   // Furor rank 5: always
+                w.castSpell(*p, 5487, p->guid, nullptr, h.now, true, 0); h.run(200);
+                CHECK(p->powerType == 1 && p->power == 10, "Furor: Bear Form starts with 10 rage (type %u, %d)", p->powerType, p->power);
+                w.removeSpellAura(*p, 5487, 0); h.run(200);
+                w.castSpell(*p, 768, p->guid, nullptr, h.now, true, 0); h.run(200);
+                CHECK(p->powerType == 3 && p->power == 40, "Furor: Cat Form starts with 40 energy (type %u, %d)", p->powerType, p->power);
+            }
+            if (cls == 1 && data.spellInfo(12677) && data.spellInfo(71) && data.spellInfo(2458)) {
+                w.applyEffectForTest(*p, *data.spellInfo(12677), 0, p, h.now);   // Tactical Mastery rank 3: 15 rage kept
+                w.castSpell(*p, 2458, p->guid, nullptr, h.now, true, 0); h.run(200);
+                p->power = 50;
+                w.castSpell(*p, 71, p->guid, nullptr, h.now, true, 0); h.run(200);
+                CHECK(p->power == 15, "Tactical Mastery 3: a stance change keeps 15 of 50 rage (%d)", p->power);
+            }
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

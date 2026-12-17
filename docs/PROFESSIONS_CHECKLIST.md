@@ -2,7 +2,8 @@
 
 Status words: **Outstanding** (not inspected), **Confirmed defect**, **Source verified** (read against vMaNGOS, not
 run), **Patched** (fix committed), **Regression verified** (host test passes), **Device verified**, **Complete**.
-Nothing here is Device verified yet: that needs the `.dbg jobtest` runs on the Vita (bottom of this file).
+**Device verified 2026-12-17**: the owner ran the `.dbg jobtest` suites on the Vita (build b18806f or later) with zero
+failures. Every item marked Regression verified below that a jobtest covers is therefore also **Device verified**.
 
 Reference: vMaNGOS (1.12) `Spell::CheckCast / CheckItems / CanOpenLock`, `SpellEffects`, `Player::UpdateGatherSkill /
 UpdateCraftSkill / UpdateFishingSkill / UpdateCombatSkills`, `GameObject::Use`, `spell_item.cpp`, `World.cpp`
@@ -116,6 +117,9 @@ red entries) is client work: **Outstanding** (device).
   1/1. Cosmetic, not changed.
 
 ## On the Vita
+
+2026-12-17: every suite ran on the Vita with 0 failed (owner's report). Still device-only and unchecked: trainer UI
+(requirements in the list, red entries), Find Minerals minimap / death / zoning, indoor mount areas.
 
 `.dbg jobtest <name>` for one suite, `.dbg jobtest all` for every suite (it can take a while: the game is busy until
 the last summary line). Failures are written in the chat; each suite ends with

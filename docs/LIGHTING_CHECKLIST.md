@@ -263,3 +263,7 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 Total: 189 tasks; 17 tasks complete (10 audit, 7 implementation; build verification pending).
 
 Next: 2.08–2.10, optional serialized color stream, backward compatibility and synthetic tests.
+
+### Verification update
+- Added raw MOCV parser regression tests and coincident color-seam regression test in uv_range_test. Gradient simplification regression remains outstanding; 2.10 remains open until tested.
+- Push workflow for fdfdf04 was cancelled (run 49960768710); no successful build established. Next: verify latest workflow and add gradient regression before runtime work.

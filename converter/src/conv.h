@@ -313,7 +313,7 @@ void dumpWmoGroup(const ModelSource& src, const std::string& key, const std::str
 // absErr (6.47, non-null): level k by the absolute error absErr[k] (yards; the share of the size is no limit then).
 std::vector<std::vector<uint32_t>> simplifyLods(const uint32_t* idx, size_t n, const float* pos, size_t vcount, size_t posStride,
                                                 const float* uv, size_t uvStride, const unsigned char* lock, bool lockBorder,
-                                                const float* absErr = nullptr, bool cards = false);
+                                                const float* absErr = nullptr, bool cards = false, bool colored = false);
 // 6.84: lighter versions of an alpha-keyed foliage submesh (crown cards): whole cards go, the largest and the outermost stay (the
 // triangle-collapse simplifier cannot thin a cloud of flat cards: it keeps them all or tears them). ~60% / ~35% of the triangles.
 std::vector<std::vector<uint32_t>> cardLods(const uint32_t* idx, size_t n, const float* pos, size_t posStride);

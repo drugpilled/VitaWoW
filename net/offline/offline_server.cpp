@@ -1539,7 +1539,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             if (opt >= 100 && opt < 200) { sendInnkeeperMenu(npc, opt); return; }   // a class: its roles
             if (opt >= 1000 && opt < 1200) {
                 close();
-                hireCompanion((uint8_t)((opt - 1000) / 10), (int)((opt - 1000) % 10), 0, -1, nowMs);
+                hireCompanion((uint8_t)((opt - 1000) / 10), (int)((opt - 1000) % 10), 0, -1, nowMs, -1, npc);
                 return;
             }
             if (opt >= 2000 && opt < 2000 + (uint32_t)kMaxParty) { close(); dismissCompanion((int)(opt - 2000), nowMs); return; }
@@ -2503,15 +2503,56 @@ bool OfflineSession::isInnkeeper(const Entity& e) const {
 // 100 + class that class's roles, 3 dismiss. Options: 1 goods, 2 hire, 3 dismiss, 4 who, 100 + class, 1000 + class * 10 + role,
 // 2000 + slot; 0 = back to the greeting.
 
+// Settlement recruitment uses local service NPCs' racial factions, not the player's race.
+static uint8_t recruitmentRace(const WorldData& data, uint32_t faction, uint64_t display) {
+    if (const auto* t = data.factionTpl(faction)) {
+        switch (t->faction) {
+            case 72: return 1; case 76: return 2; case 47: return 3; case 69: return 4;
+            case 68: return 5; case 81: return 6; case 54: return 7; case 530: return 8;
+        }
+    }
+    for (uint8_t r = 1; r <= 8; ++r)
+        if (display == nativeDisplayOf(r, 0) || display == nativeDisplayOf(r, 1)) return r;
+    return 0;
+}
+
+static uint16_t recruitmentPool(const WorldData* data, const Entity* inn, uint32_t map, bool horde) {
+    if (!data || !inn) return 0;
+    uint16_t pool = 0;
+    auto add = [&](uint8_t race) {
+        if (race && companionRaceFits(race, 1, horde)) pool |= uint16_t(1u << race);
+    };
+    add(recruitmentRace(*data, inn->faction, inn->displayId));
+    // Service NPCs identify the settlement; avoid nearby hostile camps and wandering mobs.
+    for (const auto& sp : data->spawns) {
+        if ((sp.map == 0xFFFF ? data->mapId : sp.map) != map || sp.hidden) continue;
+        if (std::hypot(sp.x - inn->homeX, sp.y - inn->homeY) > 100.0f ||
+            std::abs(sp.z - inn->homeZ) > 30.0f) continue;
+        const auto* t = data->creature(sp.entry);
+        if (!t || !(t->npcFlags & (0x4u | 0x10u | 0x80u))) continue;
+        add(recruitmentRace(*data, t->faction, t->displayId));
+    }
+    return pool;
+}
+
+static uint16_t recruitmentClassPool(uint16_t pool, uint8_t cls, bool horde) {
+    if (!cls || cls > 11) return 0;
+    uint16_t result = 0;
+    for (uint8_t r = 1; r <= 8; ++r)
+        if ((pool & (1u << r)) && companionRaceFits(r, cls, horde)) result |= uint16_t(1u << r);
+    return result;
+}
+
 void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     struct Opt { uint32_t index; uint8_t icon; std::string text; };
     std::vector<Opt> opts;
     uint32_t text = kInnText;
     const Entity* v = world_.entity(npc);
+    const uint16_t pool = recruitmentPool(data_, v, world_.currentMap(), playerHorde());
     if (page == 0) {
         if (world_.useSpellEngine()) opts.push_back({5, 5, "Make this inn your home."});   // WoWVita step 5 (GOSSIP_OPTION_INNKEEPER)
         if (v && (v->npcFlags & 0x4u)) opts.push_back({1, 1, "Let me browse your goods."});
-        if (world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
+        if (pool && world_.botCount() < kMaxParty) opts.push_back({2, 0, "I'd like to hire a companion."});
         if (world_.botCount()) {
             opts.push_back({3, 0, "I want to dismiss a companion."});
             opts.push_back({4, 0, "Who travels with me?"});
@@ -2520,7 +2561,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         text = kInnText + 1;
         static const uint8_t kOrder[9] = {1, 2, 3, 4, 5, 7, 8, 9, 11};
         for (uint8_t c : kOrder) {
-            if (!companionClassForFaction(c, playerHorde())) continue;
+            if (!recruitmentClassPool(pool, c, playerHorde())) continue;
             std::string n = companionClassName(c);
             n[0] = (char)(n[0] - 'a' + 'A');
             opts.push_back({100u + c, 0, "A " + n + "."});
@@ -2535,7 +2576,7 @@ void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
         const Entity* me = world_.player();
         const std::string fee = " - " + money(companionHireCost(world_.botCount(), me ? me->level : 1));
         for (const auto& r : kRoles)
-            if (companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t + fee});
+            if (recruitmentClassPool(pool, c, playerHorde()) && companionCanFill(c, r.r)) opts.push_back({1000u + c * 10u + (uint32_t)r.r, 0, r.t + fee});
         opts.push_back({2, 0, "< Back"});
     } else if (page == 3) {
         text = kInnText + 2;
@@ -4011,7 +4052,7 @@ std::string OfflineSession::companionLine(int i) const {
     return line;
 }
 
-bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec) {
+bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec, uint64_t innkeeper) {
     auto say = [&](const std::string& t) { sendChat(0x0A, 0, t); };
     if (!cls || !std::strcmp(companionClassName(cls), "?")) { say("Companions: no such class."); return false; }
     const bool horde = playerHorde();
@@ -4019,7 +4060,30 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         say(std::string("Companions: ") + (cls == 2 ? "paladins are Alliance only." : "shamans are Horde only."));
         return false;
     }
-    if (!nearInnkeeper()) { say("Companions: hire them at an innkeeper (stand next to one)."); return false; }
+    const Entity* inn = innkeeper ? world_.entity(innkeeper) : nullptr;
+    const Entity* player = world_.player();
+    if (!innkeeper && player) {
+        float nearest = 15.0f;
+        for (int i = 0; i < kMaxEntities; ++i) {
+            const Entity* e = world_.byIndex(i);
+            if (!e || !e->used || !e->alive() || !isInnkeeper(*e)) continue;
+            const float d = std::hypot(e->x - player->x, e->y - player->y);
+            if (d < nearest) { nearest = d; inn = e; }
+        }
+    }
+    if (!player || !inn || !inn->alive() || !isInnkeeper(*inn) ||
+        std::hypot(inn->x - player->x, inn->y - player->y) >= 15.0f) {
+        say("Companions: hire them at an innkeeper (stand next to one)."); return false;
+    }
+    const uint16_t eligible = recruitmentClassPool(recruitmentPool(data_, inn, world_.currentMap(), horde), cls, horde);
+    if (!eligible || (race && (race > 8 || !(eligible & (1u << race))))) {
+        say("Companions: that contract is not available here."); return false;
+    }
+    if (!race) {
+        uint8_t choices[8]; unsigned n = 0;
+        for (uint8_t r = 1; r <= 8; ++r) if (eligible & (1u << r)) choices[n++] = r;
+        race = choices[(nowMs + (unsigned)world_.botCount()) % n];
+    }
     int slot = -1;
     for (int i = 0; i < kMaxParty && slot < 0; ++i)
         if (!world_.bot(i)) slot = i;

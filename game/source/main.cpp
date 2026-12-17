@@ -2849,6 +2849,11 @@ int main() {
                         }
                     }
                     if (tramPortalStep || floorW(nx, ny, pl[2], &ground)) { pl[0] = nx; pl[1] = ny; }
+                    if (tramPortalStep) {
+                        // Evaluate at the accepted portal position before floor snapping or falling.
+                        game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
+                        game->checkAreaTriggers(pl, netMs);
+                    }
                     else if (!airborne) dir = 0;   // never walk onto an unloaded tile
                 }
                 // Ground = terrain or a building floor within a step of the feet (stairs, upper floors).

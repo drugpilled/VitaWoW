@@ -135,6 +135,57 @@ static int parityGapTests(const WorldData& data) {
         pv.datalong[0] = 0; w.aiCommandForTest(pv, p, nullptr, h.now); h.run(200);
         CHECK(!(p->unitFlags & 0x1000u), "and off again");
     }
+    {   // stealth: Unit::CanDetectStealthOf (detection range, the alert band 5 yd past it, from behind 9 yd less)
+        printf("\n== Stealth detection and alerts ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_stealth.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sneaky"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_stealth.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        uint32_t mob = 0;   // a hostile creature that aggroes (no NO_AGGRO / NO_TARGET, not civilian, a detection range)
+        for (const CreatureTemplate& ct : data.creatures) {
+            if (mob || ct.minLevel > 15 || ct.rank) continue;
+            const CreatureAIInfo* ai = data.creatureAIInfo(ct.entry);
+            if (!ai || (ai->flagsExtra & 0x20002) || ai->civilian || ai->detection < 8 || ai->aiName != 0 || !data.hostile(ct.faction, 1)) continue;
+            mob = ct.entry;
+        }
+        if (!data.spellInfo(1784) || !mob) printf("  (no Stealth or no aggressive creature in this pack: skipped)\n");
+        else {
+            p->level = 10; w.recalcStats(*p);
+            w.learnSpell(1784, false);
+            const uint8_t rc = w.castSpell(*p, 1784, p->guid, nullptr, h.now, true, 0);
+            h.run(300);
+            CHECK(rc == 0 && w.spellState(*p).stealthed, "the rogue is in Stealth (rc=%d)", rc);
+            const float stealth = w.auraTypeSum(*p, 16) + w.auraTypeSum(*p, 154);
+            auto place = [&](float dist, bool front) -> Entity* {   // a kobold dist yd away, facing the rogue (or turned away)
+                const float ang = 0.0f;
+                const float cx = p->x + std::cos(ang) * dist, cy = p->y + std::sin(ang) * dist;
+                Entity* k = w.summonCreature(mob, cx, cy, p->z, front ? ang + 3.14159265f : ang, 600000, h.now);
+                if (k) { k->level = 10; k->summoned = false; w.setPosition(*k, cx, cy, p->z, front ? ang + 3.14159265f : ang); }
+                return k;
+            };
+            // a level-10 creature against a level-10 rogue: 5/6 + (50 - stealth) / 6 yd
+            const float vis = std::min(30.0f, std::max(0.0f, 5.0f / 6.0f + (50.0f - stealth) * (5.0f / 6.0f) / 5.0f));
+            printf("  stealth %.0f -> detection range %.2f yd\n", stealth, vis);
+            Entity* far = place(vis + 2.5f, true);
+            bool alert = false;
+            CHECK(far && !w.canDetectStealth(*far, *p, &alert, h.now) && alert, "%.1f yd in front: not detected, but alerted", vis + 2.5f);
+            if (far) {
+                for (int i = 0; i < 20 && !far->victim; ++i) h.run(100);
+                CHECK(!far->victim && far->lastAlertMs != 0, "the kobold does not attack, it turns to look (alert)");
+                const float wantO = std::atan2(p->y - far->y, p->x - far->x);
+                CHECK(std::fabs(std::remainder(far->o - wantO, 6.2831853f)) < 0.05f, "and faces the rogue");
+                far->summoned = true; far->despawnMs = h.now; h.run(100);
+            }
+            Entity* behind = place(std::max(1.6f, vis - 4.0f), false);
+            CHECK(behind && !w.canDetectStealth(*behind, *p, nullptr, h.now), "%.1f yd behind it: 9 yd less, not seen", std::max(1.6f, vis - 4.0f));
+            if (behind) { behind->summoned = true; behind->despawnMs = h.now; h.run(100); }
+            Entity* near = place(1.2f, false);
+            CHECK(near && w.canDetectStealth(*near, *p, nullptr, h.now), "within 1.5 yd it is always found");
+            if (near) { for (int i = 0; i < 20 && !near->victim; ++i) h.run(100); CHECK(near->victim == p->guid, "and attacks"); }
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

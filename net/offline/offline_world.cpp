@@ -1893,20 +1893,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
         const float d = dist2d(e.x, e.y, p->x, p->y);
         const float range = std::max(0.0f, aggro + auraTypeSum(*p, 91));   // MOD_DETECT_RANGE (Soothe Animal, Mind Soothe)
         if (d < range && d < bestD) {
-            // a stealthed target is seen only close and from the front (Unit::canDetectStealthOf as I know it: 10.5 yd
-            // less the stealth value / 100, a yard more per level the creature has over the target, never beyond
-            // 30, only within the front 180 degrees; touching it (< 0.388) always gives it away)
-            if (p->self || p->bot) {
-                const UnitSpellState* ps = spellStateIf(*p);
-                if (ps && ps->stealthed && d >= 0.388f) {
-                    float vis = 10.5f - auraTypeSum(*p, 16) / 100.0f + (float)((int)e.level - (int)p->level) - auraTypeSum(*p, 154) / 6.0f;   // MOD_STEALTH_LEVEL (Feral Instinct, Master of Deception): a stealth point is 5/6 yd / 5 against a creature
-                    vis = std::min(30.0f, std::max(0.0f, vis));
-                    float da = std::atan2(p->y - e.y, p->x - e.x) - e.o;
-                    while (da > 3.14159265f) da -= 6.2831853f;
-                    while (da < -3.14159265f) da += 6.2831853f;
-                    if (d >= vis || std::fabs(da) > 1.5707963f) return;
-                }
-            }
+            if (stealthHidden(e, *p, nowMs)) return;   // (Unit::CanDetectStealthOf)
             bestD = d; best = p;
         }
     };

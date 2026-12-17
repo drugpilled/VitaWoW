@@ -312,6 +312,7 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                     const float a = (float)rng_.below(628) / 100.0f, d = (float)rng_.below(1000) / 1000.0f * r;
                     if (Entity* m = summonCreature(entry, cx + std::cos(a) * d, cy + std::sin(a) * d, cz, a, dur, nowMs)) {
                         m->faction = caster.faction;
+                        m->summoner = caster.guid;
                         if (caster.victim) { if (Entity* v = entity(caster.victim)) sendAt(*m, *v); }
                     }
                 }

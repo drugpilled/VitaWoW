@@ -52,6 +52,7 @@ enum : uint8_t {
     EV_QUEST_ACCEPT = 19, EV_QUEST_COMPLETE = 20, EV_REACHED_HOME = 21, EV_RECEIVE_EMOTE = 22, EV_AURA = 23, EV_TARGET_AURA = 24, EV_SUMMONED_JUST_DIED = 25,
     EV_MISSING_AURA = 27, EV_TARGET_MISSING_AURA = 28, EV_MOVEMENT_INFORM = 29, EV_LEAVE_COMBAT = 30, EV_SCRIPT = 31,
     EV_GROUP_MEMBER_DIED = 32, EV_VICTIM_ROOTED = 33, EV_HIT_BY_AURA = 34, EV_SPELL_HIT_TARGET = 36,
+    EV_SUMMONED_JUST_DESPAWN = 26, EV_STEALTH_ALERT = 35,
 };
 enum : uint8_t { EFLAG_REPEATABLE = 0x01, EFLAG_RANDOM_ACTION = 0x02, EFLAG_NOT_CASTING = 0x04, EFLAG_CHECK_RESULT = 0x08 };
 enum : uint32_t {
@@ -319,6 +320,57 @@ void World::leaveCreatureGroup(Entity& e) {
     }
 }
 
+// ---------------------------------------------------------------- stealth (vMaNGOS Unit::CanDetectStealthOf, CallAIMoveLOS,
+// CreatureAI::CanTriggerAlert / TriggerAlertDirect, CreatureEventAI::OnMoveInStealth)
+bool World::canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, uint32_t nowMs) const {
+    if (alert) *alert = false;
+    if (det.stunnedUntilMs > nowMs && !det.distractMs) return false;   // (stunned)
+    const float dx = tgt.x - det.x, dy = tgt.y - det.y, dz = tgt.z - det.z;
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (distance < 1.5f) return true;   // collision
+    if (distance > 30.0f) return false;   // MaxCreaturesStealthDetectRange
+    float visible = 5.0f / 6.0f, yardsPerLevel = 5.0f / 6.0f;
+    const int32_t stealthSkill = (int32_t)auraTypeSum(tgt, 16) + (int32_t)auraTypeSum(tgt, 154);   // MOD_STEALTH + MOD_STEALTH_LEVEL
+    int32_t detectSkill = (int32_t)det.level * 5;
+    if (const UnitSpellState* ds = spellStateIf(det))   // MOD_STEALTH_DETECT, misc 0
+        for (int i = 0; i < ds->auraCount; ++i)
+            for (int k = 0; k < 3; ++k)
+                if ((ds->auras[i].effMask & (1 << k)) && ds->auras[i].type[k] == 17 && ds->auras[i].misc[k] == 0) detectSkill += ds->auras[i].amount[k];
+    if ((int)det.level - (int)tgt.level > 3) yardsPerLevel *= 2;
+    visible += (float)(detectSkill - stealthSkill) * yardsPerLevel / 5.0f;
+    visible = std::min(30.0f, std::max(0.0f, visible));
+    float da = std::atan2(dy, dx) - det.o;   // HasInArc (the front half)
+    while (da > 3.14159265f) da -= 6.2831853f;
+    while (da < -3.14159265f) da += 6.2831853f;
+    if (std::fabs(da) > 1.5707963f) visible -= 9.0f;
+    if (alert) *alert = distance <= visible + 5.0f && distance > visible;
+    return distance <= visible;
+}
+
+bool World::stealthHidden(Entity& det, Entity& tgt, uint32_t nowMs) {
+    if (!(tgt.self || tgt.bot)) return false;
+    const UnitSpellState* ts = spellStateIf(tgt);
+    if (!ts || !ts->stealthed) return false;
+    bool alert = false;
+    if (canDetectStealth(det, tgt, &alert, nowMs)) return false;
+    if (alert && det.objType == 3 && det.alive() && !det.victim && det.reactState != 0 && (!det.lastAlertMs || nowMs - det.lastAlertMs >= 10000) &&
+        hostileTowards(det, tgt) && lineOfSight(det, tgt)) {
+        const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(det.entry) : nullptr;
+        if (!(ai && ai->civilian) && !(det.stunnedUntilMs > nowMs)) {
+            det.lastAlertMs = nowMs;
+            emit(SimEvent::AiReaction, det.guid, 0, 0, 0);   // AI_REACTION_ALERT
+            det.moving = false;   // faces the stealthed unit and is distracted for 5 s
+            det.o = std::atan2(tgt.y - det.y, tgt.x - det.x);
+            det.stunnedUntilMs = det.distractMs = nowMs + 5000;
+            if (data_ && data_->hasCreatureAI)
+                if (auto bi = brains_.find(det.guid); bi != brains_.end())
+                    for (Brain::Holder& h : bi->second.events)
+                        if (h.ev->type == EV_STEALTH_ALERT) aiProcessEvent(det, bi->second, h, &tgt, nowMs);
+        }
+    }
+    return true;
+}
+
 void World::setVirtualItem(Entity& e, int slot, uint32_t item) {
     if (slot < 0 || slot > 2) return;
     e.virtDisplay[slot] = 0; e.virtInfo[slot][0] = e.virtInfo[slot][1] = 0;
@@ -449,7 +501,8 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[2], ev.p[3]);
             break;
         }
-        case EV_SUMMONED_UNIT: case EV_SUMMONED_JUST_DIED:
+        case EV_STEALTH_ALERT: repeat(ev.p[0], ev.p[1]); break;   // (CreatureAI::OnMoveInStealth)
+        case EV_SUMMONED_UNIT: case EV_SUMMONED_JUST_DIED: case EV_SUMMONED_JUST_DESPAWN:
             if (!invoker || invoker->objType != 3 || invoker->entry != (uint32_t)ev.p[0]) return false;
             repeat(ev.p[1], ev.p[2]);
             break;
@@ -832,6 +885,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             }
             Entity* m = summonCreature(s.datalong[0], x, y, z, o, s.datalong[1], nowMs);
             if (!m) return fail();
+            m->summoner = src->guid;
             if (s.dataint[1]) aiStartGeneric(*m, (uint32_t)s.dataint[1], target, nowMs);
             if (s.dataint[2] >= 0) {   // attack_target (-1: none)
                 Entity* at = aiTarget(*src, target, (uint8_t)s.dataint[2], 0, 0, nullptr);
@@ -1607,7 +1661,7 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
     // a summoner hears its summon die
     for (Entity& o : pool_) {
         auto ob = o.used && o.objType == 3 && o.alive() ? brains_.find(o.guid) : brains_.end();
-        if (ob == brains_.end() || !e.summoned) continue;
+        if (ob == brains_.end() || !e.summoned || (e.summoner && o.guid != e.summoner)) continue;   // (its summoner's, when known)
         for (Brain::Holder& h : ob->second.events)
             if (h.ev->type == EV_SUMMONED_JUST_DIED && (uint32_t)h.ev->p[0] == e.entry) aiProcessEvent(o, ob->second, h, &e, nowMs);
     }
@@ -1797,6 +1851,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
     }
     if (e.despawnMs && nowMs >= e.despawnMs) {   // a summon's (or a script's) despawn
+        if (e.summoned && e.summoner)   // (TemporarySummon::UnSummon: the summoner's SummonedCreatureDespawn - EventAI SUMMONED_JUST_DESPAWN)
+            if (Entity* sm = entity(e.summoner); sm && sm->objType == 3 && sm->alive())
+                if (auto sb = brains_.find(sm->guid); sb != brains_.end()) {
+                    const uint64_t self = e.guid;
+                    for (Brain::Holder& h : sb->second.events)
+                        if (h.ev->type == EV_SUMMONED_JUST_DESPAWN) aiProcessEvent(*sm, sb->second, h, &e, nowMs);
+                    if (!entity(self)) return;
+                }
         emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         spellState_.erase(e.guid);
         brains_.erase(e.guid); chase_.erase(e.guid);
@@ -1943,6 +2005,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const bool passive = e.reactState != 2 || (ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3));
         auto consider = [&](Entity* p) {
             if (!p || !p->alive() || e.victim) return;
+            if (stealthHidden(e, *p, nowMs)) return;   // (CallAIMoveLOS: unseen, at most an alert)
             const float d = dist2(e.x, e.y, p->x, p->y);
             // OOC line of sight events (any / hostile / not hostile within their range)
             for (Brain::Holder& h : b.events) {

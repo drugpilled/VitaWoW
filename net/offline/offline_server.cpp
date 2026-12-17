@@ -5694,6 +5694,14 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(0x103, w.b);
                 break;
             }
+            case SimEvent::AiReaction: {   // SMSG_AI_REACTION: u64 guid, u32 reaction (0: alert - a stealthed player was noticed)
+                if (!a) break;
+                Writer w;
+                w.u64(a->guid);
+                w.u32(e.spell);
+                send(0x13C, w.b);
+                break;
+            }
             case SimEvent::GameObjectCustomAnim: {   // SMSG_GAMEOBJECT_CUSTOM_ANIM: guid, animation id
                 if (!a || a->objType != 5) break;
                 Writer w;

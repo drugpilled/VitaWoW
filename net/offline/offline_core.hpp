@@ -754,6 +754,7 @@ struct Entity {
     uint8_t aiState = 0;               // 0 idle, 1 chase, 2 combat, 3 evade, 4 dead
     uint32_t nextAbilityMs = 0;
     uint32_t stunnedUntilMs = 0;
+    uint32_t lastAlertMs = 0;  // CreatureAI::m_uLastAlertTime (stealth alerts: one in 10 s)
     uint32_t distractMs = 0;   // (Distract: stunnedUntilMs's share of it, cleared by damage)
 
     // Bot state (filled by offline_bots.cpp).
@@ -803,6 +804,7 @@ struct Entity {
     uint32_t nextRegenMs = 0;              // Creature::RegenerateAll: every REGEN_TIME_CREATURE_FULL (5 s)   // a creature's created Strength / Agility (the AP from a change is the difference)
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
     bool summoned = false;        // by a script (no respawn: despawnMs)
+    uint64_t summoner = 0;        // who summoned it (SummonedCreatureJustDied / Despawn go to it)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
     bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
@@ -934,6 +936,7 @@ struct SimEvent {
         // WoWVita step 6: a creature talks (spell = broadcast text, value = chat type, b = target), plays an emote
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
         MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, ItemConsumed = 28, // b: item entry; spell: old bag count; flags: 0 bag, 1 ranged slot
+        AiReaction = 29,   // SMSG_AI_REACTION (spell = the reaction: 0 alert)
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -2237,6 +2240,9 @@ public:
     void chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
     void tickChicken(Entity& c, uint32_t nowMs);
     void loadEquipment(Entity& e, uint32_t equipmentId);   // Creature::LoadEquipment (force): 0 takes the weapons away
+    // Unit::CanDetectStealthOf (creature detector, player / companion target): alert set when within 5 yd past the detection range
+    bool canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, uint32_t nowMs) const;
+    bool stealthHidden(Entity& det, Entity& tgt, uint32_t nowMs);   // a stealthed tgt det can't see; may raise STEALTH_ALERT
     void loadDefaultEquipment(Entity& e, int spawnIndex);
     // creature groups at run time (vMaNGOS CreatureGroup): creature_groups by spawn guid, plus JOIN / LEAVE_CREATURE_GROUP (78 / 79)
     struct GroupLink { uint64_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };

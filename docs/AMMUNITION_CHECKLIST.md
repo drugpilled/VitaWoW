@@ -13,7 +13,10 @@
 - [x] B.04–B.07 Match ownership-first, dead/charmed precedence, same-entry early return and error codes 7/8/10/2/23/38/39 (5a64512); diagnostic fixtures updated (f95ba26).
 - [ ] Verify build and execute diagnostics; audit required spell/honor rank metadata availability and zero mask semantics. Offline charm application currently excludes player targets; guard tested synthetically. Retained arrow/bullet type guard.
 ## C — Inventory synchronization
-- [ ] Audit ItemGained misuse; dedicated consumption event, stack updates, final object destruction, equipment GUID/visible fields, stats, save and no loot notifications.
+- [x] C.01–C.03 Four projectile consumption paths now emit ItemConsumed; dispatch silently refreshes inventory, destroys depleted ranged object and rebuilds compacted bag objects using pre-removal count. Diagnostic asserts event payload and absence of ItemGained.
+- [ ] Verify packet-level stack updates and object removal, same-batch inventory changes, durability break, quest refresh and stats; execute diagnostics.
+- [ ] B.08 Required spell/honor rank absent from ItemStats; historical projectile export audit found zero requirements, later migrations still unverified.
+- [ ] Latest validation host compile passed (17 unchanged failures); Vita run cancelled before compile. Verify consumption changes in CI.
 ## D — Equipment transfers
 - [ ] Audit swaps, drag/drop, selling, destruction, companion transfers/AutoGear, initialization, scripts and direct equipment writes.
 ## E — Attack resolution

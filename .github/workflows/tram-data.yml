@@ -4,7 +4,7 @@ on:
   push:
     paths: [".github/workflows/tram-data.yml", "tools/offline_data/merge_tram.py"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   export:
     runs-on: ubuntu-24.04
@@ -53,8 +53,17 @@ jobs:
             done
           done
           for mode in ONLY_RIDING ONLY_AURAS ONLY_PROF; do
-            diff -u "candidate/baseline-$mode.failures" "candidate/candidate-$mode.failures" || true
+            diff -u "candidate/baseline-$mode.failures" "candidate/candidate-$mode.failures"
           done
+      - name: Integrate validated tram pack
+        if: success() && github.ref == 'refs/heads/main'
+        run: |
+          cp candidate/offline_ek.w3do data/offline_ek.w3do
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/offline_ek.w3do
+          git commit -m "Integrate validated Deeprun Tram world data"
+          git push origin HEAD:main
       - uses: actions/upload-artifact@v4
         if: always()
         with:

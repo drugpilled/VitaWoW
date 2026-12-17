@@ -1,0 +1,21 @@
+name: Converter lighting regression
+on:
+  push:
+    paths:
+      - 'converter/**'
+      - 'common/**'
+      - '.github/workflows/lighting-converter.yml'
+  workflow_dispatch:
+jobs:
+  lighting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure converter
+        run: cmake -S converter -B build-lighting -DCMAKE_BUILD_TYPE=Release -DW3D_TESTS=ON -DW3D_STORMLIB=OFF
+      - name: Compile converter and regression tests
+        run: cmake --build build-lighting --target w3dconv uv_range_test wmo_lod_test -j 2
+      - name: Run lighting and WMO LOD regression tests
+        run: |
+          ./build-lighting/uv_range_test
+          ./build-lighting/wmo_lod_test

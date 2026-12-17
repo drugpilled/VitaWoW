@@ -1605,7 +1605,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             }
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
             const float unlit = (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, 0.55f, 0.6f, 0, unlit);   // (6.10: once a part)
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, bakedInterior ? 1.0f : 0.55f, bakedInterior ? 0.0f : 0.6f, 0, unlit);   // (6.10: once a part)
             if (const W3dUvAnim* ua = m->uva ? w3d_uv_of(m->blob, m->uva, s) : nullptr) {   // 6.41: a moving texture (lava, falls, portals, runes)
                 float r0[4], r1[4];
                 w3d_uv_rows(m->blob, ua, g_nowMs, r0, r1);

@@ -115,7 +115,8 @@ bool convertDungeon(const Options& optIn, const DataDir& data, PackWriter& pack,
     }
     eulerFromAdt(info.rotation, rot);
     std::vector<W3dPlacement> all;
-    placeWmo(pack, data, info.rootWMOPath, pos, rot, info.doodadSet, o, st, modelFor, all);
+    std::vector<W3dPlacementLight> lights;
+    placeWmo(pack, data, info.rootWMOPath, pos, rot, info.doodadSet, o, st, modelFor, all, &lights);
     if (all.empty()) {
         std::fprintf(stderr, "%s: the building %s produced no groups\n", o.map.c_str(), info.rootWMOPath.c_str());
         return false;
@@ -123,10 +124,17 @@ bool convertDungeon(const Options& optIn, const DataDir& data, PackWriter& pack,
 
     std::map<uint32_t, std::vector<W3dPlacement>> byTile;
     float zmin = 1e30f;
-    for (const auto& p : all) {
+    std::map<uint32_t, std::vector<W3dPlacementLight>> tileLights;
+    size_t li=0;
+    for (size_t i=0;i<all.size();++i) {
+        const auto& p=all[i];
+        const W3dPlacementLight* light = li<lights.size() && lights[li].placementIndex==i ? &lights[li++] : nullptr;
         int tx, ty;
         if (!tileOf(p.pos[0], p.pos[1], tx, ty)) { ++st.wmoSkipped; continue; }
-        byTile[w3d_tile_id(tx, ty)].push_back(p);
+        const uint32_t tid=w3d_tile_id(tx,ty);
+        auto& list=byTile[tid];
+        if (light) { auto l=*light; l.placementIndex=(uint32_t)list.size(); tileLights[tid].push_back(l); }
+        list.push_back(p);
         zmin = std::min(zmin, p.pos[2]);
     }
     for (auto& [tid, tris] : st.collTris)
@@ -146,12 +154,7 @@ bool convertDungeon(const Options& optIn, const DataDir& data, PackWriter& pack,
     for (auto& [tid, list] : byTile) {
         int tx = (int)(tid / 64), ty = (int)(tid % 64);
         emitDummyTerrain(o, pack, st, placeholder, tx, ty, floorZ);
-        Blob pb;
-        W3dPlacementHeader ph{};
-        ph.count = (uint32_t)list.size();
-        pb.put(ph);
-        pb.putArray(list);
-        pack.add(W3D_ENTRY_PLACEMENT, tid, std::move(pb.data));
+        pack.add(W3D_ENTRY_PLACEMENT, tid, placementBlob(list, tileLights[tid]));
         st.placements += list.size();
         if (o.verbose) std::printf("  dungeon tile %d_%d: %zu placements\n", tx, ty, list.size());
     }

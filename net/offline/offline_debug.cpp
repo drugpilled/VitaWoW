@@ -83,8 +83,8 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 auto count = [&](uint32_t id) { unsigned n = 0; for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == id) n += pr.bag[i].count; return n; };
                 auto loaded = [&]() { const auto* a = w.loadedAmmo(*me); return a ? a->entry : 0u; };
                 check(w.selectAmmo(arrow) == 0 && pr.selectedAmmo == arrow, "valid selection");
-                check(w.selectAmmo(bow) != 0 && pr.selectedAmmo == arrow, "reject non-ammunition and preserve selection");
-                check(w.selectAmmo(2519) != 0 && pr.selectedAmmo == arrow, "reject unowned ammunition and preserve selection");
+                check(w.selectAmmo(bow) == 7 && pr.selectedAmmo == arrow, "reject non-ammunition and preserve selection");
+                check(w.selectAmmo(2519) == 23 && pr.selectedAmmo == arrow, "reject unowned ammunition and preserve selection");
                 const auto* restricted = data_->item(other);
                 const auto oldLevel = pr.level;
                 if (restricted->requiredLevel > 0) {
@@ -98,26 +98,36 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     restrictedData->items.push_back(*data_->item(arrow));
                     auto& rules = restrictedData->itemStats[arrow];
                     w.setData(restrictedData.get());
+                    check(w.selectAmmo(arrow) == 0, "reselect owned ammunition");
+                    check(w.selectAmmo(0) == 0, "clear before restriction tests");
                     rules.allowableClass = 1u << 0; // warrior only
-                    check(w.selectAmmo(arrow) == 2, "class-restricted ammunition rejected");
+                    check(w.selectAmmo(arrow) == 10 && !pr.selectedAmmo, "class-restricted ammunition rejected");
                     rules.allowableClass = 1u << (pr.cls - 1);
                     check(w.selectAmmo(arrow) == 0, "allowed class accepted");
+                    check(w.selectAmmo(0) == 0, "clear before race test");
                     rules.allowableRace = 1u << 1; // orc only
-                    check(w.selectAmmo(arrow) == 2, "race-restricted ammunition rejected");
+                    check(w.selectAmmo(arrow) == 10 && !pr.selectedAmmo, "race-restricted ammunition rejected");
                     rules.allowableRace = 1u << (pr.race - 1);
                     check(w.selectAmmo(arrow) == 0, "allowed race accepted");
+                    check(w.selectAmmo(0) == 0, "clear before skill tests");
                     rules.requiredSkill = 186; rules.requiredSkillRank = 75;
+                    check(w.selectAmmo(arrow) == 8 && !pr.selectedAmmo, "missing proficiency rejected");
                     w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16), 186u, 1u | (75u << 16)});
-                    check(w.selectAmmo(arrow) == 4, "insufficient skill rank rejected");
+                    check(w.selectAmmo(arrow) == 2 && !pr.selectedAmmo, "insufficient skill rank rejected");
                     w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16), 186u, 75u | (75u << 16)});
                     check(w.selectAmmo(arrow) == 0, "sufficient skill rank accepted");
                     w.setData(data_);
                 }
+                const auto oldCharmer = me->charmedBy;
+                me->charmedBy = 123;
+                check(w.selectAmmo(0) == 39 && pr.selectedAmmo == arrow, "charmed cannot clear");
+                check(w.selectAmmo(2519) == 39 && pr.selectedAmmo == arrow, "charm precedes ownership");
                 const bool wasDead = me->dead;
                 me->dead = true;
                 check(w.selectAmmo(bullet) == 38 && pr.selectedAmmo == arrow, "dead character cannot change ammunition");
                 check(w.selectAmmo(0) == 38 && pr.selectedAmmo == arrow, "dead character cannot clear ammunition");
                 me->dead = wasDead;
+                me->charmedBy = oldCharmer;
                 check(w.selectAmmo(0) == 0 && !pr.selectedAmmo, "clear selection");
                 check(w.needsAmmo(*me) && !loaded(), "no automatic selection");
                 check(w.selectAmmo(bullet) == 0, "select bullet");

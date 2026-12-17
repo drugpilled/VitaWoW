@@ -1532,6 +1532,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     BindCache bc;
     bool coloredPath = false;
     bool bakedInteriorPath = false;
+    bool indoorEnv = false;
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
         const W3dModelHeader* h = m->h;
@@ -1545,6 +1546,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
             C3D_DirtyTexEnv(env);
             resetStages(fogStage(2, true, colored, bakedInterior));
+            indoorEnv = bakedInterior;
             setFogUniform(*g_boundModelSh, rs.fog, true);
         }
         // 6.52: the GPU test's phase "vertices in VRAM" draws from a copy of the blob there once it is made (null otherwise)
@@ -1616,11 +1618,29 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 setUvIdentity();
                 uvMoved = false;
             }
+            bool flatLight = bakedInterior;
             const float* lastLight = nullptr;
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
                 const Instance* in = m->visible[vi];
                 if (in->fade < 1.0f ? !blendedPass : fadeOnly) continue;   // (fading ones are drawn in the transparent pass only)
+                const bool authored = in->hasAuthoredLight && !colored;
+                const bool indoor = bakedInterior || authored;
+                if (indoor != indoorEnv) {
+                    resetStages(fogStage(2, true, colored, indoor));
+                    indoorEnv = indoor;
+                }
+                if (indoor != flatLight) {
+                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? 1.f : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
+                    flatLight = indoor;
+                }
+                auto applyAuthored = [&](u32 rgba) {
+                    if (!authored || unlit != 0.f) return rgba;
+                    u32 result = rgba & 0xff000000u;
+                    for (int k=0;k<3;++k)
+                        result |= ((((rgba >> (8*k)) & 255u) * in->authoredLight[k] + 127u)/255u) << (8*k);
+                    return result;
+                };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)
                     float a[12];
@@ -1637,12 +1657,12 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) c[k] *= c[3];   // additive: fades by darkening
                     if (sm.blend == W3D_BLEND_ADD && c[0] + c[1] + c[2] < 0.01f) continue;   // invisible now
                     if (sm.blend == W3D_BLEND_ALPHA && c[3] < 0.01f) continue;
-                    const u32 rgba = (u32)(c[0] * 255.0f + 0.5f) | (u32)(c[1] * 255.0f + 0.5f) << 8 | (u32)(c[2] * 255.0f + 0.5f) << 16 |
-                                     (u32)(c[3] * 255.0f + 0.5f) << 24;
+                    const u32 rgba = applyAuthored((u32)(c[0] * 255.0f + 0.5f) | (u32)(c[1] * 255.0f + 0.5f) << 8 | (u32)(c[2] * 255.0f + 0.5f) << 16 |
+                                     (u32)(c[3] * 255.0f + 0.5f) << 24);
                     if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
                 } else {
                     // stage 6.11: a fading instance - opacity in the constant's alpha (the blend multiplies the colour by it)
-                    const u32 want = in->fade < 1.0f ? (0x00FFFFFFu | (u32)(in->fade * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
+                    const u32 want = applyAuthored(in->fade < 1.0f ? (0x00FFFFFFu | (u32)(in->fade * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
                     if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
                 }
                 if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]);
@@ -1672,7 +1692,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     }
     // 6.44: the merged small doodads (opaque / cut-out parts only), sorted by texture
     if (!blendedPass && !g_activeBatches.empty()) {
-        if (coloredPath) {
+        if (coloredPath || indoorEnv) {
             bindProgram(g_modelSh);
             C3D_SetAttrInfo(&g_modelAttr);
             C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);

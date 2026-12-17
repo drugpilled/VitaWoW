@@ -47,6 +47,8 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
+        else if (!strcmp(key, "compass")) compass = v != 0;
+        else if (!strcmp(key, "compassquest")) compassQuest = v != 0;
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
         else if (!strcmp(key, "tapportrait")) tapPortrait = v != 0;   // WoWVita
         else if (!strcmp(key, "tapclear")) tapClear = v != 0;
@@ -104,7 +106,7 @@ bool PadConfig::load(const char* path) {
 }
 
 std::string PadConfig::text() const {
-    char b[1024];
+    char b[2048];
     int n = snprintf(b, sizeof b, "scheme %d\ndead %.2f\nrun %.2f\nback %.2f\nface %d\ntoggle %d\ninvert %d\ncamspeed %.2f\ntracker %d\n",
             scheme == PadScheme::Old3DS ? 1 : 0, stickDead, runThreshold, backThreshold, faceMovement ? 1 : 0,
             toggleModifiers ? 1 : 0, invertY ? 1 : 0, camSpeed, questTracker ? 1 : 0);
@@ -118,6 +120,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\n", compass ? 1 : 0, compassQuest ? 1 : 0);
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

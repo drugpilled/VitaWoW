@@ -40,6 +40,7 @@ struct PadConfig {
     float uiScale = 1.0f;             // WoWVita: size of the in-world HUD, 0.6..1.2 (Settings > Interface > UI scale)
     bool tapClear = false;            // WoWVita: a tap on empty ground / sky clears the target (off by default: finicky touch screens)
     bool tapPortrait = true;          // WoWVita: a tap on your own portrait targets yourself
+    bool compass = false, compassQuest = true;
     bool minimap = true;              // WoWVita: the minimap at the top right
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     bool companionClassIcons = false;

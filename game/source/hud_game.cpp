@@ -1508,7 +1508,30 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             }
         }
     }
-    if (!in.wardrobePreview) drawMicroMenu(l, in);
+    if (!in.wardrobePreview) {
+        drawMicroMenu(l, in);
+        if (in.compass && in.microMenu >= 0) {
+            const int cx = kHudW / 2, w = 174, y = kMicroY - 19;
+            l.fade = 255;
+            l.rect(cx - w/2, y, w, 15, hudRgba(8, 8, 16, 210));
+            l.outline(cx - w/2, y, w, 15, kBorder);
+            static const char* dirs[] = {"N","NW","W","SW","S","SE","E","NE"};
+            for (int i = 0; i < 32; ++i) {
+                const float a = remainderf(i * 0.19634954f - in.camYaw, 6.2831853f);
+                if (fabsf(a) > 1.48f) continue;
+                const int x = cx - (int)lroundf(a * 52);
+                if (i % 4 == 0) l.textCentered(x, y + 2, dirs[i/4], kGold, true, ui::Font::Small);
+                else l.rect(x, y + 11, 1, i % 2 == 0 ? 3 : 2, kBorder);
+            }
+            l.rect(cx, y, 1, 3, kWhite);
+            if (in.compassHasQuest) {
+                const float a = remainderf(in.compassBearing - in.camYaw, 6.2831853f);
+                const int x = cx - (int)lroundf(std::clamp(a, -1.48f, 1.48f) * 52);
+                l.rect(x - 5, y + 1, 11, 13, hudRgba(8, 8, 16, 255));
+                l.textCentered(x, y + 1, fabsf(a) > 1.48f ? (a > 0 ? "<" : ">") : "!", kGold, true, ui::Font::Normal);
+            }
+        }
+    }
     hudUseTouchCanvas(false);
 }
 

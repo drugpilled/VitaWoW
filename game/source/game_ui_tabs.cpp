@@ -1890,9 +1890,10 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
         label(tr("Show", "Показывать"));   // each button toggles; lit = shown
-        opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
-        opt(186, 64, tr("Minimap", "Миникарта"), c.minimap, 254);
-        opt(252, 64, "FPS", c.showStats, 182);   // 5.35e
+        opt(120, 47, tr("Quests", "Квесты"), c.questTracker, 62);
+        opt(169, 47, tr("Map", "Карта"), c.minimap, 254);
+        opt(218, 47, "FPS", c.showStats, 182);
+        opt(267, 49, tr("Quest dir", "Цель"), c.compassQuest, 276);   // 5.35e
         y += 20;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
@@ -1917,7 +1918,8 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
         label(tr("Companion icons", "Иконки спутников"));
-        opt(120, 196, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        opt(120, 96, c.companionClassIcons ? tr("Classes", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        opt(220, 96, tr("Compass", "Компас"), c.compass, 275);
         y += 20;
         label(tr("Log / Frame", "Лог / Кадр"));
         opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);

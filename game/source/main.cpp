@@ -3554,6 +3554,9 @@ int main() {
                     if (hudMicroMenuTab(i) == (int)cur) hi.microMenu = i;
             }
 #endif
+            hi.compass = padCfg.compass;
+            if (game && hi.compass && padCfg.compassQuest)
+                hi.compassHasQuest = gameUi.questCompassBearing(*game, hi.mapId, pl, &hi.compassBearing);
             hi.followed = &gameUi.followedQuests();   // 6.63
             hi.dim = padCfg.dimHud;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67

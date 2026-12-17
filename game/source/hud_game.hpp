@@ -78,6 +78,8 @@ struct HudInput {
     // -1 hidden; else the lit button (0..7 in hudMicroMenuTab's order, 8 none). The cast bar moves up over it.
     int microMenu = -1;
     // WoWVita minimap (top right): on / off, our map, zone (AreaTable top parent; 0 = unknown), facing, the zone's name
+    bool compass = false, compassHasQuest = false;
+    float compassBearing = 0;
     bool minimap = true;
     uint32_t mapId = 0, zone = 0;
     float selfYaw = 0;

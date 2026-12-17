@@ -272,15 +272,43 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                         check(!pr.equipment[17] && pr.equipCount[17] == 1, "final thrown projectile removed");
                     }
                 }
-                // Find a durability-based thrown weapon in the actual converted data.
-                const ItemTemplate* durable = nullptr;
-                for (const auto& it : data_->items)
-                    if (it.inventoryType == 25 && it.maxStack <= 1 && w.maxDurability(it.entry)) { durable = &it; break; }
-                if (durable) {
-                    pr.equipment[17] = durable->entry; pr.equipCount[17] = 1; pr.durLost[17] = 0;
+                // Synthetic fixtures use a private data pack and never change the live save.
+                {
+                    auto testData = std::make_unique<WorldData>();
+                    testData->items.push_back(*data_->item(thrown));
+                    testData->items.back().maxStack = 1;
+                    testData->itemStats[thrown].maxDurability = 2;
+                    testData->items.push_back(*data_->item(bow));
+                    testData->items.push_back(*data_->item(arrow));
+                    testData->spellInfos = data_->spellInfos;
+                    QuestDef q; q.id = 900001; q.reqItem[0] = arrow; q.reqItemCount[0] = 2;
+                    testData->quests.push_back(q);
+                    w.setData(testData.get());
+                    pr.equipment[17] = thrown; pr.equipCount[17] = 1; pr.durLost[17] = 0;
+                    w.recomputeGear();
+                    if (w.slotDurability(17) == 2) {
+                        w.takeAmmo(*me);
+                        if (w.slotDurability(17) == 1) {
+                            check(pr.equipment[17] == thrown && w.spellState(*me).rangedDmgMax > 0, "durable thrown remains usable after first use");
+                            w.takeAmmo(*me);
+                            check(w.slotBroken(17) && pr.equipment[17] == thrown && w.slotDurability(17) == 0, "broken thrown remains equipped");
+                            check(w.spellState(*me).rangedDmgMax == 0 && w.spellState(*me).rangedAttackMs == 0, "broken thrown clears ranged stats");
+                        } else check(false, "durability fixture requires durability enabled");
+                    } else check(false, "synthetic durability metadata");
+                    pr.equipment[17] = bow; pr.durLost[17] = 0;
+                    pr.bagCount = 1; pr.bag[0] = BagItem(); pr.bag[0].entry = arrow; pr.bag[0].count = 2;
+                    pr.selectedAmmo = arrow;
+                    w.forceQuestForTest(q.id);
+                    w.refreshQuestItems();
+                    check(w.questComplete(q.id), "ammunition quest initially complete");
+                    w.clearEvents();
                     w.takeAmmo(*me);
-                    check(pr.equipment[17] == durable->entry && pr.durLost[17] == 1, "nonstackable thrown weapon loses durability");
-                } else if (trace) trace("ammotest: SKIP: no durability-based thrown template in converted data");
+                    check(!w.questComplete(q.id) && w.questLog().back().items[0] == 1, "consumption reverses quest completion");
+                    bool gained = false;
+                    for (int i = 0; i < w.eventCount(); ++i) gained |= w.events()[i].type == SimEvent::ItemGained;
+                    check(!gained, "quest consumption emits no acquisition");
+                    w.setData(data_);
+                }
             }
         }
         say("ammotest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (isolated world)");

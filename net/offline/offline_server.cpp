@@ -2555,6 +2555,20 @@ static uint16_t recruitmentClassPool(uint16_t pool, uint8_t cls, bool horde) {
     return result;
 }
 
+// Shared selection implementation; tests supply a deterministic generator.
+static uint8_t selectRecruitmentRace(uint16_t eligible, std::mt19937& rng) {
+    uint8_t choices[8]; unsigned n = 0;
+    for (uint8_t r = 1; r <= 8; ++r) if (eligible & (1u << r)) choices[n++] = r;
+    return n ? choices[std::uniform_int_distribution<unsigned>(0, n - 1)(rng)] : 0;
+}
+
+uint16_t recruitmentPoolForTest(const WorldData& data, const Entity& inn, uint32_t map, bool horde, uint8_t cls) {
+    return recruitmentClassPool(recruitmentPool(&data, &inn, map, horde), cls, horde);
+}
+uint8_t recruitmentDrawForTest(uint16_t pool, std::mt19937& rng) {
+    return selectRecruitmentRace(pool, rng);
+}
+
 void OfflineSession::sendInnkeeperMenu(uint64_t npc, uint32_t page) {
     struct Opt { uint32_t index; uint8_t icon; std::string text; };
     std::vector<Opt> opts;
@@ -4092,10 +4106,8 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
         say("Companions: that contract is not available here."); return false;
     }
     if (!race) {
-        uint8_t choices[8]; unsigned n = 0;
-        for (uint8_t r = 1; r <= 8; ++r) if (eligible & (1u << r)) choices[n++] = r;
         static std::mt19937 recruitmentRng(std::random_device{}());
-        race = choices[std::uniform_int_distribution<unsigned>(0, n - 1)(recruitmentRng)];
+        race = selectRecruitmentRace(eligible, recruitmentRng);
     }
     int slot = -1;
     for (int i = 0; i < kMaxParty && slot < 0; ++i)

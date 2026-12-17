@@ -141,6 +141,7 @@ typedef struct {
     uint8_t sleeves;   // chest/shirt GeosetGroup1 -> group 8 (bracers when the chest has none)
     uint8_t robe;      // chest GeosetGroup3 -> group 13 kilt (wins over trousers)
     uint8_t legs;      // legs GeosetGroup1 -> group 13
+    uint8_t kneepads;  // legs GeosetGroup2 -> group 9; zero hides group
     uint8_t boots;     // feet GeosetGroup1 -> group 5
     uint8_t gloves;    // hands GeosetGroup1 -> group 4
     uint8_t belt;      // waist GeosetGroup1 -> group 18
@@ -188,7 +189,7 @@ static inline int w3d_humanoid_geosets(const uint16_t* all, int n, uint32_t race
         pick[np++] = e;
     }
     pick[np++] = W3D_PICK(801 + eq->sleeves, 801);                                            // wrists / sleeves
-    pick[np++] = W3D_PICK(902, 902);                                                           // kneepads
+    if (eq->kneepads) pick[np++] = W3D_PICK(901 + eq->kneepads, 0); // no fallback cuff
     {   // legs: trousers, a robe's kilt over them
         uint16_t p = W3D_PICK(1301 + eq->legs, 1301);
         if (eq->robe) p = W3D_PICK(1301 + eq->robe, p ? p : 1301);
@@ -299,6 +300,7 @@ static inline void w3d_equip_resolve(const W3dItemDisplay* const* items, int sex
     r->geo.sleeves = chest && chest->gg[0] ? chest->gg[0] : shirt && shirt->gg[0] ? shirt->gg[0] : wrists ? wrists->gg[0] : 0;
     r->geo.robe = chest ? chest->gg[2] : 0;
     r->geo.legs = items[W3D_EQ_LEGS] ? items[W3D_EQ_LEGS]->gg[0] : 0;
+    r->geo.kneepads = items[W3D_EQ_LEGS] ? items[W3D_EQ_LEGS]->gg[1] : 0;
     r->geo.boots = items[W3D_EQ_FEET] ? items[W3D_EQ_FEET]->gg[0] : 0;
     r->geo.gloves = items[W3D_EQ_HANDS] ? items[W3D_EQ_HANDS]->gg[0] : 0;
     r->geo.belt = items[W3D_EQ_WAIST] ? items[W3D_EQ_WAIST]->gg[0] : 0;

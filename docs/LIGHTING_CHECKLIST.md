@@ -68,8 +68,8 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 2.10 Create synthetic tests (written; execution pending)
 - [ ] 2.11 Build converter
 - [x] 2.12 Update geometry loading (implementation; build pending)
-- [ ] 2.13 Update GPU layout
-- [ ] 2.14 Pass colors to shader
+- [x] 2.13 Update GPU layout (build pending)
+- [x] 2.14 Pass colors to shader (build pending)
 - [ ] 2.15 Implement original blending
 - [ ] 2.16 Verify indoor ambient
 - [ ] 2.17 Verify outdoor ambient
@@ -271,3 +271,5 @@ Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 - Added interior light peak regression on a flat 9x9 grid under a 32-triangle budget. Test execution pending; run 49962514551 was in progress when inspected.
 
 - Run 49963892721 succeeded, but jobs show Vita VPK only, not converter compilation or regression execution. Runtime model assets now retain a validated non-owning RGBA pointer into their existing blob; old/uncolored/malformed streams yield null. No extra allocation. GPU binding pending.
+
+- Added model_color.v.pica and optional GPU RGBA attribute in drawModels. RGB is raw authored color (unlit materials white); fog uses primary alpha. Shader generation, compatibility translator, batching and original blending still require verification. No device test yet.

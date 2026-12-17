@@ -6365,7 +6365,7 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_QUESTGIVER_CHOOSE_REWARD: case CMSG_QUESTGIVER_CANCEL: case CMSG_QUESTLOG_REMOVE_QUEST:
                 handleQuestGiver(op, p.second, nowMs);
                 break;
-            case 0x268: {   // CMSG_SET_AMMO: u32 projectile item entry (zero clears)
+            case CMSG_SET_AMMO: {   // u32 projectile item entry (zero clears)
                 if (p.second.size() != 4) break;
                 Reader r(p.second);
                 const uint32_t entry = r.u32();

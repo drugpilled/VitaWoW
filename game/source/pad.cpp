@@ -195,27 +195,17 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         o.set = ((h & KEY_ZL) ? 1 : 0) | ((h & KEY_ZR) ? 2 : 0);
     }
     auto pressed = [&](u32 k) { return (d & k) != 0; };
-    bool lrCycle = false;
 #if defined(W3D_COMPAT)
-    // WoWVita: the shoulder buttons are the hotbar sets (L the first, R the second, both the third, as L2 / R2), whatever the
-    // L2 / R2 setting says; with one held, Triangle cycles the targets instead of its slot (R forward, L back) - no
-    // targeting mode of their own. (With L2 / R2 set to "L / R" they arrive here as ZL / ZR.)
+    // WoWVita: shoulder buttons select hotbar sets, including the Triangle slot.
     {
         const bool sL = (h & KEY_L) || (cfg.l2r2 == 2 && (h & KEY_ZL)), sR = (h & KEY_R) || (cfg.l2r2 == 2 && (h & KEY_ZR));
         o.set |= (sL ? 1 : 0) | (sR ? 2 : 0);
-        if ((sL || sR) && pressed(KEY_X)) {
-            // R + Triangle: next target, L + Triangle: the previous one. No targeting mode (o.mode stays None): the ring / aim
-            // of the old hold-L / R targeting must not flash or take the stick for this press
-            o.cycleDir = sR ? 1 : -1;
-            o.cycle = true;
-            lrCycle = true;
-        }
     }
     const bool L = false, R = false, both = false;
 #else
     const bool L = (h & KEY_L) != 0, R = (h & KEY_R) != 0, both = L && R;
 #endif
-    if (!lrCycle) {
+    {
         o.mode = both ? PadOut::None : R ? PadOut::Enemy : L ? PadOut::Friend : PadOut::None;
         if (lastMode_ != PadOut::None && !L && !R) o.released = lastMode_;
         if (!both) lastMode_ = o.mode;
@@ -227,12 +217,12 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         if (h & KEY_DUP) o.zoom = -1;
         if (h & KEY_DDOWN) o.zoom = 1;
         if (pressed(KEY_A)) o.centerCamera = true;
-    } else if (o.mode == PadOut::Enemy && !lrCycle) {
+    } else if (o.mode == PadOut::Enemy) {
         o.lastHostile = pressed(KEY_B);
         o.assist = pressed(KEY_A);
         o.attack = pressed(KEY_Y);
         o.cycle = pressed(KEY_X) || pressed(KEY_DUP) || pressed(KEY_DRIGHT) || pressed(KEY_DDOWN) || pressed(KEY_DLEFT);
-    } else if (o.mode == PadOut::Friend && !lrCycle) {
+    } else if (o.mode == PadOut::Friend) {
         o.selfTarget = pressed(KEY_B);
         o.assist = pressed(KEY_A);
         o.cycle = pressed(KEY_X);
@@ -246,7 +236,7 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
             o.ascend = (in.held & KEY_B) != 0;
             o.cancel = pressed(KEY_A);
             o.interact = pressed(KEY_Y);
-            // WoWVita: Triangle - a tap takes the next enemy (as L / R + Triangle cycle), held 0.5 s clears the target
+            // WoWVita: Triangle - a tap takes the next enemy, held 0.5 s clears the target
             // (the target's menu moved to SELECT)
             if (pressed(KEY_X)) { xArmed_ = true; xHeldMs_ = 0; }
         }
@@ -261,14 +251,14 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         }
         if (o.set != 0) {
             for (int b = 0; b < 4 && o.slot < 0; ++b)
-                if (pressed(kFace[b]) && !(lrCycle && kFace[b] == KEY_X)) o.slot = o.set * kPadButtons + 4 + b;   // (Triangle cycled)
+                if (pressed(kFace[b])) o.slot = o.set * kPadButtons + 4 + b;
         }
     }
     o.menu = pressed(KEY_START);
 
     // C-Stick: aim while a targeting mode is held, else the camera
     float rm = sqrtf(in.rx * in.rx + in.ry * in.ry);
-    if (o.mode != PadOut::None && !lrCycle && rm > 0.3f) {
+    if (o.mode != PadOut::None && rm > 0.3f) {
         o.aiming = true;
         o.aimYaw = camYaw + atan2f(-in.rx, in.ry);
     } else if (rm > cfg.stickDead) {

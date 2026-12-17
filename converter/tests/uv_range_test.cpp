@@ -97,7 +97,46 @@ static void testColorSeam() {
     CHECK(h->vertexCount == 6, "different colors must not merge");
 }
 
+static void testColorGradient() {
+    // A flat grid with an interior light peak: geometry alone has zero error
+    // when the peak is removed, but the lighting must survive reduction.
+    ModelSource m;
+    m.hasVertexColors = true;
+    ModelSource::Sub s{};
+    s.texId = UINT32_MAX; s.flags = W3D_SUBF_BUILDING;
+    constexpr int side = 9;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            ModelSource::V v{};
+            v.p[0] = float(x); v.p[1] = float(y); v.n[2] = 1;
+            v.rgba[0] = (x == 4 && y == 4) ? 1.f : 0.f;
+            v.rgba[1] = v.rgba[2] = 0;
+            m.verts.push_back(v);
+        }
+    for (int y = 0; y < side-1; ++y)
+        for (int x = 0; x < side-1; ++x) {
+            uint32_t a = y*side+x, b = a+1, c = a+side, d = c+1;
+            s.idx.insert(s.idx.end(), {a,b,d,a,d,c});
+        }
+    m.subs.push_back(s);
+    size_t tris = 0;
+    auto blob = buildModelBlob(m, 32, &tris);
+    CHECK(!blob.empty(), "gradient blob");
+    if (blob.empty()) return;
+    const auto* h = reinterpret_cast<const W3dModelHeader*>(blob.data());
+    const auto* rgba = w3d_model_colors(blob.data(), (uint32_t)blob.size());
+    CHECK(rgba != nullptr, "gradient colors");
+    if (!rgba) return;
+    const auto* idx = reinterpret_cast<const uint16_t*>(blob.data()+h->offIndices);
+    const auto* subs = reinterpret_cast<const W3dSubmesh*>(blob.data()+h->offSubmeshes);
+    bool peak = false;
+    for (uint32_t i = 0; i < subs[0].indexCount; ++i)
+        peak |= rgba[4*idx[subs[0].firstIndex+i]] == 255;
+    CHECK(peak, "budget simplification preserves interior light peak");
+}
+
 int main() {
+    testColorGradient();
     testExtraction();
     testColorSeam();
     testColors();

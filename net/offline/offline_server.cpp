@@ -6363,6 +6363,29 @@ void OfflineSession::update(uint32_t nowMs) {
             case CMSG_QUESTGIVER_CHOOSE_REWARD: case CMSG_QUESTGIVER_CANCEL: case CMSG_QUESTLOG_REMOVE_QUEST:
                 handleQuestGiver(op, p.second, nowMs);
                 break;
+            case 0x268: {   // CMSG_SET_AMMO: u32 projectile item entry (zero clears)
+                if (p.second.size() != 4) break;
+                Reader r(p.second);
+                const uint32_t entry = r.u32();
+                auto& pr = world_.playerProfile();
+                if (entry) {
+                    const ItemTemplate* ammo = data_ ? data_->item(entry) : nullptr;
+                    if (!ammo || ammo->inventoryType != 24 || ammo->cls != 6 ||
+                        (ammo->subclass != 2 && ammo->subclass != 3)) {
+                        equipError(20); break;
+                    }
+                    if (ammo->requiredLevel > pr.level) {
+                        equipError(1, ammo->requiredLevel); break;
+                    }
+                    bool owned = false;
+                    for (int i = 0; i < pr.bagCount; ++i)
+                        if (pr.bag[i].entry == entry && pr.bag[i].count) { owned = true; break; }
+                    if (!owned) { equipError(20); break; }
+                }
+                pr.selectedAmmo = entry;
+                saveSoon_ = true;
+                break;
+            }
             case CMSG_AUTOEQUIP_ITEM: {   // u8 bag (255 = the character; 19..22 a worn bag), u8 slot
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();

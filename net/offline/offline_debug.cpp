@@ -81,11 +81,21 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 pr.bag[3] = BagItem(); pr.bag[3].entry = bullet; pr.bag[3].count = 5; pr.bag[3].slot = 26;
                 auto count = [&](uint32_t id) { unsigned n = 0; for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == id) n += pr.bag[i].count; return n; };
                 auto loaded = [&]() { const auto* a = w.loadedAmmo(*me); return a ? a->entry : 0u; };
-                pr.selectedAmmo = 0;
+                check(w.selectAmmo(arrow) == 0 && pr.selectedAmmo == arrow, "valid selection");
+                check(w.selectAmmo(bow) != 0 && pr.selectedAmmo == arrow, "reject non-ammunition and preserve selection");
+                check(w.selectAmmo(2519) != 0 && pr.selectedAmmo == arrow, "reject unowned ammunition and preserve selection");
+                const auto* restricted = data_->item(other);
+                const auto oldLevel = pr.level;
+                if (restricted->requiredLevel > 0) {
+                    pr.level = restricted->requiredLevel - 1;
+                    check(w.selectAmmo(other) == 1 && pr.selectedAmmo == arrow, "reject level-restricted ammunition and preserve selection");
+                    pr.level = oldLevel;
+                } else check(false, "level-restricted fixture required");
+                check(w.selectAmmo(0) == 0 && !pr.selectedAmmo, "clear selection");
                 check(w.needsAmmo(*me) && !loaded(), "no automatic selection");
-                pr.selectedAmmo = bullet;
+                check(w.selectAmmo(bullet) == 0, "select bullet");
                 check(!loaded(), "bow rejects bullets");
-                pr.selectedAmmo = arrow;
+                check(w.selectAmmo(arrow) == 0, "select arrow");
                 check(loaded() == arrow, "bow uses selected arrows");
                 const auto* am = data_->item(arrow);
                 const float expected = (am->dmgMin + am->dmgMax) * 0.5f;
@@ -95,9 +105,9 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 }
                 check(!loaded() && w.takeAmmo(*me) == 0 && count(other) == 5, "depleted selection never falls back to other arrows");
                 pr.equipment[17] = gun;
-                pr.selectedAmmo = other;
+                check(w.selectAmmo(other) == 0, "select other");
                 check(!loaded(), "gun rejects arrows");
-                pr.selectedAmmo = bullet;
+                check(w.selectAmmo(bullet) == 0, "select bullet");
                 check(loaded() == bullet, "gun accepts bullets");
                 w.takeAmmo(*me);
                 check(count(bullet) == 4, "gun consumes selected bullet");

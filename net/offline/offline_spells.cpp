@@ -2885,16 +2885,24 @@ void World::stopAutoRepeat(Entity& e) {
 // batch K: bows (2), crossbows (18) and guns (3) fire ammo - arrows (projectile subclass 2) or bullets (3); thrown
 // weapons and wands don't. Only the player keeps count (the companions are in-house: their quivers never run dry).
 uint8_t World::selectAmmo(uint32_t entry) {
+    if (!player_ || !player_->alive()) return 38;
     auto& pr = playerProfileMutable();
     if (entry) {
         const ItemTemplate* ammo = data_ ? data_->item(entry) : nullptr;
         if (!ammo || ammo->inventoryType != 24 || ammo->cls != 6 ||
             (ammo->subclass != 2 && ammo->subclass != 3)) return 20;
         if (ammo->requiredLevel > pr.level) return 1;
+        if (const ItemStats* is = data_->itemStat(entry)) {
+            const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
+            if (cm && pr.cls && !(cm & (1u << (pr.cls - 1)))) return 2;
+            if (rm && pr.race && !(rm & (1u << (pr.race - 1)))) return 2;
+            if (is->requiredSkill && (!skillValue(is->requiredSkill) ||
+                skillValue(is->requiredSkill) < is->requiredSkillRank)) return 4;
+        }
         bool owned = false;
         for (int i = 0; i < pr.bagCount; ++i)
             if (pr.bag[i].entry == entry && pr.bag[i].count) { owned = true; break; }
-        if (!owned) return 20;
+        if (!owned) return 23;
     }
     pr.selectedAmmo = entry;
     return 0;

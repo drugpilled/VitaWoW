@@ -603,6 +603,57 @@ static int parityGapTests(const WorldData& data) {
             CHECK(rc == 0 && v, "the Brazier of Invocation calls Lord Valthalak (use %d, found %d)", rc, (int)(v != nullptr));
         }
     }
+    {   // the Deeprun Tram quests: Monty's Deeprun Rat Roundup (6661) and Me Brother, Nipsy (6662)
+        printf("\n== Deeprun Tram quests ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_tram.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Ratcatcher"; ci.race = 3; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_tram.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 20; w.recalcStats(*p);
+        CHECK(data.questIndex.count(6661) && data.questIndex.count(6662), "both quests are in the pack");
+        Writer tw; tw.u32(2173); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(1500);   // the Stormwind entrance
+        p = w.player();
+        auto find = [&](uint32_t e) -> Entity* { for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; } return nullptr; };
+        auto go = [&](Entity* t) { if (t) { w.setPosition(*p, t->x + 1.5f, t->y, t->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(800); } };
+        CHECK(h.session.mapId() == 369, "in the tram (map %u)", h.session.mapId());
+        Entity* monty = nullptr;
+        for (int t = 0; t < 4 && !monty; ++t) { monty = find(12997); if (!monty) { const Spawn* sp = nullptr; for (const Spawn& s2 : data.spawns) if (s2.entry == 12997 && s2.map == 369) sp = &s2; if (sp) { w.setPosition(*p, sp->x + 2, sp->y, sp->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(1000); } } }
+        CHECK(monty != nullptr, "Monty is there");
+        if (monty && data.questIndex.count(6661)) {
+            go(monty);
+            const auto offered = w.questsOfferedBy(12997, false);
+            CHECK(std::find(offered.begin(), offered.end(), 6661u) != offered.end(), "Monty offers Deeprun Rat Roundup");
+            CHECK(w.acceptQuest(6661, h.now), "accepted");
+            h.run(300);
+            CHECK(w.countPlayerItem(17117) == 1, "with the Rat Catcher's Flute (%u)", w.countPlayerItem(17117));
+            int caught = 0;
+            for (int n = 0; n < 12 && w.questKillProgress(6661) < 5; ++n) {
+                Entity* rat = find(13016);
+                if (!rat) { h.run(2000); continue; }
+                go(rat);
+                int idx = -1;
+                const CharacterProfile& pr = w.playerProfile();
+                for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 17117) idx = i;
+                const uint8_t rc = idx >= 0 ? w.useItem(idx, rat->guid, h.now) : 255;
+                h.run(3000);
+                caught += rc == 0 && rat->entry == 13017;
+                w.resetCooldownsForTest(*p);
+            }
+            CHECK(w.questKillProgress(6661) >= 5 && w.questComplete(6661), "five rats follow the flute (%d, progress %d)", caught, w.questKillProgress(6661));
+            go(monty);
+            const int r = w.turnInQuest(6661, 0, h.now);
+            if (r == 0) w.questRewarded(6661, monty->guid, h.now);
+            h.run(9000);
+            CHECK(r == 0 && w.questDone(6661), "handed in to Monty (%d)", r);
+            const auto next = w.questsOfferedBy(12997, false);
+            CHECK(std::find(next.begin(), next.end(), 6662u) != next.end() && w.acceptQuest(6662, h.now), "then Me Brother, Nipsy");
+            Entity* nipsy = find(13018);
+            if (!nipsy) for (const Spawn& s2 : data.spawns) if (s2.entry == 13018 && s2.map == 369) { w.setPosition(*p, s2.x + 2, s2.y, s2.z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(1500); nipsy = find(13018); }
+            const auto ends = w.questsEndedBy(13018, false);
+            CHECK(nipsy && std::find(ends.begin(), ends.end(), 6662u) != ends.end() && w.turnInQuest(6662, 0, h.now) == 0, "Nipsy takes it");
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

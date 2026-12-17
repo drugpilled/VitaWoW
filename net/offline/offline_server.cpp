@@ -822,6 +822,8 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     save_.rosterRepSet[slot] = anyRep;
     if (anyRep)
         for (size_t i = 0; i < 64; ++i) save_.rosterRep[slot][i] = {rep[i].standing, rep[i].flags};
+    // An export represents an existing character, not a fresh racial introduction.
+    save_.rosterCinematicSeen[slot] = true;
     if (!replacing) ++save_.rosterCount;
     refreshCharacters();
     if (nameOut) *nameOut = p.name;

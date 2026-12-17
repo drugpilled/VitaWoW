@@ -47,6 +47,7 @@ enum W3dEntryType {
     W3D_ENTRY_FAROBJ    = W3D_FOURCC('F', 'A', 'R', 'O'),   // stage 6.29: the map's far buildings (w3d_farobj.h, id 0)
     W3D_ENTRY_OBJWMO    = W3D_FOURCC('O', 'W', 'M', 'O'),   // 6.59: a game object whose model is a WMO (W3dObjWmoHeader, id 0x80000000 | display)
     W3D_ENTRY_GRASS     = W3D_FOURCC('G', 'R', 'A', 'S'),   // WoWVita: a tile's ground effects (w3d_grass.h, id = the tile's id)
+    W3D_ENTRY_LOCAL_LIGHT = W3D_FOURCC('L', 'L', 'I', 'T'), // optional map catalog, id 0
     W3D_ENTRY_SKYBOX    = W3D_FOURCC('S', 'K', 'Y', 'B'),   // 6.61: a sky model of LightSkybox.dbc (W3dSkybox, id = LightSkybox id)
 };
 typedef struct {

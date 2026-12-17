@@ -1286,6 +1286,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (s.casterAuraState == 1 && nowMs >= st.reactiveEnd[1]) return 18;
         if (s.casterAuraState == 7 && nowMs >= st.reactiveEnd[2]) return 18;
         if (const uint8_t why = scriptCheckCast(caster, s, targetGuid ? entity(targetGuid) : nullptr)) return why;   // (parity pass)
+        if (!spellFocusNear(caster, s)) return 94;   // REQUIRES_SPELL_FOCUS (before the reagents, as in Spell::CheckItems)
         // reagents
         if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)

@@ -2531,6 +2531,7 @@ private:
     uint64_t bobber_ = 0;
     uint32_t biteAtMs_ = 0;
     uint8_t checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest);
+    bool spellFocusNear(const Entity& caster, const SpellInfo& s) const;
     void openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, uint32_t nowMs);
     void pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs);
     void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);

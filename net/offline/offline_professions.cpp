@@ -147,6 +147,20 @@ uint16_t World::lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock)
     return 0;
 }
 
+// a spell focus nearby (an anvil, a forge, a campfire ...). vMaNGOS Spell::CheckItems looks for it before the
+// reagents, so a smelter with no ore away from a forge hears "Requires a spell focus", not "Reagents"
+bool World::spellFocusNear(const Entity& caster, const SpellInfo& s) const {
+    if (!s.requiresSpellFocus || !caster.self || !data_) return true;
+    for (const Entity& g : goPool_) {
+        if (!g.used || g.goType != kGoSpellFocus) continue;
+        const GoTemplate* t = data_->gameObject(g.entry);
+        if (!t || t->data[0] != s.requiresSpellFocus) continue;
+        const float r = t->data[1] ? (float)t->data[1] : 10.0f;
+        if (std::hypot(g.x - caster.x, g.y - caster.y) <= r) return true;
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------- the checks of trade spells (Spell::CheckCast)
 uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest) {
     if (!caster.self || !data_) return 0;
@@ -172,18 +186,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
         if (tt->second.first && !hasTool(tt->second.first)) return 120;    // TOTEMS
         if (tt->second.second && !hasTool(tt->second.second)) return 120;
     }
-    // a spell focus nearby (an anvil, a forge, a campfire ...)
-    if (s.requiresSpellFocus) {
-        bool near = false;
-        for (const Entity& g : goPool_) {
-            if (!g.used || g.goType != kGoSpellFocus) continue;
-            const GoTemplate* t = data_->gameObject(g.entry);
-            if (!t || t->data[0] != s.requiresSpellFocus) continue;
-            const float r = t->data[1] ? (float)t->data[1] : 10.0f;
-            if (std::hypot(g.x - caster.x, g.y - caster.y) <= r) { near = true; break; }
-        }
-        if (!near) return 94;   // REQUIRES_SPELL_FOCUS
-    }
+    // (the spell focus is checked in castSpell ahead of the reagents: spellFocusNear)
     for (int k = 0; k < 3; ++k) {
         switch (s.effect[k]) {
             case E_OPEN_LOCK: {

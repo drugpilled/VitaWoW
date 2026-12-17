@@ -1670,6 +1670,15 @@ prof:
             CHECK(trackers == 1, "one tracking aura (%d)", trackers);
         }
         // first aid: a recipe, the cloth, the bandage; using it heals
+        {   // the earlier batches leave the 16-slot backpack full (food, water, leather, ore ...), and a
+            // full pack rightly refuses to create an item (23) or take the fishing pole: start from empty bags
+            std::vector<std::pair<uint32_t, uint32_t>> left;
+            for (uint8_t i = 0; i < w.playerProfile().bagCount; ++i)
+                if (w.playerProfile().bag[i].slot < kKeyringV) left.push_back({w.playerProfile().bag[i].entry, w.playerProfile().bag[i].count});
+            for (auto& [e, c] : left) w.removePlayerItems(e, c);
+            safeRun(200);
+            CHECK(w.freeBagSlots() >= 3, "room in the bags for the bandage and the fishing pole (%u free)", w.freeBagSlots());
+        }
         w.learnSpell(3273, true);
         w.learnSpell(3275, true);   // Linen Bandage
         w.addItemToPlayer(2589, 2, h.now);

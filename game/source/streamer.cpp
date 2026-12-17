@@ -1009,6 +1009,7 @@ void finishTileRelease(TileExt* t) {
     for (Tile::StaticBatch& b : t->sbatches) {   // 6.44: the merged doodads' buffers (the GPU may still read them this frame)
         gtvForget(b.v);   // 6.52
         gtvForget(b.idx);
+        if (b.rgba) deferFree(FreeKind::Linear, b.rgba);
         if (b.v) deferFree(FreeKind::Linear, b.v);
         if (b.idx) deferFree(FreeKind::Linear, b.idx);
     }

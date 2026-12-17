@@ -2771,6 +2771,20 @@ companions:
                   "displaced gift retains original metadata");
             CHECK(w.botProfile(2).durLost[15] == 5 && w.botProfile(2).equipEnch[15].perm == 42,
                   "replacement retains its own metadata");
+            {   // a stack of thrown weapons given to a companion is worn as that stack, and comes back whole
+                BagItem knives; knives.entry = 2947; knives.count = 12;
+                BagItem back;
+                const uint8_t mageClass = w.botProfile(2).cls;
+                w.botProfile(2).cls = 4;   // (a rogue throws knives; the mage cannot wear them)
+                const int gw = w.companionGive(2, knives, &back, true);
+                CHECK(gw == 0 && w.botProfile(2).equipment[17] == 2947 && w.botProfile(2).equipCount[17] == 12,
+                      "a thrown stack is worn whole by a companion (result %d, count %u)", gw, w.botProfile(2).equipCount[17]);
+                BagItem more; more.entry = 2947; more.count = 5;
+                CHECK(w.companionGive(2, more, &back, true) == 0 && back.entry == 2947 && back.count == 12 &&
+                      w.botProfile(2).equipCount[17] == 5, "a replaced thrown stack is handed back whole (%u)", back.count);
+                w.botProfile(2).equipment[17] = 0; w.botProfile(2).equipCount[17] = 1;
+                w.botProfile(2).cls = mageClass;
+            }
             auto& gear = w.botProfile(2);
             gear.autoGear = true;
             gear.equipmentLockMask &= ~(1u << 15);

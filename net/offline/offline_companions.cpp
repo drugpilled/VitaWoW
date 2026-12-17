@@ -495,10 +495,10 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
         const uint32_t bit = 1u << sl;
         if (givenMask_[(size_t)slot] & bit) {
             if (returnedOut && !returnedOut->entry && sl == s) {
-                returnedOut->entry = was; returnedOut->count = 1;
+                returnedOut->entry = was; returnedOut->count = p.equipCount[(size_t)sl];
                 returnedOut->durLost = p.durLost[(size_t)sl]; returnedOut->ench = p.equipEnch[(size_t)sl];
             } else {
-                BagItem item; item.entry = was; item.count = 1;
+                BagItem item; item.entry = was; item.count = p.equipCount[(size_t)sl];
                 item.durLost = p.durLost[(size_t)sl]; item.ench = p.equipEnch[(size_t)sl];
                 companionReturns.push_back({slot, item});
             }
@@ -511,11 +511,15 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
         p.heirloomEquipMask &= ~bit;
         p.recruitEquipMask &= ~bit;
         p.equipment[(size_t)sl] = 0;
+        p.equipCount[(size_t)sl] = 1;
         p.durLost[(size_t)sl] = 0;
         p.equipEnch[(size_t)sl] = ItemEnchants();
     };
     displace(s);
     p.equipment[(size_t)s] = entry;
+    // a thrown weapon is worn as the stack it was given as (the whole gift, never one knife of it)
+    p.equipCount[(size_t)s] = t->inventoryType == 25 && t->maxStack > 1
+        ? (uint16_t)std::max<int>(1, std::min<int>(given.count ? given.count : 1, t->maxStack)) : 1;
     p.durLost[(size_t)s] = given.durLost;
     p.equipEnch[(size_t)s] = given.ench;
     givenMask_[(size_t)slot] |= 1u << s;

@@ -5032,13 +5032,14 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 const uint16_t have = bi.count ? bi.count : 1;
                 const uint16_t cnt = (uint16_t)std::max<int>(1, std::min<int>(giveCount, have));
                 BagItem returned;
-                const int why = wearable ? world_.companionGive(slot, bi, &returned, force) : 1;
+                BagItem offered = bi; offered.count = cnt;   // (a stack of thrown weapons: the part given is what is worn)
+                const int why = wearable ? world_.companionGive(slot, offered, &returned, force) : 1;
                 const bool worn = why == 0;
                 BagItem moved = bi; moved.count = cnt;
                 if (!worn && !bagAdd(moved)) { status = 4; if (wearable) whyNot(why, bi.entry); }
                 else {
                     const uint8_t before = world_.playerProfile().bagCount;
-                    if (worn || cnt >= have) world_.takeBagItem(bagIdx);
+                    if (cnt >= have) world_.takeBagItem(bagIdx);
                     else world_.playerProfile().bag[bagIdx].count = (uint16_t)(have - cnt);
                     if (returned.entry && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
@@ -5123,7 +5124,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         const uint32_t entry = profile.equipment[equipSlot];
         if (!entry) status = 1;
         else {
-            BagItem item; item.entry = entry; item.count = 1;
+            BagItem item; item.entry = entry; item.count = profile.equipCount[equipSlot];
             item.durLost = profile.durLost[equipSlot]; item.ench = profile.equipEnch[equipSlot];
             const bool heirloom = (profile.heirloomEquipMask & bit) != 0;
             if (heirloom ? profile.heirloomReserve.size() >= 19 : !bagAdd(item)) {
@@ -5136,6 +5137,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 world_.companionTempLocks[(size_t)slot] |= bit;
                 if (!companionMenuOpen_) companionResumeAt_ = nowMs + 60000u;
                 profile.equipment[equipSlot] = 0;
+                profile.equipCount[equipSlot] = 1;
                 profile.durLost[equipSlot] = 0;
                 profile.equipEnch[equipSlot] = ItemEnchants();
                 profile.heirloomEquipMask &= ~bit;
@@ -5152,11 +5154,12 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         else if (profile.heirloomEquipMask & (1u << equipSlot)) status = 3;   // "That isn't yours."
         else {
             BagItem item;
-            item.entry = entry; item.count = 1; item.durLost = profile.durLost[equipSlot];
+            item.entry = entry; item.count = profile.equipCount[equipSlot]; item.durLost = profile.durLost[equipSlot];
             item.ench = profile.equipEnch[equipSlot];
             if (!world_.addItemToPlayer(item, nowMs)) status = 2;
             else {
                 profile.equipment[equipSlot] = 0;
+                profile.equipCount[equipSlot] = 1;
                 profile.durLost[equipSlot] = 0;
                 profile.equipEnch[equipSlot] = ItemEnchants();
                 profile.equipmentLockMask &= ~(1u << equipSlot);

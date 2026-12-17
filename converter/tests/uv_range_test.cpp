@@ -288,6 +288,20 @@ static void testLocalLightCatalog() {
 }
 int main() {
     testLocalLightCatalog();
+    {
+        ConvStats st;
+        CHECK(localLightBlob(st,[](uint32_t){return true;}).empty(),"legacy no catalog");
+        ConvStats::LocalLightSrc src;
+        src.light.pos[0]=1;src.light.pos[1]=1;src.light.attenuationEnd=10;
+        src.groups.push_back({w3d_tile_id(31,31),7});
+        st.localLights.push_back(src);
+        auto b=localLightBlob(st,[](uint32_t t){return t==w3d_tile_id(31,31)||t==w3d_tile_id(32,31);});
+        CHECK(w3d_local_lights_valid(b.data(),b.size()),"actual catalog writer");
+        if(b.size()>=sizeof(W3dLocalLightHeader)) {
+            W3dLocalLightHeader h;std::memcpy(&h,b.data(),sizeof h);
+            CHECK(h.lightCount==1&&h.groupCount==1&&h.tileRefCount==2,"one light two tiles");
+        }
+    }
     testRawLights();
     testDoodadTint();
     testPlacementLights();

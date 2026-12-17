@@ -2947,6 +2947,7 @@ parity:
             CHECK(bow, "a bow (%u)", bow);
             w.playerProfileMutable().equipment[17] = bow; w.recomputeGear();
             w.addItemToPlayer(2512, 200, h.now);   // Rough Arrow (a dwarf starts with a gun's bullets)
+            CHECK(w.selectAmmo(2512) == 0, "explicitly select Rough Arrow");
             const UnitSpellState& st = w.spellState(*p);
             CHECK(st.rangedDmgMax > 0 && st.rangedAttackMs > 0, "ranged damage %.0f-%.0f every %u ms", st.rangedDmgMin, st.rangedDmgMax, st.rangedAttackMs);
             w.learnSpell(75, false); w.learnSpell(2643, false);

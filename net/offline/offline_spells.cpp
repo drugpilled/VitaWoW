@@ -1485,6 +1485,19 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             removeEngineAura(caster, i, false, nowMs);
         }
     }
+    uint32_t finalThrown = 0;
+    auto finishThrown = [&] {
+        if (!finalThrown || playerProfile().equipment[17] != finalThrown ||
+            playerProfile().equipCount[17] != 1) return;
+        if (destroyItem(true, 17, 1)) {
+            stopAutoRepeat(caster);
+            emit(SimEvent::ItemGained, caster.guid, finalThrown, 0, 0, 0, 0xFF);
+        }
+    };
+    struct FinalThrownScope {
+        decltype(finishThrown)& finish;
+        ~FinalThrownScope() { finish(); }
+    } finalThrownScope{finishThrown};
     if (!triggered) {
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
@@ -1500,6 +1513,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
+        if (caster.self && (s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && !isAutoRepeat(s)) {
+            const ItemTemplate* weapon = data_->item(playerProfile().equipment[17]);
+            if (weapon && weapon->inventoryType == 25 && weapon->maxStack > 1 &&
+                playerProfile().equipCount[17] == 1) finalThrown = weapon->entry;
+        }
         shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
         // cooldowns
         if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
@@ -2968,6 +2986,8 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     if (!ammoExempt(spell) && needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
         if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
     }
+    const bool finalThrown = a.self && !ammoExempt(spell) && w->inventoryType == 25 &&
+        w->maxStack > 1 && playerProfile().equipCount[17] == 1;
     if (!ammoExempt(spell)) ammoDps = takeAmmo(a);
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
     float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
@@ -2992,6 +3012,11 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     st.crit = st.rangedCrit;
     meleeHit(a, t, std::max(1, (int32_t)dmg), s, 0, nowMs);
     st.crit = savedCrit;
+    if (finalThrown && playerProfile().equipment[17] == w->entry &&
+        playerProfile().equipCount[17] == 1 && destroyItem(true, 17, 1)) {
+        stopAutoRepeat(a);
+        emit(SimEvent::ItemGained, a.guid, w->entry, 0, 0, 0, 0xFF);
+    }
 }
 
 }  // namespace offline

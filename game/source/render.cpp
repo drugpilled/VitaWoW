@@ -2703,7 +2703,18 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
     const uint32_t now = rs.nowMs;
     const float dt = g_wxLastMs ? std::clamp((float)(now - g_wxLastMs) / 1000.0f, 0.0f, 0.1f) : 0.0f;
     g_wxLastMs = now;
-    if (!g_wxType || g_wxAmount < 0.02f || rs.underwater || g_camInside || !g_wxVerts[0] || !g_fxIdx) return;
+    if (!g_wxType || g_wxAmount < 0.02f || rs.underwater || !g_wxVerts[0] || !g_fxIdx) return;
+    // The portal walk alone misses caves and roofed groups without usable portals.
+    // Use this frame's portal result and collision at the camera, not mount rules
+    // (Undercity is mountable but must still be sheltered from precipitation).
+    float ground, ceiling;
+    const bool underground = streamerGroundHeight(cam.pos[0], cam.pos[1], &ground)
+                          && cam.pos[2] < ground - 6.0f;
+    const bool covered = streamerCeilingAbove(cam.pos[0], cam.pos[1], cam.pos[2], &ceiling);
+    if (g_camInsideNext || underground || covered) {
+        g_wxSeeded = false;
+        return;
+    }
     const float R = g_wxType == 2 ? 22.0f : 18.0f, zLo = -8.0f, zHi = 14.0f;   // the box around the camera (yd)
     if (!g_wxSeeded) {
         g_wxSeeded = true;

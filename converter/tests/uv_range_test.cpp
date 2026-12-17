@@ -1,3 +1,4 @@
+#include "wmo_lights.hpp"
 #include "w3d_doodad_light.h"
 // A long tiled quad (WMO street): UVs far past the old +-8 limit must survive quantisation (per-model uvScale).
 #include <cmath>
@@ -214,7 +215,48 @@ static void testDoodadTint() {
     CHECK(!w3d_doodad_indoor(false,true,true),"avoid double lighting exterior colored model");
     CHECK(w3d_doodad_indoor(true,true,false),"baked interior unchanged");
 }
+static void testRawLights() {
+    auto chunk=[](const char* tag,const std::vector<uint8_t>& payload) {
+        std::vector<uint8_t> b(tag,tag+4);
+        uint32_t n=uint32_t(payload.size());
+        for(int i=0;i<4;++i) b.push_back(uint8_t(n>>(8*i)));
+        b.insert(b.end(),payload.begin(),payload.end()); return b;
+    };
+    std::vector<uint8_t> payload(48*4);
+    for(int i=0;i<4;++i) {
+        auto* p=payload.data()+48*i;
+        p[0]=i; p[1]=7; p[4]=10; p[5]=20; p[6]=30; p[7]=40; p[47]=99;
+        for(int j=0;j<6;++j) {float v=float(j+1); std::memcpy(p+8+j*4,&v,4);}
+    }
+    auto root=chunk("TLOM",payload);
+    std::vector<RawWmoLight> lights;
+    CHECK(rootLights(root,lights)&&lights.size()==4,"four light types");
+    for(size_t i=0;i<lights.size();++i) {
+        auto& l=lights[i]; auto color=l.rgba();
+        CHECK(l.type()==i&&color[0]==30&&color[2]==10&&color[3]==40,"type and BGRA");
+        CHECK(l.value(8)==1&&l.value(20)==4&&l.value(24)==5&&l.value(28)==6,"position and attenuation");
+        CHECK(!std::memcmp(l.raw.data(),payload.data()+48*i,48),"all raw bytes preserved");
+    }
+    auto dup=root; dup.insert(dup.end(),root.begin(),root.end());
+    CHECK(!rootLights(dup,lights)&&lights.empty(),"duplicate MOLT");
+    root.pop_back(); CHECK(!rootLights(root,lights)&&lights.empty(),"truncated MOLT");
+    payload.pop_back(); CHECK(!rootLights(chunk("TLOM",payload),lights),"partial record");
+    auto group=[&](std::vector<uint8_t> refs) {
+        std::vector<uint8_t> p(68); p[9]=2;
+        auto r=chunk("RLOM",refs); p.insert(p.end(),r.begin(),r.end());
+        return chunk("PGOM",p);
+    };
+    std::vector<uint16_t> refs;
+    CHECK(groupLightRefs(group({0,0,3,0}),4,refs)&&refs.size()==2&&refs[1]==3,"group references");
+    CHECK(groupLightRefs(group({3,0}),4,refs)&&refs.size()==1,"shared light in second group");
+    CHECK(!groupLightRefs(group({4,0}),4,refs)&&refs.empty(),"out of range reference");
+    CHECK(!groupLightRefs(group({0}),4,refs),"odd MOLR length");
+    auto g=group({0,0}); g.pop_back(); CHECK(!groupLightRefs(g,4,refs),"truncated group");
+    std::vector<uint8_t> missing(68); missing[9]=2;
+    CHECK(!groupLightRefs(chunk("PGOM",missing),4,refs),"advertised missing MOLR");
+}
 int main() {
+    testRawLights();
     testDoodadTint();
     testPlacementLights();
     testMembership();

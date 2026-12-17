@@ -883,7 +883,7 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
 void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
     (void)in;
     btn(2, kTop + 2, 72, 18, tr("Bags", "Сумки"), Act::SubView, 0, Style::Toggle, Font::Small);
-    btn(76, kTop + 2, 84, 18, tr("Equipment", "Экипировка"), Act::SubView, 1, Style::ToggleOn, Font::Small);
+    btn(78, kTop + 2, 84, 18, tr("Equipment", "Экипировка"), Act::SubView, 1, Style::ToggleOn, Font::Small);
     std::vector<w3n::InvItem> items = listed(g);   // equipped + the bag slots
     if (selected_ >= (int)items.size()) selected_ = std::max(0, (int)items.size() - 1);
     auto cellAt = [&](int slot, int x, int y, int size) {
@@ -912,7 +912,7 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
         }
     };
     static const int left[8] = {0, 1, 2, 14, 4, 3, 18, 8}, right[8] = {9, 5, 6, 7, 10, 11, 12, 13};
-    const int cs = 34, step = 38, y0 = kTop + 26;
+    const int cs = 32, step = 38, y0 = kTop + 26;
     for (int i = 0; i < 8; ++i) {
         cellAt(left[i], 4 + (i % 2) * step, y0 + (i / 2) * step, cs);
         cellAt(right[i], kTouchW - 4 - cs - (1 - i % 2) * step, y0 + (i / 2) * step, cs);
@@ -932,25 +932,26 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
             list_.textCentered(cx0 + cw / 2, y0 + 28, b, dur * 4 < durMax ? kRed : kGrey);
         }
     }
-    for (int k = 0; k < 4; ++k) cellAt(19 + k, cx0 + 4 + k * 32, y0 + 44, 28);
+    for (int k = 0; k < 4; ++k) cellAt(19 + k, cx0 + 2 + k * 34, y0 + 44, 28);
     // Four cells across the weapon row: main hand, off hand, ranged, ammunition.
-    const int weaponStep = 37, weaponX = cx0 + (cw - (3 * weaponStep + cs)) / 2;
+    const int weaponSize = 30, weaponStep = 36;
+    const int weaponX = cx0 + (cw - (3 * weaponStep + weaponSize)) / 2;
     const int weaponY = y0 + 3 * step;
-    for (int k = 0; k < 3; ++k) cellAt(15 + k, weaponX + k * weaponStep, weaponY, cs);
+    for (int k = 0; k < 3; ++k) cellAt(15 + k, weaponX + k * weaponStep, weaponY, weaponSize);
     const int ammoX = weaponX + 3 * weaponStep;
     const uint32_t ammo = g.selectedAmmo();
     if (ammo) {
         const w3n::ItemInfo* info = g.itemInfo(ammo);
-        iconBox(ammoX, weaponY, cs, itemIcon(g, ammo), g.itemName(ammo), qualityColor(info ? info->quality : 1));
+        iconBox(ammoX, weaponY, weaponSize, itemIcon(g, ammo), g.itemName(ammo), qualityColor(info ? info->quality : 1));
         const uint32_t count = g.itemCount(ammo);
-        list_.textRight(ammoX + cs - 2, weaponY + cs - 10, std::to_string(count), count ? kWhite : kRed, true, Font::Small);
+        list_.textRight(ammoX + weaponSize - 2, weaponY + weaponSize - 10, std::to_string(count), count ? kWhite : kRed, true, Font::Small);
     } else {
-        list_.rect(ammoX, weaponY, cs, cs, kRowAlt);
-        list_.outline(ammoX - 1, weaponY - 1, cs + 2, cs + 2, kFrameDim);
-        list_.textCentered(ammoX + cs / 2, weaponY + cs / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
+        list_.rect(ammoX, weaponY, weaponSize, weaponSize, kRowAlt);
+        list_.outline(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, kFrameDim);
+        list_.textCentered(ammoX + weaponSize / 2, weaponY + weaponSize / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
     }
     // the selected item
-    const int by = y0 + 80;
+    const int by = y0 + 77;
     const w3n::InvItem* sel = selected_ < (int)items.size() ? &items[selected_] : nullptr;
     if (sel) {
         const w3n::ItemInfo* info = g.itemInfoIfKnown(sel->entry);

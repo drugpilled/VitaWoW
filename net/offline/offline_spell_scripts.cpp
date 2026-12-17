@@ -73,9 +73,22 @@ uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* targe
     if (s.name == "Swiftmend" && target && !hasAuraNamed(*target, "Rejuvenation") && !hasAuraNamed(*target, "Regrowth")) return 94;
     if (isLifeTap(s.id)) {
         const int32_t cost = effectValue(caster, s, 0, 0) + (int32_t)(spellState(caster).dmgDone[5] * data_->bonusCoefficient(s, 0));
-        if (caster.hp <= cost) return 30 + 0;   // FIZZLE-like (no better code offline)
+        if (caster.hp <= cost) return 29;   // SPELL_FAILED_FIZZLE (WarlockLifeTapScript::OnCheckCast)
     }
     if (isBubble(s.id) && target && hasAuraNamed(*target, "Forbearance")) return 94;
+    if (s.id == 20577) {   // Cannibalize (Spell::SetTargetMap, CannibalizeObjectCheck): a humanoid or undead corpse, not friendly, in range
+        const float range = std::max(5.0f, data_->rangeMax(s));
+        const FactionTpl* cf = data_->factionTpl(caster.faction);
+        bool found = false;
+        for (Entity& o : pool_) {
+            if (!o.used || o.objType != 3 || !o.dead || (o.creatureType != 6 && o.creatureType != 7)) continue;
+            if (std::sqrt((o.x - caster.x) * (o.x - caster.x) + (o.y - caster.y) * (o.y - caster.y) + (o.z - caster.z) * (o.z - caster.z)) > range) continue;
+            const FactionTpl* of = data_->factionTpl(o.faction);   // (FactionTemplateEntry::IsFriendlyTo, by the group masks)
+            const bool friendly = o.faction == caster.faction || (cf && of && ((cf->friendlyMask & of->ourMask) || (cf->ourMask & of->friendlyMask)));
+            if (!friendly) { found = true; break; }
+        }
+        if (!found) return 134;   // SPELL_FAILED_NO_EDIBLE_CORPSES
+    }
     return 0;
 }
 

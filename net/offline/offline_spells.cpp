@@ -1063,6 +1063,7 @@ bool World::unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k
     for (int i = 0; i < ds->auraCount; ++i) {
         const EAura& a = ds->auras[i];
         if (a.spell == s.id) continue;
+        if (a.spell == 20594 && !positive && (s.dispel == 3 || s.dispel == 4)) return true;   // StoneformAuraScript: disease and poison
         for (int j = 0; j < 3; ++j) {
             if (!(a.effMask & (1 << j))) continue;
             const int32_t m = a.misc[j];
@@ -2249,6 +2250,13 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
 // ---------------------------------------------------------------- auras
 void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs) {
     UnitSpellState& ts = spellState(target);
+    if (k == 0 && s.id == 20580 && (target.self || target.bot) && data_->spellInfo(21009) && !hasAuraFrom(target, 21009))   // ShadowmeldAuraScript: Elusiveness with it
+        castSpell(target, 21009, target.guid, nullptr, nowMs, true, 0);
+    if (k == 0 && s.id == 20594 && (s.attrEx & 0x8000u))   // StoneformAuraScript: immune to disease and poison; IMMUNITY_PURGES_EFFECT takes those on it now
+        for (int i = ts.auraCount - 1; i >= 0; --i) {
+            const SpellInfo* os = data_->spellInfo(ts.auras[i].spell);
+            if (os && (os->dispel == 3 || os->dispel == 4) && !ts.auras[i].passive && !isPositiveSpell(*os)) removeEngineAura(target, i, false, nowMs);
+        }
     if (s.aura[k] == 29 && s.miscValue[k] == 0 && s.family == 9 && s.name.rfind("Scorpid Sting", 0) == 0 && value < 0) {   // Improved Scorpid Sting (HandleAuraModStat): a share of the Strength loss also costs Stamina
         int32_t share = 0;   // (the talent's aura 112: misc 2388 / 2389 / 2390 = 10 / 20 / 30 %)
         for (int i = 0; i < spellState(caster).auraCount; ++i)
@@ -2488,6 +2496,11 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
             if (cs.comboTarget) { cs.comboPoints = (uint8_t)std::max(0, (int)cs.comboPoints - std::max(0, gone.amount[k])); if (!cs.comboPoints) cs.comboTarget = 0; }
         }
     if (gone.spell == 5229) removeSpellAura(e, 25503, 0);   // (Enrage ends: the armor is back)
+    if (gone.spell == 20578 && (gone.effMask & 1) && e.emoteState == 398) {   // CannibalizeAuraScript: the animation stops with the aura
+        e.emoteState = 0;
+        emit(SimEvent::UnitField, e.guid, 0, 148, 0, 0, 0);
+    }
+    if (gone.spell == 20580 && (gone.effMask & 1) && (e.self || e.bot)) removeSpellAura(e, 21009, 0);   // ShadowmeldAuraScript: Elusiveness goes
     recalcStats(e);
     emit(SimEvent::AuraRemoved, e.guid, gone.caster, gone.spell, -1, 0, expired ? 1 : 0);   // value -1: the engine's
     {   // Wyvern Sting (HunterWyvernStingScript): when the sleep ends, however it ends, the poison starts
@@ -2554,6 +2567,11 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                     break;
                 case 20:   // OBS_MOD_HEALTH (Spirit Bond): a percent of the maximum
                     engineHeal(src, e, std::max(1, (int32_t)e.maxHp * v / 100), a.spell, nowMs, false, true);
+                    // CannibalizeAuraScript::OnPeriodicTickEnd: the eating animation while it ticks (when the power type is the aura's misc)
+                    if (a.spell == 20578 && e.alive() && (int32_t)e.powerType == a.misc[k] && e.emoteState != 398) {
+                        e.emoteState = 398;   // EMOTE_STATE_CANNIBALIZE
+                        emit(SimEvent::UnitField, e.guid, 0, 148, 398, 0, 0);
+                    }
                     break;
                 case A_PERIODIC_ENERGIZE: {
                     const int32_t pt = a.misc[k];
@@ -2575,6 +2593,18 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                     }
                     break;
                 case A_PERIODIC_TRIGGER:
+                    if (s && s->id == 1010 && s->triggerSpell[k] == 1010) {   // WarlockCurseOfIdiocyAuraScript::OnPeriodicTrigger
+                        if (caster == &e) break;   // (not cast by the triggered auras themselves)
+                        int32_t intLoss = 0, spiLoss = 0;   // stop once each of Intellect and Spirit is 90 down from the curse
+                        for (int j = 0; j < st.auraCount; ++j)
+                            if (st.auras[j].spell == 1010)
+                                for (int m = 0; m < 3; ++m)
+                                    if ((st.auras[j].effMask & (1 << m)) && st.auras[j].type[m] == 29) {
+                                        const int32_t amt = st.auras[j].amount[m] * std::max<int32_t>(1, st.auras[j].stacks);
+                                        if (st.auras[j].misc[m] == 3) intLoss += amt; else if (st.auras[j].misc[m] == 4) spiLoss += amt;
+                                    }
+                        if (intLoss <= -90 && spiLoss <= -90) break;
+                    }
                     if (s && s->triggerSpell[k]) {
                         // at the aura's target for a harmful trigger, else around it (Arcane Missiles shoot at the target)
                         uint64_t tg = e.guid;

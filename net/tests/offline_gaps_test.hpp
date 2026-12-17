@@ -186,6 +186,89 @@ static int parityGapTests(const WorldData& data) {
             if (near) { for (int i = 0; i < 20 && !near->victim; ++i) h.run(100); CHECK(near->victim == p->guid, "and attacks"); }
         }
     }
+    {   // racial and class spell scripts: Cannibalize, Shadowmeld, Stoneform, Curse of Idiocy, Life Tap
+        printf("\n== Spell scripts: Cannibalize, Shadowmeld, Stoneform, Curse of Idiocy, Life Tap ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_scripts.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Forsaken"; ci.race = 5; ci.cls = 9;   // an undead warlock
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_scripts.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        p->level = 20; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        auto aurasOf = [&](Entity& e, uint32_t spell) { int n = 0; const UnitSpellState* st = w.spellStateIf(e); if (st) for (int i = 0; i < st->auraCount; ++i) n += st->auras[i].spell == spell; return n; };
+        // Cannibalize: nothing to eat, then a humanoid body at our feet
+        if (data.spellInfo(20577) && data.spellInfo(20578)) {
+            w.learnSpell(20577, false);
+            uint8_t rc = w.castSpell(*p, 20577, p->guid, nullptr, h.now, false, 0);
+            CHECK(rc == 134, "Cannibalize with no body near: no edible corpses (rc=%d)", rc);
+            uint32_t hum = 0;
+            for (const CreatureTemplate& ct : data.creatures) if (!hum && ct.creatureType == 7 && ct.minLevel <= 20 && data.hostile(ct.faction, 1) && data.hostile(ct.faction, 2)) hum = ct.entry;
+            Entity* body = hum ? w.summonCreature(hum, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+            if (body) {
+                body->hp = 0; body->dead = true; body->victim = 0;
+                p->hp = (int32_t)p->maxHp / 2;
+                rc = w.castSpell(*p, 20577, p->guid, nullptr, h.now, false, 0);
+                CHECK(rc == 0, "a hostile humanoid's body 2 yd away: Cannibalize goes (rc=%d)", rc);
+                h.run(2600);
+                CHECK(aurasOf(*p, 20578) == 1, "the eating aura is on");
+                CHECK(p->emoteState == 398, "and the character eats (EMOTE_STATE_CANNIBALIZE, %u)", p->emoteState);
+                w.removeSpellAura(*p, 20578, 0); h.run(100);
+                CHECK(p->emoteState == 0, "the animation stops with the aura");
+            }
+        } else printf("  (no Cannibalize in this pack)\n");
+        // Shadowmeld and Elusiveness
+        if (data.spellInfo(20580) && data.spellInfo(21009)) {
+            w.castSpell(*p, 20580, p->guid, nullptr, h.now, true, 0); h.run(200);
+            CHECK(aurasOf(*p, 20580) && aurasOf(*p, 21009), "Shadowmeld brings Elusiveness");
+            w.removeSpellAura(*p, 20580, 0); h.run(100);
+            CHECK(!aurasOf(*p, 21009), "and takes it away");
+        }
+        // Stoneform: poisons and diseases go, new ones don't land
+        if (data.spellInfo(20594)) {
+            uint32_t poison = 0, disease = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                if (si.effect[0] != 6 || si.targetA[0] != 6 || si.castingTimeIndex > 1 || (si.attributes & 0x40)) continue;
+                if (!poison && si.dispel == 4 && si.aura[0] == 3) poison = si.id;
+                if (!disease && si.dispel == 3 && si.aura[0] == 3) disease = si.id;
+            }
+            Entity* caster = w.summonCreature(68, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (caster) { caster->reactState = 0; caster->victim = 0; }
+            if (caster && poison && disease) {
+                w.castSpell(*caster, poison, p->guid, nullptr, h.now, true, 0); h.run(100);
+                const bool had = aurasOf(*p, poison) > 0;
+                w.castSpell(*p, 20594, p->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(had && !aurasOf(*p, poison), "Stoneform takes the poison (%u) away (it had landed: %d)", poison, (int)had);
+                w.castSpell(*caster, disease, p->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(!aurasOf(*p, disease), "and a disease (%u) does not land", disease);
+            } else printf("  (no poison / disease spell found)\n");
+        }
+        // Curse of Idiocy: the curse stacks until Intellect and Spirit are each 90 down, then stops
+        if (data.spellInfo(1010)) {
+            Entity* caster = w.summonCreature(68, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (caster) {
+                caster->reactState = 0; caster->victim = 0;
+                w.removeSpellAura(*p, 20594, 0);
+                w.castSpell(*caster, 1010, p->guid, nullptr, h.now, true, 0);
+                for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; p->dead = false; h.run(1000); }   // (the host pack's durations are 30 s)
+                int32_t intLoss = 0, spiLoss = 0;
+                if (const UnitSpellState* st = w.spellStateIf(*p))
+                    for (int i = 0; i < st->auraCount; ++i) if (st->auras[i].spell == 1010)
+                        for (int m = 0; m < 3; ++m) if ((st->auras[i].effMask & (1 << m)) && st->auras[i].type[m] == 29) {
+                            const int32_t a = st->auras[i].amount[m] * std::max<int32_t>(1, st->auras[i].stacks);
+                            if (st->auras[i].misc[m] == 3) intLoss += a; else if (st->auras[i].misc[m] == 4) spiLoss += a;
+                        }
+                CHECK(intLoss <= -90 && spiLoss <= -90 && intLoss > -100 && spiLoss > -100, "Curse of Idiocy stops at 90 down (Int %d, Spi %d)", intLoss, spiLoss);
+            }
+        }
+        // Life Tap: not with less health than it costs
+        if (data.spellInfo(1454)) {
+            w.learnSpell(1454, false);
+            p->hp = 5; p->dead = false;
+            const uint8_t rc = w.castSpell(*p, 1454, p->guid, nullptr, h.now, false, 0);
+            CHECK(rc == 29, "Life Tap at 5 health: fizzles (rc=%d)", rc);
+            p->hp = (int32_t)p->maxHp;
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

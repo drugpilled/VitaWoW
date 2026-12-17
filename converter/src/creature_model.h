@@ -21,6 +21,7 @@ struct CreatureBuildInfo {
     size_t farSkeletons = 0;               // 7.0: 1 when the blob has a far palette (header.farPalette)
     std::set<uint16_t> geosets;            // submesh ids present (for per-display geoset selection)
     bool needsAlpha[W3D_CTEX_KINDS] = {};   // per W3dCreatureTexKind 0..6
+    std::vector<uint16_t> retainedAnimIds, budgetDroppedAnimIds;
     std::string error;
 };
 

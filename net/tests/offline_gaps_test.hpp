@@ -385,6 +385,51 @@ static int parityGapTests(const WorldData& data) {
             CHECK(rc == 0 && lost > 0 && dummy->hp < before, "Gnomish Death Ray: the user lost %d, the target %d (rc=%d)", lost, before - dummy->hp, rc);
         }
     }
+    {   // a neutral NPC with gossip or quests can be attacked (vMaNGOS IsValidAttackTarget: the reaction alone)
+        printf("\n== Neutral NPCs ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_neutral.w3d");
+        GAP_HARNESS(h); h.party = false;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_neutral.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        int tried = 0, ok = 0, friendlyHit = 0;
+        for (const CreatureTemplate& ct : data.creatures) {
+            if (!(ct.npcFlags & 3) || tried >= 12) continue;
+            const bool neutral = data.attackable(ct.faction, p->faction) && !data.hostile(ct.faction, p->faction);
+            const bool friendly = !data.attackable(ct.faction, p->faction);
+            if (!neutral && !(friendly && friendlyHit < 3)) continue;
+            Entity* n = w.summonCreature(ct.entry, p->x + 5, p->y, p->z, 0, 60000, h.now);
+            if (!n) continue;
+            const int r = w.repReaction(*n);
+            if (neutral && (r < 0 || r == 3)) { ++tried; ok += w.canAttack(*p, *n); }
+            if (friendly && (r < 0 || r >= 4)) { ++friendlyHit; CHECK(!w.canAttack(*p, *n), "a friendly quest giver (%u) is not attackable", ct.entry); }
+            w.despawnSummon(*n, h.now);
+        }
+        CHECK(tried > 0 && ok == tried, "neutral NPCs with gossip / quests are attackable: %d of %d", ok, tried);
+    }
+    {   // spawn spells: UNIT_FLAG_SPAWNING until the SPAWN effect lands
+        printf("\n== Spawn spells ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_spawn.w3d");
+        GAP_HARNESS(h); h.party = false;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_spawn.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        int n = 0;
+        for (const auto& [entry, spell] : data.creatureSpawnSpells) {
+            if (n >= 6) break;
+            const SpellInfo* si = data.spellInfo(spell);
+            if (!si) continue;
+            Entity* c = w.summonCreature(entry, p->x + 6, p->y, p->z, 0, 60000, h.now);
+            if (!c) continue;
+            ++n;
+            const int32_t castMs = data.castTimeMs(*si, c->level);
+            const bool during = (c->unitFlags & 0x2u) != 0;
+            h.run((uint32_t)std::max(0, castMs) + 600);
+            CHECK((castMs <= 0 || during) && !(c->unitFlags & 0x2u), "%u (spawn spell %u, %d ms): spawning while it casts (%d), then not (flags %x)", entry, spell, castMs, (int)during, c->unitFlags);
+            w.despawnSummon(*c, h.now);
+        }
+        CHECK(n > 0, "spawn-spell creatures tried: %d", n);
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

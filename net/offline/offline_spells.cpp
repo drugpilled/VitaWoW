@@ -2243,6 +2243,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 emit(SimEvent::Respawn, t->guid, 0, 0, 0);
             }
             break;
+        case 46:   // SPAWN (Spell::EffectSpawn): the spawn-in is over, UNIT_FLAG_SPAWNING goes
+            if (t->objType == 3 && (t->unitFlags & 0x2u)) {
+                t->unitFlags &= ~0x2u;
+                emit(SimEvent::UnitField, t->guid, 0, 46, (int32_t)t->unitFlags, 0, 0);
+            }
+            break;
         default:
             if (dbgUnhandled_ && s.effect[k] < 256) dbgUnhandled_[s.effect[k]] = s.id;   // (tests: an effect nothing handled)
             break;   // the rest come with their steps (summons, items, teleports, scripted effects)

@@ -2694,6 +2694,19 @@ mail:
         h.gs.sendMail("Mailer", "to me", "", 0, 0, h.now);
         h.run(300);
         CHECK(h.gs.mailsSent == sent0 && p->money == 1000, "no mail to yourself");
+        {   // a soulbound (bind on pickup) item cannot be mailed (Item::CanBeTraded)
+            uint32_t bop = 0;
+            for (const ItemTemplate& t : data.items) if (!bop) if (const ItemStats* is = data.itemStat(t.entry); is && is->bonding == 1 && t.quality == 2) bop = t.entry;
+            if (bop) {
+                w.addItemToPlayer(bop, 1, h.now); h.run(300);
+                uint64_t g = 0;
+                for (const InvItem& it : h.gs.inventory()) if (it.entry == bop) g = it.guid;
+                h.gs.sendMail(other, "bound", "", g, 0, h.now); h.run(300);
+                CHECK(g && h.gs.mailsSent == sent0 && w.countPlayerItem(bop) == 1 && p->money == 1000, "a bind-on-pickup item (%u) is not mailed", bop);
+                w.removePlayerItems(bop, 1); h.run(300);
+                for (const InvItem& it : h.gs.inventory()) if (it.entry == 2589) cloth = it.guid;
+            }
+        }
         h.gs.sendMail(other, "Supplies", "Here is some cloth.", cloth, 200, h.now);
         h.run(300);
         CHECK(h.gs.mailsSent == sent0 + 1, "sent to %s", other.c_str());

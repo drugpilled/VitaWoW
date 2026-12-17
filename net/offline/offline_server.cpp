@@ -7372,6 +7372,9 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
                 const CharacterProfile& pr = world_.playerProfile();
                 if (index < 0 || index >= pr.bagCount || !pr.bag[index].entry) { result(0, 0, 1); return; }   // MAIL_ERR_EQUIP_ERROR
+                // HandleSendMail: Item::CanBeTraded (soulbound: bind on pickup / quest items here), conjured or timed items
+                if (const ItemStats* is = data_ ? data_->itemStat(pr.bag[index].entry) : nullptr;
+                    is && (is->bonding == 1 || is->bonding == 4 || (is->flags & 0x2u))) { result(0, 0, 6); return; }   // MAIL_ERR_INTERNAL_ERROR
                 m.item = pr.bag[index].entry;
                 m.itemCount = std::max<uint32_t>(1, pr.bag[index].count);
                 const uint8_t before = pr.bagCount;

@@ -244,7 +244,17 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
     if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
-        castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // vMaNGOS: normal self-cast from Map::Add
+        castSpawnSpell(e, it->second, nowMs);   // vMaNGOS: normal self-cast from Map::Add
+}
+
+// vMaNGOS Creature::CastSpawnSpell: UNIT_FLAG_SPAWNING (not attackable, no aggro) until the spell's SPAWN effect hits it
+void World::castSpawnSpell(Entity& e, uint32_t spell, uint32_t nowMs) {
+    e.unitFlags |= 0x2u;
+    emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+    if (castSpell(e, spell, e.guid, nullptr, nowMs, false, 0) != 0 && (e.unitFlags & 0x2u)) {
+        e.unitFlags &= ~0x2u;
+        emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+    }
 }
 
 // ---------------------------------------------------------------- events
@@ -1097,7 +1107,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     emit(SimEvent::Respawn, e.guid, 0, 0, 0);
     if (e.objType == 3 && data_)
         if (auto it = data_->creatureSpawnSpells.find(e.entry); it != data_->creatureSpawnSpells.end())
-            castSpell(e, it->second, e.guid, nullptr, nowMs, false, 0);   // Map::Add casts the template spawn spell on every respawn
+            castSpawnSpell(e, it->second, nowMs);   // Map::Add casts the template spawn spell on every respawn
 }
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries

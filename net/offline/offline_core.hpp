@@ -1860,6 +1860,7 @@ public:
     uint8_t scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target);
     int32_t scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value);
     bool scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, int32_t value, uint32_t nowMs);
+    void castSpawnSpell(Entity& e, uint32_t spell, uint32_t nowMs);   // Creature::CastSpawnSpell (UNIT_FLAG_SPAWNING)
     bool scriptItemEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);   // spell_item.cpp: true = the effect is skipped
     void scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs);
     bool scriptDummyProc(Entity& owner, Entity& victim, const EAura& a, int k, const SpellInfo& s, uint32_t nowMs);

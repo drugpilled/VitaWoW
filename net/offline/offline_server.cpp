@@ -1169,6 +1169,7 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::PLAYER_XP, p->levelXp);
     f.set(UF::PLAYER_NEXT_LEVEL_XP, p->nextLevelXp);
     f.set(UF::PLAYER_FIELD_COINAGE, p->money);
+    f.set(UF::PLAYER_AMMO_ID, world_.playerProfile().selectedAmmo);
     f.set(UF::PLAYER_FLAGS, playerFlags());
     f.set(UF::PLAYER_BYTES_2, playerBytes2());
     f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)world_.playerProfile().restBonus);
@@ -3554,6 +3555,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::PLAYER_XP, p->levelXp);
         f.set(UF::PLAYER_NEXT_LEVEL_XP, p->nextLevelXp);
         f.set(UF::PLAYER_FIELD_COINAGE, p->money);
+        f.set(UF::PLAYER_AMMO_ID, pr.selectedAmmo);
         addCreate(u, p->guid, 4, kUfSelf | kUfAll, p->x, p->y, p->z, p->o, f);
     }
     // ---- the companions
@@ -6383,6 +6385,7 @@ void OfflineSession::update(uint32_t nowMs) {
                     if (!owned) { equipError(20); break; }
                 }
                 pr.selectedAmmo = entry;
+                sendSelfFields();
                 saveSoon_ = true;
                 break;
             }

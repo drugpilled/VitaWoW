@@ -148,6 +148,80 @@ int inspectHumanOutfits(const DataDir& data) {
                     if (count) std::printf("  side=%d horizontal spans x=%.4f y=%.4f\n",side,mx[0]-mn[0],mx[1]-mn[1]);
                 }
             }
+            // Decode the actual serialized CMDL, including every distance LOD.
+            for (int budget : {Options{}.playerTris, 0}) {
+                CreatureBuildInfo info;
+                auto blob = buildCreatureBlob(elf, budget,
+                    [](const std::string&, bool) -> uint32_t { return 1; },
+                    info, (size_t)Options{}.playerAnimKb * 1024);
+                std::printf("\nConverted Night Elf female: budget=%d bytes=%zu\n",budget,blob.size());
+                if (!w3d_creature_valid(blob.data(), (uint32_t)blob.size())) {
+                    std::printf(" INVALID CMDL: %s\n",info.error.c_str()); return 1;
+                }
+                const auto* h = reinterpret_cast<const W3dCreatureHeader*>(blob.data());
+                if ((uint64_t)h->offVertices+(uint64_t)h->vertexCount*sizeof(W3dSkinVertex)>blob.size()) return 1;
+                const auto* sv = reinterpret_cast<const W3dSkinVertex*>(blob.data()+h->offVertices);
+                const auto* sm = reinterpret_cast<const W3dSkinSubmesh*>(blob.data()+h->offSubmeshes);
+                const auto* ix = reinterpret_cast<const uint16_t*>(blob.data()+h->offIndices);
+                const auto* lod = w3d_creature_lods(blob.data(),(uint32_t)blob.size());
+                if (h->lodCount && !lod) { std::puts(" INVALID LOD table"); return 1; }
+                std::set<uint16_t> convertedIds;
+                for (uint32_t i=0;i<h->submeshCount;++i) if(sm[i].geoset/100==5) convertedIds.insert(sm[i].geoset);
+                std::printf(" converted group5 IDs:");
+                for(auto id:convertedIds) std::printf(" %u",(unsigned)id);
+                std::puts("");
+                bool valid=true;
+                for(auto id:convertedIds) if(!verts.count(id)) valid=false;
+                for(const auto& [id,source]:verts) {
+                    if(!convertedIds.count(id)) {std::printf(" MISSING geoset %u\n",(unsigned)id);valid=false;continue;}
+                    for(int level=0;level<=W3D_MODEL_LODS;++level) {
+                        std::set<uint16_t> used;
+                        unsigned ranges=0, fallback=0;
+                        for(uint32_t i=0;i<h->submeshCount;++i) {
+                            if(sm[i].geoset!=id) continue;
+                            uint32_t first=sm[i].firstIndex,count=sm[i].indexCount;
+                            int actual=0;
+                            if(lod) for(int k=level;k>0;--k) if(lod[i].indexCount[k-1]) {
+                                first=lod[i].firstIndex[k-1];count=lod[i].indexCount[k-1];actual=k;break;
+                            }
+                            fallback+=actual!=level;
+                            ++ranges;
+                            std::printf("  geo=%u LOD=%d piece=%u actualLOD=%d first=%u count=%u\n",(unsigned)id,level,i,actual,first,count);
+                            if((uint64_t)first+count>h->indexCount || count%3) {valid=false;continue;}
+                            for(uint32_t j=0;j<count;++j) {
+                                if(ix[first+j]>=h->vertexCount) {valid=false;continue;}
+                                used.insert(ix[first+j]);
+                            }
+                        }
+                        float lo[3]={1e30f,1e30f,1e30f},hi[3]={-1e30f,-1e30f,-1e30f};
+                        float sideLo[2][2]={{1e30f,1e30f},{1e30f,1e30f}},sideHi[2][2]={{-1e30f,-1e30f},{-1e30f,-1e30f}};
+                        unsigned sideN[2]={},unmatched=0;
+                        for(auto v:used) {
+                            float q[3]={(float)sv[v].x,(float)sv[v].y,(float)sv[v].z},p[3];
+                            for(int a=0;a<3;++a) {p[a]=q[a]*h->posScale[a]+h->posOffset[a];lo[a]=std::min(lo[a],p[a]);hi[a]=std::max(hi[a],p[a]);}
+                            int side=p[1]>=0; ++sideN[side];
+                            for(int a=0;a<2;++a) {sideLo[side][a]=std::min(sideLo[side][a],p[a]);sideHi[side][a]=std::max(sideHi[side][a],p[a]);}
+                            bool match=false;
+                            for(auto j:source) {
+                                const auto& orig=elf.vertices[j].position;
+                                bool same=true;
+                                for(int a=0;a<3;++a) {
+                                    float delta=p[a]-orig[a]; if(delta<0)delta=-delta;
+                                    if(delta>h->posScale[a]*0.51f+0.00001f) same=false;
+                                }
+                                if(same){match=true;break;}
+                            }
+                            if(!match)++unmatched;
+                        }
+                        std::printf(" geo=%u LOD=%d sourceVerts=%zu convertedVerts=%zu ranges=%u fallback=%u unmatchedPositions=%u\n",(unsigned)id,level,source.size(),used.size(),ranges,fallback,unmatched);
+                        if(used.empty()||unmatched)valid=false;
+                        if(!used.empty())std::printf("  bounds xyz=(%.4f,%.4f,%.4f)..(%.4f,%.4f,%.4f)\n",lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
+                        for(int side=0;side<2;++side)if(sideN[side])std::printf("  side=%d horizontal spans x=%.4f y=%.4f\n",side?1:-1,sideHi[side][0]-sideLo[side][0],sideHi[side][1]-sideLo[side][1]);
+                    }
+                }
+                std::printf(" converted geometry membership: %s\n",valid?"PASS":"FAIL");
+                if(!valid)return 1;
+            }
             std::vector<uint16_t> available(elfIds.begin(),elfIds.end());
             W3dItemDisplay boot{};
             const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};

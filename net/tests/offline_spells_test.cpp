@@ -1,4 +1,5 @@
 #include <chrono>
+#include <random>
 // WoWVita: step 2 (whole spells) on the real vMaNGOS Eastern Kingdoms pack
 #include <cmath>
 #include <cstdlib>
@@ -16,6 +17,10 @@
 #include "offline/offline_server.hpp"
 #include "offline/offline_options.hpp"
 #include "offline/offline_data.hpp"
+namespace w3n::offline {
+uint16_t recruitmentPoolForTest(const WorldData&, const Entity&, uint32_t, bool, uint8_t);
+uint8_t recruitmentDrawForTest(uint16_t, std::mt19937&);
+}
 using namespace w3n;
 using namespace w3n::offline;
 struct Harness {
@@ -102,6 +107,90 @@ int main(int argc, char** argv) {
     }
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
+    if (getenv("ONLY_RECRUITMENT")) {
+        const std::map<uint32_t, uint16_t> expected = {
+            {6790, 1u << 1},
+            {2352, 1u << 1},
+            {6740, 1u << 1},
+            {295, 1u << 1},
+            {6727, 1u << 1},
+            {8931, 1u << 1},
+            {6807, 1u << 1},
+            {16256, 1u << 1},
+            {6272, 1u << 1},
+            {7733, 1u << 1},
+            {9501, 1u << 2},
+            {5814, 1u << 2},
+            {9356, 1u << 2},
+            {12196, 1u << 2},
+            {7731, 1u << 2},
+            {7714, 1u << 2},
+            {6928, 1u << 2},
+            {6929, 1u << 2},
+            {6791, 1u << 2},
+            {1247, 1u << 3},
+            {1464, 1u << 3},
+            {6734, 1u << 3},
+            {7744, 1u << 3},
+            {11118, 1u << 3},
+            {6738, 1u << 4},
+            {16458, 1u << 4},
+            {11103, 1u << 4},
+            {6737, 1u << 4},
+            {6735, 1u << 4},
+            {6736, 1u << 4},
+            {7736, 1u << 4},
+            {15174, 1u << 4},
+            {2388, 1u << 5},
+            {6739, 1u << 5},
+            {5688, 1u << 5},
+            {6741, 1u << 5},
+            {6746, 1u << 6},
+            {11116, 1u << 6},
+            {6747, 1u << 6},
+            {7737, 1u << 6},
+            {14731, 1u << 8},
+            {11106, 1u << 8},
+            {5111, (1u << 3) | (1u << 7)},
+            {3934, (1u << 2) | (1u << 6) | (1u << 8)}
+        };
+        // Independent Vanilla class masks, indexed by race.
+        const unsigned classes[] = {0, 822, 666, 62, 2106, 818, 2186, 786, 442};
+        std::set<uint32_t> seen;
+        for (const auto& sp : data.spawns) {
+            const auto* ct = data.creature(sp.entry);
+            if (!ct || !(ct->npcFlags & 0x80u) || sp.hidden) continue;
+            auto it = expected.find(sp.entry);
+            CHECK(it != expected.end(), "known innkeeper %u", sp.entry);
+            if (it == expected.end()) continue;
+            seen.insert(sp.entry);
+            Entity inn{}; inn.entry = sp.entry; inn.faction = ct->faction; inn.displayId = ct->displayId;
+            for (bool horde : {false, true}) {
+                for (uint8_t cls = 1; cls <= 11; ++cls) {
+                    uint16_t want = 0;
+                    for (uint8_t race = 1; race <= 8; ++race) {
+                        const bool rh = race == 2 || race == 5 || race == 6 || race == 8;
+                        if (rh == horde && (it->second & (1u << race)) && (classes[race] & (1u << cls))) want |= 1u << race;
+                    }
+                    auto got = recruitmentPoolForTest(data, inn, sp.map == 0xFFFF ? data.mapId : sp.map, horde, cls);
+                    CHECK(got == want, "inn %u faction %d class %u mask %u expected %u", sp.entry, int(horde), unsigned(cls), unsigned(got), unsigned(want));
+                }
+            }
+        }
+        CHECK(seen.size() == expected.size(), "all %zu roster entries tested (%zu)", expected.size(), seen.size());
+        std::mt19937 rng(123456);
+        for (uint16_t pool : {uint16_t((1u << 3) | (1u << 7)), uint16_t((1u << 2) | (1u << 6) | (1u << 8))}) {
+            unsigned counts[9] = {};
+            for (unsigned i = 0; i < 30000; ++i) ++counts[recruitmentDrawForTest(pool, rng)];
+            unsigned n = 0;
+            for (unsigned race = 1; race <= 8; ++race) if (pool & (1u << race)) ++n;
+            for (unsigned race = 0; race <= 8; ++race) {
+                double target = (pool & (1u << race)) ? 30000.0 / n : 0;
+                CHECK(target ? std::abs(double(counts[race]) - target) < target * 0.04 : counts[race] == 0, "pool %u race %u draws %u", unsigned(pool), race, counts[race]);
+            }
+        }
+        return fails ? 1 : 0;
+    }
     if (std::getenv("ONLY_INNKEEPERS")) {
         unsigned count = 0;
         printf("INNKEEPER_ROSTER map entry faction_template faction display x y z name\n");

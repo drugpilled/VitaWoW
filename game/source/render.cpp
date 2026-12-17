@@ -1152,7 +1152,7 @@ static bool staticPlan(Tile* t) {
     for (uint32_t i = 0; i < t->instances.size(); ++i) {
         const Instance& in = t->instances[i];
         const Model* m = in.model;
-        if (!m->h || m->building || m->fx || m->meshHidden || m->fxAnim.a || m->uva || in.bldg || !(in.scale > 0)) continue;
+        if (!m->h || m->building || m->fx || m->meshHidden || m->fxAnim.a || m->uva || in.bldg || in.hasAuthoredLight || !(in.scale > 0)) continue;
         const float r = m->h->radius * in.scale;
         const int b = sbatch::bucketOf(r);
         if (b < 0 || !sbatch::eligibleModel(m->blob, m->size)) continue;

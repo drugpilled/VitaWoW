@@ -3008,6 +3008,43 @@ parity:
                     w.addItemToPlayer(2512, 3, h.now);
                     h.run(200);
                     CHECK(clientCount(2512) == 3 && h.gs.selectedAmmo() == 2512, "packet fixture: same-batch depletion and replenishment");
+                    // Compare identical seeded shots, differing only in remaining durability.
+                    WorldData thrownData = data;
+                    const uint32_t thrown = 2947;
+                    auto ti = std::find_if(thrownData.items.begin(), thrownData.items.end(),
+                        [&](const ItemTemplate& it) { return it.entry == thrown; });
+                    CHECK(ti != thrownData.items.end(), "breaking shot: thrown template available");
+                    if (ti != thrownData.items.end()) {
+                        ti->maxStack = 1;
+                        thrownData.itemStats[thrown].maxDurability = 2;
+                        const bool oldDurability = g_durability;
+                        g_durability = true;
+                        w.setData(&thrownData);
+                        auto& pr = w.playerProfileMutable();
+                        pr.equipment[17] = thrown; pr.equipCount[17] = 1;
+                        int32_t normalDamage = 0, breakingDamage = 0;
+                        for (unsigned seed = 1; seed <= 32 && !normalDamage; ++seed) {
+                            for (int pass = 0; pass < 2; ++pass) {
+                                pr.durLost[17] = pass ? 1 : 0;
+                                w.recomputeGear();
+                                pin(m, p, 20); m->armor = 0;
+                                w.rng_ = Rng(seed);
+                                const int32_t hp = m->hp;
+                                w.rangedShot(*p, *m, 75, h.now);
+                                if (!pass) normalDamage = hp - m->hp;
+                                else breakingDamage = hp - m->hp;
+                            }
+                        }
+                        CHECK(normalDamage > 0 && breakingDamage == normalDamage,
+                              "breaking shot preserves damage (%d vs %d)", normalDamage, breakingDamage);
+                        CHECK(w.slotBroken(17) && pr.equipment[17] == thrown &&
+                              w.spellState(*p).rangedDmgMax == 0, "breaking shot leaves broken weapon equipped without ranged damage");
+                        w.setData(&data);
+                        pr.equipment[17] = bow; pr.durLost[17] = 0;
+                        w.recomputeGear();
+                        g_durability = oldDurability;
+                    }
+
 
                 }
             }

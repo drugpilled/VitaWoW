@@ -33,3 +33,11 @@
 - [ ] Host/Vita builds, isolated .dbg ammotest, offline and multiplayer validation, save compatibility, device UI, PARITY_GAPS.md and tested release.
 
 Baseline host log also contains unrelated-looking First Aid, fishing, resurrection and encounter failures; causality not established. Do not change production mechanics merely to make obsolete fixtures pass.
+
+### C.04–C.09 follow-up
+- [x] Client reads stack/durability fields and removes destroyed objects.
+- [x] Same-batch reconstruction and quest refresh implemented (7334393, a6bd531).
+- [x] Synthetic two-durability thrown fixture and quest completion reversal assertions added (a243966).
+- [ ] Execute fixtures; durability must be enabled. Verify actual breaking attack damage and ability path.
+- [ ] Packet-level tests and targeted partial-stack updates: current bag GUIDs depend on compact array indices; use value-only updates only when no structural inventory changes occurred in the batch. Retain conservative reconstruction until verified.
+- [ ] Latest host/Vita build and diagnostic execution; prior host compiled with 17 unchanged failures, Vita cancelled.

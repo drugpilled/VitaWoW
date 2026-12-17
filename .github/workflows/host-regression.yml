@@ -36,6 +36,8 @@ jobs:
             echo "PACK $pack"
             ONLY_INNKEEPERS=1 /tmp/offline_spells_test "$pack"
           done
+      - name: Run isolated regional recruitment regressions
+        run: ONLY_RECRUITMENT=1 /tmp/offline_spells_test data/offline_ek.w3do
       - name: Run isolated Riding regressions
         run: |
           mkdir -p /tmp/w3d_offline_spells

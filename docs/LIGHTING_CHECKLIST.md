@@ -277,3 +277,5 @@ Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 - Shader generation uses CMake glob for all *.v.pica; Vita compatibility layer supports unsigned-byte attributes and primary alpha combiner. Static batches already exclude buildings; now explicitly exclude any colored model and restore uncolored shader/combiner before batch draws. Build 49968902773 in progress at inspection. Exact Vanilla blending remains open.
 
 - Colored interior WMO groups now bypass outdoor world-hour tint while retaining fog and ghost grading. Colored exterior and uncolored models retain previous tint behavior. This is a provisional indoor rule, not a verified Vanilla ambient formula. Run 49968994240 in progress.
+
+- Original-era wowmapviewer src/wmo.cpp MOCV notes identify prelit interior architecture and local lights for M2s. Later FixColorVertexAlpha documentation is not verified for 1.12. Interior colored shader now uses authored RGB alone; exterior retains clamped directional illumination multiplied by authored RGB. Exact exterior/transition alpha and ambient parity still open; 2.15–2.16 remain pending. Run 49970295217 in progress.

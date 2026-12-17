@@ -364,7 +364,13 @@ struct TexPool {
             try {
                 blob = encodeTexture(j.img, j.maxSize, j.fmt, j.alpha);
             } catch (const std::exception& e) {
-                std::fprintf(stderr, "  texture FAILED, skipped: %s (%s)\n", j.name.c_str(), e.what());
+                // the id was already handed out, so the pack must still get an entry: retry in the simplest format, or say it is lost
+                std::fprintf(stderr, "  texture encode failed, retrying as RGB565: %s (%s)\n", j.name.c_str(), e.what());
+                try {
+                    blob = encodeTexture(j.img, j.maxSize, W3D_TEX_RGB565, false);
+                } catch (const std::exception& e2) {
+                    std::fprintf(stderr, "  texture LOST (drawn white in game): %s (%s)\n", j.name.c_str(), e2.what());
+                }
             }
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             l.lock();

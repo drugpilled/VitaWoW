@@ -983,6 +983,7 @@ struct CharacterProfile {
     uint8_t spellCount = 0;
     BagItem bag[kMaxBag];
     uint8_t bagCount = 0;
+    uint32_t selectedAmmo = 0;          // selected projectile item entry, not an equipped stack
     uint32_t wornBag[4] = {0, 0, 0, 0};   // the four worn bags (equipment slots 19..22)
     uint8_t skinLook[3] = {0, 0, 0};    // spare look bytes (kept for forward compatibility)
     // parity pass: a hunter's pet (save version 10)

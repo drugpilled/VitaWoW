@@ -29,6 +29,7 @@ bool eligibleModel(const uint8_t* blob, uint32_t size);
 struct MemberIn {
     const uint8_t* blob;                // the model (W3dModelHeader at the start)
     float pos[3], rot[3], scale;        // the placement (T * Rz * Ry * Rx * S)
+    const uint8_t* authoredLight = nullptr; // optional placement RGBA, copied during build
     const uintptr_t* texKeys;           // per submesh: the texture it is drawn with (any identity; 0 = untextured)
 };
 
@@ -36,6 +37,7 @@ struct BatchOut {
     uintptr_t tex = 0;
     uint8_t blend = 0, flags = 0;       // W3dSubmesh blend / flags of its parts
     std::vector<W3dModelVertex> v;      // positions around 'offset' in units of 'scale', relative to the group origin
+    std::vector<uint8_t> rgba; // empty outdoors; four bytes per vertex indoors
     std::vector<uint16_t> idx;          // level k: idx[first[k] .. + count[k]]
     uint32_t first[kLevels] = {0, 0, 0}, count[kLevels] = {0, 0, 0};
     float scale[3] = {1, 1, 1}, offset[3] = {0, 0, 0}, uvScale = W3D_MODEL_UV_SCALE;

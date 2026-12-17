@@ -2896,13 +2896,13 @@ const ItemTemplate* World::loadedAmmo(const Entity& a) const {
     uint8_t want = w->subclass == 3 ? 3 : 2;
     if (const ItemStats* is = data_->itemStat(w->entry)) if (is->ammoType) want = is->ammoType;
     const CharacterProfile& p = profileOf(a);
-    const ItemTemplate* best = nullptr;
-    for (uint8_t i = 0; i < p.bagCount; ++i) {
-        const ItemTemplate* it = data_->item(p.bag[i].entry);
-        if (!it || it->cls != 6 || it->subclass != want || it->requiredLevel > a.level) continue;
-        if (!best || it->dmgMin + it->dmgMax > best->dmgMin + best->dmgMax) best = it;
-    }
-    return best;
+    if (!p.selectedAmmo) return nullptr;
+    const ItemTemplate* ammo = data_->item(p.selectedAmmo);
+    if (!ammo || ammo->inventoryType != 24 || ammo->cls != 6 ||
+        ammo->subclass != want || ammo->requiredLevel > a.level) return nullptr;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].entry == p.selectedAmmo && p.bag[i].count) return ammo;
+    return nullptr;
 }
 
 float World::takeAmmo(Entity& a) {

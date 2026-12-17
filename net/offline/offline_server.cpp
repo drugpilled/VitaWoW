@@ -7241,7 +7241,7 @@ void OfflineSession::sendReputationChanges() {
 // Letters between the save's characters (the same account: no delivery delay), 30 copper postage, 30 days to expire
 // (3 with cash on delivery), expired letters with something in them go back to the sender.
 namespace {
-constexpr uint32_t kPostage = 30, kMailDays = 30, kCodDays = 3, kMaxMails = 100;
+constexpr uint32_t kPostage = 30, kMailDays = 30, kCodDays = 3, kMaxMails = 100, kMailDelay = 3600;
 bool hordeRaceM(uint8_t r) { return r == 2 || r == 5 || r == 6 || r == 8; }
 uint32_t unixNow() { return (uint32_t)std::time(nullptr); }
 }  // namespace
@@ -7394,8 +7394,11 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             m.senderSlot = (uint8_t)save_.active;
             m.subject = subject; m.body = body;
             m.money = money; m.cod = m.item ? cod : 0;
-            m.deliverAt = now;   // (vMaNGOS: no delay between characters of one account)
-            m.expireAt = now + (m.cod ? kCodDays : kMailDays) * 86400;
+            // HandleSendMail: a letter with an item or money arrives an hour later (MailDeliveryDelay, for every
+            // character - account-wide instant mail is a later expansion's), plain text at once; it expires 3 days
+            // (cash on delivery) or 30 days after it arrives (MailDraft::SendMailTo)
+            m.deliverAt = now + ((m.item || m.money) ? kMailDelay : 0);
+            m.expireAt = m.deliverAt + (m.cod ? kCodDays : kMailDays) * 86400;
             save_.rosterMail[(size_t)dest].push_back(m);
             sendSelfFields();
             result(0, 0, 0);
@@ -7408,7 +7411,14 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             const uint32_t id = r.u32();
             OfflineSaveData::Letter* m = find(id);
             if (!m) { result(id, op == 0x249 ? 4 : op == 0x245 ? 1 : 2, 6); return; }   // MAIL_ERR_INTERNAL_ERROR
-            if (op == 0x247) { m->flags |= 1; saveSoon_ = true; return; }   // MARK_AS_READ
+            if (op == 0x247) {                                            // MARK_AS_READ
+                // HandleMailMarkAsRead: a letter once read has at most 3 days left
+                if (!(m->flags & 1)) {
+                    const uint32_t t = unixNow();
+                    if (m->expireAt > t + kCodDays * 86400) m->expireAt = t + kCodDays * 86400;
+                }
+                m->flags |= 1; saveSoon_ = true; return;
+            }
             if (op == 0x249) {                                            // DELETE
                 mine.erase(std::remove_if(mine.begin(), mine.end(), [&](const auto& x) { return x.id == id; }), mine.end());
                 result(id, 4, 0);

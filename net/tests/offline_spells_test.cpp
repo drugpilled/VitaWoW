@@ -2714,6 +2714,16 @@ mail:
         CHECK(h.gs.mailsSent == sent0 + 1, "sent to %s", other.c_str());
         CHECK(p->money == 1000 - 200 - 30, "200c and 30c postage paid (money %u)", p->money);
         CHECK(w.countPlayerItem(2589) == 0, "the cloth went with it");
+        {   // HandleSendMail: an item or money arrives an hour later (MailDeliveryDelay), and expires 30 days after that
+            OfflineSaveData& sv = h.session.saveForTest();
+            int dest = -1;
+            for (int i = 0; i < 4; ++i) if (sv.roster[(size_t)i].used && sv.roster[(size_t)i].name == other) dest = i;
+            OfflineSaveData::Letter* l = dest >= 0 && !sv.rosterMail[(size_t)dest].empty() ? &sv.rosterMail[(size_t)dest].back() : nullptr;
+            const uint32_t t = (uint32_t)std::time(nullptr);
+            CHECK(l && l->deliverAt >= t + 3590 && l->deliverAt <= t + 3610 && l->expireAt == l->deliverAt + 30u * 86400u,
+                  "the parcel arrives in an hour and expires 30 days later (in %d s)", l ? (int)(l->deliverAt - t) : -1);
+            if (l) { l->deliverAt -= 3600; l->expireAt -= 3600; }   // (an hour passes)
+        }
         std::string se;
         CHECK(h.session.save(&se), "save");
         Harness h2;
@@ -2730,6 +2740,13 @@ mail:
             const MailEntry m = h2.gs.mail.mails[0];
             CHECK(m.subject == "Supplies" && m.item == 2589 && m.itemCount == 5 && m.money == 200, "\"%s\": %u x item %u, %uc", m.subject.c_str(), m.itemCount, m.item, m.money);
             CHECK(h2.gs.playerName(m.sender, h2.now) == "Mailer", "from Mailer (%s)", h2.gs.playerName(m.sender, h2.now).c_str());
+            {   // HandleMailMarkAsRead: once read it has 3 days left
+                const auto& box = h2.session.saveForTest().rosterMail[h2.session.saveForTest().active];
+                Writer x; x.u64(0xF110000000000001ull); x.u32(m.id);
+                h2.session.injectForTest(0x247, x.b); h2.run(300);
+                const uint32_t t = (uint32_t)std::time(nullptr);
+                CHECK(!box.empty() && box.back().expireAt <= t + 3u * 86400u + 5 && box.back().expireAt + 5 >= t + 3u * 86400u, "read: 3 days left");
+            }
             h2.gs.takeMailMoney(m.id, h2.now); h2.run(300);
             h2.gs.takeMailItem(m.id, h2.now); h2.run(300);
             CHECK(w2.player()->money == m0 + 200 && w2.countPlayerItem(2589) == 5, "money and cloth taken (%u, %u cloth)", w2.player()->money - m0, w2.countPlayerItem(2589));

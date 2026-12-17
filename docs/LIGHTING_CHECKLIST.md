@@ -10,14 +10,21 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - Existing interior flags, portal infrastructure and synthetic WMO tests should be reused.
 - No runtime or converter code modified or built yet.
 
+## Geometry audit (1.04–1.06)
+
+- `common/w3d_format.h`: W3dModelVertex is 16 bytes (quantized position, normal, UV); no RGBA. W3dModelHeader has offset-based optional extensions. Proposed optional packed RGBA stream, 4 bytes per colored vertex, retaining the existing vertex stride and old pack fallback. Verify renderer binding and header/FX compatibility before implementing.
+- `converter/src/conv.h`: ModelSource::V contains position, normal, UV only. `model.cpp` buildModelBlob serializes W3dModelVertex; welding snaps positions and subsequent merging uses geometry/UV/normal. Preserve color discontinuities in merging. Budget simplification uses UV attributes only; include color error for colored WMO meshes, including LOD generation. Keep existing geometric error bounds and collision independent.
+- `game/source/streamer.cpp`: model job completion reads blob header, submeshes, optional LOD/UV/portal tables and textures. Add validated optional color stream lookup here; old packs must retain current rendering. Audit all other model consumers before changing format.
+- No executable changes or builds in this audit commit.
+
 ## Phase 1: Source audit
 
 - [x] 1.01 Locate WMO root parser
 - [x] 1.02 Locate WMO group parser
 - [x] 1.03 Inspect vertex color support
-- [ ] 1.04 Inspect converted geometry format
-- [ ] 1.05 Inspect simplification and merging
-- [ ] 1.06 Inspect runtime geometry loading
+- [x] 1.04 Inspect converted geometry format
+- [x] 1.05 Inspect simplification and merging
+- [x] 1.06 Inspect runtime geometry loading
 - [ ] 1.07 Inspect world shaders
 - [ ] 1.08 Inspect ambient and directional lighting
 - [ ] 1.09 Inspect indoor/outdoor detection
@@ -229,6 +236,6 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [ ] 10.11 Publish releases
 - [ ] 10.12 Verify artifacts
 
-Total: 189 tasks; 3 initial audit tasks complete.
+Total: 189 tasks; 6 initial audit tasks complete.
 
-Next: 1.04–1.06, inspect serialized geometry, simplification and runtime loading.
+Next: 1.07–1.10, inspect shaders, ambient/directional lighting and indoor detection; finalize design.

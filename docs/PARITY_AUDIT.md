@@ -1,0 +1,152 @@
+# Parity audit: implemented systems vs. vMaNGOS (1.12)
+
+A second, system-by-system pass over everything the offline world already implements, to confirm it plays like a 1.12
+server. The reference is vMaNGOS (`github.com/vmangos/core`, `src/game`, `src/scripts`). Professions are not in scope:
+their audit is finished (docs/PROFESSIONS_CHECKLIST.md). Known, already listed differences live in docs/PARITY_GAPS.md;
+anything new this audit finds that it does not fix here is sent there.
+
+Acceptance rule (owner, 2026-12-17): the only acceptable gaps are holiday events, multiplayer-only features and custom
+in-house features. Missing maps, quests or content are real gaps.
+
+Status words: **Outstanding** (not inspected), **Confirmed defect** (differs, not fixed yet), **Source verified** (read
+against vMaNGOS, matches, not run), **Patched** (fix committed), **Regression verified** (host test passes),
+**Device verified** (checked on the Vita), **Complete**.
+
+Host tests for this audit: `ONLY_AUDIT=1 /tmp/offline_spells_test data/offline_ek.w3do` (net/tests/offline_audit_test.hpp).
+Device checks the owner needs to run are collected at the end.
+
+## Character
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| C1 | Base stats, health and mana by race / class / level | offline_spells.cpp `initPlayerFromTables`, offline_data.cpp | Player::InitStatsForLevel, player_levelstats, player_classlevelstats | Outstanding | |
+| C2 | Derived stats: attack power, ranged AP, armor from agility, health / mana from stamina / intellect | offline_spells.cpp | StatSystem.cpp UpdateAttackPowerAndDamage, UpdateMaxHealth, UpdateMaxPower, UpdateArmor | Outstanding | |
+| C3 | Crit, dodge, parry, block from stats and skill | offline_spells.cpp | StatSystem.cpp UpdateCritPercentage, UpdateDodgePercentage, GetMeleeCritFromAgility, GetDodgeFromAgility | Outstanding | |
+| C4 | Spell crit from intellect | offline_spells.cpp | GetSpellCritFromIntellect, UpdateSpellCritChance | Outstanding | |
+| C5 | Health and mana regeneration (spirit, five-second rule, in combat) | offline_world.cpp | Player::RegenerateHealth, RegenerateMana, OCTRegenMPPerSpirit, OCTRegenHPPerSpirit | Outstanding | |
+| C6 | Rage generation and decay, energy regeneration | offline_spells.cpp, offline_world.cpp | Unit::RewardRage, Player::Regenerate(POWER_RAGE / ENERGY) | Outstanding | |
+| C7 | Weapon and defense skill gain | offline_talents.cpp | Player::UpdateCombatSkills, UpdateWeaponSkill, UpdateDefenseSkill | Outstanding | |
+| C8 | XP table and level up | offline_world.cpp | player_xp_for_level, Player::GiveXP | Outstanding | |
+| C9 | Kill XP, group split, rested XP | offline_world.cpp, offline_environment.cpp | XP::Gain, Player::GetXPRestBonus | Outstanding | |
+| C10 | Movement speeds (run, walk, swim, backwards, mounted) | offline_world.cpp, offline_travel.cpp | baseMoveSpeed, Unit::UpdateSpeed | Outstanding | |
+
+## Combat
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| F1 | Melee attack table (miss, dodge, parry, glancing, block, crit, crushing) | offline_spells.cpp | Unit::RollMeleeOutcomeAgainst, MeleeMissChanceCalc | Outstanding | |
+| F2 | Dual wield: off-hand damage and miss penalty | offline_spells.cpp | Unit::CalculateMeleeDamage, MeleeMissChanceCalc | Outstanding | |
+| F3 | Armor mitigation | offline_spells.cpp | Unit::CalcArmorReducedDamage | Outstanding | |
+| F4 | Weapon damage, swing timer, haste | offline_spells.cpp | Unit::CalculateDamage, AttackerStateUpdate | Outstanding | |
+| F5 | Spell hit, resists, spell crit, spell damage coefficients | offline_spells.cpp `engineDamage` | Unit::MagicSpellHitResult, SpellDamageBonusDone | Outstanding | |
+| F6 | Threat (damage, healing, spells, stances), aggro switching 110 / 130 % | offline_creature_ai.cpp | ThreatManager, Unit::CalculateThreat | Outstanding | |
+| F7 | Global cooldown, spell cooldowns and categories | offline_spells.cpp | Spell::CheckCast, SpellCooldowns | Outstanding | |
+| F8 | Aura stacking, same-spell / same-category rules | offline_spells.cpp | SpellMgr::IsNoStackSpellDueToSpell, Unit::AddSpellAuraHolder | Outstanding | |
+| F9 | Diminishing returns | offline_spells.cpp | Unit::ApplyDiminishingToDuration, GetDiminishingReturnsGroupForSpell | Outstanding | |
+| F10 | Combat state, leaving combat, evade | offline_creature_ai.cpp | Unit::ClearInCombat, CreatureAI::EnterEvadeMode | Outstanding | |
+| F11 | Stealth and detection | offline_creature_ai.cpp `canDetectStealth` | Unit::IsVisibleForOrDetect | Outstanding | |
+
+## Creatures
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| N1 | Aggro radius by level difference | offline_creature_ai.cpp | Creature::GetAttackDistance | Outstanding | |
+| N2 | Call for help, assistance, social aggro | offline_creature_ai.cpp | Creature::CallForHelp, CallAssistance | Outstanding | |
+| N3 | Fleeing at low health | offline_creature_ai.cpp | Creature::DoFleeToGetAssistance, CreatureAI flee | Outstanding | |
+| N4 | Creature stats for level, damage, armor, elite multipliers | offline_world.cpp | Creature::InitStatsForLevel, creature_classlevelstats | Outstanding | |
+| N5 | Respawn timers, corpse decay | offline_world.cpp | Creature::Respawn, corpse_decay | Outstanding | |
+| N6 | Creature regeneration and leash | offline_creature_ai.cpp | Creature::RegenerateHealth, IsOutOfThreatArea | Outstanding | |
+| N7 | Idle movement: random, waypoints, formations | offline_creature_ai.cpp | RandomMovementGenerator, WaypointMovementGenerator, CreatureGroups | Outstanding | |
+| N8 | EventAI / creature_ai_scripts events and actions | offline_creature_ai.cpp `aiProcessEvent` | CreatureEventAI.cpp | Outstanding | |
+| N9 | DB script commands | offline_creature_ai.cpp `aiCommand` | ScriptCommands.cpp | Outstanding | |
+| N10 | Creature loot: tables, groups, money, quest drops, conditions | offline_world.cpp | LootMgr.cpp | Outstanding | |
+| N11 | Skinning / pickpocket loot ownership | offline_world.cpp | LootMgr, Creature::SetLootRecipient | Outstanding | |
+
+## Items and gear
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| I1 | Equip rules (class, race, level, skill, proficiency, unique) | offline_items.cpp | Player::CanEquipItem, CanUseItem | Outstanding | |
+| I2 | Item stats, armor, resistances applied | offline_items.cpp | Player::_ApplyItemMods | Outstanding | |
+| I3 | Item sets | offline_items.cpp | Player::AddItemsSetItem | Outstanding | |
+| I4 | Random properties (of the Bear ...) | offline_items.cpp | ItemEnchantmentMgr, Item::GenerateItemRandomPropertyId | Outstanding | |
+| I5 | Use spells, on-equip spells, chance on hit | offline_items.cpp | Player::CastItemUseSpell, ApplyItemEquipSpell | Outstanding | |
+| I6 | Bags, stacking, splitting, bag families | offline_world.cpp | Player::CanStoreItem | Outstanding | |
+| I7 | Durability loss and repair cost | offline_durability.cpp | Player::DurabilityLoss*, DurabilityRepair, durability_costs / quality mods | Outstanding | |
+| I8 | Food and drink | offline_spells.cpp | aura 23 / 24 periodic, interrupt flags | Outstanding | |
+| I9 | Temporary enchants, poisons, sharpening stones | offline_items.cpp | Spell::EffectEnchantItemTmp | Outstanding | |
+
+## Economy and services
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Outstanding | |
+| S2 | Buyback | offline_server.cpp | Player::AddItemToBuyBackSlot | Outstanding | |
+| S3 | Trainers: costs, requirements, discount | offline_talents.cpp | WorldSession::HandleTrainerBuySpellOpcode | Outstanding | |
+| S4 | Talent reset cost | offline_talents.cpp | Player::resetTalentsCost | Outstanding | |
+| S5 | Bank and bank bag slot prices | offline_bank.cpp | BankBagSlotPrices.dbc | Outstanding | |
+| S6 | Mail: postage, delivery delay, expiry, COD, returns | game_mail.cpp, offline_server.cpp | MailHandler.cpp, Mail.cpp | Outstanding | |
+| S7 | Auction house: deposit, cut, durations, neutral house | offline_server.cpp, game_auction.cpp | AuctionHouseMgr::GetAuctionDeposit, GetAuctionCut | Outstanding | |
+| S8 | Innkeeper bind, hearthstone | offline_travel.cpp | Spell::EffectBind, Hearthstone cooldown | Outstanding | |
+| S9 | Spirit healer, resurrection sickness, corpse run | offline_world.cpp | Player::RepopAtGraveyard, ResurrectPlayer, SPELL_ID_PASSIVE_RESURRECTION_SICKNESS | Outstanding | |
+| S10 | Money from quests at max level | offline_quests.cpp | Quest::GetRewMoneyMaxLevel | Outstanding | |
+
+## Quests
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| Q1 | Availability: level, race, class, prerequisites, exclusive groups, reputation, skill | offline_quests.cpp | Player::CanTakeQuest, SatisfyQuest* | Outstanding | |
+| Q2 | Objectives: kills, items, explore, spell casts, timers | offline_quests.cpp | Player::KilledMonster, ItemAddedQuestCheck | Outstanding | |
+| Q3 | Rewards: XP by level difference, money, items, choice, spells, reputation | offline_quests.cpp | Player::RewardQuest, Quest::XPValue | Outstanding | |
+| Q4 | Repeatable and daily-style quests, abandon | offline_quests.cpp | Quest::IsRepeatable | Outstanding | |
+| Q5 | Escorts and quest events | offline_db_scripts.cpp | escort scripts | Outstanding | |
+| Q6 | Quest greeting, gossip menus, conditions | offline_server.cpp | GossipDef, Conditions.cpp | Outstanding | |
+
+## Reputation
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| R1 | Kill reputation, level cap, spillover | offline_reputation.cpp | Player::RewardReputation, creature_onkill_reputation, ReputationMgr | Outstanding | |
+| R2 | Ranks, at war, racial starting values | offline_reputation.cpp | ReputationMgr::Initialize, FactionEntry | Outstanding | |
+| R3 | Human Diplomacy and reputation rate modifiers | offline_reputation.cpp | Player::CalculateReputationGain | Outstanding | |
+
+## Travel and world
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| T1 | Flight paths: discovery, cost, reputation discount | offline_travel.cpp | WorldSession::HandleActivateTaxiOpcode, ObjectMgr::GetTaxiPathNode | Outstanding | |
+| T2 | Boats, zeppelins, Deeprun Tram | transport.cpp, offline_travel.cpp | Transport | Outstanding | |
+| T3 | Falling, drowning, fatigue, lava | offline_environment.cpp | Player::HandleFall, EnvironmentalDamage | Outstanding | |
+| T4 | Exploration and area triggers | offline_world.cpp | Player::CheckAreaExploreAndOutdoor, areatrigger_* | Outstanding | |
+| T5 | Game objects: doors, chests, traps, buttons | offline_objects.cpp | GameObject::Use | Outstanding | |
+| T6 | Instances: entry rules, resets, lockouts | offline_instances.cpp | MapManager::CanPlayerEnter, InstanceSaveManager | Outstanding | |
+| T7 | Maps shipped (every 1.12 map with content) | converter, offline_data.cpp | Map.dbc | Outstanding | |
+
+## Pets
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| P1 | Hunter pets: taming, happiness, loyalty, training points | offline_pets.cpp | Pet::GiveXP, Pet::ModifyLoyalty, HandlePetHappiness | Outstanding | |
+| P2 | Pet stats and scaling | offline_pets.cpp | Pet::InitStatsForLevel | Outstanding | |
+| P3 | Warlock and other summoned pets | offline_pets.cpp | Pet | Outstanding | |
+| P4 | Pet AI: commands, autocast, follow | offline_pets.cpp | PetAI.cpp | Outstanding | |
+
+## Content scripts
+
+| # | System | Where | vMaNGOS reference | Status | Notes |
+|---|---|---|---|---|---|
+| D1 | Eastern Kingdoms dungeons | offline_ek_dungeons*.cpp | src/scripts/eastern_kingdoms | Outstanding | |
+| D2 | Kalimdor dungeons | offline_kalimdor_dungeons.cpp | src/scripts/kalimdor | Outstanding | |
+| D3 | Raids (MC, Onyxia, BWL, ZG, AQ, Naxx) | offline_raid.cpp, offline_aq.cpp, offline_naxx.cpp | src/scripts/*/ raids | Outstanding | |
+| D4 | World scripts (quests, NPCs) | offline_ek_quests.cpp, offline_kalimdor.cpp, offline_quest_events.cpp | src/scripts/world, zones | Outstanding | |
+
+## Out of scope (accepted)
+
+- Professions: audited separately (docs/PROFESSIONS_CHECKLIST.md).
+- Multiplayer only: honor, battlegrounds, guilds, real players in groups / raids, trade with players, LFG, chat channels.
+- Holiday events (game_event).
+- In-house features: companions, recruitment, realm settings.
+
+## Device checks for the owner
+
+None yet.

@@ -9,8 +9,10 @@ class LocalLightCatalog {
     std::vector<W3dLocalLightGroup> groups_;
     std::vector<W3dLocalLightTileRef> refs_;
     std::vector<uint32_t> counts_;
+    uint32_t active_=0;
 public:
     void clear() {
+        active_=0;
         std::vector<W3dLocalLight>().swap(lights_);
         std::vector<W3dLocalLightGroup>().swap(groups_);
         std::vector<W3dLocalLightTileRef>().swap(refs_);
@@ -33,15 +35,24 @@ public:
         if(!ids.empty()) return;
         auto it=std::lower_bound(refs_.begin(),refs_.end(),tile,[](const auto& r,uint32_t t){return r.tileId<t;});
         for(;it!=refs_.end()&&it->tileId==tile;++it) {
-            ids.push_back(it->lightId);++counts_[it->lightId];
+            ids.push_back(it->lightId);
+            if(!counts_[it->lightId]++) ++active_;
         }
     }
     void detach(std::vector<uint32_t>& ids) {
-        for(auto id:ids) if(id<counts_.size()&&counts_[id]) --counts_[id];
+        for(auto id:ids) if(id<counts_.size()&&counts_[id]&&!--counts_[id]) --active_;
         ids.clear();
     }
     uint32_t references(uint32_t id) const {return id<counts_.size()?counts_[id]:0;}
     const W3dLocalLight* active(uint32_t id) const {return references(id)?&lights_[id]:nullptr;}
     size_t size() const {return lights_.size();}
+    uint32_t activeCount() const {return active_;}
+    const W3dLocalLight& light(uint32_t id) const {return lights_[id];}   // id < size()
+    size_t tileRefCount() const {return refs_.size();}
+    // Resident heap bytes of the four arrays (capacity, not size: what the allocator actually holds).
+    size_t residentBytes() const {
+        return lights_.capacity()*sizeof(W3dLocalLight)+groups_.capacity()*sizeof(W3dLocalLightGroup)+
+            refs_.capacity()*sizeof(W3dLocalLightTileRef)+counts_.capacity()*sizeof(uint32_t);
+    }
     const std::vector<W3dLocalLightGroup>& groups() const {return groups_;}
 };

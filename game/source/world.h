@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "w3d_format.h"
+#include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
 #include "w3d_character.h"
@@ -546,6 +547,29 @@ uint64_t streamerObjFloorOwner(float x, float y, float zFeet);
 // 7.08: a floor of that object under (x, y) at most 'below' yards under the feet (or a step above them): true and *z.
 bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z);
 uint32_t streamerEntrySize(uint32_t type, uint32_t id);   // 0 = not in the pack (stage 5.33)
+// Lighting phase 4: the map's optional LLIT local light catalog (diagnostics only: no renderer reads it yet).
+enum class LocalLightLoad : uint8_t { Absent, Loaded, TooLarge, ReadFailed, Invalid };
+struct LocalLightStats {
+    LocalLightLoad status = LocalLightLoad::Absent;
+    uint32_t total = 0, active = 0, groups = 0, tileRefs = 0;
+    uint32_t serializedBytes = 0;   // the LLIT entry in the pack
+    uint32_t residentBytes = 0;     // the catalog arrays kept until map shutdown
+    uint32_t peakLoadBytes = 0;     // at load: the transient read buffer plus the arrays
+    uint32_t tileListBytes = 0;     // the per-tile light id lists of the tiles now held
+};
+constexpr uint32_t kLocalLightViewGroups = 4;
+struct LocalLightView {
+    uint32_t id = 0;
+    float pos[3] = {0, 0, 0};
+    float intensity = 0, attStart = 0, attEnd = 0, dist = 0;
+    uint8_t rgba[4] = {0, 0, 0, 0}, control[4] = {0, 0, 0, 0};   // control[0]: MOLT type (0 omni, 1 spot, 2 direct, 3 ambient)
+    uint32_t refs = 0;              // streamed tiles holding it now
+    uint32_t groupCount = 0, shownGroups = 0;
+    W3dLocalLightGroup groups[kLocalLightViewGroups] = {};   // the first few architectural groups (tile, PLCM index)
+};
+LocalLightStats streamerLocalLightStats();
+const char* streamerLocalLightStatusName(LocalLightLoad s);
+size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.
 struct ItemDisplay {
     uint32_t id = 0;

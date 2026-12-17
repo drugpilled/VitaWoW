@@ -92,7 +92,7 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [ ] 3.01 Verify MODD semantics
 - [x] 3.02 Inspect doodad conversion
 - [x] 3.03 Import placement colors
-- [ ] 3.04 Preserve placement colors
+- [x] 3.04 Preserve placement colors
 - [ ] 3.05 Update runtime loading
 - [ ] 3.06 Pass placement lighting to renderer
 - [ ] 3.07 Implement ambient and directional blending
@@ -295,3 +295,5 @@ MODR implementation: bounded RDOM uint16 references, MOGP flags, interior-only m
 3.04 implementation: sparse PLCM trailer, terrain and dungeon writers connected, dungeon indices remapped after tile assignment, pack validator rejects malformed tagged trailers. MODR regression run 49997729197 passed. Serializer round-trip tests added; latest build pending. WMO game-object parts use separate format and remain unchanged. Runtime lighting consumption not yet implemented.
 
 3.05 runtime: optional PLCM trailer validated at load, sorted sparse cursor consumed before model acquisition so skipped models cannot shift colors. Instance owns RGBA and presence flag; full-instance reordering retains association. Static batching excludes authored instances only, not shared models. Converter regression 49999089921 and Windows 49999089818 passed. Vita build and runtime tests pending. Rendering application and efficient color-aware batching remain follow-ups.
+
+3.06–3.09: renderer uses flat ambient 1/diffuse 0 for authored indoor placements, existing 0.55/0.6 outdoors, RGB tint only for lit materials, no MODD alpha opacity. Existing vertex-colored architecture takes precedence. Per-instance indoor state switches fog/world tint; batch entry restores outdoor state. Shared tint/policy regression fixtures added; these test policy, not GPU state. Exact Vanilla directional/ambient split not established; retain provisional flat authored illumination rather than invent coefficients. Vita and regression builds pending. Device test: reconvert with matching converter, install VPK, compare Undercity furniture, Brill inn, outdoor copies of same models, emissive flames, fade transitions and frame time; static batch exclusion may increase draw calls.

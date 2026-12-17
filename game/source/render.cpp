@@ -1445,7 +1445,7 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
         for (Tile* t : streamerReadyTiles()) staticPlan(t);
     for (Tile* t : streamerReadyTiles()) {
         if (t->chunks.empty()) {   // (no grid: a tile built elsewhere)
-            for (Instance& in : t->instances) collectInstance(t, in, fr, rs, fc);
+            for (Instance& in : t->instances) { in.animMs = g_nowMs; collectInstance(t, in, fr, rs, fc); }
             continue;
         }
         for (Tile::Chunk& ch : t->chunks) {
@@ -1465,7 +1465,7 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
                 if (!fr.sphere(ch.center, ch.half + r)) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
             }
             ++fc.chunksTested;
-            for (uint32_t i = ch.begin; i < ch.end; ++i) collectInstance(t, t->instances[i], fr, rs, fc);
+            for (uint32_t i = ch.begin; i < ch.end; ++i) { t->instances[i].animMs = g_nowMs; collectInstance(t, t->instances[i], fr, rs, fc); }
         }
     }
 }
@@ -3116,6 +3116,7 @@ static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounter
                 memcpy(in.rot, sm.rot, sizeof in.rot);
                 in.scale = sm.scale;
                 in.radius = m->h->radius * sm.scale;
+                in.animMs = g_nowMs;
                 sunInModel(in.rot, in.lightModel);
                 g_effInst.push_back(in);
                 ++fc.objWmoParts;

@@ -1255,7 +1255,12 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     // 6.45: a world doodad with a skeleton stands in the pose of its Stand's first frame, not in its bind pose. The gryphons on the roosts
     // of Stormwind's flight master and the wind riders of Orgrimmar's are parts of such doodads (GryphonRoost01, WyvernRoost01): in the
     // bind pose their wings were spread - the "T-pose". (Spell models keep their bones: they are animated at run time, 5.35.)
-    if (!o.fxSpell && !particlesOnly && !collisionOnly && poseDoodad(mdl, src)) {
+    // Restrict environmental bone playback to tram assets, not every world doodad.
+    const std::string tramPath = lowerStr(m2Path);
+    const bool tramAnim = !o.fxSpell && !o.noFx && !particlesOnly && !collisionOnly &&
+        (tramPath.find("deeprun") != std::string::npos || tramPath.find("subway") != std::string::npos ||
+         tramPath.find("tram") != std::string::npos) && !mdl.bones.empty() && !mdl.sequences.empty();
+    if (!o.fxSpell && !tramAnim && !particlesOnly && !collisionOnly && poseDoodad(mdl, src)) {
         ++st.doodadsPosed;
         if (o.verbose) std::printf("    posed: %s stands in its Stand pose (bones %zu)\n", m2Path.c_str(), mdl.bones.size());
     }
@@ -1266,7 +1271,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     const bool fire = !o.fxSpell && fireLike(lowerPath);   // "Spells\\Fireball..." is not a torch
     std::vector<W3dFxGlow> glows;
     // stage 5.35: effect models animate their bones; parts, glows and emitters ride the bone they mostly belong to
-    bool animOk = o.fxSpell && !o.noFx && !mdl.bones.empty() && !mdl.sequences.empty();
+    bool animOk = (o.fxSpell || tramAnim) && !o.noFx && !mdl.bones.empty() && !mdl.sequences.empty();
     std::vector<int> animBones;            // M2 bones something hangs on; the tag of a part is its index here
     std::vector<uint8_t> glowBone, emitterBone;
     auto tagFor = [&](int bone) -> uint8_t {
@@ -1433,7 +1438,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         for (uint32_t b : eb) emitterBone.push_back(animOk ? tagFor(b) : 0);
     }
     std::vector<uint8_t> anim;
-    if (o.fxSpell && !o.noFx && (animOk || fades.size() > 1) && (!emitters.empty() || !glows.empty() || !src.outTags.empty())) {
+    if ((o.fxSpell || tramAnim) && !o.noFx && (animOk || fades.size() > 1) && (!emitters.empty() || !glows.empty() || !src.outTags.empty())) {
         if (!animOk) {   // too many bones to animate: nothing moves, the fades still do
             animBones.clear();
             for (auto& t : src.outTags) t &= 0xFF00;

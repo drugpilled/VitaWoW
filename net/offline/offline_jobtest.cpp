@@ -84,6 +84,23 @@ public:
         world_->setSpellItemTarget(index, 0x40000000ull | (0x2000u + (uint32_t)std::max(0, index)));
         return cast(spell);
     }
+    // use a bag item (on this unit, or on a bag item / worn item: index, 100 + slot), to the end of its cast
+    uint8_t use(uint32_t entry, int onItem = -1, uint64_t target = 0) {
+        world_->spellState(*me).gcdEnd = 0;
+        if (onItem >= 0) world_->setSpellItemTarget(onItem, 0x40000000ull | (0x2000u + (uint32_t)onItem));
+        world_->clearEvents();
+        const uint8_t r = world_->useItem(bagIndex(entry), target ? target : me->guid, t);
+        if (r) return r;
+        settle();
+        return 0;
+    }
+    int32_t healedBy(uint32_t spell) const {   // the heals of a spell among the events since the last cast or use
+        int32_t v = 0;
+        for (int e = 0; e < world_->eventCount(); ++e) if (world_->events()[e].type == SimEvent::Heal && world_->events()[e].spell == spell) v += world_->events()[e].value;
+        return v;
+    }
+    bool aura(const Entity& e, uint32_t spell) const { return world_->hasAuraFrom(e, spell); }
+    const UnitSpellState* spells() const { return world_->spellStateIf(*me); }
     int bagIndex(uint32_t entry) const {
         const CharacterProfile& pr = world_->playerProfile();
         for (uint8_t i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == entry) return i;
@@ -782,6 +799,191 @@ void enchantingSuite(JobTestWorld& j, const Check& check) {
     j.release();
 }
 
+// ---------------------------------------------------------------- what the professions make, in use
+void firstAidUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    const WorldData& d = *j.data_;
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    const SpellInfo* fa = d.spellInfo(746);
+    const SpellInfo* rb = d.spellInfo(11196);
+    check(fa && fa->mechanic == 16 && rb, "First Aid (746) is a bandage (mechanic 16); Recently Bandaged (11196) is in the pack");
+    if (!fa || !rb) { j.release(); return; }
+    const uint32_t channelMs = (uint32_t)std::max(1000, d.durationMs(*fa, 30)), rbMs = (uint32_t)std::max(1000, d.durationMs(*rb, 30));
+    auto waitMs = [&](uint32_t ms) { for (uint32_t m = 0; m < ms; m += 100) j.step(100); };
+    j.clearBags();
+    w.addItemToPlayer(1251, 3, j.t);
+    j.me->hp = 100;
+    uint8_t r = j.use(1251);
+    check(r == 44 && j.countOf(1251) == 3, "a Linen Bandage needs First Aid (refused without it, cast " + num(r) + ")");
+    w.learnSpell(3273, true);
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.useItem(j.bagIndex(1251), j.me->guid, j.t);
+    j.step(100);
+    check(r == 0 && w.spellState(*j.me).channelSpell == 746 && j.countOf(1251) == 2, "with First Aid: the bandage channels, one bandage used");
+    check(j.aura(*j.me, 11196), "Recently Bandaged follows (vMaNGOS FirstAidScript)");
+    w.playerMoved(*j.me, j.t);   // (moving stops it)
+    j.step(100);
+    check(!w.spellState(*j.me).channelSpell, "moving stops the bandage");
+    // a second bandage while Recently Bandaged: it lands on an immune target, heals nothing, and the channel ends at once
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.useItem(j.bagIndex(1251), j.me->guid, j.t);
+    j.step(200);
+    check(r == 0 && !j.aura(*j.me, 746) && !w.spellState(*j.me).channelSpell, "Recently Bandaged: the next bandage does not take, its channel ends (vMaNGOS IsImmuneToSpell: mechanic) (cast " + num(r) + ")");
+    waitMs(rbMs + 500);
+    check(!j.aura(*j.me, 11196), "Recently Bandaged ends after its time (" + num(rbMs / 1000) + " s)");
+    j.clearBags(); w.addItemToPlayer(1251, 2, j.t);
+    j.me->hp = 100;
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.useItem(j.bagIndex(1251), j.me->guid, j.t);
+    waitMs(channelMs + 500);
+    check(r == 0 && j.me->hp >= 100 + 66, "then a Linen Bandage heals its 66 (100 -> " + num(j.me->hp) + ")");
+    waitMs(rbMs + 500);
+    // damage breaks the bandage (AURA_INTERRUPT_FLAG_DAMAGE) and its channel
+    if (Entity* mob = j.creature(299)) {
+        j.me->hp = 100;
+        w.spellState(*j.me).gcdEnd = 0;
+        r = w.useItem(j.bagIndex(1251), j.me->guid, j.t);
+        j.step(1500);
+        w.engineDamageForTest(*mob, *j.me, 5, 0, 0, j.t, 0, false);
+        j.step(200);
+        check(r == 0 && !j.aura(*j.me, 746) && !w.spellState(*j.me).channelSpell, "damage breaks the bandage and its channel");
+        j.remove(mob);
+    }
+    j.release();
+}
+
+void alchemyUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    j.clearBags();
+    w.addItemToPlayer(118, 2, j.t);
+    j.me->hp = 50;
+    uint8_t r = j.use(118);
+    const int32_t healed = j.healedBy(439);
+    check(r == 0 && healed >= 70 && healed <= 90 && j.countOf(118) == 1, "a Minor Healing Potion heals 70-90 (" + num(healed) + ")");
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.useItem(j.bagIndex(118), j.me->guid, j.t);
+    check(r == 40 && j.countOf(118) == 1, "a second potion within two minutes: \"Item is not ready yet\" (cast " + num(r) + ")");
+    // Transmute: Arcanite: 48 hours, and they last through a save
+    w.learnSpell(17187, false);
+    j.setSkill(171, 275, 300);
+    w.addItemToPlayer(9149, 1, j.t);
+    w.addItemToPlayer(12359, 2, j.t);
+    w.addItemToPlayer(12363, 2, j.t);
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.castSpell(*j.me, 17187, j.me->guid, nullptr, j.t, false, 0);
+    j.settle();
+    check(r == 0 && j.countOf(12360) == 1, "Transmute: Arcanite made an Arcanite Bar (cast " + num(r) + ")");
+    w.spellState(*j.me).gcdEnd = 0;
+    r = w.castSpell(*j.me, 17187, j.me->guid, nullptr, j.t, false, 0);
+    j.settle();
+    check(r != 0 && j.countOf(12360) == 1 && j.countOf(12359) == 1, "a second transmute is refused while the cooldown runs (cast " + num(r) + ")");
+    const int64_t now = 1700000000;
+    uint32_t left = 0;
+    for (const SavedCooldown& c : w.savedCooldowns(*j.me, now)) if (c.id == 17187 || (c.category && c.id == 310)) left = std::max<uint32_t>(left, (uint32_t)(c.endUnix - now));
+    check(left > 47 * 3600 && left <= 48 * 3600, "the transmute cooldown is saved: " + num(left / 3600) + " hours left (48)");
+    j.release();
+}
+
+void engineeringUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    j.clearBags();
+    w.addItemToPlayer(4360, 2, j.t);
+    w.learnSpell(4036, true);
+    j.setSkill(202, 29, 75);
+    uint8_t r = j.use(4360);
+    check(r == 44 && j.countOf(4360) == 2, "a Rough Copper Bomb needs Engineering 30 (refused at 29, cast " + num(r) + ")");
+    j.setSkill(202, 30, 75);
+    check(w.itemUseRequirement(4360).empty(), "and usable at 30");
+    j.release();
+}
+
+void blacksmithingUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    CharacterProfile& pr = w.playerProfileMutable();
+    j.clearBags();
+    w.addItemToPlayer(2862, 2, j.t);
+    const ItemTemplate* mace = nullptr;
+    for (const ItemTemplate& it : j.data_->items) if (it.cls == 2 && it.subclass == 4 && it.inventoryType == 13 && it.requiredLevel <= 5) { mace = &it; break; }
+    if (mace) {
+        pr.equipment[15] = mace->entry; pr.equipEnch[15] = ItemEnchants();
+        const uint8_t r = j.use(2862, 115);
+        check(r == 25 && j.countOf(2862) == 2, "a Rough Sharpening Stone does not go on a mace (cast " + num(r) + ")");
+    }
+    pr.equipment[15] = 25; pr.equipEnch[15] = ItemEnchants();   // Worn Shortsword
+    w.recalcStats(*j.me);
+    const uint8_t r = j.use(2862, 115);
+    check(r == 0 && pr.equipEnch[15].temp == 40 && pr.equipEnch[15].tempMs >= 1795 * 1000 && j.countOf(2862) == 1,
+          "a Rough Sharpening Stone on a sword: enchantment 40 for 30 minutes, the stone used (cast " + num(r) + ", " + num(pr.equipEnch[15].tempMs / 1000) + " s)");
+    j.release();
+}
+
+void leatherworkingUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    CharacterProfile& pr = w.playerProfileMutable();
+    j.clearBags();
+    w.addItemToPlayer(2304, 1, j.t);
+    const ItemTemplate* chest = nullptr;
+    for (const ItemTemplate& it : j.data_->items) if (it.cls == 4 && it.subclass == 2 && it.inventoryType == 5 && it.requiredLevel <= 5) { chest = &it; break; }
+    check(chest != nullptr, "a leather chest for the kit");
+    if (chest) {
+        pr.equipment[4] = chest->entry; pr.equipEnch[4] = ItemEnchants();
+        const uint8_t r = j.use(2304, 104);
+        check(r == 0 && pr.equipEnch[4].perm == 15 && !j.countOf(2304), "a Light Armor Kit on the chest: enchantment 15 (+8 armor), the kit used (cast " + num(r) + ")");
+    }
+    j.release();
+}
+
+void tailoringUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    CharacterProfile& pr = w.playerProfileMutable();
+    const int cap0 = w.bagCapacity();
+    int free = -1;
+    for (int b = 0; b < 4; ++b) if (!pr.wornBag[b]) { free = b; break; }
+    check(free >= 0, "a free bag slot");
+    if (free >= 0) {
+        pr.wornBag[free] = 4238;
+        check(w.bagSlotsOf(free) == 6 && w.bagCapacity() == cap0 + 6, "a Linen Bag holds 6 (" + num(cap0) + " -> " + num(w.bagCapacity()) + " slots)");
+        pr.wornBag[free] = 0;
+    }
+    j.release();
+}
+
+void cookingUse(JobTestWorld& j, const Check& check) {
+    World& w = j.w();
+    if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    w.learnSpell(2550, true);
+    w.learnSpell(818, false);
+    w.learnSpell(2539, false);
+    j.setSkill(185, 90, 150);   // (grey for both: no skill-up to blur the checks)
+    j.clearBags();
+    w.addItemToPlayer(4470, 1, j.t);
+    uint8_t r = j.cast(818);
+    check(r == 120 && j.countOf(4470) == 1, "Basic Campfire needs Flint and Tinder (cast " + num(r) + ")");
+    w.addItemToPlayer(4471, 1, j.t);
+    w.addItemToPlayer(2672, 1, j.t);
+    w.addItemToPlayer(2678, 1, j.t);
+    r = j.cast(2539);
+    check(r == 94, "Spiced Wolf Meat away from a fire: \"Requires a cooking fire\" (cast " + num(r) + ")");
+    r = j.cast(818);
+    check(r == 0 && !j.countOf(4470) && j.countOf(4471) == 1, "Basic Campfire lit: the wood burned, Flint and Tinder kept (cast " + num(r) + ")");
+    const uint16_t v0 = j.skill(185);
+    r = j.cast(2539);
+    check(r == 0 && j.countOf(2680) == 1, "and Spiced Wolf Meat cooks by it (cast " + num(r) + ")");
+    check(j.skill(185) == v0, "grey at 90: no skill-up from the fire or the meat");
+    // eating: sitting, Food, then Well Fed
+    j.me->hp = 50;
+    r = j.use(2680);
+    for (int i = 0; i < 160; ++i) j.step(100);
+    check(r == 0 && !j.countOf(2680) && j.me->hp > 50, "Spiced Wolf Meat eaten (50 -> " + num(j.me->hp) + ")");
+    check(j.aura(*j.me, 19705), "Well Fed after eating it (19705)");
+    j.release();
+}
+
 // the crafting professions: each recipe through recipeSuite (a fresh character for the lot)
 void craftSuite(JobTestWorld& j, uint16_t skill, std::initializer_list<Recipe> recipes, const Check& check) {
     if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
@@ -798,14 +1000,14 @@ bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const s
     rankSuite(j, *sp, check, savePath_);
     if (job == "herbalism") herbalismSuite(j, check);
     if (job == "skinning") skinningSuite(j, check);
-    if (job == "blacksmithing") craftSuite(j, 164, {{2660, "Rough Sharpening Stone"}, {2663, "Copper Bracers", 5956}}, check);
-    if (job == "engineering") craftSuite(j, 202, {{3918, "Rough Blasting Powder"}, {3922, "Handful of Copper Bolts", 5956}, {3923, "Rough Copper Bomb"}}, check);
-    if (job == "alchemy") craftSuite(j, 171, {{2330, "Minor Healing Potion"}, {17187, "Transmute: Arcanite"}}, check);
-    if (job == "leatherworking") craftSuite(j, 165, {{2152, "Light Armor Kit"}, {2149, "Handstitched Leather Boots"}}, check);
-    if (job == "tailoring") craftSuite(j, 197, {{2963, "Bolt of Linen Cloth"}, {3755, "Linen Bag"}}, check);
+    if (job == "blacksmithing") { craftSuite(j, 164, {{2660, "Rough Sharpening Stone"}, {2663, "Copper Bracers", 5956}}, check); blacksmithingUse(j, check); }
+    if (job == "engineering") { craftSuite(j, 202, {{3918, "Rough Blasting Powder"}, {3922, "Handful of Copper Bolts", 5956}, {3923, "Rough Copper Bomb"}}, check); engineeringUse(j, check); }
+    if (job == "alchemy") { craftSuite(j, 171, {{2330, "Minor Healing Potion"}, {17187, "Transmute: Arcanite"}}, check); alchemyUse(j, check); }
+    if (job == "leatherworking") { craftSuite(j, 165, {{2152, "Light Armor Kit"}, {2149, "Handstitched Leather Boots"}}, check); leatherworkingUse(j, check); }
+    if (job == "tailoring") { craftSuite(j, 197, {{2963, "Bolt of Linen Cloth"}, {3755, "Linen Bag"}}, check); tailoringUse(j, check); }
     if (job == "enchanting") { craftSuite(j, 333, {{7421, "Runed Copper Rod"}}, check); enchantingSuite(j, check); }
-    if (job == "cooking") craftSuite(j, 185, {{2538, "Charred Wolf Meat"}}, check);
-    if (job == "firstaid") craftSuite(j, 129, {{3275, "Linen Bandage"}, {7934, "Anti-Venom"}}, check);
+    if (job == "cooking") { craftSuite(j, 185, {{2538, "Charred Wolf Meat"}}, check); cookingUse(j, check); }
+    if (job == "firstaid") { craftSuite(j, 129, {{3275, "Linen Bandage"}, {7934, "Anti-Venom"}}, check); firstAidUse(j, check); }
     j.release();
     return true;
 }

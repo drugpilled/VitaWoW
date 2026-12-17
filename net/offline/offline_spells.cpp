@@ -1026,6 +1026,34 @@ bool World::unitSchoolImmune(const Entity& dst, uint32_t schoolMask) const {
     return false;
 }
 
+// vMaNGOS Unit::IsImmuneToSpell, the mechanic part: an immunity aura stops a spell of its mechanic when one is helpful and
+// the other harmful (or the aura has SPELL_ATTR_EX_IMMUNITY_TO_HOSTILE_AND_FRIENDLY_EFFECTS) - so the harmful Recently
+// Bandaged stops the next bandage, Weakened Soul the next shield, Forbearance the next bubble, on yourself too
+// vMaNGOS Spell::update: a channel whose aura is gone from its target (or never landed) ends
+void World::channelAuraBroken(uint64_t casterGuid, uint32_t spell, uint32_t nowMs) {
+    Entity* c = entity(casterGuid);
+    if (!c) return;
+    UnitSpellState* cs = spellStateIfMutable(*c);
+    if (cs && cs->channelSpell == spell && cs->channelEndMs > nowMs) cs->channelEndMs = nowMs;
+}
+
+bool World::unitMechanicImmune(const Entity& dst, const SpellInfo& s) const {
+    if (!s.mechanic || (s.attributes & 0x20000000u) || !data_) return false;
+    const UnitSpellState* ds = spellStateIf(dst);
+    if (!ds) return false;
+    const bool positive = isPositiveSpell(s);
+    for (int i = 0; i < ds->auraCount; ++i) {
+        const EAura& a = ds->auras[i];
+        if (a.spell == s.id) continue;
+        for (int j = 0; j < 3; ++j) {
+            if (!(a.effMask & (1 << j)) || a.type[j] != 77 || a.misc[j] != (int32_t)s.mechanic) continue;
+            const SpellInfo* is = data_->spellInfo(a.spell);
+            if (!is || isPositiveSpell(*is) != positive || (is->attrEx & 0x10000u)) return true;
+        }
+    }
+    return false;
+}
+
 bool World::unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k) const {
     if (s.attributes & 0x20000000u) return false;   // (no immunities)
     const UnitSpellState* ds = spellStateIf(dst);
@@ -1111,7 +1139,11 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
     if (ds && !periodic) {
         for (int i = ds->auraCount - 1; i >= 0; --i) {
             const SpellInfo* as = data_ ? data_->spellInfo(ds->auras[i].spell) : nullptr;
-            if (as && (as->auraInterruptFlags & 0x2) && ds->auras[i].caster != src.guid + 0) removeEngineAura(dst, i, false, nowMs);
+            if (as && (as->auraInterruptFlags & 0x2) && ds->auras[i].caster != src.guid + 0) {
+                const uint64_t by = ds->auras[i].caster;
+                removeEngineAura(dst, i, false, nowMs);
+                channelAuraBroken(by, as->id, nowMs);   // (a bandage: its channel stops with it)
+            }
         }
         if (&src != &dst && d > 0) removeAurasByInterrupt(dst, 0x1u);   // HOSTILE_ACTION_RECEIVED_CANCELS (Spell::DoSpellHitOnUnit: a damaging hostile spell)
     }
@@ -1882,6 +1914,13 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 return;
             }
         }
+    }
+    if (data_ && unitMechanicImmune(*t, s)) {   // a harmful mechanic immunity against a helpful spell: Recently Bandaged, Weakened Soul, Forbearance
+        int first = 0;
+        while (first < 2 && !s.effect[first]) ++first;
+        if (k == first) emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x10);
+        if (s.effect[k] == E_APPLY_AURA) channelAuraBroken(caster.guid, s.id, nowMs);   // (HasValidUnitPresentInTargetList: no target left, it ends)
+        return;
     }
     if (t != &caster && data_ && unitImmuneToSpellEffect(*t, s, k)) {   // an aura's immunity (Divine Shield, Ice Block, Freedom ...)
         int first = 0;

@@ -751,7 +751,11 @@ void World::removeAurasByInterrupt(Entity& e, uint32_t flags, uint32_t except) {
     for (int i = st.auraCount - 1; i >= 0; --i) {
         if (st.auras[i].passive) continue;
         const SpellInfo* s = data_->spellInfo(st.auras[i].spell);
-        if (s && (s->auraInterruptFlags & flags) && s->id != except) removeEngineAura(e, i, false, now_);
+        if (s && (s->auraInterruptFlags & flags) && s->id != except) {
+            const uint64_t by = st.auras[i].caster;
+            removeEngineAura(e, i, false, now_);
+            channelAuraBroken(by, s->id, now_);
+        }
     }
 }
 

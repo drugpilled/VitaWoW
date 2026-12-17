@@ -20,6 +20,14 @@ namespace offline {
 
 namespace {
 constexpr uint32_t kDummyAura = 4, kPeriodicDamage = 3, kPeriodicHeal = 8;
+// vMaNGOS spell_item.cpp FirstAidScript: the bandages' First Aid spells (746 ... 24414)
+bool isFirstAid(uint32_t id) {
+    switch (id) {
+        case 746: case 1159: case 3267: case 3268: case 7926: case 7927: case 10838: case 10839: case 18608: case 18610:
+        case 20803: case 23567: case 23568: case 23569: case 23696: case 24412: case 24413: case 24414: return true;
+        default: return false;
+    }
+}
 uint32_t holyShockSpell(uint32_t id, bool heal) {
     switch (id) {
         case 20473: return heal ? 25914 : 25912;
@@ -260,6 +268,7 @@ bool World::scriptEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, i
 void World::scriptAfterHit(Entity& caster, const SpellInfo& s, Entity* t, uint32_t nowMs) {
     if (t && isPowerWordShield(s)) castSpell(caster, 6788, t->guid, nullptr, nowMs, true, 0);   // Weakened Soul
     if (t && isBubble(s.id)) castSpell(caster, 25771, t->guid, nullptr, nowMs, true, 0);     // Forbearance
+    if (t && isFirstAid(s.id) && !unitMechanicImmune(*t, s)) castSpell(caster, 11196, t->guid, nullptr, nowMs, true, 0);   // Recently Bandaged (FirstAidScript)
     if (s.id == 2687) caster.lastDamageMs = nowMs;   // Bloodrage (WarriorBloodrageScript): SetInCombatState on the caster
     if (const uint32_t h = holyNovaHeal(s.id))  castSpell(caster, h, caster.guid, nullptr, nowMs, true, 0);
     if (isConflagrate(s.id) && t)

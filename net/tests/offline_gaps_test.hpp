@@ -430,6 +430,50 @@ static int parityGapTests(const WorldData& data) {
         }
         CHECK(n > 0, "spawn-spell creatures tried: %d", n);
     }
+    {   // creatures' procs: Lightning Shield hit back, Thrash's extra attacks
+        printf("\n== Creature procs ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_procs.w3d");
+        GAP_HARNESS(h); h.party = false;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_procs.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& ct : data.creatures) if (!entry && ct.minLevel >= 10 && ct.minLevel <= 15 && ct.creatureType == 7 && data.hostile(ct.faction, p->faction)) entry = ct.entry;
+        int lsHits = 0, swings = 0, thrashes = 0;
+        if (entry && data.spellInfo(324) && data.spellInfo(26545)) {
+            Entity* c = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            if (c) {
+                c->maxHp = c->hp = 100000; c->reactState = 0; c->victim = 0;
+                w.castSpell(*c, 324, c->guid, nullptr, h.now, true, 0); h.run(50);
+                const bool on = w.hasAura(*c, 324);
+                h.session.setSink([&](uint16_t op, const Bytes& b) {   // SMSG_SPELLNONMELEEDAMAGELOG 0x250: who was hit by which spell
+                    if (op == 0x250 && b.size() >= 20) { uint32_t sp; memcpy(&sp, b.data() + 16, 4); if (sp == 26545 || sp == 26364) ++lsHits; }
+                    h.gs.handle(op, b, h.now); });
+                w.startAttack(*p, c->guid, h.now);
+                const int32_t hp0 = p->hp;
+                for (int i = 0; i < 12; ++i) { h.run(500); c->hp = c->maxHp; }
+                CHECK(on && p->hp < hp0, "a creature's Lightning Shield hurts who hits it (on %d, %d damage, %d logs)", (int)on, hp0 - p->hp, lsHits);
+                w.despawnSummon(*c, h.now);
+            }
+        }
+        if (entry && data.spellInfo(8876) && data.spellInfo(3391)) {
+            Entity* c = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            if (c) {
+                const uint8_t trc = w.castSpell(*c, 8876, c->guid, nullptr, h.now, true, 0); h.run(50); (void)trc;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {   // SMSG_ATTACKERSTATEUPDATE 0x14A from the creature
+                    if (op == 0x14A) ++swings;
+                    if (op == 0x2F2 || op == 0x250) { if (b.size() >= 20) { uint32_t sp; memcpy(&sp, b.data() + 16, 4); thrashes += sp == 3391; } }
+                    h.gs.handle(op, b, h.now); });
+                w.startAttack(*c, p->guid, h.now);
+                w.startAttack(*p, 0, h.now); p->victim = 0;
+                uint8_t prevX = 0;
+                for (int i = 0; i < 400; ++i) { h.run(50); p->hp = (int32_t)p->maxHp; if (c->extraAtk && !prevX) ++thrashes; prevX = c->extraAtk; }
+                CHECK(w.hasAura(*c, 8876) && thrashes > 0, "Thrash on a creature gives it extra swings (%d in 20 s, %d swings logged)", thrashes, swings);
+                w.despawnSummon(*c, h.now);
+            }
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

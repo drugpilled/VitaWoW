@@ -750,7 +750,9 @@ int printPackInfo(const std::string& path) {
             std::printf("  glue scene %u: model %08x, camera %s, stand %s, radius %.1f\n", e[i].id, g.modelId,
                         (g.flags & W3D_GLUE_HAS_CAMERA) ? "yes" : "no", (g.flags & W3D_GLUE_HAS_STAND) ? "yes" : "no", g.radius);
         } else if (e[i].type == W3D_ENTRY_PLACEMENT) {
+            if (e[i].size < sizeof(W3dPlacementHeader)) return fail("placement header");
             W3dPlacementHeader ph; std::memcpy(&ph, p, sizeof ph);
+            if (ph.pad[0] == W3D_PL_LIGHT_TAG && !w3d_placement_lights(p, e[i].size, nullptr)) return fail("placement lighting range");
             if (sizeof ph + ph.count * sizeof(W3dPlacement) > e[i].size) return fail("placement range");
             const W3dPlacement* pl = reinterpret_cast<const W3dPlacement*>(p + sizeof ph);
             size_t missingModels = 0;

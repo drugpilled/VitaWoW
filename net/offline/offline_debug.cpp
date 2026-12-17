@@ -55,9 +55,9 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         };
         // Real converted templates, isolated world; never mutate the live character.
         const uint32_t bow = 2504, gun = 2508, arrow = 2512, bullet = 2516, other = 2515;
-        const uint32_t wand = 11287, thrown = 2947;
+        const uint32_t wand = 11287, thrown = 2947, crossbow = 15807;
         bool ready = true;
-        for (uint32_t id : {bow, gun, arrow, bullet, other, wand, thrown}) {
+        for (uint32_t id : {bow, gun, arrow, bullet, other, wand, thrown, crossbow}) {
             const bool found = data_->item(id) != nullptr;
             check(found, "fixture item " + std::to_string(id));
             ready = ready && found;
@@ -111,6 +111,41 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 check(loaded() == bullet, "gun accepts bullets");
                 w.takeAmmo(*me);
                 check(count(bullet) == 4, "gun consumes selected bullet");
+                pr.equipment[17] = crossbow;
+                check(w.needsAmmo(*me) && !loaded(), "crossbow rejects bullets");
+                check(w.selectAmmo(other) == 0 && loaded() == other, "crossbow accepts selected arrows");
+                w.takeAmmo(*me);
+                check(count(other) == 4 && count(bullet) == 4, "crossbow consumes only selected arrows");
+
+                // Save a separate fixture, including two independent roster selections.
+                {
+                    auto sd = std::make_unique<OfflineSaveData>();
+                    auto back = std::make_unique<OfflineSaveData>();
+                    sd->active = 0; sd->rosterCount = 2;
+                    sd->player = pr; sd->player.used = true;
+                    sd->roster[0] = sd->player;
+                    sd->roster[1] = sd->player;
+                    sd->roster[1].name = "AmmoTest2";
+                    sd->roster[1].selectedAmmo = bullet;
+                    const std::string tmp = savePath_ + ".ammotest";
+                    std::remove(tmp.c_str());
+                    std::remove((tmp + ".bak").c_str());
+                    std::string err;
+                    const bool saved = saveOffline(tmp.c_str(), *sd, err);
+                    const bool restored = saved && loadOffline(tmp.c_str(), *back, err);
+                    std::remove(tmp.c_str());
+                    std::remove((tmp + ".bak").c_str());
+                    check(restored, "temporary ammunition save round trip");
+                    if (restored) {
+                        check(back->player.selectedAmmo == other && back->roster[0].selectedAmmo == other,
+                              "active ammunition selection survives reload");
+                        check(back->roster[1].selectedAmmo == bullet, "independent roster ammunition survives reload");
+                        unsigned remaining = 0;
+                        for (int i = 0; i < back->player.bagCount; ++i)
+                            if (back->player.bag[i].entry == other) remaining += back->player.bag[i].count;
+                        check(remaining == 4, "remaining ammunition quantity survives reload");
+                    }
+                }
                 pr.equipment[17] = wand;
                 check(!w.needsAmmo(*me) && w.takeAmmo(*me) == 0, "wand does not consume ammo");
                 pr.equipment[17] = thrown;

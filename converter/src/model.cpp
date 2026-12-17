@@ -1380,6 +1380,18 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
             blendMode = mdl.materials[b.materialIndex].blendMode;
             mflags = mdl.materials[b.materialIndex].flags;
         }
+        // M2 blend 6 is Mod2x (dst * src * 2; WoWee's own table in character_renderer.cpp says so), not additive. A mid-grey
+        // reflection layer under Mod2x leaves the scene almost as it is; drawn additive and unlit it washes out everything
+        // behind it. Deeprun Tram's glass tunnel (GnomeSubwayGlass: two 840-index Mod2x layers, unlit, two-sided) put a solid
+        // white over the underwater scenery. The client has no multiply blend, so a large Mod2x batch is left out (small ones
+        // are glow cards, above).
+        if (blendMode == 6 && b.indexCount > 36) {
+            if (o.verbose) std::printf("    Mod2x batch left out (drawn additive it whites out the scene): %u indices, texture %s\n",
+                                       (unsigned)b.indexCount,
+                                       b.textureIndex < mdl.textureLookup.size() && mdl.textureLookup[b.textureIndex] < mdl.textures.size()
+                                           ? mdl.textures[mdl.textureLookup[b.textureIndex]].filename.c_str() : "?");
+            continue;
+        }
         s.blend = mapBlend(blendMode);
         s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {

@@ -218,7 +218,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         membershipComplete &= parsed;
     }
 
-    const bool tramAudit = o.verbose && DataDir::normalize(path).find("deepruntram") != std::string::npos;
+    const bool tramAudit = o.verbose && DataDir::normalize(path).find("az_subway") != std::string::npos;
     auto textureName = [&](uint32_t offset) -> const char* {
         auto it = w.textureOffsetToIndex.find(offset);
         return it != w.textureOffsetToIndex.end() && it->second < w.textures.size()

@@ -125,6 +125,7 @@ bool convertDungeon(const Options& optIn, const DataDir& data, PackWriter& pack,
     std::map<uint32_t, std::vector<W3dPlacement>> byTile;
     float zmin = 1e30f;
     std::map<uint32_t, std::vector<W3dPlacementLight>> tileLights;
+    std::vector<W3dLocalLightGroup> remap(all.size(),{UINT32_MAX,UINT32_MAX});
     size_t li=0;
     for (size_t i=0;i<all.size();++i) {
         const auto& p=all[i];
@@ -133,9 +134,15 @@ bool convertDungeon(const Options& optIn, const DataDir& data, PackWriter& pack,
         if (!tileOf(p.pos[0], p.pos[1], tx, ty)) { ++st.wmoSkipped; continue; }
         const uint32_t tid=w3d_tile_id(tx,ty);
         auto& list=byTile[tid];
+        remap[i]={tid,uint32_t(list.size())};
         if (light) { auto l=*light; l.placementIndex=(uint32_t)list.size(); tileLights[tid].push_back(l); }
         list.push_back(p);
         zmin = std::min(zmin, p.pos[2]);
+    }
+    for(auto& src:st.localLights) {
+        std::vector<W3dLocalLightGroup> mapped;
+        for(auto g:src.groups) if(g.placementIndex<remap.size() && remap[g.placementIndex].tileId!=UINT32_MAX) mapped.push_back(remap[g.placementIndex]);
+        src.groups.swap(mapped);
     }
     for (auto& [tid, tris] : st.collTris)
         for (const auto& t : tris)

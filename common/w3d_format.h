@@ -214,6 +214,7 @@ typedef struct {
     // absolute error and the client switches by that error's size on the screen; 0 = levels by share (the radius rule, w3d_lod_for).
     // Absent in older packs.
     float    lodErr[W3D_MODEL_LODS_MAX];
+    uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models
 } W3dModelHeader;
 
 // Stage 6.12: level k (1..W3D_MODEL_LODS) of a submesh: firstIndex[k-1] / indexCount[k-1]; a count of 0 = no lighter version
@@ -230,7 +231,19 @@ typedef struct {
 #define W3D_MODEL_HDR_LOD_END ((uint32_t)offsetof(W3dModelHeader, offUvAnim))
 #define W3D_MODEL_HDR_UVA_END ((uint32_t)offsetof(W3dModelHeader, offPortals))
 #define W3D_MODEL_HDR_PORTAL_END ((uint32_t)offsetof(W3dModelHeader, lodErr))
-#define W3D_MODEL_HDR_LODERR_END ((uint32_t)sizeof(W3dModelHeader))
+#define W3D_MODEL_HDR_LODERR_END ((uint32_t)offsetof(W3dModelHeader, offVertexColors))
+#define W3D_MODEL_HDR_COLOR_END ((uint32_t)sizeof(W3dModelHeader))
+static inline const uint8_t* w3d_model_colors(const uint8_t* blob, uint32_t size) {
+    if (!blob || size < W3D_MODEL_HDR_COLOR_END) return 0;
+    const W3dModelHeader* h = (const W3dModelHeader*)blob;
+    if (h->offTexIds < W3D_MODEL_HDR_COLOR_END || h->offSubmeshes < W3D_MODEL_HDR_COLOR_END) return 0;
+    const uint32_t off = h->offVertexColors;
+    if (!off || (off & 3) || !h->vertexCount || off < W3D_MODEL_HDR_COLOR_END ||
+        (uint64_t)off + (uint64_t)h->vertexCount * 4 > size ||
+        off < (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) ||
+        (uint64_t)off + (uint64_t)h->vertexCount * 4 > h->offIndices) return 0;
+    return blob + off;
+}
 static inline float w3d_model_uv_scale(const W3dModelHeader* h) {
     return (h->offTexIds >= W3D_MODEL_HDR_UV_END && h->uvScale > 0) ? h->uvScale : W3D_MODEL_UV_SCALE;
 }
@@ -253,7 +266,7 @@ static inline float w3d_model_lod_err(const W3dModelHeader* h, int k) {
 }
 static inline const W3dSubLod* w3d_model_lods(const uint8_t* blob, uint32_t size) {
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
-    if (size < sizeof(W3dModelHeader) || h->offTexIds < W3D_MODEL_HDR_LOD_END || h->offSubmeshes < W3D_MODEL_HDR_LOD_END)
+    if (size < W3D_MODEL_HDR_LODERR_END || h->offTexIds < W3D_MODEL_HDR_LOD_END || h->offSubmeshes < W3D_MODEL_HDR_LOD_END)
         return 0;
     return w3d_lods_check(blob, size, h->lodCount, h->offLods, h->submeshCount, h->indexCount);
 }
@@ -280,7 +293,7 @@ typedef struct {
 // The portal table of a model blob checked against its size, or null (old pack / none / broken).
 static inline const W3dPortalTable* w3d_model_portals(const uint8_t* blob, uint32_t size) {
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
-    if (!blob || size < sizeof(W3dModelHeader) || h->offTexIds < W3D_MODEL_HDR_PORTAL_END || !h->offPortals || (h->offPortals & 3) ||
+    if (!blob || size < W3D_MODEL_HDR_LODERR_END || h->offTexIds < W3D_MODEL_HDR_PORTAL_END || !h->offPortals || (h->offPortals & 3) ||
         (uint64_t)h->offPortals + sizeof(W3dPortalTable) > size)
         return 0;
     const W3dPortalTable* t = (const W3dPortalTable*)(blob + h->offPortals);
@@ -313,7 +326,7 @@ typedef struct {
 // The table of a model blob checked against its size, or null (old pack / none / broken).
 static inline const W3dUvAnimTable* w3d_model_uvanim(const uint8_t* blob, uint32_t size) {
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
-    if (!blob || size < sizeof(W3dModelHeader) || h->offTexIds < W3D_MODEL_HDR_UVA_END || !h->offUvAnim || (h->offUvAnim & 3) ||
+    if (!blob || size < W3D_MODEL_HDR_LODERR_END || h->offTexIds < W3D_MODEL_HDR_UVA_END || !h->offUvAnim || (h->offUvAnim & 3) ||
         (uint64_t)h->offUvAnim + sizeof(W3dUvAnimTable) > size)
         return 0;
     const W3dUvAnimTable* t = (const W3dUvAnimTable*)(blob + h->offUvAnim);

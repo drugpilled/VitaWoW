@@ -414,6 +414,17 @@ struct DbcTable {
     std::string loc(uint32_t r, uint32_t base, uint32_t count = 8) const;
 };
 
+// Vanilla outfit arrays have 12 entries; observed 41-field records append three words.
+static inline bool startOutfitLayout(const DbcTable& t) {
+    return t.fields == 38 || t.fields == 41;
+}
+struct StartOutfitItem { uint32_t item, display, inventory; };
+static inline bool startOutfitItem(const DbcTable& t, uint32_t row, uint32_t slot, StartOutfitItem& out) {
+    if (!startOutfitLayout(t) || row >= t.records || slot >= 12) return false;
+    out = {t.u32(row, 2 + slot), t.u32(row, 14 + slot), t.u32(row, 26 + slot)};
+    return out.display != 0 && out.display != 0xffffffffu && out.inventory > 0 && out.inventory <= 28;
+}
+
 // Spell names for the action bar of the 3DS client: spells.txt ("id<TAB>name<TAB>rank" lines, stage 5.8).
 // 7.16: which game languages the client really has (non-empty / translated Spell.dbc text columns;
 // ruRU when the base column is Cyrillic). Empty when the DBC cannot be read.

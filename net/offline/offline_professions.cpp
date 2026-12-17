@@ -589,11 +589,12 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
     const int32_t chance = skill - zoneSkill + 5;
     const int32_t roll = 1 + (int32_t)rng_.below(100);
     bool success = skill >= zoneSkill && chance >= roll;
-    // a fishing hole (a school of fish, type 25) within 20 yards always bites (vMaNGOS LookupFishingHoleAround)
+    // a fishing hole (a school of fish, type 25) within 20 yards: its loot, once the catch is made (vMaNGOS
+    // LookupFishingHoleAround; SkillFail.Possible.FishingPool = 1, so a school does not save a failed catch)
     Entity* hole = nullptr;
-    for (Entity& g : goPool_)
-        if (g.used && g.goType == 25 && std::hypot(g.x - b.x, g.y - b.y) <= 20.5f) { hole = &g; break; }
-    if (hole) success = true;
+    if (success)
+        for (Entity& g : goPool_)
+            if (g.used && g.goType == 25 && std::hypot(g.x - b.x, g.y - b.y) <= 20.5f) { hole = &g; break; }
     if (success) {   // UpdateFishingSkill (only a catch teaches)
         auto it = skills_.find(kFishing);
         if (it != skills_.end() && it->second.value < it->second.max) {
@@ -614,10 +615,15 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
         if (f == data_->fishLoot.end()) f = data_->fishLoot.find(zoneId);
         if (f != data_->fishLoot.end()) lt = &f->second;
     }
+    bool holeSpent = false;
     if (hole) {   // the school's own loot
         if (const GoTemplate* ht = data_->gameObject(hole->entry)) {
             auto gl = data_->goLoot.find(ht->data[1]);
             if (gl != data_->goLoot.end()) lt = &gl->second.items;
+            // vMaNGOS Player::DoLootRelease, FISHINGHOLE: one more use; gone once it reaches minSuccessOpens..maxSuccessOpens
+            const uint32_t lo = std::max<uint32_t>(1, ht->data[2]), hi = std::max(lo, ht->data[3]);
+            hole->goUses = (uint8_t)std::min(255, hole->goUses + 1);
+            holeSpent = hole->goUses >= lo + rng_.below(hi - lo + 1);
         }
     }
     if (lt) {
@@ -637,6 +643,7 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
         }
     }
     if (!b.lootCount) b.looted = true;
+    if (holeSpent) objectGone(*hole, nowMs);   // (it comes back, or another of its pool, after its respawn time)
     endCast();
     b.despawnMs = nowMs + 60000;   // stays until the loot window closes
     return 2;

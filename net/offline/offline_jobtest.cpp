@@ -99,6 +99,23 @@ public:
         for (int e = 0; e < world_->eventCount(); ++e) if (world_->events()[e].type == SimEvent::Heal && world_->events()[e].spell == spell) v += world_->events()[e].value;
         return v;
     }
+    // Fishing: cast, the fish bites at once (the timing is tested apart), click the bobber: 0 not hooked, 1 got away, 2 caught
+    uint8_t fishOnce(bool waitForBite = true) {
+        world_->spellState(*me).gcdEnd = 0;
+        const uint8_t r = world_->castSpell(*me, 7620, me->guid, nullptr, t, false, 0);
+        if (r) return 100 + r;
+        step(100);
+        Entity* b = world_->bobber_ ? world_->gameObject(world_->bobber_) : nullptr;
+        if (!b) return 99;
+        if (waitForBite) { world_->biteAtMs_ = 0; b->despawnMs = t + 4000; }
+        const uint8_t got = world_->useBobber(*b, t);
+        step(100);
+        if (got == 2) { for (int i = 0; i < b->lootCount; ++i) world_->takeLoot(*b, i, t); b->despawnMs = t; step(100); }
+        return got;
+    }
+    Entity* bobber() { return world_->bobber_ ? world_->gameObject(world_->bobber_) : nullptr; }
+    uint32_t biteAt() const { return world_->biteAtMs_; }
+    void setArea(uint32_t area) { world_->areaId = area; world_->zoneId = area; }
     bool aura(const Entity& e, uint32_t spell) const { return world_->hasAuraFrom(e, spell); }
     const UnitSpellState* spells() const { return world_->spellStateIf(*me); }
     int bagIndex(uint32_t entry) const {
@@ -799,6 +816,136 @@ void enchantingSuite(JobTestWorld& j, const Check& check) {
     j.release();
 }
 
+// Fishing: the pole, the bobber and the bite, the zone's skill (vMaNGOS GameObject::Use FISHINGNODE), UpdateFishingSkill,
+// schools of fish (they do not save a failed catch; they run out after minSuccessOpens..maxSuccessOpens)
+void fishingSuite(JobTestWorld& j, const Check& check) {
+    const WorldData& d = *j.data_;
+    World& w = j.w();
+    if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    CharacterProfile& pr = w.playerProfileMutable();
+    j.clearBags();
+    pr.equipment[15] = 0;
+    w.recalcStats(*j.me);
+    uint8_t r = j.fishOnce();
+    check(r > 100, "Fishing not known: refused (cast " + num(r - 100) + ")");
+    w.learnSpell(7620, true);
+    r = j.fishOnce();
+    check(r == 100 + 25, "Fishing without a pole in the hands: \"requires a fishing pole\" (cast " + num(r - 100) + ")");
+    pr.equipment[15] = 6256;   // Fishing Pole
+    w.recalcStats(*j.me);
+    // the zone: a 205 zone of the pack's own table
+    uint32_t area = 0; int32_t zoneSkill = 0;
+    for (auto& [a, v] : d.fishingSkill) if (v >= 100 && v <= 250 && d.fishLoot.count(a)) { area = a; zoneSkill = v; break; }
+    check(area != 0, "a fishing zone in the pack (" + num(area) + ", skill " + num(zoneSkill) + ")");
+    if (!area) { j.release(); return; }
+    j.setArea(area);
+    // the bite: clicked before it, nothing ("Your fish got away" is for a fail); the channel ends with the bobber
+    {
+        j.setSkill(kFishing, 300, 300);
+        w.spellState(*j.me).gcdEnd = 0;
+        r = w.castSpell(*j.me, 7620, j.me->guid, nullptr, j.t, false, 0);
+        j.step(100);
+        Entity* b = j.bobber();
+        check(r == 0 && b && w.spellState(*j.me).channelSpell == 7620, "the bobber is out, the channel runs");
+        const uint32_t bite = j.biteAt();
+        check(b && bite > j.t && b->despawnMs > bite && b->despawnMs - bite == 5000, "the fish bites before the end, 5 seconds to catch it");
+        if (b) {
+            const uint8_t early = w.useBobber(*b, j.t);
+            j.step(100);
+            check(early == 0 && !w.spellState(*j.me).channelSpell && !j.bobber(), "clicked before the bite: nothing hooked, the channel and bobber end");
+        }
+        w.spellState(*j.me).gcdEnd = 0;
+        r = w.castSpell(*j.me, 7620, j.me->guid, nullptr, j.t, false, 0);
+        j.step(100);
+        b = j.bobber();
+        if (b) {
+            const uint32_t end = b->despawnMs;
+            while (j.t < end + 200 && j.bobber()) j.step(100);
+            check(!j.bobber() && !w.spellState(*j.me).channelSpell, "not clicked: the bobber goes and the channel ends");
+        }
+    }
+    // the zone's skill: below it never, at it 5%, 95 above it always
+    auto catches = [&](uint16_t skill, int n) {
+        int c = 0;
+        for (int i = 0; i < n; ++i) { j.clearBags(); j.setSkill(kFishing, skill, 300); if (j.fishOnce() == 2) ++c; }
+        return c;
+    };
+    {
+        const int below = catches((uint16_t)(zoneSkill - 1), 200), at = catches((uint16_t)zoneSkill, 400), well = catches((uint16_t)std::min(300, zoneSkill + 95), 200);
+        check(below == 0, "Fishing " + num(zoneSkill - 1) + " in a " + num(zoneSkill) + " zone: never a catch");
+        check(at >= 6 && at <= 40, "Fishing " + num(zoneSkill) + " there: 5% (" + num(at) + " in 400)");
+        check(zoneSkill + 95 > 300 || well == 200, "Fishing " + num(zoneSkill + 95) + " there: every time");
+    }
+    // the catch is the zone's fish, and the skill rises only with a catch
+    {
+        j.clearBags();
+        j.setSkill(kFishing, 300, 300);
+        r = j.fishOnce();
+        uint32_t got = 0;
+        for (const LootItem& li : d.fishLoot.at(area)) got += j.countOf(li.item);
+        check(r == 2 && got >= 1, "a catch from the zone's fishing loot (" + num(got) + ")");
+        j.setArea(area);
+        int ups = 0, tries = 0;
+        for (int i = 0; i < 400; ++i) { j.clearBags(); j.setSkill(kFishing, (uint16_t)(zoneSkill - 1), 300); if (j.fishOnce() != 2) ++tries; if (j.skill(kFishing) >= zoneSkill) ++ups; }
+        check(ups == 0, "no catch, no skill-up (" + num(tries) + " misses)");
+    }
+    // UpdateFishingSkill: below 75 every catch, then 2500 / (skill - 50) percent
+    {
+        uint32_t easy = 0; int32_t easySkill = 999;
+        for (auto& [a, v] : d.fishingSkill) if (v < easySkill && d.fishLoot.count(a)) { easySkill = v; easy = a; }
+        j.setArea(easy);
+        auto rate = [&](uint16_t value, int n) {
+            int ups = 0, caught = 0;
+            for (int i = 0; i < n; ++i) { j.clearBags(); j.setSkill(kFishing, value, 300); if (j.fishOnce() == 2) { ++caught; if (j.skill(kFishing) > value) ++ups; } }
+            return std::make_pair(ups, caught);
+        };
+        if (easySkill <= -25) {
+            auto [u1, c1] = rate(70, 200);
+            check(c1 > 150 && u1 == c1, "Fishing 70 (zone " + num(easySkill) + "): every catch teaches (" + num(u1) + "/" + num(c1) + ")");
+        }
+        j.setArea(area);
+        const int c2 = rate(299, 400).second;
+        // 150: 25% of catches (where 150 catches at all)
+        if (zoneSkill + 95 <= 150 || easySkill <= 55) {
+            j.setArea(easySkill <= 55 ? easy : area);
+            auto [u4, c4] = rate(150, 600);
+            check(c4 > 400 && u4 * 100 > c4 * 18 && u4 * 100 < c4 * 32, "Fishing 150: a quarter of the catches teach (" + num(u4) + "/" + num(c4) + ")");
+        }
+        check(c2 > 0, "and it still catches at 299 (" + num(c2) + ")");
+    }
+    // schools of fish
+    const GoTemplate* school = nullptr;
+    for (const GoTemplate& g : d.goTemplates) if (g.type == 25 && d.goLoot.count(g.data[1])) { school = &g; break; }
+    if (!school) check(true, "schools of fish: none in this data pack (the rules are checked where the pack has them)");
+    else {
+        j.setArea(area);
+        // a school does not save a failed catch
+        int saved = 0;
+        for (int i = 0; i < 100; ++i) {
+            Entity* sc = j.object(school->entry, 15.0f);
+            j.setSkill(kFishing, (uint16_t)(zoneSkill - 1), 300);
+            j.me->o = 0.0f;
+            if (j.fishOnce() == 2) ++saved;
+            if (sc && sc->used) j.remove(sc);
+        }
+        check(saved == 0, std::string("a school (") + school->name + ") does not save a failed catch (SkillFail.Possible.FishingPool)");
+        // it runs out
+        Entity* sc = j.object(school->entry, 15.0f);
+        const uint32_t hi = std::max<uint32_t>(1, std::max(school->data[2], school->data[3]));
+        int caught = 0;
+        bool gone = false;
+        for (uint32_t i = 0; i < hi + 2 && sc && !gone; ++i) {
+            j.clearBags();
+            j.setSkill(kFishing, 300, 300);
+            j.me->o = 0.0f;
+            if (j.fishOnce() == 2) ++caught;
+            gone = !sc->used || sc->entry != school->entry;
+        }
+        check(gone && caught >= (int)std::max<uint32_t>(1, school->data[2]), "the school runs out after " + num(caught) + " catches (" + num(school->data[2]) + "-" + num(school->data[3]) + ")");
+    }
+    j.release();
+}
+
 // ---------------------------------------------------------------- what the professions make, in use
 void firstAidUse(JobTestWorld& j, const Check& check) {
     World& w = j.w();
@@ -1000,6 +1147,7 @@ bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const s
     rankSuite(j, *sp, check, savePath_);
     if (job == "herbalism") herbalismSuite(j, check);
     if (job == "skinning") skinningSuite(j, check);
+    if (job == "fishing") fishingSuite(j, check);
     if (job == "blacksmithing") { craftSuite(j, 164, {{2660, "Rough Sharpening Stone"}, {2663, "Copper Bracers", 5956}}, check); blacksmithingUse(j, check); }
     if (job == "engineering") { craftSuite(j, 202, {{3918, "Rough Blasting Powder"}, {3922, "Handful of Copper Bolts", 5956}, {3923, "Rough Copper Bomb"}}, check); engineeringUse(j, check); }
     if (job == "alchemy") { craftSuite(j, 171, {{2330, "Minor Healing Potion"}, {17187, "Transmute: Arcanite"}}, check); alchemyUse(j, check); }

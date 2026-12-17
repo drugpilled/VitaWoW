@@ -525,6 +525,17 @@ void GameSession::openItem(const InvItem& it, uint32_t nowMs) {   // u8 bag, u8 
     send(CMSG_OPEN_ITEM, w.b, nowMs);
 }
 
+uint32_t GameSession::selectedAmmo() const {
+    const WorldObject* me = selfObject();
+    return me ? me->field(UF::PLAYER_AMMO_ID) : 0;
+}
+
+void GameSession::setAmmo(uint32_t entry, uint32_t nowMs) {
+    Writer w;
+    w.u32(entry);
+    send(0x268, w.b, nowMs); // CMSG_SET_AMMO (Vanilla 1.12)
+}
+
 void GameSession::equipItem(const InvItem& it, uint32_t nowMs) {
     Writer w;
     w.u8(it.bag);

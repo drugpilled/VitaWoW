@@ -3657,21 +3657,24 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     } else if (op == MoveOp::StartSwim || (!fallingNow && op != MoveOp::FallLand)) falling_ = false;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     const float turned = std::fabs(normalizeAngle(o) - p->o);
-    // Tram followers travel with the player instead of repeatedly pathfinding down the tunnel.
-    // Keep this restricted to nearby, living followers; stay orders and combat take precedence.
-    if (sameRide && mapId_ == 369) {
-        const Entity* tram = world_.gameObject(m.transportGuid);
-        if (tram && tram->goType == 11 && tram->entry >= 176080 && tram->entry <= 176085) {
-            const float dx = m.x - p->x, dy = m.y - p->y, dz = m.z - p->z;
-            for (int i = 0; i < kMaxGroup; ++i) {
-                Entity* b = world_.bot(i);
-                if (!b || !b->alive() || b->victim || b->tacticalMode == 2 || b->pausedUntilMs) continue;
-                if (std::hypot(b->x - p->x, b->y - p->y) > 5.0f || std::fabs(b->z - p->z) > 2.0f) continue;
-                world_.setPosition(*b, b->x + dx, b->y + dy, b->z + dz, b->o);
-                b->moving = false;
-                b->netMoveState = 1;
-            }
+    // Attach nearby followers at boarding and retain their position relative to the player.
+    const Entity* tram = riding && mapId_ == 369 ? world_.gameObject(m.transportGuid) : nullptr;
+    const bool tramRide = tram && tram->goType == 11 && tram->entry >= 176080 && tram->entry <= 176085;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        Entity* b = world_.bot(i);
+        if (!b) continue;
+        if (!tramRide || !b->alive() || b->victim || b->tacticalMode == 2 || b->pausedUntilMs) {
+            b->tramRide = 0;
+            continue;
         }
+        if (b->tramRide != m.transportGuid) {
+            b->tramRide = 0;
+            if (std::hypot(b->x - p->x, b->y - p->y) > 5.0f || std::fabs(b->z - p->z) > 2.0f) continue;
+            b->tramRide = m.transportGuid;
+        }
+        world_.setPosition(*b, b->x + m.x - p->x, b->y + m.y - p->y, b->z + m.z - p->z, b->o);
+        b->moving = false;
+        b->netMoveState = 1;
     }
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
     if (world_.useSpellEngine()) {   // Unit::HandleInterruptsOnMovement: turning (0x10); entering water (0x80) and leaving it (0x100), Player::SetInWater
@@ -6885,6 +6888,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
         send(SMSG_NEW_WORLD, w.b);
     }
     applyRaidLocks(map);
+    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = world_.bot(i)) b->tramRide = 0;
     world_.changeMap(map, x, y, z, o, nowMs);
     mapId_ = map;
     openLockedDoors();

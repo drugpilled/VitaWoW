@@ -503,7 +503,7 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_ || e.flying) return;
+    if (!groundFn_ || e.flying || e.tramRide) return;
     // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
     // floated or sank as the land rose and fell)
     if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
@@ -2014,6 +2014,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         }
         tickCreature(e, nowMs);
     } else if (e.bot) {
+        if (e.tramRide) { e.moving = false; return; }
         tickBot(e, nowMs);
         if (e.moving) {
             float mx = e.moveX, my = e.moveY, stop = e.moveStopAt;

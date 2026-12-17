@@ -16,6 +16,7 @@
 #include <cstring>
 #include <ctime>
 #include <chrono>
+#include <random>
 
 #include "../game.hpp"
 #include "../movement.hpp"
@@ -2523,14 +2524,12 @@ static uint16_t recruitmentPool(const WorldData* data, const Entity* inn, uint32
         if (race && companionRaceFits(race, 1, horde)) pool |= uint16_t(1u << race);
     };
     add(recruitmentRace(*data, inn->faction, inn->displayId));
-    // Service NPCs identify the settlement; avoid nearby hostile camps and wandering mobs.
-    for (const auto& sp : data->spawns) {
-        if ((sp.map == 0xFFFF ? data->mapId : sp.map) != map || sp.hidden) continue;
-        if (std::hypot(sp.x - inn->homeX, sp.y - inn->homeY) > 100.0f ||
-            std::abs(sp.z - inn->homeZ) > 30.0f) continue;
-        const auto* t = data->creature(sp.entry);
-        if (!t || !(t->npcFlags & (0x4u | 0x10u | 0x80u))) continue;
-        add(recruitmentRace(*data, t->faction, t->displayId));
+    // Only Ironforge and the Crossroads have mixed recruitment populations.
+    // Use the innkeeper's stable creature entry, not nearby visitors.
+    if (map == 0 && (inn->entry == 5111 || inn->entry == 5127)) {
+        add(3); add(7);
+    } else if (map == 1 && inn->entry == 3934) {
+        add(2); add(6); add(8);
     }
     return pool;
 }
@@ -4082,7 +4081,8 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     if (!race) {
         uint8_t choices[8]; unsigned n = 0;
         for (uint8_t r = 1; r <= 8; ++r) if (eligible & (1u << r)) choices[n++] = r;
-        race = choices[(nowMs + (unsigned)world_.botCount()) % n];
+        static std::mt19937 recruitmentRng(std::random_device{}());
+        race = choices[std::uniform_int_distribution<unsigned>(0, n - 1)(recruitmentRng)];
     }
     int slot = -1;
     for (int i = 0; i < kMaxParty && slot < 0; ++i)
@@ -4170,14 +4170,14 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     Entity* tgt = world_.entity(target_);
     // ---- hiring
     if (c == "add" || c == "hire") {
-        uint8_t cls = 0, race = 0;
+        uint8_t cls = 0;
         int role = -1, gender = -1, spec = -1;
         std::string specWord;
         for (size_t i = 1; i < w.size(); ++i) {
             if (!cls && classByName(w[i])) cls = classByName(w[i]);
             else if (roleByName(w[i]) >= 0) role = roleByName(w[i]);
             else if (w[i] == "dps") role = -3;
-            else if (raceByName(w[i])) race = raceByName(w[i]);
+            else if (raceByName(w[i])) { say("Companions: race is determined by the settlement."); return; }
             else if (w[i] == "male") gender = 0;
             else if (w[i] == "female") gender = 1;
             else specWord = w[i];
@@ -4194,8 +4194,8 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             cls = kFor[role & 3];
             if (role == (int)Role::Healer && !horde) cls = 5;
         }
-        if (!cls) { say("Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [race] [male|female]"); return; }
-        hireCompanion(cls, role < 0 ? -1 : role, race, gender, nowMs, spec);
+        if (!cls) { say("Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]"); return; }
+        hireCompanion(cls, role < 0 ? -1 : role, 0, gender, nowMs, spec);
         return;
     }
     if (c == "remove" || c == "dismiss") {

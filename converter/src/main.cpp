@@ -70,6 +70,7 @@ static void usage() {
         "  --world               every tile of the map (0..63; missing ones are skipped), big packs go through a spill file\n"
         "  --creatures           add creature displays + skinned animated models (all of CreatureDisplayInfo)\n"
         "  --creature-displays L only these display ids (comma list), implies --creatures\n"
+        "  --inspect-human-outfits  read-only Vanilla human male outfit and geoset report\n"
         "  --players             player race models + body texture layers (CharSections) for other players\n"
         "  --dungeons            every instance map of Map.dbc that is only a WDT with one building: map<ID>.w3dp into the folder of -o\n"
         "  --gameobjects [L]     models of ordinary game objects (pumpkins, banners, chests ...); L = path keywords, empty: all\n"
@@ -120,6 +121,7 @@ int main(int argc, char** argv) {
     Options o;
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
+    bool inspectOutfits = false;
     std::vector<uint32_t> explainIds;
     SoundOptions so;
     UiOptions uo;
@@ -211,6 +213,7 @@ int main(int argc, char** argv) {
         else if (a == "--terrain-centers") o.terrainCenters = true;
         else if (a == "--no-terrain-centers") o.terrainCenters = false;
         else if (a == "--creatures") o.creatures = true;
+        else if (a == "--inspect-human-outfits") inspectOutfits = true;
         else if (a == "--players") o.players = true;
         else if (a == "--no-items") o.noItems = true;
         else if (a == "--transports") o.transports = true;
@@ -326,6 +329,7 @@ int main(int argc, char** argv) {
         size_t cut = o.out.find_last_of("\\/");
         return cut == std::string::npos ? std::string() : o.out.substr(0, cut + 1);
     };
+    if (inspectOutfits) return inspectHumanOutfits(data);
     if (!explainIds.empty()) {
         if (o.synthetic) { std::fputs("--explain-spell needs --data\n", stderr); return 1; }
         return explainSpells(data, explainIds);

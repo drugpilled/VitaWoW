@@ -1295,6 +1295,7 @@ void onJobDone(Job* j) {
             }
             m->building = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_BUILDING);
             m->interior = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_INTERIOR);
+            m->vertexColors = w3d_model_colors(m->blob, m->size);
             m->lods = w3d_model_lods(m->blob, m->size);   // stage 6.12
             m->foliage = false;   // 6.84
             if (m->lods && !m->building && !m->interior)

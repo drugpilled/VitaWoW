@@ -3631,7 +3631,11 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     if (!(o >= 0.0f)) o = 0.0f;
     if (world_.inFlight()) return;   // WoWVita step 5: on a flight path the server moves us
     // WoWVita step 5: standing on a ship / zeppelin (its guid and our place on it): it carries us to the other continent
-    if ((m.flags & (uint32_t)MoveFlag::OnTransport) && m.transportGuid) {
+    const bool riding = (m.flags & (uint32_t)MoveFlag::OnTransport) && m.transportGuid;
+    const bool sameRide = riding && onShip_ == m.transportGuid;
+    const bool localMoved = sameRide && (std::fabs(m.tx - shipOffset_[0]) > 0.05f ||
+        std::fabs(m.ty - shipOffset_[1]) > 0.05f || std::fabs(m.tz - shipOffset_[2]) > 0.5f);
+    if (riding) {
         onShip_ = m.transportGuid;
         shipOffset_[0] = m.tx; shipOffset_[1] = m.ty; shipOffset_[2] = m.tz; shipOffset_[3] = m.to;
     } else if (onShip_) {
@@ -3660,7 +3664,7 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         else if (op == MoveOp::StopSwim) world_.removeAurasByInterrupt(*p, 0x100u);
     }
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
-    if (moved && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
+    if ((sameRide ? localMoved : moved) && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
 }
 
 void OfflineSession::handleAttack(const Bytes& data, uint32_t nowMs) {

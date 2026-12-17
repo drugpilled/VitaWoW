@@ -116,6 +116,9 @@ int inspectHumanOutfits(const DataDir& data) {
         for (uint32_t r = 0; r < outfits.records; ++r) {
             if ((outfits.u32(r, 1) & 0xffffffu) != (1u | (classes[c] << 8))) continue;
             found = true;
+            std::printf(" Raw row:");
+            for (unsigned col=0; col<outfits.fields; ++col) std::printf(" [%u]=%u",col,outfits.u32(r,col));
+            std::puts("");
             std::printf("\n%s outfit row=%u key=%u\n", names[c], outfits.u32(r, 0), outfits.u32(r, 1));
             W3dItemDisplay items[W3D_EQ_SLOTS]{};
             const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};

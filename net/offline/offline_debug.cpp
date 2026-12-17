@@ -91,6 +91,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     check(w.selectAmmo(other) == 1 && pr.selectedAmmo == arrow, "reject level-restricted ammunition and preserve selection");
                     pr.level = oldLevel;
                 } else check(false, "level-restricted fixture required");
+                const bool wasDead = me->dead;
+                me->dead = true;
+                check(w.selectAmmo(bullet) == 38 && pr.selectedAmmo == arrow, "dead character cannot change ammunition");
+                check(w.selectAmmo(0) == 38 && pr.selectedAmmo == arrow, "dead character cannot clear ammunition");
+                me->dead = wasDead;
                 check(w.selectAmmo(0) == 0 && !pr.selectedAmmo, "clear selection");
                 check(w.needsAmmo(*me) && !loaded(), "no automatic selection");
                 check(w.selectAmmo(bullet) == 0, "select bullet");

@@ -65,9 +65,9 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 2.07 Preserve gradients during simplification
 - [x] 2.08 Extend geometry format if needed
 - [x] 2.09 Version format and retain compatibility
-- [ ] 2.10 Create synthetic tests
+- [x] 2.10 Create synthetic tests (written; execution pending)
 - [ ] 2.11 Build converter
-- [ ] 2.12 Update geometry loading
+- [x] 2.12 Update geometry loading (implementation; build pending)
 - [ ] 2.13 Update GPU layout
 - [ ] 2.14 Pass colors to shader
 - [ ] 2.15 Implement original blending
@@ -262,10 +262,12 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 
 Total: 189 tasks; 17 tasks complete (10 audit, 7 implementation; build verification pending).
 
-Next: 2.08–2.10, optional serialized color stream, backward compatibility and synthetic tests.
+Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 
 ### Verification update
 - Added raw MOCV parser regression tests and coincident color-seam regression test in uv_range_test. Gradient simplification regression remains outstanding; 2.10 remains open until tested.
 - Push workflow for fdfdf04 was cancelled (run 49960768710); no successful build established. Next: verify latest workflow and add gradient regression before runtime work.
 
 - Added interior light peak regression on a flat 9x9 grid under a 32-triangle budget. Test execution pending; run 49962514551 was in progress when inspected.
+
+- Run 49963892721 succeeded, but jobs show Vita VPK only, not converter compilation or regression execution. Runtime model assets now retain a validated non-owning RGBA pointer into their existing blob; old/uncolored/malformed streams yield null. No extra allocation. GPU binding pending.

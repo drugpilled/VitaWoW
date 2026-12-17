@@ -65,10 +65,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         if (ready) {
             std::unique_ptr<World> sandbox(new World());
             std::unique_ptr<CharacterProfile> fixture(new CharacterProfile());
-            fixture->name = "AmmoTest"; fixture->race = 1; fixture->cls = 3; fixture->level = 60;
+            fixture->name = "AmmoTest"; fixture->race = 3; fixture->cls = 3; fixture->level = 60;
             sandbox->setData(data_);
             sandbox->reset(nowMs, 12345, *fixture, {}, false);
             World& w = *sandbox;
+            w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16)});
             Entity* me = w.player();
             check(me != nullptr, "isolated hunter created");
             if (me) {
@@ -106,9 +107,9 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     rules.allowableRace = 1u << (pr.race - 1);
                     check(w.selectAmmo(arrow) == 0, "allowed race accepted");
                     rules.requiredSkill = 186; rules.requiredSkillRank = 75;
-                    w.setSkills({186u | (1u << 16), 75u});
+                    w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16), 186u, 1u | (75u << 16)});
                     check(w.selectAmmo(arrow) == 4, "insufficient skill rank rejected");
-                    w.setSkills({186u | (75u << 16), 75u});
+                    w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16), 186u, 75u | (75u << 16)});
                     check(w.selectAmmo(arrow) == 0, "sufficient skill rank accepted");
                     w.setData(data_);
                 }
@@ -227,7 +228,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 const auto* tw = data_->item(thrown);
                 check(tw->inventoryType == 25 && tw->maxStack > 1, "stackable thrown fixture");
                 if (tw->inventoryType == 25 && tw->maxStack > 1) {
-                    w.setSkills({176u | (300u << 16), 300u});
+                    w.setSkills({45u, 300u | (300u << 16), 46u, 300u | (300u << 16), 176u, 300u | (300u << 16), 226u, 300u | (300u << 16), 228u, 300u | (300u << 16)});
                     pr.equipment[17] = 0; pr.equipCount[17] = 1;
                     pr.bagCount = 1; pr.bag[0] = BagItem();
                     pr.bag[0].entry = thrown; pr.bag[0].count = 3; pr.bag[0].slot = 23;

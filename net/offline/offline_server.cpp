@@ -6369,22 +6369,12 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (p.second.size() != 4) break;
                 Reader r(p.second);
                 const uint32_t entry = r.u32();
-                auto& pr = world_.playerProfile();
-                if (entry) {
+                const uint8_t error = world_.selectAmmo(entry);
+                if (error) {
                     const ItemTemplate* ammo = data_ ? data_->item(entry) : nullptr;
-                    if (!ammo || ammo->inventoryType != 24 || ammo->cls != 6 ||
-                        (ammo->subclass != 2 && ammo->subclass != 3)) {
-                        equipError(20); break;
-                    }
-                    if (ammo->requiredLevel > pr.level) {
-                        equipError(1, ammo->requiredLevel); break;
-                    }
-                    bool owned = false;
-                    for (int i = 0; i < pr.bagCount; ++i)
-                        if (pr.bag[i].entry == entry && pr.bag[i].count) { owned = true; break; }
-                    if (!owned) { equipError(20); break; }
+                    equipError(error, error == 1 && ammo ? ammo->requiredLevel : 0);
+                    break;
                 }
-                pr.selectedAmmo = entry;
                 sendSelfFields();
                 saveSoon_ = true;
                 break;

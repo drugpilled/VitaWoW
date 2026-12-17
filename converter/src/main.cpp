@@ -444,6 +444,7 @@ int main(int argc, char** argv) {
             ConvStats ds;
             if (!dp.setSpillPath(m.out + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", m.out.c_str());
             if (!convertDungeon(m, data, dp, ds)) continue;
+            emitLocalLights(dp, ds);
             emitCollision(m, dp, ds);
             emitLiquids(m, &data, dp, ds);
             if (m.creatures || m.players || m.gameobjects) convertCreatures(m, data, dp, ds);
@@ -487,6 +488,7 @@ int main(int argc, char** argv) {
     emitLiquids(o, o.synthetic ? nullptr : &data, pack, st);
     emitFarLod(o, o.synthetic ? nullptr : &data, pack, st);
     emitFarObjects(o, pack, st);
+    emitLocalLights(pack, st);
     if ((o.creatures || o.players || o.transports || o.gameobjects) && !o.synthetic) {
         std::printf(o.creatures ? "creatures...\n" : "players...\n");
         convertCreatures(o, data, pack, st);

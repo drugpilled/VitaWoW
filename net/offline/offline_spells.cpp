@@ -2963,7 +2963,12 @@ float World::takeAmmo(Entity& a) {
     if (a.self && data_) {
         const ItemTemplate* weapon = data_->item(profileOf(a).equipment[17]);
         if (weapon && weapon->inventoryType == 25) {
-            if (weapon->maxStack <= 1) durabilityPointLoss(17, 1);
+            if (weapon->maxStack <= 1) {
+                const auto before = playerProfile().durLost[17];
+                durabilityPointLoss(17, 1);
+                if (playerProfile().durLost[17] != before)
+                    emit(SimEvent::ItemConsumed, a.guid, weapon->entry, 0, 1, 0, 1);
+            }
             else if (playerProfile().equipCount[17] > 1) {
                 if (destroyItem(true, 17, 1))
                     emit(SimEvent::ItemConsumed, a.guid, weapon->entry, 0, 1, 0, 1);
@@ -2977,6 +2982,7 @@ float World::takeAmmo(Entity& a) {
     const float dps = (am->dmgMin + am->dmgMax) * 0.5f;
     const uint32_t before = playerProfile().bagCount;
     if (!removePlayerItems(am->entry, 1)) return 0.0f;
+    refreshQuestItems();
     emit(SimEvent::ItemConsumed, a.guid, am->entry, before, 1);
     return dps;
 }
@@ -2997,9 +3003,10 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     }
     const bool finalThrown = a.self && !ammoExempt(spell) && w->inventoryType == 25 &&
         w->maxStack > 1 && playerProfile().equipCount[17] == 1;
+    const float shotMin = st.rangedDmgMin, shotMax = st.rangedDmgMax;
     if (!ammoExempt(spell)) ammoDps = takeAmmo(a);
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
-    float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
+    float dmg = shotMin + frand01(rng_) * std::max(0.0f, shotMax - shotMin);
     dmg += ammoDps * speed / 1000.0f * st.dmgDoneMult[0];   // (the ammo's damage a second, by the weapon's speed)
     if (w->subclass == 19) {   // a wand: its own school, the spell hit and crit
         uint8_t school = 0;

@@ -4986,6 +4986,7 @@ items:
         }
         CHECK(green, "a green to disenchant (%u)", green);
         if (green) {
+            while (w.playerProfile().bagCount >= 15) w.destroyItem(false, 0, 0);   // (room for the result: the loot before is random)
             w.addItemToPlayer(green, 1, h.now);
             const int idx = bagIndex(green);
             w.learnSpell(13262, false);
@@ -5842,8 +5843,12 @@ aq:
                 CHECK(fa > 0.001f && std::fabs(fa - fb) < 0.002f, "one health: the same share off both (%.4f / %.4f)", fa, fb);
                 const float x0 = vn->x;
                 bool swapped = false;
-                for (int t = 0; t < 100 && !swapped; ++t) { safe(500); swapped = std::fabs(vn->x - x0) > 5.0f && w.inst_.aq.twinFrozen; }
-                CHECK(swapped, "every 30-40 s they swap places");
+                for (int t = 0; t < 100 && !swapped; ++t) {   // (the group kept alive too: both without a victim, they evade and the timers start over)
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i); b && b->alive()) b->hp = (int32_t)b->maxHp;
+                    safe(500); swapped = w.inst_.aq.twinFrozen != 0;
+                }   // (the swap sets the 2 s freeze; they may stand close, so not by distance)
+                (void)x0;
+                CHECK(swapped, "every 30-40 s they swap places (alive %d %d, victims %llx %llx, player alive %d)", (int)vn->alive(), (int)vl->alive(), (unsigned long long)vn->victim, (unsigned long long)vl->victim, (int)w.player()->alive());
                 hit(vl, vl->hp * 4 + 10, 5); safe(500);
                 CHECK(count(15275) == 0 && count(15276) == 0, "one dies, both die");
             }

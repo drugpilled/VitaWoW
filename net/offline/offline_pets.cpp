@@ -299,6 +299,13 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                 summonCreature(entry, caster.x + std::cos(a) * 2.0f, caster.y + std::sin(a) * 2.0f, caster.z, a, dur ? dur : 60000, nowMs);
                 return true;
             }
+            if (caster.objType == 5 && !caster.owner && entry) {   // an object's summon (a trap: the Serpentbloom's snake, Onyxia's eggs) - wild, after whoever sprang it
+                const int count = std::max(1, effectValue(caster, s, k, 0));
+                for (int i = 0; i < std::min(count, 5); ++i)
+                    if (Entity* m = summonCreature(entry, caster.x, caster.y, caster.z, caster.o, dur ? dur : 60000, nowMs))
+                        if (t && t != &caster && t->alive() && canAttack(*m, *t)) sendAt(*m, *t);
+                return true;
+            }
             if (inst_.map && caster.objType == 3 && !caster.petOwner && !caster.charmedBy && entry) {   // (in a dungeon or raid)
                 // batch I: a creature's summon (Noth's skeletons, Maexxna's spiderlings ...): where the spell says, on its side
                 const int count = std::max(1, effectValue(caster, s, k, 0));

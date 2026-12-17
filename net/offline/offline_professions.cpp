@@ -420,6 +420,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     const GoTemplate* t = data_->gameObject(go->entry);
     if (t && t->data[8] && !questInLog(t->data[8])) return;
     questUseObject(go->entry);
+    if (player_) triggerLinkedTrap(*go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap)
     if (!go->goRolled) rollGoLoot(*go);
     // one skill-up per node until it respawns (vMaNGOS AddToSkillupList)
     const uint16_t skill = skillOfLockType(lockType);
@@ -604,6 +605,69 @@ void World::tickSummonedObjects(uint32_t nowMs) {
             emit(SimEvent::Vanish, e.guid, 0, 0, 0);
             e = Entity();
         }
+    }
+}
+
+// vMaNGOS GameObject::Update, GAMEOBJECT_TYPE_TRAP with no owner (an environmental trap): armed after its start delay, it
+// springs on a player (here: the player and the companions) within its radius - the object casts its spell at them - then
+// waits its cooldown (4 s if none); a trap with charges goes once they are used, and comes back with its spawn's respawn time.
+// A trap with no radius waits for a script or a linked object (cooldown 3 with no radius: the battlegrounds' buffs).
+void World::tickWorldTraps(uint32_t nowMs) {
+    if (!data_ || !player_) return;
+    for (Entity& e : goPool_) {
+        if (!e.used || e.goType != 6 || e.owner || e.goSpawn < 0 || nowMs < e.trapArmMs) continue;
+        const GoTemplate* t = data_->gameObject(e.entry);
+        if (!t || !t->data[2] || !t->data[3]) continue;
+        const SpellInfo* s = data_->spellInfo(t->data[3]);
+        if (!s) continue;
+        float radius = (float)t->data[2];
+        bool sized = true;   // (SizeFactor::BoundingRadius, unless the spell is an area round the trap)
+        if (s->rangeIndex == 1) {   // SPELL_RANGE_IDX_SELF_ONLY: the area's own radius, if smaller
+            float maxR = 0.0f;
+            for (int k = 0; k < 3; ++k)
+                if (s->targetA[k] == 15 || s->targetB[k] == 15 || s->targetA[k] == 30 || s->targetB[k] == 30) {
+                    maxR = std::max(maxR, data_->radius(*s, k));
+                    sized = false;
+                }
+            if (maxR > 0.0f && maxR < radius) radius = maxR;
+        }
+        Entity* hit = nullptr;
+        auto check = [&](Entity* p) {
+            if (hit || !p || !p->used || !p->alive()) return;
+            if (std::fabs(p->z - e.z) > radius + 5.0f) return;
+            if (std::hypot(p->x - e.x, p->y - e.y) <= radius + (sized ? p->boundingRadius : 0.0f)) hit = p;
+        };
+        check(player_);
+        for (Entity* b : bots_) check(b);
+        if (!hit) continue;
+        castSpell(e, s->id, hit->guid, nullptr, nowMs, true, 0);
+        e.trapArmMs = nowMs + (t->data[5] ? t->data[5] : 4u) * 1000u;
+        if (t->data[4] && ++e.goUses >= t->data[4]) objectGone(e, nowMs);   // (its charges used: GO_JUST_DEACTIVATED)
+    }
+}
+
+// GameObject::TriggerLinkedGameObject: a button, chest, spell focus or goober used springs its linked trap - the nearest
+// spawned one of that entry within the trap spell's range (0.5 yd with none) - which casts at the user (GameObject::Use, TRAP)
+void World::triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs) {
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (!t) return;
+    const uint32_t trapEntry = t->type == 1 ? t->data[3] : t->type == 3 ? t->data[7] : t->type == 8 ? t->data[2] : t->type == 10 ? t->data[12] : 0;
+    const GoTemplate* tt = trapEntry ? data_->gameObject(trapEntry) : nullptr;
+    if (!tt || tt->type != 6) return;
+    const SpellInfo* s = tt->data[3] ? data_->spellInfo(tt->data[3]) : nullptr;
+    const float range = s ? std::max(0.5f, data_->rangeMax(*s)) : 0.5f;
+    Entity* trap = nullptr;
+    float best = range;
+    for (Entity& g : goPool_) {
+        if (!g.used || g.entry != trapEntry) continue;
+        const float d = std::hypot(g.x - go.x, g.y - go.y);
+        if (d <= best) { best = d; trap = &g; }
+    }
+    if (!trap) return;
+    if (s) castSpell(*trap, s->id, user.guid, nullptr, nowMs, true, 0);
+    if (tt->data[4] && ++trap->goUses >= tt->data[4]) {
+        if (trap->goSpawn >= 0) objectGone(*trap, nowMs);
+        else trap->goUses = 0;
     }
 }
 

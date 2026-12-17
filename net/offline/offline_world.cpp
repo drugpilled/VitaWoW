@@ -333,6 +333,11 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
     if (a0.petKind == 4 || b0.petKind == 4) return false; // cosmetic companions never fight
     if (a0.flying || b0.flying) return false;     // WoWVita step 5
     if (b0.hidden) return false;                  // batch I: an invisible trigger is nobody's target
+    if (a0.objType == 5 && !a0.owner) {   // GameObject::IsHostileTo (an object with no owner: a trap, a script's source)
+        if (b0.objType == 5 || !b0.alive()) return false;
+        if (!a0.faction) return true;   // (a wild object, no faction: hostile)
+        return b0.faction && data_ && data_->attackable(a0.faction, b0.faction);
+    }
     if (duelActive_ && duelPair(a0, b0) && a0.alive() && b0.alive()) return true;   // batch C2
     {   // batch J: a mind-controlled companion
         const Entity& sa = sideOf(a0); const Entity& sb = sideOf(b0);

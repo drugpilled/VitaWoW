@@ -1238,7 +1238,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     if (!sp) return 28;                                          // ERROR
     const SpellInfo& s = *sp;
     UnitSpellState& st = spellState(caster);
-    if (!caster.alive()) return 19;                              // CASTER_DEAD
+    if (!caster.alive() && caster.objType != 5) return 19;       // CASTER_DEAD (an object - a trap, a script's source - always may)
     struct CastScope {   // the proc log lives for the outermost cast
         World& w; explicit CastScope(World& ww) : w(ww) { if (w.castDepth_++ == 0) { w.procFiredLog_.clear(); w.healLog_.clear(); } }
         ~CastScope() { --w.castDepth_; }
@@ -1376,7 +1376,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             else return 10;                                      // BAD_TARGETS
         }
         if (!target->alive()) return 101;                        // TARGETS_DEAD
-        if (!positive && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
+        if (!positive && caster.objType != 5 && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
         if (positive && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id) && s.targetA[0] != T_DUELVSPLAYER && !(s.aura[0] == 1 || s.aura[1] == 1 || s.aura[2] == 1)) target = &caster;   // (Mind Vision looks through an enemy)   // a heal with an enemy selected
         // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)
@@ -1948,6 +1948,12 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         default: break;
     }
     switch (s.effect[k]) {
+        case 7: {   // ENVIRONMENTAL_DAMAGE (Spell::EffectEnvironmentalDMG: a campfire's flames, a bonfire's heat) - fire, as the world's damage
+            if (!t->alive() || value <= 0) break;
+            if (t->self) environmentalDamage(5, (uint32_t)value, nowMs);   // (Player::EnvironmentalDamage, DAMAGE_FIRE)
+            else engineDamage(caster, *t, value, s.id, 2, nowMs, 0, false);
+            break;
+        }
         case 111: case 115: {   // DURABILITY_DAMAGE (points) / DURABILITY_DAMAGE_PCT (percent): a player's equipment (Spell::EffectDurabilityDamage)
             if (!t->self) break;
             const int32_t slot = s.miscValue[k];
@@ -2814,6 +2820,7 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
 // ---------------------------------------------------------------- per tick
 void World::engineTick(Entity& e, uint32_t nowMs) {
     tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
+    tickWorldTraps(nowMs);        // (the database's traps: Onyxia's eggs, the lava fissures, the campfires)
     farsightTick(nowMs);          // the camera spells
     if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
     UnitSpellState& st = spellState(e);

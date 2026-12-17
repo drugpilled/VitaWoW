@@ -1811,7 +1811,7 @@ void OfflineSession::sendObjectsAround() {
     int n = 0;
     for (int i = 0; i < kMaxGameObjects; ++i) {
         const Entity* e = world_.gameObjectAt(i);
-        if (!e) continue;
+        if (!e || e->hidden) continue;
         const uint32_t dyn = world_.goDynFlags(*e);
         goDyn_[e->guid] = dyn;
         addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e));
@@ -5630,7 +5630,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 break;
             }
             case SimEvent::Appear: {   // WoWVita: the spawn grid brought a creature into range
-                if (!a) break;
+                if (!a || a->hidden) break;
                 UpdateBuilder u;
                 if (a->objType == 5) {   // WoWVita: a world object
                     const uint32_t dyn = world_.goDynFlags(*a);

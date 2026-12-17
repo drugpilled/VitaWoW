@@ -2585,6 +2585,8 @@ private:
     void rewardProfessionSpells(uint16_t skill, bool announce);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);
     void tickSummonedObjects(uint32_t nowMs);
+    void tickWorldTraps(uint32_t nowMs);
+    void triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs);
     // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it
     std::unordered_map<uint64_t, std::vector<uint64_t>> ritualUsers_;
     void ritualTick(Entity& go, uint32_t nowMs);

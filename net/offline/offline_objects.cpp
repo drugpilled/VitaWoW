@@ -122,6 +122,11 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.scale = t->size;
         e.goType = (uint8_t)t->type;
         e.goState = sp.state & 0x7F;
+        e.hidden = !t->displayId || (t->type == 6 && t->data[8]);   // (a server-only trap, an object with no model: the client never sees it)
+        if (t->type == 6) {   // a database trap: its level, armed after its start delay (GameObject::Update GO_NOT_READY)
+            e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);
+            e.trapArmMs = nowMs + t->data[7] * 1000u;
+        }
         if (!goEntryState_.empty()) {   // batch H: a door a boss's death left open
             auto m = goEntryState_.find(currentMap());
             if (m != goEntryState_.end()) { auto st = m->second.find(e.entry); if (st != m->second.end()) e.goState = st->second; }
@@ -204,6 +209,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (!t) return GoNothing;
     questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
+    if (go.goType == 1 || go.goType == 10) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, BUTTON / GOOBER: the linked trap)
     switch (go.goType) {
         case 7: {   // GAMEOBJECT_TYPE_CHAIR (vMaNGOS GameObject::Use): sit on it: seat at the chair, SIT_LOW_CHAIR + the chair's height
             if (!player_->alive() || player_->inCombat()) return GoNothing;
@@ -220,9 +226,9 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             if (t->data[8] && !questInLog(t->data[8])) return GoNeedsQuest;
             const bool credit = goDynFlags(go) && t->data[1] == 0;   // a quest chest without loot: using it counts
             questUseObject(go.entry);
+            if (player_) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap)
             if (credit) return GoQuestCredit;
             if (!go.goRolled) rollGoLoot(go);
-            (void)nowMs;
             return GoLoot;
         }
         case kGoGoober: {

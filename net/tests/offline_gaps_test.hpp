@@ -654,6 +654,59 @@ static int parityGapTests(const WorldData& data) {
             CHECK(nipsy && std::find(ends.begin(), ends.end(), 6662u) != ends.end() && w.turnInQuest(6662, 0, h.now) == 0, "Nipsy takes it");
         }
     }
+    {   // the database's traps (GameObject::Update, TRAP) and fishing holes: spawned at last
+        printf("\n== Database traps ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_traps.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Firewalker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_traps.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 30; w.recalcStats(*p);
+        int traps = 0, schools = 0;
+        for (const GoSpawn& sp : data.goSpawns) if (const GoTemplate* t = data.gameObject(sp.entry)) { traps += t->type == 6; schools += t->type == 25; }
+        CHECK(traps > 3000 && schools > 1000, "traps and fishing schools are spawned (%d / %d)", traps, schools);
+        auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(x, y, z, 0, h.now); h.run(600); };
+        const GoSpawn* fire = nullptr;   // a campfire's flames (Campfire 2061: radius 2, Flames 7897, every 3 s)
+        for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 2061 && sp.map == 0 && (!fire || std::hypot(sp.x - p->x, sp.y - p->y) < std::hypot(fire->x - p->x, fire->y - p->y))) fire = &sp;
+        CHECK(fire != nullptr, "a campfire in the Eastern Kingdoms");
+        if (fire) {
+            goTo(fire->x + 20, fire->y, fire->z);
+            p->hp = p->maxHp;
+            Entity* trap = nullptr;
+            for (int i = 0; i < kMaxGameObjects; ++i) if (Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); g && g->entry == 2061 && std::hypot(g->x - fire->x, g->y - fire->y) < 0.1f) trap = g;
+            CHECK(trap && trap->hidden, "the flames are there, unseen by the client");
+            h.run(4000);
+            const int32_t away = p->hp;
+            goTo(fire->x, fire->y, fire->z);
+            p->hp = p->maxHp;
+            h.run(3500);
+            CHECK(away == p->maxHp, "no burn 20 yd away (%d / %d)", away, p->maxHp);
+            CHECK(p->hp < p->maxHp, "standing in the campfire burns (%d / %d)", p->hp, p->maxHp);
+        }
+    }
+    {   // a linked trap (GameObject::TriggerLinkedGameObject): the Serpentbloom (13891) springs its snake (trap 19535)
+        remove("/tmp/w3d_offline_spells/gaps_traps2.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Snakebit"; ci.race = 6; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_traps2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 30; w.recalcStats(*p);
+        auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(x, y, z, 0, h.now); h.run(600); };
+        const GoSpawn* bloom = nullptr;
+        for (const GoSpawn& sp : data.goSpawns)
+            if (sp.entry == 13891 && sp.map == h.session.mapId())
+                for (const GoSpawn& tp : data.goSpawns) if (tp.entry == 19535 && tp.map == sp.map && std::hypot(tp.x - sp.x, tp.y - sp.y) < 0.5f) bloom = &sp;
+        if (bloom) {
+            goTo(bloom->x + 1, bloom->y, bloom->z);
+            Entity* chest = nullptr;
+            for (int i = 0; i < kMaxGameObjects; ++i) if (Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); g && g->entry == 13891 && std::hypot(g->x - bloom->x, g->y - bloom->y) < 0.1f) chest = g;
+            auto snakes = [&] { int n = 0; for (int i = 0; i < kMaxEntities; ++i) if (Entity* x = w.byIndex(i); x && x->used && x->alive() && x->entry == 3680) ++n; return n; };
+            const int before = snakes();
+            if (chest) w.triggerLinkedTrap(*chest, *p, h.now);
+            h.run(500);
+            CHECK(chest && snakes() == before + 1, "the Serpentbloom springs its snake (%d -> %d)", before, snakes());
+        } else printf("(no Serpentbloom on map %u)\n", h.session.mapId());
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

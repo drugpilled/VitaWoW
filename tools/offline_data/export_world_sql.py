@@ -82,8 +82,9 @@ HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Sw
          "Wintersbite", "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom",
          "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus",
          "Bloodthistle"}
-GO_TYPES = {0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 18, 19, 23}   # door, button, quest giver, chest, generic, chair, spell focus, text, ritual (EK dungeons: the altars),
-                                                      # goober, elevator, mailbox, meeting stone (traps, fishing: later)
+GO_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 18, 19, 20, 23, 25}   # door, button, quest giver, chest, generic, trap, chair, spell focus,
+                                                      # text, goober, elevator, camera, ritual, mailbox, auction house, meeting stone, fishing hole
+GO_NO_MODEL = {6}   # (server-only traps have no model: spawned all the same, the client is never told)
 
 
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
@@ -1516,7 +1517,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             continue
         e = int(num(g(r, "id", "entry")))
         t = go_tmpl.get(e)
-        if not t or int(num(g(t, "type"))) not in GO_TYPES or not int(num(g(t, "displayId", "display_id"))):
+        if not t or int(num(g(t, "type"))) not in GO_TYPES:
+            continue
+        if not int(num(g(t, "displayId", "display_id"))) and int(num(g(t, "type"))) not in GO_NO_MODEL:
             continue
         respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", default=300)))
         go_spawns.append(dict(entry=e, x=num(g(r, "position_x")), y=num(g(r, "position_y")), z=num(g(r, "position_z")),
@@ -1550,6 +1553,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             gather = 1 if data[0] in herb_locks and nm in HERBS else 2 if data[0] in ore_locks and (nm.endswith(" Vein") or nm.endswith(" Deposit")) else 0
             if data[1]:
                 go_loot_ids.add(data[1])
+        if typ == 25 and data[1]:   # a fishing hole's own loot (the school's catch)
+            go_loot_ids.add(data[1])
         go_templates.append(dict(entry=e, type=typ, display=int(num(g(t, "displayId", "display_id"))),
                                  faction=int(num(g(t, "faction"))), flags=int(num(g(t, "flags"))),
                                  size=num(g(t, "size", default=1.0)) or 1.0, name=nm, data=data, gather=gather,
@@ -1949,6 +1954,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for q in quests_out:   # parity sweep 4: the spells quests teach or cast (their learn effects follow below)
         want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
     want.update(t["spawn_spell"] for t in crea if t["spawn_spell"])
+    want.update(t["data"][3] for t in go_templates if t["type"] == 6 and t["data"][3])   # the traps' spells (GameObject::Update, TRAP)
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))

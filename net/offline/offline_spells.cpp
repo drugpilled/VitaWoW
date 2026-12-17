@@ -447,10 +447,16 @@ void World::recalcStats(Entity& e) {
             if (!entry || (pr == &profiles_[0] && slotBroken(slot))) continue;   // WoWVita: a broken item gives nothing
             const ItemTemplate* it = data_->item(entry);
             const ItemStats* is = data_->itemStat(entry);
-            if (it) gearResist[0] += (int32_t)it->armor;
+            // Only generated companion heirlooms are weakened; ordinary equipment and base stats are unchanged.
+            const bool heirloom = e.bot && (pr->heirloomEquipMask & (1u << slot));
+            const float gearScale = heirloom ? 0.7f : 1.0f;
+            auto scaled = [heirloom](int32_t value) {
+                return heirloom ? (int32_t)((int64_t)value * 7 / 10) : value;
+            };
+            if (it) gearResist[0] += scaled((int32_t)it->armor);
             if (is) {
                 for (int k = 0; k < 10; ++k) {
-                    const int32_t v = is->statValue[k];
+                    const int32_t v = scaled(is->statValue[k]);
                     switch (is->statType[k]) {
                         case 1: gearHp += v; break;          // health
                         case 0: gearMana += v; break;        // mana
@@ -462,11 +468,11 @@ void World::recalcStats(Entity& e) {
                         default: break;
                     }
                 }
-                for (int k = 0; k < 6; ++k) gearResist[1 + k] += is->resist[k];
+                for (int k = 0; k < 6; ++k) gearResist[1 + k] += scaled(is->resist[k]);
             }
-            if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin; wMax = it->dmgMax; wDelay = it->delayMs; }
-            if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin; rMax = it->dmgMax; rDelay = it->delayMs; }
-            if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin; oMax = it->dmgMax; oDelay = it->delayMs; }
+            if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin * gearScale; wMax = it->dmgMax * gearScale; wDelay = it->delayMs; }
+            if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin * gearScale; rMax = it->dmgMax * gearScale; rDelay = it->delayMs; }
+            if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin * gearScale; oMax = it->dmgMax * gearScale; oDelay = it->delayMs; }
             // batch C2: its enchantments (Player::ApplyEnchantment: damage, resistance, stat, totem; the equip spells are
             // passives, the combat spells procs)
             const ItemEnchants& en = pr->equipEnch[(size_t)slot];

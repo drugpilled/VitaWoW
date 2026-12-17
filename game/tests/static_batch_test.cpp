@@ -122,6 +122,43 @@ int main() {
         check(tris == 40u * 30u * 60u * 2u, "no triangle lost in the split");
         (void)verts;
     }
+    {
+        auto lit = model(4,true,W3D_BLEND_ALPHAKEY);
+        auto* h = reinterpret_cast<W3dModelHeader*>(lit.data());
+        auto* s = reinterpret_cast<W3dSubmesh*>(lit.data()+h->offSubmeshes);
+        s[1].flags |= W3D_SUBF_UNLIT;
+        const uint8_t red[4]={255,30,10,0}, green[4]={10,255,30,77};
+        auto members=mem;
+        for(auto& member:members) member.blob=lit.data();
+        members[0].authoredLight=red;
+        members[1].authoredLight=green;
+        auto batches=sbatch::build(members,origin);
+        check(batches.size()==4,"indoor and outdoor separated, colors share batches");
+        int indoor=0,outdoor=0;
+        for(const auto& b:batches) {
+            if(b.rgba.empty()){++outdoor;continue;}
+            ++indoor;
+            check(b.rgba.size()==4*b.v.size(),"color stream length");
+            if(b.rgba.size()!=4*b.v.size()) continue;
+            const bool unlit=(b.flags&W3D_SUBF_UNLIT)!=0;
+            if(unlit) check(b.blend==W3D_BLEND_ALPHAKEY,"cutout blend retained");
+            for(int k=0;k<sbatch::kLevels;++k) {
+                bool ok=true, seen[2]={false,false};
+                for(uint32_t j=b.first[k];j<b.first[k]+b.count[k];++j){
+                    auto i=b.idx[j];
+                    if(i>=b.v.size()){ok=false;continue;}
+                    int member=i>=b.v.size()/2;
+                    seen[member]=true;
+                    const auto* color=&b.rgba[4*i];
+                    const auto* expected=member?green:red;
+                    for(int ch=0;ch<3;++ch) ok &= color[ch]==(unlit?255:expected[ch]);
+                    ok &= color[3]==255;
+                }
+                check(ok&&seen[0]&&seen[1],"LOD colors, unlit and opaque vertex alpha");
+            }
+        }
+        check(indoor==2&&outdoor==2,"both material paths present");
+    }
     std::printf("STATIC BATCH: %s (%d failed)\n", bad ? "FAIL" : "PASS", bad);
     return bad ? 1 : 0;
 }

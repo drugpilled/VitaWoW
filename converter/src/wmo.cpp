@@ -733,7 +733,7 @@ void emitCollision(const Options& o, PackWriter& pack, ConvStats& st) {
 
 void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, const float pos[3],
               const float eulerRad[3], uint16_t doodadSet, const Options& o, ConvStats& st,
-              const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& out) {
+              const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& out, std::vector<W3dPlacementLight>* lights) {
     const WmoAsset& a = loadWmo(pack, data, path, o, st);
     if (!a.ok) return;
     glm::mat4 W(1.0f);
@@ -800,6 +800,12 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
                 std::fprintf(st.dump, "doodad %s %s pos %.4f %.4f %.4f rot %.6f %.6f %.6f scale %.5f\n", d.path.c_str(),
                              mid ? "ok" : "missing", p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2], p.scale);
             if (!mid) continue;
+            if (lights && d.indoorLight) {
+                W3dPlacementLight l{};
+                l.placementIndex = (uint32_t)out.size();
+                for (int k=0;k<4;++k) l.rgba[k]=(uint8_t)(glm::clamp(d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                lights->push_back(l);
+            }
             out.push_back(p);
             addPlacementCollision(o, st, p);
             ++st.wmoDoodads;

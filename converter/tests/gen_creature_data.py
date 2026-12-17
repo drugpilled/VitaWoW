@@ -179,7 +179,7 @@ def fnv(s):
     return h
 # Geosets: WoWee bareCharacterGeosets + equipment (independent Python version of that rule):
 # body 0, scalp, facial 1xx/2xx/3xx (the style's, else 101/201/301), forearms 401+gloves, shins 501+boots,
-# ears 702, sleeves 801, kneepads 902, legs 1301 (+robe kilt), no-cape panel 1501; nothing else.
+# ears 702, sleeves 801, kneepads hidden unless equipped, legs 1301 (+robe kilt), no-cape panel 1501; nothing else.
 def wowee_geosets(scalp, f, robe=0, boots=0, cape=0):
     have = set(human_geosets)
     pick = lambda want, fb: want if want in have else (fb if fb in have else None)
@@ -188,7 +188,7 @@ def wowee_geosets(scalp, f, robe=0, boots=0, cape=0):
     for want, fb in zip(f, (101, 201, 301)):    # 0 = none of that feature
         if want: out.add(pick(want, fb))
     out.add(pick(401, 401)); out.add(pick(501 + boots, 501)); out.add(pick(702, 702)); out.add(pick(801, 801))
-    out.add(pick(902, 902)); out.add(pick(1301 + robe, 1301) if robe else pick(1301, 1301))
+    out.add(pick(1301 + robe, 1301) if robe else pick(1301, 1301))
     out.add(pick(1501 + cape - 1, 1502) if cape else pick(1501, 1501))
     return sorted(g for g in out if g is not None)
 # Human display 1003: race 1 sex 0 hair style 4 colour 7 facial 2 -> scalp 5; facial 102, 201, 301; robe, boots

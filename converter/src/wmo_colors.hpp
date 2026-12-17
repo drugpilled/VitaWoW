@@ -37,4 +37,44 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
     return {};
 }
 
+
+ // Membership bits: indoor=1, exterior=2, ambiguous=4. A missing or
+ // malformed group invalidates classification for the entire root.
+ inline bool addDoodadMembership(const std::vector<uint8_t>& b, std::vector<uint8_t>& membership) {
+    for (size_t p=0; p+8<=b.size();) {
+        uint32_t len; std::memcpy(&len,&b[p+4],4);
+        if (len>b.size()-p-8) return false;
+        if (!std::memcmp(&b[p],"PGOM",4)) {
+            if (len<68) return false;
+            uint32_t flags; std::memcpy(&flags,&b[p+16],4);
+            const uint8_t bit = (flags&0x8) ? ((flags&0x2000)?4:2) :
+                ((flags&0x2000) && !(flags&0x40) ? 1 : 4);
+            size_t end=p+8+len, q=p+76;
+            bool found=false;
+            std::vector<uint16_t> refs;
+            for (; q+8<=end;) {
+                uint32_t n; std::memcpy(&n,&b[q+4],4);
+                if (n>end-q-8) return false;
+                if (!std::memcmp(&b[q],"RDOM",4)) {
+                    if (found || n%2) return false;
+                    found=true;
+                    for (size_t i=0;i<n;i+=2) {
+                        uint16_t id=uint16_t(b[q+8+i]) | (uint16_t(b[q+9+i])<<8);
+                        if (id>=membership.size()) return false;
+                        refs.push_back(id);
+                    }
+                }
+                q+=8+n;
+            }
+            if (q!=end || ((flags&0x800) && !found)) return false;
+            for (auto id:refs) membership[id]|=bit;
+            return true;
+        }
+        p+=8+len;
+    }
+    return false;
+}
+inline bool indoorDoodad(uint8_t membership, bool complete) {
+    return complete && membership==1;
+}
 }

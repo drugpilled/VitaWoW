@@ -20,6 +20,10 @@ jobs:
           ./char_test --strict-footwear > footwear.log 2>&1 || status=$?
           cat footwear.log
           test "$status" -eq 1
-          test "$(grep -c '^FAIL' footwear.log)" -eq 2
+          test "$(grep -c '^FAIL' footwear.log)" -eq 6
           grep -Fx 'FAIL footwear elf bare: bare kneepad 902 selected' footwear.log
           grep -Fx 'FAIL footwear elf removed: bare kneepad 902 selected' footwear.log
+          grep -Fx 'FAIL leggings zero metadata: knee' footwear.log
+          grep -Fx 'FAIL leggings variant two: knee' footwear.log
+          grep -Fx 'FAIL leggings leggings removed: knee' footwear.log
+          grep -Fx 'FAIL leggings both removed: knee' footwear.log

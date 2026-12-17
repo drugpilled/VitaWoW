@@ -625,6 +625,12 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             return mi;
         }
         if (character) {
+            std::printf("  character animations %s: budget=%d KB, retained IDs:", m2.c_str(), o.playerAnimKb);
+            for (uint16_t id : mi.info.retainedAnimIds) std::printf(" %u", (unsigned)id);
+            std::printf("; budget-dropped IDs:");
+            if (mi.info.budgetDroppedAnimIds.empty()) std::printf(" none");
+            for (uint16_t id : mi.info.budgetDroppedAnimIds) std::printf(" %u", (unsigned)id);
+            std::printf("\\n");
             const size_t sourceTris = m.indices.size() / 3;
             std::printf("  character geometry %s: source index triangles=%zu, output triangles=%zu, budget=%d, source vertices=%zu, lossy weights=%zu\n",
                         m2.c_str(), sourceTris, mi.info.tris, o.playerTris, m.vertices.size(), mi.info.lossyVerts);

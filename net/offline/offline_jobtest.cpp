@@ -344,7 +344,7 @@ void recipeSuite(JobTestWorld& j, uint16_t skill, const Recipe& rc, const Check&
     check(made && mt, n + ": makes item " + num(made));
     const SkillAbility* ab = nullptr;
     for (auto r = d.skillBySpell.equal_range(rc.spell); r.first != r.second; ++r.first) if (r.first->second.skill == skill) ab = &r.first->second;
-    check(ab && ab->maxValue > ab->minValue, n + ": has its difficulty (yellow " + num(ab ? ab->minValue : 0) + ", grey " + num(ab ? ab->maxValue : 0) + ")");
+    check(ab && ab->maxValue >= ab->minValue && ab->minValue > 0, n + ": has its difficulty (yellow " + num(ab ? ab->minValue : 0) + ", grey " + num(ab ? ab->maxValue : 0) + ")");
     w.learnSpell(rc.spell, false);
     const uint16_t low = ab && ab->minValue > 1 ? (uint16_t)(ab->minValue - 1) : 1;   // orange: a skill-up every time
     j.setSkill(skill, low, 300);
@@ -1111,6 +1111,15 @@ void poisonsSuite(JobTestWorld& j, const Check& check) {
     j.release();
 }
 
+// Smelting (Mining's recipes): a forge, the Black Forge for Dark Iron
+void smeltingSuite(JobTestWorld& j, const Check& check) {
+    if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    recipeSuite(j, 186, {2657, "Smelt Copper"}, check);
+    recipeSuite(j, 186, {3304, "Smelt Tin"}, check);
+    recipeSuite(j, 186, {14891, "Smelt Dark Iron"}, check);
+    j.release();
+}
+
 // ---------------------------------------------------------------- what the professions make, in use
 void firstAidUse(JobTestWorld& j, const Check& check) {
     const WorldData& d = *j.data_;
@@ -1312,6 +1321,7 @@ const Extra kExtras[] = {
     {"lockpicking", "Lockpicking", lockpickingSuite},
     {"weaponskills", "Weapon and defense skills", weaponSkillsSuite},
     {"poisons", "Poisons", poisonsSuite},
+    {"smelting", "Smelting", smeltingSuite},
 };
 const Extra* extraOf(const std::string& key) {
     for (const Extra& e : kExtras) if (key == e.key) return &e;

@@ -1,82 +1,122 @@
 # Profession and job systems audit
 
-Status words: **Outstanding** (not inspected), **Confirmed defect**, **Source verified** (read, not run),
-**Patched** (fix committed), **Regression verified** (host test passes), **Device verified**, **Complete**.
-Nothing here is Device verified yet.
+Status words: **Outstanding** (not inspected), **Confirmed defect**, **Source verified** (read against vMaNGOS, not
+run), **Patched** (fix committed), **Regression verified** (host test passes), **Device verified**, **Complete**.
+Nothing here is Device verified yet: that needs the `.dbg jobtest` runs on the Vita (bottom of this file).
 
-Host suites: `ONLY_PROF=1`, `ONLY_RIDING=1`, `ONLY_AURAS=1`, `ONLY_TRAM=1` of `net/tests/offline_spells_test.cpp`
-against `data/offline_ek.w3do` (see `.github/workflows/host-regression.yml`). On device: `.dbg jobtest mining`,
-`.dbg jobtest riding` (docs/DEBUG.md).
+Reference: vMaNGOS (1.12) `Spell::CheckCast / CheckItems / CanOpenLock`, `SpellEffects`, `Player::UpdateGatherSkill /
+UpdateCraftSkill / UpdateFishingSkill / UpdateCombatSkills`, `GameObject::Use`, `spell_item.cpp`, `World.cpp`
+defaults (SkillChance 100/75/25/0, Mining and Skinning steps 75, SkillFail.Possible.FishingPool = 1).
 
-## State on 2026-12-17
+## Host suites (2026-12-17)
+
+`net/tests/offline_spells_test.cpp` against `data/offline_ek.w3do` (`.github/workflows/host-regression.yml`):
 
 | Suite | Result |
 |---|---|
-| ONLY_RIDING | 455 ok, 0 failed |
-| ONLY_AURAS | 134 ok, 0 failed (includes the 37-passive aura saturation regression, 0e50890) |
+| ONLY_JOBS (every `.dbg jobtest` suite, through the chat command) | 57 ok, 0 failed |
+| ONLY_RIDING (includes `.dbg jobtest riding`: 126 passed) | 455 ok, 0 failed |
+| ONLY_AURAS | 134 ok, 0 failed |
 | ONLY_TRAM | 42 ok, 0 failed |
-| ONLY_PROF | 9 failed, none in professions (mana drink, timed/template spawn spells, a door, Eternal Flame event, Tiger Thekal) |
-| Mining diagnostic (inside ONLY_PROF, same code as `.dbg jobtest mining`) | 344 passed, 0 failed, live character unchanged |
+| ONLY_PROF | 2 failed, not professions: "hire a frost mage" and "three companions in the spell engine" come from the regional recruitment change (8bd5b3b, 2261848) hiring a gnome mage; the test stops there, so the 9 older non-profession failures (dungeon scripts, mana drink) are not reached |
 
-ONLY_PROF had failed in every CI run before 0fa497e. Six of its failures were professions (First Aid, fishing) and
-came from the test leaving a full backpack; fixed in 0fa497e.
+`.dbg jobtest` results on the host pack (each suite builds its own throwaway character; the live one is compared
+before and after):
 
-## Commits in this pass
+| Suite | Passed | Notes |
+|---|---:|---|
+| mining | 367 | ranks, every deposit, lock fallback, steps, failed attempts, interruption, partial loot, unlearning |
+| riding | 126 | ranks, chain, class mounts |
+| herbalism | 96 | |
+| skinning | 60 | |
+| blacksmithing | 58 | |
+| engineering | 73 | |
+| alchemy | 58 | |
+| leatherworking | 54 | |
+| tailoring | 54 | |
+| enchanting | 57 | worn-bracer health is checked only where the pack has enchantment definitions (the Vita's has) |
+| fishing | 42 | schools of fish are checked only where the pack has them (the host pack has none) |
+| cooking | 47 | |
+| firstaid | 59 | |
+| lockpicking | 13 | picking chests needs Lock.dbc (on the Vita); lockboxes use the 1.12 table without it |
+| weaponskills | 11 | |
+| poisons | 16 | |
+| smelting | 39 | |
 
-| Commit | Change |
+The host pack has no SpellDuration data (every duration is 30 s there) and no Lock.dbc, SkillLine or enchantment
+tables; the suites read durations and requirements from the data rather than assuming them, so the same checks are
+meaningful on the Vita's full pack.
+
+## Defects found and fixed
+
+| Commit | Defect (Confirmed defect -> Patched -> Regression verified) |
 |---|---|
-| 0fa497e | Profession suite starts First Aid / fishing from empty bags; spell focus is checked before reagents (vMaNGOS `Spell::CheckItems` order) |
-| 496c695 | Crafting on a full pack: refused before reagents are taken, only what fits is made, skill-up only when an item is made, "Inventory is full" shown. Journeyman Riding refusal names the missing Apprentice rank |
+| 0fa497e | Spell focus was checked after reagents (Smelt Copper away from a forge said "Reagents") |
+| 496c695 | Crafting on a full pack used the reagents and gave a skill-up; Journeyman Riding refusal did not name Apprentice |
+| e351292 | Mining/Skinning skill-ups ignored the 75-point steps; orange gathering never failed; the end of a cast did not re-check; herb/ore locks without Lock.dbc defaulted to skill 1 |
+| 107e6f0 | Professions could not be unlearned (CMSG_UNLEARN_SKILL); automatic abilities stayed after the skill dropped |
+| a1743d8 | Skinning: elites did not count twice; jobtest |
+| ce7c0d7 | Disenchant used gathering steps instead of its own colours; permanent enchants gave no skill-up; spells other than trade spells ignored their tools (Enchant Bracer without a Runed Copper Rod; shaman totems without the totem item) |
+| fb474d7 | Recently Bandaged was missing (bandages could be chained); helpful spells ignored harmful mechanic immunities (Weakened Soul did not stop Power Word: Shield, Forbearance did not stop Divine Shield); a channel kept running after its aura was broken or never landed |
+| f21f5e5 | A school of fish within 20 yards made every cast a catch, even below the zone's skill; schools never ran out |
+| c5d18fe | Pick Lock's +5 was not added; lockboxes could not fail; lockboxes defaulted to skill 1 without Lock.dbc; Bloodthirst / Hammer of Wrath raised weapon skill; a player's pet raised weapon skill; Lockpicking and Poisons had no skill without SkillLine data |
 
-## Mining rank data (exported pack, runtime)
+## Per profession
 
-| Rank | Teaching spell | Learned spell | Cost | Level | Required skill | Prerequisite | Cap |
-|---|---|---|---:|---:|---|---|---:|
-| Apprentice | 2581 | 2575 | 10c | 0 (spell level) | none | none | 75 |
-| Journeyman | 2582 | 2576 | 5s | 10 | Mining 50 | Apprentice (runtime rank-step rule) | 150 |
-| Expert | 3568 | 3564 | 45s | 20 | Mining 125 | Journeyman | 225 |
-| Artisan | 10249 | 10248 | 5g | 35 | Mining 200 | Expert | 300 |
+Every profession's ranks (teaching spell, learned spell, trainer, required skill, cap), the primary-profession slot,
+the cap, a save round trip at 212/300 with the Artisan rank, unlearning (skill, ranks and abilities gone, slot back)
+and relearning at 1/75 are **Regression verified** by the shared rank suite. Trainer UI (requirements in the list,
+red entries) is client work: **Outstanding** (device).
 
-Each learned spell is `OPEN_LOCK` (lock type 3) plus `SKILL` 186 with step 1..4. The rank spells are not in
-`spell_chain`; the previous-rank rule is `professionRankPrereqMet` (9c962de). Find Minerals (2580), Smelting (2656)
-and Smelt Copper (2657) are automatic skill rewards granted with every rank; Smelt Tin (3304) needs separate
-training (jobtest checks both).
+- **Mining**: **Regression verified** (see e351292 and the mining jobtest). Find Minerals minimap / death / zoning:
+  Outstanding (device).
+- **Herbalism**: herb templates, loot and locks (46 herbs), single-use nodes, respawns, Find Herbs, skill refusals,
+  failure rates, 75% / 25% / grey skill-ups (no steps), cap, tracking replacement, unlearning: **Regression verified**.
+- **Skinning**: knife, "Not looted", level requirement (level < 10: 0, < 20: (level-10) x 10, else level x 5),
+  failed attempts (none at 300), skinned once, elites x2, 75-point steps: **Regression verified**. A living beast
+  gives "Invalid target" here, vMaNGOS "Target not skinnable": cosmetic, left.
+- **Blacksmithing**: anvil focus, Blacksmith Hammer carried or worn, reagents, full pack, interruption, colours,
+  sharpening stone on a sword (not a mace): **Regression verified**.
+- **Engineering**: recipes with and without tools; Rough Copper Bomb needs Engineering 30: **Regression verified**.
+- **Alchemy**: recipes; Minor Healing Potion heals 70-90 and has its 2-minute cooldown; Transmute: Arcanite's
+  48-hour cooldown blocks a second transmute and is saved: **Regression verified**.
+- **Leatherworking**: recipes; Light Armor Kit on a worn chest: **Regression verified**.
+- **Tailoring**: recipes; a Linen Bag holds 6: **Regression verified**.
+- **Enchanting**: Runed Copper Rod; Enchant Bracer refused without the rod, on a sword, without dust; enchants a bag
+  item and a worn item; enchant and Disenchant skill-ups by their own colours; disenchanting needs the item's
+  Enchanting, refuses white items, gives materials, removes the item: **Patched**, **Regression verified**.
+  Disenchant requirements come from an item-level table (vMaNGOS reads RequiredDisenchantSkill): Source verified
+  for levels up to 60 greens and blues.
+- **Fishing**: pole, bobber, bite 5 s before the end, early click and timeout, zone skill (never below, 5% at, always
+  95 above), skill-up only with a catch (always below 75, then 2500/(skill-50)%), schools: **Patched**,
+  **Regression verified** (schools: Source verified, no schools in the host pack).
+- **Cooking**: campfire needs Flint and Tinder and burns the wood, cooking needs a fire, Well Fed after eating:
+  **Regression verified**.
+- **First Aid**: bandages need First Aid, Recently Bandaged, a second bandage does not take, moving and damage stop
+  a bandage: **Patched**, **Regression verified**.
+- **Riding**: unified 1.12.1 Riding (762); Journeyman needs Apprentice; class mounts neither need nor grant it:
+  **Regression verified** (all eight races).
+- **Lockpicking**: Thieves' Tools, Pick Lock's +5, lockbox requirements, 40% failures at the edge, unlocked once,
+  skill-ups, level x 5 maximum: **Patched**, **Regression verified**. Chests: Source verified (needs Lock.dbc).
+- **Weapon / defense skills**: vMaNGOS UpdateCombatSkills formulas, level maximum, no PvP / pet gains, unarmed,
+  fishing pole, forms, spells that need no weapon: **Patched**, **Regression verified**.
+- **Poisons**: level maximum, recipes, Instant Poison on a dagger for 30 minutes with its 40 charges, not on a bow:
+  **Regression verified**.
+- **Hunter pet training**: training points (level x (loyalty - 1)), teaching, family restrictions: already covered by
+  the host "batch H" Beast Training tests: **Regression verified**; no separate jobtest.
 
-## Mining (M01-M14)
+## Decisions taken without asking
 
-- M01 trainers / acquisition: **Regression verified** for rank purchases, refused purchases with no charge, level,
-  skill, prerequisite rank, two-profession limit, duplicate purchase, reputation discounts, dependency order
-  (commits 1446a65..48fac89, 9c962de). Trainer locations and faction eligibility: Outstanding.
-- M02 trainer interface: rejection messages **Patched**. Showing requirements in the list and inspecting red entries:
-  Outstanding (needs client work and a Vita check).
-- M03 ranks: **Regression verified** (table above, jobtest rank checks).
-- M04 Mining Pick: equipped and carried **Regression verified**; missing-pick refusal **Regression verified**.
-- M05 Find Minerals: tracking mask and one-tracker rule **Regression verified**; minimap, death, zoning: Outstanding.
-- M06 deposits: templates, lock metadata and opens ranges **Regression verified** (jobtest, every Copper Vein).
-- M07 interaction: skill refusal **Regression verified**; interruption, line of sight: Outstanding.
-- M08 multiple extractions: **Patched** (43815f6) and **Regression verified**; one skill-up per vein.
-- M09 loot: full-pack loot stays in the window (`takeLoot`, batch K) **Source verified**; partial loot: Outstanding.
-- M10 skill gains: thresholds not yet compared with vMaNGOS: Outstanding.
-- M11 smelting: forge, reagents, refused smelt keeps ore **Regression verified**. Full-pack crafting
-  **Confirmed defect -> Patched -> Regression verified** (496c695). Dark Iron: Outstanding.
-- M12 interface: Outstanding (device).
-- M13 persistence: skill, rank, spells, bars, smelted item across save **Regression verified**. Unlearning: Outstanding.
-- M14 acceptance on Vita: Outstanding.
+- Unlearnable skills: the primary professions plus First Aid, Cooking and Fishing (107e6f0).
+- The mechanic-immunity fix follows vMaNGOS `Unit::IsImmuneToSpell` (helpful vs harmful), on yourself too. It also
+  changes Weakened Soul and Forbearance, which now block their spells as in 1.12.
+- Fishing schools follow the vMaNGOS default `SkillFail.Possible.FishingPool = 1` (a school does not save a failed
+  catch).
+- Class skill lines other than Lockpicking and Poisons keep their current 1 / level x 5 values; vMaNGOS shows them as
+  1/1. Cosmetic, not changed.
 
-## Riding (R01-R04, issue #13, closed by the owner)
+## On the Vita
 
-- R01 aura capacity: **Regression verified** (ONLY_AURAS). Vita memory impact: Outstanding.
-- R02 indoor mount classification: compiled and unit-tested; open streets, courtyards, Undercity, caves on device:
-  Outstanding.
-- R03 Riding skill: Vanilla 1.12.1 unified Riding (skill 762). Apprentice 33389 -> 33388, level 40, 90g;
-  Journeyman 33392 -> 33391, level 60, 900g, `spell_chain` prev 33388. Class mounts (Paladin 13819 / 23214,
-  Warlock 5784 / 23161) need no Riding and do not grant it, as in vMaNGOS. So a Paladin with Summon Warhorse must buy
-  Apprentice before Journeyman. **Regression verified** for all eight races, including the refusal with no charge and
-  the named reason (496c695). Trained skill initialises at the rank cap and older saves recover it (0649075, 85269f3).
-- R04 `.dbg jobtest riding`: exists (6e8e447 onward). Device run: Outstanding.
-
-## Shared crafting notes
-
-- `checkTradeCast` E_CREATE_ITEM uses `roomFor()` with the effect's minimum count; `createItemEffect` clamps to the
-  stack and to what fits. Applies to every CREATE_ITEM spell (bandages, smelting, cooking, conjured items).
-- Spell focus (forge, anvil, fire) is checked before reagents.
+`.dbg jobtest <name>` for one suite, `.dbg jobtest all` for every suite (it can take a while: the game is busy until
+the last summary line). Failures are written in the chat; each suite ends with
+`<Name> data and runtime audit: N passed, 0 failed. Live character unchanged.`

@@ -25,7 +25,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg item <id or name> [n]` | add an item (name: shortest match) |
 | `.dbg learn <spell id>` | learn one spell |
 | `.dbg learnall` | every class-trainer spell of your class you could train at your level (ranks included) |
-| `.dbg jobtest riding` / `.dbg jobtest mining` | fully automatic profession audit in an isolated world (your character is untouched). Mining covers ranks, every ore deposit, multi-use veins, skill and Mining Pick refusals, smelting at a forge and the save round trip. Failures are listed in chat; the last line is the summary. No walking or fetching needed |
+| `.dbg jobtest <name>` / `.dbg jobtest all` | fully automatic audit in an isolated world (your character, bags and save are untouched; the last line says so). Names: mining, riding, herbalism, skinning, blacksmithing, engineering, alchemy, leatherworking, tailoring, enchanting, fishing, cooking, firstaid, lockpicking, weaponskills, poisons, smelting. Each covers its ranks, trainer data, cap, save round trip and unlearning, then its own rules (tools, foci, reagents, full pack, interruption, failure and skill-up rates, item use). Failures are listed in chat; each suite ends with "<Name> data and runtime audit: N passed, M failed. Live character unchanged." `all` runs every suite in turn and keeps the game busy until the last line. See docs/PROFESSIONS_CHECKLIST.md |
 | `.dbg cd` | clear spell cooldowns |
 | `.dbg heal` | full health and power |
 | `.dbg god` | toggle: health refilled every step |

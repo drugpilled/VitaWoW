@@ -5366,7 +5366,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     const int n = world_.eventCount();
     bool inventoryDirty = false, questLogDirty = false;
     unsigned consumedBagBefore = 0;
-    bool consumedRanged = false;
+    bool consumedRanged = false, structuralConsumption = false, otherInventory = false;
+    std::vector<uint32_t> consumedEntries;
     for (int i = 0; i < n; ++i) {
         const SimEvent& e = ev[i];
         Entity* a = world_.entity(e.a);
@@ -5749,10 +5750,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.flags == 1) consumedRanged = true;
                 else {
                     consumedBagBefore = std::max(consumedBagBefore, e.spell);
+                    structuralConsumption |= e.flags == 2;
+                    consumedEntries.push_back((uint32_t)e.b);
                     questLogDirty = true;
                 }
                 break;
             case SimEvent::ItemGained:
+                otherInventory = true;
                 inventoryDirty = true;
                 saveSoon_ = true;
                 if (world_.questLog().size() && data_) {   // WoWVita: an item a quest wants: its "x/y" line
@@ -5980,8 +5984,30 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     if (consumedRanged && !world_.playerProfile().equipment[17]) {
         Writer w; w.u64(itemGuidFor(true, 17)); send(0x0AA, w.b);
     }
-    if (consumedBagBefore) resendBag((uint8_t)std::max(consumedBagBefore, (unsigned)world_.playerProfile().bagCount));
-    else if (inventoryDirty) { sendInventory(); if (consumedRanged || consumedBagBefore) sendSelfFields(); }
+    const auto& pr = world_.playerProfile();
+    if (consumedBagBefore && (structuralConsumption || otherInventory || consumedBagBefore != pr.bagCount))
+        resendBag((uint8_t)std::max(consumedBagBefore, (unsigned)pr.bagCount));
+    else if (otherInventory || (consumedRanged && !pr.equipment[17])) {
+        sendInventory();
+        if (consumedRanged) sendSelfFields();
+    } else if (inventoryDirty) {
+        UpdateBuilder u;
+        for (int i = 0; i < pr.bagCount; ++i) {
+            if (std::find(consumedEntries.begin(), consumedEntries.end(), pr.bag[i].entry) == consumedEntries.end()) continue;
+            FieldSet f;
+            f.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count);
+            addValues(u, itemGuidFor(false, i), f);
+        }
+        if (consumedRanged) {
+            FieldSet f;
+            f.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[17]);
+            if (world_.maxDurability(pr.equipment[17]))
+                f.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(17));
+            addValues(u, itemGuidFor(true, 17), f);
+        }
+        sendUpdateObject(u.finish());
+        if (consumedRanged) sendSelfFields();
+    }
     if (questLogDirty) {
         sendQuestLog();
         refreshObjectFlags();   // WoWVita: quest objects light up / go dark

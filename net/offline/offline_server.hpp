@@ -138,7 +138,7 @@ private:
 
     bool godMode_ = false;
     float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
-    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1);
+    bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1, uint64_t innkeeper = 0);
     static std::string money(uint32_t copper);
     bool playerHorde() const;
     bool nearInnkeeper() const;

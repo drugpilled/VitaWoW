@@ -20,7 +20,45 @@ static float decodedU(const std::vector<uint8_t>& blob, uint32_t vi, float* v) {
     return q.u * w3d_model_uv_scale((const W3dModelHeader*)blob.data());
 }
 
+static void testColors() {
+    for (bool colored : {false, true}) {
+        ModelSource m;
+        m.hasVertexColors = colored;
+        m.verts = {{{0,0,0},{0,0,1},{0,0},{1,0,0,1}},
+                   {{10,0,0},{0,0,1},{1,0},{0,1,0,0.5f}},
+                   {{0,10,0},{0,0,1},{0,1},{0,0,1,0}}};
+        ModelSource::Sub s{};
+        s.texId = UINT32_MAX;
+        s.flags = W3D_SUBF_BUILDING;
+        s.idx = {0,1,2};
+        m.subs.push_back(s);
+        size_t tris = 0;
+        auto blob = buildModelBlob(m, 1000, &tris);
+        CHECK(!blob.empty(), "color blob missing");
+        if (blob.empty()) continue;
+        auto* h = reinterpret_cast<W3dModelHeader*>(blob.data());
+        const auto* rgba = w3d_model_colors(blob.data(), (uint32_t)blob.size());
+        CHECK((rgba != nullptr) == colored, "optional color stream");
+        if (!rgba) continue;
+        const auto* v = reinterpret_cast<const W3dModelVertex*>(blob.data() + h->offVertices);
+        for (uint32_t i = 0; i < h->vertexCount; ++i) {
+            int channel = v[i].x > 0 ? 1 : v[i].y > 0 ? 2 : 0;
+            for (int k = 0; k < 3; ++k)
+                CHECK(rgba[4*i+k] == (k == channel ? 255 : 0), "color follows optimized vertex");
+            CHECK(rgba[4*i+3] == (channel == 0 ? 255 : channel == 1 ? 128 : 0), "authored alpha");
+        }
+        const uint32_t off = h->offVertexColors;
+        CHECK(!w3d_model_colors(blob.data(), off + 1), "truncated color stream");
+        h->offVertexColors = h->offVertices;
+        CHECK(!w3d_model_colors(blob.data(), (uint32_t)blob.size()), "overlapping color stream");
+        h->offVertexColors = off;
+        h->offTexIds = W3D_MODEL_HDR_LODERR_END;
+        CHECK(!w3d_model_colors(blob.data(), (uint32_t)blob.size()), "legacy header");
+    }
+}
+
 int main() {
+    testColors();
     for (float span : {1.0f, 7.0f, 75.0f, 300.0f}) {
         ModelSource m;
         m.verts = {{{0, 0, 0}, {0, 0, 1}, {0, 0}}, {{100, 0, 0}, {0, 0, 1}, {span, 0}},

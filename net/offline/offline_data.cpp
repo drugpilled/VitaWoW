@@ -1543,7 +1543,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody, spwhBody, spdsBody;
+    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1650,7 +1650,8 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
-            case fourcc("SPDS"): spdsBody = body; break;   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
+            case fourcc("SPDS"): spdsBody = body; break;
+            case fourcc("VND2"): vnd2Body = body; break;   // whole vendor lists (applied after VEND)   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
             case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
@@ -1859,6 +1860,24 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             const uint32_t k = hb.u32();
             if (!hb.bad && k < out.spawns.size()) out.spawns[k].hidden = 1;
         }
+    }
+    if (!vnd2Body.empty()) {   // VND2: u32 n, n x {u32 creature, u16 count, count x {u32 item, u16 buy count, u16 maxcount, u32 incrtime, u8 flags, u32 condition}}
+        Bin vb(vnd2Body.data(), vnd2Body.size());
+        const uint32_t n = vb.u32();
+        std::unordered_map<uint32_t, std::vector<VendorGoods>> lists;
+        for (uint32_t i = 0; i < n && i < 16384 && !vb.bad; ++i) {
+            const uint32_t entry = vb.u32();
+            const uint16_t count = vb.u16();
+            std::vector<VendorGoods> goods;
+            for (uint16_t k = 0; k < count && !vb.bad; ++k) {
+                VendorGoods v;
+                v.item = vb.u32(); v.buyCount = vb.u16(); v.maxCount = vb.u16(); v.incrTime = vb.u32(); v.flags = vb.u8(); v.condition = vb.u32();
+                if (!v.buyCount) v.buyCount = 1;
+                if (out.item(v.item) && goods.size() < 255) goods.push_back(v);
+            }
+            if (!vb.bad && !goods.empty()) lists[entry] = std::move(goods);
+        }
+        if (!vb.bad) for (auto& kv : lists) out.vendors[kv.first] = std::move(kv.second);
     }
     if (!spdsBody.empty()) {   // SPDS: u32 n, n creature database guids; u32 m, m object guids (vMaNGOS SPAWN_FLAG_DISABLED)
         Bin db(spdsBody.data(), spdsBody.size());

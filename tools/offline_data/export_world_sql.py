@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1081,6 +1081,48 @@ def build_dungeons(tables, sec, report, I, F):
         for c in cols: wb.u8(max(0, min(100, I(g(r, c)))))
     sec["WTHR"] = wb.b
     report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq), weather=len(wz))
+
+def build_vendors2(tables, sec, report, pack_items, vendor_entries):
+    """VND2: whole vendor lists in npc_vendor slot order, limited-stock goods included (VEND left them out): u32 n,
+    n x {u32 creature, u16 count, count x {u32 item, u16 buy count, u16 maxcount, u32 incrtime, u8 itemflags,
+    u32 condition_id}}. The engine restocks a limited item by its buy count every incrtime seconds
+    (Creature::UpdateVendorItemCurrentCount) and hides goods the player may not see (Player::IsVendorItemVisible)."""
+    direct, tmpl = {}, {}
+    for r in tables.get("npc_vendor", []):
+        direct.setdefault(int(num(g(r, "entry"))), []).append(r)
+    for r in tables.get("npc_vendor_template", []):
+        tmpl.setdefault(int(num(g(r, "entry"))), []).append(r)
+    ctpl = newest_patch(tables.get("creature_template", []), ("entry",))
+    itpl = newest_patch(tables.get("item_template", []), ("entry",))
+    out, limited = [], 0
+    for e in sorted(vendor_entries):
+        rows = list(direct.get(e, []))
+        vt = int(num(g(ctpl.get(e, {}), "VendorTemplateId", "vendor_id")))
+        if vt:
+            rows += tmpl.get(vt, [])
+        goods, seen = [], set()
+        for r in sorted(rows, key=lambda r: int(num(g(r, "slot", default=0)))):
+            item = int(num(g(r, "item")))
+            if item in seen or item not in pack_items:
+                continue
+            seen.add(item)
+            mc = max(0, int(num(g(r, "maxcount", default=0))))
+            limited += 1 if mc else 0
+            goods.append((item, max(1, int(num(g(itpl.get(item, {}), "BuyCount", default=1)))), min(65535, mc),
+                          max(0, int(num(g(r, "incrtime", default=0)))), int(num(g(r, "itemflags", default=0))) & 0xFF,
+                          max(0, int(num(g(r, "condition_id", default=0))))))
+        if goods:
+            out.append((e, goods[:255]))
+    b = Bin()
+    b.u32(len(out))
+    for e, goods in out:
+        b.u32(e); b.u16(len(goods))
+        for item, bc, mc, it, fl, cond in goods:
+            b.u32(item); b.u16(min(65535, bc)); b.u16(mc); b.u32(it); b.u8(fl); b.u32(cond)
+    sec["VND2"] = b.b
+    report["vendors2"] = dict(vendors=len(out), limited=limited)
+    return out, limited
+
 
 def build_quest_xp(tables, sec, report):
     """QRXP: quest_template.RewXP, the experience vMaNGOS gives for a quest (Quest::XPValue scales it down for players 6+
@@ -2417,6 +2459,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for x in gl:
             vb.u32(x); vb.u16(min(65535, by_item[x]["buycount"]))
     sec["VEND"] = vb.b
+    build_vendors2(tables, sec, report, set(by_item), {t["entry"] for t in crea if t["npc"] & 0x4})
 
     hb = Bin()
     hb.u32(len(host))

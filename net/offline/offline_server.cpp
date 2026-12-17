@@ -1391,6 +1391,67 @@ void OfflineSession::sendInventory() {
 }
 
 // ---------------------------------------------------------------- WoWVita: vendors
+uint32_t OfflineSession::vendorClock() const { return (uint32_t)((int64_t)std::time(nullptr) + vendorClockSkewForTest); }
+
+// Creature::GetVendorItemCurrentCount: what is left of a limited item, restocked by its buy count every incrtime
+uint32_t OfflineSession::vendorCurrentCount(uint64_t npc, const VendorGoods& g) {
+    if (!g.maxCount) return 0xFFFFFFFFu;
+    auto vit = vendorStock_.find(npc);
+    if (vit == vendorStock_.end()) return g.maxCount;
+    auto sit = vit->second.find(g.item);
+    if (sit == vit->second.end()) return g.maxCount;
+    VendorStock& c = sit->second;
+    const uint32_t now = vendorClock();
+    if (c.delay && c.lastIncr + c.delay <= now) {
+        const uint32_t diff = (now - c.lastIncr) / c.delay;
+        if (c.count + diff * g.buyCount >= g.maxCount) { vit->second.erase(sit); return g.maxCount; }
+        c.count += diff * g.buyCount;
+        c.lastIncr = now;
+    }
+    return c.count;
+}
+
+// Creature::UpdateVendorItemCurrentCount: take what was bought (VENDOR_ITEM_FLAG_RANDOM_RESTOCK: 80..120 % of the delay)
+uint32_t OfflineSession::vendorUseStock(uint64_t npc, const VendorGoods& g, uint32_t used) {
+    if (!g.maxCount) return 0;
+    uint32_t delay = g.incrTime;
+    if (g.flags & 0x1) delay = (uint32_t)((float)delay * (float)(80 + std::rand() % 41) / 100.0f);
+    auto& m = vendorStock_[npc];
+    const uint32_t now = vendorClock();
+    auto sit = m.find(g.item);
+    if (sit == m.end()) {
+        VendorStock c;
+        c.count = g.maxCount > used ? g.maxCount - used : 0;
+        c.lastIncr = now; c.delay = delay;
+        m[g.item] = c;
+        return c.count;
+    }
+    VendorStock& c = sit->second;
+    if (c.delay && c.lastIncr + c.delay <= now) {
+        const uint32_t diff = (now - c.lastIncr) / c.delay;
+        c.count = c.count + diff * g.buyCount < g.maxCount ? c.count + diff * g.buyCount : g.maxCount;
+    }
+    c.count = c.count > used ? c.count - used : 0;
+    c.lastIncr = now; c.delay = delay;
+    return c.count;
+}
+
+// Player::IsVendorItemVisible: bind-on-pickup items for other classes and items for other races are not shown, nor items
+// whose reputation rank (no faction: the vendor's) or vendor condition the player does not meet
+bool OfflineSession::vendorItemVisible(const Entity& npc, const VendorGoods& g) const {
+    const CharacterProfile& pr = world_.playerProfile();
+    if (const ItemStats* is = data_->itemStat(g.item)) {
+        const uint32_t cm = is->allowableClass, rm = is->allowableRace;
+        if (pr.cls && is->bonding == 1 && cm && !(cm & (1u << (pr.cls - 1)))) return false;
+        if (pr.race && rm && !(rm & (1u << (pr.race - 1)))) return false;
+    }
+    if (auto ir = data_->itemRep.find(g.item); ir != data_->itemRep.end() && !ir->second.faction && ir->second.rank) {
+        const FactionTpl* t = data_->factionTpl(npc.faction);
+        if (t && t->faction && world_.repRank(t->faction) < ir->second.rank) return false;
+    }
+    return !g.condition || world_.conditionMet(g.condition, world_.player(), &npc);
+}
+
 void OfflineSession::sendListInventory(uint64_t npc) {
     const Entity* e = world_.entity(npc);
     if (!e || !data_) return;
@@ -1399,18 +1460,23 @@ void OfflineSession::sendListInventory(uint64_t npc) {
     auto it = data_->vendors.find(e->entry);
     if (it == data_->vendors.end()) { w.u8(0); w.u8(0); send(SMSG_LIST_INVENTORY, w.b); return; }
     const auto& goods = it->second;
-    const uint8_t n = (uint8_t)std::min<size_t>(goods.size(), 255);
-    w.u8(n);
-    for (uint8_t i = 0; i < n; ++i) {
+    Writer rows;
+    uint8_t n = 0;
+    for (size_t i = 0; i < goods.size() && n < 255; ++i) {
         const ItemTemplate* t = data_->item(goods[i].item);
-        w.u32((uint32_t)i + 1);                  // slot (visible row, from 1)
-        w.u32(goods[i].item);
-        w.u32(t ? t->displayId : 0);
-        w.u32(0xFFFFFFFFu);                      // unlimited stock
-        w.u32(t ? (uint32_t)std::lround((float)t->buyPrice * world_.repPriceMod(*e)) : 0);   // (step 7: honored -10 %)
-        w.u32(world_.maxDurability(goods[i].item));   // max durability
-        w.u32(goods[i].buyCount);
+        if (!t || !vendorItemVisible(*e, goods[i])) continue;
+        ++n;
+        rows.u32(n);                             // slot (visible row, from 1)
+        rows.u32(goods[i].item);
+        rows.u32(t->displayId);
+        rows.u32(vendorCurrentCount(npc, goods[i]));   // left in stock (0xFFFFFFFF: unlimited)
+        rows.u32((uint32_t)((float)t->buyPrice * world_.repPriceMod(*e) + 0.5f));   // (step 7: honored -10 %)
+        rows.u32(world_.maxDurability(goods[i].item));   // max durability
+        rows.u32(goods[i].buyCount);
     }
+    w.u8(n);
+    if (!n) w.u8(0);                             // "Vendor has no inventory"
+    w.b.insert(w.b.end(), rows.b.begin(), rows.b.end());
     send(SMSG_LIST_INVENTORY, w.b);
 }
 
@@ -1723,8 +1789,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             const auto& goods = data_->vendors.at(v->entry);
             uint32_t slot = 0;
             const VendorGoods* g = nullptr;
-            for (size_t i = 0; i < goods.size() && i < 255; ++i)
-                if (goods[i].item == item) { g = &goods[i]; slot = (uint32_t)i + 1; break; }
+            for (size_t i = 0; i < goods.size() && slot < 255; ++i) {
+                if (!data_->item(goods[i].item) || !vendorItemVisible(*v, goods[i])) continue;
+                ++slot;
+                if (goods[i].item == item) { g = &goods[i]; break; }
+            }
             const ItemTemplate* t = data_->item(item);
             auto fail = [&](uint8_t why) {
                 Writer w;
@@ -1733,6 +1802,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             };
             if (!g || !t) { fail(0); errorLine("This vendor does not sell that item.", nowMs); return; }   // BUY_ERR_CANT_FIND_ITEM
             const uint32_t n = std::max<uint32_t>(1, bundles);
+            // BuyItemFromVendor: a limited item must have the whole purchase left (BUY_ERR_ITEM_ALREADY_SOLD)
+            if (g->maxCount && vendorCurrentCount(npc, *g) < n * g->buyCount) { fail(1); errorLine("That item is currently sold out.", nowMs); return; }
             if (!world_.repAllowsItem(item)) { fail(12); errorLine("Your reputation is too low to purchase this item.", nowMs); return; }   // WoWVita step 7: BUY_ERR_REPUTATION_REQUIRE
             const Entity* ve = world_.entity(npc);
             // Player::BuyItemFromVendor: the price of all the bundles, then the reputation discount, rounded once
@@ -1743,9 +1814,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 else { equipError(50); errorLine("Your inventory is full.", nowMs); }             // EQUIP_ERR_INVENTORY_FULL (batch K)
                 return;
             }
+            const uint32_t left = g->maxCount ? vendorUseStock(npc, *g, n * g->buyCount) : 0xFFFFFFFFu;
             Writer w;
-            w.u64(npc); w.u32(slot); w.u32(0xFFFFFFFFu); w.u32(n * g->buyCount);
+            w.u64(npc); w.u32(slot); w.u32(left); w.u32(n * g->buyCount);
             send(SMSG_BUY_ITEM, w.b);
+            if (g->maxCount) sendListInventory(npc);   // (HandleBuyItemOpcode: a limited item refreshes the window)
             sendSelfFields();   // the money
             saveSoon_ = true;
             return;

@@ -131,6 +131,43 @@ static int parityAuditTests(const WorldData& data) {
             }
         }
     }
+    {   // S1: limited vendor stock (npc_vendor maxcount / incrtime, VND2), Creature::UpdateVendorItemCurrentCount
+        printf("\n== S1 limited vendor stock ==\n");
+        remove("/tmp/w3d_offline_spells/audit_stock.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Shopper"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_stock.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t vendor = 0; VendorGoods lim;
+        size_t limitedGoods = 0;
+        for (const auto& kv : data.vendors)
+            for (const VendorGoods& g : kv.second)
+                if (g.maxCount && g.incrTime) {
+                    ++limitedGoods;
+                    const ItemStats* is = data.itemStat(g.item);
+                    if (!vendor && data.creature(kv.first) && g.maxCount <= 5 && !g.condition && !data.itemRep.count(g.item) &&
+                        (!is || ((!is->allowableRace || (is->allowableRace & 1)) && is->bonding != 1))) { vendor = kv.first; lim = g; }
+                }
+        CHECK(limitedGoods > 500, "the vendors sell %zu limited goods", limitedGoods);
+        Entity* v = vendor ? w.summonCreature(vendor, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v, "a vendor with a limited item (%u sells %u, %u at a time, every %u s)", vendor, lim.item, lim.maxCount, lim.incrTime);
+        if (v) {
+            v->npcFlags |= 0x4; v->faction = 35;
+            p->money = 100000000; w.playerProfileMutable().money = p->money;
+            auto buy = [&] {
+                const uint32_t before = w.countPlayerItem(lim.item);
+                Writer x; x.u64(v->guid); x.u32(lim.item); x.u8(1);
+                h.session.injectForTest(0x1A2, x.b); h.run(200);
+                return w.countPlayerItem(lim.item) > before;
+            };
+            int bought = 0;
+            for (int i = 0; i < 10 && buy(); ++i) ++bought;
+            CHECK(bought * (int)lim.buyCount == (int)lim.maxCount, "sold out after %d purchases of %u", bought, lim.buyCount);
+            h.session.vendorClockSkewForTest = (int64_t)lim.incrTime * 13 / 10 + 1;   // (random restock: up to 120 % of the delay)
+            CHECK(buy(), "restocked after its incrtime");
+            h.session.vendorClockSkewForTest = 0;
+        }
+    }
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

@@ -133,6 +133,16 @@ private:
     void handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs);
     void handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs);   // WoWVita
     void sendListInventory(uint64_t npc);
+    // parity audit (S1): Creature::GetVendorItemCurrentCount / UpdateVendorItemCurrentCount, Player::IsVendorItemVisible
+    struct VendorStock { uint32_t count = 0, lastIncr = 0, delay = 0; };
+    std::unordered_map<uint64_t, std::unordered_map<uint32_t, VendorStock>> vendorStock_;   // by vendor guid, item (not saved, like vMaNGOS)
+    uint32_t vendorClock() const;
+    uint32_t vendorCurrentCount(uint64_t npc, const VendorGoods& g);
+    uint32_t vendorUseStock(uint64_t npc, const VendorGoods& g, uint32_t used);
+    bool vendorItemVisible(const Entity& npc, const VendorGoods& g) const;
+public:
+    int64_t vendorClockSkewForTest = 0;
+private:
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)
     void companionCommand(const std::string& args, uint32_t nowMs);
     void debugCommand(const std::string& args, uint32_t nowMs);   // the test mode (offline_debug.cpp): .dbg ...

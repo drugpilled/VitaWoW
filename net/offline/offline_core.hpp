@@ -440,7 +440,11 @@ struct Spawn {
 struct HostilePair { uint32_t a = 0, b = 0; };
 
 // WoWVita: what a vendor sells ("VEND" section): the item and how many come in one purchase (arrows: 200)
-struct VendorGoods { uint32_t item = 0; uint16_t buyCount = 1; };
+struct VendorGoods {
+    uint32_t item = 0; uint16_t buyCount = 1;
+    // VND2 (parity audit): npc_vendor maxcount / incrtime (limited stock, restocked over time), itemflags, condition_id
+    uint16_t maxCount = 0; uint32_t incrTime = 0; uint8_t flags = 0; uint32_t condition = 0;
+};
 
 struct WorldData {
     uint16_t formatVersion = 1;

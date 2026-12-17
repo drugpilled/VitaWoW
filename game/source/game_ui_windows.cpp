@@ -1170,7 +1170,9 @@ void GameUi::drawPet(w3n::GameSession& g, const Input& in) {
     std::vector<uint32_t> book;
     for (uint32_t p : g.pet.spells) book.push_back(w3n::PetState::spellOf(p));
     if (book.empty()) list_.text(160, kTop + 52, tr("none", "нет"), kGrey, false);
-    const int rows = 5, rowH = 22;
+    // Reserve a full 22px pager row above the bottom action buttons (issue #19).
+    const int rowH = 22;
+    const int rows = std::max(1, (by - (kTop + 48) - 22) / rowH);
     const int pages = std::max(1, ((int)book.size() + rows - 1) / rows);
     page_ = std::min(page_, pages - 1);
     for (int r = 0; r < rows; ++r) {

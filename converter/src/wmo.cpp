@@ -38,7 +38,10 @@ namespace {
 
 struct WmoAsset {
     bool ok = false;
-    struct Group { uint32_t modelId; glm::vec3 center; };
+    struct Group { uint32_t modelId; glm::vec3 center; uint32_t sourceGroup; };
+    std::vector<RawWmoLight> rawLights;
+    std::vector<std::vector<uint16_t>> lightRefs;
+    std::vector<uint8_t> lightRefsValid;
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
     struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; };
@@ -213,6 +216,9 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     }
     wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
     if (w.nGroups == 0) { ++st.wmoFailed; return a; }
+    a.rawLights=std::move(rawLights);
+    a.lightRefs.resize(w.nGroups);
+    a.lightRefsValid.resize(w.nGroups);
     std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
     std::vector<uint8_t> membership(w.doodads.size(), 0);
     bool membershipComplete = true;
@@ -223,12 +229,14 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             if (!data.read(gp, gb)) continue;
             parsed = addDoodadMembership(gb, membership);
             std::vector<uint16_t> refs;
-            const bool refsValid=lightsValid && groupLightRefs(gb,rawLights.size(),refs);
+            const bool refsValid=lightsValid && groupLightRefs(gb,a.rawLights.size(),refs);
             if(o.verbose) {
                 std::fprintf(stderr,"    MOLR %s group=%u valid=%d refs=",path.c_str(),gi,int(refsValid));
                 for(auto id:refs) std::fprintf(stderr," %u",unsigned(id));
                 std::fprintf(stderr,"\n");
             }
+            a.lightRefsValid[gi]=refsValid;
+            if(refsValid) a.lightRefs[gi]=std::move(refs);
             wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
@@ -529,7 +537,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             uint32_t id = pack.keyId(W3D_ENTRY_MODEL, idKey);
             pack.add(W3D_ENTRY_MODEL, id, std::move(blob));
             const glm::vec3 pc = center + glm::vec3(chunks[ci].offset[0], chunks[ci].offset[1], chunks[ci].offset[2]);
-            a.groups.push_back({id, pc});
+            a.groups.push_back({id, pc, gi});
             groupTris += ptris;
             lod1 += cs.statLod[0]; lod2 += cs.statLod[1];
             if (chunks.size() == 1 && outside) noteHeavyGroup(idKey, cs.statIn, ptris, cs.statLod[0], cs.statLod[1]);   // 6.47: report
@@ -806,6 +814,22 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
                          p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2]);
     }
     ++st.wmoPlacements;
+    // Diagnostics only: placement-local identities, including every split group.
+    if(o.verbose && !a.rawLights.empty()) {
+        const size_t first=out.size()-a.groups.size();
+        for(size_t i=0;i<a.rawLights.size();++i) {
+            const auto p=placedLightPosition(a.rawLights[i],W);
+            std::fprintf(stderr,"    placed light %s tile=%d,%d first=%zu id=%zu xyz=%g,%g,%g groups=",path.c_str(),o.tileX,o.tileY,first,i,p.x,p.y,p.z);
+            for(size_t j=0;j<a.groups.size();++j) {
+                const auto gi=a.groups[j].sourceGroup;
+                if(!a.lightRefsValid[gi]) continue;
+                const auto& refs=a.lightRefs[gi];
+                if(std::find(refs.begin(),refs.end(),i)!=refs.end())
+                    std::fprintf(stderr," %zu(source=%u)",first+j,gi);
+            }
+            std::fprintf(stderr,"\n");
+        }
+    }
     if (a.hasShell && !a.groups.empty()) {   // 6.29: a far object (emitFarObjects)
         const std::string key = DataDir::normalize(path);
         if (!st.farShells.count(key)) st.farShells[key] = a.shell;

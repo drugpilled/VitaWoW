@@ -1,3 +1,4 @@
+#include "w3d_local_light.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "wmo_lights.hpp"
 #include "w3d_doodad_light.h"
@@ -267,7 +268,26 @@ static void testRawLights() {
     std::vector<uint8_t> missing(68); missing[9]=2;
     CHECK(!groupLightRefs(chunk("PGOM",missing),4,refs),"advertised missing MOLR");
 }
+static void testLocalLightCatalog() {
+    W3dLocalLightHeader h{1,1,2,2};
+    W3dLocalLight l{};
+    l.pos[0]=12; l.intensity=2; l.attenuationEnd=20;
+    l.rgba[0]=255; l.control[0]=0; l.groupCount=2;
+    W3dLocalLightGroup g[2]={{1,7},{2,4}};
+    W3dLocalLightTileRef r[2]={{1,0},{2,0}};
+    std::vector<uint8_t> b;
+    auto append=[&](const void* p,size_t n){auto q=static_cast<const uint8_t*>(p);b.insert(b.end(),q,q+n);};
+    append(&h,sizeof h);append(&l,sizeof l);append(g,sizeof g);append(r,sizeof r);
+    CHECK(w3d_local_lights_valid(b.data(),b.size()),"one light shared by two tiles");
+    CHECK(!w3d_local_lights_valid(nullptr,0),"absent optional catalog");
+    CHECK(!w3d_local_lights_valid(b.data(),b.size()-1),"truncated catalog");
+    r[1]=r[0];std::memcpy(b.data()+b.size()-sizeof r,r,sizeof r);
+    CHECK(!w3d_local_lights_valid(b.data(),b.size()),"duplicate tile reference");
+    r[1]={2,1};std::memcpy(b.data()+b.size()-sizeof r,r,sizeof r);
+    CHECK(!w3d_local_lights_valid(b.data(),b.size()),"invalid light ID");
+}
 int main() {
+    testLocalLightCatalog();
     testRawLights();
     testDoodadTint();
     testPlacementLights();

@@ -747,6 +747,12 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
         b.put(o);
     }
     b.align(4);
+    size_t offColors = 0;
+    if (m.hasVertexColors) {
+        offColors = b.data.size();
+        for (const auto& v : verts)
+            for (float x : v.rgba) b.put((uint8_t)std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f));
+    }
     size_t offI = b.data.size();
     for (uint32_t i : all) b.put((uint16_t)i);
     b.align(4);
@@ -807,6 +813,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
     hp->offTexIds = (uint32_t)offTex;
     hp->offSubmeshes = (uint32_t)offSub;
     hp->offVertices = (uint32_t)offV;
+    hp->offVertexColors = (uint32_t)offColors;
     hp->offIndices = (uint32_t)offI;
     hp->offLods = (uint32_t)offL;
     if (trisOut) *trisOut = full0 / 3;

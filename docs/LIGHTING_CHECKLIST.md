@@ -91,7 +91,7 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 
 - [ ] 3.01 Verify MODD semantics
 - [x] 3.02 Inspect doodad conversion
-- [ ] 3.03 Import placement colors
+- [x] 3.03 Import placement colors
 - [ ] 3.04 Preserve placement colors
 - [ ] 3.05 Update runtime loading
 - [ ] 3.06 Pass placement lighting to renderer
@@ -287,3 +287,5 @@ Full conversion pools model and texture entries into common.w3dp and numbered pa
 
 ## Phase 3 initial audit
 Device report: Undercity architectural lighting looks correct and no noticeable performance drop. Windows converter run 49973456534 and Vita VPK publication run 49973456390 succeeded. WMO doodad set conversion currently copies only path and transform; both world placements and WMO game-object parts discard MODD color. W3dPlacement is a fixed 32-byte record shared by collision and object readers. Prefer an optional parallel placement-color table, not a stride change; retain per-instance color and audit static batches before enabling rendering. MODD alpha semantics and indoor/outdoor group membership still require verification. Partial reconversion remains deferred.
+
+MODD audit: era WoWmapviewer wmo.cpp documents 40-byte records with BGRA lighting at offset 0x24 and MODR uint16 references into MODD. WoWee decodes named RGBA components but does not retain MODR membership in its group structure. Retain normalized color and original MODD index in WmoAsset::Doodad. Alpha interpretation remains unverified for 1.12; do not use as opacity. Next: parse bounded MODR references and classify interior-only versus exterior/shared/unknown using group flags; conservative fallback for ambiguous membership. No rendering or pack format changes in this commit.

@@ -17,6 +17,14 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - `game/source/streamer.cpp`: model job completion reads blob header, submeshes, optional LOD/UV/portal tables and textures. Add validated optional color stream lookup here; old packs must retain current rendering. Audit all other model consumers before changing format.
 - No executable changes or builds in this audit commit.
 
+## Renderer audit (1.07–1.10)
+
+- `game/source/model.v.pica` outputs scalar directional brightness in primary red and fog visibility in green. `render.cpp` drawModels multiplies texture RGB by red only, with fixed ambient 0.55/diffuse 0.6. A colored path must change both shader output and combiner, not just add a vertex attribute.
+- `platform/src/c3d_gl.cpp` translates the PICA-style shader/combiner path to GL and binds multiple vertex buffers. Proposed separate colored WMO shader/attribute layout: optional RGBA stream, RGB lighting output, fog visibility in alpha; use RGB color modulation and alpha operand for fog while preserving texture alpha and tint. Validate shader translation and combiner behavior. Keep legacy shader for uncolored models and UI.
+- Existing world-hour RGB tint is a separate combiner stage (`rendererSetWorldLight`); avoid applying outdoor tint or generic sun shading to fully baked interiors. Outdoor/mixed WMO semantics must be verified against Vanilla before final blending.
+- WMO interior flag is derived from group flags 0x2000 and not 0x8; portal graph provides camera visibility, not a complete lighting volume solution. Do not infer local light membership from visibility alone.
+- Static batching, object WMO rendering, sky/model preview, VRAM copies, converter preview and occlusion consumers need review. Initially exclude colored geometry from any batch path that cannot preserve colors; verify whether WMO groups are already excluded. Preserve existing 16-byte vertex stride and optional extension validation. No code changes yet; audit complete, exact Vanilla color math remains phase 2 work.
+
 ## Phase 1: Source audit
 
 - [x] 1.01 Locate WMO root parser
@@ -25,10 +33,10 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 1.04 Inspect converted geometry format
 - [x] 1.05 Inspect simplification and merging
 - [x] 1.06 Inspect runtime geometry loading
-- [ ] 1.07 Inspect world shaders
-- [ ] 1.08 Inspect ambient and directional lighting
-- [ ] 1.09 Inspect indoor/outdoor detection
-- [ ] 1.10 Document missing components
+- [x] 1.07 Inspect world shaders
+- [x] 1.08 Inspect ambient and directional lighting
+- [x] 1.09 Inspect indoor/outdoor detection
+- [x] 1.10 Document missing components
 
 ## Phase 2: Architectural vertex lighting
 
@@ -236,6 +244,6 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [ ] 10.11 Publish releases
 - [ ] 10.12 Verify artifacts
 
-Total: 189 tasks; 6 initial audit tasks complete.
+Total: 189 tasks; 10 initial audit tasks complete.
 
-Next: 1.07–1.10, inspect shaders, ambient/directional lighting and indoor detection; finalize design.
+Next: 2.01–2.04, verify Vanilla MOCV semantics, reuse or correct upstream parsing, channel order and absent-color behavior.

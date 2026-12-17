@@ -7614,6 +7614,9 @@ uint32_t OfflineSession::auctionHouseOf(const Entity& npc) const {
 
 namespace {
 bool neutralHouse(uint32_t h) { return h == 7; }
+}  // namespace
+float auctionDepositPercent(uint32_t house) { return neutralHouse(house) ? 25.0f : 5.0f; }
+namespace {
 bool hordeHouse(uint32_t h) { return h >= 4 && h <= 6; }
 // the houses share their listings by side (the faction ones are one market, the goblins' another)
 uint32_t marketOf(uint32_t h) { return neutralHouse(h) ? 7 : hordeHouse(h) ? 6 : 1; }
@@ -7748,9 +7751,11 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             const ItemTemplate* t = data_->item(bi.entry);
             const ItemStats* is = data_->itemStat(bi.entry);
             if (!t || (is && (is->bonding == 1 || is->bonding == 4))) { result(0, 0, 4); return; }   // (soulbound / quest items)
-            // AuctionHouseMgr::GetAuctionDeposit: the vendor price x count x (time / 2 h) x the house's percent
-            const float pct = neutralHouse(house) ? 25.0f : 15.0f;
-            const uint32_t deposit = std::max<uint32_t>(1, (uint32_t)((float)t->sellPrice * (float)(bi.count ? bi.count : 1) * (float)(minutes / 120) * pct / 100.0f));
+            // AuctionHouseMgr::GetAuctionDeposit: the vendor price x count x (time / 2 h) x the house's depositPercent
+            // (AuctionHouse.dbc: 5 at the faction houses, 25 at the goblins'; 5 / 20 / 60 % of the vendor price for
+            // 2 / 8 / 24 h), no minimum (Auction.Deposit.Min = 0)
+            const float pct = auctionDepositPercent(house);
+            const uint32_t deposit = (uint32_t)((float)(t->sellPrice * (bi.count ? bi.count : 1) * (minutes / 120)) * pct / 100.0f);
             if (p->money < deposit) { result(0, 0, 3); return; }
             const uint8_t before = pr.bagCount;
             world_.takeBagItem(index);

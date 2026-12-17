@@ -261,10 +261,21 @@ uint8_t World::learnTalent(uint32_t talentId, uint32_t rank) {
     return 0;
 }
 
+// Player::UpdateResetTalentsMultiplier: the multiplier drops by one a month (patch 1.11+), but once it reached
+// Rate.RespecMinMultiplier (2) it never drops below that - the cost decays to 10 gold, not back to 1
+static uint32_t decayedTalentResets(uint32_t mult, int64_t today, int64_t lastDay) {
+    if (today <= lastDay) return mult;
+    const int64_t months = (today - lastDay) / 30;
+    if (months <= 0) return mult;
+    const bool clamp = mult >= 2;
+    mult = months > (int64_t)mult ? 0 : mult - (uint32_t)months;
+    if (clamp && mult < 2) mult = 2;
+    return mult;
+}
+
 uint32_t World::resetTalentsCost() const {
-    // vMaNGOS defaults: 1 gold the first time, then 5 gold per reset up to 50; the multiplier drops by one a month
-    uint32_t mult = talentResets;
-    if (today > talentResetDay) mult = (uint32_t)std::max<int64_t>(0, (int64_t)mult - (int64_t)((today - talentResetDay) / 30));
+    // Player::GetResetTalentsCost, vMaNGOS defaults: 1 gold the first time, then 5 gold x the multiplier, at most 50
+    const uint32_t mult = decayedTalentResets(talentResets, today, talentResetDay);
     if (!mult) return 10000;
     return std::min<uint32_t>(mult, 10) * 50000;
 }
@@ -288,9 +299,7 @@ bool World::resetTalents(bool free) {
                 }
             }
     if (!free) {
-        uint32_t mult = talentResets;
-        if (today > talentResetDay) mult = (uint32_t)std::max<int64_t>(0, (int64_t)mult - (int64_t)((today - talentResetDay) / 30));
-        talentResets = (uint8_t)std::min<uint32_t>(mult + 1, 50);
+        talentResets = (uint8_t)std::min<uint32_t>(decayedTalentResets(talentResets, today, talentResetDay) + 1, 10);   // (Rate.RespecMaxMultiplier)
         talentResetDay = today;
     }
     applyPassives(*player_);

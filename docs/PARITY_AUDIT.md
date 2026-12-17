@@ -83,10 +83,10 @@ Device checks the owner needs to run are collected at the end.
 | S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Outstanding | |
 | S2 | Buyback | offline_server.cpp | Player::AddItemToBuyBackSlot | Outstanding | |
 | S3 | Trainers: costs, requirements, discount | offline_talents.cpp | WorldSession::HandleTrainerBuySpellOpcode | Outstanding | |
-| S4 | Talent reset cost | offline_talents.cpp | Player::resetTalentsCost | Outstanding | |
+| S4 | Talent reset cost | offline_talents.cpp | Player::resetTalentsCost | Regression verified | Defect fixed: the cost decayed back to 1 gold and the multiplier went up to 50. vMaNGOS caps it at 10 and, once it reached 2, decays to 10 gold at the lowest (Rate.RespecMinMultiplier). Test: ONLY_AUDIT. |
 | S5 | Bank and bank bag slot prices | offline_bank.cpp | BankBagSlotPrices.dbc | Outstanding | |
 | S6 | Mail: postage, delivery delay, expiry, COD, returns | game_mail.cpp, offline_server.cpp | MailHandler.cpp, Mail.cpp | Outstanding | |
-| S7 | Auction house: deposit, cut, durations, neutral house | offline_server.cpp, game_auction.cpp | AuctionHouseMgr::GetAuctionDeposit, GetAuctionCut | Outstanding | |
+| S7 | Auction house: deposit, cut, durations, neutral house | offline_server.cpp, game_auction.cpp | AuctionHouseMgr::GetAuctionDeposit, GetAuctionCut | Regression verified | Defect fixed: faction houses charged a 15 % deposit; AuctionHouse.dbc says 5 (5 / 20 / 60 % of the vendor price for 2 / 8 / 24 h), goblins 25. No 1 copper minimum (Auction.Deposit.Min 0). Cut 5 / 15 %, outbid step, cancel cut and the seller's mail (bid + deposit - cut) match. Test: ONLY_AUDIT. |
 | S8 | Innkeeper bind, hearthstone | offline_travel.cpp | Spell::EffectBind, Hearthstone cooldown | Outstanding | |
 | S9 | Spirit healer, resurrection sickness, corpse run | offline_world.cpp | Player::RepopAtGraveyard, ResurrectPlayer, SPELL_ID_PASSIVE_RESURRECTION_SICKNESS | Outstanding | |
 | S10 | Money from quests at max level | offline_quests.cpp | Quest::GetRewMoneyMaxLevel | Outstanding | |

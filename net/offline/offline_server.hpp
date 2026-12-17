@@ -26,6 +26,9 @@
 namespace w3n {
 namespace offline {
 
+// AuctionHouse.dbc depositPercent of an auction house id (offline_server.cpp)
+float auctionDepositPercent(uint32_t house);
+
 class OfflineSession {
 public:
     using PacketSink = std::function<void(uint16_t opcode, const Bytes& data)>;

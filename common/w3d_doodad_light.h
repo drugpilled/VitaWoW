@@ -1,0 +1,15 @@
+#pragma once
+#include <stdint.h>
+
+// Authored RGB replaces the outdoor light for eligible placements. Alpha
+// belongs to the material/animation/fade, never to MODD.
+static inline uint32_t w3d_doodad_tint(uint32_t rgba, const uint8_t* light, bool unlit) {
+    if (!light || unlit) return rgba;
+    uint32_t result=rgba & 0xff000000u;
+    for (int k=0;k<3;++k)
+        result |= ((((rgba>>(8*k))&255u)*light[k]+127u)/255u)<<(8*k);
+    return result;
+}
+static inline bool w3d_doodad_indoor(bool bakedInterior, bool colored, bool authored) {
+    return bakedInterior || (!colored && authored);
+}

@@ -2983,6 +2983,37 @@ parity:
                 h.run(600);
                 CHECK(r == 0 && hp1 - m->hp > (int32_t)st.rangedDmgMin / 2, "Multi-Shot with the bow's damage (%d)", hp1 - m->hp);
                 w.stopAutoRepeat(*p);
+                {   // quivers: a worn one speeds the shots up (its on-equip spell), only one quiver may be worn
+                    uint32_t quivers[2] = {0, 0}; int nq = 0;
+                    for (const ItemTemplate& it : data.items) {
+                        if (it.cls != 11 || it.subclass != 2 || nq >= 2) continue;
+                        const ItemStats* is = data.itemStat(it.entry);
+                        bool haste = false;
+                        if (is) for (const ItemSpell& sp : is->spells) {
+                            const SpellInfo* qs = sp.spell ? data.spellInfo(sp.spell) : nullptr;
+                            haste = haste || (qs && sp.trigger == 1 && qs->aura[0] == 141);   // MOD_RANGED_AMMO_HASTE
+                        }
+                        if (haste && is->containerSlots) quivers[nq++] = it.entry;
+                    }
+                    CHECK(nq >= 1, "a quiver with an equip spell exists in the data (%d)", nq);
+                    if (nq >= 1) {
+                        const float before = w.spellState(*p).rangedHasteMult;
+                        w.addItemToPlayer(quivers[0], 1, h.now);
+                        int qi = -1;
+                        for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == quivers[0]) qi = i;
+                        CHECK(qi >= 0 && w.bagEquip(qi, -1) == 0, "the quiver is worn");
+                        CHECK(w.spellState(*p).rangedHasteMult > before, "a worn quiver gives ranged haste (%.2f -> %.2f)", before, w.spellState(*p).rangedHasteMult);
+                        if (nq >= 2) {
+                            w.addItemToPlayer(quivers[1], 1, h.now);
+                            int q2 = -1;
+                            for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == quivers[1]) q2 = i;
+                            CHECK(q2 >= 0 && w.bagEquip(q2, 1) == 33, "a second quiver is refused (only one quiver)");
+                        }
+                        int wj = -1;
+                        for (int j = 0; j < 4; ++j) if (w.playerProfile().wornBag[j] == quivers[0]) wj = j;
+                        CHECK(wj >= 0 && w.bagUnequip(wj) == 0 && w.spellState(*p).rangedHasteMult == before, "taking the quiver off ends the haste");
+                    }
+                }
                 // batch K: the arrows - each shot fires one; none left: "Out of ammo"
                 const ItemTemplate* am = w.loadedAmmo(*p);
                 CHECK(am && am->cls == 6 && am->subclass == 2, "arrows loaded (%u)", am ? am->entry : 0);

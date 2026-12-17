@@ -68,3 +68,9 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [~] H The ammunition cell, count, "Clear ammo" and picker exist in `game_ui_tabs.cpp` (drawEquipment). Layout and touch targets are unverified on a device.
 - [ ] I Projectile `requiredspell` / `requiredhonorrank`: the repo's item data carries neither column, and vanilla projectiles are gated by level only. Not checked against the vMaNGOS dump itself.
 - [ ] J Needs a green Vita build, device UI check and release testing from the user.
+
+### Quivers and ammo pouches (added after the Phase D–J audit)
+- [x] Gap found: worn bags never applied their on-equip spell, and ranged haste auras (140 MOD_RANGED_HASTE, 141 MOD_RANGED_AMMO_HASTE) were never applied to the shot timer (`rangedShot` held a no-op placeholder). Quivers and ammo pouches in the data (e.g. 2101, 2663, 8218, 19320) carry aura 141 for +10–15 %.
+- [x] Fix: `rangedHasteMult` in `UnitSpellState`, computed from auras 140/141 and applied to `nextRangedMs`; the passive loop applies `trigger == 1` spells of the four worn bags; `bagEquip` / `bagUnequip` recompute gear; a second quiver (33) or ammo pouch (42) is refused. Weapon speed, ammo damage and attack power still use the weapon's own delay. Rapid Fire and Quick Shots now speed the shots up too.
+- [x] Host fixture: a worn quiver raises `rangedHasteMult` 1.00 → 1.10, a second quiver is refused, taking it off ends the haste.
+- [ ] Not checked: the hasted shot rate on a device; whether the offline client shows the changed ranged speed in the character sheet.

@@ -864,7 +864,7 @@ struct UnitSpellState {
     int32_t dmgDone[7] = {}, dmgTakenFlat[7] = {}, healDone = 0;   // dmgTakenFlat: SPELL_AURA_MOD_DAMAGE_TAKEN (Judgement of the Crusader ...)
     float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
     float crit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;
-    float speedMult = 1, meleeHasteMult = 1, castSpeedMult = 1, threatMult = 1;
+    float speedMult = 1, meleeHasteMult = 1, rangedHasteMult = 1, castSpeedMult = 1, threatMult = 1;
     uint32_t baseHp = 0, baseMana = 0;
     int32_t regenMp5 = 0, regenHp5 = 0;
     int32_t mp5Aura = 0;                    // the part from auras (drinks, Blessing of Wisdom, gear): not stopped by casting

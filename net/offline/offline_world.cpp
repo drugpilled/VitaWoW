@@ -1541,9 +1541,17 @@ int World::bagEquip(int index, int wornSlot) {
         const int lo = kBackpackSlots + wornSlot * kBagStride;
         for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) return 5;
     }
+    if (t->cls == 11) {   // vMaNGOS: one quiver and one ammo pouch (EQUIP_ERR_CAN_EQUIP_ONLY1_QUIVER 33 / _AMMOPOUCH 42)
+        for (int j = 0; j < 4; ++j) {
+            if (j == wornSlot || !p.wornBag[j]) continue;
+            const ItemTemplate* o = data_->item(p.wornBag[j]);
+            if (o && o->cls == 11 && o->subclass == t->subclass) return t->subclass == 3 ? 42 : 33;
+        }
+    }
     p.wornBag[wornSlot] = entry;
     if (old) { p.bag[index].entry = old; p.bag[index].count = 1; p.bag[index].durLost = 0; p.bag[index].flags = 0; p.bag[index].ench = ItemEnchants(); }
     else dropStored(p, index);
+    recomputeGear();   // (a quiver's haste comes and goes with the bag)
     return 0;
 }
 
@@ -1560,6 +1568,7 @@ int World::bagUnequip(int j) {
     b = BagItem();
     b.entry = e; b.count = 1; b.slot = (uint8_t)v;
     ++p.bagCount;
+    recomputeGear();
     return 0;
 }
 

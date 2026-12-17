@@ -509,7 +509,7 @@ void World::recalcStats(Entity& e) {
     for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgTakenFlat[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
-    float speedUp = 0, speedDown = 0, hasteMult = 1, castMult = 1, threat = 1;
+    float speedUp = 0, speedDown = 0, hasteMult = 1, rangedHaste = 1, castMult = 1, threat = 1;
     float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1;
     const bool mounted = hasAuraTypeRaw(e, A_MOUNTED);
     float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
@@ -587,6 +587,7 @@ void World::recalcStats(Entity& e) {
                 case 172: mountNonStack = std::max(mountNonStack, 1.0f + v / 100.0f); break;
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
                 case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
+                case A_RANGED_HASTE: case 141: rangedHaste *= 1.0f + v / 100.0f; break;   // 140 MOD_RANGED_HASTE (Rapid Fire, Quick Shots), 141 MOD_RANGED_AMMO_HASTE (quivers, ammo pouches)
                 case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
                 case A_TOTAL_THREAT: case A_THREAT:
                     threat *= 1.0f + v / 100.0f;
@@ -649,7 +650,7 @@ void World::recalcStats(Entity& e) {
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((auraResist[i] + (i > 0 && cx ? cx->resist[i - 1] : 0)) * (i > 0 && cx ? resistPct[i] : 1.0f));
         st.resist[0] = (int32_t)e.armor;
         st.crit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
-        st.meleeHasteMult = hasteMult; st.castSpeedMult = castMult; st.threatMult = threat;
+        st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
         for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
         if (st.rooted || st.stunned) e.moving = false;
         return;
@@ -798,6 +799,7 @@ void World::recalcStats(Entity& e) {
     st.spellHit = spellHitMod;
     st.speedMult = std::max(0.1f, (mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack)) * (1.0f + speedDown));
     st.meleeHasteMult = hasteMult;
+    st.rangedHasteMult = std::max(0.1f, rangedHaste);
     st.castSpeedMult = castMult;
     st.threatMult = threat;
     for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
@@ -886,6 +888,13 @@ void World::applyPassives(Entity& e) {
             if (const EnchantDef* d = id ? data_->enchant(id) : nullptr)
                 for (int k = 0; k < 3; ++k)
                     if (d->type[k] == 3 && d->spell[k] && data_->spellInfo(d->spell[k])) addPassive(d->spell[k], pr.equipment[(size_t)slot]);
+    }
+    for (int j = 0; j < 4; ++j) {   // a worn quiver / ammo pouch carries its on-equip spell (ranged ammo haste)
+        const uint32_t bagEntry = pr.wornBag[j];
+        const ItemStats* is = bagEntry ? data_->itemStat(bagEntry) : nullptr;
+        if (!is) continue;
+        for (const ItemSpell& sp : is->spells)
+            if (sp.spell && sp.trigger == 1) addPassive(sp.spell, bagEntry);
     }
     // parity pass: item set bonuses (vMaNGOS Player::AddItemsSetItem: a set's spells once enough of it is worn)
     if (g_realm.itemSets && !data_->itemSets.empty() && !data_->itemSetOf.empty()) {   // (realm rule)
@@ -2995,7 +3004,7 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     const ItemTemplate* w = data_->item(profileOf(a).equipment[17]);
     if (!w || st.rangedDmgMax <= 0) { stopAutoRepeat(a); return; }
     const uint32_t speed = st.rangedAttackMs ? st.rangedAttackMs : 2000;
-    st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.meleeHasteMult > 0 ? 1.0f : 1.0f));
+    st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.rangedHasteMult));   // (Rapid Fire, Quick Shots, a worn quiver)
     a.o = std::atan2(t.y - a.y, t.x - a.x);
     const SpellInfo* s = data_->spellInfo(spell);
     float ammoDps = 0;

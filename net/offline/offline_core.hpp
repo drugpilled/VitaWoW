@@ -2238,6 +2238,15 @@ public:
     void tickChicken(Entity& c, uint32_t nowMs);
     void loadEquipment(Entity& e, uint32_t equipmentId);   // Creature::LoadEquipment (force): 0 takes the weapons away
     void loadDefaultEquipment(Entity& e, int spawnIndex);
+    // creature groups at run time (vMaNGOS CreatureGroup): creature_groups by spawn guid, plus JOIN / LEAVE_CREATURE_GROUP (78 / 79)
+    struct GroupLink { uint64_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
+    std::unordered_map<uint64_t, GroupLink> groupJoined_;   // a creature that joined a group by script -> its leader
+    std::unordered_set<uint64_t> groupLeft_;                 // creatures out of their creature_groups group (left, or its leader left)
+    Entity* spawnEntity(uint32_t spawnGuid);                 // the live creature of a database spawn guid
+    uint64_t groupLeaderOf(const Entity& e, GroupLink* link = nullptr);   // the leader's guid (e's own if it leads), 0: no group
+    std::vector<Entity*> groupMembersOf(const Entity& e);    // every live creature of e's group, e included (empty: no group)
+    void joinCreatureGroup(Entity& e, Entity& leader, float dist, float angle, uint32_t options);
+    void leaveCreatureGroup(Entity& e);
     void setVirtualItem(Entity& e, int slot, uint32_t item);  // Creature::SetVirtualItem (0: none)
     void sendVirtualItems(Entity& e);
     uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)

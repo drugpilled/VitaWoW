@@ -89,6 +89,52 @@ static int parityGapTests(const WorldData& data) {
         }
         if (!withOverride) printf("  (no spawn with its own equipment in this pack)\n");
     }
+    {   // creature groups at run time: JOIN / LEAVE_CREATURE_GROUP (78 / 79), creature_groups disbanded by the leader, SET_PVP (86)
+        printf("\n== Creature groups and script commands 78 / 79 / 86 ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_groups.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Grouper"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_groups.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        Entity* a = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);
+        Entity* b = w.summonCreature(68, p->x + 34, p->y + 3, p->z, 0, 600000, h.now);
+        if (a && b) {
+            CHECK(!w.groupLeaderOf(*a) && !w.groupLeaderOf(*b), "two summoned guards are in no group");
+            ScriptStep st; st.command = 78; st.x = 3; st.o = 3.14159265f;
+            w.aiCommandForTest(st, a, b, h.now);
+            CHECK(w.groupLeaderOf(*a) == b->guid && w.groupLeaderOf(*b) == b->guid, "JOIN_CREATURE_GROUP makes the target the leader");
+            CHECK(w.groupMembersOf(*b).size() == 2, "the group has two members");
+            w.setPosition(*b, p->x + 50, p->y + 10, p->z, 0);
+            h.run(8000);
+            const float d = std::hypot(a->x - (b->x - 3), a->y - b->y);
+            CHECK(d < 3.0f, "the member walks to its place behind the leader (%.1f yd off)", d);
+            st = ScriptStep(); st.command = 79;
+            w.aiCommandForTest(st, a, nullptr, h.now);
+            CHECK(!w.groupLeaderOf(*a) && !w.groupLeaderOf(*b), "LEAVE_CREATURE_GROUP: no group is left");
+        }
+        // a creature_groups formation whose leader leaves: disbanded
+        uint32_t memberSpawn = 0, leaderSpawn = 0;
+        for (const auto& kv : data.groups)
+            if (kv.first != kv.second.leader && data.spawnByGuid.count(kv.first) && data.spawnByGuid.count(kv.second.leader)) { memberSpawn = kv.first; leaderSpawn = kv.second.leader; break; }
+        if (memberSpawn) {
+            const uint32_t mi = data.spawnByGuid.at(memberSpawn), li = data.spawnByGuid.at(leaderSpawn);
+            w.spawnCreature(data.spawns[li], h.now, (int)li); w.spawnCreature(data.spawns[mi], h.now, (int)mi);
+            Entity* m = w.spawnEntity(memberSpawn); Entity* l = w.spawnEntity(leaderSpawn);
+            CHECK(m && l && w.groupLeaderOf(*m) == l->guid, "creature_groups: spawn %u follows %u", memberSpawn, leaderSpawn);
+            if (m && l) {
+                ScriptStep st; st.command = 79;
+                w.aiCommandForTest(st, l, nullptr, h.now);
+                CHECK(!w.groupLeaderOf(*m) && !w.groupLeaderOf(*l), "its leader leaves: the formation is disbanded");
+            }
+        } else printf("  (no creature_groups formation in this pack)\n");
+        ScriptStep pv; pv.command = 86; pv.datalong[0] = 1;
+        w.aiCommandForTest(pv, p, nullptr, h.now); h.run(200);
+        const WorldObject* po = h.gs.objects.find(p->guid);
+        CHECK((p->unitFlags & 0x1000u) && po && (po->field(UF::UNIT_FLAGS) & 0x1000u), "SET_PVP flags the player for PvP (client too)");
+        pv.datalong[0] = 0; w.aiCommandForTest(pv, p, nullptr, h.now); h.run(200);
+        CHECK(!(p->unitFlags & 0x1000u), "and off again");
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

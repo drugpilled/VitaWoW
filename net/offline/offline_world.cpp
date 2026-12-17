@@ -85,6 +85,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questsDone_.clear();
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
+    groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear();
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;

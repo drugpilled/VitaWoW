@@ -232,7 +232,7 @@ void World::loadEquipment(Entity& e, uint32_t equipmentId) {
     uint32_t total = 0;
     for (const WorldData::EquipChoice& c : it->second) total += c.probability;
     if (!total) return;
-    const uint32_t roll = rng_.below(total);
+    const uint32_t roll = it->second.size() > 1 ? rng_.below(total) : 0;   // (one choice: no roll, the world's random stream stays as it was)
     uint32_t sum = 0;
     for (const WorldData::EquipChoice& c : it->second) {
         if (!c.probability) continue;
@@ -253,6 +253,70 @@ void World::loadDefaultEquipment(Entity& e, int index) {
     if (index >= 0 && (uint32_t)index < 0x800000u && (size_t)index < data_->spawnExtra.size())
         if (auto se = data_->spawnEquipment.find(data_->spawnExtra[(size_t)index].guid); se != data_->spawnEquipment.end()) eq = (uint32_t)std::max(0, se->second);
     loadEquipment(e, eq);
+}
+
+// ---------------------------------------------------------------- creature groups
+Entity* World::spawnEntity(uint32_t spawnGuid) {
+    auto it = data_ ? data_->spawnByGuid.find(spawnGuid) : decltype(data_->spawnByGuid.end()){};
+    if (!data_ || it == data_->spawnByGuid.end()) return nullptr;
+    for (Entity& l : pool_)
+        if (l.used && l.objType == 3 && !l.summoned && (uint32_t)(l.guid & 0xFFFFFF) == it->second + 1) return &l;
+    return nullptr;
+}
+
+static uint32_t spawnGuidOf(const WorldData& d, const Entity& e) {
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    return (!e.summoned && e.objType == 3 && idx >= 1 && idx <= d.spawnExtra.size()) ? d.spawnExtra[idx - 1].guid : 0;
+}
+
+uint64_t World::groupLeaderOf(const Entity& e, GroupLink* link) {
+    if (!data_) return 0;
+    if (auto j = groupJoined_.find(e.guid); j != groupJoined_.end()) {
+        if (link) *link = j->second;
+        return j->second.leader;
+    }
+    for (const auto& kv : groupJoined_) if (kv.second.leader == e.guid) return e.guid;   // a script made it a leader
+    if (groupLeft_.count(e.guid)) return 0;
+    const uint32_t sg = spawnGuidOf(*data_, e);
+    if (!sg) return 0;
+    auto gm = data_->groups.find(sg);
+    if (gm == data_->groups.end()) return 0;
+    if (gm->second.leader == sg) return e.guid;
+    Entity* l = spawnEntity(gm->second.leader);
+    if (!l || groupLeft_.count(l->guid)) return 0;   // (no leader here, or it left: the group is gone)
+    if (link) { link->leader = l->guid; link->dist = gm->second.dist; link->angle = gm->second.angle; link->flags = gm->second.flags; }
+    return l->guid;
+}
+
+std::vector<Entity*> World::groupMembersOf(const Entity& e) {
+    std::vector<Entity*> out;
+    const uint64_t leader = groupLeaderOf(e);
+    if (!leader) return out;
+    for (Entity& o : pool_)
+        if (o.used && o.objType == 3 && (o.guid == leader || groupLeaderOf(o) == leader)) out.push_back(&o);
+    return out;
+}
+
+// vMaNGOS Creature::JoinCreatureGroup: a creature already in a group stays where it is; the leader's group, made if it has none
+void World::joinCreatureGroup(Entity& e, Entity& leader, float dist, float angle, uint32_t options) {
+    if (&e == &leader || e.objType != 3 || leader.objType != 3) return;
+    if (groupLeaderOf(e)) return;
+    const uint64_t lg = groupLeaderOf(leader);
+    GroupLink l; l.leader = lg ? lg : leader.guid; l.dist = dist; l.angle = angle * 180.0f / 3.14159265f; l.flags = options;
+    groupJoined_[e.guid] = l;
+}
+
+// Creature::LeaveCreatureGroup: the group's original leader disbands it; anyone else just leaves
+void World::leaveCreatureGroup(Entity& e) {
+    const uint64_t leader = groupLeaderOf(e);
+    if (!leader) return;
+    if (leader == e.guid) {
+        for (Entity* m : groupMembersOf(e)) { groupJoined_.erase(m->guid); if (m != &e) groupLeft_.insert(m->guid); }
+        groupLeft_.insert(e.guid);
+    } else {
+        groupJoined_.erase(e.guid);
+        groupLeft_.insert(e.guid);
+    }
 }
 
 void World::setVirtualItem(Entity& e, int slot, uint32_t item) {
@@ -1051,22 +1115,8 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             if (!scriptId) return fail();
 
             std::vector<uint64_t> sources{src->guid};
-            if (src->objType == 3 && !src->summoned) {
-                const uint32_t index = (uint32_t)(src->guid & 0xFFFFFF);
-                if (index >= 1 && index <= data_->spawnExtra.size()) {
-                    const uint32_t sourceSpawnGuid = data_->spawnExtra[index - 1].guid;
-                    auto relation = data_->groups.find(sourceSpawnGuid);
-                    const uint32_t leader = relation == data_->groups.end() ? sourceSpawnGuid : relation->second.leader;
-                    for (Entity& member : pool_) {
-                        if (!member.used || member.objType != 3 || member.summoned || member.guid == src->guid) continue;
-                        const uint32_t memberIndex = (uint32_t)(member.guid & 0xFFFFFF);
-                        if (memberIndex < 1 || memberIndex > data_->spawnExtra.size()) continue;
-                        const uint32_t memberSpawnGuid = data_->spawnExtra[memberIndex - 1].guid;
-                        auto memberRelation = data_->groups.find(memberSpawnGuid);
-                        if (memberSpawnGuid == leader || (memberRelation != data_->groups.end() && memberRelation->second.leader == leader))
-                            sources.push_back(member.guid);
-                    }
-                }
+            if (src->objType == 3) {
+                for (Entity* member : groupMembersOf(*src)) if (member->guid != src->guid) sources.push_back(member->guid);
             } else if (src->self || src->bot) {
                 if (player_ && player_->guid != src->guid) sources.push_back(player_->guid);
                 for (Entity* member : bots_) if (member && member->guid != src->guid) sources.push_back(member->guid);
@@ -1149,8 +1199,24 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             sendVirtualItems(*src);
             return false;
         }
-        case 36: case 82: case 86:
-            return false;   // meeting stone, PvP: not offline
+        case 78: {   // JOIN_CREATURE_GROUP: the source joins the target's group (x: distance, o: angle, datalong: options)
+            if (!src || src->objType != 3 || !target || target->objType != 3) return fail();
+            joinCreatureGroup(*src, *target, s.x, s.o, s.datalong[0]);
+            return false;
+        }
+        case 79:   // LEAVE_CREATURE_GROUP
+            if (!src || src->objType != 3) return fail();
+            leaveCreatureGroup(*src);
+            return false;
+        case 86: {   // SET_PVP (Player::UpdatePvP): the player's PvP flag, UNIT_FLAG_PVP
+            Entity* pl = target && target->self ? target : src && src->self ? src : nullptr;
+            if (!pl) return fail();
+            if (s.datalong[0]) pl->unitFlags |= 0x1000u; else pl->unitFlags &= ~0x1000u;
+            setField(*pl, kFieldUnitFlags, pl->unitFlags);
+            return false;
+        }
+        case 36: case 82:
+            return false;   // meeting stone (the looking-for-group queue: there is no one else to group with offline)
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }
@@ -1528,23 +1594,14 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
     b.inCombat = false;
     b.pending.clear();
     // a group member died: the others' EventAI hears it (GROUP_MEMBER_DIED)
-    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
-    if (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) {
-        const uint32_t myGuid = data_->spawnExtra[idx - 1].guid;
-        auto gm = data_->groups.find(myGuid);
-        const uint32_t leader = gm != data_->groups.end() ? gm->second.leader : myGuid;
-        for (Entity& o : pool_) {
-            if (!o.used || o.objType != 3 || &o == &e || !o.alive()) continue;
-            const uint32_t oi = (uint32_t)(o.guid & 0xFFFFFF);
-            if (o.summoned || oi < 1 || oi > data_->spawnExtra.size()) continue;
-            const uint32_t og = data_->spawnExtra[oi - 1].guid;
-            auto om = data_->groups.find(og);
-            if (og != leader && (om == data_->groups.end() || om->second.leader != leader)) continue;
-            auto ob = brains_.find(o.guid);
+    if (const uint64_t leader = groupLeaderOf(e)) {
+        for (Entity* o : groupMembersOf(e)) {
+            if (o == &e || !o->alive()) continue;
+            auto ob = brains_.find(o->guid);
             if (ob == brains_.end()) continue;
             for (Brain::Holder& h : ob->second.events)
-                if (h.ev->type == EV_GROUP_MEMBER_DIED && (!h.ev->p[0] || (uint32_t)h.ev->p[0] == e.entry) && ((h.ev->p[1] != 0) == (myGuid == leader)))
-                    aiProcessEvent(o, ob->second, h, &e, nowMs);
+                if (h.ev->type == EV_GROUP_MEMBER_DIED && (!h.ev->p[0] || (uint32_t)h.ev->p[0] == e.entry) && ((h.ev->p[1] != 0) == (e.guid == leader)))
+                    aiProcessEvent(*o, ob->second, h, &e, nowMs);
         }
     }
     // a summoner hears its summon die
@@ -1642,29 +1699,25 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         return;
     }
-    // a formation member follows its leader (creature_groups: dist / angle)
+    // a formation member follows its leader (creature_groups: dist / angle; or a group joined by script)
     const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
     const SpawnExtra* sx = (!e.summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
-    if (sx) {
-        auto gm = data_->groups.find(sx->guid);
-        if (gm != data_->groups.end() && gm->second.leader != sx->guid) {
-            auto li = data_->spawnByGuid.find(gm->second.leader);
-            if (li != data_->spawnByGuid.end()) {
-                for (Entity& l : pool_) {
-                    if (!l.used || l.objType != 3 || l.summoned || (uint32_t)(l.guid & 0xFFFFFF) != li->second + 1 || !l.alive()) continue;
-                    if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
-                        e.victim = e.target = lv->guid;
-                        addThreat(e, lv->guid, 1);
-                        return;
-                    }
-                    const float ang = l.o + gm->second.angle * 3.14159265f / 180.0f;
-                    const float tx = l.x + std::cos(ang) * gm->second.dist, ty = l.y + std::sin(ang) * gm->second.dist;
-                    if (dist2(e.x, e.y, tx, ty) > 1.0f) stepTo(tx, ty, l.moving ? std::max(walk, l.speed) : walk, 0.5f);
-                    else { e.moving = false; e.o = l.o; }
+    {
+        GroupLink gl;
+        if (const uint64_t lg = groupLeaderOf(e, &gl); lg && lg != e.guid)
+            if (Entity* lp = entity(lg); lp && lp->alive()) {
+                Entity& l = *lp;
+                if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
+                    e.victim = e.target = lv->guid;
+                    addThreat(e, lv->guid, 1);
                     return;
                 }
+                const float ang = l.o + gl.angle * 3.14159265f / 180.0f;
+                const float tx = l.x + std::cos(ang) * gl.dist, ty = l.y + std::sin(ang) * gl.dist;
+                if (dist2(e.x, e.y, tx, ty) > 1.0f) stepTo(tx, ty, l.moving ? std::max(walk, l.speed) : walk, 0.5f);
+                else { e.moving = false; e.o = l.o; }
+                return;
             }
-        }
     }
     // waypoints (creature_movement): each point, its wait, round and round
     if (b.path) {

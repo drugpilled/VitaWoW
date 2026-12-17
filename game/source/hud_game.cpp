@@ -1516,12 +1516,13 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             // Transparent compass: one thin baseline and cardinal directions only.
             l.rect(cx - w/2, y + 12, w, 1, kBorder);
             static const char* dirs[] = {"N","W","S","E"};
-            for (int i = 0; i < 4; ++i) {
-                const float a = remainderf(i * 1.57079633f - in.camYaw, 6.2831853f);
+            for (int i = 0; i < 32; ++i) {
+                const float a = remainderf(i * 0.19634954f - in.camYaw, 6.2831853f);
                 if (fabsf(a) > 1.48f) continue;
                 const int x = cx - (int)lroundf(a * 52);
-                l.textCentered(x, y + 1, dirs[i], kGold, true, ui::Font::Small);
-                l.rect(x, y + 10, 1, 3, kBorder);
+                if (i % 8 == 0) l.textCentered(x, y + 1, dirs[i/8], kGold, true, ui::Font::Small);
+                const int tick = i % 8 == 0 ? 4 : (i % 2 == 0 ? 3 : 2);
+                l.rect(x, y + 13 - tick, 1, tick, kBorder);
             }
             l.rect(cx, y + 12, 1, 3, kWhite);
             if (in.compassHasQuest) {

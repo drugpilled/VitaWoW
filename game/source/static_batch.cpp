@@ -14,7 +14,9 @@ int bucketOf(float r) {
 }
 
 bool eligibleModel(const uint8_t* blob, uint32_t size) {
-    if (!blob || size < sizeof(W3dModelHeader)) return false;
+    if (!blob || size < W3D_MODEL_HDR_LODERR_END) return false;
+    // The merged vertex layout has no RGBA stream; retain authored lighting via drawModels.
+    if (w3d_model_colors(blob, size)) return false;
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
     if (!h->submeshCount || !h->vertexCount || h->vertexCount > kMaxModelVerts) return false;
     if ((uint64_t)h->offSubmeshes + h->submeshCount * sizeof(W3dSubmesh) > size) return false;

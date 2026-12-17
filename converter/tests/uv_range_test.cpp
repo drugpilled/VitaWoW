@@ -135,7 +135,43 @@ static void testColorGradient() {
     CHECK(peak, "budget simplification preserves interior light peak");
 }
 
+static void testMembership() {
+    auto group = [](uint32_t flags, std::vector<uint16_t> refs) {
+        std::vector<uint8_t> b(84+2*refs.size(),0);
+        std::memcpy(b.data(),"PGOM",4);
+        uint32_t len=uint32_t(b.size()-8), n=uint32_t(refs.size()*2);
+        flags|=0x800;
+        std::memcpy(b.data()+4,&len,4);
+        std::memcpy(b.data()+16,&flags,4);
+        std::memcpy(b.data()+76,"RDOM",4);
+        std::memcpy(b.data()+80,&n,4);
+        for(size_t i=0;i<refs.size();++i) {
+            b[84+2*i]=uint8_t(refs[i]); b[85+2*i]=uint8_t(refs[i]>>8);
+        }
+        return b;
+    };
+    std::vector<uint8_t> m(6,0);
+    CHECK(addDoodadMembership(group(0x2000,{0,2,4}),m),"indoor MODR");
+    CHECK(addDoodadMembership(group(8,{1,2}),m),"outdoor MODR");
+    CHECK(addDoodadMembership(group(0x2040,{4}),m),"exterior-lit MODR");
+    CHECK(addDoodadMembership(group(0x2008,{5}),m),"mixed flags");
+    CHECK(indoorDoodad(m[0],true),"indoor only");
+    CHECK(!indoorDoodad(m[1],true),"outdoor only");
+    CHECK(!indoorDoodad(m[2],true),"shared");
+    CHECK(!indoorDoodad(m[3],true),"unreferenced");
+    CHECK(!indoorDoodad(m[4],true),"exterior-lit");
+    CHECK(!indoorDoodad(m[5],true),"ambiguous flags");
+    CHECK(!indoorDoodad(m[0],false),"missing group fallback");
+    auto before=m;
+    CHECK(!addDoodadMembership(group(8,{0,99}),m) && m==before,"invalid reference atomic rejection");
+    auto b=group(8,{0}); b.pop_back();
+    CHECK(!addDoodadMembership(b,m),"truncated MODR");
+    b=group(8,{0}); b[76]='X';
+    CHECK(!addDoodadMembership(b,m),"missing advertised MODR");
+}
+
 int main() {
+    testMembership();
     testColorGradient();
     testExtraction();
     testColorSeam();

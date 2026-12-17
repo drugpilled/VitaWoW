@@ -2803,7 +2803,10 @@ companions:
         keepInn();
         CHECK(h.session.hireCompanionForTest(5, (int)Role::Healer, 1, 1, h.now, companionSpecByName(5, "holy")), "hire a holy priest");
         keepInn();
-        CHECK(h.session.hireCompanionForTest(8, (int)Role::Caster, 7, 0, h.now, companionSpecByName(8, "frost")), "hire a frost mage");
+        CHECK(!h.session.hireCompanionForTest(8, (int)Role::Caster, 7, 0, h.now, companionSpecByName(8, "frost")), "Human settlement rejects explicit Gnome recruitment");
+        CHECK(!h.session.hireCompanionForTest(11, -1, 0, 0, h.now, -1), "Human settlement rejects druids");
+        CHECK(h.session.hireCompanionForTest(8, (int)Role::Caster, 0, 0, h.now, companionSpecByName(8, "frost")), "hire a locally generated frost mage");
+        CHECK(w.bot(2) && w.botProfile(2).race == 1, "Human settlement generates a Human mage");
         h.run(1000);
         Entity* war = w.bot(0); Entity* pri = w.bot(1); Entity* mag = w.bot(2);
         CHECK(war && pri && mag && w.engineBot(*war) && w.engineBot(*pri), "three companions in the spell engine");
@@ -4953,7 +4956,10 @@ compd:
         keepInn(); CHECK(h.session.hireCompanionForTest(4, (int)Role::Dps, 1, 0, h.now, -1), "hire a rogue");
         keepInn(); CHECK(h.session.hireCompanionForTest(8, (int)Role::Caster, 1, 0, h.now, companionSpecByName(8, "frost")), "hire a mage");
         keepInn(); CHECK(h.session.hireCompanionForTest(5, (int)Role::Healer, 1, 1, h.now, companionSpecByName(5, "holy")), "hire a priest");
-        keepInn(); CHECK(h.session.hireCompanionForTest(3, -1, 3, 0, h.now, companionSpecByName(3, "survival")), "hire a hunter");
+        keepInn();
+        if (inn) { inn->entry = 5111; }
+        CHECK(h.session.hireCompanionForTest(3, -1, 0, 0, h.now, companionSpecByName(3, "survival")), "hire an Ironforge hunter");
+        CHECK(w.bot(3) && w.botProfile(3).race == 3, "Ironforge hunter is necessarily Dwarf");
         if (inn) { inn->npcFlags = 0; inn->x += 300; inn->homeX += 300; }
         Entity* rog = w.bot(0); Entity* mag = w.bot(1); Entity* pri = w.bot(2); Entity* hun = w.bot(3);
         CHECK(rog && mag && pri && hun, "four companions");

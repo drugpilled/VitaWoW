@@ -190,6 +190,50 @@ int main(int argc, char** argv) {
                 CHECK(target ? std::abs(double(counts[race]) - target) < target * 0.04 : counts[race] == 0, "pool %u race %u draws %u", unsigned(pool), race, counts[race]);
             }
         }
+        // Exercise the real client chat packet dispatcher, not the direct hire helper.
+        const char* save = "/tmp/vitawow-recruitment-regression.w3d";
+        std::remove(save);
+        {
+            Harness h;
+            h.party = true;
+            CharCreateInfo ci; ci.name = "Recruiter"; ci.race = 1; ci.cls = 1;
+            const bool started = h.start(data, save, err, 0, &ci);
+            CHECK(started, "recruitment packet session starts: %s", err.c_str());
+            if (started) {
+                World& w = h.session.world();
+                h.run(800);
+                for (int i = 0; i < kMaxParty; ++i)
+                    if (w.bot(i)) h.session.dismissCompanionForTest(i, h.now);
+                Entity* p = w.player();
+                p->level = 40; p->money = 1000000;
+                Entity* inn = nullptr;
+                for (int i = 0; i < kMaxEntities && !inn; ++i) {
+                    Entity* e = w.byIndex(i);
+                    if (e && e->used && e->objType == 3 && e->alive()) inn = e;
+                }
+                const auto* ct = data.creature(295);
+                CHECK(inn && ct, "Goldshire innkeeper fixture available");
+                if (inn && ct) {
+                    inn->entry = 295; inn->faction = ct->faction; inn->displayId = ct->displayId;
+                    inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false;
+                    inn->x = p->x + 2; inn->y = p->y; inn->z = p->z;
+                    auto reject = [&](const char* command) {
+                        const auto count = w.botCount();
+                        const auto money = p->money;
+                        h.gs.sendChat(0, command, "", h.now);
+                        CHECK(w.botCount() == count && p->money == money, "packet rejects without charging: %s", command);
+                    };
+                    for (const char* command : {".z hire mage gnome", ".z add mage gnome", ".z hire mage human", ".z add mage human", ".z hire druid", ".z add hunter", ".z hire shaman", ".z add mage 7"})
+                        reject(command);
+                    inn->npcFlags = 0;
+                    reject(".z hire mage");
+                    inn->npcFlags = 0x80;
+                    h.gs.sendChat(0, ".z hire mage", "", h.now);
+                    CHECK(w.botCount() == 1 && w.bot(0) && w.botProfile(0).race == 1, "valid packet hires a local Human mage");
+                }
+            }
+        }
+        std::remove(save);
         return fails ? 1 : 0;
     }
     if (std::getenv("ONLY_INNKEEPERS")) {

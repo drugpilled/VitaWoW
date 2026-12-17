@@ -105,6 +105,71 @@ int inspectHumanOutfits(const DataDir& data) {
     std::printf("Source M2 LOD0 geosets:");
     for (auto id : all) std::printf(" %u", (unsigned)id);
     std::puts("\nSelection uses source geometry and default hair, not a converted pack.");
+    // Measure source Night Elf female boot variants, independently of the outfit report.
+    {
+        const std::string elfPath = "Character\\NightElf\\Female\\NightElfFemale.m2";
+        std::vector<uint8_t> elfBytes;
+        if (data.read(elfPath, elfBytes)) {
+            auto elf = loadM2(elfBytes);
+            if (elf.batches.empty() || elf.indices.empty()) {
+                std::vector<uint8_t> skin;
+                if (data.read(wowee::pipeline::skinPathForM2(elfPath), skin))
+                    wowee::pipeline::M2Loader::loadSkin(skin, elf);
+            }
+            std::map<uint16_t, std::set<uint32_t>> verts;
+            std::set<uint16_t> elfIds;
+            for (const auto& b : elf.batches) {
+                if (b.submeshLevel || b.indexCount < 3 ||
+                    (size_t)b.indexStart + b.indexCount > elf.indices.size()) continue;
+                elfIds.insert(b.submeshId);
+                if (b.submeshId / 100 != 5) continue;
+                for (size_t i=b.indexStart; i<(size_t)b.indexStart+b.indexCount; ++i)
+                    if (elf.indices[i] < elf.vertices.size()) verts[b.submeshId].insert(elf.indices[i]);
+            }
+            std::puts("\nNight Elf female source boot geometry (bind pose, model units):");
+            for (const auto& [id, vv] : verts) {
+                if (vv.empty()) continue;
+                float lo[3]={1e30f,1e30f,1e30f}, hi[3]={-1e30f,-1e30f,-1e30f};
+                for (auto i : vv) for (int axis=0;axis<3;++axis) {
+                    float v=elf.vertices[i].position[axis];
+                    lo[axis]=std::min(lo[axis],v); hi[axis]=std::max(hi[axis],v);
+                }
+                std::printf(" geoset=%u vertices=%zu bounds xyz=(%.4f,%.4f,%.4f)..(%.4f,%.4f,%.4f)\n",
+                    (unsigned)id,vv.size(),lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
+                for (int side : {-1,1}) {
+                    float mn[2]={1e30f,1e30f}, mx[2]={-1e30f,-1e30f};
+                    unsigned count=0;
+                    for (auto i : vv) {
+                        const auto& v=elf.vertices[i].position;
+                        if (v.y*side<0) continue;
+                        ++count;
+                        for (int a=0;a<2;++a) {mn[a]=std::min(mn[a],v[a]);mx[a]=std::max(mx[a],v[a]);}
+                    }
+                    if (count) std::printf("  side=%d horizontal spans x=%.4f y=%.4f\n",side,mx[0]-mn[0],mx[1]-mn[1]);
+                }
+            }
+            std::vector<uint16_t> available(elfIds.begin(),elfIds.end());
+            W3dItemDisplay boot{};
+            const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};
+            for (int gg=-1;gg<=20;++gg) {
+                worn[W3D_EQ_FEET]=gg<0?nullptr:&boot;
+                boot.gg[0]=(uint8_t)std::max(0,gg);
+                W3dEquipResolved er; w3d_equip_resolve(worn,1,&er);
+                uint16_t selected[W3D_DISPLAY_GEOSETS];
+                int n=w3d_humanoid_geosets(available.data(),(int)available.size(),4,1,0,0,0,&er.geo,selected,W3D_DISPLAY_GEOSETS);
+                std::printf(" boot GG1=%d selected group5:",gg);
+                for(int i=0;i<n;++i) if(selected[i]/100==5) std::printf(" %u",(unsigned)selected[i]);
+                std::puts("");
+            }
+            worn[W3D_EQ_FEET]=nullptr;
+            W3dEquipResolved er; w3d_equip_resolve(worn,1,&er);
+            uint16_t selected[W3D_DISPLAY_GEOSETS];
+            int n=w3d_humanoid_geosets(available.data(),(int)available.size(),4,1,0,0,0,&er.geo,selected,W3D_DISPLAY_GEOSETS);
+            std::printf(" after removal selected group5:");
+            for(int i=0;i<n;++i) if(selected[i]/100==5) std::printf(" %u",(unsigned)selected[i]);
+            std::puts("");
+        } else std::fprintf(stderr,"Night Elf female model unavailable\n");
+    }
     std::map<uint32_t, uint32_t> rows;
     for (uint32_t r = 0; r < idi.records; ++r) rows[idi.u32(r, 0)] = r;
     const unsigned classes[] = {1, 2, 4, 5, 8, 9};

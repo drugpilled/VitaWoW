@@ -933,7 +933,22 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
         }
     }
     for (int k = 0; k < 4; ++k) cellAt(19 + k, cx0 + 4 + k * 32, y0 + 44, 28);
-    for (int k = 0; k < 3; ++k) cellAt(15 + k, cx0 + (cw - 3 * step) / 2 + k * step + 2, y0 + 3 * step, cs);
+    // Four cells across the weapon row: main hand, off hand, ranged, ammunition.
+    const int weaponStep = 37, weaponX = cx0 + (cw - (3 * weaponStep + cs)) / 2;
+    const int weaponY = y0 + 3 * step;
+    for (int k = 0; k < 3; ++k) cellAt(15 + k, weaponX + k * weaponStep, weaponY, cs);
+    const int ammoX = weaponX + 3 * weaponStep;
+    const uint32_t ammo = g.selectedAmmo();
+    if (ammo) {
+        const w3n::ItemInfo* info = g.itemInfo(ammo);
+        iconBox(ammoX, weaponY, cs, itemIcon(g, ammo), g.itemName(ammo), qualityColor(info ? info->quality : 1));
+        const uint32_t count = g.itemCount(ammo);
+        list_.textRight(ammoX + cs - 2, weaponY + cs - 10, std::to_string(count), count ? kWhite : kRed, true, Font::Small);
+    } else {
+        list_.rect(ammoX, weaponY, cs, cs, kRowAlt);
+        list_.outline(ammoX - 1, weaponY - 1, cs + 2, cs + 2, kFrameDim);
+        list_.textCentered(ammoX + cs / 2, weaponY + cs / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
+    }
     // the selected item
     const int by = y0 + 80;
     const w3n::InvItem* sel = selected_ < (int)items.size() ? &items[selected_] : nullptr;

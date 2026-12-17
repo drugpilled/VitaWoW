@@ -49,6 +49,11 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - WMO corner merging rejects different authored colors; budget and LOD simplification include RGBA alongside UVs only for colored models. Initial color weights 1.0, subject to visual and triangle-count testing. Existing uncolored simplification weights retained.
 - Converter-only changes; no serialized color stream or runtime changes yet. Build and synthetic regression verification pending.
 
+## Serialized colors (2.08–2.10)
+
+- Optional RGBA8 stream between packed vertices and indices, header offset zero for uncolored models. Existing vertex stride unchanged. Legacy LOD header boundary retained; color accessor checks bounds, alignment and overlap.
+- Added serialization regression cases to uv_range_test (RGB order, alpha, missing colors, truncated/overlapping stream and legacy header). Extraction and simplification-specific regression cases still outstanding; 2.10 remains open. No build verified.
+
 ## Phase 2: Architectural vertex lighting
 
 - [x] 2.01 Verify Vanilla MOCV structure
@@ -58,8 +63,8 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 2.05 Preserve colors during conversion
 - [x] 2.06 Preserve colors during deduplication
 - [x] 2.07 Preserve gradients during simplification
-- [ ] 2.08 Extend geometry format if needed
-- [ ] 2.09 Version format and retain compatibility
+- [x] 2.08 Extend geometry format if needed
+- [x] 2.09 Version format and retain compatibility
 - [ ] 2.10 Create synthetic tests
 - [ ] 2.11 Build converter
 - [ ] 2.12 Update geometry loading

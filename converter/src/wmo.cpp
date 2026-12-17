@@ -814,20 +814,28 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
                          p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2]);
     }
     ++st.wmoPlacements;
-    // Diagnostics only: placement-local identities, including every split group.
-    if(o.verbose && !a.rawLights.empty()) {
+    // Placement-local identities, including every split group.
+    if(!a.rawLights.empty()) {
         const size_t first=out.size()-a.groups.size();
         for(size_t i=0;i<a.rawLights.size();++i) {
             const auto p=placedLightPosition(a.rawLights[i],W);
-            std::fprintf(stderr,"    placed light %s tile=%d,%d first=%zu id=%zu xyz=%g,%g,%g groups=",path.c_str(),o.tileX,o.tileY,first,i,p.x,p.y,p.z);
+            ConvStats::LocalLightSrc src;
+            auto& l=src.light; const auto& raw=a.rawLights[i];
+            l.pos[0]=p.x;l.pos[1]=p.y;l.pos[2]=p.z;
+            l.intensity=raw.value(20);l.attenuationStart=raw.value(24);l.attenuationEnd=raw.value(28);
+            auto rgba=raw.rgba();std::memcpy(l.rgba,rgba.data(),4);std::memcpy(l.control,raw.raw.data(),4);
+            if(o.verbose) std::fprintf(stderr,"    placed light %s tile=%d,%d first=%zu id=%zu xyz=%g,%g,%g groups=",path.c_str(),o.tileX,o.tileY,first,i,p.x,p.y,p.z);
             for(size_t j=0;j<a.groups.size();++j) {
                 const auto gi=a.groups[j].sourceGroup;
                 if(!a.lightRefsValid[gi]) continue;
                 const auto& refs=a.lightRefs[gi];
-                if(std::find(refs.begin(),refs.end(),i)!=refs.end())
-                    std::fprintf(stderr," %zu(source=%u)",first+j,gi);
+                if(std::find(refs.begin(),refs.end(),i)!=refs.end()) {
+                    src.groups.push_back({w3d_tile_id(o.tileX,o.tileY),uint32_t(first+j)});
+                    if(o.verbose) std::fprintf(stderr," %zu(source=%u)",first+j,gi);
+                }
             }
-            std::fprintf(stderr,"\n");
+            if(o.verbose) std::fprintf(stderr,"\n");
+            st.localLights.push_back(std::move(src));
         }
     }
     if (a.hasShell && !a.groups.empty()) {   // 6.29: a far object (emitFarObjects)

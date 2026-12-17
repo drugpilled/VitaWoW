@@ -15,6 +15,7 @@ namespace {
 constexpr float kGoCell = 64.0f;
 constexpr float kGoAppear = 100.0f, kGoVanish = 130.0f;
 constexpr float kGoUseRange = 6.0f;
+inline bool tramCarriage(uint32_t entry) { return entry >= 176080 && entry <= 176085; }
 inline int64_t goKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int goCellOf(float v) { return (int)std::floor(v / kGoCell); }
 inline float d2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
@@ -64,6 +65,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
     for (Entity& e : goPool_) {
         if (!e.used) continue;
         ++used;
+        if (currentMap() == 369 && e.goType == 11 && tramCarriage(e.entry)) continue;
         if (d2(e.x, e.y, px, py) <= kGoVanish) continue;
         if (e.goSpawn < 0 && e.despawnMs && !initial) continue;   // (a summoned object stays until its time: a script's crystal, a brazier)
         if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
@@ -84,9 +86,20 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
                 if (goRespawnAt_[idx] && nowMs < goRespawnAt_[idx]) continue;
                 const GoSpawn& sp = data_->goSpawns[idx];
                 const float d = d2(sp.x, sp.y, px, py);
+                if (currentMap() == 369 && tramCarriage(sp.entry)) continue; // handled map-wide below
                 if (d <= kGoAppear) cands.push_back(Cand{d, idx});
             }
         }
+    // Six moving carriages must exist throughout map 369, independent of their stationary origins.
+    if (currentMap() == 369) {
+        for (uint32_t idx = 0; idx < data_->goSpawns.size(); ++idx) {
+            const GoSpawn& sp = data_->goSpawns[idx];
+            if (sp.map != 369 || !tramCarriage(sp.entry) || goActive_[idx] || !goEnabled_[idx]) continue;
+            if (goRespawnAt_[idx] && nowMs < goRespawnAt_[idx]) continue;
+            const GoTemplate* t = data_->gameObject(sp.entry);
+            if (t && t->type == 11) cands.push_back(Cand{-1.0f, idx});
+        }
+    }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
     for (const Cand& c : cands) {
         if (used >= kMaxGameObjects) break;

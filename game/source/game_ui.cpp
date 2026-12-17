@@ -1288,6 +1288,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (infoEntry_) card_ = true;   // 6.91: the mini window, not a page of its own
             break;
         }
+        case Act::AmmoPick:
+            tab_ = Tab::Bags; subBags_ = 0; bagFilter_ = -1;
+            selected_ = page_ = 0; selTapped_ = false;
+            moveOpen_ = splitOpen_ = false;
+            break;
+        case Act::AmmoClear: g.setAmmo(0, now); break;
         case Act::ItemCard: openCard((uint32_t)arg); break;   // 6.91
         case Act::CardClose: card_ = false; break;
         case Act::CardLink: {   // 6.94: "|cffRRGGBB|Hitem:ENTRY:0:0:0|h[Name]|h|r" (the 1.12 form) at the start of a chat message

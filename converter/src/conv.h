@@ -395,7 +395,7 @@ uint32_t addModelFromGame(PackWriter& pack, const DataDir& data, const std::stri
 // doodad placements for one MODF placement. pos = render space, eulerRad = placementEuler().
 void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, const float pos[3],
               const float eulerRad[3], uint16_t doodadSet, const Options& o, ConvStats& st,
-              const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& out);
+              const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& out, std::vector<W3dPlacementLight>* lights = nullptr);
 // 6.59: a WMO as a game object's model: its groups and doodad set 0 as placements in the WMO's own space, its collision triangles
 // (9 floats each) in the same space; false when the WMO cannot be read, or (6.59c, *tooBig) when it is bigger than the client takes
 // for an object (W3D_OBJWMO_MAX_*: a whole city or dungeon) - such a one is refused before its groups go into the pack.
@@ -537,6 +537,18 @@ bool placementOwner(const Options& o, float x, float y, int& tx, int& ty);
 // Grey 8x8 stand-in so every texture reference resolves.
 uint32_t addPlaceholderTexture(PackWriter& pack, uint8_t fmt);
 
+inline std::vector<uint8_t> placementBlob(const std::vector<W3dPlacement>& placements, const std::vector<W3dPlacementLight>& lights) {
+    Blob b;
+    W3dPlacementHeader h{};
+    h.count = (uint32_t)placements.size();
+    if (!lights.empty()) {
+        h.pad[0]=W3D_PL_LIGHT_TAG; h.pad[1]=(uint32_t)lights.size();
+        h.pad[2]=(uint32_t)(sizeof(h)+placements.size()*sizeof(W3dPlacement));
+    }
+    b.put(h); b.putArray(placements);
+    if (!lights.empty()) b.putArray(lights);
+    return std::move(b.data);
+}
 // Builds TERR + PLCM from a parsed ADT. texIds = tile texture table (slot 0 =
 // placeholder), mtexToSlot maps MTEX indices to slots, modelFor() adds a model
 // for a doodad name and returns its id (0 = skip placement).
@@ -544,7 +556,7 @@ uint32_t addPlaceholderTexture(PackWriter& pack, uint8_t fmt);
 bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const std::vector<uint32_t>& texIds,
               const std::vector<uint16_t>& mtexToSlot, const std::function<uint32_t(const std::string&)>& modelFor,
               PackWriter& pack, ConvStats& st,
-              const std::function<void(std::vector<W3dPlacement>&)>& wmoPlace = nullptr,
+              const std::function<void(std::vector<W3dPlacement>&, std::vector<W3dPlacementLight>&)>& wmoPlace = nullptr,
               const std::vector<uint8_t>* adtBytes = nullptr);
 // Liquids (stage 5.26). collectAdtLiquids: the MCLQ layers of a tile (from the raw ADT when given - all layers, deep
 // water - else from WoWee's parse), with their depth over the terrain. emitLiquids: WATR (mesh, animated game

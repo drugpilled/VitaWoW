@@ -1630,12 +1630,13 @@ int World::unequipToBag(int slot) {
     BagItem& b = p.bag[p.bagCount];
     b = BagItem();
     b.entry = p.equipment[(size_t)slot];
-    b.count = 1;
+    b.count = p.equipCount[(size_t)slot];
     b.slot = (uint8_t)fv;
     b.durLost = p.durLost[(size_t)slot];
     b.ench = p.equipEnch[(size_t)slot];
     ++p.bagCount;
     p.equipment[(size_t)slot] = 0;
+    p.equipCount[(size_t)slot] = 1;
     p.durLost[(size_t)slot] = 0;
     p.equipEnch[(size_t)slot] = ItemEnchants();
     recomputeGear();
@@ -1704,14 +1705,16 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     }
     const uint32_t newEntry = p.bag[index].entry;
     const uint32_t old = p.equipment[(size_t)slot];
+    const uint16_t newCount = p.bag[index].count, oldCount = p.equipCount[(size_t)slot];
     const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
     const ItemEnchants newEnch = p.bag[index].ench, oldEnch = p.equipEnch[(size_t)slot];   // (batch C2: they go with the item)
     p.equipment[(size_t)slot] = newEntry;
+    p.equipCount[(size_t)slot] = newCount;
     p.durLost[(size_t)slot] = newLost;
     p.equipEnch[(size_t)slot] = newEnch;
     if (old) {
         p.bag[index].entry = old;
-        p.bag[index].count = 1;
+        p.bag[index].count = oldCount;
         p.bag[index].durLost = oldLost;
         p.bag[index].ench = oldEnch;
         p.bag[index].flags = 0;
@@ -1725,7 +1728,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         BagItem& b = p.bag[p.bagCount];
         b = BagItem();
         b.entry = p.equipment[(size_t)freeSlot];
-        b.count = 1;
+        b.count = p.equipCount[(size_t)freeSlot];
         b.slot = (uint8_t)std::max(0, freeVSlotFor(b.entry));
         b.durLost = p.durLost[(size_t)freeSlot];
         p.durLost[(size_t)freeSlot] = 0;
@@ -1733,6 +1736,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.equipEnch[(size_t)freeSlot] = ItemEnchants();
         ++p.bagCount;
         p.equipment[(size_t)freeSlot] = 0;
+        p.equipCount[(size_t)freeSlot] = 1;
         slotsOut[1] = freeSlot;
     }
     recomputeGear();

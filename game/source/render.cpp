@@ -501,8 +501,8 @@ int worldLightStage(int stage) {
 }
 
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
-int fogStage(int stage, bool grey = true, bool colored = false) {
-    stage = worldLightStage(stage);   // WoWVita (before the fog: the haze is not darkened twice - its colour is the sky's own)
+int fogStage(int stage, bool grey = true, bool colored = false, bool bakedInterior = false) {
+    if (!bakedInterior) stage = worldLightStage(stage);   // WoWVita (before the fog: the haze is not darkened twice - its colour is the sky's own)
     if (grey) stage = ghostStages(stage);
     C3D_TexEnv* env = C3D_GetTexEnv(stage);
     C3D_TexEnvInit(env);
@@ -1531,17 +1531,20 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     if (!g_mvReady) buildMatrices(cam, view);
     BindCache bc;
     bool coloredPath = false;
+    bool bakedInteriorPath = false;
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
         const W3dModelHeader* h = m->h;
         const bool colored = m->vertexColors != nullptr;
-        if (colored != coloredPath) {
+        const bool bakedInterior = colored && m->interior;
+        if (colored != coloredPath || bakedInterior != bakedInteriorPath) {
             coloredPath = colored;
+            bakedInteriorPath = bakedInterior;
             bindProgram(colored ? g_modelColorSh : g_modelSh);
             C3D_SetAttrInfo(colored ? &g_modelColorAttr : &g_modelAttr);
             C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
             C3D_DirtyTexEnv(env);
-            resetStages(fogStage(2, true, colored));
+            resetStages(fogStage(2, true, colored, bakedInterior));
             setFogUniform(*g_boundModelSh, rs.fog, true);
         }
         // 6.52: the GPU test's phase "vertices in VRAM" draws from a copy of the blob there once it is made (null otherwise)

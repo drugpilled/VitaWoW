@@ -285,6 +285,7 @@ struct Tile {
         uint8_t blend = 0, flags = 0;
         W3dModelVertex* v = nullptr;     // linear memory (freed with the tile, deferred)
         uint16_t* idx = nullptr;         // linear memory
+        uint8_t* rgba = nullptr; // optional indoor vertex colors, linear memory
         uint32_t vBytes = 0, iBytes = 0; // 6.52: their sizes
         uint32_t first[3] = {0, 0, 0}, count[3] = {0, 0, 0};   // full / lighter levels
         float scale[3] = {1, 1, 1}, offset[3] = {0, 0, 0}, uvScale = 1;

@@ -34,7 +34,54 @@ static std::vector<long> array(const std::string& obj, const char* key) {
     return numbers(obj, a + 1, b);
 }
 
+// Isolated footwear fixtures: synthetic IDs, not a claim about actual racial M2 layouts.
+// --strict-footwear turns the known bare-kneepad defect into a failing regression.
+static int footwear_tests(bool strict) {
+    int bad = 0;
+    const W3dItemDisplay* worn[W3D_EQ_SLOTS] = {};
+    W3dItemDisplay boot{};
+    auto check = [&](const char* name, uint32_t race, const std::vector<uint16_t>& all,
+                     uint8_t modifier, uint16_t expected, bool bare) {
+        W3dEquipResolved er;
+        w3d_equip_resolve(worn, 1, &er);
+        uint16_t g[W3D_DISPLAY_GEOSETS];
+        int n = w3d_humanoid_geosets(all.data(), (int)all.size(), race, 1, 0, 0, 0,
+                                    &er.geo, g, W3D_DISPLAY_GEOSETS);
+        std::vector<uint16_t> shins;
+        for (int i = 0; i < n; ++i)
+            if (g[i] / 100 == 5) shins.push_back(g[i]);
+        bool ok = er.geo.boots == modifier && w3d_geoset_has(g, n, 0) &&
+                  shins == (expected ? std::vector<uint16_t>{expected} : std::vector<uint16_t>{});
+        std::printf("%s footwear %s\n", ok ? "ok  " : "FAIL", name);
+        bad += !ok;
+        if (bare && w3d_geoset_has(all.data(), (int)all.size(), 902)) {
+            bool cuff = w3d_geoset_has(g, n, 902);
+            std::printf("%s footwear %s: bare kneepad 902 %s\n",
+                        cuff ? (strict ? "FAIL" : "XFAIL") : "ok  ", name,
+                        cuff ? "selected" : "hidden");
+            bad += cuff && strict;
+        }
+    };
+    const std::vector<uint16_t> elf{0, 1, 501, 502, 503, 902, 1301, 1701};
+    check("elf bare", 4, elf, 0, 501, true);
+    worn[W3D_EQ_FEET] = &boot;
+    boot.gg[0] = 1;
+    check("elf equipped", 4, elf, 1, 502, false);
+    boot.gg[0] = 2;
+    check("elf replacement", 4, elf, 2, 503, false);
+    boot.gg[0] = 3;
+    check("elf missing requested variant", 4, elf, 3, 501, false);
+    worn[W3D_EQ_FEET] = nullptr;
+    check("elf removed", 4, elf, 0, 501, true);
+    check("gnome missing 501", 7, {0, 1, 502, 503}, 0, 502, true);
+    check("tauren only 505", 6, {0, 1, 505}, 0, 505, true);
+    check("no shin group", 4, {0, 1, 1301}, 0, 0, true);
+    return bad;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--strict-footwear") == 0)
+        return footwear_tests(true) ? 1 : 0;
     if (argc < 3) return 2;
     std::ifstream f(argv[1], std::ios::binary);
     std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
@@ -51,7 +98,7 @@ int main(int argc, char** argv) {
     std::string js((std::istreambuf_iterator<char>(ej)), {});
     size_t pl = js.find("\"players\":");
     std::string P = js.substr(pl);
-    int bad = 0;
+    int bad = footwear_tests(false);
     uint32_t race = (uint32_t)field(P, "race"), sex = (uint32_t)field(P, "sex");
     auto it = ent.find({W3D_ENTRY_CHARACTER, w3d_char_id(race, sex)});
     if (it == ent.end()) { std::printf("FAIL no CHRS for race %u sex %u\n", race, sex); return 1; }

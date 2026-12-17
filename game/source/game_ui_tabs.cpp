@@ -950,6 +950,11 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
         list_.outline(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, kFrameDim);
         list_.textCentered(ammoX + weaponSize / 2, weaponY + weaponSize / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
     }
+    // Tap ammunition to browse carried stacks; hold to inspect.
+    Button& ammoHit = region(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, Act::AmmoPick, 0);
+    ammoHit.infoKind = ammo ? 1 : 0; ammoHit.infoId = ammo;
+    // Clear selection without moving or destroying any stack.
+    if (ammo) btn(164, kTop + 2, 72, 18, tr("Clear ammo", "Снять боепр."), Act::AmmoClear, 0, Style::Normal, Font::Small);
     // the selected item
     const int by = y0 + 77;
     const w3n::InvItem* sel = selected_ < (int)items.size() ? &items[selected_] : nullptr;

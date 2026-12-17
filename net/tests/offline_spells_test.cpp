@@ -1371,6 +1371,33 @@ prof:
             CHECK(mithril && gw.castSpell(*gp, 2575, mithril->guid, nullptr, gh.now, false, 0) == 44, "Mithril Deposit needs Mining 175 (\"Requires Mining 175\")");
             CHECK(!gh.gs.lootWindow.open, "a refused mining cast opens no loot");
         }
+        {   // M13: the unlearn button (CMSG_UNLEARN_SKILL) through the real packet path: the book, the bar and the save
+            remove("/tmp/w3d_offline_spells/mining_unlearn.w3d");
+            Harness uh; uh.party = false;
+            if (!uh.start(data, "/tmp/w3d_offline_spells/mining_unlearn.w3d", err)) return 1;
+            World& uw = uh.session.world();
+            uw.learnSpell(2575, true);
+            uh.run(300);
+            { Writer b; b.u8(5); b.u32(2580); uh.session.onClientPacket(0x128, b.b, uh.now); }   // Find Minerals on button 6
+            { Writer b; b.u8(6); b.u32(2657); uh.session.onClientPacket(0x128, b.b, uh.now); }   // Smelt Copper on button 7
+            uh.run(300);
+            const bool inBook = std::find(uh.gs.spells.begin(), uh.gs.spells.end(), 2580u) != uh.gs.spells.end() ||
+                                std::find(uh.gs.spells.begin(), uh.gs.spells.end(), 2580u | 0u) != uh.gs.spells.end();
+            CHECK(inBook && uw.skills().count(186), "a miner with Find Minerals in the client's book");
+            uh.gs.unlearnSkill(186, uh.now);
+            uh.run(500);
+            bool clientHas = false;
+            for (uint32_t sp : uh.gs.spells) if ((sp & 0xFFFFFF) == 2575 || (sp & 0xFFFFFF) == 2580 || (sp & 0xFFFFFF) == 2657) clientHas = true;
+            CHECK(!uw.skills().count(186) && !uw.knowsWholeSpell(2575) && !clientHas, "the unlearn button removes Mining from the server and the client's book");
+            CHECK(uh.gs.actionBar[5].action != 2580 && uh.gs.actionBar[6].action != 2657, "its buttons are cleared (%u, %u)", uh.gs.actionBar[5].action, uh.gs.actionBar[6].action);
+            uh.session.save();
+            {
+                Harness again; again.party = false;
+                if (!again.start(data, "/tmp/w3d_offline_spells/mining_unlearn.w3d", err)) return 1;
+                World& aw = again.session.world();
+                CHECK(!aw.skills().count(186) && !aw.knowsWholeSpell(2575) && !aw.knowsWholeSpell(2580), "the unlearned profession stays gone after reload");
+            }
+        }
         {   // Smelting (Mining): forge needed, reagents consumed, bar produced, Mining skill rises; isolated character
             remove("/tmp/w3d_offline_spells/mining_smelt.w3d");
             Harness sh; sh.party = false;

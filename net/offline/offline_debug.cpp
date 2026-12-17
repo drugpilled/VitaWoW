@@ -582,6 +582,26 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 check(sr == 0 && countOf(2770) == 0 && countOf(2840) == 1, "smelting at the forge turns 1 Copper Ore into 1 Copper Bar");
                 check(w.skills().at(186).value == v0 + 1, "an orange smelt raises Mining");
                 check(w.castSpell(*me, 2657, me->guid, nullptr, t, false, 0) == 92 && countOf(2840) == 1, "smelting without ore is refused and makes nothing");
+                // unlearning (CMSG_UNLEARN_SKILL -> SetSkill(186, 0, 0)): the skill, the ranks, the recipes and the automatic
+                // abilities go; the profession slot comes back; learning Apprentice again starts at 1/75 with only its own
+                {
+                    w.learnSpell(2576, true); w.learnSpell(3304, true);
+                    setMining(120, 150);
+                    w.learnSpell(2366, true);   // (Herb Gathering: another line, kept)
+                    const uint32_t slots0 = w.professionPointsFree();
+                    check(w.unlearnSkill(186), "Mining can be unlearned");
+                    bool anyLeft = false;
+                    for (uint32_t id : {2575u, 2576u, 2580u, 2656u, 2657u, 3304u}) anyLeft = anyLeft || w.knowsWholeSpell(id);
+                    check(!w.skills().count(186) && !anyLeft, "unlearning removes Mining, its ranks, Smelting, its recipes and Find Minerals");
+                    check(w.professionPointsFree() == slots0 + 1, "unlearning frees a primary profession slot");
+                    check(w.knowsWholeSpell(2366), "unlearning Mining keeps other lines' spells");
+                    check(!w.unlearnSkill(186) && !w.unlearnSkill(762), "a skill not known, or Riding, cannot be unlearned");
+                    w.learnSpell(2575, true);
+                    const auto it = w.skills().find(186);
+                    check(it != w.skills().end() && it->second.value == 1 && it->second.max == 75 && !w.knowsWholeSpell(2576) &&
+                          !w.knowsWholeSpell(3304) && w.knowsWholeSpell(2580) && w.knowsWholeSpell(2657),
+                          "relearning Apprentice Mining starts at 1/75 with only its own abilities");
+                }
                 // persistence: the save file round trip keeps skills, spells and items
                 w.learnSpell(2576, true);
                 setMining(77, 150);

@@ -2540,6 +2540,8 @@ private:
     void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
     void gatherSkillGain(uint16_t skill, uint16_t req, uint32_t multiplicator = 1);
+    bool forgetSpell(uint32_t spell);          // Player::RemoveSpell (SMSG_REMOVED_SPELL)
+    bool unlearnSkill(uint16_t skill);         // CMSG_UNLEARN_SKILL: a profession and every spell of its line
     void craftSkillGain(uint32_t spell);
     void rewardProfessionSpells(uint16_t skill, bool announce);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);

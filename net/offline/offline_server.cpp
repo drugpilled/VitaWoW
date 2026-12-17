@@ -5951,6 +5951,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     Writer w;
                     w.u16((uint16_t)e.spell);
                     send(0x203, w.b);   // SMSG_REMOVED_SPELL
+                    if (e.flags == 0xFB && actionBar_.size() == 120) {   // (gone for good, not superseded: its buttons go too)
+                        bool cleared = false;
+                        for (uint32_t& b : actionBar_) if (b == e.spell) { b = 0; cleared = true; }   // (type 0: a spell)
+                        if (cleared) sendActionBar();
+                    }
                     saveSoon_ = true;
                     break;
                 }
@@ -6213,6 +6218,15 @@ void OfflineSession::update(uint32_t nowMs) {
                 const SpellInfo* si = data_ ? data_->spellInfo(sid) : nullptr;
                 if (!r.bad && pl && world_.useSpellEngine() && si && !(si->attributes & 0x80000000u))
                     world_.removeSpellAura(*pl, sid, 0);
+                break;
+            }
+            case 0x202: {   // CMSG_UNLEARN_SKILL: u32 skill (the profession's unlearn button)
+                Reader r(p.second);
+                const uint32_t skill = r.u32();
+                if (!r.bad && world_.unlearnSkill((uint16_t)skill)) {
+                    sendSelfFields();
+                    saveSoon_ = true;
+                }
                 break;
             }
             case CMSG_SET_ACTION_BUTTON: {   // u8 button, u32 action | type << 24 (0 clears)

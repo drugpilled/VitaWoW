@@ -133,16 +133,44 @@ void World::rewardProfessionSpells(uint16_t skill, bool announce) {
     const CharacterProfile& pr = profiles_[0];
     const uint32_t race = pr.race ? 1u << (pr.race - 1) : 0;
     const uint32_t cls = pr.cls ? 1u << (pr.cls - 1) : 0;
-    std::vector<uint32_t> grants;
-    // vMaNGOS UpdateSkillTrainedSpells accepts every nonzero acquisition method.
+    std::vector<uint32_t> grants, drops;
+    // vMaNGOS UpdateSkillTrainedSpells accepts every nonzero acquisition method, and takes an automatic ability away
+    // again when the skill is below what it asks
     for (const auto& kv : data_->skillBySpell) {
         const SkillAbility& a = kv.second;
-        if (a.skill != skill || !a.learnOnGet || a.reqSkillValue > value ||
+        if (a.skill != skill || !a.learnOnGet ||
             (a.raceMask && !(a.raceMask & race)) || (a.classMask && !(a.classMask & cls)) ||
             !data_->spellInfo(a.spell)) continue;
-        grants.push_back(a.spell);
+        (a.reqSkillValue > value ? drops : grants).push_back(a.spell);
     }
+    for (uint32_t id : drops) forgetSpell(id);
     for (uint32_t id : grants) learnSpell(id, announce);
+}
+
+// Player::RemoveSpell: out of the book, its auras (a tracking ability) with it; the client hears SMSG_REMOVED_SPELL
+bool World::forgetSpell(uint32_t spell) {
+    if (!spell || !knowsWholeSpell(spell)) return false;
+    spellBook_.erase(std::remove(spellBook_.begin(), spellBook_.end(), spell), spellBook_.end());
+    if (player_) {
+        removeSpellAura(*player_, spell, 0);
+        emit(SimEvent::Message, player_->guid, 0, spell, 0, 0, 0xFB);   // 0xFB: removed
+    }
+    return true;
+}
+
+// WorldSession::HandleUnlearnSkillOpcode -> Player::SetSkill(id, 0, 0): the skill goes, and with it every spell of its
+// skill line (UpdateSkillTrainedSpells' removal mode: ranks, recipes, automatic abilities, however they were learned).
+// Unlearnable here: the primary professions and the three secondary skills (SkillRaceClassInfo's UNLEARNABLE flag).
+bool World::unlearnSkill(uint16_t skill) {
+    const bool unlearnable = isPrimaryProfession(skill) || skill == 129 || skill == 185 || skill == 356;
+    if (!unlearnable || !skills_.count(skill) || !data_) return false;
+    skills_.erase(skill);
+    skillsDirty = true;
+    std::vector<uint32_t> drop;
+    for (const auto& kv : data_->skillBySpell)
+        if (kv.second.skill == skill) drop.push_back(kv.second.spell);
+    for (uint32_t id : drop) forgetSpell(id);
+    return true;
 }
 
 // vMaNGOS Player::UpdateGatherSkill: the pure skill (no bonuses); Mining and Skinning halve their chance every 75 points

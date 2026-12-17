@@ -24,6 +24,7 @@
 #include "w3d_anim.h"
 
 #include "model_shbin.h"
+#include "model_color_shbin.h"
 #include "skin_shbin.h"
 #include "vs_fold.hpp"
 #include "terrain_shbin.h"
@@ -56,6 +57,9 @@ struct Shader {
     int uMvp = -1;              // 6.70: the model shader's projection * modelView * T(offset) * S(scale)
 };
 Shader g_terrainSh, g_modelSh, g_skinSh, g_fxSh;
+Shader g_modelColorSh;
+Shader* g_boundModelSh = &g_modelSh;
+C3D_AttrInfo g_modelColorAttr;
 Shader g_shadowSh;   // WoWVita: the ground shadows' overlay (shadow.v.pica)
 int g_uShadowUV = -1, g_uShadowBias = -1;
 C3D_AttrInfo g_terrainAttr, g_modelAttr, g_skinAttr, g_fxAttr;
@@ -114,7 +118,8 @@ float g_sunShadowW[4] = {0, 0, 0, 0};   // WoWVita: weights of the baked morning
 void bindProgram(Shader& sh) {
     C3D_BindProgram(&sh.prog);
     if (sh.uShadow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uShadow, 0, 0, 0, 0);   // (only the near ground has the baked shadows)
-    g_progModel = &sh == &g_modelSh;
+    g_progModel = &sh == &g_modelSh || &sh == &g_modelColorSh;
+    if (g_progModel) g_boundModelSh = &sh;
     if (g_progModel) g_mvs.matDirty = g_mvs.uvDirty = g_mvs.lightDirty = true;   // (another program may have used the registers)
 }
 void mvsProj(const C3D_Mtx& m) { g_mvs.proj = m; g_mvs.matDirty = true; }
@@ -136,21 +141,21 @@ void modelVsFlush() {
         g_foldedLast = nullptr;
         const vsfold::M4 mvF = vsfold::foldScaleOffset(toM4(g_mvs.mv), g_mvs.scale, g_mvs.off);
         const C3D_Mtx mvC = fromM4(mvF), mvpC = fromM4(vsfold::mul(toM4(g_mvs.proj), mvF));
-        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_modelSh.uMvp, &mvpC);
-        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_modelSh.uMV, &mvC);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_boundModelSh->uMvp, &mvpC);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_boundModelSh->uMV, &mvC);
         g_mvs.matDirty = false;
     }
     if (g_mvs.uvDirty) {
         float a[3], b[3];
         vsfold::foldUvRow(g_mvs.uvA, g_mvs.scale[3], a);
         vsfold::foldUvRow(g_mvs.uvB, g_mvs.scale[3], b);
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uUvA, a[0], a[1], a[2], 0);
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uUvB, b[0], b[1], b[2], 0);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uUvA, a[0], a[1], a[2], 0);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uUvB, b[0], b[1], b[2], 0);
         g_mvs.uvDirty = false;
     }
     if (g_mvs.lightDirty) {
         constexpr float k = 1.0f / 127.0f;
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLight, g_mvs.light[0] * k, g_mvs.light[1] * k, g_mvs.light[2] * k, 0);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLight, g_mvs.light[0] * k, g_mvs.light[1] * k, g_mvs.light[2] * k, 0);
         g_mvs.lightDirty = false;
     }
 }
@@ -160,8 +165,8 @@ inline void drawFlush() { if (g_progModel) modelVsFlush(); }
 // unfolded one, kept for whoever folds next.
 void mvsFolded(const C3D_Mtx& mvp, const C3D_Mtx& mvFolded, const C3D_Mtx& mv) {
     if (g_foldedLast == &mvp && !g_mvs.matDirty) return;
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_modelSh.uMvp, &mvp);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_modelSh.uMV, &mvFolded);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_boundModelSh->uMvp, &mvp);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_boundModelSh->uMV, &mvFolded);
     g_mvs.mv = mv;
     g_mvs.matDirty = false;
     g_foldedLast = &mvp;
@@ -496,13 +501,13 @@ int worldLightStage(int stage) {
 }
 
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
-int fogStage(int stage, bool grey = true) {
+int fogStage(int stage, bool grey = true, bool colored = false) {
     stage = worldLightStage(stage);   // WoWVita (before the fog: the haze is not darkened twice - its colour is the sky's own)
     if (grey) stage = ghostStages(stage);
     C3D_TexEnv* env = C3D_GetTexEnv(stage);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_G);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_ALPHA : GPU_TEVOP_RGB_SRC_G);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -1525,15 +1530,26 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
 
     if (!g_mvReady) buildMatrices(cam, view);
     BindCache bc;
+    bool coloredPath = false;
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
         const W3dModelHeader* h = m->h;
+        const bool colored = m->vertexColors != nullptr;
+        if (colored != coloredPath) {
+            coloredPath = colored;
+            bindProgram(colored ? g_modelColorSh : g_modelSh);
+            C3D_SetAttrInfo(colored ? &g_modelColorAttr : &g_modelAttr);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            resetStages(fogStage(2, true, colored));
+            setFogUniform(*g_boundModelSh, rs.fog, true);
+        }
         // 6.52: the GPU test's phase "vertices in VRAM" draws from a copy of the blob there once it is made (null otherwise)
         const uint8_t* vcopy = streamerGtVramCopy(m->blob, m->size);
         const uint8_t* base = vcopy ? vcopy : m->blob;
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, base + h->offVertices, sizeof(W3dModelVertex), 3, 0x210);
+        if (colored) BufInfo_Add(buf, base + h->offVertexColors, 4, 1, 0x3);
         mvsScale(h->posScale[0], h->posScale[1], h->posScale[2], w3d_model_uv_scale(h));
         mvsOffset(h->posOffset[0], h->posOffset[1], h->posOffset[2], 0);
         const uint16_t* idx = (const uint16_t*)(base + h->offIndices);
@@ -1585,7 +1601,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             }
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
             const float unlit = (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 0.55f, 0.6f, 0, unlit);   // (6.10: once a part)
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, 0.55f, 0.6f, 0, unlit);   // (6.10: once a part)
             if (const W3dUvAnim* ua = m->uva ? w3d_uv_of(m->blob, m->uva, s) : nullptr) {   // 6.41: a moving texture (lava, falls, portals, runes)
                 float r0[4], r1[4];
                 w3d_uv_rows(m->blob, ua, g_nowMs, r0, r1);
@@ -1699,7 +1715,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 0.55f, 0.6f, 0, unlit);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, 0.55f, 0.6f, 0, unlit);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);
@@ -2745,6 +2761,7 @@ void Camera::forward(float out[3]) const {
 void rendererInit() {
     initShader(g_terrainSh, terrain_shbin, terrain_shbin_size);
     initShader(g_modelSh, model_shbin, model_shbin_size);
+    initShader(g_modelColorSh, model_color_shbin, model_color_shbin_size);
     initShader(g_skinSh, skin_shbin, skin_shbin_size);
     initShader(g_fxSh, fx_shbin, fx_shbin_size);
     initShader(g_shadowSh, shadow_shbin, shadow_shbin_size);   // WoWVita
@@ -2758,6 +2775,11 @@ void rendererInit() {
     AttrInfo_AddLoader(&g_modelAttr, 0, GPU_SHORT, 4);
     AttrInfo_AddLoader(&g_modelAttr, 1, GPU_BYTE, 4);
     AttrInfo_AddLoader(&g_modelAttr, 2, GPU_SHORT, 2);
+    AttrInfo_Init(&g_modelColorAttr);
+    AttrInfo_AddLoader(&g_modelColorAttr, 0, GPU_SHORT, 4);
+    AttrInfo_AddLoader(&g_modelColorAttr, 1, GPU_BYTE, 4);
+    AttrInfo_AddLoader(&g_modelColorAttr, 2, GPU_SHORT, 2);
+    AttrInfo_AddLoader(&g_modelColorAttr, 3, GPU_UNSIGNED_BYTE, 4);
     AttrInfo_Init(&g_skinAttr);   // W3dSkinVertex (20 bytes)
     AttrInfo_AddLoader(&g_skinAttr, 0, GPU_SHORT, 4);
     AttrInfo_AddLoader(&g_skinAttr, 1, GPU_BYTE, 4);
@@ -2780,6 +2802,7 @@ void rendererShutdown() {
     rendererPosesShutdown();   // 7.05
     shaderProgramFree(&g_terrainSh.prog);
     shaderProgramFree(&g_modelSh.prog);
+    shaderProgramFree(&g_modelColorSh.prog);
     shaderProgramFree(&g_skinSh.prog);
     shaderProgramFree(&g_fxSh.prog);
     shaderProgramFree(&g_shadowSh.prog);
@@ -2795,6 +2818,7 @@ void rendererShutdown() {
     DVLB_Free(g_skinSh.dvlb);
     DVLB_Free(g_terrainSh.dvlb);
     DVLB_Free(g_modelSh.dvlb);
+    DVLB_Free(g_modelColorSh.dvlb);
     for (int b = 0; b < 2; ++b) if (g_skyBuf[b]) { linearFree(g_skyBuf[b]); g_skyBuf[b] = nullptr; }
     for (int b = 0; b < 3; ++b) if (g_celBuf[b]) { linearFree(g_celBuf[b]); g_celBuf[b] = nullptr; }
     if (g_skyI) linearFree(g_skyI);

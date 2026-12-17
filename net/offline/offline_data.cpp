@@ -1543,7 +1543,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody, spwhBody;
+    Bytes mapsBody, groupsBody, spwhBody, spdsBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1642,6 +1642,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
             case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
+            case fourcc("SPDS"): spdsBody = body; break;   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
             case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
@@ -1849,6 +1850,19 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         for (uint32_t i = 0; i < n && i < 2000000 && !hb.bad; ++i) {
             const uint32_t k = hb.u32();
             if (!hb.bad && k < out.spawns.size()) out.spawns[k].hidden = 1;
+        }
+    }
+    if (!spdsBody.empty()) {   // SPDS: u32 n, n creature database guids; u32 m, m object guids (vMaNGOS SPAWN_FLAG_DISABLED)
+        Bin db(spdsBody.data(), spdsBody.size());
+        const uint32_t n = db.u32();
+        for (uint32_t i = 0; i < n && i < 2000000 && !db.bad; ++i) {
+            auto it = out.spawnByGuid.find(db.u32());
+            if (!db.bad && it != out.spawnByGuid.end() && it->second < out.spawns.size()) out.spawns[it->second].disabled = 1;
+        }
+        const uint32_t m = db.u32();
+        for (uint32_t i = 0; i < m && i < 2000000 && !db.bad; ++i) {
+            auto it = out.goSpawnByGuid.find(db.u32());
+            if (!db.bad && it != out.goSpawnByGuid.end() && it->second < out.goSpawns.size()) out.goSpawns[it->second].state |= 0x80;   // (despawned until a script respawns it)
         }
     }
     out.formatVersion = version;

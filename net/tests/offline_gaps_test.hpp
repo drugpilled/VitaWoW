@@ -572,6 +572,37 @@ static int parityGapTests(const WorldData& data) {
             }
         }
     }
+    {   // Valthalak: the Brazier of Invocation (22057, Summon Various DND 27203) at his trigger in Upper Blackrock Spire
+        printf("\n== Valthalak ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_valthalak.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Invoker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_valthalak.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == 229) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(1500); break; }
+        p = w.player();
+        const Spawn* trig = nullptr;
+        for (const Spawn& sp : data.spawns) if (sp.entry == 16048 && sp.map == 229) trig = &sp;
+        if (h.session.currentMapForTest() == 229 && trig && data.item(22057) && data.spellInfo(27203)) {
+            w.setPosition(*p, trig->x + 3, trig->y, trig->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(1500);
+            bool early = false;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16042) early = true; }
+            CHECK(!early, "no Valthalak before the brazier (his database spawn is SPAWN_FLAG_DISABLED)");
+            w.addItemToPlayer(22057, 1, h.now); h.run(300);
+            int idx = -1;
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 22057) idx = i;
+            const uint8_t rc = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            Entity* v = nullptr;
+            for (int t = 0; t < 40 && !v; ++t) {
+                p->hp = (int32_t)p->maxHp; h.run(250);
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16042) v = x; }
+            }
+            CHECK(rc == 0 && v, "the Brazier of Invocation calls Lord Valthalak (use %d, found %d)", rc, (int)(v != nullptr));
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

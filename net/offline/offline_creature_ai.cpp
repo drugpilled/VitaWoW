@@ -1269,7 +1269,15 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             setField(*pl, kFieldUnitFlags, pl->unitFlags);
             return false;
         }
-        case 36: case 82:
+        case 82: {   // LOAD_GAMEOBJECT_SPAWN (datalong: its database guid): a disabled spawn too (Map::LoadGameObjectSpawn)
+            if (!data_) return fail();
+            auto it = data_->goSpawnByGuid.find(s.datalong[0]);
+            if (it == data_->goSpawnByGuid.end()) return fail();
+            if (it->second < goEnabled_.size()) { goEnabled_[it->second] = 1; goRespawnAt_[it->second] = 0; }
+            if (!objectBySpawnGuid(s.datalong[0])) updateGoActivation(nowMs, false);
+            return false;
+        }
+        case 36:
             return false;   // meeting stone (the looking-for-group queue: there is no one else to group with offline)
         default:
             return false;   // (not ported: see PARITY_GAPS.md)

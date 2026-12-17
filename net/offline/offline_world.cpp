@@ -85,7 +85,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questsDone_.clear();
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
-    groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear();
+    groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear(); forcedSpawns_.clear();
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -2138,6 +2138,7 @@ void World::buildSpawnCells() {
     cellsSpawnCount_ = data_ ? data_->spawns.size() : 0;
     if (spawnRespawnAt_.size() != cellsSpawnCount_) spawnRespawnAt_.assign(cellsSpawnCount_, 0);   // (step 7: kept across continents)
     spawnActive_.assign(cellsSpawnCount_, 0);
+    forcedSpawns_.clear();
     cellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)cellsSpawnCount_; ++i) {
         const Spawn& sp = data_->spawns[i];
@@ -2200,6 +2201,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             for (uint32_t idx : it->second) {
                 if (spawnActive_[idx]) continue;
                 if (spawnRespawnAt_[idx] && nowMs < spawnRespawnAt_[idx]) continue;
+                if (data_->spawns[idx].disabled && !forcedSpawns_.count(idx)) continue;   // SPAWN_FLAG_DISABLED: only a script loads it
                 if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;   // batch H: a raid boss under a lockout
                 const Spawn& sp = data_->spawns[idx];
                 const float d = dist2d(sp.x, sp.y, px, py);
@@ -2301,6 +2303,7 @@ bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
             // LoadCreatureSpawn requires the spawn's map grid to be resident. Track grid coverage
             // separately from creature activation so distant spawns in the same loaded grid work.
             if (!player_ || !mapGridLoadedAt(sp.x, sp.y, player_->x, player_->y)) continue;
+            forcedSpawns_.insert(index);   // (Creature::LoadFromDB with force: a disabled spawn too)
             spawnCreature(sp, nowMs, (int)index);
             creature = entity(guid);
             if (!creature) continue;

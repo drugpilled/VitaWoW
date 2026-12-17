@@ -28,7 +28,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1081,6 +1081,27 @@ def build_dungeons(tables, sec, report, I, F):
         for c in cols: wb.u8(max(0, min(100, I(g(r, c)))))
     sec["WTHR"] = wb.b
     report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq), weather=len(wz))
+
+def build_disabled_spawns(tables, sec, report):
+    """SPDS: the creature and object spawns vMaNGOS leaves out until a script loads them (spawn_flags SPAWN_FLAG_DISABLED,
+    0x02: Creature / GameObject::LoadFromDB without force) - the Dungeon Set 2 bosses' copies, Andorov's party ...
+    u32 n, n creature guids; u32 m, m object guids."""
+    def flags(r):
+        try:
+            return int(num(g(r, "spawn_flags", default=0)))
+        except (TypeError, ValueError):
+            return 0
+    cr = sorted({int(num(g(r, "guid"))) for r in tables.get("creature", []) if flags(r) & 2})
+    go = sorted({int(num(g(r, "guid"))) for r in tables.get("gameobject", []) if flags(r) & 2})
+    b = Bin()
+    b.u32(len(cr))
+    for x in cr: b.u32(x)
+    b.u32(len(go))
+    for x in go: b.u32(x)
+    sec["SPDS"] = b.b
+    report["disabled_spawns"] = dict(creatures=len(cr), objects=len(go))
+    return cr, go
+
 
 def build_equipment(tables, crea_entries, guids, sec, report):
     """CEQP: creature weapons (vMaNGOS creature_equip_template / Creature::LoadEquipment / SetVirtualItem).
@@ -2622,6 +2643,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     for e, f1, f2 in sfr: sfb.u32(e); sfb.u32(f1); sfb.u32(f2)
     sec["CSTF"] = sfb.b
     build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
+    build_disabled_spawns(tables, sec, report)
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
     # use broadcast_text's female text (BroadcastText::GetText by the speaker's gender)

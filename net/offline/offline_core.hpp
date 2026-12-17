@@ -434,6 +434,7 @@ struct Spawn {
     uint8_t elite = 0;
     uint16_t map = 0xFFFF;              // WoWVita: its continent (MAPS section; 0xFFFF = the pack's own map)
     uint8_t hidden = 0;                 // batch I: an invisible trigger (SPWH): server-side only
+    uint8_t disabled = 0;               // SPAWN_FLAG_DISABLED (SPDS): only LOAD_CREATURE_SPAWN brings it in
 };
 
 struct HostilePair { uint32_t a = 0, b = 0; };
@@ -2240,6 +2241,7 @@ public:
     uint32_t heardEmote_ = 0, movedPoint_ = 0;
     std::unordered_map<uint64_t, uint32_t> chickenResetAt_;   // npc_chicken_cluck: when an opened chicken resets
     struct GdrState { uint64_t target = 0; int32_t dmg = 0; };
+    std::unordered_set<uint32_t> forcedSpawns_;   // disabled spawns a script loaded (LOAD_CREATURE_SPAWN), by spawn index
     std::unordered_map<uint64_t, GdrState> gdr_;   // Gnomish Death Ray (GDRPeriodicDamageScript): the target, the damage the ray took from its user
     void chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
     void tickChicken(Entity& c, uint32_t nowMs);

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "conv.h"
+#include "wmo_colors.hpp"
 #include "w3d_format.h"
 
 using namespace w3d;
@@ -57,7 +58,48 @@ static void testColors() {
     }
 }
 
+static void testExtraction() {
+    std::vector<uint8_t> b(88, 0);
+    std::memcpy(b.data(), "PGOM", 4);
+    b[4] = 80;
+    std::memcpy(b.data()+76, "VCOM", 4);
+    b[80] = 4;
+    b[84] = 11; b[85] = 22; b[86] = 33; b[87] = 44;
+    auto colors = groupVertexColors(b, 1);
+    CHECK(colors.size() == 1, "MOCV extraction");
+    if (colors.size() == 1)
+        CHECK(colors[0][0] == 33 && colors[0][1] == 22 && colors[0][2] == 11 && colors[0][3] == 44, "BGRA conversion");
+    CHECK(groupVertexColors(b, 2).empty(), "wrong vertex count");
+    b[76] = 'X';
+    CHECK(groupVertexColors(b, 1).empty(), "absent MOCV");
+    b[76] = 'V'; b.pop_back();
+    CHECK(groupVertexColors(b, 1).empty(), "truncated MOCV");
+}
+
+static void testColorSeam() {
+    ModelSource m;
+    m.hasVertexColors = true;
+    m.verts = {{{0,0,0},{0,0,1},{0,0},{1,0,0,1}},
+               {{10,0,0},{0,0,1},{1,0},{1,0,0,1}},
+               {{0,10,0},{0,0,1},{0,1},{1,0,0,1}},
+               {{0,0,0},{0,0,1},{0,0},{0,0,1,1}},
+               {{0,10,0},{0,0,1},{0,1},{0,0,1,1}},
+               {{-10,0,0},{0,0,1},{-1,0},{0,0,1,1}}};
+    ModelSource::Sub s{};
+    s.texId = UINT32_MAX; s.flags = W3D_SUBF_BUILDING;
+    s.idx = {0,1,2,3,4,5};
+    m.subs.push_back(s);
+    size_t tris = 0;
+    auto blob = buildModelBlob(m, 1000, &tris);
+    CHECK(!blob.empty(), "seam blob");
+    if (blob.empty()) return;
+    const auto* h = reinterpret_cast<const W3dModelHeader*>(blob.data());
+    CHECK(h->vertexCount == 6, "different colors must not merge");
+}
+
 int main() {
+    testExtraction();
+    testColorSeam();
     testColors();
     for (float span : {1.0f, 7.0f, 75.0f, 300.0f}) {
         ModelSource m;

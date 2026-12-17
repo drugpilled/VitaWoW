@@ -582,17 +582,17 @@ bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose)
     }
     // ---- CharStartOutfit.dbc: ID, race/class/sex/outfit bytes, ItemID[N], DisplayItemID[N], InventoryType[N]
     DbcTable so;
-    if (so.load(data, "CharStartOutfit.dbc") && so.fields >= 8 && (so.fields - 2) % 3 == 0) {
-        const uint32_t n = (so.fields - 2) / 3;
+    if (so.load(data, "CharStartOutfit.dbc") && startOutfitLayout(so)) {
         for (uint32_t r = 0; r < so.records; ++r) {
             const uint32_t rcs = so.u32(r, 1);
             const uint32_t race = rcs & 0xFF, cls = (rcs >> 8) & 0xFF, sex = (rcs >> 16) & 0xFF;
             if (!race || !cls || sex > 1) continue;
             std::string l = "O\t" + std::to_string(race) + "\t" + std::to_string(cls) + "\t" + std::to_string(sex);
             int any = 0;
-            for (uint32_t k = 0; k < n; ++k) {
-                const uint32_t disp = so.u32(r, 2 + n + k), inv = so.u32(r, 2 + 2 * n + k);
-                if (disp == 0 || disp == 0xFFFFFFFFu || inv == 0 || inv > 28) continue;
+            for (uint32_t k = 0; k < 12; ++k) {
+                StartOutfitItem entry{};
+                if (!startOutfitItem(so, r, k, entry)) continue;
+                const uint32_t disp = entry.display, inv = entry.inventory;
                 l += "\t" + std::to_string(disp) + "\t" + std::to_string(inv);
                 ++any;
             }

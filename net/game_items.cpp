@@ -533,7 +533,7 @@ uint32_t GameSession::selectedAmmo() const {
 void GameSession::setAmmo(uint32_t entry, uint32_t nowMs) {
     Writer w;
     w.u32(entry);
-    send(0x268, w.b, nowMs); // CMSG_SET_AMMO (Vanilla 1.12)
+    send(CMSG_SET_AMMO, w.b, nowMs);
 }
 
 void GameSession::equipItem(const InvItem& it, uint32_t nowMs) {

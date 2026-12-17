@@ -804,6 +804,8 @@ public:
     uint32_t itemGroundSpell(uint32_t entry) const;
     void useItemAt(const InvItem& it, const float pos[3], uint32_t nowMs);
     void openItem(const InvItem& it, uint32_t nowMs);  // CMSG_OPEN_ITEM (clams, lockboxes, satchels: a loot window)
+    void setAmmo(uint32_t entry, uint32_t nowMs); // CMSG_SET_AMMO; zero clears
+    uint32_t selectedAmmo() const;
     void equipItem(const InvItem& it, uint32_t nowMs); // CMSG_AUTOEQUIP_ITEM
     void unequipItem(const InvItem& it, uint32_t nowMs);
     bool splitItem(const InvItem& it, uint32_t count, uint32_t nowMs);   // CMSG_SPLIT_ITEM into the first free slot   // CMSG_AUTOSTORE_BAG_ITEM into the bags

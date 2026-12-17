@@ -66,7 +66,7 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [x] F Save compatibility read-through: v33 `selectedAmmo`, v34 `equipCount` for roster and companions, `max(1, n)` on load, defaults of 1 for older saves, `roster[active]` refreshed from the live player before saving (offline_server.cpp:1069). The `.dbg ammotest` roster round trip covers a stack of 7 surviving a save. Not executed against real v32/v33 save files.
 - [~] G Host fixtures cover: out of ammo, packet round trips for partial/depleted/replenished stacks, seeded normal vs breaking thrown shot, companion thrown stacks. Not covered: arrows/bullets for an actual hostile target through the full session for every class.
 - [~] H The ammunition cell, count, "Clear ammo" and picker exist in `game_ui_tabs.cpp` (drawEquipment). Layout and touch targets are unverified on a device.
-- [ ] I Projectile `requiredspell` / `requiredhonorrank`: the repo's item data carries neither column, and vanilla projectiles are gated by level only. Not checked against the vMaNGOS dump itself.
+- [x] I Projectile `requiredspell` / `requiredhonorrank`: the repo's item data carries neither column. A GitHub code search of vmangos/core `sql/migrations` for those item_template columns found 18 migration files; none of them sets either column. The base dump (brotalnia/database, world_full_14_june_2021) was not downloaded (the workspace has ~280 MB free), so rows already in the base dump are covered only by the earlier export audit (zero requirements) and by vanilla being level-gated for all arrows and bullets. Converter unchanged.
 - [ ] J Needs a green Vita build, device UI check and release testing from the user.
 
 ### Quivers and ammo pouches (added after the Phase D–J audit)
@@ -74,3 +74,7 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [x] Fix: `rangedHasteMult` in `UnitSpellState`, computed from auras 140/141 and applied to `nextRangedMs`; the passive loop applies `trigger == 1` spells of the four worn bags; `bagEquip` / `bagUnequip` recompute gear; a second quiver (33) or ammo pouch (42) is refused. Weapon speed, ammo damage and attack power still use the weapon's own delay. Rapid Fire and Quick Shots now speed the shots up too.
 - [x] Host fixture: a worn quiver raises `rangedHasteMult` 1.00 → 1.10, a second quiver is refused, taking it off ends the haste.
 - [ ] Not checked: the hasted shot rate on a device; whether the offline client shows the changed ranged speed in the character sheet.
+
+### Coverage (Phase G) and character sheet
+- [x] Host fixture per ammunition weapon against a hostile target: bow, crossbow and gun each spend exactly one of their own rounds, leave the other kind untouched, damage the target, and refuse to fire with only the wrong kind left ("Out of ammo"). Selecting the wrong kind is accepted, as in vMaNGOS; it is simply never loaded. Wands spend nothing (covered by `.dbg ammotest`); thrown weapons by the breaking-shot and stack fixtures.
+- [x] Character sheet: nothing in the client shows ranged speed (the server sends only `UNIT_FIELD_BASEATTACKTIME`), so there is nothing to update; the shot rate itself is covered by the quiver fixture.

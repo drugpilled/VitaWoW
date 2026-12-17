@@ -3053,6 +3053,36 @@ parity:
                     w.addItemToPlayer(2512, 3, h.now);
                     h.run(200);
                     CHECK(clientCount(2512) == 3 && h.gs.selectedAmmo() == 2512, "packet fixture: same-batch depletion and replenishment");
+                    {   // every ammunition weapon against a hostile target: its own ammunition is spent and it hurts; the wrong kind is refused
+                        auto& pr2 = w.playerProfileMutable();
+                        const uint32_t oldWeapon = pr2.equipment[17];
+                        auto ammoOf = [&](int sub) { uint32_t best = 0; for (const ItemTemplate& it : data.items) if (it.cls == 6 && it.subclass == sub && it.requiredLevel <= p->level && it.maxStack >= 100 && (!best || it.entry < best)) best = it.entry; return best; };
+                        struct Kind { const char* name; uint32_t weapon; int ammoSub, wrongSub; } kinds[] = {
+                            {"bow", findItem(15, 2, 2, 20), 2, 3}, {"crossbow", findItem(26, 2, 18, 20), 2, 3}, {"gun", findItem(26, 2, 3, 20), 3, 2}};
+                        for (const Kind& k : kinds) {
+                            const uint32_t ammoE = ammoOf(k.ammoSub), wrongE = ammoOf(k.wrongSub);
+                            CHECK(k.weapon && ammoE && wrongE, "%s: a weapon (%u) and both kinds of ammunition exist (%u, %u)", k.name, k.weapon, ammoE, wrongE);
+                            if (!k.weapon || !ammoE || !wrongE) continue;
+                            for (int g = 0; g < 6 && w.loadedAmmo(*p); ++g) w.removePlayerItems(w.loadedAmmo(*p)->entry, w.countPlayerItem(w.loadedAmmo(*p)->entry));
+                            pr2.equipment[17] = k.weapon; pr2.equipCount[17] = 1; pr2.durLost[17] = 0; pr2.selectedAmmo = 0;
+                            w.recomputeGear();
+                            w.addItemToPlayer(ammoE, 20, h.now); w.addItemToPlayer(wrongE, 20, h.now);
+                            CHECK(w.selectAmmo(wrongE) == 0 && !w.loadedAmmo(*p), "%s: the wrong kind can be selected (as vMaNGOS) but is never loaded", k.name);
+                            CHECK(w.selectAmmo(ammoE) == 0, "%s: its ammunition is selected", k.name);
+                            pin(m, p, 20); m->armor = 0; m->hp = m->maxHp;
+                            const uint32_t n0 = w.countPlayerItem(ammoE);
+                            w.rng_ = Rng(7);
+                            w.rangedShot(*p, *m, 75, h.now);
+                            CHECK(w.countPlayerItem(ammoE) == n0 - 1 && w.countPlayerItem(wrongE) == 20, "%s: one round is spent, the other kind untouched (%u -> %u)", k.name, n0, w.countPlayerItem(ammoE));
+                            CHECK(m->hp < m->maxHp, "%s: the shot hurts the target (%d)", k.name, (int)(m->maxHp - m->hp));
+                            w.removePlayerItems(ammoE, w.countPlayerItem(ammoE));
+                            pr2.selectedAmmo = 0;
+                            CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now + 100000, false, 0) == 67, "%s: only the wrong ammunition left: Out of ammo", k.name);
+                            w.removePlayerItems(wrongE, w.countPlayerItem(wrongE));
+                        }
+                        pr2.equipment[17] = oldWeapon; pr2.selectedAmmo = 0;
+                        w.recomputeGear();
+                    }
                     // Compare identical seeded shots, differing only in remaining durability.
                     WorldData thrownData;
                     thrownData.items = data.items;

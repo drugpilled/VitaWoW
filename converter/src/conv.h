@@ -592,7 +592,20 @@ inline std::vector<uint8_t> localLightBlob(const ConvStats& st,const std::functi
 }
 inline void emitLocalLights(PackWriter& pack,const ConvStats& st) {
     auto b=localLightBlob(st,[&](uint32_t t){return pack.has(W3D_ENTRY_PLACEMENT,t);});
-    if(!b.empty()) pack.add(W3D_ENTRY_LOCAL_LIGHT,0,std::move(b));
+    // Lighting 9.06: catalog size report (counts by MOLT type, references, bytes) for the memory audit.
+    if(!b.empty()) {
+        W3dLocalLightHeader h;std::memcpy(&h,b.data(),sizeof h);
+        uint32_t types[5]={};float maxEnd=0;
+        for(uint32_t i=0;i<h.lightCount;++i) {
+            W3dLocalLight l;std::memcpy(&l,b.data()+sizeof h+size_t(i)*sizeof l,sizeof l);
+            ++types[l.control[0]<4?l.control[0]:4];maxEnd=std::max(maxEnd,l.attenuationEnd);
+        }
+        std::printf("local lights (LLIT): %u lights (omni %u, spot %u, direct %u, ambient %u, other %u), %u groups, %u tile refs, %zu bytes; largest attenuation end %.1f; %zu source lights skipped (outside the converted tiles or not finite)\n",
+                    h.lightCount,types[0],types[1],types[2],types[3],types[4],h.groupCount,h.tileRefCount,b.size(),maxEnd,
+                    st.localLights.size()-h.lightCount);
+        pack.add(W3D_ENTRY_LOCAL_LIGHT,0,std::move(b));
+    } else if(!st.localLights.empty())
+        std::printf("local lights (LLIT): none written (%zu source lights, none on a converted tile)\n",st.localLights.size());
 }
 inline std::vector<uint8_t> placementBlob(const std::vector<W3dPlacement>& placements, const std::vector<W3dPlacementLight>& lights) {
     Blob b;

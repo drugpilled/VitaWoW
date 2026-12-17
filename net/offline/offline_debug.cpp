@@ -130,6 +130,52 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     check(dps == expected && count(arrow) == remaining - 1, "one round and correct damage bonus, remaining " + std::to_string(remaining - 1));
                 }
                 check(!loaded() && w.takeAmmo(*me) == 0 && count(other) == 5, "depleted selection never falls back to other arrows");
+                check(pr.selectedAmmo == arrow && count(arrow) == 0, "last shot retains selected ammunition ID");
+                w.addItemToPlayer(arrow, 2, nowMs);
+                check(pr.selectedAmmo == arrow && loaded() == arrow && count(arrow) == 2, "replenishment works without reselection");
+                auto ammoIndex = [&](uint32_t id) {
+                    for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == id) return i;
+                    return -1;
+                };
+                int ix = ammoIndex(arrow);
+                check(ix >= 0 && w.sellBagItem(ix, 1, nowMs) > 0 && count(arrow) == 1 &&
+                      pr.selectedAmmo == arrow && loaded() == arrow, "partial sale retains usable selection");
+                ix = ammoIndex(arrow);
+                check(ix >= 0 && w.sellBagItem(ix, 0, nowMs) > 0 && count(arrow) == 0 &&
+                      pr.selectedAmmo == arrow && !loaded(), "selling last arrow retains empty selection");
+                w.addItemToPlayer(arrow, 2, nowMs);
+                check(loaded() == arrow && count(arrow) == 2, "replenishment after sale");
+                ix = ammoIndex(arrow);
+                check(ix >= 0 && w.destroyItem(false, ix, 1) && count(arrow) == 1 &&
+                      pr.selectedAmmo == arrow && loaded() == arrow, "partial destruction retains usable selection");
+                ix = ammoIndex(arrow);
+                check(ix >= 0 && w.destroyItem(false, ix, 1) && count(arrow) == 0 &&
+                      pr.selectedAmmo == arrow && !loaded(), "destroying last arrow retains empty selection");
+                {
+                    auto sd = std::make_unique<OfflineSaveData>();
+                    auto back = std::make_unique<OfflineSaveData>();
+                    sd->active = 0; sd->rosterCount = 1;
+                    sd->player = pr; sd->player.used = true; sd->roster[0] = sd->player;
+                    const std::string tmp = savePath_ + ".ammotest.empty";
+                    std::remove(tmp.c_str()); std::remove((tmp + ".bak").c_str());
+                    std::string err;
+                    const bool restored = saveOffline(tmp.c_str(), *sd, err) && loadOffline(tmp.c_str(), *back, err);
+                    std::remove(tmp.c_str()); std::remove((tmp + ".bak").c_str());
+                    check(restored, "empty ammunition selection save round trip");
+                    if (restored) {
+                        unsigned n = 0;
+                        for (int i = 0; i < back->player.bagCount; ++i)
+                            if (back->player.bag[i].entry == arrow) n += back->player.bag[i].count;
+                        check(back->player.selectedAmmo == arrow && back->roster[0].selectedAmmo == arrow && n == 0,
+                              "reload retains selected ammunition with zero stock");
+                        pr = back->player;
+                        check(!loaded(), "restored empty selection cannot fire");
+                        w.addItemToPlayer(arrow, 1, nowMs);
+                        check(loaded() == arrow && count(arrow) == 1, "restored selection works after replenishment");
+                        w.takeAmmo(*me);
+                        check(count(arrow) == 0 && pr.selectedAmmo == arrow, "restored selection retains ID after firing");
+                    }
+                }
                 pr.equipment[17] = gun;
                 check(w.selectAmmo(other) == 0, "select other");
                 check(!loaded(), "gun rejects arrows");

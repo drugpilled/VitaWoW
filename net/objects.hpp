@@ -46,6 +46,7 @@ enum : uint16_t {
     PLAYER_SKILL_INFO_1_1 = 718,   // 128 slots x 3 fields: [id | step << 16] [value | max << 16] [temporary bonus | permanent bonus << 16] (int16 each)
     PLAYER_CHARACTER_POINTS1 = 1102,
     PLAYER_TRACK_CREATURES = 1104, PLAYER_TRACK_RESOURCES = 1105,   // tracking: 1 << (creature type - 1), 1 << (LockType - 1)
+    PLAYER_AMMO_ID = 1223, // Vanilla 1.12 selected projectile item entry
     PLAYER_END = 1282,
     // items and bags
     ITEM_FIELD_OWNER = 6, ITEM_FIELD_CONTAINED = 8, ITEM_FIELD_STACK_COUNT = 14, ITEM_FIELD_FLAGS = 21, ITEM_FIELD_RANDOM_PROPERTIES_ID = 44, ITEM_FIELD_DURABILITY = 46,

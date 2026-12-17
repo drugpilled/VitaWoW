@@ -1063,6 +1063,7 @@ Role companionDefaultRole(uint8_t cls);
 int companionSpecByName(uint8_t cls, const std::string& name);   // -1 = not one of the class's specs
 const char* companionSpecName(uint8_t cls, int spec);
 int companionSpecCount(uint8_t cls);
+int32_t gatherLockFallback(uint32_t lockId);   // 1.12.1 Lock.dbc skill of a herb / ore lock (-1: unknown), when the pack has no locks.txt
 int companionPickSpec(uint8_t cls, Role role, int spec);          // the spec (asked for if it fits the role), -1 = none fits
 Role companionSpecRole(uint8_t cls, int spec);
 bool companionClassForFaction(uint8_t cls, bool horde);           // paladins Alliance only, shamans Horde only
@@ -2532,12 +2533,13 @@ private:
     uint32_t biteAtMs_ = 0;
     uint8_t checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest);
     bool spellFocusNear(const Entity& caster, const SpellInfo& s) const;
+    uint8_t tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* target, const float* dest);
     void openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, uint32_t nowMs);
     void pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs);
     void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);
     void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
-    void gatherSkillGain(uint16_t skill, uint16_t req);
+    void gatherSkillGain(uint16_t skill, uint16_t req, uint32_t multiplicator = 1);
     void craftSkillGain(uint32_t spell);
     void rewardProfessionSpells(uint16_t skill, bool announce);
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);

@@ -29,6 +29,57 @@ int32_t skillGainChance(uint32_t value, uint32_t grey, uint32_t green, uint32_t 
     return 1000;
 }
 
+}  // namespace
+
+// The skill Lock.dbc (1.12.1) asks of the gathering locks, for packs converted without locks.txt (the host CI pack).
+// The rule's thresholds (orange below +25, yellow, green +50, grey +100) then still match vMaNGOS. -1: not a known lock.
+int32_t gatherLockFallback(uint32_t lockId) {
+    switch (lockId) {
+        // mining (LockType 3)
+        case 38: return 0;     // Copper Vein
+        case 39: return 65;    // Tin Vein, Incendicite Mineral Vein
+        case 40: return 75;    // Silver Vein, Lesser Bloodstone Deposit, Ooze Covered Silver Vein
+        case 41: return 125;   // Iron Deposit
+        case 25: return 150;   // Indurium Mineral Vein
+        case 42: return 155;   // Gold Vein, Ooze Covered Gold Vein
+        case 379: return 175;  // Mithril Deposit
+        case 380: return 230;  // Truesilver Deposit
+        case 719: return 230;  // Dark Iron Deposit
+        case 400: return 245;  // Small Thorium Vein
+        case 939: return 275;  // Rich Thorium Vein, Hakkari Thorium Vein
+        // herbalism (LockType 2)
+        case 29: return 0;     // Peacebloom, Silverleaf
+        case 30: return 15;    // Earthroot
+        case 9: return 50;     // Mageroyal
+        case 31: return 70;    // Briarthorn
+        case 519: return 85;   // Stranglekelp
+        case 11: return 100;   // Bruiseweed
+        case 32: return 115;   // Wild Steelbloom
+        case 33: return 120;   // Grave Moss
+        case 45: return 125;   // Kingsblood
+        case 27: return 150;   // Liferoot
+        case 47: return 160;   // Fadeleaf
+        case 521: return 170;  // Goldthorn
+        case 49: return 185;   // Khadgar's Whisker
+        case 51: return 195;   // Wintersbite
+        case 50: return 205;   // Firebloom
+        case 439: return 210;  // Purple Lotus
+        case 440: return 220;  // Arthas' Tears
+        case 441: return 230;  // Sungrass
+        case 442: return 235;  // Blindweed
+        case 443: return 245;  // Ghost Mushroom
+        case 444: return 250;  // Gromsblood
+        case 1119: return 260; // Golden Sansam
+        case 1120: return 270; // Dreamfoil
+        case 1121: return 280; // Mountain Silversage
+        case 1122: return 285; // Plaguebloom
+        case 1123: return 290; // Icecap
+        case 1124: return 300; // Black Lotus
+        default: return -1;
+    }
+}
+
+namespace {
 uint16_t skillOfLockType(uint32_t lockType) {
     switch (lockType) {
         case 1: return kLockpicking;
@@ -94,10 +145,13 @@ void World::rewardProfessionSpells(uint16_t skill, bool announce) {
     for (uint32_t id : grants) learnSpell(id, announce);
 }
 
-void World::gatherSkillGain(uint16_t skill, uint16_t req) {
+// vMaNGOS Player::UpdateGatherSkill: the pure skill (no bonuses); Mining and Skinning halve their chance every 75 points
+// (SkillChance.MiningSteps / SkinningSteps = 75: 1-74 full, 75-149 half, ... 225-299 an eighth); an elite's skin doubles it
+void World::gatherSkillGain(uint16_t skill, uint16_t req, uint32_t multiplicator) {
     auto it = skills_.find(skill);
-    if (it == skills_.end() || it->second.value >= it->second.max) return;
-    const int32_t chance = skillGainChance(it->second.value, req + 100u, req + 50u, req + 25u);
+    if (it == skills_.end() || !it->second.value || it->second.value >= it->second.max) return;
+    int32_t chance = skillGainChance(it->second.value, req + 100u, req + 50u, req + 25u) * (int32_t)std::max<uint32_t>(1u, multiplicator);
+    if (skill == kMining || skill == kSkinning) chance >>= (it->second.value / 75u);
     if (chance > 0 && (int32_t)(rng_.below(1000) + 1) <= chance) {
         ++it->second.value;
         skillsDirty = true;
@@ -135,9 +189,12 @@ uint16_t World::lockSkillReq(const Entity& go, uint32_t lockType, bool* hasLock)
     if (!t) return 0;
     const uint32_t lockId = (t->type == kGoChest || t->type == kGoGoober) ? t->data[0] : 0;
     const std::vector<LockCase>* lock = lockId ? data_->locks.lock(lockId) : nullptr;
-    if (!lock) {   // no locks.txt: the herbs / ore the pack marked, at skill 1
-        if (hasLock) *hasLock = (lockType == 2 && t->gather == 1) || (lockType == 3 && t->gather == 2);
-        return 1;
+    if (!lock) {   // no locks.txt: the herbs / ore the pack marked, at the 1.12 Lock.dbc skill (gatherLockFallback)
+        const bool gatherable = (lockType == 2 && t->gather == 1) || (lockType == 3 && t->gather == 2);
+        if (hasLock) *hasLock = gatherable;
+        if (!gatherable) return 1;
+        const int32_t fb = gatherLockFallback(lockId);
+        return fb >= 0 ? (uint16_t)fb : 300;   // (an unknown gathering lock: never easier than the real one)
     }
     for (const LockCase& c : *lock)
         if (c.type == 2 && c.index == lockType) {
@@ -243,6 +300,47 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
     return 0;
 }
 
+// Spell::cast -> CheckCast(false) at the end of a trade spell's cast time: the forge, the reagents, the tool, the object and
+// the room are checked again (they may have changed while casting), then the orange-attempt failure of vMaNGOS CheckCast:
+// gathering (herb / ore) and lockpicking fail when the lock's skill > irand(skill - 25, skill + 37) - herb and ore never at the
+// maximum skill (300) - and skinning likewise with its own requirement. A failure takes nothing and teaches nothing.
+uint8_t World::tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* target, const float* dest) {
+    if (!caster.self || !data_) return 0;
+    if (!spellFocusNear(caster, s)) return 94;
+    if (!freeReagents(caster, s))
+        for (int r = 0; r < 8; ++r)
+            if (s.reagent[r] && s.reagentCount[r] && countPlayerItem(s.reagent[r]) < s.reagentCount[r]) return 92;
+    if (const uint8_t why = checkTradeCast(caster, s, target, dest)) return why;
+    for (int k = 0; k < 3; ++k) {
+        int32_t req = -1, skillNow = 0;
+        bool canFailAtMax = true;
+        if (s.effect[k] == E_OPEN_LOCK && target && target->objType == 5 && curItemTarget_ < 0) {
+            const uint32_t lockType = (uint32_t)s.miscValue[k];
+            const uint16_t skill = skillOfLockType(lockType);
+            if (!skill) continue;
+            bool has = false;
+            req = lockSkillReq(*target, lockType, &has);
+            if (!has) continue;
+            skillNow = skillValue(skill);
+            canFailAtMax = skill == kLockpicking;
+        } else if (s.effect[k] == E_SKINNING && target && target->objType == 3) {
+            const SkinInfo* si = nullptr;
+            if (auto it = data_->skinning.find(target->entry); it != data_->skinning.end()) si = &it->second;
+            const uint16_t skill = si && (si->typeFlags & 0x100) ? kHerbalism : si && (si->typeFlags & 0x200) ? kMining : kSkinning;
+            skillNow = skillValue(skill);
+            const int32_t lvl = target->level;
+            req = skillNow < 100 ? (lvl - 10) * 10 : lvl * 5;   // (CheckCast's form; the requirement check itself is in checkTradeCast)
+            canFailAtMax = false;
+        } else {
+            continue;
+        }
+        if (!canFailAtMax && skillNow >= 300) continue;
+        if (std::max(0, req) <= skillNow - 25) continue;   // (cannot fail: no roll)
+        if (std::max(0, req) > skillNow - 25 + (int32_t)rng_.below(63)) return 122;   // TRY_AGAIN ("Failed attempt")
+    }
+    return 0;
+}
+
 // ---------------------------------------------------------------- the effects
 void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go, uint32_t nowMs) {
     (void)nowMs;
@@ -327,7 +425,7 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
         }
     }
     if (!c->lootCount) c->looted = true;
-    gatherSkillGain(skill, (uint16_t)std::max(0, req));
+    gatherSkillGain(skill, (uint16_t)std::max(0, req), (c->rank == 1 || c->rank == 2 || c->rank == 3) ? 2u : 1u);   // (elite: double)
     emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
 }
 

@@ -1340,7 +1340,7 @@ prof:
             if (ct) {
                 int minOpens = 100, maxOpens = 0;
                 for (int trial = 0; trial < 12; ++trial) {
-                    gw.skills_[186].value = 1;
+                    gw.skills_[186].value = 25;   // (yellow: an attempt at Copper never fails from 25 on - vMaNGOS CheckCast)
                     Entity* vein = gw.summonObject(1731, gp->x + 1.5f, gp->y, gp->z, 0.0f, 3600000, gh.now);
                     if (!vein) { CHECK(false, "a Copper Vein can be placed"); break; }
                     const uint64_t vg = vein->guid;
@@ -1352,7 +1352,7 @@ prof:
                         const uint16_t before = gw.skills().at(186).value;
                         const uint8_t r = gw.castSpell(*gp, 2575, vg, nullptr, gh.now, false, 0);
                         gh.run(4000);
-                        if (r != 0 || !gh.gs.lootWindow.open) { CHECK(false, "Copper Vein opens (cast %u)", r); break; }
+                        if (r != 0 || !gh.gs.lootWindow.open) { CHECK(false, "Copper Vein opens (cast %u, skill %u/%u)", r, gw.skills().at(186).value, gw.skills().at(186).max); break; }
                         ++opens;
                         if (gw.skills().at(186).value > before) ++skillUps;
                         for (int i = 0; i < 6 && gh.gs.lootWindow.open && !gh.gs.lootWindow.items.empty(); ++i) { gh.gs.takeLoot(0, gh.now); gh.run(300); }
@@ -1435,6 +1435,7 @@ prof:
         if (Entity* node = spawnedNode(2)) {
             CHECK(w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0) == 120, "mining without a Mining Pick: 'Totems'");
             w.addItemToPlayer(2901, 1, h.now);
+            w.skills_[186].max = 300; w.skills_[186].value = 300;   // (any vein; at the maximum skill an attempt cannot fail)
             calm();
             const uint8_t r = w.castSpell(*p, 2575, node->guid, nullptr, h.now, false, 0);
             waitCast();
@@ -1581,6 +1582,7 @@ prof:
         }
         // skinning (a third primary profession: the trainer would refuse; set directly for the test)
         w.learnSpell(8613, true);
+        w.skills_[393].value = 25;   // (vMaNGOS: an orange skin can fail below requirement + 25; this checks the prompt and the loot)
         w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
         safeRun(200);
         w.setAllPartyCommands(0, h.now);   // (the companions follow without fighting: the kill is the player's)
@@ -1629,7 +1631,8 @@ prof:
             calm();
             safeRun(300);
             waitCast();
-            CHECK(h.gs.lootWindow.open, "pressing interact on the looted corpse skins it and opens the skin's loot");
+            CHECK(h.gs.lootWindow.open, "pressing interact on the looted corpse skins it and opens the skin's loot (skinning %u/%u, wolf level %u, skin state %u, loot %d entry %u)",
+                  w.skills().count(393) ? w.skills().at(393).value : 0, w.skills().count(393) ? w.skills().at(393).max : 0, wolf->level, wolf->skinState, wolf->lootCount, wolf->entry);
             lootAllOpen();
             CHECK(w.playerProfile().bagCount > bag0 && wolf->skinState == 2, "leather in the bags");
             {   // the skinned, emptied body goes 30 s later

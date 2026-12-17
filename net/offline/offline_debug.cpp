@@ -396,7 +396,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                 if (ct) {
                     int minOpens = 100, maxOpens = 0, badSkillUps = 0, stuck = 0;
                     for (int trial = 0; trial < 12; ++trial) {
-                        setMining(1, 75);
+                        setMining(25, 75);   // (from 25 on a Copper attempt never fails: the failure checks are below)
                         Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 3600000, t);
                         if (!vein) { check(false, "a Copper Vein can be placed"); break; }
                         const uint64_t vg = vein->guid;
@@ -423,13 +423,140 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                           "Copper Vein mined " + std::to_string(ct->data[4]) + "-" + std::to_string(ct->data[5]) + " times (saw " +
                           std::to_string(minOpens) + "-" + std::to_string(maxOpens) + ")");
                 }
-                // required skill: needs the converter's locks.txt (the host CI pack has none)
-                if (data_->locks.lock(379)) {
+                // lock metadata: every deposit's lock has a known skill; without locks.txt the 1.12 fallback is used, never "skill 1"
+                {
+                    unsigned known = 0, total = 0, agree = 0, compared = 0;
+                    for (const GoTemplate& gt : data_->goTemplates) {
+                        if (gt.gather != 2) continue;
+                        ++total;
+                        const int32_t fb = gatherLockFallback(gt.data[0]);
+                        if (fb >= 0) ++known;
+                        if (const auto* lk = data_->locks.lock(gt.data[0])) {
+                            for (const LockCase& c : *lk)
+                                if (c.type == 2 && c.index == 3) { ++compared; if ((int32_t)c.skill == fb) ++agree; else if (trace) trace("jobtest mining: lock " + std::to_string(gt.data[0]) + " locks.txt " + std::to_string(c.skill) + " fallback " + std::to_string(fb)); }
+                        }
+                    }
+                    check(known == total, "every deposit lock has a Mining requirement (" + std::to_string(known) + "/" + std::to_string(total) + ")");
+                    check(agree == compared, "locks.txt agrees with the 1.12 fallback (" + std::to_string(agree) + "/" + std::to_string(compared) + ", none means no locks.txt)");
+                }
+                // required skill (locks.txt, or the fallback): Mithril wants 175
+                {
                     setMining(1, 75);
                     Entity* mithril = w.summonObject(2040, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
                     check(mithril && w.castSpell(*me, 2575, mithril->guid, nullptr, t, false, 0) == 44, "Mithril Deposit refused at Mining 1 (needs 175)");
-                    if (mithril) { mithril->despawnMs = t + 1; w.step(t += 200); }
-                } else if (trace) trace("jobtest mining: skill requirement check skipped (no locks.txt)");
+                    if (mithril) {
+                        setMining(175, 225);
+                        const uint8_t r = w.castSpell(*me, 2575, mithril->guid, nullptr, t, false, 0);
+                        settle();
+                        Entity* m2 = w.gameObject(mithril->guid);
+                        check(r == 0, "Mithril Deposit accepted at Mining 175 (cast " + std::to_string(r) + ")");
+                        if (m2) { m2->despawnMs = t + 1; w.step(t += 200); }
+                    }
+                }
+                // orange attempts can fail (vMaNGOS CheckCast: req > irand(skill - 25, skill + 37)); a failure takes nothing,
+                // teaches nothing and leaves the vein; Mining 300 never fails; 25 above the requirement never fails
+                {
+                    auto attempts = [&](uint32_t entry, uint16_t value, uint16_t mx, int n, int& fails, int& badFail) {
+                        fails = 0; badFail = 0;
+                        for (int i = 0; i < n; ++i) {
+                            setMining(value, mx);
+                            Entity* node = w.summonObject(entry, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
+                            if (!node) { ++badFail; continue; }
+                            const uint64_t g = node->guid;
+                            const uint32_t bag0 = w.playerProfile().bagCount;
+                            w.clearEvents();
+                            const uint8_t r = w.castSpell(*me, 2575, g, nullptr, t, false, 0);
+                            settle();
+                            bool failed = r == 122;
+                            for (int e = 0; e < w.eventCount(); ++e)
+                                if (w.events()[e].type == SimEvent::CastFailed && w.events()[e].spell == 2575 && w.events()[e].flags == 122) failed = true;
+                            Entity* cur = w.gameObject(g);
+                            if (failed) {
+                                ++fails;
+                                if (!cur || !cur->used || cur->lootCount || w.skills().at(186).value != value || w.playerProfile().bagCount != bag0) ++badFail;
+                            }
+                            if (cur && cur->used) { cur->despawnMs = t + 1; w.step(t += 200); }
+                        }
+                    };
+                    int fails = 0, bad = 0;
+                    attempts(1731, 1, 75, 60, fails, bad);
+                    check(fails > 5 && fails < 45, "Copper at Mining 1 sometimes fails (" + std::to_string(fails) + " of 60; about 38% expected)");
+                    check(bad == 0, "a failed attempt keeps the vein and gives no ore or skill");
+                    attempts(1731, 25, 75, 30, fails, bad);
+                    check(fails == 0, "Copper at Mining 25 never fails (" + std::to_string(fails) + ")");
+                    attempts(2040, 300, 300, 30, fails, bad);
+                    check(fails == 0, "Mithril at Mining 300 never fails (" + std::to_string(fails) + ")");
+                }
+                // skill-up chance: vMaNGOS halves Mining's chance every 75 points (yellow at 150 vs Iron 125: 75% >> 2 = 18.7%)
+                {
+                    int ups = 0;
+                    for (int i = 0; i < 2000; ++i) { setMining(150, 225); w.gatherSkillGain(186, 125); if (w.skills().at(186).value > 150) ++ups; }
+                    check(ups > 280 && ups < 470, "Mining 150 on a yellow vein: " + std::to_string(ups / 20) + "% skill-ups (18.7% expected)");
+                    ups = 0;
+                    for (int i = 0; i < 1000; ++i) { setMining(30, 75); w.gatherSkillGain(186, 0); if (w.skills().at(186).value > 30) ++ups; }
+                    check(ups > 700 && ups < 800, "Mining 30 on a yellow Copper vein: " + std::to_string(ups / 10) + "% skill-ups (75% expected)");
+                    ups = 0;
+                    for (int i = 0; i < 500; ++i) { setMining(100, 150); w.gatherSkillGain(186, 0); if (w.skills().at(186).value > 100) ++ups; }
+                    check(ups == 0, "a grey Copper vein (Mining 100) teaches nothing");
+                    setMining(75, 75); w.gatherSkillGain(186, 75);
+                    check(w.skills().at(186).value == 75, "no skill-up beyond the rank's cap");
+                }
+                // interruption: moving or taking damage ends the cast; no ore, no skill, the vein stays
+                for (int how = 0; how < 2; ++how) {
+                    setMining(25, 75);
+                    Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
+                    if (!vein) { check(false, "a Copper Vein can be placed"); break; }
+                    const uint64_t g = vein->guid;
+                    const uint32_t ore0 = countOf(2770);
+                    const uint8_t r = w.castSpell(*me, 2575, g, nullptr, t, false, 0);
+                    w.step(t += 300);
+                    if (how == 0) w.playerMoved(*me, t);
+                    else if (Entity* wolf = w.summonCreature(299, me->x + 3.0f, me->y, me->z, 0.0f, 60000, t)) {
+                        me->hp = (int32_t)me->maxHp;
+                        w.engineDamageForTest(*wolf, *me, 1, 0, 0, t, 0, false);
+                        wolf->despawnMs = t + 1;
+                    }
+                    settle();
+                    Entity* cur = w.gameObject(g);
+                    check(r == 0 && !w.spellState(*me).castSpell && cur && cur->used && !cur->lootCount && countOf(2770) == ore0 &&
+                          w.skills().at(186).value == 25, std::string(how == 0 ? "moving" : "damage") + " interrupts mining: no ore, no skill, the vein stays");
+                    if (cur) { cur->despawnMs = t + 1; w.step(t += 200); }
+                }
+                // partial loot: what is left stays in the vein; opening it again shows the same loot, rolls nothing new,
+                // and the vein's next extraction starts only when it is empty
+                {
+                    setMining(25, 75);
+                    Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);
+                    if (vein) {
+                        const uint64_t g = vein->guid;
+                        w.castSpell(*me, 2575, g, nullptr, t, false, 0);
+                        settle();
+                        Entity* cur = w.gameObject(g);
+                        bool ok = cur && cur->lootCount > 0;
+                        if (ok) {
+                            const uint32_t item0 = cur->loot[0].item; const uint16_t cnt0 = cur->loot[0].count;
+                            const int slots = cur->lootCount;
+                            // close without taking anything, then open again
+                            w.gameObjectLooted(*cur, t);
+                            const uint8_t r2 = w.castSpell(*me, 2575, g, nullptr, t, false, 0);
+                            settle();
+                            cur = w.gameObject(g);
+                            ok = r2 == 0 && cur && cur->used && cur->lootCount == slots && cur->loot[0].item == item0 && cur->loot[0].count == cnt0 && cur->goUses == 0;
+                            check(ok, "closing the loot keeps it; opening again shows the same ore and rolls nothing new");
+                            if (cur) {
+                                const uint32_t have = countOf(item0);
+                                w.takeLoot(*cur, 0, t);
+                                check(countOf(item0) == have + cnt0, "the kept ore can still be taken");
+                                w.gameObjectLooted(*cur, t);
+                                cur = w.gameObject(g);
+                                bool rest = false;
+                                if (cur) for (int i = 0; i < cur->lootCount; ++i) rest = rest || !cur->loot[i].taken;
+                                check(!cur || rest || cur->goUses >= 1 || !cur->used, "an emptied loot window moves the vein to its next extraction");
+                            }
+                        } else check(false, "a Copper Vein opens for the partial loot check");
+                        if ((cur = w.gameObject(g)) && cur->used) { cur->despawnMs = t + 1; w.step(t += 200); }
+                    }
+                }
                 // no Mining Pick: refused, state unchanged
                 {
                     Entity* vein = w.summonObject(1731, me->x + 1.5f, me->y, me->z, 0.0f, 600000, t);

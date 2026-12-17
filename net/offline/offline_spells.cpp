@@ -1382,6 +1382,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (target && target != &caster && !caster.victim) startAttack(caster, target->guid, nowMs);
         return 0;
     }
+    if (trade && !triggered && caster.self)   // (an instant trade spell: Spell::cast's CheckCast(false) at once)
+        if (const uint8_t why = tradeCastFinalCheck(caster, s, target, dest)) return why;
     executeSpell(caster, s, target ? target->guid : 0, dest, nowMs, castItem, triggered);
     return 0;
 }
@@ -1445,6 +1447,14 @@ void World::finishSpellCast(Entity& e, uint32_t nowMs) {
     const uint32_t savedE = curItemTargetEntry_;
     curItemTarget_ = st.castItemTarget; curItemTargetGuid_ = st.castItemTargetGuid; curItemTargetEntry_ = st.castItemTargetEntry;
     st.castItemTarget = -1;
+    if (trade && e.self) {   // (vMaNGOS Spell::cast -> CheckCast(false): what changed while casting, and the orange-attempt failure)
+        if (const uint8_t why = tradeCastFinalCheck(e, *s, t, st.hasDest ? st.dest : nullptr)) {
+            curItemTarget_ = savedT; curItemTargetGuid_ = savedG; curItemTargetEntry_ = savedE;
+            itemToConsume_ = 0;
+            emit(SimEvent::CastFailed, e.guid, st.castTarget, spell, 0, 0, why);
+            return;
+        }
+    }
     executeSpell(e, *s, st.castTarget, st.hasDest ? st.dest : nullptr, nowMs, st.castItem, false);
     curItemTarget_ = savedT; curItemTargetGuid_ = savedG; curItemTargetEntry_ = savedE;
 }

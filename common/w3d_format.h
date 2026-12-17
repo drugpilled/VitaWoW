@@ -381,6 +381,32 @@ typedef struct {
     // W3dPlacement[count]
 } W3dPlacementHeader;
 
+// Optional sparse lighting trailer. Legacy readers still see the same
+// 16-byte header and 32-byte placement records. pad[0] is the tag,
+// pad[1] the number of entries, pad[2] the byte offset of the trailer.
+#define W3D_PL_LIGHT_TAG 0x31544c50u
+typedef struct {
+    uint32_t placementIndex;
+    uint8_t rgba[4];
+} W3dPlacementLight;
+
+static inline const W3dPlacementLight* w3d_placement_lights(const uint8_t* blob, uint32_t size, uint32_t* count) {
+    if (count) *count = 0;
+    if (!blob || size < sizeof(W3dPlacementHeader)) return 0;
+    const W3dPlacementHeader* h = (const W3dPlacementHeader*)blob;
+    const uint64_t base = sizeof(*h) + (uint64_t)h->count * sizeof(W3dPlacement);
+    if (base > size || h->pad[0] != W3D_PL_LIGHT_TAG || !h->pad[1] ||
+        h->pad[1] > h->count || h->pad[2] != base ||
+        base + (uint64_t)h->pad[1] * sizeof(W3dPlacementLight) > size) return 0;
+    const W3dPlacementLight* lights = (const W3dPlacementLight*)(blob + h->pad[2]);
+    for (uint32_t i = 0; i < h->pad[1]; ++i)
+        if (lights[i].placementIndex >= h->count ||
+            (i && lights[i-1].placementIndex >= lights[i].placementIndex)) return 0;
+    if (count) *count = h->pad[1];
+    return lights;
+}
+
+
 // 6.59: a game object whose model is a building (GameObjectDisplayInfo -> .wmo: Turtle WoW places its new houses, towers and ruins
 // this way). The WMO's groups (MODL entries, as the buildings of the tiles) and the furniture of its doodad set 0 as placements in
 // the object's own space (the object's matrix T(pos) * Rz(yaw) * S(scale) in front of each), then its collision triangles in the

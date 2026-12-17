@@ -223,13 +223,15 @@ void GameUi::header(w3n::GameSession& g, const std::string& title) {
     list_.outline(kTouchW - 22, 2, 20, kTop - 5, pinned_ ? kGold : kFrameDim);
     list_.textCentered(kTouchW - 12, 3, "◆", pinned_ ? kGold : kGrey);
     region(kTouchW - 26, 0, 26, kTop, Act::Pin, 0);
-    const int resizeWidth = compResizeAvailable_ ? 24 : 0;
-    if (compResizeAvailable_) {
+    const bool resizeAvailable = kb_.on || compResizeAvailable_;
+    const bool enlarged = kb_.on ? keyboardEnlarged_ : compEnlarged_;
+    const int resizeWidth = resizeAvailable ? 24 : 0;
+    if (resizeAvailable) {
         const int x = kTouchW - 48;
-        list_.rect(x, 2, 20, kTop - 5, compEnlarged_ ? kRowSel : kRow);
+        list_.rect(x, 2, 20, kTop - 5, enlarged ? kRowSel : kRow);
         list_.outline(x, 2, 20, kTop - 5, kFrameDim);
-        if (compEnlarged_) list_.outline(x + 8, 4, 8, 8, kGrey);
-        list_.outline(x + 5, compEnlarged_ ? 7 : 5, 10, 9, kGold);
+        if (enlarged) list_.outline(x + 8, 4, 8, 8, kGrey);
+        list_.outline(x + 5, enlarged ? 7 : 5, 10, 9, kGold);
         region(x, 0, 22, kTop, Act::Enlarge, 0);
     }
     int mw = money(kTouchW - 28 - resizeWidth, 4, g.money(), Font::Small);

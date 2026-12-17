@@ -210,6 +210,7 @@ public:
     using TextDone = std::function<void(w3n::GameSession&, uint32_t, const std::string&)>;
     // Opens the on-screen keyboard (stage 5.46, game_ui_keyboard.cpp): 'done' runs on OK, Cancel / B drop the text.
     void askText(const Input& in, const std::string& hint, const std::string& initial, bool numbers, TextDone done, size_t maxLen = 255);
+    bool keyboardEnlarged() const { return kb_.on && keyboardEnlarged_; }
     bool keyboardOpen() const { return kb_.on; }      // the on-screen keyboard (stage 5.46) is up: the character stands still
     std::string keyboardText() const { return kb_.text; }
 
@@ -367,6 +368,7 @@ private:
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
+    bool keyboardEnlarged_ = false;
     bool compEnlarged_ = false;
     bool compResizeAvailable_ = false;
     bool compChangeBag_ = false;

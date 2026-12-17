@@ -1987,7 +1987,7 @@ int main() {
 #endif
             uiOut = gameUi.update(gs, uiIn, walk);
 #if defined(W3D_COMPAT)
-            compatPanelEnlarged(gameUi.companionEnlarged(uiIn.offline) && (gameUi.panel(gs) == GameUi::Panel::Tabs || gameUi.panel(gs) == GameUi::Panel::ItemInfo || gameUi.panel(gs) == GameUi::Panel::Confirm));
+            compatPanelEnlarged(gameUi.keyboardEnlarged() || (gameUi.companionEnlarged(uiIn.offline) && (gameUi.panel(gs) == GameUi::Panel::Tabs || gameUi.panel(gs) == GameUi::Panel::ItemInfo || gameUi.panel(gs) == GameUi::Panel::Confirm)));
             {   // modes 2 / 3: an NPC window (vendor, loot, gossip ...), the START menu, death - the window opens by itself, on
                 // the left like the original's, and closes again when the game is done with it (unless it was open before)
                 static bool autoOpened = false;

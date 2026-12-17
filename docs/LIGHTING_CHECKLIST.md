@@ -65,8 +65,8 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 2.07 Preserve gradients during simplification
 - [x] 2.08 Extend geometry format if needed
 - [x] 2.09 Version format and retain compatibility
-- [x] 2.10 Create synthetic tests (written; execution pending)
-- [ ] 2.11 Build converter
+- [x] 2.10 Create synthetic tests (CI passed)
+- [x] 2.11 Build converter (Linux synthetic CI passed)
 - [x] 2.12 Update geometry loading (implementation; build pending)
 - [x] 2.13 Update GPU layout (build pending)
 - [x] 2.14 Pass colors to shader (build pending)
@@ -262,7 +262,7 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 
 Total: 189 tasks; 17 tasks complete (10 audit, 7 implementation; build verification pending).
 
-Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
+Next: verify Vita shader build, audit fog/transparency and legacy model readers; prepare Windows converter release.
 
 ### Verification update
 - Added raw MOCV parser regression tests and coincident color-seam regression test in uv_range_test. Gradient simplification regression remains outstanding; 2.10 remains open until tested.
@@ -279,3 +279,5 @@ Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 - Colored interior WMO groups now bypass outdoor world-hour tint while retaining fog and ghost grading. Colored exterior and uncolored models retain previous tint behavior. This is a provisional indoor rule, not a verified Vanilla ambient formula. Run 49968994240 in progress.
 
 - Original-era wowmapviewer src/wmo.cpp MOCV notes identify prelit interior architecture and local lights for M2s. Later FixColorVertexAlpha documentation is not verified for 1.12. Interior colored shader now uses authored RGB alone; exterior retains clamped directional illumination multiplied by authored RGB. Exact exterior/transition alpha and ambient parity still open; 2.15–2.16 remain pending. Run 49970295217 in progress.
+
+- Converter lighting regression run 49971483260 passed configure, w3dconv/uv_range_test/wmo_lod_test compilation and both test executables. Linux with StormLib disabled; Windows release still pending. Source audit: fog interpolates RGB using primary alpha for colored geometry and preserves previous texture/instance alpha; unlit materials force white RGB. Visual verification remains pending.

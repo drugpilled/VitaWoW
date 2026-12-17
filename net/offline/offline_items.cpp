@@ -236,13 +236,14 @@ uint8_t World::checkItemTargetCast(const SpellInfo& s, int index) {
             if (!x || !x->lock) return 10;
             if (p.bag[index].flags & kBagUnlocked) return 10;   // (already open)
             const std::vector<LockCase>* lock = data_->locks.lock(x->lock);
-            uint16_t req = 1;
+            int32_t req = 1;
             bool has = !lock;
             if (lock)
                 for (const LockCase& c : *lock)
-                    if (c.type == 2 && c.index == (uint32_t)s.miscValue[k]) { has = true; req = (uint16_t)c.skill; }
+                    if (c.type == 2 && c.index == (uint32_t)s.miscValue[k]) { has = true; req = (int32_t)c.skill; }
             if (!has) return 10;
-            if ((uint32_t)s.miscValue[k] == 1 && skillValue(kLockpicking) < req) return 44;
+            if (!lock && (uint32_t)s.miscValue[k] == 1) req = itemLockSkillReq(p.bag[index].entry);   // (no locks.txt: the 1.12 table)
+            if ((uint32_t)s.miscValue[k] == 1 && (int32_t)skillValue(kLockpicking) + lockSkillBonus(s, k) < req) return 44;   // (+ Pick Lock's 5)
         }
     }
     return 0;
@@ -277,10 +278,7 @@ bool World::itemTargetEffect(Entity& caster, const SpellInfo& s, int k, uint32_t
         const ItemExtra* x = data_->itemExtraOf(p.bag[idx].entry);
         if (!x || !x->lock) return true;
         p.bag[idx].flags |= kBagUnlocked;
-        uint16_t req = 1;
-        if (const std::vector<LockCase>* lock = data_->locks.lock(x->lock))
-            for (const LockCase& c : *lock) if (c.type == 2 && c.index == (uint32_t)s.miscValue[k]) req = (uint16_t)c.skill;
-        if ((uint32_t)s.miscValue[k] == 1) gatherSkillGain(kLockpicking, req);
+        if ((uint32_t)s.miscValue[k] == 1) gatherSkillGain(kLockpicking, (uint16_t)std::max<int32_t>(0, itemLockSkillReq(p.bag[idx].entry)));   // (the pure skill: UpdateGatherSkill)
         emit(SimEvent::Message, caster.guid, 0, (uint32_t)idx, 0, 0, 0xEA);   // 0xEA: a bag item's fields changed
         return true;
     }

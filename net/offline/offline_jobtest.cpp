@@ -116,6 +116,20 @@ public:
     Entity* bobber() { return world_->bobber_ ? world_->gameObject(world_->bobber_) : nullptr; }
     uint32_t biteAt() const { return world_->biteAtMs_; }
     void setArea(uint32_t area) { world_->areaId = area; world_->zoneId = area; }
+    // the end-of-cast checks of a spell on a bag item (a lockbox), without casting
+    uint8_t finalCheckOnItem(uint32_t spell, int index) {
+        const SpellInfo* s = data_->spellInfo(spell);
+        if (!s) return 255;
+        world_->curItemTarget_ = (int16_t)index;
+        const uint8_t r = world_->tradeCastFinalCheck(*me, *s, me, nullptr);
+        world_->curItemTarget_ = -1;
+        return r;
+    }
+    int32_t lockReq(uint32_t item) const { return world_->itemLockSkillReq(item); }
+    void levelTo(uint16_t level) { me->level = (uint8_t)level; world_->refreshSkills(); }
+    void combatGain(Entity& foe, bool defence) { world_->combatSkillGain(*me, foe, defence); }
+    void melee(Entity& foe, uint32_t spell) { world_->meleeHit(*me, foe, 1, spell ? data_->spellInfo(spell) : nullptr, 0, t); }
+    void setForm(uint8_t form) { world_->spellState(*me).form = form; }
     bool aura(const Entity& e, uint32_t spell) const { return world_->hasAuraFrom(e, spell); }
     const UnitSpellState* spells() const { return world_->spellStateIf(*me); }
     int bagIndex(uint32_t entry) const {
@@ -571,8 +585,8 @@ void herbalismSuite(JobTestWorld& j, const Check& check) {
 // Skinning: vMaNGOS Spell::CheckCast SKINNING + EffectSkinning + Player::UpdateGatherSkill (75-point steps, elites x2)
 void skinningSuite(JobTestWorld& j, const Check& check) {
     const WorldData& d = *j.data_;
-    World& w = j.w();
     if (!j.fresh(4, 3, 60, "Jobtest")) { check(false, "a test hunter"); return; }
+    World& w = j.w();
     w.learnSpell(8613, false);
     j.setSkill(kSkinning, 300, 300);
     // the data
@@ -730,8 +744,8 @@ void skinningSuite(JobTestWorld& j, const Check& check) {
 // EffectDisEnchant: both UpdateCraftSkill with their own colours)
 void enchantingSuite(JobTestWorld& j, const Check& check) {
     const WorldData& d = *j.data_;
-    World& w = j.w();
     if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     w.learnSpell(7418, false);
     w.learnSpell(13262, false);
     const uint32_t bracer = 2853, sword = 25;   // Copper Bracers (mail wrist), Worn Shortsword
@@ -820,8 +834,8 @@ void enchantingSuite(JobTestWorld& j, const Check& check) {
 // schools of fish (they do not save a failed catch; they run out after minSuccessOpens..maxSuccessOpens)
 void fishingSuite(JobTestWorld& j, const Check& check) {
     const WorldData& d = *j.data_;
-    World& w = j.w();
     if (!j.fresh(1, 1, 60, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     CharacterProfile& pr = w.playerProfileMutable();
     j.clearBags();
     pr.equipment[15] = 0;
@@ -946,11 +960,162 @@ void fishingSuite(JobTestWorld& j, const Check& check) {
     j.release();
 }
 
+// Lockpicking (a rogue's): Thieves' Tools, the lock's skill + Pick Lock's 5, failed attempts on lockboxes too, the
+// skill-up, a lockbox opened once; the skill's maximum follows the level (vMaNGOS CanOpenLock, CheckCast, EffectOpenLock)
+void lockpickingSuite(JobTestWorld& j, const Check& check) {
+    const WorldData& d = *j.data_;
+    if (!j.fresh(1, 4, 20, "Jobtest")) { check(false, "a test rogue"); return; }
+    World& w = j.w();
+    w.learnSpell(1804, true);
+    check(j.skill(kLockpicking) >= 1 && j.skillMax(kLockpicking) == 100, "Pick Lock brings Lockpicking, its maximum the level x 5 (" + num(j.skill(kLockpicking)) + "/" + num(j.skillMax(kLockpicking)) + " at 20)");
+    j.levelTo(30);
+    check(j.skillMax(kLockpicking) == 150, "level 30: Lockpicking maximum 150 (" + num(j.skillMax(kLockpicking)) + ")");
+    auto tt = d.spellTotems.find(1804);
+    check(tt != d.spellTotems.end() && tt->second.first == 5060, "Pick Lock needs Thieves' Tools (5060)");
+    // the lockboxes: Lock.dbc where the pack has it, else the 1.12 table
+    struct Box { uint32_t item; int32_t req; };
+    const Box boxes[] = {{4632, 1}, {4633, 25}, {4634, 70}, {4636, 125}, {4637, 175}, {4638, 225}, {5758, 225}, {5759, 225}, {5760, 225},
+                         {16882, 1}, {16883, 70}, {16884, 175}, {16885, 250}};
+    int known = 0, agree = 0;
+    for (const Box& b : boxes) {
+        const int32_t r = j.lockReq(b.item);
+        if (r >= 0) ++known;
+        if (r == b.req) ++agree;
+    }
+    check(known == 13 && agree == 13, "lockbox requirements: " + num(agree) + "/13 as 1.12 (" + std::string(!d.locks.loaded() ? "1.12 table" : "the pack's Lock.dbc") + ")");
+    const uint32_t box = 4633;   // Heavy Bronze Lockbox: 25
+    j.clearBags();
+    w.addItemToPlayer(box, 1, j.t);
+    j.setSkill(kLockpicking, 100, 150);
+    uint8_t r = j.castOnItem(1804, j.bagIndex(box));
+    check(r == 120, "without Thieves' Tools: refused (cast " + num(r) + ")");
+    w.addItemToPlayer(5060, 1, j.t);
+    j.setSkill(kLockpicking, 19, 150);
+    r = j.castOnItem(1804, j.bagIndex(box));
+    check(r == 44, "a 25 lock at Lockpicking 19 (24 with Pick Lock's 5): \"Requires Lockpicking 25\" (cast " + num(r) + ")");
+    j.setSkill(kLockpicking, 20, 150);
+    {
+        int fails = 0;
+        for (int i = 0; i < 1000; ++i) if (j.finalCheckOnItem(1804, j.bagIndex(box)) == 122) ++fails;
+        check(fails > 340 && fails < 450, "at 20 (+5 = the lock's 25) a lockbox fails 40% of the time (" + num(fails / 10) + "%)");
+        j.setSkill(kLockpicking, 45, 150);
+        fails = 0;
+        for (int i = 0; i < 300; ++i) if (j.finalCheckOnItem(1804, j.bagIndex(box)) == 122) ++fails;
+        check(fails == 0, "at 45 (+5 = 25 above the lock): never");
+    }
+    // picked: unlocked once, the skill up (orange: 20 for a 25 lock)
+    {
+        uint8_t got = 122;
+        uint16_t v0 = 0;
+        for (int i = 0; i < 30 && got == 122; ++i) { j.setSkill(kLockpicking, 20, 150); v0 = 20; got = j.castOnItem(1804, j.bagIndex(box)); }
+        const int bi = j.bagIndex(box);
+        check(got == 0 && bi >= 0 && (w.playerProfile().bag[bi].flags & kBagUnlocked), "picked: the lockbox is unlocked (cast " + num(got) + ")");
+        check(j.skill(kLockpicking) == v0 + 1, "an orange lock raises Lockpicking (20 -> " + num(j.skill(kLockpicking)) + ")");
+        check(j.countOf(5060) == 1, "Thieves' Tools are kept");
+        r = j.castOnItem(1804, j.bagIndex(box));
+        check(r == 10, "an unlocked box cannot be picked again (cast " + num(r) + ")");
+    }
+    // the gathering colours apply: 50 for a 25 lock is green (25%), 125 grey
+    {
+        auto rate = [&](uint16_t value, int n) { int ups = 0; for (int i = 0; i < n; ++i) { j.setSkill(kLockpicking, value, 300); j.gatherGain(kLockpicking, 25); if (j.skill(kLockpicking) > value) ++ups; } return ups; };
+        const int y = rate(50, 1000), g = rate(75, 1000), gr = rate(125, 300);
+        check(y > 700 && y < 800 && g > 200 && g < 300 && gr == 0, "a 25 lock: yellow at 50 (" + num(y / 10) + "%), green at 75 (" + num(g / 10) + "%), grey at 125");
+    }
+    j.release();
+}
+
+// weapon and defense skills: vMaNGOS Player::UpdateCombatSkills and ProcSkillsAndReactives
+void weaponSkillsSuite(JobTestWorld& j, const Check& check) {
+    if (!j.fresh(1, 1, 10, "Jobtest")) { check(false, "a test warrior"); return; }
+    World& w = j.w();
+    CharacterProfile& pr = w.playerProfileMutable();
+    w.learnSpell(201, true);   // One-Handed Swords (a warrior's from the start)
+    pr.equipment[15] = 25;   // Worn Shortsword: Swords (43)
+    w.recalcStats(*j.me);
+    check(j.skill(43) >= 1 && j.skillMax(43) == 50, "a level 10 warrior: Swords " + num(j.skill(43)) + "/" + num(j.skillMax(43)) + " (the maximum 5 x level)");
+    Entity* mob = j.creature(299, 3.0f);
+    check(mob != nullptr, "a beast to hit");
+    if (!mob) { j.release(); return; }
+    mob->level = 10;
+    auto rate = [&](uint16_t skill, uint16_t value, bool defence, int n, Entity* foe) {
+        int ups = 0;
+        for (int i = 0; i < n; ++i) { j.setSkill(skill, value, 50); j.combatGain(*foe, defence); if (j.skill(skill) > value) ++ups; }
+        return ups;
+    };
+    check(rate(43, 5, false, 200, mob) == 200, "Swords 5/50: every swing teaches (90% of the maximum: 100% chance)");
+    const int high = rate(43, 49, false, 1000, mob);
+    check(high > 0 && high < 300, "Swords 49/50: rarely (" + num(high / 10) + "%)");
+    check(rate(43, 50, false, 200, mob) == 0, "Swords 50/50: never past the level's maximum");
+    // defense: 3 x (mob level - grey level) x (max - value) / level
+    {
+        const int d = rate(95, 5, true, 1000, mob);   // grey for 10 is 4: 3 x 6 x 45 / 10 = 81%
+        check(d > 760 && d < 860, "Defense 5/50 against a level 10 beast: 81% (" + num(d / 10) + "%)");
+    }
+    // not from players, their pets or companions
+    {
+        Entity* pet = j.creature(299, 4.0f);
+        if (pet) { pet->petOwner = j.me->guid; check(rate(43, 5, false, 100, pet) == 0, "no weapon skill from a player's pet"); pet->petOwner = 0; j.remove(pet); }
+    }
+    // unarmed, a fishing pole, a form
+    pr.equipment[15] = 0;
+    w.recalcStats(*j.me);
+    if (!w.skills().count(162)) j.setSkill(162, 5, 50);
+    check(rate(162, 5, false, 50, mob) == 50, "no weapon: Unarmed rises");
+    pr.equipment[15] = 6256;
+    w.recalcStats(*j.me);
+    {
+        j.setSkill(43, 5, 50); j.setSkill(162, 5, 50);
+        for (int i = 0; i < 50; ++i) j.combatGain(*mob, false);
+        check(j.skill(43) == 5 && j.skill(162) == 5, "a fishing pole teaches no weapon skill");
+    }
+    pr.equipment[15] = 25;
+    w.recalcStats(*j.me);
+    j.setForm(1);
+    check(rate(43, 5, false, 50, mob) == 0, "in cat form: no weapon skill");
+    j.setForm(0);
+    // a melee spell that needs no weapon (Bloodthirst 23881: EquippedItemClass -1) teaches nothing; Heroic Strike (78) does
+    {
+        const SpellInfo* bt = j.data_->spellInfo(23881);
+        const SpellInfo* hs = j.data_->spellInfo(78);
+        if (bt && hs) {
+            int btUps = 0, hsUps = 0;
+            for (int i = 0; i < 50; ++i) { j.setSkill(43, 5, 50); mob->hp = (int32_t)mob->maxHp; j.melee(*mob, 23881); if (j.skill(43) > 5) ++btUps; }
+            for (int i = 0; i < 50; ++i) { j.setSkill(43, 5, 50); mob->hp = (int32_t)mob->maxHp; j.melee(*mob, 78); if (j.skill(43) > 5) ++hsUps; }
+            check(btUps == 0 && hsUps > 0, "Bloodthirst teaches no weapon skill (" + num(btUps) + "), Heroic Strike does (" + num(hsUps) + "/50) (item class " + num(bt->equippedItemClass) + " / " + num(hs->equippedItemClass) + ")");
+        }
+    }
+    j.remove(mob);
+    j.release();
+}
+
+// Poisons (a rogue's): the skill follows the level, poisons are made like recipes, and go on weapons for 30 minutes
+void poisonsSuite(JobTestWorld& j, const Check& check) {
+    if (!j.fresh(1, 4, 30, "Jobtest")) { check(false, "a test rogue"); return; }
+    World& w = j.w();
+    w.learnSpell(2842, true);
+    check(j.skill(40) >= 1 && j.skillMax(40) == 150, "Poisons: the skill, its maximum the level x 5 (" + num(j.skill(40)) + "/" + num(j.skillMax(40)) + " at 30)");
+    recipeSuite(j, 40, {8681, "Instant Poison"}, check);
+    CharacterProfile& pr = w.playerProfileMutable();
+    j.clearBags();
+    w.addItemToPlayer(6947, 2, j.t);
+    pr.equipment[15] = 2092; pr.equipEnch[15] = ItemEnchants();   // Worn Dagger
+    w.recalcStats(*j.me);
+    uint8_t r = j.use(6947, 115);
+    check(r == 0 && pr.equipEnch[15].temp == 323 && pr.equipEnch[15].tempMs == 1800u * 1000u && j.countOf(6947) == 1,
+          "Instant Poison on a dagger: enchantment 323 for 30 minutes, one vial used (cast " + num(r) + ", " + num(pr.equipEnch[15].tempMs / 1000) + " s)");
+    auto ch = j.data_->enchantCharges.find(8679);
+    if (ch != j.data_->enchantCharges.end()) check(pr.equipEnch[15].charges == ch->second, "and its charges (" + num(pr.equipEnch[15].charges) + ")");
+    pr.equipment[17] = 2504; pr.equipEnch[17] = ItemEnchants();   // Worn Shortbow
+    r = j.use(6947, 117);
+    check(r == 25 && j.countOf(6947) == 1, "not on a bow (cast " + num(r) + ")");
+    j.release();
+}
+
 // ---------------------------------------------------------------- what the professions make, in use
 void firstAidUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     const WorldData& d = *j.data_;
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     const SpellInfo* fa = d.spellInfo(746);
     const SpellInfo* rb = d.spellInfo(11196);
     check(fa && fa->mechanic == 16 && rb, "First Aid (746) is a bandage (mechanic 16); Recently Bandaged (11196) is in the pack");
@@ -1000,8 +1165,8 @@ void firstAidUse(JobTestWorld& j, const Check& check) {
 }
 
 void alchemyUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     j.clearBags();
     w.addItemToPlayer(118, 2, j.t);
     j.me->hp = 50;
@@ -1033,8 +1198,8 @@ void alchemyUse(JobTestWorld& j, const Check& check) {
 }
 
 void engineeringUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     j.clearBags();
     w.addItemToPlayer(4360, 2, j.t);
     w.learnSpell(4036, true);
@@ -1047,8 +1212,8 @@ void engineeringUse(JobTestWorld& j, const Check& check) {
 }
 
 void blacksmithingUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     CharacterProfile& pr = w.playerProfileMutable();
     j.clearBags();
     w.addItemToPlayer(2862, 2, j.t);
@@ -1068,8 +1233,8 @@ void blacksmithingUse(JobTestWorld& j, const Check& check) {
 }
 
 void leatherworkingUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     CharacterProfile& pr = w.playerProfileMutable();
     j.clearBags();
     w.addItemToPlayer(2304, 1, j.t);
@@ -1085,8 +1250,8 @@ void leatherworkingUse(JobTestWorld& j, const Check& check) {
 }
 
 void tailoringUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     CharacterProfile& pr = w.playerProfileMutable();
     const int cap0 = w.bagCapacity();
     int free = -1;
@@ -1101,8 +1266,8 @@ void tailoringUse(JobTestWorld& j, const Check& check) {
 }
 
 void cookingUse(JobTestWorld& j, const Check& check) {
-    World& w = j.w();
     if (!j.fresh(1, 1, 30, "Jobtest")) { check(false, "a test character"); return; }
+    World& w = j.w();
     w.learnSpell(2550, true);
     w.learnSpell(818, false);
     w.learnSpell(2539, false);
@@ -1140,9 +1305,30 @@ void craftSuite(JobTestWorld& j, uint16_t skill, std::initializer_list<Recipe> r
 }  // namespace
 
 // `.dbg jobtest <job>` for the suites of this file; false: not one of them
+namespace {
+// the additional skills (not professions: no ranks to train)
+struct Extra { const char* key; const char* name; void (*run)(JobTestWorld&, const Check&); };
+const Extra kExtras[] = {
+    {"lockpicking", "Lockpicking", lockpickingSuite},
+    {"weaponskills", "Weapon and defense skills", weaponSkillsSuite},
+    {"poisons", "Poisons", poisonsSuite},
+};
+const Extra* extraOf(const std::string& key) {
+    for (const Extra& e : kExtras) if (key == e.key) return &e;
+    return nullptr;
+}
+}  // namespace
+
 bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const std::function<void(bool, const std::string&)>& check) {
+    if (!data_) return false;
+    if (const Extra* x = extraOf(job)) {
+        JobTestWorld j(data_, nowMs);
+        x->run(j, check);
+        j.release();
+        return true;
+    }
     const Spec* sp = specOf(job);
-    if (!sp || !data_) return false;
+    if (!sp) return false;
     JobTestWorld j(data_, nowMs);
     rankSuite(j, *sp, check, savePath_);
     if (job == "herbalism") herbalismSuite(j, check);
@@ -1163,11 +1349,13 @@ bool OfflineSession::runJobSuite(const std::string& job, uint32_t nowMs, const s
 std::vector<std::string> OfflineSession::jobSuiteNames() {
     std::vector<std::string> v{"mining", "riding"};
     for (const Spec& s : kSpecs) v.push_back(s.key);
+    for (const Extra& e : kExtras) v.push_back(e.key);
     return v;
 }
 
 std::string OfflineSession::jobSuiteTitle(const std::string& job) {
     if (const Spec* s = specOf(job)) return s->name;
+    if (const Extra* e = extraOf(job)) return e->name;
     return job;
 }
 

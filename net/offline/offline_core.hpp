@@ -2554,6 +2554,8 @@ private:
     bool hasItemInBags(uint32_t entry) const;
     void markSkinnable(Entity& corpse);
     bool toolsHeld(const SpellInfo& s) const;   // vMaNGOS CheckItems Totem[]
+    int32_t lockSkillBonus(const SpellInfo& s, int k) const;
+    int32_t itemLockSkillReq(uint32_t entry) const;
     bool unitMechanicImmune(const Entity& dst, const SpellInfo& s) const;
     void channelAuraBroken(uint64_t casterGuid, uint32_t spell, uint32_t nowMs);
     void finishSpellCast(Entity& e, uint32_t nowMs);

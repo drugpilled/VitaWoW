@@ -33,6 +33,20 @@ int32_t skillGainChance(uint32_t value, uint32_t grey, uint32_t green, uint32_t 
 
 // The skill Lock.dbc (1.12.1) asks of the gathering locks, for packs converted without locks.txt (the host CI pack).
 // The rule's thresholds (orange below +25, yellow, green +50, grey +100) then still match vMaNGOS. -1: not a known lock.
+// 1.12.1 Lock.dbc skill of the lockboxes and junkboxes, by item, when the pack has no locks.txt (-1: unknown)
+int32_t lockboxFallback(uint32_t item) {
+    switch (item) {
+        case 4632: case 16882: case 6354: return 1;          // Ornate Bronze Lockbox, Battered Junkbox, Small Locked Chest
+        case 4633: return 25;                                // Heavy Bronze Lockbox
+        case 4634: case 16883: case 6355: return 70;         // Iron Lockbox, Worn Junkbox, Sturdy Locked Chest
+        case 4636: return 125;                               // Strong Iron Lockbox
+        case 4637: case 16884: case 13875: return 175;       // Steel Lockbox, Sturdy Junkbox, Ironbound Locked Chest
+        case 4638: case 5758: case 5759: case 5760: return 225;   // Reinforced Steel, Mithril, Thorium, Eternium Lockbox
+        case 16885: case 13918: return 250;                  // Heavy Junkbox, Reinforced Locked Chest
+        default: return -1;
+    }
+}
+
 int32_t gatherLockFallback(uint32_t lockId) {
     switch (lockId) {
         // mining (LockType 3)
@@ -246,6 +260,24 @@ bool World::spellFocusNear(const Entity& caster, const SpellInfo& s) const {
     return false;
 }
 
+// vMaNGOS Spell::CanOpenLock: the spell's own points count with the skill (Pick Lock: 4 + 1 = 5; gathering: -1 + 1 = 0)
+int32_t World::lockSkillBonus(const SpellInfo& s, int k) const {
+    return std::max<int32_t>(0, s.basePoints[k] + (int32_t)s.baseDice[k]);
+}
+
+// the Lockpicking a locked item needs (Lock.dbc, else the 1.12 table); -1: no lock to pick
+int32_t World::itemLockSkillReq(uint32_t entry) const {
+    if (!data_) return -1;
+    const ItemExtra* x = data_->itemExtraOf(entry);
+    if (!x || !x->lock) return -1;
+    if (const std::vector<LockCase>* lock = data_->locks.lock(x->lock)) {
+        for (const LockCase& c : *lock) if (c.type == 2 && c.index == 1) return (int32_t)c.skill;
+        return -1;
+    }
+    const int32_t fb = lockboxFallback(entry);
+    return fb >= 0 ? fb : 1;
+}
+
 // vMaNGOS Spell::CheckItems, Totem[]: the tools a spell needs (a pick, a hammer, an enchanter's rod), carried or worn
 bool World::toolsHeld(const SpellInfo& s) const {
     if (!data_) return true;
@@ -285,7 +317,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
                 const uint16_t req = lockSkillReq(*target, lockType, &has);
                 if (!has) return 10;
                 const uint16_t skill = skillOfLockType(lockType);
-                if (skill && skillValue(skill) < req) return 44;   // LOW_CASTLEVEL ("Requires Herbalism 50")
+                if (skill && (int32_t)skillValue(skill) + lockSkillBonus(s, k) < (int32_t)req) return 44;   // LOW_CASTLEVEL ("Requires Herbalism 50")
                 if (target->goRolled && target->looted) return 10;
                 break;
             }
@@ -345,14 +377,19 @@ uint8_t World::tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* t
     for (int k = 0; k < 3; ++k) {
         int32_t req = -1, skillNow = 0;
         bool canFailAtMax = true;
-        if (s.effect[k] == E_OPEN_LOCK && target && target->objType == 5 && curItemTarget_ < 0) {
+        if (s.effect[k] == E_OPEN_LOCK && curItemTarget_ >= 0) {   // a lockbox: Pick Lock can fail too (CheckCast OPEN_LOCK_ITEM)
+            if ((uint32_t)s.miscValue[k] != 1) continue;
+            req = itemLockSkillReq(itemTargetEntry(curItemTarget_));
+            if (req < 0) continue;
+            skillNow = (int32_t)skillValue(kLockpicking) + lockSkillBonus(s, k);
+        } else if (s.effect[k] == E_OPEN_LOCK && target && target->objType == 5 && curItemTarget_ < 0) {
             const uint32_t lockType = (uint32_t)s.miscValue[k];
             const uint16_t skill = skillOfLockType(lockType);
             if (!skill) continue;
             bool has = false;
             req = lockSkillReq(*target, lockType, &has);
             if (!has) continue;
-            skillNow = skillValue(skill);
+            skillNow = (int32_t)skillValue(skill) + lockSkillBonus(s, k);   // (vMaNGOS CanOpenLock: + the spell's points: Pick Lock 5)
             canFailAtMax = skill == kLockpicking;
         } else if (s.effect[k] == E_SKINNING && target && target->objType == 3) {
             const SkinInfo* si = nullptr;

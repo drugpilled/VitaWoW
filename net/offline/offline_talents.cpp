@@ -39,6 +39,8 @@ uint8_t fallbackCategory(uint16_t skill) {
             return 6;
         case 293: case 413: case 414: case 415: case 433:
             return 8;
+        case 40: case 633:   // Poisons, Lockpicking: class skills at the level's maximum (GetSkillRangeType: LEVEL)
+            return 7;
         case 98: case 109: case 111: case 113: case 115: case 137: case 138: case 139: case 140: case 141: case 313:
         case 315: case 673:
             return 10;
@@ -170,6 +172,7 @@ uint16_t World::defenseSkillOf(const Entity& e) const {
 // vMaNGOS Player::UpdateCombatSkills
 void World::combatSkillGain(Entity& p, const Entity& foe, bool defence) {
     if (!p.self || foe.self || foe.bot) return;
+    if (foe.petOwner || foe.charmedBy) if (const Entity* o = entity(foe.petOwner ? foe.petOwner : foe.charmedBy)) if (o->self || o->bot) return;   // (no skill from a player's pet: IsCharmerOrOwnerPlayerOrPlayerItself)
     const UnitSpellState* st = spellStateIf(p);
     if (!defence && st && (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31)) return;
     uint16_t skill = kSkillDefense;
@@ -568,8 +571,11 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
             }
     }
     // weapon and defense skills, procs (attacker: done melee (spell) hit, victim: taken)
-    if (a.self) combatSkillGain(a, b, false);
-    if (b.self) combatSkillGain(b, a, true);
+    // (vMaNGOS ProcSkillsAndReactives: Bloodthirst, Hammer of Wrath ... - a spell that does not need a weapon - teach nothing)
+    if (!s || s->equippedItemClass == 2) {
+        if (a.self) combatSkillGain(a, b, false);
+        if (b.self) combatSkillGain(b, a, true);
+    }
     const uint32_t doneFlag = s ? 0x10 : 0x4, takenFlag = s ? 0x20 : 0x8;
     procEvent(a, &b, doneFlag, procEx, s, d, nowMs);
     if (b.alive()) procEvent(b, &a, takenFlag, procEx, s, d, nowMs);

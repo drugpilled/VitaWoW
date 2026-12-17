@@ -4,6 +4,10 @@ on:
     paths:
       - 'common/**'
       - 'converter/tests/char_test.cpp'
+      - 'converter/tests/start_outfit_test.cpp'
+      - 'converter/src/conv.h'
+      - 'converter/src/items.cpp'
+      - 'converter/src/texts.cpp'
       - '.github/workflows/footwear-regression.yml'
   workflow_dispatch:
 jobs:
@@ -15,3 +19,7 @@ jobs:
         run: g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Icommon converter/tests/char_test.cpp -o char_test
       - name: Verify footwear and leggings regression
         run: ./char_test --strict-footwear
+      - name: Verify starting outfit layouts
+        run: |
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Icommon converter/tests/start_outfit_test.cpp -o start_outfit_test
+          ./start_outfit_test

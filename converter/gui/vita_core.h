@@ -48,7 +48,7 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
 inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
-                                      const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false) {
+                                      const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false, bool uncappedAnimations = false) {
     using w3gui::Step;
     using w3gui::joinPath;
     std::vector<Step> v;
@@ -60,6 +60,10 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         for (auto& x : a) s.args.push_back(x);
         if (uncappedPlayers && (pr == Preset::All || (pr == Preset::Test && std::find(a.begin(), a.end(), "--players") != a.end()))) {
             s.args.push_back("--player-tris");
+            s.args.push_back("0");
+        }
+        if (uncappedAnimations && (pr == Preset::All || (pr == Preset::Test && std::find(a.begin(), a.end(), "--players") != a.end()))) {
+            s.args.push_back("--player-anim-kb");
             s.args.push_back("0");
         }
         return s;

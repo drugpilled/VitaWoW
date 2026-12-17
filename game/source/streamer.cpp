@@ -1446,8 +1446,16 @@ void onJobDone(Job* j) {
                     for (u32 i = 0; i < t->wh->texCount; ++i) t->wtex.push_back(acquireTex(ids[i]));
                 } else if (j->kind == JobKind::Placement) {
                     W3dPlacementHeader ph;
-                    memcpy(&ph, t->plcm, sizeof ph);
-                    const W3dPlacement* p = (const W3dPlacement*)(t->plcm + sizeof ph);
+                    if (j->size < sizeof ph) {
+                        free(t->plcm); t->plcm = nullptr;
+                        ph = {};
+                    } else {
+                        memcpy(&ph, t->plcm, sizeof ph);
+                        if ((uint64_t)ph.count * sizeof(W3dPlacement) + sizeof ph > j->size) ph = {};
+                    }
+                    uint32_t lightCount = 0, lightCursor = 0;
+                    const auto* lights = w3d_placement_lights(t->plcm, j->size, &lightCount);
+                    const W3dPlacement* p = t->plcm ? (const W3dPlacement*)(t->plcm + sizeof ph) : nullptr;
                     t->instances.reserve(ph.count);
                     t->plToInst.assign(ph.count, -1);   // 6.54: the PVS names doodads by their PLCM index
                     std::unordered_map<uint32_t, Model*> local;
@@ -1455,6 +1463,8 @@ void onJobDone(Job* j) {
                     t->bldgs.clear();
                     findBuildings(p, ph.count, bldgOf, ownerOf, (int)t->bldgs.size());
                     for (u32 i = 0; i < ph.count; ++i) {
+                        const W3dPlacementLight* light = lightCursor < lightCount && lights[lightCursor].placementIndex == i
+                            ? &lights[lightCursor++] : nullptr;
                         Model*& m = local[p[i].modelId];
                         const uint8_t cls = bldgOf[i] ? kClsBldModel : kClsObject;
                         AnchorScope as(p[i].pos, cls);   // read in order of distance from the camera, probable buildings first
@@ -1476,6 +1486,7 @@ void onJobDone(Job* j) {
                         in.radius = 0;   // filled once the model header is known
                         lightToModel(in.rot, in.lightModel);
                         in.pl = i;
+                        if (light) { memcpy(in.authoredLight, light->rgba, 4); in.hasAuthoredLight = true; }
                         t->instances.push_back(in);
                     }
                     free(t->plcm);

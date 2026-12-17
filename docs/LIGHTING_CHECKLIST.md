@@ -38,12 +38,17 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 1.09 Inspect indoor/outdoor detection
 - [x] 1.10 Document missing components
 
+## MOCV extraction (2.01–2.04)
+
+- Era reference: https://github.com/cleverca22/wowmapviewer/blob/master/src/wmo.cpp documents BGRA baked interior colors; later client fixups documented at https://www.getmangos.eu/wiki/referenceinfo/clientfiles/wmo-file-r20030/ are not established for 1.12.1. Preserve raw alpha and defer exact blending to 2.15–2.20.
+- `converter/src/wmo.cpp` now extracts first MOCV from bounded MOGP subchunks, validates exact vertex count, converts BGRA to RGBA, distinguishes missing/malformed data from authored white, and traces valid counts. Reuses WoWee for geometry. No serialization/rendering yet. Build and synthetic tests pending.
+
 ## Phase 2: Architectural vertex lighting
 
-- [ ] 2.01 Verify Vanilla MOCV structure
-- [ ] 2.02 Implement or reuse MOCV parsing
-- [ ] 2.03 Verify channel ordering
-- [ ] 2.04 Handle missing colors
+- [x] 2.01 Verify Vanilla MOCV structure
+- [x] 2.02 Implement or reuse MOCV parsing
+- [x] 2.03 Verify channel ordering
+- [x] 2.04 Handle missing colors
 - [ ] 2.05 Preserve colors during conversion
 - [ ] 2.06 Preserve colors during deduplication
 - [ ] 2.07 Preserve gradients during simplification
@@ -244,6 +249,6 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [ ] 10.11 Publish releases
 - [ ] 10.12 Verify artifacts
 
-Total: 189 tasks; 10 initial audit tasks complete.
+Total: 189 tasks; 14 tasks complete (10 audit, 4 extraction; build verification pending).
 
-Next: 2.01–2.04, verify Vanilla MOCV semantics, reuse or correct upstream parsing, channel order and absent-color behavior.
+Next: 2.05–2.07, preserve colors in ModelSource, merging and simplification (including LODs).

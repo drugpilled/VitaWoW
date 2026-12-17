@@ -514,6 +514,7 @@ std::vector<uint32_t> uiCodepoints();   // Latin, Cyrillic, the signs the UI dra
 uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& m2Path, const std::string& texPath,
                       const Options& o, ConvStats& st);
 // ITEM entries for every ItemDisplayInfo row: body layers per sex, geoset groups, cloak, models (items.cpp).
+int inspectHumanOutfits(const DataDir& data);
 bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st);
 
 // Creatures: CMDL/CDSP entries for CreatureDisplayInfo (o.creatures).

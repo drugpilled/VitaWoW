@@ -5365,6 +5365,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     const SimEvent* ev = world_.events();
     const int n = world_.eventCount();
     bool inventoryDirty = false, questLogDirty = false;
+    unsigned consumedBagBefore = 0;
+    bool consumedRanged = false;
     for (int i = 0; i < n; ++i) {
         const SimEvent& e = ev[i];
         Entity* a = world_.entity(e.a);
@@ -5741,6 +5743,12 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     sendUpdateObject(u.finish());
                 }
                 break;
+            case SimEvent::ItemConsumed:
+                inventoryDirty = true;
+                saveSoon_ = true;
+                if (e.flags == 1) consumedRanged = true;
+                else consumedBagBefore = std::max(consumedBagBefore, e.spell);
+                break;
             case SimEvent::ItemGained:
                 inventoryDirty = true;
                 saveSoon_ = true;
@@ -5966,7 +5974,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     }
     if (world_.eventsDropped && trace) { trace("events: " + std::to_string(world_.eventsDropped) + " dropped (buffer full)"); world_.eventsDropped = 0; }
     world_.clearEvents();
-    if (inventoryDirty) sendInventory();
+    if (consumedRanged && !world_.playerProfile().equipment[17]) {
+        Writer w; w.u64(itemGuidFor(true, 17)); send(0x0AA, w.b);
+    }
+    if (consumedBagBefore > world_.playerProfile().bagCount) resendBag((uint8_t)consumedBagBefore);
+    else if (inventoryDirty) { sendInventory(); if (consumedRanged || consumedBagBefore) sendSelfFields(); }
     if (questLogDirty) {
         sendQuestLog();
         refreshObjectFlags();   // WoWVita: quest objects light up / go dark

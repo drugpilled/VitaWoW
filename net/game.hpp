@@ -21,6 +21,9 @@
 
 namespace w3n {
 
+// Shared Vanilla 1.12.1 item opcode (CMaNGOS classic Opcodes.h).
+constexpr uint16_t CMSG_SET_AMMO = 0x268; // payload: u32 projectile item entry, zero clears
+
 // ---------------------------------------------------------------- chat, target, melee, loot (stage 5.6/5.7)
 // Chat types of 1.12 (vMaNGOS SharedDefines.h ChatMsg; WoWee's enum is the WotLK numbering).
 namespace Chat {

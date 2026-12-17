@@ -91,6 +91,27 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
                     check(w.selectAmmo(other) == 1 && pr.selectedAmmo == arrow, "reject level-restricted ammunition and preserve selection");
                     pr.level = oldLevel;
                 } else check(false, "level-restricted fixture required");
+                // Synthetic item metadata lives in a tiny separate data pack, never the shared pack.
+                {
+                    auto restrictedData = std::make_unique<WorldData>();
+                    restrictedData->items.push_back(*data_->item(arrow));
+                    auto& rules = restrictedData->itemStats[arrow];
+                    w.setData(restrictedData.get());
+                    rules.allowableClass = 1u << 0; // warrior only
+                    check(w.selectAmmo(arrow) == 2, "class-restricted ammunition rejected");
+                    rules.allowableClass = 1u << (pr.cls - 1);
+                    check(w.selectAmmo(arrow) == 0, "allowed class accepted");
+                    rules.allowableRace = 1u << 1; // orc only
+                    check(w.selectAmmo(arrow) == 2, "race-restricted ammunition rejected");
+                    rules.allowableRace = 1u << (pr.race - 1);
+                    check(w.selectAmmo(arrow) == 0, "allowed race accepted");
+                    rules.requiredSkill = 186; rules.requiredSkillRank = 75;
+                    w.setSkills({186u, 1u | (75u << 16)});
+                    check(w.selectAmmo(arrow) == 4, "insufficient skill rank rejected");
+                    w.setSkills({186u, 75u | (75u << 16)});
+                    check(w.selectAmmo(arrow) == 0, "sufficient skill rank accepted");
+                    w.setData(data_);
+                }
                 const bool wasDead = me->dead;
                 me->dead = true;
                 check(w.selectAmmo(bullet) == 38 && pr.selectedAmmo == arrow, "dead character cannot change ammunition");

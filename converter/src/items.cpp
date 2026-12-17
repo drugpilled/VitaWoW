@@ -14,6 +14,7 @@
 // RightModelTexture 4, Icon 5, GeosetGroup1..3 6..8, Flags 9, SpellVisualID 10, GroupSoundID 11, HelmetGeosetVis 12/13,
 // textures ArmUpper..Foot 14..21, ItemVisual 22.
 #include "conv.h"
+#include "creature_model.h"
 #include "w3d_character.h"
 
 #include <algorithm>
@@ -74,6 +75,97 @@ void findVisColumns(const DbcTable& idi, const DbcTable& vis, uint32_t& male, ui
 }
 
 }  // namespace
+
+int inspectHumanOutfits(const DataDir& data) {
+    DbcTable outfits, idi;
+    if (!outfits.load(data, "CharStartOutfit.dbc") || outfits.fields != 38 ||
+        !idi.load(data, "ItemDisplayInfo.dbc") || idi.fields != 23) {
+        std::fprintf(stderr, "Expected Vanilla 38/23-field outfit/display DBCs\n");
+        return 1;
+    }
+    const std::string path = "Character\\Human\\Male\\HumanMale.m2";
+    std::vector<uint8_t> bytes;
+    if (!data.read(path, bytes)) { std::fprintf(stderr, "Missing %s\n", path.c_str()); return 1; }
+    auto model = loadM2(bytes);
+    if (model.batches.empty() || model.indices.empty()) {
+        std::vector<uint8_t> skin;
+        if (data.read(wowee::pipeline::skinPathForM2(path), skin))
+            wowee::pipeline::M2Loader::loadSkin(skin, model);
+    }
+    std::set<uint16_t> ids;
+    for (const auto& b : model.batches)
+        if (!b.submeshLevel && b.indexCount >= 3 &&
+            (size_t)b.indexStart + b.indexCount <= model.indices.size()) ids.insert(b.submeshId);
+    if (ids.empty()) { std::fprintf(stderr, "No model geometry\n"); return 1; }
+    std::vector<uint16_t> all(ids.begin(), ids.end());
+    std::printf("Source M2 LOD0 geosets:");
+    for (auto id : all) std::printf(" %u", (unsigned)id);
+    std::puts("\nSelection uses source geometry and default hair, not a converted pack.");
+    std::map<uint32_t, uint32_t> rows;
+    for (uint32_t r = 0; r < idi.records; ++r) rows[idi.u32(r, 0)] = r;
+    const unsigned classes[] = {1, 2, 4, 5, 8, 9};
+    const char* names[] = {"Warrior", "Paladin", "Rogue", "Priest", "Mage", "Warlock"};
+    bool ok = true;
+    for (int c = 0; c < 6; ++c) {
+        bool found = false;
+        for (uint32_t r = 0; r < outfits.records; ++r) {
+            if ((outfits.u32(r, 1) & 0xffffffu) != (1u | (classes[c] << 8))) continue;
+            found = true;
+            std::printf("\n%s outfit row=%u key=%u\n", names[c], outfits.u32(r, 0), outfits.u32(r, 1));
+            W3dItemDisplay items[W3D_EQ_SLOTS]{};
+            const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};
+            for (unsigned i = 0; i < 12; ++i) {
+                unsigned item = outfits.u32(r, 2+i), display = outfits.u32(r, 14+i), inv = outfits.u32(r, 26+i);
+                int slot = -1;
+                switch (inv) {
+                    case 1: slot=W3D_EQ_HEAD; break;
+                    case 4: slot=W3D_EQ_SHIRT; break;
+                    case 5: case 20: slot=W3D_EQ_CHEST; break;
+                    case 6: slot=W3D_EQ_WAIST; break;
+                    case 7: slot=W3D_EQ_LEGS; break;
+                    case 8: slot=W3D_EQ_FEET; break;
+                    case 9: slot=W3D_EQ_WRISTS; break;
+                    case 10: slot=W3D_EQ_HANDS; break;
+                    case 16: slot=W3D_EQ_BACK; break;
+                    case 19: slot=W3D_EQ_TABARD; break;
+                }
+                if (!display && !item) continue;
+                std::printf(" item=%u display=%u inventory=%u", item, display, inv);
+                auto it = rows.find(display);
+                if (it == rows.end()) { std::puts(" missing display record"); if (slot >= 0) ok=false; continue; }
+                auto d = it->second;
+                std::printf(" GG=(%u,%u,%u)\n", idi.u32(d,6), idi.u32(d,7), idi.u32(d,8));
+                for (int reg=5; reg<8; ++reg) {
+                    auto name=idi.str(d,kColTex[reg]);
+                    std::printf("  %s: %s", kRegionDir[reg], name.empty() ? "(none)" : name.c_str());
+                    if (!name.empty()) {
+                        auto base=std::string("Item\\TextureComponents\\")+kRegionDir[reg]+"\\"+name;
+                        bool present=false;
+                        for (const char* suffix : {"_M.blp","_U.blp",".blp"}) {
+                            auto p=base+suffix;
+                            if (exists(data,p)) { std::printf(" -> %s",p.c_str()); present=true; break; }
+                        }
+                        if (!present) std::printf(" -> MISSING");
+                    }
+                    std::puts("");
+                }
+                if (slot >= 0) {
+                    for (int k=0;k<3;++k) items[slot].gg[k]=(uint8_t)std::min<uint32_t>(idi.u32(d,6+k),20);
+                    worn[slot]=&items[slot];
+                }
+            }
+            W3dEquipResolved er;
+            w3d_equip_resolve(worn,0,&er);
+            uint16_t selected[W3D_DISPLAY_GEOSETS];
+            int n=w3d_humanoid_geosets(all.data(),(int)all.size(),1,1,0,0,0,&er.geo,selected,W3D_DISPLAY_GEOSETS);
+            std::printf(" VitaWoW selected:");
+            for (int i=0;i<n;++i) std::printf(" %u",(unsigned)selected[i]);
+            std::puts("");
+        }
+        if (!found) { std::printf("%s: missing outfit\n",names[c]); ok=false; }
+    }
+    return ok ? 0 : 1;
+}
 
 bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st) {
     DbcTable idi, vis;

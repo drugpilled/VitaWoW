@@ -326,6 +326,7 @@ const char* typeName(uint32_t t) {
         case W3D_ENTRY_TEXTURE: return "TEX ";
         case W3D_ENTRY_MODEL: return "MODL";
         case W3D_ENTRY_PLACEMENT: return "PLCM";
+        case W3D_ENTRY_LOCAL_LIGHT: return "LLIT";
         case W3D_ENTRY_WATER: return "WATR";
         case W3D_ENTRY_LIQUID: return "LIQD";
         case W3D_ENTRY_PACKINFO: return "PINF";
@@ -749,6 +750,22 @@ int printPackInfo(const std::string& path) {
             if (g.modelId && !byKey.count({W3D_ENTRY_MODEL, g.modelId})) return fail("glue scene model not packed");
             std::printf("  glue scene %u: model %08x, camera %s, stand %s, radius %.1f\n", e[i].id, g.modelId,
                         (g.flags & W3D_GLUE_HAS_CAMERA) ? "yes" : "no", (g.flags & W3D_GLUE_HAS_STAND) ? "yes" : "no", g.radius);
+        } else if (e[i].type == W3D_ENTRY_LOCAL_LIGHT) {
+            if(e[i].id!=0 || !w3d_local_lights_valid(p,e[i].size)) return fail("local light catalog");
+            W3dLocalLightHeader lh;std::memcpy(&lh,p,sizeof lh);
+            size_t off=sizeof lh+size_t(lh.lightCount)*sizeof(W3dLocalLight);
+            for(uint32_t j=0;j<lh.groupCount;++j) {
+                W3dLocalLightGroup g;std::memcpy(&g,p+off+j*sizeof g,sizeof g);
+                auto it=byKey.find({W3D_ENTRY_PLACEMENT,g.tileId});
+                if(it==byKey.end() || it->second->size<sizeof(W3dPlacementHeader)) return fail("light group tile");
+                W3dPlacementHeader ph;std::memcpy(&ph,b.data()+it->second->offset,sizeof ph);
+                if(g.placementIndex>=ph.count) return fail("light group placement");
+            }
+            off+=size_t(lh.groupCount)*sizeof(W3dLocalLightGroup);
+            for(uint32_t j=0;j<lh.tileRefCount;++j) {
+                W3dLocalLightTileRef r;std::memcpy(&r,p+off+j*sizeof r,sizeof r);
+                if(!byKey.count({W3D_ENTRY_PLACEMENT,r.tileId})) return fail("light reference tile");
+            }
         } else if (e[i].type == W3D_ENTRY_PLACEMENT) {
             if (e[i].size < sizeof(W3dPlacementHeader)) return fail("placement header");
             W3dPlacementHeader ph; std::memcpy(&ph, p, sizeof ph);

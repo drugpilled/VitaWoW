@@ -808,9 +808,10 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (!dst.alive() || amount <= 0) return;
     if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
-    if (dst.armor > 0 && school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75%
-        const float ar = (float)dst.armor;
-        dmg = dmg - (int32_t)((float)dmg * std::min(0.75f, ar / (ar + 85.0f * (float)src.level + 400.0f)));
+    if (school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75 %, rounded down;
+        // the attacker's MOD_TARGET_RESISTANCE on physical lowers the armor
+        const float ar = std::max(0.0f, (float)dst.armor + auraTypeSum(src, 123, 1));
+        if (ar > 0) dmg = (int32_t)((float)dmg - (float)dmg * std::min(0.75f, ar / (ar + 85.0f * (float)src.level + 400.0f)));
     }
     if (dmg < 1) dmg = 1;
     if (inst_.map == 531 && dst.objType == 3 && &src != &dst && aqDamage(src, dst, dmg, spell, school, nowMs)) return;   // (AQ: immunities, Viscidus)
@@ -833,6 +834,10 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     }
     if (dst.distractMs) { if (dst.stunnedUntilMs == dst.distractMs) dst.stunnedUntilMs = 0; dst.distractMs = 0; }   // (a distracted creature that is hit)
     const bool preventedByThekal = inst_.map == 309 && ekDamage5(dst, dmg, nowMs);
+    if (dst.objType == 3 && !dst.self && !dst.bot) {   // Creature::CountDamageTaken (Unit::DealDamage): from a player, its pet, or itself
+        const Entity& side = sideOf(src);
+        if (side.self || side.bot || &src == &dst) dst.playerDmgTaken += (uint32_t)dmg; else dst.otherDmgTaken += (uint32_t)dmg;
+    }
     dst.hp -= dmg;
     if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
     if (inst_.map == 531 && dst.objType == 3) aqDamageTaken(dst, dmg, nowMs);   // (the twins: one health)
@@ -1004,14 +1009,21 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         else aiKilledUnit(killer, e, nowMs);
         e.aiNoMelee = false;
     }
+    // Creature::IsLootAllowedDueToDamageOrigin / GetXPModifierDueToDamageOrigin: players (and their pets) must have done
+    // more than 35 % of the damage for loot, and the XP is their share (CREATURE_STATIC_FLAG_CORPSE_RAID: always)
+    const bool corpseRaid = data_ && (data_->staticFlags1(e.entry) & 0x1000u);
+    const bool tapped = e.playerDmgTaken > 0 || corpseRaid;
+    const bool lootAllowed = corpseRaid || 65ull * e.playerDmgTaken > 35ull * e.otherDmgTaken;
+    const float xpShare = corpseRaid ? 1.0f : !lootAllowed ? 0.0f : (float)e.playerDmgTaken / (float)std::max<uint32_t>(1, e.playerDmgTaken + e.otherDmgTaken);
     if (e.objType == 3) {
-        rollLoot(e);
+        if (tapped && lootAllowed) rollLoot(e);
+        else { e.lootCount = 0; e.lootMoney = 0; }
         e.skinState = 0;
         if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
-            if (side.self || side.bot) {
-                const uint32_t xp = groupKillXp(e, *t);
+            if (side.self || side.bot || tapped) {   // (the loot recipient: a guard's killing blow on the player's kill still counts)
+                const uint32_t xp = (uint32_t)std::nearbyint((float)groupKillXp(e, *t) * xpShare);
                 addXp(*player_, xp, nowMs, e.guid, xp ? restedBonusFor(xp) : 0);   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
                 questKill(e);   // WoWVita: offline_quests.cpp
@@ -1053,7 +1065,11 @@ uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forL
     const float templBase = (float)(t.minLevel * 5 + 45) * (elite ? 2.0f : 1.0f);
     const float mult = templBase > 0 ? (float)t.xp / templBase : 1.0f;   // (xp_multiplier, kept in the pack's number)
     float xp = (float)(pl * 5 + 45) * factor;
-    if (elite) xp *= data_ && data_->isInstance(currentMap()) ? 2.5f : 2.0f;
+    if (elite) {   // XP::Gain: x 2.5 in a non-raid dungeon (IsNonRaidDungeon), else x 2
+        const auto mi = data_ ? data_->mapInfo.find(currentMap()) : decltype(data_->mapInfo.end()){};
+        xp *= data_ && mi != data_->mapInfo.end() && mi->second.type == 1 ? 2.5f : 2.0f;
+    }
+    if (data_ && (data_->staticFlags1(t.entry) & 0x2u)) return 0;   // CREATURE_STATIC_FLAG_NO_XP
     return (uint32_t)std::nearbyint(xp * mult);
 }
 
@@ -1085,6 +1101,7 @@ uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uin
 void World::respawn(Entity& e, uint32_t nowMs) {
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
+    e.playerDmgTaken = e.otherDmgTaken = 0;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
     e.hp = (int32_t)e.maxHp;

@@ -27,7 +27,7 @@ Device checks the owner needs to run are collected at the end.
 | C6 | Rage generation and decay, energy regeneration | offline_spells.cpp, offline_world.cpp | Unit::RewardRage, Player::Regenerate(POWER_RAGE / ENERGY) | Outstanding | |
 | C7 | Weapon and defense skill gain | offline_talents.cpp | Player::UpdateCombatSkills, UpdateWeaponSkill, UpdateDefenseSkill | Outstanding | |
 | C8 | XP table and level up | offline_world.cpp | player_xp_for_level, Player::GiveXP | Outstanding | |
-| C9 | Kill XP, group split, rested XP | offline_world.cpp, offline_environment.cpp | XP::Gain, Player::GetXPRestBonus | Outstanding | |
+| C9 | Kill XP, group split, rested XP | offline_world.cpp, offline_environment.cpp | XP::Gain, Player::GetXPRestBonus | Regression verified | Defects fixed: the damage-origin rule was missing (players and their pets must deal over 35 % of the damage for loot, and get that share of the XP; CREATURE_STATIC_FLAG_CORPSE_RAID exempt); a guard's killing blow on the player's kill gave nothing (the loot recipient now gets XP, reputation and quest credit); raid elites gave the dungeon x 2.5 (only non-raid dungeons); CREATURE_STATIC_FLAG_NO_XP creatures (4,018 in the pack: guards, vendors) gave XP. Base gain, gray / green / +5 % a level, group split, rested XP match XP::Gain. Test: ONLY_AUDIT. |
 | C10 | Movement speeds (run, walk, swim, backwards, mounted) | offline_world.cpp, offline_travel.cpp | baseMoveSpeed, Unit::UpdateSpeed | Outstanding | |
 
 ## Combat
@@ -36,7 +36,7 @@ Device checks the owner needs to run are collected at the end.
 |---|---|---|---|---|---|
 | F1 | Melee attack table (miss, dodge, parry, glancing, block, crit, crushing) | offline_spells.cpp | Unit::RollMeleeOutcomeAgainst, MeleeMissChanceCalc | Regression verified | Defects fixed: ranged attacks could be dodged and blocked (vMaNGOS rolls only miss and crit for them); a sitting victim could be missed; the dual wield +19 % stayed while Heroic Strike / Cleave was queued; CANT_CRIT read the wrong attribute word (Attributes instead of AttributesEx2) and spells without a damage or heal effect could crit; spells were blockable when ON_NEXT_SWING instead of EX3_COMPLETELY_BLOCKED; NO_ACTIVE_DEFENSE spells could be dodged; pets did not glance and could crush; NO_PARRY / NO_BLOCK / ALWAYS_CRUSH creature flags, NO_CRUSHING_BLOWS static flag, totems and broken shields were ignored. Not done: the mechanic resistance roll of melee spells. Test: ONLY_AUDIT. |
 | F2 | Dual wield: off-hand damage and miss penalty | offline_spells.cpp | Unit::CalculateMeleeDamage, MeleeMissChanceCalc | Outstanding | |
-| F3 | Armor mitigation | offline_spells.cpp | Unit::CalcArmorReducedDamage | Outstanding | |
+| F3 | Armor mitigation | offline_spells.cpp | Unit::CalcArmorReducedDamage | Patched | Fixed: the reduced damage was rounded up instead of down, and the attacker's MOD_TARGET_RESISTANCE on physical (armor ignored) was not applied. Formula armor / (armor + 85 x level + 400), cap 75 %, match CalcArmorReducedDamage. |
 | F4 | Weapon damage, swing timer, haste | offline_spells.cpp | Unit::CalculateDamage, AttackerStateUpdate | Outstanding | |
 | F5 | Spell hit, resists, spell crit, spell damage coefficients | offline_spells.cpp `engineDamage` | Unit::MagicSpellHitResult, SpellDamageBonusDone | Outstanding | |
 | F6 | Threat (damage, healing, spells, stances), aggro switching 110 / 130 % | offline_creature_ai.cpp | ThreatManager, Unit::CalculateThreat | Outstanding | |
@@ -80,7 +80,7 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Confirmed defect | Patched: the price of several bundles is rounded once after the reputation discount (BuyItemFromVendor), not per bundle. Discount (honored: 10 %, honor ranks out of scope) matches. Open: limited-stock items (npc_vendor maxcount / incrtime: rare recipes and the like) are left out of the pack entirely; needs a stock section, restock timers and the list's count field. |
+| S1 | Vendor buy / sell prices, reputation discount, limited stock | offline_server.cpp, game_vendor.cpp | WorldSession::HandleBuyItemOpcode, Player::GetReputationPriceDiscount | Regression verified | Defects fixed: limited-stock goods (npc_vendor maxcount / incrtime: 890 items such as rare recipes) were left out of the pack; the new VND2 section (tools/offline_data/add_vendor_stock.py) carries whole vendor lists with stock, restock time, item flags and conditions, and the engine counts and restocks stock per vendor (Creature::Get / UpdateVendorItemCurrentCount, random restock flag, sold out error, window refresh). Vendors now hide what Player::IsVendorItemVisible hides (other classes' bind-on-pickup items, other races' items, reputation rank against the vendor's faction, vendor conditions). A purchase of several bundles is rounded once after the discount. Discount (honored: 10 %) matches; honor rank discounts are PvP, out of scope. Test: ONLY_AUDIT. |
 | S2 | Buyback | offline_server.cpp | Player::AddItemToBuyBackSlot | Outstanding | |
 | S3 | Trainers: costs, requirements, discount | offline_talents.cpp | WorldSession::HandleTrainerBuySpellOpcode | Outstanding | |
 | S4 | Talent reset cost | offline_talents.cpp | Player::resetTalentsCost | Regression verified | Defect fixed: the cost decayed back to 1 gold and the multiplier went up to 50. vMaNGOS caps it at 10 and, once it reached 2, decays to 10 gold at the lowest (Rate.RespecMinMultiplier). Test: ONLY_AUDIT. |
@@ -106,9 +106,9 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| R1 | Kill reputation, level cap, spillover | offline_reputation.cpp | Player::RewardReputation, creature_onkill_reputation, ReputationMgr | Outstanding | |
-| R2 | Ranks, at war, racial starting values | offline_reputation.cpp | ReputationMgr::Initialize, FactionEntry | Outstanding | |
-| R3 | Human Diplomacy and reputation rate modifiers | offline_reputation.cpp | Player::CalculateReputationGain | Outstanding | |
+| R1 | Kill reputation, level cap, spillover | offline_reputation.cpp | Player::RewardReputation, creature_onkill_reputation, ReputationMgr | Regression verified | Patched: a pet's kill gave reputation (none since patch 1.10). Gray creatures at 20 %, the rank cap (end of the rank, patch 1.9), team award at half without spillover, spillover rates and ranks match RewardReputation / SetReputation. reputation_reward_rate is empty in the vMaNGOS world. Test: ONLY_AUDIT (R3 covers the gain path). |
+| R2 | Ranks, at war, racial starting values | offline_reputation.cpp | ReputationMgr::Initialize, FactionEntry | Source verified | Base standing by race / class, flags, the at-war rule (hostile or worse, peace-forced only from hated), visibility and rank thresholds match ReputationMgr. |
+| R3 | Human Diplomacy and reputation rate modifiers | offline_reputation.cpp | Player::CalculateReputationGain | Regression verified | Defect fixed: Human Diplomacy (MOD_REPUTATION_GAIN, +10 %) and faction-specific MOD_FACTION_REPUTATION_GAIN (kills only) were ignored; now applied to gains before the level rate, not to losses (CalculateReputationGain). Test: ONLY_AUDIT. |
 
 ## Travel and world
 

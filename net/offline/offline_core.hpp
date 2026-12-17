@@ -440,7 +440,11 @@ struct Spawn {
 struct HostilePair { uint32_t a = 0, b = 0; };
 
 // WoWVita: what a vendor sells ("VEND" section): the item and how many come in one purchase (arrows: 200)
-struct VendorGoods { uint32_t item = 0; uint16_t buyCount = 1; };
+struct VendorGoods {
+    uint32_t item = 0; uint16_t buyCount = 1;
+    // VND2 (parity audit): npc_vendor maxcount / incrtime (limited stock, restocked over time), itemflags, condition_id
+    uint16_t maxCount = 0; uint32_t incrTime = 0; uint8_t flags = 0; uint32_t condition = 0;
+};
 
 struct WorldData {
     uint16_t formatVersion = 1;
@@ -801,6 +805,7 @@ struct Entity {
     uint32_t virtDisplay[3] = {0, 0, 0}, virtInfo[3][2] = {{0, 0}, {0, 0}, {0, 0}};   // the weapons it shows (main, off, ranged)
     bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
+    uint32_t playerDmgTaken = 0, otherDmgTaken = 0;   // parity audit: Creature::CountDamageTaken (players and their pets / everyone else)
     float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
     float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0;   // (Creature::GetCreateStat)
     uint8_t unitClass = 0;                 // a creature's class (creature_template unit_class)
@@ -2306,7 +2311,8 @@ public:
     bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
     void rewardKillReputation(const Entity& victim);
     void rewardQuestReputation(uint32_t questId, uint16_t questLevel);
-    float repPriceMod(const Entity& npc) const;            // Player::GetReputationPriceDiscount (honored: -10 %)
+    float repPriceMod(const Entity& npc) const;
+    int32_t reputationGain(bool kill, int32_t value, uint32_t faction, float levelRate);   // Player::CalculateReputationGain            // Player::GetReputationPriceDiscount (honored: -10 %)
     bool repAllowsItem(uint32_t item) const;               // required_reputation_faction / rank
     bool repAllowsQuest(uint32_t questId) const;           // RequiredMin / MaxRep
     // ---- WoWVita step 6 (offline_creature_ai.cpp): vMaNGOS CreatureAI / CreatureEventAI, movement, assistance

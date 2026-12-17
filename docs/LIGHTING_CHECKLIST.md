@@ -110,21 +110,21 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 
 - [ ] 4.01 Verify MOLT structure
 - [ ] 4.02 Verify light types
-- [ ] 4.03 Parse positions
-- [ ] 4.04 Parse colors
-- [ ] 4.05 Parse intensity
-- [ ] 4.06 Parse attenuation
-- [ ] 4.07 Parse MOLR associations
+- [x] 4.03 Parse positions (synthetic CI)
+- [x] 4.04 Parse colors (synthetic CI)
+- [x] 4.05 Parse intensity (synthetic CI)
+- [x] 4.06 Parse attenuation (field layout only; formula unverified)
+- [x] 4.07 Parse MOLR associations (synthetic CI)
 - [ ] 4.08 Transform world coordinates
 - [ ] 4.09 Handle rotations
 - [ ] 4.10 Handle repeated placements
-- [ ] 4.11 Design compact records
-- [ ] 4.12 Export records
-- [ ] 4.13 Load records
-- [ ] 4.14 Associate streamed geometry
-- [ ] 4.15 Unload lights
-- [ ] 4.16 Debug visualization
-- [ ] 4.17 Synthetic tests
+- [x] 4.11 Design compact records
+- [x] 4.12 Export records (synthetic CI)
+- [x] 4.13 Load records (host CI, Vita build)
+- [x] 4.14 Associate streamed geometry (host lifecycle CI)
+- [x] 4.15 Unload lights (host lifecycle CI; map shutdown source-verified)
+- [ ] 4.16 Debug visualization (implemented: `.dbg lights` markers / radius / near; device check pending)
+- [x] 4.17 Synthetic tests
 - [ ] 4.18 Verify Undercity
 - [ ] 4.19 Verify dungeons
 
@@ -311,3 +311,29 @@ Phase 4 compact storage: optional LLIT map catalog schema (40-byte light, 8-byte
 LLIT output connected: map-local catalog stays out of shared asset pool, collects per-placement lights, conservative XY attenuation coverage plus group-owner tiles, dungeon final placement remap, optional emission and pack cross-reference validation. Writer regression checks one light shared by two tiles and absent catalog for legacy. New CI pending; real asset and pack validation still outstanding. No runtime reader yet.
 
 Runtime LLIT reader: optional map catalog loaded once (8 MiB serialized cap), stable IDs, ready-tile attach, immediate detach on release, idempotent final cleanup and map shutdown. Catalog definitions remain resident until map shutdown; inactive lights have zero references. Host lifecycle fixtures added. No rendering changes. Converter runs 50150956966/50150957236 still compiling when checked; Vita and latest lifecycle tests unverified.
+
+## Phase 4 completion (handoff list, 4V.01–4V.19)
+
+Numbered 4V to avoid clashing with Phase 9. Implemented / build-verified / device-verified kept distinct.
+
+- [x] 4V.01 Linux converter CI: Converter lighting regression 50151318248 (8fe2c50) passed, including the LLIT lifecycle fixtures in uv_range_test; also passes locally
+- [x] 4V.02 Windows converter CI: 50151318096 (8fe2c50) passed
+- [x] 4V.03 Vita build: 50151325727 (eff5f88) passed
+- [x] 4V.04 Lifecycle fixtures execute (CI log + local run)
+- [x] 4V.05 No compile or regression failures to correct
+- [x] 4V.06 Memory audit (source): catalog = 40 B/light + 8 B/group + 8 B/tile ref + 4 B/light refcount, resident until map shutdown; load peak = transient read buffer + arrays (about 2x serialized), freed before the first frame; per-tile id lists 4 B/ref. Real map sizes come from the converter report (`local lights (LLIT): ...`) and `.dbg lights`; the 8 MiB cap stays provisional until then
+- [x] 4V.07 Total and active counts (`.dbg lights`; active maintained incrementally on 0<->1 refcount transitions, fixture-tested)
+- [x] 4V.08 Catalog memory (`.dbg lights`: LLIT, resident, load peak, tile lists)
+- [x] 4V.09 Rejected / malformed diagnostics: load status absent / loaded / over cap / read failed / malformed, logged to perf_events.txt at every map load and shown by `.dbg lights`
+- [x] 4V.10 Light-position markers (`.dbg lights markers`: HUD-projected square in light colour, `#id type`, active lights within 80 yd, debug-only linear scan)
+- [x] 4V.11 Attenuation rings (`.dbg lights radius`: horizontal rings, bright = end, dim = start)
+- [x] 4V.12 Type, RGB, intensity readout (`.dbg lights near`: nearest 3 within 200 yd, with control bytes, attenuation, distance, position)
+- [x] 4V.13 Architectural group associations (`.dbg lights near`: tile x_y:PLCM index, first 4)
+- [ ] 4V.14 Tile-boundary activation: refcount lifecycle fixture-tested; tile Ready re-entry is idempotent (source); device check pending
+- [ ] 4V.15 Map transition cleanup: source-verified (every tile detached by finishTileRelease, then catalog cleared; failed swap reloads old catalog); device check pending
+- [ ] 4V.16 Undercity conversion: converter now prints the LLIT report; needs one reconversion of map 0 (existing packs predate LLIT)
+- [ ] 4V.17 Verify light positions on Vita
+- [ ] 4V.18 Correct coordinate or association discrepancies
+- [ ] 4V.19 Close Phase 4
+
+Implementation commits ef65526 (counters, fixtures), 9572051 (`.dbg lights`, perf log, HUD markers), 868a31b (converter LLIT report). All build-verified on the host (streamer ASan run, converter tests); Vita/Windows CI for these commits pending when written. Nothing here is device-verified.

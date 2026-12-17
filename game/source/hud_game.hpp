@@ -37,6 +37,15 @@ struct HudPadView {
 // under the player frame, so a long cooldown is never out of sight.
 struct HudCooldown { ui::Image icon; std::string name; uint32_t ms = 0, totalMs = 0; };
 
+// Lighting phase 4 (`.dbg lights markers` / `radius`): an active local light drawn over the scene.
+struct HudLightMarker {
+    float pos[3] = {0, 0, 0};
+    float attStart = 0, attEnd = 0;   // yards
+    uint8_t rgb[3] = {255, 255, 255};
+    uint8_t type = 0;                 // MOLT type: 0 omni, 1 spot, 2 direct, 3 ambient
+    uint32_t id = 0;
+};
+
 struct HudInput {
     const w3n::GameSession* game = nullptr;
     bool companionClassIcons = false;
@@ -47,6 +56,8 @@ struct HudInput {
     const char* selfName = "";
     bool showSelfPlate = false;           // third person: the character's own name over its head
     bool selfVisible = false;             // 6.89: the character is on screen (third person / free camera); else first person
+    const std::vector<HudLightMarker>* lightMarkers = nullptr;   // lighting phase 4 debug markers (null: off)
+    bool lightRadius = false;             // ... with their attenuation start / end rings
     const HudPadView* pad = nullptr;      // controller bars (both schemes): crossbars, aim ring, interact prompt
     bool old3ds = false;                  // 7.21: the Old 3DS scheme: no ZL/ZR, no C-Stick, A interacts, Y chats
     int l2r2 = 0;                         // WoWVita: where L2 / R2 come from (pad.txt l2r2): 0 these touch buttons, 1 rear touchpad, 2 L / R

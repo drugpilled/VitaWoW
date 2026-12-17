@@ -1057,6 +1057,14 @@ static void addObjectBuildings(w3n::GameSession& g, uint32_t nowMs, const float 
 extern "C" __attribute__((used)) const unsigned char w3d_elf_pad[W3D_ELF_PAD] = {1};
 #endif
 
+// Lighting phase 4: the map's local light catalog in perf_events.txt (absent, loaded or why it was rejected; its memory)
+static void logLocalLights() {
+    const LocalLightStats st = streamerLocalLightStats();
+    perf::event("local lights: %s; %lu lights, %lu groups, %lu tile refs; LLIT %lu B, resident %lu B, load peak %lu B",
+                streamerLocalLightStatusName(st.status), (unsigned long)st.total, (unsigned long)st.groups, (unsigned long)st.tileRefs,
+                (unsigned long)st.serializedBytes, (unsigned long)st.residentBytes, (unsigned long)st.peakLoadBytes);
+}
+
 int main() {
 #if defined(W3D_ELF_PAD) && W3D_ELF_PAD > 0
     { volatile unsigned char keep = w3d_elf_pad[0]; (void)keep; }   // (kept by the linker)
@@ -1262,6 +1270,7 @@ int main() {
                 padCfg.l2r2 == 1 ? "rear touchpad" : padCfg.l2r2 == 2 ? "L / R" : "touch buttons");
 #endif
     perf::event("PVS: %s", pvs::status());   // 6.54
+    logLocalLights();   // lighting phase 4: the LLIT catalog of this map (counts, memory, rejected / malformed)
     perf::event("horizon: %s", hlod::status());   // 6.57
     perf::event("streamer: %s", streamerIoStatus());   // WoWVita
     perf::event("pack %s: %d tiles, %lu index entries", g_report.packPath, g_report.tilesInPack, (unsigned long)index.entries.size());
@@ -1426,6 +1435,8 @@ int main() {
     // until the ground and the collision under it are ready, so nobody falls through floors that are not streamed yet.
     bool loadingWorld = false;
     float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
+    int lightDbgMode = 0;   // lighting phase 4: `.dbg lights markers` (1) / `radius` (2) over the scene
+    std::vector<HudLightMarker> lightMarkers;
     uint32_t profMask = 1;
     float loadElapsed = 0, loadShown = 0;
     auto beginLoading = [&](uint32_t mapId, bool alreadyClosed) {
@@ -1512,6 +1523,7 @@ int main() {
         }
         pvs::load(index.path, index.buildId);   // 6.54: map<ID>.pvs of the new map (or none)
         perf::event("PVS: %s", pvs::status());
+        logLocalLights();   // lighting phase 4: the LLIT catalog of this map (counts, memory, rejected / malformed)
         hlod::load(index.path, index.buildId);   // 6.57: map<ID>.hlod (or none)
         perf::event("horizon: %s", hlod::status());
         curMap = m;
@@ -2673,6 +2685,55 @@ int main() {
                         game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
                     }
                 }
+                if (game->lightsDbgRequest) {   // lighting phase 4: `.dbg lights [near|markers|radius|off]`
+                    game->lightsDbgRequest = false;
+                    std::string arg = game->lightsDbg;
+                    game->lightsDbg.clear();
+                    arg.erase(0, arg.find_first_not_of(' '));
+                    arg.erase(arg.find_last_not_of(' ') + 1);
+                    for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
+                    static const char* kLightType[4] = {"omni", "spot", "direct", "ambient"};
+                    char ln[320];
+                    if (arg.empty() || arg == "stats") {
+                        const LocalLightStats st = streamerLocalLightStats();
+                        snprintf(ln, sizeof ln, ".dbg: lights: %s; %lu total, %lu active; %lu groups, %lu tile refs; LLIT %.1f KB, resident %.1f KB, load peak %.1f KB, tile lists %.1f KB",
+                                 streamerLocalLightStatusName(st.status), (unsigned long)st.total, (unsigned long)st.active,
+                                 (unsigned long)st.groups, (unsigned long)st.tileRefs, st.serializedBytes / 1024.0, st.residentBytes / 1024.0,
+                                 st.peakLoadBytes / 1024.0, st.tileListBytes / 1024.0);
+                        game->addSystem(ln, netMs);
+                    } else if (arg == "near") {
+                        LocalLightView v[3];
+                        const size_t n = streamerLocalLightsNear(pl, 200.0f, v, 3);
+                        if (!n) game->addSystem(".dbg: lights near: no active local light within 200 yd", netMs);
+                        for (size_t i = 0; i < n; ++i) {
+                            const uint8_t ty = v[i].control[0];
+                            std::string groups;
+                            for (uint32_t g = 0; g < v[i].shownGroups; ++g) {
+                                char gb[40];
+                                snprintf(gb, sizeof gb, "%s%lu_%lu:%lu", g ? ", " : "", (unsigned long)(v[i].groups[g].tileId / 64u),
+                                         (unsigned long)(v[i].groups[g].tileId % 64u), (unsigned long)v[i].groups[g].placementIndex);
+                                groups += gb;
+                            }
+                            if (v[i].groupCount > v[i].shownGroups) groups += ", ...";
+                            snprintf(ln, sizeof ln, ".dbg: light #%lu %s (type %u, flags %02x %02x %02x) RGB %u,%u,%u a%u, intensity %.2f, attenuation %.1f-%.1f yd, %.1f yd away at %.1f %.1f %.1f, %lu tiles hold it; groups %lu (tile x_y:placement) %s",
+                                     (unsigned long)v[i].id, ty < 4 ? kLightType[ty] : "unknown", (unsigned)ty, (unsigned)v[i].control[1],
+                                     (unsigned)v[i].control[2], (unsigned)v[i].control[3], (unsigned)v[i].rgba[0], (unsigned)v[i].rgba[1],
+                                     (unsigned)v[i].rgba[2], (unsigned)v[i].rgba[3], v[i].intensity, v[i].attStart, v[i].attEnd, v[i].dist,
+                                     v[i].pos[0], v[i].pos[1], v[i].pos[2], (unsigned long)v[i].refs, (unsigned long)v[i].groupCount,
+                                     groups.empty() ? "none" : groups.c_str());
+                            game->addSystem(ln, netMs);
+                        }
+                    } else if (arg == "markers" || arg == "radius" || arg == "off") {
+                        if (arg == "off") lightDbgMode = 0;
+                        else if (arg == "markers") lightDbgMode = lightDbgMode ? 0 : 1;
+                        else lightDbgMode = lightDbgMode == 2 ? 1 : 2;
+                        if (!lightDbgMode) lightMarkers.clear();
+                        game->addSystem(lightDbgMode == 2 ? ".dbg: light markers on, with attenuation rings (bright: end, dim: start)"
+                                        : lightDbgMode ? ".dbg: light markers on (active lights within 80 yd of the camera)" : ".dbg: light markers off", netMs);
+                    } else {
+                        game->addSystem(".dbg: lights [stats] | lights near | lights markers | lights radius | lights off", netMs);
+                    }
+                }
                 if (prof::active()) {
                     float gz = 0;
                     bool hole = false;
@@ -3593,6 +3654,22 @@ int main() {
             if (hi.charSheet && !hi.wardrobePreview) hi.doll = portrait::doll(game->selfGuid());
             hi.portrait[0] = portrait::image(0, game->selfGuid());
             hi.portrait[1] = portrait::image(1, game->target());
+            if (lightDbgMode) {   // lighting phase 4 debug markers (debug only: a linear scan of the active lights)
+                LocalLightView lv[48];
+                const size_t n = streamerLocalLightsNear(cam.pos, 80.0f, lv, 48);
+                lightMarkers.resize(n);
+                for (size_t i = 0; i < n; ++i) {
+                    HudLightMarker& m = lightMarkers[i];
+                    memcpy(m.pos, lv[i].pos, sizeof m.pos);
+                    m.attStart = lv[i].attStart;
+                    m.attEnd = lv[i].attEnd;
+                    memcpy(m.rgb, lv[i].rgba, 3);
+                    m.type = lv[i].control[0];
+                    m.id = lv[i].id;
+                }
+                hi.lightMarkers = &lightMarkers;
+                hi.lightRadius = lightDbgMode == 2;
+            }
             hudBuildGame(hud, hi);
             // WoWVita: the touch buttons, on their own scale - not while a loading screen / portal covers the world (they would
             // be drawn over it: uiDraw(hudTouch) comes after the HUD list that holds the loading screen)

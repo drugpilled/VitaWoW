@@ -298,21 +298,22 @@ int main() {
         auto b=localLightBlob(st,[&](uint32_t t){return t==t1||t==t2;});
         LocalLightCatalog catalog;
         std::vector<uint32_t> a,bids;
-        CHECK(catalog.load(b.data(),b.size())&&catalog.size()==1,"stream catalog load");
+        CHECK(catalog.load(b.data(),b.size())&&catalog.size()==1&&catalog.tileRefCount()==2,"stream catalog load");
+        CHECK(catalog.residentBytes()>=sizeof(W3dLocalLight)+2*sizeof(W3dLocalLightTileRef)+sizeof(uint32_t),"resident bytes cover arrays");
         CHECK(!catalog.active(0),"inactive before tiles ready");
         catalog.attach(t1,a);auto p=catalog.active(0);
-        CHECK(p&&catalog.references(0)==1,"first tile activates");
+        CHECK(p&&catalog.references(0)==1&&catalog.activeCount()==1,"first tile activates");
         catalog.attach(t1,a);
         CHECK(catalog.references(0)==1,"duplicate attach idempotent");
         catalog.attach(t2,bids);
-        CHECK(catalog.active(0)==p&&catalog.references(0)==2,"shared identity");
+        CHECK(catalog.active(0)==p&&catalog.references(0)==2&&catalog.activeCount()==1,"shared identity counted once");
         catalog.detach(a);catalog.detach(a);
         CHECK(catalog.active(0)==p&&catalog.references(0)==1,"first unload retains light");
         catalog.detach(bids);
-        CHECK(!catalog.active(0),"last unload deactivates");
+        CHECK(!catalog.active(0)&&catalog.activeCount()==0,"last unload deactivates");
         catalog.attach(t1,a);CHECK(catalog.active(0)==p,"reload same identity");
         catalog.detach(a);catalog.clear();
-        CHECK(!catalog.active(0)&&catalog.size()==0,"map shutdown");
+        CHECK(!catalog.active(0)&&catalog.size()==0&&catalog.activeCount()==0&&catalog.residentBytes()==0,"map shutdown frees");
         CHECK(!catalog.load(nullptr,0)&&catalog.size()==0,"legacy absent catalog");
         CHECK(!catalog.load(b.data(),b.size()-1)&&catalog.size()==0,"malformed catalog fallback");
     }

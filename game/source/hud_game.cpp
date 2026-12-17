@@ -807,6 +807,39 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (g.life() == w3n::Life::Dead) l.rect(0, 0, kHudW, kHudH, hudRgba(100, 40, 40, 70));
     }
 
+    // ---- lighting phase 4 debug: active local lights (a square in the light's colour, "#id type"), optionally the
+    // attenuation rings (end: bright dots, start: dim dots) on the light's horizontal plane
+    if (in.lightMarkers) {
+        static const char* kType[4] = {"omni", "spot", "direct", "ambient"};
+        for (const HudLightMarker& m : *in.lightMarkers) {
+            const uint32_t c = hudRgba(m.rgb[0], m.rgb[1], m.rgb[2], 255);
+            if (in.lightRadius) {
+                for (int ring = 0; ring < 2; ++ring) {
+                    const float r = ring ? m.attStart : m.attEnd;
+                    if (!(r > 0.05f && r < 200.0f)) continue;
+                    const int n = ring ? 16 : 32;
+                    const uint32_t rc = hudRgba(m.rgb[0], m.rgb[1], m.rgb[2], ring ? 110 : 220);
+                    for (int i = 0; i < n; ++i) {
+                        const float a = 6.2831853f * (float)i / (float)n;
+                        const float w[3] = {m.pos[0] + r * cosf(a), m.pos[1] + r * sinf(a), m.pos[2]};
+                        float sx, sy;
+                        if (!hudProject(in, w, &sx, &sy)) continue;
+                        if (sx < -2 || sx > kHudW + 2 || sy < -2 || sy > kHudH + 2) continue;
+                        l.rect((int)sx - 1, (int)sy - 1, 2, 2, rc);
+                    }
+                }
+            }
+            float sx, sy;
+            if (!hudProject(in, m.pos, &sx, &sy)) continue;
+            if (sx < -20 || sx > kHudW + 20 || sy < -10 || sy > kHudH + 10) continue;
+            l.rect((int)sx - 3, (int)sy - 3, 7, 7, hudRgba(0, 0, 0, 200));
+            l.rect((int)sx - 2, (int)sy - 2, 5, 5, c);
+            char lab[32];
+            snprintf(lab, sizeof lab, "#%u %s", (unsigned)m.id, m.type < 4 ? kType[m.type] : "?");
+            l.textCentered((int)sx, (int)sy + 5, lab, c);
+        }
+    }
+
     // ---- name plates and floating numbers (behind the frames)
     {
         struct Plate { float dist; float sx, sy; const WorldObject* o; };

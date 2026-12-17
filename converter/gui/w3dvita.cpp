@@ -23,7 +23,7 @@
 
 namespace {
 
-enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LANG, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200, ID_WHAT0 = 300, ID_T_TITLE = 400, ID_T_HINT, ID_T_DATA, ID_T_OUT, ID_UNCAPPED_PLAYERS };
+enum { ID_DATA = 100, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_OPEN, ID_HORIZON, ID_PVS, ID_CANCEL, ID_LANG, ID_LOG, ID_STATUS, ID_BAR, ID_CHECK, ID_PRESET0 = 200, ID_WHAT0 = 300, ID_T_TITLE = 400, ID_T_HINT, ID_T_DATA, ID_T_OUT, ID_UNCAPPED_PLAYERS, ID_UNCAPPED_ANIMATIONS };
 constexpr UINT_PTR kTimer = 1;
 constexpr size_t kLogLines = 500;
 constexpr int kW = 700, kM = 14;
@@ -301,7 +301,7 @@ DWORD WINAPI worker(LPVOID p) {
 
 void setRunning(bool run) {
     for (int id = ID_PRESET0; id < ID_PRESET0 + 6; ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
-    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS, ID_UNCAPPED_PLAYERS, ID_LANG}) EnableWindow(GetDlgItem(g_wnd, id), !run);
+    for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS, ID_UNCAPPED_PLAYERS, ID_UNCAPPED_ANIMATIONS, ID_LANG}) EnableWindow(GetDlgItem(g_wnd, id), !run);
     EnableWindow(GetDlgItem(g_wnd, ID_CANCEL), run);
     g_barCounting = false;
     HWND bar = GetDlgItem(g_wnd, ID_BAR);
@@ -395,7 +395,7 @@ void start(w3vita::Preset pr) {
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_ANIMATIONS, BM_GETCHECK, 0, 0) == BST_CHECKED), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);
@@ -411,7 +411,7 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
     return c;
 }
 
-constexpr int kH = 692;
+constexpr int kH = 716;
 
 // A little wizard, drawn like a doodle in Paint: flat colours, thick black outlines (80 x 62 px at x, y).
 void drawWizard(HDC dc, int x, int y) {
@@ -491,6 +491,8 @@ void createControls() {
     mk(L"BUTTON", T("Also make the city visibility lists (capitals; slow, up to an hour)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
     y += 24;
     mk(L"BUTTON", L"Uncap player model triangle count (may reduce performance)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_UNCAPPED_PLAYERS);
+    y += 24;
+    mk(L"BUTTON", L"Uncap player model animation budget (uses more memory)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_UNCAPPED_ANIMATIONS);
     y += 28;
     mk(L"STATIC", L"", 0, kM, y, gw - 110, 18, ID_STATUS);
     mk(L"BUTTON", T("Cancel").c_str(), WS_TABSTOP | WS_DISABLED, kM + gw - 100, y - 4, 100, 26, ID_CANCEL);

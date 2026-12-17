@@ -28,8 +28,9 @@ jobs:
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
             -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
             -DCMAKE_FIND_ROOT_PATH=/usr/x86_64-w64-mingw32
+          set -o pipefail
           cmake --build build-win -j"$(nproc)" 2>&1 | tee build-win.log
-          test -f build-win/w3dconv.exe
+          for exe in w3dconv w3dvita w3docc w3dpreview; do test -f "build-win/$exe.exe" || exit 1; done
       - name: Package
         run: |
           mkdir -p pkg && cp build-win/*.exe pkg/ && cp tools/windows/* pkg/ && cp converter/ui_skin.txt pkg/

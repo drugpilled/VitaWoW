@@ -256,9 +256,6 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             id = addTextureFromGame(pack, data, w.textures[ti->second], o.wmoTex, o.texFormat, true, o.verbose);
             if (id) ++st.texturesOk; else ++st.texturesFailed;
         }
-        // a texture that is missing or does not read: the placeholder (a grey check), not id 0, which the game has no entry for
-        // and so draws white
-        if (!id) id = addPlaceholderTexture(pack, o.texFormat);
         texCache[key2] = id;
         return id;
     };

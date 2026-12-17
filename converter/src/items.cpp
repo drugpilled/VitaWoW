@@ -24,6 +24,10 @@
 #include <map>
 #include <set>
 
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#include "stb_image_write.h"
+
 namespace w3d {
 
 namespace {
@@ -105,6 +109,44 @@ int inspectHumanOutfits(const DataDir& data) {
     std::printf("Source M2 LOD0 geosets:");
     for (auto id : all) std::printf(" %u", (unsigned)id);
     std::puts("\nSelection uses source geometry and default hair, not a converted pack.");
+    // Where each lower-body geoset sits and which regions of the 256x256 body atlas it samples (triangle centroids), so
+    // the starting trousers can be matched to the geometry that shows them (shorts vs long legs, bare skin).
+    {
+        static const char* const kName[W3D_ITEM_REGIONS] = {"ArmU", "ArmL", "Hand", "TorsoU", "TorsoL", "LegU", "LegL", "Foot"};
+        std::puts("\nHuman male source geometry by geoset (model units; UV share by body atlas region, % of triangles):");
+        std::map<uint16_t, std::vector<size_t>> tris;   // geoset -> first index of each triangle
+        for (const auto& b : model.batches) {
+            if (b.submeshLevel || b.indexCount < 3 || (size_t)b.indexStart + b.indexCount > model.indices.size()) continue;
+            const unsigned g = b.submeshId / 100;
+            if (g != 4 && g != 5 && g != 9 && g != 10 && g != 11 && g != 12 && g != 13 && g != 18 && g != 20) continue;
+            for (size_t i = b.indexStart; i + 2 < (size_t)b.indexStart + b.indexCount; i += 3) tris[b.submeshId].push_back(i);
+        }
+        for (const auto& [id, list] : tris) {
+            float lo = 1e30f, hi = -1e30f;
+            unsigned hit[W3D_ITEM_REGIONS] = {}, none = 0;
+            std::set<uint32_t> vs;
+            for (size_t i : list) {
+                float cu = 0, cv = 0;
+                for (int k = 0; k < 3; ++k) {
+                    const uint32_t vi = model.indices[i + k];
+                    if (vi >= model.vertices.size()) continue;
+                    vs.insert(vi);
+                    const auto& v = model.vertices[vi];
+                    lo = std::min(lo, v.position.z); hi = std::max(hi, v.position.z);
+                    cu += v.texCoords[0].x / 3.0f; cv += v.texCoords[0].y / 3.0f;
+                }
+                const float px = cu * 256.0f, py = cv * 256.0f;
+                int reg = -1;
+                for (int r = 0; r < W3D_ITEM_REGIONS && reg < 0; ++r)
+                    if (px >= kRegion[r].x && px < kRegion[r].x + kRegion[r].w && py >= kRegion[r].y && py < kRegion[r].y + kRegion[r].h) reg = r;
+                if (reg >= 0) ++hit[reg]; else ++none;
+            }
+            std::printf(" geoset %4u: %zu tris %zu verts z=%.3f..%.3f  atlas:", (unsigned)id, list.size(), vs.size(), lo, hi);
+            for (int r = 0; r < W3D_ITEM_REGIONS; ++r) if (hit[r]) std::printf(" %s %u%%", kName[r], (unsigned)(hit[r] * 100 / list.size()));
+            if (none) std::printf(" other %u%%", (unsigned)(none * 100 / list.size()));
+            std::puts("");
+        }
+    }
     // Measure source Night Elf female boot variants, independently of the outfit report.
     {
         const std::string elfPath = "Character\\NightElf\\Female\\NightElfFemale.m2";
@@ -260,6 +302,20 @@ int inspectHumanOutfits(const DataDir& data) {
             std::printf("\n%s outfit row=%u key=%u\n", names[c], outfits.u32(r, 0), outfits.u32(r, 1));
             W3dItemDisplay items[W3D_EQ_SLOTS]{};
             const W3dItemDisplay* worn[W3D_EQ_SLOTS]{};
+            std::vector<uint8_t> atlas(256 * 256 * 4, 0);   // composited leg/foot layers only (no base skin)
+            auto blend = [&](const std::string& file, int reg) {
+                std::vector<uint8_t> raw; Image im;
+                if (!data.read(file, raw) || !decodeBlp(raw, im)) return;
+                const Rect& rg = kRegion[reg];
+                if (im.w != rg.w || im.h != rg.h) im = resizeImage(im, rg.w, rg.h);
+                for (int y = 0; y < rg.h; ++y) for (int x = 0; x < rg.w; ++x) {
+                    const uint8_t* sp = &im.rgba[((size_t)y * rg.w + x) * 4];
+                    uint8_t* dp = &atlas[((size_t)(rg.y + y) * 256 + rg.x + x) * 4];
+                    const unsigned a = sp[3];
+                    for (int c = 0; c < 3; ++c) dp[c] = (uint8_t)((sp[c] * a + dp[c] * (255 - a)) / 255);
+                    dp[3] = (uint8_t)(a + dp[3] * (255 - a) / 255);
+                }
+            };
             for (unsigned i = 0; i < 12; ++i) {
                 StartOutfitItem entry{};
                 if (!startOutfitItem(outfits, r, i, entry)) continue;
@@ -290,7 +346,7 @@ int inspectHumanOutfits(const DataDir& data) {
                         bool present=false;
                         for (const char* suffix : {"_M.blp","_U.blp",".blp"}) {
                             auto p=base+suffix;
-                            if (exists(data,p)) { std::printf(" -> %s",p.c_str()); present=true; break; }
+                            if (exists(data,p)) { std::printf(" -> %s",p.c_str()); present=true; blend(p,reg); break; }
                         }
                         if (!present) std::printf(" -> MISSING");
                     }
@@ -305,6 +361,30 @@ int inspectHumanOutfits(const DataDir& data) {
             w3d_equip_resolve(worn,0,&er);
             uint16_t selected[W3D_DISPLAY_GEOSETS];
             int n=w3d_humanoid_geosets(all.data(),(int)all.size(),1,1,0,0,0,&er.geo,selected,W3D_DISPLAY_GEOSETS);
+            {
+                static const char* const rn[3] = {"LegU", "LegL", "Foot"};
+                std::printf(" atlas layer coverage (alpha>=128, share of region):");
+                for (int k = 0; k < 3; ++k) {
+                    const Rect& rg = kRegion[5 + k];
+                    unsigned on = 0, part = 0;
+                    for (int y = 0; y < rg.h; ++y) for (int x = 0; x < rg.w; ++x) {
+                        const uint8_t a = atlas[((size_t)(rg.y + y) * 256 + rg.x + x) * 4 + 3];
+                        on += a >= 128; part += a > 0 && a < 128;
+                    }
+                    std::printf(" %s %u%% (+%u%% faint)", rn[k], on * 100 / (rg.w * rg.h), part * 100 / (rg.w * rg.h));
+                }
+                std::puts("");
+                std::vector<uint8_t> rgb(256 * 256 * 3);
+                for (int i = 0; i < 256 * 256; ++i) {   // uncovered = magenta, so bare skin shows up as a hole
+                    const uint8_t* q = &atlas[(size_t)i * 4]; const unsigned a = q[3];
+                    rgb[i*3+0] = (uint8_t)((q[0] * a + 255 * (255 - a)) / 255);
+                    rgb[i*3+1] = (uint8_t)((q[1] * a) / 255);
+                    rgb[i*3+2] = (uint8_t)((q[2] * a + 255 * (255 - a)) / 255);
+                }
+                const std::string png = std::string("outfit-atlas-") + names[c] + ".png";
+                stbi_write_png(png.c_str(), 256, 256, 3, rgb.data(), 256 * 3);
+                std::printf(" wrote %s\n", png.c_str());
+            }
             std::printf(" VitaWoW selected:");
             for (int i=0;i<n;++i) std::printf(" %u",(unsigned)selected[i]);
             std::puts("");

@@ -142,6 +142,9 @@ private:
         CreatureDisplay* disp = nullptr;
         CreatureDisplay* next = nullptr;        // armour changed: the new display is built while the old one is drawn
         uint64_t eqKey = 0;
+        uint64_t eqFailedKey = 0;   // the armour state whose replacement display failed to build (retried later, never per frame)
+        uint32_t eqRetryMs = 0;     // not before this time
+        uint8_t eqFails = 0;
         UnitWorn worn[kWornSlots];   // helmet, shoulders, main hand, off hand, ranged
         CreatureDisplay* mount = nullptr;
         uint32_t displayId = 0, mountDisplay = 0;
@@ -157,6 +160,7 @@ private:
     std::unordered_map<uint64_t, Unit> units_;
     std::vector<std::string> diag_;
     std::unordered_set<const uint8_t*> noted_;
+    static void equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs);
     void noteModel(const uint8_t* blob, uint32_t displayId);
     void noteUnit(const CreatureSeen& c);
     void notePlay(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, bool riding);   // 6.43c: what a model plays (log)

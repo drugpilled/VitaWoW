@@ -593,6 +593,15 @@ bool CreatureView::describeUnit(uint64_t guid, char* buf, size_t n) const {
     return true;
 }
 
+// The replacement display for a changed armour state could not be built: the old display stays, but the state is no
+// longer recorded as shown, so it is built again after a pause (1, 2, 4, 8 s, then every 8 s) - not on every frame.
+void CreatureView::equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs) {
+    u.eqKey = failedKey ^ 1ull;   // (any value that is not the wanted state)
+    u.eqFailedKey = failedKey;
+    if (u.eqFails < 4) ++u.eqFails;
+    u.eqRetryMs = nowMs + (1000u << (u.eqFails - 1));
+}
+
 void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs, std::vector<CreatureInstance>& out) {
     out.clear();
     ++frame_;
@@ -619,19 +628,22 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             u.missing = !u.disp;
             u.anim.reset();
             u.shownMs = 0;   // (6.12: a new or changed display fades in again)
-        } else if (c.look && u.eqKey != eqKey) {
+        } else if (c.look && u.eqKey != eqKey && !(eqKey == u.eqFailedKey && u.eqFails && nowMs < u.eqRetryMs)) {
             // armour changed (or its item info arrived): build the new display while the old one is still drawn
             if (u.next) streamerReleaseDisplay(u.next);
             u.eqKey = eqKey;
             u.next = streamerAcquirePlayerDisplay(c.lookParts, c.equip);
             if (!u.next && !u.disp) u.missing = true;
+            else if (!u.next) equipRetryLater(u, eqKey, nowMs);   // (the old display must not stay for good: wide boots after they are off)
         }
         if (u.next && (u.next->ready() || u.next->failed || !u.disp || !u.disp->ready())) {
-            if (u.next->failed && u.disp) {   // keep the old one
+            if (u.next->failed && u.disp) {   // keep the old one for now, and try the new armour again after a pause
                 streamerReleaseDisplay(u.next);
+                equipRetryLater(u, eqKey, nowMs);
             } else {
                 if (u.disp) streamerReleaseDisplay(u.disp);
                 u.disp = u.next;
+                u.eqFails = 0;
             }
             u.next = nullptr;
             u.missing = !u.disp;

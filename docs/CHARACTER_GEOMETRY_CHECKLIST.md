@@ -1,0 +1,21 @@
+# Character geometry and equipment rendering (issue #17)
+
+Two separate defects until a common cause is shown.
+
+## A. Female Night Elf lower legs stay wide after boots are removed
+- [x] Converted geometry audit (`w3dconv --inspect-human-outfits`, Tester model.MPQ): barefoot group 5 resolves to 501; 501 is the narrowest boot geoset at LOD0/1/2 at the default budget and uncapped; membership PASS, no fallback. Converter/serialization is NOT the cause.
+- [x] Runtime defect found and fixed (unverified on device): `CreatureView` set `eqKey` before the replacement display succeeded; a failed or null replacement left the old (boot) display forever. Failed replacements are now retried with backoff (1 s, 2 s, 4 s, 8 s cap) and the old display is kept meanwhile.
+- [ ] Device check: equip then remove boots on a female Night Elf; legs return to the 501 shape.
+- Renderer empty-selection path (`render.cpp`, geosetCount==0) is unreachable for players: geoset 0 is always emitted.
+
+## C. Human Male starting trousers look like shorts
+- [x] Source geometry (Human Male): trousers GG=(0,0,0) select 1301 (z 0.55..1.10, LegU 69% / LegL 30%) and boots/barefoot 501 (z 0.13..0.61, LegL 100%). Robes (1,0,1) select 1302 (full length). Geometry covers the full leg; both geosets sample only the LegU/LegL atlas regions.
+- Hypothesis: the exposed skin comes from the composited atlas (missing or transparent LegU/LegL layer), not from geoset selection. Do not enable 1102/1104.
+- [x] Diagnostic added: `--inspect-human-outfits` now writes `outfit-atlas-<class>.png` (leg/foot layers over magenta; magenta = bare skin) and prints LegU/LegL/Foot coverage per starting outfit. Needs texture.MPQ, so it runs on the user's PC via `inspect-outfits.cmd`.
+- [ ] Run on the user's PC; read coverage; decide texture/alpha/region fix.
+
+## D. Compatibility
+- [ ] NPC kneepads in `converter/src/creatures.cpp`
+- [ ] Consumer audit, converter + Vita builds, update issue #17 (close only after confirmation)
+
+Next step: user runs `inspect-outfits.cmd` from the new converter build and sends `outfit-report.txt` plus the PNGs.

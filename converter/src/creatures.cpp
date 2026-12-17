@@ -729,12 +729,13 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             if (!eq.sleeves) eq.sleeves = gg(equip(7), itemGG1);
             eq.robe = gg(equip(3), itemGG1 + 2);
             eq.legs = gg(equip(5), itemGG1);
+            eq.kneepads = gg(equip(5), itemGG1 + 1);   // leggings GeosetGroup2 -> group 9 (the selector no longer draws a cuff by default)
             eq.boots = gg(equip(6), itemGG1);
             eq.gloves = gg(equip(8), itemGG1);
             eq.belt = gg(equip(4), itemGG1);
             eq.tabard = equip(9) ? 1 : 0;
             eq.cape = 0;   // capes need their own texture (not baked): drawn without one for now
-            if (eq.robe || eq.legs || eq.boots || eq.gloves || eq.sleeves) ++st.npcEquipGeosets;
+            if (eq.robe || eq.legs || eq.kneepads || eq.boots || eq.gloves || eq.sleeves) ++st.npcEquipGeosets;
             d.geosetCount = (uint16_t)w3d_humanoid_geosets(all.data(), (int)all.size(), race, scalp, f100, f200, f300,
                                                            &eq, d.geosets, W3D_DISPLAY_GEOSETS);
         }

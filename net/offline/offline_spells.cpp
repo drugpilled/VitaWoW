@@ -2934,6 +2934,18 @@ const ItemTemplate* World::loadedAmmo(const Entity& a) const {
 }
 
 float World::takeAmmo(Entity& a) {
+    if (a.self && data_) {
+        const ItemTemplate* weapon = data_->item(profileOf(a).equipment[17]);
+        if (weapon && weapon->inventoryType == 25) {
+            if (weapon->maxStack <= 1) durabilityPointLoss(17, 1);
+            else if (playerProfile().equipCount[17] > 1) {
+                destroyItem(true, 17, 1);
+                emit(SimEvent::ItemGained, a.guid, weapon->entry, 0, 0, 0, 0xFF);
+            }
+            // Final projectile removal must be deferred until the shot resolves.
+            return 0.0f;
+        }
+    }
     const ItemTemplate* am = loadedAmmo(a);
     if (!am) return 0.0f;
     const float dps = (am->dmgMin + am->dmgMax) * 0.5f;
@@ -2955,9 +2967,8 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     float ammoDps = 0;
     if (!ammoExempt(spell) && needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
         if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
-        ammoDps = takeAmmo(a);
     }
-    if (a.self && w->inventoryType == 25 && w->maxStack <= 1) durabilityPointLoss(17, 1);   // Spell::TakeAmmo: a thrown weapon that does not stack wears instead
+    if (!ammoExempt(spell)) ammoDps = takeAmmo(a);
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
     float dmg = st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin);
     dmg += ammoDps * speed / 1000.0f * st.dmgDoneMult[0];   // (the ammo's damage a second, by the weapon's speed)

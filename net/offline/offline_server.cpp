@@ -5747,7 +5747,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 inventoryDirty = true;
                 saveSoon_ = true;
                 if (e.flags == 1) consumedRanged = true;
-                else consumedBagBefore = std::max(consumedBagBefore, e.spell);
+                else {
+                    consumedBagBefore = std::max(consumedBagBefore, e.spell);
+                    questLogDirty = true;
+                }
                 break;
             case SimEvent::ItemGained:
                 inventoryDirty = true;
@@ -5977,7 +5980,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
     if (consumedRanged && !world_.playerProfile().equipment[17]) {
         Writer w; w.u64(itemGuidFor(true, 17)); send(0x0AA, w.b);
     }
-    if (consumedBagBefore > world_.playerProfile().bagCount) resendBag((uint8_t)consumedBagBefore);
+    if (consumedBagBefore) resendBag((uint8_t)std::max(consumedBagBefore, (unsigned)world_.playerProfile().bagCount));
     else if (inventoryDirty) { sendInventory(); if (consumedRanged || consumedBagBefore) sendSelfFields(); }
     if (questLogDirty) {
         sendQuestLog();

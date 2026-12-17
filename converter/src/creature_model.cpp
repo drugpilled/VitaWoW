@@ -571,11 +571,13 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
             keys.resize(keysBefore);
             channels.resize(chanBefore);
             ++info.droppedSeqs;
+            info.budgetDroppedAnimIds.push_back(o.animId);
             continue;
         }
         // the animation's own bounds can exceed the bind pose (wings, tails)
         radius = std::max(radius, sq.boundRadius);
         seqs.push_back(o);
+        info.retainedAnimIds.push_back(o.animId);
     }
     // the seat of a mount: the first of the attachments 0, 5, 6, 7, 8 the model has (as WoWee looks for it)
     h.seatBone = -1;

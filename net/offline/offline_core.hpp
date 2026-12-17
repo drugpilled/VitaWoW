@@ -533,6 +533,13 @@ struct WorldData {
     std::unordered_map<uint32_t, SkinInfo> skinning;
     std::unordered_map<uint32_t, std::vector<LootItem>> skinLoot, fishLoot, pickLoot;
     std::unordered_map<uint32_t, uint32_t> pickpocket;
+    // creature weapons (CEQP / CEQI): vMaNGOS creature_equip_template, creature_template / creature_addon equipment_id
+    struct VirtualItem { uint32_t display = 0, info0 = 0, info1 = 0; };   // UNIT_VIRTUAL_ITEM_SLOT_DISPLAY / _INFO
+    struct EquipChoice { uint16_t probability = 1; VirtualItem slot[3]; };
+    std::unordered_map<uint32_t, std::vector<EquipChoice>> equipTemplates;   // equipment id -> its choices
+    std::unordered_map<uint32_t, uint32_t> creatureEquipment;              // creature entry -> equipment id
+    std::unordered_map<uint32_t, int32_t> spawnEquipment;                  // spawn guid -> equipment id (0: none)
+    std::unordered_map<uint32_t, VirtualItem> equipItems;                  // item -> its virtual item (script command 19)
     std::unordered_set<uint32_t> femaleCreatures;   // batch M (FGEN)   // batch K: creature -> pickpocket loot id (PICK)
     std::unordered_map<uint32_t, int16_t> fishingSkill;    // area / zone -> the skill its fish need (-70 at the start zones)
     w3n::LockTable locks;
@@ -787,6 +794,7 @@ struct Entity {
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
     // WoWVita step 6: what the creature AI changes on the wire, and its own switches
     uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
+    uint32_t virtDisplay[3] = {0, 0, 0}, virtInfo[3][2] = {{0, 0}, {0, 0}, {0, 0}};   // the weapons it shows (main, off, ranged)
     bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
     float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
@@ -2228,6 +2236,10 @@ public:
     std::unordered_map<uint64_t, uint32_t> chickenResetAt_;   // npc_chicken_cluck: when an opened chicken resets
     void chickenEmote(Entity& c, Entity& who, uint32_t textEmote, uint32_t nowMs);
     void tickChicken(Entity& c, uint32_t nowMs);
+    void loadEquipment(Entity& e, uint32_t equipmentId);   // Creature::LoadEquipment (force): 0 takes the weapons away
+    void loadDefaultEquipment(Entity& e, int spawnIndex);
+    void setVirtualItem(Entity& e, int slot, uint32_t item);  // Creature::SetVirtualItem (0: none)
+    void sendVirtualItems(Entity& e);
     uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);

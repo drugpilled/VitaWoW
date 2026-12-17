@@ -1648,6 +1648,36 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; i < n && !b.bad; ++i) out.femaleCreatures.insert(b.u32());
                 break;
             }
+            case fourcc("CEQP"): {   // creature weapons: equipment templates, by creature, by spawn
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t id = b.u32();
+                    const uint8_t k = b.u8();
+                    auto& v = out.equipTemplates[id];
+                    for (uint8_t j = 0; j < k && !b.bad; ++j) {
+                        WorldData::EquipChoice c;
+                        c.probability = b.u16();
+                        for (auto& s : c.slot) { s.display = b.u32(); s.info0 = b.u32(); s.info1 = b.u32(); }
+                        v.push_back(c);
+                    }
+                }
+                const uint32_t nc = b.u32();
+                for (uint32_t i = 0; i < nc && !b.bad; ++i) { const uint32_t e = b.u32(); out.creatureEquipment[e] = b.u32(); }
+                const uint32_t ns = b.u32();
+                for (uint32_t i = 0; i < ns && !b.bad; ++i) { const uint32_t g = b.u32(); out.spawnEquipment[g] = (int32_t)b.u32(); }
+                break;
+            }
+            case fourcc("CEQI"): {   // items script command 19 puts in a creature's hands
+                Bin b(body.data(), body.size());
+                const uint32_t n = b.u32();
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t it = b.u32();
+                    WorldData::VirtualItem& v = out.equipItems[it];
+                    v.display = b.u32(); v.info0 = b.u32(); v.info1 = b.u32();
+                }
+                break;
+            }
             case fourcc("CSTF"): {   // creature static flags
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();

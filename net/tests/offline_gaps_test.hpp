@@ -43,6 +43,52 @@ static int parityGapTests(const WorldData& data) {
             }
         }
     }
+    {   // creature weapons: creature_equip_template (CEQP), the spawn's override, SET_EQUIPMENT (script command 19)
+        printf("\n== Creature weapons ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_equip.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Armsman"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_equip.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        CHECK(!data.equipTemplates.empty() && !data.creatureEquipment.empty(), "the pack has the equipment (%zu templates, %zu creatures, %zu spawns)",
+              data.equipTemplates.size(), data.creatureEquipment.size(), data.spawnEquipment.size());
+        Entity* g = data.creature(68) ? w.summonCreature(68, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;   // Stormwind City Guard
+        CHECK(g && g->virtDisplay[0] && g->virtDisplay[1], "a Stormwind guard holds a sword and a shield (%u / %u / %u)",
+              g ? g->virtDisplay[0] : 0, g ? g->virtDisplay[1] : 0, g ? g->virtDisplay[2] : 0);
+        h.run(500);
+        if (g) {
+            const WorldObject* o = h.gs.objects.find(g->guid);
+            CHECK(o && o->field(UF::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY) == g->virtDisplay[0] && (o->field(UF::UNIT_VIRTUAL_ITEM_INFO) & 0xFF) == 2,
+                  "the client sees the main hand (display %u, class %u)", o ? o->field(UF::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY) : 0,
+                  o ? o->field(UF::UNIT_VIRTUAL_ITEM_INFO) & 0xFF : 0);
+            ScriptStep st; st.command = 19; st.dataint[0] = 0; st.dataint[1] = -1; st.dataint[2] = -1;
+            const uint32_t off = g->virtDisplay[1];
+            w.aiCommandForTest(st, g, nullptr, h.now); h.run(300);
+            CHECK(!g->virtDisplay[0] && g->virtDisplay[1] == off, "SET_EQUIPMENT empties the main hand and keeps the shield");
+            CHECK(o && o->field(UF::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY) == 0, "and the client's field follows");
+            st = ScriptStep(); st.command = 19; st.datalong[0] = 1;
+            w.aiCommandForTest(st, g, nullptr, h.now); h.run(300);
+            CHECK(g->virtDisplay[0] != 0 && o && o->field(UF::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY) == g->virtDisplay[0], "reset_default puts the template's weapons back");
+        }
+        size_t withOverride = 0, checked = 0;
+        for (size_t i = 0; i < data.spawnExtra.size() && checked < 1; ++i) {
+            auto se = data.spawnEquipment.find(data.spawnExtra[i].guid);
+            if (se == data.spawnEquipment.end()) continue;
+            ++withOverride;
+            const Spawn& sp = data.spawns[i];
+            w.spawnCreature(sp, h.now, (int)i);
+            Entity* c = w.entity(0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(uint32_t)(i + 1));
+            static const std::vector<WorldData::EquipChoice> none;
+            auto chi = data.equipTemplates.find((uint32_t)std::max(0, se->second));
+            const auto& ch = chi != data.equipTemplates.end() ? chi->second : none;
+            bool match = se->second == 0 ? (c && !c->virtDisplay[0] && !c->virtDisplay[1] && !c->virtDisplay[2]) : false;
+            if (c && se->second > 0) for (const auto& x : ch) match |= x.slot[0].display == c->virtDisplay[0] && x.slot[1].display == c->virtDisplay[1];
+            CHECK(c && match, "spawn %u (creature %u) uses its creature_addon equipment %d", data.spawnExtra[i].guid, sp.entry, se->second);
+            ++checked;
+        }
+        if (!withOverride) printf("  (no spawn with its own equipment in this pack)\n");
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

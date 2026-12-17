@@ -58,6 +58,7 @@ enum : uint32_t {
     SF_SWAP_INITIAL = 0x01, SF_SWAP_FINAL = 0x02, SF_TARGET_SELF = 0x04, SF_ABORT_ON_FAILURE = 0x08, SF_SKIP_MISSING = 0x10,
 };
 // 1.12 unit fields the scripts write (offline_server.cpp sends them)
+constexpr uint32_t kFieldVirtualDisplay = 37, kFieldVirtualInfo = 40;   // UNIT_VIRTUAL_ITEM_SLOT_DISPLAY (3), UNIT_VIRTUAL_ITEM_INFO (6)
 constexpr uint32_t kFieldUnitFlags = 46, kFieldBytes1 = 138, kFieldNpcFlags = 147, kFieldEmoteState = 148,
                    kFieldFaction = 35, kFieldDisplay = 131, kFieldMount = 133;
 
@@ -218,6 +219,60 @@ void World::tickChicken(Entity& c, uint32_t nowMs) {
     c.faction = 31;
     emit(SimEvent::UnitField, c.guid, 0, kFieldNpcFlags, (int32_t)c.npcFlags, 0, 0);
     emit(SimEvent::UnitField, c.guid, 0, kFieldFaction, (int32_t)c.faction, 0, 0);
+}
+
+// ---------------------------------------------------------------- creature weapons
+// vMaNGOS Creature::LoadEquipment / SetVirtualItem: one choice of the equipment template by its probability, each slot's
+// display and item info into UNIT_VIRTUAL_ITEM_SLOT_DISPLAY / UNIT_VIRTUAL_ITEM_INFO (the client draws the weapons from them).
+void World::loadEquipment(Entity& e, uint32_t equipmentId) {
+    for (int k = 0; k < 3; ++k) { e.virtDisplay[k] = 0; e.virtInfo[k][0] = e.virtInfo[k][1] = 0; }
+    if (!data_ || !equipmentId) return;
+    auto it = data_->equipTemplates.find(equipmentId);
+    if (it == data_->equipTemplates.end() || it->second.empty()) return;
+    uint32_t total = 0;
+    for (const WorldData::EquipChoice& c : it->second) total += c.probability;
+    if (!total) return;
+    const uint32_t roll = rng_.below(total);
+    uint32_t sum = 0;
+    for (const WorldData::EquipChoice& c : it->second) {
+        if (!c.probability) continue;
+        sum += c.probability;
+        if (roll < sum) {
+            for (int k = 0; k < 3; ++k) { e.virtDisplay[k] = c.slot[k].display; e.virtInfo[k][0] = c.slot[k].info0; e.virtInfo[k][1] = c.slot[k].info1; }
+            return;
+        }
+    }
+}
+
+// Creature::LoadDefaultEquipment: the spawn's creature_addon equipment (index: its place in the spawn list; summons have none),
+// else the template's
+void World::loadDefaultEquipment(Entity& e, int index) {
+    if (!data_) return;
+    const auto ce = data_->creatureEquipment.find(e.entry);
+    uint32_t eq = ce != data_->creatureEquipment.end() ? ce->second : 0;
+    if (index >= 0 && (uint32_t)index < 0x800000u && (size_t)index < data_->spawnExtra.size())
+        if (auto se = data_->spawnEquipment.find(data_->spawnExtra[(size_t)index].guid); se != data_->spawnEquipment.end()) eq = (uint32_t)std::max(0, se->second);
+    loadEquipment(e, eq);
+}
+
+void World::setVirtualItem(Entity& e, int slot, uint32_t item) {
+    if (slot < 0 || slot > 2) return;
+    e.virtDisplay[slot] = 0; e.virtInfo[slot][0] = e.virtInfo[slot][1] = 0;
+    if (!item || !data_) return;
+    if (auto it = data_->equipItems.find(item); it != data_->equipItems.end()) {
+        e.virtDisplay[slot] = it->second.display; e.virtInfo[slot][0] = it->second.info0; e.virtInfo[slot][1] = it->second.info1;
+    } else if (const ItemTemplate* t = data_->item(item)) {   // (an item of the pack: no material / sheath there)
+        e.virtDisplay[slot] = t->displayId;
+        e.virtInfo[slot][0] = (t->cls & 0xFF) | (t->subclass & 0xFF) << 8 | (t->inventoryType & 0xFF) << 24;
+    }
+}
+
+void World::sendVirtualItems(Entity& e) {
+    for (int k = 0; k < 3; ++k) {
+        emit(SimEvent::UnitField, e.guid, 0, kFieldVirtualDisplay + (uint32_t)k, (int32_t)e.virtDisplay[k], 0, 0);
+        emit(SimEvent::UnitField, e.guid, 0, kFieldVirtualInfo + 2u * (uint32_t)k, (int32_t)e.virtInfo[k][0], 0, 0);
+        emit(SimEvent::UnitField, e.guid, 0, kFieldVirtualInfo + 2u * (uint32_t)k + 1u, (int32_t)e.virtInfo[k][1], 0, 0);
+    }
 }
 
 // ---------------------------------------------------------------- EventAI
@@ -1046,6 +1101,8 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             setField(*src, kFieldDisplay, src->displayId);
             setField(*src, kFieldFaction, src->faction);
             setField(*src, kFieldNpcFlags, src->npcFlags);
+            loadDefaultEquipment(*src, src->summoned ? -1 : (int)(src->guid & 0xFFFFFF) - 1);   // (UpdateEntry loads the new template's weapons)
+            sendVirtualItems(*src);
             return false;
         }
         case 30: {   // SEND_TAXI_PATH (batch L): the player flies that TaxiPath
@@ -1082,8 +1139,18 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                  return false;   // SEND_SCRIPT_EVENT (OnScriptEventHappened)
         case 61: case 62: case 63: case 64: case 65: case 66: case 68: case 69:
             return mapEventCommand(s, src, target, nowMs) ? fail() : false;   // scripted map events (offline_map_events.cpp)
-        case 19: case 36: case 82: case 86:
-            return false;   // equipment (creatures show no weapons here), meeting stone, PvP: not offline
+        case 19: {   // SET_EQUIPMENT: datalong reset to the template's; dataint 1-3 the main hand, off hand, ranged item (-1: keep)
+            if (!src || src->objType != 3) return fail();
+            if (s.datalong[0]) {
+                const auto ce = data_->creatureEquipment.find(src->entry);
+                loadEquipment(*src, ce != data_->creatureEquipment.end() ? ce->second : 0);
+            } else
+                for (int k = 0; k < 3; ++k) if (s.dataint[k] >= 0) setVirtualItem(*src, k, (uint32_t)s.dataint[k]);
+            sendVirtualItems(*src);
+            return false;
+        }
+        case 36: case 82: case 86:
+            return false;   // meeting stone, PvP: not offline
         default:
             return false;   // (not ported: see PARITY_GAPS.md)
     }

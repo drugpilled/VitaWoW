@@ -230,6 +230,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
         e.hp = (int32_t)e.maxHp;
         if (t->power) { e.maxPower = (uint32_t)(t->power + (float)((int64_t)lr->second.manaMax - (int64_t)t->power) * f); e.power = (int32_t)e.maxPower; }
     }
+    loadDefaultEquipment(e, index);   // the weapons
     e.x = s.x; e.y = s.y; e.z = s.z; e.o = s.o;
     e.homeX = s.x; e.homeY = s.y; e.homeZ = s.z; e.homeO = s.o;
     e.respawnAtMs = 0;

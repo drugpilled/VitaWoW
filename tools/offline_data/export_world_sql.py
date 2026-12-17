@@ -28,9 +28,9 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI")   # WoWVita's sections (older readers skip unknown tags)
 
-WANTED = {"creature_template", "creature", "creature_loot_template", "reference_loot_template",
+WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
           "quest_template", "creature_questrelation", "creature_involvedrelation",
           "gameobject", "gameobject_template", "gameobject_loot_template", "gameobject_questrelation",
@@ -1043,6 +1043,78 @@ def build_dungeons(tables, sec, report, I, F):
         for c in cols: wb.u8(max(0, min(100, I(g(r, c)))))
     sec["WTHR"] = wb.b
     report["counts_dungeons"] = dict(teleports=len(tp), maps=len(mt), graveyards=len(gy), explore=len(aq), weather=len(wz))
+
+def build_equipment(tables, crea_entries, guids, sec, report):
+    """CEQP: creature weapons (vMaNGOS creature_equip_template / Creature::LoadEquipment / SetVirtualItem).
+    u32 n, then (u32 equipment id, u8 n, then (u16 probability, 3 x (u32 display, u32 info0, u32 info1))): info0 is the
+    item's class | subclass << 8 | material << 16 | inventory type << 24, info1 its sheath (UNIT_VIRTUAL_ITEM_INFO);
+    u32 n, then (u32 creature entry, u32 equipment id) from creature_template.equipment_id;
+    u32 n, then (u32 spawn guid, i32 equipment id) from creature_addon.equipment_id where it is not -1 (0: none)."""
+    def I(v):
+        return int(num(v))
+    items = newest_patch(tables.get("item_template", []), ("entry",))
+    def slot(item):
+        r = items.get(item) if item else None
+        if not r:
+            return (0, 0, 0)
+        info0 = (I(g(r, "class")) & 0xFF) | (I(g(r, "subclass")) & 0xFF) << 8 | (I(g(r, "material")) & 0xFF) << 16 | (I(g(r, "inventory_type")) & 0xFF) << 24
+        return (I(g(r, "display_id")), info0, I(g(r, "sheath")) & 0xFF)
+    templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
+    by_creature = {}
+    for e in sorted(crea_entries):
+        eq = I(g(templates.get(e, {}), "equipment_id", default=0))
+        if eq:
+            by_creature[e] = eq
+    ad = {}
+    for r in tables.get("creature_addon", []):
+        gid = I(g(r, "guid"))
+        if gid in guids and I(g(r, "patch", default=0)) <= 10:
+            if gid not in ad or I(g(r, "patch", default=0)) >= I(g(ad[gid], "patch", default=0)):
+                ad[gid] = r
+    by_spawn = {gid: I(g(r, "equipment_id", default=-1)) for gid, r in ad.items() if I(g(r, "equipment_id", default=-1)) >= 0}
+    wanted = set(by_creature.values()) | {v for v in by_spawn.values() if v}
+    # (script command 19 SET_EQUIPMENT names items directly: their display comes from ITEM / the client's item cache)
+    rows = {}
+    for r in tables.get("creature_equip_template", []):
+        eid = I(g(r, "entry"))
+        if eid not in wanted or not (I(g(r, "patch_min", default=0)) <= 10 <= I(g(r, "patch_max", default=10))):
+            continue
+        rows.setdefault(eid, []).append((min(0xFFFF, I(g(r, "probability", default=1))), [slot(I(g(r, f"item{k}"))) for k in (1, 2, 3)]))
+    b = Bin()
+    b.u32(len(rows))
+    for eid in sorted(rows):
+        ents = rows[eid][:255]
+        b.u32(eid); b.u8(len(ents))
+        for prob, slots in ents:
+            b.u16(prob)
+            for d, i0, i1 in slots:
+                b.u32(d); b.u32(i0); b.u32(i1)
+    b.u32(len(by_creature))
+    for e, eq in sorted(by_creature.items()):
+        b.u32(e); b.u32(eq)
+    b.u32(len(by_spawn))
+    for gid, eq in sorted(by_spawn.items()):
+        b.u32(gid); b.i32(eq)
+    sec["CEQP"] = b.b
+    # (script command 19 names items directly: the display of every item an equipment script sets)
+    script_items = set()
+    for t in ("generic_scripts", "creature_movement_scripts", "event_scripts", "gossip_scripts", "quest_start_scripts",
+              "quest_end_scripts", "spell_scripts", "gameobject_scripts", "creature_spells_scripts", "creature_ai_scripts"):
+        for r in tables.get(t, []):
+            if I(g(r, "command", default=-1)) == 19:
+                for k in ("dataint", "dataint2", "dataint3"):
+                    v = I(g(r, k, default=0))
+                    if v > 0:
+                        script_items.add(v)
+    si = sorted(x for x in script_items if x in items)
+    b2 = Bin(); b2.u32(len(si))
+    for it in si:
+        d, i0, i1 = slot(it)
+        b2.u32(it); b2.u32(d); b2.u32(i0); b2.u32(i1)
+    sec["CEQI"] = b2.b
+    report.setdefault("counts", {})["equipment"] = len(rows)
+    return rows
+
 
 def build(tables, factions, map_id, report, player_faction=1, maps=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
@@ -2543,6 +2615,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     sfb.u32(len(sfr))
     for e, f1, f2 in sfr: sfb.u32(e); sfb.u32(f1); sfb.u32(f2)
     sec["CSTF"] = sfb.b
+    build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
     # use broadcast_text's female text (BroadcastText::GetText by the speaker's gender)

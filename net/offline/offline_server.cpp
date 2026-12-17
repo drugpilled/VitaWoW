@@ -291,6 +291,12 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
     if (e->standState) f.set(UF::UNIT_BYTES_1, e->standState);
     if (e->emoteState) f.set(UF::UNIT_NPC_EMOTESTATE, e->emoteState);
     if (e->mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, e->mountDisplay);
+    for (int k = 0; k < 3; ++k)   // the creature's weapons (creature_equip_template)
+        if (e->virtDisplay[k]) {
+            f.set((uint16_t)(UF::UNIT_VIRTUAL_ITEM_SLOT_DISPLAY + k), e->virtDisplay[k]);
+            f.set((uint16_t)(UF::UNIT_VIRTUAL_ITEM_INFO + 2 * k), e->virtInfo[k][0]);
+            f.set((uint16_t)(UF::UNIT_VIRTUAL_ITEM_INFO + 2 * k + 1), e->virtInfo[k][1]);
+        }
     if (e->petOwner) {   // parity pass: a pet / totem / guardian: whose it is (the client's pet frame, its colours)
         f.set((uint16_t)12, (uint32_t)e->petOwner); f.set((uint16_t)13, (uint32_t)(e->petOwner >> 32));   // SUMMONEDBY
         f.set((uint16_t)14, (uint32_t)e->petOwner); f.set((uint16_t)15, (uint32_t)(e->petOwner >> 32));   // CREATEDBY

@@ -2627,7 +2627,7 @@ reputation:
             h.run(500);
             const int32_t after = w.reputationOf(fac);
             const FactionEntryInfo* fe = data.factionEntry(fac);
-            CHECK(c && after - before == val, "the kill: %+d reputation (%d -> %d)", after - before, before, after);
+            CHECK(c && (after - before == val || after - before == val + 1),   /* (Diplomacy x1.1, rand_dither: 5.5 is 5 or 6) */ "the kill: %+d reputation (%d -> %d, want %+d)", after - before, before, after, val);
             CHECK(fe && h.gs.rep.list[(size_t)fe->repListId].standing == w.rep[(size_t)fe->repListId].standing, "the client heard it (%d)", fe ? h.gs.rep.list[(size_t)fe->repListId].standing : 0);
             // gray kills: 20 % (on average: rand_dither)
             p->level = 60; w.recalcStats(*p);

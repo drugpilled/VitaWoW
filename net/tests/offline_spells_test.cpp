@@ -154,9 +154,38 @@ int main(int argc, char** argv) {
                 }
                 return n;
             };
-            w.changeMap(369, 67.76f, 2490.98f, -4.30f, 0, h.now);
+            Writer trigger; trigger.u32(2173);
+            h.session.onClientPacket(0x0B4, trigger.b, h.now); // CMSG_AREATRIGGER
+            h.run(1000);
+            CHECK(h.session.mapId() == 369, "offline session enters tram via Stormwind trigger");
             h.run(1000);
             CHECK(activeTrains() == 6, "all six carriages active at Stormwind station (%u)", activeTrains());
+            uint64_t carriage = 0;
+            for (int i = 0; i < kMaxGameObjects; ++i) {
+                const Entity* g = w.gameObjectAt(i);
+                if (g && g->used && g->entry == 176080) { carriage = g->guid; break; }
+            }
+            Entity* follower = w.bot(0);
+            CHECK(carriage && follower, "carriage and companion available for passenger test");
+            if (carriage && follower) {
+                Entity* rider = w.player();
+                w.setPosition(*follower, rider->x, rider->y, rider->z, rider->o);
+                follower->victim = 0; follower->tacticalMode = 0; follower->pausedUntilMs = 0;
+                MovementInfo m; m.flags = MoveFlag::OnTransport; m.transportGuid = carriage;
+                m.x = rider->x; m.y = rider->y; m.z = rider->z; m.o = rider->o;
+                auto sendMove = [&]() {
+                    m.time = h.now; Writer packet; writeMovementInfo(packet, m);
+                    h.session.onClientPacket(MoveOp::Heartbeat, packet.b, h.now);
+                    h.run(32);
+                };
+                sendMove();
+                CHECK(follower->tramRide == carriage, "companion attaches to carriage");
+                const float before = follower->y;
+                m.y += 10.0f; sendMove();
+                CHECK(std::fabs(follower->y - before - 10.0f) < 0.5f, "companion travels with carriage");
+                m.flags = 0; m.transportGuid = 0; sendMove();
+                CHECK(!follower->tramRide, "companion detaches on disembarking");
+            }
             Entity* p = w.player();
             w.setPosition(*p, 69.23f, 10.39f, -4.30f, 0);
             h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);

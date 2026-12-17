@@ -2986,6 +2986,29 @@ parity:
                     p->power = (int32_t)p->maxPower;
                     w.spellState(*p).cooldownEnd.clear();
                     CHECK(w.castSpell(*p, 2643, m->guid, nullptr, h.now, false, 0) == 67, "Multi-Shot needs them too");
+                    // Real server -> GameSession packet round trip, with no automatic attacks.
+                    auto clientCount = [&](uint32_t entry) {
+                        unsigned n = 0;
+                        for (const InvItem& item : h.gs.inventory()) if (item.entry == entry) n += item.count;
+                        return n;
+                    };
+                    w.stopAutoRepeat(*p);
+                    w.addItemToPlayer(2512, 2, h.now);
+                    h.run(200);
+                    CHECK(clientCount(2512) == 2, "packet fixture: two arrows visible");
+                    w.takeAmmo(*p);
+                    h.run(200);
+                    CHECK(clientCount(2512) == 1, "packet fixture: partial stack update");
+                    w.takeAmmo(*p);
+                    h.run(200);
+                    CHECK(clientCount(2512) == 0 && h.gs.selectedAmmo() == 2512, "packet fixture: depleted stack removed, selection retained");
+                    w.addItemToPlayer(2512, 1, h.now);
+                    h.run(200);
+                    w.takeAmmo(*p);
+                    w.addItemToPlayer(2512, 3, h.now);
+                    h.run(200);
+                    CHECK(clientCount(2512) == 3 && h.gs.selectedAmmo() == 2512, "packet fixture: same-batch depletion and replenishment");
+
                 }
             }
         }

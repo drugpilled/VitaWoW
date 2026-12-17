@@ -314,6 +314,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 (double)oIn.groundShadows);   // WoWVita
     std::printf("  draw error (6.19b): %zu models kept more triangles than their budget to stay on their collision\n", g_errorBoundModels);
     std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
+    std::printf("  flying doodads (#23): %zu models whose parts fly about (birds circling) are animated\n", st.doodadsFlying);
     std::printf("  M2 key ranges (6.43): %zu bone tracks of 1.12 models read again (held poses / closing keys WoWee dropped)\n",
                 (size_t)g_m2TracksFixed);
     std::printf("  model LODs (6.12): %zu submeshes, level 1 for %zu (%zu of %zu tris), level 2 for %zu (%zu tris), %zu levels refused (a part would vanish)\n", (size_t)g_lodStats.subs,

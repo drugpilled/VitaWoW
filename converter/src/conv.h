@@ -73,6 +73,7 @@ struct Options {
     bool noUvAnim = false;      // 6.41: moving textures of doodads (M2 texture transforms) are not baked (--no-uv-anim)
     bool noFx = false;          // stage 5.32: no particle emitters / glow sprites on doodads (--no-fx)
     bool fxSpell = false;       // stage 5.33: the model being converted is a spell effect (internal)
+    std::string skinTex;        // #24: the texture of the model's replaceable slots (an item component - the flying arrow - has none of its own; internal)
     bool spellFx = true;        // stage 5.33: spell visuals with the creatures (--no-spell-fx)
     bool noDoodadColl = false;  // no M2 doodad collision (fences, trunks, bridges) in COLL
     int doodadCollTris = 0;     // collision triangle budget per doodad model (0 = keep all; 6.18b: the 96 of before cut fences and bridges)
@@ -330,6 +331,7 @@ struct ConvStats {
     size_t grassCells = 0;           // WoWVita: cells with a ground effect (GRAS)
     size_t groundShadowChunks = 0;   // WoWVita: MCNK chunks whose baked shadows (MCSH) went into the ground's light
     size_t doodadsPosed = 0;   // 6.45: doodads standing in their Stand pose (not the bind pose)
+    size_t doodadsFlying = 0;  // #23: doodads whose parts fly about (birds circling), animated instead of posed
     size_t wmoGroupsCut = 0, wmoChunks = 0;   // 6.48: big outside groups cut into pieces / pieces written
     size_t wmoPortals = 0, wmoPortalGroups = 0;   // 6.42: portals written (each counted in both groups) / groups that hold any
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;

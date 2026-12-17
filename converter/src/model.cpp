@@ -19,6 +19,7 @@
 #include <exception>
 #include <functional>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <mutex>
@@ -1019,7 +1020,7 @@ bool bakeUvTrack(const wowee::pipeline::M2Model& m, uint16_t transformIdx, Model
 
 // Stage 5.35: the loop of an effect model: the first Stand sequence (else the first), or the longest global sequence
 // when the tracks run on those. False: no loop (nothing to animate).
-static bool fxLoop(const wowee::pipeline::M2Model& m, int* seqOut, uint32_t* loopOut) {
+static bool fxLoop(const wowee::pipeline::M2Model& m, int* seqOut, uint32_t* loopOut, uint32_t maxLoopMs = 8000) {
     if (m.sequences.empty()) return false;
     int seq = 0;
     for (size_t i = 0; i < m.sequences.size(); ++i)
@@ -1030,7 +1031,7 @@ static bool fxLoop(const wowee::pipeline::M2Model& m, int* seqOut, uint32_t* loo
         for (uint32_t g : m.globalSequenceDurations) loop = std::max(loop, g);
     if (loop < 100) return false;
     *seqOut = seq;
-    *loopOut = std::min<uint32_t>(loop, 8000);
+    *loopOut = std::min<uint32_t>(loop, maxLoopMs);
     return true;
 }
 
@@ -1111,11 +1112,12 @@ bool poseDoodad(const wowee::pipeline::M2Model& m, ModelSource& src) {
 
 static std::vector<uint8_t> bakeFxAnim(const wowee::pipeline::M2Model& m, const std::vector<int>& used,
                                        const std::vector<uint16_t>& subTag, const std::vector<uint8_t>& emBone,
-                                       const std::vector<uint8_t>& glBone, const std::vector<FxFade>& fades) {
+                                       const std::vector<uint8_t>& glBone, const std::vector<FxFade>& fades,
+                                       uint32_t maxLoopMs = 8000) {
     if (used.size() > W3D_FXA_MAX_BONES) return {};
     int seq = 0;
     uint32_t loop = 0;
-    if (!fxLoop(m, &seq, &loop)) return {};
+    if (!fxLoop(m, &seq, &loop, maxLoopMs)) return {};
     const uint32_t frames = std::clamp<uint32_t>((uint32_t)std::ceil(loop / 1000.0f * 16.0f), 2, W3D_FXA_MAX_FRAMES);
     const size_t nb = m.bones.size();
     const size_t nbones = std::max<size_t>(used.size(), 1);
@@ -1189,6 +1191,134 @@ static std::vector<uint8_t> bakeFxAnim(const wowee::pipeline::M2Model& m, const 
     return out;
 }
 
+// #23: a doodad whose parts fly about (birds circling over a zone, a flock crossing it) stood frozen in the first frame of its Stand
+// like every other doodad (6.45): the birds hung motionless in the air. Such a model is animated as the Tram's are (each part rides a
+// bone rigidly, W3dFxAnim in w3d_fx.h). It is found by how far its parts travel, not by its name: a gryphon on its roost stirs, a bird
+// on its round goes tens of yards.
+struct DoodadTravel {
+    std::vector<int> carrier;       // per M2 bone: the bone what hangs on it rides (-1: it stays where it is)
+    std::vector<int> vertCarrier;   // per vertex: the carrier of its heaviest bone
+    std::vector<int> used;          // the distinct carriers (>= 0) of the vertices, ascending
+    float travel = 0;               // yards the farthest-travelling part goes from where it starts
+    float radius = 0;               // around the origin: every vertex at every moment of the loop
+};
+static constexpr float kTravelMinYd = 4.0f;
+static constexpr uint32_t kTravelMaxLoopMs = 120000;   // (spell effects: 8 s; a bird's round takes longer)
+
+// Every bone's model-space matrix at tms into seq (as bakeFxAnim builds them).
+static void boneWorlds(const wowee::pipeline::M2Model& m, int seq, float tms, std::vector<glm::mat4>& world) {
+    const size_t nb = m.bones.size();
+    world.assign(nb, glm::mat4(1.0f));
+    std::vector<char> state(nb, 0);   // 0 to do, 1 busy, 2 done
+    std::function<void(size_t)> get = [&](size_t b) {
+        if (state[b] == 2) return;
+        const auto& sb = m.bones[b];
+        using namespace wowee::rendering::m2_track;
+        const glm::vec3 tr = sampleVec3(sb.translation, seq, tms, tms, m.globalSequenceDurations, glm::vec3(0.0f));
+        const glm::quat rq = sampleQuat(sb.rotation, seq, tms, tms, m.globalSequenceDurations);
+        const glm::vec3 sc = sampleVec3(sb.scale, seq, tms, tms, m.globalSequenceDurations, glm::vec3(1.0f));
+        glm::mat4 local = glm::translate(glm::mat4(1.0f), sb.pivot) * glm::translate(glm::mat4(1.0f), tr) * glm::mat4_cast(rq) *
+                          glm::scale(glm::mat4(1.0f), sc) * glm::translate(glm::mat4(1.0f), -sb.pivot);
+        state[b] = 1;
+        if (sb.parentBone >= 0 && (size_t)sb.parentBone < nb && state[(size_t)sb.parentBone] != 1) {
+            get((size_t)sb.parentBone);
+            local = world[(size_t)sb.parentBone] * local;
+        }
+        world[b] = local;
+        state[b] = 2;
+    };
+    for (size_t b = 0; b < nb; ++b) get(b);
+}
+
+static bool doodadTravels(const wowee::pipeline::M2Model& m, DoodadTravel& out) {
+    const size_t nb = m.bones.size(), nv = m.vertices.size();
+    if (!nb || !nv) return false;
+    int seq = 0;
+    uint32_t loop = 0;
+    if (!fxLoop(m, &seq, &loop, kTravelMaxLoopMs)) return false;
+    constexpr int kF = W3D_FXA_MAX_FRAMES;
+    std::vector<std::vector<glm::mat4>> W(kF);
+    for (int f = 0; f < kF; ++f) boneWorlds(m, seq, (float)loop * (float)f / (float)kF, W[f]);
+    // a bone moves when its matrix changes over the loop (a still bone under a moving one moves too)
+    std::vector<char> moves(nb, 0);
+    for (size_t b = 0; b < nb; ++b)
+        for (int f = 1; f < kF && !moves[b]; ++f)
+            for (int c = 0; c < 4 && !moves[b]; ++c)
+                for (int r = 0; r < 4; ++r)
+                    if (!(std::fabs(W[f][b][c][r] - W[0][b][c][r]) <= 1e-3f)) { moves[b] = 1; break; }   // (a NaN counts)
+    std::vector<int> primary(nv, -1);   // the heaviest bone of each vertex
+    for (size_t i = 0; i < nv; ++i) {
+        int best = -1, bw = 0;
+        for (int k = 0; k < 4; ++k) {
+            const auto& v = m.vertices[i];
+            if (v.boneWeights[k] > bw && v.boneIndices[k] < nb) { bw = v.boneWeights[k]; best = v.boneIndices[k]; }
+        }
+        primary[i] = best;
+    }
+    // fine: each moving bone carries its own (a wing beats); coarse, when that is too many bones: the topmost moving bone of the
+    // chain (the bird goes round, its wings still)
+    auto carriers = [&](bool coarse, std::vector<int>& car, std::vector<int>& used) {
+        car.assign(nb, -1);
+        for (size_t b = 0; b < nb; ++b) {
+            if (!moves[b]) continue;
+            int c = (int)b;
+            if (coarse)
+                for (int x = m.bones[b].parentBone, steps = 0; x >= 0 && (size_t)x < nb && steps < (int)nb; x = m.bones[(size_t)x].parentBone, ++steps)
+                    if (moves[(size_t)x]) c = x;
+            car[b] = c;
+        }
+        std::set<int> u;
+        for (size_t i = 0; i < nv; ++i)
+            if (primary[i] >= 0 && car[(size_t)primary[i]] >= 0) u.insert(car[(size_t)primary[i]]);
+        used.assign(u.begin(), u.end());
+    };
+    std::vector<int> fine, fineUsed;
+    carriers(false, fine, fineUsed);
+    if (fineUsed.empty()) return false;
+    // how far the parts travel: a part (the vertices of one fine carrier) flies when its vertices go kTravelMinYd and more than
+    // half again its own size from where they start - a bird on its round, a flock turning round its middle. A tree swaying, a
+    // banner waving, a gryphon stirring on its roost move a fraction of their size.
+    float travel = 0;
+    for (int c : fineUsed) {
+        std::vector<glm::vec3> pv;
+        for (size_t i = 0; i < nv; ++i)
+            if (primary[i] >= 0 && fine[(size_t)primary[i]] == c) pv.push_back(m.vertices[i].position);
+        if (pv.empty()) continue;
+        glm::vec3 mid(0.0f);
+        for (const glm::vec3& v : pv) mid += v;
+        mid /= (float)pv.size();
+        float size = 0, disp = 0;
+        for (const glm::vec3& v : pv) size = std::max(size, glm::length(v - mid));
+        for (const glm::vec3& v : pv) {
+            const glm::vec3 p0 = glm::vec3(W[0][(size_t)c] * glm::vec4(v, 1.0f));
+            for (int f = 1; f < kF; ++f) disp = std::max(disp, glm::length(glm::vec3(W[f][(size_t)c] * glm::vec4(v, 1.0f)) - p0));
+        }
+        if (std::isfinite(disp) && disp >= kTravelMinYd && disp >= 1.5f * size) travel = std::max(travel, disp);
+    }
+    if (!(travel >= kTravelMinYd)) return false;
+    // the bones the parts ride: one slot of the animation stays for the parts that do not move
+    out.carrier = fine;
+    out.used = fineUsed;
+    if (out.used.size() + 1 > W3D_FXA_MAX_BONES) carriers(true, out.carrier, out.used);
+    if (out.used.empty() || out.used.size() + 1 > W3D_FXA_MAX_BONES) return false;
+    out.vertCarrier.assign(nv, -1);
+    float r2 = 0;
+    for (size_t i = 0; i < nv; ++i) {
+        const int c = primary[i] >= 0 ? out.carrier[(size_t)primary[i]] : -1;
+        out.vertCarrier[i] = c;
+        const glm::vec3& v = m.vertices[i].position;
+        if (c < 0) { r2 = std::max(r2, glm::dot(v, v)); continue; }
+        for (int f = 0; f < kF; ++f) {
+            const glm::vec3 p = glm::vec3(W[f][(size_t)c] * glm::vec4(v, 1.0f));
+            r2 = std::max(r2, glm::dot(p, p));
+        }
+    }
+    if (!std::isfinite(r2)) return false;
+    out.travel = travel;
+    out.radius = std::sqrt(r2);
+    return true;
+}
+
 static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, const std::string& m2PathIn, const Options& o,
                                      ConvStats& st);
 
@@ -1207,7 +1337,9 @@ uint32_t addModelFromGame(PackWriter& pack, const DataDir& data, const std::stri
 static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, const std::string& m2PathIn,
                                      const Options& o, ConvStats& st) {
     std::string m2Path = wowee::pipeline::modelPathToM2(m2PathIn);
-    uint32_t id = pack.keyId(W3D_ENTRY_MODEL, DataDir::normalize(m2Path));
+    // #24: the same model with another skin texture is another entry
+    const std::string modelKey = DataDir::normalize(m2Path) + (o.skinTex.empty() ? std::string() : "|" + DataDir::normalize(o.skinTex));
+    uint32_t id = pack.keyId(W3D_ENTRY_MODEL, modelKey);
     if (pack.has(W3D_ENTRY_MODEL, id)) return id;
     trace("model %s", m2Path.c_str());
 
@@ -1274,7 +1406,19 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
          // paths hold none of the words above, so they were baked in their bind pose and stood still
          tramPath.find("gnomeking") != std::string::npos || tramPath.find("instanceportal") != std::string::npos) &&
         !mdl.bones.empty() && !mdl.sequences.empty();
-    if (!o.fxSpell && !tramAnim && !particlesOnly && !collisionOnly && poseDoodad(mdl, src)) {
+    // #23: a doodad whose parts fly about (birds circling) is animated, not posed. (Not the login / character screen scenes: their
+    // renderer holds the time at 0, so they keep the pose they had.)
+    DoodadTravel travel;
+    const bool travels = !o.fxSpell && !o.noFx && !tramAnim && !particlesOnly && !collisionOnly && !mdl.bones.empty() &&
+                         !mdl.sequences.empty() && tramPath.find("glues\\") == std::string::npos && tramPath.find("glues/") == std::string::npos &&
+                         doodadTravels(mdl, travel);
+    if (travels) {
+        ++st.doodadsFlying;
+        if (o.verbose)
+            std::printf("    flying: %s - its parts travel %.1f yd, %zu riding bones, radius %.1f\n", m2Path.c_str(), travel.travel,
+                        travel.used.size(), travel.radius);
+    }
+    if (!o.fxSpell && !tramAnim && !travels && !particlesOnly && !collisionOnly && poseDoodad(mdl, src)) {
         ++st.doodadsPosed;
         if (o.verbose) std::printf("    posed: %s stands in its Stand pose (bones %zu)\n", m2Path.c_str(), mdl.bones.size());
     }
@@ -1285,7 +1429,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     const bool fire = !o.fxSpell && fireLike(lowerPath);   // "Spells\\Fireball..." is not a torch
     std::vector<W3dFxGlow> glows;
     // stage 5.35: effect models animate their bones; parts, glows and emitters ride the bone they mostly belong to
-    bool animOk = (o.fxSpell || tramAnim) && !o.noFx && !mdl.bones.empty() && !mdl.sequences.empty();
+    bool animOk = (o.fxSpell || tramAnim || travels) && !o.noFx && !mdl.bones.empty() && !mdl.sequences.empty();
     std::vector<int> animBones;            // M2 bones something hangs on; the tag of a part is its index here
     std::vector<uint8_t> glowBone, emitterBone;
     auto tagFor = [&](int bone) -> uint8_t {
@@ -1293,6 +1437,17 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         if (animBones.size() >= W3D_FXA_MAX_BONES) { animOk = false; return 0; }
         animBones.push_back(bone);
         return (uint8_t)(animBones.size() - 1);
+    };
+    // #23: a flying doodad's bones are known up front (doodadTravels counted them): slot 0 for what stays, then the carriers. A part,
+    // glow or emitter rides the carrier of its bone; one whose bone carries nothing stays (slot 0).
+    if (travels && animOk) {
+        tagFor(-1);
+        for (int c : travel.used) tagFor(c);
+    }
+    auto travelTag = [&](int bone) -> uint8_t {
+        const int c = bone >= 0 && (size_t)bone < travel.carrier.size() ? travel.carrier[(size_t)bone] : -1;
+        for (size_t i = 0; i < animBones.size(); ++i) if (animBones[i] == c) return (uint8_t)i;
+        return 0;
     };
     auto dominantBone = [&](const wowee::pipeline::M2Batch& b) -> int {
         std::map<int, float> w;
@@ -1373,7 +1528,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
                     }
                     g.color = rgba8(col, a);
                     glows.push_back(g);
-                    glowBone.push_back(animOk ? tagFor(dominantBone(b)) : 0);
+                    glowBone.push_back(!animOk ? 0 : travels ? travelTag(dominantBone(b)) : tagFor(dominantBone(b)));
                     continue;   // not in the mesh: a flat card seen from the side was a bright line
                 }
             }
@@ -1401,12 +1556,24 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {
             uint16_t ti = mdl.textureLookup[b.textureIndex];
-            if (ti < mdl.textures.size() && mdl.textures[ti].type == 0 && !mdl.textures[ti].filename.empty()) {
+            // #24: a replaceable slot (object skin 2, blade 3, handle 4) takes the skin texture given for the model; a model with
+            // no replaceable slot takes it in an empty slot 0 (as addItemModel / WoWee attachWeapon)
+            std::string texFile;
+            if (ti < mdl.textures.size()) {
+                const auto& tx = mdl.textures[ti];
+                if (tx.type == 0 && !tx.filename.empty()) texFile = tx.filename;
+                else if (!o.skinTex.empty()) {
+                    bool anyReplaceable = false;
+                    for (const auto& t2 : mdl.textures) anyReplaceable |= t2.type == 2 || t2.type == 3 || t2.type == 4;
+                    if (anyReplaceable ? (tx.type == 2 || tx.type == 3 || tx.type == 4) : ti == 0) texFile = o.skinTex;
+                }
+            }
+            if (!texFile.empty()) {
                 // Lite hotfix (Teldrassil's bushes drawn with black where the leaves are cut out): one BLP is one pack entry,
                 // converted the way its FIRST use asked - an atlas whose opaque part (a trunk) came first lost the alpha its
                 // alpha-keyed part (the leaves) needs. A model's texture now always keeps the alpha it has; an opaque part
                 // ignores it when drawn.
-                uint32_t tid = addTextureFromGame(pack, data, mdl.textures[ti].filename, o.modelTex, o.texFormat,
+                uint32_t tid = addTextureFromGame(pack, data, texFile, o.modelTex, o.texFormat,
                                                   true, o.verbose);
                 if (tid) {
                     ++st.texturesOk;
@@ -1417,7 +1584,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
                     ++st.texturesFailed;
                 }
             }
-            // type != 0 = replaceable (creature skin, hair...) -> untextured in the prototype
+            // type != 0 = replaceable (creature skin, hair...) -> untextured unless a skin texture was given (#24)
         }
         s.idx.assign(mdl.indices.begin() + b.indexStart, mdl.indices.begin() + b.indexStart + b.indexCount);
         if (!o.noUvAnim && b.textureAnimIndex != 0xFFFF && b.textureAnimIndex < mdl.textureTransformLookup.size()) {   // 6.41
@@ -1431,12 +1598,30 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
             }
             if (it->second >= 0) s.uvAnim = (uint16_t)it->second;
         }
-        if (animOk) s.tag = tagFor(dominantBone(b));
+        if (animOk && !travels) s.tag = tagFor(dominantBone(b));
         {
             bool invisible = false;
             const uint8_t fi = fadeFor(b, &invisible);
             if (invisible) continue;   // never seen in its loop (a part faded in by another animation): not drawn
             s.tag = (uint16_t)(s.tag | fi << 8);
+        }
+        if (animOk && travels) {   // #23: a batch can hold several birds: each triangle rides the carrier most of its corners have
+            std::map<int, std::vector<uint32_t>> parts;
+            for (size_t t = 0; t + 2 < s.idx.size(); t += 3) {
+                int c[3];
+                for (int k = 0; k < 3; ++k) c[k] = s.idx[t + k] < travel.vertCarrier.size() ? travel.vertCarrier[s.idx[t + k]] : -1;
+                std::vector<uint32_t>& to = parts[c[1] == c[2] ? c[1] : c[0]];
+                to.insert(to.end(), s.idx.begin() + (std::ptrdiff_t)t, s.idx.begin() + (std::ptrdiff_t)t + 3);
+            }
+            for (auto& [c, idx] : parts) {
+                ModelSource::Sub p = s;
+                p.idx = std::move(idx);
+                uint8_t slot = 0;
+                for (size_t i = 0; i < animBones.size(); ++i) if (animBones[i] == c) slot = (uint8_t)i;
+                p.tag = (uint16_t)((s.tag & 0xFF00) | slot);
+                src.subs.push_back(std::move(p));
+            }
+            continue;
         }
         src.subs.push_back(std::move(s));
     }
@@ -1455,24 +1640,29 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     auto blob = buildModelBlob(src, o.maxModelTris, &tris, &flipped, o.drawMaxError, o.drawWallError);
     st.m2SubsFlipped += flipped;
     if (blob.empty()) { ++st.modelsFailed; return 0; }
+    if (travels) {   // #23: the client culls and picks the draw distance by the radius: it must hold the birds wherever they fly
+        W3dModelHeader* hp = reinterpret_cast<W3dModelHeader*>(blob.data());
+        hp->radius = std::max(hp->radius, travel.radius);
+    }
     // ---- particle emitters (stage 5.32)
     std::vector<W3dFxEmitter> emitters;
     std::vector<uint32_t> fxTex;
     {
         std::vector<uint32_t> eb;
         m2Emitters(mdl, pack, data, o, st, fire, o.fxSpell ? 12u : 8u, emitters, fxTex, &eb);
-        for (uint32_t b : eb) emitterBone.push_back(animOk ? tagFor(b) : 0);
+        for (uint32_t b : eb) emitterBone.push_back(!animOk ? 0 : travels ? travelTag((int)b) : tagFor(b));
     }
     std::vector<uint8_t> anim;
-    if ((o.fxSpell || tramAnim) && !o.noFx && (animOk || fades.size() > 1) && (!emitters.empty() || !glows.empty() || !src.outTags.empty())) {
+    if ((o.fxSpell || tramAnim || travels) && !o.noFx && (animOk || fades.size() > 1) && (!emitters.empty() || !glows.empty() || !src.outTags.empty())) {
         if (!animOk) {   // too many bones to animate: nothing moves, the fades still do
             animBones.clear();
             for (auto& t : src.outTags) t &= 0xFF00;
             std::fill(emitterBone.begin(), emitterBone.end(), 0);
             std::fill(glowBone.begin(), glowBone.end(), 0);
         }
-        anim = bakeFxAnim(mdl, animBones, src.outTags, emitterBone, glowBone, fades);
+        anim = bakeFxAnim(mdl, animBones, src.outTags, emitterBone, glowBone, fades, travels ? kTravelMaxLoopMs : 8000);
         if (!anim.empty()) ++st.fxAnimated;
+        else if (travels && o.verbose) std::printf("    flying: %s - no animation could be baked, it stays in its bind pose\n", m2Path.c_str());
     }
     if (!emitters.empty() || !glows.empty() || !anim.empty()) {
         appendFx(blob, emitters, glows, fxTex, anim);

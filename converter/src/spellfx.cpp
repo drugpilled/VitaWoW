@@ -7,11 +7,14 @@
 #include "conv.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
+#include <string>
+#include <vector>
 
 #include "pipeline/m2_loader.hpp"
 #include "w3d_fx.h"
@@ -202,18 +205,78 @@ bool convertSpellEffects(const Options& oIn, const DataDir& data, PackWriter& pa
     };
     const uint16_t levelUp = special("Spells\\LevelUp\\LevelUp.m2");
     const uint16_t loot = special("Particles\\LootFX.m2");
-    // 6.95: what a bow / gun shot looks like in flight (the first path the game has)
-    auto firstOf = [&](std::initializer_list<const char*> paths, const char* what) {
-        for (const char* p : paths) {
-            const uint16_t e = special(p);
-            if (e != W3D_SFX_NONE) { std::printf("  %s model: %s\n", what, p); return e; }
+    // 6.95: what a bow / gun shot looks like in flight (the first path the game has).
+    // #24: these are item components: their texture slot is replaceable and the game fills it from ItemDisplayInfo (the ammo's
+    // display: model name in column 1 / 2, its texture in 3 / 4, both in Item\ObjectComponents\Ammo\). Read as a plain model they
+    // flew white. Their texture is taken from the display that names the model, else a BLP of the model's own name.
+    static const char* const kAmmoDir = "Item\\ObjectComponents\\Ammo\\";
+    auto lower = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+    auto baseName = [&](const std::string& p) {   // "Item\\...\\ArrowFlight_01.mdx" -> "arrowflight_01"
+        std::string n = p.substr(p.find_last_of("\\/") == std::string::npos ? 0 : p.find_last_of("\\/") + 1);
+        if (const size_t d = n.rfind('.'); d != std::string::npos) n.resize(d);
+        return lower(n);
+    };
+    auto fileExists = [&](const std::string& p) { std::vector<uint8_t> b; return data.read(p, b); };
+    DbcTable idi;
+    const bool haveIdi = idi.load(data, "ItemDisplayInfo.dbc") && idi.fields >= 5;
+    auto ammoTexture = [&](const std::string& m2) -> std::string {
+        const std::string want = baseName(m2);
+        if (haveIdi)
+            for (uint32_t r = 0; r < idi.records; ++r)
+                for (uint32_t side = 0; side < 2; ++side) {
+                    if (baseName(idi.str(r, 1 + side)) != want) continue;
+                    for (uint32_t tc : {3 + side, 4 - side}) {   // its own texture column first
+                        std::string t = idi.str(r, tc);
+                        if (t.empty()) continue;
+                        if (const size_t d = t.rfind('.'); d != std::string::npos) t.resize(d);
+                        const std::string p = kAmmoDir + t + ".blp";
+                        if (fileExists(p)) return p;
+                    }
+                }
+        std::string stem = m2.substr(m2.find_last_of("\\/") + 1);   // (the paths here always have a folder and ".m2")
+        if (const size_t d = stem.rfind('.'); d != std::string::npos) stem.resize(d);
+        const std::string own = kAmmoDir + stem + ".blp";
+        return fileExists(own) ? own : std::string();
+    };
+    // the flight models the displays name (when none of the usual paths is there)
+    auto displayModels = [&](const char* word) {
+        std::vector<std::string> out;
+        for (uint32_t r = 0; haveIdi && r < idi.records; ++r)
+            for (uint32_t side = 0; side < 2; ++side) {
+                const std::string n = baseName(idi.str(r, 1 + side));
+                if (n.empty() || n.find(word) == std::string::npos) continue;
+                std::string m = idi.str(r, 1 + side);
+                if (const size_t d = m.rfind('.'); d != std::string::npos) m.resize(d);
+                const std::string p = kAmmoDir + m + ".m2";
+                if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+            }
+        std::stable_sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {   // flight models first
+            return (a.find("Flight") != std::string::npos || a.find("flight") != std::string::npos) >
+                   (b.find("Flight") != std::string::npos || b.find("flight") != std::string::npos);
+        });
+        return out;
+    };
+    auto firstOf = [&](std::vector<std::string> paths, const char* word, const char* what) {
+        for (const std::string& p : displayModels(word)) paths.push_back(p);
+        for (const std::string& p : paths) {
+            if (effects.size() >= 0xFFFE) break;
+            std::vector<uint8_t> probe;
+            if (!data.read(wowee::pipeline::modelPathToM2(p), probe)) continue;
+            Options ao = o;
+            ao.skinTex = ammoTexture(p);
+            const uint32_t id = addModelFromGame(pack, data, p, ao, st);
+            if (!id) continue;
+            effects.push_back({id, 1.0f});
+            std::printf("  %s model: %s, texture %s\n", what, p.c_str(), ao.skinTex.empty() ? "(its own)" : ao.skinTex.c_str());
+            return (uint16_t)(effects.size() - 1);
         }
         std::printf("  %s model: none found\n", what);
         return (uint16_t)W3D_SFX_NONE;
     };
     const uint16_t arrow = firstOf({"Item\\ObjectComponents\\Ammo\\ArrowFlight_01.m2", "Item\\ObjectComponents\\Ammo\\Arrow_01.m2",
-                                   "Item\\ObjectComponents\\Ammo\\Arrow_02.m2"}, "arrow");
-    const uint16_t bullet = firstOf({"Item\\ObjectComponents\\Ammo\\BulletFlight_01.m2", "Item\\ObjectComponents\\Ammo\\Bullet_01.m2"}, "bullet");
+                                    "Item\\ObjectComponents\\Ammo\\Arrow_02.m2"}, "arrow", "arrow");
+    const uint16_t bullet = firstOf({"Item\\ObjectComponents\\Ammo\\BulletFlight_01.m2", "Item\\ObjectComponents\\Ammo\\Bullet_01.m2"},
+                                    "bullet", "bullet");
     // ---- the table
     std::vector<W3dSpellVisual> outVis;
     std::map<uint32_t, uint16_t> visIndex;

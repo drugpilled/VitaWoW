@@ -1,0 +1,234 @@
+# Lighting restoration checklist
+
+Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes mean completed; implementation, build verification and device verification are distinct. Update with each implementation commit. No dynamic shadows. Defaults and budgets provisional.
+
+## Initial audit findings
+
+- `converter/CMakeLists.txt` fetches WoWee master and compiles its WMO loader. The root and group parsers are in WoWee `src/pipeline/wmo_loader.cpp`.
+- Current upstream loader has `WMOVertex.color`, defaults it to white and parses MOCV into normalized RGBA. It also reads MOHD ambient and MODD colors. Vanilla-specific semantics still need verification; dependency is unpinned.
+- VitaWoW `converter/src/wmo.cpp` lines 369–377 copy position, normal and UV into ModelSource, but omit color. This is a confirmed loss point.
+- Existing interior flags, portal infrastructure and synthetic WMO tests should be reused.
+- No runtime or converter code modified or built yet.
+
+## Phase 1: Source audit
+
+- [x] 1.01 Locate WMO root parser
+- [x] 1.02 Locate WMO group parser
+- [x] 1.03 Inspect vertex color support
+- [ ] 1.04 Inspect converted geometry format
+- [ ] 1.05 Inspect simplification and merging
+- [ ] 1.06 Inspect runtime geometry loading
+- [ ] 1.07 Inspect world shaders
+- [ ] 1.08 Inspect ambient and directional lighting
+- [ ] 1.09 Inspect indoor/outdoor detection
+- [ ] 1.10 Document missing components
+
+## Phase 2: Architectural vertex lighting
+
+- [ ] 2.01 Verify Vanilla MOCV structure
+- [ ] 2.02 Implement or reuse MOCV parsing
+- [ ] 2.03 Verify channel ordering
+- [ ] 2.04 Handle missing colors
+- [ ] 2.05 Preserve colors during conversion
+- [ ] 2.06 Preserve colors during deduplication
+- [ ] 2.07 Preserve gradients during simplification
+- [ ] 2.08 Extend geometry format if needed
+- [ ] 2.09 Version format and retain compatibility
+- [ ] 2.10 Create synthetic tests
+- [ ] 2.11 Build converter
+- [ ] 2.12 Update geometry loading
+- [ ] 2.13 Update GPU layout
+- [ ] 2.14 Pass colors to shader
+- [ ] 2.15 Implement original blending
+- [ ] 2.16 Verify indoor ambient
+- [ ] 2.17 Verify outdoor ambient
+- [ ] 2.18 Verify fog
+- [ ] 2.19 Verify transparent and emissive materials
+- [ ] 2.20 Avoid double lighting
+- [ ] 2.21 Verify old data compatibility
+- [ ] 2.22 Build VPK
+- [ ] 2.23 Investigate lighting-only reconversion
+- [ ] 2.24 Prepare converter and VPK
+- [ ] 2.25 Test Undercity
+- [ ] 2.26 Test Ironforge
+- [ ] 2.27 Test dungeons
+- [ ] 2.28 Test outdoors
+- [ ] 2.29 Benchmark FPS and memory
+- [ ] 2.30 Correct defects
+
+## Phase 3: Static doodad lighting
+
+- [ ] 3.01 Verify MODD semantics
+- [ ] 3.02 Inspect doodad conversion
+- [ ] 3.03 Import placement colors
+- [ ] 3.04 Preserve placement colors
+- [ ] 3.05 Update runtime loading
+- [ ] 3.06 Pass placement lighting to renderer
+- [ ] 3.07 Implement ambient and directional blending
+- [ ] 3.08 Handle outdoor doodads
+- [ ] 3.09 Handle emissive and unlit materials
+- [ ] 3.10 Support per-placement lighting
+- [ ] 3.11 Add regression tests
+- [ ] 3.12 Build converter and VPK
+- [ ] 3.13 Verify indoors
+- [ ] 3.14 Verify outdoors
+- [ ] 3.15 Benchmark
+- [ ] 3.16 Correct defects
+
+## Phase 4: Local light extraction
+
+- [ ] 4.01 Verify MOLT structure
+- [ ] 4.02 Verify light types
+- [ ] 4.03 Parse positions
+- [ ] 4.04 Parse colors
+- [ ] 4.05 Parse intensity
+- [ ] 4.06 Parse attenuation
+- [ ] 4.07 Parse MOLR associations
+- [ ] 4.08 Transform world coordinates
+- [ ] 4.09 Handle rotations
+- [ ] 4.10 Handle repeated placements
+- [ ] 4.11 Design compact records
+- [ ] 4.12 Export records
+- [ ] 4.13 Load records
+- [ ] 4.14 Associate streamed geometry
+- [ ] 4.15 Unload lights
+- [ ] 4.16 Debug visualization
+- [ ] 4.17 Synthetic tests
+- [ ] 4.18 Verify Undercity
+- [ ] 4.19 Verify dungeons
+
+## Phase 5: Character lighting
+
+- [ ] 5.01 Inspect character lighting
+- [ ] 5.02 Spatial indexing
+- [ ] 5.03 Nearby queries
+- [ ] 5.04 Attenuation
+- [ ] 5.05 Influence ranking
+- [ ] 5.06 Configurable limits
+- [ ] 5.07 Group-aware selection
+- [ ] 5.08 Prevent floor leakage
+- [ ] 5.09 Prevent wall leakage
+- [ ] 5.10 Cache selection
+- [ ] 5.11 Stagger updates
+- [ ] 5.12 Smooth transitions
+- [ ] 5.13 Pass shader inputs
+- [ ] 5.14 Per-vertex illumination
+- [ ] 5.15 Combine ambient
+- [ ] 5.16 Player
+- [ ] 5.17 Companions
+- [ ] 5.18 NPCs
+- [ ] 5.19 Equipment
+- [ ] 5.20 Mounts and pets
+- [ ] 5.21 Moving objects
+- [ ] 5.22 Exclude UI previews
+- [ ] 5.23 Test transitions
+- [ ] 5.24 Test cities
+- [ ] 5.25 Test raids
+- [ ] 5.26 Benchmark
+- [ ] 5.27 Correct defects
+
+## Phase 6: M2 animated lights
+
+- [ ] 6.01 Verify M2 structures
+- [ ] 6.02 Inspect animation conversion
+- [ ] 6.03 Parse positions and types
+- [ ] 6.04 Parse ambient properties
+- [ ] 6.05 Parse diffuse properties
+- [ ] 6.06 Parse attenuation
+- [ ] 6.07 Parse visibility
+- [ ] 6.08 Parse animated properties
+- [ ] 6.09 Preserve bone associations
+- [ ] 6.10 Export static lights
+- [ ] 6.11 Export animated lights
+- [ ] 6.12 Runtime loading
+- [ ] 6.13 Model transforms
+- [ ] 6.14 Bone transforms
+- [ ] 6.15 Sample animations
+- [ ] 6.16 Register lights
+- [ ] 6.17 Remove lights
+- [ ] 6.18 Distance culling
+- [ ] 6.19 Light budgets
+- [ ] 6.20 Spell lifetimes
+- [ ] 6.21 Limited world illumination
+- [ ] 6.22 Avoid duplicate baked illumination
+- [ ] 6.23 Test fires
+- [ ] 6.24 Test magic sources
+- [ ] 6.25 Test spells
+- [ ] 6.26 Stress test spells
+- [ ] 6.27 Benchmark
+- [ ] 6.28 Correct defects
+
+## Phase 7: Regional lighting
+
+- [ ] 7.01 Audit Light.dbc
+- [ ] 7.02 Audit LightParams.dbc
+- [ ] 7.03 Audit LightIntBand.dbc
+- [ ] 7.04 Audit LightFloatBand.dbc
+- [ ] 7.05 Verify regional selection
+- [ ] 7.06 Verify region blending
+- [ ] 7.07 Verify time interpolation
+- [ ] 7.08 Verify ambient
+- [ ] 7.09 Verify sunlight
+- [ ] 7.10 Verify fog
+- [ ] 7.11 Verify indoor overrides
+- [ ] 7.12 Audit MCSH
+- [ ] 7.13 Restore terrain shadows if needed
+- [ ] 7.14 Correct discrepancies
+- [ ] 7.15 Test day
+- [ ] 7.16 Test night
+- [ ] 7.17 Test transitions
+- [ ] 7.18 Benchmark
+
+## Phase 8: Optimization
+
+- [ ] 8.01 Measure vertex memory
+- [ ] 8.02 Measure light memory
+- [ ] 8.03 Measure output size
+- [ ] 8.04 Measure streaming
+- [ ] 8.05 Measure CPU
+- [ ] 8.06 Measure GPU
+- [ ] 8.07 Optimize queries
+- [ ] 8.08 Optimize updates
+- [ ] 8.09 Optimize distant entities
+- [ ] 8.10 Optimize animated lights
+- [ ] 8.11 Implement presets
+- [ ] 8.12 Settings UI
+- [ ] 8.13 Persistence
+- [ ] 8.14 Verify live changes
+- [ ] 8.15 Determine defaults on device
+- [ ] 8.16 Keep baked lighting enabled
+
+## Phase 9: Debugging and testing
+
+- [ ] 9.01 Implement .dbg lighting
+- [ ] 9.02 Baked toggle
+- [ ] 9.03 Doodad toggle
+- [ ] 9.04 Local toggle
+- [ ] 9.05 Animated toggle
+- [ ] 9.06 Active count
+- [ ] 9.07 Per-entity count
+- [ ] 9.08 Memory diagnostics
+- [ ] 9.09 Performance diagnostics
+- [ ] 9.10 Automated benchmark capture
+- [ ] 9.11 Device instructions
+- [ ] 9.12 Collect results
+- [ ] 9.13 Resolve defects
+
+## Phase 10: Release
+
+- [ ] 10.01 Converter compatibility
+- [ ] 10.02 Client compatibility
+- [ ] 10.03 Finalize lighting-only reconversion if feasible
+- [ ] 10.04 Converter regression tests
+- [ ] 10.05 Client regression tests
+- [ ] 10.06 Build converter
+- [ ] 10.07 Build VPK
+- [ ] 10.08 Document settings
+- [ ] 10.09 Document asset updates
+- [ ] 10.10 Update parity docs
+- [ ] 10.11 Publish releases
+- [ ] 10.12 Verify artifacts
+
+Total: 189 tasks; 3 initial audit tasks complete.
+
+Next: 1.04–1.06, inspect serialized geometry, simplification and runtime loading.

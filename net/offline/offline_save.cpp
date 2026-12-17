@@ -364,6 +364,8 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
             payload.u16(item.durLost); putEnchant(item.ench);
         }
     }
+    // Version 33: selected ammunition per character.
+    for (const auto& pr : d.roster) payload.u32(pr.selectedAmmo);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -877,6 +879,10 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             }
         }
         if (d.active < 4) d.bots = d.rosterBots[d.active];
+    }
+    if (ver >= 33) {
+        for (auto& pr : d.roster) pr.selectedAmmo = p.u32();
+        if (d.active < 4) d.player.selectedAmmo = d.roster[d.active].selectedAmmo;
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

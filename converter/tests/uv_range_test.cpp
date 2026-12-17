@@ -171,6 +171,15 @@ static void testMembership() {
 }
 
 static void testPlacementLights() {
+    std::vector<W3dPlacement> placements(3);
+    std::vector<W3dPlacementLight> authored={{0,{255,100,20,0}},{2,{10,20,30,255}}};
+    auto legacy=placementBlob(placements,{});
+    auto encoded=placementBlob(placements,authored);
+    uint32_t actual=0;
+    const auto* decoded=w3d_placement_lights(encoded.data(),encoded.size(),&actual);
+    CHECK(legacy.size()==16+3*32,"no unlit storage overhead");
+    CHECK(encoded.size()==legacy.size()+16 && decoded && actual==2,"writer round trip");
+    if(decoded) CHECK(!std::memcmp(decoded,authored.data(),16),"writer preserves indices and RGBA");
     const uint32_t base=sizeof(W3dPlacementHeader)+3*sizeof(W3dPlacement);
     std::vector<uint8_t> b(base+2*sizeof(W3dPlacementLight),0);
     auto* h=reinterpret_cast<W3dPlacementHeader*>(b.data());

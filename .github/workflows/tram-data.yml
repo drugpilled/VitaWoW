@@ -64,6 +64,7 @@ jobs:
           git add data/offline_ek.w3do
           git commit -m "Integrate validated Deeprun Tram world data"
           git push origin HEAD:main
+          git rev-parse HEAD
       - uses: actions/upload-artifact@v4
         if: always()
         with:

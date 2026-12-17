@@ -7063,9 +7063,10 @@ void OfflineSession::handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs
             return;
         }
         case CMSG_BINDER_ACTIVATE: {   // vMaNGOS HandleBinderActivateOpcode -> SendBindPoint (spell 3286: EffectBind)
-            if (!v || !isInnkeeper(*v) || !near) return;
+            // vMaNGOS HandleBinderActivateOpcode / SendBindPoint: alive, never inside an instance; EffectBind keeps the area
+            if (!v || !isInnkeeper(*v) || !near || !p->alive() || data_->isInstance(mapId_)) return;
             world_.bind.map = mapId_;
-            world_.bind.zone = world_.zoneId;
+            world_.bind.zone = world_.areaId ? world_.areaId : world_.zoneId;
             world_.bind.x = p->x; world_.bind.y = p->y; world_.bind.z = p->z;
             world_.bind.set = true;
             sendBindPoint();
@@ -7073,6 +7074,7 @@ void OfflineSession::handleTravel(uint16_t op, const Bytes& data, uint32_t nowMs
             w.u64(npc);
             w.u32(world_.areaId ? world_.areaId : world_.zoneId);
             send(SMSG_PLAYERBOUND, w.b);
+            { Writer c; send(SMSG_GOSSIP_COMPLETE, c.b); }   // (SendBindPoint: CloseGossip)
             saveSoon_ = true;
             if (trace) trace("bind: map " + std::to_string(mapId_) + " zone " + std::to_string(world_.zoneId));
             return;

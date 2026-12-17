@@ -237,6 +237,29 @@ static int parityAuditTests(const WorldData& data) {
         w.addXp(*p, 100, h.now);
         CHECK(p->levelXp == 50, "the dead gain nothing (%u)", p->levelXp);
     }
+    {   // S8: HandleBinderActivateOpcode / EffectBind - the area is kept, the dead can't bind
+        printf("\n== S8 innkeeper bind ==\n");
+        remove("/tmp/w3d_offline_spells/audit_bind.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Homebody"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_bind.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (!entry && (t.npcFlags & 0x80u)) entry = t.entry;
+        Entity* v = entry ? w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v, "an innkeeper (%u)", entry);
+        if (v) {
+            v->npcFlags |= 0x80; v->faction = 35;
+            Writer x; x.u64(v->guid);
+            h.session.injectForTest(0x1B5, x.b); h.run(200);
+            const uint32_t want = w.areaId ? w.areaId : w.zoneId;
+            CHECK(w.bind.set && w.bind.zone == want && std::fabs(w.bind.x - p->x) < 1.0f, "bound here, area %u (%u)", want, w.bind.zone);
+            const float bx = w.bind.x;
+            p->x += 3; v->x += 3; p->hp = 0;
+            h.session.injectForTest(0x1B5, x.b); h.run(200);
+            CHECK(std::fabs(w.bind.x - bx) < 0.01f, "the dead can't bind (%.1f)", w.bind.x);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

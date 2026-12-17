@@ -104,6 +104,8 @@ static int footwear_tests(bool strict) {
     legCheck("variant one", 501, 902);
     leggings.gg[1] = 2;
     legCheck("variant two", 501, 903);
+    leggings.gg[1] = 3;
+    legCheck("missing variant", 501, 0);
     leggings.gg[1] = 1;
     boot.gg[0] = 1;
     worn[W3D_EQ_FEET] = &boot;
@@ -137,7 +139,7 @@ int main(int argc, char** argv) {
     std::string js((std::istreambuf_iterator<char>(ej)), {});
     size_t pl = js.find("\"players\":");
     std::string P = js.substr(pl);
-    int bad = footwear_tests(false);
+    int bad = footwear_tests(true);
     uint32_t race = (uint32_t)field(P, "race"), sex = (uint32_t)field(P, "sex");
     auto it = ent.find({W3D_ENTRY_CHARACTER, w3d_char_id(race, sex)});
     if (it == ent.end()) { std::printf("FAIL no CHRS for race %u sex %u\n", race, sex); return 1; }

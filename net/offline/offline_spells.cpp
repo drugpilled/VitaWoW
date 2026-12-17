@@ -1491,7 +1491,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             playerProfile().equipCount[17] != 1) return;
         if (destroyItem(true, 17, 1)) {
             stopAutoRepeat(caster);
-            emit(SimEvent::ItemGained, caster.guid, finalThrown, 0, 0, 0, 0xFF);
+            emit(SimEvent::ItemConsumed, caster.guid, finalThrown, 0, 1, 0, 1);
         }
     };
     struct FinalThrownScope {
@@ -2965,8 +2965,8 @@ float World::takeAmmo(Entity& a) {
         if (weapon && weapon->inventoryType == 25) {
             if (weapon->maxStack <= 1) durabilityPointLoss(17, 1);
             else if (playerProfile().equipCount[17] > 1) {
-                destroyItem(true, 17, 1);
-                emit(SimEvent::ItemGained, a.guid, weapon->entry, 0, 0, 0, 0xFF);
+                if (destroyItem(true, 17, 1))
+                    emit(SimEvent::ItemConsumed, a.guid, weapon->entry, 0, 1, 0, 1);
             }
             // Final projectile removal must be deferred until the shot resolves.
             return 0.0f;
@@ -2975,8 +2975,9 @@ float World::takeAmmo(Entity& a) {
     const ItemTemplate* am = loadedAmmo(a);
     if (!am) return 0.0f;
     const float dps = (am->dmgMin + am->dmgMax) * 0.5f;
-    removePlayerItems(am->entry, 1);
-    emit(SimEvent::ItemGained, a.guid, am->entry, 0, 0, 0, 0xFF);   // (a round used up)
+    const uint32_t before = playerProfile().bagCount;
+    if (!removePlayerItems(am->entry, 1)) return 0.0f;
+    emit(SimEvent::ItemConsumed, a.guid, am->entry, before, 1);
     return dps;
 }
 
@@ -3023,7 +3024,7 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     if (finalThrown && playerProfile().equipment[17] == w->entry &&
         playerProfile().equipCount[17] == 1 && destroyItem(true, 17, 1)) {
         stopAutoRepeat(a);
-        emit(SimEvent::ItemGained, a.guid, w->entry, 0, 0, 0, 0xFF);
+        emit(SimEvent::ItemConsumed, a.guid, w->entry, 0, 1, 0, 1);
     }
 }
 

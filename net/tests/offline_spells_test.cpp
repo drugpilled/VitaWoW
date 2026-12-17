@@ -221,14 +221,19 @@ int main(int argc, char** argv) {
                         const auto count = w.botCount();
                         const auto money = p->money;
                         h.gs.sendChat(0, command, "", h.now);
+                        h.run(32);
                         CHECK(w.botCount() == count && p->money == money, "packet rejects without charging: %s", command);
                     };
                     for (const char* command : {".z hire mage gnome", ".z add mage gnome", ".z hire mage human", ".z add mage human", ".z hire druid", ".z add hunter", ".z hire shaman", ".z add mage 7"})
                         reject(command);
-                    inn->npcFlags = 0;
+                    // Template names also identify innkeepers; clearing flags alone is insufficient.
+                    const uint32_t originalEntry = inn->entry;
+                    inn->entry = 0; inn->npcFlags = 0;
                     reject(".z hire mage");
-                    inn->npcFlags = 0x80;
+                    inn->entry = originalEntry; inn->npcFlags = 0x80;
+                    inn->x = p->x + 2; inn->y = p->y; inn->z = p->z;
                     h.gs.sendChat(0, ".z hire mage", "", h.now);
+                    h.run(32);
                     CHECK(w.botCount() == 1 && w.bot(0) && w.botProfile(0).race == 1, "valid packet hires a local Human mage");
                 }
             }

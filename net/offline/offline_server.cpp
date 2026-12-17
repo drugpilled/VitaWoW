@@ -807,12 +807,17 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         rp.petLoyaltyPts = (int32_t)petLoyaltyStartPoints(rp.petLoyalty);
         rp.petHpPct = (uint8_t)std::max<uint32_t>(1, petHpIn); rp.petDead = false;
         rp.petTrained = true; rp.petTaught.clear(); rp.petTpUsed = 0;   // what it was taught (the trainable abilities), the points they took
+        // The exported spellbook is authoritative; training metadata is only needed for point costs.
+        auto first = [&](uint32_t sp) { auto c = data_->spellChain.find(sp); return c != data_->spellChain.end() && c->second.first ? c->second.first : sp; };
+        auto rank = [&](uint32_t sp) { auto c = data_->spellChain.find(sp); return c != data_->spellChain.end() ? c->second.rank : 1; };
         for (uint32_t sp : petSpells) {
-            auto tp = data_->petTp.find(sp);
-            if (tp == data_->petTp.end() || !data_->spellInfo(sp)) continue;
-            rp.petTaught.push_back(sp);
-            rp.petTpUsed += (int32_t)tp->second.tp;
+            if (!sp || !data_->spellInfo(sp)) continue;
+            auto it = std::find_if(rp.petTaught.begin(), rp.petTaught.end(), [&](uint32_t old) { return first(old) == first(sp); });
+            if (it == rp.petTaught.end()) rp.petTaught.push_back(sp);
+            else if (rank(sp) > rank(*it)) *it = sp;
         }
+        for (uint32_t sp : rp.petTaught)
+            if (auto tp = data_->petTp.find(sp); tp != data_->petTp.end()) rp.petTpUsed += (int32_t)tp->second.tp;
     }
     if (demonIn && data_ && data_->creature(demonIn) && p.cls == 9) save_.roster[slot].petDemon = demonIn;   // the warlock's demon that was out
     save_.rosterBind[slot] = OfflineSaveData::Bind();
@@ -4557,11 +4562,20 @@ void OfflineSession::sendPetSpells() {
     for (int i = 0; i < 4; ++i)
         w.u32(pet->petSpells[i] ? pet->petSpells[i] | ((uint32_t)((pet->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24) : 0);
     w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
-    uint8_t n = 0;
-    for (uint32_t s : pet->petSpells) n += s ? 1 : 0;
-    w.u8(n);
+    // The action bar has four slots, but the spellbook also includes passive and unbound abilities.
+    std::vector<uint32_t> book;
     for (int i = 0; i < 4; ++i)
-        if (pet->petSpells[i]) w.u32(pet->petSpells[i] | ((uint32_t)((pet->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
+        if (pet->petSpells[i]) book.push_back(pet->petSpells[i] | ((uint32_t)((pet->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
+    const auto& pr = world_.playerProfile();
+    if (pet->petHunter && pr.petTrained && data_) {
+        for (uint32_t sp : pr.petTaught) {
+            const auto* si = data_->spellInfo(sp);
+            if (!si || std::any_of(book.begin(), book.end(), [&](uint32_t v) { return (v & 0x00FFFFFFu) == sp; })) continue;
+            book.push_back(sp | ((si->attributes & 0x40u ? 0x01u : 0x81u) << 24));
+        }
+    }
+    w.u8((uint8_t)std::min<size_t>(book.size(), 255));
+    for (size_t i = 0; i < book.size() && i < 255; ++i) w.u32(book[i]);
     w.u16(0);
     send(0x179, w.b);
 }

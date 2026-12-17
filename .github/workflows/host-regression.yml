@@ -30,6 +30,12 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: host-ccache-${{ runner.os }}-${{ github.sha }}
+      - name: Enumerate innkeepers from world packs
+        run: |
+          for pack in data/offline_*.w3do; do
+            echo "PACK $pack"
+            ONLY_INNKEEPERS=1 /tmp/offline_spells_test "$pack"
+          done
       - name: Run isolated Riding regressions
         run: |
           mkdir -p /tmp/w3d_offline_spells

@@ -170,7 +170,30 @@ static void testMembership() {
     CHECK(!addDoodadMembership(b,m),"missing advertised MODR");
 }
 
+static void testPlacementLights() {
+    const uint32_t base=sizeof(W3dPlacementHeader)+3*sizeof(W3dPlacement);
+    std::vector<uint8_t> b(base+2*sizeof(W3dPlacementLight),0);
+    auto* h=reinterpret_cast<W3dPlacementHeader*>(b.data());
+    h->count=3;
+    uint32_t n=99;
+    CHECK(!w3d_placement_lights(b.data(),base,&n)&&n==0,"legacy placement");
+    h->pad[0]=W3D_PL_LIGHT_TAG; h->pad[1]=2; h->pad[2]=base;
+    auto* l=reinterpret_cast<W3dPlacementLight*>(b.data()+base);
+    l[0]={0,{255,100,20,0}}; l[1]={2,{10,20,30,255}};
+    CHECK(w3d_placement_lights(b.data(),b.size(),&n)==l && n==2,"sparse trailer");
+    CHECK(l[0].rgba[1]==100 && l[0].rgba[3]==0,"raw color preserved");
+    CHECK(!w3d_placement_lights(b.data(),b.size()-1,&n),"truncated trailer");
+    l[1].placementIndex=0;
+    CHECK(!w3d_placement_lights(b.data(),b.size(),&n),"duplicate index");
+    l[1].placementIndex=3;
+    CHECK(!w3d_placement_lights(b.data(),b.size(),&n),"invalid index");
+    l[1].placementIndex=2; h->pad[2]=16;
+    CHECK(!w3d_placement_lights(b.data(),b.size(),&n),"overlapping trailer");
+    CHECK(sizeof(W3dPlacement)==32 && sizeof(W3dPlacementHeader)==16,"legacy strides");
+}
+
 int main() {
+    testPlacementLights();
     testMembership();
     testColorGradient();
     testExtraction();

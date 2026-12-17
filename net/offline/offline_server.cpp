@@ -1204,7 +1204,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_TYPE, 0x3);
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
-        it.set(UF::ITEM_FIELD_STACK_COUNT, 1);
+        it.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[(size_t)slot]);
         setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
             it.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
@@ -6450,10 +6450,18 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (r.bad) break;
                 const uint8_t before = world_.playerProfile().bagCount;
                 if (bag == 255 && slot <= 18) {
-                    if (!world_.destroyItem(true, slot, 0)) break;
-                    Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
-                    sendInventory();
-                    sendSelfFields();
+                    if (!world_.destroyItem(true, slot, count)) break;
+                    if (!world_.playerProfile().equipment[slot]) {
+                        Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
+                        sendInventory();
+                        sendSelfFields();
+                    } else {
+                        UpdateBuilder u;
+                        FieldSet f;
+                        f.set(UF::ITEM_FIELD_STACK_COUNT, world_.playerProfile().equipCount[slot]);
+                        addValues(u, itemGuidFor(true, slot), f);
+                        sendUpdateObject(u.finish());
+                    }
                 } else {
                     const int ix = storedIndex(bag, slot);
                     if (ix < 0 || !world_.destroyItem(false, ix, count)) break;

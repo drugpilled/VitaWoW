@@ -2049,6 +2049,7 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
 
 bool g_packHasPortals = false;   // 6.57g: a model with a portal table was loaded: the pack is from 6.42 on (a group without portals then has no opening)
 
+static void localLightsLoad();   // lighting phase 4 (below)
 bool streamerInit(PackIndex* index, char* err, size_t errLen) {
     g_index = index;
     g_quit = false;   // a map change shuts the streamer down and starts it again on the next pack
@@ -2117,15 +2118,94 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
 
     farLoad();   // 6.24 (after the worker: the atlas is read like any texture)
     farObjLoad();   // 6.29
-    g_localLights.clear();
-    const uint32_t lightSize=streamerEntrySize(W3D_ENTRY_LOCAL_LIGHT,0);
-    // Optional data: cap allocation and retain legacy appearance on failure.
-    if(lightSize && lightSize<=8u*1024u*1024u) {
-        std::vector<uint8_t> b(lightSize);
-        if(streamerReadEntry(W3D_ENTRY_LOCAL_LIGHT,0,b.data(),lightSize))
-            g_localLights.load(b.data(),b.size());
-    }
+    localLightsLoad();
     return true;
+}
+
+// Lighting phase 4: the map's optional LLIT catalog. Absent or rejected: no local lights, legacy appearance.
+static LocalLightLoad g_localLightStatus = LocalLightLoad::Absent;
+static uint32_t g_localLightSerialized = 0, g_localLightPeak = 0;
+static constexpr uint32_t kLocalLightCap = 8u * 1024u * 1024u;   // provisional (not measured); see LIGHTING_CHECKLIST 9.06
+static void localLightsLoad() {
+    g_localLights.clear();
+    g_localLightSerialized = g_localLightPeak = 0;
+    g_localLightStatus = LocalLightLoad::Absent;
+    const uint32_t size = streamerEntrySize(W3D_ENTRY_LOCAL_LIGHT, 0);
+    if (!size) return;
+    g_localLightSerialized = size;
+    if (size > kLocalLightCap) { g_localLightStatus = LocalLightLoad::TooLarge; return; }
+    std::vector<uint8_t> b(size);   // transient: freed before the first frame
+    if (!streamerReadEntry(W3D_ENTRY_LOCAL_LIGHT, 0, b.data(), size)) { g_localLightStatus = LocalLightLoad::ReadFailed; return; }
+    if (!g_localLights.load(b.data(), b.size())) { g_localLightStatus = LocalLightLoad::Invalid; return; }
+    g_localLightStatus = LocalLightLoad::Loaded;
+    g_localLightPeak = (uint32_t)(b.capacity() + g_localLights.residentBytes());   // the read buffer and the arrays coexist here
+}
+
+const char* streamerLocalLightStatusName(LocalLightLoad s) {
+    switch (s) {
+        case LocalLightLoad::Absent: return "absent (pack has no LLIT)";
+        case LocalLightLoad::Loaded: return "loaded";
+        case LocalLightLoad::TooLarge: return "rejected: over the 8 MiB cap";
+        case LocalLightLoad::ReadFailed: return "rejected: read failed";
+        case LocalLightLoad::Invalid: return "rejected: malformed";
+    }
+    return "?";
+}
+
+LocalLightStats streamerLocalLightStats() {
+    LocalLightStats st;
+    st.status = g_localLightStatus;
+    st.total = (uint32_t)g_localLights.size();
+    st.active = g_localLights.activeCount();
+    st.groups = (uint32_t)g_localLights.groups().size();
+    st.tileRefs = (uint32_t)g_localLights.tileRefCount();
+    st.serializedBytes = g_localLightSerialized;
+    st.residentBytes = (uint32_t)g_localLights.residentBytes();
+    st.peakLoadBytes = g_localLightPeak;
+    uint32_t tileIds = 0;
+    for (TileExt* t : g_tiles) tileIds += (uint32_t)t->localLightIds.capacity();
+    st.tileListBytes = tileIds * (uint32_t)sizeof(uint32_t);
+    return st;
+}
+
+static void localLightView(uint32_t id, const float p[3], LocalLightView& v) {
+    const W3dLocalLight& l = g_localLights.light(id);
+    v.id = id;
+    memcpy(v.pos, l.pos, sizeof v.pos);
+    v.intensity = l.intensity;
+    v.attStart = l.attenuationStart;
+    v.attEnd = l.attenuationEnd;
+    memcpy(v.rgba, l.rgba, 4);
+    memcpy(v.control, l.control, 4);
+    v.refs = g_localLights.references(id);
+    v.groupCount = l.groupCount;
+    v.shownGroups = 0;
+    const auto& g = g_localLights.groups();
+    for (uint32_t i = 0; i < l.groupCount && v.shownGroups < kLocalLightViewGroups; ++i)
+        if (l.firstGroup + i < g.size()) v.groups[v.shownGroups++] = g[l.firstGroup + i];
+    const float d[3] = {l.pos[0] - p[0], l.pos[1] - p[1], l.pos[2] - p[2]};
+    v.dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
+// Debug only: a linear scan of the catalog (Phase 5 brings the spatial index). Active lights within radius, nearest first.
+size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max) {
+    if (!max) return 0;
+    size_t n = 0;
+    const float r2 = radius * radius;
+    for (uint32_t id = 0; id < g_localLights.size(); ++id) {
+        const W3dLocalLight* l = g_localLights.active(id);
+        if (!l) continue;
+        const float d[3] = {l->pos[0] - p[0], l->pos[1] - p[1], l->pos[2] - p[2]};
+        const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        if (dd > r2) continue;
+        LocalLightView v;
+        localLightView(id, p, v);
+        if (n < max) out[n++] = v;
+        else if (v.dist < out[n - 1].dist) out[n - 1] = v;
+        else continue;
+        for (size_t i = n - 1; i > 0 && out[i].dist < out[i - 1].dist; --i) std::swap(out[i], out[i - 1]);
+    }
+    return n;
 }
 
 static void objWmoClear();   // 6.59 (below)
@@ -2200,6 +2280,8 @@ void streamerShutdown() {
         f = -1;
     }
     g_localLights.clear();
+    g_localLightStatus = LocalLightLoad::Absent;
+    g_localLightSerialized = g_localLightPeak = 0;
     g_index = nullptr;
     C3D_TexDelete(&g_white.tex);
 }

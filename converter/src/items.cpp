@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -388,6 +389,55 @@ int inspectHumanOutfits(const DataDir& data) {
             std::printf(" VitaWoW selected:");
             for (int i=0;i<n;++i) std::printf(" %u",(unsigned)selected[i]);
             std::puts("");
+            {   // Textured preview of exactly the selected geosets: magenta = atlas pixels no layer covers (bare skin / hole).
+                const int VW = 280, VH = 560;
+                std::vector<uint8_t> img((size_t)VW * 3 * VH * 3, 255);
+                std::vector<float> depth((size_t)VW * 3 * VH, -1e30f);
+                std::set<uint16_t> sel(selected, selected + n);
+                for (int view = 0; view < 3; ++view) {   // 0 front (+x), 1 back, 2 side
+                    for (const auto& b : model.batches) {
+                        if (b.submeshLevel || !sel.count(b.submeshId) || (size_t)b.indexStart + b.indexCount > model.indices.size()) continue;
+                        for (size_t t = b.indexStart; t + 2 < (size_t)b.indexStart + b.indexCount; t += 3) {
+                            float px[3], py[3], pd[3], pu[3], pv[3];
+                            bool okv = true;
+                            for (int k = 0; k < 3; ++k) {
+                                const uint32_t vi = model.indices[t + k];
+                                if (vi >= model.vertices.size()) { okv = false; break; }
+                                const auto& v = model.vertices[vi];
+                                const float h = view == 2 ? v.position.x : v.position.y;
+                                const float sgn = view == 1 ? 1.0f : -1.0f;   // back view mirrors the horizontal axis
+                                px[k] = view * VW + VW * 0.5f + h * sgn * 330.0f;
+                                py[k] = VH - 20 - v.position.z * 400.0f;
+                                pd[k] = view == 2 ? v.position.y : (view == 1 ? -v.position.x : v.position.x);
+                                pu[k] = v.texCoords[0].x; pv[k] = v.texCoords[0].y;
+                            }
+                            if (!okv) continue;
+                            const float den = (py[1]-py[2])*(px[0]-px[2]) + (px[2]-px[1])*(py[0]-py[2]);
+                            if (std::fabs(den) < 1e-6f) continue;
+                            const int x0 = std::max(0, (int)std::floor(std::min({px[0],px[1],px[2]}))), x1 = std::min(VW*3-1, (int)std::ceil(std::max({px[0],px[1],px[2]})));
+                            const int y0 = std::max(0, (int)std::floor(std::min({py[0],py[1],py[2]}))), y1 = std::min(VH-1, (int)std::ceil(std::max({py[0],py[1],py[2]})));
+                            for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
+                                const float l0 = ((py[1]-py[2])*(x-px[2]) + (px[2]-px[1])*(y-py[2])) / den;
+                                const float l1 = ((py[2]-py[0])*(x-px[2]) + (px[0]-px[2])*(y-py[2])) / den;
+                                const float l2 = 1.0f - l0 - l1;
+                                if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+                                const float d = l0*pd[0] + l1*pd[1] + l2*pd[2];
+                                float& zb = depth[(size_t)y * VW * 3 + x];
+                                if (d <= zb) continue;
+                                zb = d;
+                                const int au = std::min(255, std::max(0, (int)((l0*pu[0] + l1*pu[1] + l2*pu[2]) * 256.0f)));
+                                const int av = std::min(255, std::max(0, (int)((l0*pv[0] + l1*pv[1] + l2*pv[2]) * 256.0f)));
+                                const uint8_t* q = &atlas[((size_t)av * 256 + au) * 4];
+                                uint8_t* o = &img[((size_t)y * VW * 3 + x) * 3];
+                                if (q[3] < 128) { o[0] = 255; o[1] = 0; o[2] = 255; } else { o[0] = q[0]; o[1] = q[1]; o[2] = q[2]; }
+                            }
+                        }
+                    }
+                }
+                const std::string png = std::string("outfit-preview-") + names[c] + ".png";
+                stbi_write_png(png.c_str(), VW * 3, VH, 3, img.data(), VW * 3 * 3);
+                std::printf(" wrote %s (front, back, side; magenta = no layer covers that texel)\n", png.c_str());
+            }
         }
         if (!found) { std::printf("%s: missing outfit\n",names[c]); ok=false; }
     }

@@ -12,7 +12,9 @@ Two separate defects until a common cause is shown.
 - [x] Source geometry (Human Male): trousers GG=(0,0,0) select 1301 (z 0.55..1.10, LegU 69% / LegL 30%) and boots/barefoot 501 (z 0.13..0.61, LegL 100%). Robes (1,0,1) select 1302 (full length). Geometry covers the full leg; both geosets sample only the LegU/LegL atlas regions.
 - Hypothesis: the exposed skin comes from the composited atlas (missing or transparent LegU/LegL layer), not from geoset selection. Do not enable 1102/1104.
 - [x] Diagnostic added: `--inspect-human-outfits` now writes `outfit-atlas-<class>.png` (leg/foot layers over magenta; magenta = bare skin) and prints LegU/LegL/Foot coverage per starting outfit. Needs texture.MPQ, so it runs on the user's PC via `inspect-outfits.cmd`.
-- [ ] Run on the user's PC; read coverage; decide texture/alpha/region fix.
+- [x] User run (their patched model.MPQ): LegU/LegL/Foot layer coverage 100% for all six outfits, so the textures cover the leg regions. Their Human Male has extra geosets (1104, 505, 1801) the Tester copy lacks: 1301 and 1104 both span z 0.592..1.145 (LegU 70% / LegL 29%); 501 spans z 0.103..0.629; 1302 spans the full leg. Selected for trousers: 0 401 501 702 1301 1801 2001.
+- [x] Diagnostic now also writes `outfit-preview-<class>.png`: the selected geosets rasterised (front/back/side) with the composited atlas; magenta = texel no layer covers.
+- [ ] Run again on the user's PC and read the previews; decide whether 1301 vs 1104 is the right trouser geoset for GG=(0,0,0).
 
 ## D. Compatibility
 - [ ] NPC kneepads in `converter/src/creatures.cpp`

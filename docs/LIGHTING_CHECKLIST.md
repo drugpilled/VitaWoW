@@ -273,3 +273,5 @@ Next: 2.11 converter build/tests; 2.13–2.14 GPU layout and shader binding.
 - Run 49963892721 succeeded, but jobs show Vita VPK only, not converter compilation or regression execution. Runtime model assets now retain a validated non-owning RGBA pointer into their existing blob; old/uncolored/malformed streams yield null. No extra allocation. GPU binding pending.
 
 - Added model_color.v.pica and optional GPU RGBA attribute in drawModels. RGB is raw authored color (unlit materials white); fog uses primary alpha. Shader generation, compatibility translator, batching and original blending still require verification. No device test yet.
+
+- Shader generation uses CMake glob for all *.v.pica; Vita compatibility layer supports unsigned-byte attributes and primary alpha combiner. Static batches already exclude buildings; now explicitly exclude any colored model and restore uncolored shader/combiner before batch draws. Build 49968902773 in progress at inspection. Exact Vanilla blending remains open.

@@ -108,8 +108,30 @@ bool World::modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover
     return r;
 }
 
+// Player::CalculateReputationGain: a gain (not a loss) grows by MOD_REPUTATION_GAIN (156: Human Diplomacy +10 %) and,
+// for kills, MOD_FACTION_REPUTATION_GAIN (190) of that faction, then the level rate; rand_dither at the end
+int32_t World::reputationGain(bool kill, int32_t value, uint32_t faction, float levelRate) {
+    if (value <= 0) return value;
+    float percent = 100.0f;
+    if (player_) {
+        percent += auraTypeSum(*player_, 156);
+        if (kill)
+            if (const UnitSpellState* st = spellStateIf(*player_))
+                for (int i = 0; i < st->auraCount; ++i)
+                    for (int k = 0; k < 3; ++k)
+                        if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 190 && (uint32_t)st->auras[i].misc[k] == faction)
+                            percent += (float)st->auras[i].amount[k];
+    }
+    percent *= levelRate;
+    if (percent <= 0.0f) return 0;
+    const float f = (float)value * percent / 100.0f;
+    int32_t gain = (int32_t)f;
+    if (rng_.below(1000) < (uint32_t)((f - (float)gain) * 1000.0f)) ++gain;   // (rand_dither)
+    return gain;
+}
+
 void World::rewardKillReputation(const Entity& victim) {
-    if (!data_ || victim.objType != 3) return;
+    if (!data_ || victim.objType != 3 || victim.petOwner) return;   // (RewardReputation: pets give none since patch 1.10)
     auto it = data_->onKillRep.find(victim.entry);
     if (it == data_->onKillRep.end()) return;
     const OnKillRep& r = it->second;
@@ -119,12 +141,7 @@ void World::rewardKillReputation(const Entity& victim) {
     for (int k = 0; k < 2; ++k) {
         if (!r.faction[k] || (r.teamDependent && (k == 0 ? horde : !horde))) continue;
         // CalculateReputationGain (REPUTATION_SOURCE_KILL): a gray creature gives 20 % (Rate.Reputation.LowLevel.Kill)
-        int32_t gain = r.value[k];
-        if (gain > 0 && victim.level <= grayLevel) {
-            const float f = (float)gain * 0.2f;
-            gain = (int32_t)f;
-            if (rng_.below(1000) < (uint32_t)((f - (float)gain) * 1000.0f)) ++gain;   // (rand_dither)
-        }
+        const int32_t gain = reputationGain(true, r.value[k], r.faction[k], victim.level <= grayLevel ? 0.2f : 1.0f);
         const FactionEntryInfo* f = data_->factionEntry(r.faction[k]);
         if (!f) continue;
         if (repRank(r.faction[k]) <= r.maxRank[k]) modifyReputation(r.faction[k], gain);
@@ -144,9 +161,7 @@ void World::rewardQuestReputation(uint32_t questId, uint16_t questLevel) {
         if (v > 0) {   // CalculateReputationGain (REPUTATION_SOURCE_QUEST): 5 levels over the quest, 20 % less a level
             const int diff = level >= questLevel + 5 ? level - questLevel - 5 : 0;
             static const float kRate[5] = {1.0f, 0.8f, 0.6f, 0.4f, 0.2f};
-            const float f = (float)v * kRate[std::min(diff, 4)];
-            v = (int32_t)f;
-            if (rng_.below(1000) < (uint32_t)((f - (float)v) * 1000.0f)) ++v;   // (rand_dither)
+            v = reputationGain(false, v, fac, kRate[std::min(diff, 4)]);
         }
         modifyReputation(fac, v);
     }

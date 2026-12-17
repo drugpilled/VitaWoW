@@ -3593,7 +3593,7 @@ parity:
             if (!h.start(data, "/tmp/w3d_offline_spells/par6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
             World& w = h.session.world(); Entity* p = w.player(); h.run(800);
             Entity* m = nullptr;
-            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); const CreatureTemplate* ct = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr; if (ct && ct->xp > 0 && ct->rank == 0) m = e; }
+            for (int i = 0; i < kMaxEntities && !m; ++i) { Entity* e = w.byIndex(i); const CreatureTemplate* ct = e && e->used && e->objType == 3 ? data.creature(e->entry) : nullptr; if (ct && ct->xp > 0 && ct->rank == 0 && !(data.staticFlags1(e->entry) & 0x2u)) m = e; }   // (not CREATURE_STATIC_FLAG_NO_XP)
             const CreatureTemplate* t = m ? data.creature(m->entry) : nullptr;
             CHECK(m && t, "a creature that gives experience");
             if (m && t && t->rank == 0) {

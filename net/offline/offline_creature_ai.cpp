@@ -1603,6 +1603,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     if (currentMap() == 109 && instData(7) == 1 &&
         (e.entry == 8440 || e.entry == 8443 || e.entry == 8437 || e.entry == 8438 || e.entry == 8497))
         setInstData(7, 2, nowMs);   // any Avatar of Hakkar event creature evading resets the encounter
+    e.playerDmgTaken = e.otherDmgTaken = 0;   // (Unit::CombatStop: ResetDamageTakenOrigin)
     e.victim = e.target = 0;
     e.threatCount = 0;
     e.aiNoMelee = false;

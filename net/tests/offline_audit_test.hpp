@@ -168,6 +168,48 @@ static int parityAuditTests(const WorldData& data) {
             h.session.vendorClockSkewForTest = 0;
         }
     }
+    {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
+        printf("\n== R3 reputation gain modifiers ==\n");
+        for (int race : {1, 3}) {
+            const std::string path = "/tmp/w3d_offline_spells/audit_rep" + std::to_string(race) + ".w3d";
+            remove(path.c_str());
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = race == 1 ? "Diplomat" : "Stubborn"; ci.race = (uint8_t)race; ci.cls = 1;
+            if (!h.start(data, path.c_str(), err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(1500);
+            const int32_t g = w.reputationGain(false, 100, 72, 1.0f), low = w.reputationGain(true, 100, 72, 0.2f), loss = w.reputationGain(true, -100, 72, 1.0f);
+            if (race == 1) CHECK(g == 110 && low == 22 && loss == -100, "a human gains 110 of 100, 22 at the 20 %% rate, loses 100 (%d / %d / %d)", g, low, loss);
+            else CHECK(g == 100 && low == 20 && loss == -100, "a dwarf gains 100, 20 at the 20 %% rate (%d / %d / %d)", g, low, loss);
+        }
+    }
+    {   // C9: XP / loot by damage origin (Creature::IsLootAllowedDueToDamageOrigin, GetXPModifierDueToDamageOrigin)
+        printf("\n== C9 damage origin ==\n");
+        remove("/tmp/w3d_offline_spells/audit_origin.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stealer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_origin.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const uint32_t wolf = 299;   // Young Wolf (Elwynn), level 1-2
+        const CreatureTemplate* t = data.creature(wolf);
+        CHECK(t && !(data.staticFlags1(wolf) & 2u), "a young wolf that gives XP");
+        if (t) {
+            Entity* helper = w.summonCreature(68, p->x - 3, p->y, p->z, 0, 600000, h.now);   // a Stormwind guard to do the rest
+            auto fight = [&](float playerShare) {
+                Entity* m = w.summonCreature(wolf, p->x + 3, p->y, p->z, 0, 600000, h.now);
+                m->level = p->level; const int32_t hp = m->hp;
+                const int32_t mine = (int32_t)(hp * playerShare);
+                w.applyDamage(*p, *m, std::max(1, mine), 0, 1, h.now);
+                const uint32_t xp0 = w.playerProfile().xp;
+                if (m->alive()) w.applyDamage(*helper, *m, m->hp, 0, 1, h.now);   // (overkill counts too, like DealDamage)
+                return std::make_pair(w.playerProfile().xp - xp0 + (mine >= hp ? 1u : 0u), m);
+            };
+            auto [xpLow, mLow] = fight(0.30f);
+            CHECK(!mLow->alive() && xpLow == 0 && !mLow->lootCount && !mLow->lootMoney, "30 %% of the damage: no XP, no loot (%u xp)", xpLow);
+            auto [xpHalf, mHalf] = fight(0.50f);
+            const uint32_t full = w.killXp(*mHalf, *t);
+            CHECK(!mHalf->alive() && xpHalf > 0 && xpHalf < full, "half the damage: part of the XP (%u of %u)", xpHalf, full);
+        }
+    }
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

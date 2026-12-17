@@ -366,6 +366,10 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     }
     // Version 33: selected ammunition per character.
     for (const auto& pr : d.roster) payload.u32(pr.selectedAmmo);
+    // Version 34: equipped stack quantities for all characters and companions.
+    for (const auto& pr : d.roster) for (uint16_t n : pr.equipCount) payload.u16(n);
+    for (const auto& set : d.rosterBots) for (const auto& bot : set)
+        for (uint16_t n : bot.equipCount) payload.u16(n);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -883,6 +887,16 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 33) {
         for (auto& pr : d.roster) pr.selectedAmmo = p.u32();
         if (d.active < 4) d.player.selectedAmmo = d.roster[d.active].selectedAmmo;
+    }
+    if (ver >= 34) {
+        for (auto& pr : d.roster) for (auto& n : pr.equipCount) n = std::max<uint16_t>(1, p.u16());
+        for (auto& set : d.rosterBots) for (auto& bot : set)
+            for (auto& n : bot.equipCount) n = std::max<uint16_t>(1, p.u16());
+        if (d.active < 4) {
+            d.player.equipCount = d.roster[d.active].equipCount;
+            for (size_t i = 0; i < d.bots.size(); ++i)
+                d.bots[i].equipCount = d.rosterBots[d.active][i].equipCount;
+        }
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

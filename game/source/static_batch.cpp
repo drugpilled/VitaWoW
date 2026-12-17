@@ -42,7 +42,7 @@ void turn(const float r[3], const float v[3], float o[3]) {
 
 namespace {
 
-struct Vtx { float p[3], n[3], uv[2]; };
+struct Vtx { float p[3], n[3], uv[2]; uint8_t rgba[4]; };
 
 static int16_t q16(float v) {
     const long r = lroundf(v);
@@ -53,6 +53,7 @@ static int16_t q16(float v) {
 struct Acc {
     uintptr_t tex;
     uint8_t blend, flags;
+    bool indoor;
     std::vector<Vtx> v;
     std::vector<uint16_t> lv[kLevels];
 };
@@ -60,7 +61,7 @@ struct Acc {
 }  // namespace
 
 std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float origin[3]) {
-    typedef std::tuple<uintptr_t, uint8_t, uint8_t> Key;
+    typedef std::tuple<uintptr_t, uint8_t, uint8_t, bool> Key;
     std::map<Key, std::vector<size_t>> open;   // key -> accumulators (the last one is filled; a full one starts another)
     std::vector<Acc> acc;
     for (const MemberIn& m : members) {
@@ -89,10 +90,10 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 for (uint32_t i = f[k]; i < f[k] + c[k]; ++i) { lo = std::min<uint32_t>(lo, mi[i]); hi = std::max<uint32_t>(hi, mi[i]); }
             if (lo > hi || hi >= h->vertexCount) continue;
             const uint32_t nv = hi - lo + 1;
-            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT)));
+            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT)), m.authoredLight != nullptr);
             auto& list = open[key];
             if (list.empty() || acc[list.back()].v.size() + nv > 65535) {
-                acc.push_back(Acc{std::get<0>(key), std::get<1>(key), std::get<2>(key), {}, {}});
+                acc.push_back(Acc{std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key), {}, {}});
                 list.push_back(acc.size() - 1);
             }
             Acc& a = acc[list.back()];
@@ -108,6 +109,9 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 for (int k = 0; k < 3; ++k) o.p[k] += m.pos[k] - origin[k];
                 o.uv[0] = q.u * uvs;
                 o.uv[1] = q.v * uvs;
+                for (int k = 0; k < 3; ++k)
+                    o.rgba[k] = m.authoredLight && !(sm.flags & W3D_SUBF_UNLIT) ? m.authoredLight[k] : 255;
+                o.rgba[3] = 255; // placement alpha is not opacity
                 a.v.push_back(o);
             }
             for (int k = 0; k < kLevels; ++k)
@@ -131,8 +135,10 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
         }
         b.uvScale = std::max(uvMax / 32767.0f, 1e-6f);
         b.v.resize(a.v.size());
+        if (a.indoor) b.rgba.reserve(a.v.size() * 4);
         for (size_t i = 0; i < a.v.size(); ++i) {
             const Vtx& v = a.v[i];
+            if (a.indoor) b.rgba.insert(b.rgba.end(), v.rgba, v.rgba + 4);
             W3dModelVertex& o = b.v[i];
             o.x = q16((v.p[0] - b.offset[0]) / b.scale[0]);
             o.y = q16((v.p[1] - b.offset[1]) / b.scale[1]);

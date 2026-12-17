@@ -2830,7 +2830,25 @@ int main() {
                             }
                         }
                     }
-                    if (floorW(nx, ny, pl[2], &ground)) { pl[0] = nx; pl[1] = ny; }
+                    // The tram portal is a transfer volume, not a walkable continuation of the WMO.
+                    // In singleplayer only, allow an attempted step into that exact volume to
+                    // reach the trigger even if the portal's collision mesh rejects the step.
+                    bool tramPortalStep = false;
+                    if (g_login.offlineWorld() && !ride.guid && !loadingWorld &&
+                        portal.phase() == PortalFx::Phase::Idle && (curMap == 0 || curMap == 369)) {
+                        const float attempted[3] = {attemptedX, attemptedY, pl[2]};
+                        for (const auto& trigger : game->areaTriggers.all()) {
+                            if (trigger.map != curMap || (trigger.id != 2173 && trigger.id != 2175 &&
+                                trigger.id != 2166 && trigger.id != 2171)) continue;
+                            if (!w3n::AreaTriggerTable::inside(trigger, pl) &&
+                                w3n::AreaTriggerTable::inside(trigger, attempted)) {
+                                nx = attemptedX; ny = attemptedY;
+                                tramPortalStep = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (tramPortalStep || floorW(nx, ny, pl[2], &ground)) { pl[0] = nx; pl[1] = ny; }
                     else if (!airborne) dir = 0;   // never walk onto an unloaded tile
                 }
                 // Ground = terrain or a building floor within a step of the feet (stairs, upper floors).

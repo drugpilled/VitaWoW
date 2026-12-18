@@ -77,3 +77,20 @@ See QUEST_ENCOUNTER_AUDIT.md. Gerenzo, Triage, Stormwind scene, Ysida, Dreadstee
 
 ## Subsequent binary pack and engine verification
 See ENGINE_PARITY_AUDIT.md. Current committed QST3 contains 4123 quest definitions; 6402/6403, Anthion's Parting Words (16), Saving the Best for Last (16), Corrupted Sabers and both Body and Heart variants are present. Chain/script acceptance remains separate. Freedom for All Creatures and A Pawn on the Eternal Board have no title match. Complete exclusion report unavailable. AI target types 12/13/14/29 and expanded aura interrupts implemented; remaining engine parity candidates narrowed in the new audit. No gameplay changes or tests.
+
+## Remaining branch reconciliation — 2026-12-17
+Compared current main against the four historical branches (ahead/behind at inspection: merc-party-management 7/698; wilderness-encounters 5/680; single-player-parity 49/832; vault-integration 120/619). Counts are ancestry, not feature counts. No merges recommended.
+
+| Branch | Current overlap / superseded work | Unintegrated or unresolved |
+|---|---|---|
+| codex/merc-party-management | Main has innkeeper paid hires, Basics I–IV slot progression, per-character Party Management, regional races, gear and leveling; temporary raid allies already exist. Old blank/cosmetic gear and fixed-level contract behavior conflict with main's current Casual/Hardcore equipment and leveling. | Distinct fixed-level discounted local contracts, permanent death/contract lifecycle and paid persistent raid reserve are branch designs, not established on main. Race-specific event dialogue header absent on main. Reconcile intended rules before porting. |
+| codex/wilderness-encounters | Main companion profiles, combat and faction infrastructure are reusable, not an encounter director. | Transient lone/party/skirmish actors, contested-area ownership gating, encounter lifecycle and reward attribution remain unintegrated based on inspected bot/world/core sources. Branch rates and distance thresholds provisional; deterministic tests outstanding. |
+| codex/single-player-parity | 27 of 29 branch done rows are verbatim in current PARITY_GAPS.md; other two (LOS and bank) have changed descriptions. Current quest/raid audit confirms substantial runtime overlap. | No blanket missing feature inferred from 49 commits. Remaining semantic differences require per-handler comparison, especially creature AI, DB scripts, pet and PvP behavior. Documentation overlap alone is not source equivalence. |
+| codex/vault-integration | Main independently has gear bags, heirloom reserves, locks, party management, regional recruitment, temporary raid allies and auction bot. Old save/UI/packet implementations are not drop-in replacements. | Named 36-recruit roster, persistent reserve and inn socialization, named-recruit revival/charm, generated dialogue, pseudoplayer reward isolation and road bounties remain branch-only candidates. Main lacks offline_quest_chains.cpp and offline_mercenary_dialogue.hpp. The 108 authored quests are disabled even on the branch; objective-free recruitment is temporary, not finished quest chains. |
+
+### Decisions / obsolete work
+- Main raidSize defaults to 40 and respects map playerLimit (offline_options.hpp, offline_raid.cpp); vault's 20 cap and refund migration conflict with current 40-cap direction. Do not port them as fixes.
+- Main save v34 and vault v33 use different version meanings. Do not transplant save structs or migrations by version number.
+- Main auction bot already stocks and buys auctions; a pseudoplayer-driven economy is a separate feature, not a missing basic AH simulation.
+- Preserve branch design archives and dialogue banks as reference. Validate actual map placements and quest conflicts before enabling authored recruitment chains.
+- This is a targeted branch file inventory, branch design review and current-source comparison, not a complete semantic diff of every unique commit. Exact remaining parity deltas and detailed contract/packet equivalence remain open. No tests executed.

@@ -74,3 +74,6 @@ This is a targeted source comparison, not an exhaustive semantic diff of all bra
 
 ## Quest/raid reconciliation
 See QUEST_ENCOUNTER_AUDIT.md. Gerenzo, Triage, Stormwind scene, Ysida, Dreadsteed, Grubbis, Avatar, Thekal and major raid handlers are present. Remaining pack inclusion and encounter-specific acceptance are not blanket missing scripts. Historical nine regression failures were addressed by merged 168a2e6; associated Vita and isolated host workflows passed, but full-suite success not established. Current full baseline remains open.
+
+## Subsequent binary pack and engine verification
+See ENGINE_PARITY_AUDIT.md. Current committed QST3 contains 4123 quest definitions; 6402/6403, Anthion's Parting Words (16), Saving the Best for Last (16), Corrupted Sabers and both Body and Heart variants are present. Chain/script acceptance remains separate. Freedom for All Creatures and A Pawn on the Eternal Board have no title match. Complete exclusion report unavailable. AI target types 12/13/14/29 and expanded aura interrupts implemented; remaining engine parity candidates narrowed in the new audit. No gameplay changes or tests.

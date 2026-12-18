@@ -755,6 +755,7 @@ struct Entity {
 
     uint64_t victim = 0, target = 0;
     uint32_t nextSwingMs = 0, respawnAtMs = 0;
+    uint32_t diedAtMs = 0, respawnDelayMs = 0;   // parity audit N5: the corpse's death time and spawntimesecs (AllLootRemovedFromCorpse)
     uint8_t extraAtk = 0;      // Unit::m_extraAttacks: extra swings pending (non-zero for the whole extra swing)
     bool extraMute = false;    // Unit::m_extraMute: inside the extra-attack loop
     uint32_t lastDamageMs = 0, lastThreatMs = 0;
@@ -1247,6 +1248,7 @@ public:
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn
     void addMoneyToPlayer(uint32_t copper, uint32_t nowMs);
+    void corpseEmptied(Entity& corpse, uint32_t nowMs);   // parity audit N5: Creature::AllLootRemovedFromCorpse
     void addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim = 0, uint32_t rested = 0);
     // Player resurrection (corpse reclaim / spirit healer): clears combat and restores a share of HP.
     void revive(Entity& e, int32_t hpPercent, uint32_t nowMs);

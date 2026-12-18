@@ -1052,7 +1052,13 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             const uint32_t low = (uint32_t)(e.guid & 0xFFFFFF);
             if (low >= 1 && low <= data_->spawns.size()) spawn = &data_->spawns[low - 1];
         }
-        e.respawnAtMs = nowMs + (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
+        // Creature::SetDeathState(JUST_DIED): respawn after spawntimesecs, but not before the corpse is gone - it lies for the
+        // rank's Corpse.Decay time (normal 300 s, elite 600, rare elite 1200, world boss 3600, rare 900) until it is looted
+        e.respawnDelayMs = (uint32_t)((float)(spawn ? spawn->respawnMs : 30000u) * g_realm.respawn);   // (realm rule)
+        e.diedAtMs = nowMs;
+        static const uint32_t kCorpseDecayS[5] = {300, 600, 1200, 3600, 900};
+        const uint32_t corpseMs = kCorpseDecayS[e.rank < 5 ? e.rank : 0] * 1000u;
+        e.respawnAtMs = nowMs + std::max(e.respawnDelayMs, corpseMs);
         if (e.respawnAtMs < nowMs + 5000) e.respawnAtMs = nowMs + 5000;
         emit(SimEvent::LootReady, e.guid, killer.guid, 0, (int32_t)e.lootCount);
     } else if (e.bot) {
@@ -1240,6 +1246,15 @@ uint32_t World::roomFor(uint32_t entry) const {   // batch K: how many more of i
     return room;
 }
 
+// Creature::AllLootRemovedFromCorpse: an emptied corpse that can't be skinned goes after a third of spawntimesecs (Rate.Corpse.
+// Decay.Looted 0), a skinned one at once; the creature then respawns when spawntimesecs from its death have passed
+void World::corpseEmptied(Entity& c, uint32_t nowMs) {
+    if (!c.diedAtMs || !c.respawnDelayMs || c.skinState == 1) return;   // (skinnable: it waits for the skinner)
+    const uint32_t gone = nowMs + (c.skinState == 2 ? 0u : c.respawnDelayMs / 3);
+    const uint32_t due = c.diedAtMs + c.respawnDelayMs;
+    if (c.respawnAtMs > std::max(gone, due)) c.respawnAtMs = std::max({gone, due, c.diedAtMs + 5000u});
+}
+
 bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
     lootFull_ = false;
     if (slot < 0 || slot >= corpse.lootCount) return false;
@@ -1251,7 +1266,8 @@ bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
-    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);   // WoWVita step 4
+    if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
+    if (corpse.looted && corpse.objType == 3 && corpse.dead) corpseEmptied(corpse, now_);   // WoWVita step 4
     return true;
 }
 
@@ -1269,6 +1285,7 @@ bool World::claimLoot(Entity& corpse, int slot, BagItem& out) {
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
     if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
+    if (corpse.looted && corpse.objType == 3 && corpse.dead) corpseEmptied(corpse, now_);
     return true;
 }
 
@@ -1280,6 +1297,7 @@ uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left) corpse.looted = true;
     if (corpse.looted && corpse.objType == 3 && corpse.dead && useSpellEngine()) markSkinnable(corpse);
+    if (corpse.looted && corpse.objType == 3 && corpse.dead) corpseEmptied(corpse, now_);
     return m;
 }
 

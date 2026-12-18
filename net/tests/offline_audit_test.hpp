@@ -447,6 +447,59 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(std::fabs(w.spellState(*p).foodPerTick - want) < 1.0f, "food %u without a period heals %.1f a 2 s tick (%.1f)", food, want, w.spellState(*p).foodPerTick);
         } else CHECK(true, "every food spell has a period");
     }
+    {   // N1: Creature::GetAttackDistance - level difference (25 levels at most), detect range auras
+        printf("\n== N1 aggro radius ==\n");
+        remove("/tmp/w3d_offline_spells/audit_aggro.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sneaky"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_aggro.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& t : data.creatures)
+            if (!beast && t.rank == 0 && t.creatureType == 1) { const CreatureAIInfo* ai = data.creatureAIInfo(t.entry); if (ai && ai->detection >= 15) beast = w.summonCreature(t.entry, p->x + 40, p->y, p->z, 0, 600000, h.now); }
+        CHECK(beast, "a beast");
+        if (beast) {
+            const float det = data.creatureAIInfo(beast->entry)->detection;
+            beast->level = 30; p->level = 30;
+            CHECK(std::fabs(w.attackDistance(*beast, *p) - det) < 0.01f, "same level: its detection range (%.1f)", w.attackDistance(*beast, *p));
+            p->level = 1;
+            CHECK(std::fabs(w.attackDistance(*beast, *p) - (det + 25)) < 0.01f, "29 levels under: 25 yd more at most (%.1f)", w.attackDistance(*beast, *p));
+            p->level = 60;
+            CHECK(std::fabs(w.attackDistance(*beast, *p) - 5.0f) < 0.01f, "30 levels over: 5 yd (%.1f)", w.attackDistance(*beast, *p));
+            p->level = 30;
+            if (const SpellInfo* soothe = data.spellInfo(2908); soothe && soothe->aura[0] == 91) {
+                beast->faction = 14;
+                w.castSpell(*p, 2908, beast->guid, nullptr, h.now, true, 0); h.run(100);
+                const float want = det + (float)(soothe->basePoints[0] + 1);
+                CHECK(w.engineHasAuraForTest(*beast, 2908) && std::fabs(w.attackDistance(*beast, *p) - want) < 0.6f, "Soothe Animal: %.1f yd (%.1f)", want, w.attackDistance(*beast, *p));
+            }
+        }
+    }
+    {   // N5: SetDeathState / AllLootRemovedFromCorpse - an unlooted corpse holds its respawn for Corpse.Decay, an emptied one a third of spawntimesecs
+        printf("\n== N5 respawn and corpse decay ==\n");
+        remove("/tmp/w3d_offline_spells/audit_respawn.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Farmer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_respawn.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities && !mob; ++i) {
+            Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || e->rank != 0 || e->petOwner || (e->guid & 0xFFFFFF) == 0) continue;
+            const uint32_t low = (uint32_t)(e->guid & 0xFFFFFF);
+            if (low <= data.spawns.size() && data.spawns[low - 1].respawnMs < 300000 && data.spawns[low - 1].respawnMs >= 30000) mob = e;
+        }
+        CHECK(mob, "a normal spawn with a short respawn");
+        if (mob) {
+            const uint32_t delay = data.spawns[(mob->guid & 0xFFFFFF) - 1].respawnMs;
+            w.engineDamageForTest(*p, *mob, (int32_t)mob->hp + 1000, 0, 0, h.now, 0, false);
+            h.run(50);
+            CHECK(mob->dead && mob->respawnAtMs - mob->diedAtMs == 300000u, "unlooted, it waits for its corpse: 300 s, not %u s (%u)", delay / 1000, (mob->respawnAtMs - mob->diedAtMs) / 1000);
+            mob->lootCount = 0; mob->lootMoney = 0; mob->skinState = 0; mob->looted = true;
+            w.corpseEmptied(*mob, h.now);
+            CHECK(mob->respawnAtMs - mob->diedAtMs == std::max(mob->respawnDelayMs, 5000u) && mob->respawnDelayMs <= delay, "emptied: back after its spawntimesecs (%u s)", (mob->respawnAtMs - mob->diedAtMs) / 1000);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

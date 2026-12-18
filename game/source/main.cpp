@@ -1124,6 +1124,47 @@ int main() {
         gfxExit();
         return 0;
     }
+    // A readable old pack is not a fatal error. Remember acknowledgement per revision.
+    std::vector<uint32_t> acknowledgedDataRevisions;
+    auto warnDataRevision = [&](C3D_RenderTarget* target, C3D_RenderTarget* second = nullptr) {
+        if (!index.needsReconversion() ||
+            std::find(acknowledgedDataRevisions.begin(), acknowledgedDataRevisions.end(), index.dataRevision) != acknowledgedDataRevisions.end()) return;
+        char revisions[96];
+        snprintf(revisions, sizeof revisions, "Installed: %u   Required: %u", (unsigned)index.dataRevision, (unsigned)W3D_MIN_DATA_REVISION);
+        auto drawWarning = [&](C3D_RenderTarget* t, int w, bool bottom) {
+            if (!t) return;
+            HudList list;
+            list.rect(0, 0, w, 240, ui::kBg);
+            list.rect(12, 28, w-24, 184, ui::kBgLight);
+            list.outline(12, 28, w-24, 184, ui::kFrame);
+            list.textCentered(w/2, 43, "Data Reconversion Required", ui::kGold, true, ui::Font::Normal);
+            list.textCentered(w/2, 78, "Your converted game data is outdated.", ui::kText, true, ui::Font::Normal);
+            list.textCentered(w/2, 99, "Please reconvert with the latest converter.", ui::kText, true, ui::Font::Normal);
+            list.textCentered(w/2, 126, revisions, ui::kGrey, true, ui::Font::Normal);
+            list.rect(w/2-78, 156, 156, 32, ui::kRowSel);
+            list.outline(w/2-78, 156, 156, 32, ui::kFrame);
+            list.textCentered(w/2, 165, "A: Continue", ui::kGold, true, ui::Font::Normal);
+            C3D_RenderTargetClear(t, bottom ? C3D_CLEAR_COLOR : C3D_CLEAR_ALL, 0, 0);
+            C3D_FrameDrawOn(t);
+            uiDraw(list, w);
+        };
+        bool released = false;
+        while (aptMainLoop()) {
+            hidScanInput();
+            if (!(hidKeysHeld() & KEY_A)) released = true;
+            if (released && (hidKeysDown() & KEY_A)) {
+                acknowledgedDataRevisions.push_back(index.dataRevision);
+                break;
+            }
+            C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+            drawWarning(target, 400, false);
+            drawWarning(second, 400, false);
+            drawWarning(bottomT, 320, true);
+            C3D_FrameEnd(0);
+            uiEndFrame();
+        }
+    };
+    warnDataRevision(top);
     snprintf(g_report.packPath, sizeof g_report.packPath, "%s", packPath);
     for (const W3dEntry& e : index.entries) g_report.tilesInPack += e.type == W3D_ENTRY_TERRAIN;
 
@@ -1521,6 +1562,7 @@ int main() {
             netNote = std::string("map pack failed: ") + e;
             return false;
         }
+        warnDataRevision(topModeNow == 1 ? topWide : top, topModeNow == 2 ? topRight : nullptr);
         pvs::load(index.path, index.buildId);   // 6.54: map<ID>.pvs of the new map (or none)
         perf::event("PVS: %s", pvs::status());
         logLocalLights();   // lighting phase 4: the LLIT catalog of this map (counts, memory, rejected / malformed)

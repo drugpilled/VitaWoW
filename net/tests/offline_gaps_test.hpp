@@ -603,6 +603,82 @@ static int parityGapTests(const WorldData& data) {
             CHECK(rc == 0 && v, "the Brazier of Invocation calls Lord Valthalak (use %d, found %d)", rc, (int)(v != nullptr));
         }
     }
+    {   // Dungeon Set 2: the Braziers of Beckoning call the ghosts (spell_script_target: each spell's trigger NPC, its EventAI summons)
+        printf("\n== Dungeon Set 2 braziers ==\n");
+        struct Ghost { uint32_t item, map, trigger, boss, boss2; const char* name; };
+        const Ghost ghosts[] = {{22049, 229, 16044, 16080, 0, "Mor Grayhoof"}, {22050, 429, 16045, 16097, 0, "Isalien"},
+                                {22051, 329, 16046, 16101, 16102, "Jarien and Sothos"}, {22052, 289, 16047, 16118, 0, "Kormok"},
+                                {22056, 229, 16048, 16042, 0, "Lord Valthalak"}};
+        for (const Ghost& gh : ghosts) {
+            remove("/tmp/w3d_offline_spells/gaps_ds2.w3d");
+            GAP_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Beckoner"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_ds2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); h.run(800);
+            Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+            for (const auto& [at, t] : data.areaTeleports)
+                if (t.map == gh.map) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); h.run(1500); break; }
+            p = w.player();
+            const Spawn* trig = nullptr;
+            for (const Spawn& sp : data.spawns) if (sp.entry == gh.trigger && sp.map == gh.map) trig = &sp;
+            CHECK(h.session.currentMapForTest() == gh.map && trig, "%s: in map %u by the trigger (%d)", gh.name, gh.map, trig != nullptr);
+            if (h.session.currentMapForTest() != gh.map || !trig) continue;
+            w.setPosition(*p, trig->x + 3, trig->y, trig->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(1500);
+            auto found = [&](uint32_t e) { for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return true; } return false; };
+            CHECK(!found(gh.boss), "%s: not there before the brazier", gh.name);
+            w.addItemToPlayer(gh.item, 1, h.now); h.run(300);
+            int idx = -1;
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == gh.item) idx = i;
+            const bool aliveBefore = p->alive();
+            p->hp = (int32_t)p->maxHp; p->dead = false;
+            const uint8_t rc = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            (void)aliveBefore;
+            bool ok = false;
+            for (int t = 0; t < 60 && !ok; ++t) { p->hp = (int32_t)p->maxHp; h.run(250); ok = found(gh.boss) && (!gh.boss2 || found(gh.boss2)); }
+            CHECK(rc == 0 && ok, "the Brazier of Beckoning calls %s (use %d, found %d %d)", gh.name, rc, (int)found(gh.boss), gh.boss2 ? (int)found(gh.boss2) : -1);
+        }
+    }
+    {   // Bodley (Dungeon Set 2) is a ghost: invisible (27614, type 5) until the Extra-Dimensional Ghost Revealer (27616)
+        printf("\n== Bodley and the Ghost Revealer ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_bodley.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Seer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_bodley.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        const Spawn* bs = nullptr;
+        for (const Spawn& sp : data.spawns) if (sp.entry == 16033 && sp.map == 0) bs = &sp;
+        CHECK(bs != nullptr, "Bodley is spawned");
+        if (bs) {
+            w.setPosition(*p, bs->x + 3, bs->y, bs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(2000);
+            Entity* b = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 16033) b = x; }
+            CHECK(b && b->hidden, "unseen without the Revealer");
+            w.addItemToPlayer(22115, 1, h.now); h.run(300);
+            int idx = -1;
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 22115) idx = i;
+            const uint8_t rc = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            h.run(1500);
+            CHECK(rc == 0 && b && !b->hidden, "the Extra-Dimensional Ghost Revealer shows him (use %d)", rc);
+        }
+        const Spawn* ms = nullptr;   // the Caer Darrow ghosts (17622, type 4): seen with the Spectral Essence equipped (17623)
+        for (const Spawn& sp : data.spawns) if (sp.entry == 11278 && sp.map == 0) ms = &sp;
+        if (ms) {
+            w.setPosition(*p, ms->x + 3, ms->y, ms->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); h.run(2000);
+            Entity* m = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->entry == 11278) m = x; }
+            CHECK(m && m->hidden, "Magnus Frostwake unseen without the Spectral Essence");
+            w.addItemToPlayer(13544, 1, h.now); h.run(300);
+            int idx = -1;
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 13544) idx = i;
+            int changed[2] = {-1, -1}; if (idx >= 0) w.equipFromBag(idx, changed);
+            h.run(1500);
+            CHECK(m && !m->hidden, "the Spectral Essence shows him");
+        }
+    }
     {   // the Deeprun Tram quests: Monty's Deeprun Rat Roundup (6661) and Me Brother, Nipsy (6662)
         printf("\n== Deeprun Tram quests ==\n");
         remove("/tmp/w3d_offline_spells/gaps_tram.w3d");

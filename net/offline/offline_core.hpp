@@ -818,6 +818,7 @@ struct Entity {
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
     float aggroOverride = 0.0f;   // > 0: this creature's own aggro radius, not its template's (the Blackrock Spire stadium's spectators)
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
+    bool invisHidden = false;     // hidden by its invisibility (SPELL_AURA_MOD_INVISIBILITY) the player does not detect
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
     uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
@@ -2592,6 +2593,9 @@ private:
     void skillStepEffect(const SpellInfo& s, int k, int32_t value);
     void tickSummonedObjects(uint32_t nowMs);
     void tickWorldTraps(uint32_t nowMs);
+    void tickInvisibility(uint32_t nowMs);
+    bool playerDetects(const Entity& c) const;
+    uint32_t invisTickMs_ = 0;
     void triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs);
     // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it
     std::unordered_map<uint64_t, std::vector<uint64_t>> ritualUsers_;

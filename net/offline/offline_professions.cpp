@@ -646,6 +646,50 @@ void World::tickWorldTraps(uint32_t nowMs) {
     }
 }
 
+// Unit::CanDetectInvisibilityOf: a creature's invisibility (SPELL_AURA_MOD_INVISIBILITY, by type: the aura's misc, its
+// amount the level) is seen by a detection (SPELL_AURA_MOD_INVISIBILITY_DETECTION) of one of its types at that level or
+// more (Bodley, with the Extra-Dimensional Ghost Revealer). Unseen, the client is not told of it and it is no target.
+bool World::playerDetects(const Entity& c) const {
+    const UnitSpellState* cs = spellStateIf(c);
+    if (!cs || !player_ || !data_) return true;
+    int32_t inv[32] = {}, det[32] = {};
+    uint32_t mask = 0;
+    for (int i = 0; i < cs->auraCount; ++i)
+        if (const SpellInfo* s = data_->spellInfo(cs->auras[i].spell))
+            for (int k = 0; k < 3; ++k)
+                if (s->effect[k] == 6 && s->aura[k] == 18 && (uint32_t)s->miscValue[k] < 32) {
+                    mask |= 1u << s->miscValue[k];
+                    inv[s->miscValue[k]] = std::max(inv[s->miscValue[k]], s->basePoints[k] + 1);
+                }
+    if (!mask) return true;
+    if (const UnitSpellState* ps = spellStateIf(*player_))
+        for (int i = 0; i < ps->auraCount; ++i)
+            if (const SpellInfo* s = data_->spellInfo(ps->auras[i].spell))
+                for (int k = 0; k < 3; ++k)
+                    if (s->effect[k] == 6 && s->aura[k] == 19 && (uint32_t)s->miscValue[k] < 32)
+                        det[s->miscValue[k]] = std::max(det[s->miscValue[k]], s->basePoints[k] + 1);
+    for (int t = 0; t < 32; ++t)   // (any one type seen is enough; type 6, drunk, is the drunk value's - not tracked offline)
+        if ((mask & (1u << t)) && inv[t] <= det[t]) return true;
+    return false;
+}
+
+void World::tickInvisibility(uint32_t nowMs) {
+    if (!player_ || nowMs < invisTickMs_) return;
+    invisTickMs_ = nowMs + 500;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || (e.hidden && !e.invisHidden)) continue;   // (a trigger stays hidden)
+        const bool sees = playerDetects(e);
+        if (!sees && !e.hidden) {
+            e.hidden = e.invisHidden = true;
+            if (player_->target == e.guid) player_->target = 0;
+            emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+        } else if (sees && e.invisHidden) {
+            e.hidden = e.invisHidden = false;
+            emit(SimEvent::Appear, e.guid, 0, 0, 0);
+        }
+    }
+}
+
 // GameObject::TriggerLinkedGameObject: a button, chest, spell focus or goober used springs its linked trap - the nearest
 // spawned one of that entry within the trap spell's range (0.5 yd with none) - which casts at the user (GameObject::Use, TRAP)
 void World::triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs) {

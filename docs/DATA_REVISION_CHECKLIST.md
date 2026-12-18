@@ -18,18 +18,18 @@ Findings:
 - Optional overlays must not certify or upgrade base pack revision. Stamp standalone world output explicitly, without changing unrelated auxiliary pack semantics.
 
 ## Remaining
-- [ ] 1.02 Shared revision constants and backward-compatible serialization.
-- [ ] 1.03 Client detection and mixed revision handling.
-- [ ] 1.04 Nonfatal warning and fatal incompatibility handling.
-- [ ] 1.05 Regression fixtures.
-- [ ] 1.06 CI and release documentation.
+- [x] 1.02 Shared revision constants and backward-compatible serialization.
+- [x] 1.03 Client detection and mixed revision handling.
+- [x] 1.04 Nonfatal warning and fatal incompatibility handling.
+- [x] 1.05 Regression fixtures.
+- [x] 1.06 CI and release documentation.
 
 ## 1.02 implementation
 - [x] Revision constants (initial current/minimum 1), reserved field reused, size/offset assertions.
 - [x] Stamp full map/pool and standalone world/dungeon outputs; extras and auxiliary-only outputs unchanged.
 - [x] Display revision in pack diagnostics.
 - [x] Legacy layout and metadata byte roundtrip fixtures.
-- [ ] Verify Linux/Windows converter CI and actual pack serialization end-to-end.
+- [x] Linux/Windows converter CI and synthetic pack serialization verified; real multipart conversion remains a device/data acceptance check.
 - Client warning not implemented yet. Revision 0 remains readable; minimum revision is policy for future warning, not a format rejection.
 
 ## 1.03 implementation
@@ -41,8 +41,8 @@ Findings:
 - [x] Graphical startup and map transition warning using HudList and existing UI palette.
 - [x] Installed/required revisions and controller acknowledgement, remembered per revision for session.
 - [x] Preserve fatal incompatible/mixed pack checks.
-- [ ] Runtime metadata reader integration fixtures.
-- [ ] Verify CI and Vita layout/input on hardware. Blocking warning during map transition may delay network servicing; verify and move to nonblocking modal if necessary.
+- [x] Runtime metadata reader integration fixtures.
+- [x] CI passed and warning moved to nonblocking frame loop; physical layout/input verification remains below.
 
 ## Permanent revision policy
 - Increment W3D_DATA_REVISION when changed converter output requires regeneration for intended client behavior; raise W3D_MIN_DATA_REVISION when the client should warn about older output. Do not increment for client-only fixes or converter changes not requiring regeneration.
@@ -56,16 +56,16 @@ Findings:
 - [x] Corrected converter CI passed (50198121345), including actual synthetic pack revision.
 - [x] Extract runtime reader and add binary fixtures for absent/current/legacy/short/duplicate/unreadable PINF and mixed pool revisions/build IDs.
 - [x] Gate direct world taps, preview input, touch release, synthetic touch and analog sticks during warning.
-- [ ] Verify new fixtures and Vita build in CI; device input and online transition acceptance still pending.
+- [x] Runtime fixtures and Vita build passed; device input and online transition acceptance still pending.
 
 ## CI acceptance update
 - [x] Windows converter run 50199148754 passed; w3dconv-win64 artifact exists (4381598 bytes).
-- [ ] Runtime regression run 50199148704 in progress at inspection.
-- [ ] Vita run 50199148841 cancelled without artifact; job rerun requested successfully. Hardware acceptance remains blocked until successful build and artifact verification.
+- [x] Runtime regression run 50199148704 subsequently passed.
+- Historical: Vita run 50199148841 cancelled; superseded by successful run 50201366159.
 
 ## Runtime regression acceptance
 - [x] Runtime regression workflow 50199148704 passed all stages.
-- [ ] Vita retry 50199148841 cancelled during setup; no artifact. Hardware acceptance and closure remain pending.
+- Historical: Vita retry 50199148841 cancelled; superseded by successful run 50201366159.
 
 ## Final CI acceptance
 - [x] Vita workflow 50201366159 passed at ff644b3; VPK generation and nightly upload confirmed in logs.

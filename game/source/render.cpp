@@ -2191,11 +2191,6 @@ static std::unordered_map<uint64_t, CharLightState> g_clState;
 static unsigned g_clUnits = 0, g_clLit = 0;
 static u64 g_clTicks = 0;
 static float g_clUsShown = 0;
-void renderSetCharLight(bool on) { g_charLightOn = on; }
-bool renderCharLightOn() { return g_charLightOn; }
-void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {
-    *units = g_clUnits; *lit = g_clLit; *candidates = (unsigned)g_clCands.size(); *us = g_clUsShown;
-}
 static void charLightFrameBegin(const float camPos[3]) {
     ++g_clFrame;
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
@@ -2900,6 +2895,13 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 }
 
 }  // namespace
+
+// (outside the anonymous namespace: main.cpp calls these)
+void renderSetCharLight(bool on) { g_charLightOn = on; }
+bool renderCharLightOn() { return g_charLightOn; }
+void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {
+    *units = g_clUnits; *lit = g_clLit; *candidates = (unsigned)g_clCands.size(); *us = g_clUsShown;
+}
 
 // ================================================================== API
 void Camera::forward(float out[3]) const {

@@ -10,7 +10,7 @@ Once accepted: free code signing provided by [SignPath.io](https://about.signpat
 
 Only the Windows converter programs of this repository (w3dvita.exe, w3dgui.exe, w3dconv.exe, w3dpreview.exe,
 w3docc.exe), built by GitHub Actions from this repository's source code (.github/workflows/converter.yml) and published
-on the [converter release](https://github.com/drugpilled/VitaWoW/releases/tag/converter). Nothing built elsewhere,
+on the builds-converter branch. Nothing built elsewhere,
 and no third-party program, is signed.
 
 ## Team roles

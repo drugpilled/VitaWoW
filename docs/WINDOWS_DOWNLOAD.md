@@ -12,16 +12,15 @@ Antivirus programs do not only look for known viruses. They also guess, with mac
 unknown program *looks like* malware. A new program that is not code-signed, that nobody has downloaded before and
 that starts other programs (w3dvita.exe runs w3dconv.exe, step by step) is exactly what those models are suspicious of.
 Each new build has a new fingerprint, so a build can be flagged even after an older one was cleared. When one program
-inside the zip is flagged, the whole zip is blocked, whichever way you download it (release, branch "Download ZIP" or
+inside the zip is flagged, the whole zip is blocked, whichever way you download it (branch "Download ZIP" or
 Actions artifact).
 
 What the project does about it:
 
 * The programs carry version information and a Windows manifest (they run as you, never asking for admin rights),
   are built with the usual Windows protections (ASLR, DEP), and are not packed or compressed (no UPX).
-* Each build is published as a [GitHub release](https://github.com/drugpilled/VitaWoW/releases/tag/converter)
-  (`WoWVita-converter-win64.zip`) with SHA-256 checksums and a GitHub build attestation, so anyone can check that a file
-  is exactly what this repository built.
+* Each build lists SHA-256 checksums (`SHA256SUMS.txt` in the package) and has a GitHub build attestation, so anyone
+  can check that a file is exactly what this repository built.
 * Flagged builds are reported to Microsoft and the other vendors as false positives (see below).
 * Code signing through the free [SignPath Foundation](https://signpath.org) programme for open-source projects is
   prepared in the build; it starts once the project is accepted (see "Code signing").
@@ -41,14 +40,14 @@ Read the script first if you like: [tools/build-converter-windows.ps1](../tools/
 
 **Option 2: allow this one download.** Only if you trust the source; check the checksum afterwards.
 
-1. Download `WoWVita-converter-win64.zip` from the
-   [converter release](https://github.com/drugpilled/VitaWoW/releases/tag/converter).
-2. When Defender blocks it: open **Windows Security > Virus & threat protection > Protection history**, open the
-   entry for the zip, check that the file is `WoWVita-converter-win64.zip` and note the detection name (for example
+1. Download the zip of the [builds-converter branch](https://github.com/drugpilled/VitaWoW/tree/builds-converter)
+   (**Code > Download ZIP**).
+2. When your antivirus blocks it: open **Windows Security > Virus & threat protection > Protection history**, open the
+   entry for the zip, check that the file is the converter zip and note the detection name (for example
    `Trojan:Win32/Wacatac.B!ml`; the `!ml` ending means a machine-learning guess, not a known virus). Choose
    **Actions > Allow on device**, then download again.
-3. Check the file in PowerShell and compare with the release page:
-   `Get-FileHash .\WoWVita-converter-win64.zip -Algorithm SHA256`
+3. Check the file in PowerShell and compare with the line in `SHA256SUMS.txt`:
+   `Get-FileHash .\w3dvita.exe -Algorithm SHA256` (after extracting) and compare with `SHA256SUMS.txt`
 4. Extract the whole folder before starting `w3dvita.exe`. If SmartScreen says "Windows protected your PC", choose
    **More info > Run anyway**.
 
@@ -73,8 +72,8 @@ Report each flagged build; Microsoft usually answers within a few days, and a cl
 | ESET | samples@eset.com, subject "False positive" |
 | Norton | https://support.norton.com/sp/en/us/home/current/solutions/v126152382 |
 
-Upload the zip itself and, where the form takes several files, each `.exe`. To see who flags a build, look up its
-SHA-256 (from the release) on https://www.virustotal.com.
+Upload the zip and, where the form takes several files, each `.exe`. To see who flags a build, look up its
+SHA-256 (from SHA256SUMS.txt) on https://www.virustotal.com.
 
 Submission text (Microsoft "Additional information" field, and the other forms):
 
@@ -82,7 +81,7 @@ Submission text (Microsoft "Additional information" field, and the other forms):
 > It converts the user's own World of Warcraft 1.12 game files into the format of the WoWVita homebrew client for
 > the PS Vita. Every file is built by GitHub Actions from the public source code
 > (.github/workflows/converter.yml) and published with SHA-256 checksums and a GitHub build provenance attestation
-> at https://github.com/drugpilled/VitaWoW/releases/tag/converter. w3dvita.exe and w3dgui.exe are windows that run
+> in the builds-converter branch. w3dvita.exe and w3dgui.exe are windows that run
 > the command-line converter w3dconv.exe next to them, one step at a time, with its output shown in the window; the
 > .cmd files run w3dconv.exe the same way. The programs do not download anything, do not change system settings and
 > need no admin rights; they only read the game folder the user chooses and write the converted files. They are not

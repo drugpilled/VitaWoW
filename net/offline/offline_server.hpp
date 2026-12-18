@@ -247,6 +247,9 @@ private:
     void companionTick(uint32_t nowMs);
     void speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs);
     void speakParty(CompanionDialogue event, uint32_t nowMs);
+    std::array<uint64_t, kMaxGroup> dialogueManaGuid_{};
+    std::array<bool, kMaxGroup> dialogueLowMana_{};
+    bool dialogueNearInn_ = false;
     void petTick(uint32_t nowMs);
     // parity sweep 4: exploration, rest, falls, mirror timers
     void environmentTick(uint32_t nowMs);

@@ -6,6 +6,30 @@ final pass can go over them. Each line says where the code is, what differs, and
 
 Status: **open** (not done), **approx** (works, numbers or rules simplified), **data** (blocked on data we do not have).
 
+## Accepted gaps (owner's rule, 2026-12-17)
+
+Only three kinds of gap may stay: **holiday events**, **multiplayer-only features** and **custom in-house features**. Missing maps,
+quest chains and every other difference from vMaNGOS are work to finish. Re-triage of the rows below:
+
+- **Multiplayer-only (accepted):** meeting stones / looking-for-group (script command 36, row "Script commands"); the auction
+  house economy (no other sellers or buyers); duels and Mind Control against other players (only companions stand in); battlegrounds
+  (maps 30, 489, 529, their quests and marks) and the PvP rank halls (maps 449, 450); social-aggro realm config that only matters
+  with many players nearby.
+- **Holiday events (accepted):** seasonal spawns and the game-event calendar (game_event_creature / game_event_gameobject), including
+  the Stranglethorn Fishing Extravaganza (game events 14 / 15 / 40, a weekly realm-wide tournament).
+- **In-house (accepted, ours by design):** companions and their rotations, gear, trading, eating, self-resurrection and flight
+  handling; temporary raid allies; character export / import (/export, quest history, restored aura amounts); migrations for old saves
+  (skills, Kalimdor races in Northshire); Time.DayLength; named equip refusals (equipWhy); the talent reset prompt (the client has
+  no MSG_TALENT_WIPE_CONFIRM box); Vita screen aspect.
+- **Converter data, not gaps:** rows marked **data** (spellidx, skills, locks, taxi / transports, safelocs, talents) are filled by the
+  converter's text files on the device; the host test pack lacks them. Pack size (waypoints) is not a gameplay difference.
+- **Still to fix (not accepted):** script command 91 grid timers; mono / always-max skills (SkillRaceClassInfo); turning / talking /
+  water interrupt flags; creature damage by level for ranged levels; fear pathing; navigation meshes (chase, charge, path search);
+  Deeprun Tram transport timing; fishing bobber spot and zone; taxi path ids, curves and SEND_TAXI details; escort details; target
+  types 12-15 / 22-24 / 29; formation leader waits; creature spell power, crit and resistances; quest reward mail details; instance
+  details; durability remainder (parry / block / ammo wear); hunter pet remainder; weather sounds; undetected stealthed enemies fully
+  hidden; zone sky models. Social aggro is to be verified. Rows are moved to **done** as they are finished.
+
 | Status | Where | Gap | A fix needs |
 |---|---|---|---|
 | done | tools/offline_data/export_world_sql.py, net/offline/offline_world.cpp | `creature_template.spawn_spell_id` is exported in CSPR and now uses a normal self-cast on initial spawn and respawn, including its cast time. Spell ids absent from build 5875 spell data are reported and omitted. 2026-12-17: `UNIT_FLAG_SPAWNING` (0x2: not attackable, attacks nothing) is set for the cast and cleared by the spell's SPAWN effect (46), or at once if the cast fails (Creature::CastSpawnSpell, Spell::EffectSpawn). Test: ONLY_GAPS. | |

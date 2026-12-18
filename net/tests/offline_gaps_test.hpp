@@ -713,6 +713,27 @@ static int parityGapTests(const WorldData& data) {
             CHECK(m && !m->hidden, "the Spectral Essence shows him");
         }
     }
+    {   // Pet::LearnPetPassives: a tamed wolf keeps its family's passive (Tamed Pet Passive 8875), which Unleashed Fury raises
+        printf("\n== Hunter pet family passives ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_petpass.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packlead"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_petpass.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 10; w.recalcStats(*p);
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const CreatureExtra* x = data.extraOf(ct.entry);
+            if (beast || !x || x->family != 1 || ct.minLevel > 8 || ct.rank) continue;   // (a wolf)
+            beast = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now);
+            if (beast) beast->summoned = false;
+        }
+        if (beast) {
+            w.tamePet(*p, *beast, h.now); h.run(500);
+            Entity* pet = w.petOf(*p);
+            CHECK(pet && w.hasAuraFrom(*pet, 8875), "the wolf has Tamed Pet Passive (8875)");
+        }
+    }
     {   // feared / confused creatures: vMaNGOS FleeingMovementGenerator / ConfusedMovementGenerator
         printf("\n== Fear and confusion movement ==\n");
         remove("/tmp/w3d_offline_spells/gaps_fear.w3d");

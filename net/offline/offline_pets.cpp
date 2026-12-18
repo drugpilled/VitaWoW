@@ -21,6 +21,7 @@ namespace w3n {
 namespace offline {
 
 namespace {
+uint16_t familySkill(uint8_t fam);   // (below: CreatureFamily -> its skill line)
 inline float d3(const Entity& a, const Entity& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 inline float sq2(float ax, float ay, float bx, float by) { return (ax - bx) * (ax - bx) + (ay - by) * (ay - by); }
 constexpr uint32_t kHunterPetStatsEntry = 1;   // pet_levelstats: the standard hunter pet
@@ -118,6 +119,24 @@ void World::petLearnSpells(Entity& p) {
         if (auto it = data_->petCreateSpells.find(p.entry); it != data_->petCreateSpells.end())
             for (uint32_t s : it->second) add(s);
         if (!n) if (const CreatureExtra* x = data_->extraOf(p.entry)) for (uint32_t s : x->spells) add(s);
+    }
+    if (p.petHunter && data_ && useSpellEngine()) {   // Pet::LearnPetPassives: the family's passive spells (sPetFamilySpellsStore:
+        const CreatureExtra* x = data_->extraOf(p.entry);   // SkillLineAbility of its CreatureFamily skill lines, learned on getting the
+        const uint16_t fsk = x ? familySkill(x->family) : 0;   // skill, passive) - Tamed Pet Passive, which Unleashed Fury and the rest modify
+        if (fsk) {
+            spellState(p);
+            for (const auto& kv : data_->skillBySpell) {
+                const SkillAbility& a = kv.second;
+                if ((a.skill != fsk && a.skill != 270) || a.learnOnGet != 2) continue;
+                const SpellInfo* si = data_->spellInfo(a.spell);
+                if (!si || !(si->attributes & 0x40u) || hasAuraFrom(p, si->id)) continue;
+                for (int k = 0; k < 3; ++k)
+                    if (si->effect[k] == 6 || si->effect[k] == 35) addEngineAura(p, p, *si, k, effectValue(p, *si, k, 0), now_);
+                UnitSpellState& st = spellState(p);
+                for (int i = 0; i < st.auraCount; ++i)
+                    if (st.auras[i].spell == si->id) { st.auras[i].passive = true; st.auras[i].endMs = 0; }
+            }
+        }
     }
     p.petAutocast = 0xF;
     for (int i = 0; i < 4; ++i) {   // (Sacrifice, Seduction-like CC and Suffering stay manual)

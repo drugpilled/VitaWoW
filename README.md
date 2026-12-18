@@ -68,21 +68,42 @@ What is still missing compared with vMaNGOS: [`docs/PARITY_GAPS.md`](docs/PARITY
 
 ## Controls
 
-| | |
-|---|---|
-| Left stick | move |
-| Right stick | camera |
-| D-pad | action bar |
-| ✕ ○ □ △ | as shown on screen (✕ jump, ○ cancel, □ talk / loot / attack, △ target menu; **hold △ 2 s** to clear the target); with L2 / R2 on: more action bar slots |
-| L / R (held) | target friends / enemies |
-| **Tap a creature or NPC** | select it; tap again to interact |
-| **L2 / R2** | switch the action bar set: on-screen buttons, the rear touchpad or L / R (**Settings → Controls → L2 / R2**) |
-| Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings; each opens as a window like on PC |
-| △ with a window open | move between the window's buttons with the D-pad: ✕ presses, □ shows item / spell info, ○ or △ leaves |
-| START | menu |
+These are the standard Vita controls (without a shoulder or rear-touch modifier held).
 
-**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default: the world fills the screen), **Panel**,
-**Split** and **Corner** (variations with a touch panel).
+| Input | Action |
+|---|---|
+| Left stick | Move; push lightly to walk, further to run |
+| Right stick | Rotate the camera |
+| D-pad | Four basic action-bar slots |
+| ✕ (Cross) | Jump; hold to swim upward |
+| ○ (Circle) | Cancel |
+| □ (Square) | Interact, talk, loot or attack |
+| Hold □ for about 1 second | Toggle auto-run; moving with the left stick cancels it |
+| △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target |
+| SELECT | Open or close the target's context menu |
+| SELECT + D-pad left/right | Previous/next menu tab |
+| START | Main menu |
+| Tap a creature or NPC | Select it; tap again to interact |
+| Tap your own portrait | Target yourself (enabled by default) |
+
+### Action bars
+
+Hold **L**, **R**, or **L + R** to select one of three additional action-bar sets. Each set uses all four D-pad directions and all four face buttons, including Triangle. Together with the four unmodified D-pad slots, this gives **28 bindable action slots per page**. The HUD highlights the active modifiers.
+
+### Companion orders (single-player)
+
+Enable **Settings → Interface → Navigation / more → Back touch → L2/R2 companion keys** to use the rear touchpad for companion orders.
+
+- Hold the left half (L2), right half (R2), or both halves to select one of three companion-order sets.
+- While held, the D-pad and face buttons activate companion orders instead of normal actions or spells.
+- To bind an order, open **Companions → Orders**, hold the desired rear-touch modifier(s), tap an order, and press the button to assign it.
+- Companion modifiers are shown in purple; normal shoulder modifiers are gold. Companion bindings are saved per character.
+
+### Menus and interface
+
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, and Circle or Triangle to leave navigation.
+
+**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default, world fills the screen), **Panel**, **Split** and **Corner**.
 
 ## Reporting bugs
 

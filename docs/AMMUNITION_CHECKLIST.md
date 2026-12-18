@@ -45,19 +45,19 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 ### Targeted synchronization
 - [x] Quantity-only consumption emits value updates; structural depletion and mixed ItemGained batches retain reconstruction (b1ff67e, 5fbb0d1).
 - [x] Diagnostic distinguishes partial and structural consumption flags.
-- [ ] Packet-level assertions, breaking-shot damage and mixed non-ItemGained mutation audit remain outstanding.
+- [x] Superseded by Phase C packet verification and subsequent mixed-mutation audit below.
 - [ ] Verify latest build; prior synthetic fixture commit compiled on host with 17 unchanged failures; Vita cancelled.
 
 ### Phase C packet verification
 - [x] Host run 50018928475 compiled and passed all four new real-client ammunition packet assertions (cdbaac0); 17 baseline failures remain.
 - [x] Controlled seeded normal versus breaking thrown shot fixture added (eb563cb).
-- [ ] Execute breaking-shot fixture, verify Vita compilation and audit other mixed structural mutations before closing C.
+- [x] Breaking-shot fixture, mixed mutation audit and Vita compilation subsequently verified (see Phase C audit and b1266).
 
 ### Phase C audit (after 891cd07)
 - [x] Host run 50020715427 (891cd07): fixture compiles; breaking-shot assertions pass ("breaking shot preserves damage (11 vs 11)", broken weapon stays equipped without ranged damage, "no arrows: Out of ammo"). The run's non-zero exit is the unrelated baseline spell failures (First Aid, fishing, resurrection, timed spawn spells, lockbox, Polarity Shift, Eternal Flame/Avatar, Tiger Thekal); no fixture defect found, so no fixture change.
 - [x] Spell-driven ranged path audited (`World::executeSpell`, `E_WEAPON_DAMAGE`). It reads `st.rangedDmgMin/Max` after `takeAmmo`, but `takeAmmo` only spends durability on a thrown weapon (`maxStack <= 1`), and every thrown attack in the data (Throw 2764) is auto-repeat, so it goes through `rangedShot`, which snapshots the damage first. Multi-Shot/Arcane/Aimed need a bow, gun or crossbow, which lose no durability per shot. The breaking-weapon-zeroes-damage hazard is unreachable there; no code change, no fixture possible (a host probe with a thrown weapon fails the item-class check).
 - [x] Mixed structural mutations audited in `OfflineSession::dispatchEvents`. The `0xEA` branch (lockbox/enchant) calls `resendBag(bagCount)` inline, which destroys and rebuilds every current slot object. A same-batch structural ammo depletion still gets the final `resendBag(max(before, now))` because `structuralConsumption` / a changed `bagCount` is tracked separately from `0xEA`, and that call destroys the trailing slots the earlier call missed. `ItemGained` sets `otherInventory`, which forces the same full resend. A quantity-only consumption after `0xEA` degrades to a redundant value update. No hazard found, so no new packet fixture.
-- [ ] Vita compile of a tree containing the ammunition work: no Vita run exists for 891cd07; b72a98b (contains it) was in progress at the time of writing. Close Phase C only after that run is green.
+- [x] Vita compilation: b1266 run 50206228331 passed; 891cd07 is an ancestor of the built tree. Phase C host packet and breaking-shot acceptance recorded above.
 - [ ] Baseline spell failures (11-17 depending on the run) remain uninvestigated and are not caused by this work.
 
 ### Phases D–J audit (continued)
@@ -67,14 +67,17 @@ Baseline host log also contains unrelated-looking First Aid, fishing, resurrecti
 - [~] G Host fixtures cover: out of ammo, packet round trips for partial/depleted/replenished stacks, seeded normal vs breaking thrown shot, companion thrown stacks. Not covered: arrows/bullets for an actual hostile target through the full session for every class.
 - [~] H The ammunition cell, count, "Clear ammo" and picker exist in `game_ui_tabs.cpp` (drawEquipment). Layout and touch targets are unverified on a device.
 - [x] I Projectile `requiredspell` / `requiredhonorrank`: the repo's item data carries neither column. A GitHub code search of vmangos/core `sql/migrations` for those item_template columns found 18 migration files; none of them sets either column. The base dump (brotalnia/database, world_full_14_june_2021) was not downloaded (the workspace has ~280 MB free), so rows already in the base dump are covered only by the earlier export audit (zero requirements) and by vanilla being level-gated for all arrows and bullets. Converter unchanged.
-- [ ] J Needs a green Vita build, device UI check and release testing from the user.
+- [~] J Vita build green (b1266); device UI and release testing remain.
 
 ### Quivers and ammo pouches (added after the Phase D–J audit)
 - [x] Gap found: worn bags never applied their on-equip spell, and ranged haste auras (140 MOD_RANGED_HASTE, 141 MOD_RANGED_AMMO_HASTE) were never applied to the shot timer (`rangedShot` held a no-op placeholder). Quivers and ammo pouches in the data (e.g. 2101, 2663, 8218, 19320) carry aura 141 for +10–15 %.
 - [x] Fix: `rangedHasteMult` in `UnitSpellState`, computed from auras 140/141 and applied to `nextRangedMs`; the passive loop applies `trigger == 1` spells of the four worn bags; `bagEquip` / `bagUnequip` recompute gear; a second quiver (33) or ammo pouch (42) is refused. Weapon speed, ammo damage and attack power still use the weapon's own delay. Rapid Fire and Quick Shots now speed the shots up too.
 - [x] Host fixture: a worn quiver raises `rangedHasteMult` 1.00 → 1.10, a second quiver is refused, taking it off ends the haste.
-- [ ] Not checked: the hasted shot rate on a device; whether the offline client shows the changed ranged speed in the character sheet.
+- [ ] Device hasted shot rate remains unverified; character sheet question resolved in Coverage below.
 
 ### Coverage (Phase G) and character sheet
 - [x] Host fixture per ammunition weapon against a hostile target: bow, crossbow and gun each spend exactly one of their own rounds, leave the other kind untouched, damage the target, and refuse to fire with only the wrong kind left ("Out of ammo"). Selecting the wrong kind is accepted, as in vMaNGOS; it is simply never loaded. Wands spend nothing (covered by `.dbg ammotest`); thrown weapons by the breaking-shot and stack fixtures.
 - [x] Character sheet: nothing in the client shows ranged speed (the server sends only `UNIT_FIELD_BASEATTACKTIME`), so there is nothing to update; the shot rate itself is covered by the quiver fixture.
+
+## Current acceptance — b1266
+Phase C compilation gate satisfied. Historical host failures are not a current baseline. D–I audits and fixtures are recorded above; do not repeat them solely because earlier checklist entries remain open. Remaining: isolated device .dbg ammotest, UI and transfer checks, real older-save compatibility, offline/online acceptance and current full host baseline. No new gameplay tests run in this documentation audit.

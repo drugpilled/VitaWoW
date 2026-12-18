@@ -581,6 +581,7 @@ struct DoodadLightView {
     bool indoorRule = false;         // w3d_doodad_indoor: flat authored lighting (else the outdoor 0.55 / 0.6 sun lighting)
     bool batched = false;            // merged into a static batch (sgroup)
     uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
+    uint16_t parts = 0, unlitParts = 0, blendedParts = 0;   // submeshes; those with the model's own unlit flag (never tinted: fullbright); alpha / additive ones
 };
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);

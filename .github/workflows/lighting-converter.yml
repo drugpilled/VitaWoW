@@ -7,6 +7,9 @@ on:
       - 'game/source/static_batch.*'
       - 'game/tests/static_batch_test.cpp'
       - 'game/tests/run_static_batch.sh'
+      - 'game/source/char_light.hpp'
+      - 'game/tests/char_light_test.cpp'
+      - 'game/tests/run_char_light.sh'
       - '.github/workflows/lighting-converter.yml'
   workflow_dispatch:
 jobs:
@@ -29,3 +32,5 @@ jobs:
           grep -E 'PINF:.*data revision [1-9][0-9]*' revision-info.txt
       - name: Run static batch regressions
         run: bash game/tests/run_static_batch.sh
+      - name: Run character lighting core tests
+        run: bash game/tests/run_char_light.sh

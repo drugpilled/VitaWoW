@@ -130,18 +130,18 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 
 ## Phase 5: Character lighting
 
-- [ ] 5.01 Inspect character lighting
+- [x] 5.01 Inspect character lighting: creatures, the player, companions and worn items all go through the skin shader with a fixed 0.55 ambient + 0.6 sun (render.cpp, `uLightParams`) and a TexEnv constant for colour (ghost tint, fade): no indoor rule, no local lights. Static doodads already have both. Plan: gather the active lights near an object (a cell grid over the catalog, 5.02), pick with `charLightEvaluate`, cache per object and refresh a few objects per frame (5.10-5.11), blend with `charLightSmooth`, multiply the tint into the TexEnv constant (5.13-5.15).
 - [ ] 5.02 Spatial indexing
 - [ ] 5.03 Nearby queries
-- [ ] 5.04 Attenuation
-- [ ] 5.05 Influence ranking
-- [ ] 5.06 Configurable limits
+- [~] 5.04 Attenuation (implemented, host-tested: `charLightFalloff`, game/source/char_light.hpp; not yet drawn)
+- [~] 5.05 Influence ranking (implemented, host-tested: `charLightEvaluate`; not yet drawn)
+- [~] 5.06 Configurable limits (implemented, host-tested: `CharLightConfig` maxLights / maxReach / strengthCap; no setting yet)
 - [ ] 5.07 Group-aware selection
 - [ ] 5.08 Prevent floor leakage
 - [ ] 5.09 Prevent wall leakage
 - [ ] 5.10 Cache selection
 - [ ] 5.11 Stagger updates
-- [ ] 5.12 Smooth transitions
+- [~] 5.12 Smooth transitions (implemented, host-tested: `charLightSmooth`; not yet drawn)
 - [ ] 5.13 Pass shader inputs
 - [ ] 5.14 Per-vertex illumination
 - [ ] 5.15 Combine ambient
@@ -357,3 +357,5 @@ Confirmed defect: the full conversion log reports `largest attenuation end` of 1
 - 2026-12-18 (revision 6): lighting-check.cmd on revision 5: Undercity doodads 2073 indoor-only / 183 shared, no unreadable group, lamp references read. Last leftover: group 144's MOCV is 1 byte short (file cut), so its baked colours were dropped; a MOCV missing up to 3 bytes of a cut-off group file now keeps its colours (missing bytes 255). Build-verified; next the full reconvert and Undercity device check (4V.18).
 - 2026-12-18: `w3dconv --audit-wmo` / `tools/windows/wmo-audit.cmd` scans every WMO root and group in the game files (all maps, dungeons included; needs the archives' (listfile)s) with the doodad, vertex-colour and lamp readers, no conversion. Prints each problem group with its chunk list, per-building doodad totals and game-wide totals. Build-verified on a loose-file stub only; first real run pending.
 - 2026-12-18 (revision 7): wmo-audit.cmd over the whole game (816 roots, 5227 group files, all maps): the only problem groups are undercity group 144 (cut off one byte short) and karazhan.wmo groups 0-6 (0-byte files in the game data: an unreleased raid, 1.12 has no way in; kharazan.wmo, the other Karazhan root, is fine). Reproducing group 144 with a synthetic file showed WoWee's group loader rejects the whole group, so (a) its geometry was never converted and (b) the vertex-colour reader got 0 vertices, which is why rev 6 did not help. `repairCutGroup` pads a group file up to 3 bytes short of its declared size; the log now reports every padded group and every group the loader rejects. Build-verified; device check pending.
+
+- 2026-12-18 skull sign (Undercity): the parts that look untouched are submeshes with the model's own M2 "unlit" flag (W3D_SUBF_UNLIT, set by the converter from material flag 0x01). The renderer and the static batcher never tint those (`w3d_doodad_tint`), the same fullbright rule the original uses for glowing parts. `.dbg lights furniture` now reports parts / unlit / alpha-additive counts per model, to confirm this on the Vita. Not changed: whether such parts should take the room tint is a look decision (a toggle would be easy for the unbatched path).

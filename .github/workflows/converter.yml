@@ -34,7 +34,9 @@ jobs:
       - name: Package
         run: |
           mkdir -p pkg && cp build-win/*.exe pkg/ && cp tools/windows/* pkg/ && cp converter/ui_skin.txt pkg/
+          (cd pkg && sha256sum *.exe > SHA256SUMS.txt)
           ls -la pkg
+          { echo '### SHA-256 of the Windows programs'; echo '```'; cat pkg/SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Publish to the builds-converter branch
         if: github.ref == 'refs/heads/main'
         env:

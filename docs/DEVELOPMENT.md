@@ -16,6 +16,14 @@ How the port works and how to build it. Day-to-day state and plans: [`../STATUS.
 | `data/synth.w3dp` | a small synthetic test region inside the VPK (`w3dconv --synthetic`) |
 | `docs/upstream/` | the WoW3DS README (converter usage, features), devlog and perf log |
 
+## Release rules
+
+Mandatory for every change, by anyone; CI checks them. See [CLAUDE.md](../CLAUDE.md): an in-game changelog entry
+(`game/source/changelog.hpp`) with every player-facing change, and a `W3D_DATA_REVISION` / `W3D_MIN_DATA_REVISION` bump
+(the client's "Your converted game data is outdated. Please reconvert" notice, announced in the changelog) with every
+change to the converter's output. Commit-message lines `Changelog: none (<why>)` and `Reconvert: not needed (<why>)`
+mark the exceptions.
+
 ## Building
 
 ### Vita

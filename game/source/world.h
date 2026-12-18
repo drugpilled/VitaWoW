@@ -569,9 +569,23 @@ struct LocalLightView {
     uint32_t groupCount = 0, shownGroups = 0;
     W3dLocalLightGroup groups[kLocalLightViewGroups] = {};   // the first few architectural groups (tile, PLCM index)
 };
+// Lighting phase 4 debug (`.dbg lights furniture`): the instances nearest to p in the loaded tiles, with how the renderer lights them.
+struct DoodadLightView {
+    uint32_t modelId = 0;
+    float pos[3] = {0, 0, 0}, dist = 0;
+    bool buildingGroup = false;      // a WMO group (Model::building)
+    bool bakedColors = false;        // the model has a vertex colour stream (WMO architecture)
+    bool bakedInterior = false;      // ... and is an interior-only group: drawn with the baked colours alone
+    bool hasAuthoredLight = false;   // a MODD placement colour was attached
+    uint8_t authoredLight[4] = {255, 255, 255, 255};
+    bool indoorRule = false;         // w3d_doodad_indoor: flat authored lighting (else the outdoor 0.55 / 0.6 sun lighting)
+    bool batched = false;            // merged into a static batch (sgroup)
+    uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
+};
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
+size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max);   // nearest first (debug: a linear scan)
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.
 struct ItemDisplay {
     uint32_t id = 0;

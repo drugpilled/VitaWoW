@@ -2766,6 +2766,21 @@ int main() {
                                      groups.empty() ? "none" : groups.c_str());
                             game->addSystem(ln, netMs);
                         }
+                    } else if (arg == "furniture") {   // how the renderer lights the placements nearest to us
+                        DoodadLightView dv[5];
+                        const size_t n = streamerDoodadsNear(pl, 12.0f, dv, 5);
+                        if (!n) game->addSystem(".dbg: lights furniture: no placement within 12 yd", netMs);
+                        for (size_t i = 0; i < n; ++i) {
+                            snprintf(ln, sizeof ln, ".dbg: model %08x %.1f yd %s%s: %s; authored colour %s %u,%u,%u (a%u); rule: %s%s",
+                                     (unsigned)dv[i].modelId, dv[i].dist, dv[i].buildingGroup ? "WMO group" : "doodad",
+                                     dv[i].batched ? ", batched" : "",
+                                     dv[i].bakedColors ? (dv[i].bakedInterior ? "baked interior colours only" : "baked colours, outdoor group") : "no baked colours",
+                                     dv[i].hasAuthoredLight ? "yes" : "none", (unsigned)dv[i].authoredLight[0], (unsigned)dv[i].authoredLight[1],
+                                     (unsigned)dv[i].authoredLight[2], (unsigned)dv[i].authoredLight[3],
+                                     dv[i].indoorRule ? "flat indoor" : "outdoor sun (0.55 ambient + 0.6 directional, world tint)",
+                                     dv[i].owner ? ", owned by a building" : "");
+                            game->addSystem(ln, netMs);
+                        }
                     } else if (arg == "markers" || arg == "radius" || arg == "off") {
                         if (arg == "off") lightDbgMode = 0;
                         else if (arg == "markers") lightDbgMode = lightDbgMode ? 0 : 1;
@@ -2774,7 +2789,7 @@ int main() {
                         game->addSystem(lightDbgMode == 2 ? ".dbg: light markers on, with attenuation rings (bright: end, dim: start)"
                                         : lightDbgMode ? ".dbg: light markers on (active lights within 80 yd of the camera)" : ".dbg: light markers off", netMs);
                     } else {
-                        game->addSystem(".dbg: lights [stats] | lights near | lights markers | lights radius | lights off", netMs);
+                        game->addSystem(".dbg: lights [stats] | lights near | lights furniture | lights markers | lights radius | lights off", netMs);
                     }
                 }
                 if (prof::active()) {

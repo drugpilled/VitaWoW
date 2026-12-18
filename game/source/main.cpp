@@ -1270,11 +1270,13 @@ int main() {
     // Controller (stage 5.11): scheme + settings from pad.txt (an Old 3DS without ZL/ZR/C-Stick defaults to Old 3DS),
     // hotbars per character, the character's own facing (New 3DS: separate from the camera).
     PadConfig padCfg;
+#if !defined(W3D_COMPAT)
     {
         bool isNew = true;
         APT_CheckNew3DS(&isNew);
         if (!isNew) padCfg.scheme = PadScheme::Old3DS;
     }
+#endif
     char padPath[96];
     snprintf(padPath, sizeof padPath, "%s/pad.txt", kOutDir);
     padCfg.load(padPath);

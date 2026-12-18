@@ -225,11 +225,13 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
         bool parsed = false;
         const char* why = "group file not found in any archive";
+        std::string groupDesc;
         for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
             why = nullptr;
             parsed = addDoodadMembership(gb, membership, &why);
+            if (!parsed) groupDesc = describeGroupChunks(gb);
             std::vector<uint16_t> refs;
             const bool refsValid=lightsValid && groupLightRefs(gb,a.rawLights.size(),refs);
             if(o.verbose) {
@@ -245,20 +247,20 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             ++st.mdGroups;
             if ((groupFlagsOf(gb) & 0x4) && (gi >= groupColors.size() || groupColors[gi].empty())) {
                 ++st.mdColorsLost;
-                std::printf("  WMO group readers: %s group %u is flagged with vertex colours but none could be read\n", path.c_str(), gi);
+                std::printf("  WMO group readers: %s group %u is flagged with vertex colours but none could be read; %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
             }
             if (lightsValid && !refsValid) {
                 ++st.mdRefsLost;
-                std::printf("  WMO group readers: %s group %u: its lamp references could not be read (the root has %zu lights)\n",
-                            path.c_str(), gi, a.rawLights.size());
+                std::printf("  WMO group readers: %s group %u: its lamp references could not be read (the root has %zu lights); %s\n",
+                            path.c_str(), gi, a.rawLights.size(), describeGroupChunks(gb).c_str());
             }
             break;
         }
 
         if (why && !std::strcmp(why, "group file not found in any archive")) ++st.mdGroupsNoFile;
         if (!parsed) {   // lighting audit: which root and why (its doodads cannot be classified indoor)
-            std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light\n",
-                        path.c_str(), gi, why ? why : "unknown");
+            std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light%s%s\n",
+                        path.c_str(), gi, why ? why : "unknown", groupDesc.empty() ? "" : "; ", groupDesc.c_str());
         }
         membershipComplete &= parsed;
     }

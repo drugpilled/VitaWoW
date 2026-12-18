@@ -101,6 +101,11 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
         else if (!strcmp(key, "hlod") && (v == 0 || (v >= 80 && v <= 600))) hlod = (int)v;   // 6.57
     }
+#if defined(W3D_COMPAT)
+    scheme = PadScheme::New3DS;
+    l2r2 = 2;
+    layout = 3;
+#endif
     fclose(f);
     return true;
 }

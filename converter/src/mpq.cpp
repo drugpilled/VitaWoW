@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <unordered_set>
 
 #ifdef W3D_WITH_STORMLIB
 #include <StormLib.h>
@@ -98,6 +99,29 @@ bool DataDir::openMpq(const std::string& dir) {
     std::fprintf(stderr, "this build has no MPQ support (configure with -DW3D_STORMLIB=ON)\n");
     return false;
 #endif
+}
+
+std::vector<std::string> DataDir::listFiles(const std::string& suffix) const {
+    std::vector<std::string> out;
+    std::unordered_set<std::string> seen;
+    auto take = [&](std::string n) {
+        n = lower(std::move(n));
+        std::replace(n.begin(), n.end(), '/', '\\');
+        if (n.size() >= suffix.size() && n.compare(n.size() - suffix.size(), suffix.size(), suffix) == 0 && seen.insert(n).second)
+            out.push_back(n);
+    };
+    for (const auto& kv : files_) take(kv.first);
+#ifdef W3D_WITH_STORMLIB
+    for (void* a : archives_) {
+        SFILE_FIND_DATA fd;
+        HANDLE h = SFileFindFirstFile((HANDLE)a, "*", &fd, nullptr);
+        if (!h) continue;
+        do take(fd.cFileName); while (SFileFindNextFile(h, &fd));
+        SFileFindClose(h);
+    }
+#endif
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 bool DataDir::readMpq(const std::string& gamePath, std::vector<uint8_t>& out) const {

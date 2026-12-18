@@ -220,6 +220,9 @@ public:
     using FdidReader = std::function<bool(uint32_t, std::vector<uint8_t>&)>;
     void setForever(FdidReader r, std::unordered_map<std::string, uint32_t> wdtIds) { fdid_ = std::move(r); wdtIds_ = std::move(wdtIds); }
     bool forever() const { return (bool)fdid_; }
+    // Every file name of the archives (their (listfile)s) whose lower-case name ends with `suffix`, lower-case, once each.
+    // Loose-file backends list their files. Empty when an archive has no (listfile).
+    std::vector<std::string> listFiles(const std::string& suffix) const;
     size_t archiveCount() const { return archives_.size(); }
     size_t looseCount() const { return files_.size(); }
 
@@ -536,6 +539,8 @@ uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& 
                       const Options& o, ConvStats& st);
 // ITEM entries for every ItemDisplayInfo row: body layers per sex, geoset groups, cloak, models (items.cpp).
 int inspectHumanOutfits(const DataDir& data);
+// --audit-wmo: reads every building (WMO root + groups) of the game files with the doodad / vertex-colour / lamp readers, no conversion.
+int auditWmos(const DataDir& data);
 bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st);
 
 // Creatures: CMDL/CDSP entries for CreatureDisplayInfo (o.creatures).

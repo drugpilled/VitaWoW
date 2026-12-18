@@ -8004,9 +8004,13 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             const uint32_t invType = r.u32(), cls = r.u32(), sub = r.u32(), quality = r.u32();
             r.u8();   // usable
             if (r.bad) return;
+            // WoWVita: an optional order byte (the client's Sort button): 0 as listed, 1 cheapest, 2 dearest (per unit), 3 rarest,
+            // 4 lowest required level, 5 ending soonest
+            const uint8_t order = r.left() ? r.u8() : 0;
             for (char& c : name) c = (char)std::tolower((unsigned char)c);
             Writer body;
             uint32_t count = 0, total = 0;
+            std::vector<OfflineSaveData::Auction> found;
             auto consider = [&](const OfflineSaveData::Auction& a) {
                 const ItemTemplate* t = data_->item(a.item);
                 if (!t) return;
@@ -8021,11 +8025,25 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);
                     if (n.find(name) == std::string::npos) return;
                 }
-                ++total;
-                if (total > listFrom && count < 50) { writeAuction(body, a); ++count; }
+                found.push_back(a);
             };
             for (const auto& a : save_.auctions) if (ahMarketOf(a.house) == market && a.leftMs) consider(a);
             for (uint32_t i = 0; i < stock.size(); ++i) if (!AhMarket::taken(save_, market, i)) consider(generated(i));
+            if (order >= 1 && order <= 5) {
+                auto unit = [](const OfflineSaveData::Auction& a) { return (double)(a.buyout ? a.buyout : std::max(a.bid, a.startBid)) / std::max<uint32_t>(1, a.count); };
+                auto tpl = [&](const OfflineSaveData::Auction& a) { return data_->item(a.item); };
+                std::stable_sort(found.begin(), found.end(), [&](const OfflineSaveData::Auction& x, const OfflineSaveData::Auction& y) {
+                    switch (order) {
+                        case 1: return unit(x) < unit(y);
+                        case 2: return unit(x) > unit(y);
+                        case 3: { const uint32_t qx = tpl(x) ? tpl(x)->quality : 0, qy = tpl(y) ? tpl(y)->quality : 0; return qx != qy ? qx > qy : unit(x) < unit(y); }
+                        case 4: { const uint32_t lx = tpl(x) ? tpl(x)->requiredLevel : 0, ly = tpl(y) ? tpl(y)->requiredLevel : 0; return lx != ly ? lx < ly : unit(x) < unit(y); }
+                        default: return x.leftMs < y.leftMs;
+                    }
+                });
+            }
+            total = (uint32_t)found.size();
+            for (uint32_t i = listFrom; i < total && count < 50; ++i) { writeAuction(body, found[i]); ++count; }
             Writer w;
             w.u32(count);
             w.b.insert(w.b.end(), body.b.begin(), body.b.end());

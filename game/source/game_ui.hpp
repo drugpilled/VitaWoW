@@ -150,7 +150,7 @@ public:
         TaxiPick, TaxiFly, TaxiClose,
         MailPick, MailTakeMoney, MailTakeItem, MailDelete, MailCompose, MailSend, MailClose, MailBack, MailField,
         AuctionMode, AuctionSearch, AuctionPick, AuctionBuyout, AuctionBid, AuctionSell, AuctionSellPick,
-        AuctionPrice, AuctionClose, AuctionCancel,
+        AuctionPrice, AuctionClose, AuctionCancel, AuctionFilter,
         TradeOffer, TradePick, TradeGold, TradeAccept, TradeCancel, TradeAnswer, TradeClear,
         KeyboardKey,
         ChatDest, ChannelSay, ChannelList, ChannelLeave, ChannelJoin,   // stage 5.46: chat destinations and channels
@@ -347,6 +347,7 @@ private:
     void drawTaxi(w3n::GameSession& g, const Input& in);
     void drawMail(w3n::GameSession& g, const Input& in);
     void drawAuction(w3n::GameSession& g, const Input& in);
+    std::string auctionFilterLabel(const w3n::GameSession& g, int which) const;
     void drawTrade(w3n::GameSession& g, const Input& in);
     void drawBars(w3n::GameSession& g, const Input& in);
     void drawPet(w3n::GameSession& g, const Input& in);          // UI stage 13
@@ -514,6 +515,8 @@ private:
     std::string auctionQuery_;
     uint32_t auctionBid_ = 0, auctionBuyout_ = 0;
     int auctionHours_ = 1;             // 0 2h, 1 8h, 2 24h
+    int auctionCat_ = 0, auctionSub_ = 0;   // browse filters: the item category and its type (0 = all; game_ui_windows.cpp kAhCats)
+    void auctionCycle(w3n::GameSession& g, int which, int dir, uint32_t nowMs);   // which: 0 category, 1 type, 2 rarity, 3 order
     int tradeSel_ = -1;
     int petSel_ = -1;                  // UI stage 13: the selected entry in the pet window (PetCmdId, 100000 + spell)
     int feedSel_ = -1;                 // the food picked in the feed list (index into petFoodCandidates())

@@ -2218,6 +2218,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             auctionSel_ = -1;
             break;
         }
+        case Act::AuctionFilter: auctionCycle(g, arg, 1, now); break;
         case Act::AuctionPick: auctionSel_ = arg; break;
         case Act::AuctionBuyout: case Act::AuctionBid: {
             if (auctionSel_ < 0 || auctionSel_ >= (int)g.auction.results.size()) break;

@@ -490,6 +490,10 @@ struct AuctionWindow {
     std::vector<AuctionItem> results, owned;
     uint32_t total = 0, ownedTotal = 0, page = 0;
     std::string query;
+    // the browse filters (CMSG_AUCTION_LIST_ITEMS: item class, subclass, minimum quality; 0xFFFFFFFF any) and the order
+    // (a WoWVita extension, the offline server's: 0 as listed, 1 cheapest, 2 dearest, 3 rarest, 4 lowest level, 5 ending soonest)
+    uint32_t filterClass = 0xFFFFFFFFu, filterSub = 0xFFFFFFFFu, filterQuality = 0xFFFFFFFFu;
+    uint8_t sort = 0;
     bool waiting = false;               // a list request is out
     uint32_t lastAction = 0, lastError = 0xFFFFFFFFu;   // SMSG_AUCTION_COMMAND_RESULT
 };

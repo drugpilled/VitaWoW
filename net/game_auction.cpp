@@ -63,10 +63,11 @@ void GameSession::searchAuctions(const std::string& name, uint32_t page, uint32_
     w.u8(0);               // level min
     w.u8(0);               // level max
     w.u32(0xFFFFFFFFu);    // inventory type: any
-    w.u32(0xFFFFFFFFu);    // class
-    w.u32(0xFFFFFFFFu);    // subclass
-    w.u32(0xFFFFFFFFu);    // quality
+    w.u32(auction.filterClass);     // item class (0xFFFFFFFF any)
+    w.u32(auction.filterSub);       // subclass
+    w.u32(auction.filterQuality);   // quality: this or better
     w.u8(0);               // usable only
+    if (auction.sort) w.u8(auction.sort);   // (WoWVita: the order, read by the offline server; a 1.12 server ignores it)
     send(CMSG_AUCTION_LIST_ITEMS, w.b, nowMs);
     auction.query = name;
     auction.page = page;

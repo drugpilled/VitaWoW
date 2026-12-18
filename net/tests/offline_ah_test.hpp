@@ -31,13 +31,14 @@ static int auctionHouseTests(const WorldData& data) {
     auto guidBytes = [](uint64_t g) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(g >> (8 * i))); return b; };
     auto put32 = [](Bytes& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8 * i))); };
     auto u32at = [&](size_t o) { return (uint32_t)(last[o] | last[o + 1] << 8 | last[o + 2] << 16 | (uint32_t)last[o + 3] << 24); };
-    auto list = [&](uint32_t from, const char* name) {
+    auto list = [&](uint32_t from, const char* name, uint32_t cls = 0xFFFFFFFFu, uint32_t sub = 0xFFFFFFFFu, uint32_t quality = 0xFFFFFFFFu, int order = -1) {
         Bytes q = guidBytes(ah->guid);
         put32(q, from);
         for (const char* c = name; *c; ++c) q.push_back((uint8_t)*c);
         q.push_back(0); q.push_back(0); q.push_back(0);
-        for (int k = 0; k < 4; ++k) put32(q, 0xFFFFFFFFu);
+        put32(q, 0xFFFFFFFFu); put32(q, cls); put32(q, sub); put32(q, quality);
         q.push_back(0);
+        if (order >= 0) q.push_back((uint8_t)order);   // (the client's Sort button)
         last.clear();
         h.session.onClientPacket(0x258, q, h.now); h.run(100);
         return last.size() >= 4 ? u32at(0) : 0u;
@@ -47,6 +48,38 @@ static int auctionHouseTests(const WorldData& data) {
     const uint32_t total = last.size() >= 8 ? u32at(4 + shown * kRow) : 0;
     CHECK(shown == 50 && total == kAhListings, "the market lists %u generated auctions, 50 a page (%u)", total, shown);
     CHECK(sv.ahSeed && sv.ahRefreshLeftMs > 0 && sv.ahRefreshes == 0, "opening the auction house set the market up without a refresh");
+    // the browse filters and the order (the client's Category / Type / Rarity / Sort buttons)
+    {
+        auto rows = [&](uint32_t n) {
+            std::vector<std::array<uint32_t, 4>> v;   // item, count, buyout, time left
+            for (uint32_t i = 0; i < n; ++i) { const size_t o = 4 + i * kRow; v.push_back({u32at(o + 4), u32at(o + 20), u32at(o + 4 * 7 + 8 + 8), u32at(o + 4 * 7 + 8 + 12)}); }
+            return v;
+        };
+        const uint32_t nw = list(0, "", 2);
+        bool weapons = nw > 0;
+        for (auto& r : rows(nw)) weapons &= data.item(r[0]) && data.item(r[0])->cls == 2;
+        CHECK(weapons, "Weapons: only weapons (%u)", nw);
+        const uint32_t nc = list(0, "", 4, 1);
+        bool cloth = true;
+        for (auto& r : rows(nc)) cloth &= data.item(r[0]) && data.item(r[0])->cls == 4 && data.item(r[0])->subclass == 1;
+        CHECK(cloth, "Armor > Cloth: only cloth armor (%u)", nc);
+        const uint32_t nq = list(0, "", 0xFFFFFFFFu, 0xFFFFFFFFu, 3);
+        bool blue = nq > 0;
+        for (auto& r : rows(nq)) blue &= data.item(r[0]) && data.item(r[0])->quality >= 3;
+        CHECK(blue, "Blue+: only rare or better (%u)", nq);
+        const uint32_t n1 = list(0, "", 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 1);
+        bool cheap = n1 == 50;
+        double prev = 0;
+        for (auto& r : rows(n1)) { const double u = (double)r[2] / std::max<uint32_t>(1, r[1]); cheap &= r[2] == 0 || u >= prev; if (r[2]) prev = u; }
+        CHECK(cheap, "Cheapest first: unit prices only go up");
+        const uint32_t n3 = list(0, "", 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 3);
+        bool rare = n3 == 50;
+        uint32_t pq = 9;
+        for (auto& r : rows(n3)) { const uint32_t qq = data.item(r[0]) ? data.item(r[0])->quality : 0; rare &= qq <= pq; pq = qq; }
+        CHECK(rare, "Rarest first: quality only goes down");
+        const uint32_t n0 = list(0, ""), total0 = last.size() >= 8 ? u32at(4 + n0 * kRow) : 0;
+        CHECK(n0 == 50 && total0 == kAhListings, "no order byte: the plain 1.12 list (%u)", total0);
+    }
     // a buyout of a generated listing: paid, mailed, gone from the market
     const uint32_t id0 = u32at(4), item0 = u32at(8), count0 = u32at(4 + 20), buyout0 = u32at(4 + 4 * 7 + 8 + 8);
     {

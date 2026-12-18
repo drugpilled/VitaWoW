@@ -922,10 +922,82 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
 }
 
 // ------------------------------------------------------------------ auction house: browse / own auctions / sell
+namespace {
+// the browse categories of the 1.12 auction house (AuctionHouse frame: item class, then its subclasses)
+struct AhSub { uint32_t sub; const char* en; const char* ru; };
+struct AhCat { uint32_t cls; const char* en; const char* ru; std::vector<AhSub> subs; };
+const std::vector<AhCat>& ahCats() {
+    static const std::vector<AhCat> k = {
+        {0xFFFFFFFFu, "All", "Все", {}},
+        {2, "Weapons", "Оружие", {{0, "1H Axe", "Топор"}, {1, "2H Axe", "2р топор"}, {2, "Bow", "Лук"}, {3, "Gun", "Ружьё"}, {18, "Crossbw", "Арбалет"},
+                                 {4, "1H Mace", "Булава"}, {5, "2H Mace", "2р булава"}, {6, "Polearm", "Древко"}, {7, "1H Swd", "Меч"},
+                                 {8, "2H Swd", "2р меч"}, {10, "Staff", "Посох"}, {13, "Fist", "Кастет"}, {15, "Dagger", "Кинжал"},
+                                 {16, "Thrown", "Метат."}, {19, "Wand", "Жезл"}, {20, "Fishing", "Удочка"}}},
+        {4, "Armor", "Броня", {{1, "Cloth", "Ткань"}, {2, "Leather", "Кожа"}, {3, "Mail", "Кольч."}, {4, "Plate", "Латы"},
+                              {6, "Shield", "Щит"}, {0, "Misc", "Прочее"}}},
+        {1, "Bags", "Сумки", {}},
+        {0, "Consum.", "Расх.", {}},
+        {7, "Trade", "Ремесло", {}},
+        {6, "Ammo", "Снаряды", {}},
+        {11, "Quivers", "Колчаны", {}},
+        {9, "Recipes", "Рецепты", {{0, "Book", "Книга"}, {1, "Leather", "Кожев."}, {2, "Tailor", "Портн."}, {3, "Engin.", "Инжен."},
+                                  {4, "Smith", "Кузн."}, {5, "Cooking", "Кулин."}, {6, "Alchemy", "Алхим."}, {7, "1st Aid", "Перев."},
+                                  {8, "Enchant", "Зачар."}, {9, "Fishing", "Рыбал."}}},
+        {5, "Reagent", "Реагент", {}},
+        {15, "Misc", "Разное", {}},
+    };
+    return k;
+}
+}  // namespace
+
+std::string GameUi::auctionFilterLabel(const w3n::GameSession& g, int which) const {
+    const auto& cats = ahCats();
+    const AhCat& c = cats[(size_t)std::clamp(auctionCat_, 0, (int)cats.size() - 1)];
+    switch (which) {
+        case 0: return tr(c.en, c.ru);
+        case 1: return auctionSub_ > 0 && auctionSub_ <= (int)c.subs.size() ? tr(c.subs[(size_t)auctionSub_ - 1].en, c.subs[(size_t)auctionSub_ - 1].ru) : tr("Any type", "Любой");
+        case 2: {
+            const uint32_t q = g.auction.filterQuality;
+            return q == 2 ? tr("Green+", "Зел.+") : q == 3 ? tr("Blue+", "Син.+") : q == 4 ? tr("Purple", "Фиол.") : tr("Any", "Все");
+        }
+        default: {
+            static const char* const kEn[] = {"Sort", "Price ^", "Price v", "Rarity", "Level", "Time"};
+            static const char* const kRu[] = {"Сорт.", "Цена ^", "Цена v", "Редк.", "Уров.", "Время"};
+            const int o = std::min<int>(g.auction.sort, 5);
+            return tr(kEn[o], kRu[o]);
+        }
+    }
+}
+
+// a filter button tapped: the next category / type / rarity / order, and the search again from the first page
+void GameUi::auctionCycle(w3n::GameSession& g, int which, int dir, uint32_t nowMs) {
+    const auto& cats = ahCats();
+    auto step = [dir](int v, int n) { return ((v + (dir < 0 ? -1 : 1)) % n + n) % n; };
+    if (which == 0) { auctionCat_ = step(auctionCat_, (int)cats.size()); auctionSub_ = 0; }
+    else if (which == 1) {
+        const AhCat& c = cats[(size_t)auctionCat_];
+        if (c.subs.empty()) return;
+        auctionSub_ = step(auctionSub_, (int)c.subs.size() + 1);
+    } else if (which == 2) {
+        static const uint32_t kQ[] = {0xFFFFFFFFu, 2, 3, 4};   // any, uncommon or better, rare or better, epic
+        int k = 0;
+        for (int i = 0; i < 4; ++i) if (kQ[i] == g.auction.filterQuality) k = i;
+        g.auction.filterQuality = kQ[step(k, 4)];
+    } else {
+        g.auction.sort = (uint8_t)step(g.auction.sort, 6);
+    }
+    const AhCat& c = cats[(size_t)auctionCat_];
+    g.auction.filterClass = c.cls;
+    g.auction.filterSub = auctionSub_ > 0 && auctionSub_ <= (int)c.subs.size() ? c.subs[(size_t)auctionSub_ - 1].sub : 0xFFFFFFFFu;
+    g.searchAuctions(auctionQuery_, 0, nowMs);
+    auctionSel_ = -1;
+    page_ = 0;
+}
+
 void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
     (void)in;
     const char* modes[3] = {tr("Browse", "Поиск"), tr("My auctions", "Мои лоты"), tr("Sell", "Продать")};
-    for (int m = 0; m < 3; ++m) btn(2 + m * 80, kTop + 2, 78, 19, modes[m], Act::AuctionMode, m, auctionMode_ == m ? Style::ToggleOn : Style::Toggle, Font::Small);
+    for (int m = 0; m < 3; ++m) btn(2 + m * 68, kTop + 2, 66, 19, modes[m], Act::AuctionMode, m, auctionMode_ == m ? Style::ToggleOn : Style::Toggle, Font::Small);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::AuctionClose, 0, Style::Normal, Font::Small);
     const int per = 5, top = kTop + 46, rowH = 25, by = kTabY - 24;
     const w3n::AuctionWindow& a = g.auction;
@@ -945,8 +1017,14 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
         b.infoId = it.item;
     };
     if (auctionMode_ == 0) {
-        btn(2, kTop + 24, 200, 19, auctionQuery_.empty() ? tr("Search: everything (tap)", "Поиск: всё (нажмите)") : auctionQuery_, Act::AuctionSearch, 0, Style::Toggle, Font::Small);
-        btn(206, kTop + 24, 64, 19, tr("Refresh", "Обновить"), Act::AuctionSearch, (int)a.page + 1, Style::Normal, Font::Small);
+        // the search, then the filters (each tap: the next choice, searched at once) and the order; the last, refresh
+        btn(2, kTop + 24, 86, 19, auctionQuery_.empty() ? tr("Search: all", "Поиск: всё") : auctionQuery_, Act::AuctionSearch, 0, Style::Toggle, Font::Small);
+        const bool hasSubs = !ahCats()[(size_t)auctionCat_].subs.empty();
+        btn(90, kTop + 24, 56, 19, auctionFilterLabel(g, 0), Act::AuctionFilter, 0, auctionCat_ ? Style::ToggleOn : Style::Toggle, Font::Small);
+        if (hasSubs) btn(148, kTop + 24, 54, 19, auctionFilterLabel(g, 1), Act::AuctionFilter, 1, auctionSub_ ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(204, kTop + 24, 44, 19, auctionFilterLabel(g, 2), Act::AuctionFilter, 2, a.filterQuality != 0xFFFFFFFFu ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(250, kTop + 24, 46, 19, auctionFilterLabel(g, 3), Act::AuctionFilter, 3, a.sort ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(298, kTop + 24, 20, 19, "R", Act::AuctionSearch, (int)a.page + 1, Style::Normal, Font::Small);
         if (a.waiting) list_.text(10, top + 6, tr("Searching...", "Поиск..."), kGrey, true, Font::Normal);
         else if (a.results.empty()) list_.text(10, top + 6, tr("Nothing found.", "Ничего не найдено."), kGrey, true, Font::Normal);
         int shown = std::min<int>((int)a.results.size(), per);
@@ -967,7 +1045,7 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
         if (a.total > a.results.size()) {
             char b[48];
             snprintf(b, sizeof b, "%u %s", (unsigned)a.total, tr("in all", "всего"));
-            list_.textRight(kTouchW - 6, kTop + 28, b, kGrey);
+            list_.textRight(264, kTop + 6, b, kGrey);
         }
         return;
     }

@@ -726,6 +726,26 @@ uint64_t GameSession::softEnemy(const float pos[3], float yaw, float range, floa
     return best;
 }
 
+float GameSession::objectReach(const WorldObject& o, const float pos[3], uint32_t nowMs) const {
+    float p[3], yaw = 0;
+    o.positionAt(nowMs, p, &yaw);
+    const float dx = pos[0] - p[0], dy = pos[1] - p[1], dz = pos[2] - p[2];
+    float bmin[3], bmax[3];
+    if (!objectBounds || !objectBounds(o.guid, bmin, bmax)) return std::sqrt(dx * dx + dy * dy + dz * dz);
+    float scale = o.fieldF(UF::OBJECT_SCALE_X);
+    if (!(scale > 0.05f && scale < 20.0f)) scale = 1.0f;
+    // into the object's frame (its yaw), then the distance to the scaled box (0 inside)
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const float local[3] = {dx * c + dy * s, -dx * s + dy * c, dz};
+    float d2 = 0;
+    for (int i = 0; i < 3; ++i) {
+        const float lo = bmin[i] * scale, hi = bmax[i] * scale;
+        const float out = local[i] < lo ? lo - local[i] : local[i] > hi ? local[i] - hi : 0.0f;
+        d2 += out * out;
+    }
+    return std::sqrt(d2);
+}
+
 uint64_t GameSession::softInteract(const float pos[3], float yaw, uint32_t nowMs, const char** verb) const {
     // stage 5.18: one rule for units and game objects (useVerb): lootable corpses 5 yd, NPCs and objects 5.5 yd
     uint64_t best = 0;
@@ -740,9 +760,9 @@ uint64_t GameSession::softInteract(const float pos[3], float yaw, uint32_t nowMs
         float p[3];
         o.positionAt(nowMs, p);
         float dx = p[0] - pos[0], dy = p[1] - pos[1], dz = p[2] - pos[2];
-        float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        float d = o.type == ObjType::GameObject && !bobber ? objectReach(o, pos, nowMs) : std::sqrt(dx * dx + dy * dy + dz * dz);
         if (d > range) continue;
-        float a = d < 0.5f ? 0.0f : std::fabs(std::remainder(std::atan2(dy, dx) - yaw, 6.2831853f));
+        float a = d < 0.5f || std::hypot(dx, dy) < 0.5f ? 0.0f : std::fabs(std::remainder(std::atan2(dy, dx) - yaw, 6.2831853f));
         float key = d + (a > 1.5708f ? 4.0f : 0.0f) + (o.type == ObjType::GameObject ? 0.5f : 0.0f);   // in front, units first
         if (o.type == ObjType::GameObject && objectAction(o).weak) key += 6.0f;   // not flagged for our quest: after everything else
         if (bobber) {   // a bite beats everything; else anything near comes first

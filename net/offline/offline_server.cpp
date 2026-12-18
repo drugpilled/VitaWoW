@@ -1988,8 +1988,18 @@ void OfflineSession::refreshObjectFlags() {
     UpdateBuilder u;
     int n = 0;
     for (int i = 0; i < kMaxGameObjects; ++i) {
-        const Entity* e = world_.gameObjectAt(i);
+        Entity* e = world_.gameObjectAt(i);
         if (!e) continue;
+        if (World::fortuneChestQuest(e->entry) && e->hidden != world_.fortuneChestHidden(e->entry)) {   // issue #28: a fortune chest comes or goes
+            e->hidden = !e->hidden;
+            if (e->hidden) { Writer w; w.u64(e->guid); send(0x0AA, w.b); goDyn_.erase(e->guid); continue; }   // SMSG_DESTROY_OBJECT
+            const uint32_t dyn = world_.goDynFlags(*e);
+            goDyn_[e->guid] = dyn;
+            addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e));
+            ++n;
+            continue;
+        }
+        if (e->hidden) continue;
         const uint32_t dyn = world_.goDynFlags(*e);
         auto it = goDyn_.find(e->guid);
         if (it != goDyn_.end() && it->second == dyn) continue;

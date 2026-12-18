@@ -712,6 +712,12 @@ public:
     bool enemyLike(const WorldObject& o) const;
     uint64_t softEnemy(const float pos[3], float yaw, float range, float halfAngle, uint32_t nowMs) const;
     uint64_t softInteract(const float pos[3], float yaw, uint32_t nowMs, const char** verb = nullptr) const;
+    // Issue #28 item 4: the drawn model's bind-pose bounds of a game object (object space, display scale, without
+    // OBJECT_SCALE_X), set by the client from CreatureView::bounds. With it a game object is in reach when 'pos' is
+    // within the interact range of its box, as vMaNGOS GameObject::IsAtInteractDistance (levers and chests set in walls,
+    // big crates and tablets were out of reach of their origin); without it the origin distance counts.
+    std::function<bool(uint64_t guid, float bmin[3], float bmax[3])> objectBounds;
+    float objectReach(const WorldObject& o, const float pos[3], uint32_t nowMs) const;
     bool inCombat() const;                             // UNIT_FLAG_IN_COMBAT on us, or auto-attack on
     uint64_t targetOf(uint64_t guid) const;            // UNIT_TARGET of a unit (assist)
     void startAttack(uint32_t nowMs);                  // CMSG_ATTACKSWING at the target

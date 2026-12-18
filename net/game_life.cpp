@@ -369,6 +369,7 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
     }
     if (t->type == ObjType::GameObject && useVerb(*t)) {
         const bool bobber = t->field(UF::GAMEOBJECT_TYPE_ID) == 17;   // cast 20 yd out: used from where we stand
+        if (!bobber) d = objectReach(*t, pos, nowMs);   // (issue #28: to its model's box, not its origin)
         if (d > (bobber ? (float)kFishingRange : kInteractRange)) return "You are too far away";
         if (bobber) {
             ++fishCaughtTries;

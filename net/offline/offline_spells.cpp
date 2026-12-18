@@ -1412,7 +1412,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     if (trade && !triggered) {   // step 4: objects, corpses, tools, foci, water (offline_professions.cpp)
         if (const uint8_t why = checkTradeCast(caster, s, target, dest)) return why;
         if (target && target != &caster) {
-            const float maxR = std::max(5.0f, data_->rangeMax(s)) + target->boundingRadius + caster.boundingRadius;
+            const float maxR = std::max(5.0f, data_->rangeMax(s)) + target->boundingRadius + caster.boundingRadius +
+                               (target->objType == 5 ? 5.0f : 0.0f);   // (issue #28: an object's model box - the client checks it)
             if (d3(caster, *target) > maxR) return 89;
         }
     } else if (!triggered && caster.self && !toolsHeld(s)) {
@@ -1431,7 +1432,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)
         if (s.targetAuraState == 2 && target->hp * 5 > (int32_t)target->maxHp) return 103;
-        const float maxR = applySpellMod(caster, s, 5, data_->rangeMax(s)) + (target != &caster ? target->boundingRadius + caster.boundingRadius : 0.0f);
+        float maxR = applySpellMod(caster, s, 5, data_->rangeMax(s)) + (target != &caster ? target->boundingRadius + caster.boundingRadius : 0.0f);
+        if (target->objType == 5) maxR += 5.0f;   // (issue #28: an object is reached at its model's box - the client checks it; no box here)
         const float minR = data_->rangeMin(s);
         const float dist = target == &caster ? 0.0f : d3(caster, *target);
         if (!triggered && target != &caster) {

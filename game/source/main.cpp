@@ -2072,6 +2072,8 @@ int main() {
             audio::setPlace(g_login.mapId(), pl[0], pl[1], true);
             {   // stage 5.45: the zone banner and the names of explored areas (glue.txt "Z" lines, AreaTable)
                 if (!gs.areaName) gs.areaName = zoneNameOf;
+                if (!gs.objectBounds)   // issue #28: game objects are reached at their model's box
+                    gs.objectBounds = [&creatureView](uint64_t g, float bmin[3], float bmax[3]) { return creatureView.bounds(g, bmin, bmax); };
                 g_zoneBanner.update(g_login.mapId(), audio::area(), g_login.sessionMs(), zoneNameOf, zoneParentOf);
                 if (g_zoneBanner.zone()) gs.updateDefaultChannels(g_zoneBanner.zone(), zoneNameOf(g_zoneBanner.zone()), g_login.sessionMs());   // the original's General / Trade / LocalDefense / LFG
             }

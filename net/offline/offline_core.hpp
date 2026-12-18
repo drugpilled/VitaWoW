@@ -2430,8 +2430,13 @@ public:
     uint32_t goDynFlags(const Entity& go) const;                 // 1 = the player may use it for a quest now
     Entity* gameObject(uint64_t guid);
     const Entity* gameObjectAt(int i) const { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
+    Entity* gameObjectAt(int i) { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
     void questUseObject(uint32_t goEntry);
     std::vector<uint32_t> questsOfferedByObject(uint32_t goEntry) const;
+    // Issue #28 item 4: the Darkmoon Faire fortune chests (Deadmines 180024, Wailing Caverns 180055) stay hidden until
+    // "Your Fortune Awaits You..." is complete (vMaNGOS at_dmf_chest_dm / at_dmf_chest_wc: SetVisible on the quest's COMPLETE)
+    static uint32_t fortuneChestQuest(uint32_t goEntry) { return goEntry == 180024 ? 7938u : goEntry == 180055 ? 7944u : 0u; }
+    bool fortuneChestHidden(uint32_t goEntry) const { const uint32_t q = fortuneChestQuest(goEntry); return q && !questComplete(q); }
     std::vector<uint32_t> questsEndedByObject(uint32_t goEntry) const;
     const std::vector<uint32_t>& questsDone() const { return questsDone_; }
     void setQuestState(const std::vector<QuestLogEntry>& log, const std::vector<uint32_t>& done);

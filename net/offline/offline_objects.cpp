@@ -14,7 +14,11 @@ namespace offline {
 namespace {
 constexpr float kGoCell = 64.0f;
 constexpr float kGoAppear = 100.0f, kGoVanish = 130.0f;
-constexpr float kGoUseRange = 6.0f;
+// Issue #28 item 4: vMaNGOS GameObject::IsAtInteractDistance measures to the object's display box, which the server here does
+// not have; the client measures to the drawn model's box (GameSession::objectReach), so the server only refuses what is
+// clearly out of reach of any object's footprint (a lever or chest set in a wall, a big crate: their origin is metres
+// from where you stand).
+constexpr float kGoUseRange = 11.0f;
 inline bool tramCarriage(uint32_t entry) { return entry >= 176080 && entry <= 176085; }
 inline int64_t goKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int goCellOf(float v) { return (int)std::floor(v / kGoCell); }
@@ -133,6 +137,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.goType = (uint8_t)t->type;
         e.goState = sp.state & 0x7F;
         e.hidden = !t->displayId || (t->type == 6 && t->data[8]);   // (a server-only trap, an object with no model: the client never sees it)
+        if (fortuneChestHidden(t->entry)) e.hidden = true;   // (shown with its quest: OfflineSession::refreshObjectFlags)
         if (t->type == 6) {   // a database trap: its level, armed after its start delay (GameObject::Update GO_NOT_READY)
             e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);
             e.trapArmMs = nowMs + t->data[7] * 1000u;

@@ -8,6 +8,9 @@ vendors, gossip, AI, scripts' texts, spells, and the GEVT section (the calendar 
 
     python3 merge_holidays.py data/offline_ek.w3do base.w3do candidate.w3do out.w3do
 
+A shipped pack that has GEVT already takes any later delta the same way (base and candidate then by exporters that
+differ only in that change, with the same calendar): the pack's own GEVT stays.
+
 * Records with a key (a creature entry, a quest, a loot id, a spawn's database guid ...) are added when the shipped pack
   lacks the key. A record whose key the base has too is not touched (the shipped pack's own version stays).
 * Spawns (SPWN / GOBJ) are appended after the shipped ones, with the sections that run parallel to them (SPWX, MAP2,
@@ -184,11 +187,16 @@ def main():
     version, ship = read_pack(a.shipped)
     _, base = read_pack(a.base)
     _, cand = read_pack(a.candidate)
-    if "GEVT" in ship:
-        sys.exit("the shipped pack has GEVT already")
-    if "GEVT" not in cand:
+    # a pack that has the holidays already takes a later delta of the same kind (two exports by exporters that differ in
+    # something else - e.g. SPELL_AURA_TRANSFORM's creature templates): its own GEVT stays
+    keep_gevt = "GEVT" in ship
+    if keep_gevt and base.get("GEVT") != cand.get("GEVT"):
+        sys.exit("the shipped pack has GEVT already, and the two exports' calendars differ")
+    if not keep_gevt and "GEVT" not in cand:
         sys.exit("the candidate has no GEVT: export it with today's export_world_sql.py")
-    differ = sorted(t for t in set(base) | set(cand) if base.get(t) != cand.get(t) and t != "GEVT")
+    # a section new in the candidate that neither the base nor the shipped pack has (CADI ...) comes over whole
+    new_sections = sorted(t for t in cand if t not in base and t not in ship and t != "GEVT")
+    differ = sorted(t for t in set(base) | set(cand) if base.get(t) != cand.get(t) and t != "GEVT" and t not in new_sections)
     unknown = [t for t in differ if t not in LAYOUT and t not in ("SPL2", "QST3")]
     if unknown:
         sys.exit(f"sections the exports differ in that this script does not know: {unknown}")
@@ -262,7 +270,11 @@ def main():
     ship["BTX2"] = join("BTX2", t2, None)
     report.append(f"texts +{len(add)}")
 
-    ship["GEVT"] = cand["GEVT"]
+    if not keep_gevt:
+        ship["GEVT"] = cand["GEVT"]
+    for t in new_sections:
+        ship[t] = cand[t]
+        report.append(f"{t} (new, whole)")
 
     # (written like merge_tram.py: every section kept, whatever the exporter's TAGS list knows)
     offset = 12 + 16 * len(ship)

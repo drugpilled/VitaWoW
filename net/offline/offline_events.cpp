@@ -240,10 +240,15 @@ void World::applyEventChange(Entity& e, uint32_t spawnIdx, const GameEventCreatu
         if (before->spellEnd && e.alive() && data_->spellInfo(before->spellEnd)) castSpell(e, before->spellEnd, e.guid, nullptr, nowMs, true);
     }
     const uint32_t entry = now && now->entry && data_->creature(now->entry) ? now->entry : original;
-    if (entry != e.entry) updateCreatureEntry(e, entry);
+    const bool reentered = entry != e.entry;
+    if (reentered) updateCreatureEntry(e, entry);
+    // (back as itself: the spawn's own model, creature_addon.display_id, over the template's)
+    uint32_t own = 0;
+    if (entry == original && spawnIdx < data_->spawnExtra.size())
+        if (auto ad = data_->addonDisplay.find(data_->spawnExtra[spawnIdx].guid); ad != data_->addonDisplay.end()) own = ad->second;
     if (now && now->display) { e.displayId = now->display; emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0); }
-    else if (!now && before && before->display) {
-        if (const CreatureTemplate* t = data_->creature(e.entry)) { e.displayId = t->displayId; emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0); }
+    else if ((!now && before && before->display) || (reentered && own)) {
+        if (const CreatureTemplate* t = data_->creature(e.entry)) { e.displayId = own ? own : t->displayId; emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0); }
     }
     if (now && now->equipment) { loadEquipment(e, now->equipment); sendVirtualItems(e); }
     else if (!now && before && before->equipment) { loadDefaultEquipment(e, (int)spawnIdx); sendVirtualItems(e); }
@@ -334,7 +339,16 @@ void World::tickOmen(uint32_t nowMs) {
     }
     if (o->alive() || omen_.deathDone) return;
     omen_.deathDone = true;   // JustDied: Omen's Moonlight, back in 15 minutes at the earliest, the body gone in 5
-    if (data_ && data_->spellInfo(kOmensMoonlight)) castSpell(*o, kOmensMoonlight, o->guid, nullptr, nowMs, true);
+    // (npc_omen JustDied casts it from the corpse, triggered; this engine refuses a dead caster: its three effects here -
+    // the Giant Spotlight and Elune's Blessing, the trap that blesses and the one that completes Elune's Blessing (8868))
+    if (const SpellInfo* ml = data_ ? data_->spellInfo(kOmensMoonlight) : nullptr) {
+        const int32_t dur = data_->durationMs(*ml, o->level);
+        const uint32_t life = dur > 0 ? (uint32_t)dur : 300000u;
+        for (int k = 0; k < 3; ++k) {
+            if (ml->effect[k] == 41 && ml->miscValue[k] > 0) summonCreature((uint32_t)ml->miscValue[k], o->x, o->y, o->z, o->o, life, nowMs);
+            if (ml->effect[k] == 76 && ml->miscValue[k] > 0) summonObject((uint32_t)ml->miscValue[k], o->x, o->y, o->z, o->o, life, nowMs);
+        }
+    }
     omen_.nextRespawnUnix = (int64_t)std::time(nullptr) + 15 * 60;
     omen_.alive = false;
     o->despawnMs = nowMs + 5 * 60 * 1000;

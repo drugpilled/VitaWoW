@@ -1597,6 +1597,13 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("CGRP"): ok = readGroups(b, out); break;
             case fourcc("CLNK"): ok = readLinks(b, out); break;
             case fourcc("CADD"): ok = readAddons(b, out); break;
+            case fourcc("CADI"): {   // creature_addon.display_id: u32 n, n x {u32 database guid, u32 display}
+                const uint32_t n = b.u32();
+                ok = !b.bad && n <= 500000;
+                for (uint32_t i = 0; ok && i < n && !b.bad; ++i) { const uint32_t g = b.u32(); const uint32_t d = b.u32(); if (!b.bad && d) out.addonDisplay[g] = d; }
+                ok = ok && !b.bad;
+                break;
+            }
             case fourcc("FTPL"): ok = readFactionTemplates(b, out); break;
             case fourcc("FACT"): ok = readFactionEntries(b, out); break;
             case fourcc("OKRP"): ok = readOnKillRep(b, out); break;

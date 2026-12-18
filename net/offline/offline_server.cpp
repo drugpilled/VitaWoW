@@ -2049,7 +2049,22 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
             sendLootWindow(*go);
             break;
         case World::GoQuestGiver: {
-            if (!questObjectHello(guid, *go)) errorLine("There is nothing here for you now.", nowMs);
+            if (!questObjectHello(guid, *go)) {
+                // nothing to give or take (Holly Preserver without The Hero of the Day ...): vMaNGOS GameObject::Use sends the
+                // object's gossip window (PrepareGossipMenu(questgiver.gossipID) / SendPreparedGossip) - its menu's text, or
+                // the default greeting - not silence
+                uint32_t text = 0;
+                if (t && t->data[3])
+                    if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end())
+                        for (const GossipMenuRow& m : it->second)
+                            if (!m.condition || world_.conditionMet(m.condition, world_.player(), go)) text = m.text;
+                Writer w;
+                w.u64(guid);
+                w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
+                w.u32(0);   // (no options)
+                w.u32(0);   // (no quests)
+                send(SMSG_GOSSIP_MESSAGE, w.b);
+            }
             break;
         }
         case World::GoQuestCredit:
@@ -3313,7 +3328,8 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         }
         f.set((uint16_t)(UF::UNIT_POWER1 + p->powerType), wirePower(*p));
         f.set((uint16_t)(UF::UNIT_MAXPOWER1 + p->powerType), wireMaxPower(*p));
-        const uint32_t disp = p->displayId == nativeDisplayOf(pr.race, pr.gender) || !st.form ? nativeDisplay(pr.race, pr.gender) : p->displayId;
+        const uint32_t disp = st.transformDisplay ? st.transformDisplay
+                            : p->displayId == nativeDisplayOf(pr.race, pr.gender) || !st.form ? nativeDisplay(pr.race, pr.gender) : p->displayId;
         if (disp != displaySent_) { f.set(UF::UNIT_DISPLAYID, disp); displaySent_ = disp; }
         if (st.form != formSent_) { f.set(UF::UNIT_BYTES_1, ((uint32_t)st.form << 16) | p->standState | (world_.veiled(*p) ? 0x02000000u : 0u)); formSent_ = st.form; }
         UpdateBuilder u;

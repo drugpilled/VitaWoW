@@ -155,8 +155,13 @@ static int holidayTests(const WorldData& data) {
             const uint64_t og = omen->guid;
             omen->x = omen->homeX = p->x + 5; omen->y = omen->homeY = p->y; omen->z = omen->homeZ = p->z;
             omen->reactState = 0;
+            const bool blessing = data.quest(8868) != nullptr;
+            CHECK(blessing, "Elune's Blessing (8868) is in the pack");
+            if (blessing) w.forceQuestForTest(8868);
             omen->hp = 0; omen->dead = true;
             h.run(500);
+            for (int i = 0; i < 30 && blessing && !w.questComplete(8868); ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
+            if (blessing) CHECK(w.questComplete(8868), "Omen's Moonlight: standing in Elune's Blessing completes the quest");
             CHECK(w.omen_.deathDone && !w.omen_.alive && w.omen_.nextRespawnUnix > (int64_t)std::time(nullptr) + 800, "Omen dies: back in 15 minutes at the earliest");
             for (int i = 0; i < 25; ++i) w.omenFireworkLaunch(*p, h.now);
             CHECK(w.omen_.guid == og && w.entity(og) == omen, "... not before (more fireworks call no second Omen)");
@@ -182,6 +187,207 @@ static int holidayTests(const WorldData& data) {
             w.castSpell(*p, 27657, p->guid, nullptr, h.now, true, 0); h.run(50);
             CHECK(had && !w.hasAura(*p, 27741), "Check end, Valentine: Love is in the Air is over, its aura goes");
         }
+    }
+    {   // SPELL_AURA_TRANSFORM (56): the Winter Revelers wear a race's look, costumes and Polymorph change the model, and put it back
+        printf("\n== Holidays: transforms ==\n");
+        Entity* p = w.player();
+        auto transformOf = [&](uint32_t spell) -> uint32_t {   // (the display the aura's creature template has)
+            const SpellInfo* s = data.spellInfo(spell);
+            if (!s) return 0;
+            for (int k = 0; k < 3; ++k)
+                if (s->aura[k] == 56 && s->miscValue[k] > 0)
+                    if (const CreatureTemplate* t = data.creature((uint32_t)s->miscValue[k])) return t->displayId;
+            return 0;
+        };
+        // a Winter Reveler (15760): its creature_addon aura makes it a human / dwarf / ... reveler
+        uint32_t rIdx = UINT32_MAX, rAura = 0;
+        for (uint32_t i = 0; i < data.spawns.size() && rIdx == UINT32_MAX; ++i) {
+            const Spawn& sp = data.spawns[i];
+            if (sp.entry != 15760 || (sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap() || i >= data.spawnExtra.size()) continue;
+            auto ad = data.addons.find(data.spawnExtra[i].guid);
+            if (ad == data.addons.end()) continue;
+            for (uint32_t a : ad->second.auras) if (transformOf(a)) { rIdx = i; rAura = a; break; }
+        }
+        CHECK(rIdx != UINT32_MAX, "a Winter Reveler with its look aura on this continent");
+        if (rIdx != UINT32_MAX) {
+            const Spawn& sp = data.spawns[rIdx];
+            p->x = sp.x - 3; p->y = sp.y; p->z = sp.z;
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(3000);
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)15760 << 24) | (uint64_t)(rIdx + 1);
+            Entity* r = w.entity(guid);
+            CHECK(r && r->displayId == transformOf(rAura) && r->displayId != data.creature(15760)->displayId,
+                  "the Reveler wears its aura's (%u) model %u, not the white placeholder (%u)", rAura, r ? r->displayId : 0, transformOf(rAura));
+            const WorldObject* cu = h.gs.objects.find(guid);
+            CHECK(cu && cu->displayId() == transformOf(rAura), "... and the client has that model (%u)", cu ? cu->displayId() : 0);
+        }
+        // creature_addon.display_id (CADI): a spawn's own model (the Lunar Festival Revelers ...), not its template's
+        CHECK(!data.addonDisplay.empty(), "the pack has the spawns' own models (%zu)", data.addonDisplay.size());
+        {
+            uint32_t ai = UINT32_MAX;
+            for (uint32_t i = 0; i < data.spawns.size() && i < data.spawnExtra.size() && ai == UINT32_MAX; ++i) {
+                const Spawn& sp = data.spawns[i];
+                const CreatureTemplate* ct = data.creature(sp.entry);
+                if (!ct || sp.disabled || (sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap() || (i < data.spawnEvent.size() && data.spawnEvent[i] < 0)) continue;
+                if (i < data.spawnEvent.size() && data.spawnEvent[i] > 0 && !w.gameEventActive((uint16_t)data.spawnEvent[i])) continue;
+                auto ad = data.addonDisplay.find(data.spawnExtra[i].guid);
+                if (ad != data.addonDisplay.end() && ad->second != ct->displayId) ai = i;
+            }
+            if (ai != UINT32_MAX) {
+                const Spawn& sp = data.spawns[ai];
+                p->x = sp.x - 3; p->y = sp.y; p->z = sp.z;
+                h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+                for (int i = 0; i < 15; ++i) { p->hp = (int32_t)p->maxHp; h.run(200); }
+                const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(ai + 1);
+                const Entity* c = w.entity(guid);
+                const uint32_t want = data.addonDisplay.at(data.spawnExtra[ai].guid);
+                CHECK(c && c->displayId == want, "creature %u (guid %u) wears its own model %u (%u)", sp.entry, data.spawnExtra[ai].guid, want, c ? c->displayId : 0);
+            } else printf("  (no spawn with its own model on this continent now)\n");
+        }
+        // the player: a Ninja Costume (Hallow's End wand) over the native model; it goes, the model comes back
+        const uint32_t native = p->displayId;
+        if (const uint32_t nd = transformOf(24710)) {
+            w.castSpell(*p, 24710, p->guid, nullptr, h.now, true, 0); h.run(800);
+            CHECK(w.hasAura(*p, 24710) && p->displayId == nd, "Ninja Costume: the player's model is the ninja (%u)", p->displayId);
+            CHECK(h.gs.selfObject() && h.gs.selfObject()->displayId() == nd, "... the client sees it");
+            w.removeAurasOf(*p, 24710, h.now); h.run(800);
+            CHECK(p->displayId == native && h.gs.selfObject() && h.gs.selfObject()->displayId() == native, "... and the native model when it goes (%u)", p->displayId);
+        } else CHECK(false, "Ninja Costume (24710) and its creature are in the pack");
+        // the Hallowed Wands: the wand's script spell picks the costume for the target's gender (a human male here)
+        for (const auto& [wand, costume] : std::vector<std::pair<uint32_t, uint32_t>>{{24718, 24711}, {24717, 24708}, {24719, 24712}, {24737, 24735}}) {
+            CHECK(data.spellInfo(wand) && data.spellInfo(costume) && transformOf(costume), "wand spell %u and its costume %u are in the pack", wand, costume);
+            w.castSpell(*p, wand, p->guid, nullptr, h.now, true, 0); h.run(300);
+            CHECK(w.hasAura(*p, costume) && p->displayId == transformOf(costume), "wand %u: the male costume %u (model %u)", wand, costume, p->displayId);
+            w.removeAurasOf(*p, costume, h.now); h.run(300);
+        }
+        {
+            std::set<uint32_t> looks;
+            for (int i = 0; i < 30; ++i) {
+                w.castSpell(*p, 24720, p->guid, nullptr, h.now, true, 0); h.run(200);
+                if (p->displayId != native) looks.insert(p->displayId);
+                for (uint32_t a : {24708u, 24711u, 24712u, 24735u, 24723u, 24732u, 24740u}) w.removeAurasOf(*p, a, h.now);
+                h.run(100);
+            }
+            CHECK(looks.size() >= 4 && p->displayId == native, "Random Costume: a different costume each time (%zu looks)", looks.size());
+        }
+        // Polymorph (118) on a creature: the sheep, then the creature's own model again
+        if (const uint32_t sheep = transformOf(118)) {
+            Entity* c = w.summonCreature(38, p->x + 4, p->y, p->z, 0, 60000, h.now);   // (a Defias Thug: a hostile humanoid)
+            CHECK(c != nullptr, "a Defias Thug to polymorph");
+            if (c) {
+                c->reactState = 0;
+                const uint32_t own = c->displayId;
+                w.castSpell(*p, 118, c->guid, nullptr, h.now, true, 0); h.run(300);
+                CHECK(w.hasAura(*c, 118) && c->displayId == sheep, "Polymorph: creature %u is a sheep (%u)", c->entry, c->displayId);
+                w.removeAurasOf(*c, 118, h.now); h.run(300);
+                CHECK(c->displayId == own, "... and itself again (%u)", c->displayId);
+                c->despawnMs = h.now + 100;
+            }
+        }
+    }
+    {   // the Holly Preserver (180715): The Hero of the Day (8763) ends at it, Deeprock Salt and 5 gold for 5 Preserved Holly
+        printf("\n== Holidays: the Holly Preserver ==\n");
+        Entity* p = w.player();
+        const QuestDef* q = data.quest(8763);
+        CHECK(q != nullptr && data.gameObject(180715) != nullptr, "The Hero of the Day and the Holly Preserver are in the pack");
+        if (q) {
+            std::vector<uint32_t> sk = w.skillsBlob();
+            sk.push_back(185u | (300u << 16)); sk.push_back(300u);
+            w.setSkills(sk);
+            w.forceQuestForTest(8763);
+            w.addItemToPlayerForTest(8150, 1, h.now);
+            p->money += 60000;
+            w.setPosition(*p, -8801.03f, 643.395f, 94.2f, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(3000);
+            const Entity* gp = nullptr;
+            for (const Entity& g : w.goPool_) if (g.used && g.entry == 180715 && w.distance(*p, g) < 30) { gp = &g; break; }
+            CHECK(gp != nullptr, "the Holly Preserver stands in Stormwind in Winter Veil");
+            if (gp) {
+                w.setPosition(*p, gp->x - 1.5f, gp->y, gp->z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+                h.run(500);
+                const float pos[3] = {p->x, p->y, p->z};
+                const std::string why = h.gs.interact(gp->guid, pos, h.now);
+                h.run(800);
+                CHECK(h.gs.questDialog.open() && h.gs.questDialog.quest == 8763, "using it opens The Hero of the Day ('%s', kind %d)", why.c_str(), (int)h.gs.questDialog.kind);
+                if (h.gs.questDialog.kind == w3n::QuestDialog::Kind::RequestItems) {
+                    CHECK(h.gs.questDialog.completable, "... the salt and the gold are there: Continue");
+                    h.gs.continueQuest(h.now); h.run(500);
+                }
+                CHECK(h.gs.questDialog.kind == w3n::QuestDialog::Kind::OfferReward, "the reward window");
+                const uint32_t m0 = p->money;
+                h.gs.completeQuest(0, h.now); h.run(800);
+                CHECK(w.questDone(8763) && !w.questInLog(8763), "The Hero of the Day handed in");
+                CHECK(w.hasItemInBags(21213) && !w.hasItemInBags(8150) && p->money + 50000 == m0, "the Preserved Holly for the salt and 5 gold");
+            }
+            // with nothing for it, the preserver says so (vMaNGOS: its gossip window) rather than nothing at all
+            if (gp) {
+                h.gs.questDialog = w3n::QuestDialog();
+                const float pos[3] = {p->x, p->y, p->z};
+                h.gs.interact(gp->guid, pos, h.now); h.run(800);
+                CHECK(h.gs.questDialog.open() || h.gs.gossip.open, "a second use: a window, not silence");
+            }
+        }
+    }
+    {   // Hallow's End, Honoring a Hero (8149): Uther's Tribute at his tomb places the human wreath and completes the quest
+        printf("\n== Holidays: Honoring a Hero ==\n");
+        LocalTime oct = holidayClock(2026, 10, 25, 12, 0);
+        setGameEventClockForTest(&oct);
+        h.run(31000);
+        Entity* p = w.player();
+        CHECK(data.quest(8149) != nullptr && data.spellInfo(24194) && data.spellInfo(24105), "Honoring a Hero and Uther's Tribute are in the pack");
+        if (data.quest(8149) && data.spellInfo(24194)) {
+            w.forceQuestForTest(8149);
+            w.setPosition(*p, 968.684f - 3.0f, -1826.15f, 77.01f, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            for (int i = 0; i < 15; ++i) { p->hp = (int32_t)p->maxHp; h.run(200); }
+            w.addItemToPlayerForTest(19850, 1, h.now);   // Uther's Tribute
+            int idx = -1;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 19850) idx = i;
+            const auto cr = idx >= 0 ? w.useItem(idx, p->guid, h.now) : 255;
+            CHECK(cr == 0, "Uther's Tribute is used at the tomb (%d)", (int)cr);
+            for (int i = 0; i < 25; ++i) { p->hp = (int32_t)p->maxHp; h.run(200); }
+            CHECK(w.questComplete(8149), "the wreath is laid: Honoring a Hero is complete");
+            bool wreath = false;
+            for (const Entity& g : w.goPool_) if (g.used && g.entry == 180210 && w.distance(*p, g) < 20) wreath = true;
+            CHECK(wreath, "... and Uther's human wreath lies there");
+        }
+        setGameEventClockForTest(&veil);
+        h.run(31000);
+    }
+    {   // the Midsummer Fire Festival: a capital's / a land's flame is an object (a goober) whose use is the quest's objective
+        printf("\n== Holidays: Midsummer flames ==\n");
+        LocalTime june = holidayClock(2027, 6, 25, 12, 0);
+        setGameEventClockForTest(&june);
+        h.run(31000);
+        CHECK(w.gameEventActive(1), "June 25: the Midsummer Fire Festival runs");
+        Entity* p = w.player();
+        const QuestDef* q = data.quest(9323);
+        CHECK(q != nullptr, "Wild Fires in the Eastern Kingdoms (9323) is in the pack");
+        if (q) {
+            w.forceQuestForTest(9323);
+            auto progress = [&](int k) { for (const auto& e : w.questLog_) if (e.id == 9323) return (int)e.kills[k]; return -1; };
+            const float spots[4][3] = {{-11268.3f, -3052.75f, -0.23f}, {1923.93f, -4411.43f, 73.95f}, {97.24f, -3965.84f, 138.74f}, {-7186.76f, -1057.36f, 240.44f}};
+            const uint32_t flames[4] = {181344, 181338, 181345, 181341};   // Blasted Lands, Plaguelands, Hinterlands, Searing Gorge
+            auto safeRun = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 200) { p->hp = (int32_t)p->maxHp; h.run(200); } };   // (nothing kills the tester)
+            for (int i = 0; i < 4; ++i) {
+                w.setPosition(*p, spots[i][0] - 1.5f, spots[i][1], spots[i][2], 0);
+                h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+                safeRun(3000);
+                const Entity* gp = nullptr;
+                for (const Entity& g : w.goPool_) if (g.used && g.entry == flames[i] && w.distance(*p, g) < 15) { gp = &g; break; }
+                CHECK(gp != nullptr, "the flame %u burns there", flames[i]);
+                if (!gp) continue;
+                const float pos[3] = {p->x, p->y, p->z};
+                const std::string why = h.gs.interact(gp->guid, pos, h.now);
+                safeRun(6000);
+                CHECK(progress(i) == 1, "using it counts for the quest ('%s', progress %d)", why.c_str(), progress(i));
+            }
+            CHECK(w.questComplete(9323), "the four flames: the quest is complete");
+        }
+        setGameEventClockForTest(&veil);
+        h.run(31000);
     }
     setGameEventClockForTest(nullptr);
     return fails ? 1 : 0;

@@ -335,6 +335,10 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     e.goSpawn = -1;
     e.dead = true;
     e.despawnMs = nowMs + (lifeMs ? lifeMs : 300000u);
+    if (t->type == 6) {   // a trap a script or a spell put down (Elune's Blessing ...): armed after its start delay, then World::tickWorldTraps
+        e.hidden = !t->displayId || t->data[8];
+        e.trapArmMs = nowMs + t->data[7] * 1000u;
+    }
     emit(SimEvent::Appear, e.guid, 0, 0, 0);
     return &e;
 }

@@ -640,7 +640,7 @@ void World::tickSummonedObjects(uint32_t nowMs) {
 void World::tickWorldTraps(uint32_t nowMs) {
     if (!data_ || !player_) return;
     for (Entity& e : goPool_) {
-        if (!e.used || e.goType != 6 || e.owner || e.goSpawn < 0 || nowMs < e.trapArmMs) continue;
+        if (!e.used || e.goType != 6 || e.owner || nowMs < e.trapArmMs) continue;   // (a spawn's, or one a script / spell summoned)
         const GoTemplate* t = data_->gameObject(e.entry);
         if (!t || !t->data[2] || !t->data[3]) continue;
         const SpellInfo* s = data_->spellInfo(t->data[3]);
@@ -665,7 +665,11 @@ void World::tickWorldTraps(uint32_t nowMs) {
         check(player_);
         for (Entity* b : bots_) check(b);
         if (!hit) continue;
-        castSpell(e, s->id, hit->guid, nullptr, nowMs, true, 0);
+        // (a spell only on its caster - Elune's Blessing's quest credit: an ownerless trap's target casts it on itself, as
+        // GameObject::Update has the victim cast when there is no owner)
+        bool selfOnly = false;
+        for (int k = 0; k < 3; ++k) if (s->effect[k]) { selfOnly = s->targetA[k] == 1; if (!selfOnly) break; }
+        castSpell(selfOnly ? *hit : e, s->id, hit->guid, nullptr, nowMs, true, 0);
         e.trapArmMs = nowMs + (t->data[5] ? t->data[5] : 4u) * 1000u;
         if (t->data[4] && ++e.goUses >= t->data[4]) objectGone(e, nowMs);   // (its charges used: GO_JUST_DEACTIVATED)
     }

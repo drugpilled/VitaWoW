@@ -619,6 +619,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsSpecial;   // creature_movement_special
     std::unordered_map<uint32_t, uint32_t> gossipMenuOf;                     // creature entry -> gossip_menu_id
     std::unordered_map<uint32_t, std::vector<GossipMenuRow>> gossipMenus;
+    std::unordered_map<uint32_t, uint32_t> addonDisplay;                      // CADI: creature_addon.display_id by database guid
     std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order
     std::unordered_map<uint32_t, NpcTextDef> npcTexts;
     std::unordered_map<uint32_t, std::vector<EscortDef>> escorts;            // by creature entry
@@ -933,6 +934,8 @@ struct UnitSpellState {
     bool interruptRegen = false;            // SPELL_AURA_INTERRUPT_REGEN (rage stays)
     int32_t powerStore[6] = {};             // each power type keeps its own value (a druid's mana while a cat or bear: vMaNGOS has a field a power)
     uint8_t powerStored = 0;                // (bit a power type: powerStore holds a value)
+    uint32_t transformDisplay = 0;          // SPELL_AURA_TRANSFORM (56): the model of the creature it turns the unit into (0: none)
+    uint32_t preTransformDisplay = 0;       // (a creature's model before it, put back when the aura goes)
     uint8_t form = 0;                       // ShapeshiftForm (1 cat, 5 bear, 17-19 warrior stances ...)
     uint8_t comboPoints = 0;
     uint64_t comboTarget = 0;

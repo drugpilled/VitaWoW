@@ -29,7 +29,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "CADI")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -797,6 +797,18 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
         for a in auras[:8]:
             abn.u32(a)
     sec["CADD"] = abn.b
+    # ---- creature_addon.display_id: a spawn's own model (the Lunar Festival Revelers ...), by database guid, every row (a
+    # map merged in later finds its own): u32 n, n x {u32 guid, u32 display}
+    adisp = {}
+    for r in tables.get("creature_addon", []):
+        gid, dsp, pt = I(g(r, "guid")), I(g(r, "display_id", default=0)), I(g(r, "patch", default=0))
+        if dsp > 0 and pt <= 10 and (gid not in adisp or pt >= adisp[gid][1]):
+            adisp[gid] = (dsp, pt)
+    adb = Bin()
+    adb.u32(len(adisp))
+    for gid, (dsp, _pt) in sorted(adisp.items()):
+        adb.u32(gid); adb.u32(dsp)
+    sec["CADI"] = adb.b
     # ---- faction templates (flags: respond to / flee from a call for help; friend and enemy masks)
     fb = Bin()
     ft = {}
@@ -1534,12 +1546,29 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                         if int(_n.group(1)) in templates: summon_entries.add(int(_n.group(1)))
     except OSError:
         pass
+    # what SPELL_AURA_TRANSFORM (56) turns a unit into (the Winter Revelers' looks, Hallow's End costumes and candy, the Reindeer,
+    # Polymorph's sheep): the template is only read for its model (World::recalcStats), so it comes as a template alone
+    transform_targets = set()
+    for r in tables.get("spell_template", []):
+        try:
+            if int(num(g(r, "build", default=0))) > 5875:
+                continue
+            for k in (1, 2, 3):
+                if int(num(g(r, f"effectApplyAuraName{k}", default=0))) == 56:
+                    e = int(num(g(r, f"effectMiscValue{k}", default=0)))
+                    if e in templates:
+                        transform_targets.add(e)
+        except (TypeError, ValueError):
+            continue
     used = sorted(set(used) | summon_entries)
+    transform_only = sorted(transform_targets - set(used))   # (a model alone: no loot, no NPC flags, no quests by it)
 
     # ---- creature templates
     crea, loot_ids, money_by_loot, factions_used = [], {}, {}, set()
-    for entry in used:
+    model_only_set = set(transform_only)
+    for entry in list(used) + transform_only:
         t = templates[entry]
+        model_only = entry in model_only_set
         mn = int(num(g(t, "MinLevel", "level_min", "minlevel", default=1))) or 1
         mx = int(num(g(t, "MaxLevel", "level_max", "maxlevel", default=mn))) or mn
         hp = int(num(g(t, "MinLevelHealth", "health_min", "minhealth")))
@@ -1557,6 +1586,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         mi = models.get(disp, {})
         loot = int(num(g(t, "LootId", "loot_id", "lootid")))
         gold = (int(num(g(t, "MinLootGold", "gold_min", "mingold"))), int(num(g(t, "MaxLootGold", "gold_max", "maxgold"))))
+        if model_only:
+            loot, gold, faction = 0, (0, 0), 35
         if not loot and gold[1] > 0:
             loot = entry            # money only: a table of its own
         if loot:
@@ -1572,14 +1603,14 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             dmin=max(1, min(65535, dmin)), dmax=max(1, min(65535, max(dmin, dmax))),
             atk=max(500, int(num(g(t, "MeleeBaseAttackTime", "base_attack_time", "baseattacktime", default=2000)))),
             pt=0, power=max(0, mana), rank=min(4, rank), ctype=min(255, ctype),
-            npc=int(num(g(t, "NpcFlags", "npc_flags", "npcflag"))), scale=scale,
+            npc=0 if model_only else int(num(g(t, "NpcFlags", "npc_flags", "npcflag"))), scale=scale,
             speed=(num(g(t, "SpeedRun", "speed_run", default=1.14286)) or 1.14286) * 7.0,
             aggro=min(45.0, num(g(t, "detection_range", "Detection", default=20.0)) or 20.0) if faction else 0.0,
             reach=num(g(mi, "combat_reach", default=1.5)) or 1.5,
             bound=num(g(mi, "bounding_radius", default=0.5)) or 0.5,
-            loot=loot, skin=int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
-            pick=int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
-            spawn_spell=int(num(g(t, "spawn_spell_id", default=0))),
+            loot=loot, skin=0 if model_only else int(num(g(t, "skinning_loot_id", "SkinningLootId", "skinloot"))),
+            pick=0 if model_only else int(num(g(t, "pickpocket_loot_id", "PickpocketLootId", "pickpocketloot"))),
+            spawn_spell=0 if model_only else int(num(g(t, "spawn_spell_id", default=0))),
             tflags=int(num(g(t, "type_flags", "CreatureTypeFlags"))),
             hpmax=int(num(g(t, "MaxLevelHealth", "health_max", "maxhealth"))),
             manamax=int(num(g(t, "MaxLevelMana", "mana_max", "maxmana")))))
@@ -2218,6 +2249,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
             want.add(I(g(r, f"spell{k}", default=0)))
     want.update({2649, 14916, 14917, 14918, 14919, 14920, 14921, 16827, 16828, 16829, 16830, 3009, 3010, 3266, 17253, 17255,
                  17256, 17257, 17258, 17259, 17260, 17261})   # hunter pets: Growl, Claw, Bite (their ranks)
+    want.add(26392)   # Omen's Moonlight: Omen casts it as he dies (offline_events.cpp) - the spotlight and Elune's Blessing's traps
     # parity pass: item set bonuses are passive spells named only by the client's ItemSet.dbc (the converter's
     # safelocs.txt "S" lines): the pack carries the passive aura spells no class learns, so any set's bonuses are there
     for sid, r in spells_db.items():

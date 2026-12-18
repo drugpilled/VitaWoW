@@ -528,6 +528,7 @@ void World::recalcStats(Entity& e) {
     bool interruptRegen = false;
     st.stunned = st.rooted = st.feared = st.silenced = st.pacified = st.confused = st.stealthed = 0;
     uint8_t form = 0;
+    uint32_t transformEntry = 0;   // (SPELL_AURA_TRANSFORM: the last one on wins, as in vMaNGOS HandleAuraTransform)
     uint32_t formMask = 0;   // (the form the auras put us in: a passive that needs another form is asleep - vMaNGOS IsNeedCastSpellAtFormApply)
     for (int i = 0; i < st.auraCount; ++i)
         for (int k = 0; k < 3; ++k)
@@ -634,11 +635,24 @@ void World::recalcStats(Entity& e) {
                 case A_PACIFY_SILENCE: ++st.pacified; ++st.silenced; break;
                 case A_STEALTH: ++st.stealthed; break;
                 case A_SHAPESHIFT: form = (uint8_t)m; break;
+                case 56: if (m > 0) transformEntry = (uint32_t)m; break;   // SPELL_AURA_TRANSFORM (Polymorph, costumes, the Winter Revelers' looks)
                 default: break;
             }
         }
     }
+    // SPELL_AURA_TRANSFORM (Aura::HandleAuraTransform): the unit takes the model of the creature template the aura names
+    uint32_t transformDisplay = 0;
+    if (transformEntry)
+        if (const CreatureTemplate* tt = data_->creature(transformEntry)) transformDisplay = tt->displayId;
     // ---- a creature / companion: its own numbers, changed only by the auras
+    if (!isPlayer && transformDisplay != st.transformDisplay) {
+        if (!st.transformDisplay) st.preTransformDisplay = e.displayId;
+        const uint32_t was = e.displayId;
+        e.displayId = transformDisplay ? transformDisplay : (st.preTransformDisplay ? st.preTransformDisplay : e.displayId);
+        if (!transformDisplay) st.preTransformDisplay = 0;
+        st.transformDisplay = transformDisplay;
+        if (e.displayId != was) emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0);   // UNIT_FIELD_DISPLAYID
+    }
     if (!isPlayer) {
         if (!st.baseKnown) {
             st.baseKnown = true;
@@ -878,9 +892,10 @@ void World::recalcStats(Entity& e) {
     castingRegen = std::min(1.0f, castingRegen);
     st.regenWhileCasting = castingRegen;
     // display: forms change the model (cat, bear, travel ...)
-    if (pr) {
+    if (pr) {   // (a transform's model is over the form's: HandleAuraTransform / HandleAuraModShapeshift)
         const uint32_t fd = formDisplay(form, race);
-        e.displayId = fd ? fd : nativeDisplayOf(race, pr->gender);
+        e.displayId = transformDisplay ? transformDisplay : fd ? fd : nativeDisplayOf(race, pr->gender);
+        st.transformDisplay = transformDisplay;
     }
     e.speed = 7.0f * st.speedMult;
     st.statsDirty = true;

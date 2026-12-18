@@ -322,6 +322,38 @@ bool World::scriptItemEffect(Entity& caster, const SpellInfo& s, int k, Entity* 
             if (k == 0 && !gameEventActive(8))
                 for (uint32_t a : {26870u, 27742u, 26869u, 27654u, 27741u}) removeAurasOf(caster, a, nowMs);   // Amorous timers, Amorous, Love is in the Air (Test)
             return true;
+        // the Hallowed Wands (vMaNGOS Spell::EffectScriptEffect): the costume for the target's gender, Random Costume one of the
+        // seven wands' spells; the costumes themselves are SPELL_AURA_TRANSFORM (World::recalcStats)
+        case 24717: case 24718: case 24719: case 24737: {   // Pirate, Ninja, Leper Gnome, Ghost Costume
+            if (k != 0) return true;
+            Entity& who = t ? *t : caster;
+            const bool male = engineChar(who) ? profileOf(who).gender == 0 : true;
+            uint32_t costume = 0;
+            switch (s.id) {
+                case 24717: costume = male ? 24708u : 24709u; break;   // Halloween Pirate Captain / Female
+                case 24718: costume = male ? 24711u : 24710u; break;   // Male / Female Dark Assassin
+                case 24719: costume = male ? 24712u : 24713u; break;   // Leper Gnome
+                default: costume = male ? 24735u : 24736u; break;      // Halloween Male / Female Ghost
+            }
+            castSpell(caster, costume, who.guid, nullptr, nowMs, true, 0);
+            return true;
+        }
+        case 24194: case 24195: {   // Uther's / Grom's Tribute (Honoring a Hero): the race's wreath spell, which places it and completes the quest
+            if (k != 0) return true;
+            if (!engineChar(caster)) return true;
+            const uint8_t race = profileOf(caster).race;
+            uint32_t tribute = 0;
+            if (s.id == 24194) tribute = race == 1 ? 24105u : race == 7 ? 24106u : race == 3 ? 24107u : race == 4 ? 24108u : 0u;   // Human, Gnome, Dwarf, Night Elf
+            else tribute = race == 8 ? 24101u : race == 6 ? 24102u : race == 5 ? 24103u : race == 2 ? 24104u : 0u;                // Troll, Tauren, Forsaken, Orc
+            if (tribute) castSpell(caster, tribute, caster.guid, nullptr, nowMs, true, 0);
+            return true;
+        }
+        case 24720: {   // Random Costume
+            if (k != 0) return true;
+            static const uint32_t kWands[] = {24717, 24741, 24724, 24719, 24718, 24737, 24733};
+            castSpell(caster, kWands[rng_.below(7)], t ? t->guid : caster.guid, nullptr, nowMs, true, 0);
+            return true;
+        }
         case 25860:   // Reindeer Transformation: a mounted caster becomes a reindeer as fast as its mount
             if (k != 0) return true;
             if (!hasAuraOfType(caster, 78)) return true;   // SPELL_AURA_MOUNTED

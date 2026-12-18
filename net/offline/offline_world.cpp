@@ -188,6 +188,8 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.maxPower = t->power;
     e.faction = t->faction;
     e.displayId = t->displayId;
+    if (!data_->addonDisplay.empty() && (size_t)index < data_->spawnExtra.size())   // (creature_addon.display_id: the spawn's own model)
+        if (auto ad = data_->addonDisplay.find(data_->spawnExtra[(size_t)index].guid); ad != data_->addonDisplay.end()) e.displayId = ad->second;
     e.rank = t->rank;
     e.creatureType = t->creatureType;
     e.npcFlags = t->npcFlags | ((t->npcFlags & 0x80u) ? 0x2u : 0u);   // WoWVita: innkeepers give The Basics

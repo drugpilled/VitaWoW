@@ -1,6 +1,6 @@
 # Handoff: finishing WoWVita single player
 
-Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing first: update it in the same commit as the work), `docs/DEBUG.md` (the offline `.dbg` test commands), `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
+For current status read `docs/MASTER_CHECKLIST.md` first, then `docs/CHECKLIST.md` (the living to-do list, player-facing first: update it in the same commit as the work), `docs/DEBUG.md` (the offline `.dbg` test commands), `docs/DEVELOPMENT.md` and `docs/PARITY_GAPS.md`.
 
 ## The project
 
@@ -19,14 +19,14 @@ Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing 
 ## Where the work stands
 
 - Almost everything on the port list is done and tested. What is left is in `docs/PARITY_GAPS.md`:
-  - script commands 88-91 and 93 (cosmetic or group-spawn), creature spawn spells
+  - script commands 88–90 and 93 and creature spawn spells are implemented; command 91 still approximates grid expiry/configured activation distances (PARITY_GAPS.md).
   - Anthion's Parting Words (needs the Stratholme Ysida event)
-  - Deeprun Tram quests (map 369 is not in the pack)
+  - Deeprun Tram map 369 is integrated; quests 6661/6662 merged in 5f09fe0f (verify in game); remaining transport timing and rendering acceptance.
   - Stormwind Rendezvous / The Great Masquerade (largest)
   - holidays: done 2026-12-17 (offline_events.cpp, the console's clock); what is not ported is in the PARITY_GAPS Holidays row
 - Script command 92 (zone-wide aura) is done.
 - Open bug: an invisible wall at Silverpine Forest 65.8, 26.2 (the wooden beams round the platform in Rot Hide Graveyard; their collision is wider than the model). The converter now clamps a doodad's collision hull to its drawn extent. **Not verified:** the owner must re-convert the map data with the new `w3dconv.exe` and test the spot.
-- Two known pre-existing test failures: run_offline.sh "idle creatures send no spline churn while idle 6 -> 9", and the Polarity Shift check (fails only in the full run, flaky).
+- Historical pre-existing test failures (not a current baseline): run_offline.sh "idle creatures send no spline churn while idle 6 -> 9", and the Polarity Shift check (fails only in the full run, flaky).
 
 ## How the offline pack is built
 

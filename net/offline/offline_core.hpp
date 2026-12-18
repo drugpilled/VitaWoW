@@ -2646,6 +2646,7 @@ private:
     void tickWorldTraps(uint32_t nowMs);
     void tickInvisibility(uint32_t nowMs);
     bool playerDetects(const Entity& c, uint32_t nowMs) const;
+    bool noDurabilityDeath_ = false;   // the killing spell has SPELL_ATTR_EX3_NO_DURABILITY_LOSS
     uint32_t invisTickMs_ = 0;
     void triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs);
     // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it

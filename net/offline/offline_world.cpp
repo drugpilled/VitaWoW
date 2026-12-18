@@ -868,7 +868,14 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     }
     if (preventedByThekal) return;   // (Zul'Gurub: feign death instead of dying)
     durabilityCombatRoll(src, dst);   // WoWVita: a point of wear now and then
-    if (dst.hp <= 0) { dst.hp = 0; onDeath(dst, src, nowMs); return; }
+    if (dst.hp <= 0) {
+        dst.hp = 0;
+        const SpellInfo* ks = spell && data_ ? data_->spellInfo(spell) : nullptr;
+        noDurabilityDeath_ = ks && (ks->attrEx3 & 0x20u);   // SPELL_ATTR_EX3_NO_DURABILITY_LOSS (Unit::Kill)
+        onDeath(dst, src, nowMs);
+        noDurabilityDeath_ = false;
+        return;
+    }
     if (dst.objType == 3) critterHit(dst, src, nowMs);
     if (dst.objType == 3 && src.guid) {
         float threat = (float)dmg;
@@ -989,7 +996,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         recordPet(e);
         unsummonPet(e, true, nowMs);
     }
-    if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike) {   // vMaNGOS: 10 % on death (not to players)
+    if (e.self && !e.dead && !killer.self && !killer.bot && !killer.playerLike && !noDurabilityDeath_) {   // vMaNGOS: 10 % on death (not to players)
         durabilityLossAll(0.10, false);
         durabilityDeathMsg_ = g_durability;
     }

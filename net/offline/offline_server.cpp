@@ -6886,6 +6886,14 @@ void OfflineSession::update(uint32_t nowMs) {
                             case 14: line = CompanionDialogue::RegionDurotar; break;
                             case 85: line = CompanionDialogue::RegionTirisfal; break;
                             case 331: line = CompanionDialogue::RegionAshenvale; break;
+                            case 12: line = CompanionDialogue::RegionElwynn; break;
+                            case 40: line = CompanionDialogue::RegionWestfall; break;
+                            case 10: line = CompanionDialogue::RegionDuskwood; break;
+                            case 38: line = CompanionDialogue::RegionLochModan; break;
+                            case 17: line = CompanionDialogue::RegionBarrens; break;
+                            case 215: line = CompanionDialogue::RegionMulgore; break;
+                            case 130: line = CompanionDialogue::RegionSilverpine; break;
+                            case 33: line = CompanionDialogue::RegionStranglethorn; break;
                             case 1537: case 1519: case 1657: case 1637: case 1638: case 1497:
                                 line = CompanionDialogue::WorldMajorCity; break;
                             default: break;

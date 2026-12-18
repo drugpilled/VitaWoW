@@ -57,3 +57,8 @@ Findings:
 - [x] Extract runtime reader and add binary fixtures for absent/current/legacy/short/duplicate/unreadable PINF and mixed pool revisions/build IDs.
 - [x] Gate direct world taps, preview input, touch release, synthetic touch and analog sticks during warning.
 - [ ] Verify new fixtures and Vita build in CI; device input and online transition acceptance still pending.
+
+## CI acceptance update
+- [x] Windows converter run 50199148754 passed; w3dconv-win64 artifact exists (4381598 bytes).
+- [ ] Runtime regression run 50199148704 in progress at inspection.
+- [ ] Vita run 50199148841 cancelled without artifact; job rerun requested successfully. Hardware acceptance remains blocked until successful build and artifact verification.

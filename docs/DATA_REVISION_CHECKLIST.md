@@ -31,3 +31,8 @@ Findings:
 - [x] Legacy layout and metadata byte roundtrip fixtures.
 - [ ] Verify Linux/Windows converter CI and actual pack serialization end-to-end.
 - Client warning not implemented yet. Revision 0 remains readable; minimum revision is policy for future warning, not a format rejection.
+
+## 1.03 implementation
+- PackIndex exposes dataRevision and needsReconversion(); checked on every open including map transitions. Legacy absent PINF remains revision zero; malformed present PINF rejected. Mixed base map/pool revisions rejected independently of buildId. Extras do not certify base data. Reset terrain bounds on reopen.
+- Added revision policy fixture and CI synthetic converter output inspection. Actual runtime reader integration fixtures and generated pack verification still pending.
+- Previous Windows and Linux runs still in progress; Vita run cancelled with artifact upload failure. Warning UI not implemented.

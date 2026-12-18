@@ -5104,6 +5104,21 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 // ---- WoWVita step 8: companions
 void OfflineSession::companionTick(uint32_t nowMs) {
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* bot = world_.bot(i);
+        const uint64_t guid = bot ? bot->guid : 0;
+        if (dialogueManaGuid_[i] != guid) {
+            dialogueManaGuid_[i] = guid;
+            dialogueLowMana_[i] = false;
+        }
+        const bool low = bot && bot->alive() && bot->powerType == 0 && bot->maxPower &&
+            bot->power >= 0 && static_cast<uint64_t>(bot->power) * 5 <= bot->maxPower;
+        if (low && !dialogueLowMana_[i]) speakCompanion(i, CompanionDialogue::AbilityLowMana, nowMs);
+        dialogueLowMana_[i] = low;
+    }
+    const bool nearInn = nearInnkeeper();
+    if (nearInn && !dialogueNearInn_) speakParty(CompanionDialogue::WorldInn, nowMs);
+    dialogueNearInn_ = nearInn;
     // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
     if (world_.playerResOffer.from && !resOfferSent_) {
         const Entity* b = world_.entity(world_.playerResOffer.from);
@@ -6101,7 +6116,16 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(SMSG_ATTACKSTART, w.b);
                 if (a->bot && b->objType == 3) {
                     const auto* ct = data_ ? data_->creature(b->entry) : nullptr;
-                    speakCompanion(world_.botSlotOf(a->guid), ct && ct->rank == 3 ? CompanionDialogue::CombatBoss : ct && ct->rank == 1 ? CompanionDialogue::CombatElite : CompanionDialogue::CombatEnter, nowMs);
+                    CompanionDialogue line = CompanionDialogue::CombatEnter;
+                    if (ct) {
+                        if (ct->rank == 3) line = CompanionDialogue::CombatBoss;
+                        else if (ct->rank == 1 || ct->rank == 2) line = CompanionDialogue::CombatElite;
+                        else if (ct->creatureType == 6) line = CompanionDialogue::EnemyUndead;
+                        else if (ct->creatureType == 4) line = CompanionDialogue::EnemyElemental;
+                        else if (ct->name.find("Murloc") != std::string::npos) line = CompanionDialogue::EnemyMurloc;
+                        else if (ct->name.find("Gnoll") != std::string::npos) line = CompanionDialogue::EnemyGnoll;
+                    }
+                    speakCompanion(world_.botSlotOf(a->guid), line, nowMs);
                 }
                 break;
             }

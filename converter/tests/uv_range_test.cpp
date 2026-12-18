@@ -90,6 +90,18 @@ static void testExtraction() {
       CHECK(groupVertexColors(d, 1).empty(), "a MOCV four bytes short stays unreadable"); }
 }
 
+static void testRepairCutGroup() {
+    std::vector<uint8_t> b(88, 0);
+    std::memcpy(b.data(), "PGOM", 4);
+    b[4] = 80;
+    auto c = b; c.pop_back();
+    CHECK(repairCutGroup(c) == 1 && c.size() == 88 && c.back() == 255, "one missing byte is padded");
+    auto d = b; d.resize(84);
+    CHECK(repairCutGroup(d) == 0 && d.size() == 84, "four missing bytes are left alone");
+    auto e = b;
+    CHECK(repairCutGroup(e) == 0 && e == b, "a complete file is unchanged");
+}
+
 static void testColorSeam() {
     ModelSource m;
     m.hasVertexColors = true;
@@ -410,7 +422,7 @@ int main() {
     testPlacementLights();
     testMembership();
     testColorGradient();
-    testExtraction();
+    testExtraction(); testRepairCutGroup();
     testColorSeam();
     testColors();
     for (float span : {1.0f, 7.0f, 75.0f, 300.0f}) {

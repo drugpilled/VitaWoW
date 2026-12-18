@@ -345,6 +345,7 @@ struct ConvStats {
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;
     size_t wmoPlacements = 0, wmoPlacedGroups = 0, wmoDoodads = 0, duplicatesSkipped = 0;
     // lighting phase 3 audit (distinct WMO roots): doodad classification by MODR membership of the groups that reference them
+    size_t mdGroupsRepaired = 0, mdLoaderRejected = 0;   // group files padded to their declared size; groups WoWee's loader rejected
     size_t mdGroups = 0, mdGroupsNoFile = 0, mdColorsLost = 0, mdRefsLost = 0;   // group-file readers: groups seen, file missing, MOCV flagged but unread, lamp refs unread
     size_t mdRoots = 0, mdRootsIncomplete = 0, mdIndoor = 0, mdExterior = 0, mdMixed = 0, mdUnreferenced = 0;
     size_t m2SubsFlipped = 0, wmoSubsFlipped = 0, uvAnims = 0;   // uvAnims: 6.41, texture transforms baked

@@ -102,6 +102,24 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
     }
     return bad("no MOGP chunk");
 }
+// A group file whose MOGP declares a few bytes more than the file holds (Undercity group 144 lacks the last byte of its MOCV)
+// is rejected whole by WoWee's group loader: the building loses that room. Append the missing bytes as 255 (at most 3, so a
+// real truncation is left alone). Returns how many bytes were appended.
+inline size_t repairCutGroup(std::vector<uint8_t>& b) {
+    for (size_t p = 0; p + 8 <= b.size();) {
+        uint32_t len; std::memcpy(&len, &b[p + 4], 4);
+        if (!std::memcmp(&b[p], "PGOM", 4)) {
+            const size_t have = b.size() - p - 8;
+            if (len <= have || len - have > 3) return 0;
+            const size_t add = len - have;
+            b.insert(b.end(), add, 255);
+            return add;
+        }
+        if (len > b.size() - p - 8) return 0;
+        p += 8 + len;
+    }
+    return 0;
+}
 // One line naming a group file's chunks and where the file ends, for the log of a group a reader could not use.
 inline std::string describeGroupChunks(const std::vector<uint8_t>& b) {
     std::string out = "file " + std::to_string(b.size()) + " bytes:";

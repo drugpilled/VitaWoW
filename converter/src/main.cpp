@@ -563,6 +563,7 @@ int main(int argc, char** argv) {
     if (st.mdRoots)
         std::printf("  WMO group readers: %zu group files read; %zu groups without a file, %zu flagged vertex colours unread, %zu lamp-reference lists unread\n",
                 st.mdGroups, st.mdGroupsNoFile, st.mdColorsLost, st.mdRefsLost);
+        std::printf("  WMO group readers: %zu group files padded to their declared size, %zu groups rejected by the geometry loader\n", st.mdGroupsRepaired, st.mdLoaderRejected);
     if (st.doodadsPosed)
         std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
     if (st.doodadsFlying)

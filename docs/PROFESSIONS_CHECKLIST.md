@@ -124,3 +124,6 @@ red entries) is client work: **Outstanding** (device).
 `.dbg jobtest <name>` for one suite, `.dbg jobtest all` for every suite (it can take a while: the game is busy until
 the last summary line). Failures are written in the chat; each suite ends with
 `<Name> data and runtime audit: N passed, 0 failed. Live character unchanged.`
+
+## Reconciliation — 2026-12-17
+Current net/offline/offline_jobtest.cpp retains the isolated diagnostic infrastructure. The reported 17 device suite passes remain the acceptance evidence; no fresh run was performed. ONLY_PROF failures above are historical, not the current baseline. Trainer UI, tracking/death/zoning and indoor mount checks remain separate; fishing bobber location and zone boundaries are documented approximations in PARITY_GAPS.md. Hunter pet training has host coverage but no separate jobtest. Do not reopen the completed profession suites without new evidence.

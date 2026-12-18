@@ -29,7 +29,7 @@ echo Converting the tiles around Undercity into "%WORK%" (about a minute)...
 w3dconv.exe --data "%DATA%" --map Azeroth --tiles 30 27 32 30 --vita -o "%WORK%\check.w3dp" > "%WORK%\log.txt" 2>&1
 set "RC=%ERRORLEVEL%"
 > "%~dp0lighting-check.txt" echo converter exit code %RC%
-findstr /i /c:"doodad lighting" /c:"local lights" /c:"error" /c:"failed" "%WORK%\log.txt" >> "%~dp0lighting-check.txt"
+findstr /i /c:"doodad lighting" /c:"group readers" /c:"local lights" /c:"error" /c:"failed" "%WORK%\log.txt" >> "%~dp0lighting-check.txt"
 findstr /i /c:"doodad lighting" "%WORK%\log.txt" >nul
 if errorlevel 1 (
   echo.

@@ -86,6 +86,20 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
     }
     return bad("no MOGP chunk");
 }
+// MOGP flags of a group file (0 if there is no MOGP); 0x4 = the group carries vertex colours (MOCV).
+inline uint32_t groupFlagsOf(const std::vector<uint8_t>& b) {
+    for (size_t p = 0; p + 8 <= b.size();) {
+        uint32_t len; std::memcpy(&len, &b[p + 4], 4);
+        if (!std::memcmp(&b[p], "PGOM", 4)) {
+            uint32_t f = 0;
+            if (p + 20 <= b.size()) std::memcpy(&f, &b[p + 16], 4);
+            return f;
+        }
+        if (len > b.size() - p - 8) return 0;
+        p += 8 + len;
+    }
+    return 0;
+}
 inline bool indoorDoodad(uint8_t membership, bool complete) {
     return complete && membership==1;
 }

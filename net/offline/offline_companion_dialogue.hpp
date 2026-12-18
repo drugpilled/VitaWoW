@@ -38,6 +38,14 @@ enum class CompanionDialogue : uint8_t {
     EnemyGnoll,
     EnemyUndead,
     EnemyElemental,
+    RegionElwynn,
+    RegionWestfall,
+    RegionDuskwood,
+    RegionLochModan,
+    RegionBarrens,
+    RegionMulgore,
+    RegionSilverpine,
+    RegionStranglethorn,
     Count
 };
 inline const char* companionDialogue(CompanionDialogue event, uint8_t race) {
@@ -77,6 +85,14 @@ inline const char* companionDialogue(CompanionDialogue event, uint8_t race) {
         {"Gnolls ahead. Don't get caught among the pack.", "Break their pack and the rest will follow.", "Ugly brutes. They stink like a wet dog.", "They hunt together. Be mindful of the others.", "Somehow they smell worse alive.", "Do not let the pack surround us.", "Those claws would ruin any decent piece of machinery.", "Look out for the rest of the pack."},
         {"The dead ought to be resting, not shambling about.", "There is no honor in tormenting the dead. End it.", "Let's put them back in the ground.", "May their spirits find peace at last.", "Look at them. No thought of their own.", "Release them from this existence.", "I really dislike anything that keeps moving when it shouldn't.", "Keep your distance from those rotting things."},
         {"How does one go about fighting something like that?", "Respect its power. Do not fear it.", "Can't exactly count on common armor against that.", "The elements are not ours to command without consequence.", "No flesh to rot. How inconvenient.", "The spirits here are greatly disturbed.", "Fascinating. Rather dangerous, but fascinating.", "Don't get too close to that thing until we know what it does."},
+        {"These woods supply half of Stormwind's timber.", "Too many human patrols for my liking.", "Fine woodland. Shame about the kobolds.", "These forests have suffered much from human settlement.", "Such pleasant countryside. I almost remember enjoying it.", "The farms sit well among these trees.", "The mills here could use some better machinery.", "Even the little rivers here have murlocs."},
+        {"Westfall used to feed Stormwind. Look at it now.", "Stormwind cannot even protect its own farmers.", "Good farmland going to waste. Bloody shame.", "The soil is exhausted, and its people suffer with it.", "Starvation makes people remarkably desperate.", "These fields need tending, not more bloodshed.", "Those harvest machines weren't built to chase people.", "Best watch those scarecrows. Some of them move."},
+        {"The roads were safer here before the darkness came.", "Keep a fire burning. The dead walk these woods.", "I'd not fancy spending a night in Raven Hill.", "Something has twisted the life of this forest.", "Rather reminds me of Tirisfal, only with more spiders.", "Even the living trees seem troubled here.", "How do these trees grow with so little sunlight?", "Nothing good comes out of those graveyards."},
+        {"That's an impressive dam. Must have taken years to build.", "The dwarves have made a fortress of these mountains.", "Ah, the Loch. Now there's a proper view.", "The waters here are remarkably still.", "A great deal of effort to hold back some water.", "The Loch gives life to all these valleys.", "The Stonewrought Dam is a marvel of engineering.", "Wonder what sort of fish grow that big up here."},
+        {"I can see why the Horde needs its caravans.", "The Crossroads keeps our people supplied across these plains.", "A long road without a decent bit of shade.", "These plains bear the scars of an ancient forest.", "All this dry grass, and not a comfortable grave in sight.", "Our hunters know the paths of these great herds.", "Keeping machinery free of dust here must be impossible.", "Keep away from the quillboar thickets."},
+        {"I've rarely seen pastures so green.", "The tauren chose their homeland well.", "Thunder Bluff looks like a long climb.", "The tauren have preserved the beauty of these plains.", "A pleasant enough place, provided one avoids the sunlight.", "These plains are the heart of our people.", "Those lifts must carry an astonishing amount of weight.", "Good hunting here, if the tauren permit it."},
+        {"The old roads still lead toward Gilneas.", "The Forsaken have dangerous neighbors in this forest.", "Those worgen make a poor substitute for ordinary wolves.", "The sickness of Tirisfal has spread into these woods.", "The old villages are quieter than I remember.", "There is little peace left beneath these trees.", "I'd rather not investigate what happened at Pyrewood.", "Keep an eye on the wolves. Some walk on two legs."},
+        {"Between the pirates and the jungle, it's a wonder Booty Bay survives.", "The Gurubashi still hold much of this jungle.", "The humidity will rust a good axe overnight.", "The jungle has nearly swallowed these ancient troll ruins.", "Everything here seems determined to eat the living.", "The beasts of this jungle are magnificent, but dangerous.", "I'd love to examine the machinery down in Booty Bay.", "Those old Gurubashi stones have seen plenty of blood."},
     };
     static_assert(sizeof(lines)/sizeof(lines[0]) == static_cast<unsigned>(CompanionDialogue::Count), "dialogue coverage");
     const unsigned index = static_cast<unsigned>(event);

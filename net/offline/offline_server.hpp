@@ -12,6 +12,7 @@
 // Nothing here duplicates the login protocol: the session only produces the packets a 1.12.1 world
 // server would have produced after LOGIN_VERIFY_WORLD.
 #pragma once
+#include "offline_companion_dialogue.hpp"
 
 #include <array>
 #include <functional>
@@ -244,6 +245,10 @@ private:
     void handleRepair(const Bytes& data, uint32_t nowMs);
     void durabilityTick();
     void companionTick(uint32_t nowMs);
+    void speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs);
+    void speakParty(CompanionDialogue event, uint32_t nowMs);
+    uint32_t dialogueLastMs_[40] = {};
+    bool dialogueSpoken_[40] = {};
     void petTick(uint32_t nowMs);
     // parity sweep 4: exploration, rest, falls, mirror timers
     void environmentTick(uint32_t nowMs);

@@ -5116,6 +5116,24 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         if (low && !dialogueLowMana_[i]) speakCompanion(i, CompanionDialogue::AbilityLowMana, nowMs);
         dialogueLowMana_[i] = low;
     }
+    bool fighting = false;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        Entity* bot = world_.bot(i);
+        if (!bot || !bot->alive() || world_.botProfile(i).skinLook[0] != 1) {
+            dialoguePetGuid_[i] = 0;
+            dialoguePetAlive_[i] = false;
+            continue;
+        }
+        fighting = fighting || bot->inCombat();
+        const Entity* pet = world_.petOf(*bot);
+        if (!pet && dialoguePetGuid_[i] && dialoguePetAlive_[i])
+            speakCompanion(i, CompanionDialogue::AbilityPetDismiss, nowMs);
+        dialoguePetGuid_[i] = pet ? pet->guid : 0;
+        dialoguePetAlive_[i] = pet && pet->alive();
+    }
+    if (const Entity* player = world_.player()) fighting = fighting || player->inCombat();
+    if (dialogueCombat_ && !fighting) speakParty(CompanionDialogue::CombatEnd, nowMs);
+    dialogueCombat_ = fighting;
     const bool nearInn = nearInnkeeper();
     if (nearInn && !dialogueNearInn_) speakParty(CompanionDialogue::WorldInn, nowMs);
     dialogueNearInn_ = nearInn;
@@ -7486,6 +7504,9 @@ void OfflineSession::sendWorldAfterTransfer(uint32_t nowMs) {
 void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry,
                                 const float* shipOffset) {
     const uint32_t oldMap = mapId_;
+    dialogueCombat_ = false;
+    dialoguePetGuid_.fill(0);
+    dialoguePetAlive_.fill(false);
     {
         Writer w;
         w.u32(map);
@@ -7508,6 +7529,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
         world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
     raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);
+    if (data_ && oldMap != map && data_->isInstance(map)) speakParty(CompanionDialogue::WorldDungeonEnter, nowMs);
     saveSoon_ = true;
     if (trace) {
         char b[192];

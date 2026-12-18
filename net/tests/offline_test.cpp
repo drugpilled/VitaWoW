@@ -138,6 +138,22 @@ int main(int argc, char** argv) {
         }
     }
     CHECK(dialogueTotal == 944, "dialogue total %u", dialogueTotal);
+
+    for (uint8_t race = 1; race <= 8; ++race)
+        for (uint8_t gender = 0; gender < 2; ++gender)
+            CHECK(racialEncounterDisplayRace(nativeDisplayOf(race, gender)) == race, "racial model %u gender %u", race, gender);
+    CHECK(racialEncounterDisplayRace(0) == 0 && racialEncounterDisplayRace(999999) == 0, "unknown models excluded");
+    unsigned successes = 0;
+    for (unsigned roll = 0; roll < 10; ++roll)
+        successes += racialEncounterSpeaks(roll, false, 0, 0) ? 1 : 0;
+    CHECK(successes == 1, "one successful outcome in ten");
+    CHECK(!racialEncounterSpeaks(0, true, 119999, 0), "cooldown before expiry");
+    CHECK(racialEncounterSpeaks(0, true, 120000, 0), "cooldown exact expiry");
+    CHECK(racialEncounterSpeaks(0, true, 119999, 0xffffffffu), "cooldown across clock wrap");
+    CHECK(!racialEncounterEligible(true, false), "combat exclusion");
+    CHECK(!racialEncounterEligible(false, true), "duplicate exclusion");
+    CHECK(racialEncounterEligible(false, false), "new peaceful encounter");
+
     CHECK(!companionDialogue(CompanionDialogue::Count, 1), "invalid dialogue event");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 0), "invalid dialogue race zero");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 9), "invalid dialogue race nine");

@@ -1,0 +1,35 @@
+#include "../offline/offline_options.hpp"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <initializer_list>
+using namespace w3n::offline;
+int main() {
+    const char* path = "realm_options_test.tmp";
+    FILE* f = std::fopen(path, "w");
+    assert(f);
+    std::fputs("SocialAggro=0\nDamage.Fall=0\nDrowning=0\nRaid.Allies=0\nRaid.Size=10\nRate.XP.Kill=5\nRate.XP.Quest=3\nRate.XP.Explore=9\nRate.Drop.Item=5\nRate.Drop.Money=3\nRate.Rest=3\nAuctionHouse.Refresh=8\nTime.DayLength=24\nRate.Respawn=0.25\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_socialAggro && g_realm.fallDamage && g_realm.drowning && g_realm.raidAllies && g_realm.raidSize == 40);
+    assert(g_realm.xpKill == 2 && g_realm.xpQuest == 2 && g_realm.xpExplore == 2 && g_realm.dropItems == 2 && g_realm.dropMoney == 2 && g_realm.rest == 2);
+    assert(g_realm.auctionRefresh == 8 && g_realm.dayLength == 24 && g_realm.respawn == 0.25f);
+    assert(realmOptionCount() == 23);
+    for (int i=0; i<realmOptionCount(); ++i) {
+        const char* name = realmOptionName(i);
+        for (const char* removed : {"Social aggro","Fall damage","Drowning","Raid allies","Raid size"})
+            assert(std::strcmp(name, removed) != 0);
+        if (!std::strncmp(name,"XP ",3) || !std::strcmp(name,"Item drops") || !std::strcmp(name,"Money drops") || !std::strcmp(name,"Rested XP")) {
+            for (int j=0;j<12;++j) {
+                realmOptionCycle(i,1);
+                assert(std::atof(realmOptionValue(i)+1) <= 2);
+            }
+        }
+    }
+    assert(realmSave(path));
+    assert(realmLoad(path));
+    std::remove(path);
+    realmResetDefaults();
+    assert(g_realm.xpKill == 1 && g_realm.rest == 1);
+}

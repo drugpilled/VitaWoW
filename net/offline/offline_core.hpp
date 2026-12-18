@@ -1197,6 +1197,8 @@ public:
     // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back)
     bool canAttack(const Entity& a, const Entity& b) const;
     uint64_t highestThreatTarget(const Entity& e) const;
+    uint64_t selectNextVictim(const Entity& e) const;      // parity audit F6 (ThreatContainer::selectNextVictim + taunt)
+    bool secondaryThreatTarget(const Entity& t) const;     // Unit::IsSecondaryThreatTarget
     uint32_t cooldownLeft(const Entity& e, uint32_t spell, uint32_t nowMs) const;
     bool knowsSpell(const Entity& e, uint32_t spell) const;
     bool hasAura(const Entity& e, uint32_t spell) const;

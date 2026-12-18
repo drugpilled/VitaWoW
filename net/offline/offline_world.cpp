@@ -506,6 +506,63 @@ uint64_t World::highestThreatTarget(const Entity& e) const {
     return best;
 }
 
+// parity audit F6: Unit::IsSecondaryThreatTarget - a hostile breakable-by-damage / confuse / fear aura (and Chromaggus' Time Lapse),
+// or a totem other than Fire Nova / Magma / Searing / Stoneclaw
+bool World::secondaryThreatTarget(const Entity& t) const {
+    if (const UnitSpellState* st = spellStateIf(t))
+        for (int i = 0; i < st->auraCount; ++i) {
+            const EAura& a = st->auras[i];
+            if (a.spell == 23310 || a.spell == 23312) return true;
+            if (a.positive) continue;
+            const SpellInfo* s = data_ ? data_->spellInfo(a.spell) : nullptr;
+            if (s && (s->auraInterruptFlags & 0x2)) return true;
+            for (int k = 0; k < 3; ++k)
+                if ((a.effMask & (1 << k)) && (a.type[k] == 5 || a.type[k] == 7)) return true;
+        }
+    if (t.petKind == 3) {
+        const CreatureTemplate* c = data_ ? data_->creature(t.entry) : nullptr;
+        if (!c) return true;
+        for (const char* n : {"Fire Nova", "Magma", "Searing", "Stoneclaw"})
+            if (c->name.find(n) != std::string::npos) return false;
+        return true;
+    }
+    return false;
+}
+
+// parity audit F6: Unit::SelectHostileTarget - the last living taunter first (GetTauntTarget), else
+// ThreatContainer::selectNextVictim: down the threat list, highest first; a new target needs 110 % of the current
+// victim's threat in melee reach, 130 % beyond it; second-choice targets only when nothing else is left
+uint64_t World::selectNextVictim(const Entity& e) const {
+    if (const UnitSpellState* st = spellStateIf(e))
+        for (int i = st->auraCount - 1; i >= 0; --i)
+            for (int k = 0; k < 3; ++k)
+                if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 11)
+                    if (const Entity* tt = entity(st->auras[i].caster); tt && tt->alive() && !tt->flying && canAttack(e, *tt)) return tt->guid;
+    if (!e.threatCount) return 0;
+    uint8_t order[kMaxThreat];
+    for (uint8_t i = 0; i < e.threatCount; ++i) order[i] = i;
+    std::stable_sort(order, order + e.threatCount, [&](uint8_t a, uint8_t b) { return e.threat[a].value > e.threat[b].value; });
+    const UnitSpellState* own = spellStateIf(e);
+    const bool immobile = own && (own->rooted || own->stunned);
+    int64_t curThreat = -1;
+    for (uint8_t i = 0; i < e.threatCount; ++i)
+        if (e.threat[i].who == e.victim) curThreat = e.threat[i].value;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        int64_t cur = curThreat;   // (-1: no current victim to compare with)
+        for (uint8_t j = 0; j < e.threatCount; ++j) {
+            const auto& r = e.threat[order[j]];
+            const Entity* t = entity(r.who);
+            const bool isCur = r.who == e.victim;
+            if (!t || !t->alive() || t->flying || !canAttack(e, *t)) { if (isCur) cur = -1; continue; }
+            if (!attempt && (secondaryThreatTarget(*t) || (immobile && !inMeleeRange(e, *t)))) { if (isCur) cur = -1; continue; }
+            if (cur < 0) return r.who;
+            if (isCur || (int64_t)r.value * 10 <= cur * 11) return e.victim;
+            if ((int64_t)r.value * 10 > cur * 13 || inMeleeRange(e, *t)) return r.who;
+        }
+    }
+    return 0;
+}
+
 void World::updateThreatDecay(uint32_t nowMs) {
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3) continue;
@@ -2064,6 +2121,7 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
             return;
         }
     }
+    if (e.victim && e.reactState != 0) { if (const uint64_t nv = selectNextVictim(e)) e.victim = e.target = nv; }   // (parity audit F6)
     if (!e.victim) selectCreatureTarget(e, nowMs);
     if (!e.victim) {
         // wander home slowly if displaced

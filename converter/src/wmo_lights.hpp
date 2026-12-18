@@ -10,6 +10,12 @@ struct RawWmoLight {
     std::array<uint8_t,48> raw{};
     uint8_t type() const { return raw[0]; }
     std::array<uint8_t,4> rgba() const { return {raw[6],raw[5],raw[4],raw[7]}; }
+    // MOLT v17 (wowdev): u8 type, u8 useAtten, 2 pad, BGRA, XYZ at 8, intensity at 20, four floats at 24..39 (spot
+    // rotation / unknown, kept raw), attenStart at 40, attenEnd at 44. The first layout used here put the
+    // attenuation at 24 / 28; real Vanilla data read back ends of at most 1.0 yd, which gave it away.
+    bool useAtten() const { return raw[1] != 0; }
+    float attenStart() const { return value(40); }
+    float attenEnd() const { return value(44); }
     float value(size_t offset) const {
         uint32_t bits=uint32_t(raw[offset]) | uint32_t(raw[offset+1])<<8 |
             uint32_t(raw[offset+2])<<16 | uint32_t(raw[offset+3])<<24;

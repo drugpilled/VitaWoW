@@ -230,7 +230,7 @@ static void testRawLights() {
     for(int i=0;i<4;++i) {
         auto* p=payload.data()+48*i;
         p[0]=i; p[1]=7; p[4]=10; p[5]=20; p[6]=30; p[7]=40; p[47]=99;
-        for(int j=0;j<6;++j) {float v=float(j+1); std::memcpy(p+8+j*4,&v,4);}
+        for(int j=0;j<10;++j) {float v=float(j+1); std::memcpy(p+8+j*4,&v,4);}
     }
     auto root=chunk("TLOM",payload);
     std::vector<RawWmoLight> lights;
@@ -238,7 +238,7 @@ static void testRawLights() {
     for(size_t i=0;i<lights.size();++i) {
         auto& l=lights[i]; auto color=l.rgba();
         CHECK(l.type()==i&&color[0]==30&&color[2]==10&&color[3]==40,"type and BGRA");
-        CHECK(l.value(8)==1&&l.value(20)==4&&l.value(24)==5&&l.value(28)==6,"position and attenuation");
+        CHECK(l.value(8)==1&&l.value(20)==4&&l.attenStart()==9&&l.attenEnd()==10&&l.useAtten(),"position and attenuation (start 40, end 44)");
         CHECK(!std::memcmp(l.raw.data(),payload.data()+48*i,48),"all raw bytes preserved");
     }
     if(lights.size()==4) {

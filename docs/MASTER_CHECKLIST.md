@@ -71,3 +71,6 @@ dbg-elf and plugin-build have no common ancestor reported by GitHub; builds and 
 - Geometry: f279703 and 17f7ca9a merged; group 9 selector verified in current source. Device Night Elf acceptance and human outfit previews pending.
 - Professions: 17 reported device suites passed; current jobtest source retained. Remaining trainer/tracking/mount UI and fishing approximations are separate acceptance items.
 This is a targeted source comparison, not an exhaustive semantic diff of all branch files. No tests run, no code changes or branch merges.
+
+## Quest/raid reconciliation
+See QUEST_ENCOUNTER_AUDIT.md. Gerenzo, Triage, Stormwind scene, Ysida, Dreadsteed, Grubbis, Avatar, Thekal and major raid handlers are present. Remaining pack inclusion and encounter-specific acceptance are not blanket missing scripts. Historical nine regression failures were addressed by merged 168a2e6; associated Vita and isolated host workflows passed, but full-suite success not established. Current full baseline remains open.

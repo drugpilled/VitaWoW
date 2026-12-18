@@ -29,6 +29,23 @@ static inline int w3d_find_seq(const uint8_t* blob, uint16_t animId) {
     return -1;
 }
 
+// Issue #50: a variation of the animation of sequence seq, chosen by roll (0..1): a variant sequence (animId | W3D_ANIM_VARIANT)
+// takes roll while it falls within its chance (moveSpeed), else seq itself. seq < 0: -1.
+static inline int w3d_pick_variant(const uint8_t* blob, int seq, float roll) {
+    const W3dCreatureHeader* h = w3d_creature(blob);
+    if (seq < 0 || (uint32_t)seq >= h->seqCount) return seq;
+    const W3dAnimSeq* s = (const W3dAnimSeq*)(blob + h->offSeqs);
+    const uint16_t want = (uint16_t)(s[seq].animId | W3D_ANIM_VARIANT);
+    if (s[seq].animId & W3D_ANIM_VARIANT) return seq;
+    float acc = 0.0f;
+    for (uint32_t i = 0; i < h->seqCount; ++i) {
+        if (s[i].animId != want || !(s[i].moveSpeed > 0.0f)) continue;
+        acc += s[i].moveSpeed;
+        if (roll < acc) return (int)i;
+    }
+    return seq;
+}
+
 // 6.36: does the sequence move anything? (more than one frame, and at least one bone channel with keys over time) - a still pose
 // is a model that stands like a statue however long it "plays" (diagnostics: perf_events.txt "ANIM MODEL")
 static inline int w3d_seq_animated(const uint8_t* blob, int seq) {

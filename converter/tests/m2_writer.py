@@ -21,7 +21,7 @@ def m2(name, verts, tris, submeshes, batches, textures, tex_lookup, render_flags
        attachments=None, cameras=None, emitters=None):
     """verts: (pos, weights4, idx4, normal, uv); submeshes: (id, indexStart, indexCount); batches: (submesh, material,
     texCombo); textures: (type, filename); bones: (parent, pivot, tracks{t,r,s}); a track: (globalSeq,
-    [(seq or None, [(time, value), ...])])  times are global-timeline ms; seqs: (id, var, start, end, speed).
+    [(seq or None, [(time, value), ...])])  times are global-timeline ms; seqs: (id, var, start, end, speed[, frequency]).
     coll: optional collision mesh (bounding vertices [(x, y, z)], bounding triangle indices [i, ...]).
     attachments: optional [(id, bone, (x, y, z))] (vanilla 48-byte records).
     cameras: optional [(type, fov, far, near, (position), (target))] (vanilla 124-byte records, no animation).
@@ -32,8 +32,10 @@ def m2(name, verts, tris, submeshes, batches, textures, tex_lookup, render_flags
     name_off = B.add(name.encode() + b"\0")
     gs_off = B.add(struct.pack(f"<{len(global_seqs)}I", *global_seqs)) if global_seqs else 0
     seq_data = b""
-    for sid, var, st, en, spd in seqs:
-        seq_data += struct.pack("<HHIIfIhHIII6ffhH", sid, var, st, en, spd, 0, 0, 0, 0, 0, 150, -1, -1, 0, 1, 1, 2, 2.5, -1, 0)
+    for sq in seqs:   # (id, var, start, end, speed[, frequency])
+        sid, var, st, en, spd = sq[:5]
+        freq = sq[5] if len(sq) > 5 else 0
+        seq_data += struct.pack("<HHIIfIhHIII6ffhH", sid, var, st, en, spd, 0, freq, 0, 0, 0, 150, -1, -1, 0, 1, 1, 2, 2.5, -1, 0)
     seq_off = B.add(seq_data)
     anim_lookup_off = B.add(struct.pack("<h", 0))
 

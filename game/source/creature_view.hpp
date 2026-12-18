@@ -102,6 +102,11 @@ private:
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)
     uint32_t lastSwing_ = 0, lastHit_ = 0, lastEmote_ = 0, lastCastGo_ = 0;
+    int jumpLoop_ = -1;            // issue #50: the variation of the air loop picked at the take-off (-1: the first)
+    uint32_t rng_ = 0x2545F491u;   // (the variations' dice)
+public:
+    float roll();                  // 0..1 (xorshift); seedRoll for tests
+    void seedRoll(uint32_t s) { rng_ = s ? s : 1u; }
 };
 
 // One item model of a unit (helmet, shoulders, a weapon): the ITEM entry and the models acquired from it.

@@ -43,15 +43,21 @@ verts, tris = [], []
 for (cx, cy, cz, s, b) in ((0, 0, 1, 0.5, 0), (0.3, 0, 0.3, 0.2, 1), (-0.8, 0, 1.2, 0.15, 2)):
     v, t = box(cx, cy, cz, s, b)
     base = len(verts); verts += v; tris += [base + i for i in t]
-seqs = [(0, 0, 0, 1000, 0.0), (4, 0, 1000, 1800, 2.5), (69, 0, 1800, 2400, 0.0), (16, 0, 2400, 3000, 0.0)]
+# issue #50: two variations of the jump start (frequency 24576 / 8191: the second a quarter of the jumps, as a night elf's somersault)
+seqs = [(0, 0, 0, 1000, 0.0), (4, 0, 1000, 1800, 2.5), (69, 0, 1800, 2400, 0.0), (16, 0, 2400, 3000, 0.0),
+        (37, 0, 3000, 3400, 0.0, 24576), (37, 1, 3400, 4000, 0.0, 8191)]
 leg_rot = (-1, [(0, [(0, qy(0)), (1000, qy(0))]),                          # stand: still
                 (4, [(1000, qy(0)), (1200, qy(0.6)), (1400, qy(0)), (1600, qy(-0.6)), (1800, qy(0))]),   # walk swing
                 (69, [(1800, qy(0)), (2400, qy(0))]),
-                (16, [(2400, qy(0)), (2700, qy(0.9)), (3000, qy(0))])])                # attack (unarmed): a kick
+                (16, [(2400, qy(0)), (2700, qy(0.9)), (3000, qy(0))]),                 # attack (unarmed): a kick
+                (37, [(3000, qy(0)), (3400, qy(0.3))]),                                 # jump start
+                (37, [(3400, qy(0)), (3700, qy(3.1)), (4000, qy(6.2))])])               # its other variation: a somersault
 body_t = (-1, [(0, [(0, (0, 0, 0)), (500, (0, 0, 0.1)), (1000, (0, 0, 0))]),   # stand: breathing
                (4, [(1000, (0, 0, 0)), (1400, (0, 0, 0.05)), (1800, (0, 0, 0))]),
                (69, [(1800, (0, 0, 0)), (2400, (0, 0, 0))]),
-               (16, [(2400, (0, 0, 0)), (3000, (0, 0, 0))])])
+               (16, [(2400, (0, 0, 0)), (3000, (0, 0, 0))]),
+               (37, [(3000, (0, 0, 0)), (3400, (0, 0, 0.2))]),
+               (37, [(3400, (0, 0, 0)), (4000, (0, 0, 0.4))])])
 tail_r = (0, [(None, [(0, qz(0)), (500, qz(0.8)), (1000, qz(0))])])        # global sequence 0 (1000 ms)
 wolf_bones = [(-1, (0, 0, 1), {"t": body_t}), (0, (0.3, 0, 0.6), {"r": leg_rot}), (0, (-0.6, 0, 1.2), {"r": tail_r})]
 nt = len(tris)
@@ -201,7 +207,8 @@ exp = {
                  "body": fnv("Textures\\BakedNpcTextures\\HumanGuard.blp"), "hair": fnv("Character\\Human\\Hair04_07.blp"),
                  "geosets": keep}},
     "missing_displays": [1004],
-    "wolf_seqs": [0, 4, 16, 69],   # in the converter's priority order; the dance (69) is kept since the animation stage
+    "wolf_seqs": [0, 4, 16, 37, 0x8000 | 37, 69],   # in the converter's priority order; the dance (69) is kept since the animation stage;
+                                                    # issue #50: the jump start's second variation follows it (W3D_ANIM_VARIANT)
 }
 
 # ---- players: resolve looks with the rules of WoWee resolveCharacterSections (+ the documented fallbacks),

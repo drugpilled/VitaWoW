@@ -199,6 +199,38 @@ int main(int argc, char** argv) {
     for (int arg : {240, 241, 242, 243}) require(!has(arg), "unsupported layout action visible");
     for (int arg : {70, 71, 72, 73, 140, 141}) require(has(arg), "supported graphics/audio control missing");
     require(cfg.scheme == PadScheme::New3DS && cfg.l2r2 == 2 && cfg.layout == 3, "supported configuration retained");
+    ui.subSettings_ = 4;
+    ui.realmPage_ = 0;
+    std::set<int> seen;
+    for (int page = 0; page < 4; ++page) {
+        const std::string name = "realm_" + std::to_string(page);
+        shot(name.c_str());
+        require(ui.realmPage_ == page % 3, "Realm page wraps");
+        int count = 0, next = 0, reset = 0;
+        const auto& buttons = ui.buttons();
+        for (size_t i = 0; i < buttons.size(); ++i) {
+            const auto& a = buttons[i];
+            if (a.act != GameUi::Act::Realm) continue;
+            require(a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0 &&
+                    a.x + a.w <= kTouchW && a.y + a.h <= kTouchH, "Realm button outside screen");
+            for (size_t j = 0; j < buttons.size(); ++j) {
+                if (i == j) continue;
+                const auto& b = buttons[j];
+                require(!(a.x < b.x+b.w && b.x < a.x+a.w &&
+                          a.y < b.y+b.h && b.y < a.y+a.h), "Realm button overlaps another hitbox");
+            }
+            if (a.arg == -2) ++next;
+            else if (a.arg == -1) ++reset;
+            else {
+                require(a.arg >= (page%3)*10 && a.arg < (page%3)*10+10, "Wrong Realm option on page");
+                if (page < 3) require(seen.insert(a.arg).second, "Duplicate Realm option");
+                ++count;
+            }
+        }
+        require(count == (page%3 == 2 ? 3 : 10) && next == 1 && reset == 1, "Realm page contents");
+        ui.doAction(s, in, GameUi::Act::Realm, -2, out);
+    }
+    require(seen.size() == 23, "All Realm options reachable");
 #endif
     return 0;
 }

@@ -1,3 +1,6 @@
+#ifndef W3D_CONVERTER_BUILD_NUM
+#define W3D_CONVERTER_BUILD_NUM 0
+#endif
 // w3dvita.exe - the WoWVita converter with a window: drop your WoW 1.12.1 "Data" folder on it (or on the .exe), press a button.
 // It runs w3dconv.exe / w3docc.exe (next to it) with the same steps as the .cmd scripts (gui/vita_core.h).
 #ifndef UNICODE
@@ -96,7 +99,7 @@ void showLanguage() {
 // every text of the window in the chosen language (the log lines and the status already written stay as they were)
 void applyLanguage() {
     SetWindowTextW(g_wnd, (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str());
-    setText(ID_T_TITLE, T("WoWVita converter"));
+    setText(ID_T_TITLE, T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM));
     setText(ID_T_HINT, T("Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button."));
     setText(ID_T_DATA, T("WoW Data folder"));
     setText(ID_T_OUT, T("Output folder (what you copy to the Vita)"));
@@ -412,9 +415,7 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
 }
 
 constexpr int kH = 716;
-#ifndef W3D_CONVERTER_BUILD_NUM
-#define W3D_CONVERTER_BUILD_NUM 0
-#endif
+
 
 // Player-authored wizard drawing, cropped and reduced to fit the existing header.
 void drawWizard(HDC dc, int x, int y) {

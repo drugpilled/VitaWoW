@@ -188,7 +188,9 @@ static inline int w3d_humanoid_geosets(const uint16_t* all, int n, uint32_t race
         uint16_t e = W3D_PICK(702, 702);                                                       // ears
         pick[np++] = e;
     }
-    pick[np++] = W3D_PICK(801 + eq->sleeves, 801);                                            // wrists / sleeves
+    // wrists / sleeves. Gauntlets (gloves with a geoset of their own) take precedence over the sleeve flare:
+    // WoW Model Viewer WoWModel::refresh "gloves have preference over shirt sleeves" - CG_WRISTBANDS = 0, no group 8.
+    if (!eq->gloves) pick[np++] = W3D_PICK(801 + eq->sleeves, 801);
     if (eq->kneepads) pick[np++] = W3D_PICK(901 + eq->kneepads, 0); // no fallback cuff
     {   // legs: trousers, a robe's kilt over them
         uint16_t p = W3D_PICK(1301 + eq->legs, 1301);

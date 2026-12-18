@@ -117,6 +117,38 @@ static int footwear_tests(bool strict) {
     legCheck("leggings removed", 502, 0);
     worn[W3D_EQ_FEET] = nullptr;
     legCheck("both removed", 501, 0);
+    // Issue #28 item 3: gauntlets (gloves with a geoset) hide the chest's sleeve flare (group 8);
+    // texture-only gloves keep it. WoW Model Viewer: "gloves have preference over shirt sleeves".
+    {
+        const std::vector<uint16_t> arms{0, 1, 401, 402, 403, 801, 802, 803, 1301};
+        W3dItemDisplay chest{}, gloves{};
+        chest.gg[0] = 2;
+        worn[W3D_EQ_LEGS] = nullptr;
+        worn[W3D_EQ_CHEST] = &chest;
+        auto armCheck = [&](const char* name, uint16_t forearm, uint16_t sleeve) {
+            W3dEquipResolved er;
+            w3d_equip_resolve(worn, 1, &er);
+            uint16_t g[W3D_DISPLAY_GEOSETS];
+            int n = w3d_humanoid_geosets(arms.data(), (int)arms.size(), 1, 1, 0, 0, 0, &er.geo, g, W3D_DISPLAY_GEOSETS);
+            std::vector<uint16_t> fore, sl;
+            for (int i = 0; i < n; ++i) {
+                if (g[i] / 100 == 4) fore.push_back(g[i]);
+                if (g[i] / 100 == 8) sl.push_back(g[i]);
+            }
+            bool ok = fore == std::vector<uint16_t>{forearm} &&
+                      sl == (sleeve ? std::vector<uint16_t>{sleeve} : std::vector<uint16_t>{});
+            std::printf("%s arms %s\n", ok ? "ok  " : "FAIL", name);
+            bad += !ok;
+        };
+        armCheck("sleeved chest, bare hands", 401, 803);
+        worn[W3D_EQ_HANDS] = &gloves;
+        armCheck("sleeved chest, texture-only gloves", 401, 803);
+        gloves.gg[0] = 1;
+        armCheck("sleeved chest, gauntlets hide the sleeve", 402, 0);
+        worn[W3D_EQ_CHEST] = nullptr;
+        armCheck("gauntlets, no chest", 402, 0);
+        worn[W3D_EQ_HANDS] = nullptr;
+    }
     return bad;
 }
 

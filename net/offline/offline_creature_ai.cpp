@@ -2066,7 +2066,11 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (!e.victim) {
         const uint64_t top = highestThreatTarget(e);
         if (top) if (Entity* t = entity(top); t && t->alive() && !t->flying) { e.victim = e.target = top; }
-    }   // (parity audit F6 is applied in World::tick, not here: it changed Ouro's victim and broke the AQ boss test)
+    } else if (e.reactState != 0) {   // parity audit F6 / issue #51: Unit::SelectHostileTarget - the taunter, else the threat
+        // list (110 % in melee reach / 130 % beyond): before, the first one it hit kept it whatever the threat (a pet's Growl /
+        // Torment, a tank's threat did nothing)
+        if (const uint64_t nv = selectNextVictim(e)) e.victim = e.target = nv;
+    }
     if (e.reactState == 0) { e.victim = e.target = 0; e.threatCount = 0; }   // (SET_REACT_STATE passive: it fights no one)
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!e.victim && !b.inCombat) {

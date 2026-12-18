@@ -2022,6 +2022,15 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
         if (e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>(e.power + gain, (int32_t)e.maxPower);
     } else if (e.powerType == 1) {   // rage decays out of combat
         if (!combat && e.power > 0 && (nowMs / 2000) != ((nowMs - kSimStepMs) / 2000)) --e.power;
+    } else if (e.powerType == 2 && e.power < (int32_t)e.maxPower && (nowMs / 4000) != ((nowMs - kSimStepMs) / 4000)) {
+        // Pet::RegenerateFocus: 25 every 4 s, MOD_POWER_REGEN_PERCENT (110) of focus on top (Bestial Discipline)
+        float add = 25.0f;
+        if (const UnitSpellState* st = spellStateIf(e))
+            for (int i = 0; i < st->auraCount; ++i)
+                for (int k = 0; k < 3; ++k)
+                    if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 110 && st->auras[i].misc[k] == 2)
+                        add *= (float)(st->auras[i].amount[k] + 100) / 100.0f;
+        e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (int32_t)add);
     }
     if (e.incomingDamage > 0 && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
     // Creature::RegenerateAll / RegenerateHealth / RegenerateMana: every 5 s, a third of the health out of combat; mana a third

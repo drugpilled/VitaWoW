@@ -560,6 +560,51 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(w.selectNextVictim(*mob) == b->guid, "no victim: the top of the list");
         }
     }
+    {   // C2 / C4: Unit::GetTotalResistanceValue order (MOD_BASE_RESISTANCE_PCT on items only), MOD_SPELL_CRIT_CHANCE_SCHOOL by school
+        printf("\n== C2 armor modifiers, C4 school spell crit ==\n");
+        remove("/tmp/w3d_offline_spells/audit_armor.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Plate"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_armor.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t chest = 0;   // a heavy chest piece for a visible percent
+        for (const auto& it : data.items) if (it.inventoryType == 5 && it.armor >= 300 && it.armor <= 600) { chest = it.entry; break; }
+        if (chest) w.playerProfileMutable().equipment[4] = chest;
+        w.recalcStats(*p);
+        int32_t gear = 0;
+        for (int s = 0; s < 19; ++s) if (const ItemTemplate* it = data.item(w.playerProfileMutable().equipment[s])) gear += (int32_t)it->armor;
+        const int32_t agi = w.spellState(*p).stat[1];
+        CHECK(gear >= 300 && (int32_t)p->armor == gear + agi * 2, "armor = items %d + agility x 2 (%d)", gear, (int32_t)p->armor);
+        const SpellInfo* flat = nullptr;   // a flat MOD_RESISTANCE armor buff (a total value)
+        for (uint32_t id = 1; id < 30000 && !flat; ++id)
+            if (const SpellInfo* si = data.spellInfo(id); si && si->aura[0] == 22 && si->miscValue[0] == 1 && si->basePoints[0] >= 99 && si->basePoints[0] < 1000 && !si->aura[1] && !si->aura[2] && si->effect[1] == 0) flat = si;
+        const SpellInfo* tough = data.spellInfo(12299);
+        CHECK(flat && tough && tough->aura[0] == 142, "Toughness is MOD_BASE_RESISTANCE_PCT, %s a flat armor buff", flat ? flat->name.c_str() : "no");
+        if (flat && tough) {
+            w.castSpell(*p, flat->id, p->guid, nullptr, h.now, true); h.run(100);
+            const int32_t buff = (int32_t)p->armor - gear - agi * 2;
+            CHECK(buff == flat->basePoints[0] + 1, "%s adds %d (%d)", flat->name.c_str(), flat->basePoints[0] + 1, buff);
+            w.learnSpell(12299, false); w.recalcStats(*p);
+            const int32_t want = (int32_t)((float)gear * (1.0f + (tough->basePoints[0] + 1) / 100.0f)) + buff + agi * 2;
+            CHECK(std::abs((int32_t)p->armor - want) <= 1, "Toughness: %d %% of the items' armor only (%d, want %d)", tough->basePoints[0] + 1, (int32_t)p->armor, want);
+        }
+        remove("/tmp/w3d_offline_spells/audit_crit.w3d");
+        AUDIT_HARNESS(m); m.party = false;
+        CharCreateInfo mi; mi.name = "Pyro"; mi.race = 1; mi.cls = 8;
+        if (!m.start(data, "/tmp/w3d_offline_spells/audit_crit.w3d", err, -1, &mi)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& mw = m.session.world(); Entity* mp = mw.player(); m.run(500);
+        const SpellInfo* cm = nullptr;   // a MOD_SPELL_CRIT_CHANCE_SCHOOL passive for one school (e.g. Holy Specialization)
+        for (uint32_t id = 1; id < 30000 && !cm; ++id)
+            if (const SpellInfo* si = data.spellInfo(id); si && si->aura[0] == 71 && si->basePoints[0] >= 0 && (si->miscValue[0] == 2 || si->miscValue[0] == 4 || si->miscValue[0] == 16)) cm = si;
+        CHECK(cm, "a school spell crit passive (%u)", cm ? cm->id : 0);
+        if (cm) {
+            const int on = cm->miscValue[0] == 2 ? 1 : cm->miscValue[0] == 4 ? 2 : 4, off = on == 4 ? 2 : 4;
+            const float a0 = mw.spellCritChance(*mp, on), b0 = mw.spellCritChance(*mp, off);
+            mw.learnSpell(cm->id, false); mw.recalcStats(*mp);
+            const float a1 = mw.spellCritChance(*mp, on), b1 = mw.spellCritChance(*mp, off);
+            CHECK(a1 - a0 > 0.5f && std::fabs(b1 - b0) < 0.01f, "%s: its school %.2f -> %.2f, another %.2f -> %.2f", cm->name.c_str(), a0, a1, b0, b1);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

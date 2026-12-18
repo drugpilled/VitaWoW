@@ -510,11 +510,11 @@ void World::recalcStats(Entity& e) {
         }
     (void)gearAp; (void)gearRap;
     // ---- auras
-    int32_t auraStat[5] = {}, auraResist[7] = {}, auraAp = 0, auraRap = 0, auraHp = 0, auraMana = 0;
-    float statPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;
+    int32_t auraStat[5] = {}, auraResist[7] = {}, auraResBase[7] = {}, exclUp[7] = {}, exclDown[7] = {}, auraAp = 0, auraRap = 0, auraHp = 0, auraMana = 0;
+    float statPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, resBasePct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;
     for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgTakenFlat[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
-    float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
+    float critSchool[7] = {}; float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, rangedHaste = 1, castMult = 1, threat = 1;
     float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1, swimUp = 0, normalSpeed = 0;
     const bool mounted = hasAuraTypeRaw(e, A_MOUNTED);
@@ -548,11 +548,22 @@ void World::recalcStats(Entity& e) {
                 case A_PERCENT_STAT: case A_TOTAL_STAT_PCT:
                     for (int s = 0; s < 5; ++s) if (m < 0 || m == s) statPct[s] *= 1.0f + v / 100.0f;
                     break;
-                case A_RESISTANCE: case A_BASE_RESISTANCE: case A_RESISTANCE_EXCLUSIVE:
+                // parity audit C2 (Unit::GetTotalResistanceValue): ((items + MOD_BASE_RESISTANCE) x MOD_BASE_RESISTANCE_PCT + MOD_RESISTANCE
+                // + the strongest MOD_RESISTANCE_EXCLUSIVE bonus and malus + agility x 2) x MOD_RESISTANCE_PCT
+                case A_RESISTANCE:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) auraResist[s] += v;
                     break;
-                case A_RESISTANCE_PCT: case A_BASE_RESISTANCE_PCT:
+                case A_BASE_RESISTANCE:
+                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) auraResBase[s] += v;
+                    break;
+                case A_RESISTANCE_EXCLUSIVE:
+                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) { exclUp[s] = std::max(exclUp[s], v); exclDown[s] = std::min(exclDown[s], v); }
+                    break;
+                case A_RESISTANCE_PCT:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) resistPct[s] *= 1.0f + v / 100.0f;
+                    break;
+                case A_BASE_RESISTANCE_PCT:
+                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) resBasePct[s] *= 1.0f + v / 100.0f;
                     break;
                 case A_ATTACK_POWER: auraAp += v; break;
                 case A_RANGED_ATTACK_POWER: auraRap += v; break;
@@ -578,7 +589,8 @@ void World::recalcStats(Entity& e) {
                 case 167: rapPctSum += (float)v; break;  // MOD_RANGED_ATTACK_POWER_PCT
                 case 132: if (m == 0) mpPctMax *= 1.0f + v / 100.0f; break;   // MOD_INCREASE_ENERGY_PERCENT (Arcane Mind, Mental Strength, Ancestral Knowledge): the mana pool
                 case A_CRIT_PCT: critMod += (float)v; break;
-                case A_SPELL_CRIT: case A_SPELL_CRIT_SCHOOL: spellCritMod += (float)v; break;
+                case A_SPELL_CRIT: spellCritMod += (float)v; break;
+                case A_SPELL_CRIT_SCHOOL: for (int sc = 0; sc < 7; ++sc) if (m & (1 << sc)) critSchool[sc] += (float)v; break;   // (Unit::UpdateSpellCritChance: only its schools)
                 case A_DODGE_PCT: dodgeMod += (float)v; break;
                 case A_PARRY_PCT: parryMod += (float)v; break;
                 case A_BLOCK_PCT: blockMod += (float)v; break;
@@ -632,7 +644,7 @@ void World::recalcStats(Entity& e) {
         const int32_t hp = (int32_t)((st.bMaxHp + auraStat[2] * 10 + auraHp) * hpPct);
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
-        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((st.bArmor + auraResist[0]) * resistPct[0]));
+        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0]) * resistPct[0]));
         if (e.dbAp > 0) {   // Creature::UpdateDamagePhysical: the weapon damage is 70 % fixed and 30 % by the attack power it has now over its database value
             uint8_t uc = 1;
             if (auto md = data_->creatureStatMods.find(e.entry); md != data_->creatureStatMods.end()) uc = md->second.unitClass;
@@ -662,7 +674,7 @@ void World::recalcStats(Entity& e) {
         }
         e.speed = st.bSpeed * st.speedMult;
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
-        for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((auraResist[i] + (i > 0 && cx ? cx->resist[i - 1] : 0)) * (i > 0 && cx ? resistPct[i] : 1.0f));
+        for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 0 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * (i > 0 && cx ? resistPct[i] : 1.0f));
         st.resist[0] = (int32_t)e.armor;
         st.crit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
@@ -687,9 +699,12 @@ void World::recalcStats(Entity& e) {
             if (sa.type[k] == 174) { for (int sc = 0; sc < 7; ++sc) if (sa.misc[k] & (1 << sc)) st.dmgDone[sc] += (int32_t)(st.stat[4] * sv / 100.0f); }
             else if (sa.type[k] == 175) st.healDone += (int32_t)(st.stat[4] * sv / 100.0f);
         }
-    for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((gearResist[i] + auraResist[i]) * resistPct[i]);
-    st.resist[0] += agi * 2;   // armor from agility
-    for (int i = 0; i < 7; ++i) if (resOfInt[i]) st.resist[i] += intel * resOfInt[i] / 100;
+    for (int i = 0; i < 7; ++i) {   // (Player::UpdateArmor / UpdateResistances: agility x 2 and MOD_RESISTANCE_OF_STAT_PERCENT are total values)
+        float r = ((float)gearResist[i] + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i];
+        if (i == 0) r += agi * 2.0f;
+        if (resOfInt[i]) r += intel * (resOfInt[i] * 0.01f);
+        st.resist[i] = (int32_t)(r * resistPct[i]);
+    }
     st.form = form;
     // health / mana: the first 20 points of stamina / intellect give 1 each, the rest 10 / 15
     const int32_t hpFromSta = std::min(sta, 20) + std::max(0, sta - 20) * 10;
@@ -810,6 +825,7 @@ void World::recalcStats(Entity& e) {
         {3.54f, 11.51f, 0.80f}, {3.70f, 14.77f, 0.65f}, {3.18f, 11.30f, 0.82f}, {0, 0, 10}, {3.33f, 12.41f, 0.79f}};
     const float* sc = kSpellCrit[cls < 12 ? cls : 0];
     st.spellCrit = std::max(0.0f, sc[0] + intel / (sc[1] + sc[2] * lvl) + spellCritMod);
+    for (int i = 0; i < 7; ++i) st.spellCritSchool[i] = critSchool[i];
     st.hit = hitMod;
     st.spellHit = spellHitMod;
     {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
@@ -973,12 +989,11 @@ float World::meleeCritChance(const Entity& a) const {
 }
 
 float World::spellCritChance(const Entity& a, uint32_t school) const {
-    (void)school;
     if (a.objType == 3 && !a.self && !a.bot) {   // Unit::GetSpellCritChance: mobs cannot land critical strikes with spells; totems and pets of a player can
         const Entity* o = a.petOwner ? entity(a.petOwner) : nullptr;
         if (!o || !(o->self || o->bot)) return 0.0f;
     }
-    if (const UnitSpellState* st = spellStateIf(a)) return std::max(0.0f, st->spellCrit);
+    if (const UnitSpellState* st = spellStateIf(a)) return std::max(0.0f, st->spellCrit + (school < 7 ? st->spellCritSchool[school] : 0.0f));
     return 0.0f;
 }
 

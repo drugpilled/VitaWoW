@@ -78,10 +78,16 @@ static void testExtraction() {
     CHECK(groupVertexColors(b, 2).empty(), "wrong vertex count");
     b[76] = 'X';
     CHECK(groupVertexColors(b, 1).empty(), "absent MOCV");
-    b[76] = 'V'; b.pop_back();
+    b[76] = 'V'; b.pop_back(); b.pop_back(); b.pop_back(); b.pop_back();
     CHECK(groupVertexColors(b, 1).empty(), "truncated MOCV");
-    b.push_back(44); { uint32_t big = 800; std::memcpy(b.data()+4, &big, 4); }
-    CHECK(groupVertexColors(b, 1).size() == 1, "MOGP longer than its file is clamped");
+    b.insert(b.end(), {11, 22, 33, 44});   // whole again (88 bytes)
+    { auto c = b; uint32_t big = 800; std::memcpy(c.data()+4, &big, 4);   // MOGP longer than its file, MOCV complete
+      CHECK(groupVertexColors(c, 1).size() == 1, "MOGP longer than its file is clamped");
+      c.pop_back();   // and the MOCV one byte short: the cut-off colour's missing byte reads 255
+      auto col = groupVertexColors(c, 1);
+      CHECK(col.size() == 1 && col[0][0] == 33 && col[0][1] == 22 && col[0][2] == 11 && col[0][3] == 255, "a MOCV one byte short keeps its colours");
+      auto d = c; d.pop_back(); d.pop_back(); d.pop_back();
+      CHECK(groupVertexColors(d, 1).empty(), "a MOCV four bytes short stays unreadable"); }
 }
 
 static void testColorSeam() {

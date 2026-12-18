@@ -15,21 +15,30 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
         uint32_t len;
         std::memcpy(&len, &b[p + 4], 4);
         const bool isGroup = !std::memcmp(&b[p], "PGOM", 4);
+        bool cutShort = false;
         if (len > b.size() - p - 8) {   // a MOGP longer than its file (Undercity group 144) is clamped, as in addDoodadMembership
             if (!isGroup) return {};
             len = uint32_t(b.size() - p - 8);
+            cutShort = true;
         }
         if (isGroup && len >= 68) {
             const size_t end = p + 8 + len;
             for (size_t q = p + 8 + 68; q + 8 <= end;) {
                 uint32_t n;
                 std::memcpy(&n, &b[q + 4], 4);
-                if (n > end - q - 8) return {};
-                if (!std::memcmp(&b[q], "VCOM", 4)) {
+                const size_t avail = end - q - 8;
+                const bool isMocv = !std::memcmp(&b[q], "VCOM", 4);
+                // A file cut off at most 3 bytes into its last colour (Undercity group 144 lacks one byte): that colour's
+                // missing bytes read as 255 instead of losing every baked colour of the group.
+                const bool shortMocv = isMocv && cutShort && n > avail && n - avail <= 3;
+                if (n > avail && !shortMocv) return {};
+                if (isMocv) {
                     if (!count || n % 4 || n / 4 != count) return {};
                     std::vector<std::array<uint8_t, 4>> colors(count);
                     for (size_t i = 0; i < count; ++i) {
-                        const uint8_t* v = &b[q + 8 + i * 4];
+                        uint8_t v[4] = {255, 255, 255, 255};
+                        for (size_t k = 0; k < 4; ++k)
+                            if (i * 4 + k < avail) v[k] = b[q + 8 + i * 4 + k];
                         colors[i] = {v[2], v[1], v[0], v[3]};
                     }
                     return colors;

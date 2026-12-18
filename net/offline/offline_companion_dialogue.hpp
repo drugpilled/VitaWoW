@@ -56,6 +56,19 @@ enum class CompanionDialogue : uint8_t {
     RaceTroll,
     Count
 };
+// Pure encounter rules shared by runtime and deterministic regression tests.
+inline bool racialEncounterEligible(bool fighting, bool alreadySeen) {
+    return !fighting && !alreadySeen;
+}
+inline bool racialEncounterSpeaks(unsigned roll, bool hasSpoken, uint32_t now, uint32_t last) {
+    return roll == 0 && (!hasSpoken || uint32_t(now - last) >= 120000u);
+}
+inline uint8_t racialEncounterDisplayRace(uint64_t display) {
+    const uint32_t bases[] = {49, 51, 53, 55, 57, 59, 1563, 1478};
+    for (uint8_t i = 0; i < 8; ++i)
+        if (display == bases[i] || display == bases[i] + 1) return i + 1;
+    return 0;
+}
 constexpr unsigned kMaxDialogueVariants = 5;
 inline const char* const (*companionDialoguePool(CompanionDialogue event))[8] {
     static const char* const lines[][kMaxDialogueVariants][8] = {

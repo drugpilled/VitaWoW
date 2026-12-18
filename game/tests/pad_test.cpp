@@ -246,6 +246,31 @@ int main() {
         for (int i = 0; i < 40; ++i) f.apply(30, 0, 1.0f / 60, ox, oy);   // 0.67 s: not yet
         CHECK(ox == 30, "not before a second (%d)", ox);
     }
+#if defined(W3D_COMPAT)
+    {
+        PadConfig c;
+        CHECK(c.scheme == PadScheme::New3DS && c.l2r2 == 2 && c.layout == 3, "supported Vita defaults");
+        const char* path = "/tmp/w3d_pad_legacy_test.txt";
+        for (int source = 0; source <= 2; ++source) {
+            for (int layout = 0; layout <= 3; ++layout) {
+                FILE* fp = std::fopen(path, "w");
+                CHECK(fp != nullptr, "open legacy fixture");
+                if (!fp) continue;
+                std::fprintf(fp, "scheme 1\nl2r2 %d\nlayout %d\ntoggle 1\nmusic 4\n", source, layout);
+                std::fclose(fp);
+                PadConfig q;
+                CHECK(q.load(path), "load legacy configuration");
+                CHECK(q.scheme == PadScheme::New3DS && q.l2r2 == 2 && q.layout == 3, "normalize legacy source %d layout %d", source, layout);
+                CHECK(q.toggleModifiers && q.musicVol == 4, "preserve unrelated settings");
+                q.save(path);
+                PadConfig roundtrip;
+                CHECK(roundtrip.load(path), "reload normalized configuration");
+                CHECK(roundtrip.scheme == PadScheme::New3DS && roundtrip.l2r2 == 2 && roundtrip.layout == 3, "normalized round trip");
+            }
+        }
+        std::remove(path);
+    }
+#else
     {   // WoWVita: the L2 / R2 source and the screen layout survive a save and load; out of range is ignored
         PadConfig c;
         CHECK(c.l2r2 == 0 && c.layout == -1, "defaults: touch buttons, the platform's layout");
@@ -263,6 +288,7 @@ int main() {
         b.load("/tmp/w3d_pad_test3.txt");
         CHECK(b.l2r2 == 0 && b.layout == -1, "out of range ignored");
     }
+#endif
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

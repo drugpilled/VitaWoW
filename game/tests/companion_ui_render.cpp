@@ -176,6 +176,30 @@ int main(int argc, char** argv) {
         s.companionGear.guid = 0xB01;
         shot("9_loading");
     }
+#if defined(W3D_COMPAT)
+    ui.setTab(GameUi::Tab::Settings);
+    auto has = [&](int arg) {
+        for (const auto& b : ui.buttons()) if (b.act == GameUi::Act::Setting && b.arg == arg) return true;
+        return false;
+    };
+    auto require = [](bool ok, const char* what) {
+        if (!ok) { fprintf(stderr, "Settings regression: %s\n", what); std::exit(1); }
+    };
+    ui.subSettings_ = 0;
+    shot("10_controls");
+    for (int arg : {0, 1, 230, 231, 232}) require(!has(arg), "unsupported control action visible");
+    for (int arg : {10, 11, 12, 20, 21, 30, 31, 40, 50, 51, 190, 191, 255, 256}) require(has(arg), "supported control missing");
+    GameUi::Output out;
+    ui.doAction(s, in, GameUi::Act::Setting, 31, out);
+    require(cfg.toggleModifiers, "Toggle works");
+    ui.doAction(s, in, GameUi::Act::Setting, 30, out);
+    require(!cfg.toggleModifiers, "Hold works");
+    ui.subSettings_ = 1;
+    shot("11_graphics");
+    for (int arg : {240, 241, 242, 243}) require(!has(arg), "unsupported layout action visible");
+    for (int arg : {70, 71, 72, 73, 140, 141}) require(has(arg), "supported graphics/audio control missing");
+    require(cfg.scheme == PadScheme::New3DS && cfg.l2r2 == 2 && cfg.layout == 3, "supported configuration retained");
+#endif
     return 0;
 }
 

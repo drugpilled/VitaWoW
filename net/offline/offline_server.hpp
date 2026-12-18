@@ -249,6 +249,9 @@ private:
     void speakParty(CompanionDialogue event, uint32_t nowMs);
     std::array<uint64_t, kMaxGroup> dialogueManaGuid_{};
     std::array<bool, kMaxGroup> dialogueLowMana_{};
+    // Last spoken variant plus one (zero means no previous line), per speaker and event.
+    std::array<uint64_t, kMaxGroup> dialogueVariantGuid_{};
+    std::array<std::array<uint8_t, static_cast<unsigned>(CompanionDialogue::Count)>, kMaxGroup> dialogueLastVariant_{};
     bool dialogueNearInn_ = false;
     bool dialogueCombat_ = false;
     std::array<uint64_t, kMaxGroup> dialoguePetGuid_{};

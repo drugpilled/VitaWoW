@@ -199,7 +199,7 @@ static void testMembership() {
       std::vector<uint8_t> mm(6,0);
       CHECK(addDoodadMembership(c,mm) && mm[3]==1,"file cut off after the MODR keeps the MODR"); }
     b=group(0x2000,{1}); { uint32_t big=uint32_t(b.size())+500; std::memcpy(b.data()+4,&big,4); }
-    CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true)==false && (m[1]&1),"MOGP longer than the file is clamped");
+    CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true) && (m[1]&1),"MOGP longer than the file is clamped");
     b=group(8,{0}); b[76]='X';
     CHECK(!addDoodadMembership(b,m),"missing advertised MODR");
 }

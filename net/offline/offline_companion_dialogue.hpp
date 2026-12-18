@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <unordered_set>
 namespace w3n { namespace offline {
 // Verbatim text from codex/merc-party-management: docs/MERCENARY_TEMPORARY_LINES.txt.
 enum class CompanionDialogue : uint8_t {
@@ -63,6 +64,22 @@ inline bool racialEncounterEligible(bool fighting, bool alreadySeen) {
 inline bool racialEncounterSpeaks(unsigned roll, bool hasSpoken, uint32_t now, uint32_t last) {
     return roll == 0 && (!hasSpoken || uint32_t(now - last) >= 120000u);
 }
+// Session-local visit tracking, shared with the encounter simulation.
+struct RacialEncounterState {
+    std::unordered_set<uint64_t> seen;
+    uint32_t map = ~uint32_t(0), zone = ~uint32_t(0), last = 0;
+    bool spoken = false;
+    void visit(uint32_t m, uint32_t z) {
+        if (map != m || zone != z) { seen.clear(); map = m; zone = z; }
+    }
+    bool encounter(uint64_t guid, bool fighting) {
+        return !fighting && seen.insert(guid).second;
+    }
+    bool speak(unsigned roll, uint32_t now) {
+        if (!racialEncounterSpeaks(roll, spoken, now, last)) return false;
+        spoken = true; last = now; return true;
+    }
+};
 inline uint8_t racialEncounterDisplayRace(uint64_t display) {
     const uint32_t bases[] = {49, 51, 53, 55, 57, 59, 1563, 1478};
     for (uint8_t i = 0; i < 8; ++i)

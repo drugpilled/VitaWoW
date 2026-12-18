@@ -29,7 +29,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1265,6 +1265,20 @@ def build_quest_xp(tables, sec, report):
     sec["QRXP"] = b.b
     report["quest_xp"] = len(xp)
     return xp
+
+
+def build_item_required_spell(tables, sec, report):
+    """IRSP: item_template.required_spell, a spell the player must know to use the item (Player::CanUseItem:
+    EQUIP_ERR_NO_REQUIRED_PROFICIENCY) - the engineers' goggles, the specialisation patterns. u32 n, n x {u32 item, u32 spell}."""
+    its = newest_patch(tables.get("item_template", []), ("entry",))
+    rows = sorted((e, int(num(g(r, "required_spell", default=0)))) for e, r in its.items() if int(num(g(r, "required_spell", default=0))) > 0)
+    b = Bin()
+    b.u32(len(rows))
+    for e, sp in rows:
+        b.u32(e); b.u32(sp)
+    sec["IRSP"] = b.b
+    report["item_required_spell"] = len(rows)
+    return rows
 
 
 def build_disabled_spawns(tables, sec, report):
@@ -2836,6 +2850,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
     build_disabled_spawns(tables, sec, report)
     build_quest_xp(tables, sec, report)
+    build_item_required_spell(tables, sec, report)
     build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines

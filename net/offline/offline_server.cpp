@@ -6829,9 +6829,9 @@ void OfflineSession::update(uint32_t nowMs) {
                 int changed[2];
                 const int why = world_.equipFromBag(index, changed);
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
-                    equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : 20,
+                    equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : why == 7 ? 37 : why == 8 ? 60 : why == 9 ? 64 : 20,
                                bt ? bt->requiredLevel : 0, itemGuidFor(false, index),
-                               why >= 2 && why != 3 && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
+                               why >= 2 && why != 3 && (why < 7 || why == 9) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -6868,7 +6868,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 }
                 const int why = world_.unequipToBag(slot);
                 if (trace) trace("unequip slot " + std::to_string((int)slot) + " -> " + std::to_string(why));
-                if (why) { if (why == 3) equipError(50); else errorLine("You can't take that off.", nowMs); break; }
+                if (why) { if (why == 3) equipError(50); else if (why >= 37) equipError((uint8_t)why); else errorLine("You can't take that off.", nowMs); break; }
                 Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
                 sendInventory();
                 sendSelfFields();
@@ -7828,9 +7828,9 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         int ch[2];
         rc = ix < 0 ? 1 : world_.equipFromBag(ix, ch, tn);
         const int why = rc;
-        if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : 20;
+        if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : rc == 7 ? 37 : rc == 8 ? 60 : rc == 9 ? 64 : 20;
         changed = rc == 0;
-        if (rc && why >= 2 && why != 3 && ix >= 0) {   // the refusal with its reason in words
+        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9) && ix >= 0) {   // the refusal with its reason in words
             const ItemTemplate* bt = data_ ? data_->item(pr.bag[ix].entry) : nullptr;
             equipError((uint8_t)rc, bt ? bt->requiredLevel : 0, 0, world_.equipWhy(pr.bag[ix].entry));
             rc = 0;

@@ -320,9 +320,13 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
         if (rm && rm != 0xFF && pr.race && !(rm & (1u << (pr.race - 1)))) return 2;
         if (is->requiredSkill && skillValue(is->requiredSkill) < is->requiredSkillRank) return 4;
     }
+    // CanUseItem: RequiredSpell (an engineer's goggles: Gnomish / Goblin Engineer) - NO_REQUIRED_PROFICIENCY
+    if (auto rs = data_->itemReqSpell.find(itemEntry); rs != data_->itemReqSpell.end() && !knows(*player_, rs->second)) return 3;
     // proficiency (vMaNGOS CanUseItem): the skill of the weapon / armor type must be known (a fishing pole: Fishing)
     if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
         if (!skillValue(skill)) return 3;
+    // CanUseItem(Item*): RequiredReputationFaction / Rank - CANT_EQUIP_REPUTATION
+    if (!repAllowsItem(itemEntry)) return 5;
     return 0;
 }
 
@@ -355,6 +359,15 @@ std::string World::equipWhy(uint32_t itemEntry) const {
             const SkillLine* l = data_->skillLines.loaded() ? data_->skillLines.find(is->requiredSkill) : nullptr;
             return "You need " + (l ? l->name : "skill " + std::to_string(is->requiredSkill)) + " " + std::to_string(is->requiredSkillRank) + " to use that item.";
         }
+    }
+    if (auto rs = data_->itemReqSpell.find(itemEntry); rs != data_->itemReqSpell.end() && !knows(*player_, rs->second)) {
+        const SpellInfo* si = data_->spellInfo(rs->second);
+        return "Requires " + (si ? si->name : "spell " + std::to_string(rs->second)) + ".";
+    }
+    if (!repAllowsItem(itemEntry)) {
+        auto ir = data_->itemRep.find(itemEntry);
+        const auto* f = ir != data_->itemRep.end() ? data_->factionEntry(ir->second.faction) : nullptr;
+        return "Your reputation" + (f && !f->name.empty() ? " with " + f->name : std::string()) + " is not high enough to use that item.";
     }
     if (const uint16_t skill = proficiencySkill(it->cls, it->subclass))
         if (!skillValue(skill)) {

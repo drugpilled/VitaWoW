@@ -39,6 +39,15 @@ jobs:
           set -o pipefail
           cmake --build build-win -j"$(nproc)" 2>&1 | tee build-win.log
           for exe in w3dconv w3dvita w3docc w3dpreview; do test -f "build-win/$exe.exe" || exit 1; done
+      - name: No network code in the programs
+        run: |
+          # None of the programs uses the network. A program that imports WinINet / WinHTTP / sockets looks like a
+          # downloader to antivirus and browser download protection (StormLib's HTTP MPQ reader did this once).
+          for exe in build-win/*.exe; do
+            if x86_64-w64-mingw32-objdump -p "$exe" | grep -iE 'DLL Name: (wininet|winhttp|ws2_32|urlmon|wsock32)'; then
+              echo "::error::$exe imports a network library"; exit 1
+            fi
+          done
       - name: Package
         run: |
           mkdir -p pkg && cp build-win/*.exe pkg/ && cp tools/windows/* pkg/ && cp converter/ui_skin.txt pkg/

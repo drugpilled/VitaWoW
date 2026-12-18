@@ -17,6 +17,10 @@ Actions artifact).
 
 What the project does about it:
 
+* The converter used to contain a network downloader by accident: a library it uses (StormLib) can open game files
+  over HTTP and pulled WinINet into `w3dconv.exe`. To antivirus and browser download protection a program that imports
+  those functions looks like a downloader trojan. That code is now removed from the build, and CI fails if any program
+  imports a network library.
 * The programs carry version information and a Windows manifest (they run as you, never asking for admin rights),
   are built with the usual Windows protections (ASLR, DEP), and are not packed or compressed (no UPX).
 * Each build is published as a [GitHub release](https://github.com/drugpilled/VitaWoW/releases/tag/converter)

@@ -30,7 +30,10 @@ if(W3D_STORMLIB)
   set(STORM_USE_BUNDLED_LIBRARIES ON CACHE BOOL "" FORCE)
   set(STORM_SKIP_INSTALL ON CACHE BOOL "" FORCE)
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-  FetchContent_Declare(stormlib GIT_REPOSITORY https://github.com/ladislav-zezula/StormLib GIT_TAG master GIT_SHALLOW TRUE)
+  # No HTTP MPQ provider: it pulls in WinINet, which makes the .exe look like a downloader to antivirus
+  # (converter/patches/stormlib_no_http.cmake).
+  FetchContent_Declare(stormlib GIT_REPOSITORY https://github.com/ladislav-zezula/StormLib GIT_TAG master GIT_SHALLOW TRUE
+                       PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/stormlib_no_http.cmake)
   FetchContent_MakeAvailable(stormlib)
 endif()
 

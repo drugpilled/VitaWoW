@@ -211,7 +211,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             std::fprintf(stderr,"    light %zu type=%u flags=%02x/%02x/%02x RGBA=%u/%u/%u/%u xyz=%g,%g,%g intensity=%g attenuation=%g,%g\n",
                 i,unsigned(l.type()),unsigned(l.raw[1]),unsigned(l.raw[2]),unsigned(l.raw[3]),
                 unsigned(rgba[0]),unsigned(rgba[1]),unsigned(rgba[2]),unsigned(rgba[3]),
-                l.value(8),l.value(12),l.value(16),l.value(20),l.value(24),l.value(28));
+                l.value(8),l.value(12),l.value(16),l.value(20),l.attenStart(),l.attenEnd());
         }
     }
     wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
@@ -830,7 +830,7 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
             ConvStats::LocalLightSrc src;
             auto& l=src.light; const auto& raw=a.rawLights[i];
             l.pos[0]=p.x;l.pos[1]=p.y;l.pos[2]=p.z;
-            l.intensity=raw.value(20);l.attenuationStart=raw.value(24);l.attenuationEnd=raw.value(28);
+            l.intensity=raw.value(20);l.attenuationStart=raw.attenStart();l.attenuationEnd=raw.attenEnd();
             auto rgba=raw.rgba();std::memcpy(l.rgba,rgba.data(),4);std::memcpy(l.control,raw.raw.data(),4);
             if(o.verbose) std::fprintf(stderr,"    placed light %s tile=%d,%d first=%zu id=%zu xyz=%g,%g,%g groups=",path.c_str(),o.tileX,o.tileY,first,i,p.x,p.y,p.z);
             for(size_t j=0;j<a.groups.size();++j) {

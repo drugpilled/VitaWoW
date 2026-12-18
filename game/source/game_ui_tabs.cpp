@@ -2304,12 +2304,6 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         btn(x0 + 176, y, 92, 22, tr("Use target", "Исп. цель"), Act::Companion, 15, Style::Normal, Font::Small);
         y += 25;
         if (showOfflineSettings) {   // single-player settings
-            // WoWVita step 6: social aggro (a pulled creature's neighbours join) - right away
-            const bool sa = w3n::offline::g_socialAggro;
-            btn(2, y, 150, 20, sa ? tr("Social aggro: on", "Соц. агро: вкл") : tr("Social aggro: off", "Соц. агро: выкл"),
-                Act::SocialAggro, 0, sa ? Style::ToggleOn : Style::Toggle, Font::Small);
-            list_.textFit(156, y + 4, tr("(neighbours join a pull)", "(соседи помогают)"), kTouchW - 160, kGrey, false, Font::Small);
-            y += 23;
             // WoWVita: durability (gear wears on death and in combat, repairs cost money) - right away
             const bool du = w3n::offline::g_durability;
             btn(2, y, 150, 20, du ? tr("Durability: on", "Прочность: вкл") : tr("Durability: off", "Прочность: выкл"),

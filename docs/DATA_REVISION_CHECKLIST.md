@@ -43,3 +43,11 @@ Findings:
 - [x] Preserve fatal incompatible/mixed pack checks.
 - [ ] Runtime metadata reader integration fixtures.
 - [ ] Verify CI and Vita layout/input on hardware. Blocking warning during map transition may delay network servicing; verify and move to nonblocking modal if necessary.
+
+## Permanent revision policy
+- Increment W3D_DATA_REVISION when changed converter output requires regeneration for intended client behavior; raise W3D_MIN_DATA_REVISION when the client should warn about older output. Do not increment for client-only fixes or converter changes not requiring regeneration.
+- Keep W3DP_VERSION for incompatible binary layouts and buildId for conversion identity. Never let overlays certify base data.
+- Release matching converter and VPK when raising the minimum. Test old and new packs, mixed sets, and map transitions.
+## Verification follow-up
+- Nonblocking warning moved into normal frame loop; controller acknowledgement consumed. Touch suppression, layout and online transition behavior require verification.
+- Prior smoke test failed due to --out; corrected to -o in a140526. CI and runtime reader fixtures remain open.

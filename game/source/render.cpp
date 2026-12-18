@@ -45,6 +45,7 @@ enum { kSkyTop, kSkyMid, kSkyBand1, kSkyBand2, kSkyFog, kSkyN };
 uint8_t g_skyCol[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};
 inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 8) | ((u32)c[2] << 16) | 0xFF000000u; }
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
+float g_furnGain = 1.0f;   // `.dbg lights gain <0.3-1>`: brightness of authored-colour furniture (tuning)
 float g_ghostFogShare = 0.55f;   // 6.80
 float g_ghost = 0.0f;   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 u32 g_fogColor = fogConstColor(g_skyCol[kSkyFog]);   // this frame's fog: the horizon, or the water's colour under the surface
@@ -1651,7 +1652,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     indoorEnv = indoor;
                 }
                 if (indoor != flatLight) {
-                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? 1.f : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
+                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, (indoor ? (bakedInterior ? 1.f : g_furnGain) : 0.55f), indoor ? 0.f : 0.6f, 0, unlit);
                     flatLight = indoor;
                 }
                 auto applyAuthored = [&](u32 rgba) {
@@ -1779,7 +1780,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? 1.f : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? g_furnGain : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);
@@ -2903,6 +2904,8 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 }  // namespace
 
 // (outside the anonymous namespace: main.cpp calls these)
+void renderSetFurnGain(float g) { g_furnGain = g < 0.3f ? 0.3f : g > 1.0f ? 1.0f : g; }
+float renderFurnGain() { return g_furnGain; }
 void renderSetCharLight(bool on) { g_charLightOn = on; }
 bool renderCharLightOn() { return g_charLightOn; }
 void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {

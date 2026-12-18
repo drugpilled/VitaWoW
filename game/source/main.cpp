@@ -2756,7 +2756,12 @@ int main() {
                     for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
                     static const char* kLightType[4] = {"omni", "spot", "direct", "ambient"};
                     char ln[320];
-                    if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
+                    if (arg.rfind("gain", 0) == 0) {   // `.dbg lights gain 0.7`: how bright the authored-colour furniture is (1 = as authored)
+                        const float g = (float)atof(arg.c_str() + 4);
+                        if (g > 0.0f) renderSetFurnGain(g);
+                        snprintf(ln, sizeof ln, ".dbg: furniture gain %.2f (1.00 = the authored colour as is; .dbg lights gain 0.7 darkens it)", renderFurnGain());
+                        game->addSystem(ln, netMs);
+                    } else if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
                         const std::string a = arg.size() > 4 ? arg.substr(4) : std::string();
                         if (a.find("off") != std::string::npos) renderSetCharLight(false);
                         else if (a.find("on") != std::string::npos) renderSetCharLight(true);

@@ -241,6 +241,7 @@ static void testDoodadTint() {
     CHECK(w3d_doodad_tint(0x40804020u,light,false)==0x40002020u,"animated tint modulation");
     CHECK(w3d_doodad_tint(0x40804020u,light,true)==0x40804020u,"unlit unchanged");
     CHECK(w3d_doodad_tint(0x40804020u,nullptr,false)==0x40804020u,"legacy unchanged");
+    CHECK(!w3d_doodad_fullbright(false,true)&&!w3d_doodad_fullbright(true,false)&&w3d_doodad_fullbright(true,true),"only unlit glows stay fullbright");
     CHECK(w3d_doodad_indoor(false,false,true),"indoor instance");
     CHECK(!w3d_doodad_indoor(false,false,false),"outdoor instance of same model");
     CHECK(w3d_doodad_indoor(false,false,true),"return to indoor instance");

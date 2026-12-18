@@ -1654,7 +1654,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     flatLight = indoor;
                 }
                 auto applyAuthored = [&](u32 rgba) {
-                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : nullptr, unlit != 0.f);
+                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : nullptr, w3d_doodad_fullbright(unlit != 0.f, isBlended));
                 };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)

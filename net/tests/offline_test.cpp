@@ -36,6 +36,15 @@ struct Harness {
     GameSession gs;
     uint32_t now = 10000;
     uint32_t monsterMoves = 0, playerMoves = 0;
+    std::vector<Bytes> dialoguePackets;
+    bool receivedDialogue(const char* line) const {
+        if (!line) return false;
+        for (const auto& packet : dialoguePackets) {
+            const std::string bytes(packet.begin(), packet.end());
+            if (bytes.find(std::string(line) + '\0') != std::string::npos) return true;
+        }
+        return false;
+    }
 
     bool start(const WorldData& data, const char* savePath, std::string& err) {
         session.setup(&data, savePath);
@@ -47,6 +56,7 @@ struct Harness {
         if (!session.enterWorld(guid, now, pos, &o)) { err = "enterWorld failed"; return false; }
         wc.packetSink = [this](uint16_t op, const Bytes& b) { session.onClientPacket(op, b, now); };
         session.setSink([this](uint16_t op, const Bytes& b) {
+            if (op == 0x096 && !b.empty() && b[0] == 0x0B) dialoguePackets.push_back(b);
             if (op == 0x0DD) ++monsterMoves;
             if (op == 0x0DA || op == 0x0EE) ++playerMoves;
             gs.handle(op, b, now);
@@ -667,6 +677,18 @@ int main(int argc, char** argv) {
         c.run(300);
         CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
         CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].complete, "The Basics I is complete in the log");
+        if (w.bot(0)) {
+            const uint8_t race = w.botProfile(0).race;
+            CHECK(c.receivedDialogue(companionDialogue(CompanionDialogue::HireAccepted, race)), "hiring delivers original racial dialogue packet");
+            c.dialoguePackets.clear();
+            c.gs.sendChat(0, ".z stay", "", c.now);
+            c.run(200);
+            CHECK(c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race)), "accepted order delivers racial dialogue packet");
+            c.dialoguePackets.clear();
+            c.gs.sendChat(0, ".z invalidorder", "", c.now);
+            c.run(200);
+            CHECK(!c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race)), "invalid order does not acknowledge");
+        }
         c.gs.sendChat(0, ".z add priest", "", c.now);
         c.run(200);
         CHECK(w.botCount() == 1, "the second needs The Basics");

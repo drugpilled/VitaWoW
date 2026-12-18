@@ -172,8 +172,14 @@ static void testMembership() {
     CHECK(!indoorDoodad(m[0],false),"missing group fallback");
     auto before=m;
     CHECK(!addDoodadMembership(group(8,{0,99}),m) && m==before,"invalid reference atomic rejection");
-    auto b=group(8,{0}); b.pop_back();
+    auto b=group(0x808,{0}); b.pop_back();
     CHECK(!addDoodadMembership(b,m),"truncated MODR");
+    { // a file cut off after the MODR (inside a later subchunk) keeps the MODR
+      auto c=group(0x2800,{3}); const uint32_t cut=20; c.resize(c.size()+16, 0);
+      std::memcpy(c.data()+c.size()-16,"ABCD",4); std::memcpy(c.data()+c.size()-12,&cut,4);
+      uint32_t big=uint32_t(c.size())-8+500; std::memcpy(c.data()+4,&big,4);
+      std::vector<uint8_t> mm(6,0);
+      CHECK(addDoodadMembership(c,mm) && mm[3]==1,"file cut off after the MODR keeps the MODR"); }
     b=group(0x2000,{1}); { uint32_t big=uint32_t(b.size())+500; std::memcpy(b.data()+4,&big,4); }
     CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true)==false && (m[1]&1),"MOGP longer than the file is clamped");
     b=group(8,{0}); b[76]='X';
@@ -268,6 +274,9 @@ static void testRawLights() {
     std::vector<uint16_t> refs;
     CHECK(groupLightRefs(group({0,0,3,0}),4,refs)&&refs.size()==2&&refs[1]==3,"group references");
     CHECK(groupLightRefs(group({3,0}),4,refs)&&refs.size()==1,"shared light in second group");
+    { auto cut=group({0,0,3,0}); cut.resize(cut.size()+12,0); std::memcpy(cut.data()+cut.size()-12,"ABCD",4);
+      uint32_t big=500; std::memcpy(cut.data()+cut.size()-8,&big,4); uint32_t n=uint32_t(cut.size())+300; std::memcpy(cut.data()+4,&n,4);
+      CHECK(groupLightRefs(cut,4,refs)&&refs.size()==2,"file cut off after the MOLR keeps the lamps"); }
     { auto big=group({0,0,3,0}); uint32_t n=uint32_t(big.size())+500; std::memcpy(big.data()+4,&n,4);
       CHECK(groupLightRefs(big,4,refs)&&refs.size()==2,"MOGP longer than its file is clamped"); }
     CHECK(!groupLightRefs(group({4,0}),4,refs)&&refs.empty(),"out of range reference");

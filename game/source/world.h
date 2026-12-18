@@ -46,6 +46,8 @@ struct PackIndex {
     std::vector<uint8_t> fileOf;
     uint32_t buildId = 0;            // 0: a standalone pack
     int poolParts = 0;
+    uint32_t dataRevision = 0;
+    bool needsReconversion() const { return dataRevision < W3D_MIN_DATA_REVISION; }
 
     bool open(const char* path, char* err, size_t errLen);
     const W3dEntry* find(uint32_t type, uint32_t id) const;

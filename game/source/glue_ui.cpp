@@ -1,4 +1,5 @@
 #include "glue_ui.hpp"
+#include "changelog.hpp"
 #include "buttons.hpp"
 
 #include <stdio.h>
@@ -196,6 +197,7 @@ void GlueUi::moveFocus(int dx, int dy) {
 
 GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     switch (w.kind) {
+        case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; changelogBarDrag_ = false; ++rev_; return GlueAction::None;
         case kRace: selectRace((uint8_t)w.arg, m); return GlueAction::None;
         case kSex: if (create.sex != w.arg) { create.sex = (uint8_t)w.arg; create.face = create.hairStyle = create.hairColor = create.facial = 0; ++rev_; } return GlueAction::None;
         case kClass:
@@ -232,6 +234,7 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         screenSeen_ = true;
         defaultFocus(m.screen);
         confirmDelete_ = false;
+        changelogOpen_ = false;
         listScroll_ = 0;
         top_.clear();
         bottom_.clear();
@@ -239,6 +242,32 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         return GlueAction::None;   // widgets of this screen exist after its first build
     }
     if (m.message != lastMessage_ || m.wait != lastWait_) { lastMessage_ = m.message; lastWait_ = m.wait; ++rev_; }
+    if (changelogOpen_) {
+        if (!m.message.empty() || !m.wait.empty()) { changelogOpen_ = false; ++rev_; }
+        else {
+            int s = changelogScroll_;
+            if ((in.down & (kA | kB)) || (in.touchDown && inside(in.tx,in.ty,kTouchW/2-50,kTouchH-30,100,24))) {
+                changelogOpen_ = false; changelogDrag_ = -1; ++rev_; return GlueAction::None;
+            }
+            if (in.down & kUp) s -= 24;
+            if (in.down & kDown) s += 24;
+            if (in.touchDown && in.ty >= 32 && in.ty < kTouchH-36) {
+                changelogDrag_ = in.ty; changelogDragStart_ = s;
+                changelogBarDrag_ = in.tx >= kTouchW-32;
+            }
+            if (in.touching && changelogDrag_ >= 0) {
+                if (changelogBarDrag_) {
+                    const int track = kTouchH-68;
+                    const int thumb = std::max(12,track*track/(track+changelogMax_));
+                    s = (in.ty-32-thumb/2)*changelogMax_/std::max(1,track-thumb);
+                } else s = changelogDragStart_ + changelogDrag_ - in.ty;
+            }
+            if (!in.touching) { changelogDrag_ = -1; changelogBarDrag_ = false; }
+            s = std::clamp(s,0,changelogMax_);
+            if (s != changelogScroll_) { changelogScroll_ = s; ++rev_; }
+            return GlueAction::None;
+        }
+    }
     // the character turns while L / R are held
     if (m.screen == GlueScreen::CharSelect || m.screen == GlueScreen::CharCreate) {
         if (in.held & kL) modelYaw += in.dt * 2.2f;
@@ -452,6 +481,7 @@ void GlueUi::buildTop(HudList& l, const GlueModel& m) {
     l.clear();
     top_.clear();
     backdrop(l, kHudW, kHudH, m);
+    if (changelogOpen_ && m.screen == GlueScreen::Login) { changelog(l,kHudW,kHudH); return; }
     switch (m.screen) {
         case GlueScreen::Login: topLogin(l, m); break;
         case GlueScreen::RealmList: topRealms(l, m); break;
@@ -489,6 +519,9 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     addTop(318, 210, 76, 22, GlueAction::Quit, 0, kButton);
     // bottom left: the build number on the last line, the client version just above it (the Login button starts at x 150)
     const int lh = HudList::lineHeight(Font::Small);
+    const int cy = kHudH - 2 * lh - 27;
+    button(l, 4, cy, 100, 20, "Changelog", true, focused(kChangelogButton, GlueAction::None, 0));
+    addTop(4, cy, 100, 20, GlueAction::None, 0, kChangelogButton);
     char bn[32];
     snprintf(bn, sizeof bn, "build %d", (int)W3D_BUILD_NUM);
     l.text(4, kHudH - lh - 2, bn, kGlueDim, true, Font::Small);
@@ -641,6 +674,7 @@ void GlueUi::buildBottom(HudList& l, const GlueModel& m) {
     l.clear();
     bottom_.clear();
     l.rect(0, 0, kTouchW, kTouchH, hudRgba(12, 10, 8));
+    if (changelogOpen_ && m.screen == GlueScreen::Login) { changelog(l,kTouchW,kTouchH); return; }
     switch (m.screen) {
         case GlueScreen::Login: bottomLogin(l, m); break;
         case GlueScreen::RealmList: bottomRealms(l, m); break;
@@ -679,8 +713,8 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     addBottom(214, 172, 98, 24, GlueAction::ToggleLog, 0, kButton);
     button(l, 214, 208, 98, 24, tr("Quit", "Выход"), true, false);
     addBottom(214, 208, 98, 24, GlueAction::Quit, 0, kButton);
-    l.text(8, 206, btnText(tr("D-pad, {A}: the top screen", "Крестовина, {A}: верхний экран")), kGlueDim, false, Font::Small);
-    l.text(8, 218, tr("The password is never saved", "Пароль не сохраняется"), kGlueDim, false, Font::Small);
+    button(l, 8, 208, 100, 24, "Changelog", true, false);
+    addBottom(8, 208, 100, 24, GlueAction::None, 0, kChangelogButton);
 }
 
 void GlueUi::bottomRealms(HudList& l, const GlueModel& m) {
@@ -837,4 +871,29 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
         l.rect(kTouchW - 5, top, 3, trackH, hudRgba(60, 50, 30));
         l.rect(kTouchW - 5, by, 3, barH, kGlueGold);
     }
+}
+
+void GlueUi::changelog(HudList& l, int w, int h) {
+    panel(l, 4, 4, w-8, h-8, 255);
+    l.textCentered(w/2, 12, "Changelog", kGlueGold, true, Font::Normal);
+    const int top = 32, bottom = h-36, lh = HudList::lineHeight(Font::Small)+3;
+    // Use the narrower canvas for both screens so the scroll range stays identical.
+    const int textWidth = std::min(kHudW,kTouchW)-48;
+    int y = top - changelogScroll_;
+    auto line = [&](const std::string& s, uint32_t color) {
+        if (y >= top && y+lh <= bottom) l.text(16,y,s,color,true,Font::Small);
+        y += lh;
+    };
+    for (const auto& entry : kChangelog) {
+        for (const auto& s : HudList::wrap(entry.title,textWidth,Font::Small)) line(s,kGlueGold);
+        for (const auto& s : HudList::wrap(entry.body,textWidth,Font::Small)) line(s,kGlueText);
+        y += 8;
+    }
+    const int content = y-top+changelogScroll_;
+    changelogMax_ = std::max(0,content-(bottom-top));
+    l.rect(w-17,top,5,bottom-top,kGlueDim);
+    const int thumb = std::max(12,(bottom-top)*(bottom-top)/std::max(content,bottom-top));
+    const int offset = changelogMax_ ? (bottom-top-thumb)*changelogScroll_/changelogMax_ : 0;
+    l.rect(w-17,top+offset,5,thumb,kGlueGold);
+    button(l,w/2-50,h-30,100,24,"Close",true,false,btnName(Btn::B));
 }

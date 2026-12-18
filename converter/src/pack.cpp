@@ -389,8 +389,8 @@ int printPackInfo(const std::string& path) {
         W3dPackInfo pi{};
         std::memcpy(&pi, b.data() + pe->offset, std::min<size_t>(sizeof pi, pe->size));
         static const char* kKind[3] = {"standalone", "pool part", "map"};
-        std::printf("  PINF: %s, build %08x, part %u of %u, map %u\n", pi.kind < 3 ? kKind[pi.kind] : "?", pi.buildId, pi.part,
-                    pi.partCount, pi.mapId);
+        std::printf("  PINF: %s, build %08x, part %u of %u, map %u, data revision %u\n", pi.kind < 3 ? kKind[pi.kind] : "?", pi.buildId, pi.part,
+                    pi.partCount, pi.mapId, pi.dataRevision);
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {
             const fs::path dir = fs::path(path).parent_path();
             auto readIndex = [&](const fs::path& p, std::vector<W3dEntry>& out, W3dPackInfo* info) -> bool {

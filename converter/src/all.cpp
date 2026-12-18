@@ -177,6 +177,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     const uint32_t buildId = ((uint32_t)rd() ^ (uint32_t)std::chrono::system_clock::now().time_since_epoch().count()) | 1u;
     W3dPackInfo pinfo{};
     pinfo.buildId = buildId;
+    pinfo.dataRevision = W3D_DATA_REVISION;
     pinfo.kind = W3D_PACK_POOL;
     pool.setInfo(pinfo);
     ConvStats st;
@@ -218,6 +219,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (!mp.setSpillPath(file + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", file.c_str());
         W3dPackInfo mi{};
         mi.buildId = buildId;
+        mi.dataRevision = W3D_DATA_REVISION;
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
         mp.setInfo(mi);

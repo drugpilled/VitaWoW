@@ -114,6 +114,8 @@ void World::questEventAreaTrigger(uint32_t id, uint32_t nowMs) {
 }
 
 void World::questEventSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    if (spell == 26374 && target.entry == 15467 && target.alive())   // boss_omen SpellHit: Elune's Candle makes Omen hurt himself (Self Damage)
+        castSpell(target, 26544, target.guid, nullptr, nowMs, true);
     if (spell == SPELL_TRAPPED_BEAR && target.entry == NPC_RABID_THISTLE_BEAR && caster.self && target.alive()) {
         target.entry = NPC_CAPTURED_BEAR;   // UpdateEntry: captured, on the player's side, follows a while
         emit(SimEvent::UnitField, target.guid, 0, 3, NPC_CAPTURED_BEAR, 0, 0);   // OBJECT_FIELD_ENTRY

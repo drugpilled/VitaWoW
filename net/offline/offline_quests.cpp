@@ -39,6 +39,7 @@ World::QuestBlock World::questBlock(const QuestDef& q) const {
     if (!player_) return QuestPrev;
     if (questInLog(q.id)) return QuestInLog;
     if (questDone(q.id) && !(q.flags & kQuestRepeatable)) return QuestDone;
+    if (!questEventOpen(q.id)) return QuestRaceClass;   // WoWVita: a holiday's quest (game_event_quest) while it does not run
     const CharacterProfile& p = profiles_[0];
     if (q.races && p.race && !(q.races & (1u << (p.race - 1)))) return QuestRaceClass;
     if (q.classes && p.cls && !(q.classes & (1u << (p.cls - 1)))) return QuestRaceClass;

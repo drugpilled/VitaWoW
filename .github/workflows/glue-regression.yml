@@ -1,0 +1,37 @@
+name: Glue UI regression
+on:
+  push:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - 'net/**'
+      - 'converter/extern/stb/**'
+      - '.github/workflows/glue-regression.yml'
+  pull_request:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - 'net/**'
+      - '.github/workflows/glue-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  glue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare desktop dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps/rgetc1"
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/richgel999/rg-etc1/master/rg_etc1.cpp -o "$RUNNER_TEMP/deps/rgetc1/rg_etc1.cpp"
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/richgel999/rg-etc1/master/rg_etc1.h -o "$RUNNER_TEMP/deps/rgetc1/rg_etc1.h"
+      - name: Compile and execute GlueUi regressions
+        run: DEPS="$RUNNER_TEMP/deps" OUT="$RUNNER_TEMP/glue" bash game/tests/run_glue.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glue-ui-renders
+          path: ${{ runner.temp }}/glue/*.png

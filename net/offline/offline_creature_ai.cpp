@@ -1197,18 +1197,8 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return loadCreatureSpawn(s.datalong[0], s.datalong[1] != 0, nowMs) ? false : fail();
         case 27: {   // UPDATE_ENTRY (batch L, Creature::UpdateEntry): another template - name, model, faction, gossip flags
             if (!src || src->objType != 3 || !data_) return fail();
-            const CreatureTemplate* t = data_->creature(s.datalong[0]);
-            if (!t) return fail();
-            src->entry = t->entry;
-            src->displayId = t->displayId;
-            src->faction = t->faction;
-            src->npcFlags = t->npcFlags;
-            setField(*src, 3, src->entry);   // OBJECT_FIELD_ENTRY (the client asks for the new name)
-            setField(*src, kFieldDisplay, src->displayId);
-            setField(*src, kFieldFaction, src->faction);
-            setField(*src, kFieldNpcFlags, src->npcFlags);
-            loadDefaultEquipment(*src, src->summoned ? -1 : (int)(src->guid & 0xFFFFFF) - 1);   // (UpdateEntry loads the new template's weapons)
-            sendVirtualItems(*src);
+            if (!data_->creature(s.datalong[0])) return fail();
+            updateCreatureEntry(*src, s.datalong[0]);
             return false;
         }
         case 30: {   // SEND_TAXI_PATH (batch L): the player flies that TaxiPath

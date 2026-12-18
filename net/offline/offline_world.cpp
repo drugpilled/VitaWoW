@@ -246,6 +246,8 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
     if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
         castSpawnSpell(e, it->second, nowMs);   // vMaNGOS: normal self-cast from Map::Add
+    if (index >= 0 && (uint32_t)index < 0x800000u)   // WoWVita: a running holiday's change of this spawn (Creature::LoadFromDB: UpdateEntry with the event's data)
+        if (const GameEventCreatureChange* ch = eventChangeFor((uint32_t)index)) applyEventChange(e, (uint32_t)index, ch, nullptr, nowMs);
 }
 
 // vMaNGOS Creature::CastSpawnSpell: UNIT_FLAG_SPAWNING (not attackable, no aggro) until the spell's SPAWN effect hits it
@@ -1131,6 +1133,12 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     if (e.objType == 3 && data_)
         if (auto it = data_->creatureSpawnSpells.find(e.entry); it != data_->creatureSpawnSpells.end())
             castSpawnSpell(e, it->second, nowMs);   // Map::Add casts the template spawn spell on every respawn
+    if (e.objType == 3 && data_ && !e.summoned && !e.bot) {   // WoWVita: a running holiday's spell again (the auras went at death)
+        const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        if (idx >= 1 && idx <= data_->spawns.size())
+            if (const GameEventCreatureChange* ch = eventChangeFor(idx - 1); ch && ch->spellStart && data_->spellInfo(ch->spellStart))
+                castSpell(e, ch->spellStart, e.guid, nullptr, nowMs, true);
+    }
 }
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
@@ -2130,6 +2138,7 @@ void World::step(uint32_t nowMs) {
         if (!followers_.empty()) tickFollowers(now_);
         tickEkQuests(now_);   // EK audit
         if (grenka_.active || !magnets_.empty()) tickKalimdorSummons(now_);
+        if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         ++steps;
     }
     // Too far behind (a long loading screen): drop the backlog rather than run a burst of catch-up.
@@ -2192,12 +2201,17 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
         if (!e.used) continue;
         ++used;
         if (e.objType != 3) continue;
-        const float d = std::min(dist2d(e.x, e.y, px, py), dist2d(e.homeX, e.homeY, px, py));
-        if (d <= kVanishDist) continue;
-        if (!e.dead && e.victim) continue;
-        if (e.keepFar && !e.dead) continue;
-        if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
-        if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
+        // WoWVita: a holiday's creature goes when its holiday ends (vMaNGOS GameEventUnspawn), whatever it is doing
+        const uint32_t sidx = (uint32_t)(e.guid & 0xFFFFFF);
+        const bool eventGone = !e.summoned && !e.bot && !e.loadedByDbScript && sidx >= 1 && sidx <= data_->spawns.size() && !spawnEventOpen(sidx - 1);
+        if (!eventGone) {
+            const float d = std::min(dist2d(e.x, e.y, px, py), dist2d(e.homeX, e.homeY, px, py));
+            if (d <= kVanishDist) continue;
+            if (!e.dead && e.victim) continue;
+            if (e.keepFar && !e.dead) continue;
+            if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
+            if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
+        }
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
             spawnRespawnAt_[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
@@ -2228,6 +2242,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
                 if (spawnActive_[idx]) continue;
                 if (spawnRespawnAt_[idx] && nowMs < spawnRespawnAt_[idx]) continue;
                 if (data_->spawns[idx].disabled && !forcedSpawns_.count(idx)) continue;   // SPAWN_FLAG_DISABLED: only a script loads it
+                if (!spawnEventOpen(idx)) continue;   // WoWVita: a holiday's, while it does not run (or a negative one's while it runs)
                 if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;   // batch H: a raid boss under a lockout
                 const Spawn& sp = data_->spawns[idx];
                 const float d = dist2d(sp.x, sp.y, px, py);

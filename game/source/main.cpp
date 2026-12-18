@@ -1124,6 +1124,30 @@ int main() {
         gfxExit();
         return 0;
     }
+    // Nonblocking modal: network and streaming continue in the normal frame loop.
+    std::vector<uint32_t> acknowledgedDataRevisions;
+    bool revisionReleased = false;
+    auto revisionWarning = [&]() {
+        return index.needsReconversion() &&
+            std::find(acknowledgedDataRevisions.begin(), acknowledgedDataRevisions.end(), index.dataRevision) == acknowledgedDataRevisions.end();
+    };
+    auto drawRevisionWarning = [&](int w, int h) {
+        HudList list;
+        char revisions[96];
+        snprintf(revisions, sizeof revisions, "Installed: %u   Required: %u", (unsigned)index.dataRevision, (unsigned)W3D_MIN_DATA_REVISION);
+        const int y = h/2-92;
+        list.rect(0, 0, w, h, ui::kBg);
+        list.rect(12, y, w-24, 184, ui::kBgLight);
+        list.outline(12, y, w-24, 184, ui::kFrame);
+        list.textCentered(w/2, y+15, "Data Reconversion Required", ui::kGold, true, ui::Font::Normal);
+        list.textCentered(w/2, y+50, "Your converted game data is outdated.", ui::kText, true, ui::Font::Normal);
+        list.textCentered(w/2, y+71, "Please reconvert with the latest converter.", ui::kText, true, ui::Font::Normal);
+        list.textCentered(w/2, y+98, revisions, ui::kGrey, true, ui::Font::Normal);
+        list.rect(w/2-78, y+128, 156, 32, ui::kRowSel);
+        list.outline(w/2-78, y+128, 156, 32, ui::kFrame);
+        list.textCentered(w/2, y+137, "A: Continue", ui::kGold, true, ui::Font::Normal);
+        uiDraw(list, w, h);
+    };
     snprintf(g_report.packPath, sizeof g_report.packPath, "%s", packPath);
     for (const W3dEntry& e : index.entries) g_report.tilesInPack += e.type == W3D_ENTRY_TERRAIN;
 
@@ -1521,6 +1545,7 @@ int main() {
             netNote = std::string("map pack failed: ") + e;
             return false;
         }
+        revisionReleased = false;
         pvs::load(index.path, index.buildId);   // 6.54: map<ID>.pvs of the new map (or none)
         perf::event("PVS: %s", pvs::status());
         logLocalLights();   // lighting phase 4: the LLIT catalog of this map (counts, memory, rejected / malformed)
@@ -1568,13 +1593,14 @@ int main() {
 
         perf::mark("input");
 #if defined(W3D_COMPAT)
-        compatCharacterPreviewInput(g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate);
+        compatCharacterPreviewInput(!revisionWarning() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
+        const bool revisionInputBlocked = revisionWarning();
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
+        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked;
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -1660,6 +1686,14 @@ int main() {
         }
 #endif
 
+        if (revisionWarning()) {
+            if (!(held & KEY_A)) revisionReleased = true;
+            if (revisionReleased && (down & KEY_A)) {
+                acknowledgedDataRevisions.push_back(index.dataRevision);
+                revisionReleased = false;
+            }
+            down = held = 0;
+        }
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)
         if ((down & KEY_START) && g_login.phase() == LoginFlow::Phase::Offline) break;   // flying offline: START quits
         // The login screens (stage 4; the original client's screens since stage 5.29) own both screens and the buttons
@@ -1717,6 +1751,7 @@ int main() {
         circlePosition cpRaw{}, csRaw{};
         hidCircleRead(&cpRaw);
         hidCstickRead(&csRaw);
+        if (revisionInputBlocked) { cpRaw = {}; csRaw = {}; }
         {   // 6.57i: a C-Stick that rests off centre (drift): its rest position is learned and taken off
             static StickCal csCal;
             int ox, oy;
@@ -1797,7 +1832,7 @@ int main() {
             held |= latched;
             down |= latched & ~latchedBefore;
 #endif
-            u32 upKeys = hidKeysUp();
+            u32 upKeys = revisionInputBlocked ? 0 : hidKeysUp();
 #if defined(W3D_COMPAT)
             // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
             // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
@@ -1908,9 +1943,9 @@ int main() {
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
-            uiIn.touchUp = (hidKeysUp() & KEY_TOUCH) != 0;
+            uiIn.touchUp = !revisionInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
 #if defined(W3D_COMPAT)
-            if (synthNow) {   // WoWVita: menu buttons' made-up touch (see above)
+            if (synthNow && !revisionInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
                 uiIn.touchX = synthX;
                 uiIn.touchY = synthY;
                 uiIn.touched = synthNow == 1;
@@ -4505,6 +4540,7 @@ int main() {
                         uiDraw(hudTouch, hudTouchW(), hudTouchH());   // WoWVita
                     }
                 }
+                if (revisionWarning()) drawRevisionWarning(kHudW, kHudH);
                 perf::lap(perf::kHudDraw);
             }
             if (stereo) rendererSetEye(0);

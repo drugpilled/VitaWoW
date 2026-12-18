@@ -1543,7 +1543,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body;
+    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1652,6 +1652,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
             case fourcc("SPDS"): spdsBody = body; break;
             case fourcc("VND2"): vnd2Body = body; break;   // whole vendor lists (applied after VEND)   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
+            case fourcc("GEVT"): gevtBody = body; break;   // WoWVita: the holidays (applied after the spawns and objects)
             case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
@@ -1890,6 +1891,50 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         for (uint32_t i = 0; i < m && i < 2000000 && !db.bad; ++i) {
             auto it = out.goSpawnByGuid.find(db.u32());
             if (!db.bad && it != out.goSpawnByGuid.end() && it->second < out.goSpawns.size()) out.goSpawns[it->second].state |= 0x80;   // (despawned until a script respawns it)
+        }
+    }
+    if (!gevtBody.empty()) {   // GEVT (WoWVita, offline_events.cpp): the holidays - see export_world_sql.py build_events
+        Bin eb(gevtBody.data(), gevtBody.size());
+        const uint32_t ne = eb.u32();
+        for (uint32_t i = 0; i < ne && i < 1024 && !eb.bad; ++i) {
+            GameEventDef e;
+            e.id = eb.u16(); e.kind = (EventKind)std::min<uint8_t>(eb.u8(), 7); e.year = eb.u16();
+            e.month = eb.u8(); e.day = eb.u8(); e.hour = eb.u8(); e.minute = eb.u8();
+            e.occurrenceMin = eb.u32(); e.lengthMin = eb.u32(); e.holiday = eb.u16(); e.name = eb.str();
+            if (!eb.bad) out.gameEvents.push_back(std::move(e));
+        }
+        out.spawnEvent.assign(out.spawns.size(), 0);
+        out.goSpawnEvent.assign(out.goSpawns.size(), 0);
+        const uint32_t nc = eb.u32();
+        for (uint32_t i = 0; i < nc && i < 2000000 && !eb.bad; ++i) {
+            const uint32_t guid = eb.u32();
+            const int16_t ev = (int16_t)eb.u16();
+            auto it = out.spawnByGuid.find(guid);
+            if (!eb.bad && it != out.spawnByGuid.end() && it->second < out.spawnEvent.size()) out.spawnEvent[it->second] = ev;
+        }
+        const uint32_t ng = eb.u32();
+        for (uint32_t i = 0; i < ng && i < 2000000 && !eb.bad; ++i) {
+            const uint32_t guid = eb.u32();
+            const int16_t ev = (int16_t)eb.u16();
+            auto it = out.goSpawnByGuid.find(guid);
+            if (!eb.bad && it != out.goSpawnByGuid.end() && it->second < out.goSpawnEvent.size()) out.goSpawnEvent[it->second] = ev;
+        }
+        const uint32_t nq = eb.u32();
+        for (uint32_t i = 0; i < nq && i < 100000 && !eb.bad; ++i) {
+            const uint32_t q = eb.u32();
+            const uint16_t ev = eb.u16();
+            if (!eb.bad) out.questEvent[q] = ev;
+        }
+        const uint32_t nd = eb.u32();
+        for (uint32_t i = 0; i < nd && i < 100000 && !eb.bad; ++i) {
+            const uint32_t guid = eb.u32();
+            GameEventCreatureChange c;
+            c.event = eb.u16(); c.entry = eb.u32(); c.display = eb.u32(); c.equipment = eb.u32(); c.spellStart = eb.u32(); c.spellEnd = eb.u32();
+            auto it = out.spawnByGuid.find(guid);
+            if (!eb.bad && it != out.spawnByGuid.end()) out.eventCreatureChanges[it->second].push_back(c);
+        }
+        if (eb.bad) {   // (a damaged section: no holidays rather than half of them)
+            out.gameEvents.clear(); out.spawnEvent.clear(); out.goSpawnEvent.clear(); out.questEvent.clear(); out.eventCreatureChanges.clear();
         }
     }
     out.formatVersion = version;

@@ -294,6 +294,7 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             summonFor(caster, entry, 3, dur, (int)(eff - 87), nowMs);
             return true;
         case 28: case 41: case 42: case 112: {   // a guardian on the caster's side (Summon Wild, Guardian, Demon)
+            if (eff == 41 && launchFirework(caster, entry, t != &caster ? t : nullptr, nowMs)) return true;   // (the Lunar Festival's rockets: offline_events.cpp)
             if (eff == 41 && entry == 10290) {   // (Releasing Corrupt Ooze: a wild Captured Felwood Ooze - offline_ek_quests.cpp)
                 const float a = caster.o;
                 summonCreature(entry, caster.x + std::cos(a) * 2.0f, caster.y + std::sin(a) * 2.0f, caster.z, a, dur ? dur : 60000, nowMs);

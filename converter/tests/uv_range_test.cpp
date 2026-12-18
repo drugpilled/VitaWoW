@@ -11,6 +11,7 @@
 #include "conv.h"
 #include "wmo_colors.hpp"
 #include "w3d_format.h"
+#include "w3d_pack_reader.hpp"
 
 using namespace w3d;
 
@@ -287,7 +288,59 @@ static void testLocalLightCatalog() {
     r[1]={2,1};std::memcpy(b.data()+b.size()-sizeof r,r,sizeof r);
     CHECK(!w3d_local_lights_valid(b.data(),b.size()),"invalid light ID");
 }
+static void testPackReader() {
+    const char* path = "revision-reader-fixture.w3dp";
+    W3dPackInfo info{};
+    info.kind = W3D_PACK_MAP;
+    info.buildId = 123;
+    info.dataRevision = W3D_DATA_REVISION;
+    auto fixture = [&](bool present, uint32_t size, bool duplicate, bool badOffset) {
+        W3dPackHeader h{W3DP_MAGIC,W3DP_VERSION,present ? (duplicate ? 2u : 1u) : 0u, (uint32_t)(sizeof(W3dPackHeader)+sizeof(W3dPackInfo))};
+        W3dEntry e{W3D_ENTRY_PACKINFO,0,badOffset ? 99999u : (uint32_t)sizeof h,size};
+        FILE* f = std::fopen(path,"wb");
+        if (!f) return false;
+        std::fwrite(&h,sizeof h,1,f);
+        std::fwrite(&info,sizeof info,1,f);
+        if (present) std::fwrite(&e,sizeof e,1,f);
+        if (duplicate) std::fwrite(&e,sizeof e,1,f);
+        std::fclose(f);
+        return true;
+    };
+    std::vector<W3dEntry> entries;
+    W3dPackInfo got{};
+    char err[160];
+    auto read = [&]() { return readPackIndex(path,entries,&got,err,sizeof err); };
+    CHECK(fixture(false,0,false,false) && read() && got.dataRevision==0,"absent legacy PINF");
+    CHECK(fixture(true,sizeof info,false,false) && read() && got.dataRevision==W3D_DATA_REVISION,"current PINF");
+    info.dataRevision=0;
+    CHECK(fixture(true,sizeof info,false,false) && read() && got.dataRevision==0,"legacy PINF");
+    CHECK(fixture(true,4,false,false) && !read(),"short PINF");
+    CHECK(fixture(true,sizeof info,true,false) && !read(),"duplicate PINF");
+    CHECK(fixture(true,sizeof info,false,true) && !read(),"unreadable PINF");
+    W3dPackInfo pool=info; pool.kind=W3D_PACK_POOL;
+    CHECK(w3dMatchingPool(info,pool),"matching pool");
+    pool.dataRevision=W3D_DATA_REVISION;
+    CHECK(!w3dMatchingPool(info,pool),"mixed revisions");
+    pool.dataRevision=0; pool.buildId++;
+    CHECK(!w3dMatchingPool(info,pool),"mixed build IDs");
+    std::remove(path);
+}
+
 int main() {
+    testPackReader();
+    {
+        // Old PINF layout, including zeroed reserved bytes.
+        const uint8_t legacy[28] = {0x78,0x56,0x34,0x12,2,0,0,0,0,0,0,0,1};
+        W3dPackInfo info{};
+        std::memcpy(&info,legacy,sizeof info);
+        CHECK(info.buildId==0x12345678u && info.kind==W3D_PACK_MAP && info.mapId==1 && info.dataRevision==0,"legacy PINF");
+        info.dataRevision=W3D_DATA_REVISION;
+        uint8_t encoded[28]; std::memcpy(encoded,&info,sizeof info);
+        CHECK(std::memcmp(encoded,legacy,16)==0 && std::memcmp(encoded+20,legacy+20,8)==0,"PINF unchanged fields");
+        W3dPackInfo decoded{}; std::memcpy(&decoded,encoded,sizeof decoded);
+        CHECK(decoded.dataRevision==W3D_DATA_REVISION && decoded.buildId==info.buildId,"revision roundtrip");
+        CHECK(0u < W3D_MIN_DATA_REVISION && decoded.dataRevision >= W3D_MIN_DATA_REVISION,"legacy and current revision policy");
+    }
     testLocalLightCatalog();
     {
         ConvStats st;

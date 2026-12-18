@@ -1,3 +1,4 @@
+#include "w3d_pack_reader.hpp"
 // streamer.cpp — background tile streaming.
 //
 // Threads:
@@ -48,31 +49,7 @@ void pcTestIoDelay(int file, uint32_t offset, uint32_t size);   // tests/streame
 // ================================================================== index
 namespace {
 // One file's header, index and PINF (absent: a standalone pack, info.kind 0, buildId 0).
-bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info, char* err, size_t errLen) {
-    FILE* f = fopen(p, "rb");
-    if (!f) { snprintf(err, errLen, "cannot open %s", p); return false; }
-    W3dPackHeader h;
-    bool ok = fread(&h, 1, sizeof h, f) == sizeof h && h.magic == W3DP_MAGIC;
-    if (!ok) snprintf(err, errLen, "%s: not a W3DP pack", p);
-    else if (h.version != W3DP_VERSION) {
-        snprintf(err, errLen, "pack version %lu, need %u: re-run the converter", (unsigned long)h.version, W3DP_VERSION);
-        ok = false;
-    }
-    if (ok) {
-        out.resize(h.entryCount);
-        ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
-        if (!ok) snprintf(err, errLen, "%s: bad pack index", p);
-    }
-    *info = W3dPackInfo{};
-    if (ok)
-        for (const W3dEntry& e : out)
-            if (e.type == W3D_ENTRY_PACKINFO && e.size >= sizeof(W3dPackInfo)) {
-                if (fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1) *info = W3dPackInfo{};
-                break;
-            }
-    fclose(f);
-    return ok;
-}
+
 }  // namespace
 
 bool PackIndex::open(const char* p, char* err, size_t errLen) {
@@ -82,9 +59,14 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
     fileCount = 0;
     buildId = 0;
     poolParts = 0;
+    dataRevision = 0;
+    maxTerrainSize = 0;
+    minTileX = minTileY = 99;
+    maxTileX = maxTileY = -1;
     W3dPackInfo info;
     std::vector<W3dEntry> own;
     if (!readPackIndex(p, own, &info, err, errLen)) return false;
+    dataRevision = info.dataRevision;
     snprintf(files[fileCount++], sizeof files[0], "%s", p);
     struct Tagged { W3dEntry e; uint8_t file; };
     std::vector<Tagged> all;
@@ -110,6 +92,10 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             }
             if (pi.kind != W3D_PACK_POOL || pi.buildId != buildId) {
                 snprintf(err, errLen, "%s is from another conversion than %s: copy all files of one w3dconv --all run", cp, p);
+                return false;
+            }
+            if (!w3dMatchingPool(info, pi)) {
+                snprintf(err, errLen, "%s: data revision %u differs from map revision %u; copy one complete conversion", cp, (unsigned)pi.dataRevision, (unsigned)dataRevision);
                 return false;
             }
             if (k == 0) parts = std::max<int>(1, pi.partCount);

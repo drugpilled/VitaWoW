@@ -93,14 +93,14 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 3.02 Inspect doodad conversion
 - [x] 3.03 Import placement colors
 - [x] 3.04 Preserve placement colors
-- [ ] 3.05 Update runtime loading
-- [ ] 3.06 Pass placement lighting to renderer
+- [x] 3.05 Update runtime loading (implementation recorded in phase notes; device acceptance separate)
+- [x] 3.06 Pass placement lighting to renderer (implementation recorded in phase notes; device acceptance separate)
 - [ ] 3.07 Implement ambient and directional blending
 - [ ] 3.08 Handle outdoor doodads
-- [ ] 3.09 Handle emissive and unlit materials
-- [ ] 3.10 Support per-placement lighting
-- [ ] 3.11 Add regression tests
-- [ ] 3.12 Build converter and VPK
+- [x] 3.09 Handle emissive and unlit materials (implementation recorded in phase notes; device acceptance separate)
+- [x] 3.10 Support per-placement lighting (implementation recorded in phase notes; device acceptance separate)
+- [x] 3.11 Add regression tests (implementation recorded in phase notes; device acceptance separate)
+- [x] 3.12 Build converter and VPK (implementation recorded in phase notes; device acceptance separate)
 - [ ] 3.13 Verify indoors
 - [ ] 3.14 Verify outdoors
 - [ ] 3.15 Benchmark
@@ -115,15 +115,15 @@ Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes 
 - [x] 4.05 Parse intensity (synthetic CI)
 - [x] 4.06 Parse attenuation (field layout only; formula unverified)
 - [x] 4.07 Parse MOLR associations (synthetic CI)
-- [ ] 4.08 Transform world coordinates
-- [ ] 4.09 Handle rotations
-- [ ] 4.10 Handle repeated placements
+- [x] 4.08 Transform world coordinates (implementation recorded in phase notes; device acceptance separate)
+- [x] 4.09 Handle rotations (implementation recorded in phase notes; device acceptance separate)
+- [x] 4.10 Handle repeated placements (implementation recorded in phase notes; device acceptance separate)
 - [x] 4.11 Design compact records
 - [x] 4.12 Export records (synthetic CI)
 - [x] 4.13 Load records (host CI, Vita build)
 - [x] 4.14 Associate streamed geometry (host lifecycle CI)
 - [x] 4.15 Unload lights (host lifecycle CI; map shutdown source-verified)
-- [ ] 4.16 Debug visualization (implemented: `.dbg lights` markers / radius / near; device check pending)
+- [x] 4.16 Debug visualization implemented; device check remains in 4V.17.
 - [x] 4.17 Synthetic tests
 - [ ] 4.18 Verify Undercity
 - [ ] 4.19 Verify dungeons
@@ -337,3 +337,6 @@ Numbered 4V to avoid clashing with Phase 9. Implemented / build-verified / devic
 - [ ] 4V.19 Close Phase 4
 
 Implementation commits ef65526 (counters, fixtures), 9572051 (`.dbg lights`, perf log, HUD markers), 868a31b (converter LLIT report). All build-verified on the host (streamer ASan run, converter tests); Vita/Windows CI for these commits pending when written. Nothing here is device-verified.
+
+## Current acceptance — b1266 (2026-12-17)
+The LLIT diagnostic merge 525b4cb3 is contained in the successful Vita build 50206228331. Converter and lifecycle fixture acceptance is recorded in 4V.01–4V.05. Earlier notes saying no runtime reader or serialization exists are historical and superseded by the LLIT reader/writer sections. Phase 3 placement color and static batching have reported successful device feedback; outdoor coverage and formal benchmarks remain open. Phase 4 still requires real Vanilla asset coordinate/attenuation verification, map 0 reconversion and device diagnostics (4V.14–4V.19). No renderer consumes LLIT lights yet; phases 5–10 remain open. No new lighting tests or implementation changes in this documentation audit.

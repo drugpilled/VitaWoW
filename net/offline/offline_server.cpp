@@ -24,6 +24,7 @@
 #include <ctime>   // WoWVita step 2: the stat fields (SF::)
 #include "offline_bots.hpp"
 #include "offline_data.hpp"
+#include "offline_events.hpp"
 
 namespace w3n {
 namespace offline {
@@ -995,6 +996,8 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     incoming_.clear();
     outgoing_.clear();
     for (int i = 0; i < kMaxParty; ++i) world_.setCompanionGivenMask(i, save_.botGiven[(size_t)i]);   // (step 8: items it was given)
+    world_.presetGameEvents(currentGameEvents());   // WoWVita: the holidays running now, so the first pass brings their spawns
+    gameEventsNextMs_ = nowMs + 30000;
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
@@ -3732,6 +3735,12 @@ void OfflineSession::sendClock(uint16_t op) {
     w.f32(1440.0f / (len * 3600.0f));   // game minutes a second (1/60 at 24 h)
     send(op, w.b);
     clockDayLength_ = g_realm.dayLength;
+}
+
+// WoWVita: the holidays running now by the console's own date and time (offline_events.cpp); none with Holidays off
+std::vector<uint16_t> OfflineSession::currentGameEvents() const {
+    if (!g_realm.holidays || !data_ || data_->gameEvents.empty()) return {};
+    return activeGameEvents(data_->gameEvents, deviceLocalTime());
 }
 
 // ---------------------------------------------------------------- weather (WoWVita: vMaNGOS Weather.cpp)
@@ -6474,6 +6483,16 @@ void OfflineSession::update(uint32_t nowMs) {
     }
     if (g_realm.dayLength != clockDayLength_) sendClock(SMSG_GAMESPEED_SET);   // (the Realm page changed the day length)
     weatherUpdate(nowMs);
+    if ((int32_t)(nowMs - gameEventsNextMs_) >= 0) {   // WoWVita: a holiday begins or ends (the console's clock, every 30 s)
+        gameEventsNextMs_ = nowMs + 30000;
+        const std::vector<uint16_t> before = world_.activeGameEventIds();
+        world_.setActiveGameEvents(currentGameEvents(), nowMs);
+        if (trace && before != world_.activeGameEventIds()) {
+            std::string m = "game events now:";
+            for (uint16_t id : world_.activeGameEventIds()) m += " " + std::to_string(id);
+            trace(m);
+        }
+    }
     if (!pendingFlight_.empty() && !pendingFlightAt_) pendingFlightAt_ = nowMs + 1500;
     if (!pendingFlight_.empty() && (int32_t)(nowMs - pendingFlightAt_) >= 0) {   // batch K: logged out in the air
         std::vector<uint32_t> route;

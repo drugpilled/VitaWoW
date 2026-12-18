@@ -91,7 +91,7 @@ private:
         bool focusable;
     };
     enum WidgetKind : uint8_t { kButton = 0, kField, kRace, kSex, kClass, kLook, kRealmRow, kCharRow, kTab, kScrollUp,
-                                kScrollDown };
+                                kScrollDown, kChangelogButton };
     void addTop(int x, int y, int w, int h, GlueAction a, int arg, uint8_t kind, bool focusable = true) {
         top_.push_back({x, y, w, h, a, arg, kind, focusable});
     }
@@ -115,6 +115,7 @@ private:
     void iconButton(HudList& l, int x, int y, int size, const char* iconName, const char* fallback, bool selected,
                     bool focus, bool enabled) const;
     void dialogs(HudList& l, int w, int h, const GlueModel& m, bool topScreen);
+    void changelog(HudList& l, int w, int h);
     void topLogin(HudList& l, const GlueModel& m);
     void topRealms(HudList& l, const GlueModel& m);
     void topChars(HudList& l, const GlueModel& m);
@@ -128,6 +129,8 @@ private:
     GlueScreen screen_ = GlueScreen::Login;
     bool screenSeen_ = false;
     int focus_ = -1;
+    bool changelogOpen_ = false;
+    int changelogScroll_ = 0, changelogMax_ = 0, changelogDrag_ = -1, changelogDragStart_ = 0;
     bool confirmDelete_ = false;
     int infoTab_ = 0;              // creation, touch screen: 0 race, 1 class
     int infoScroll_ = 0, infoHeight_ = 0;

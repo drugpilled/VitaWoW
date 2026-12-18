@@ -36,3 +36,10 @@ Findings:
 - PackIndex exposes dataRevision and needsReconversion(); checked on every open including map transitions. Legacy absent PINF remains revision zero; malformed present PINF rejected. Mixed base map/pool revisions rejected independently of buildId. Extras do not certify base data. Reset terrain bounds on reopen.
 - Added revision policy fixture and CI synthetic converter output inspection. Actual runtime reader integration fixtures and generated pack verification still pending.
 - Previous Windows and Linux runs still in progress; Vita run cancelled with artifact upload failure. Warning UI not implemented.
+
+## 1.04 implementation
+- [x] Graphical startup and map transition warning using HudList and existing UI palette.
+- [x] Installed/required revisions and controller acknowledgement, remembered per revision for session.
+- [x] Preserve fatal incompatible/mixed pack checks.
+- [ ] Runtime metadata reader integration fixtures.
+- [ ] Verify CI and Vita layout/input on hardware. Blocking warning during map transition may delay network servicing; verify and move to nonblocking modal if necessary.

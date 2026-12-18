@@ -348,11 +348,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
                 const GoTemplate* t = data_->gameObject((uint32_t)s.miscValue[k]);
                 if (t && t->type == kGoFishingNode) {
                     if (!skills_.count(kFishing)) return 44;
-                    if (liquidLevel) {   // the bobber lands 10-20 yards ahead, on water
-                        float lv = 0;
-                        const float dx = caster.x + std::cos(caster.o) * 15.0f, dy = caster.y + std::sin(caster.o) * 15.0f;
-                        if (!liquidLevel(dx, dy, caster.z + 2.0f, &lv)) return 52;   // NOT_FISHABLE
-                    }
+                    if (!rollBobberSpot(caster, s)) return 52;   // NOT_FISHABLE (Spell::EffectTransmitted)
                 }
                 break;
             }
@@ -511,6 +507,38 @@ void World::createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t 
 }
 
 // the fishing bobber (and other objects spells put in the world)
+// Spell::EffectTransmitted for the fishing bobber: a point between the spell's minimum and maximum range at a random angle
+// within (max - min) / (max + the caster's bounding radius) of straight ahead, cut short where the line from the caster's
+// head (2 yd up) meets something; it must be on water at least 1 yd deep and in sight (else SPELL_FAILED_NOT_FISHABLE).
+bool World::rollBobberSpot(const Entity& caster, const SpellInfo& s) {
+    bobberSpot_.valid = false;
+    float minD = data_ ? data_->rangeMin(s) : 0.0f, maxD = data_ ? data_->rangeMax(s) : 0.0f;
+    if (!data_ || !data_->ranges.count(s.rangeIndex) || maxD <= minD) { minD = 10.0f; maxD = 20.0f; }   // (no SpellRange: Fishing's 10-20 yd)
+    const float dis = (float)rng_.below(10001) / 10000.0f * (maxD - minD) + minD;
+    const float maxAngle = (maxD - minD) / (maxD + 0.388f);
+    const float ang = caster.o + maxAngle * ((float)rng_.below(10001) / 10000.0f - 0.5f);
+    float fx = caster.x + dis * std::cos(ang), fy = caster.y + dis * std::sin(ang);
+    const float eyeZ = caster.z + 2.0f;
+    if (losFn && !losFn(caster.x, caster.y, eyeZ, fx, fy, caster.z)) {   // GetLosHitPosition: the last point in sight
+        float lo = 0.0f, hi = 1.0f;
+        for (int i = 0; i < 8; ++i) {
+            const float mid = (lo + hi) * 0.5f;
+            if (losFn(caster.x, caster.y, eyeZ, caster.x + (fx - caster.x) * mid, caster.y + (fy - caster.y) * mid, caster.z)) lo = mid; else hi = mid;
+        }
+        const float back = std::max(0.0f, lo * dis - 1.5f) / dis;   // (1.5 yd short of the hit)
+        fx = caster.x + (fx - caster.x) * back; fy = caster.y + (fy - caster.y) * back;
+    }
+    float level = caster.z - 1.0f;
+    if (liquidLevel) {
+        if (!liquidLevel(fx, fy, caster.z + 1.0f, &level)) return false;
+        float ground = 0.0f;
+        if (groundFn_ && groundFn_(fx, fy, level, &ground) && level - ground < 1.0f) return false;   // (too shallow)
+        if (losFn && !losFn(caster.x, caster.y, eyeZ, fx, fy, level)) return false;
+    }
+    bobberSpot_ = {fx, fy, level, true};
+    return true;
+}
+
 void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs) {
     if (!data_) return;
     const GoTemplate* t = data_->gameObject((uint32_t)s.miscValue[k]);
@@ -524,12 +552,9 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     int32_t life = data_->durationMs(s, caster.level);
     if (life <= 0) life = 20000;
     if (t->type == kGoFishingNode) {
-        const float dist = 10.0f + (float)rng_.below(1000) / 100.0f;   // 10-20 yards ahead
-        x = caster.x + std::cos(caster.o) * dist;
-        y = caster.y + std::sin(caster.o) * dist;
-        float lv = caster.z - 1.0f;
-        if (liquidLevel) liquidLevel(x, y, caster.z + 2.0f, &lv);
-        z = lv;
+        if (!bobberSpot_.valid) rollBobberSpot(caster, s);   // (a cast that skipped the check: a script's)
+        x = bobberSpot_.x; y = bobberSpot_.y; z = bobberSpot_.z;
+        bobberSpot_.valid = false;
         // vMaNGOS EffectTransmitted: the fish bites 3 / 7 / 13 / 17 seconds before the cast's end; 5 s to catch it
         static const int32_t kLast[4] = {3, 7, 13, 17};
         const int32_t lastSec = kLast[rng_.below(4)];
@@ -735,6 +760,8 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
     };
     if (!biting) { endCast(); b.despawnMs = nowMs; return 0; }
     const int32_t skill = (int32_t)skillValue(kFishing);
+    uint32_t areaId = this->areaId, zoneId = this->zoneId;   // GameObject::Use: GetZoneAndAreaId of the bobber itself
+    if (areaAtFn) { uint32_t a = 0, z = 0; if (areaAtFn(b.x, b.y, &a, &z) && (a || z)) { areaId = a; zoneId = z ? z : a; } }
     int32_t zoneSkill = 0;
     if (data_) {
         auto a = data_->fishingSkill.find(areaId);

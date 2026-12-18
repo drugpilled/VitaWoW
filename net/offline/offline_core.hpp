@@ -2175,6 +2175,7 @@ public:
     // ---- WoWVita step 4 (offline_professions.cpp): professions, gathering, skinning, crafting, fishing, using items
     std::function<bool(float x, float y, float z, float* level)> liquidLevel;   // the game's water surface (fishing)
     uint32_t zoneId = 0, areaId = 0;            // where the client says the player is (fishing loot / skill)
+    std::function<bool(float x, float y, uint32_t* area, uint32_t* zone)> areaAtFn;   // the area / zone at a point (the bobber's)
     // parity sweep 4: the liquid at a point with its kind (W3D_LIQ_* flags: 0-3 water / ocean / magma / slime, 4 deep)
     std::function<bool(float x, float y, float z, float* level, uint8_t* flags)> liquidInfo;
     // the environment (offline_environment.cpp): exploration, rest, falls, breath / fatigue / lava
@@ -2648,6 +2649,8 @@ private:
     void tickWorldTraps(uint32_t nowMs);
     void tickInvisibility(uint32_t nowMs);
     bool playerDetects(const Entity& c, uint32_t nowMs) const;
+    struct BobberSpot { float x = 0, y = 0, z = 0; bool valid = false; } bobberSpot_;
+    bool rollBobberSpot(const Entity& caster, const SpellInfo& s);   // Spell::EffectTransmitted (fishing)
     bool noDurabilityDeath_ = false;   // the killing spell has SPELL_ATTR_EX3_NO_DURABILITY_LOSS
     uint32_t invisTickMs_ = 0;
     void triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs);

@@ -642,6 +642,14 @@ static uint32_t zoneAtPoint(uint32_t mapId, float x, float y) {
     return a;
 }
 
+// WoWVita: the area and zone at a point of the current map, for the offline server (the fishing bobber's: GetZoneAndAreaId)
+static bool offlineAreaAt(float x, float y, uint32_t* area, uint32_t* zone) {
+    if (!zoneAtPoint(g_login.mapId(), x, y)) return false;   // (loads the grid; 0: nothing known there)
+    *area = g_mapAreas.areaAt(g_login.mapId(), x, y);
+    *zone = zoneAtPoint(g_login.mapId(), x, y);
+    return true;
+}
+
 // WoWVita: Undercity lies far UNDER Tirisfal Glades; the area grid is the terrain's, so down there it still says Tirisfal. Feet more than
 // 20 yd below the terrain of Tirisfal (zone 85, Eastern Kingdoms) are in Undercity (zone 1497): its map, its name.
 static uint32_t g_climateZone = 0;   // WoWVita: the zone we stand in (the sky's cloud cover follows its climate)
@@ -1982,7 +1990,7 @@ int main() {
                 {   // WoWVita step 4: the server hears of the zone (CMSG_ZONEUPDATE, as the stock client does); offline also of the area
                     uint32_t area = audio::area();
                     if (area == ~0u) area = 0;
-                    g_login.noteArea(area, zone);
+                    g_login.noteArea(area, zone, offlineAreaAt);
                     if (zone && g_login.game().selfObject()) g_login.game().noteZone(zone, g_login.sessionMs());
                 }
             }

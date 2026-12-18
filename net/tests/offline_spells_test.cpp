@@ -2010,6 +2010,13 @@ prof:
         CHECK(fr == 0 && w.bobber() != 0, "the bobber is out (cast %u)", fr);
         const WorldObject* bo = h.gs.objects.find(w.bobber());
         CHECK(bo && h.gs.fishingBobber() == w.bobber(), "the client sees its bobber");
+        if (const Entity* be = w.gameObject(w.bobber())) {   // Spell::EffectTransmitted: min-max range, within the angle of ahead
+            const float d = std::hypot(be->x - p->x, be->y - p->y);
+            float da = std::atan2(be->y - p->y, be->x - p->x) - p->o;
+            while (da > 3.14159f) da -= 6.28318f;
+            while (da < -3.14159f) da += 6.28318f;
+            CHECK(d >= 9.9f && d <= 20.1f && std::fabs(da) <= 0.5f * 10.0f / 20.388f + 0.01f, "the bobber lands 10-20 yd ahead (%.1f yd, %.2f rad)", d, da);
+        }
         bool caught = false;
         for (int attempt = 0; attempt < 4 && !caught; ++attempt) {   // (at skill 1 a hooked fish can still get away: up to 4 casts)
             if (attempt) { calm(); w.castSpell(*p, 7620, 0, nullptr, h.now, false, 0); safeRun(300); }

@@ -66,8 +66,9 @@ public:
     bool offlineMode() const { return offline_ && phase_ != Phase::Offline; }
     bool offlineWorld() const { return offline_ && phase_ == Phase::InWorld; }
     // WoWVita step 4: where the character stands (fishing: the area's / zone's fish and skill)
-    void noteArea(uint32_t area, uint32_t zone) {
+    void noteArea(uint32_t area, uint32_t zone, bool (*areaAt)(float, float, uint32_t*, uint32_t*) = nullptr) {
         if (!offlineWorld()) return;
+        if (areaAt && !offlineSession_.world().areaAtFn) offlineSession_.world().areaAtFn = areaAt;   // (the fishing bobber's area)
         offlineSession_.world().areaId = area;
         offlineSession_.world().zoneId = zone;
     }

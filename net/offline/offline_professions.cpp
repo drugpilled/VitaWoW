@@ -502,7 +502,17 @@ void World::createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t 
     const uint32_t want = std::min<uint32_t>(stackMax, (uint32_t)std::max(1, count));
     const uint32_t fit = std::min<uint32_t>(want, roomFor(s.itemType[k]));
     if (!fit) return;
+    // docs/AUCTION_HOUSE_DESIGN.md section 5: a profession recipe's output is the player's own work (a spell of a trade skill
+    // line); conjuring, summoned items and other spells that make things are not
+    // (alchemy, blacksmithing, enchanting, engineering, leatherworking, tailoring, mining's smelting, cooking, first aid, poisons)
+    static const uint16_t kTrades[] = {171, 164, 333, 202, 165, 197, 186, 185, 129, 40};
+    bool trade = false;
+    if (data_)
+        for (auto range = data_->skillBySpell.equal_range(s.id); range.first != range.second; ++range.first)
+            trade |= std::find(std::begin(kTrades), std::end(kTrades), range.first->second.skill) != std::end(kTrades);
+    craftingGrant_ = trade;
     addItemToPlayer(s.itemType[k], (uint16_t)fit, nowMs);
+    craftingGrant_ = false;
     craftSkillGain(s.id);
 }
 

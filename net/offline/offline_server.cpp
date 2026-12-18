@@ -5099,7 +5099,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         m.subject = who + " returns your item";
         m.item = item.entry;
         m.itemCount = item.count;
-        m.itemDurLost = item.durLost; m.itemFlags = item.flags; m.itemEnch = item.ench;
+        m.itemDurLost = item.durLost; m.itemFlags = item.flags; m.itemEnch = item.ench; m.itemCrafted = craftedOf(item);
         m.deliverAt = (uint32_t)std::time(nullptr);
         m.expireAt = m.deliverAt + 30u * 86400u;
         save_.rosterMail[(size_t)save_.active].push_back(m);
@@ -5391,7 +5391,7 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                     profile.bag[k].flags == it.flags && profile.bag[k].ench.perm == it.ench.perm &&
                     profile.bag[k].ench.temp == it.ench.temp && profile.bag[k].ench.tempMs == it.ench.tempMs &&
                     profile.bag[k].ench.charges == it.ench.charges && profile.bag[k].ench.prop == it.ench.prop &&
-                    profile.bag[k].count + it.count <= stackMax) { profile.bag[k].count = (uint16_t)(profile.bag[k].count + it.count); return true; }
+                    profile.bag[k].count + it.count <= stackMax) { profile.bag[k].crafted = (uint16_t)(craftedOf(profile.bag[k]) + craftedOf(it)); profile.bag[k].count = (uint16_t)(profile.bag[k].count + it.count); return true; }
         if (profile.bagCount >= bagCap() || profile.bagCount >= 20) return false;
         BagItem b = it; b.slot = profile.bagCount;
         profile.bag[profile.bagCount++] = b;
@@ -5442,11 +5442,12 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
                 const int why = wearable ? world_.companionGive(slot, offered, &returned, force) : 1;
                 const bool worn = why == 0;
                 BagItem moved = bi; moved.count = cnt;
+                { BagItem src = bi; moved.crafted = takeCrafted(src, cnt); }   // (ordinary units first, as in a split)
                 if (!worn && !bagAdd(moved)) { status = 4; if (wearable) whyNot(why, bi.entry); }
                 else {
                     const uint8_t before = world_.playerProfile().bagCount;
                     if (cnt >= have) world_.takeBagItem(bagIdx);
-                    else world_.playerProfile().bag[bagIdx].count = (uint16_t)(have - cnt);
+                    else { BagItem& src = world_.playerProfile().bag[bagIdx]; takeCrafted(src, cnt); src.count = (uint16_t)(have - cnt); }
                     if (returned.entry && !world_.addItemToPlayer(returned, nowMs)) world_.companionReturns.push_back({slot, returned});
                     sendChat(0x0A, 0, "Companions: " + who + (worn ? " now wears " : " keeps ") + itemName(bi.entry) + (worn ? "." : " in its bag."));
                     resendBag(std::max(before, world_.playerProfile().bagCount));
@@ -7682,7 +7683,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 m.item = pr.bag[index].entry;
                 m.itemCount = std::max<uint32_t>(1, pr.bag[index].count);
                 const uint8_t before = pr.bagCount;
-                m.itemDurLost = world_.takeBagItem(index).durLost;
+                { const BagItem taken = world_.takeBagItem(index); m.itemDurLost = taken.durLost; m.itemEnch = taken.ench; m.itemCrafted = craftedOf(taken); }
                 for (int i = index; i < before; ++i) {   // the slots after it moved up
                     Writer w;
                     w.u64((uint64_t)itemGuidFor(false, i));
@@ -7744,6 +7745,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             BagItem attachment; attachment.entry = m->item;
             attachment.count = (uint16_t)std::max<uint32_t>(1, m->itemCount);
             attachment.durLost = m->itemDurLost; attachment.flags = m->itemFlags; attachment.ench = m->itemEnch;
+            attachment.crafted = std::min<uint16_t>(m->itemCrafted, attachment.count);
             if (!world_.addItemToPlayer(attachment, nowMs)) { result(id, 2, 1); return; }
             if (m->cod) {
                 if (p->money < m->cod) { result(id, 2, 3); return; }
@@ -7763,7 +7765,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 m->cod = 0;
             }
             m->item = 0;
-            m->itemDurLost = 0; m->itemFlags = 0; m->itemEnch = ItemEnchants();
+            m->itemDurLost = 0; m->itemFlags = 0; m->itemEnch = ItemEnchants(); m->itemCrafted = 0;
             m->itemCount = 0;
             sendInventory();
             sendSelfFields();
@@ -8074,6 +8076,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             a.id = save_.nextAuctionId++;
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
             a.deposit = deposit; a.leftMs = minutes * 60000u; a.owner = me; a.durLost = bi.durLost;
+            a.crafted = craftedOf(bi);   // (section 5: the listed units' provenance goes with them, and back on a return)
             save_.auctions.push_back(a);   // (no sale is evaluated now: only at the market's scheduled refreshes)
             resendBag(before);
             sendSelfFields();

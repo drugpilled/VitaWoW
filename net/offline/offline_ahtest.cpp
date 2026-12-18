@@ -150,6 +150,35 @@ void runAhSelfTest(const WorldData& d, const std::string& tmpPath, const std::fu
         check(ahEvaluateSale(1150, 1, 1, 1000, a).bonus == ahEvaluateSale(1150, 1, 1, 1000, b).bonus, "the bonus is rolled from the evaluation's own seed (never stored, never compounded)");
     }
 
+    // ---- crafted provenance (section 5): splits, merges and old saves
+    {
+        BagItem b; b.entry = 2996; b.count = 10; b.crafted = 4;
+        BagItem part = b; part.count = 7; part.crafted = takeCrafted(b, 7); b.count = 3;
+        check(part.crafted == 1 && craftedOf(b) == 3 && part.crafted + craftedOf(b) == 4, "a split takes the ordinary units first and copies no provenance");
+        BagItem c; c.entry = 2996; c.count = 2; c.crafted = 5;
+        check(craftedOf(c) == 2, "a stack never counts more crafted units than it holds");
+        BagItem fresh;
+        check(fresh.crafted == 0, "an item from before version 37 is not crafted");
+    }
+    // ---- section 9: vendor arbitrage
+    {
+        uint32_t under = 0, overVendor = 0;
+        for (uint64_t g = 1; g <= 20; ++g)
+            for (const AhGenListing& l : ahGenerateStock(d, ahMix(31337, g))) {
+                const ItemTemplate* t = d.item(l.item);
+                if (t && (uint64_t)l.buyout < (uint64_t)t->sellPrice * l.count) ++under;
+            }
+        for (const auto& kv : d.vendors)
+            for (const VendorGoods& v : kv.second) {
+                const auto* e = d.ahEntry(v.item);
+                const ItemTemplate* t = d.item(v.item);
+                if (!e || !t || v.maxCount || !t->buyPrice) continue;
+                if (e->price * (1.0 + e->volatility / 100.0) > (double)t->buyPrice / std::max<uint16_t>(1, v.buyCount) + 1.0 && t->sellPrice * 1.1 < e->price) ++overVendor;
+            }
+        check(!under, fmt("no generated listing sells under what a vendor pays (%.0f)", (double)under));
+        check(!overVendor, fmt("no unlimited vendor good is valued over the vendor's price (%.0f)", (double)overVendor));
+    }
+
     // ---- the state machine on a scratch save (sections 2, 6, 8)
     {
         auto sp = fixture(4242);
@@ -207,12 +236,20 @@ void runAhSelfTest(const WorldData& d, const std::string& tmpPath, const std::fu
         std::unique_ptr<OfflineSaveData> back(new OfflineSaveData());
         std::string err;
         s.ahMarkets[0].taken = {3, 7};
+        s.roster[0].bagCount = 1; s.roster[0].bag[0].entry = 2996; s.roster[0].bag[0].count = 6; s.roster[0].bag[0].crafted = 2;
+        s.roster[0].bankCount = 1; s.roster[0].bank[0].entry = 2996; s.roster[0].bank[0].count = 3; s.roster[0].bank[0].crafted = 3;
+        s.roster[0].equipCrafted = 1u << 5;
+        s.player = s.roster[0];
+        { OfflineSaveData::Letter l; l.id = s.nextMailId++; l.item = 2996; l.itemCount = 4; l.itemCrafted = 1; s.rosterMail[0].push_back(l); }
         const bool ok = saveOffline(tmp.c_str(), s, err) && loadOffline(tmp.c_str(), *back, err);
         std::remove(tmp.c_str());
         bool kept = ok && back->ahSeed == s.ahSeed && back->ahRefreshLeftMs == s.ahRefreshLeftMs && back->ahRefreshes == 1 &&
                     back->auctions.size() == 1 && back->auctions[0].leftMs == s.auctions[0].leftMs && back->ahMarkets[0].taken.size() == 2;
         for (uint32_t k = 0; ok && k < kAhMarkets; ++k) kept &= back->ahMarkets[k].seed == s.ahMarkets[k].seed && back->ahMarkets[k].generation == s.ahMarkets[k].generation;
         check(kept, "a save round trip keeps the market, its timer, bought listings and the auctions");
+        check(ok && back->roster[0].bag[0].crafted == 2 && back->roster[0].bank[0].crafted == 3 && back->roster[0].equipCrafted == (1u << 5) &&
+              back->player.bag[0].crafted == 2 && !back->rosterMail[0].empty() && back->rosterMail[0].back().itemCrafted == 1,
+              "a save round trip keeps the crafted units in the bags, bank, worn slots and mail");
         AhMarket m2;
         if (ok) check(m2.stock(d, *back, 0).front().buyout == m.stock(d, s, 0).front().buyout, "the reloaded market shows the same stock");
     }

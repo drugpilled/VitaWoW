@@ -112,14 +112,84 @@ static int auctionHouseTests(const WorldData& data) {
         CHECK(won, "the generated listing we bid on is won at the refresh");
         CHECK(p->money == money0, "nothing is paid out of the bags: it all comes by mail");
     }
+    // crafted provenance (section 5): Bolt of Linen Cloth (2996) bought and made with Tailoring (2963)
+    {
+        const uint32_t bolt = 2996;
+        CharacterProfile& pr = w.playerProfileMutable();
+        auto total = [&](bool crafted) {
+            uint32_t n = 0;
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == bolt) n += crafted ? craftedOf(pr.bag[i]) : pr.bag[i].count;
+            for (int i = 0; i < pr.bankCount; ++i) if (pr.bank[(size_t)i].entry == bolt) n += crafted ? craftedOf(pr.bank[(size_t)i]) : pr.bank[(size_t)i].count;
+            return n;
+        };
+        auto index = [&] { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == bolt) return i; return -1; };
+        w.addItemToPlayerForTest(bolt, 3, h.now);
+        CHECK(total(false) == 3 && total(true) == 0, "bought or looted bolts are not crafted");
+        w.addItemToPlayerForTest(2589, 4, h.now);
+        w.createItemForTest(2963, h.now); w.createItemForTest(2963, h.now);
+        CHECK(total(false) == 5 && total(true) == 2, "two bolts made with Tailoring join the stack as crafted (%u of %u)", total(true), total(false));
+        // split: ordinary units leave first, nothing is copied
+        int ix = index();
+        const int fromV = pr.bag[ix].slot;
+        int freeV = -1; for (int v = 0; v < kBackpackSlots; ++v) if (w.indexAtVSlot(v) < 0) { freeV = v; break; }
+        CHECK(freeV >= 0 && w.splitStored(fromV, freeV, 4) == 0, "split 4 off the stack of 5");
+        const int split = w.indexAtVSlot(freeV);
+        CHECK(split >= 0 && pr.bag[split].count == 4 && craftedOf(pr.bag[split]) == 1 && total(true) == 2, "the split part: 3 ordinary + 1 crafted; 2 crafted in all (%u)", total(true));
+        CHECK(w.moveStored(freeV, fromV) == 0 && total(false) == 5 && total(true) == 2, "merged back: still 2 crafted of 5");
+        // the bank and back
+        ix = index();
+        const int bk = w.bankFromBag(ix);
+        CHECK(bk >= 0 && craftedOf(pr.bank[(size_t)bk]) == 2, "banked with its provenance");
+        CHECK(w.bagFromBank(bk) >= 0 && total(true) == 2, "and back out");
+        // an auction: listed with its crafted units, cancelled, returned by mail, taken back
+        ix = index();
+        Bytes sell = guidBytes(ah->guid);
+        const uint64_t g = 0x40000000u | (0x2000u + (uint32_t)ix);
+        for (int i = 0; i < 8; ++i) sell.push_back((uint8_t)(g >> (8 * i)));
+        put32(sell, 99999999); put32(sell, 0); put32(sell, 480);   // (8 h: it outlasts the next refresh)
+        h.session.onClientPacket(0x256, sell, h.now); h.run(100);
+        OfflineSaveData::Auction* mine = nullptr;
+        for (auto& a : sv.auctions) if (a.owner && a.item == bolt) mine = &a;
+        CHECK(mine && mine->crafted == 2 && mine->count == 5, "listed: 2 of its 5 units crafted");
+        if (mine) {
+            h.session.auctionTickForTest(sv.ahRefreshLeftMs);
+            const auto& ev = h.session.ahMarketForTest().lastEvals;
+            bool bonus = false;
+            for (const auto& e : ev) bonus |= e.bonus >= 0.10 && e.bonus <= 0.20;
+            CHECK(bonus, "its evaluation carries a 10-20 %% bonus for the crafted units");
+            Bytes c = guidBytes(ah->guid); put32(c, mine->id);
+            h.session.onClientPacket(0x257, c, h.now); h.run(100);
+            const auto& box = sv.rosterMail[sv.active];
+            CHECK(!box.empty() && box.back().item == bolt && box.back().itemCrafted == 2, "cancelled: the letter keeps the provenance");
+            const uint32_t mailId = box.empty() ? 0 : box.back().id;
+            Bytes t; for (int i = 0; i < 8; ++i) t.push_back(0); put32(t, mailId);   // CMSG_MAIL_TAKE_ITEM: u64 mailbox, u32 mail
+            h.session.onClientPacket(0x246, t, h.now); h.run(100);
+            CHECK(total(false) == 5 && total(true) == 2, "taken from the mail: 2 crafted of 5 again (%u of %u)", total(true), total(false));
+        }
+        // a market purchase is never crafted
+        bool clean = true;
+        for (const auto& l : sv.rosterMail[sv.active]) if (l.subject.find(":0:1") != std::string::npos) clean &= l.itemCrafted == 0;
+        CHECK(clean, "items won or bought at the auction house are not crafted");
+        // the vendor still pays the template price
+        ix = index();
+        const uint32_t sellPrice = data.item(bolt)->sellPrice, money0 = p->money;
+        const uint32_t got = w.sellBagItem(ix, 0, h.now);
+        CHECK(got == sellPrice * 5 && p->money == money0 + got, "a vendor pays the usual %u for the crafted stack", got);
+    }
     // the save: market and timers survive a reload
     {
-        const uint64_t seed = sv.ahSeed; const uint32_t left = sv.ahRefreshLeftMs, gen = sv.ahMarkets[0].generation;
+        w.addItemToPlayerForTest(2589, 2, h.now);
+        w.createItemForTest(2963, h.now);   // (a crafted bolt in the bags for the round trip)
+        const uint64_t seed = sv.ahSeed; const uint32_t left = sv.ahRefreshLeftMs, gen = sv.ahMarkets[0].generation, refreshes = sv.ahRefreshes;
         CHECK(h.session.save(&err), "saved");
         auto h2 = std::make_unique<Harness>(); h2->party = false;
         if (h2->start(data, "/tmp/w3d_offline_spells/ah.w3d", err, -1)) {
             OfflineSaveData& s2 = h2->session.saveForTest();
-            CHECK(s2.ahSeed == seed && s2.ahRefreshLeftMs == left && s2.ahMarkets[0].generation == gen && s2.ahRefreshes == 1, "the reloaded market: same seed, generation and time to refresh");
+            CHECK(s2.ahSeed == seed && s2.ahRefreshLeftMs == left && s2.ahMarkets[0].generation == gen && s2.ahRefreshes == refreshes, "the reloaded market: same seed, generation and time to refresh");
+            uint32_t crafted = 0;
+            const CharacterProfile& rp = h2->session.world().playerProfile();
+            for (int i = 0; i < rp.bagCount; ++i) if (rp.bag[i].entry == 2996) crafted += craftedOf(rp.bag[i]);
+            CHECK(crafted == 1, "the crafted bolt is still crafted after a reload (%u)", crafted);
         }
     }
     return fails;

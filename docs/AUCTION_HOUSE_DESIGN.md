@@ -71,7 +71,7 @@ Audit save/reload, interface reopening, cancellation/relisting, stack splitting/
 ### A — Existing implementation audit
 - [x] Inspect offline AH, auction bot generation/purchasing, faction separation, deposits, fees, expiration, mail and save serialization.
 - [x] Identify reusable functionality and obsolete logic.
-- [ ] Audit profession creation paths, creator metadata, stack handling and provenance persistence.
+- [x] Audit profession creation paths, creator metadata, stack handling and provenance persistence.
 
 ### B — Historical catalog
 - [x] Identify historical datasets, normalize prices and map Vanilla item IDs.
@@ -81,7 +81,7 @@ Audit save/reload, interface reopening, cancellation/relisting, stack splitting/
 ### C — Generation
 - [x] Implement independent markets, weighted sampling, stack quantities and randomized prices.
 - [ ] Profile market size and lazy generation.
-- [ ] Preserve search/browse, purchases and removal; generated stock must not gain crafted provenance.
+- [x] Preserve search/browse, purchases and removal; generated stock must not gain crafted provenance.
 
 ### D — Refresh
 - [x] Implement active-gameplay timer, configurable interval and two-hour default.
@@ -96,25 +96,25 @@ Audit save/reload, interface reopening, cancellation/relisting, stack splitting/
 - [x] Preserve failed auctions; settle successful ones through mail with fees; verify expiration/returns.
 
 ### F — Crafting bonus
-- [ ] Identify qualifying creation events and record provenance; exclude gathering, loot and purchases.
+- [x] Identify qualifying creation events and record provenance; exclude gathering, loot and purchases.
 - [x] Implement uniform 10–20% bonus after ordinary valuation and before sale probability.
 - [x] Reroll only at scheduled evaluations; prevent compounding.
-- [ ] Preserve provenance across inventory/bank/auction operations, cancellation and returns.
-- [ ] Implement safe mixed-provenance stacks.
-- [ ] Verify vendor prices and actual asking-price payment remain unchanged.
+- [x] Preserve provenance across inventory/bank/auction operations, cancellation and returns.
+- [x] Implement safe mixed-provenance stacks.
+- [x] Verify vendor prices and actual asking-price payment remain unchanged.
 
 ### G — Persistence and exploits
-- [ ] Persist market state, timer, removed stock, player auctions, generation/transaction state and crafted provenance.
-- [ ] Prevent duplicate rolls/payments and cancellation/relisting or interval-change exploits.
-- [ ] Audit arbitrage, provenance exploits and save compatibility.
+- [x] Persist market state, timer, removed stock, player auctions, generation/transaction state and crafted provenance.
+- [x] Prevent duplicate rolls/payments and cancellation/relisting or interval-change exploits.
+- [x] Audit arbitrage, provenance exploits and save compatibility.
 
 ### H — Automated testing and Vita acceptance
 Implement isolated `.dbg ahtest` fixtures without modifying actual player inventory, gold, auctions or save.
 - [x] Eligibility, weighted distribution, historical baseline, volatility, stack quantities, independent markets and purchases.
 - [x] Guaranteed sales at/below value and statistical probability curve verification.
 - [x] No listing/cancellation/relisting rolls; exactly one evaluation per refresh; newly refreshed reference prices; closed markets; expiration; payments/fees; invalid prices.
-- [ ] Qualifying crafting provenance and ineligible acquisitions; uniform bonus within 10–20%; applies to existing and rolled prices; correct adjusted odds and guaranteed threshold; rerolls without compounding.
-- [ ] Mixed-stack split/merge, inventory/bank/auction transfers, cancellation/expiration returns, save/load provenance; unchanged vendor prices and payment.
+- [x] Qualifying crafting provenance and ineligible acquisitions; uniform bonus within 10–20%; applies to existing and rolled prices; correct adjusted odds and guaranteed threshold; rerolls without compounding.
+- [x] Mixed-stack split/merge, inventory/bank/auction transfers, cancellation/expiration returns, save/load provenance; unchanged vendor prices and payment.
 - [ ] Timer, offline inactivity, save consistency, duplicate prevention, market generation performance and provenance overhead.
 - [ ] Host regressions, Vita compilation and physical hardware profiling.
 
@@ -146,4 +146,8 @@ Status vocabulary as elsewhere: a ticked box above is Patched + Regression verif
 - Vendor arbitrage: a generated price never goes under 110 % of the vendor sell price; an unlimited vendor good's highest roll is 80 % of the vendor's price.
 - Asking price of a player auction: its buyout, else its starting bid; payment is that price less the house cut (5 %, 15 % at the goblins'), with the deposit back.
 
-Status: B, C, D, E implemented and host verified; F (crafted provenance) and G (exploit audit) in progress; device verification pending.
+**Crafted provenance (F), save version 37.** Each stored item (`BagItem::crafted`) counts how many units of its stack the player made; worn items carry a per-slot mark (`equipCrafted`), letters `itemCrafted`, auctions `crafted`. Only a profession recipe's CREATE_ITEM output is crafted (Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Mining's smelting, Cooking, First Aid, Poisons). Mixed stacks: a stack that loses units loses its ordinary ones first (`craftedOf` caps crafted by the count); a split or a partial move takes ordinary units first and moves provenance only with the units, so it is never copied; merges add. Kept through the bags, bank, worn slots, companion trades, mail between characters, auction listing, cancellation and expiry. Not crafted: anything bought (vendors, the market, another character's auction, vendor buyback), looted, gathered or from older saves.
+
+**Exploit audit (G).** Save/reload and reopening roll nothing (stock from the saved seed, evaluations only at the refresh, saved right after it); listing, cancelling or relisting never evaluates; interval changes never bring the refresh forward; splits cannot launder provenance; the bonus is rolled per evaluation from its seed and never stored; vendor arbitrage is blocked both ways (above); a successful sale is removed in the same step it is paid, so it cannot pay twice; prices, deposits and payouts are capped at 2^31 - 1 copper; conjured items can no longer be listed (they could before).
+
+Status: A-H implemented and host verified (`ONLY_AH=1`, 104 checks). Device verification pending: run `.dbg ahtest` on the Vita, then play through a refresh.

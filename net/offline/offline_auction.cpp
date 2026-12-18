@@ -148,7 +148,7 @@ void AhMarket::mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t
     m.senderEntry = house;
     m.subject = std::to_string(item) + ":0:" + std::to_string(result);   // (the client words it: "Auction won: ...")
     m.item = item; m.itemCount = item ? count : 0; m.money = money; m.itemDurLost = durLost;
-    (void)crafted;
+    m.itemCrafted = item ? std::min<uint32_t>(crafted, count) : 0;
     m.deliverAt = (uint32_t)std::time(nullptr);
     m.expireAt = m.deliverAt + 30u * 86400u;
     if (toSlot < 4) s.rosterMail[toSlot].push_back(m);
@@ -156,7 +156,8 @@ void AhMarket::mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t
 }
 
 void AhMarket::finish(OfflineSaveData& s, const OfflineSaveData::Auction& a) {
-    if (a.bidder && a.bidder != 0xFF) mail(s, (uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost, a.crafted);   // AUCTION_WON
+    // AUCTION_WON: a purchase, never crafted for the buyer (section 5)
+    if (a.bidder && a.bidder != 0xFF) mail(s, (uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost, 0);
     if (a.owner) {
         const uint64_t money = (uint64_t)a.bid + a.deposit - ahAuctionCut(a.house, a.bid);
         mail(s, (uint8_t)(a.owner - 1), a.house, 0, 0, (uint32_t)std::min<uint64_t>(money, kAhMaxPrice), 2);   // AUCTION_SUCCESSFUL

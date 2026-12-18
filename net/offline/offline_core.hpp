@@ -998,7 +998,18 @@ struct SimEvent {
 
 // ---------------------------------------------------------------- character profile (persisted)
 // batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
-struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
+struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; uint16_t crafted = 0; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked); crafted: see craftedOf
+// docs/AUCTION_HOUSE_DESIGN.md section 5: how many units of a stack the player made with a profession (save version 37).
+// Read it through craftedOf: a stack that lost units lost its ordinary ones first, so crafted is capped by the count.
+inline uint16_t craftedOf(const BagItem& b) { return b.crafted < b.count ? b.crafted : b.count; }
+// 'n' units leave 'from' (a split, part of a stack moved onto another): the ordinary units go first, the crafted ones stay.
+// Returns how many crafted units left with them (call before lowering from.count).
+inline uint16_t takeCrafted(BagItem& from, uint16_t n) {
+    const uint16_t c = craftedOf(from), ordinary = (uint16_t)(from.count - c);
+    const uint16_t moved = n > ordinary ? (uint16_t)std::min<uint32_t>((uint32_t)(n - ordinary), c) : (uint16_t)0;
+    from.crafted = (uint16_t)(c - moved);
+    return moved;
+}
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
 constexpr uint8_t kBagSoulbound = 2;  // bound by being worn or used (bind on equip / use): ITEM_FLAG_BINDED
 
@@ -1038,6 +1049,7 @@ struct CharacterProfile {
     uint8_t partyMode = 0;                      // a player character's Party Management: 0 Casual, 1 Hardcore (applies to new hires)
     uint32_t recruitEquipMask = 0;              // worn slots holding recruitment gear (sold at a reduced value)
     uint32_t equipBound = 0;                    // worn slots whose item is soulbound (Item::SetBinding at equip / use)
+    uint32_t equipCrafted = 0;                  // worn slots whose item the player crafted (save version 37, docs/AUCTION_HOUSE_DESIGN.md)
     uint32_t heirloomEquipMask = 0;             // worn slots holding companion heirlooms (cannot be taken or sold)
     uint32_t bagEntry = 0;                      // companion bag item (legacy 0 migrates to Small Brown Pouch)
     std::vector<BagItem> heirloomReserveDetails; // parallel instance metadata; older saves default to pristine
@@ -2020,6 +2032,11 @@ public:
     uint32_t* dbgUnhandled_ = nullptr;   // tests: [effect id] = the last spell whose effect fell through applyEffect
     void resetCooldownsForTest(Entity& e) { UnitSpellState& st = spellState(e); st.gcdEnd = 0; st.cooldownEnd.clear(); st.categoryEnd.clear(); }
     void addItemToPlayerForTest(uint32_t e, uint16_t n, uint32_t now) { addItemToPlayer(e, n, now); }
+    // a profession recipe's CREATE_ITEM effect (the provenance tests): its output is crafted
+    void createItemForTest(uint32_t spell, uint32_t nowMs) {
+        const SpellInfo* s = data_ ? data_->spellInfo(spell) : nullptr;
+        if (s && player_) for (int k = 0; k < 3; ++k) if (s->effect[k] == 24) createItemEffect(*player_, *s, k, s->basePoints[k] + 1, nowMs);
+    }
     void clearAurasForTest(Entity& e) { UnitSpellState& st = spellState(e); for (int i = st.auraCount - 1; i >= 0; --i) if (!st.auras[i].passive) removeEngineAura(e, i, false, now_); setStandState(e, 0); }
     int auraCountForTest(const Entity& e) const { const UnitSpellState* st = spellStateIf(e); return st ? st->auraCount : 0; }
     bool inEngineDamage_ = false;   // engineDamage is inside applyDamage (rage is its own)
@@ -2670,6 +2687,7 @@ private:
     void pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs);
     void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);
     void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
+    bool craftingGrant_ = false;   // createItemEffect of a profession recipe: the units addItemToPlayer adds are crafted
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);
     void gatherSkillGain(uint16_t skill, uint16_t req, uint32_t multiplicator = 1);
     bool forgetSpell(uint32_t spell);          // Player::RemoveSpell (SMSG_REMOVED_SPELL)

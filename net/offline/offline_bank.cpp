@@ -116,6 +116,7 @@ int World::moveAny(bool fromBank, int fv, bool toBank, int tv) {
     const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
     if (A->entry == B->entry && maxStack > 1 && B->count < maxStack) {   // stacks join
         const uint32_t mv = std::min<uint32_t>(maxStack - B->count, A->count);
+        B->crafted = (uint16_t)(craftedOf(*B) + takeCrafted(*A, (uint16_t)mv));   // (the provenance moves with the units)
         B->count = (uint16_t)(B->count + mv);
         if (mv >= A->count) { drop(fromBank, fi); refreshQuestItems(); }
         else A->count = (uint16_t)(A->count - mv);

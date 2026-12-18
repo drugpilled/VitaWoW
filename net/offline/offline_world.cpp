@@ -1386,6 +1386,7 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
     for (uint8_t i = 0; i < p.bagCount && left; ++i) {
         if (p.bag[i].entry != entry || p.bag[i].count >= stackMax) continue;
         const uint16_t add = (uint16_t)std::min<uint32_t>(left, stackMax - p.bag[i].count);
+        if (craftingGrant_) p.bag[i].crafted = (uint16_t)(craftedOf(p.bag[i]) + add);
         p.bag[i].count = (uint16_t)(p.bag[i].count + add);
         left = (uint16_t)(left - add);
         emit(SimEvent::ItemGained, player_->guid, entry, 0, add);
@@ -1398,6 +1399,7 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
         b.entry = entry;
         b.slot = (uint8_t)v;
         b.count = (uint16_t)std::min<uint32_t>(left, stackMax);
+        if (craftingGrant_) b.crafted = b.count;
         if (data_) b.ench.prop = data_->rollRandomProperty(entry, rng_);   // Player::StoreNewItem: GenerateItemRandomPropertyId
         left = (uint16_t)(left - b.count);
         ++p.bagCount;
@@ -1716,6 +1718,7 @@ int World::splitStored(int fromV, int toV, int count) {
     if (!fitsVSlot(toV, p.bag[fi].entry)) return 7;
     BagItem n = p.bag[fi];
     n.count = (uint16_t)count;
+    n.crafted = takeCrafted(p.bag[fi], (uint16_t)count);   // (ordinary units leave first: provenance is never copied)
     n.slot = (uint8_t)toV;
     p.bag[fi].count = (uint16_t)(p.bag[fi].count - count);
     p.bag[p.bagCount++] = n;
@@ -1736,6 +1739,7 @@ int World::moveStored(int fromV, int toV) {
     if (p.bag[fi].entry == p.bag[ti].entry && maxStack > 1 && p.bag[ti].count < maxStack) {   // merge
         const uint32_t room = maxStack - p.bag[ti].count;
         const uint32_t mv = std::min<uint32_t>(room, p.bag[fi].count);
+        p.bag[ti].crafted = (uint16_t)(craftedOf(p.bag[ti]) + takeCrafted(p.bag[fi], (uint16_t)mv));
         p.bag[ti].count = (uint16_t)(p.bag[ti].count + mv);
         if (mv >= p.bag[fi].count) dropStored(p, fi);
         else p.bag[fi].count = (uint16_t)(p.bag[fi].count - mv);
@@ -1764,6 +1768,8 @@ int World::swapWorn(int a, int b) {
     {   // (the soulbound marks go with the items)
         const uint32_t ba = (p.equipBound >> a) & 1u, bb = (p.equipBound >> b) & 1u;
         p.equipBound = (p.equipBound & ~((1u << a) | (1u << b))) | (bb << a) | (ba << b);
+        const uint32_t ca = (p.equipCrafted >> a) & 1u, cb = (p.equipCrafted >> b) & 1u;
+        p.equipCrafted = (p.equipCrafted & ~((1u << a) | (1u << b))) | (cb << a) | (ca << b);
     }
     recomputeGear();
     return 0;
@@ -1798,6 +1804,8 @@ int World::unequipToBag(int slot) {
     b.ench = p.equipEnch[(size_t)slot];
     if (p.equipBound & (1u << slot)) b.flags |= kBagSoulbound;
     p.equipBound &= ~(1u << slot);
+    if (p.equipCrafted & (1u << slot)) b.crafted = b.count;
+    p.equipCrafted &= ~(1u << slot);
     ++p.bagCount;
     p.equipment[(size_t)slot] = 0;
     p.equipCount[(size_t)slot] = 1;
@@ -1829,6 +1837,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
         p.durLost[(size_t)slot] = 0;
         p.equipEnch[(size_t)slot] = ItemEnchants();
         p.equipBound &= ~(1u << slot);
+        p.equipCrafted &= ~(1u << slot);
         recomputeGear();
         return true;
     }
@@ -1892,6 +1901,8 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     const bool newBound = (p.bag[index].flags & kBagSoulbound) || (nis && (nis->bonding == 1 || nis->bonding == 2 || nis->bonding == 4));
     const bool oldBound = (p.equipBound >> slot) & 1u;
     p.equipBound = newBound ? (p.equipBound | (1u << slot)) : (p.equipBound & ~(1u << slot));
+    const bool newCrafted = craftedOf(p.bag[index]) > 0, oldCrafted = (p.equipCrafted >> slot) & 1u;   // (one worn item: crafted or not)
+    p.equipCrafted = newCrafted ? (p.equipCrafted | (1u << slot)) : (p.equipCrafted & ~(1u << slot));
     p.equipment[(size_t)slot] = newEntry;
     p.equipCount[(size_t)slot] = newCount;
     p.durLost[(size_t)slot] = newLost;
@@ -1902,6 +1913,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.bag[index].durLost = oldLost;
         p.bag[index].ench = oldEnch;
         p.bag[index].flags = oldBound ? kBagSoulbound : 0;
+        p.bag[index].crafted = oldCrafted ? oldCount : 0;
     } else {
         for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
         --p.bagCount;
@@ -1920,6 +1932,8 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.equipEnch[(size_t)freeSlot] = ItemEnchants();
         if (p.equipBound & (1u << freeSlot)) b.flags |= kBagSoulbound;
         p.equipBound &= ~(1u << freeSlot);
+        if (p.equipCrafted & (1u << freeSlot)) b.crafted = b.count;
+        p.equipCrafted &= ~(1u << freeSlot);
         ++p.bagCount;
         p.equipment[(size_t)freeSlot] = 0;
         p.equipCount[(size_t)freeSlot] = 1;

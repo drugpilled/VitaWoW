@@ -382,6 +382,13 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (size_t i = 0; i < m.taken.size() && i < 4096; ++i) payload.u16(m.taken[i]);
     }
     for (const auto& a : d.auctions) { payload.u32(a.leftMs); payload.u16(a.crafted); }
+    // Version 37: crafted provenance (docs/AUCTION_HOUSE_DESIGN.md section 5) of every stored, banked, worn and mailed item
+    for (const auto& pr : d.roster) {
+        for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) payload.u16(craftedOf(pr.bag[i]));
+        for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) payload.u16(craftedOf(pr.bank[(size_t)i]));
+        payload.u32(pr.equipCrafted);
+    }
+    for (const auto& box : d.rosterMail) for (const auto& m : box) payload.u16(m.itemCrafted);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -923,6 +930,20 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint16_t i = 0; i < n && !p.bad; ++i) m.taken.push_back(p.u16());
         }
         for (auto& a : d.auctions) { a.leftMs = p.u32(); a.crafted = p.u16(); }
+        if (ver >= 37) {
+            for (auto& pr : d.roster) {
+                for (int i = 0; i < pr.bagCount && i < kMaxBag && !p.bad; ++i) pr.bag[i].crafted = p.u16();
+                for (int i = 0; i < pr.bankCount && i < kMaxBank && !p.bad; ++i) pr.bank[(size_t)i].crafted = p.u16();
+                pr.equipCrafted = p.u32();
+            }
+            for (auto& box : d.rosterMail) for (auto& m : box) m.itemCrafted = p.u16();
+            if (d.active < 4) {   // (the active character's working copy)
+                const CharacterProfile& pr = d.roster[d.active];
+                if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].crafted = pr.bag[i].crafted;
+                if (d.player.bankCount == pr.bankCount) for (int i = 0; i < pr.bankCount; ++i) d.player.bank[(size_t)i].crafted = pr.bank[(size_t)i].crafted;
+                d.player.equipCrafted = pr.equipCrafted;
+            }
+        }
     } else {
         // an older save: the old bot's stock goes (the new market replaces it); the rest keep the time they had left, now
         // counted in active play; nothing in them was crafted as far as anyone knows (section 8)

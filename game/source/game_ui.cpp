@@ -1549,8 +1549,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Setting:
             if (!in.cfg) break;
             switch (arg) {
+#if !defined(W3D_COMPAT)
                 case 0: in.cfg->scheme = PadScheme::New3DS; break;
                 case 1: in.cfg->scheme = PadScheme::Old3DS; break;
+#endif
                 case 10: case 11: case 12: in.cfg->runThreshold = 0.3f + 0.2f * (arg - 10); break;
                 case 20: in.cfg->faceMovement = true; break;
                 case 21: in.cfg->faceMovement = false; break;
@@ -1597,7 +1599,6 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 264: in.cfg->shadows = (in.cfg->shadows + 1) % 4; break;   // WoWVita: shadow quality
                 case 80: case 81: case 82: case 83: in.cfg->crowd = arg - 80; out.graphicsChanged = true; break;
                 case 95: case 96: case 97: in.cfg->topMode = arg - 95; out.graphicsChanged = true; break;
-                case 230: case 231: case 232: in.cfg->l2r2 = arg - 230; break;     // WoWVita: L2 / R2 source
                 case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 275: in.cfg->compass = !in.cfg->compass; break;
@@ -1609,7 +1610,6 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
                 case 252: in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons
                 case 253: in.cfg->touchScale = std::min(1.3f, roundf(in.cfg->touchScale * 10 + 1) / 10); break;
-                case 240: case 241: case 242: case 243: in.cfg->layout = arg - 240; break;   // WoWVita: screen layout
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;

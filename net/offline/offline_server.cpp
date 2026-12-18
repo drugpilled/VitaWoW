@@ -5165,7 +5165,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         partyFighting = partyFighting || member->inCombat();
         if (speaker < 0 && world_.botProfile(i).skinLook[0] == 1) speaker = i;
     }
-    if (observer && observer->alive() && speaker >= 0 && !partyFighting) {
+    if (observer && observer->alive() && speaker >= 0 && racialEncounterEligible(partyFighting, false)) {
         static std::mt19937 encounterRng(std::random_device{}());
         static const CompanionDialogue raceEvents[] = {
             CompanionDialogue::RaceHuman, CompanionDialogue::RaceOrc,
@@ -5182,15 +5182,10 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             if (world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer) ||
                 world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer)) continue;
             // Only unambiguous native racial models; do not infer race from reputation faction.
-            uint8_t race = 0;
-            for (uint8_t r = 1; r <= 8; ++r)
-                if (npc->displayId == nativeDisplayOf(r, 0) || npc->displayId == nativeDisplayOf(r, 1)) {
-                    race = r;
-                    break;
-                }
-            if (!race || !dialogueEncountered_.insert(npc->guid).second) continue;
-            const bool rolled = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng) == 0;
-            if (!rolled || (dialogueRaceHasSpoken_ && uint32_t(nowMs - dialogueRaceSpokenAt_) < 120000u)) continue;
+            const uint8_t race = racialEncounterDisplayRace(npc->displayId);
+            if (!race || !racialEncounterEligible(partyFighting, !dialogueEncountered_.insert(npc->guid).second)) continue;
+            const unsigned roll = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng);
+            if (!racialEncounterSpeaks(roll, dialogueRaceHasSpoken_, nowMs, dialogueRaceSpokenAt_)) continue;
             speakCompanion(speaker, raceEvents[race - 1], nowMs);
             dialogueRaceSpokenAt_ = nowMs;
             dialogueRaceHasSpoken_ = true;

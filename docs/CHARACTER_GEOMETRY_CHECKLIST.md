@@ -22,3 +22,6 @@ Two separate defects until a common cause is shown.
 - [ ] Consumer audit, converter + Vita builds, update issue #17 (close only after confirmation)
 
 Next step: user runs `inspect-outfits.cmd` from the new converter build and sends `outfit-report.txt` plus the PNGs.
+
+## Reconciliation — 2026-12-17
+Current main retains the conditional group 9 selector in common/w3d_character.h (kneepads from gg[1], no fallback). f279703 and outfit preview commit 17f7ca9a are ancestors of main. Night Elf is patched, not device accepted. Human trousers remain unresolved; obtain the generated previews before changing geosets. No new tests executed in this audit.

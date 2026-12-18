@@ -143,6 +143,31 @@ int main(int argc, char** argv) {
         CHECK(fromPack.validate().empty(), "pack referential integrity");
     }
 
+    // A previous realm's creature query must not suppress the offline title override.
+    {
+        WorldData fixture;
+        CHECK(buildSampleWorldData(fixture), "subtitle fixture");
+        for (auto& t : fixture.creatures) if (t.entry == 299) t.subname = "Tabard Vendor";
+        const char* subtitleSave = "offline_subtitle_test.w3d";
+        remove(subtitleSave);
+        remove("offline_subtitle_test.w3d.bak");
+        Harness sub;
+        Writer stale;
+        stale.u32(299); stale.cstr("Vendor"); stale.cstr(""); stale.cstr(""); stale.cstr("");
+        stale.cstr("Tabard Vendor"); stale.u32(0); stale.u32(7); stale.u32(0); stale.u32(0);
+        sub.gs.handle(0x061, stale.b, sub.now);
+        CHECK(sub.gs.objects.hasCreatureInfo(299), "stale creature query cached");
+        std::string subErr;
+        if (sub.start(fixture, subtitleSave, subErr)) {
+            sub.run(2000);
+            Entity* npc = firstCreature(sub.session.world(), 299);
+            const WorldObject* obj = npc ? sub.gs.objects.find(npc->guid) : nullptr;
+            CHECK(obj && obj->subname == "Transmogrifier", "offline creature query replaces stale tabard subtitle");
+        } else CHECK(false, "subtitle fixture login: %s", subErr.c_str());
+        remove(subtitleSave);
+        remove("offline_subtitle_test.w3d.bak");
+    }
+
     // ---------------------------------------------------------------- 2. offline login
     std::string err;
     Harness h;

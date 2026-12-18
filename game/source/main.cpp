@@ -3355,9 +3355,9 @@ int main() {
                 float fw[3] = {cosf(cam.pitch) * cosf(cam.yaw), cosf(cam.pitch) * sinf(cam.yaw), sinf(cam.pitch)};
                 // (WoWVita: the closest third-person stop - up to 2 yd - turns about the waist, so the body is centred; the others as before)
                 const bool waistStop = d > 0 && d <= 2.0f;
-                // (the 1 yd inspection stop put the camera inside a character's chest when it turned to look at the front:
-                // the waist stop keeps at least 1.3 yd)
-                if (waistStop) d = std::max(d, 1.3f);
+                // (the 1 yd inspection stop clipped into the character's front and cut off head and feet: at the 60 deg vertical
+                // view a whole body, a tall race included, needs about 2.6 yd from the waist)
+                if (waistStop) d = std::max(d, 2.6f);
                 const float pivZ = waistStop ? pl[2] + 0.9f : eye[2];
                 float cp3[3] = {eye[0] - fw[0] * d, eye[1] - fw[1] * d, pivZ - fw[2] * d + (d > 0 && !waistStop ? 0.4f : 0.0f)};
                 if (d > 0) {

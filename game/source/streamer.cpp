@@ -64,11 +64,18 @@ bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info,
         if (!ok) snprintf(err, errLen, "%s: bad pack index", p);
     }
     *info = W3dPackInfo{};
+    bool seenInfo = false;
     if (ok)
         for (const W3dEntry& e : out)
-            if (e.type == W3D_ENTRY_PACKINFO && e.size >= sizeof(W3dPackInfo)) {
-                if (fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1) *info = W3dPackInfo{};
-                break;
+            if (e.type == W3D_ENTRY_PACKINFO) {
+                if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
+                    fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
+                    info->kind > W3D_PACK_MAP) {
+                    snprintf(err, errLen, "%s: malformed PINF metadata", p);
+                    ok = false;
+                    break;
+                }
+                seenInfo = true;
             }
     fclose(f);
     return ok;
@@ -82,9 +89,14 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
     fileCount = 0;
     buildId = 0;
     poolParts = 0;
+    dataRevision = 0;
+    maxTerrainSize = 0;
+    minTileX = minTileY = 99;
+    maxTileX = maxTileY = -1;
     W3dPackInfo info;
     std::vector<W3dEntry> own;
     if (!readPackIndex(p, own, &info, err, errLen)) return false;
+    dataRevision = info.dataRevision;
     snprintf(files[fileCount++], sizeof files[0], "%s", p);
     struct Tagged { W3dEntry e; uint8_t file; };
     std::vector<Tagged> all;
@@ -110,6 +122,10 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             }
             if (pi.kind != W3D_PACK_POOL || pi.buildId != buildId) {
                 snprintf(err, errLen, "%s is from another conversion than %s: copy all files of one w3dconv --all run", cp, p);
+                return false;
+            }
+            if (pi.dataRevision != dataRevision) {
+                snprintf(err, errLen, "%s: data revision %u differs from map revision %u; copy one complete conversion", cp, (unsigned)pi.dataRevision, (unsigned)dataRevision);
                 return false;
             }
             if (k == 0) parts = std::max<int>(1, pi.partCount);

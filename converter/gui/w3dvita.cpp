@@ -95,7 +95,7 @@ void showLanguage() {
 }
 // every text of the window in the chosen language (the log lines and the status already written stay as they were)
 void applyLanguage() {
-    SetWindowTextW(g_wnd, T("WoWVita converter").c_str());
+    SetWindowTextW(g_wnd, (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str());
     setText(ID_T_TITLE, T("WoWVita converter"));
     setText(ID_T_HINT, T("Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button."));
     setText(ID_T_DATA, T("WoW Data folder"));
@@ -387,9 +387,9 @@ void start(w3vita::Preset pr) {
     else if (w3vita::needsData(pr) && data.empty()) bad = TS("Drop your WoW 1.12.1 Data folder (the one with terrain.MPQ) on this window first.");
     else if (pr == w3vita::Preset::Horizon && !fileExists(w3gui::joinPath(out, "map0.w3dp"))) bad = TS("No map0.w3dp in the output folder: run \"Whole game\" first.");
     else if (GetFileAttributesW((g_exeDir + L"w3dconv.exe").c_str()) == INVALID_FILE_ATTRIBUTES) bad = TS("w3dconv.exe is not next to this program.");
-    if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), T("WoWVita converter").c_str(), MB_ICONWARNING); return; }
+    if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(), MB_ICONWARNING); return; }
     if (pr == w3vita::Preset::All &&
-        MessageBoxW(g_wnd, T("This converts the whole game: it takes a while and about 5 GB of disk space. Start?").c_str(), T("WoWVita converter").c_str(),
+        MessageBoxW(g_wnd, T("This converts the whole game: it takes a while and about 5 GB of disk space. Start?").c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(),
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
@@ -412,6 +412,9 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
 }
 
 constexpr int kH = 716;
+#ifndef W3D_CONVERTER_BUILD_NUM
+#define W3D_CONVERTER_BUILD_NUM 0
+#endif
 
 // Player-authored wizard drawing, cropped and reduced to fit the existing header.
 void drawWizard(HDC dc, int x, int y) {
@@ -484,7 +487,7 @@ LRESULT CALLBACK dropForward(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD
 void createControls() {
     const int gw = kW - 2 * kM;
     int y = 10;
-    mk(L"STATIC", T("WoWVita converter").c_str(), 0, kM, y, gw - 100, 26, ID_T_TITLE, 0, g_big);
+    mk(L"STATIC", (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(), 0, kM, y, gw - 100, 26, ID_T_TITLE, 0, g_big);
     y += 30;
     mk(L"STATIC", T("Drop your WoW 1.12.1 \"Data\" folder on this window, then press a button.").c_str(), 0, kM, y, gw - 100, 18, ID_T_HINT);
     y += 26;
@@ -585,7 +588,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         case WM_CLOSE:
             if (g_thread) {
-                if (MessageBoxW(h, T("A conversion is running. Cancel it and exit?").c_str(), T("WoWVita converter").c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+                if (MessageBoxW(h, T("A conversion is running. Cancel it and exit?").c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
                 InterlockedExchange(&g_cancel, 1);
                 EnterCriticalSection(&g_cs);
                 if (g_child) TerminateProcess(g_child, 1);

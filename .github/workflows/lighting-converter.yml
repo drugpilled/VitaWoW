@@ -22,5 +22,10 @@ jobs:
         run: |
           ./build-lighting/uv_range_test
           ./build-lighting/wmo_lod_test
+      - name: Verify generated pack revision
+        run: |
+          ./build-lighting/w3dconv --synthetic --out revision-test.w3dp
+          ./build-lighting/w3dconv --info revision-test.w3dp | tee revision-info.txt
+          grep -E 'PINF:.*data revision [1-9][0-9]*' revision-info.txt
       - name: Run static batch regressions
         run: bash game/tests/run_static_batch.sh

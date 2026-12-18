@@ -21,7 +21,7 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint16_t kSaveVersion = 35; // 35: soulbound worn items; // 34: equipped stack quantities; // 33: selected ammunition; // 32: reserved heirloom metadata;   // 31: mail attachment metadata;
+constexpr uint16_t kSaveVersion = 36; // 36: the auction house market (refresh timer, generations), auctions' active-play time left; // 35: soulbound worn items; // 34: equipped stack quantities; // 33: selected ammunition; // 32: reserved heirloom metadata;   // 31: mail attachment metadata;
 //   // 30: companion bag and worn item metadata; 29: companion AutoGear, starting-equipment origin, heirlooms, carried bag, per-character Party Management; 28: companion slot locks, the wardrobe and outfits, display-only appearances; 27: each character's own companions; 26: whether the character has seen their race's intro cinematic; 25: the Ritual of Summoning mark; 24: item properties; 23: buffs and cooldowns; 22: the bank's bags and every bank item's slot; 21: worn bags and every stored item's slot; 20: a hearthstone for every character (once, from the update); 19: an unfinished flight; 18: raid lockouts; 17: bank, auctions, mail templates; 16: pet happiness, loyalty, stable; 15: enchantments; 14: bag items' flags; 13: failed quests; 12: explored zones, rest; 11: a ghost's body; 10: the pet; 9: companions' given items; 8: durability; 7: exploration objectives reached; 2 (WoWVita): each character's quest log and quests done; 3: spell book, action bar; 4: skills, talent resets;
                                        // 5: flight paths known, the hearthstone's bind point; 6: reputation, mail
 
@@ -99,12 +99,23 @@ struct OfflineSaveData {
         uint8_t owner = 0;                // 0 the bot, 1 + roster slot a character
         uint8_t bidder = 0;               // 0 none, 1 + roster slot a character, 0xFF the bot
         uint16_t durLost = 0;
+        // version 36 (docs/AUCTION_HOUSE_DESIGN.md): time left in active play (the market does not move while the game is
+        // off; expireAt is only read from older saves), the crafted units of the stack (section 5)
+        uint32_t leftMs = 0;
+        uint16_t crafted = 0;
     };
     // version 23: each character's buffs and cooldowns (vMaNGOS character_aura, character_spell_cooldown)
     std::array<std::vector<SavedAura>, 4> rosterAuras{};
     std::array<std::vector<SavedCooldown>, 4> rosterCooldowns{};
     std::vector<Auction> auctions;
     uint32_t nextAuctionId = 1;
+    // version 36: the generated markets (Alliance, Horde, neutral): the generation (each scheduled refresh rolls a new
+    // one from its seed, so the stock is rebuilt exactly on load) and the generated listings bought out of it
+    struct AhMarket { uint32_t generation = 0; uint64_t seed = 0; std::vector<uint16_t> taken; };
+    std::array<AhMarket, 3> ahMarkets{};
+    uint64_t ahSeed = 0;            // the account's market seed (0: none yet)
+    uint32_t ahRefreshLeftMs = 0;   // active play until the next scheduled refresh (0: not started)
+    uint32_t ahRefreshes = 0;       // scheduled refreshes so far
 };
 
 bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err);

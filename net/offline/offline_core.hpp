@@ -512,6 +512,13 @@ struct WorldData {
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
     std::unordered_map<uint32_t, uint32_t> itemReqSpell;   // IRSP: item_template.required_spell (Player::CanUseItem)
+    // AHC1 (docs/AUCTION_HOUSE_DESIGN.md): the items a generated auction house market lists, their historical unit price
+    // (copper), selection weight, volatility (+-%), item class, common stack sizes; ahWeightSum: running weight totals
+    struct AhCatalogEntry { uint32_t item = 0, price = 0, weight = 0; uint8_t volatility = 0, cls = 0, stack1 = 1, stack2 = 0, flags = 0; };
+    std::vector<AhCatalogEntry> ahCatalog;
+    std::vector<uint64_t> ahWeightSum;
+    std::unordered_map<uint32_t, uint32_t> ahCatalogIndex;   // item -> index into ahCatalog
+    const AhCatalogEntry* ahEntry(uint32_t item) const { auto it = ahCatalogIndex.find(item); return it == ahCatalogIndex.end() ? nullptr : &ahCatalog[it->second]; }
     std::unordered_map<uint32_t, uint32_t> questRewXp;   // QRXP: quest_template.RewXP (empty: an older pack, derived from RewMoneyMaxLevel)
     std::array<uint32_t, 64> exploreBaseXp{};                          // exploration_basexp by level
     struct AreaInfo { uint16_t map = 0; uint32_t zone = 0; uint16_t exploreBit = 0; uint32_t flags = 0; int16_t level = 0; };

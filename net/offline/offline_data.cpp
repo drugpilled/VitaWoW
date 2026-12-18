@@ -1616,6 +1616,25 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
+            case fourcc("AHC1"): {   // the auction house catalog: u32 version 1, u32 n, n x {u32 item, price, weight, u8 vol, cls, stack1, stack2, flags}
+                const uint32_t ver = b.u32(), n = b.u32();
+                if (b.bad || ver != 1 || n > 100000) { ok = false; break; }
+                out.ahCatalog.clear(); out.ahWeightSum.clear(); out.ahCatalogIndex.clear();
+                out.ahCatalog.reserve(n); out.ahWeightSum.reserve(n);
+                uint64_t sum = 0;
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    WorldData::AhCatalogEntry e;
+                    e.item = b.u32(); e.price = b.u32(); e.weight = b.u32();
+                    e.volatility = b.u8(); e.cls = b.u8(); e.stack1 = b.u8(); e.stack2 = b.u8(); e.flags = b.u8();
+                    if (b.bad || !e.item || !e.price || !e.weight) continue;
+                    sum += e.weight;
+                    out.ahCatalogIndex[e.item] = (uint32_t)out.ahCatalog.size();
+                    out.ahCatalog.push_back(e);
+                    out.ahWeightSum.push_back(sum);
+                }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("QRXP"): {   // parity audit: quest_template.RewXP (u32 n, n x {u32 quest, u32 xp})
                 const uint32_t n = b.u32();
                 if (b.bad || n > kMaxQuests) { ok = false; break; }

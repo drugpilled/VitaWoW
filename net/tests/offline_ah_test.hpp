@@ -1,0 +1,126 @@
+// WoWVita: the auction house market (docs/AUCTION_HOUSE_DESIGN.md), ONLY_AH=1. Included by offline_spells_test.cpp after
+// its Harness / CHECK helpers. The fixture checks are `.dbg ahtest`'s (offline_ahtest.cpp); the rest drive the real
+// session with the client's packets.
+#pragma once
+#include <memory>
+
+static int auctionHouseTests(const WorldData& data) {
+    std::string err;
+    printf("\n== auction house: the .dbg ahtest checks ==\n");
+    runAhSelfTest(data, "/tmp/w3d_offline_spells/ah_fixture", [](bool ok, const std::string& name) { CHECK(ok, "%s", name.c_str()); });
+
+    printf("\n== auction house: the session ==\n");
+    remove("/tmp/w3d_offline_spells/ah.w3d");
+    auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
+    CharCreateInfo ci; ci.name = "Trader"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/ah.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->money = 50000000; w.playerProfileMutable().money = p->money;
+    OfflineSaveData& sv = h.session.saveForTest();
+    Bytes last; uint32_t lastResultErr = 0xFFFFFFFFu;
+    h.session.setSink([&](uint16_t op, const Bytes& b) {
+        if (op == 0x25C) last = b;
+        if (op == 0x25B && b.size() >= 12) lastResultErr = b[8] | b[9] << 8 | b[10] << 16 | (uint32_t)b[11] << 24;
+        h.gs.handle(op, b, h.now);
+    });
+    Entity* ah = nullptr;
+    for (const CreatureTemplate& ct : data.creatures)
+        if ((ct.npcFlags & 0x1000) && (ct.faction == 12 || ct.faction == 11)) { ah = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now); if (ah) break; }
+    CHECK(ah, "an Alliance auctioneer");
+    if (!ah) return fails;
+    auto guidBytes = [](uint64_t g) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(g >> (8 * i))); return b; };
+    auto put32 = [](Bytes& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8 * i))); };
+    auto u32at = [&](size_t o) { return (uint32_t)(last[o] | last[o + 1] << 8 | last[o + 2] << 16 | (uint32_t)last[o + 3] << 24); };
+    auto list = [&](uint32_t from, const char* name) {
+        Bytes q = guidBytes(ah->guid);
+        put32(q, from);
+        for (const char* c = name; *c; ++c) q.push_back((uint8_t)*c);
+        q.push_back(0); q.push_back(0); q.push_back(0);
+        for (int k = 0; k < 4; ++k) put32(q, 0xFFFFFFFFu);
+        q.push_back(0);
+        last.clear();
+        h.session.onClientPacket(0x258, q, h.now); h.run(100);
+        return last.size() >= 4 ? u32at(0) : 0u;
+    };
+    constexpr size_t kRow = 4 * 7 + 8 + 4 * 4 + 8 + 4;   // one auction row (writeAuction)
+    const uint32_t shown = list(0, "");
+    const uint32_t total = last.size() >= 8 ? u32at(4 + shown * kRow) : 0;
+    CHECK(shown == 50 && total == kAhListings, "the market lists %u generated auctions, 50 a page (%u)", total, shown);
+    CHECK(sv.ahSeed && sv.ahRefreshLeftMs > 0 && sv.ahRefreshes == 0, "opening the auction house set the market up without a refresh");
+    // a buyout of a generated listing: paid, mailed, gone from the market
+    const uint32_t id0 = u32at(4), item0 = u32at(8), count0 = u32at(4 + 20), buyout0 = u32at(4 + 4 * 7 + 8 + 8);
+    {
+        Bytes b = guidBytes(ah->guid); put32(b, id0); put32(b, buyout0);
+        const uint32_t money0 = p->money;
+        const size_t mails = sv.rosterMail[sv.active].size();
+        h.session.onClientPacket(0x25A, b, h.now); h.run(100);
+        CHECK(lastResultErr == 0 && p->money + buyout0 == money0, "a generated listing bought out for %u", buyout0);
+        CHECK(sv.rosterMail[sv.active].size() == mails + 1 && sv.rosterMail[sv.active].back().item == item0 && sv.rosterMail[sv.active].back().itemCount == count0, "the item comes by mail");
+        list(0, "");
+        CHECK(u32at(4 + shown * kRow) == kAhListings - 1 && u32at(4) != id0, "and it is gone from the market until the refresh");
+        h.session.onClientPacket(0x25A, b, h.now); h.run(100);
+        CHECK(lastResultErr == 4 && p->money + buyout0 == money0, "buying it again fails");
+    }
+    // a bid on a generated listing: it settles at the refresh, the item to us
+    list(0, "");
+    const uint32_t id1 = u32at(4), item1 = u32at(8), start1 = u32at(4 + 4 * 7 + 8);
+    {
+        Bytes b = guidBytes(ah->guid); put32(b, id1); put32(b, start1);
+        h.session.onClientPacket(0x25A, b, h.now); h.run(100);
+        OfflineSaveData::Auction* a = nullptr;
+        for (auto& x : sv.auctions) if (x.id == id1) a = &x;
+        CHECK(lastResultErr == 0 && a && a->bidder == 1 + sv.active && a->bid == start1 && a->leftMs == sv.ahRefreshLeftMs, "a bid on a generated listing: ours until the refresh");
+    }
+    // our own auction: listed with no evaluation; evaluated once at the refresh
+    {
+        const uint32_t cheap = 2589;
+        w.addItemToPlayerForTest(cheap, 20, h.now);
+        int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == cheap) idx = i;
+        CHECK(idx >= 0, "20 Linen Cloth to sell");
+        Bytes sell = guidBytes(ah->guid);
+        const uint64_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+        for (int i = 0; i < 8; ++i) sell.push_back((uint8_t)(g >> (8 * i)));
+        put32(sell, 1); put32(sell, 20); put32(sell, 1440);   // (1 copper a cloth: a bargain)
+        h.session.onClientPacket(0x256, sell, h.now); h.run(100);
+        CHECK(lastResultErr == 0 && !w.countPlayerItem(cheap), "Linen Cloth listed for 24 h");
+        h.session.auctionTickForTest(60000);
+        CHECK(h.session.ahMarketForTest().lastEvals.empty(), "no evaluation when it is listed");
+        // a conjured item is refused
+        uint32_t conjured = 0;
+        for (const ItemTemplate& t : data.items) if (const ItemStats* is = data.itemStat(t.entry); is && (is->flags & 0x2u) && !is->bonding) { conjured = t.entry; break; }
+        if (conjured) {
+            w.addItemToPlayerForTest(conjured, 1, h.now);
+            int ci = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == conjured) ci = i;
+            Bytes s2 = guidBytes(ah->guid);
+            const uint64_t g2 = 0x40000000u | (0x2000u + (uint32_t)ci);
+            for (int i = 0; i < 8; ++i) s2.push_back((uint8_t)(g2 >> (8 * i)));
+            put32(s2, 100); put32(s2, 0); put32(s2, 120);
+            h.session.onClientPacket(0x256, s2, h.now); h.run(100);
+            CHECK(ci >= 0 && lastResultErr == 4 && w.countPlayerItem(conjured), "a conjured item cannot be auctioned (%u)", conjured);
+        }
+        const size_t mails = sv.rosterMail[sv.active].size();
+        const uint32_t money0 = p->money;
+        h.session.auctionTickForTest(sv.ahRefreshLeftMs);
+        CHECK(sv.ahRefreshes == 1 && h.session.ahMarketForTest().lastEvals.size() == 1, "the refresh evaluates our one auction once");
+        bool sold = false, won = false;
+        for (size_t i = mails; i < sv.rosterMail[sv.active].size(); ++i) {
+            const auto& l = sv.rosterMail[sv.active][i];
+            sold |= l.subject == "0:0:2" && l.money >= 20;
+            won |= l.item == item1 && l.subject.rfind(std::to_string(item1) + ":0:1", 0) == 0;
+        }
+        CHECK(sold, "the bargain sold: the money comes by mail");
+        CHECK(won, "the generated listing we bid on is won at the refresh");
+        CHECK(p->money == money0, "nothing is paid out of the bags: it all comes by mail");
+    }
+    // the save: market and timers survive a reload
+    {
+        const uint64_t seed = sv.ahSeed; const uint32_t left = sv.ahRefreshLeftMs, gen = sv.ahMarkets[0].generation;
+        CHECK(h.session.save(&err), "saved");
+        auto h2 = std::make_unique<Harness>(); h2->party = false;
+        if (h2->start(data, "/tmp/w3d_offline_spells/ah.w3d", err, -1)) {
+            OfflineSaveData& s2 = h2->session.saveForTest();
+            CHECK(s2.ahSeed == seed && s2.ahRefreshLeftMs == left && s2.ahMarkets[0].generation == gen && s2.ahRefreshes == 1, "the reloaded market: same seed, generation and time to refresh");
+        }
+    }
+    return fails;
+}

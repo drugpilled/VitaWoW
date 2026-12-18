@@ -17,6 +17,7 @@ constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 5.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
 constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
 constexpr float kRaidSize[] = {10.0f, 20.0f, 30.0f, 40.0f};
+constexpr float kAhRefresh[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f};   // (hours of active play)
 constexpr float kDayLength[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 12.0f, 24.0f};   // (hours; 24 = the real clock)
 
 struct Opt {
@@ -42,7 +43,8 @@ Opt* table(int& n) {
         {"Rate.Respawn", "Respawn time", "x0.5 = creatures come back twice as fast", nullptr, &g_realm.respawn, kRespawn, 4, 1.0f, false},
         {"Group.XP", "Group XP", "Companions share kill XP like a group; off: full solo XP", &g_realm.groupXp, nullptr, nullptr, 0, 0, true},
         {"Companion.Pets", "Companion pets", "Hunters and warlocks keep a pet, shamans drop totems", &g_realm.companionPets, nullptr, nullptr, 0, 0, true},
-        {"AuctionHouseBot", "Auction house bot", "Stocks the auction houses and buys fairly priced auctions", &g_realm.auctionBot, nullptr, nullptr, 0, 0, true},
+        {"AuctionHouseBot", "Auction house market", "Stocked auction houses that buy your fairly priced auctions", &g_realm.auctionBot, nullptr, nullptr, 0, 0, true},
+        {"AuctionHouse.Refresh", "Market refresh", "Hours of play between auction house restocks (and sales)", nullptr, &g_realm.auctionRefresh, kAhRefresh, 8, 2.0f, false},
         {"Companion.CrowdControl", "Companion crowd control", "Companions sheep, shackle, banish or trap a second enemy", &g_realm.companionCc, nullptr, nullptr, 0, 0, true},
         {"DeathSickness", "Res. sickness", "Spirit healer resurrection weakens you (level 11+)", &g_realm.deathSickness, nullptr, nullptr, 0, 0, true},
         {"Guards.Help", "Guards help", "Guards attack hostile mobs that attack you", &g_realm.guardsHelp, nullptr, nullptr, 0, 0, true},
@@ -94,7 +96,7 @@ const char* realmOptionValue(int i) {
     const Opt* o = at(i);
     if (!o) return "";
     if (o->b) return o->b == &g_realm.partyHardcore ? (*o->b ? "Hardcore" : "Casual") : *o->b ? "On" : "Off";
-    std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : o->choices == kDayLength ? "%g h" : "x%g", (double)*o->f);   // (a raid size is a head count)
+    std::snprintf(buf, sizeof buf, o->choices == kRaidSize ? "%g" : (o->choices == kDayLength || o->choices == kAhRefresh) ? "%g h" : "x%g", (double)*o->f);   // (a raid size is a head count)
     return buf;
 }
 

@@ -13,6 +13,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace w3n {
 namespace offline {
@@ -372,6 +373,15 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (uint16_t n : bot.equipCount) payload.u16(n);
     // Version 35: which worn items are soulbound (bound by being worn or used)
     for (const auto& pr : d.roster) payload.u32(pr.equipBound);
+    // Version 36: the auction house market, the auctions' active-play time left and crafted units
+    payload.u32((uint32_t)(d.ahSeed & 0xFFFFFFFFu)); payload.u32((uint32_t)(d.ahSeed >> 32));
+    payload.u32(d.ahRefreshLeftMs); payload.u32(d.ahRefreshes);
+    for (const auto& m : d.ahMarkets) {
+        payload.u32(m.generation); payload.u32((uint32_t)(m.seed & 0xFFFFFFFFu)); payload.u32((uint32_t)(m.seed >> 32));
+        payload.u16((uint16_t)std::min<size_t>(m.taken.size(), 4096));
+        for (size_t i = 0; i < m.taken.size() && i < 4096; ++i) payload.u16(m.taken[i]);
+    }
+    for (const auto& a : d.auctions) { payload.u32(a.leftMs); payload.u16(a.crafted); }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -903,6 +913,22 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 35) {
         for (auto& pr : d.roster) pr.equipBound = p.u32();
         if (d.active < 4) d.player.equipBound = d.roster[d.active].equipBound;
+    }
+    if (ver >= 36) {
+        d.ahSeed = p.u32(); d.ahSeed |= (uint64_t)p.u32() << 32;
+        d.ahRefreshLeftMs = p.u32(); d.ahRefreshes = p.u32();
+        for (auto& m : d.ahMarkets) {
+            m.generation = p.u32(); m.seed = p.u32(); m.seed |= (uint64_t)p.u32() << 32;
+            const uint16_t n = p.u16();
+            for (uint16_t i = 0; i < n && !p.bad; ++i) m.taken.push_back(p.u16());
+        }
+        for (auto& a : d.auctions) { a.leftMs = p.u32(); a.crafted = p.u16(); }
+    } else {
+        // an older save: the old bot's stock goes (the new market replaces it); the rest keep the time they had left, now
+        // counted in active play; nothing in them was crafted as far as anyone knows (section 8)
+        const uint32_t now = (uint32_t)std::time(nullptr);
+        d.auctions.erase(std::remove_if(d.auctions.begin(), d.auctions.end(), [](const OfflineSaveData::Auction& a) { return !a.owner && !a.bidder; }), d.auctions.end());
+        for (auto& a : d.auctions) a.leftMs = a.expireAt > now ? std::min<uint32_t>(a.expireAt - now, 24u * 3600u) * 1000u : 1u;
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

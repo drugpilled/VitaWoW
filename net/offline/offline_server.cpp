@@ -5116,7 +5116,10 @@ void OfflineSession::companionTick(uint32_t nowMs) {
         saveSoon_ = true;
     }
     world_.pendingMail.clear();
-    if (nowMs - lastAuctionTick_ >= 5000) { lastAuctionTick_ = nowMs; auctionTick(); }
+    if (nowMs - lastAuctionTick_ >= 5000) {   // (active play only; a long stall - a suspended console - counts as a few seconds)
+        auctionTick(std::min<uint32_t>(nowMs - lastAuctionTick_, 10000));
+        lastAuctionTick_ = nowMs;
+    }
     if (nowMs - lastCompanionFields_ < 250) return;
     lastCompanionFields_ = nowMs;
     for (int i = 0; i < kMaxGroup; ++i) {
@@ -7905,9 +7908,6 @@ bool neutralHouse(uint32_t h) { return h == 7; }
 }  // namespace
 float auctionDepositPercent(uint32_t house) { return neutralHouse(house) ? 25.0f : 5.0f; }
 namespace {
-bool hordeHouse(uint32_t h) { return h >= 4 && h <= 6; }
-// the houses share their listings by side (the faction ones are one market, the goblins' another)
-uint32_t marketOf(uint32_t h) { return neutralHouse(h) ? 7 : hordeHouse(h) ? 6 : 1; }
 uint32_t outBidOf(uint32_t bid) {   // AuctionEntry::GetAuctionOutBid
     if (!bid) return 0;
     uint32_t o = bid / 20;
@@ -7917,15 +7917,7 @@ uint32_t outBidOf(uint32_t bid) {   // AuctionEntry::GetAuctionOutBid
 }
 }  // namespace
 
-// what the auction house bot thinks an item is worth (vendor price; else four times what a vendor pays)
-uint32_t OfflineSession::auctionValue(uint32_t item) const {
-    const ItemTemplate* t = data_ ? data_->item(item) : nullptr;
-    if (!t) return 0;
-    if (t->buyPrice) return t->buyPrice;
-    return t->sellPrice * 4;
-}
-
-void OfflineSession::writeAuction(Writer& w, const OfflineSaveData::Auction& a, uint32_t now) {
+void OfflineSession::writeAuction(Writer& w, const OfflineSaveData::Auction& a) {
     w.u32(a.id);
     w.u32(a.item);
     w.u32(0); w.u32(0); w.u32(0);   // enchant, random property, suffix
@@ -7935,22 +7927,18 @@ void OfflineSession::writeAuction(Writer& w, const OfflineSaveData::Auction& a, 
     w.u32(a.startBid);
     w.u32(a.bid ? outBidOf(a.bid) : 0);
     w.u32(a.buyout);
-    w.u32(a.expireAt > now ? (a.expireAt - now) * 1000u : 0);
+    w.u32(a.leftMs);
     w.u64(a.bidder && a.bidder != 0xFF ? kRosterGuid + (a.bidder - 1) : 0);
     w.u32(a.bid);
 }
 
-void OfflineSession::auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost) {
-    OfflineSaveData::Letter m;
-    m.id = save_.nextMailId++;
-    m.type = 2;                         // MAIL_AUCTION
-    m.senderEntry = house;
-    m.subject = std::to_string(item) + ":0:" + std::to_string(result);   // (the client words it: "Auction won: ...")
-    m.item = item; m.itemCount = item ? count : 0; m.money = money; m.itemDurLost = durLost;
-    m.deliverAt = unixNow();
-    m.expireAt = m.deliverAt + 30u * 86400u;
-    if (toSlot < 4) save_.rosterMail[toSlot].push_back(m);
+void OfflineSession::auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost, uint16_t crafted) {
+    ahMarket_.mail(save_, toSlot, house, item, count, money, result, durLost, crafted);
     saveSoon_ = true;
+}
+
+uint32_t OfflineSession::auctionRefreshIntervalMs() const {
+    return (uint32_t)(std::clamp(g_realm.auctionRefresh, 0.5f, 12.0f) * 3600000.0f);
 }
 
 void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs) {
@@ -7961,8 +7949,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
     if (r.bad) return;
     const Entity* v = world_.entity(npc);
     if (!v || !(v->npcFlags & 0x1000u) || std::hypot(v->x - p->x, v->y - p->y) > 15.0f) return;
-    const uint32_t house = auctionHouseOf(*v), market = marketOf(house);
-    const uint32_t now = unixNow();
+    const uint32_t house = auctionHouseOf(*v), market = ahMarketOf(house);
     const uint8_t me = (uint8_t)(1 + save_.active);
     auto result = [&](uint32_t id, uint32_t action, uint32_t err, uint32_t outbid = 0) {
         Writer w;
@@ -7971,7 +7958,15 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
         if (err == 1) w.u32(0);
         send(0x25B, w.b);   // SMSG_AUCTION_COMMAND_RESULT
     };
-    auctionSeed(market);
+    const bool marketOn = g_realm.auctionBot && !data_->ahCatalog.empty();
+    if (marketOn && !save_.ahSeed) {   // (the first visit sets the market up; a visit never refreshes it)
+        ahMarket_.init(save_, (uint64_t)std::time(nullptr), auctionRefreshIntervalMs());
+        saveSoon_ = true;
+    }
+    static const std::vector<AhGenListing> kNoStock;
+    const std::vector<AhGenListing>& stock = marketOn ? ahMarket_.stock(*data_, save_, market) : kNoStock;
+    const uint32_t generation = save_.ahMarkets[market].generation;
+    auto generated = [&](uint32_t i) { return ahMarket_.listing(save_, market, i, stock[i]); };
     switch (op) {
         case 0x255: {   // MSG_AUCTION_HELLO
             Writer w; w.u64(npc); w.u32(house); send(0x255, w.b);
@@ -7987,24 +7982,25 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             for (char& c : name) c = (char)std::tolower((unsigned char)c);
             Writer body;
             uint32_t count = 0, total = 0;
-            for (const auto& a : save_.auctions) {
-                if (marketOf(a.house) != market || a.expireAt <= now) continue;
+            auto consider = [&](const OfflineSaveData::Auction& a) {
                 const ItemTemplate* t = data_->item(a.item);
-                if (!t) continue;
-                if (invType != 0xFFFFFFFFu && t->inventoryType != invType) continue;
-                if (cls != 0xFFFFFFFFu && t->cls != cls) continue;
-                if (sub != 0xFFFFFFFFu && t->subclass != sub) continue;
-                if (quality != 0xFFFFFFFFu && t->quality < quality) continue;
-                if (lmin && t->requiredLevel < lmin) continue;
-                if (lmax && t->requiredLevel > lmax) continue;
+                if (!t) return;
+                if (invType != 0xFFFFFFFFu && t->inventoryType != invType) return;
+                if (cls != 0xFFFFFFFFu && t->cls != cls) return;
+                if (sub != 0xFFFFFFFFu && t->subclass != sub) return;
+                if (quality != 0xFFFFFFFFu && t->quality < quality) return;
+                if (lmin && t->requiredLevel < lmin) return;
+                if (lmax && t->requiredLevel > lmax) return;
                 if (!name.empty()) {
                     std::string n = t->name;
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);
-                    if (n.find(name) == std::string::npos) continue;
+                    if (n.find(name) == std::string::npos) return;
                 }
                 ++total;
-                if (total > listFrom && count < 50) { writeAuction(body, a, now); ++count; }
-            }
+                if (total > listFrom && count < 50) { writeAuction(body, a); ++count; }
+            };
+            for (const auto& a : save_.auctions) if (ahMarketOf(a.house) == market && a.leftMs) consider(a);
+            for (uint32_t i = 0; i < stock.size(); ++i) if (!AhMarket::taken(save_, market, i)) consider(generated(i));
             Writer w;
             w.u32(count);
             w.b.insert(w.b.end(), body.b.begin(), body.b.end());
@@ -8016,9 +8012,9 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             Writer body;
             uint32_t count = 0;
             for (const auto& a : save_.auctions) {
-                if (marketOf(a.house) != market) continue;
+                if (ahMarketOf(a.house) != market) continue;
                 if (op == 0x259 ? a.owner != me : a.bidder != me) continue;
-                if (count < 50) { writeAuction(body, a, now); ++count; }
+                if (count < 50) { writeAuction(body, a); ++count; }
             }
             Writer w;
             w.u32(count);
@@ -8034,17 +8030,18 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             const uint32_t low = (uint32_t)itemGuid;
             const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
             const CharacterProfile& pr = world_.playerProfile();
-            if (index < 0 || index >= pr.bagCount || !bid || (buyout && buyout < bid) || (minutes != 120 && minutes != 480 && minutes != 1440)) { result(0, 0, 4); return; }
+            if (index < 0 || index >= pr.bagCount || !bid || bid > kAhMaxPrice || buyout > kAhMaxPrice || (buyout && buyout < bid)
+                || (minutes != 120 && minutes != 480 && minutes != 1440)) { result(0, 0, 4); return; }
             const BagItem bi = pr.bag[index];
             const ItemTemplate* t = data_->item(bi.entry);
             const ItemStats* is = data_->itemStat(bi.entry);
-            (void)is;
-            if (!t || world_.itemBound(bi.entry, bi.flags)) { result(0, 0, 4); return; }   // (soulbound / quest items)
+            // (soulbound / quest items; conjured items, ITEM_FLAG_CONJURED)
+            if (!t || world_.itemBound(bi.entry, bi.flags) || (is && (is->flags & 0x2u))) { result(0, 0, 4); return; }
             // AuctionHouseMgr::GetAuctionDeposit: the vendor price x count x (time / 2 h) x the house's depositPercent
             // (AuctionHouse.dbc: 5 at the faction houses, 25 at the goblins'; 5 / 20 / 60 % of the vendor price for
             // 2 / 8 / 24 h), no minimum (Auction.Deposit.Min = 0)
             const float pct = auctionDepositPercent(house);
-            const uint32_t deposit = (uint32_t)((float)(t->sellPrice * (bi.count ? bi.count : 1) * (minutes / 120)) * pct / 100.0f);
+            const uint32_t deposit = (uint32_t)std::min<double>((double)t->sellPrice * (bi.count ? bi.count : 1) * (minutes / 120) * pct / 100.0, kAhMaxPrice);
             if (p->money < deposit) { result(0, 0, 3); return; }
             const uint8_t before = pr.bagCount;
             world_.takeBagItem(index);
@@ -8053,8 +8050,8 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             OfflineSaveData::Auction a;
             a.id = save_.nextAuctionId++;
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
-            a.deposit = deposit; a.expireAt = now + minutes * 60u; a.owner = me; a.durLost = bi.durLost;
-            save_.auctions.push_back(a);
+            a.deposit = deposit; a.leftMs = minutes * 60000u; a.owner = me; a.durLost = bi.durLost;
+            save_.auctions.push_back(a);   // (no sale is evaluated now: only at the market's scheduled refreshes)
             resendBag(before);
             sendSelfFields();
             result(a.id, 0, 0);
@@ -8066,7 +8063,25 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             if (r.bad) return;
             OfflineSaveData::Auction* a = nullptr;
             for (auto& x : save_.auctions) if (x.id == id) a = &x;
-            if (!a || a->expireAt <= now) { result(id, 2, 4); return; }
+            if (!a && ahIsGeneratedId(id)) {   // a generated listing: bought out now, or bid on (it settles at the refresh)
+                const uint32_t mk = (id >> 24) & 0x7u, gen = (id >> 12) & 0xFFFu, i = id & 0xFFFu;
+                if (mk != market || gen != (generation & 0xFFFu) || i >= stock.size() || AhMarket::taken(save_, market, i)) { result(id, 2, 4); return; }
+                OfflineSaveData::Auction g = generated(i);
+                const bool buyoutNow = g.buyout && price >= g.buyout;
+                const uint32_t pay = buyoutNow ? g.buyout : price;
+                if (pay < g.startBid) { result(id, 2, 7); return; }
+                if (p->money < pay) { result(id, 2, 3); return; }
+                p->money -= pay;
+                world_.playerProfileMutable().money = p->money;
+                save_.ahMarkets[market].taken.push_back((uint16_t)i);
+                if (buyoutNow) auctionMail(me - 1, g.house, g.item, g.count, 0, 1);   // AUCTION_WON (bought from the market: never crafted)
+                else { g.bid = pay; g.bidder = me; save_.auctions.push_back(g); }
+                sendSelfFields();
+                result(id, 2, 0, 0);
+                saveSoon_ = true;
+                return;
+            }
+            if (!a || !a->leftMs) { result(id, 2, 4); return; }
             if (a->owner == me) { result(id, 2, 10); return; }
             if (a->bid && price < a->bid + outBidOf(a->bid)) { result(id, 2, 7); return; }
             if (!a->bid && price < a->startBid) { result(id, 2, 7); return; }
@@ -8078,7 +8093,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             a->bid = price;
             a->bidder = me;
             if (a->buyout && price >= a->buyout) {   // a buyout: won now
-                auctionFinish(*a, now);
+                ahMarket_.finish(save_, *a);
                 save_.auctions.erase(std::remove_if(save_.auctions.begin(), save_.auctions.end(), [&](const OfflineSaveData::Auction& x) { return x.id == id; }), save_.auctions.end());
             }
             sendSelfFields();
@@ -8093,13 +8108,13 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                 OfflineSaveData::Auction& a = save_.auctions[i];
                 if (a.id != id || a.owner != me) continue;
                 if (a.bid) {
-                    const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
+                    const uint32_t cut = ahAuctionCut(a.house, a.bid);
                     if (p->money < cut) { result(id, 1, 3); return; }
                     p->money -= cut;
                     world_.playerProfileMutable().money = p->money;
                     if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, 0, 0, a.bid, 4);
                 }
-                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost);   // AUCTION_CANCELED
+                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost, a.crafted);   // AUCTION_CANCELED (the deposit is kept)
                 save_.auctions.erase(save_.auctions.begin() + (long)i);
                 sendSelfFields();
                 result(id, 1, 0);
@@ -8114,91 +8129,10 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
     (void)nowMs;
 }
 
-// the end of an auction with a bid (won / bought out): the item to the bidder, the money (less the cut) to the seller
-void OfflineSession::auctionFinish(const OfflineSaveData::Auction& a, uint32_t now) {
-    (void)now;
-    if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost);   // AUCTION_WON
-    if (a.owner) {
-        const uint32_t cut = (uint32_t)((neutralHouse(a.house) ? 15.0f : 5.0f) * (float)a.bid / 100.0f);
-        auctionMail((uint8_t)(a.owner - 1), a.house, 0, 0, a.bid + a.deposit - cut, 2);   // AUCTION_SUCCESSFUL
-    }
-}
-
-// the auction house bot (vMaNGOS AuctionHouseBot, simplified): it keeps each market stocked with what the world drops and
-// sells, buys the player's auctions that are fairly priced, and the auctions run out
-void OfflineSession::auctionSeed(uint32_t market) {
-    if (!data_ || !g_realm.auctionBot) return;
-    const uint32_t now = unixNow();
-    size_t have = 0;
-    for (const auto& a : save_.auctions) if (!a.owner && marketOf(a.house) == market && a.expireAt > now) ++have;
-    const size_t want = 250;
-    if (have >= want) return;
-    if (auctionPool_.empty())
-        for (const ItemTemplate& t : data_->items) {
-            const ItemStats* is = data_->itemStat(t.entry);
-            if (t.quality < 1 || t.quality > 4 || !auctionValue(t.entry) || (is && (is->bonding == 1 || is->bonding == 4))) continue;
-            if (t.cls == 12) continue;   // (quest items)
-            auctionPool_.push_back(t.entry);
-        }
-    if (auctionPool_.empty()) return;
-    uint32_t seed = (uint32_t)(now * 2654435761u) ^ market ^ (uint32_t)save_.nextAuctionId;
-    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
-    for (size_t k = have; k < want; ++k) {
-        // rarer the better: greens and blues less often than whites
-        uint32_t item = 0;
-        for (int tries = 0; tries < 6 && !item; ++tries) {
-            const uint32_t e = auctionPool_[rnd((uint32_t)auctionPool_.size())];
-            const ItemTemplate* t = data_->item(e);
-            if (!t) continue;
-            const uint32_t keep = t->quality <= 1 ? 100 : t->quality == 2 ? 45 : t->quality == 3 ? 15 : 3;
-            if (rnd(100) < keep) item = e;
-        }
-        if (!item) continue;
-        const ItemTemplate* t = data_->item(item);
-        OfflineSaveData::Auction a;
-        a.id = save_.nextAuctionId++;
-        a.house = (uint8_t)market;
-        a.item = item;
-        a.count = t->maxStack > 1 ? 1 + rnd(std::min<uint32_t>(t->maxStack, 20)) : 1;
-        const uint32_t value = auctionValue(item) * a.count;
-        a.startBid = std::max<uint32_t>(1, value * (80 + rnd(41)) / 100);
-        a.buyout = a.startBid * (125 + rnd(51)) / 100;
-        static const uint32_t kHours[] = {2, 8, 24};
-        a.expireAt = now + 600u + rnd(kHours[rnd(3)] * 3600u);   // (spread out: they don't all run out at once)
-        save_.auctions.push_back(a);
-    }
-    saveSoon_ = true;
-}
-
-void OfflineSession::auctionTick() {
-    if (save_.auctions.empty()) return;
-    const uint32_t now = unixNow();
-    uint32_t seed = now * 2246822519u;
-    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return n ? (seed >> 8) % n : 0u; };
-    bool changed = false;
-    for (size_t i = 0; i < save_.auctions.size();) {
-        OfflineSaveData::Auction& a = save_.auctions[i];
-        // the bot buys a player's auction now and then when its buyout is near what it's worth
-        if (a.owner && !a.bidder && g_realm.auctionBot && a.buyout) {
-            const uint32_t value = auctionValue(a.item) * a.count;
-            if (value && a.buyout <= value * 3 / 2 && rnd(1000) < 4) {   // (about once a quarter hour while the AH is visited)
-                a.bid = a.buyout; a.bidder = 0xFF;
-                auctionFinish(a, now);
-                save_.auctions.erase(save_.auctions.begin() + (long)i);
-                changed = true;
-                continue;
-            }
-        }
-        if (a.expireAt <= now) {
-            if (a.bidder) auctionFinish(a, now);
-            else if (a.owner) auctionMail((uint8_t)(a.owner - 1), a.house, a.item, a.count, 0, 3, a.durLost);   // AUCTION_EXPIRED
-            save_.auctions.erase(save_.auctions.begin() + (long)i);
-            changed = true;
-            continue;
-        }
-        ++i;
-    }
-    if (changed) saveSoon_ = true;
+// every few seconds of play: the auctions' time runs (active play only), then the market's refresh timer
+void OfflineSession::auctionTick(uint32_t elapsedMs) {
+    ahMarket_.tick(data_, save_, elapsedMs, g_realm.auctionBot, auctionRefreshIntervalMs());
+    if (ahMarket_.changed) { saveSoon_ = true; ahMarket_.changed = false; }
 }
 
 }  // namespace offline

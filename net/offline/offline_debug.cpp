@@ -44,7 +44,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | jobtest <profession>|all");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | ahtest | jobtest <profession>|all");
         say("lights (local light catalog: counts, memory, load status) | lights near (nearest active light: type, RGB, intensity, attenuation, groups) | lights furniture (how the 5 nearest placements are lit) | lights markers | lights radius | lights off");
     } else if (cmd == "ammotest") {
         unsigned passed = 0, failed = 0;
@@ -313,6 +313,24 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             }
         }
         say("ammotest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (isolated world)");
+    } else if (cmd == "ahtest") {   // docs/AUCTION_HOUSE_DESIGN.md H: the market's checks on a scratch save (offline_ahtest.cpp)
+        if (!data_) return;
+        unsigned passed = 0, failed = 0;
+        const auto auctions0 = save_.auctions.size();
+        const uint64_t seed0 = save_.ahSeed;
+        const uint32_t money0 = world_.playerProfile().money, left0 = save_.ahRefreshLeftMs, mail0 = (uint32_t)save_.rosterMail[save_.active].size();
+        runAhSelfTest(*data_, savePath_, [&](bool ok, const std::string& name) {
+            if (ok) ++passed; else ++failed;
+            const std::string line = std::string(ok ? "PASS: " : "FAIL: ") + name;
+            if (trace) trace("ahtest: " + line);
+            if (!ok) say(line);
+        });
+        const bool untouched = auctions0 == save_.auctions.size() && seed0 == save_.ahSeed && money0 == world_.playerProfile().money &&
+                               left0 == save_.ahRefreshLeftMs && mail0 == save_.rosterMail[save_.active].size();
+        const std::string summary = "Auction house market audit: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed. " +
+                                    (untouched ? "Live character, auctions and market unchanged." : "LIVE STATE CHANGED.");
+        say(summary);
+        if (trace) trace(summary);
     } else if (cmd == "jobtest") {
         const std::string job = tok.size() == 2 ? lower(tok[1]) : "";
         const std::vector<std::string> jobs = jobSuiteNames();

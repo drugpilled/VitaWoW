@@ -76,6 +76,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 }
 #include "offline_gaps_test.hpp"
 #include "offline_audit_test.hpp"
+#include "offline_ah_test.hpp"
 #include "offline_holiday_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
@@ -363,6 +364,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
+    if (getenv("ONLY_AH")) return auctionHouseTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_RIDING")) goto riding;
@@ -5394,16 +5396,16 @@ bankah:
                 Bytes sell = guidBytes(ah->guid);
                 const uint64_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
                 for (int i = 0; i < 8; ++i) sell.push_back((uint8_t)(g >> (8 * i)));
-                const uint32_t bidv = 900000, buy = 990000, mins = 120;   // (far over its worth: the bot won't buy it)
+                const uint32_t bidv = 900000, buy = 990000, mins = 120;   // (far over its worth: the market won't buy it)
                 for (uint32_t v : {bidv, buy, mins}) for (int i = 0; i < 4; ++i) sell.push_back((uint8_t)(v >> (8 * i)));
                 h.session.onClientPacket(0x256, sell, h.now); h.run(200);
                 OfflineSaveData::Auction* mine = nullptr;
                 for (auto& a : sv.auctions) if (a.owner && a.item == 2589) mine = &a;
                 CHECK(mine && !w.countPlayerItem(2589), "our cloth is up for auction (deposit %u)", mine ? mine->deposit : 0);
                 if (mine) {
-                    mine->expireAt = 1;
+                    mine->leftMs = 1;
                     const size_t mails = sv.rosterMail[(size_t)sv.active].size();
-                    h.session.auctionTickForTest();
+                    h.session.auctionTickForTest(5000);
                     const auto& mail = sv.rosterMail[(size_t)sv.active];
                     CHECK(mail.size() > mails && mail.back().item == 2589 && mail.back().itemCount == 3, "unsold: it comes back by mail");
                 }

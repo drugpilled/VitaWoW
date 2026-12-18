@@ -22,6 +22,7 @@
 #include "../client.hpp"
 #include "offline_core.hpp"
 #include "offline_save.hpp"
+#include "offline_auction.hpp"
 
 namespace w3n {
 namespace offline {
@@ -175,17 +176,17 @@ private:
     void resendBankAndBag(uint8_t bagBefore, uint8_t bankBefore);
     void handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint32_t auctionHouseOf(const Entity& npc) const;
-    uint32_t auctionValue(uint32_t item) const;
-    void writeAuction(Writer& w, const OfflineSaveData::Auction& a, uint32_t now);
-    void auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost = 0);
-    void auctionFinish(const OfflineSaveData::Auction& a, uint32_t now);
-    void auctionSeed(uint32_t market);
-    void auctionTick();
-    std::vector<uint32_t> auctionPool_;
+    void writeAuction(Writer& w, const OfflineSaveData::Auction& a);
+    void auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost = 0, uint16_t crafted = 0);
+    // docs/AUCTION_HOUSE_DESIGN.md: the generated markets, their scheduled refresh (active play only), the sales
+    uint32_t auctionRefreshIntervalMs() const;
+    void auctionTick(uint32_t elapsedMs);
+    AhMarket ahMarket_;
     uint32_t lastAuctionTick_ = 0;
 public:
     OfflineSaveData& saveForTest() { return save_; }
-    void auctionTickForTest() { auctionTick(); }
+    void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
+    AhMarket& ahMarketForTest() { return ahMarket_; }
 private:
     uint64_t stableNpc_ = 0;
     bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);

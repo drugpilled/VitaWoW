@@ -154,6 +154,24 @@ int main(int argc, char** argv) {
     CHECK(!racialEncounterEligible(false, true), "duplicate exclusion");
     CHECK(racialEncounterEligible(false, false), "new peaceful encounter");
 
+    RacialEncounterState encounters;
+    encounters.visit(0, 12);
+    CHECK(!encounters.encounter(101, true), "combat does not consume encounter");
+    CHECK(encounters.encounter(101, false), "first peaceful encounter");
+    CHECK(!encounters.speak(9, 1000), "failed roll");
+    CHECK(!encounters.encounter(101, false), "failed roll cannot be repeated");
+    CHECK(encounters.encounter(102, false) && encounters.speak(0, 2000), "second NPC speaks");
+    CHECK(encounters.encounter(103, false) && !encounters.speak(0, 121999), "party cooldown suppresses another NPC");
+    CHECK(!encounters.encounter(103, false), "suppressed encounter cannot reroll");
+    CHECK(encounters.encounter(104, false) && encounters.speak(0, 122000), "new NPC speaks at expiry");
+    encounters.visit(0, 12);
+    CHECK(!encounters.encounter(101, false), "same zone preserves visit");
+    encounters.visit(0, 40);
+    CHECK(encounters.encounter(101, false) && !encounters.speak(0, 122001), "zone transition resets visits but not cooldown");
+    encounters.visit(1, 40);
+    CHECK(encounters.encounter(101, false), "map transition resets visits");
+
+
     CHECK(!companionDialogue(CompanionDialogue::Count, 1), "invalid dialogue event");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 0), "invalid dialogue race zero");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 9), "invalid dialogue race nine");

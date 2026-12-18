@@ -1807,13 +1807,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                                                 : tr("companions off - from the next time you enter the world", "союзники выкл");
             break;
         }
-        case Act::SocialAggro: {   // WoWVita step 6: social aggro on / off, at once (the file keeps it for next time)
-            w3n::offline::g_socialAggro = !w3n::offline::g_socialAggro;
-            w3n::offline::realmSave();
-            companionSent_ = w3n::offline::g_socialAggro ? tr("social aggro on: a pulled creature's neighbours join", "соц. агро вкл")
-                                                         : tr("social aggro off: single pulls stay single", "соц. агро выкл");
-            break;
-        }
+        case Act::SocialAggro: break; // Retired realm option.
         case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }

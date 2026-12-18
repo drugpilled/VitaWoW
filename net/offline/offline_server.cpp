@@ -5953,6 +5953,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->petOwner) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetDeath, nowMs);
+                if (a->self) speakParty(CompanionDialogue::CombatDefeat, nowMs);
                 if (a->objType == 3 && b && b->bot) speakCompanion(world_.botSlotOf(b->guid), CompanionDialogue::CombatSelfKill, nowMs);
                 else if (a->objType == 3 && b && b->self) speakParty(CompanionDialogue::CombatPlayerKill, nowMs);
                 // The attacker's auto-attack stops when the victim dies.
@@ -6114,6 +6116,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u64(a->guid);
                 w.u64(b->guid);
                 send(SMSG_ATTACKSTART, w.b);
+                if (a->petOwner && b->objType == 3) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetEngage, nowMs);
                 if (a->bot && b->objType == 3) {
                     const auto* ct = data_ ? data_->creature(b->entry) : nullptr;
                     CompanionDialogue line = CompanionDialogue::CombatEnter;

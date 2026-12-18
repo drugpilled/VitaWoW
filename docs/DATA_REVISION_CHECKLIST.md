@@ -1,0 +1,25 @@
+# Converted data revision tracking
+
+## 1.01 — Metadata audit
+- [x] Inspect W3dPackInfo (28 bytes; three reserved uint32_t fields).
+- [x] Trace converter PINF generation and serialization.
+- [x] Trace runtime map and shared pool metadata reads.
+- [x] Identify existing compatibility checks and startup error path.
+- [x] Establish independent buildId semantics; no code changes in audit.
+
+Findings:
+- common/w3d_format.h: use reserved[0] for dataRevision without changing size or W3DP_VERSION. Existing zero-initialized PINF maps to legacy revision 0.
+- converter/src/all.cpp: --all creates a random/time-derived nonzero buildId shared by map and pool metadata. --extras uses zero-initialized metadata and is an optional overlay, not a full conversion.
+- converter/src/conv.h and pack.cpp: setInfo stores metadata; writeItems emits PINF first if supplied. writeParts copies metadata and sets pool part numbers/count. Standalone output currently may omit PINF entirely.
+- game/source/streamer.cpp: readPackIndex checks magic and W3DP_VERSION, reads index and full 28-byte PINF; missing or failed PINF read defaults to standalone metadata. PackIndex::open checks pool kind and matching buildId, merges indices, and loads optional extras without buildId checks. Preserve existing pool matching. Distinguish absent metadata from malformed present metadata in future reader.
+- game/source/world.h: PackIndex stores buildId; PVS/HLOD use this identity. Do not replace it.
+- game/source/main.cpp: startup open failure calls fail(), a console message with START to exit, not a dismissible graphical modal. Map switch failure restores prior pack and sets netNote; fatal rollback failure calls fail(). Warning UI requires separate nonfatal path.
+- converter/src/pack.cpp printPackInfo, occ.cpp and preview.cpp also consume PINF. Audit/update diagnostic paths when implementing revision.
+- Optional overlays must not certify or upgrade base pack revision. Stamp standalone world output explicitly, without changing unrelated auxiliary pack semantics.
+
+## Remaining
+- [ ] 1.02 Shared revision constants and backward-compatible serialization.
+- [ ] 1.03 Client detection and mixed revision handling.
+- [ ] 1.04 Nonfatal warning and fatal incompatibility handling.
+- [ ] 1.05 Regression fixtures.
+- [ ] 1.06 CI and release documentation.

@@ -1982,11 +1982,11 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
-            const float a = (float)rng_.below(628) / 100.0f;
-            moveToward(e, e.x + std::cos(a) * 4.0f, e.y + std::sin(a) * 4.0f, nowMs, 1.0f);
+            heldMovement(e, *st, nowMs);
             e.aiNoMelee = true;
             return;
         }
+        e.heldMove = 0;
     }
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {

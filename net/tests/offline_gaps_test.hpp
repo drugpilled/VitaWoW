@@ -713,6 +713,31 @@ static int parityGapTests(const WorldData& data) {
             CHECK(m && !m->hidden, "the Spectral Essence shows him");
         }
     }
+    {   // feared / confused creatures: vMaNGOS FleeingMovementGenerator / ConfusedMovementGenerator
+        printf("\n== Fear and confusion movement ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_fear.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Terror"; ci.race = 1; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_fear.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* c = data.creature(6) ? w.summonCreature(6, p->x - 3, p->y + 6, p->z, 0, 600000, h.now) : nullptr;
+        if (m && c) {
+            m->level = c->level = 60; m->reactState = c->reactState = 0;
+            const float mx = m->x, my = m->y, cx = c->x, cy = c->y;
+            w.castSpell(*p, 5782, m->guid, nullptr, h.now, true, 0);   // Fear
+            w.castSpell(*p, 118, c->guid, nullptr, h.now, true, 0);    // Polymorph
+            float far = 0, cfar = 0;
+            for (int i = 0; i < 20; ++i) {
+                h.run(250);
+                far = std::max(far, std::hypot(m->x - mx, m->y - my));
+                cfar = std::max(cfar, std::hypot(c->x - cx, c->y - cy));
+            }
+            CHECK(far > 8.0f, "the feared one runs out of the quiet range (%.1f yd from where it stood)", far);
+            CHECK(cfar > 0.3f && cfar <= 4.5f, "the confused one wanders within 4 yd of its spot (%.1f yd)", cfar);
+        }
+    }
     {   // per-item soulbound state: bind on equip / use (Item::SetBinding), refused by the mail and the auction house
         printf("\n== Soulbound by wearing ==\n");
         remove("/tmp/w3d_offline_spells/gaps_bound.w3d");

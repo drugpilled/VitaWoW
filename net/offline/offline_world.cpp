@@ -2055,11 +2055,8 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
     if (auto it = spellState_.find(e.guid); it != spellState_.end()) {   // WoWVita step 2: held by the player's spells
         const UnitSpellState& st = it->second;
         if (st.stunned || e.stunnedUntilMs > nowMs) { e.moving = false; return; }
-        if (st.feared || st.confused) {   // runs about, does not fight
-            const float a = (float)rng_.below(628) / 100.0f;
-            moveToward(e, e.x + std::cos(a) * 4.0f, e.y + std::sin(a) * 4.0f, nowMs, 1.0f);
-            return;
-        }
+        if (st.feared || st.confused) { heldMovement(e, st, nowMs); return; }   // runs about, does not fight
+        e.heldMove = 0;
         if (st.rooted) {   // fights where it stands
             Entity* t = e.victim ? entity(e.victim) : nullptr;
             e.moving = false;
@@ -2693,3 +2690,52 @@ void World::syncProfileFromEntity(int index) {
 
 }  // namespace offline
 }  // namespace w3n
+
+namespace w3n { namespace offline {
+// vMaNGOS FleeingMovementGenerator (fear): a point in a random direction, as far as takes it out of the quiet range of the one
+// it fears (0.4-1.3 x (28 - its distance) yd when nearer than 28, 0.6-1.2 x 10 yd inside 28-38, 0.4-1.0 x 10 yd beyond), then a
+// random point within 5 yd of it (GetWalkRandomPosition); it runs there (path at most 30 yd, walls cut it short) and picks
+// again 0.8-1.5 s after it arrives. ConfusedMovementGenerator: a random point within 4 yd of where it stood when confused,
+// walking, the next as soon as it gets there.
+void World::heldMovement(Entity& e, const UnitSpellState& st, uint32_t nowMs) {
+    const uint8_t mode = st.feared ? 1 : 2;
+    if (e.heldMove != mode) {
+        e.heldMove = mode;
+        e.heldOX = e.x; e.heldOY = e.y;
+        e.heldNextMs = 0;
+        e.moving = false;
+    }
+    auto frand = [&](float lo, float hi) { return lo + (hi - lo) * (float)rng_.below(10001) / 10000.0f; };
+    const float saved = e.speed;
+    if (mode == 2) {
+        if (!e.moving || nowMs >= e.heldNextMs) {
+            const float a = frand(0.0f, 6.2831853f), r = 4.0f * std::sqrt(frand(0.0f, 1.0f));
+            e.heldX = e.heldOX + std::cos(a) * r; e.heldY = e.heldOY + std::sin(a) * r;
+            e.heldNextMs = nowMs + 4000;   // (a point it cannot reach: another after a while)
+        }
+        e.speed = std::max(1.0f, saved * (2.5f / 7.0f));   // walking
+        moveToward(e, e.heldX, e.heldY, nowMs, 0.3f);
+        e.speed = saved;
+        if (!e.moving) e.heldNextMs = 0;
+        return;
+    }
+    if (nowMs < e.heldNextMs && !e.moving) return;   // (arrived: waiting before the next run)
+    if (nowMs >= e.heldNextMs) {   // (also when a wall held it up past the time the run should have taken)
+        uint64_t fright = 0;
+        for (int i = 0; i < st.auraCount && !fright; ++i)
+            for (int k = 0; k < 3; ++k)
+                if ((st.auras[i].effMask & (1 << k)) && st.auras[i].type[k] == 7) { fright = st.auras[i].caster; break; }
+        const Entity* f = fright ? entity(fright) : nullptr;
+        const float df = f ? std::hypot(f->x - e.x, f->y - e.y) : 0.0f;
+        const float a = frand(0.0f, 6.2831853f);
+        const float dist = df < 28.0f ? frand(0.4f, 1.3f) * (28.0f - df) : df > 38.0f ? frand(0.4f, 1.0f) * 10.0f : frand(0.6f, 1.2f) * 10.0f;
+        float tx = e.x + std::cos(a) * std::min(dist, 30.0f), ty = e.y + std::sin(a) * std::min(dist, 30.0f);
+        const float ra = frand(0.0f, 6.2831853f), rr = 5.0f * std::sqrt(frand(0.0f, 1.0f));
+        tx += std::cos(ra) * rr; ty += std::sin(ra) * rr;
+        e.heldX = tx; e.heldY = ty;
+        const float speed = std::max(0.1f, saved);
+        e.heldNextMs = nowMs + (uint32_t)(std::hypot(tx - e.x, ty - e.y) / speed * 1000.0f) + 800 + rng_.below(701);
+    }
+    moveToward(e, e.heldX, e.heldY, nowMs, 0.3f);
+}
+} }

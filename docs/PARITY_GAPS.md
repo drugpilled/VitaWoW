@@ -26,7 +26,7 @@ quest chains and every other difference from vMaNGOS are work to finish. Re-tria
 - **Converter data, not gaps:** rows marked **data** (spellidx, skills, locks, taxi / transports, safelocs, talents) are filled by the
   converter's text files on the device; the host test pack lacks them. Pack size (waypoints) is not a gameplay difference.
 - **Still to fix (not accepted):** script command 91 grid timers;
-  fear pathing; navigation meshes (chase, charge, path search);
+  navigation meshes (chase, charge, path search);
   Deeprun Tram transport timing; taxi path ids, curves and SEND_TAXI details; escort details; instance
   details; hunter pet remainder; weather sounds; zone sky models. Social aggro is to be verified. Rows are moved to **done** as they are finished.
 
@@ -84,7 +84,7 @@ converter's safelocs.txt "A" lines: re-run the converter once for exploration an
 | done | offline_world.cpp, offline_environment.cpp | Kill XP is vMaNGOS XP::Gain (gray / green / +5 % a level, elites x 2 / x 2.5 in dungeons), the group split with companions (RewardGroupAtKill), rested XP (inns from areatrigger_tavern, capitals, logged-out time at a quarter in the wilderness; a kill uses it up, SMSG_LOG_XPGAIN shows it), exploration XP (exploration_basexp, PLAYER_EXPLORED_ZONES), quest XP as gold at 60 (RewMoneyMaxLevel, patch 1.10). | |
 | done | offline_world.cpp `spawnCreature` | Creatures with a level range get a random level (vMaNGOS SelectLevel) and their stats from creature_classlevelstats (pack CLST) times the template's multipliers (CMUL): health, mana, melee damage +- damage_variance, armor, attack power, base stats (Creature::InitStatsForLevel). Rank rates (Rate.Creature.*) are vMaNGOS's default 1. Templates without multipliers fall back to the template's own numbers. (Re-checked 2026-12-18.) | |
 | approx | offline_world.cpp `tickEntity` | The off hand swings on its own timer (half damage, +19 % miss) with Dual Wield. | Nothing. |
-| approx | offline_world.cpp `tickCreature` | Feared / confused creatures run in random 4-yard steps; the original runs away from the caster along paths. | Pathing (step 6). |
+| done | offline_world.cpp `heldMovement` | Feared creatures follow vMaNGOS FleeingMovementGenerator: a random direction, as far as takes them out of the quiet range of the one they fear (0.4-1.3 x (28 - distance) yd nearer than 28, 0.6-1.2 x 10 yd inside 28-38, 0.4-1.0 x 10 yd beyond; path at most 30 yd), plus a random point within 5 yd; they run there and pick again 0.8-1.5 s after arriving. Confused ones (ConfusedMovementGenerator) walk to random points within 4 yd of where they stood when it began. Walls cut the runs short (the game's collision; no navmesh). Tested (GAPS "Fear and confusion movement"). (2026-12-18) | |
 | approx | offline_spells.cpp `executeSpell` E_CHARGE | Charge / leaps: vMaNGOS speed (min(24, 4 x run speed)), swing timers delayed 200 + 40 ms/yd, the client runs the spline; the server position jumps to the destination at cast time. No navmesh offline: straight line with line of sight, never NOPATH. | A navmesh (step 6). |
 
 ## Stats

@@ -787,6 +787,10 @@ struct Entity {
     uint8_t aiState = 0;               // 0 idle, 1 chase, 2 combat, 3 evade, 4 dead
     uint32_t nextAbilityMs = 0;
     uint32_t stunnedUntilMs = 0;
+    // Fleeing / ConfusedMovementGenerator: where a feared or confused unit is going, and when it picks again
+    uint8_t heldMove = 0;                // 0 none, 1 fleeing (fear), 2 confused
+    float heldX = 0, heldY = 0, heldOX = 0, heldOY = 0;   // the point; (confused) the spot it was on when it began
+    uint32_t heldNextMs = 0;
     uint32_t lastAlertMs = 0;  // CreatureAI::m_uLastAlertTime (stealth alerts: one in 10 s)
     uint32_t distractMs = 0;   // (Distract: stunnedUntilMs's share of it, cleared by damage)
 
@@ -2734,6 +2738,7 @@ private:
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }
     void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
+    void heldMovement(Entity& e, const UnitSpellState& st, uint32_t nowMs);   // feared / confused: vMaNGOS Fleeing / ConfusedMovementGenerator
     void applyGround(Entity& e);
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);

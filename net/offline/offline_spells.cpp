@@ -907,10 +907,9 @@ void World::applyPassives(Entity& e) {
         std::unordered_map<uint32_t, uint8_t> worn;
         for (int slot = 0; slot < 19; ++slot) {
             auto it = data_->itemSetOf.find(pr.equipment[(size_t)slot]);
-            if (it == data_->itemSetOf.end() || (e.self && slotBroken(slot))) continue;
-            bool dup = false;   // (two of the same ring count once)
-            for (int o = 0; o < slot; ++o) if (pr.equipment[(size_t)o] == pr.equipment[(size_t)slot]) dup = true;
-            if (!dup) ++worn[it->second];
+            // (_ApplyAllItemMods: "item set bonuses not dependent from item broken state"; every worn piece counts)
+            if (it == data_->itemSetOf.end()) continue;
+            ++worn[it->second];
         }
         for (const auto& [set, n] : worn) {
             auto is = data_->itemSets.find(set);

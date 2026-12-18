@@ -306,6 +306,36 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(w.countPlayerItem(junk) == 1 && h.session.buybackItemForTest(4).entry == junk, "not without the money");
         }
     }
+    {   // I3: AddItemsSetItem - a broken piece still counts for its set (_ApplyAllItemMods)
+        printf("\n== I3 item sets ==\n");
+        remove("/tmp/w3d_offline_spells/audit_sets.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Setpiece"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_sets.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        WorldData& md = const_cast<WorldData&>(data);
+        uint32_t bonus = 0, it1 = 0, it2 = 0;
+        for (const SpellInfo& si : data.spellInfos) if ((si.attributes & 0x40) && si.effect[0] == 6 && si.aura[0] == 29 && !w.knows(*p, si.id)) { bonus = si.id; break; }
+        for (const ItemTemplate& it : data.items) {
+            if (it.inventoryType == 1 && !it1 && w.maxDurability(it.entry)) it1 = it.entry;
+            else if (it.inventoryType == 3 && !it2) it2 = it.entry;
+        }
+        CHECK(bonus && it1 && it2, "a bonus spell (%u), a helm with durability (%u), shoulders (%u)", bonus, it1, it2);
+        if (bonus && it1 && it2) {
+            const auto savedSets = md.itemSets; const auto savedOf = md.itemSetOf;
+            md.itemSetOf[it1] = md.itemSetOf[it2] = 997;
+            WorldData::ItemSetInfo is; is.spells[0] = bonus; is.thresholds[0] = 2; md.itemSets[997] = is;
+            CharacterProfile& pr = w.playerProfileMutable();
+            pr.equipment[0] = it1; pr.equipment[2] = it2; w.applyPassives(*p);
+            CHECK(w.engineHasAuraForTest(*p, bonus), "two pieces: the bonus");
+            pr.durLost[0] = (uint16_t)w.maxDurability(it1); w.applyPassives(*p);
+            CHECK(w.engineHasAuraForTest(*p, bonus), "the helm broken: the bonus stays");
+            pr.equipment[2] = 0; w.applyPassives(*p);
+            CHECK(!w.engineHasAuraForTest(*p, bonus), "one piece: gone");
+            pr.equipment[0] = 0; pr.durLost[0] = 0; w.applyPassives(*p);
+            md.itemSets = savedSets; md.itemSetOf = savedOf;
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

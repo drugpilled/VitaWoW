@@ -68,7 +68,7 @@ Device checks the owner needs to run are collected at the end.
 |---|---|---|---|---|---|
 | I1 | Equip rules (class, race, level, skill, proficiency, unique) | offline_items.cpp | Player::CanEquipItem, CanUseItem | Outstanding | |
 | I2 | Item stats, armor, resistances applied | offline_items.cpp | Player::_ApplyItemMods | Outstanding | |
-| I3 | Item sets | offline_items.cpp | Player::AddItemsSetItem | Outstanding | |
+| I3 | Item sets | offline_items.cpp | Player::AddItemsSetItem | Regression verified | Defects fixed: a broken piece dropped out of its set and two identical pieces counted once; vMaNGOS counts every worn piece whatever its state (_ApplyAllItemMods: set bonuses don't depend on broken state). Thresholds and the required skill (ItemSet.dbc) match AddItemsSetItem. Test: ONLY_AUDIT. |
 | I4 | Random properties (of the Bear ...) | offline_items.cpp | ItemEnchantmentMgr, Item::GenerateItemRandomPropertyId | Outstanding | |
 | I5 | Use spells, on-equip spells, chance on hit | offline_items.cpp | Player::CastItemUseSpell, ApplyItemEquipSpell | Outstanding | |
 | I6 | Bags, stacking, splitting, bag families | offline_world.cpp | Player::CanStoreItem | Outstanding | |
@@ -89,7 +89,7 @@ Device checks the owner needs to run are collected at the end.
 | S7 | Auction house: deposit, cut, durations, neutral house | offline_server.cpp, game_auction.cpp | AuctionHouseMgr::GetAuctionDeposit, GetAuctionCut | Regression verified | Defect fixed: faction houses charged a 15 % deposit; AuctionHouse.dbc says 5 (5 / 20 / 60 % of the vendor price for 2 / 8 / 24 h), goblins 25. No 1 copper minimum (Auction.Deposit.Min 0). Cut 5 / 15 %, outbid step, cancel cut and the seller's mail (bid + deposit - cut) match. Test: ONLY_AUDIT. |
 | S8 | Innkeeper bind, hearthstone | offline_travel.cpp | Spell::EffectBind, Hearthstone cooldown | Regression verified | Defects fixed: binding sent the zone, vMaNGOS EffectBind sends and keeps the area; a dead player or one inside an instance could bind (HandleBinderActivateOpcode / SendBindPoint refuse both); the gossip now closes. The hearthstone teleports to the bind point (TARGET 9) and its 1 h cooldown survives a save (full suite). Test: ONLY_AUDIT. |
 | S9 | Spirit healer, resurrection sickness, corpse run | offline_world.cpp | Player::RepopAtGraveyard, ResurrectPlayer, SPELL_ID_PASSIVE_RESURRECTION_SICKNESS | Regression verified | Defect fixed: a rogue came back at full energy; ResurrectPlayer restores energy by the same percent as health and mana (rage 0). Resurrection sickness (level 11+, level - 10 minutes below 20), 25 % durability at the spirit healer (also below level 11, as vMaNGOS), 30 s reclaim delay match. Test: ONLY_AUDIT. |
-| S10 | Money from quests at max level | offline_quests.cpp | Quest::GetRewMoneyMaxLevel | Outstanding | |
+| S10 | Money from quests at max level | offline_quests.cpp | Quest::GetRewMoneyMaxLevel | Source verified | Matches Player::RewardQuest / Quest::GetRewMoneyMaxLevelAtComplete: at level 60 no XP, RewMoneyMaxLevel x Rate.Drop.Money paid on top of RewOrReqMoney (patch 1.10 behaviour); a negative RewOrReqMoney is taken. |
 
 ## Quests
 

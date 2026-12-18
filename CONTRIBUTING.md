@@ -9,7 +9,7 @@ Every commit and pull request, by a person or an AI agent, follows the release r
 | You changed | You must |
 |---|---|
 | Anything players get: `game/source`, `net` (not `net/tests`), `common`, `converter/src`, `data` | Add or update an entry in `game/source/changelog.hpp` (newest first, exactly five entries) |
-| What the converter writes: `converter/src`, `common/w3d_format.h` | Raise `W3D_DATA_REVISION` and `W3D_MIN_DATA_REVISION` in `common/w3d_format.h`, and say "reconvert" in the newest changelog entry. The client then shows "Your converted game data is outdated. Please reconvert with the latest converter." |
+| What the converter writes: `converter/src`, `common/w3d_format.h` | Raise `W3D_DATA_REVISION` and `W3D_MIN_DATA_REVISION` in `common/w3d_format.h`, and nothing else: the client then shows "Your converted game data is outdated. Please reconvert with the latest converter." |
 | Anything, in a pull request | Keep one line `Reconvert needed: yes` or `Reconvert needed: no` in the description (the template has it) |
 
 ## Opting out (only when players see no difference)

@@ -247,8 +247,6 @@ private:
     void companionTick(uint32_t nowMs);
     void speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs);
     void speakParty(CompanionDialogue event, uint32_t nowMs);
-    uint32_t dialogueLastMs_[static_cast<unsigned>(CompanionDialogue::Count)] = {};
-    bool dialogueSpoken_[static_cast<unsigned>(CompanionDialogue::Count)] = {};
     void petTick(uint32_t nowMs);
     // parity sweep 4: exploration, rest, falls, mirror timers
     void environmentTick(uint32_t nowMs);

@@ -224,10 +224,12 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     bool membershipComplete = true;
     for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
         bool parsed = false;
+        const char* why = "group file not found in any archive";
         for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
-            parsed = addDoodadMembership(gb, membership);
+            why = nullptr;
+            parsed = addDoodadMembership(gb, membership, &why);
             std::vector<uint16_t> refs;
             const bool refsValid=lightsValid && groupLightRefs(gb,a.rawLights.size(),refs);
             if(o.verbose) {
@@ -243,6 +245,10 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             break;
         }
 
+        if (!parsed) {   // lighting audit: which root and why (its doodads cannot be classified indoor)
+            std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light\n",
+                        path.c_str(), gi, why ? why : "unknown");
+        }
         membershipComplete &= parsed;
     }
 
@@ -615,6 +621,12 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             // Preserve normalized RGBA from MODD; alpha is metadata, not mesh opacity.
             a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete)});
         }
+    }
+    if (w.doodads.size() >= 100) {   // the big buildings (cities, inns, dungeons): how their doodads were classified
+        size_t ci = 0, ce = 0, cm = 0, cu = 0;
+        for (uint8_t mb : membership) { if (!mb) ++cu; else if (mb == 1 && membershipComplete) ++ci; else if (mb == 2) ++ce; else ++cm; }
+        std::printf("  WMO doodad lighting: %s: %zu doodads: %zu indoor-only, %zu exterior-only, %zu shared/undecided, %zu unreferenced%s\n",
+                    path.c_str(), w.doodads.size(), ci, ce, cm, cu, membershipComplete ? "" : " (a group was unreadable)");
     }
     ++st.mdRoots;
     if (!membershipComplete) ++st.mdRootsIncomplete;

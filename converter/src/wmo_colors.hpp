@@ -40,12 +40,13 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
 
  // Membership bits: indoor=1, exterior=2, ambiguous=4. A missing or
  // malformed group invalidates classification for the entire root.
- inline bool addDoodadMembership(const std::vector<uint8_t>& b, std::vector<uint8_t>& membership) {
+ inline bool addDoodadMembership(const std::vector<uint8_t>& b, std::vector<uint8_t>& membership, const char** why = nullptr) {
+    auto bad=[&](const char* r){ if(why) *why=r; return false; };
     for (size_t p=0; p+8<=b.size();) {
         uint32_t len; std::memcpy(&len,&b[p+4],4);
-        if (len>b.size()-p-8) return false;
+        if (len>b.size()-p-8) return bad("chunk runs past the file");
         if (!std::memcmp(&b[p],"PGOM",4)) {
-            if (len<68) return false;
+            if (len<68) return bad("group header shorter than 68 bytes");
             uint32_t flags; std::memcpy(&flags,&b[p+16],4);
             const uint8_t bit = (flags&0x8) ? ((flags&0x2000)?4:2) :
                 ((flags&0x2000) && !(flags&0x40) ? 1 : 4);
@@ -54,25 +55,26 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
             std::vector<uint16_t> refs;
             for (; q+8<=end;) {
                 uint32_t n; std::memcpy(&n,&b[q+4],4);
-                if (n>end-q-8) return false;
+                if (n>end-q-8) return bad("subchunk runs past the group");
                 if (!std::memcmp(&b[q],"RDOM",4)) {
-                    if (found || n%2) return false;
+                    if (found || n%2) return bad("MODR repeated or odd-sized");
                     found=true;
                     for (size_t i=0;i<n;i+=2) {
                         uint16_t id=uint16_t(b[q+8+i]) | (uint16_t(b[q+9+i])<<8);
-                        if (id>=membership.size()) return false;
+                        if (id>=membership.size()) return bad("MODR names a doodad past the root's MODD");
                         refs.push_back(id);
                     }
                 }
                 q+=8+n;
             }
-            if (q!=end || ((flags&0x800) && !found)) return false;
+            if (q!=end) return bad("bytes left over after the subchunks");
+            if ((flags&0x800) && !found) return bad("group flagged with doodads but has no MODR");
             for (auto id:refs) membership[id]|=bit;
             return true;
         }
         p+=8+len;
     }
-    return false;
+    return bad("no MOGP chunk");
 }
 inline bool indoorDoodad(uint8_t membership, bool complete) {
     return complete && membership==1;

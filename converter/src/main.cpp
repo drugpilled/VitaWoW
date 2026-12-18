@@ -554,6 +554,9 @@ int main(int argc, char** argv) {
                     "             %zu group instances, %zu WMO tris, %zu doodads inside buildings\n",
                     st.wmoPlacements, st.wmoOk, st.wmoFailed, st.wmoGroups, st.wmoGroupsFailed, st.wmoGroupsSkipped,
                     st.wmoPlacedGroups, st.wmoTris, st.wmoDoodads);
+    if (st.mdRoots)
+        std::printf("  WMO doodad lighting: %zu WMO roots, %zu with an unreadable group; doodads: %zu indoor-only, %zu exterior-only, %zu shared / ambiguous / undecided, %zu referenced by no group\n",
+                    st.mdRoots, st.mdRootsIncomplete, st.mdIndoor, st.mdExterior, st.mdMixed, st.mdUnreferenced);
     if (st.doodadsPosed)
         std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
     if (st.doodadsFlying)

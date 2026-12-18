@@ -616,6 +616,14 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete)});
         }
     }
+    ++st.mdRoots;
+    if (!membershipComplete) ++st.mdRootsIncomplete;
+    for (uint8_t mb : membership) {   // every doodad of the root, whatever its set
+        if (mb == 0) ++st.mdUnreferenced;
+        else if (mb == 1) membershipComplete ? ++st.mdIndoor : ++st.mdMixed;
+        else if (mb == 2) ++st.mdExterior;
+        else ++st.mdMixed;
+    }
     a.ok = groupsOk > 0;
     if (a.ok) ++st.wmoOk; else ++st.wmoFailed;
     if (o.verbose)

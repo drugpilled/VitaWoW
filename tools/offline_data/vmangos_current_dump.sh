@@ -24,5 +24,8 @@ for f in $(ls "$CORE"/sql/migrations/*_world.sql | sort); do
         mysql --force --max_allowed_packet=1G mangos < /tmp/migration_body.sql 2>>/tmp/migrations.err || true
     fi
 done
-mysqldump --complete-insert --skip-comments --max_allowed_packet=1G mangos > "$OUT"
+# (--skip-tz-utc: game_event's start / end times are TIMESTAMP columns holding the server's wall clock - "2020-12-16
+# 23:00" for Winter Veil. A plain mysqldump converts them to UTC from this machine's time zone and the holidays moved by
+# its offset; this keeps the values as the full dump wrote them.)
+mysqldump --complete-insert --skip-comments --skip-tz-utc --max_allowed_packet=1G mangos > "$OUT"
 echo "wrote $OUT"

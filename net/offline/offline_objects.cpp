@@ -52,7 +52,14 @@ void World::buildGoCells() {
         const size_t keep = std::min<size_t>(members.size(), it != data_->goPools.end() ? std::max<uint16_t>(1, it->second) : 1);
         for (uint32_t m : members) goEnabled_[m] = 0;
         std::vector<uint32_t> order = members;
-        for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)rng_.below((uint32_t)k)]);
+        // WoWVita: a pool of a holiday's objects only draws from its own stream, so the world's random stream (and every roll
+        // after it) is the same as in a pack without the holidays
+        bool holiday = !data_->goSpawnEvent.empty();
+        for (uint32_t m : members) holiday = holiday && m < data_->goSpawnEvent.size() && data_->goSpawnEvent[m] != 0;
+        Rng own;
+        own.seed(pool * 2654435761u ^ 0x5EA50Au);
+        Rng& r = holiday ? own : rng_;
+        for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)r.below((uint32_t)k)]);
         for (size_t k = 0; k < keep; ++k) goEnabled_[order[k]] = 1;
     }
 }
@@ -66,8 +73,10 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         if (!e.used) continue;
         ++used;
         if (currentMap() == 369 && e.goType == 11 && tramCarriage(e.entry)) continue;
-        if (d2(e.x, e.y, px, py) <= kGoVanish) continue;
-        if (e.goSpawn < 0 && e.despawnMs && !initial) continue;   // (a summoned object stays until its time: a script's crystal, a brazier)
+        // WoWVita: a holiday's object goes when its holiday ends (vMaNGOS GameEventUnspawn)
+        const bool eventGone = e.goSpawn >= 0 && !goSpawnEventOpen((uint32_t)e.goSpawn);
+        if (!eventGone && d2(e.x, e.y, px, py) <= kGoVanish) continue;
+        if (!eventGone && e.goSpawn < 0 && e.despawnMs && !initial) continue;   // (a summoned object stays until its time: a script's crystal, a brazier)
         if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         e = Entity();
@@ -84,6 +93,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
             for (uint32_t idx : it->second) {
                 if (goActive_[idx] || !goEnabled_[idx]) continue;
                 if (goRespawnAt_[idx] && nowMs < goRespawnAt_[idx]) continue;
+                if (!goSpawnEventOpen(idx)) continue;   // WoWVita: a holiday's, while it does not run
                 const GoSpawn& sp = data_->goSpawns[idx];
                 const float d = d2(sp.x, sp.y, px, py);
                 if (currentMap() == 369 && tramCarriage(sp.entry)) continue; // handled map-wide below

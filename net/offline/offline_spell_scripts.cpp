@@ -307,6 +307,30 @@ bool World::scriptItemEffect(Entity& caster, const SpellInfo& s, int k, Entity* 
             castSpell(caster, r <= 2 ? 16595u : r <= 4 ? 16593u : 16591u, caster.guid, nullptr, nowMs, true, 0);
             return true;
         }
+        // WoWVita: the holidays' items (vMaNGOS Spell::EffectDummy / EffectScriptEffect)
+        case 24930:   // Hallow's End Treat (Hallow's End Candy): one of the four candies on the eater
+            if (k != 0) return true;
+            { static const uint32_t kCandy[] = {24924, 24925, 24926, 24927};
+              castSpell(caster, kCandy[rng_.below(4)], caster.guid, nullptr, nowMs, true, 0); }
+            return true;
+        case 26678:   // Bag of Candies (Create Heart Candy): one of the eight heart candies
+            if (k != 0) return true;
+            { static const uint32_t kHearts[] = {26668, 26670, 26671, 26672, 26673, 26674, 26675, 26676};
+              castSpell(caster, kHearts[rng_.below(8)], caster.guid, nullptr, nowMs, true, 0); }
+            return true;
+        case 27657:   // Check end, Valentine: once Love is in the Air is over, its auras go
+            if (k == 0 && !gameEventActive(8))
+                for (uint32_t a : {26870u, 27742u, 26869u, 27654u, 27741u}) removeAurasOf(caster, a, nowMs);   // Amorous timers, Amorous, Love is in the Air (Test)
+            return true;
+        case 25860:   // Reindeer Transformation: a mounted caster becomes a reindeer as fast as its mount
+            if (k != 0) return true;
+            if (!hasAuraOfType(caster, 78)) return true;   // SPELL_AURA_MOUNTED
+            {
+                const bool fast = auraTypeSum(caster, 32) >= 100;   // SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED: an epic mount (run speed x2)
+                dismount(caster, nowMs);
+                castSpell(caster, fast ? 25859u : 25858u, caster.guid, nullptr, nowMs, true, 0);   // 100 % / 60 % ground Reindeer
+            }
+            return true;
         case 15712:   // Linken's Boomerang: the disarm 1 in 31, the knockdown 1 in 11
             if (k == 1) return rng_.below(31) != 0;
             if (k == 2) return rng_.below(11) != 0;

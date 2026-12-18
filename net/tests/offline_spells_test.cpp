@@ -76,6 +76,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 }
 #include "offline_gaps_test.hpp"
 #include "offline_audit_test.hpp"
+#include "offline_holiday_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         GameSession gs;
@@ -109,6 +110,9 @@ int main(int argc, char** argv) {
     }
     WorldData data; std::string err;
     if (!loadWorldData(argv[1], data, err)) { printf("load: %s\n", err.c_str()); return 1; }
+    // WoWVita: the holidays follow the machine's clock; every suite but ONLY_HOLIDAYS (which sets its own clock) runs without
+    // them, so a test does not depend on the day it runs
+    if (!getenv("ONLY_HOLIDAYS")) g_realm.holidays = false;
     if (getenv("ONLY_RECRUITMENT")) {
         const std::map<uint32_t, uint16_t> expected = {
             {6790, 1u << 1},
@@ -357,6 +361,7 @@ int main(int argc, char** argv) {
         return fails ? 1 : 0;
     }
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
+    if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;

@@ -21,6 +21,7 @@ import json
 import gzip
 import os
 import re
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +29,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -70,8 +71,8 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           "creature_classlevelstats", "creature_charm_spells",
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
           "spell_script_target",
-          # seasonal spawns (Winter Veil, Hallow's End, Lunar Festival ...): their rows are dropped, see drop_event_spawns
-          "game_event", "game_event_creature", "game_event_gameobject"}
+          # holidays (Winter Veil, Hallow's End, Lunar Festival ...): scheduled offline from the console's clock, see build_events
+          "game_event", "game_event_creature", "game_event_gameobject", "game_event_quest", "game_event_creature_data"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -106,6 +107,7 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
               12580, 12581, 12739, 12756,   # (the Great Masquerade: Reginald Windsor, Mercutio, the Onyxia Elite Guard, Lady Onyxia)
+              15467, 15893, 15894,   # (the Lunar Festival: Omen, whom fireworks at his launcher call, and the firework / cluster credit a launched rocket gives - offline_events.cpp)
               2149, 1981, 3879, 3893, 3898, 3899, 3900,   # Feero Ironhand's ambushes,
               7899, 7901, 7902,   # Cuergo's Gold's pirates
               4659, 4660, 4655,   # Melizza's Maraudine
@@ -229,39 +231,165 @@ def load_dump(paths):
     return tables
 
 
+# Holidays (game_event): the events the offline core schedules from the console's clock (net/offline/offline_events.cpp).
+# Their spawns stay in the pack and appear only while the event runs; GEVT carries the calendar and what each event gates.
+SEASONAL_NO_HOLIDAY_ID = {6, 14, 21, 28, 34, 38, 39, 40, 41, 42, 43}   # Fireworks, the Fishing Extravaganza's announcement and
+                                                                     # end (14, 40), Winter Veil gifts, Noblegarden, New Year's Eve,
+                                                                     # Chinese New Year, toasting goblets, July 4th, Peon Day, Minions of Omen
+UNSCHEDULED_HOLIDAYS = {18, 19, 20, 25}   # Call to Arms: battleground weekends (no battlegrounds offline)
+LUNAR_EVENTS = {7, 38}                    # follow the Chinese New Year's date (the database's is 2020's)
+SCRIPTED_EVENTS = {43}                    # started / stopped by a script only (Minions of Omen: boss_omen, fireworks at Omen's launcher)
+EASTER_EVENTS = {28}                      # Noblegarden: the database has no date (Easter Sunday)
+DARKMOON = {4: 0, 5: 1, 23: 2, 24: 3}     # vMaNGOS HardcodedEvents DarkmoonFaire: Elwynn / Mulgore, running / being built
+EV_PERIODIC, EV_YEARLY, EV_LUNAR, EV_EASTER, EV_DARKMOON, EV_FIREWORKS, EV_GOBLETS, EV_SCRIPTED = 0, 1, 2, 3, 4, 5, 6, 7
+DATE_FIXES = {41: (None, 7, 4)}           # July 4th Fireworks: the database starts it on June 4th
+
+
+def scheduled_events(tables):
+    """game_event rows the offline core runs: the holidays (holiday > 0 or seasonal without an id), enabled and in patch 1.12."""
+    out = {}
+    for r in tables.get("game_event", []):
+        try:
+            e = int(num(g(r, "entry")))
+            if e <= 0 or e in UNSCHEDULED_HOLIDAYS or int(num(g(r, "disabled"))) == 1:
+                continue
+            if "scourge invasion" in str(g(r, "description", default="")).lower():
+                continue
+            if int(num(g(r, "holiday"))) <= 0 and e not in SEASONAL_NO_HOLIDAY_ID:
+                continue
+            pmin, pmax = int(num(g(r, "patch_min", default=0))), int(num(g(r, "patch_max", default=10)))
+            if not (pmin <= 10 <= pmax) or int(num(g(r, "length"))) <= 0:
+                continue
+            out[e] = r
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def drop_event_spawns(tables):
     """Seasonal decorations and NPCs (game_event_creature / game_event_gameobject, event > 0: spawned only while a game
     event runs - Winter Veil trees, Hallow's End pumpkins, Lunar Festival elders, Harvest Festival, Midsummer bonfires ...)
-    are in the `creature` / `gameobject` tables like any spawn, so loading every row put every holiday up at once.
-    No game event runs offline, so those rows are dropped (vMaNGOS: they spawn only when their event starts). A negative
-    event (the spawn is removed while the event runs) is a normal spawn and stays."""
-    # only the real holidays (game_event.holiday > 0): the other events (the AQ war effort, the elemental invasion, dungeon and
-    # quest events: invisible triggers, braziers, Belnistrasz) are part of the world the offline core runs
-    holidays = {int(num(g(r, "entry"))) for r in tables.get("game_event", []) if int(num(g(r, "holiday"))) > 0}
-    # (seasonal events the database gives no holiday id: Fireworks and the toasting goblets, the Winter Veil gifts, Noblegarden, New Year's
-    # Eve, Chinese New Year, July 4th, Peon Day, the Lunar Festival's Minions of Omen)
-    holidays |= {6, 21, 28, 34, 38, 39, 41, 42, 43}
-    # (the Scourge Invasion, 1.11's world event: the database ships it disabled (game_event.disabled = 1) and its phases hold about 1500 spawns
-    # - Argent Dawn emissaries and champions in every capital and Scourge invaders at the zones' edges; it never runs offline)
+    are in the `creature` / `gameobject` tables like any spawn. The holidays the offline core schedules (scheduled_events)
+    keep theirs: GEVT says which event each belongs to. The spawns of the events it does not run are dropped: the
+    battleground weekends and every disabled event (the Scourge Invasion, 1.11's world event: about 1500 spawns - Argent Dawn
+    emissaries and champions in every capital, Scourge invaders at the zones' edges). A negative event (the spawn is removed
+    while the event runs) is a normal spawn and stays. The other events (the AQ war effort, the elemental invasion, dungeon and
+    quest events: invisible triggers, braziers, Belnistrasz) are part of the world the offline core runs, as before."""
+    sched = scheduled_events(tables)
+    dropped_events = set()
     for r in tables.get("game_event", []):
         try:
-            if "scourge invasion" in str(g(r, "description", default="")).lower() or int(num(g(r, "disabled"))) == 1:
-                holidays.add(int(num(g(r, "entry"))))
-        except Exception:
+            e = int(num(g(r, "entry")))
+            holiday = int(num(g(r, "holiday"))) > 0 or e in SEASONAL_NO_HOLIDAY_ID
+            disabled = int(num(g(r, "disabled"))) == 1 or "scourge invasion" in str(g(r, "description", default="")).lower()
+            if (holiday or disabled) and e not in sched:
+                dropped_events.add(e)
+        except (TypeError, ValueError):
             pass
+    gates = {}
     for ev_table, sp_table in (("game_event_creature", "creature"), ("game_event_gameobject", "gameobject")):
-        seasonal = set()
+        drop, gate = set(), {}
         for r in tables.get(ev_table, []):
             try:
-                if int(num(g(r, "event"))) in holidays:
-                    seasonal.add(int(num(g(r, "guid"))))
-            except Exception:
-                pass
-        if not seasonal:
+                ev, guid = int(num(g(r, "event"))), int(num(g(r, "guid")))
+            except (TypeError, ValueError):
+                continue
+            if ev in dropped_events:
+                drop.add(guid)
+            elif abs(ev) in sched and guid not in gate:   # (vMaNGOS: one event per spawn)
+                gate[guid] = ev
+        gates[sp_table] = gate
+        if drop:
+            before = len(tables.get(sp_table, []))
+            tables[sp_table] = [r for r in tables.get(sp_table, []) if int(num(g(r, "guid"))) not in drop]
+            print("  event %s spawns dropped (events the offline core does not run): %d" % (sp_table, before - len(tables[sp_table])))
+        print("  holiday %s spawns kept, gated by their event: %d" % (sp_table, sum(1 for v in gate.values() if v > 0)))
+    drop_event_spawns.gates = gates   # (not in `tables`: everything there is a list of rows)
+
+
+def build_events(tables, sec, report, quest_ids):
+    """GEVT: the holidays the offline core runs from the console's clock (offline_events.cpp), and what each one gates.
+    u32 n events: u16 id, u8 kind (0 periodic from its start, 1 yearly by date, 2 yearly by the Chinese New Year, 3 Easter,
+      4 Darkmoon Faire, 5 fireworks show, 6 toasting goblets, 7 a script starts it), u16 year, u8 month, u8 day, u8 hour, u8 minute (its start,
+      the server's wall clock = the console's), u32 occurrence min, u32 length min, u16 holiday id, string description;
+    u32 n creature spawns: u32 guid, i16 event (> 0: there only while it runs; < 0: gone while it runs);
+    u32 n object spawns: the same;
+    u32 n quests: u32 quest, u16 event (game_event_quest: offered only while it runs);
+    u32 n creature changes (game_event_creature_data): u32 guid, u16 event, u32 entry, u32 display, u32 equipment,
+      u32 spell at the start, u32 spell at the end."""
+    sched = scheduled_events(tables)
+    gates = getattr(drop_event_spawns, "gates", {})
+    b = Bin()
+    b.u32(len(sched))
+    for e in sorted(sched):
+        r = sched[e]
+        start = str(g(r, "start_time", default="") or "")
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})", start)
+        year, mon, day, hour, minute = (int(x) for x in m.groups()) if m else (0, 0, 0, 0, 0)
+        if e in DATE_FIXES:
+            fy, fm, fd = DATE_FIXES[e]
+            mon, day = fm or mon, fd or day
+        occ, length = int(num(g(r, "occurence"))), int(num(g(r, "length")))
+        if e in DARKMOON:
+            kind, day = EV_DARKMOON, DARKMOON[e]
+        elif e == 6:
+            kind = EV_FIREWORKS
+        elif e == 39:
+            kind = EV_GOBLETS
+        elif e in EASTER_EVENTS:
+            kind = EV_EASTER
+        elif e in SCRIPTED_EVENTS:
+            kind = EV_SCRIPTED
+        elif e in LUNAR_EVENTS and year:
+            kind = EV_LUNAR
+        elif occ == 525600 and length < occ:
+            kind = EV_YEARLY
+        else:
+            kind = EV_PERIODIC
+        if kind in (EV_PERIODIC, EV_YEARLY, EV_LUNAR) and not year:
+            print("  event %d (%s): no start date, not scheduled" % (e, g(r, "description", default="")))
+            kind, occ = EV_PERIODIC, 0
+        b.u16(e); b.u8(kind); b.u16(year); b.u8(mon); b.u8(day); b.u8(hour); b.u8(minute)
+        b.u32(occ); b.u32(length); b.u16(int(num(g(r, "holiday")))); b.s(str(g(r, "description", default="")))
+    for sp_table in ("creature", "gameobject"):
+        have = {int(num(g(r, "guid"))) for r in tables.get(sp_table, [])}
+        rows = sorted((guid, ev) for guid, ev in gates.get(sp_table, {}).items() if guid in have)
+        b.u32(len(rows))
+        for guid, ev in rows:
+            b.u32(guid); b.b += struct.pack("<h", ev)
+    qrows = []
+    for r in tables.get("game_event_quest", []):
+        try:
+            q, ev, pmin = int(num(g(r, "quest"))), int(num(g(r, "event"))), int(num(g(r, "patch_min", default=0)))
+        except (TypeError, ValueError):
             continue
-        before = len(tables.get(sp_table, []))
-        tables[sp_table] = [r for r in tables.get(sp_table, []) if int(num(g(r, "guid"))) not in seasonal]
-        print("  seasonal %s spawns dropped (no game event runs offline): %d" % (sp_table, before - len(tables[sp_table])))
+        if ev in sched and pmin <= 10 and q in quest_ids:
+            qrows.append((q, ev))
+    qrows = sorted(set(qrows))
+    b.u32(len(qrows))
+    for q, ev in qrows:
+        b.u32(q); b.u16(ev)
+    have = {int(num(g(r, "guid"))) for r in tables.get("creature", [])}
+    best = {}
+    for r in tables.get("game_event_creature_data", []):
+        try:
+            guid, ev, patch = int(num(g(r, "guid"))), int(num(g(r, "event"))), int(num(g(r, "patch", default=0)))
+        except (TypeError, ValueError):
+            continue
+        if ev not in sched or guid not in have or patch > 10:
+            continue
+        if (guid, ev) not in best or patch >= best[(guid, ev)][0]:
+            best[(guid, ev)] = (patch, r)
+    b.u32(len(best))
+    for (guid, ev) in sorted(best):
+        r = best[(guid, ev)][1]
+        b.u32(guid); b.u16(ev)
+        for c in ("entry_id", "display_id", "equipment_id", "spell_start", "spell_end"):
+            b.u32(int(num(g(r, c, default=0))))
+    sec["GEVT"] = b.b
+    report["events"] = dict(events=len(sched), creature_gates=sum(1 for t in ("creature",) for _ in gates.get(t, {})),
+                            object_gates=len(gates.get("gameobject", {})), quests=len(qrows), creature_changes=len(best))
+    print("  GEVT: %d events, %d quests, %d creature changes" % (len(sched), len(qrows), len(best)))
 
 
 def g(row, *names, default=0):
@@ -1824,13 +1952,12 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         report["quests_out_rows"].append((_cur_q[0], str(g(q_, "Title", default="")), int(num(g(q_, "QuestLevel", default=0))),
                                          int(num(g(q_, "ZoneOrSort", default=0))), continent(_cur_q[0]), why))
 
-    HOLIDAY_SORTS = {-21, -22, -364, -366, -369, -370, -374, -376, -1002, -1003}   # (game events never run offline)
+    # (holiday quests - ZoneOrSort -21 Hallow's End, -22 Winter Veil, -364 Darkmoon Faire, -366 Lunar Festival, -369 Midsummer,
+    # -370 Brewfest, -374 Noblegarden, -376 Love is in the Air, -1002 Children's Week, -1003 Harvest Festival - are kept since the
+    # holidays run offline: their givers are the event's spawns, GEVT gates game_event_quest's)
     for qid in sorted(qrows_all):
         q = qrows_all[qid]
         _cur_q[0] = qid
-        if int(num(g(q, "ZoneOrSort", default=0))) in HOLIDAY_SORTS:
-            skip("holiday")
-            continue
         if (qid not in givers and qid not in go_givers and qid not in item_givers) or (qid not in enders and qid not in go_enders):
             if debug_item_src is not None:
                 print("  QDBG giver quest %d %s giver %d ender %d" % (qid, g(q, "Title", default=""), int(qid in givers or qid in go_givers), int(qid in enders or qid in go_enders)))
@@ -2517,6 +2644,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         for v in q["goEnders"]:
             q2.u32(v)
     sec["QST3"] = q2.b   # (QST2 with the object givers / enders after each quest)
+    build.quest_ids = {q["id"] for q in quests_out}   # (GEVT: game_event_quest rows of quests in the pack)
     qr = Bin()   # parity sweep 4: "QRSP" u32 n, (u32 quest, u32 RewSpell, u32 RewSpellCast)
     qrs = [q for q in quests_out if q.get("rewSpell") or q.get("rewSpellCast")]
     qr.u32(len(qrs))
@@ -2708,6 +2836,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
     build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
     build_disabled_spawns(tables, sec, report)
     build_quest_xp(tables, sec, report)
+    build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
     # use broadcast_text's female text (BroadcastText::GetText by the speaker's gender)

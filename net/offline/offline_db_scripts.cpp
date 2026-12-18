@@ -53,7 +53,8 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         case 9: r = questInLog((uint32_t)c.v[0]) && (!c.v[1] || questComplete((uint32_t)c.v[0])); break;         // QUESTTAKEN
         case 22: r = !questInLog((uint32_t)c.v[0]) && !questDone((uint32_t)c.v[0]); break;                       // QUEST_NONE
         case 19: { const QuestDef* q = data_->quest((uint32_t)c.v[0]); r = q && questBlock(*q) == QuestOk; break; }   // QUESTAVAILABLE
-        case 12: case 26: r = false; break;                     // a game event / holiday: none run offline
+        case 12: r = gameEventActive((uint16_t)c.v[0]); break;   // ACTIVE_GAME_EVENT (WoWVita: the holidays, offline_events.cpp)
+        case 26: r = holidayActive((uint16_t)c.v[0]); break;     // ACTIVE_HOLIDAY
         case 14: r = pl && (!c.v[0] || ((1u << (pr.race - 1)) & (uint32_t)c.v[0])) && (!c.v[1] || ((1u << (pr.cls - 1)) & (uint32_t)c.v[1])); break;
         case 15: r = target && compare(target->level, c.v[0], c.v[1]); break;                                   // LEVEL
         case 16: r = source && (source->entry == (uint32_t)c.v[0] || (c.v[1] && source->entry == (uint32_t)c.v[1]) ||

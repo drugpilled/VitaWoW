@@ -88,6 +88,8 @@ private:
     uint32_t companionResumeAt_ = 0;
     bool saveSoon_ = false, saveTraced_ = false;
     float clockDayLength_ = -1.0f;   // WoWVita: the day length the client was last told
+    uint32_t gameEventsNextMs_ = 0;   // WoWVita: the next look at the console's clock for the holidays (offline_events.cpp)
+    std::vector<uint16_t> currentGameEvents() const;
     void sendClock(uint16_t op);
     // WoWVita: vMaNGOS Weather - one per zone with game_weather chances, regenerated every 10 minutes (ChangeWeatherInterval)
     struct WeatherState { uint32_t type = 0; float grade = 0; uint32_t nextMs = 0; bool made = false; };

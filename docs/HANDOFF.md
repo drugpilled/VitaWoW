@@ -23,7 +23,7 @@ Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing 
   - Anthion's Parting Words (needs the Stratholme Ysida event)
   - Deeprun Tram quests (map 369 is not in the pack)
   - Stormwind Rendezvous / The Great Masquerade (largest)
-  - holiday quests: skipped on purpose
+  - holidays: done 2026-12-17 (offline_events.cpp, the console's clock); what is not ported is in the PARITY_GAPS Holidays row
 - Script command 92 (zone-wide aura) is done.
 - Open bug: an invisible wall at Silverpine Forest 65.8, 26.2 (the wooden beams round the platform in Rot Hide Graveyard; their collision is wider than the model). The converter now clamps a doodad's collision hull to its drawn extent. **Not verified:** the owner must re-convert the map data with the new `w3dconv.exe` and test the spot.
 - Two known pre-existing test failures: run_offline.sh "idle creatures send no spline churn while idle 6 -> 9", and the Polarity Shift check (fails only in the full run, flaky).
@@ -35,6 +35,11 @@ Read this first, then `docs/CHECKLIST.md` (the living to-do list, player-facing 
 - Build the pack:
   `python3 tools/offline_data/export_world_sql.py --sql <world.sql> --map <maps> --out <file>.w3do`, then copy it to `data/offline_ek.w3do`.
   Maps: 0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,329,349,389,409,429,469,509,531,533.
+- The holidays (GEVT and the holiday spawns, quests, AI ...) went into the shipped pack with `tools/offline_data/merge_holidays.py`:
+  `python3 merge_holidays.py data/offline_ek.w3do base.w3do candidate.w3do out.w3do`, where base is an export by the exporter before
+  GEVT (git show of export_world_sql.py before 2026-12-17) and candidate today's, both over the same dump. The dump must keep
+  game_event's wall-clock times: vmangos_current_dump.sh now dumps with --skip-tz-utc (a plain mysqldump moved every holiday by the
+  machine's UTC offset).
 - The exporter has allow-lists (EK_SUMMONS, EK_TEXTS, EK_EVENT_QUESTS, EK_OBJECTS, EK_DESPAWNED, EK_SPELLS, QUESTLESS_ESCORTS). A creature, object or text that a script uses must be in the right list or it is missing in game.
 - Escort scripts keep their actions per point under "points" in `escort_scripts.json`.
 

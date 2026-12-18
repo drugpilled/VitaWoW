@@ -15,6 +15,7 @@
 // death/respawn. No line of sight, no vmaps, no pathfinding around geometry, no full spell fidelity.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <functional>
@@ -439,6 +440,19 @@ struct Spawn {
 
 struct HostilePair { uint32_t a = 0, b = 0; };
 
+// WoWVita: the holidays (vMaNGOS game_event; the GEVT section, offline_events.cpp). Scheduled from the console's own clock.
+enum class EventKind : uint8_t { Periodic = 0, Yearly = 1, Lunar = 2, Easter = 3, Darkmoon = 4, Fireworks = 5, Goblets = 6, Scripted = 7 };
+struct GameEventDef {
+    uint16_t id = 0;
+    EventKind kind = EventKind::Periodic;
+    uint16_t year = 0;                  // its start in the database (the server's wall clock = the console's)
+    uint8_t month = 0, day = 0, hour = 0, minute = 0;   // (Darkmoon: day = 0 Elwynn, 1 Mulgore, 2 / 3 their building days)
+    uint32_t occurrenceMin = 0, lengthMin = 0;
+    uint16_t holiday = 0;               // HolidayIds (CONDITION_ACTIVE_HOLIDAY)
+    std::string name;
+};
+struct GameEventCreatureChange { uint16_t event = 0; uint32_t entry = 0, display = 0, equipment = 0, spellStart = 0, spellEnd = 0; };
+
 // WoWVita: what a vendor sells ("VEND" section): the item and how many come in one purchase (arrows: 200)
 struct VendorGoods {
     uint32_t item = 0; uint16_t buyCount = 1;
@@ -639,6 +653,16 @@ struct WorldData {
     std::unordered_map<uint32_t, CreatureAddon> addons;                  // by spawn guid
     std::unordered_map<uint32_t, FactionTpl> factionTemplates;
     std::unordered_map<uint32_t, uint32_t> spawnByGuid;                  // spawn guid -> spawn index
+    // WoWVita: the holidays (GEVT): the events, which spawns each brings (> 0) or takes away (< 0) while it runs, the quests it
+    // offers, the creatures it changes (by spawn index)
+    std::vector<GameEventDef> gameEvents;
+    std::vector<int16_t> spawnEvent, goSpawnEvent;                       // per spawn index (0: none); filled when GEVT is there
+    std::unordered_map<uint32_t, uint16_t> questEvent;                   // quest -> event (game_event_quest)
+    std::unordered_map<uint32_t, std::vector<GameEventCreatureChange>> eventCreatureChanges;   // spawn index -> changes
+    const GameEventDef* gameEvent(uint16_t id) const {
+        for (const GameEventDef& e : gameEvents) if (e.id == id) return &e;
+        return nullptr;
+    }
     bool hasCreatureAI = false;
     const CreatureAIInfo* creatureAIInfo(uint32_t entry) const { auto it = creatureAI.find(entry); return it == creatureAI.end() ? nullptr : &it->second; }
     const FactionTpl* factionTpl(uint32_t id) const { auto it = factionTemplates.find(id); return it == factionTemplates.end() ? nullptr : &it->second; }
@@ -2390,8 +2414,35 @@ public:
     // 'initial' (from reset) spawns without Appear events - the login packets create those units.
     void updateActivation(uint32_t nowMs, bool initial);
     int activeCreatures() const;
+    // WoWVita: the holidays (offline_events.cpp). The session sets the events running now (from the console's clock); a spawn of an
+    // event is there only while it runs (a negative one only while it does not), its quests are offered only then, and its
+    // creature changes (game_event_creature_data) are on the creatures while it runs.
+    void setActiveGameEvents(const std::vector<uint16_t>& calendar, uint32_t nowMs);   // the calendar's (+ those a script started)
+    void presetGameEvents(std::vector<uint16_t> calendar);   // (before reset, at login: the first pass spawns them)
+    void startScriptedEvent(uint16_t id, uint32_t nowMs);   // GameEventMgr::StartEvent from a script (Minions of Omen)
+    void stopScriptedEvent(uint16_t id, uint32_t nowMs);
+    const std::vector<uint16_t>& activeGameEventIds() const { return activeEvents_; }
+    bool gameEventActive(uint16_t id) const { return std::binary_search(activeEvents_.begin(), activeEvents_.end(), id); }
+    bool holidayActive(uint16_t holidayId) const;          // CONDITION_ACTIVE_HOLIDAY (HolidayIds)
+    bool eventGateOpen(int16_t ev) const { return ev == 0 || (ev > 0 ? gameEventActive((uint16_t)ev) : !gameEventActive((uint16_t)-ev)); }
+    bool spawnEventOpen(uint32_t spawnIdx) const;
+    bool goSpawnEventOpen(uint32_t goIdx) const;
+    bool questEventOpen(uint32_t quest) const;
+    void updateCreatureEntry(Entity& e, uint32_t entry);   // Creature::UpdateEntry (script UPDATE_ENTRY, holiday changes)
+    // the Lunar Festival's fireworks (npc_pats_firework_guy): a rocket / cluster summoned by SUMMON_WILD bursts at once and gives
+    // its launcher the firework / cluster credit (Lunar Fireworks). false: `entry` is no firework.
+    bool launchFirework(Entity& caster, uint32_t entry, const Entity* at, uint32_t nowMs);
 
 private:
+    std::vector<uint16_t> activeEvents_;                   // ascending: the calendar's and the scripts'
+    std::vector<uint16_t> calendarEvents_, scriptedEvents_;
+    void applyActiveEvents(std::vector<uint16_t> on, uint32_t nowMs);
+    // boss_omen: fireworks at his launcher in Moonglade (3: the Minions of Omen, 20: Omen himself, 15 minutes after his last death)
+    struct OmenState { uint8_t fireworks = 0; int64_t nextRespawnUnix = 0; bool alive = false, deathDone = false; uint64_t guid = 0; } omen_;
+    void omenFireworkLaunch(Entity& summoner, uint32_t nowMs);
+    void tickOmen(uint32_t nowMs);
+    const GameEventCreatureChange* eventChangeFor(uint32_t spawnIdx) const;   // the change of a running event, if any
+    void applyEventChange(Entity& e, uint32_t spawnIdx, const GameEventCreatureChange* now, const GameEventCreatureChange* before, uint32_t nowMs);
     void spawnCreature(const Spawn& s, uint32_t nowMs, int index);
     void buildSpawnCells();
     bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);

@@ -20,3 +20,8 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
 4. **Opt-outs** are only for changes players cannot notice. In a pull request the labels `no-player-impact` (rule 1)
    and `no-reconvert` (rule 2) work like the commit-message lines. Check before pushing:
    `python3 tools/check_release_rules.py origin/main HEAD`.
+5. **Branches.** Commit straight to `main` when a change is done; do not open long-lived feature branches. If a
+   session's tooling forces a working branch (for example `claude/...`), merge it into `main` as soon as the work is
+   pushed and delete the branch afterwards. Never leave a branch behind whose work is already on `main`. The only
+   standing branches besides `main` are the CI output branches `builds` and `builds-converter`, which the workflows
+   force-push.

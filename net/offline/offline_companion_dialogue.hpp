@@ -46,6 +46,14 @@ enum class CompanionDialogue : uint8_t {
     RegionMulgore,
     RegionSilverpine,
     RegionStranglethorn,
+    RaceHuman,
+    RaceDwarf,
+    RaceGnome,
+    RaceNightElf,
+    RaceOrc,
+    RaceUndead,
+    RaceTauren,
+    RaceTroll,
     Count
 };
 inline const char* companionDialogue(CompanionDialogue event, uint8_t race) {
@@ -93,6 +101,14 @@ inline const char* companionDialogue(CompanionDialogue event, uint8_t race) {
         {"I've rarely seen pastures so green.", "The tauren chose their homeland well.", "Thunder Bluff looks like a long climb.", "The tauren have preserved the beauty of these plains.", "A pleasant enough place, provided one avoids the sunlight.", "These plains are the heart of our people.", "Those lifts must carry an astonishing amount of weight.", "Good hunting here, if the tauren permit it."},
         {"The old roads still lead toward Gilneas.", "The Forsaken have dangerous neighbors in this forest.", "Those worgen make a poor substitute for ordinary wolves.", "The sickness of Tirisfal has spread into these woods.", "The old villages are quieter than I remember.", "There is little peace left beneath these trees.", "I'd rather not investigate what happened at Pyrewood.", "Keep an eye on the wolves. Some walk on two legs."},
         {"Between the pirates and the jungle, it's a wonder Booty Bay survives.", "The Gurubashi still hold much of this jungle.", "The humidity will rust a good axe overnight.", "The jungle has nearly swallowed these ancient troll ruins.", "Everything here seems determined to eat the living.", "The beasts of this jungle are magnificent, but dangerous.", "I'd love to examine the machinery down in Booty Bay.", "Those old Gurubashi stones have seen plenty of blood."},
+        {"Good to see another of Stormwind's folk.", "I remember fighting humans. Strange to meet one without drawing steel.", "Humans have always been good trading partners.", "Humans build quickly, though they seldom consider what stood there before.", "Looking at humans sometimes brings back unpleasant memories.", "Humans could learn much from the land if they listened.", "Human-sized furniture again, I suppose.", "Humans always seem to be building another fortress."},
+        {"I'd trust a dwarven smith with my best blade.", "Dwarven warriors are harder to move than they look.", "Ho there! For Khaz Modan!", "The dwarves possess a remarkable curiosity about the ancient world.", "Dwarves. Stubborn in life, and probably afterward.", "The mountain folk have a great respect for their ancestors.", "A dwarf! Finally, someone who understands proper stonework.", "Never underestimate a dwarf with an axe."},
+        {"A gnome's inventions can be worth their weight in gold.", "I have seen what gnomish machines can do. Keep clear of the moving parts.", "Ah, one of our little cousins from Gnomeregan.", "Such small hands, yet capable of reshaping so much.", "I wonder whether gnomes ever tire of inventing things.", "The gnomes see possibilities where others see only stone and metal.", "Splendid! Perhaps they have news of Gnomeregan.", "Always watch what a gnome is carrying. Might explode."},
+        {"The kaldorei remember things our histories have forgotten.", "The kaldorei have not forgotten our battles in Ashenvale.", "Wouldn't mind hearing what those elves know of the ancient ruins.", "Elune light your path, kin.", "Imagine living that long only to lose your immortality.", "The night elves share our reverence for the living world.", "Imagine having thousands of years to perfect an invention.", "The kaldorei and our people have a long, troubled history."},
+        {"Not every orc serves the old Horde. Best remember that.", "Strength and honor, brother.", "An orc's strength is plain enough to see.", "The orcs must learn to respect the forests they now border.", "The orcs value honor. A useful quality in an ally.", "The orcs stood with us when the centaur threatened our people.", "Orcish construction favors strength over precision, I've noticed.", "The Darkspear owe Thrall and his orcs much."},
+        {"It's strange to hear the voices of Lordaeron in the mouths of the dead.", "The Forsaken chose freedom. I can respect that.", "I'd rather not ask how a Forsaken takes their ale.", "The Forsaken have escaped the Scourge, but their suffering remains.", "Another free soul from Lordaeron. Good.", "I still hope the Forsaken will find peace in their existence.", "I have several questions about Forsaken anatomy. Perhaps another time.", "The Forsaken don't sleep much. Good folk to have on watch."},
+        {"The tauren are far more peaceful than their size suggests.", "The tauren are steadfast allies. Their word carries weight.", "Now there's someone who could carry a proper anvil.", "The tauren understand the sacred balance of nature.", "Remarkably patient creatures, considering what they could do with those horns.", "May the Earth Mother guide you, kin.", "I should ask how they constructed the lifts at Thunder Bluff.", "The tauren are good folk to stand beside when trouble comes."},
+        {"The Darkspear are not the same as the jungle tribes.", "The Darkspear have fought beside us since the islands.", "Trolls heal from wounds that would finish most folk.", "The Darkspear have chosen a different path from their ancient kin.", "Trolls possess an interesting talent for refusing to die.", "The Darkspear carry traditions older than many kingdoms.", "Troll regeneration is quite extraordinary, medically speaking.", "Good to see another of the Darkspear."},
     };
     static_assert(sizeof(lines)/sizeof(lines[0]) == static_cast<unsigned>(CompanionDialogue::Count), "dialogue coverage");
     const unsigned index = static_cast<unsigned>(event);

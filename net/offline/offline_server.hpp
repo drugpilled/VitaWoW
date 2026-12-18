@@ -250,6 +250,9 @@ private:
     std::array<uint64_t, kMaxGroup> dialogueManaGuid_{};
     std::array<bool, kMaxGroup> dialogueLowMana_{};
     bool dialogueNearInn_ = false;
+    bool dialogueCombat_ = false;
+    std::array<uint64_t, kMaxGroup> dialoguePetGuid_{};
+    std::array<bool, kMaxGroup> dialoguePetAlive_{};
     void petTick(uint32_t nowMs);
     // parity sweep 4: exploration, rest, falls, mirror timers
     void environmentTick(uint32_t nowMs);

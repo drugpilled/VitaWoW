@@ -71,3 +71,6 @@ Findings:
 - [x] Vita workflow 50201366159 passed at ff644b3; VPK generation and nightly upload confirmed in logs.
 - [x] Artifact VitaWoW-b1258 (17184739407, 12860759 bytes) exists and is unexpired.
 - [ ] Physical Vita acceptance: legacy warning, input isolation, map transition acknowledgement, restart and current data. Do not close until device results are reported.
+
+## Revision history
+- 2 (2026-12-18): LLIT light catalog with real attenuation radii (#30), now also written by `--all` (#27). Older packs show the outdated-data warning.

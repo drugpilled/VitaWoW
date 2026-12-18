@@ -197,7 +197,7 @@ void GlueUi::moveFocus(int dx, int dy) {
 
 GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     switch (w.kind) {
-        case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; ++rev_; return GlueAction::None;
+        case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; changelogBarDrag_ = false; ++rev_; return GlueAction::None;
         case kRace: selectRace((uint8_t)w.arg, m); return GlueAction::None;
         case kSex: if (create.sex != w.arg) { create.sex = (uint8_t)w.arg; create.face = create.hairStyle = create.hairColor = create.facial = 0; ++rev_; } return GlueAction::None;
         case kClass:
@@ -246,15 +246,23 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         if (!m.message.empty() || !m.wait.empty()) { changelogOpen_ = false; ++rev_; }
         else {
             int s = changelogScroll_;
-            if ((in.down & (kA | kB)) || (in.touchDown && inside(in.tx,in.ty,110,kTouchH-30,100,24))) {
+            if ((in.down & (kA | kB)) || (in.touchDown && inside(in.tx,in.ty,kTouchW/2-50,kTouchH-30,100,24))) {
                 changelogOpen_ = false; changelogDrag_ = -1; ++rev_; return GlueAction::None;
             }
             if (in.down & kUp) s -= 24;
             if (in.down & kDown) s += 24;
             if (in.touchDown && in.ty >= 32 && in.ty < kTouchH-36) {
                 changelogDrag_ = in.ty; changelogDragStart_ = s;
-            } else if (in.touching && changelogDrag_ >= 0) s = changelogDragStart_ + changelogDrag_ - in.ty;
-            if (!in.touching) changelogDrag_ = -1;
+                changelogBarDrag_ = in.tx >= kTouchW-32;
+            }
+            if (in.touching && changelogDrag_ >= 0) {
+                if (changelogBarDrag_) {
+                    const int track = kTouchH-68;
+                    const int thumb = std::max(12,track*track/(track+changelogMax_));
+                    s = (in.ty-32-thumb/2)*changelogMax_/std::max(1,track-thumb);
+                } else s = changelogDragStart_ + changelogDrag_ - in.ty;
+            }
+            if (!in.touching) { changelogDrag_ = -1; changelogBarDrag_ = false; }
             s = std::clamp(s,0,changelogMax_);
             if (s != changelogScroll_) { changelogScroll_ = s; ++rev_; }
             return GlueAction::None;

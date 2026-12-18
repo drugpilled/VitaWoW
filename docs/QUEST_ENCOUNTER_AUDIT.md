@@ -27,3 +27,6 @@ Generic escorts and hand-port dispatch are present in offline_db_scripts.cpp. Ma
 
 ## Historical regression corrections
 168a2e6 is merged; source confirms Thekal tiger HP floor removal. Commit also addresses Heigan and spawn/lockbox/event/drink fixtures. Vita 50145039756 passed. Host 50145039578 passed, but job 154627272630 lists isolated suite steps and no explicit full-suite step. Do not infer all nine assertions passed from workflow conclusion. Obtain current full-suite evidence before closing regression debt.
+
+## Subsequent binary pack and engine verification
+See ENGINE_PARITY_AUDIT.md. Current committed QST3 contains 4123 quest definitions; 6402/6403, Anthion's Parting Words (16), Saving the Best for Last (16), Corrupted Sabers and both Body and Heart variants are present. Chain/script acceptance remains separate. Freedom for All Creatures and A Pawn on the Eternal Board have no title match. Complete exclusion report unavailable. AI target types 12/13/14/29 and expanded aura interrupts implemented; remaining engine parity candidates narrowed in the new audit. No gameplay changes or tests.

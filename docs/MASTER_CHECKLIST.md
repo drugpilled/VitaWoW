@@ -62,3 +62,12 @@ dbg-elf and plugin-build have no common ancestor reported by GitHub; builds and 
 ## Release gate
 - [ ] Stable full regression suite and numbered device build, hardware acceptance, save and converter compatibility.
 - [ ] Reconcile specialist documents as evidence arrives. Do not claim a source-level fix is physically verified.
+
+## Companion and branch source reconciliation (2026-12-17)
+- Main has Casual/Hardcore recruitment gear, heirloom masks/reserve and instance metadata, persistent slot locks, temporary unequip locks, gift displacement and level rescaling (offline_core.hpp, offline_companions.cpp, offline_server.cpp). Lock commit 3294ac97 is merged. Physical UI and exact stat reduction acceptance remain unverified.
+- codex/pseudoplayer-foundation: unique server changes include mercenary hire/order dialogue helpers; those named helpers are absent on main. Dialogue remains pending, not evidence of a working pseudoplayer system.
+- codex/pseudoplayer-test: branch docs/PSEUDOPLAYERS.md describes transient settlement actors, faction hostility, merchant/inn wandering and hostile group combat. pseudoplayerThink declaration and corresponding named machinery are absent from inspected main bot/world/core/server files. No evidence of this implementation on main; wilderness and economy are follow-up even on that branch.
+- codex/quest-companions: branch has QuestCompanionDef, addQuestCompanions, companionReward, recruit/invite/sync functions and persistent 36-entry roster. These named structures and save roster are absent from inspected main equivalents (main save v34 versus branch v28). Existing generic companions, equipment and locks overlap conceptually, but are not named quest recruitment. Do not merge old save/UI code wholesale. Four quest-companion search hits 5eb4c7c1, 81710236, 1698e75a, 7a7c331e are ancestors of main; their presence alone does not establish current feature availability.
+- Geometry: f279703 and 17f7ca9a merged; group 9 selector verified in current source. Device Night Elf acceptance and human outfit previews pending.
+- Professions: 17 reported device suites passed; current jobtest source retained. Remaining trainer/tracking/mount UI and fishing approximations are separate acceptance items.
+This is a targeted source comparison, not an exhaustive semantic diff of all branch files. No tests run, no code changes or branch merges.

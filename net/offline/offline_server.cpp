@@ -4584,6 +4584,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         p.role = (uint8_t)want;
         b->botRole = (uint8_t)want;
         say(p.name + " is now your " + roleWord((uint8_t)want) + ".");
+        speakCompanion(targetSlot, CompanionDialogue::CommandAffirmative, nowMs);
         saveSoon_ = true;
         return;
     }
@@ -4656,6 +4657,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             }
         say(world_.botProfile(world_.botSlotOf(tank->guid)).name + " pulls " + creatureName(*tgt) + "; the others wait " +
             std::to_string(hold / 1000) + " s.");
+        speakCompanion(world_.botSlotOf(tank->guid), CompanionDialogue::CommandAffirmative, nowMs);
         return;
     } else if (c == "come") {
         each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; if (b.victim) world_.stopAttack(b, nowMs); world_.setPartyCommand(i, 0, nowMs); });
@@ -6820,7 +6822,19 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (!r.bad) {
                     const uint32_t previous = world_.zoneId;
                     world_.zoneId = z;
-                    if (previous && z && previous != z) speakParty(CompanionDialogue::NewZone, nowMs);
+                    if (previous && z && previous != z) {
+                        CompanionDialogue line = CompanionDialogue::WorldNewZone;
+                        switch (z) {
+                            case 1: line = CompanionDialogue::RegionDunMorogh; break;
+                            case 14: line = CompanionDialogue::RegionDurotar; break;
+                            case 85: line = CompanionDialogue::RegionTirisfal; break;
+                            case 331: line = CompanionDialogue::RegionAshenvale; break;
+                            case 1537: case 1519: case 1657: case 1637: case 1638: case 1497:
+                                line = CompanionDialogue::WorldMajorCity; break;
+                            default: break;
+                        }
+                        speakParty(line, nowMs);
+                    }
                 }
                 break;
             }

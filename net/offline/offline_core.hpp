@@ -907,7 +907,7 @@ struct UnitSpellState {
     int32_t dmgDone[7] = {}, dmgTakenFlat[7] = {}, healDone = 0;   // dmgTakenFlat: SPELL_AURA_MOD_DAMAGE_TAKEN (Judgement of the Crusader ...)
     float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
     float crit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;
-    float speedMult = 1, meleeHasteMult = 1, rangedHasteMult = 1, castSpeedMult = 1, threatMult = 1;
+    float speedMult = 1, swimMult = 1, backMult = 1, meleeHasteMult = 1, rangedHasteMult = 1, castSpeedMult = 1, threatMult = 1;
     uint32_t baseHp = 0, baseMana = 0;
     int32_t regenMp5 = 0, regenHp5 = 0;
     int32_t mp5Aura = 0;                    // the part from auras (drinks, Blessing of Wisdom, gear): not stopped by casting
@@ -2101,6 +2101,7 @@ public:
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
+    void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
     void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
         QuestLogEntry e; e.id = id; questLog_.push_back(e);

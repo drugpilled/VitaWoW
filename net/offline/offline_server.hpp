@@ -224,7 +224,7 @@ private:
     void sendActionBar();
     std::vector<uint32_t> actionBar_;   // 120 buttons: action | type << 24
     bool rootSent_ = false;
-    float speedSent_ = 7.0f;
+    float speedSent_ = 7.0f, swimSent_ = 4.722222f, backSent_ = 4.5f;
     uint32_t displaySent_ = 0;
     uint8_t formSent_ = 0, powerTypeSent_ = 0xFF;
     uint32_t moveCounter_ = 1;

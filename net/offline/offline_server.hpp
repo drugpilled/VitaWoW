@@ -253,10 +253,7 @@ private:
     // Last spoken variant plus one (zero means no previous line), per speaker and event.
     std::array<uint64_t, kMaxGroup> dialogueVariantGuid_{};
     std::array<std::array<uint8_t, static_cast<unsigned>(CompanionDialogue::Count)>, kMaxGroup> dialogueLastVariant_{};
-    std::unordered_set<uint64_t> dialogueEncountered_;
-    uint32_t dialogueEncounterMap_ = ~uint32_t(0), dialogueEncounterZone_ = ~uint32_t(0);
-    uint32_t dialogueRaceSpokenAt_ = 0;
-    bool dialogueRaceHasSpoken_ = false;
+    RacialEncounterState dialogueEncounters_;
     bool dialogueNearInn_ = false;
     bool dialogueCombat_ = false;
     std::array<uint64_t, kMaxGroup> dialoguePetGuid_{};

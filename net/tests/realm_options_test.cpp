@@ -27,8 +27,15 @@ int main() {
             }
         }
     }
+    g_realm.xpKill = 8;
+    g_realm.rest = 5;
+    g_socialAggro = false;
+    g_realm.raidSize = 10;
     assert(realmSave(path));
+    assert(g_realm.xpKill == 8 && g_realm.rest == 5);
     assert(realmLoad(path));
+    assert(g_realm.xpKill == 2 && g_realm.rest == 2);
+    assert(g_socialAggro && g_realm.raidSize == 40);
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.xpKill == 1 && g_realm.rest == 1);

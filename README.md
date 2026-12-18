@@ -15,33 +15,38 @@ servers and also has a full single-player world.
 
 - A PS Vita (or PS TV) with custom firmware (HENkaku / h-encore / Enso) and **VitaShell**
 - **Your own WoW 1.12.1 client**: its `Data` folder with `terrain.MPQ`, `model.MPQ`, `texture.MPQ`, ...
-- A **Windows PC** to run the converter (once; a full conversion takes a few hours)
+- A **Windows PC** to run the converter, with roughly 5 GB of free space for the converted files, plus space for your original client
 - For online play: a 1.12.1 private server **without Warden** anticheat (for example Microbot WoW,
   `logon.microbot-wow.net`). Single player needs no server.
 
 ## Download
 
-The latest builds are on the [`builds`](../../tree/builds) branch (each one is numbered, e.g. `VitaWoW-b147.vpk`):
+- **Full game (recommended):** [Download the nightly VPK](../../releases/download/nightly/VitaWoW.vpk), or find the latest numbered `VitaWoW-bN.vpk` on the [builds branch](../../tree/builds).
+- **Lite:** `VitaWoWLite-bN.vpk` on the builds branch, when available. Intended for online play; it includes only a small offline sample, not the full single-player world. Lite is rebuilt separately and may be older than the full build.
+- **Windows converter:** open the [builds-converter branch](../../tree/builds-converter), select **Code → Download ZIP**, and extract the entire archive on your PC.
 
-- **`VitaWoW-bN.vpk`**: the full game: online play **and** the single-player world
-- **`VitaWoWLite-bN.vpk`**: online play only (a smaller VPK; installs next to the full one and shares its data)
+Nightly builds are development builds and may contain bugs.
 
-The Windows converter is on the [`builds-converter`](../../tree/builds-converter) branch.
+## First-time installation
 
-## Install
+1. Transfer the full game's VPK to your Vita and install it using VitaShell.
+2. On your PC, open **`w3dvita.exe`** from the extracted converter folder. Keep the other executables and accompanying files in that folder.
+3. Drag your own WoW **1.12.1 Data folder** into the converter window, or use **Browse...**. The converter should report **Game data found.**
+4. Choose an output folder (the default is `wowvita` beside the converter).
+5. Select **Whole game** to convert both continents, dungeons, interface, sound and other game assets. Allow roughly 5 GB for the output; conversion time depends on your PC. **Quick test** is optional and converts only Elwynn Forest and Northshire, not the full playable world.
+6. Optionally enable the horizon meshes and city visibility lists before starting **Whole game**. These improve distant scenery and city rendering; visibility generation can take up to an additional hour. Leave the uncapped player model and animation options disabled for a normal installation.
+7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy its contents (except `log_*.txt`) into **`ux0:data/wowvita/`** on the Vita. Do not create a second nested `wowvita` folder.
+8. Launch WoWVita. Choose **Offline** for single-player, or enter your compatible server and account details and choose **Login** for multiplayer.
 
-1. Install **`VitaWoW-bN.vpk`** with VitaShell.
-2. On your PC, unpack the converter and drag **your own** WoW `Data` folder onto one of these:
-   - **`convert-test-vita.cmd`**: Elwynn Forest and Northshire only (a few minutes), to check that everything works
-   - **`convert-all-vita.cmd`**: the whole world (minutes to an hour, depending on your PC; about 5 GB)
-3. Optional, for better frame rates: drag the `wowvita` folder it made onto **`make-horizon-and-pvs.cmd`**. This adds
-   distant buildings and trees, and hides city buildings you can't see. Run it again after every conversion.
-4. Copy everything in the `wowvita` folder (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
-5. Start **WoWVita**. For online play, use the D-pad to choose the server, account and password fields
-   (✕ opens the keyboard), then **Login**. For single player, choose **Offline**.
+The first time you visit a place, the game compiles shaders and caches them in `ux0:data/wowvita/shaders/`. Later visits should load faster.
 
-The first time you visit a place, the game compiles its shaders and stores them in `ux0:data/wowvita/shaders/`, so
-later visits load faster. To start over, delete that folder.
+## Updating an existing installation
+
+Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `offline/` subfolder, before updating.
+
+You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the updated output into the existing data folder, replacing converted files while preserving your saves and settings. Regenerate optional horizon meshes and city visibility lists if you use them.
+
+The converter also offers targeted updates for texts, grass and sky, map pictures, and horizon meshes. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
 
 ## Single player
 

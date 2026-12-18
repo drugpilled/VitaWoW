@@ -1593,13 +1593,14 @@ int main() {
 
         perf::mark("input");
 #if defined(W3D_COMPAT)
-        compatCharacterPreviewInput(g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate);
+        compatCharacterPreviewInput(!revisionWarning() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
+        const bool revisionInputBlocked = revisionWarning();
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0;
+        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked;
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -1750,6 +1751,7 @@ int main() {
         circlePosition cpRaw{}, csRaw{};
         hidCircleRead(&cpRaw);
         hidCstickRead(&csRaw);
+        if (revisionInputBlocked) { cpRaw = {}; csRaw = {}; }
         {   // 6.57i: a C-Stick that rests off centre (drift): its rest position is learned and taken off
             static StickCal csCal;
             int ox, oy;
@@ -1830,7 +1832,7 @@ int main() {
             held |= latched;
             down |= latched & ~latchedBefore;
 #endif
-            u32 upKeys = hidKeysUp();
+            u32 upKeys = revisionInputBlocked ? 0 : hidKeysUp();
 #if defined(W3D_COMPAT)
             // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
             // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
@@ -1941,9 +1943,9 @@ int main() {
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
-            uiIn.touchUp = (hidKeysUp() & KEY_TOUCH) != 0;
+            uiIn.touchUp = !revisionInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
 #if defined(W3D_COMPAT)
-            if (synthNow) {   // WoWVita: menu buttons' made-up touch (see above)
+            if (synthNow && !revisionInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
                 uiIn.touchX = synthX;
                 uiIn.touchY = synthY;
                 uiIn.touched = synthNow == 1;

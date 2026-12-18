@@ -288,6 +288,18 @@ static void testLocalLightCatalog() {
     CHECK(!w3d_local_lights_valid(b.data(),b.size()),"invalid light ID");
 }
 int main() {
+    {
+        // Old PINF layout, including zeroed reserved bytes.
+        const uint8_t legacy[28] = {0x78,0x56,0x34,0x12,2,0,0,0,0,0,0,0,1};
+        W3dPackInfo info{};
+        std::memcpy(&info,legacy,sizeof info);
+        CHECK(info.buildId==0x12345678u && info.kind==W3D_PACK_MAP && info.mapId==1 && info.dataRevision==0,"legacy PINF");
+        info.dataRevision=W3D_DATA_REVISION;
+        uint8_t encoded[28]; std::memcpy(encoded,&info,sizeof info);
+        CHECK(std::memcmp(encoded,legacy,16)==0 && std::memcmp(encoded+20,legacy+20,8)==0,"PINF unchanged fields");
+        W3dPackInfo decoded{}; std::memcpy(&decoded,encoded,sizeof decoded);
+        CHECK(decoded.dataRevision==W3D_DATA_REVISION && decoded.buildId==info.buildId,"revision roundtrip");
+    }
     testLocalLightCatalog();
     {
         ConvStats st;

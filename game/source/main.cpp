@@ -2756,7 +2756,17 @@ int main() {
                     for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
                     static const char* kLightType[4] = {"omni", "spot", "direct", "ambient"};
                     char ln[320];
-                    if (arg.empty() || arg == "stats") {
+                    if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
+                        const std::string a = arg.size() > 4 ? arg.substr(4) : std::string();
+                        if (a.find("off") != std::string::npos) renderSetCharLight(false);
+                        else if (a.find("on") != std::string::npos) renderSetCharLight(true);
+                        unsigned units = 0, lit = 0, cands = 0;
+                        float us = 0;
+                        renderCharLightStats(&units, &lit, &cands, &us);
+                        snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u characters last frame, %u tinted by a local light, %u lights near the camera, %.0f us a frame",
+                                 renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
+                        game->addSystem(ln, netMs);
+                    } else if (arg.empty() || arg == "stats") {
                         const LocalLightStats st = streamerLocalLightStats();
                         snprintf(ln, sizeof ln, ".dbg: lights: %s; %lu total, %lu active; %lu groups, %lu tile refs; LLIT %.1f KB, resident %.1f KB, load peak %.1f KB, tile lists %.1f KB",
                                  streamerLocalLightStatusName(st.status), (unsigned long)st.total, (unsigned long)st.active,

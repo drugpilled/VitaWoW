@@ -586,6 +586,10 @@ struct DoodadLightView {
 };
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
+// Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
+void renderSetCharLight(bool on);
+bool renderCharLightOn();
+void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max);   // nearest first (debug: a linear scan)
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.

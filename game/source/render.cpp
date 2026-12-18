@@ -34,6 +34,7 @@
 #include "fx.hpp"
 #include "perflog.hpp"
 #include "static_batch.hpp"
+#include "char_light.hpp"
 
 namespace {
 
@@ -2179,8 +2180,78 @@ void posesShutdownImpl() {
     g_poseThread = nullptr;
 }
 
+// ---- lighting phase 5: local lights on characters. One scan of the catalog near the camera every few frames (a short candidate
+// list), then each character evaluates that list on its own stagger, is smoothed, and multiplies its TexEnv tint.
+static bool g_charLightOn = true;
+static std::vector<CharLightCandidate> g_clCands;
+static float g_clCandPos[3] = {1e9f, 1e9f, 1e9f};
+static u32 g_clFrame = 0, g_clScanFrame = 0;
+struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0; bool inited = false; };
+static std::unordered_map<uint64_t, CharLightState> g_clState;
+static unsigned g_clUnits = 0, g_clLit = 0;
+static u64 g_clTicks = 0;
+static float g_clUsShown = 0;
+void renderSetCharLight(bool on) { g_charLightOn = on; }
+bool renderCharLightOn() { return g_charLightOn; }
+void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {
+    *units = g_clUnits; *lit = g_clLit; *candidates = (unsigned)g_clCands.size(); *us = g_clUsShown;
+}
+static void charLightFrameBegin(const float camPos[3]) {
+    ++g_clFrame;
+    g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
+    g_clUnits = g_clLit = 0;
+    g_clTicks = 0;
+    if (!g_charLightOn) { g_clCands.clear(); return; }
+    const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
+    if (g_clFrame - g_clScanFrame >= 12 || dx * dx + dy * dy + dz * dz > 100.0f) {   // (5.10: the catalog scan is the costly part)
+        g_clScanFrame = g_clFrame;
+        memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
+        LocalLightView v[48];
+        const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
+        g_clCands.clear();
+        for (size_t i = 0; i < n; ++i) {
+            if (v[i].control[0] > 1) continue;   // omni and spot lamps only (direct / ambient are not local lamps)
+            CharLightCandidate c;
+            for (int k = 0; k < 3; ++k) { c.pos[k] = v[i].pos[k]; c.rgb[k] = v[i].rgba[k] / 255.0f; }
+            c.intensity = v[i].intensity; c.attStart = v[i].attStart; c.attEnd = v[i].attEnd;
+            g_clCands.push_back(c);
+        }
+    }
+    if (!(g_clFrame & 255)) {   // forget characters not drawn for a while
+        for (auto it = g_clState.begin(); it != g_clState.end();)
+            it = (g_clFrame - it->second.seen > 240) ? g_clState.erase(it) : std::next(it);
+    }
+}
+// The multiplier (R low byte) for one character at pos; white when off / no light near.
+static u32 charLightTint(uint64_t key, const float pos[3]) {
+    if (!g_charLightOn || g_clCands.empty()) return 0x00FFFFFFu;
+    const u64 t0 = svcGetSystemTick();
+    ++g_clUnits;
+    CharLightState& st = g_clState[key];
+    st.seen = g_clFrame;
+    if (!st.inited || g_clFrame - st.evalFrame >= 6 + (u32)(key & 3)) {   // (5.11: staggered)
+        st.evalFrame = g_clFrame;
+        float chest[3] = {pos[0], pos[1], pos[2] + 1.0f};
+        const CharLightResult r = charLightEvaluate(chest, g_clCands.data(), g_clCands.size(), CharLightConfig());
+        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k];
+        if (!st.inited) { for (int k = 0; k < 3; ++k) st.shown[k] = st.target[k]; st.inited = true; }
+    }
+    charLightSmooth(st.shown, st.target, 0.04f);
+    u32 c = 0;
+    bool lit = false;
+    for (int k = 0; k < 3; ++k) {
+        float v = st.shown[k] < 0 ? 0 : st.shown[k] > 1 ? 1 : st.shown[k];
+        if (v < 0.995f) lit = true;
+        c |= (u32)(v * 255.0f + 0.5f) << (8 * k);
+    }
+    if (lit) ++g_clLit;
+    g_clTicks += svcGetSystemTick() - t0;
+    return c;
+}
+
 void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const RenderSettings& rs,
                    const std::vector<CreatureInstance>& list, FrameCounters& fc) {
+    charLightFrameBegin(cam.pos);
     if (list.empty()) return;
     const bool posed = g_posedList == &list && g_poseOff.size() == list.size();
     g_worn.clear();
@@ -2231,6 +2302,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         ++fc.creatures;
         if (ci.fade < 1.0f) ++fc.fading;   // (6.12: counted with the objects for the HUD / log)
 
+        const u32 lampTint = charLightTint(ci.guid ? ci.guid : (1ull << 63 | ci_i), ci.pos);   // phase 5: the lamps near it
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, blob + h->offVertices, sizeof(W3dSkinVertex), 4, 0x3210);
@@ -2358,7 +2430,11 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
                 // kept pointer were silently lost: 6.11/6.12 fades drew fully opaque - perf log 6m: r_fading ~28, nothing seen)
                 C3D_DirtyTexEnv(tintEnv);
             }
-            const u32 want = fading ? ((ci.tint & 0x00FFFFFFu) | (u32)(std::max(0.0f, ci.fade) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;   // (6.62: ci.tint colours it: a ghost's blue)
+            u32 base = ci.tint & 0x00FFFFFFu;   // (white = none) times the lamps' tint
+            if (lampTint != 0x00FFFFFFu)
+                for (int k = 0; k < 3; ++k) base = (base & ~(0xFFu << (8 * k))) | (((((base >> (8 * k)) & 255u) * ((lampTint >> (8 * k)) & 255u) + 127u) / 255u) << (8 * k));
+            const bool lamp = lampTint != 0x00FFFFFFu;
+            const u32 want = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;   // (6.62: ci.tint colours it: a ghost's blue)
             if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
             bc.bind(0, m.texSlot == W3D_NO_TEXTURE ? streamerWhiteTexture() : creatureTex(d, h, ct, m.texSlot), fc);
             C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, 0.55f, 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);

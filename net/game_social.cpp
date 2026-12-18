@@ -174,6 +174,11 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
         else addSystem(".dbg: profiler test | profiler fast (a flight over Goldshire, Undercity and Orgrimmar, measured, the report goes into perf_events.txt; fast: without the GL split timers, whose clock reads cost frame time) | profiler stop", nowMs);
         return;
     }
+    if (text.rfind(".dbg charlight", 0) == 0) {   // lighting phase 5: local lights on characters (the main loop answers)
+        lightsDbgRequest = true;
+        lightsDbg = " char" + (text.size() > 14 ? text.substr(14) : std::string());
+        return;
+    }
     if (text.rfind(".dbg lights", 0) == 0) {   // lighting phase 4: the client's own (the main loop answers from the streamer)
         lightsDbgRequest = true;
         lightsDbg = text.size() > 11 ? text.substr(11) : std::string();

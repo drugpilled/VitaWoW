@@ -2002,6 +2002,7 @@ public:
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
+    Entity* aiTargetForTest(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2) { return aiTarget(src, provided, type, p1, p2, nullptr); }
     bool mapEventActiveForTest(uint32_t id) const { return mapEvents_.count(id) != 0; }
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }

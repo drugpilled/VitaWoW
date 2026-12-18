@@ -3962,6 +3962,11 @@ batch3:
             CHECK(w.mapEventActiveForTest(99001), "map event 61: started");
             step(65, 99001, 7, 3, 1); step(65, 99001, 7, 2, 1);
             CHECK(w.mapEventDataForTest(99001, 7) == 5, "map event 65: data 3 + 2 (%u)", w.mapEventDataForTest(99001, 7));
+            step(63, 99001, 0, 0, 0);   // the source joins as an extra target
+            CHECK(w.aiTargetForTest(*p, nullptr, 22, 99001, 0) == m, "target type 22: the map event's source");
+            CHECK(w.aiTargetForTest(*m, nullptr, 23, 99001, 0) == p, "target type 23: the map event's target");
+            CHECK(w.aiTargetForTest(*p, nullptr, 24, 99001, m->entry) == m, "target type 24: an extra target of that entry");
+            CHECK(w.aiTargetForTest(*p, nullptr, 22, 99009, 0) == nullptr, "target type 22: no such event");
             step(62, 99001, 1, 0, 0);
             w.tickDbScriptsForTest(h.now + 2000);
             CHECK(!w.mapEventActiveForTest(99001), "map event 62: ended by a script");

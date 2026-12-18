@@ -731,7 +731,26 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             return best;
         }
         case 14: return objectBySpawnGuid(p1);   // batch B: the object with this database guid
-        default: return nullptr;   // (instance data, map events: not offline)
+        case 9: return src.petOwner ? entity(src.petOwner) : src.owner ? entity(src.owner) : nullptr;   // OWNER (Unit::GetOwner)
+        case 15: {   // GAMEOBJECT_FROM_INSTANCE_DATA: no database script uses it; an object entry asked by an instance gets the nearest
+            if (p1 <= 1000) return nullptr;
+            Entity* best = nullptr;
+            float bd = 500.0f;
+            for (Entity& o : goPool_)
+                if (o.used && o.entry == p1) { const float d = dist3e(src, o); if (d < bd) { bd = d; best = &o; } }
+            return best;
+        }
+        case 22: case 23: case 24: {   // MAP_EVENT_SOURCE / TARGET / EXTRA_TARGET (ScriptedEvent of this map, p1 its id)
+            auto it = mapEvents_.find(p1);
+            if (it == mapEvents_.end()) return nullptr;   // (an ended event is still found until it is removed, for its end scripts)
+            const MapEvent& ev = it->second;
+            if (type == 22) return entity(ev.source);
+            if (type == 23) return entity(ev.target);
+            for (const MapEventTarget& t : ev.targets)
+                if (Entity* o = entity(t.guid)) if (o->entry == p2) return o;
+            return nullptr;
+        }
+        default: return nullptr;
     }
 }
 

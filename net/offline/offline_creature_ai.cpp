@@ -328,9 +328,11 @@ bool World::canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, 
     const float dx = tgt.x - det.x, dy = tgt.y - det.y, dz = tgt.z - det.z;
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (distance < 1.5f) return true;   // collision
-    if (distance > 30.0f) return false;   // MaxCreaturesStealthDetectRange
-    float visible = 5.0f / 6.0f, yardsPerLevel = 5.0f / 6.0f;
-    const int32_t stealthSkill = (int32_t)auraTypeSum(tgt, 16) + (int32_t)auraTypeSum(tgt, 154);   // MOD_STEALTH + MOD_STEALTH_LEVEL
+    if (distance > 30.0f) return false;   // MaxCreaturesStealthDetectRange / MaxPlayersStealthDetectRange
+    const bool detPlayer = det.self || det.bot, tgtPlayer = tgt.self || tgt.bot;
+    float visible = detPlayer ? (tgtPlayer ? 9.0f : 21.0f) : 5.0f / 6.0f, yardsPerLevel = detPlayer ? 1.5f : 5.0f / 6.0f;
+    // a player's stealth is its MOD_STEALTH; a creature's is its level x 5 (both + MOD_STEALTH_LEVEL)
+    const int32_t stealthSkill = (tgtPlayer ? (int32_t)auraTypeSum(tgt, 16) : (int32_t)tgt.level * 5) + (int32_t)auraTypeSum(tgt, 154);
     int32_t detectSkill = (int32_t)det.level * 5;
     if (const UnitSpellState* ds = spellStateIf(det))   // MOD_STEALTH_DETECT, misc 0
         for (int i = 0; i < ds->auraCount; ++i)

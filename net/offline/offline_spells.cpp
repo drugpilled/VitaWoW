@@ -2386,6 +2386,9 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if (caster.self && target.objType == 3 && ((s.aura[k] == 2 && target.charmedBy == caster.guid) || (s.aura[k] == 128 && target.petOwner == caster.guid))) { farsightSpell_ = s.id; setSteered(target.guid); }   // MOD_POSSESS / MOD_POSSESS_PET: the client moves it   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_MOUNTED) removeAurasByInterrupt(target, 0x20000u, s.id);          // Unit::Mount: MOUNT_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) removeAurasByInterrupt(target, 0x8000u, s.id);        // SHAPESHIFTING_CANCELS
+    if (s.aura[k] == 16 || s.aura[k] == 18) removeAurasByInterrupt(target, 0x100000u, s.id);   // MOD_STEALTH / MOD_INVISIBILITY: STEALTH_INVIS_CANCELS
+    if ((s.aura[k] == 39 && (target.self || target.bot) && !target.charmedBy && spellIsPositive(s)) || s.aura[k] == 93)   // SCHOOL_IMMUNITY (positive,
+        removeAurasByInterrupt(target, 0x200000u, s.id);                                // a player's) / MOD_UNATTACKABLE: INVULNERABILITY_BUFF_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);

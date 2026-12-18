@@ -649,9 +649,16 @@ void World::tickWorldTraps(uint32_t nowMs) {
 // Unit::CanDetectInvisibilityOf: a creature's invisibility (SPELL_AURA_MOD_INVISIBILITY, by type: the aura's misc, its
 // amount the level) is seen by a detection (SPELL_AURA_MOD_INVISIBILITY_DETECTION) of one of its types at that level or
 // more (Bodley, with the Extra-Dimensional Ghost Revealer). Unseen, the client is not told of it and it is no target.
-bool World::playerDetects(const Entity& c) const {
+bool World::playerDetects(const Entity& c, uint32_t nowMs) const {
     const UnitSpellState* cs = spellStateIf(c);
     if (!cs || !player_ || !data_) return true;
+    if (c.alive() && player_->alive()) {   // (Unit::IsVisibleForOrDetect: Hunter's Mark shows the target to its caster)
+        bool stalked = false;
+        for (int i = 0; i < cs->auraCount && !stalked; ++i)
+            for (int k = 0; k < 3; ++k)
+                if ((cs->auras[i].effMask & (1 << k)) && cs->auras[i].type[k] == 68 && cs->auras[i].caster == player_->guid) { stalked = true; break; }
+        if (stalked) return true;
+    }
     int32_t inv[32] = {}, det[32] = {};
     uint32_t mask = 0;
     for (int i = 0; i < cs->auraCount; ++i)
@@ -661,7 +668,10 @@ bool World::playerDetects(const Entity& c) const {
                     mask |= 1u << s->miscValue[k];
                     inv[s->miscValue[k]] = std::max(inv[s->miscValue[k]], s->basePoints[k] + 1);
                 }
-    if (!mask) return true;
+    if (!mask) {   // stealth (VISIBILITY_GROUP_STEALTH): Unit::CanDetectStealthOf with the player as the detector, then sight
+        if (!cs->stealthed || !c.alive()) return true;
+        return canDetectStealth(*player_, c, nullptr, nowMs) && lineOfSight(*player_, c);
+    }
     if (const UnitSpellState* ps = spellStateIf(*player_))
         for (int i = 0; i < ps->auraCount; ++i)
             if (const SpellInfo* s = data_->spellInfo(ps->auras[i].spell))
@@ -678,7 +688,7 @@ void World::tickInvisibility(uint32_t nowMs) {
     invisTickMs_ = nowMs + 500;
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3 || (e.hidden && !e.invisHidden)) continue;   // (a trigger stays hidden)
-        const bool sees = playerDetects(e);
+        const bool sees = playerDetects(e, nowMs);
         if (!sees && !e.hidden) {
             e.hidden = e.invisHidden = true;
             if (player_->target == e.guid) player_->target = 0;

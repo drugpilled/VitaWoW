@@ -2594,7 +2594,7 @@ private:
     void tickSummonedObjects(uint32_t nowMs);
     void tickWorldTraps(uint32_t nowMs);
     void tickInvisibility(uint32_t nowMs);
-    bool playerDetects(const Entity& c) const;
+    bool playerDetects(const Entity& c, uint32_t nowMs) const;
     uint32_t invisTickMs_ = 0;
     void triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs);
     // GAMEOBJECT_TYPE_SUMMONING_RITUAL (Ritual of Doom): the companions are the party that completes it

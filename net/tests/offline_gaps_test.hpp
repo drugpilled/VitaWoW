@@ -679,6 +679,27 @@ static int parityGapTests(const WorldData& data) {
             CHECK(m && !m->hidden, "the Spectral Essence shows him");
         }
     }
+    {   // stealthed creatures (Unit::CanDetectStealthOf, player detector): 21 yd + 1.5 a level of difference, 9 less behind
+        printf("\n== Stealthed creatures are hidden until detected ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_stealth.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Watcher"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_stealth.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 25, p->y, p->z, 3.14f, 600000, h.now) : nullptr;
+        CHECK(m != nullptr, "a creature to stealth");
+        if (m) {
+            m->level = 60; m->reactState = 0;
+            w.castSpell(*m, 1784, m->guid, nullptr, h.now, true, 0);   // Stealth
+            const float cx = m->x, cy = m->y, cz = m->z;
+            auto at = [&](float dx, float o) { w.setPosition(*p, cx - dx, cy, cz, o); h.gs.mover.reset(p->x, p->y, p->z, o, h.now); h.run(1200); };
+            at(25, 0); CHECK(m->hidden, "unseen at 25 yd in front");
+            at(15, 0); CHECK(!m->hidden, "seen at 15 yd in front");
+            at(15, 3.14f); CHECK(m->hidden, "unseen at 15 yd behind the player");
+            at(1, 3.14f); CHECK(!m->hidden, "always seen within 1.5 yd");
+        }
+    }
     {   // the Deeprun Tram quests: Monty's Deeprun Rat Roundup (6661) and Me Brother, Nipsy (6662)
         printf("\n== Deeprun Tram quests ==\n");
         remove("/tmp/w3d_offline_spells/gaps_tram.w3d");

@@ -1302,7 +1302,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (st.pacified && s.dmgClass != 1) return 90;           // PACIFIED (physical)
         if ((s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         auto cd = st.cooldownEnd.find(spellId);
-        if (cd != st.cooldownEnd.end() && caster.self && !castItem && s.recoveryTime && cd->second > nowMs && cd->second - nowMs > (uint32_t)s.recoveryTime + 1000u) {
+        if (cd != st.cooldownEnd.end() && caster.self && !castItem && s.recoveryTime && cd->second != 0xFFFFFFFFu && cd->second > nowMs && cd->second - nowMs > (uint32_t)s.recoveryTime + 1000u) {
             // a cooldown can never be longer than the spell's own (spellmods only shorten it): playtest "deep freeze" (minutes on a 10-15 s spell)
             char b[160]; snprintf(b, sizeof b, "cooldown clamp: spell %u had %u ms left, the spell's own is %d", spellId, cd->second - nowMs, (int)s.recoveryTime);
             diag.push_back(b);
@@ -1314,7 +1314,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             if (const Entity* lt = entity(targetGuid)) if (lt->objType != 5 && !lineOfSight(caster, *lt)) return 42;   // LINE_OF_SIGHT
         if (s.category) {
             auto cc = st.categoryEnd.find(s.category);
-            if (cc != st.categoryEnd.end() && caster.self && !castItem && s.categoryRecoveryTime && cc->second > nowMs && cc->second - nowMs > s.categoryRecoveryTime + 1000u) {
+            if (cc != st.categoryEnd.end() && caster.self && !castItem && s.categoryRecoveryTime && cc->second != 0xFFFFFFFFu && cc->second > nowMs && cc->second - nowMs > s.categoryRecoveryTime + 1000u) {
                 char b[160]; snprintf(b, sizeof b, "cooldown clamp: category %u of spell %u had %u ms left, the spell's own is %u", s.category, spellId, cc->second - nowMs, (unsigned)s.categoryRecoveryTime);
                 diag.push_back(b);
                 cc->second = nowMs + s.categoryRecoveryTime;
@@ -1597,8 +1597,9 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         }
         shotAmmoDps_ = (s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && !isAutoRepeat(s) ? takeAmmo(caster) : 0.0f;   // (batch K: the round fired)
         // cooldowns
-        if (s.recoveryTime) st.cooldownEnd[s.id] = nowMs + (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)s.recoveryTime));   // SPELLMOD_COOLDOWN
-        if (s.category && s.categoryRecoveryTime) st.categoryEnd[s.category] = nowMs + s.categoryRecoveryTime;
+        bool selfAura = false;   // ("on event" held only for an aura on the caster; a summon's or object's event starts it at once here)
+        for (int k = 0; k < 3; ++k) selfAura = selfAura || (s.effect[k] == E_APPLY_AURA && s.targetA[k] == T_SELF);
+        startSpellCooldown(caster, s, castItem, nowMs, (s.attributes & 0x02000000u) != 0 && selfAura);
         if (castItem && caster.self && itemToConsume_ == castItem) { removePlayerItems(castItem, 1); itemToConsume_ = 0; }   // (batch M)
         if (castItem && caster.self) emit(SimEvent::ItemGained, caster.guid, castItem, 0, 0, 0, 0xFF);   // (an item was used up)
     }
@@ -2500,6 +2501,44 @@ void World::dismount(Entity& e, uint32_t nowMs) {
     }
 }
 
+// Player::AddCooldown: the item's spell cooldown / category / category cooldown win over the spell's; SPELLMOD_COOLDOWN on the
+// spell's own time, else on the category's; SPELL_ATTR_COOLDOWN_ON_EVENT (0x02000000: Stealth, Presence of Mind ...) holds the
+// spell until its aura fades and only then starts (SMSG_COOLDOWN_EVENT)
+void World::startSpellCooldown(Entity& caster, const SpellInfo& s, uint32_t castItem, uint32_t nowMs, bool permanent) {
+    UnitSpellState& st = spellState(caster);
+    uint32_t cat = s.category, rec = s.recoveryTime, catRec = s.categoryRecoveryTime;
+    if (castItem && caster.self)
+        if (const ItemStats* is = data_->itemStat(castItem))
+            for (const ItemSpell& sp : is->spells)
+                if (sp.spell == s.id) {
+                    if (sp.category) cat = sp.category;
+                    if (sp.cooldown >= 0) rec = (uint32_t)sp.cooldown;
+                    if (sp.categoryCooldown >= 0) catRec = (uint32_t)sp.categoryCooldown;
+                    break;
+                }
+    if (permanent) {
+        st.cooldownEnd[s.id] = 0xFFFFFFFFu;
+        if (cat && catRec) st.categoryEnd[cat] = 0xFFFFFFFFu;
+        return;
+    }
+    if (rec) rec = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)rec));
+    else if (cat && catRec) catRec = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 11, (float)catRec));
+    if (rec) st.cooldownEnd[s.id] = nowMs + rec;
+    else st.cooldownEnd.erase(s.id);
+    if (cat && catRec) st.categoryEnd[cat] = nowMs + catRec;
+}
+
+void World::releaseHeldCooldowns(Entity& e, uint32_t nowMs) {
+    UnitSpellState& st = spellState(e);
+    std::vector<uint32_t> held;
+    for (const auto& c : st.cooldownEnd) if (c.second == 0xFFFFFFFFu) held.push_back(c.first);
+    for (uint32_t id : held)
+        if (const SpellInfo* gs = data_ ? data_->spellInfo(id) : nullptr) {
+            startSpellCooldown(e, *gs, 0, nowMs, false);
+            if (e.self) emit(SimEvent::Message, e.guid, 0, id, 0, 0, 0xE3);
+        }
+}
+
 void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     if (i < 0 || i >= st.auraCount) return;
@@ -2514,6 +2553,19 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_MOUNTED) { removeAurasByInterrupt(e, 0x40u, gone.spell); break; }   // Unit::Unmount: DISMOUNT_CANCELS
+    // an "on event" cooldown starts when its own aura leaves the caster (Spell::... AddCooldown after the aura fades)
+    if (gone.caster == e.guid && data_)
+        if (const SpellInfo* gs = data_->spellInfo(gone.spell); gs && (gs->attributes & 0x02000000u)) {
+            auto cd = st.cooldownEnd.find(gone.spell);
+            if (cd != st.cooldownEnd.end() && cd->second == 0xFFFFFFFFu) {
+                bool still = false;   // (another aura of the same spell, a second effect holder, keeps it held)
+                for (int o = 0; o < st.auraCount; ++o) still = still || (st.auras[o].spell == gone.spell && st.auras[o].caster == e.guid);
+                if (!still) {
+                    startSpellCooldown(e, *gs, 0, nowMs, false);
+                    if (e.self) emit(SimEvent::Message, e.guid, 0, gone.spell, 0, 0, 0xE3);   // 0xE3: SMSG_COOLDOWN_EVENT
+                }
+            }
+        }
     st.auraFieldsDirty = true;
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_SHAPESHIFT) formBoosts(e, (uint8_t)gone.misc[k], false, nowMs);

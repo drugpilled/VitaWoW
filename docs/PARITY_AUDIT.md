@@ -40,7 +40,7 @@ Device checks the owner needs to run are collected at the end.
 | F4 | Weapon damage, swing timer, haste | offline_spells.cpp | Unit::CalculateDamage, AttackerStateUpdate | Outstanding | |
 | F5 | Spell hit, resists, spell crit, spell damage coefficients | offline_spells.cpp `engineDamage` | Unit::MagicSpellHitResult, SpellDamageBonusDone | Outstanding | |
 | F6 | Threat (damage, healing, spells, stances), aggro switching 110 / 130 % | offline_creature_ai.cpp | ThreatManager, Unit::CalculateThreat | Outstanding | |
-| F7 | Global cooldown, spell cooldowns and categories | offline_spells.cpp | Spell::CheckCast, SpellCooldowns | Outstanding | |
+| F7 | Global cooldown, spell cooldowns and categories | offline_spells.cpp | Spell::CheckCast, SpellCooldowns | Regression verified | GCD (StartRecoveryTime with SPELLMOD 21), spell and category cooldowns, item use cooldowns matched. Defects fixed: SPELL_ATTR_COOLDOWN_ON_EVENT spells (Stealth, Prowl, Feign Death, Phase Shift ...) started their cooldown at the cast; vMaNGOS holds them while the aura lasts and starts it when it fades, with SMSG_COOLDOWN_EVENT for the client (also on death). Item spell cooldown / category override (Player::AddCooldown) and SPELLMOD_COOLDOWN on the category time only when the spell has none. Simplification: an on-event spell whose event is a summon or object (not an aura on the caster) starts at once. Test: ONLY_AUDIT. Device: see the device checks. |
 | F8 | Aura stacking, same-spell / same-category rules | offline_spells.cpp | SpellMgr::IsNoStackSpellDueToSpell, Unit::AddSpellAuraHolder | Outstanding | |
 | F9 | Diminishing returns | offline_spells.cpp | Unit::ApplyDiminishingToDuration, GetDiminishingReturnsGroupForSpell | Outstanding | |
 | F10 | Combat state, leaving combat, evade | offline_creature_ai.cpp | Unit::ClearInCombat, CreatureAI::EnterEvadeMode | Outstanding | |
@@ -154,3 +154,4 @@ Device checks the owner needs to run are collected at the end.
 - C10 speeds: get hit by a slow (Frostbolt, Hamstring) and walk backwards and swim. Both should be slower too. Drink a Swim Speed Potion and swim: faster. Bring a fleeing mob to low health: it should run noticeably slower.
 - I1 equip rules: in a fight, try to put on a piece of armor (refused, "You can't do that while in combat") and swap a weapon (allowed).
 - I8 food: eat basic bread (Tough Hunk of Bread). Health should climb every 2 s while sitting.
+- F7 cooldowns: as a rogue, stay in Stealth for over 10 s, then come out. The Stealth button should show its 10 s cooldown starting only when you leave stealth.

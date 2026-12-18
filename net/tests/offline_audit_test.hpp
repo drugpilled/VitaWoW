@@ -500,6 +500,31 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(mob->respawnAtMs - mob->diedAtMs == std::max(mob->respawnDelayMs, 5000u) && mob->respawnDelayMs <= delay, "emptied: back after its spawntimesecs (%u s)", (mob->respawnAtMs - mob->diedAtMs) / 1000);
         }
     }
+    {   // F7: Player::AddCooldown - SPELL_ATTR_COOLDOWN_ON_EVENT (Stealth) holds the spell until its aura fades, then starts
+        printf("\n== F7 cooldowns ==\n");
+        remove("/tmp/w3d_offline_spells/audit_cd.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Shade"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_cd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        const SpellInfo* st = data.spellInfo(1784);
+        CHECK(st && (st->attributes & 0x02000000u) && st->category && st->categoryRecoveryTime, "Stealth is an \"on event\" spell with a category cooldown");
+        if (st) {
+            int events = 0;
+            h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x135) ++events; h.gs.handle(op, b, h.now); });
+            w.learnSpell(1784, false);
+            const uint8_t rc = w.castSpell(*p, 1784, p->guid, nullptr, h.now, false, 0); h.run(100);
+            CHECK(w.engineHasAuraForTest(*p, 1784), "stealthed (%u)", rc);
+            h.run(12000);
+            auto& cds = w.spellState(*p).categoryEnd;
+            const uint32_t cat = st->category, len = st->categoryRecoveryTime;
+            CHECK(cds.count(cat) && cds[cat] == 0xFFFFFFFFu, "12 s on, still held while stealthed");
+            w.clearAurasForTest(*p); h.run(100);
+            CHECK(cds.count(cat) && cds[cat] > h.now && cds[cat] - h.now <= len && cds[cat] - h.now > len - 500, "out of stealth: its %u s start now (%d ms left)", len / 1000, (int)(cds[cat] - h.now));
+            CHECK(events == 1, "and the client hears SMSG_COOLDOWN_EVENT (%d)", events);
+            CHECK(w.castSpell(*p, 1784, p->guid, nullptr, h.now, false, 0) == 60, "not ready yet");
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

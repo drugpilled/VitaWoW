@@ -1248,7 +1248,9 @@ public:
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn
     void addMoneyToPlayer(uint32_t copper, uint32_t nowMs);
-    void corpseEmptied(Entity& corpse, uint32_t nowMs);   // parity audit N5: Creature::AllLootRemovedFromCorpse
+    void corpseEmptied(Entity& corpse, uint32_t nowMs);
+    void releaseHeldCooldowns(Entity& e, uint32_t nowMs);
+    void startSpellCooldown(Entity& caster, const SpellInfo& s, uint32_t castItem, uint32_t nowMs, bool permanent);   // Player::AddCooldown   // parity audit N5: Creature::AllLootRemovedFromCorpse
     void addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim = 0, uint32_t rested = 0);
     // Player resurrection (corpse reclaim / spirit healer): clears combat and restores a share of HP.
     void revive(Entity& e, int32_t hpPercent, uint32_t nowMs);

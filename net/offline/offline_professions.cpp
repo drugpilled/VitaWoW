@@ -489,7 +489,7 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
             s.taken = false;
         }
     }
-    if (!c->lootCount) c->looted = true;
+    if (!c->lootCount) { c->looted = true; corpseEmptied(*c, now_); }
     gatherSkillGain(skill, (uint16_t)std::max(0, req), (c->rank == 1 || c->rank == 2 || c->rank == 3) ? 2u : 1u);   // (elite: double)
     emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
 }

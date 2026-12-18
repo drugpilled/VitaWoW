@@ -475,6 +475,31 @@ static int parityAuditTests(const WorldData& data) {
             }
         }
     }
+    {   // N5: SetDeathState / AllLootRemovedFromCorpse - an unlooted corpse holds its respawn for Corpse.Decay, an emptied one a third of spawntimesecs
+        printf("\n== N5 respawn and corpse decay ==\n");
+        remove("/tmp/w3d_offline_spells/audit_respawn.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Farmer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_respawn.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities && !mob; ++i) {
+            Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || e->rank != 0 || e->petOwner || (e->guid & 0xFFFFFF) == 0) continue;
+            const uint32_t low = (uint32_t)(e->guid & 0xFFFFFF);
+            if (low <= data.spawns.size() && data.spawns[low - 1].respawnMs < 300000 && data.spawns[low - 1].respawnMs >= 30000) mob = e;
+        }
+        CHECK(mob, "a normal spawn with a short respawn");
+        if (mob) {
+            const uint32_t delay = data.spawns[(mob->guid & 0xFFFFFF) - 1].respawnMs;
+            w.engineDamageForTest(*p, *mob, (int32_t)mob->hp + 1000, 0, 0, h.now, 0, false);
+            h.run(50);
+            CHECK(mob->dead && mob->respawnAtMs - mob->diedAtMs == 300000u, "unlooted, it waits for its corpse: 300 s, not %u s (%u)", delay / 1000, (mob->respawnAtMs - mob->diedAtMs) / 1000);
+            mob->lootCount = 0; mob->lootMoney = 0; mob->skinState = 0; mob->looted = true;
+            w.corpseEmptied(*mob, h.now);
+            CHECK(mob->respawnAtMs - mob->diedAtMs == std::max(mob->respawnDelayMs, 5000u) && mob->respawnDelayMs <= delay, "emptied: back after its spawntimesecs (%u s)", (mob->respawnAtMs - mob->diedAtMs) / 1000);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

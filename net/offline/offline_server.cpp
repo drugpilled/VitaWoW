@@ -5149,6 +5149,54 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     const bool nearInn = nearInnkeeper();
     if (nearInn && !dialogueNearInn_) speakParty(CompanionDialogue::WorldInn, nowMs);
     dialogueNearInn_ = nearInn;
+
+    // Racial remarks are independent of recruitment and creature AI.
+    if (dialogueEncounterMap_ != mapId_ || dialogueEncounterZone_ != world_.zoneId) {
+        dialogueEncountered_.clear();
+        dialogueEncounterMap_ = mapId_;
+        dialogueEncounterZone_ = world_.zoneId;
+    }
+    const Entity* observer = world_.player();
+    int speaker = -1;
+    bool partyFighting = fighting;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* member = world_.bot(i);
+        if (!member || !member->alive()) continue;
+        partyFighting = partyFighting || member->inCombat();
+        if (speaker < 0 && world_.botProfile(i).skinLook[0] == 1) speaker = i;
+    }
+    if (observer && observer->alive() && speaker >= 0 && !partyFighting) {
+        static std::mt19937 encounterRng(std::random_device{}());
+        static const CompanionDialogue raceEvents[] = {
+            CompanionDialogue::RaceHuman, CompanionDialogue::RaceOrc,
+            CompanionDialogue::RaceDwarf, CompanionDialogue::RaceNightElf,
+            CompanionDialogue::RaceUndead, CompanionDialogue::RaceTauren,
+            CompanionDialogue::RaceGnome, CompanionDialogue::RaceTroll
+        };
+        for (int i = 0; i < kMaxEntities; ++i) {
+            const Entity* npc = world_.byIndex(i);
+            if (!npc || !npc->used || !npc->alive() || npc->objType != 3 ||
+                npc->bot || npc->self || npc->playerLike || npc->petOwner) continue;
+            const float dx = npc->x - observer->x, dy = npc->y - observer->y, dz = npc->z - observer->z;
+            if (dx*dx + dy*dy + dz*dz > 225.0f) continue;
+            if (world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer) ||
+                world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer)) continue;
+            // Only unambiguous native racial models; do not infer race from reputation faction.
+            uint8_t race = 0;
+            for (uint8_t r = 1; r <= 8; ++r)
+                if (npc->displayId == nativeDisplayOf(r, 0) || npc->displayId == nativeDisplayOf(r, 1)) {
+                    race = r;
+                    break;
+                }
+            if (!race || !dialogueEncountered_.insert(npc->guid).second) continue;
+            const bool rolled = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng) == 0;
+            if (!rolled || (dialogueRaceHasSpoken_ && uint32_t(nowMs - dialogueRaceSpokenAt_) < 120000u)) continue;
+            speakCompanion(speaker, raceEvents[race - 1], nowMs);
+            dialogueRaceSpokenAt_ = nowMs;
+            dialogueRaceHasSpoken_ = true;
+        }
+    }
+
     // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
     if (world_.playerResOffer.from && !resOfferSent_) {
         const Entity* b = world_.entity(world_.playerResOffer.from);

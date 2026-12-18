@@ -525,6 +525,41 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(w.castSpell(*p, 1784, p->guid, nullptr, h.now, false, 0) == 60, "not ready yet");
         }
     }
+    {   // F6: ThreatContainer::selectNextVictim - a new target needs 110 % of the victim's threat in melee reach, 130 % beyond it
+        printf("\n== F6 aggro switching ==\n");
+        remove("/tmp/w3d_offline_spells/audit_threat.w3d");
+        AUDIT_HARNESS(h);
+        CharCreateInfo ci; ci.name = "Tank"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_threat.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* b = w.bot(0);
+        Entity* mob = nullptr;
+        for (int i = 0; i < kMaxEntities && !mob; ++i) {
+            Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || e->rank != 0 || e->petOwner) continue;
+            const CreatureTemplate* ct = data.creature(e->entry);
+            if (ct && ct->creatureType == 1 && w.canAttack(*e, *p) && b && w.canAttack(*e, *b)) mob = e;
+        }
+        CHECK(b && mob, "a bot and a hostile beast");
+        if (b && mob) {
+            mob->x = p->x + 1.0f; mob->y = p->y; mob->z = p->z;
+            b->x = p->x + 25.0f; b->y = p->y; b->z = p->z;
+            auto setThreat = [&](int32_t tank, int32_t other) {
+                mob->threatCount = 0; w.addThreatForTest(*mob, p->guid, tank); w.addThreatForTest(*mob, b->guid, other); mob->victim = p->guid;
+            };
+            setThreat(1000, 1250);
+            CHECK(w.selectNextVictim(*mob) == p->guid, "at range, 125 %% keeps the tank");
+            setThreat(1000, 1310);
+            CHECK(w.selectNextVictim(*mob) == b->guid, "at range, 131 %% pulls it");
+            b->x = p->x + 1.5f;
+            setThreat(1000, 1100);
+            CHECK(w.selectNextVictim(*mob) == p->guid, "in melee, 110 %% keeps the tank");
+            setThreat(1000, 1110);
+            CHECK(w.selectNextVictim(*mob) == b->guid, "in melee, 111 %% pulls it");
+            mob->victim = 0;
+            CHECK(w.selectNextVictim(*mob) == b->guid, "no victim: the top of the list");
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

@@ -80,6 +80,9 @@ public:
     // Bumped whenever the touch screen must be drawn again.
     uint32_t revision() const { return rev_; }
     void touched() { ++rev_; }
+    bool changelogOpenForTest() const { return changelogOpen_; }
+    int changelogScrollForTest() const { return changelogScroll_; }
+    int changelogMaxForTest() const { return changelogMax_; }
     int focusKeyForTest() const { return focus_; }
 
 private:
@@ -129,7 +132,7 @@ private:
     GlueScreen screen_ = GlueScreen::Login;
     bool screenSeen_ = false;
     int focus_ = -1;
-    bool changelogOpen_ = false;
+    bool changelogOpen_ = false, changelogBarDrag_ = false;
     int changelogScroll_ = 0, changelogMax_ = 0, changelogDrag_ = -1, changelogDragStart_ = 0;
     bool confirmDelete_ = false;
     int infoTab_ = 0;              // creation, touch screen: 0 race, 1 class

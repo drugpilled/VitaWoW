@@ -26,3 +26,7 @@ How to use:
 4. Start WoWVita.
 
 The converted files contain data from the game - do not share them.
+
+If your antivirus blocked or deleted one of these programs: they are open source and built by GitHub Actions from
+https://github.com/drugpilled/VitaWoW (no admin rights, no network access). SHA256SUMS.txt lists the checksums of this
+build; docs/WINDOWS_DOWNLOAD.md in the repository explains the false alarm and how to build the converter yourself.

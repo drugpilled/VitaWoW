@@ -1,5 +1,9 @@
 # Builds the converter for Windows (w3dconv.exe, w3dgui.exe, w3dpreview.exe: static MinGW, no DLLs) and publishes
-# it with the batch files of tools/windows on the "builds-converter" branch and as the "w3dconv-win64" artifact.
+# it with the batch files of tools/windows as WoWVita-converter-win64.zip on the "converter" release (the download
+# link for players), on the "builds-converter" branch and as the "w3dconv-win64" artifact.
+# Antivirus false positives and code signing: docs/WINDOWS_DOWNLOAD.md. Signing runs only once the SignPath
+# repository variables and secret exist (SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG,
+# secret SIGNPATH_API_TOKEN); until then the build is published unsigned, as before.
 name: Windows converter
 
 on:
@@ -9,6 +13,9 @@ on:
 
 permissions:
   contents: write
+  id-token: write       # build provenance attestation
+  attestations: write
+  actions: read         # SignPath reads the unsigned artifact
 
 concurrency:
   group: converter-${{ github.ref }}
@@ -23,6 +30,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix cmake ninja-build
       - name: Build
         run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"   # PE time stamp = commit time: same source, same .exe
           cmake -S converter -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DW3D_TESTS=OFF -DW3D_CONVERTER_BUILD_NUM=${GITHUB_RUN_NUMBER} \
             -DCMAKE_SYSTEM_NAME=Windows \
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
@@ -35,6 +43,81 @@ jobs:
         run: |
           mkdir -p pkg && cp build-win/*.exe pkg/ && cp tools/windows/* pkg/ && cp converter/ui_skin.txt pkg/
           ls -la pkg
+      - name: Upload unsigned programs for signing
+        id: unsigned
+        if: github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: w3dconv-win64-unsigned
+          path: pkg/*.exe
+      - name: Sign (SignPath Foundation)
+        if: steps.unsigned.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600   # every release is approved by hand at SignPath
+          output-artifact-directory: signed
+      - name: Use the signed programs
+        if: steps.unsigned.outcome == 'success'
+        run: cp -f signed/*.exe pkg/ && ls -la pkg
+      - name: Checksums and zip
+        run: |
+          (cd pkg && sha256sum *.exe > SHA256SUMS.txt)
+          rm -rf zip && mkdir -p zip/WoWVita-converter && cp pkg/* zip/WoWVita-converter/
+          (cd zip && TZ=UTC touch -d "@$(git -C .. log -1 --format=%ct)" WoWVita-converter WoWVita-converter/* \
+            && zip -qX -r ../WoWVita-converter-win64.zip WoWVita-converter)
+          sha256sum WoWVita-converter-win64.zip > WoWVita-converter-win64.zip.sha256
+          { echo '### SHA-256 of the Windows programs'; echo '```'; cat pkg/SHA256SUMS.txt WoWVita-converter-win64.zip.sha256; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build provenance
+        if: github.ref == 'refs/heads/main'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            pkg/*.exe
+            WoWVita-converter-win64.zip
+      - name: Release notes
+        if: github.ref == 'refs/heads/main'
+        run: |
+          signed=no; [ -d signed ] && signed=yes
+          {
+            echo "WoWVita converter for Windows, build ${GITHUB_RUN_NUMBER}, made by GitHub Actions from commit ${GITHUB_SHA}."
+            echo
+            echo "**Download \`WoWVita-converter-win64.zip\`**, extract the whole folder and start \`w3dvita.exe\`."
+            echo
+            echo "Code-signed: ${signed}. If Windows or your browser blocks the download, read"
+            echo "[Windows says the converter is a virus](https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/WINDOWS_DOWNLOAD.md):"
+            echo "the programs are open source and built here from the code you can read; the page shows how to check"
+            echo "that your copy is exactly this build, and how to build it yourself."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat pkg/SHA256SUMS.txt WoWVita-converter-win64.zip.sha256
+            echo '```'
+            echo "Check where a file came from: \`gh attestation verify w3dvita.exe -R ${GITHUB_REPOSITORY}\`"
+          } > release-notes.md
+          git tag -f converter "${GITHUB_SHA}" && git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" refs/tags/converter
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the converter release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: converter
+          name: Windows converter b${{ github.run_number }}
+          body_path: release-notes.md
+          prerelease: false
+          make_latest: true    # the nightly VPK is a prerelease, so "latest" is always the converter
+          files: |
+            WoWVita-converter-win64.zip
+            WoWVita-converter-win64.zip.sha256
+            pkg/SHA256SUMS.txt
+          fail_on_unmatched_files: true
       - name: Publish to the builds-converter branch
         if: github.ref == 'refs/heads/main'
         env:

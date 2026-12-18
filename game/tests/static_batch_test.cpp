@@ -151,10 +151,10 @@ int main() {
                     seen[member]=true;
                     const auto* color=&b.rgba[4*i];
                     const auto* expected=member?green:red;
-                    for(int ch=0;ch<3;++ch) ok &= color[ch]==(unlit?255:expected[ch]);
+                    for(int ch=0;ch<3;++ch) ok &= color[ch]==expected[ch];   // (an unlit cut-out part takes the tint too; glows are never batched)
                     ok &= color[3]==255;
                 }
-                check(ok&&seen[0]&&seen[1],"LOD colors, unlit and opaque vertex alpha");
+                check(ok&&seen[0]&&seen[1],"LOD colors, unlit cut-outs tinted, opaque vertex alpha");
             }
         }
         check(indoor==2&&outdoor==2,"both material paths present");

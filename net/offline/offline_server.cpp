@@ -5151,11 +5151,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     dialogueNearInn_ = nearInn;
 
     // Racial remarks are independent of recruitment and creature AI.
-    if (dialogueEncounterMap_ != mapId_ || dialogueEncounterZone_ != world_.zoneId) {
-        dialogueEncountered_.clear();
-        dialogueEncounterMap_ = mapId_;
-        dialogueEncounterZone_ = world_.zoneId;
-    }
+    dialogueEncounters_.visit(mapId_, world_.zoneId);
     const Entity* observer = world_.player();
     int speaker = -1;
     bool partyFighting = fighting;
@@ -5183,12 +5179,10 @@ void OfflineSession::companionTick(uint32_t nowMs) {
                 world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer)) continue;
             // Only unambiguous native racial models; do not infer race from reputation faction.
             const uint8_t race = racialEncounterDisplayRace(npc->displayId);
-            if (!race || !racialEncounterEligible(partyFighting, !dialogueEncountered_.insert(npc->guid).second)) continue;
+            if (!race || !dialogueEncounters_.encounter(npc->guid, partyFighting)) continue;
             const unsigned roll = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng);
-            if (!racialEncounterSpeaks(roll, dialogueRaceHasSpoken_, nowMs, dialogueRaceSpokenAt_)) continue;
+            if (!dialogueEncounters_.speak(roll, nowMs)) continue;
             speakCompanion(speaker, raceEvents[race - 1], nowMs);
-            dialogueRaceSpokenAt_ = nowMs;
-            dialogueRaceHasSpoken_ = true;
         }
     }
 

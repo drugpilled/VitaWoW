@@ -1175,11 +1175,7 @@ void OfflineSession::speakCompanion(int slot, CompanionDialogue event, uint32_t 
     if (profile.skinLook[0] != 1) return;
     const char* line = companionDialogue(event, profile.race);
     if (!line) return;
-    const unsigned index = static_cast<unsigned>(event);
-    if (event != CompanionDialogue::HireAccepted && dialogueSpoken_[index] &&
-        nowMs - dialogueLastMs_[index] < 10000u) return;
-    dialogueSpoken_[index] = true;
-    dialogueLastMs_[index] = nowMs;
+    (void)nowMs;
     sendChat(0x0B, bot->guid, line, profile.name);
 }
 
@@ -4630,7 +4626,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     auto each = [&](auto fn) {
         for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i))
-                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; speakCompanion(i, CompanionDialogue::CommandAffirmative, nowMs); }
+                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); if (!n) speakCompanion(i, CompanionDialogue::CommandAffirmative, nowMs); ++n; }
     };
     const bool hostileTarget = tgt && tgt->alive() && tgt->objType == 3 && pl && world_.canAttack(*pl, *tgt);
     if (c == "start" || c == "attack") {

@@ -1686,7 +1686,7 @@ int World::bagEquip(int index, int wornSlot) {
         }
     }
     p.wornBag[wornSlot] = entry;
-    if (old) { p.bag[index].entry = old; p.bag[index].count = 1; p.bag[index].durLost = 0; p.bag[index].flags = 0; p.bag[index].ench = ItemEnchants(); }
+    if (old) { p.bag[index].entry = old; p.bag[index].count = 1; p.bag[index].durLost = 0; p.bag[index].flags = slottedBagFlags(old); p.bag[index].ench = ItemEnchants(); p.bag[index].crafted = 0; }
     else dropStored(p, index);
     recomputeGear();   // (a quiver's haste comes and goes with the bag)
     return 0;
@@ -1703,7 +1703,7 @@ int World::bagUnequip(int j) {
     if (v < 0 || p.bagCount >= kMaxBag) { p.wornBag[j] = e; return 50; }
     BagItem& b = p.bag[p.bagCount];
     b = BagItem();
-    b.entry = e; b.count = 1; b.slot = (uint8_t)v;
+    b.entry = e; b.count = 1; b.slot = (uint8_t)v; b.flags = slottedBagFlags(e);   // (a bind-on-equip bag is bound by now)
     ++p.bagCount;
     recomputeGear();
     return 0;

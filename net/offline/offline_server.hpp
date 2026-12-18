@@ -174,6 +174,9 @@ private:
     // batch F: the bank, the auction house (and its bot), quests' letters
     void handleBank(uint16_t op, const Bytes& data, uint32_t nowMs);
     void resendBankAndBag(uint8_t bagBefore, uint8_t bankBefore);
+    void showBank(uint64_t npc);   // SMSG_SHOW_BANK; the banker is remembered for bankUsable
+    bool bankUsable() const;       // vMaNGOS Player::CanUseBank: the banker is alive, a banker and near
+    uint64_t bankNpc_ = 0;
     void handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint32_t auctionHouseOf(const Entity& npc) const;
     void writeAuction(Writer& w, const OfflineSaveData::Auction& a);

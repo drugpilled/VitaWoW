@@ -74,7 +74,7 @@ void GameUi::reset() {
     compGearGuid_ = 0; compGearSlot_ = -1;
     press_ = Press();
     drag_ = Drag();
-    bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
+    bankSel_ = -1; bankMode_ = 0; bankBagSel_ = -1; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
     mailTo_.clear(); mailSubject_.clear(); mailBody_.clear(); mailMoney_ = 0; mailItem_ = -1;
     auctionMode_ = 0; auctionSel_ = -1; auctionSellItem_ = -1; auctionQuery_.clear(); auctionBid_ = auctionBuyout_ = 0;
     tradeSel_ = -1;
@@ -994,7 +994,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         uint64_t w = g.bank.open ? g.bank.npc : g.taxi.open ? g.taxi.npc : g.mail.open ? g.mail.box : g.auction.open ? g.auction.npc : 0;
         if (w != windowNpc_) {
             windowNpc_ = w;
-            bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0; auctionMode_ = 0; auctionSel_ = -1;
+            bankSel_ = -1; bankMode_ = 0; bankBagSel_ = -1; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0; auctionMode_ = 0; auctionSel_ = -1;
             auctionSellItem_ = -1; page_ = 0;
             if (g.auction.open) g.listOwnAuctions(in.nowMs);
             dirty_ = true;
@@ -2013,8 +2013,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::GuildAccept: g.answerGuildInvite(true, now); break;
         case Act::GuildDecline: g.answerGuildInvite(false, now); break;
         // ---- bank (UI stage 6)
-        case Act::BankMode: bankMode_ = arg; bankSel_ = -1; page_ = 0; break;
-        case Act::BankPick: bankSel_ = arg; break;
+        case Act::BankMode: bankMode_ = arg; bankSel_ = -1; bankBagSel_ = -1; page_ = 0; break;
+        case Act::BankPick: bankSel_ = arg; bankBagSel_ = -1; break;
+        case Act::BankPickBag: bankBagSel_ = bankBagSel_ == arg ? -1 : arg; bankSel_ = -1; break;
         case Act::BankEquipBag: {
             const auto items = sellable(g);
             if (bankMode_ == 1 && bankSel_ >= 0 && bankSel_ < (int)items.size()) {
@@ -2029,6 +2030,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::BankWithdraw: {
+            if (bankBagSel_ >= 0) {   // an empty bank bag back into the bags (CMSG_AUTOSTORE_BANK_ITEM from slot 63 + j)
+                for (const w3n::InvItem& it : g.bankItems())
+                    if (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBankBagFirst + bankBagSel_) { g.withdrawItem(it, now); break; }
+                bankBagSel_ = -1;
+                break;
+            }
             std::vector<w3n::InvItem> items = g.bankItems();
             items.erase(std::remove_if(items.begin(), items.end(), [](const w3n::InvItem& it) {
                 return it.bag == w3n::kBagSelf && it.slot >= w3n::kSlotBankBagFirst;

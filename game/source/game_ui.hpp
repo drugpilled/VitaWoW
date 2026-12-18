@@ -146,7 +146,7 @@ public:
         SkillPick, SkillHeader, SkillAbandon, TalentWipe,   // 6.19: the skills page
         SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, ResetInstances, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,
-        BankPick, BankEquipBag, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
+        BankPick, BankEquipBag, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode, BankPickBag,
         TaxiPick, TaxiFly, TaxiClose,
         MailPick, MailTakeMoney, MailTakeItem, MailDelete, MailCompose, MailSend, MailClose, MailBack, MailField,
         AuctionMode, AuctionSearch, AuctionPick, AuctionBuyout, AuctionBid, AuctionSell, AuctionSellPick,
@@ -505,7 +505,7 @@ private:
     } drag_;
     std::vector<Button> pickerCells_;   // the crossbar picker's cells (arg = slot)
     // windows of stage 6
-    int bankSel_ = -1, bankMode_ = 0;
+    int bankSel_ = -1, bankMode_ = 0, bankBagSel_ = -1;   // bankBagSel_: a bank bag slot picked to take the bag out
     int taxiSel_ = -1;
     int mailSel_ = -1, mailView_ = 0;  // 0 list, 1 one letter, 2 compose
     std::string mailTo_, mailSubject_, mailBody_;

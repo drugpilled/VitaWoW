@@ -122,11 +122,14 @@ uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     return best;
 }
 
-uint32_t World::countPlayerItem(uint32_t entry) const {
+uint32_t World::countPlayerItem(uint32_t entry, bool withBank) const {
     const CharacterProfile& p = profiles_[0];
     uint32_t n = 0;
     for (uint8_t i = 0; i < p.bagCount; ++i)
         if (p.bag[i].entry == entry) n += p.bag[i].count ? p.bag[i].count : 1;
+    if (withBank)
+        for (int i = 0; i < p.bankCount; ++i)
+            if (p.bank[(size_t)i].entry == entry) n += p.bank[(size_t)i].count ? p.bank[(size_t)i].count : 1;
     return n;
 }
 

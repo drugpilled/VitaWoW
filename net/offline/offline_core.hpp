@@ -2013,7 +2013,7 @@ public:
     bool abandonQuest(int slot);
     uint32_t questXp(const QuestDef& q) const;
     uint32_t questXpBase(const QuestDef& q) const;
-    uint32_t countPlayerItem(uint32_t entry) const;
+    uint32_t countPlayerItem(uint32_t entry, bool withBank = false) const;   // (vMaNGOS HasItemCount(.., inBankAlso))
     uint32_t roomFor(uint32_t entry) const;   // batch K
     bool lootFull_ = false;                    // batch K: the last takeLoot found the bags full
     bool removePlayerItems(uint32_t entry, uint32_t count);
@@ -2141,6 +2141,14 @@ public:
     int bankBagEquip(int storedIndex, int j);                    // a bag into bank bag slot j (bought ones only)
     int bankBagUnequip(int j);
     int buyBankSlot(uint32_t* cost);                             // BUY_BANK_SLOT_RESULT: 3 bought, 0 too many, 1 no money, 4 no price data
+    // vMaNGOS CanBankItem / CanStoreItem(NULL_BAG, NULL_SLOT): the units join stacks with room first, the rest takes one
+    // free slot (a bag made for it first). An InventoryResult: 0 moved, 51 BANK_FULL / 50 INVENTORY_FULL (nothing moved)
+    int autoBankItem(int bagV);                                  // CMSG_AUTOBANK_ITEM: from the bags into the bank
+    int autoStoreBankItem(int bankV);                            // CMSG_AUTOSTORE_BANK_ITEM: from the bank into the bags
+    int splitAny(bool fromBank, int fv, bool toBank, int tv, int count);   // Player::SplitItem between the bags and the bank
+    bool destroyBankItem(int bankV, int count);                  // CMSG_DESTROYITEM in the bank (count 0 / past the stack = all)
+    int destroyBankBag(int j);                                   // an empty bank bag (0, or 31 CAN_ONLY_DO_WITH_EMPTY_BAGS)
+    uint8_t slottedBagFlags(uint32_t entry) const;               // a bag back from a bag slot: bound if it binds on equip
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }

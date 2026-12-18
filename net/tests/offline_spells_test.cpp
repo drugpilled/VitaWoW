@@ -79,6 +79,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_ah_test.hpp"
 #include "offline_issue28_test.hpp"
 #include "offline_holiday_test.hpp"
+#include "offline_bank_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         GameSession gs;
@@ -367,6 +368,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_AH")) return auctionHouseTests(data);
     if (getenv("ONLY_ISSUE28")) return issue28Tests(data);
+    if (getenv("ONLY_BANK")) return bankTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
     if (getenv("ONLY_RIDING")) goto riding;
@@ -5360,6 +5362,7 @@ bankah:
         Entity* banker = summonNpc(0x100);
         CHECK(banker, "a banker");
         if (banker) {
+            h.session.onClientPacket(0x1B7, guidBytes(banker->guid), h.now); h.run(100);   // CMSG_BANKER_ACTIVATE (CanUseBank)
             w.addItemToPlayer(2589, 3, h.now);   // (Linen Cloth)
             int idx = -1; for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == 2589) idx = i;
             h.session.onClientPacket(0x283, Bytes{255, (uint8_t)(23 + idx)}, h.now); h.run(200);   // CMSG_AUTOBANK_ITEM

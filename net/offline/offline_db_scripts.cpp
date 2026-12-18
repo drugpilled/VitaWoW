@@ -37,7 +37,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         case -1: r = sub(c.v[0]) && sub(c.v[1]) && (!c.v[2] || sub(c.v[2])) && (!c.v[3] || sub(c.v[3])); break;  // AND
         case 0: r = true; break;
         case 1: r = target && hasAuraFrom(*target, (uint32_t)c.v[0]); break;                                     // AURA
-        case 2: case 23: r = pl && countPlayerItem((uint32_t)c.v[0]) >= (uint32_t)std::max(1, c.v[1]); break;   // ITEM (with bank)
+        case 2: case 23: r = pl && countPlayerItem((uint32_t)c.v[0], c.type == 23) >= (uint32_t)std::max(1, c.v[1]); break;   // ITEM / ITEM_WITH_BANK
         case 3: r = pl && std::find(pr.equipment.begin(), pr.equipment.end(), (uint32_t)c.v[0]) != pr.equipment.end(); break;
         case 4: r = zoneId == (uint32_t)c.v[0] || areaId == (uint32_t)c.v[0]; break;                             // AREAID
         case 5: r = pl && repRank((uint32_t)c.v[0]) >= (uint32_t)c.v[1]; break;                                  // REPUTATION_RANK_MIN

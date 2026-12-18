@@ -760,14 +760,24 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
     const auto stored = g.bankItems();
     const bool fitting = bankMode_ == 1 && bankSel_ >= 0 && bankSel_ < (int)items.size() &&
         g.itemInfo(items[bankSel_].entry) && g.itemInfo(items[bankSel_].entry)->inventoryType == 18;
+    bool pickedBag = false;
     for (int j = 0; j < 6; ++j) {
         const int x = 6 + j * 49, y = kTop + 24;
         const w3n::InvItem* bag = nullptr;
         for (const auto& it : stored) if (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBankBagFirst + j) bag = &it;
-        if (bag) iconBox(x, y, 25, itemIcon(g, bag->entry), g.itemName(bag->entry), kGrey);
-        else btn(x, y, 43, 25, j < g.bankBagSlots() ? "+" : "-", Act::BankEquipBag, j, Style::Normal, Font::Small);
+        if (bag && j == bankBagSel_) pickedBag = true;
+        if (bag) {
+            iconBox(x, y, 25, itemIcon(g, bag->entry), g.itemName(bag->entry), bankBagSel_ == j ? kGold : kGrey);
+            if (bankMode_ == 0) {   // picked here, the bag can go back into the bags (when it is empty)
+                Button& bt = region(x, y, 43, 25, Act::BankPickBag, j);
+                bt.infoKind = 4;
+                bt.infoId = bag->entry;
+                bt.guid = bag->guid;
+            }
+        } else btn(x, y, 43, 25, j < g.bankBagSlots() ? "+" : "-", Act::BankEquipBag, j, Style::Normal, Font::Small);
         if (fitting && j < g.bankBagSlots()) region(x, y, 43, 25, Act::BankEquipBag, j);
     }
+    if (!pickedBag) bankBagSel_ = -1;   // (it went back into the bags)
     const int cols = 7, per = 14, cell = 42;
     const int pages = std::max(1, ((int)items.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
@@ -789,7 +799,9 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         bt.guid = it.guid;
     }
     const int by = kTabY - 24;
-    if (bankSel_ >= 0)
+    if (bankBagSel_ >= 0 && bankMode_ == 0)
+        btn(2, by, 100, 22, tr("Bag to bags", "Сумку в сумки"), Act::BankWithdraw, 0, Style::Primary, Font::Small);
+    else if (bankSel_ >= 0)
         btn(2, by, 100, 22, bankMode_ == 0 ? tr("To the bags", "В сумки") : tr("To the bank", "В банк"),
             bankMode_ == 0 ? Act::BankWithdraw : Act::BankDeposit, 0, Style::Primary, Font::Small);
     if (g.bankBagSlots() < 6) btn(106, by, 104, 22, tr("Buy bag slot", "Купить ячейку"), Act::BankBuySlot, 0, Style::Normal, Font::Small);

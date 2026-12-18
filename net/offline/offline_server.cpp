@@ -1341,6 +1341,7 @@ void OfflineSession::sendInventory() {
             bf[j].set(UF::OBJECT_ENTRY, pr.bankBag[j]);
             bf[j].set(UF::OBJECT_SCALE_X, 0x3F800000u);
             bf[j].set(UF::ITEM_FIELD_STACK_COUNT, 1);
+            bf[j].set(UF::ITEM_FIELD_FLAGS, world_.itemBound(pr.bankBag[j], world_.slottedBagFlags(pr.bankBag[j])) ? 0x1u : 0u);   // (bound once in its slot)
             bf[j].set(UF::CONTAINER_FIELD_NUM_SLOTS, (uint32_t)bs[j]);
             for (int k = 0; k < bs[j]; ++k) {
                 bf[j].set((uint16_t)(UF::CONTAINER_FIELD_SLOT_1 + 2 * k), 0);
@@ -1646,6 +1647,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                     }
                 }
                 if (opt == 8) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); }
+                if (opt == 11 && v && near && v->alive() && (v->npcFlags & 0x100u)) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); showBank(npc); }   // a banker's
                 if (opt == 9 && v && near && ghost_ && (v->npcFlags & 0x20u)) {   // WoWVita step 7: spell 17251 -> confirm
                     Writer c;
                     send(SMSG_GOSSIP_COMPLETE, c.b);
@@ -1727,7 +1729,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x100u)) {   // batch F: a banker
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
-                Writer w; w.u64(npc); send(0x1B8, w.b);   // SMSG_SHOW_BANK
+                showBank(npc);   // (one banker option and no quests: the 1.12 GossipFrame selects it at once)
                 return;
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x1000u)) {   // batch F: an auctioneer
@@ -2213,7 +2215,7 @@ void OfflineSession::writeGossipQuests(Writer& w, const Entity& v, bool innkeepe
 // a quest giver was talked to: false = it has no quest for us now (the vendor / "nothing to say" path goes on)
 // ---------------------------------------------------------------- batch B: database gossip menus (Player::PrepareGossipMenu)
 namespace {
-constexpr uint32_t kGossipOptGossip = 1, kGossipOptQuest = 2, kGossipOptVendor = 3, kGossipOptTrainer = 5, kGossipOptUnlearn = 16;
+constexpr uint32_t kGossipOptGossip = 1, kGossipOptQuest = 2, kGossipOptVendor = 3, kGossipOptTrainer = 5, kGossipOptBanker = 9, kGossipOptUnlearn = 16;
 }  // namespace
 
 bool OfflineSession::dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs) {
@@ -2236,6 +2238,7 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
             if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu > 0; }
             else if (o.optionId == kGossipOptVendor && data_->vendors.count(v.entry)) opts.push_back(&o);
             else if ((o.optionId == kGossipOptTrainer || o.optionId == kGossipOptUnlearn) && trainerFor(v)) opts.push_back(&o);
+            else if (o.optionId == kGossipOptBanker && (v.npcFlags & 0x100u)) opts.push_back(&o);
         }
     if (!force && !scripted) return false;
     uint32_t text = 0, script = 0;
@@ -2276,6 +2279,7 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
         case kGossipOptVendor: close(); sendListInventory(npc); return true;
         case kGossipOptTrainer: close(); sendTrainerList(npc, v); return true;
         case kGossipOptUnlearn: sendTalentResetMenu(npc); return true;
+        case kGossipOptBanker: close(); showBank(npc); return true;
         default: break;
     }
     const uint32_t script = o.script;
@@ -2315,13 +2319,15 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     const std::vector<uint32_t> offered = world_.questsOfferedBy(v.entry, false);
     if (ended.empty() && offered.empty()) return false;
     const bool trainer = trainerFor(v) != nullptr;   // WoWVita step 2
-    if (vendor || trainer) {   // its wares / training and its quests in one menu (the original's gossip)
+    const bool banker = (v.npcFlags & 0x100u) != 0;   // (Karus, Idriana: bankers that end a quest - GOSSIP_OPTION_BANKER beside it)
+    if (vendor || trainer || banker) {   // its wares / training / the bank and its quests in one menu (the original's gossip)
         Writer w;
         w.u64(npc);
         w.u32(kGreetingText);
-        w.u32((vendor ? 1u : 0u) + (trainer ? 1u : 0u));
+        w.u32((vendor ? 1u : 0u) + (trainer ? 1u : 0u) + (banker ? 1u : 0u));
         if (vendor) { w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods."); }
         if (trainer) { w.u32(5); w.u8(3); w.u8(0); w.cstr("Train me."); }
+        if (banker) { w.u32(11); w.u8(6); w.u8(0); w.cstr("I would like to check my deposit box."); }
         writeGossipQuests(w, v, false);
         send(SMSG_GOSSIP_MESSAGE, w.b);
         return true;
@@ -6901,12 +6907,16 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x10E: {   // CMSG_SPLIT_ITEM: u8 srcbag, u8 srcslot, u8 dstbag, u8 dstslot, u8 count
                 Reader r(p.second);
                 const uint8_t sb = r.u8(), ss = r.u8(), db = r.u8(), ds = r.u8(), cnt = r.u8();
+                if (r.bad || !cnt || (sb == db && ss == ds)) break;
                 int sv = 0, dv = 0;
-                if (r.bad || !world_.addrToVSlot(sb, ss, &sv) || !world_.addrToVSlot(db, ds, &dv)) break;
-                const uint8_t before = world_.playerProfile().bagCount;
-                const int why = world_.splitStored(sv, dv, cnt);
+                bool sBank = false, dBank = false;   // (vMaNGOS SplitItem: between any two slots of the bags and the bank)
+                if (!world_.addrToVSlot(sb, ss, &sv)) { if (!world_.bankAddrToV(sb, ss, &sv)) { equipError(23); break; } sBank = true; }
+                if (!world_.addrToVSlot(db, ds, &dv)) { if (!world_.bankAddrToV(db, ds, &dv)) { equipError(3); break; } dBank = true; }
+                if ((sBank || dBank) && !bankUsable()) { equipError(35); break; }   // TOO_FAR_AWAY_FROM_BANK
+                const uint8_t before = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
+                const int why = world_.splitAny(sBank, sv, dBank, dv, cnt);
                 if (why) { equipError((uint8_t)why); break; }
-                resendBag(before);
+                resendBankAndBag(before, bankBefore);
                 saveSoon_ = true;
                 break;
             }
@@ -6950,6 +6960,15 @@ void OfflineSession::update(uint32_t nowMs) {
                         addValues(u, itemGuidFor(true, slot), f);
                         sendUpdateObject(u.finish());
                     }
+                } else if (int bv = 0; storedIndex(bag, slot) < 0 && (world_.bankAddrToV(bag, slot, &bv) || (bag == 255 && slot >= 63 && slot <= 68))) {
+                    // the bank: an item in it, or an empty bank bag (vMaNGOS DestroyItem; the bag must be empty)
+                    const uint8_t bankBefore = world_.playerProfile().bankCount;
+                    if (bag == 255 && slot >= 63) {
+                        const int why = world_.destroyBankBag(slot - 63);
+                        if (why) { equipError((uint8_t)why); break; }
+                        Writer w; w.u64(bankBagGuidFor(slot - 63)); send(0x0AA, w.b);
+                    } else if (!world_.destroyBankItem(bv, count)) break;
+                    resendBankAndBag(before, bankBefore);
                 } else {
                     const int ix = storedIndex(bag, slot);
                     if (ix < 0 || !world_.destroyItem(false, ix, count)) break;
@@ -7790,14 +7809,25 @@ void OfflineSession::resendBankAndBag(uint8_t bagBefore, uint8_t bankBefore) {
     resendBag(bagBefore);
 }
 
+void OfflineSession::showBank(uint64_t npc) {
+    bankNpc_ = npc;
+    Writer w; w.u64(npc); send(0x1B8, w.b);   // SMSG_SHOW_BANK
+}
+
+bool OfflineSession::bankUsable() const {
+    const Entity* v = bankNpc_ ? world_.entity(bankNpc_) : nullptr;
+    const Entity* pl = world_.player();
+    return v && pl && v->alive() && (v->npcFlags & 0x100u) && std::hypot(v->x - pl->x, v->y - pl->y) <= 15.0f;
+}
+
 void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     const uint8_t bagBefore = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
     if (op == 0x1B7) {   // CMSG_BANKER_ACTIVATE
         const uint64_t npc = r.u64();
         const Entity* v = world_.entity(npc);
-        if (r.bad || !v || !(v->npcFlags & 0x100u)) return;
-        Writer w; w.u64(npc); send(0x1B8, w.b);
+        if (r.bad || !v || !(v->npcFlags & 0x100u) || !v->alive()) return;
+        showBank(npc);
         return;
     }
     if (op == 0x1B9) {   // CMSG_BUY_BANK_SLOT: u64 banker
@@ -7805,7 +7835,7 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         const Entity* v = world_.entity(npc);
         Entity* pl = world_.player();
         uint32_t res = 2;   // NOTBANKER
-        if (!r.bad && v && pl && (v->npcFlags & 0x100u) && std::hypot(v->x - pl->x, v->y - pl->y) <= 15.0f) {
+        if (!r.bad && v && pl && v->alive() && (v->npcFlags & 0x100u) && std::hypot(v->x - pl->x, v->y - pl->y) <= 15.0f) {
             uint32_t cost = 0;
             res = world_.buyBankSlot(&cost);
             if (res == 4) { errorLine("The bank slot prices are missing: run the converter's text export again (safelocs.txt).", nowMs); res = 2; }
@@ -7848,19 +7878,23 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
     int fn = -1, tn = -1;
     const Kind fk = kindOf(from, &fn);
     Kind tk = autoTo ? kBad : kindOf(to, &tn);
+    const bool bankSide = autoTo || fk == kBank || fk == kBankBag || tk == kBank || tk == kBankBag ||
+                          (from.bag == 255 && from.slot >= 39 && from.slot <= 68) || (to.bag == 255 && to.slot >= 39 && to.slot <= 68 && !autoTo);
+    if (bankSide && !bankUsable()) { equipError(35); resendBankAndBag(bagBefore, bankBefore); return; }   // TOO_FAR_AWAY_FROM_BANK
     int rc = 0;   // an InventoryResult when something refused
     const CharacterProfile& pr = world_.playerProfile();
     bool changed = false;
     auto stored = [&](Kind k) { return k == kStored; };
     if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the first free bank slot; CMSG_AUTOSTORE_BANK_ITEM: into the bags
         if (op == 0x283 && stored(fk)) {
-            const int v = world_.freeBankVSlot(world_.indexAtVSlot(fn) >= 0 ? pr.bag[world_.indexAtVSlot(fn)].entry : 0);
-            rc = v < 0 ? 51 : world_.moveAny(false, fn, true, v);   // BANK_FULL
+            rc = world_.autoBankItem(fn);   // (51 BANK_FULL)
             changed = rc == 0;
         } else if (op == 0x282 && fk == kBank) {
-            const int bi = world_.indexAtBankVSlot(fn);
-            const int v = bi < 0 ? -1 : world_.freeVSlotFor(pr.bank[(size_t)bi].entry);
-            rc = v < 0 ? 50 : world_.moveAny(true, fn, false, v);
+            rc = world_.autoStoreBankItem(fn);   // (50 INVENTORY_FULL)
+            changed = rc == 0;
+        } else if (op == 0x282 && fk == kBankBag) {   // an empty bank bag out of its slot into the bags
+            rc = world_.bankBagUnequip(fn);
+            if (rc == 5) rc = 31;   // CAN_ONLY_DO_WITH_EMPTY_BAGS
             changed = rc == 0;
         }
     } else if (fk == kBad || tk == kBad) rc = 0;

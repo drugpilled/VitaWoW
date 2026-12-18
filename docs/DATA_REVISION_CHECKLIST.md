@@ -23,3 +23,11 @@ Findings:
 - [ ] 1.04 Nonfatal warning and fatal incompatibility handling.
 - [ ] 1.05 Regression fixtures.
 - [ ] 1.06 CI and release documentation.
+
+## 1.02 implementation
+- [x] Revision constants (initial current/minimum 1), reserved field reused, size/offset assertions.
+- [x] Stamp full map/pool and standalone world/dungeon outputs; extras and auxiliary-only outputs unchanged.
+- [x] Display revision in pack diagnostics.
+- [x] Legacy layout and metadata byte roundtrip fixtures.
+- [ ] Verify Linux/Windows converter CI and actual pack serialization end-to-end.
+- Client warning not implemented yet. Revision 0 remains readable; minimum revision is policy for future warning, not a format rejection.

@@ -2062,20 +2062,23 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
             break;
         case World::GoQuestGiver: {
             if (!questObjectHello(guid, *go)) {
-                // nothing to give or take (Holly Preserver without The Hero of the Day ...): vMaNGOS GameObject::Use sends the
-                // object's gossip window (PrepareGossipMenu(questgiver.gossipID) / SendPreparedGossip) - its menu's text, or
-                // the default greeting - not silence
+                // nothing to give or take (Holly Preserver without The Hero of the Day ...): the object's own gossip text when its
+                // menu has one (a window), else a line - never the default NPC greeting, which reads as a person talking
                 uint32_t text = 0;
                 if (t && t->data[3])
                     if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end())
                         for (const GossipMenuRow& m : it->second)
                             if (!m.condition || world_.conditionMet(m.condition, world_.player(), go)) text = m.text;
-                Writer w;
-                w.u64(guid);
-                w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
-                w.u32(0);   // (no options)
-                w.u32(0);   // (no quests)
-                send(SMSG_GOSSIP_MESSAGE, w.b);
+                if (text && data_->npcTexts.count(text)) {
+                    Writer w;
+                    w.u64(guid);
+                    w.u32(text);
+                    w.u32(0);   // (no options)
+                    w.u32(0);   // (no quests)
+                    send(SMSG_GOSSIP_MESSAGE, w.b);
+                } else {
+                    errorLine("There is nothing here for you now.", nowMs);
+                }
             }
             break;
         }

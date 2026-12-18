@@ -326,7 +326,7 @@ static int holidayTests(const WorldData& data) {
                 h.gs.questDialog = w3n::QuestDialog();
                 const float pos[3] = {p->x, p->y, p->z};
                 h.gs.interact(gp->guid, pos, h.now); h.run(800);
-                CHECK(h.gs.questDialog.open() || h.gs.gossip.open, "a second use: a window, not silence");
+                CHECK(!h.gs.questDialog.open() && !h.gs.gossip.open, "a second use: no person's greeting window (a line only)");
             }
         }
     }

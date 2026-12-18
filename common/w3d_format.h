@@ -74,8 +74,8 @@ typedef struct {
     uint32_t reserved[2];
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
-#define W3D_DATA_REVISION 2u   // 2: LLIT light catalog with real attenuation radii, also from --all
-#define W3D_MIN_DATA_REVISION 2u
+#define W3D_DATA_REVISION 3u   // 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 3u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");

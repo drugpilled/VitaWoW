@@ -44,8 +44,14 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
     auto bad=[&](const char* r){ if(why) *why=r; return false; };
     for (size_t p=0; p+8<=b.size();) {
         uint32_t len; std::memcpy(&len,&b[p+4],4);
-        if (len>b.size()-p-8) return bad("chunk runs past the file");
-        if (!std::memcmp(&b[p],"PGOM",4)) {
+        const bool isGroup = !std::memcmp(&b[p],"PGOM",4);
+        // Some Vanilla group files (Undercity's group 144) declare a MOGP longer than the file; the game and the
+        // geometry reader accept that, so clamp it. Its subchunks are still checked strictly below.
+        if (len>b.size()-p-8) {
+            if (!isGroup) return bad("chunk runs past the file");
+            len = uint32_t(b.size()-p-8);
+        }
+        if (isGroup) {
             if (len<68) return bad("group header shorter than 68 bytes");
             uint32_t flags; std::memcpy(&flags,&b[p+16],4);
             const uint8_t bit = (flags&0x8) ? ((flags&0x2000)?4:2) :

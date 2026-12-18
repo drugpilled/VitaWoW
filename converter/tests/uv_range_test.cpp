@@ -172,6 +172,8 @@ static void testMembership() {
     CHECK(!addDoodadMembership(group(8,{0,99}),m) && m==before,"invalid reference atomic rejection");
     auto b=group(8,{0}); b.pop_back();
     CHECK(!addDoodadMembership(b,m),"truncated MODR");
+    b=group(0x2000,{1}); { uint32_t big=uint32_t(b.size())+500; std::memcpy(b.data()+4,&big,4); }
+    CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true)==false && (m[1]&1),"MOGP longer than the file is clamped");
     b=group(8,{0}); b[76]='X';
     CHECK(!addDoodadMembership(b,m),"missing advertised MODR");
 }

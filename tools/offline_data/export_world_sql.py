@@ -29,7 +29,7 @@ import export_offline_data as _eod  # noqa: E402
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -909,6 +909,18 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             wb.f32(F(g(r, "position_x"))); wb.f32(F(g(r, "position_y"))); wb.f32(F(g(r, "position_z")))
             wb.f32(F(g(r, "orientation"))); wb.u32(I(g(r, "waittime"))); wb.u32(I(g(r, "script_id", default=0)))
     sec["WPS2"] = wb.b
+    # WPWD: the points with a wander_distance (random moves round the point during its wait): u8 kind, u32 key, u16 index, f32
+    wd = []
+    for (kind, key), pts in sorted(wp.items()):
+        for idx_, r in enumerate(pts):
+            w_ = F(g(r, "wander_distance", default=0))
+            if w_ > 0:
+                wd.append((kind, key, idx_, w_))
+    wdb = Bin()
+    wdb.u32(len(wd))
+    for kind, key, idx_, w_ in wd:
+        wdb.u8(kind); wdb.u32(key); wdb.u16(idx_); wdb.f32(w_)
+    sec["WPWD"] = wdb.b
     # ---- GOSP: gossip menus (the creatures' and those scripts switch to), their options and texts (npc_text)
     menu_of = {}
     for e in sorted(used_set):

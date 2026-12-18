@@ -1786,6 +1786,28 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                     addThreat(e, lv->guid, 1);
                     return;
                 }
+                // PatrolMovementGenerator::StartMove: on the move, the member makes for its place round the leader's next point
+                // (the leader's travel direction), at the speed that gets it there with the leader (at most 1.3 x its run)
+                auto lb = brains_.find(l.guid);
+                const Brain* lbr = lb != brains_.end() ? &lb->second : nullptr;
+                if (l.moving && lbr && lbr->path && !lbr->path->empty() && nowMs >= lbr->wpWaitUntil) {
+                    const WaypointNode& n = (*lbr->path)[(size_t)lbr->wp % lbr->path->size()];
+                    const float ld = std::hypot(n.x - l.x, n.y - l.y);
+                    const CreatureAIInfo* lai = data_->creatureAIInfo(l.entry);
+                    const bool lRun = (lai && (lai->flagsExtra & EX_ALWAYS_RUN)) || lbr->pathRun;
+                    const float lSpeed = lRun ? l.speed : std::max(1.0f, (lai ? lai->walkSpeed : 1.0f) * 2.5f);
+                    if (ld > 0.2f && lSpeed > 0.01f) {
+                        const float dir = std::atan2(n.y - l.y, n.x - l.x), ang = dir + gl.angle * 3.14159265f / 180.0f;
+                        const float tx = n.x + std::cos(ang) * gl.dist, ty = n.y + std::sin(ang) * gl.dist;
+                        const float md = std::hypot(tx - e.x, ty - e.y);
+                        if (md >= 0.2f) {
+                            const float sp = std::min(run * 1.3f, md / (ld / lSpeed));
+                            stepTo(tx, ty, std::max(0.5f, sp), 0.2f);
+                            e.o = dir;
+                        }
+                        return;
+                    }
+                }
                 const float ang = l.o + gl.angle * 3.14159265f / 180.0f;
                 const float tx = l.x + std::cos(ang) * gl.dist, ty = l.y + std::sin(ang) * gl.dist;
                 if (dist2(e.x, e.y, tx, ty) > 1.0f) stepTo(tx, ty, l.moving ? std::max(walk, l.speed) : walk, 0.5f);
@@ -1795,7 +1817,21 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     }
     // waypoints (creature_movement): each point, its wait, round and round
     if (b.path) {
-        if (nowMs < b.wpWaitUntil) { e.moving = false; return; }
+        if (nowMs < b.wpWaitUntil) {
+            if (b.wpWander > 0.1f) {   // WaypointMovementGenerator: a delay with wander_distance is MoveRandom round the point
+                if (e.moving) { if (stepTo(e.moveX, e.moveY, walk, 0.3f)) b.nextIdleMove = nowMs + 2000 + rng_.below(8000); return; }
+                if (nowMs >= b.nextIdleMove) {
+                    const float a = (float)rng_.below(628) / 100.0f, r = b.wpWander * std::sqrt((float)rng_.below(1000) / 1000.0f);
+                    e.moveX = b.wpWanderX + std::cos(a) * r;
+                    e.moveY = b.wpWanderY + std::sin(a) * r;
+                    stepTo(e.moveX, e.moveY, walk, 0.3f);
+                }
+                return;
+            }
+            e.moving = false;
+            return;
+        }
+        b.wpWander = 0;
         if (b.path->empty() || (b.pathOnce && (size_t)b.wp >= b.path->size())) {   // batch B: the end of a one-way path
             const bool escort = b.escortQuest != 0;
             b.path = nullptr;
@@ -1809,6 +1845,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
             if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
             b.wpWaitUntil = nowMs + n.waitMs;
+            b.wpWander = n.waitMs ? n.wander : 0.0f; b.wpWanderX = n.x; b.wpWanderY = n.y; b.nextIdleMove = nowMs;
             const int reached = b.wp % (int)b.path->size();
             b.wp = b.pathOnce ? b.wp + 1 : (b.wp + 1) % (int)b.path->size();
             e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z;   // (an evade comes back to the path)

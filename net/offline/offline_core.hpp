@@ -291,7 +291,7 @@ struct ScriptStep {
     uint32_t condition = 0;
 };
 struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0; };
-struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; };   // (script: creature_movement_scripts)
+struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; float wander = 0; };   // (wander: wander_distance, random moves during the wait)   // (script: creature_movement_scripts)
 // batch B: conditions (vMaNGOS ConditionEntry), gossip menus, escorts, quests' script hooks
 struct ConditionDef { int32_t type = 0; int32_t v[4] = {0, 0, 0, 0}; uint8_t flags = 0; };
 struct GossipMenuRow { uint32_t text = 0, script = 0, condition = 0; };
@@ -2525,6 +2525,7 @@ private:
         const std::vector<WaypointNode>* path = nullptr;
         int wp = 0;
         uint32_t wpWaitUntil = 0;
+        float wpWanderX = 0, wpWanderY = 0, wpWander = 0;   // a point's wander_distance: random moves round it while waiting
         uint32_t invincibleHp = 0;
         uint32_t lastTick = 0;
         bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path

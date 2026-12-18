@@ -128,6 +128,40 @@ static int parityGapTests(const WorldData& data) {
                 CHECK(!w.groupLeaderOf(*m) && !w.groupLeaderOf(*l), "its leader leaves: the formation is disbanded");
             }
         } else printf("  (no creature_groups formation in this pack)\n");
+        {   // a patrol (the leader on waypoints): the member keeps its place round the leader (PatrolMovementGenerator)
+            bool tested = false;
+            int tries = 0;
+            for (const auto& kv : data.groups) {
+                if (tested || tries >= 6) break;
+                if (kv.first == kv.second.leader || !data.spawnByGuid.count(kv.first) || !data.spawnByGuid.count(kv.second.leader)) continue;
+                const uint32_t li = data.spawnByGuid.at(kv.second.leader);
+                if (!data.waypointsByGuid.count(kv.second.leader) || data.waypointsByGuid.at(kv.second.leader).size() < 4 || kv.second.dist <= 1.0f) continue;
+                if (data.spawns[li].map != w.currentMap() || data.spawnExtra.size() <= li || data.spawnExtra[li].moveType != 2) continue;
+                ++tries;
+                const uint32_t pm = kv.first, pl = kv.second.leader;
+                w.setPosition(*p, data.spawns[li].x + 5, data.spawns[li].y + 5, data.spawns[li].z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                h.run(3000);
+                Entity* m = w.spawnEntity(pm); Entity* l = w.spawnEntity(pl);
+                if (!m || !l || !m->alive() || !l->alive()) continue;
+                const float want = kv.second.dist;
+                float worst = 0, moved = 0, sum = 0, lx = l->x, ly = l->y;
+                bool lost = false;
+                for (int i = 0; i < 40; ++i) {
+                    h.run(250);
+                    m = w.spawnEntity(pm); l = w.spawnEntity(pl);
+                    if (!m || !l) { lost = true; break; }
+                    if (l->victim || m->victim) { lost = true; break; }
+                    const float off = std::fabs(std::hypot(m->x - l->x, m->y - l->y) - want);
+                    worst = std::max(worst, off); sum += off;
+                    moved += std::hypot(l->x - lx, l->y - ly); lx = l->x; ly = l->y;
+                }
+                if (lost || moved < 3.0f) continue;
+                tested = true;
+                // (heading for its place round the leader's next point, it is off by more while the leader turns, as on vMaNGOS)
+                CHECK(sum / 40.0f < 2.0f && worst < want + 4.0f, "a patrol member keeps its place (spawn %u by %u: leader walked %.1f yd, off by %.1f yd on average, %.1f at worst)", pm, pl, moved, sum / 40.0f, worst);
+            }
+            if (!tested) printf("  (no walking patrol formation found to test)\n");
+        }
         ScriptStep pv; pv.command = 86; pv.datalong[0] = 1;
         w.aiCommandForTest(pv, p, nullptr, h.now); h.run(200);
         const WorldObject* po = h.gs.objects.find(p->guid);
@@ -678,6 +712,13 @@ static int parityGapTests(const WorldData& data) {
             h.run(1500);
             CHECK(m && !m->hidden, "the Spectral Essence shows him");
         }
+    }
+    {   // creature_movement wander_distance (WPWD): random moves round the point during its wait
+        printf("\n== Waypoint wander ==\n");
+        int withWander = 0;
+        for (auto* m : {&data.waypointsByGuid, &data.waypointsByEntry, &data.waypointsSpecial})
+            for (auto& kv : *m) for (const WaypointNode& n : kv.second) if (n.wander > 0) ++withWander;
+        CHECK(withWander > 50, "waypoints with a wander distance are in the pack (%d)", withWander);
     }
     {   // stealthed creatures (Unit::CanDetectStealthOf, player detector): 21 yd + 1.5 a level of difference, 9 less behind
         printf("\n== Stealthed creatures are hidden until detected ==\n");

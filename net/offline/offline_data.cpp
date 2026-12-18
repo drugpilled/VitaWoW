@@ -1543,7 +1543,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody;
+    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody, wpwdBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1659,7 +1659,8 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
             case fourcc("SPDS"): spdsBody = body; break;
             case fourcc("VND2"): vnd2Body = body; break;   // whole vendor lists (applied after VEND)   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
-            case fourcc("GEVT"): gevtBody = body; break;   // WoWVita: the holidays (applied after the spawns and objects)
+            case fourcc("GEVT"): gevtBody = body; break;
+            case fourcc("WPWD"): wpwdBody = body; break;   // WoWVita: waypoints' wander_distance (applied after WPS2)   // WoWVita: the holidays (applied after the spawns and objects)
             case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
                 Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
@@ -1942,6 +1943,20 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
         if (eb.bad) {   // (a damaged section: no holidays rather than half of them)
             out.gameEvents.clear(); out.spawnEvent.clear(); out.goSpawnEvent.clear(); out.questEvent.clear(); out.eventCreatureChanges.clear();
+        }
+    }
+    if (!wpwdBody.empty()) {   // WPWD: u32 n, (u8 kind, u32 key, u16 point index, f32 wander_distance) - creature_movement's random moves at a point
+        Bin wb(wpwdBody.data(), wpwdBody.size());
+        const uint32_t nw = wb.u32();
+        for (uint32_t i = 0; i < nw && i < 100000 && !wb.bad; ++i) {
+            const uint8_t kind = wb.u8();
+            const uint32_t key = wb.u32();
+            const uint16_t pt = wb.u16();
+            const float wd = wb.f32();
+            if (wb.bad) break;
+            auto& m = kind == 0 ? out.waypointsByGuid : kind == 1 ? out.waypointsByEntry : out.waypointsSpecial;
+            auto it = m.find(key);
+            if (it != m.end() && pt < it->second.size()) it->second[pt].wander = wd;
         }
     }
     out.formatVersion = version;

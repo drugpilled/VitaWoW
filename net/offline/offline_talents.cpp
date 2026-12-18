@@ -118,6 +118,14 @@ void World::grantSkillsOf(uint32_t spell) {
         const SkillAbility& a = it->second;
         if ((a.raceMask && !(a.raceMask & raceMask)) || (a.classMask && !(a.classMask & classMask))) continue;
         if (!a.skill || skills_.count(a.skill)) continue;
+        if (data_->skillLines.hasRaceClass()) {   // Player::learnSkillRewardedSpells / LearnSpell: the race / class must have the skill
+            const SkillTable::RaceClass* rc = data_->skillLines.raceClass(a.skill, raceMask, classMask);
+            if (!rc) continue;
+            const bool learns = a.learnOnGet == 2 ||                    // ABILITY_LEARNED_ON_GET_RACE_OR_CLASS_SKILL
+                                rc->flags == (0x10u | 0x400u) ||        // the class's spec lines (ALWAYS_MAX_VALUE | MONO_VALUE)
+                                ((a.skill == 40 || a.skill == 633) && a.maxValue == 0);   // poisons / lockpicking
+            if (!learns) continue;
+        }
         const uint8_t cat = skillCategory(a.skill);
         SkillValue v;
         if (cat == 10) { v.value = v.max = 300; }                                   // languages

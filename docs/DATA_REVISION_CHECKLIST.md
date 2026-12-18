@@ -62,3 +62,7 @@ Findings:
 - [x] Windows converter run 50199148754 passed; w3dconv-win64 artifact exists (4381598 bytes).
 - [ ] Runtime regression run 50199148704 in progress at inspection.
 - [ ] Vita run 50199148841 cancelled without artifact; job rerun requested successfully. Hardware acceptance remains blocked until successful build and artifact verification.
+
+## Runtime regression acceptance
+- [x] Runtime regression workflow 50199148704 passed all stages.
+- [ ] Vita retry 50199148841 cancelled during setup; no artifact. Hardware acceptance and closure remain pending.

@@ -3,6 +3,7 @@ WoWVita - game data converter for the PS Vita (Windows)
 convert-test-vita.cmd   Elwynn Forest + Northshire, interface and sound (a few minutes) - start with this
 convert-all-vita.cmd    the whole game (minutes to an hour, depending on your PC; about 5 GB)
                    Both make Vita packs: WoW's own DXT textures at full size and finer models.
+lighting-check.cmd      Undercity lighting check: a minute, throwaway output, writes lighting-check.txt to send back
 update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
 update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a minute)

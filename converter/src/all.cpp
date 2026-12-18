@@ -55,6 +55,7 @@ void resetMapState(ConvStats& st) {
     st.liquids.clear();
     st.farObjs.clear();   // (a dungeon's building is not a far object: nothing is left over for the next map)
     st.farShells.clear();
+    st.localLights.clear();   // lighting phase 4: lights belong to one map's LLIT catalog
 }
 
 }  // namespace
@@ -254,6 +255,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         trace("map %u (%s): far ground", id, dir.c_str());
         emitFarLod(m, &data, mp, st);
         emitFarObjects(m, mp, st);
+        emitLocalLights(mp, st);   // lighting phase 4 (was missing from --all: packs had no LLIT)
         trace("map %u (%s): writing", id, dir.c_str());
         if (st.tiles == tilesBefore) {
             std::printf("  map %u (%s): nothing converted\n", id, dir.c_str());

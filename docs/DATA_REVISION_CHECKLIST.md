@@ -51,3 +51,9 @@ Findings:
 ## Verification follow-up
 - Nonblocking warning moved into normal frame loop; controller acknowledgement consumed. Touch suppression, layout and online transition behavior require verification.
 - Prior smoke test failed due to --out; corrected to -o in a140526. CI and runtime reader fixtures remain open.
+
+## Compatibility fixtures and input follow-up
+- [x] Corrected converter CI passed (50198121345), including actual synthetic pack revision.
+- [x] Extract runtime reader and add binary fixtures for absent/current/legacy/short/duplicate/unreadable PINF and mixed pool revisions/build IDs.
+- [x] Gate direct world taps, preview input, touch release, synthetic touch and analog sticks during warning.
+- [ ] Verify new fixtures and Vita build in CI; device input and online transition acceptance still pending.

@@ -1167,6 +1167,32 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     send(SMSG_MESSAGECHAT, w.b);
 }
 
+void OfflineSession::speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs) {
+    if (slot < 0 || slot >= kMaxGroup) return;
+    const Entity* bot = world_.bot(slot);
+    if (!bot || !bot->alive()) return;
+    const auto& profile = world_.botProfile(slot);
+    if (profile.skinLook[0] != 1) return;
+    const char* line = companionDialogue(event, profile.race);
+    if (!line) return;
+    const unsigned index = static_cast<unsigned>(event);
+    if (event != CompanionDialogue::HireAccepted && dialogueSpoken_[index] &&
+        nowMs - dialogueLastMs_[index] < 10000u) return;
+    dialogueSpoken_[index] = true;
+    dialogueLastMs_[index] = nowMs;
+    sendChat(0x0B, bot->guid, line, profile.name);
+}
+
+void OfflineSession::speakParty(CompanionDialogue event, uint32_t nowMs) {
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* bot = world_.bot(i);
+        if (bot && bot->alive() && world_.botProfile(i).skinLook[0] == 1) {
+            speakCompanion(i, event, nowMs);
+            return;
+        }
+    }
+}
+
 void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)nowMs; sendChat(0x0A, 0, text); }
 
 // batch K: Player::SendEquipError - SMSG_INVENTORY_CHANGE_FAILURE: u8 InventoryResult (CANT_EQUIP_LEVEL_I: u32 the level
@@ -4444,6 +4470,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendTransmogState(0);
     say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
         roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
+    speakCompanion(slot, CompanionDialogue::HireAccepted, nowMs);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
@@ -4602,7 +4629,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     auto each = [&](auto fn) {
         for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i))
-                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; }
+                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; speakCompanion(i, CompanionDialogue::CommandAffirmative, nowMs); }
     };
     const bool hostileTarget = tgt && tgt->alive() && tgt->objType == 3 && pl && world_.canAttack(*pl, *tgt);
     if (c == "start" || c == "attack") {
@@ -5873,6 +5900,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::Heal: {
                 if (!a || !b) break;
+                if (a->bot && !(e.flags & 4) && e.value > 0) speakCompanion(world_.botSlotOf(a->guid), CompanionDialogue::AbilityHeal, nowMs);
                 Writer w;
                 w.packedGuid(b->guid);
                 w.packedGuid(a->guid);
@@ -5912,6 +5940,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->objType == 3 && b && b->bot) speakCompanion(world_.botSlotOf(b->guid), CompanionDialogue::CombatSelfKill, nowMs);
+                else if (a->objType == 3 && b && b->self) speakParty(CompanionDialogue::CombatPlayerKill, nowMs);
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;
@@ -6071,6 +6101,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u64(a->guid);
                 w.u64(b->guid);
                 send(SMSG_ATTACKSTART, w.b);
+                if (a->bot && b->objType == 3) {
+                    const auto* ct = data_ ? data_->creature(b->entry) : nullptr;
+                    speakCompanion(world_.botSlotOf(a->guid), ct && ct->rank == 3 ? CompanionDialogue::CombatBoss : ct && ct->rank == 1 ? CompanionDialogue::CombatElite : CompanionDialogue::CombatEnter, nowMs);
+                }
                 break;
             }
             case SimEvent::AttackStopped: {
@@ -6237,6 +6271,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     Writer w;
                     w.u32(e.spell);
                     send(SMSG_QUESTUPDATE_COMPLETE, w.b);
+                    speakParty(CompanionDialogue::QuestComplete, nowMs);
                 } else if (e.value == 2 && e.spell) {   // batch B: failed (an escort)
                     Writer w;
                     w.u32(e.spell);
@@ -6782,7 +6817,11 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone
                 Reader r(p.second);
                 const uint32_t z = r.u32();
-                if (!r.bad) world_.zoneId = z;
+                if (!r.bad) {
+                    const uint32_t previous = world_.zoneId;
+                    world_.zoneId = z;
+                    if (previous && z && previous != z) speakParty(CompanionDialogue::NewZone, nowMs);
+                }
                 break;
             }
             case 0x1E0: {   // CMSG_SETSHEATHED: u32 state (vMaNGOS HandleSetSheathedOpcode: SHEATHING_CANCELS)

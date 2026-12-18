@@ -66,3 +66,8 @@ Findings:
 ## Runtime regression acceptance
 - [x] Runtime regression workflow 50199148704 passed all stages.
 - [ ] Vita retry 50199148841 cancelled during setup; no artifact. Hardware acceptance and closure remain pending.
+
+## Final CI acceptance
+- [x] Vita workflow 50201366159 passed at ff644b3; VPK generation and nightly upload confirmed in logs.
+- [x] Artifact VitaWoW-b1258 (17184739407, 12860759 bytes) exists and is unexpired.
+- [ ] Physical Vita acceptance: legacy warning, input isolation, map transition acknowledgement, restart and current data. Do not close until device results are reported.

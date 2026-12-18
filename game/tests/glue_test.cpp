@@ -121,6 +121,35 @@ int main(int argc, char** argv) {
     CHECK(r.step(0, 160, 140) == GlueAction::Login);
     CHECK(r.step(0, 50, 180) == GlueAction::Offline);
     CHECK(r.step(0, 160, 180) == GlueAction::ToggleProtocol);
+    // Changelog: modal input, scroll bounds, scrollbar and reopening.
+    {
+        Rig cl;
+        cl.dir = r.dir;
+        cl.settle();
+        CHECK(cl.step(0,50,220) == GlueAction::None && cl.ui.changelogOpenForTest());
+        CHECK(cl.ui.changelogScrollForTest() == 0 && cl.ui.changelogMaxForTest() > 0);
+        cl.shot("changelog");
+        CHECK(cl.step(START) == GlueAction::None && cl.ui.changelogOpenForTest());
+        CHECK(cl.step(0,160,140) == GlueAction::None && cl.ui.changelogOpenForTest());
+        cl.step();
+        for (int i=0;i<100;++i) cl.step(DOWN);
+        CHECK(cl.ui.changelogScrollForTest() == cl.ui.changelogMaxForTest());
+        cl.shot("changelog_end");
+        for (int i=0;i<100;++i) cl.step(UP);
+        CHECK(cl.ui.changelogScrollForTest() == 0);
+        GlueInput drag;
+        drag.touchDown = drag.touching = true; drag.tx=100; drag.ty=180;
+        CHECK(cl.ui.update(cl.m,drag) == GlueAction::None);
+        drag.touchDown=false; drag.ty=80;
+        CHECK(cl.ui.update(cl.m,drag) == GlueAction::None && cl.ui.changelogScrollForTest()>0);
+        cl.step();
+        CHECK(cl.step(0,kTouchW-14,kTouchH-37) == GlueAction::None);
+        CHECK(cl.ui.changelogScrollForTest() == cl.ui.changelogMaxForTest());
+        CHECK(cl.step(B) == GlueAction::None && !cl.ui.changelogOpenForTest());
+        CHECK(cl.step(0,50,220) == GlueAction::None && cl.ui.changelogScrollForTest()==0);
+        CHECK(cl.step(0,kTouchW/2,kTouchH-18) == GlueAction::None && !cl.ui.changelogOpenForTest());
+        CHECK(cl.step(0,160,140) == GlueAction::Login);
+    }
     // waiting and errors
     r.m.wait = "Connecting...";
     r.step();

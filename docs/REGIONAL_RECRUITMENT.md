@@ -6,7 +6,7 @@
 - [x] A.03 Enumerate actual innkeepers using the existing world-pack loader.
 - [x] A.04 Apply verified settlement assignments.
 - [x] A.05 Isolated host regressions, including processed chat packets.
-- [ ] A.06 Vita build confirmation (baseline comparison and documentation complete).
+- [x] A.06 Vita build confirmation (b1266, run 50206228331; recruitment commit is an ancestor). Physical recruitment testing remains pending.
 - [ ] Phase B: integrate approved mercenary dialogue assets/hooks only; do not merge the vault branch.
 
 ## Rules
@@ -34,3 +34,6 @@ Vita run 50140103740 at 37bb2dc was still compiling when checked. GitHub compare
 
 ## Dialogue scope
 Only approved existing gameplay events, race-specific mercenary lines; no pet dismissal, regional or landmark observations, or new UI. Import only required assets/hooks from codex/vault-integration after Phase A verification.
+
+## Current acceptance (2026-12-17)
+Recruitment commit c31c657 is contained in the successfully built b1266 tree (bf3662e1). Phase A host and compilation acceptance complete; no physical recruitment test claimed. Phase B dialogue remains open. The nine historical failures above are not a current full-suite result.

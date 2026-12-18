@@ -215,6 +215,127 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(fit == listed.size(), "every listed spell fits a human (%zu of %zu)", fit, listed.size());
         }
     }
+    {   // C8: player_xp_for_level, Player::GiveXP / GiveLevel
+        printf("\n== C8 XP table and level up ==\n");
+        static const uint32_t table[60] = {400, 900, 1400, 2100, 2800, 3600, 4500, 5400, 6500, 7600, 8800, 10100, 11400, 12900, 14400, 16000,
+            17700, 19400, 21300, 23200, 25200, 27300, 29400, 31700, 34000, 36400, 38900, 41400, 44300, 47400, 50800, 54500, 58600, 62800,
+            67100, 71600, 76100, 80800, 85700, 90700, 95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500, 153900,
+            160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800, 217400};
+        remove("/tmp/w3d_offline_spells/audit_xp.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Climber"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_xp.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        int wrong = 0;
+        for (uint32_t l = 1; l < 60; ++l) if (w.xpToNext(l) != table[l - 1]) { if (!wrong) printf("    level %u: %u, not %u\n", l, w.xpToNext(l), table[l - 1]); ++wrong; }
+        CHECK(!wrong, "the XP for each level is player_xp_for_level's (%d differ)", wrong);
+        p->power = 10;
+        w.addXp(*p, 450, h.now);
+        CHECK(p->level == 2 && p->levelXp == 50, "450 XP at level 1: level 2 with 50 over (%u, %u)", p->level, p->levelXp);
+        CHECK(p->power == (int32_t)p->maxPower, "a rogue's energy is full at the new level (%d of %u)", p->power, p->maxPower);
+        p->hp = 0;
+        w.addXp(*p, 100, h.now);
+        CHECK(p->levelXp == 50, "the dead gain nothing (%u)", p->levelXp);
+    }
+    {   // S8: HandleBinderActivateOpcode / EffectBind - the area is kept, the dead can't bind
+        printf("\n== S8 innkeeper bind ==\n");
+        remove("/tmp/w3d_offline_spells/audit_bind.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Homebody"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_bind.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (!entry && (t.npcFlags & 0x80u)) entry = t.entry;
+        Entity* v = entry ? w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v, "an innkeeper (%u)", entry);
+        if (v) {
+            v->npcFlags |= 0x80; v->faction = 35;
+            Writer x; x.u64(v->guid);
+            h.session.injectForTest(0x1B5, x.b); h.run(200);
+            const uint32_t want = w.areaId ? w.areaId : w.zoneId;
+            CHECK(w.bind.set && w.bind.zone == want && std::fabs(w.bind.x - p->x) < 1.0f, "bound here, area %u (%u)", want, w.bind.zone);
+            const float bx = w.bind.x;
+            p->x += 3; v->x += 3; p->hp = 0;
+            h.session.injectForTest(0x1B5, x.b); h.run(200);
+            CHECK(std::fabs(w.bind.x - bx) < 0.01f, "the dead can't bind (%.1f)", w.bind.x);
+        }
+    }
+    {   // S2: AddItemToBuyBackSlot / HandleBuybackItem
+        printf("\n== S2 buyback ==\n");
+        remove("/tmp/w3d_offline_spells/audit_buyback.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Regretful"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_buyback.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t vendor = 0, junk = 0;
+        for (const auto& kv : data.vendors) if (!vendor && data.creature(kv.first)) vendor = kv.first;
+        for (const ItemTemplate& t : data.items) if (!junk && t.sellPrice >= 5 && t.maxStack <= 1 && t.cls == 4) junk = t.entry;
+        Entity* v = vendor ? w.summonCreature(vendor, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v && junk, "a vendor (%u) and an item to sell (%u)", vendor, junk);
+        if (v && junk) {
+            v->npcFlags |= 0x4; v->faction = 35;
+            CharacterProfile& pr = w.playerProfileMutable();
+            const uint32_t price = data.item(junk)->sellPrice;
+            auto sellLast = [&] {
+                int idx = -1;
+                for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == junk) idx = i;
+                if (idx < 0) return false;
+                Writer x; x.u64(0x40002000u | (uint32_t)idx); x.u8(0);
+                Writer y; y.u64(v->guid); y.b.insert(y.b.end(), x.b.begin(), x.b.end());
+                h.session.injectForTest(0x1A0, y.b); h.run(100);
+                return true;
+            };
+            for (int i = 0; i < 13; ++i) w.addItemToPlayer(junk, 1, h.now);
+            h.run(200);
+            int sold = 0;
+            for (int i = 0; i < 13 && sellLast(); ++i) ++sold;
+            CHECK(sold == 13 && w.countPlayerItem(junk) == 0, "13 sold (%d), none left (%u)", sold, w.countPlayerItem(junk));
+            int filled = 0;
+            for (int i = 0; i < 12; ++i) if (h.session.buybackItemForTest(i).entry == junk) ++filled;
+            CHECK(filled == 12, "the 12 buyback slots hold them, the 13th took the oldest slot (%d)", filled);
+            const uint32_t before = p->money;
+            Writer x; x.u64(v->guid); x.u32(69 + 3);
+            h.session.injectForTest(0x290, x.b); h.run(200);
+            CHECK(w.countPlayerItem(junk) == 1 && p->money + price == before && !h.session.buybackItemForTest(3).entry,
+                  "bought back for its sell price (%u copper paid, %u in the bags)", before - p->money, w.countPlayerItem(junk));
+            const auto shown = h.gs.buybackItems();
+            CHECK(shown.size() == 11 && shown[0].entry == junk && shown[0].price == price, "the client's buyback tab shows the other 11 (%zu)", shown.size());
+            p->money = 0; pr.money = 0;
+            Writer y; y.u64(v->guid); y.u32(69 + 4);
+            h.session.injectForTest(0x290, y.b); h.run(200);
+            CHECK(w.countPlayerItem(junk) == 1 && h.session.buybackItemForTest(4).entry == junk, "not without the money");
+        }
+    }
+    {   // I3: AddItemsSetItem - a broken piece still counts for its set (_ApplyAllItemMods)
+        printf("\n== I3 item sets ==\n");
+        remove("/tmp/w3d_offline_spells/audit_sets.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Setpiece"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_sets.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        WorldData& md = const_cast<WorldData&>(data);
+        uint32_t bonus = 0, it1 = 0, it2 = 0;
+        for (const SpellInfo& si : data.spellInfos) if ((si.attributes & 0x40) && si.effect[0] == 6 && si.aura[0] == 29 && !w.knows(*p, si.id)) { bonus = si.id; break; }
+        for (const ItemTemplate& it : data.items) {
+            if (it.inventoryType == 1 && !it1 && w.maxDurability(it.entry)) it1 = it.entry;
+            else if (it.inventoryType == 3 && !it2) it2 = it.entry;
+        }
+        CHECK(bonus && it1 && it2, "a bonus spell (%u), a helm with durability (%u), shoulders (%u)", bonus, it1, it2);
+        if (bonus && it1 && it2) {
+            const auto savedSets = md.itemSets; const auto savedOf = md.itemSetOf;
+            md.itemSetOf[it1] = md.itemSetOf[it2] = 997;
+            WorldData::ItemSetInfo is; is.spells[0] = bonus; is.thresholds[0] = 2; md.itemSets[997] = is;
+            CharacterProfile& pr = w.playerProfileMutable();
+            pr.equipment[0] = it1; pr.equipment[2] = it2; w.applyPassives(*p);
+            CHECK(w.engineHasAuraForTest(*p, bonus), "two pieces: the bonus");
+            pr.durLost[0] = (uint16_t)w.maxDurability(it1); w.applyPassives(*p);
+            CHECK(w.engineHasAuraForTest(*p, bonus), "the helm broken: the bonus stays");
+            pr.equipment[2] = 0; w.applyPassives(*p);
+            CHECK(!w.engineHasAuraForTest(*p, bonus), "one piece: gone");
+            pr.equipment[0] = 0; pr.durLost[0] = 0; w.applyPassives(*p);
+            md.itemSets = savedSets; md.itemSetOf = savedOf;
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

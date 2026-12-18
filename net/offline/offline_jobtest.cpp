@@ -629,7 +629,8 @@ void skinningSuite(JobTestWorld& j, const Check& check) {
     c->level = 15; j.setSkill(kSkinning, 49, 300);
     check(j.cast(8613, c->guid) == 44, "a level 15 beast needs 50 (refused at 49)");
     c->level = 9; j.setSkill(kSkinning, 1, 300);
-    check(j.finalCheck(8613, c) == 0, "a level 9 beast: Skinning 1 is enough, it cannot fail");
+    // (the requirement is 0, yet 0 > irand(-24, 38) still fails 24 times in 63: vMaNGOS Spell::CheckCast skinning)
+    check(j.finalCheck(8613, c) != 44, "a level 9 beast: Skinning 1 is enough (no level refusal)");
     // failed attempts: req 100 at 100 fails when 100 > 75..137 (25 in 63: 40%); never at 125 and up
     c->level = 20;
     {

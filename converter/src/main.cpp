@@ -298,6 +298,9 @@ int main(int argc, char** argv) {
 
     auto t0 = std::chrono::steady_clock::now();
     PackWriter pack;
+    W3dPackInfo worldInfo{};
+    worldInfo.dataRevision = W3D_DATA_REVISION;
+    pack.setInfo(worldInfo);
     ConvStats st;
     if (!o.dumpPlacements.empty()) st.dump = std::fopen(o.dumpPlacements.c_str(), "w");
     DataDir data;
@@ -441,6 +444,9 @@ int main(int argc, char** argv) {
             std::printf("dungeon map %u (%s) -> %s\n", d.id, d.dir.c_str(), m.out.c_str());
             resetWmoCache();
             PackWriter dp;
+            W3dPackInfo dungeonInfo = worldInfo;
+            dungeonInfo.mapId = d.id;
+            dp.setInfo(dungeonInfo);
             ConvStats ds;
             if (!dp.setSpillPath(m.out + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", m.out.c_str());
             if (!convertDungeon(m, data, dp, ds)) continue;

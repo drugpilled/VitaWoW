@@ -2177,6 +2177,14 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
             v.indoorRule = w3d_doodad_indoor(v.bakedInterior, v.bakedColors, in.hasAuthoredLight);
             v.batched = in.sgroup >= 0;
             v.owner = in.owner;
+            if (in.model->h && in.model->subs) {
+                v.parts = (uint16_t)in.model->h->submeshCount;
+                for (uint32_t k = 0; k < in.model->h->submeshCount; ++k) {
+                    const W3dSubmesh& sm = in.model->subs[k];
+                    if (sm.flags & W3D_SUBF_UNLIT) ++v.unlitParts;
+                    if (sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD) ++v.blendedParts;
+                }
+            }
             if (n < max) out[n++] = v;
             else if (v.dist < out[n - 1].dist) out[n - 1] = v;
             else continue;

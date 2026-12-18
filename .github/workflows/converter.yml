@@ -23,7 +23,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix cmake ninja-build
       - name: Build
         run: |
-          cmake -S converter -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DW3D_TESTS=OFF \
+          cmake -S converter -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DW3D_TESTS=OFF -DW3D_CONVERTER_BUILD_NUM=${GITHUB_RUN_NUMBER} \
             -DCMAKE_SYSTEM_NAME=Windows \
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
             -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \

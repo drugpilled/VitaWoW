@@ -605,6 +605,26 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(a1 - a0 > 0.5f && std::fabs(b1 - b0) < 0.01f, "%s: its school %.2f -> %.2f, another %.2f -> %.2f", cm->name.c_str(), a0, a1, b0, b1);
         }
     }
+    {   // F4: Unit::ApplyAttackTimePercentMod - a slow of v % multiplies the swing time by 1 + v % (not 1 / (1 - v %)), and is on the ranged weapon too
+        printf("\n== F4 attack speed modifiers ==\n");
+        remove("/tmp/w3d_offline_spells/audit_haste.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Slowed"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_haste.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        {
+            const uint32_t before = p->attackMs;
+            UnitSpellState& st = w.spellState(*p);
+            EAura& a = st.auras[st.auraCount++];   // a 25 % MOD_ATTACKSPEED slow (Thunder Clap's kind)
+            a = EAura{}; a.spell = 6343; a.caster = p->guid; a.effMask = 1; a.positive = false; a.type[0] = 9; a.amount[0] = -25;
+            w.recalcStats(*p);
+            CHECK(std::abs((int)p->attackMs - (int)(before * 1.25f)) <= 2, "-25 %%: %u ms -> %u ms (want %u)", before, p->attackMs, (uint32_t)(before * 1.25f));
+            CHECK(std::fabs(st.rangedHasteMult * 1.25f - 1.0f) < 0.01f, "and the ranged weapon is as slow (%.3f)", st.rangedHasteMult);
+            a.amount[0] = 25; w.recalcStats(*p);
+            CHECK(std::abs((int)p->attackMs - (int)(before / 1.25f)) <= 2, "+25 %%: %u ms (want %u)", p->attackMs, (uint32_t)(before / 1.25f));
+            --st.auraCount; w.recalcStats(*p);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

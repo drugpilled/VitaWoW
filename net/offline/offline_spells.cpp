@@ -516,6 +516,7 @@ void World::recalcStats(Entity& e) {
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critSchool[7] = {}; float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, rangedHaste = 1, castMult = 1, threat = 1;
+    auto hasteOf = [](int32_t v) { return v >= 0 ? 1.0f + v / 100.0f : 100.0f / (100.0f - (float)v); };
     float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1, swimUp = 0, normalSpeed = 0;
     const bool mounted = hasAuraTypeRaw(e, A_MOUNTED);
     float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
@@ -606,9 +607,13 @@ void World::recalcStats(Entity& e) {
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
                 case 58: swimUp = std::max(swimUp, v / 100.0f); break;                  // MOD_INCREASE_SWIM_SPEED
                 case 191: normalSpeed = std::max(normalSpeed, (float)v); break;         // USE_NORMAL_MOVEMENT_SPEED (a speed cap)
-                case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
-                case A_RANGED_HASTE: case 141: rangedHaste *= 1.0f + v / 100.0f; break;   // 140 MOD_RANGED_HASTE (Rapid Fire, Quick Shots), 141 MOD_RANGED_AMMO_HASTE (quivers, ammo pouches)
-                case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
+                // parity audit F4 (Unit::ApplyAttackTimePercentMod, UpdateCastSpeed): a bonus divides the time by 1 + v %, a slow
+                // multiplies it by 1 + |v| %; MOD_ATTACKSPEED (9) is on the ranged weapon too
+                case A_ATTACKSPEED: hasteMult *= hasteOf(v); rangedHaste *= hasteOf(v); break;
+                case A_MELEE_HASTE: hasteMult *= hasteOf(v); break;
+                case A_RANGED_HASTE: rangedHaste *= hasteOf(v); break;
+                case 141: if (needsAmmo(e)) rangedHaste *= hasteOf(v); break;   // (HandleRangedAmmoHaste: not for a wand or thrown weapon)   // 140 MOD_RANGED_HASTE (Rapid Fire, Quick Shots), 141 MOD_RANGED_AMMO_HASTE (quivers, ammo pouches)
+                case A_CAST_SPEED: castMult *= hasteOf(v); break;
                 case A_TOTAL_THREAT: case A_THREAT:
                     threat *= 1.0f + v / 100.0f;
                     for (int s = 0; s < 7; ++s) if (m == 0 || (m & (1 << s))) threatS[s] *= 1.0f + v / 100.0f;

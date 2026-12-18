@@ -62,6 +62,11 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_AURAS=1 /tmp/offline_spells_test data/offline_ek.w3do
+      - name: Run issue 28 regressions
+        if: always()
+        run: |
+          mkdir -p /tmp/w3d_offline_spells
+          ONLY_ISSUE28=1 /tmp/offline_spells_test data/offline_ek.w3do
       - name: Run Deeprun Tram data regressions
         if: always()
         run: ONLY_TRAM=1 /tmp/offline_spells_test data/offline_ek.w3do

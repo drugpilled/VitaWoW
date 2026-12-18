@@ -275,6 +275,10 @@ private:
         }
     };
     std::array<CompSent, kMaxGroup> compSent_{};
+    // issue #28 item 5: the health and power last sent for each companion - regeneration emits no event, so without this the
+    // client kept the value of the last hit or heal (a companion buffed with Fortitude looked stuck at its unbuffed health)
+    struct CompVitals { uint64_t guid = 0; int32_t hp = -1; uint32_t power = 0xFFFFFFFFu; };
+    std::array<CompVitals, kMaxGroup> compVitals_{};
     bool durabilitySwitchSeen_ = true;
     bool itemSetsSeen_ = true;
     void sendGhostState(bool ghost);

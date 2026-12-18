@@ -5165,6 +5165,19 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             was = now;
             world_.companionGearDirty[(size_t)i] = false;
             saveSoon_ = true;
+            compVitals_[(size_t)i] = {b->guid, std::max<int32_t>(0, b->hp), wirePower(*b)};
+        }
+        CompVitals& vit = compVitals_[(size_t)i];   // regeneration (and anything else that moved them without an event)
+        const int32_t hpNow = std::max<int32_t>(0, b->hp);
+        const uint32_t powNow = wirePower(*b);
+        if (vit.guid != b->guid || vit.hp != hpNow || vit.power != powNow) {
+            FieldSet f;
+            f.set(UF::UNIT_HEALTH, (uint32_t)hpNow);
+            f.set(UF::UNIT_POWER1 + b->powerType, powNow);
+            UpdateBuilder u;
+            addValues(u, b->guid, f);
+            sendUpdateObject(u.finish());
+            vit = {b->guid, hpNow, powNow};
         }
     }
 }

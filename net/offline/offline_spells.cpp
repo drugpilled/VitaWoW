@@ -602,7 +602,7 @@ void World::recalcStats(Entity& e) {
                     for (int s = 0; s < 7; ++s) if (m == 0 || (m & (1 << s))) threatS[s] *= 1.0f + v / 100.0f;
                     break;
                 case A_POWER_REGEN: mp5 += v; break;
-                case A_REGEN: if (a.period[k] > 0) foodTick += (float)v * (2000.0f / (float)a.period[k]); break;   // 84 MOD_REGEN (food): amount x (2 s / period) a tick, out of combat
+                case A_REGEN: foodTick += (float)v * (2000.0f / (float)(a.period[k] > 0 ? a.period[k] : 5000)); break;   // 84 MOD_REGEN (food): amount x (2 s / period) a tick, out of combat (HandleModRegen: no period = 5 s)
                 case A_MANA_REGEN_INTERRUPT: castingRegen += v / 100.0f; break;   // 134: Meditation, Mage Armor - the share of spirit regen kept while casting (capped at 100 %)
                 case A_REGEN_IN_COMBAT: regenCombatPct += (float)v; break;       // 116 MOD_REGEN_DURING_COMBAT: the share of health regen kept in combat
                 case A_HEALTH_REGEN_PCT: hpRegenPct *= (100.0f + (float)v) / 100.0f; break;   // 88 (out of combat)

@@ -73,7 +73,7 @@ Device checks the owner needs to run are collected at the end.
 | I5 | Use spells, on-equip spells, chance on hit | offline_items.cpp | Player::CastItemUseSpell, ApplyItemEquipSpell | Outstanding | |
 | I6 | Bags, stacking, splitting, bag families | offline_world.cpp | Player::CanStoreItem | Outstanding | |
 | I7 | Durability loss and repair cost | offline_durability.cpp | Player::DurabilityLoss*, DurabilityRepair, durability_costs / quality mods | Regression verified | Defect fixed: the spirit healer's 25 % loss and repair all only reached the first 20 bag items (an old bag limit); now every bag. Death 10 % (not to players, also to the world), 0.5 % a hit taken / done on a random slot, broken items lose stats, repair cost (DurabilityCosts x DurabilityQuality, discount, at least 1c, per item) match. Test: ONLY_AUDIT. |
-| I8 | Food and drink | offline_spells.cpp | aura 23 / 24 periodic, interrupt flags | Outstanding | |
+| I8 | Food and drink | offline_spells.cpp | aura 23 / 24 periodic, interrupt flags | Regression verified | Defect fixed: food spells with no period in Spell.dbc (39 of them, the basic Food 433 among them) healed nothing; vMaNGOS HandleModRegen takes 5 s then, and RegenerateHealth adds amount x 2 s / period out of combat. Eating sits you down, standing or damage ends it (NOT_SEATED interrupt), drink via MOD_POWER_REGEN. Test: ONLY_AUDIT. |
 | I9 | Temporary enchants, poisons, sharpening stones | offline_items.cpp | Spell::EffectEnchantItemTmp | Outstanding | |
 
 ## Economy and services
@@ -153,3 +153,4 @@ Device checks the owner needs to run are collected at the end.
 - S2 buyback: sell two items to a vendor, open the Buyback tab, buy one back. It should cost what you were paid, come back with its durability, and the other should stay in the tab.
 - C10 speeds: get hit by a slow (Frostbolt, Hamstring) and walk backwards and swim. Both should be slower too. Drink a Swim Speed Potion and swim: faster. Bring a fleeing mob to low health: it should run noticeably slower.
 - I1 equip rules: in a fight, try to put on a piece of armor (refused, "You can't do that while in combat") and swap a weapon (allowed).
+- I8 food: eat basic bread (Tough Hunk of Bread). Health should climb every 2 s while sitting.

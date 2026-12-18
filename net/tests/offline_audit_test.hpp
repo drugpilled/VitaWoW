@@ -429,6 +429,24 @@ static int parityAuditTests(const WorldData& data) {
         for (const auto& kv : data.itemRep) if (!repItem && data.item(kv.first) && data.item(kv.first)->requiredLevel <= 1 && !w.repAllowsItem(kv.first) && kv.second.rank >= 5) repItem = kv.first;
         if (repItem) CHECK(w.canEquip(repItem) == 5 || w.canEquip(repItem) == 2 || w.canEquip(repItem) == 3, "a reputation item can't be used without the standing (%u: %u)", repItem, w.canEquip(repItem));
     }
+    {   // I8: food (aura 84 MOD_REGEN): Player::RegenerateHealth adds amount x 2 s / period, a missing period being 5 s
+        printf("\n== I8 food and drink ==\n");
+        remove("/tmp/w3d_offline_spells/audit_food.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Snacker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_food.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t food = 0, noPeriod = 0;
+        for (const SpellInfo& si : data.spellInfos)
+            if (si.effect[0] == 6 && si.aura[0] == 84 && si.basePoints[0] > 0) { if (!si.amplitude[0]) ++noPeriod; if (!food && !si.amplitude[0]) food = si.id; }
+        printf("    %u food spells without a period\n", noPeriod);
+        if (food) {
+            w.castSpell(*p, food, p->guid, nullptr, h.now, true, 0); h.run(100);
+            const SpellInfo* fs = data.spellInfo(food);
+            const float want = (float)(fs->basePoints[0] + 1) * 2000.0f / 5000.0f;
+            CHECK(std::fabs(w.spellState(*p).foodPerTick - want) < 1.0f, "food %u without a period heals %.1f a 2 s tick (%.1f)", food, want, w.spellState(*p).foodPerTick);
+        } else CHECK(true, "every food spell has a period");
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

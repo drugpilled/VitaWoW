@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "movement.hpp"
+#include "companion_keys.hpp"
 #include "pad.hpp"
 #include "stick_cal.hpp"
 
@@ -289,6 +290,97 @@ int main() {
         CHECK(b.l2r2 == 0 && b.layout == -1, "out of range ignored");
     }
 #endif
+    {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
+        auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {
+            PadInput in;
+            in.held = padPlaces(held | down);
+            in.down = padPlaces(down);
+            in.up = padPlaces(up);
+            in.rear = rear;
+            return p.update(in, c, false, 0, 1.0f / 30);
+        };
+        PadConfig off;
+        Pad p0;
+        PadOut o = rearPress(p0, off, 1, 0, KEY_DUP);
+        CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "setting off: the rear touchpad does nothing");
+        PadConfig on;
+        on.companionKeys = true;
+        Pad pc;
+        o = rearPress(pc, on, 1, 0, KEY_DUP);
+        CHECK(o.compSet == 1 && o.compSlot == 0 && o.slot < 0, "L2 + D-up: companion slot 0, no hotbar slot");
+        o = rearPress(pc, on, 2, 0, KEY_B);
+        CHECK(o.compSet == 2 && o.compSlot == 8 + 6 && !o.jump && o.slot < 0, "R2 + B: companion slot 14, no jump");
+        o = rearPress(pc, on, 3, 0, KEY_A);
+        CHECK(o.compSet == 3 && o.compSlot == 16 + 5 && !o.cancel, "L2+R2 + A: companion slot 21, no cancel");
+        o = rearPress(pc, on, 2, 0, KEY_Y);
+        CHECK(o.compSlot == 8 + 7 && !o.interact, "R2 + Y: companion slot, no interact");
+#if defined(W3D_COMPAT)
+        o = rearPress(pc, on, 1, KEY_L, KEY_DRIGHT);
+        CHECK(o.compSet == 1 && o.compSlot == 1 && o.slot < 0, "L1 held too: the rear set takes priority");
+#endif
+        o = rearPress(pc, on, 1, KEY_ZL, KEY_X);
+        CHECK(o.compSlot == 4 && o.slot < 0, "ZL held too: the rear set takes priority");
+        o = rearPress(pc, on, 0, 0, KEY_DUP);
+        CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "rear let go: a hold, not a toggle - the hotbar is back");
+        o = rearPress(pc, on, 1, 0, 0);
+        CHECK(o.compSet == 1 && o.compSlot < 0, "held without a button: the set shows, nothing pressed");
+        {   // a Triangle that went down before the hold is no "next enemy" when it comes up during it
+            Pad px;
+            rearPress(px, on, 0, 0, KEY_X);
+            o = rearPress(px, on, 1, 0, 0, KEY_X);
+            CHECK(!o.cycle && !o.context, "Triangle released under the hold does nothing");
+        }
+        PadConfig old = on;
+        old.scheme = PadScheme::Old3DS;
+        Pad po;
+        CHECK(rearPress(po, old, 1, 0, KEY_DUP).compSet == 0, "the Old 3DS scheme has no companion sets");
+        // the setting survives a save and load
+        on.save("/tmp/w3d_pad_compkeys.txt");
+        PadConfig q;
+        q.load("/tmp/w3d_pad_compkeys.txt");
+        CHECK(q.companionKeys, "companionkeys saved and loaded");
+        PadConfig r;
+        r.load("/tmp/w3d_pad_compkeys.txt");
+        CHECK(off.text().find("companionkeys 0") != std::string::npos, "off is written");
+        std::remove("/tmp/w3d_pad_compkeys.txt");
+    }
+    {   // WoWVita: the companion keys themselves (companion_keys.cpp)
+        CHECK(companionCommand(0, 0) == ".z start", "attack");
+        CHECK(companionCommand(4, 2) == ".z come healer", "come, healers only");
+        CHECK(companionCommand(0, 2) == ".z start", "attack takes no filter");
+        CHECK(companionCommand(21, 0).empty() && companionCommand(-1, 0).empty(), "out of range");
+        CHECK(std::string(companionSetName(1)) == "L2" && std::string(companionSetName(2)) == "R2" &&
+              std::string(companionSetName(3)) == "L2+R2", "set names");
+        CHECK(companionSetOf(true, false) == 1 && companionSetOf(false, true) == 2 && companionSetOf(true, true) == 3 &&
+              companionSetOf(false, false) == 0, "rear halves -> set");
+        CompanionKeys k;
+        CHECK(k.empty(), "empty at first");
+        CompanionKey a; a.cmd = 0;
+        CompanionKey c; c.cmd = 5; c.filter = 1;
+        CompanionKey bad; bad.cmd = 2; bad.filter = 3;   // pull takes no filter: dropped
+        k.bind(0, a);
+        k.bind(8 + 6, c);
+        k.bind(23, bad);
+        k.bind(24, a);   // out of range: ignored
+        CHECK(companionKeyLabel(k.at(14)) == "Come+stay: Tank", "label with the filter: %s", companionKeyLabel(k.at(14)).c_str());
+        CHECK(k.at(23).filter == 0, "filter dropped where it does not apply");
+        CHECK(k.save("/tmp/w3d_compkeys_test.txt"), "save");
+        CompanionKeys l;
+        CHECK(l.load("/tmp/w3d_compkeys_test.txt"), "load");
+        CHECK(l.at(0).cmd == 0 && l.at(14).cmd == 5 && l.at(14).filter == 1 && l.at(23).cmd == 2 && l.at(1).empty(), "round trip");
+        CompanionKey clr;
+        l.bind(0, clr);
+        CHECK(l.at(0).empty(), "cleared");
+        FILE* f = std::fopen("/tmp/w3d_compkeys_test.txt", "w");
+        std::fputs("companionkeys 1\n0 99 0\n30 1 0\n2 3\njunk\n", f);
+        std::fclose(f);
+        CompanionKeys m;
+        m.load("/tmp/w3d_compkeys_test.txt");
+        CHECK(m.at(0).empty() && m.at(2).cmd == 3, "bad lines ignored, a two-number line read");
+        CompanionKeys none;
+        CHECK(!none.load("/tmp/w3d_no_such_compkeys.txt") && none.empty(), "no file: empty");
+        std::remove("/tmp/w3d_compkeys_test.txt");
+    }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

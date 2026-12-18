@@ -44,6 +44,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
         else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
+        else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita: rear touchpad L2 / R2 companion sets
         else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
         else if (!strcmp(key, "layout") && v >= 0 && v <= 3) layout = (int)v;      // WoWVita
         else if (!strcmp(key, "uiscale") && v >= 0.59f && v <= 1.21f) uiScale = v;   // WoWVita
@@ -124,7 +125,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\n", compass ? 1 : 0, compassQuest ? 1 : 0);
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
@@ -175,7 +176,24 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         i.down &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
         i.held &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
     }
+    // WoWVita: the rear touchpad's companion sets. A hold, never a toggle, and it always wins: while a half is held the
+    // D-pad and the face buttons are the companion slots only (no hotbar slot, no jump / cancel / interact).
+    const int compSet = cfg.companionKeys && cfg.scheme != PadScheme::Old3DS ? (in.rear & 3) : 0;
+    int compSlot = -1;
+    if (compSet) {
+        for (int b = 0; b < 4 && compSlot < 0; ++b)
+            if (i.down & kDpad[b]) compSlot = (compSet - 1) * 8 + b;
+        for (int b = 0; b < 4 && compSlot < 0; ++b)
+            if (i.down & kFace[b]) compSlot = (compSet - 1) * 8 + 4 + b;
+        const u32 mine = KEY_DUP | KEY_DRIGHT | KEY_DDOWN | KEY_DLEFT | KEY_X | KEY_A | KEY_B | KEY_Y;
+        i.down &= ~mine;
+        i.held &= ~mine;
+        i.up &= ~mine;
+        xArmed_ = false;   // (a Triangle that went down before the hold is not "next enemy" on its release)
+    }
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
+    o.compSet = compSet;
+    o.compSlot = compSlot;
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
     if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);

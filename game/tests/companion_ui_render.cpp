@@ -232,6 +232,53 @@ int main(int argc, char** argv) {
     }
     require(seen.size() == 23, "All Realm options reachable");
 #endif
+    {   // WoWVita: L2 / R2 (rear touchpad) companion keys - assigned on the Orders page while held, then used
+        CompanionKeys keys;
+        PadOut held;
+        held.compSet = 1;
+        in.pad = &held;
+        in.compKeys = &keys;
+        ui.setTab(GameUi::Tab::Social);
+        ui.subSocial_ = 6;
+        shot("20_orders_l2_held");
+        GameUi::Output o;
+        ui.compFilter_ = 2;   // "Who": healers
+        ui.doAction(s, in, GameUi::Act::Companion, 4, o);   // Come, while L2 is held: picked, not sent
+        require(ui.compBinding() && ui.companionSent_.empty(), "an order tapped under L2 waits for its button");
+        shot("21_orders_l2_picked");
+        ui.useCompanionKey(s, in, 0 * 8 + 1, o);           // L2 + D-pad right
+        require(!ui.compBinding() && o.compKeysChanged, "the button took it");
+        require(keys.at(1).cmd == 4 && keys.at(1).filter == 2, "L2+Right = Come (healers)");
+        GameUi::Output o2;
+        ui.useCompanionKey(s, in, 1, o2);                  // pressed again: says the order
+        require(ui.companionSent_ == ".z come healer" && !o2.compKeysChanged, "a bound key sends its order");
+        ui.doAction(s, in, GameUi::Act::CompKeyClear, 0, o2);
+        require(ui.compBinding(), "clear armed");
+        ui.useCompanionKey(s, in, 1, o2);
+        require(keys.at(1).empty() && o2.compKeysChanged, "the key was cleared");
+        PadOut none;
+        in.pad = &none;
+        ui.companionSent_.clear();
+        GameUi::Output o3;
+        ui.doAction(s, in, GameUi::Act::Companion, 0, o3);   // no rear held: the order is sent at once
+        require(!ui.compBinding() && ui.companionSent_ == ".z start", "without L2 / R2 the page sends as before");
+        in.pad = nullptr;
+#if defined(W3D_COMPAT)
+        ui.setTab(GameUi::Tab::Settings);
+        ui.subSettings_ = 5;
+        cfg.companionKeys = true;
+        shot("22_settings_back_touch");
+        bool found = false;
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 277) {
+                found = true;
+                require(b.y + b.h <= GameUi::kTabY - 20, "the back touch option clears the page's bottom button");
+            }
+        require(found, "the back touch option is on the Navigation page");
+        ui.doAction(s, in, GameUi::Act::Setting, 277, o3);
+        require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
+#endif
+    }
     return 0;
 }
 

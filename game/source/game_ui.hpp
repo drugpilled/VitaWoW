@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "action_layout.hpp"
+#include "companion_keys.hpp"
 #include "game.hpp"
 #include "hud.hpp"
 #include "pad.hpp"
@@ -53,6 +54,7 @@ public:
         const PadOut* pad = nullptr;  // this frame's controller intents (nullptr: none)
         PadConfig* cfg = nullptr;     // settings panel edits it
         ActionLayout* bars = nullptr; // the hotbars (bound / used here)
+        CompanionKeys* compKeys = nullptr;   // WoWVita: the rear touchpad's companion hotkey sets (bound / used here)
         bool touchHeld = false;       // the finger is on the screen (touchX/Y = where it is now)
         bool touchUp = false;         // the finger left the screen this frame (touchX/Y unused)
         uint32_t mapId = 0;           // the map we are on (Map tab)
@@ -77,6 +79,7 @@ public:
         bool quit = false, freeCamera = false, showDebug = false;
         bool characters = false;      // START menu "Characters": log out to the character list
         bool configChanged = false, layoutChanged = false;
+        bool compKeysChanged = false; // WoWVita: a companion hotkey was bound or cleared (main.cpp saves them)
         bool graphicsChanged = false; // draw distance / crowd / doodads changed in Settings
         bool soundChanged = false;    // a volume changed in Settings
         std::vector<const char*> sounds;   // events to play this frame (audio.cpp names)
@@ -126,6 +129,8 @@ public:
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars
     bool binding() const { return bindArmed_; }
+    // WoWVita: an order picked on the companions page while L2 / R2 (rear touchpad) was held waits for its button
+    bool compBinding() const { return compBindCmd_ != kNoCompBind; }
     bool dragging() const { return drag_.active; }
 
     enum class Act : uint8_t {
@@ -175,6 +180,7 @@ public:
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
         Companion, CompanionsFile, SocialAggro, Durability, Realm,                 // WoWVita: the Companions page (Social): a command; single-player on / off
         CompPage, CompFilter, CompClass, CompRole, CompHire, CompSetRole, CompMark, CompSpec,
+        CompKeyClear,  // WoWVita: (L2 / R2 held on the Orders page) the next companion key pressed is cleared
         CompGearMember, CompGearSlot, CompGearAuto, CompGearGive, CompGearTake, CompGearLock, CompGearView, CompGearScroll, CompGearItem,
         CompGearTab, CompGearEquip, CompGiveItem, CompGivePage, CompGiveQty, CompGiveGo, CompGiveClose,   // the Gear / Inventory tabs and the Give Items window
         LootEquip, LootPick, LootPickGo, LootPickClose,   // loot: give an upgrade to a companion, the Give and Equip picker
@@ -205,6 +211,7 @@ public:
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
+    void useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out);   // WoWVita (companion_keys.hpp)
     bool placing() const { return place_.on; }
     enum : int { kKbBack = 1001, kKbShift = 1002, kKbSymbols = 1003, kKbOk = 1004, kKbCancel = 1005 };   // Act::KeyboardKey args
     using TextDone = std::function<void(w3n::GameSession&, uint32_t, const std::string&)>;
@@ -388,6 +395,10 @@ private:
     int lootPick_ = -1;           // the loot row whose Give and Equip picker is open
     uint64_t lootAsked_ = 0;      // the corpse whose companions' gear was requested
     void drawGiveItems(w3n::GameSession& g, const Input& in);
+    // WoWVita: the companion hotkey binding: the order waiting for its L2 / R2 button (kNoCompBind none, -1 clear the key),
+    // the "Who" filter it was picked with, and the rear set the page last showed
+    static constexpr int kNoCompBind = -2;
+    int compBindCmd_ = kNoCompBind, compBindFilter_ = 0, shownCompSet_ = 0;
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);

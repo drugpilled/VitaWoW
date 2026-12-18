@@ -31,6 +31,8 @@ struct HudPadView {
     const char* softVerb = "";
     bool leftHeld = false, rightHeld = false;
     bool binding = false;             // the next button press binds a spell / item
+    int compSet = 0;                  // WoWVita: the rear touchpad holds companion set 1 L2 / 2 R2 / 3 both: the cells are its
+                                      // orders and the indicators are purple (gold: the L1 / R1 hotbar sets)
 };
 
 // UI stage 12: a cooldown running on an action that is not on the crossbars shown now (other sets / pages): the strip

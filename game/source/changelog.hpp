@@ -3,10 +3,10 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"L2/R2 companion keys", "Turn on Settings > Interface > Navigation / more > Back touch to use the rear touchpad as L2 (left half) and R2 (right half), with both halves as a third set. Hold one and the D-pad and face buttons give companion orders instead of spells, with purple indicators (L1/R1 stay gold). To assign: open Companions > Orders, hold L2 or R2, tap an order, then press a button. Saved per character. No reconvert needed."},
     {"Bank window tidied", "The six bank bag slots are now one size and say what they are: a bag, an empty bought slot (tap it to pick a bag to put there) or a slot not bought yet. The bag slots and the item grid are centred and line up. No reconvert needed."},
     {"Simplified realm rules", "Removed drowning, fall damage, social aggro, raid allies and raid size switches. Beneficial experience, rested experience and loot multipliers are capped at 2x. No reconvert needed."},
     {"Bank works like the original", "Deposits and withdrawals fill your existing stacks first, and herb, soul and ammo bags in the bank take their goods first. An empty bank bag can be taken back out: pick it and tap Bag to bags. Bankers who also take a quest offer the bank in their menu. A bind-on-equip bag becomes soulbound once it sits in a bag slot. No reconvert needed."},
     {"Simplified Vita settings", "Removed unsupported Classic controls, screen and rear modifiers, and alternate screen layouts. Forever controls, physical L/R modifiers and WoW layout are now enforced."},
-    {"Camera and raid fixes", "The closest third-person camera stop no longer clips into the character's front. Zul'Gurub: Thekal's tiger form can be killed. Naxxramas: Heigan stays in place when you are ported away from his platform."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

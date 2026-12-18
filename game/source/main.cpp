@@ -43,6 +43,7 @@
 #include "portal.hpp"
 #include "swim.hpp"
 #include "action_layout.hpp"
+#include "companion_keys.hpp"
 #include "ui_style.hpp"
 #include "ui_assets.hpp"
 #include "ui_render.hpp"
@@ -899,6 +900,8 @@ extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
 extern "C" void compatSetL2R2(int source);
+extern "C" void compatSetRearCompanion(int on);   // WoWVita: the rear touchpad's companion hotkey sets (layout.cpp)
+extern "C" int compatRearHeld(void);              // ... its halves held this frame: 1 left (L2), 2 right (R2)
 extern "C" void compatSetBarOpacity(int percent);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
@@ -1283,6 +1286,7 @@ int main() {
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
+    compatSetRearCompanion(padCfg.companionKeys ? 1 : 0);
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
@@ -1435,6 +1439,8 @@ int main() {
     soundWorld.load(audio::soundsTxt());
     Pad pad;
     ActionLayout bars;
+    CompanionKeys compKeys;          // WoWVita: the rear touchpad's L2 / R2 companion hotkey sets, per character
+    std::string compKeysPath;
     std::string barsPath;
     float charYaw = 0;
     float portalHold = 0;   // seconds the portal has been closed without a new map
@@ -1733,6 +1739,8 @@ int main() {
             barsPath = std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt";
             bars.clear();
             bars.load(barsPath.c_str());
+            compKeysPath = std::string(kOutDir) + "/companion_keys_" + g_login.characterName() + ".txt";
+            compKeys.load(compKeysPath.c_str());
             airborne = false;
             heldDir = 0;
             int ttx = (int)floorf(32.0f - p[1] / kTileSize), tty = (int)floorf(32.0f - p[0] / kTileSize);
@@ -1865,7 +1873,8 @@ int main() {
                     // a made-up press still down when its window closed (its own tap closed it) is let go, so the touch
                     // screen does not stay pressed; a real finger starts its own press anyway
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
-                } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR))) {
+                } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) &&
+                           !(padCfg.companionKeys && compatRearHeld())) {   // (WoWVita: L2 / R2 held: Triangle is a companion key)
                     menuMode = !menuMode;
                     gameUi.setFocus(menuMode);
                     perf::event("input: menu buttons %s (%d buttons, frame at %d,%d)", menuMode ? "on" : "off",
@@ -1873,7 +1882,7 @@ int main() {
                     down &= ~KEY_X;
                     held &= ~KEY_X;
                 }
-                if (menuMode) {
+                if (menuMode && !(padCfg.companionKeys && compatRearHeld())) {   // (L2 / R2 held: the keys are companion keys)
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
@@ -1930,6 +1939,9 @@ int main() {
             pi.ly = std::clamp(cpRaw.dy / 156.0f, -1.0f, 1.0f);
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
+#if defined(W3D_COMPAT)
+            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) ? 0 : compatRearHeld();   // WoWVita: L2 / R2 companion sets
+#endif
             po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
 #if defined(W3D_COMPAT)
             // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
@@ -1952,6 +1964,7 @@ int main() {
 #endif
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
+            uiIn.compKeys = &compKeys;
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
             uiIn.touchUp = !revisionInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
 #if defined(W3D_COMPAT)
@@ -2088,6 +2101,7 @@ int main() {
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
+                compatSetRearCompanion(padCfg.companionKeys ? 1 : 0);
                 compatSetBarOpacity(padCfg.barOpacity);
                 if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
                     compatLayoutSet(padCfg.layout);
@@ -2108,6 +2122,7 @@ int main() {
             }
             if (bars.empty() && !gs.spells.empty() && bars.autofill(gs)) uiOut.layoutChanged = true;
             if (uiOut.layoutChanged && !barsPath.empty()) bars.save(barsPath.c_str());
+            if (uiOut.compKeysChanged && !compKeysPath.empty()) compKeys.save(compKeysPath.c_str());
             if (uiOut.quit) break;
             if (uiOut.characters) {   // START menu: log out; the timer runs, the character list comes when it ends
                 if (g_login.requestCharacterList()) gs.addSystem(ui::tr("Logging out... move to cancel.", "Выход... двиньтесь, чтобы отменить."), g_login.sessionMs());
@@ -3569,7 +3584,13 @@ int main() {
                 pv.mode = po.mode;
                 pv.aim = gameUi.aimed();
                 pv.binding = gameUi.binding();
-                for (int b = 0; b < kPadButtons; ++b) {
+                if (po.compSet) {   // WoWVita: the rear touchpad's companion set takes the bars while it is held
+                    pv.compSet = po.compSet;
+                    pv.binding = gameUi.compBinding();
+                    for (int b = 0; b < kPadButtons; ++b)
+                        pv.cells[b].name = companionKeyLabel(compKeys.at((po.compSet - 1) * kCompKeyButtons + b));
+                }
+                for (int b = 0; b < kPadButtons && !pv.compSet; ++b) {
                     int slot = pv.set * kPadButtons + b;
                     HudBarCell& c = pv.cells[b];
                     // set 0 of the New 3DS scheme, and every set of the Old 3DS scheme: the face buttons are the fixed actions

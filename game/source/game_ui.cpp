@@ -60,6 +60,7 @@ void GameUi::reset() {
     selected_ = page_ = 0;
     selTapped_ = false;
     bindArmed_ = false;
+    compBindCmd_ = kNoCompBind; shownCompSet_ = 0;
     useOnPick_ = false; useOnSpell_ = 0;
     aim_ = lastHostile_ = 0;
     vendorMode_ = 0; vendorSel_ = -1; vendorPage_ = 0; vendorNpc_ = 0;
@@ -1020,6 +1021,14 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         int set = p->set;   // New 3DS: the modifiers; Old 3DS: X cycled it
         if (set != shownSet_) { shownSet_ = set; dirty_ = true; }
     }
+    if (p && p->compSet != shownCompSet_) {   // WoWVita: the rear touchpad's companion set came / went (the Orders page shows it)
+        if (!p->compSet && compBindCmd_ != kNoCompBind) {
+            compBindCmd_ = kNoCompBind;
+            hint(tr("Companion key binding cancelled", "Назначение клавиши спутников отменено"), in.nowMs);
+        }
+        shownCompSet_ = p->compSet;
+        dirty_ = true;
+    }
     if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; dirty_ = true; }
     if (p && p->freeCamera) out.freeCamera = true;
     if (p && p->tabDelta) {   // SELECT + D-pad left / right
@@ -1104,7 +1113,37 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->slot >= 0) useSlot(g, in, p->slot, out);
+    if (p->compSlot >= 0) useCompanionKey(g, in, p->compSlot, out);
     return out;
+}
+
+// WoWVita: a button pressed while the rear touchpad holds a companion set: binds the order picked on the Orders page, or
+// says the bound order (as the page's button would)
+void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out) {
+    if (!in.compKeys || slot < 0 || slot >= kCompKeySlots) return;
+    const std::string where = std::string(companionSetName(slot / kCompKeyButtons + 1)) + "+" + padButtonGlyph(slot % kCompKeyButtons);
+    if (compBindCmd_ != kNoCompBind) {
+        CompanionKey k;
+        k.cmd = (int8_t)compBindCmd_;
+        k.filter = (uint8_t)compBindFilter_;
+        in.compKeys->bind(slot, k);
+        compBindCmd_ = kNoCompBind;
+        out.compKeysChanged = true;
+        const CompanionKey& now = in.compKeys->at(slot);
+        hint(now.empty() ? tr("Cleared ", "Очищено: ") + where : companionKeyLabel(now) + tr(" bound to ", " назначено на ") + where, in.nowMs);
+        dirty_ = true;
+        return;
+    }
+    const CompanionKey& k = in.compKeys->at(slot);
+    if (k.empty()) {
+        hint(tr("Empty companion key: hold L2 / R2 on the Orders page, tap an order, press a button",
+                "Пустая клавиша: удерживайте L2 / R2 на странице приказов, выберите приказ, нажмите кнопку"), in.nowMs);
+        return;
+    }
+    const std::string cmd = companionCommand(k.cmd, k.filter);
+    g.sendChat(0, cmd, "", in.nowMs);   // (say: a dot command is the server's, nobody hears it)
+    companionSent_ = cmd;
+    dirty_ = true;
 }
 
 void GameUi::questPrimary(w3n::GameSession& g, const Input& in) {
@@ -1603,6 +1642,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 275: in.cfg->compass = !in.cfg->compass; break;
                 case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
+                case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita: rear touchpad L2 / R2 companion keys
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you
@@ -1635,20 +1675,28 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::Companion: {   // WoWVita: the companions page's command, said in chat (the server reads ".z ...")
-            // 4..9 are orders that take Microbot's role filter (the page's "Who" row)
-            static const char* kCmds[21] = {".z start", ".z stop", ".z pull", ".z who", ".z come", ".z comestay", ".z stay",
-                                            ".z move", ".z pause", ".z unpause", ".z follow", ".z unfollow", ".z toggle aoe",
-                                            ".z clear", ".z remove", ".z use", ".z clear focusmark", ".z clear ccmark",
-                                            ".z focusmark", ".z ccmark", ".z aoe"};
-            static const char* kFilter[5] = {"", " tank", " healer", " mdps", " rdps"};
-            if (arg >= 0 && arg < 21) {
-                std::string cmd = kCmds[arg];
-                if (arg >= 4 && arg <= 9 && compFilter_ > 0 && compFilter_ < 5) cmd += kFilter[compFilter_];
-                g.sendChat(0, cmd, "", now);   // (say: a dot command is the server's, nobody hears it)
-                companionSent_ = cmd;
+            // 4..9 are orders that take Microbot's role filter (the page's "Who" row); companion_keys.cpp has the words
+            if (arg < 0 || arg >= kCompCmdCount) break;
+            if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita: L2 / R2 (rear touchpad) held: pick it for a companion key
+                compBindCmd_ = arg;
+                compBindFilter_ = compFilter_;
+                CompanionKey k;
+                k.cmd = (int8_t)arg;
+                k.filter = (uint8_t)std::clamp(compFilter_, 0, kCompFilterCount - 1);
+                hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+                break;
             }
+            const std::string cmd = companionCommand(arg, compFilter_);
+            g.sendChat(0, cmd, "", now);   // (say: a dot command is the server's, nobody hears it)
+            companionSent_ = cmd;
             break;
         }
+        case Act::CompKeyClear:   // WoWVita: the next companion key pressed (L2 / R2 still held) is cleared
+            if (!in.pad || !in.pad->compSet || !in.compKeys) break;
+            compBindCmd_ = -1;
+            compBindFilter_ = 0;
+            hint(std::string(tr("Press the button to clear on ", "Нажмите кнопку для очистки на ")) + companionSetName(in.pad->compSet), now);
+            break;
         case Act::CompPage: {
             compPage_ = std::max(0, std::min(3, arg));
             if (compPage_ == 3 && in.offline && !g.party.members.empty()) {

@@ -1926,6 +1926,11 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Log / Frame", "Лог / Кадр"));
         opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
         opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
+        y += 26;
+        // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 left, R2 right); bind them on the Orders page
+        label(tr("Back touch", "Задняя панель"));
+        opt(120, 196, c.companionKeys ? tr("L2/R2 companion keys: on", "L2/R2 спутники: вкл") : tr("L2/R2 companion keys: off", "L2/R2 спутники: выкл"),
+            c.companionKeys, 277);
         btn(2, kTabY - 20, 314, 19, tr("< Interface", "< Интерфейс"), Act::SubView, 2, Style::Normal, Font::Small);
     } else if (subSettings_ == 3) {   // WoWVita: the World page - the far scenery and the speed-up files
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
@@ -2270,7 +2275,16 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         rowOf(tr("Fight", "Бой"), kCompFight, 4);
         rowOf(tr("Move", "Движ."), kCompMove, 4);
         rowOf(tr("Hold", "Пауза"), kCompHold, 4);
-        if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
+        if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita: L2 / R2 (rear touchpad) held - the orders are picked for keys
+            const char* set = companionSetName(in.pad->compSet);
+            label(set);
+            btn(x0, y, 100, 22, tr("Clear a key", "Очистить"), Act::CompKeyClear, 0, compBindCmd_ == -1 ? Style::ToggleOn : Style::Danger, Font::Small);
+            list_.textFit(x0 + 104, y + 6, compBinding() ? tr("now press a button", "теперь нажмите кнопку") : tr("tap an order", "выберите приказ"),
+                          kTouchW - x0 - 108, hudRgba(190, 120, 255), false, Font::Small);
+            y += 25;
+            help.push_back(std::string(tr("Assigning companion keys: keep holding ", "Назначение клавиш: удерживайте ")) + set +
+                           tr(", tap an order, then press a D-pad or face button.", ", выберите приказ и нажмите кнопку."));
+        } else if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
         else help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.",
                                "Кто: приказы только для них. Атака / пулл: ваша цель. Наём у трактирщика."));
     }

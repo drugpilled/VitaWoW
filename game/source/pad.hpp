@@ -48,6 +48,8 @@ struct PadConfig {
     bool minimap = true;              // WoWVita: the minimap at the top right
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     bool companionClassIcons = false;
+    bool companionKeys = false;       // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 / R2, both = L2+R2;
+                                      // companion_keys.hpp). Held, never toggled; while held they take the D-pad and face buttons
     int barOpacity = 75;              // WoWVita: how solid a folded window's bar stays, 25..100 %
 #if defined(W3D_COMPAT)
     int layout = 3;
@@ -127,6 +129,7 @@ struct PadInput {
     u32 down = 0, held = 0, up = 0;
     float lx = 0, ly = 0;             // Circle Pad, -1..1 (up and right positive)
     float rx = 0, ry = 0;             // C-Stick, -1..1
+    int rear = 0;                     // WoWVita: the rear touchpad's halves held (1 left = L2, 2 right = R2; platform_vita.cpp)
 };
 
 struct PadOut {
@@ -148,6 +151,10 @@ struct PadOut {
     bool nextTarget = false, toggleAttack = false, chat = false, clearTarget = false;
     // hotbar
     int slot = -1;                    // pressed this frame (see addressing above)
+    // WoWVita: the companion hotkey sets (PadConfig::companionKeys): the set the rear touchpad holds (0 none, 1 L2, 2 R2,
+    // 3 both) - it takes priority over the hotbar sets - and the companion slot pressed this frame (companion_keys.hpp)
+    int compSet = 0;
+    int compSlot = -1;
     int set = 0;                      // the set the modifiers select (New 3DS) or X chose (Old 3DS); bars highlight it
     int pageDelta = 0;
     // targeting modes

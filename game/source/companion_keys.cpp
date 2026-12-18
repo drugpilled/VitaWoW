@@ -1,0 +1,99 @@
+// companion_keys.cpp — WoWVita: the rear touchpad's companion hotkey sets (see companion_keys.hpp)
+#include "companion_keys.hpp"
+
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+// the companions page's orders (game_ui_tabs.cpp drawCompanions; Act::Companion sends them)
+const char* const kCmds[kCompCmdCount] = {".z start", ".z stop", ".z pull", ".z who", ".z come", ".z comestay", ".z stay",
+                                          ".z move", ".z pause", ".z unpause", ".z follow", ".z unfollow", ".z toggle aoe",
+                                          ".z clear", ".z remove", ".z use", ".z clear focusmark", ".z clear ccmark",
+                                          ".z focusmark", ".z ccmark", ".z aoe"};
+const char* const kNames[kCompCmdCount] = {"Attack", "Stop", "Pull", "Who", "Come", "Come+stay", "Stay", "Move", "Pause",
+                                           "Unpause", "Follow", "Unfollow", "AoE on/off", "Clear marks", "Dismiss",
+                                           "Use target", "Clear focus", "Clear CC", "Focus it", "Leave it", "AoE now"};
+const char* const kFilter[kCompFilterCount] = {"", " tank", " healer", " mdps", " rdps"};
+const char* const kFilterName[kCompFilterCount] = {"", "Tank", "Healer", "Melee", "Ranged"};
+bool filtered(int cmd) { return cmd >= 4 && cmd <= 9; }   // the orders that take Microbot's role filter
+}  // namespace
+
+std::string companionCommand(int cmd, int filter) {
+    if (cmd < 0 || cmd >= kCompCmdCount) return std::string();
+    std::string s = kCmds[cmd];
+    if (filtered(cmd) && filter > 0 && filter < kCompFilterCount) s += kFilter[filter];
+    return s;
+}
+
+const char* companionCommandName(int cmd) { return cmd >= 0 && cmd < kCompCmdCount ? kNames[cmd] : ""; }
+
+std::string companionKeyLabel(const CompanionKey& k) {
+    if (k.empty()) return std::string();
+    std::string s = companionCommandName(k.cmd);
+    if (filtered(k.cmd) && k.filter > 0 && k.filter < kCompFilterCount) s = s + ": " + kFilterName[k.filter];
+    return s;
+}
+
+const char* companionSetName(int set) {
+    static const char* const kSet[4] = {"", "L2", "R2", "L2+R2"};
+    return set >= 1 && set <= 3 ? kSet[set] : "";
+}
+
+void CompanionKeys::clear() {
+    for (CompanionKey& k : slots_) k = CompanionKey();
+}
+
+bool CompanionKeys::empty() const {
+    for (const CompanionKey& k : slots_)
+        if (!k.empty()) return false;
+    return true;
+}
+
+const CompanionKey& CompanionKeys::at(int slot) const {
+    static const CompanionKey kNone;
+    return slot >= 0 && slot < kCompKeySlots ? slots_[slot] : kNone;
+}
+
+void CompanionKeys::bind(int slot, CompanionKey k) {
+    if (slot < 0 || slot >= kCompKeySlots) return;
+    if (k.cmd < 0 || k.cmd >= kCompCmdCount) k = CompanionKey();
+    if (k.filter >= kCompFilterCount || !filtered(k.cmd)) k.filter = 0;
+    slots_[slot] = k;
+}
+
+std::string CompanionKeys::text() const {
+    std::string s = "companionkeys 1\n";
+    char b[32];
+    for (int i = 0; i < kCompKeySlots; ++i) {
+        if (slots_[i].empty()) continue;
+        snprintf(b, sizeof b, "%d %d %d\n", i, (int)slots_[i].cmd, (int)slots_[i].filter);
+        s += b;
+    }
+    return s;
+}
+
+bool CompanionKeys::save(const char* path) const {
+    FILE* f = fopen(path, "wb");
+    if (!f) return false;
+    const std::string t = text();
+    const bool ok = fwrite(t.data(), 1, t.size(), f) == t.size();
+    return fclose(f) == 0 && ok;
+}
+
+bool CompanionKeys::load(const char* path) {
+    clear();
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        int slot = -1, cmd = -1, filter = 0;
+        if (sscanf(line, "%d %d %d", &slot, &cmd, &filter) < 2) continue;   // (the "companionkeys 1" header has no numbers)
+        if (slot < 0 || slot >= kCompKeySlots || cmd < 0 || cmd >= kCompCmdCount) continue;
+        CompanionKey k;
+        k.cmd = (int8_t)cmd;
+        k.filter = (uint8_t)(filter >= 0 && filter < kCompFilterCount ? filter : 0);
+        bind(slot, k);
+    }
+    fclose(f);
+    return true;
+}

@@ -132,7 +132,7 @@ void readInput() {
     // L2 / R2 (the 3DS's ZL / ZR), by the setting (layout.cpp applyL2R2): the touch buttons over the bars
     // (game/source/main.cpp), the rear touchpad's halves, or L / R themselves
     bool rearL = false, rearR = false;
-    if (compat::l2r2Source() == 1) {
+    if (compat::l2r2Source() == 1 || compat::rearCompanion()) {
         SceTouchData rear;
         memset(&rear, 0, sizeof rear);
         sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1);
@@ -144,6 +144,10 @@ void readInput() {
             else if (x > 0.55f) rearR = true;
         }
     }
+    // WoWVita: with the companion hotkey sets on (and the rear halves not already L2 / R2 of the hotbar) they hold those sets
+    if (compat::l2r2Source() == 1) compat::setRearHeld(false, false);
+    else compat::setRearHeld(rearL, rearR);
+    if (compat::l2r2Source() != 1) rearL = rearR = false;
     k = compat::applyL2R2(k, rearL, rearR);
 
     // front panel: the touch screen. One finger touches; a second finger cancels the touch (no tap, no layout switch -
@@ -158,7 +162,7 @@ void readInput() {
             ++g_sampleFixes;
             tlog("touch: front sampling was off (%d) - restarted (%d times)", (int)st, g_sampleFixes);
         }
-        if (compat::l2r2Source() == 1) {
+        if (compat::l2r2Source() == 1 || compat::rearCompanion()) {
             sceTouchGetSamplingState(SCE_TOUCH_PORT_BACK, &st);
             if (st != SCE_TOUCH_SAMPLING_STATE_START) sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
         }

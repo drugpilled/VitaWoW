@@ -287,6 +287,16 @@ u32 applyL2R2(u32 keys, bool rearL, bool rearR) {
 }
 }  // namespace compat
 extern "C" void compatSetL2R2(int source) { compat::g_l2r2 = source < 0 || source > 2 ? 0 : source; }
+// WoWVita: the companion hotkey sets on the rear touchpad (game/source/companion_keys.hpp). With the setting on, the
+// platform reads the rear panel's halves every frame (left = L2, right = R2) and the game asks for them; they are not keys,
+// so they never mix with the L1 / R1 hotbar sets.
+namespace compat {
+namespace { bool g_rearCompanion = false; int g_rearHeld = 0; }
+bool rearCompanion() { return g_rearCompanion; }
+void setRearHeld(bool rearL, bool rearR) { g_rearHeld = g_rearCompanion ? ((rearL ? 1 : 0) | (rearR ? 2 : 0)) : 0; }
+}  // namespace compat
+extern "C" void compatSetRearCompanion(int on) { compat::g_rearCompanion = on != 0; if (!on) compat::g_rearHeld = 0; }
+extern "C" int compatRearHeld(void) { return compat::g_rearHeld; }
 // game/source/main.cpp: in the world or not (login, character list, loading); a change closes the menu window
 extern "C" void compatSetInWorld(int inWorld) {
     const bool w = inWorld != 0;

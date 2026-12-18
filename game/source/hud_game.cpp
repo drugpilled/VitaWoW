@@ -1253,6 +1253,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // the button's glyph in the corner, cooldowns as a dark sweep from the top and seconds
             static const int kDx[4] = {0, 23, 0, -23}, kDy[4] = {-19, 0, 19, 0};   // up, right, down, left
             const int cs = 22;
+            const bool comp = pv.compSet != 0;   // WoWVita: the rear touchpad's companion set: names, purple frames
+            const uint32_t kPurple = hudRgba(190, 110, 255);
             // UI stage 11: with ConsolePort's art (ui.w3dp built with --consoleport) the cells are round, like its bars:
             // the icon cut round, its ring over it, the button's glyph picture in the corner
             const ui::Image ring = ui::assets().sprite("cp_ring"), ringHl = ui::assets().sprite("cp_ring_hl");
@@ -1267,7 +1269,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                     const float ccx = x + cs * 0.5f, ccy = y + cs * 0.5f, r = cs * 0.5f;
                     disc(l, ccx, ccy, r, c.fixed ? hudRgba(30, 30, 40, 170) : hudRgba(10, 10, 20, 200));
                     if (c.icon.ok()) disc(l, ccx, ccy, r - 0.5f, 0xFFFFFFFFu, &c.icon);
-                    else if (!c.name.empty()) {
+                    else if (comp && !c.name.empty()) {
+                        l.textCentered(x + cs / 2, y + 7, HudList::fit(ascii(c.name), cs + 10, ui::Font::Small), kWhite, true, ui::Font::Small);
+                    } else if (!c.name.empty()) {
                         std::string nm = c.fixed ? ascii(c.name) : auraInitials(c.name);
                         l.textCentered(x + cs / 2, y + 6, HudList::fit(nm, cs + 6), c.fixed ? kGrey : kWhite, false);
                     }
@@ -1275,31 +1279,36 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                     if (c.count) l.textRight(x + cs, y + cs - 10, std::to_string(c.count), kWhite);
                     const int rs = cs + 8;
                     const bool lit = c.active || pv.binding;
-                    l.image(x - 4, y - 4, rs, rs, lit && ringHl.ok() ? ringHl : ring,
-                            c.active ? hudRgba(255, 210, 60) : pv.binding ? hudRgba(90, 230, 255) : hudRgba(255, 255, 255));
+                    l.image(x - 4, y - 4, rs, rs, (lit || comp) && ringHl.ok() ? ringHl : ring,
+                            pv.binding ? hudRgba(90, 230, 255) : comp ? kPurple : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
                     // (ConsolePort's glyph pictures are Xbox buttons: the Vita's signs as text instead)
                     l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
                     continue;
                 }
                 l.rect(x, y, cs, cs, c.fixed ? hudRgba(30, 30, 40, 160) : hudRgba(10, 10, 20, 190));
                 if (c.icon.ok()) l.image(x, y, cs, cs, c.icon);
-                else if (!c.name.empty()) {
+                else if (comp && !c.name.empty()) {
+                    l.textCentered(x + cs / 2, y + 7, HudList::fit(ascii(c.name), cs + 10, ui::Font::Small), kWhite, true, ui::Font::Small);
+                } else if (!c.name.empty()) {
                     std::string nm = c.fixed ? ascii(c.name) : auraInitials(c.name);
                     l.textCentered(x + cs / 2, y + 6, HudList::fit(nm, cs + 6), c.fixed ? kGrey : kWhite, false);
                 }
                 cellCooldown(l, x, y, cs, c, false, now);   // UI stage 12: the clock sweep, the time, the flash
                 if (c.count) l.textRight(x + cs, y + cs - 10, std::to_string(c.count), kWhite);
-                l.outline(x - 1, y - 1, cs + 2, cs + 2, c.active ? hudRgba(255, 210, 40) : pv.binding ? hudRgba(90, 230, 255) : kBorder);
+                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kPurple : c.active ? hudRgba(255, 210, 40) : kBorder);
                 l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
             }
             // Crossbar modifier feedback is HUD geometry, not a platform-specific touch control.
             // Draw inactive markers too, so the two section indicators never disappear.
+            // WoWVita: gold while L1 / R1 hold a hotbar set, purple while the rear touchpad's L2 / R2 hold a companion set
+            // (that one wins: it is what the buttons do now)
             if (!old) for (int k = 0; k < 2; ++k) {
-                const bool on = (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
+                const bool on = comp ? (pv.compSet & (1 << k)) != 0 : (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
+                const uint32_t lit = comp ? kPurple : kGold;
                 const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
-                l.rect(cx - 8, cy - 5, 16, 10, on ? hudRgba(120, 90, 20, 245) : hudRgba(0, 0, 0, 190));
-                l.outline(cx - 8, cy - 5, 16, 10, on ? kGold : hudRgba(150, 150, 150, 220));
-                l.rect(cx - 3, cy - 1, 6, 2, on ? kGold : hudRgba(150, 150, 150, 220));
+                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? hudRgba(70, 30, 120, 245) : hudRgba(120, 90, 20, 245));
+                l.outline(cx - 8, cy - 5, 16, 10, on ? lit : hudRgba(150, 150, 150, 220));
+                l.rect(cx - 3, cy - 1, 6, 2, on ? lit : hudRgba(150, 150, 150, 220));
             }
             if (old) {
                 // 7.21: X cycles the four sets; there are no ZL/ZR modifiers. The D-pad is the hotbar (4 slots of the set).

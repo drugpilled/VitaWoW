@@ -89,7 +89,7 @@ enum : uint16_t {
     SMSG_NEW_WORLD = 0x03E, SMSG_TRANSFER_PENDING = 0x03F, MSG_MOVE_WORLDPORT_ACK = 0x0DC, SMSG_MONSTER_MOVE = 0x0DD,
     SMSG_SHOWTAXINODES = 0x1A9, CMSG_TAXINODE_STATUS_QUERY = 0x1AA, SMSG_TAXINODE_STATUS = 0x1AB,
     CMSG_TAXIQUERYAVAILABLENODES = 0x1AC, CMSG_ACTIVATETAXI = 0x1AD, SMSG_ACTIVATETAXIREPLY = 0x1AE,
-    SMSG_NEW_TAXI_PATH = 0x1AF, CMSG_ACTIVATETAXIEXPRESS = 0x312, CMSG_BINDER_ACTIVATE = 0x1B5,
+    SMSG_NEW_TAXI_PATH = 0x1AF, CMSG_ACTIVATETAXIEXPRESS = 0x312, CMSG_BINDER_ACTIVATE = 0x1B5, CMSG_BUYBACK_ITEM = 0x290,
     SMSG_PLAYERBINDERROR = 0x1B6, SMSG_BINDER_CONFIRM = 0x2EB, SMSG_BINDPOINTUPDATE = 0x155, SMSG_PLAYERBOUND = 0x158,
 };
 
@@ -236,6 +236,8 @@ uint32_t visibleItem(const CharacterProfile& p, int slot) {
 uint64_t bagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x4000 + j); }   // bags: a worn bag's container object
 uint64_t bankBagGuidFor(int j) { return 0x40000000u | (uint32_t)(0x5000 + j); }   // a bank bag's container object
 uint64_t bankGuidFor(int i) { return 0x40000000u | (uint32_t)(0x3000 + i); }   // batch F
+constexpr uint16_t kBuybackPrice1 = 0x4CA;   // PLAYER_FIELD_BUYBACK_PRICE_1 (TIMESTAMP_1 follows 12 later)
+uint64_t buybackGuidFor(int i) { return 0x40000000u | (uint32_t)(0x6000 + i); }   // parity audit S2: a buyback slot's item
 uint32_t itemGuidFor(bool equipment, int slot) {
     return 0x40000000u | (uint32_t)(equipment ? (0x1000 + slot) : (0x2000 + slot));
 }
@@ -967,6 +969,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
         if (save_.roster[i].used && save_.roster[i].guid == guid) active = i;
     if (active < 0) return false;
     save_.active = (uint8_t)active;
+    buyback_ = {}; buybackCurrent_ = 0;   // (vMaNGOS: the buyback slots do not outlive the session)
     save_.bots = save_.rosterBots[(size_t)active];   // save 27: this character's own companions
     save_.botGiven = save_.rosterBotGiven[(size_t)active];
     prepareCompanions();
@@ -1386,8 +1389,53 @@ void OfflineSession::sendInventory() {
             addCreateContainer(u, g, bf[j]);
         }
     }
+    // the buyback slots: PLAYER_FIELD_VENDORBUYBACK_SLOT_1 (inventory slots 69..80), BUYBACK_PRICE_1, BUYBACK_TIMESTAMP_1
+    for (int i = 0; i < (int)buyback_.size(); ++i) {
+        const BuybackSlot& b = buyback_[(size_t)i];
+        const uint16_t f = (uint16_t)(UF::PLAYER_FIELD_INV_SLOT_HEAD + (69 + i) * 2);
+        const uint64_t g = b.item.entry ? buybackGuidFor(i) : 0;
+        self.set(f, (uint32_t)g);
+        self.set((uint16_t)(f + 1), (uint32_t)(g >> 32));
+        self.set((uint16_t)(kBuybackPrice1 + i), b.item.entry ? b.price : 0);
+        self.set((uint16_t)(kBuybackPrice1 + 12 + i), b.item.entry ? b.stamp : 0);
+        if (!b.item.entry) continue;
+        FieldSet it;
+        it.set(UF::OBJECT_GUID, (uint32_t)g);
+        it.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(g >> 32));
+        it.set(UF::OBJECT_TYPE, 0x3);
+        it.set(UF::OBJECT_ENTRY, b.item.entry);
+        it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+        it.set(UF::ITEM_FIELD_STACK_COUNT, b.item.count ? b.item.count : 1);
+        setEnchantFields(it, b.item.ench, data_);
+        if (const uint32_t md = world_.maxDurability(b.item.entry)) {
+            it.set(UF::ITEM_FIELD_DURABILITY, md > b.item.durLost ? md - b.item.durLost : 0);
+            it.set(UF::ITEM_FIELD_MAXDURABILITY, md);
+        }
+        addCreateItem(u, g, it);
+    }
     addValues(u, p->guid, self);
     sendUpdateObject(u.finish());
+}
+
+// Player::AddItemToBuyBackSlot: the next slot, or once it is taken the first free one, else the oldest; 30 hours on the clock
+void OfflineSession::addBuyback(const BagItem& item, uint32_t price, uint32_t nowMs) {
+    int slot = buybackCurrent_;
+    if (buyback_[(size_t)slot].item.entry) {
+        uint32_t oldest = buyback_[0].stamp;
+        int oldestSlot = 0;
+        for (int i = 1; i < (int)buyback_.size(); ++i) {
+            if (!buyback_[(size_t)i].item.entry) { oldestSlot = i; break; }
+            if (oldest > buyback_[(size_t)i].stamp) { oldest = buyback_[(size_t)i].stamp; oldestSlot = i; }
+        }
+        slot = oldestSlot;
+    }
+    if (buyback_[(size_t)slot].item.entry) {   // RemoveItemFromBuyBackSlot(del): the old one is gone
+        Writer w;
+        w.u64(buybackGuidFor(slot));
+        send(0x0AA, w.b);   // SMSG_DESTROY_OBJECT
+    }
+    buyback_[(size_t)slot] = {item, price, nowMs / 1000u + 30u * 3600u};
+    if (buybackCurrent_ < (int)buyback_.size() - 1) ++buybackCurrent_;
 }
 
 // ---------------------------------------------------------------- WoWVita: vendors
@@ -1823,6 +1871,32 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             saveSoon_ = true;
             return;
         }
+        case CMSG_BUYBACK_ITEM: {   // vMaNGOS HandleBuybackItem
+            const uint32_t slot = r.u32();
+            if (r.bad) return;
+            auto fail = [&](uint32_t item, uint8_t why) {
+                Writer w;
+                w.u64(npc); w.u32(item); w.u8(why);
+                send(SMSG_BUY_FAILED, w.b);
+            };
+            if (!vendorFlag || !near) { Writer w; w.u64(npc); w.u64(0); w.u8(3); send(SMSG_SELL_ITEM, w.b); return; }   // SELL_ERR_CANT_FIND_VENDOR
+            if (slot < 69 || slot >= 69 + buyback_.size() || !buyback_[slot - 69].item.entry) { fail(0, 0); return; }   // BUY_ERR_CANT_FIND_ITEM
+            BuybackSlot& b = buyback_[slot - 69];
+            if (p->money < b.price) { fail(b.item.entry, 2); errorLine("You do not have enough money.", nowMs); return; }   // BUY_ERR_NOT_ENOUGHT_MONEY
+            if (!world_.addItemToPlayer(b.item, nowMs)) { equipError(50); errorLine("Your inventory is full.", nowMs); return; }   // CanStoreItem
+            p->money -= b.price;
+            world_.playerProfileMutable().money = p->money;
+            {   // RemoveItemFromBuyBackSlot(false): the slot empties, the item object goes to the bags
+                Writer w;
+                w.u64(buybackGuidFor((int)slot - 69));
+                send(0x0AA, w.b);
+            }
+            b = BuybackSlot();
+            sendInventory();
+            sendSelfFields();
+            saveSoon_ = true;
+            return;
+        }
         case CMSG_SELL_ITEM: {
             const uint64_t itemGuid = r.u64();
             const uint8_t count = r.u8();
@@ -1830,12 +1904,19 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             const uint32_t low = (uint32_t)itemGuid;
             const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu) : -1;
             const uint8_t before = world_.playerProfile().bagCount;
+            const BagItem sold = index >= 0 && index < before ? world_.playerProfile().bag[(size_t)index] : BagItem();
             const uint32_t paid = (isVendor && near && index >= 0) ? world_.sellBagItem(index, count, nowMs) : 0;
             if (!paid) {
                 Writer w;
                 w.u64(npc); w.u64(itemGuid); w.u8(2);   // SELL_ERR_CANT_SELL_ITEM
                 send(SMSG_SELL_ITEM, w.b);
                 return;
+            }
+            {   // HandleSellItemOpcode: what was sold goes to a buyback slot at the price paid
+                BagItem back = sold;
+                const ItemTemplate* st = data_->item(sold.entry);
+                back.count = (uint16_t)(st && st->sellPrice ? paid / st->sellPrice : (sold.count ? sold.count : 1));
+                addBuyback(back, paid, nowMs);
             }
             // The slots after the sold one moved up: their objects go and come back with the new contents.
             for (int i = index; i < before; ++i) {
@@ -6661,7 +6742,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 handleLoot(op, p.second, nowMs);
                 break;
             case CMSG_MESSAGECHAT: handleChat(p.second, nowMs); break;
-            case CMSG_GOSSIP_HELLO: case CMSG_LIST_INVENTORY: case CMSG_BUY_ITEM: case CMSG_SELL_ITEM:
+            case CMSG_GOSSIP_HELLO: case CMSG_LIST_INVENTORY: case CMSG_BUY_ITEM: case CMSG_SELL_ITEM: case CMSG_BUYBACK_ITEM:
             case CMSG_QUESTGIVER_HELLO:   // (a vendor that also gives quests is opened with this one)
             case CMSG_GOSSIP_SELECT_OPTION: case CMSG_NPC_TEXT_QUERY:
                 handleVendor(op, p.second, nowMs);

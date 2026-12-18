@@ -260,6 +260,52 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(std::fabs(w.bind.x - bx) < 0.01f, "the dead can't bind (%.1f)", w.bind.x);
         }
     }
+    {   // S2: AddItemToBuyBackSlot / HandleBuybackItem
+        printf("\n== S2 buyback ==\n");
+        remove("/tmp/w3d_offline_spells/audit_buyback.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Regretful"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_buyback.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t vendor = 0, junk = 0;
+        for (const auto& kv : data.vendors) if (!vendor && data.creature(kv.first)) vendor = kv.first;
+        for (const ItemTemplate& t : data.items) if (!junk && t.sellPrice >= 5 && t.maxStack <= 1 && t.cls == 4) junk = t.entry;
+        Entity* v = vendor ? w.summonCreature(vendor, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v && junk, "a vendor (%u) and an item to sell (%u)", vendor, junk);
+        if (v && junk) {
+            v->npcFlags |= 0x4; v->faction = 35;
+            CharacterProfile& pr = w.playerProfileMutable();
+            const uint32_t price = data.item(junk)->sellPrice;
+            auto sellLast = [&] {
+                int idx = -1;
+                for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == junk) idx = i;
+                if (idx < 0) return false;
+                Writer x; x.u64(0x40002000u | (uint32_t)idx); x.u8(0);
+                Writer y; y.u64(v->guid); y.b.insert(y.b.end(), x.b.begin(), x.b.end());
+                h.session.injectForTest(0x1A0, y.b); h.run(100);
+                return true;
+            };
+            for (int i = 0; i < 13; ++i) w.addItemToPlayer(junk, 1, h.now);
+            h.run(200);
+            int sold = 0;
+            for (int i = 0; i < 13 && sellLast(); ++i) ++sold;
+            CHECK(sold == 13 && w.countPlayerItem(junk) == 0, "13 sold (%d), none left (%u)", sold, w.countPlayerItem(junk));
+            int filled = 0;
+            for (int i = 0; i < 12; ++i) if (h.session.buybackItemForTest(i).entry == junk) ++filled;
+            CHECK(filled == 12, "the 12 buyback slots hold them, the 13th took the oldest slot (%d)", filled);
+            const uint32_t before = p->money;
+            Writer x; x.u64(v->guid); x.u32(69 + 3);
+            h.session.injectForTest(0x290, x.b); h.run(200);
+            CHECK(w.countPlayerItem(junk) == 1 && p->money + price == before && !h.session.buybackItemForTest(3).entry,
+                  "bought back for its sell price (%u copper paid, %u in the bags)", before - p->money, w.countPlayerItem(junk));
+            const auto shown = h.gs.buybackItems();
+            CHECK(shown.size() == 11 && shown[0].entry == junk && shown[0].price == price, "the client's buyback tab shows the other 11 (%zu)", shown.size());
+            p->money = 0; pr.money = 0;
+            Writer y; y.u64(v->guid); y.u32(69 + 4);
+            h.session.injectForTest(0x290, y.b); h.run(200);
+            CHECK(w.countPlayerItem(junk) == 1 && h.session.buybackItemForTest(4).entry == junk, "not without the money");
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

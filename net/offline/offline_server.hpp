@@ -140,7 +140,13 @@ private:
     uint32_t vendorCurrentCount(uint64_t npc, const VendorGoods& g);
     uint32_t vendorUseStock(uint64_t npc, const VendorGoods& g, uint32_t used);
     bool vendorItemVisible(const Entity& npc, const VendorGoods& g) const;
+    // parity audit (S2): Player::AddItemToBuyBackSlot / HandleBuybackItem - the 12 buyback slots (not saved, like vMaNGOS)
+    struct BuybackSlot { BagItem item; uint32_t price = 0, stamp = 0; };
+    std::array<BuybackSlot, 12> buyback_{};
+    int buybackCurrent_ = 0;
+    void addBuyback(const BagItem& item, uint32_t price, uint32_t nowMs);
 public:
+    const BagItem& buybackItemForTest(int slot) const { return buyback_[(size_t)slot].item; }
     int64_t vendorClockSkewForTest = 0;
 private:
     // WoWVita: companions as on Microbot WoW (".z ..." and the innkeeper's hiring)

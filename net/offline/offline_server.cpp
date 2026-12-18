@@ -3160,7 +3160,7 @@ void OfflineSession::sendSpellBook() {
         std::vector<std::pair<uint32_t, uint32_t>> cds;
         if (st)
             for (const auto& c : st->cooldownEnd)
-                if (c.second > world_.nowMs()) cds.push_back({c.first, c.second - world_.nowMs()});
+                if (c.second > world_.nowMs() && c.second != 0xFFFFFFFFu) cds.push_back({c.first, c.second - world_.nowMs()});   // (an "on event" hold is not sent)
         w.u16((uint16_t)std::min<size_t>(cds.size(), 200));
         for (size_t i = 0; i < cds.size() && i < 200; ++i) {
             w.u16((uint16_t)cds[i].first);
@@ -6298,6 +6298,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     w.u64(e.b);
                     w.u32(0);
                     send(0x0B3, w.b);   // SMSG_GAMEOBJECT_CUSTOM_ANIM
+                    break;
+                }
+                if (e.flags == 0xE3) {   // parity audit F7: an "on event" cooldown starts now (SMSG_COOLDOWN_EVENT: u32 spell, u64 caster)
+                    Writer w;
+                    w.u32(e.spell);
+                    w.u64(e.a);
+                    send(0x135, w.b);
                     break;
                 }
                 if (e.flags == 0xF6) {   // a looted corpse that can be skinned: UNIT_FLAG_SKINNABLE

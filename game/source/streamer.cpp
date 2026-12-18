@@ -2181,6 +2181,11 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
                 v.parts = (uint16_t)in.model->h->submeshCount;
                 for (uint32_t k = 0; k < in.model->h->submeshCount; ++k) {
                     const W3dSubmesh& sm = in.model->subs[k];
+                    if (k < sizeof v.partMap - 1) {
+                        char c = sm.blend == W3D_BLEND_OPAQUE ? 'O' : sm.blend == W3D_BLEND_ALPHAKEY ? 'K' : sm.blend == W3D_BLEND_ALPHA ? 'A' : 'D';
+                        if (sm.flags & W3D_SUBF_UNLIT) c = (char)(c + 32);
+                        v.partMap[k] = c;
+                    }
                     if (sm.flags & W3D_SUBF_UNLIT) ++v.unlitParts;
                     if (sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD) ++v.blendedParts;
                 }

@@ -341,6 +341,8 @@ struct ConvStats {
     size_t wmoPortals = 0, wmoPortalGroups = 0;   // 6.42: portals written (each counted in both groups) / groups that hold any
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;
     size_t wmoPlacements = 0, wmoPlacedGroups = 0, wmoDoodads = 0, duplicatesSkipped = 0;
+    // lighting phase 3 audit (distinct WMO roots): doodad classification by MODR membership of the groups that reference them
+    size_t mdRoots = 0, mdRootsIncomplete = 0, mdIndoor = 0, mdExterior = 0, mdMixed = 0, mdUnreferenced = 0;
     size_t m2SubsFlipped = 0, wmoSubsFlipped = 0, uvAnims = 0;   // uvAnims: 6.41, texture transforms baked
     size_t fxModels = 0, fxEmitters = 0, fxGlows = 0;   // stage 5.32
     size_t fxAnimated = 0, fxEmittersDropped = 0, fxParticleOnly = 0;   // 5.35f: emitters without a rate or a life                                // stage 5.35: effect models with baked bone animation

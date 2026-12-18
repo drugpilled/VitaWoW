@@ -18,6 +18,7 @@
 #include "hlod.hpp"
 #include "vram_guard.hpp"
 #include "w3d_collision.h"
+#include "w3d_doodad_light.h"
 #include "w3d_ground.h"
 #include "w3d_grass.h"
 #include "w3d_liquid.h"
@@ -2152,6 +2153,37 @@ LocalLightStats streamerLocalLightStats() {
     for (TileExt* t : g_tiles) tileIds += (uint32_t)t->localLightIds.capacity();
     st.tileListBytes = tileIds * (uint32_t)sizeof(uint32_t);
     return st;
+}
+
+size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
+    size_t n = 0;
+    const float r2 = radius * radius;
+    for (TileExt* t : g_tiles) {
+        if (t->doomed || t->state != TileState::Ready) continue;
+        for (const Instance& in : t->instances) {
+            if (!in.model) continue;
+            const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
+            const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (dd > r2) continue;
+            DoodadLightView v;
+            v.modelId = in.model->id;
+            memcpy(v.pos, in.pos, sizeof v.pos);
+            v.dist = sqrtf(dd);
+            v.buildingGroup = in.model->building;
+            v.bakedColors = in.model->vertexColors != nullptr;
+            v.bakedInterior = v.bakedColors && in.model->interior;
+            v.hasAuthoredLight = in.hasAuthoredLight;
+            memcpy(v.authoredLight, in.authoredLight, 4);
+            v.indoorRule = w3d_doodad_indoor(v.bakedInterior, v.bakedColors, in.hasAuthoredLight);
+            v.batched = in.sgroup >= 0;
+            v.owner = in.owner;
+            if (n < max) out[n++] = v;
+            else if (v.dist < out[n - 1].dist) out[n - 1] = v;
+            else continue;
+            for (size_t i = n - 1; i > 0 && out[i].dist < out[i - 1].dist; --i) std::swap(out[i], out[i - 1]);
+        }
+    }
+    return n;
 }
 
 static void localLightView(uint32_t id, const float p[3], LocalLightView& v) {

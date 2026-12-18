@@ -325,6 +325,8 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 (size_t)g_lodStats.lod1, (size_t)g_lodStats.tris1, (size_t)g_lodStats.tris0, (size_t)g_lodStats.lod2, (size_t)g_lodStats.tris2, (size_t)g_lodStats.rejected);
     std::printf("  wall error (6.47): %.2f yd; building LOD errors %.2f / %.2f yd, borders %s\n", oIn.drawWallError, oIn.wmoLodError[0],
                 oIn.wmoLodError[1], oIn.wmoLodLockBorder ? "locked" : "free (6.47b)");
+    std::printf("  WMO doodad lighting (3.xx audit): %zu WMO roots, %zu with an unreadable group (no doodad of them can be indoor); doodads by their groups: %zu indoor-only (authored indoor light), %zu exterior-only, %zu shared / ambiguous / undecided, %zu referenced by no group\n",
+                st.mdRoots, st.mdRootsIncomplete, st.mdIndoor, st.mdExterior, st.mdMixed, st.mdUnreferenced);
     std::printf("  big WMO groups (6.48): %zu outside groups cut into %zu pieces of about %.0f yd\n", st.wmoGroupsCut, st.wmoChunks, oIn.wmoChunk);
     printSimplifyReport();
     printHeavyGroups(20);

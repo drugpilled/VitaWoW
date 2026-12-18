@@ -70,8 +70,17 @@ typedef struct {
     uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
     uint16_t pad;
     uint32_t mapId;               // map: Map.dbc id
-    uint32_t reserved[3];
+    uint32_t dataRevision;        // zero: legacy unsigned content
+    uint32_t reserved[2];
 } W3dPackInfo;                    // 28 bytes
+// Increment only when a content change requires reconversion.
+#define W3D_DATA_REVISION 1u
+#define W3D_MIN_DATA_REVISION 1u
+#ifdef __cplusplus
+static_assert(sizeof(W3dPackInfo)==28, "PINF size");
+static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
+static_assert(W3D_MIN_DATA_REVISION<=W3D_DATA_REVISION, "revision policy");
+#endif
 // Entry types that belong to a map (by tile id); everything else goes to the pool.
 static inline int w3d_is_tile_entry(uint32_t type) {
     return type == W3D_ENTRY_TERRAIN || type == W3D_ENTRY_PLACEMENT || type == W3D_ENTRY_WATER || type == W3D_ENTRY_LIQUID ||

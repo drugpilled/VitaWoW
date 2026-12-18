@@ -2155,6 +2155,29 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
+// Lighting phase 5: the colour of the room around p: the authored (MODD) colours of the indoor-rule furniture within `radius`,
+// nearer ones counting more. Returns how many placements counted (0 = no room colour here).
+size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
+    double sum[3] = {0, 0, 0}, wsum = 0;
+    size_t n = 0;
+    const float r2 = radius * radius;
+    for (TileExt* t : g_tiles) {
+        if (t->doomed || t->state != TileState::Ready) continue;
+        for (const Instance& in : t->instances) {
+            if (!in.model || !in.hasAuthoredLight || in.model->vertexColors) continue;
+            const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
+            const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (dd > r2) continue;
+            const double w = 1.0 / (1.0 + sqrtf(dd));
+            for (int k = 0; k < 3; ++k) sum[k] += w * in.authoredLight[k] / 255.0;
+            wsum += w;
+            ++n;
+        }
+    }
+    if (!n) return 0;
+    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
+    return n;
+}
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;
     const float r2 = radius * radius;

@@ -2189,6 +2189,8 @@ static u32 g_clFrame = 0, g_clScanFrame = 0;
 struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0; bool inited = false; };
 static std::unordered_map<uint64_t, CharLightState> g_clState;
 static unsigned g_clUnits = 0, g_clLit = 0;
+static bool g_clRoom = false;   // inside a building with furniture colours: characters take the room (flat) light
+static float g_clRoomRgb[3] = {1, 1, 1};
 static u64 g_clTicks = 0;
 static float g_clUsShown = 0;
 static void charLightFrameBegin(const float camPos[3]) {
@@ -2196,11 +2198,14 @@ static void charLightFrameBegin(const float camPos[3]) {
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
     g_clUnits = g_clLit = 0;
     g_clTicks = 0;
-    if (!g_charLightOn) { g_clCands.clear(); return; }
+    if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; return; }
     const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
     if (g_clFrame - g_clScanFrame >= 12 || dx * dx + dy * dy + dz * dz > 100.0f) {   // (5.10: the catalog scan is the costly part)
         g_clScanFrame = g_clFrame;
         memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
+        float rr[3];
+        g_clRoom = rendererCameraInside() && streamerRoomColor(camPos, 14.0f, rr) >= 2;   // (the room: the furniture's own colour)
+        if (g_clRoom) for (int k = 0; k < 3; ++k) g_clRoomRgb[k] = rr[k];
         LocalLightView v[48];
         const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
         g_clCands.clear();
@@ -2219,7 +2224,7 @@ static void charLightFrameBegin(const float camPos[3]) {
 }
 // The multiplier (R low byte) for one character at pos; white when off / no light near.
 static u32 charLightTint(uint64_t key, const float pos[3]) {
-    if (!g_charLightOn || g_clCands.empty()) return 0x00FFFFFFu;
+    if (!g_charLightOn || (g_clCands.empty() && !g_clRoom)) return 0x00FFFFFFu;
     const u64 t0 = svcGetSystemTick();
     ++g_clUnits;
     CharLightState& st = g_clState[key];
@@ -2228,7 +2233,7 @@ static u32 charLightTint(uint64_t key, const float pos[3]) {
         st.evalFrame = g_clFrame;
         float chest[3] = {pos[0], pos[1], pos[2] + 1.0f};
         const CharLightResult r = charLightEvaluate(chest, g_clCands.data(), g_clCands.size(), CharLightConfig());
-        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k];
+        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (g_clRoom ? g_clRoomRgb[k] : 1.0f);
         if (!st.inited) { for (int k = 0; k < 3; ++k) st.shown[k] = st.target[k]; st.inited = true; }
     }
     charLightSmooth(st.shown, st.target, 0.04f);
@@ -2432,7 +2437,8 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             const u32 want = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;   // (6.62: ci.tint colours it: a ghost's blue)
             if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
             bc.bind(0, m.texSlot == W3D_NO_TEXTURE ? streamerWhiteTexture() : creatureTex(d, h, ct, m.texSlot), fc);
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, 0.55f, 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+            // phase 5: in a furnished room the light is flat (as the furniture's) and the room's colour is in the tint
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, g_clRoom ? 1.0f : 0.55f, g_clRoom ? 0.0f : 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
             uint32_t first = m.firstIndex, count = m.indexCount;
             const W3dSubLod* lods = subLods;
             const int lod = unitLod;

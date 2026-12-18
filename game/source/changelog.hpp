@@ -3,7 +3,7 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Lamps light characters", "You, companions and creatures now pick up the colour of nearby lamps and torches in the cities and dungeons (a warm glow near a brazier). Turn it off or on with .dbg charlight off / on."},
+    {"Characters take the room light", "Inside Undercity and other furnished buildings, you, companions and creatures are now lit like the furniture around them (flat, in the room's colour) instead of by the outdoor sun, and still pick up the glow of nearby lamps. .dbg charlight off / on switches it."},
     {"Undercity crates and shared furniture", "Furniture that two rooms (or a room and the street) share, such as the crates in Undercity, now takes the room colour instead of bright outdoor sunlight."},
     {"Pet taunts, Deadmines, night elf jumps", "Growl, Bite, Claw and the other focus abilities of hunter pets now work (they always failed for lack of focus), and pets get their focus back over time. Monsters now turn on whoever has the most threat, so a pet's Growl or Torment and a tank's threat pull them off you. In the Deadmines, Sneed jumps out of his Shredder again, so the doors past him open. Night elves (and other models that have one) sometimes somersault when they jump, as in the original game."},
     {"Undercity furniture lighting", "Furniture inside Undercity now gets the same indoor colour as the walls instead of flat outdoor light, and that building's own baked colours and lamps are read too, even though one of its group files is cut short, and that group (one room of Undercity) is now built instead of being dropped."},

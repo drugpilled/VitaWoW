@@ -1,3 +1,4 @@
+#include "w3d_pack_reader.hpp"
 // streamer.cpp — background tile streaming.
 //
 // Threads:
@@ -48,38 +49,7 @@ void pcTestIoDelay(int file, uint32_t offset, uint32_t size);   // tests/streame
 // ================================================================== index
 namespace {
 // One file's header, index and PINF (absent: a standalone pack, info.kind 0, buildId 0).
-bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info, char* err, size_t errLen) {
-    FILE* f = fopen(p, "rb");
-    if (!f) { snprintf(err, errLen, "cannot open %s", p); return false; }
-    W3dPackHeader h;
-    bool ok = fread(&h, 1, sizeof h, f) == sizeof h && h.magic == W3DP_MAGIC;
-    if (!ok) snprintf(err, errLen, "%s: not a W3DP pack", p);
-    else if (h.version != W3DP_VERSION) {
-        snprintf(err, errLen, "pack version %lu, need %u: re-run the converter", (unsigned long)h.version, W3DP_VERSION);
-        ok = false;
-    }
-    if (ok) {
-        out.resize(h.entryCount);
-        ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
-        if (!ok) snprintf(err, errLen, "%s: bad pack index", p);
-    }
-    *info = W3dPackInfo{};
-    bool seenInfo = false;
-    if (ok)
-        for (const W3dEntry& e : out)
-            if (e.type == W3D_ENTRY_PACKINFO) {
-                if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
-                    fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
-                    info->kind > W3D_PACK_MAP) {
-                    snprintf(err, errLen, "%s: malformed PINF metadata", p);
-                    ok = false;
-                    break;
-                }
-                seenInfo = true;
-            }
-    fclose(f);
-    return ok;
-}
+
 }  // namespace
 
 bool PackIndex::open(const char* p, char* err, size_t errLen) {
@@ -124,7 +94,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 snprintf(err, errLen, "%s is from another conversion than %s: copy all files of one w3dconv --all run", cp, p);
                 return false;
             }
-            if (pi.dataRevision != dataRevision) {
+            if (!w3dMatchingPool(info, pi)) {
                 snprintf(err, errLen, "%s: data revision %u differs from map revision %u; copy one complete conversion", cp, (unsigned)pi.dataRevision, (unsigned)dataRevision);
                 return false;
             }

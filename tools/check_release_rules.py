@@ -9,9 +9,17 @@
    Please reconvert". A converter change that leaves the output as it was says so with a "Reconvert: not needed (<why>)"
    line in each such commit's message.
 3. When W3D_MIN_DATA_REVISION goes up, the newest changelog entry says the data must be reconverted ("reconvert").
+4. A pull request's description has a line "Reconvert needed: yes" or "Reconvert needed: no" (exactly one), and it
+   says yes when W3D_MIN_DATA_REVISION goes up.
+5. AGENTS.md and CLAUDE.md hold the same rules (agents read one or the other).
+
+Pull-request labels opt out like the commit lines: "no-player-impact" for rule 1, "no-reconvert" for rule 2.
 
     python3 tools/check_release_rules.py <base> <head>      (git revisions; CI passes the push's or the PR's range)
+
+CI also sets PR_LABELS (comma-separated) and PR_BODY for pull requests.
 """
+import os
 import re
 import subprocess
 import sys
@@ -45,8 +53,10 @@ def main():
         print(__doc__)
         return 2
     base, head = sys.argv[1], sys.argv[2]
-    if set(base) == {"0"}:   # (a new branch: its last commit)
-        base = f"{head}~1"
+    if set(base) == {"0"} or subprocess.run(["git", "cat-file", "-e", f"{base}^{{commit}}"], capture_output=True).returncode:
+        base = f"{head}~1"   # (a new branch, or a force push whose old tip is gone: check the last commit)
+    is_pr = "PR_BODY" in os.environ
+    labels = {l.strip() for l in os.environ.get("PR_LABELS", "").split(",") if l.strip()}
     changed = [p for p in git("diff", "--name-only", f"{base}..{head}").splitlines() if p]
     commits = [c for c in git("rev-list", "--no-merges", f"{base}..{head}").splitlines() if c]
     problems = []
@@ -60,7 +70,7 @@ def main():
         return out
 
     # 1. the changelog
-    if touches(changed, PLAYER_FACING, NOT_PLAYER_FACING) and CHANGELOG not in changed:
+    if touches(changed, PLAYER_FACING, NOT_PLAYER_FACING) and CHANGELOG not in changed and "no-player-impact" not in labels:
         unexplained = [c for c, msg in commits_touching(PLAYER_FACING, NOT_PLAYER_FACING) if not re.search(r"^Changelog: none", msg, re.M)]
         if unexplained:
             problems.append(f"player-facing files changed but {CHANGELOG} did not; add an entry, or put a 'Changelog: none (<why>)' line in "
@@ -68,10 +78,10 @@ def main():
     # 2. the converted data's revision
     rev0, rev1 = revision(base, "W3D_DATA_REVISION"), revision(head, "W3D_DATA_REVISION")
     min0, min1 = revision(base, "W3D_MIN_DATA_REVISION"), revision(head, "W3D_MIN_DATA_REVISION")
-    if touches(changed, CONVERTER_OUTPUT) and rev0 == rev1:
+    if touches(changed, CONVERTER_OUTPUT) and (rev0 == rev1 or min0 == min1) and "no-reconvert" not in labels:
         unexplained = [c for c, msg in commits_touching(CONVERTER_OUTPUT) if not re.search(r"^Reconvert: not needed", msg, re.M)]
         if unexplained:
-            problems.append(f"converter output files changed but W3D_DATA_REVISION stayed {rev1}; raise W3D_DATA_REVISION and "
+            problems.append(f"converter output files changed but W3D_DATA_REVISION ({rev0}->{rev1}) and W3D_MIN_DATA_REVISION ({min0}->{min1}) did not both go up; raise W3D_DATA_REVISION and "
                             "W3D_MIN_DATA_REVISION in common/w3d_format.h (the client then asks the player to reconvert), or put a "
                             "'Reconvert: not needed (<why>)' line in these commits' messages: " + ", ".join(c[:7] for c in unexplained))
     # 3. a reconversion is announced in the changelog
@@ -79,8 +89,22 @@ def main():
         newest = re.search(r'kChangelog\[\] = \{\s*\{"([^"]*)", "([^"]*)"', git("show", f"{head}:{CHANGELOG}"))
         if not newest or "reconvert" not in (newest.group(1) + newest.group(2)).lower():
             problems.append(f"W3D_MIN_DATA_REVISION went from {min0} to {min1}: the newest changelog entry must tell players to reconvert")
+    # 4. the pull request says whether a reconvert is needed
+    if is_pr:
+        answers = re.findall(r"^\s*Reconvert needed:\s*(yes|no)\b", os.environ["PR_BODY"], re.M | re.I)
+        if len(answers) != 1:
+            problems.append("the pull request description needs exactly one line 'Reconvert needed: yes' or 'Reconvert needed: no' "
+                            "(see .github/pull_request_template.md)")
+        elif min0 is not None and min1 is not None and min1 > min0 and answers[0].lower() != "yes":
+            problems.append(f"W3D_MIN_DATA_REVISION went from {min0} to {min1}: the description must say 'Reconvert needed: yes'")
+    # 5. one set of rules for every agent
+    try:
+        if git("show", f"{head}:CLAUDE.md") != git("show", f"{head}:AGENTS.md"):
+            problems.append("CLAUDE.md and AGENTS.md differ; keep them identical")
+    except subprocess.CalledProcessError:
+        problems.append("CLAUDE.md or AGENTS.md is missing")
     if problems:
-        print("Release rules (CLAUDE.md, docs/DEVELOPMENT.md):")
+        print("Release rules (CLAUDE.md, CONTRIBUTING.md):")
         for p in problems:
             print(" - " + p)
         return 1

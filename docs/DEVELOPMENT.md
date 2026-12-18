@@ -22,7 +22,8 @@ Mandatory for every change, by anyone; CI checks them. See [CLAUDE.md](../CLAUDE
 (`game/source/changelog.hpp`) with every player-facing change, and a `W3D_DATA_REVISION` / `W3D_MIN_DATA_REVISION` bump
 (the client's "Your converted game data is outdated. Please reconvert" notice, announced in the changelog) with every
 change to the converter's output. Commit-message lines `Changelog: none (<why>)` and `Reconvert: not needed (<why>)`
-mark the exceptions.
+(or the pull-request labels `no-player-impact` and `no-reconvert`) mark the exceptions, and every pull request says
+`Reconvert needed: yes` or `no`. Details: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Building
 

@@ -299,6 +299,7 @@ int main() {
         CHECK(std::memcmp(encoded,legacy,16)==0 && std::memcmp(encoded+20,legacy+20,8)==0,"PINF unchanged fields");
         W3dPackInfo decoded{}; std::memcpy(&decoded,encoded,sizeof decoded);
         CHECK(decoded.dataRevision==W3D_DATA_REVISION && decoded.buildId==info.buildId,"revision roundtrip");
+        CHECK(0u < W3D_MIN_DATA_REVISION && decoded.dataRevision >= W3D_MIN_DATA_REVISION,"legacy and current revision policy");
     }
     testLocalLightCatalog();
     {

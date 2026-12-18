@@ -4331,18 +4331,24 @@ int main() {
                 // Require overhead collision as corroboration, not just a group flag.
                 float ceiling;
                 const bool covered = streamerCeilingAbove(point[0], point[1], point[2], &ceiling);
-                // Undercity is a mountable capital despite being a roofed WMO below terrain.
+                // Issue #28 item 1: the whole of every capital city is mountable (Undercity
+                // was first: a roofed WMO below terrain). City WMOs mix interior groups,
+                // gates, arches and tunnels into their streets, so the group heuristic
+                // above refused mounts in patches of Stormwind, Ironforge and Orgrimmar.
                 // Resolve the same area hierarchy used by the HUD, but do not use its
                 // depth-only fallback here: nearby Tirisfal caves are not city streets.
                 uint32_t area = audio::area();
-                bool undercity = false;
+                bool capital = false;
                 for (int i = 0; area && area != ~0u && i < 8; ++i) {
-                    if (area == 1497) { undercity = true; break; }
+                    if (area == 1497 || area == 1519 || area == 1537 ||   // Undercity, Stormwind City, Ironforge
+                        area == 1637 || area == 1638 || area == 1657) {   // Orgrimmar, Thunder Bluff, Darnassus
+                        capital = true; break;
+                    }
                     const uint32_t parent = zoneParentOf(area);
                     if (!parent || parent == area) break;
                     area = parent;
                 }
-                const bool indoors = !undercity && ((interior && !exterior && covered) ||
+                const bool indoors = !capital && ((interior && !exterior && covered) ||
                                       (underground && !exterior));
                 game->noteIndoorState(indoors, netMs);
             }

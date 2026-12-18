@@ -66,7 +66,7 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| I1 | Equip rules (class, race, level, skill, proficiency, unique) | offline_items.cpp | Player::CanEquipItem, CanUseItem | Outstanding | |
+| I1 | Equip rules (class, race, level, skill, proficiency, unique) | offline_items.cpp | Player::CanEquipItem, CanUseItem | Regression verified | Class, race, level, required skill and proficiency matched. Defects fixed: armor could be changed in combat and anything while stunned (CanEquipItem: only weapons, shields, held off-hands, relics and ammo in combat; nothing stunned; same for taking off); item_template.required_spell was ignored (99 items: engineers' goggles etc., new IRSP pack section, tools/offline_data/add_item_spells.py); required reputation wasn't checked to equip (CanUseItem(Item*)). Honor rank requirements are PvP (accepted). Test: ONLY_AUDIT. |
 | I2 | Item stats, armor, resistances applied | offline_items.cpp | Player::_ApplyItemMods | Outstanding | |
 | I3 | Item sets | offline_items.cpp | Player::AddItemsSetItem | Regression verified | Defects fixed: a broken piece dropped out of its set and two identical pieces counted once; vMaNGOS counts every worn piece whatever its state (_ApplyAllItemMods: set bonuses don't depend on broken state). Thresholds and the required skill (ItemSet.dbc) match AddItemsSetItem. Test: ONLY_AUDIT. |
 | I4 | Random properties (of the Bear ...) | offline_items.cpp | ItemEnchantmentMgr, Item::GenerateItemRandomPropertyId | Outstanding | |
@@ -152,3 +152,4 @@ Device checks the owner needs to run are collected at the end.
 - S3 trainers: as a human priest, open a priest trainer. The list should have no Starshards, Shadowguard or other races' spells, and the usual spells should still be there. (On the Vita, SkillRaceClassInfo rows from skills.txt decide; the host pack has none.)
 - S2 buyback: sell two items to a vendor, open the Buyback tab, buy one back. It should cost what you were paid, come back with its durability, and the other should stay in the tab.
 - C10 speeds: get hit by a slow (Frostbolt, Hamstring) and walk backwards and swim. Both should be slower too. Drink a Swim Speed Potion and swim: faster. Bring a fleeing mob to low health: it should run noticeably slower.
+- I1 equip rules: in a fight, try to put on a piece of armor (refused, "You can't do that while in combat") and swap a weapon (allowed).

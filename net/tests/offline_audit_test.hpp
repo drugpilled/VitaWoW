@@ -386,6 +386,49 @@ static int parityAuditTests(const WorldData& data) {
                   "a hurt beast runs at 70 / 60 / 50 %% under 16 / 11 / 6 %% health (%.2f / %.2f / %.2f)", at12 / full, at8 / full, at3 / full);
         }
     }
+    {   // I1: Player::CanEquipItem / CanUseItem - combat, stun, required spell, reputation
+        printf("\n== I1 equip rules ==\n");
+        remove("/tmp/w3d_offline_spells/audit_equip.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Dresser"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_equip.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        CharacterProfile& pr = w.playerProfileMutable();
+        uint32_t cloth = 0, sword = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (!cloth && t.cls == 4 && t.subclass == 1 && t.inventoryType == 7 && t.requiredLevel <= 1 && !w.canEquip(t.entry)) cloth = t.entry;   // legs
+            if (!sword && t.cls == 2 && t.subclass == 7 && t.inventoryType == 13 && t.requiredLevel <= 1 && !w.canEquip(t.entry)) sword = t.entry;
+        }
+        CHECK(cloth && sword, "cloth legs (%u) and a one-handed sword (%u)", cloth, sword);
+        Entity* foe = nullptr;
+        for (const CreatureTemplate& t : data.creatures)
+            if (!foe && t.rank == 0 && t.creatureType == 1) foe = w.summonCreature(t.entry, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        auto bagIndex = [&](uint32_t e) { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) return i; return -1; };
+        if (cloth && sword && foe) {
+            pr.equipment[6] = 0; pr.equipment[15] = 0;
+            w.addItemToPlayer(cloth, 1, h.now); w.addItemToPlayer(sword, 1, h.now);
+            foe->victim = p->guid;   // (it fights the player: in combat)
+            int ch[2];
+            CHECK(w.equipFromBag(bagIndex(cloth), ch) == 8, "in combat armor can't be put on");
+            CHECK(w.equipFromBag(bagIndex(sword), ch) == 0, "but a weapon can");
+            CHECK(w.unequipToBag(15) == 0, "and taken off");
+            foe->victim = 0;
+            p->stunnedUntilMs = h.now + 10000;
+            CHECK(w.equipFromBag(bagIndex(sword), ch) == 7, "stunned: nothing");
+            p->stunnedUntilMs = 0;
+            CHECK(w.equipFromBag(bagIndex(cloth), ch) == 0, "out of combat the legs go on");
+        }
+        CHECK(data.itemReqSpell.size() > 50, "%zu items need a spell", data.itemReqSpell.size());
+        if (cloth) {   // (a made-up requirement on the legs: every real one also needs a profession skill)
+            WorldData& md = const_cast<WorldData&>(data);
+            md.itemReqSpell[cloth] = 20219;   // Gnomish Engineer
+            CHECK(w.canEquip(cloth) == 3 && w.equipWhy(cloth).rfind("Requires", 0) == 0, "without the spell: \"%s\"", w.equipWhy(cloth).c_str());
+            md.itemReqSpell.erase(cloth);
+        }
+        uint32_t repItem = 0;
+        for (const auto& kv : data.itemRep) if (!repItem && data.item(kv.first) && data.item(kv.first)->requiredLevel <= 1 && !w.repAllowsItem(kv.first) && kv.second.rank >= 5) repItem = kv.first;
+        if (repItem) CHECK(w.canEquip(repItem) == 5 || w.canEquip(repItem) == 2 || w.canEquip(repItem) == 3, "a reputation item can't be used without the standing (%u: %u)", repItem, w.canEquip(repItem));
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

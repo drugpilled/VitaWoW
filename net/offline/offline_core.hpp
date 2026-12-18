@@ -511,6 +511,7 @@ struct WorldData {
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
+    std::unordered_map<uint32_t, uint32_t> itemReqSpell;   // IRSP: item_template.required_spell (Player::CanUseItem)
     std::unordered_map<uint32_t, uint32_t> questRewXp;   // QRXP: quest_template.RewXP (empty: an older pack, derived from RewMoneyMaxLevel)
     std::array<uint32_t, 64> exploreBaseXp{};                          // exploration_basexp by level
     struct AreaInfo { uint16_t map = 0; uint32_t zone = 0; uint16_t exploreBit = 0; uint32_t flags = 0; int16_t level = 0; };
@@ -1241,6 +1242,7 @@ public:
     int splitStored(int fromV, int toV, int count);   // CMSG_SPLIT_ITEM: 'count' of a stack into an empty slot
     int moveStored(int fromV, int toV);          // swap / merge / move between virtual slots; 0 done, else an InventoryResult
     int swapWorn(int a, int b);                  // two worn slots traded: the rings, the trinkets, the main / off hand: 0 done, 1 not allowed
+    uint8_t equipStateBlock(uint32_t entry) const;   // parity audit I1: 0, 37 stunned, 60 in combat
     int unequipToBag(int slot);                  // WoWVita: a worn item into the first free backpack slot: 0 done, 1 nothing there, 3 backpack full
     bool destroyItem(bool worn, int slot, int count);   // WoWVita: CMSG_DESTROYITEM: worn slot 0..18, or the backpack index; count 0 / past the stack = all
     void recomputeGear();   // weapon damage / speed and armour from what is worn

@@ -1687,10 +1687,24 @@ int World::swapWorn(int a, int b) {
     return 0;
 }
 
+// Player::CanEquipItem / CanUnequipItem: not while stunned (37 YOU_ARE_STUNNED); in combat only weapons, shields, held
+// off-hands, relics and ammo change (60 NOT_IN_COMBAT, ItemPrototype::CanChangeEquipStateInCombat)
+uint8_t World::equipStateBlock(uint32_t entry) const {
+    if (!player_ || !useSpellEngine()) return 0;
+    const UnitSpellState* st = spellStateIf(*player_);
+    if ((st && st->stunned) || player_->stunnedUntilMs > now_) return 37;
+    const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
+    if (!it) return 0;
+    const bool anyTime = it->inventoryType == 28 || it->inventoryType == 14 || it->inventoryType == 23 || it->cls == 2 || it->cls == 6;
+    if (!anyTime && inCombatWith(*player_)) return 60;
+    return 0;
+}
+
 int World::unequipToBag(int slot) {
     if (!player_) return 1;
     CharacterProfile& p = profiles_[0];
     if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return 1;
+    if (const uint8_t why = equipStateBlock(p.equipment[(size_t)slot])) return why;
     const int fv = freeVSlotFor(p.equipment[(size_t)slot]);
     if (fv < 0 || p.bagCount >= kMaxBag) return 3;
     BagItem& b = p.bag[p.bagCount];
@@ -1746,7 +1760,8 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     int slot = equipSlotFor(it->inventoryType);
     if (slot < 0) return 1;
     if (it->requiredLevel > player_->level) return 2;
-    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : 6;   // WoWVita step 3
+    if (const uint8_t why = canEquip(p.bag[index].entry)) return why == 1 ? 2 : why == 2 ? 4 : why == 3 ? 5 : why == 5 ? 9 : 6;   // WoWVita step 3 (9: reputation)
+    if (const uint8_t why = equipStateBlock(p.bag[index].entry)) return why == 37 ? 7 : 8;   // (stunned / in combat)
     // a one-hander: the off hand when the main hand is taken and it can dual wield (vMaNGOS FindEquipSlot)
     if (it->inventoryType == 13 && slot == 15 && p.equipment[15] && !p.equipment[16] && player_ && knows(*player_, 674)) {
         const ItemTemplate* cur = data_->item(p.equipment[15]);

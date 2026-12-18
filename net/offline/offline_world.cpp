@@ -555,7 +555,14 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float dx = tx - e.x, dy = ty - e.y;
     const float d = std::sqrt(dx * dx + dy * dy);
     if (d <= stopAt || d < 0.01f) { e.moving = false; return; }
-    const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
+    float speed = e.speed;
+    // Unit::UpdateSpeed(MOVE_RUN): a hurt creature slows down (not a pet, a world boss or NO_WOUNDED_SLOWDOWN 0x40)
+    if (e.objType == 3 && !e.bot && !e.self && !e.petOwner && e.rank != 3 && e.maxHp && useSpellEngine() &&
+        !(data_ && (data_->staticFlags2(e.entry) & 0x40u))) {
+        const float pct = (float)e.hp / (float)e.maxHp;
+        speed *= pct < 0.06f ? 0.5f : pct < 0.11f ? 0.6f : pct < 0.16f ? 0.7f : 1.0f;   // (Creature::Update: under 16, 11, 6 %)
+    }
+    const float step = speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)

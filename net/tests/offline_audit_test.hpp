@@ -336,6 +336,56 @@ static int parityAuditTests(const WorldData& data) {
             md.itemSets = savedSets; md.itemSetOf = savedOf;
         }
     }
+    {   // C10: Unit::UpdateSpeed - swim speed auras, slows on every speed, a hurt creature slows down
+        printf("\n== C10 movement speeds ==\n");
+        remove("/tmp/w3d_offline_spells/audit_speed.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Swimmer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_speed.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t swimSpell = 0, slowSpell = 0;
+        for (const SpellInfo& si : data.spellInfos) {
+            if (!swimSpell && si.effect[0] == 6 && si.aura[0] == 58 && si.basePoints[0] + 1 >= 50 && !si.effect[1] && !si.effect[2]) swimSpell = si.id;
+            if (!slowSpell && si.effect[0] == 6 && si.aura[0] == 33 && si.targetA[0] == 6 && si.castingTimeIndex <= 1 && !(si.attributes & 0x40) && si.basePoints[0] + 1 <= -30 && si.basePoints[0] + 1 >= -60 && !si.effect[1] && !si.effect[2]) slowSpell = si.id;
+        }
+        if (const SpellInfo* cp = data.spellInfo(3409); cp && cp->aura[0] == 33) slowSpell = 3409;   // Crippling Poison: -50 %
+        CHECK(swimSpell && slowSpell, "a swim speed spell (%u) and a slow (%u)", swimSpell, slowSpell);
+        if (swimSpell && slowSpell) {
+            w.castSpell(*p, swimSpell, p->guid, nullptr, h.now, true, 0); h.run(100);
+            const float swim = w.spellState(*p).swimMult;
+            CHECK(swim > 1.4f && w.spellState(*p).speedMult < 1.01f, "the swim aura speeds swimming only (swim x%.2f, run x%.2f)", swim, w.spellState(*p).speedMult);
+            // (the slow on a creature: its swim, run and run back speeds come from the same Unit::UpdateSpeed)
+            Entity* slower = nullptr;
+            for (const CreatureTemplate& t : data.creatures)
+                if (!slower && t.rank == 0 && t.creatureType == 1) slower = w.summonCreature(t.entry, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (slower) {
+                slower->faction = 14;
+                w.castSpell(*slower, swimSpell, slower->guid, nullptr, h.now, true, 0);
+                h.run(50);
+                const float swimBefore = w.spellState(*slower).swimMult;
+                w.castSpell(*p, slowSpell, slower->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(w.engineHasAuraForTest(*slower, slowSpell), "slowed");
+                const UnitSpellState& st = w.spellState(*slower);
+                CHECK(st.backMult < 0.75f && st.swimMult < swimBefore - 0.2f && st.speedMult < 0.75f, "a slow hits running, running back and swimming (x%.2f, x%.2f, x%.2f of x%.2f)", st.speedMult, st.backMult, st.swimMult, swimBefore);
+            }
+        }
+        Entity* boar = nullptr;
+        for (const CreatureTemplate& t : data.creatures)
+            if (!boar && t.rank == 0 && t.creatureType == 1 && !(data.staticFlags2(t.entry) & 0x40u)) boar = w.summonCreature(t.entry, p->x + 20, p->y, p->z, 0, 600000, h.now);
+        CHECK(boar, "a beast");
+        if (boar) {
+            auto stride = [&](float pct) {
+                boar->hp = std::max<int32_t>(1, (int32_t)((float)boar->maxHp * pct));
+                boar->x = p->x + 20; boar->y = p->y;
+                const float x0 = boar->x;
+                w.moveTowardForTest(*boar, p->x - 50, p->y);
+                return std::fabs(boar->x - x0);
+            };
+            const float full = stride(1.0f), at12 = stride(0.12f), at8 = stride(0.08f), at3 = stride(0.03f);
+            CHECK(std::fabs(at12 / full - 0.7f) < 0.02f && std::fabs(at8 / full - 0.6f) < 0.02f && std::fabs(at3 / full - 0.5f) < 0.02f,
+                  "a hurt beast runs at 70 / 60 / 50 %% under 16 / 11 / 6 %% health (%.2f / %.2f / %.2f)", at12 / full, at8 / full, at3 / full);
+        }
+    }
     {   // R3: Player::CalculateReputationGain - Human Diplomacy (MOD_REPUTATION_GAIN) adds 10 % to gains, not to losses
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {

@@ -516,7 +516,7 @@ void World::recalcStats(Entity& e) {
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, rangedHaste = 1, castMult = 1, threat = 1;
-    float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1;
+    float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1, swimUp = 0, normalSpeed = 0;
     const bool mounted = hasAuraTypeRaw(e, A_MOUNTED);
     float threatS[7] = {1, 1, 1, 1, 1, 1, 1};
     int32_t mp5 = 0, hp5 = 0;
@@ -592,6 +592,8 @@ void World::recalcStats(Entity& e) {
                 case 171: runNonStack = std::max(runNonStack, 1.0f + v / 100.0f); break;
                 case 172: mountNonStack = std::max(mountNonStack, 1.0f + v / 100.0f); break;
                 case A_DECREASE_SPEED: speedDown = std::min(speedDown, v / 100.0f); break;
+                case 58: swimUp = std::max(swimUp, v / 100.0f); break;                  // MOD_INCREASE_SWIM_SPEED
+                case 191: normalSpeed = std::max(normalSpeed, (float)v); break;         // USE_NORMAL_MOVEMENT_SPEED (a speed cap)
                 case A_ATTACKSPEED: case A_MELEE_HASTE: hasteMult *= 1.0f + v / 100.0f; break;
                 case A_RANGED_HASTE: case 141: rangedHaste *= 1.0f + v / 100.0f; break;   // 140 MOD_RANGED_HASTE (Rapid Fire, Quick Shots), 141 MOD_RANGED_AMMO_HASTE (quivers, ammo pouches)
                 case A_CAST_SPEED: castMult *= 1.0f + v / 100.0f; break;
@@ -650,7 +652,14 @@ void World::recalcStats(Entity& e) {
             e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         }
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
-        st.speedMult = std::max(0.1f, (mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack)) * (1.0f + speedDown));
+        {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
+            float run = mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack);
+            float swim = 1.0f + swimUp;
+            if (normalSpeed > 0) { run = std::min(run, normalSpeed / 7.0f); swim = std::min(swim, normalSpeed / 4.722222f); }
+            st.speedMult = std::max(0.1f, run * (1.0f + speedDown));
+            st.swimMult = std::max(0.1f, swim * (1.0f + speedDown));
+            st.backMult = std::max(0.1f, 1.0f + speedDown);
+        }
         e.speed = st.bSpeed * st.speedMult;
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((auraResist[i] + (i > 0 && cx ? cx->resist[i - 1] : 0)) * (i > 0 && cx ? resistPct[i] : 1.0f));
@@ -803,7 +812,14 @@ void World::recalcStats(Entity& e) {
     st.spellCrit = std::max(0.0f, sc[0] + intel / (sc[1] + sc[2] * lvl) + spellCritMod);
     st.hit = hitMod;
     st.spellHit = spellHitMod;
-    st.speedMult = std::max(0.1f, (mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack)) * (1.0f + speedDown));
+    {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
+            float run = mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack);
+            float swim = 1.0f + swimUp;
+            if (normalSpeed > 0) { run = std::min(run, normalSpeed / 7.0f); swim = std::min(swim, normalSpeed / 4.722222f); }
+            st.speedMult = std::max(0.1f, run * (1.0f + speedDown));
+            st.swimMult = std::max(0.1f, swim * (1.0f + speedDown));
+            st.backMult = std::max(0.1f, 1.0f + speedDown);
+        }
     st.meleeHasteMult = hasteMult;
     st.rangedHasteMult = std::max(0.1f, rangedHaste);
     st.castSpeedMult = castMult;

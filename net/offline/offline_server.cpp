@@ -3130,7 +3130,7 @@ void OfflineSession::setupEngineCharacter(int active) {
     }
     if (Entity* p = world_.player()) world_.initPlayerFromTables(*p);
     rootSent_ = false;
-    speedSent_ = 7.0f;
+    speedSent_ = 7.0f; swimSent_ = 4.722222f; backSent_ = 4.5f;
     displaySent_ = 0;
     formSent_ = 0;
     powerTypeSent_ = 0xFF;
@@ -3369,6 +3369,23 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         w.f32(run);
         send(0x0E2, w.b);   // SMSG_FORCE_RUN_SPEED_CHANGE
         speedSent_ = run;
+    }
+    const float swim = 4.722222f * st.swimMult * dbgSpeed_, back = 4.5f * st.backMult * dbgSpeed_;
+    if (std::fabs(swim - swimSent_) > 0.01f) {
+        Writer w;
+        w.packedGuid(p->guid);
+        w.u32(moveCounter_++);
+        w.f32(swim);
+        send(0x0E6, w.b);   // SMSG_FORCE_SWIM_SPEED_CHANGE
+        swimSent_ = swim;
+    }
+    if (std::fabs(back - backSent_) > 0.01f) {
+        Writer w;
+        w.packedGuid(p->guid);
+        w.u32(moveCounter_++);
+        w.f32(back);
+        send(0x0E4, w.b);   // SMSG_FORCE_RUN_BACK_SPEED_CHANGE
+        backSent_ = back;
     }
 }
 
@@ -7300,7 +7317,7 @@ void OfflineSession::sendWorldAfterTransfer(uint32_t nowMs) {
     for (auto& kv : world_.spellStates()) kv.second.auraFieldsDirty = true;
     goDyn_.clear();
     rootSent_ = false;
-    speedSent_ = 7.0f;
+    speedSent_ = 7.0f; swimSent_ = 4.722222f; backSent_ = 4.5f;
     displaySent_ = 0;
     formSent_ = 0;
     powerTypeSent_ = 0xFF;

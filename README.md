@@ -23,7 +23,7 @@ servers and also has a full single-player world.
 
 - **Full game (recommended):** [Download the nightly VPK](../../releases/download/nightly/VitaWoW.vpk), or find the latest numbered `VitaWoW-bN.vpk` on the [builds branch](../../tree/builds).
 - **Lite:** `VitaWoWLite-bN.vpk` on the builds branch, when available. Intended for online play; it includes only a small offline sample, not the full single-player world. Lite is rebuilt separately and may be older than the full build.
-- **Windows converter:** [download `WoWVita-converter-win64.zip`](../../releases/latest/download/WoWVita-converter-win64.zip) from the [converter release](../../releases/tag/converter) (checksums on that page) and extract the whole folder on your PC. If your browser or antivirus blocks it ("Virus detected"), see **[Windows says the converter is a virus](docs/WINDOWS_DOWNLOAD.md)**: it explains why, how to check your copy and how to build the converter yourself with one PowerShell command. ([Code signing policy](docs/CODE_SIGNING_POLICY.md))
+- **Windows converter:** open the [builds-converter branch](../../tree/builds-converter), select **Code → Download ZIP**, and extract the entire archive on your PC. If your browser or antivirus blocks it, see [Windows says the converter is a virus](docs/WINDOWS_DOWNLOAD.md).
 
 Nightly builds are development builds and may contain bugs.
 

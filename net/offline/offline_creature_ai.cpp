@@ -112,9 +112,20 @@ float World::attackDistance(const Entity& c, const Entity& t) const {
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(c.entry) : nullptr;
     const float detection = ai ? ai->detection : 20.0f;
     if (detection < 1) return 0.0f;
-    int diff = (int)t.level - (int)c.level;
+    const Entity* lvlOf = &t;   // (a pet or charmed unit: its owner's level)
+    if (t.petOwner) if (const Entity* o = entity(t.petOwner)) lvlOf = o;
+    int diff = (int)lvlOf->level - (int)c.level;
     if (diff < -kMaxLevelDiffAggro) diff = -kMaxLevelDiffAggro;
     float d = detection - (float)diff;
+    // SPELL_AURA_MOD_DETECT_RANGE (91) on the creature while its level is within the spell's MaxTargetLevel (Soothe Animal),
+    // SPELL_AURA_MOD_DETECTED_RANGE (92) on the target
+    if (const UnitSpellState* st = spellStateIf(c))
+        for (int i = 0; i < st->auraCount; ++i)
+            for (int k = 0; k < 3; ++k)
+                if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 91)
+                    if (const SpellInfo* si = data_ ? data_->spellInfo(st->auras[i].spell) : nullptr; si && si->maxTargetLevel >= c.level)
+                        d += (float)st->auras[i].amount[k];
+    d += auraTypeSum(t, 92);
     const float minD = std::min(detection, 5.0f);
     return std::max(d, minD);
 }

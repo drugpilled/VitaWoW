@@ -50,7 +50,7 @@ Device checks the owner needs to run are collected at the end.
 
 | # | System | Where | vMaNGOS reference | Status | Notes |
 |---|---|---|---|---|---|
-| N1 | Aggro radius by level difference | offline_creature_ai.cpp | Creature::GetAttackDistance | Outstanding | |
+| N1 | Aggro radius by level difference | offline_creature_ai.cpp | Creature::GetAttackDistance | Regression verified | detection_range minus the level difference (capped at 25 under), at least min(detection, 5) matched. Defects fixed: SPELL_AURA_MOD_DETECT_RANGE (Soothe Animal, within MaxTargetLevel) and MOD_DETECTED_RANGE on the target were ignored; a pet now counts with its owner's level. Line of sight required. Test: ONLY_AUDIT. |
 | N2 | Call for help, assistance, social aggro | offline_creature_ai.cpp | Creature::CallForHelp, CallAssistance | Outstanding | |
 | N3 | Fleeing at low health | offline_creature_ai.cpp | Creature::DoFleeToGetAssistance, CreatureAI flee | Outstanding | |
 | N4 | Creature stats for level, damage, armor, elite multipliers | offline_world.cpp | Creature::InitStatsForLevel, creature_classlevelstats | Outstanding | |

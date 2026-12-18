@@ -871,6 +871,11 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     const ItemStats* is = data_->itemStat(entry);
     if (!it || !is) return 28;
     if (!itemUseRequirement(entry).empty()) return 44;
+    // WorldSession::HandleUseItemOpcode: a bind-on-use (and pickup / quest) item is bound once used
+    if (is->bonding == 1 || is->bonding == 3 || is->bonding == 4) {
+        if (wornSlot >= 0) p.equipBound |= 1u << wornSlot;
+        else p.bag[index].flags |= kBagSoulbound;
+    }
     UnitSpellState& st = spellState(*player_);
     // a recipe / a book: its "learn" spell (trigger 6)
     for (const ItemSpell& sp : is->spells)

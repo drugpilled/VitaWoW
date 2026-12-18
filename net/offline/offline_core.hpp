@@ -985,6 +985,7 @@ struct SimEvent {
 // batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
 struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked)
 constexpr uint8_t kBagUnlocked = 1;   // a lockbox picked open (ITEM_FIELD_FLAGS 0x4)
+constexpr uint8_t kBagSoulbound = 2;  // bound by being worn or used (bind on equip / use): ITEM_FLAG_BINDED
 
 // WoWVita (bags): the backpack's 16 slots + four worn bags of up to 36. A stored item's 'slot' is its virtual slot:
 // 0..15 the backpack, 16 + 36 * bag + s the slot s of worn bag 'bag'.
@@ -1021,6 +1022,7 @@ struct CharacterProfile {
     uint8_t recruitType = 0;                    // 0 legacy / not hired under a mode, 1 Casual (heirlooms), 2 Hardcore (recruitment gear)
     uint8_t partyMode = 0;                      // a player character's Party Management: 0 Casual, 1 Hardcore (applies to new hires)
     uint32_t recruitEquipMask = 0;              // worn slots holding recruitment gear (sold at a reduced value)
+    uint32_t equipBound = 0;                    // worn slots whose item is soulbound (Item::SetBinding at equip / use)
     uint32_t heirloomEquipMask = 0;             // worn slots holding companion heirlooms (cannot be taken or sold)
     uint32_t bagEntry = 0;                      // companion bag item (legacy 0 migrates to Small Brown Pouch)
     std::vector<BagItem> heirloomReserveDetails; // parallel instance metadata; older saves default to pristine
@@ -1219,6 +1221,7 @@ public:
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
     // Sells (count 0 = all) of backpack slot 'index'; the copper paid, 0 = nothing sold.
     uint32_t sellBagItem(int index, uint32_t count, uint32_t nowMs);
+    bool itemBound(uint32_t entry, uint8_t flags) const;   // Item::IsSoulBound: bind on pickup / quest items, or bound since
     BagItem takeBagItem(int index);                        // WoWVita step 7: out of the bags (mailed)
     void syncMoney() { if (player_) profiles_[0].money = player_->money; }
     // Puts backpack slot 'index' on (what was worn there goes to the backpack). 0 = done, else a reason for the

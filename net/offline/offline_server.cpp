@@ -464,6 +464,11 @@ bool OfflineSession::open(std::string& err) {
             err = "the offline save could not be read: " + loadErr;
             return false;
         }
+        if (save_.version < 35)   // an older save: what is worn and binds on equip was bound when it was put on
+            for (CharacterProfile* pr : {&save_.player, &save_.roster[0], &save_.roster[1], &save_.roster[2], &save_.roster[3]})
+                for (int s = 0; s < 19; ++s)
+                    if (const ItemStats* is = pr->equipment[(size_t)s] ? data_->itemStat(pr->equipment[(size_t)s]) : nullptr; is && is->bonding == 2)
+                        pr->equipBound |= 1u << s;
         if (!save_.rosterCount || !save_.roster[0].used) {
             defaultPlayer();
             save_.roster[0] = save_.player;
@@ -1225,6 +1230,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[(size_t)slot]);
+        if (pr.equipBound & (1u << slot) || world_.itemBound(entry, 0)) it.set(UF::ITEM_FIELD_FLAGS, 0x1);   // ITEM_FLAG_BINDED
         setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
             it.set(UF::ITEM_FIELD_DURABILITY, world_.slotDurability(slot));
@@ -1289,7 +1295,8 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
-            if (pr.bag[i].flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);   // (batch C: ITEM_FLAG_UNLOCKED)
+            it.set(UF::ITEM_FIELD_FLAGS, ((pr.bag[i].flags & kBagUnlocked) ? 0x4u : 0u) |   // (batch C: ITEM_FLAG_UNLOCKED)
+                   (world_.itemBound(pr.bag[i].entry, pr.bag[i].flags) ? 0x1u : 0u));   // ITEM_FLAG_BINDED ("Soulbound")
             setEnchantFields(it, pr.bag[i].ench, data_);
             if (const uint32_t md = world_.maxDurability(pr.bag[i].entry)) {
                 it.set(UF::ITEM_FIELD_DURABILITY, world_.bagDurability(i));
@@ -1369,7 +1376,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bankBagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
-            if (bi.flags & kBagUnlocked) it.set(UF::ITEM_FIELD_FLAGS, 0x4);
+            it.set(UF::ITEM_FIELD_FLAGS, ((bi.flags & kBagUnlocked) ? 0x4u : 0u) | (world_.itemBound(bi.entry, bi.flags) ? 0x1u : 0u));
             setEnchantFields(it, bi.ench, data_);
             if (const uint32_t md = world_.maxDurability(bi.entry)) {
                 it.set(UF::ITEM_FIELD_DURABILITY, md > bi.durLost ? md - bi.durLost : 0);
@@ -7622,7 +7629,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 if (index < 0 || index >= pr.bagCount || !pr.bag[index].entry) { result(0, 0, 1); return; }   // MAIL_ERR_EQUIP_ERROR
                 // HandleSendMail: Item::CanBeTraded (soulbound: bind on pickup / quest items here), conjured or timed items
                 if (const ItemStats* is = data_ ? data_->itemStat(pr.bag[index].entry) : nullptr;
-                    is && (is->bonding == 1 || is->bonding == 4 || (is->flags & 0x2u))) { result(0, 0, 6); return; }   // MAIL_ERR_INTERNAL_ERROR
+                    world_.itemBound(pr.bag[index].entry, pr.bag[index].flags) || (is && (is->flags & 0x2u))) { result(0, 0, 6); return; }   // MAIL_ERR_INTERNAL_ERROR
                 m.item = pr.bag[index].entry;
                 m.itemCount = std::max<uint32_t>(1, pr.bag[index].count);
                 const uint8_t before = pr.bagCount;
@@ -8008,7 +8015,8 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             const BagItem bi = pr.bag[index];
             const ItemTemplate* t = data_->item(bi.entry);
             const ItemStats* is = data_->itemStat(bi.entry);
-            if (!t || (is && (is->bonding == 1 || is->bonding == 4))) { result(0, 0, 4); return; }   // (soulbound / quest items)
+            (void)is;
+            if (!t || world_.itemBound(bi.entry, bi.flags)) { result(0, 0, 4); return; }   // (soulbound / quest items)
             // AuctionHouseMgr::GetAuctionDeposit: the vendor price x count x (time / 2 h) x the house's depositPercent
             // (AuctionHouse.dbc: 5 at the faction houses, 25 at the goblins'; 5 / 20 / 60 % of the vendor price for
             // 2 / 8 / 24 h), no minimum (Auction.Deposit.Min = 0)

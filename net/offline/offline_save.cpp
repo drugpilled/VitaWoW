@@ -370,6 +370,8 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     for (const auto& pr : d.roster) for (uint16_t n : pr.equipCount) payload.u16(n);
     for (const auto& set : d.rosterBots) for (const auto& bot : set)
         for (uint16_t n : bot.equipCount) payload.u16(n);
+    // Version 35: which worn items are soulbound (bound by being worn or used)
+    for (const auto& pr : d.roster) payload.u32(pr.equipBound);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -897,6 +899,10 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (size_t i = 0; i < d.bots.size(); ++i)
                 d.bots[i].equipCount = d.rosterBots[d.active][i].equipCount;
         }
+    }
+    if (ver >= 35) {
+        for (auto& pr : d.roster) pr.equipBound = p.u32();
+        if (d.active < 4) d.player.equipBound = d.roster[d.active].equipBound;
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

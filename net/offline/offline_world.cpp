@@ -1701,6 +1701,10 @@ int World::swapWorn(int a, int b) {
     std::swap(p.equipment[(size_t)a], p.equipment[(size_t)b]);
     std::swap(p.durLost[(size_t)a], p.durLost[(size_t)b]);
     std::swap(p.equipEnch[(size_t)a], p.equipEnch[(size_t)b]);
+    {   // (the soulbound marks go with the items)
+        const uint32_t ba = (p.equipBound >> a) & 1u, bb = (p.equipBound >> b) & 1u;
+        p.equipBound = (p.equipBound & ~((1u << a) | (1u << b))) | (bb << a) | (ba << b);
+    }
     recomputeGear();
     return 0;
 }
@@ -1732,6 +1736,8 @@ int World::unequipToBag(int slot) {
     b.slot = (uint8_t)fv;
     b.durLost = p.durLost[(size_t)slot];
     b.ench = p.equipEnch[(size_t)slot];
+    if (p.equipBound & (1u << slot)) b.flags |= kBagSoulbound;
+    p.equipBound &= ~(1u << slot);
     ++p.bagCount;
     p.equipment[(size_t)slot] = 0;
     p.equipCount[(size_t)slot] = 1;
@@ -1739,6 +1745,14 @@ int World::unequipToBag(int slot) {
     p.equipEnch[(size_t)slot] = ItemEnchants();
     recomputeGear();
     return 0;
+}
+
+// Item::IsSoulBound: bind-on-pickup and quest items are bound from the start (Item::SetBinding when stored), the others once
+// worn (bind on equip) or used (bind on use)
+bool World::itemBound(uint32_t entry, uint8_t flags) const {
+    if (flags & kBagSoulbound) return true;
+    const ItemStats* is = data_ ? data_->itemStat(entry) : nullptr;
+    return is && (is->bonding == 1 || is->bonding == 4);
 }
 
 bool World::destroyItem(bool worn, int slot, int count) {
@@ -1754,6 +1768,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
         p.equipCount[(size_t)slot] = 1;
         p.durLost[(size_t)slot] = 0;
         p.equipEnch[(size_t)slot] = ItemEnchants();
+        p.equipBound &= ~(1u << slot);
         recomputeGear();
         return true;
     }
@@ -1812,6 +1827,11 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     const uint16_t newCount = p.bag[index].count, oldCount = p.equipCount[(size_t)slot];
     const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
     const ItemEnchants newEnch = p.bag[index].ench, oldEnch = p.equipEnch[(size_t)slot];   // (batch C2: they go with the item)
+    // Player::EquipItem: bind on equip / pickup / quest items are bound once worn (Item::SetBinding)
+    const ItemStats* nis = data_->itemStat(newEntry);
+    const bool newBound = (p.bag[index].flags & kBagSoulbound) || (nis && (nis->bonding == 1 || nis->bonding == 2 || nis->bonding == 4));
+    const bool oldBound = (p.equipBound >> slot) & 1u;
+    p.equipBound = newBound ? (p.equipBound | (1u << slot)) : (p.equipBound & ~(1u << slot));
     p.equipment[(size_t)slot] = newEntry;
     p.equipCount[(size_t)slot] = newCount;
     p.durLost[(size_t)slot] = newLost;
@@ -1821,7 +1841,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.bag[index].count = oldCount;
         p.bag[index].durLost = oldLost;
         p.bag[index].ench = oldEnch;
-        p.bag[index].flags = 0;
+        p.bag[index].flags = oldBound ? kBagSoulbound : 0;
     } else {
         for (int i = index; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
         --p.bagCount;
@@ -1838,6 +1858,8 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.durLost[(size_t)freeSlot] = 0;
         b.ench = p.equipEnch[(size_t)freeSlot];
         p.equipEnch[(size_t)freeSlot] = ItemEnchants();
+        if (p.equipBound & (1u << freeSlot)) b.flags |= kBagSoulbound;
+        p.equipBound &= ~(1u << freeSlot);
         ++p.bagCount;
         p.equipment[(size_t)freeSlot] = 0;
         p.equipCount[(size_t)freeSlot] = 1;

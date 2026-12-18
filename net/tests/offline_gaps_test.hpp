@@ -713,6 +713,37 @@ static int parityGapTests(const WorldData& data) {
             CHECK(m && !m->hidden, "the Spectral Essence shows him");
         }
     }
+    {   // per-item soulbound state: bind on equip / use (Item::SetBinding), refused by the mail and the auction house
+        printf("\n== Soulbound by wearing ==\n");
+        remove("/tmp/w3d_offline_spells/gaps_bound.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Binder"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_bound.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        uint32_t boe = 0;   // a bind-on-equip cloak a warrior can wear
+        for (const auto& kv : data.itemStats)
+            if (kv.second.bonding == 2) if (const ItemTemplate* t = data.item(kv.first); t && t->inventoryType == 16 && t->requiredLevel <= 60 && !w.canEquip(kv.first)) { boe = kv.first; break; }
+        CHECK(boe != 0, "a bind-on-equip cloak");
+        if (boe) {
+            w.addItemToPlayer(boe, 1, h.now); w.addItemToPlayer(boe, 1, h.now);
+            int idx = -1;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == boe) { idx = i; break; }
+            CHECK(idx >= 0 && !w.itemBound(boe, w.playerProfile().bag[idx].flags), "in the bag, not yet bound");
+            int changed[2] = {-1, -1};
+            const int er = idx >= 0 ? w.equipFromBag(idx, changed) : -1;
+            CHECK(er == 0 && (w.playerProfile().equipBound & (1u << 14)), "worn, it is soulbound (equip %d)", er);
+            CHECK(w.unequipToBag(14) == 0, "taken off again");
+            int bound = 0, free_ = 0;
+            for (int i = 0; i < w.playerProfile().bagCount; ++i)
+                if (w.playerProfile().bag[i].entry == boe) (w.itemBound(boe, w.playerProfile().bag[i].flags) ? bound : free_)++;
+            CHECK(bound == 1 && free_ == 1, "the worn one stays soulbound in the bag, the other does not (%d / %d)", bound, free_);
+            OfflineSaveData sd; sd.rosterCount = 1; sd.roster[0] = w.playerProfile(); sd.roster[0].used = true; sd.roster[0].equipBound = 0x4000; sd.player = sd.roster[0];
+            OfflineSaveData back; std::string serr;
+            const bool rt = saveOffline("/tmp/w3d_offline_spells/gaps_bound_rt.w3d", sd, serr) && loadOffline("/tmp/w3d_offline_spells/gaps_bound_rt.w3d", back, serr);
+            CHECK(rt && back.roster[0].equipBound == 0x4000, "the worn items' soulbound marks are saved (%s)", serr.c_str());
+        }
+    }
     {   // creature_movement wander_distance (WPWD): random moves round the point during its wait
         printf("\n== Waypoint wander ==\n");
         int withWander = 0;

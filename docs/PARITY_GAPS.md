@@ -324,3 +324,16 @@ Current source confirms Piznik, both Triage factions, Stormwind 6402/6403 scene,
 
 ## Engine and pack reconciliation (2026-12-17)
 See ENGINE_PARITY_AUDIT.md for direct binary inspection and source evidence. QST3 has 4123 records; historical quest totals and exclusion counts are snapshots, not current. Target types 12/13/14/29 and expanded aura interrupts are implemented. Hunter import preserves taught spell ranks and publishes passive/unbound spellbook entries. Mail still checks template binding rather than per-instance BoE/BoU state. Taxi path inference and linear flight interpolation remain. No tests or gameplay changes performed.
+
+## Historical single-player parity branch — targeted source follow-up (2026-12-17)
+Compared codex/single-player-parity with current main after the master checklist reconciliation. This is source evidence, not runtime acceptance.
+
+| Status | Where | Gap | A fix needs |
+|---|---|---|---|
+| open | export_offline_data.py, export_world_sql.py, offline_data.cpp, offline_core.hpp | Historical INHB section carries creature_template inhabit_type masks, sample data and validation. Current inspected exporter/reader lack INHB and capability lookup. | Coordinated export, validation, loader and compatible defaults; regenerate packs. |
+| open | offline_world.cpp applyGround/moveToward, offline_creature_ai.cpp chaseTo/findPath | Historical branch implements swim height, water-only shoreline stopping, liquid/slope restrictions and vertical pursuit. Main has horizontal movement, ground snapping and bounded collision A*, but not those capability-aware routes. | Selectively adapt movement while retaining main's timed search budget/backoff, step multiplier and tram behavior. Test ground-only, amphibious, water-only and flying actors. Full navmesh remains separate. |
+| approx | offline_pets.cpp, offline_pvp.cpp | Historical pet and controlled-unit chase/follow calls use moveEntityPath; current calls use direct moveToward with wall sliding, not obstacle detours. | Route through appropriate current path helper; test blocked chase/follow and preserve performance. No runtime regression established. |
+| done | offline_pets.cpp summon effect | Historical guardian loop min(count,5) retained on main; main adds target dummy, tentacle and Inferno behavior. | No historical port needed. |
+| done | offline_creature_ai.cpp | Group script execution, spawn loading, entry replacement and death events exist; dynamic group helpers and summon despawn supersede historical static group scan. | Existing acceptance checks. |
+
+Other verified overlap: offline_server.cpp uses shared nativeDisplayOf, tracks vendor stock and dispatches taxi express; offline_world.cpp reserves event capacity for vital events. Historical holiday exclusions/false event conditions are obsolete. These examples do not establish equivalence of every server handler or exporter schema. Remaining individual differences require further inspection; no tests run.

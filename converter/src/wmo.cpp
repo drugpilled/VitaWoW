@@ -242,9 +242,20 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
+            ++st.mdGroups;
+            if ((groupFlagsOf(gb) & 0x4) && (gi >= groupColors.size() || groupColors[gi].empty())) {
+                ++st.mdColorsLost;
+                std::printf("  WMO group readers: %s group %u is flagged with vertex colours but none could be read\n", path.c_str(), gi);
+            }
+            if (lightsValid && !refsValid) {
+                ++st.mdRefsLost;
+                std::printf("  WMO group readers: %s group %u: its lamp references could not be read (the root has %zu lights)\n",
+                            path.c_str(), gi, a.rawLights.size());
+            }
             break;
         }
 
+        if (why && !std::strcmp(why, "group file not found in any archive")) ++st.mdGroupsNoFile;
         if (!parsed) {   // lighting audit: which root and why (its doodads cannot be classified indoor)
             std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light\n",
                         path.c_str(), gi, why ? why : "unknown");

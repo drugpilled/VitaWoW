@@ -557,6 +557,9 @@ int main(int argc, char** argv) {
     if (st.mdRoots)
         std::printf("  WMO doodad lighting: %zu WMO roots, %zu with an unreadable group; doodads: %zu indoor-only, %zu exterior-only, %zu shared / ambiguous / undecided, %zu referenced by no group\n",
                     st.mdRoots, st.mdRootsIncomplete, st.mdIndoor, st.mdExterior, st.mdMixed, st.mdUnreferenced);
+    if (st.mdRoots)
+        std::printf("  WMO group readers: %zu group files read; %zu groups without a file, %zu flagged vertex colours unread, %zu lamp-reference lists unread\n",
+                st.mdGroups, st.mdGroupsNoFile, st.mdColorsLost, st.mdRefsLost);
     if (st.doodadsPosed)
         std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
     if (st.doodadsFlying)

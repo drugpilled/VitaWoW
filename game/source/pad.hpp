@@ -35,8 +35,12 @@ struct PadConfig {
     float backThreshold = 0.6f;       // New 3DS "Back Pedal Stick Threshold": pull back this far to backpedal
     bool faceMovement = true;         // out of combat the character faces the stick direction
     bool toggleModifiers = false;     // New 3DS "HUD Modifier, Press to Toggle": tap ZL/ZR instead of holding
+#if defined(W3D_COMPAT)
+    int l2r2 = 2;
+#else
     int l2r2 = 0;                     // WoWVita: L2 / R2 from 0 the touch buttons over the bars, 1 the rear touchpad, 2 L / R
                                       // (then targeting is by tapping the world)
+#endif
     float uiScale = 1.0f;             // WoWVita: size of the in-world HUD, 0.6..1.2 (Settings > Interface > UI scale)
     bool tapClear = false;            // WoWVita: a tap on empty ground / sky clears the target (off by default: finicky touch screens)
     bool tapPortrait = true;          // WoWVita: a tap on your own portrait targets yourself
@@ -45,8 +49,12 @@ struct PadConfig {
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     bool companionClassIcons = false;
     int barOpacity = 75;              // WoWVita: how solid a folded window's bar stays, 25..100 %
+#if defined(W3D_COMPAT)
+    int layout = 3;
+#else
     int layout = -1;                  // WoWVita: screen layout (platform layout.cpp): 0 side by side, 1 big world + small
                                       // touch screen, 2 one screen + preview, 3 WoW style; -1 = the platform's default
+#endif
     bool invertY = false;
     float camSpeed = 1.8f;            // radians per second at full C-Stick
     bool questTracker = true;         // stage 5.14: the followed quests' objectives on the top screen (6.63: on)

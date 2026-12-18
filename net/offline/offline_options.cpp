@@ -181,7 +181,11 @@ bool realmSave(const char* path) {
     for (int i = 0; i < n; ++i) {
         std::fprintf(f, "# %s\n", t[i].help);
         if (t[i].b) std::fprintf(f, "%s = %d\n\n", t[i].key, *t[i].b ? 1 : 0);
-        else std::fprintf(f, "%s = %g\n\n", t[i].key, (double)*t[i].f);
+        else {
+            const bool rate = t[i].choices == kRates || t[i].choices == kRest;
+            const float value = *t[i].f;
+            std::fprintf(f, "%s = %g\n\n", t[i].key, (double)(rate && value > 2.0f ? 2.0f : value));
+        }
     }
     std::fclose(f);
     return true;

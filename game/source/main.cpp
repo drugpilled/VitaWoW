@@ -1124,47 +1124,30 @@ int main() {
         gfxExit();
         return 0;
     }
-    // A readable old pack is not a fatal error. Remember acknowledgement per revision.
+    // Nonblocking modal: network and streaming continue in the normal frame loop.
     std::vector<uint32_t> acknowledgedDataRevisions;
-    auto warnDataRevision = [&](C3D_RenderTarget* target, C3D_RenderTarget* second = nullptr) {
-        if (!index.needsReconversion() ||
-            std::find(acknowledgedDataRevisions.begin(), acknowledgedDataRevisions.end(), index.dataRevision) != acknowledgedDataRevisions.end()) return;
+    bool revisionReleased = false;
+    auto revisionWarning = [&]() {
+        return index.needsReconversion() &&
+            std::find(acknowledgedDataRevisions.begin(), acknowledgedDataRevisions.end(), index.dataRevision) == acknowledgedDataRevisions.end();
+    };
+    auto drawRevisionWarning = [&](int w, int h) {
+        HudList list;
         char revisions[96];
         snprintf(revisions, sizeof revisions, "Installed: %u   Required: %u", (unsigned)index.dataRevision, (unsigned)W3D_MIN_DATA_REVISION);
-        auto drawWarning = [&](C3D_RenderTarget* t, int w, bool bottom) {
-            if (!t) return;
-            HudList list;
-            list.rect(0, 0, w, 240, ui::kBg);
-            list.rect(12, 28, w-24, 184, ui::kBgLight);
-            list.outline(12, 28, w-24, 184, ui::kFrame);
-            list.textCentered(w/2, 43, "Data Reconversion Required", ui::kGold, true, ui::Font::Normal);
-            list.textCentered(w/2, 78, "Your converted game data is outdated.", ui::kText, true, ui::Font::Normal);
-            list.textCentered(w/2, 99, "Please reconvert with the latest converter.", ui::kText, true, ui::Font::Normal);
-            list.textCentered(w/2, 126, revisions, ui::kGrey, true, ui::Font::Normal);
-            list.rect(w/2-78, 156, 156, 32, ui::kRowSel);
-            list.outline(w/2-78, 156, 156, 32, ui::kFrame);
-            list.textCentered(w/2, 165, "A: Continue", ui::kGold, true, ui::Font::Normal);
-            C3D_RenderTargetClear(t, bottom ? C3D_CLEAR_COLOR : C3D_CLEAR_ALL, 0, 0);
-            C3D_FrameDrawOn(t);
-            uiDraw(list, w);
-        };
-        bool released = false;
-        while (aptMainLoop()) {
-            hidScanInput();
-            if (!(hidKeysHeld() & KEY_A)) released = true;
-            if (released && (hidKeysDown() & KEY_A)) {
-                acknowledgedDataRevisions.push_back(index.dataRevision);
-                break;
-            }
-            C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-            drawWarning(target, 400, false);
-            drawWarning(second, 400, false);
-            drawWarning(bottomT, 320, true);
-            C3D_FrameEnd(0);
-            uiEndFrame();
-        }
+        const int y = h/2-92;
+        list.rect(0, 0, w, h, ui::kBg);
+        list.rect(12, y, w-24, 184, ui::kBgLight);
+        list.outline(12, y, w-24, 184, ui::kFrame);
+        list.textCentered(w/2, y+15, "Data Reconversion Required", ui::kGold, true, ui::Font::Normal);
+        list.textCentered(w/2, y+50, "Your converted game data is outdated.", ui::kText, true, ui::Font::Normal);
+        list.textCentered(w/2, y+71, "Please reconvert with the latest converter.", ui::kText, true, ui::Font::Normal);
+        list.textCentered(w/2, y+98, revisions, ui::kGrey, true, ui::Font::Normal);
+        list.rect(w/2-78, y+128, 156, 32, ui::kRowSel);
+        list.outline(w/2-78, y+128, 156, 32, ui::kFrame);
+        list.textCentered(w/2, y+137, "A: Continue", ui::kGold, true, ui::Font::Normal);
+        uiDraw(list, w, h);
     };
-    warnDataRevision(top);
     snprintf(g_report.packPath, sizeof g_report.packPath, "%s", packPath);
     for (const W3dEntry& e : index.entries) g_report.tilesInPack += e.type == W3D_ENTRY_TERRAIN;
 
@@ -1562,7 +1545,7 @@ int main() {
             netNote = std::string("map pack failed: ") + e;
             return false;
         }
-        warnDataRevision(topModeNow == 1 ? topWide : top, topModeNow == 2 ? topRight : nullptr);
+        revisionReleased = false;
         pvs::load(index.path, index.buildId);   // 6.54: map<ID>.pvs of the new map (or none)
         perf::event("PVS: %s", pvs::status());
         logLocalLights();   // lighting phase 4: the LLIT catalog of this map (counts, memory, rejected / malformed)
@@ -1702,6 +1685,14 @@ int main() {
         }
 #endif
 
+        if (revisionWarning()) {
+            if (!(held & KEY_A)) revisionReleased = true;
+            if (revisionReleased && (down & KEY_A)) {
+                acknowledgedDataRevisions.push_back(index.dataRevision);
+                revisionReleased = false;
+            }
+            down = held = 0;
+        }
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)
         if ((down & KEY_START) && g_login.phase() == LoginFlow::Phase::Offline) break;   // flying offline: START quits
         // The login screens (stage 4; the original client's screens since stage 5.29) own both screens and the buttons
@@ -4547,6 +4538,7 @@ int main() {
                         uiDraw(hudTouch, hudTouchW(), hudTouchH());   // WoWVita
                     }
                 }
+                if (revisionWarning()) drawRevisionWarning(kHudW, kHudH);
                 perf::lap(perf::kHudDraw);
             }
             if (stereo) rendererSetEye(0);

@@ -122,12 +122,22 @@ int main(int argc, char** argv) {
     remove("offline_test_save.w3d.tmp");
 
     // Verbatim mercenary dialogue catalog: all events and Vanilla races.
+    const unsigned expectedPools[] = {5, 1, 1, 5, 5, 5, 4, 4, 3, 3, 1, 1, 5, 1, 1, 2, 3, 3, 1, 1, 1, 3, 1, 1, 1, 1, 3, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+    static_assert(sizeof(expectedPools)/sizeof(expectedPools[0]) == static_cast<unsigned>(CompanionDialogue::Count), "pool coverage");
+    unsigned dialogueTotal = 0;
     for (unsigned event = 0; event < static_cast<unsigned>(CompanionDialogue::Count); ++event) {
+        const auto kind = static_cast<CompanionDialogue>(event);
         for (uint8_t race = 1; race <= 8; ++race) {
-            const char* line = companionDialogue(static_cast<CompanionDialogue>(event), race);
-            CHECK(line && *line, "dialogue event %u race %u", event, race);
+            CHECK(companionDialogueVariantCount(kind, race) == expectedPools[event], "dialogue pool %u race %u", event, race);
+            for (unsigned variant = 0; variant < expectedPools[event]; ++variant) {
+                const char* line = companionDialogue(kind, race, variant);
+                CHECK(line && *line, "dialogue event %u race %u variant %u", event, race, variant);
+                if (line && *line) ++dialogueTotal;
+            }
+            CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    CHECK(dialogueTotal == 944, "dialogue total %u", dialogueTotal);
     CHECK(!companionDialogue(CompanionDialogue::Count, 1), "invalid dialogue event");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 0), "invalid dialogue race zero");
     CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 9), "invalid dialogue race nine");
@@ -683,11 +693,25 @@ int main(int argc, char** argv) {
             c.dialoguePackets.clear();
             c.gs.sendChat(0, ".z stay", "", c.now);
             c.run(200);
-            CHECK(c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race)), "accepted order delivers racial dialogue packet");
+            int previous = -1;
+            for (unsigned attempt = 0; attempt < 12; ++attempt) {
+                if (attempt) {
+                    c.dialoguePackets.clear();
+                    c.gs.sendChat(0, ".z stay", "", c.now);
+                    c.run(200);
+                }
+                int selected = -1;
+                for (unsigned v = 0; v < companionDialogueVariantCount(CompanionDialogue::CommandAffirmative, race); ++v)
+                    if (c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race, v))) selected = static_cast<int>(v);
+                CHECK(selected >= 0, "accepted order delivers racial dialogue packet");
+                CHECK(selected != previous, "consecutive order variants differ");
+                previous = selected;
+            }
             c.dialoguePackets.clear();
             c.gs.sendChat(0, ".z invalidorder", "", c.now);
             c.run(200);
-            CHECK(!c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race)), "invalid order does not acknowledge");
+            for (unsigned v = 0; v < companionDialogueVariantCount(CompanionDialogue::CommandAffirmative, race); ++v)
+                CHECK(!c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race, v)), "invalid order does not acknowledge");
         }
         c.gs.sendChat(0, ".z add priest", "", c.now);
         c.run(200);

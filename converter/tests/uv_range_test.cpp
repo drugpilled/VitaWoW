@@ -80,6 +80,8 @@ static void testExtraction() {
     CHECK(groupVertexColors(b, 1).empty(), "absent MOCV");
     b[76] = 'V'; b.pop_back();
     CHECK(groupVertexColors(b, 1).empty(), "truncated MOCV");
+    b.push_back(44); { uint32_t big = 800; std::memcpy(b.data()+4, &big, 4); }
+    CHECK(groupVertexColors(b, 1).size() == 1, "MOGP longer than its file is clamped");
 }
 
 static void testColorSeam() {
@@ -266,6 +268,8 @@ static void testRawLights() {
     std::vector<uint16_t> refs;
     CHECK(groupLightRefs(group({0,0,3,0}),4,refs)&&refs.size()==2&&refs[1]==3,"group references");
     CHECK(groupLightRefs(group({3,0}),4,refs)&&refs.size()==1,"shared light in second group");
+    { auto big=group({0,0,3,0}); uint32_t n=uint32_t(big.size())+500; std::memcpy(big.data()+4,&n,4);
+      CHECK(groupLightRefs(big,4,refs)&&refs.size()==2,"MOGP longer than its file is clamped"); }
     CHECK(!groupLightRefs(group({4,0}),4,refs)&&refs.empty(),"out of range reference");
     CHECK(!groupLightRefs(group({0}),4,refs),"odd MOLR length");
     auto g=group({0,0}); g.pop_back(); CHECK(!groupLightRefs(g,4,refs),"truncated group");

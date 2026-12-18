@@ -12,8 +12,12 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
     for (size_t p = 0; p + 8 <= b.size();) {
         uint32_t len;
         std::memcpy(&len, &b[p + 4], 4);
-        if (len > b.size() - p - 8) return {};
-        if (!std::memcmp(&b[p], "PGOM", 4) && len >= 68) {
+        const bool isGroup = !std::memcmp(&b[p], "PGOM", 4);
+        if (len > b.size() - p - 8) {   // a MOGP longer than its file (Undercity group 144) is clamped, as in addDoodadMembership
+            if (!isGroup) return {};
+            len = uint32_t(b.size() - p - 8);
+        }
+        if (isGroup && len >= 68) {
             const size_t end = p + 8 + len;
             for (size_t q = p + 8 + 68; q + 8 <= end;) {
                 uint32_t n;

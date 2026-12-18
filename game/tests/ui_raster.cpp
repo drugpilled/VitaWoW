@@ -146,8 +146,9 @@ void Canvas::draw(const HudList& l) {
                 if (q.mode != kHudFlat) {
                     if (!t) { a = a / 3; r = 255; g = 0; b = 255; }   // a missing texture shows magenta
                     else {
-                        float fu = q.u0 + ((x - q.x0) + 0.5f) * (float)(q.u1 - q.u0) / (float)(q.x1 - q.x0);
-                        float fv = q.v0 + ((y - q.y0) + 0.5f) * (float)(q.v1 - q.v0) / (float)(q.y1 - q.y0);
+                        // (WoWVita: texture coordinates are 1/kHudSub texels, like the positions)
+                        float fu = (q.u0 + ((x - q.x0) + 0.5f) * (float)(q.u1 - q.u0) / (float)(q.x1 - q.x0)) / (float)kHudSub;
+                        float fv = (q.v0 + ((y - q.y0) + 0.5f) * (float)(q.v1 - q.v0) / (float)(q.y1 - q.y0)) / (float)kHudSub;
                         int u = std::clamp((int)floorf(fu), 0, t->w - 1), v = std::clamp((int)floorf(fv), 0, t->h - 1);
                         const uint8_t* s = &t->rgba[((size_t)v * t->w + u) * 4];
                         if (q.mode == kHudImage || q.mode == kHudAdd) { r = r * s[0] / 255; g = g * s[1] / 255; b = b * s[2] / 255; }

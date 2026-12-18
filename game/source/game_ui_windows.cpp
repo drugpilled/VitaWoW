@@ -760,22 +760,28 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
     const auto stored = g.bankItems();
     const bool fitting = bankMode_ == 1 && bankSel_ >= 0 && bankSel_ < (int)items.size() &&
         g.itemInfo(items[bankSel_].entry) && g.itemInfo(items[bankSel_].entry)->inventoryType == 18;
+    // the six bank bag slots, one size: a bag (picked: gold), a bought empty slot (in Bags mode with a bag picked: gold,
+    // tap to put it there; in Bank mode: tap to go and pick one), a slot not bought yet (dim)
     bool pickedBag = false;
+    const int bagX = 15, bagStep = 49, bagW = 45, bagH = 25, bagY = kTop + 24;
     for (int j = 0; j < 6; ++j) {
-        const int x = 6 + j * 49, y = kTop + 24;
+        const int x = bagX + j * bagStep, y = bagY;
         const w3n::InvItem* bag = nullptr;
         for (const auto& it : stored) if (it.bag == w3n::kBagSelf && it.slot == w3n::kSlotBankBagFirst + j) bag = &it;
+        const bool bought = j < g.bankBagSlots();
         if (bag && j == bankBagSel_) pickedBag = true;
-        if (bag) {
-            iconBox(x, y, 25, itemIcon(g, bag->entry), g.itemName(bag->entry), bankBagSel_ == j ? kGold : kGrey);
-            if (bankMode_ == 0) {   // picked here, the bag can go back into the bags (when it is empty)
-                Button& bt = region(x, y, 43, 25, Act::BankPickBag, j);
-                bt.infoKind = 4;
-                bt.infoId = bag->entry;
-                bt.guid = bag->guid;
-            }
-        } else btn(x, y, 43, 25, j < g.bankBagSlots() ? "+" : "-", Act::BankEquipBag, j, Style::Normal, Font::Small);
-        if (fitting && j < g.bankBagSlots()) region(x, y, 43, 25, Act::BankEquipBag, j);
+        const bool target = fitting && bought;
+        list_.rect(x, y, bagW, bagH, bought ? kRow : hudRgba(18, 15, 11, 220));
+        list_.outline(x, y, bagW, bagH, (bag && j == bankBagSel_) || target ? kGold : bought ? kFrame : kFrameDim);
+        if (bag) iconBox(x + (bagW - 23) / 2, y + 1, 23, itemIcon(g, bag->entry), g.itemName(bag->entry), qualityColor(g.itemInfo(bag->entry) ? g.itemInfo(bag->entry)->quality : 1));
+        else if (!bought) list_.textCentered(x + bagW / 2, y + 7, "-", kFrameDim, false);   // (not bought: "bag slots n/6" says how many are)
+        if (target) region(x, y, bagW, bagH, Act::BankEquipBag, j);
+        else if (bag && bankMode_ == 0) {   // picked here, the bag can go back into the bags (when it is empty)
+            Button& bt = region(x, y, bagW, bagH, Act::BankPickBag, j);
+            bt.infoKind = 4;
+            bt.infoId = bag->entry;
+            bt.guid = bag->guid;
+        } else if (!bag && bought && bankMode_ == 0) region(x, y, bagW, bagH, Act::BankMode, 1);   // (pick a bag to put here)
     }
     if (!pickedBag) bankBagSel_ = -1;   // (it went back into the bags)
     const int cols = 7, per = 14, cell = 42;
@@ -787,7 +793,7 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         int idx = page_ * per + k;
         if (idx >= (int)items.size()) break;
         const w3n::InvItem& it = items[idx];
-        const int x = 6 + (k % cols) * cell, y = kTop + 54 + (k / cols) * cell;
+        const int x = 14 + (k % cols) * cell, y = kTop + 54 + (k / cols) * cell;   // (centred: 7 x 42)
         const w3n::ItemInfo* info = g.itemInfo(it.entry);
         itemGlow(it, x + 1, y + 1, cell - 4);
         iconBox(x + 1, y + 1, cell - 4, itemIcon(g, it.entry), g.itemName(it.entry), qualityColor(info ? info->quality : 1));

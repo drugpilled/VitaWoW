@@ -2334,6 +2334,29 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             }
         if (share && data_->spellInfo(19486)) castCustom(caster, 19486, target.guid, value * share / 100, nowMs);
     }
+    // SPELL_SPECIFIC_AURA (vMaNGOS GetSpellSpecific / IsSingleFromSpellSpecificPerCaster): a paladin
+    // has one aura up at a time - a new aura takes the caster's other one off it and off the party
+    if (s.family == 10 && s.effect[k] == E_AREA_AURA_PARTY && data_) {
+        auto isPaladinAura = [](const SpellInfo& o) {
+            if (o.family != 10) return false;
+            for (int j = 0; j < 3; ++j) if (o.effect[j] == E_AREA_AURA_PARTY) return true;
+            return false;
+        };
+        std::vector<uint64_t> holders;
+        for (auto& [guid, st] : spellState_)
+            for (int i = 0; i < st.auraCount; ++i)
+                if (st.auras[i].caster == caster.guid && st.auras[i].spell != s.id) { holders.push_back(guid); break; }
+        for (uint64_t g : holders) {
+            Entity* e = entity(g);
+            if (!e) continue;
+            UnitSpellState& hs = spellState(*e);
+            for (int i = hs.auraCount - 1; i >= 0; --i) {
+                if (hs.auras[i].caster != caster.guid || hs.auras[i].spell == s.id || hs.auras[i].passive) continue;
+                const SpellInfo* os = data_->spellInfo(hs.auras[i].spell);
+                if (os && isPaladinAura(*os)) removeEngineAura(*e, i, false, nowMs);
+            }
+        }
+    }
     // the same spell from the same caster: refresh (and stack up to stackAmount)
     int idx = -1;
     for (int i = 0; i < ts.auraCount; ++i)
@@ -3035,6 +3058,50 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                 const uint32_t sp = ps->auras[i].spell;
                 if (universe.count(sp) && !want.count(sp) && ps->auras[i].caster == o.guid) removeEngineAura(*pet, i, false, nowMs);
             }
+    }
+    // SPELL_EFFECT_APPLY_AREA_AURA_PARTY (vMaNGOS AreaAura::Update): the caster's own area aura (paladin auras, Trueshot Aura,
+    // Aspect of the Pack ...) reaches the party members of its subgroup within the effect's radius, and leaves them when they
+    // go out of it, die, or the caster's aura goes (issue #28: a new paladin aura takes the old one off them as well)
+    {
+        std::vector<Entity*> members;
+        if (player_ && player_ != &o) members.push_back(player_);
+        for (Entity* b : bots_) if (b && b != &o) members.push_back(b);
+        const int sub = subgroupOf(o);
+        auto areaOf = [&](const SpellInfo& si, int* k) {
+            for (int j = 0; j < 3; ++j) if (si.effect[j] == E_AREA_AURA_PARTY) { *k = j; return true; }
+            return false;
+        };
+        // what the caster carries now (its own copies)
+        std::vector<std::pair<const SpellInfo*, int>> mine;
+        for (int i = 0; i < st.auraCount; ++i) {
+            if (st.auras[i].caster != o.guid) continue;
+            const SpellInfo* si = data_->spellInfo(st.auras[i].spell);
+            int k = 0;
+            if (si && areaOf(*si, &k) && std::none_of(mine.begin(), mine.end(), [&](const auto& m) { return m.first == si; })) mine.push_back({si, k});
+        }
+        for (Entity* m : members) {
+            const bool reach = m->alive() && o.alive() && subgroupOf(*m) == sub;
+            for (const auto& [si, k0] : mine) {
+                const float r = std::max(1.0f, data_->radius(*si, k0) > 0 ? data_->radius(*si, k0) : 30.0f);
+                if (!reach || d2(o.x, o.y, m->x, m->y) > r || std::fabs(o.z - m->z) > r) continue;
+                bool there = false;
+                if (const UnitSpellState* ms = spellStateIf(*m))
+                    for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == si->id && ms->auras[i].caster == o.guid;
+                if (there) continue;
+                for (int k = 0; k < 3; ++k)
+                    if (si->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *si, k, effectValue(o, *si, k, 0), nowMs);
+            }
+            if (UnitSpellState* ms = spellStateIfMutable(*m))
+                for (int i = ms->auraCount - 1; i >= 0; --i) {
+                    if (ms->auras[i].caster != o.guid) continue;
+                    const SpellInfo* si = data_->spellInfo(ms->auras[i].spell);
+                    int k = 0;
+                    if (!si || !areaOf(*si, &k)) continue;
+                    const bool kept = std::any_of(mine.begin(), mine.end(), [&](const auto& x) { return x.first == si; });
+                    const float r = std::max(1.0f, data_->radius(*si, k) > 0 ? data_->radius(*si, k) : 30.0f);
+                    if (!kept || !reach || d2(o.x, o.y, m->x, m->y) > r + 2.0f) removeEngineAura(*m, i, false, nowMs);   // (a little slack: no flicker at the edge)
+                }
+        }
     }
     // Leader of the Pack: a druid in cat or bear form gives the party +3 % crit
     if (knows(o, 17007)) {

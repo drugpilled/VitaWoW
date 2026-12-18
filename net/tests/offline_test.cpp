@@ -111,6 +111,19 @@ int main(int argc, char** argv) {
     remove("offline_test_save.w3d.bak");
     remove("offline_test_save.w3d.tmp");
 
+    // Verbatim mercenary dialogue catalog: all events and Vanilla races.
+    for (unsigned event = 0; event < static_cast<unsigned>(CompanionDialogue::Count); ++event) {
+        for (uint8_t race = 1; race <= 8; ++race) {
+            const char* line = companionDialogue(static_cast<CompanionDialogue>(event), race);
+            CHECK(line && *line, "dialogue event %u race %u", event, race);
+        }
+    }
+    CHECK(!companionDialogue(CompanionDialogue::Count, 1), "invalid dialogue event");
+    CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 0), "invalid dialogue race zero");
+    CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 9), "invalid dialogue race nine");
+    CHECK(std::strcmp(companionDialogue(CompanionDialogue::CombatEnter, 2), "Face me!") == 0, "orc race mapping");
+    CHECK(std::strcmp(companionDialogue(CompanionDialogue::CombatEnter, 7), "Bit late for negotiations.") == 0, "gnome race mapping");
+
     // ---------------------------------------------------------------- 1. data
     WorldData data;
     CHECK(buildSampleWorldData(data), "the built-in sample must validate");

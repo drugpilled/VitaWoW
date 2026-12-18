@@ -230,6 +230,10 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
             why = nullptr;
+            if (const size_t added = repairCutGroup(gb)) {
+                ++st.mdGroupsRepaired;
+                std::printf("  WMO group readers: %s group %u: its file lacked %zu byte(s) of its declared size; padded so the group loads\n", path.c_str(), gi, added);
+            }
             parsed = addDoodadMembership(gb, membership, &why);
             if (!parsed) groupDesc = describeGroupChunks(gb);
             std::vector<uint16_t> refs;
@@ -241,7 +245,10 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             }
             a.lightRefsValid[gi]=refsValid;
             if(refsValid) a.lightRefs[gi]=std::move(refs);
-            wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
+            if (!wowee::pipeline::WMOLoader::loadGroup(gb, w, gi)) {
+                ++st.mdLoaderRejected;
+                std::printf("  WMO group readers: %s group %u: the geometry loader rejected this group (it will not be drawn); %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+            }
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
             ++st.mdGroups;
@@ -1008,7 +1015,7 @@ int auditWmos(const DataDir& data) {
     }
     std::printf("WMO audit: %zu .wmo names in the archives, %zu of them roots\n", names.size(), roots.size());
     if (roots.empty()) { std::printf("WMO audit: no (listfile) in these archives, nothing to scan\n"); return 1; }
-    size_t rootsRead = 0, rootsBad = 0, groupsRead = 0, noFile = 0, memberBad = 0, colorsBad = 0, refsBad = 0, rootsNoGroups = 0;
+    size_t repaired = 0, loaderBad = 0, rootsRead = 0, rootsBad = 0, groupsRead = 0, noFile = 0, memberBad = 0, colorsBad = 0, refsBad = 0, rootsNoGroups = 0;
     size_t dIndoor = 0, dExterior = 0, dMixed = 0, dUnref = 0, doodads = 0;
     for (const std::string& path : roots) {
         std::vector<uint8_t> bytes;
@@ -1028,10 +1035,14 @@ int auditWmos(const DataDir& data) {
                 if (!data.read(gp, gb)) continue;
                 why = nullptr;
                 ++groupsRead;
+                if (repairCutGroup(gb)) ++repaired;
                 parsed = addDoodadMembership(gb, membership, &why);
                 std::vector<uint16_t> refs;
                 const bool refsValid = lightsValid && groupLightRefs(gb, rawLights.size(), refs);
-                wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
+                if (!wowee::pipeline::WMOLoader::loadGroup(gb, w, gi)) {
+                    ++loaderBad; bad = true;
+                    std::printf("  AUDIT %s group %u: the geometry loader rejects this group (it would not be drawn); %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+                }
                 const size_t verts = gi < w.groups.size() ? w.groups[gi].vertices.size() : 0;
                 const bool colorsOk = !(groupFlagsOf(gb) & 0x4) || !groupVertexColors(gb, verts).empty();
                 if (!parsed) {
@@ -1064,6 +1075,7 @@ int auditWmos(const DataDir& data) {
     }
     std::printf("WMO audit: %zu roots read (%zu without groups skipped), %zu with a problem group; %zu group files read\n", rootsRead, rootsNoGroups, rootsBad, groupsRead);
     std::printf("WMO audit: problems: %zu groups without a file, %zu doodad lists unreadable, %zu vertex-colour groups unreadable, %zu lamp-reference lists unreadable\n", noFile, memberBad, colorsBad, refsBad);
+    std::printf("WMO audit: %zu group files padded (a few bytes short of their declared size), %zu groups the geometry loader rejects\n", repaired, loaderBad);
     std::printf("WMO audit: %zu doodads in all: %zu indoor-only, %zu exterior-only, %zu shared / undecided, %zu referenced by no group\n", doodads, dIndoor, dExterior, dMixed, dUnref);
     return 0;
 }

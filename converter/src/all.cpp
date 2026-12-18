@@ -329,6 +329,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
                 st.mdRoots, st.mdRootsIncomplete, st.mdIndoor, st.mdExterior, st.mdMixed, st.mdUnreferenced);
     std::printf("  WMO group readers: %zu group files read; %zu groups without a file, %zu flagged vertex colours unread, %zu lamp-reference lists unread\n",
                 st.mdGroups, st.mdGroupsNoFile, st.mdColorsLost, st.mdRefsLost);
+    std::printf("  WMO group readers: %zu group files padded to their declared size, %zu groups rejected by the geometry loader\n", st.mdGroupsRepaired, st.mdLoaderRejected);
     std::printf("  big WMO groups (6.48): %zu outside groups cut into %zu pieces of about %.0f yd\n", st.wmoGroupsCut, st.wmoChunks, oIn.wmoChunk);
     printSimplifyReport();
     printHeavyGroups(20);

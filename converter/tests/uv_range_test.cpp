@@ -183,7 +183,7 @@ static void testMembership() {
     CHECK(addDoodadMembership(group(0x2008,{5}),m),"mixed flags");
     CHECK(indoorDoodad(m[0],true),"indoor only");
     CHECK(!indoorDoodad(m[1],true),"outdoor only");
-    CHECK(!indoorDoodad(m[2],true),"shared");
+    CHECK(indoorDoodad(m[2],true),"shared with an indoor group");
     CHECK(!indoorDoodad(m[3],true),"unreferenced");
     CHECK(!indoorDoodad(m[4],true),"exterior-lit");
     CHECK(!indoorDoodad(m[5],true),"ambiguous flags");

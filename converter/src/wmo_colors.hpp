@@ -164,6 +164,8 @@ inline uint32_t groupFlagsOf(const std::vector<uint8_t>& b) {
     return 0;
 }
 inline bool indoorDoodad(uint8_t membership, bool complete) {
-    return complete && membership==1;
+    // any indoor group that lists it makes it indoor (a crate shared by a cellar and a hall is lit like the room); only an
+    // exterior-only or ambiguous placement keeps the outdoor sun
+    return complete && (membership&1) && !(membership&4);
 }
 }

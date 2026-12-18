@@ -5972,9 +5972,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
                 if (a->petOwner) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetDeath, nowMs);
-                if (a->self) speakParty(CompanionDialogue::CombatDefeat, nowMs);
-                if (a->objType == 3 && b && b->bot) speakCompanion(world_.botSlotOf(b->guid), CompanionDialogue::CombatSelfKill, nowMs);
-                else if (a->objType == 3 && b && b->self) speakParty(CompanionDialogue::CombatPlayerKill, nowMs);
+                // One kill remark per enemy death; never celebrate the player's death.
+                if (a->objType == 3 && !a->petOwner && b) {
+                    if (b->bot) speakCompanion(world_.botSlotOf(b->guid), CompanionDialogue::CombatSelfKill, nowMs);
+                    else if (b->self) speakParty(CompanionDialogue::CombatPlayerKill, nowMs);
+                    else if (b->petOwner && ((world_.player() && b->petOwner == world_.player()->guid) || world_.botSlotOf(b->petOwner) >= 0))
+                        speakParty(CompanionDialogue::CombatDefeat, nowMs);
+                }
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;

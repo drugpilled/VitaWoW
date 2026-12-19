@@ -1178,7 +1178,9 @@ void OfflineSession::speakCompanion(int slot, CompanionDialogue event, uint32_t 
     if (dialogueVariantGuid_[slot] != bot->guid) {
         dialogueVariantGuid_[slot] = bot->guid;
         dialogueLastVariant_[slot].fill(0);
+        dialogueFrequency_[slot] = DialogueFrequency{};
     }
+    if (!dialogueFrequency_[slot].allow(dialogueFrequencyCategory(event), nowMs)) return;
     auto& last = dialogueLastVariant_[slot][static_cast<unsigned>(event)];
     static std::mt19937 dialogueRng(std::random_device{}());
     const bool exclude = count > 1 && last > 0 && last <= count;

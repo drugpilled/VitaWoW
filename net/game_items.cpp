@@ -94,6 +94,38 @@ const char* itemSubclassName(uint32_t cls, uint32_t sub) {
     return "";
 }
 
+bool GameSession::loadTooltipItemSets(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    tooltipItemSets.clear();
+    char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        if ((line[0] != 'S' && line[0] != 'T') || line[1] != '\t') continue;
+        char* p = line + 2;
+        auto number = [&p]() -> uint32_t {
+            char* end = p;
+            unsigned long v = std::strtoul(p, &end, 10);
+            p = end;
+            if (*p == '\t') ++p;
+            return (uint32_t)v;
+        };
+        uint32_t id = number();
+        if (!id) continue;
+        auto& set = tooltipItemSets[id];
+        if (line[0] == 'S') {
+            for (auto& v : set.spells) v = number();
+            for (auto& v : set.thresholds) v = number();
+            set.skill = number(); set.skillRank = number();
+        } else {
+            for (auto& v : set.members) v = number();
+            set.name = p;
+            while (!set.name.empty() && (set.name.back() == '\n' || set.name.back() == '\r')) set.name.pop_back();
+        }
+    }
+    fclose(f);
+    return true;
+}
+
 std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const SpellNames& spells, const SpellDescTable* desc) {
     std::vector<std::string> out;
     char b[96];

@@ -590,6 +590,7 @@ const char* streamerLocalLightStatusName(LocalLightLoad s);
 size_t streamerRoomColor(const float p[3], float radius, float rgb[3]);   // authored colour of the furniture around p (0 = none)
 void renderSetFurnGain(float g);
 float renderFurnGain();
+void renderCharLightRoom(bool* inside, unsigned* furniture, bool* roomOn);   // .dbg charlight: why the room light is on or off
 void renderSetCharLight(bool on);
 bool renderCharLightOn();
 void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);

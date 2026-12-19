@@ -31,6 +31,7 @@
 #include "gl_inc.h"
 #include "platform.h"
 #include "w3d_dxt.h"
+#include "dirty_view_range.hpp"
 
 // ------------------------------------------------------------------ citro3d's uniform globals
 C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
@@ -152,14 +153,16 @@ void markDirtyRange(const void* p, u32 size) {
     if (it != g_bufs.begin()) --it;
     for (; it != g_bufs.end() && it->first < e; ++it) {
         if (it->first + it->second.size <= a) continue;
-        for (auto& kv : it->second.views) {   // (a pool allocation has a few hundred views at most)
-            View& v = kv.second;
-            const uintptr_t lo = std::max(a, kv.first), hi = std::min(e, kv.first + v.len);
-            if (lo >= hi) continue;
-            v.dirtyLo = std::min(v.dirtyLo, (u32)(lo - kv.first));
-            v.dirtyHi = std::max(v.dirtyHi, (u32)(hi - kv.first));
+        // A narrow flush cannot affect a view starting at or beyond its
+        // exclusive end. Skip that ordered-map suffix instead of scanning
+        // every view in a large streaming pool for every cache flush.
+        compat::visitViewsBefore(it->second.views, e, [&](uintptr_t viewStart, View& v) {
+            const uintptr_t lo = std::max(a, viewStart), hi = std::min(e, viewStart + v.len);
+            if (lo >= hi) return;
+            v.dirtyLo = std::min(v.dirtyLo, (u32)(lo - viewStart));
+            v.dirtyHi = std::max(v.dirtyHi, (u32)(hi - viewStart));
             v.maxCount = -1;
-        }
+        });
     }
 }
 

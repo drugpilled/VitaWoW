@@ -5,6 +5,9 @@ on:
       - 'game/source/profiler*'
       - 'game/source/static_batch*'
       - 'game/source/streamer.cpp'
+      - 'platform/src/c3d_gl.cpp'
+      - 'platform/src/dirty_view_range.hpp'
+      - 'game/tests/dirty_view_range_test.cpp'
       - 'game/source/pacer.hpp'
       - 'game/source/autodetail.hpp'
       - 'game/tests/profiler_test.cpp'
@@ -39,4 +42,6 @@ jobs:
           "$RUNNER_TEMP/perf/autodetail_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Igame/source -Icommon game/tests/static_batch_test.cpp game/source/static_batch.cpp -o "$RUNNER_TEMP/perf/static_batch_test"
           "$RUNNER_TEMP/perf/static_batch_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Iplatform/src game/tests/dirty_view_range_test.cpp -o "$RUNNER_TEMP/perf/dirty_view_range_test"
+          "$RUNNER_TEMP/perf/dirty_view_range_test"
           g++ -std=gnu++20 -O1 -Wall -Wextra -DW3D_PC_TEST -Igame/tests/stub -Igame/source -Icommon -fsyntax-only game/source/streamer.cpp

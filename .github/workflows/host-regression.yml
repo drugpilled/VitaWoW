@@ -20,9 +20,9 @@ jobs:
       - name: Compile offline spell regression harness
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ zlib1g-dev ccache
+          sudo apt-get install -y g++ zlib1g-dev ccache gdb
           mkdir -p /tmp/host-objects
-          printf '%s\n' net/tests/offline_spells_test.cpp net/*.cpp net/offline/*.cpp | xargs -P 2 -I '{}' sh -c 'ccache g++ -std=c++20 -O1 -Wall -Inet -c "$1" -o "/tmp/host-objects/$(echo "$1" | tr / _).o"' _ '{}'
+          printf '%s\n' net/tests/offline_spells_test.cpp net/*.cpp net/offline/*.cpp | xargs -P 2 -I '{}' sh -c 'ccache g++ -std=c++20 -O1 -g -Wall -Inet -c "$1" -o "/tmp/host-objects/$(echo "$1" | tr / _).o"' _ '{}'
           g++ /tmp/host-objects/*.o -lz -o /tmp/offline_spells_test
           ccache g++ -std=c++20 -O1 -Wall -Inet -c net/tests/offline_test.cpp -o /tmp/offline_test.o
           g++ /tmp/offline_test.o $(find /tmp/host-objects -name '*.o' ! -name 'net_tests_offline_spells_test.cpp.o') -lz -o /tmp/offline_test
@@ -35,7 +35,7 @@ jobs:
       - name: Run offline session regressions including dialogue
         run: |
           ulimit -s unlimited
-          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do
+          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do || { gdb -batch -ex run -ex 'bt full' --args /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do; exit 1; }
       - name: Enumerate innkeepers from world packs
         if: always()
         run: |

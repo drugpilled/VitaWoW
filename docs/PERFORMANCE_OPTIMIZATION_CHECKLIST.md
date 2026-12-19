@@ -30,7 +30,8 @@
 - [ ] B05. Preallocate expected temporary vectors and index arrays from pack metadata where memory cost is bounded.
 - [ ] B06. Reduce allocator churn when assembling doodad batches; retain safety when a tile is evicted before build completes.
 - [ ] B07. Cache model header/submesh validation for repeated references rather than rescanning constant blobs.
-- [ ] B08. Profile priority-queue sorting overhead; avoid repetitive sorts only where the near-first load-order guarantee is retained.
+- [x] B08a. Skip repeated texture-upload queue sorting when the pending order is unchanged, re-sort immediately on new arrivals and every four frames as the camera moves.
+- [ ] B08b. Quantify queue-sort cost and compare near-first texture visibility during hardware camera turns.
 - [ ] B09. Keep the read worker away from unrelated GPU/GL locks; verify producer/consumer synchronization.
 - [ ] B10. Add cancellation tests for discarded tiles, stale jobs and evicted assets, including long teleports.
 - [ ] B11. Prioritize near-player collision, walkable ground and visible characters before decorative distant texture uploads.

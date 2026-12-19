@@ -115,6 +115,18 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
         case CompanionDialogue::CombatDefeat:
         case CompanionDialogue::CombatSelfKill:
         case CompanionDialogue::CombatPlayerKill: return 1;
+        case CompanionDialogue::RegionDunMorogh:
+        case CompanionDialogue::RegionDurotar:
+        case CompanionDialogue::RegionTirisfal:
+        case CompanionDialogue::RegionAshenvale:
+        case CompanionDialogue::RegionElwynn:
+        case CompanionDialogue::RegionWestfall:
+        case CompanionDialogue::RegionDuskwood:
+        case CompanionDialogue::RegionLochModan:
+        case CompanionDialogue::RegionBarrens:
+        case CompanionDialogue::RegionMulgore:
+        case CompanionDialogue::RegionSilverpine:
+        case CompanionDialogue::RegionStranglethorn:
         case CompanionDialogue::WorldDungeonEnter: return 2;
         default: return 0;
     }

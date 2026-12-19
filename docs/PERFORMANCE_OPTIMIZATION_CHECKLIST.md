@@ -41,7 +41,8 @@
 
 - [ ] C01. Attribute >50 ms frames to texture creation, decompression, CPU copying, GX transfers, GPU waits and heap allocation individually.
 - [ ] C02. Separate upload queues into visible-critical and prefetch-only classes while preserving nearest-first loading.
-- [ ] C03. Introduce upload budgets based on recent *measured* cost and current frame slack instead of queue size alone; cap work even after a burst of completed reads.
+- [x] C03a. Place OOM texture retries under the same upload deadline and GX-copy cap as first-time texture uploads; retain periodic recovery priority to prevent permanent white fallbacks, and count successful retries in upload telemetry.
+- [ ] C03b. Tune per-frame upload budgets against measured frame slack and GPU costs rather than queue length alone.
 - [ ] C04. Spread large texture mips/uploads across frames only when it preserves valid GPU storage and complete visible texture semantics.
 - [ ] C05. Minimize re-uploads of unchanged textures and confirm cache-key invalidation on changing character equipment.
 - [ ] C06. Review allocation high-water marks, fragmentation and deferred frees; retain GPU lifetime fences.

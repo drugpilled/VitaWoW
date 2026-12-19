@@ -1782,13 +1782,16 @@ bool tryUpload(GpuTex* t) {
 
 // Textures that found no memory are drawn white meanwhile; every ~half second a couple of them try again
 // (no staging buffer yet: allocate it and read the entry; filled staging: upload).
-void retryTextures() {
+// Retries must share first-time texture uploads' deadline and GX copy budget.
+void retryTextures(u64 startTick, double budgetMs, int maxCopies) {
     g_stats.texOom = (int)g_retry.size();
     if (g_retry.empty() || (g_frame & 31) != 0) return;
-    int budget = 2;
-    for (size_t i = 0; i < g_retry.size() && budget > 0;) {
+    int attempts = 2;
+    for (size_t i = 0; i < g_retry.size() && attempts > 0;) {
+        if (ticksToMs(svcGetSystemTick() - startTick) >= budgetMs || g_gxCopies >= maxCopies)
+            break;
         GpuTex* t = g_retry[i];
-        --budget;
+        --attempts;
         if (!t->staging) {
             const W3dEntry* e = g_index->find(W3D_ENTRY_TEXTURE, t->id);
             t->staging = e ? (uint8_t*)linearAlloc(e->size) : nullptr;
@@ -1805,6 +1808,8 @@ void retryTextures() {
             t->staging = nullptr;
             t->retry = false;
             g_retry.erase(g_retry.begin() + i);
+            ++g_stats.uploadsLastFrame;
+            g_stats.uploadBytesLastFrame += t->bytes;
             continue;
         }
         ++i;
@@ -1814,9 +1819,8 @@ void retryTextures() {
 // maxCopies: GX copies this pass may queue (inside a frame citro3d's queue takes 32 entries in all, the frame's own
 // clears / splits / display transfers included)
 void uploadTextures(double budgetMs, int maxCopies) {
-    u64 t0 = svcGetSystemTick();
+    const u64 t0 = svcGetSystemTick();
     g_gxCopies = 0;
-    retryTextures();
     // Avoid resorting a backlog on every frame as uploads drain. Popping from
     // the front and removing a released texture preserve the remaining order.
     // Re-sort immediately for new arrivals, and every four frames to follow
@@ -1828,6 +1832,9 @@ void uploadTextures(double budgetMs, int maxCopies) {
         g_uploadLastSort = g_frame;
         g_uploadOrderDirty = false;
     }
+    // Keep periodic recovery priority, but count it inside the same deadline.
+    // This avoids indefinitely starving already-visible fallback textures.
+    retryTextures(t0, budgetMs, maxCopies);
     while (!g_uploads.empty() && ticksToMs(svcGetSystemTick() - t0) < budgetMs && g_gxCopies < maxCopies) {
         GpuTex* t = g_uploads.front();
         g_uploads.pop_front();

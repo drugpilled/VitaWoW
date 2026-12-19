@@ -138,6 +138,10 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    CHECK(dialogueOpposingFaction(3, 4) && dialogueOpposingFaction(5, 2), "opposing faction both directions");
+    CHECK(!dialogueOpposingFaction(2, 2) && !dialogueOpposingFaction(4, 4), "same faction excluded");
+    CHECK(!dialogueOpposingFaction(2, 8) && !dialogueOpposingFaction(4, 0), "monsters and neutral excluded");
+    CHECK(!dialogueOpposingFaction(2, 6) && !dialogueOpposingFaction(6, 4), "ambiguous membership excluded");
     const uint32_t capitals[] = {1519, 1637, 1537, 1657, 1497, 1638, 1537, 1637};
     for (uint8_t race = 1; race <= 8; ++race) {
         CHECK(dialogueRacialCapital(capitals[race - 1], race), "native capital race %u", race);

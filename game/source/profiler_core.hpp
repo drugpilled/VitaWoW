@@ -1,5 +1,5 @@
 // profiler_core.hpp - the platform-free half of the profiler (`.dbg profiler test`): per-stage frame statistics with a plain-text
-// report, and the scripted tour (Goldshire, Undercity, Orgrimmar) that makes the character fly a loop in each place while the
+// report, and the scripted tour (Goldshire, Stormwind, Ironforge, Undercity, Orgrimmar) that makes the character fly a loop in each place while the
 // frames are measured. No 3DS / Vita code here: game/tests/profiler_test.cpp checks it on the PC.
 //
 // Stats: every frame of a stage is a Sample (the frame time, the wait, the phases, the renderer's counters, the GL layer's counters).
@@ -69,7 +69,8 @@ public:
         if (s.totalMs > 50.0f) ++over50_;
         if (s.totalMs > 100.0f) ++over100_;
         // the five worst frames
-        Worst w{s.totalMs, seconds_, s.x, s.y, s.z, 0};
+        Worst w{s.totalMs, seconds_, s.x, s.y, s.z, 0, s.bufUploads, s.bufUploadBytes, s.streamUploads,
+                s.streamUpdMs, s.streamUploadMs, s.glViewMs, s.glDrawMs, s.glDriverMs};
         float best = -1;
         for (int p = 0; p < kPh; ++p) if (s.phaseMs[p] > best) { best = s.phaseMs[p]; w.phase = p; }
         worst_.push_back(w);
@@ -151,12 +152,22 @@ public:
             snprintf(b, sizeof b, "PROFILE   worst: %.0f ms at %.1f s in the stage (%.0f %.0f %.0f), mostly %s", w.ms, w.t, w.x, w.y, w.z,
                      names ? names(w.phase) : "?");
             out.push_back(b);
+            // Attribution for this actual slow frame, not the unrelated stage average.
+            // These counters are already in Sample; no extra GPU timing queries.
+            snprintf(b, sizeof b, "PROFILE     hitch attribution: buffers %u (%.1f KB), textures %u, streamer update %.1f ms/upload %.1f ms, GL views %.1f ms/draw %.1f ms/driver %.1f ms",
+                     w.bufferUploads, w.bufferUploadBytes / 1024.0, w.streamUploads, w.streamUpdMs, w.streamUploadMs,
+                     w.glViewMs, w.glDrawMs, w.glDriverMs);
+            out.push_back(b);
         }
         return out;
     }
 
 private:
-    struct Worst { float ms; double t; float x, y, z; int phase; };
+    struct Worst {
+        float ms; double t; float x, y, z; int phase;
+        uint32_t bufferUploads; uint64_t bufferUploadBytes; uint32_t streamUploads;
+        float streamUpdMs, streamUploadMs, glViewMs, glDrawMs, glDriverMs;
+    };
     static std::string verdict(double avg, double wait, double work, double targetMs) {
         char b[200];
         if (avg <= 0) return "";

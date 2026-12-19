@@ -640,6 +640,7 @@ const GameUi::Button* GameUi::hit(int x, int y) const {
 // 6.91: the item's mini window - over whatever is open (a quest, the loot, a roll, the chat ...), closed by a tap or B
 void GameUi::openCard(uint32_t entry, const w3n::InvItem* inst) {
     if (!entry) return;
+    itemTipScroll_ = 0;
     infoEntry_ = entry;
     infoItem_ = inst ? *inst : w3n::InvItem();
     card_ = true;
@@ -649,6 +650,7 @@ void GameUi::openCard(uint32_t entry, const w3n::InvItem* inst) {
 void GameUi::showInfo(w3n::GameSession& g, const Button& b) {
     infoReturn_ = open_;
     if (b.infoKind == 1 || b.infoKind == 4 || b.infoKind == 5 || b.infoKind == 6) {
+        itemTipScroll_ = 0;
         infoEntry_ = b.infoId;
         infoItem_ = w3n::InvItem();
         if (b.infoKind == 6) { infoItem_.entry = b.infoId; infoItem_.companionHeirloom = true; }
@@ -680,7 +682,7 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         press_.startMs = in.nowMs;
         const Button* b = hit(in.touchX, in.touchY);
         // 6.91: the item's mini window goes away with any tap; one outside it also reaches what it touched
-        if (card_ && (!b || (b->act != Act::CardClose && b->act != Act::CardLink))) card_ = false;
+        if (card_ && (!b || (b->act != Act::CardClose && b->act != Act::CardLink && b->act != Act::ItemTipScroll))) card_ = false;
         if (b) { press_.button = *b; press_.onButton = true; }
         press_.inScroll = qsOn_ && in.touchX >= qsX_ && in.touchX < qsX_ + qsW_ && in.touchY >= qsY_ && in.touchY < qsY_ + qsH_;   // 6.94
         qsAcc_ = 0;
@@ -1353,6 +1355,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::ItemInfo: {
             infoReturn_ = open_;
+            itemTipScroll_ = 0;
             infoEntry_ = 0;
             infoItem_ = w3n::InvItem();
             if (arg == 0) {   // the selected bag / gear item
@@ -1379,6 +1382,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::AmmoClear: g.setAmmo(0, now); break;
         case Act::ItemCard: openCard((uint32_t)arg); break;   // 6.91
+        case Act::ItemTipScroll: itemTipScroll_ = std::max(0, itemTipScroll_ + arg); break;
         case Act::CardClose: card_ = false; break;
         case Act::CardLink: {   // 6.94: "|cffRRGGBB|Hitem:ENTRY:0:0:0|h[Name]|h|r" (the 1.12 form) at the start of a chat message
             const uint32_t entry = infoEntry_;

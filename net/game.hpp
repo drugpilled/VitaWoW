@@ -210,6 +210,7 @@ struct ItemInfo {
     int32_t statType[10] = {0}, statValue[10] = {0};   // ItemModType (3 agility, 4 strength, 5 intellect, 6 spirit, 7 stamina)
     int32_t resist[6] = {0};            // holy, fire, nature, frost, shadow, arcane
     uint32_t requiredSkill = 0, requiredSkillRank = 0, maxCount = 0, startQuest = 0, lockId = 0;
+    uint32_t itemSet = 0;
     uint32_t pageText = 0;              // WoWVita: the first page of a book / letter (0: nothing to read)
     bool readable() const { return pageText != 0; }
     bool openable() const { return (flags & 0x4) != 0 || lockId != 0; }   // ITEM_FLAG_LOOTABLE / locked: "Right click to open"
@@ -926,6 +927,15 @@ public:
     uint32_t deaths = 0, resurrections = 0;
 
     // ---- spells and the action bar (stage 5.8)
+    struct TooltipItemSet {
+        std::string name;
+        std::array<uint32_t, 17> members{};
+        std::array<uint32_t, 8> spells{}, thresholds{};
+        uint32_t skill = 0, skillRank = 0;
+    };
+    std::unordered_map<uint32_t, TooltipItemSet> tooltipItemSets;
+    bool loadTooltipItemSets(const char* path);
+    std::vector<std::string> itemSetTooltip(const ItemInfo& info);
     SpellNames spellNames;
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)

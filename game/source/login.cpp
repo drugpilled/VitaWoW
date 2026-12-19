@@ -553,6 +553,7 @@ void LoginFlow::leaveOffline() {
 }
 
 void LoginFlow::loadDataTables() {
+    if (game_.tooltipItemSets.empty()) game_.loadTooltipItemSets("sdmc:/3ds/w3dproto/safelocs.txt");
     game_.spellNames.load("sdmc:/3ds/w3dproto/spells.txt");   // optional, from w3dconv
     if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
     if (!game_.talents.loaded()) game_.talents.load("sdmc:/3ds/w3dproto/talents.txt");

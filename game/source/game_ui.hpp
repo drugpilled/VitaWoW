@@ -175,6 +175,7 @@ public:
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         AmmoPick, AmmoClear,
+        ItemTipScroll,
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
         ReadItem, BookNext, BookPrev, BookClose,   // WoWVita: reading
@@ -433,6 +434,7 @@ private:
     int vendorMode_ = 0, vendorSel_ = -1, vendorPage_ = 0;
     uint64_t vendorNpc_ = 0;
     int trainerSel_ = -1;              // index into trainer.spells
+    int itemTipScroll_ = 0;
     uint32_t infoEntry_ = 0;           // the item shown by Panel::ItemInfo (stage 5.15 tooltip)
     uint32_t infoSpell_ = 0;           // the spell / aura shown by Panel::SpellInfo
     Panel infoReturn_ = Panel::Tabs;   // where a tooltip goes back to

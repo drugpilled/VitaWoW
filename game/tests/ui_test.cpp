@@ -21,6 +21,9 @@ void uiWriteFileAsync(const char* path, const std::string& data) {
     if (FILE* f = fopen(path, "wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
 }
 
+// The platform performance logger is not part of the host UI test.
+namespace perf { void event(const char*, ...) {} }
+
 using namespace w3n;
 
 // every screenshot also goes onto a contact sheet (ui_sheet.png, 4 per row)
@@ -96,7 +99,7 @@ struct Rig {
     bool tap(GameUi::Act act, int arg = -1, uint32_t holdMs = 0) {
         scratch();
         for (const GameUi::Button& b : ui.buttons()) {
-            if (b.act != act || (arg >= 0 && b.arg != arg)) continue;
+            if (b.act != act || (arg >= 0 && b.arg != arg) || (arg == -2 && b.arg != -1)) continue;
             GameUi::Input t = in;
             t.down = KEY_TOUCH;
             t.touched = true;
@@ -193,7 +196,131 @@ struct Rig {
     }
 };
 
+
+static int itemSetRegression(const std::string& dir) {
+    Rig q;
+    int fail = 0, checks = 0;
+    auto check = [&](bool pass, const char* msg) {
+        ++checks; if (!pass) ++fail;
+        printf("%s %s\n", pass ? "PASS" : "FAIL", msg);
+    };
+    const std::string path = dir + "/itemsets.txt";
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return 1;
+    fputs("A\t1\t2\t3\nS\t77\t78\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t0\t0\t0\t0\t186\t100\n", f);
+    fputs("T\t77\t501\t502", f);
+    for (int k = 2; k < 17; ++k) fputs("\t0", f);
+    fputs("\tTest Armor\r\n", f);
+    fclose(f);
+    check(q.s.loadTooltipItemSets(path.c_str()), "metadata file loaded");
+    unlink(path.c_str());
+    const auto found = q.s.tooltipItemSets.find(77);
+    check(q.s.tooltipItemSets.size() == 1 && found != q.s.tooltipItemSets.end() &&
+          found->second.name == "Test Armor" && found->second.members[1] == 502 &&
+          found->second.spells[0] == 78 && found->second.thresholds[0] == 2 &&
+          found->second.skill == 186 && found->second.skillRank == 100, "S/T rows and unrelated rows parsed");
+
+    auto query = [&](uint32_t entry, uint32_t set, const char* name) {
+        Writer w;
+        w.u32(entry); w.u32(4); w.u32(1); w.cstr(name); w.cstr(""); w.cstr(""); w.cstr("");
+        for (int k = 0; k < 20; ++k) w.u32(k == 1 ? 2 : 0);
+        for (int k = 0; k < 75; ++k) w.u32(0); // stats, damage, armor/resists, delay/ammo/range, spells
+        w.u32(2); w.cstr("Fixture");
+        w.u32(123); w.u32(0); w.u32(0); w.u32(456); w.u32(789);
+        w.u32(0); w.u32(0); w.u32(0); w.u32(321);
+        w.u32(set); w.u32(654);
+        q.s.handle(0x058, w.b, 10);
+    };
+    query(501, 77, "Test Helm"); query(502, 77, "Test Boots"); query(503, 0, "Ordinary");
+    const ItemInfo* packet = q.s.itemInfoIfKnown(501);
+    check(packet && packet->itemSet == 77 && packet->pageText == 123 && packet->startQuest == 456 &&
+          packet->lockId == 789 && packet->maxDurability == 654, "packet set ID and neighboring fields");
+    const ItemInfo* ordinary = q.s.itemInfoIfKnown(503);
+    check(ordinary && ordinary->itemSet == 0 && q.s.itemSetTooltip(*ordinary).empty(), "non-set packet");
+    if (!packet || found == q.s.tooltipItemSets.end()) return 1;
+    const ItemInfo it = *packet;
+    auto lines = q.s.itemSetTooltip(it);
+    check(lines.size() == 4 && lines[0] == "Set: Test Armor (0/2)" &&
+          lines[1] == "[-] Test Helm" && lines[2] == "[-] Test Boots", "zero equipped, cached member names");
+
+    // A synthetic self object and item update fields, independent of recorded sessions.
+    auto& objects = const_cast<std::unordered_map<uint64_t, WorldObject>&>(q.s.objects.all());
+    WorldObject player;
+    player.guid = 0x77; player.type = ObjType::Player; player.self = true;
+    player.fields.resize(UF::PLAYER_SKILL_INFO_1_1 + 128 * 3);
+    player.fields[UF::UNIT_HEALTH] = 100; player.fields[UF::UNIT_MAXHEALTH] = 100;
+    objects[player.guid] = player;
+    q.s.objects.setSelf(player.guid);
+    auto equip = [&](int slot, uint64_t guid, uint32_t entry) {
+        WorldObject obj; obj.guid = guid; obj.type = ObjType::Item;
+        obj.fields.resize(UF::ITEM_FIELD_MAXDURABILITY + 4);
+        obj.fields[UF::OBJECT_ENTRY] = entry; obj.fields[UF::ITEM_FIELD_STACK_COUNT] = 1;
+        objects[guid] = obj;
+        auto& fields = objects[player.guid].fields;
+        fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2 * slot] = (uint32_t)guid;
+    };
+    equip(0, 0x7701, 501); equip(23, 0x7702, 502);
+    lines = q.s.itemSetTooltip(it);
+    check(lines.size() == 4 && lines[0] == "Set: Test Armor (1/2)" &&
+          lines[1] == "[+] Test Helm" && lines[2] == "[-] Test Boots" &&
+          lines[3].rfind("[-] ", 0) == 0, "backpack member excluded");
+    objects[player.guid].fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2 * 23] = 0;
+    equip(7, 0x7702, 502);
+    // A slot whose object has not arrived must not match the zero padding in the set.
+    objects[player.guid].fields[UF::PLAYER_FIELD_INV_SLOT_HEAD + 2 * 8] = 0x7777;
+    lines = q.s.itemSetTooltip(it);
+    check(lines.size() == 4 && lines[0] == "Set: Test Armor (2/2)" &&
+          lines[3].rfind("[-] ", 0) == 0, "two pieces, unknown slot excluded, unlearned skill inactive");
+    auto& fields = objects[player.guid].fields;
+    const int fi = UF::PLAYER_SKILL_INFO_1_1;
+    fields[fi] = 186; fields[fi + 1] = 95 | (150u << 16);
+    auto active = [&]() { auto l = q.s.itemSetTooltip(it); return l.size() == 4 && l[3].rfind("[+] ", 0) == 0; };
+    check(!active(), "95/100 skill inactive");
+    fields[fi + 2] = 5u << 16;
+    check(active(), "effective skill exactly 100 activates");
+    fields[fi + 2] = 4u << 16;
+    check(!active(), "effective skill 99 deactivates");
+    fields[fi + 1] = 100 | (150u << 16); fields[fi + 2] = 0;
+    check(active(), "base skill exactly 100 activates");
+
+    ItemInfo longItem = it; longItem.entry = 504; longItem.name = "Long tooltip";
+    for (int k = 0; k < 10; ++k) { longItem.statType[k] = 4; longItem.statValue[k] = k + 1; }
+    for (int k = 0; k < 90; ++k) longItem.description += "Long wrapped description. ";
+    q.s.testSetItemInfo(longItem);
+    q.in = GameUi::Input{0, false, 0, 0, q.pos, 0, 100, "Testone", nullptr, &q.cfg, &q.bars};
+    Writer roll;
+    roll.u64(0xF130000045000101ull); roll.u32(0); roll.u32(504); roll.u32(0); roll.u32(0); roll.u32(60000);
+    q.s.handle(0x2A1, roll.b, q.in.nowMs);
+    auto button = [&](GameUi::Act act, int arg) {
+        q.scratch();
+        for (const auto& b : q.ui.buttons()) if (b.act == act && b.arg == arg) return true;
+        return false;
+    };
+    check(q.tap(GameUi::Act::ItemCard, 504) && q.ui.cardOpen(), "open long tooltip");
+    check(button(GameUi::Act::ItemTipScroll, 1) && !button(GameUi::Act::ItemTipScroll, -1), "top scroll boundary");
+    int steps = 0;
+    while (steps < 400 && button(GameUi::Act::ItemTipScroll, 1)) {
+        if (!q.tap(GameUi::Act::ItemTipScroll, 1) || !q.ui.cardOpen()) break;
+        ++steps;
+    }
+    check(steps > 0 && steps < 400 && q.ui.cardOpen() &&
+          !button(GameUi::Act::ItemTipScroll, 1) && button(GameUi::Act::ItemTipScroll, -1), "scroll reaches bottom and keeps card open");
+    int up = 0;
+    while (up < 400 && button(GameUi::Act::ItemTipScroll, -1)) {
+        if (!q.tap(GameUi::Act::ItemTipScroll, -2) || !q.ui.cardOpen()) break;
+        ++up;
+    }
+    check(up == steps && q.ui.cardOpen() && !button(GameUi::Act::ItemTipScroll, -1), "scroll back to top");
+    q.tap(GameUi::Act::ItemTipScroll, 1);
+    q.tap(GameUi::Act::CardClose);
+    check(!q.ui.cardOpen() && q.tap(GameUi::Act::ItemCard, 504) && q.ui.cardOpen() &&
+          !button(GameUi::Act::ItemTipScroll, -1), "reopening resets scroll");
+    printf("ITEM SET TOOLTIP: %d checks, %d failed\n", checks, fail);
+    return fail ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--itemsets") return itemSetRegression(argv[2]);
     if (argc < 4) return 2;
     if (const char* pack = getenv("W3D_UI_PACK")) {   // the screenshots with a converted interface pack
         char err[96];

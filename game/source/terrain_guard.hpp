@@ -122,6 +122,13 @@ inline bool arrivalDeck(float x, float y, float z, float x0, float x1, float y0,
            x >= x0 - 1.0f && x <= x1 + 1.0f && y >= y0 - 1.0f && y <= y1 + 1.0f &&
            z - deckZ >= -2.0f && z - deckZ <= 3.0f;
 }
+// Grounded retention must use exactly the same envelope as arrival.
+// Airborne retention is separate: a jump is not proof of a standing floor.
+inline bool retainDeck(float x,float y,float z,float x0,float x1,float y0,float y1,float deckZ,bool airborne) {
+    if (!airborne) return arrivalDeck(x,y,z,x0,x1,y0,y1,deckZ);
+    return std::isfinite(z) && std::isfinite(deckZ) && z-deckZ >= -2.0f &&
+           z-deckZ < 12.0f && arrivalDeck(x,y,deckZ,x0,x1,y0,y1,deckZ);
+}
 inline bool snapArrival(float feet, float floor, bool validFloor, float step) {
     return validFloor && std::isfinite(feet) && std::isfinite(floor) &&
            std::isfinite(step) && step >= 0 && std::fabs(floor - feet) <= step;

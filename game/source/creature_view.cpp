@@ -37,7 +37,7 @@ float moveRate(const uint8_t* blob, int s, float speed) {
 constexpr uint32_t kBackward = 0x2, kStrafeLeft = 0x4, kStrafeRight = 0x8, kForward = 0x1;
 constexpr uint32_t kJumping = 0x2000, kFallingFar = 0x4000;
 constexpr uint32_t kLatchMs = 600, kCatchUpMs = 150;   // 6.64
-constexpr uint8_t kPrioReact = 1, kPrioEmote = 2, kPrioCast = 3, kPrioAttack = 4, kPrioTransition = 5;
+constexpr uint8_t kPrioReact = 1, kPrioEmote = 2, kPrioAttack = 3, kPrioCast = 4, kPrioTransition = 5;
 
 int attackSeq(const uint8_t* blob, CreatureWeapon w, bool off) {
     if (off) {
@@ -327,19 +327,23 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         latch(c.castGoMs, lastCastGo_, pendCast_, seenAt_[1]);
         latch(c.hitMs, lastHit_, pendHit_, seenAt_[2]);
         latch(c.emoteMs, lastEmote_, pendEmote_, seenAt_[3]);
+        // Explicit actions take precedence over routine swings. Do not consume a
+        // pending release while a higher-priority transition still blocks it.
+        if (pendCast_ && !moving) {
+            const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ > kPrioCast;
+            if (!blocked) {
+                int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END}) : castGoSeq(blob, c.castGoLook, c.castGoDirected);
+                if (s >= 0) startOneShot(blob, s, kPrioCast, nowMs, age(pendCast_));
+                pendCast_ = 0;
+            }
+        }
         if (pendSwing_ && !moving) {
-            const bool midSwing = oneSeq_ >= 0 && onePrio_ == kPrioAttack && nowMs - oneStart_ < oneDur_;
-            if (!midSwing) {   // an equal swing does not cut the one playing: it follows it
+            const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ >= kPrioAttack;
+            if (!blocked) {
                 int s = attackSeq(blob, c.weapon, c.swingOff);
                 if (s >= 0) startOneShot(blob, s, kPrioAttack, nowMs, age(pendSwing_));
                 pendSwing_ = 0;
             }
-        }
-        if (pendCast_ && !moving) {
-            // 6.36: a cast that opened / gathered a game object ends with getting up, not with a spell release
-            int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END}) : castGoSeq(blob, c.castGoLook, c.castGoDirected);
-            if (s >= 0) startOneShot(blob, s, kPrioCast, nowMs, age(pendCast_));
-            pendCast_ = 0;
         }
         if (pendHit_ && !moving) {
             int s = reactSeq(blob, c.hitReact, c.weapon);
@@ -371,6 +375,8 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             const bool back = (main && c.equipInv[W3D_EQ_MAINHAND] == 17) || (!main && !off);
             s = back ? findSeq(blob, {W3D_ANIM_SHEATHE, W3D_ANIM_HIP_SHEATHE}) : findSeq(blob, {W3D_ANIM_HIP_SHEATHE, W3D_ANIM_SHEATHE});
         }
+        // An explicit action started this frame must not be replaced by the cosmetic reach.
+        if (oneSeq_ >= 0 && onePrio_ == kPrioCast && nowMs - oneStart_ < oneDur_) s = -1;
         if (s >= 0) {
             startOneShot(blob, s, kPrioTransition, nowMs);
             if (oneSeq_ == s) { oneCancelOnMove_ = true; drawSwapAt_ = oneStart_ + oneDur_ * 2 / 5; }

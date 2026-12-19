@@ -559,6 +559,55 @@ static void pingSmoothing() {
     }
 }
 
+// Explicit releases must survive routine swings and brief transition conflicts.
+static void actionPriority() {
+    std::vector<uint16_t> all;
+    for (int i = 0; i <= 138; ++i) all.push_back((uint16_t)i);
+    auto hum = makeModel(all);
+    {
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.inCombat = true; c.weapon = CreatureWeapon::OneHand;
+        k.id(c);
+        c.swingMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_ATTACK_1H, "routine swing starts");
+        c.castGoMs = k.now + 10; c.castGoDirected = true;
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_DIRECTED, "explicit release interrupts routine swing");
+        c.swingMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_DIRECTED, "routine swing cannot interrupt release");
+        CHECK(k.id(c, 1100) == W3D_ANIM_READY_1H, "expired swing does not replay");
+    }
+    {
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.look = 1; c.equip[W3D_EQ_MAINHAND] = 100; c.equipInv[W3D_EQ_MAINHAND] = 13;
+        k.id(c);
+        c.inCombat = true; c.castGoMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "same-frame cosmetic draw cannot erase release");
+        CHECK(k.a.weaponsDrawn(), "equipment draw follows combat without interrupting release");
+    }
+    {
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.look = 1; c.equip[W3D_EQ_MAINHAND] = 100; c.equipInv[W3D_EQ_MAINHAND] = 13;
+        k.id(c); c.inCombat = true;
+        CHECK(k.id(c) == W3D_ANIM_HIP_SHEATHE, "transition starts");
+        k.id(c, 750);
+        c.castGoMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_HIP_SHEATHE, "brief transition defers release");
+        CHECK(k.id(c, 250) == W3D_ANIM_SPELL_CAST_OMNI, "deferred release plays after transition");
+    }
+    {
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.inCombat = true; c.weapon = CreatureWeapon::OneHand;
+        k.id(c);
+        c.castGoMs = c.swingMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "simultaneous release wins over routine swing");
+        CHECK(k.id(c, 1100) == W3D_ANIM_READY_1H, "stale simultaneous swing is discarded");
+    }
+}
+
 // 6.93: drawing / sheathing the weapons: the reach (89 back, 90 hip) plays once, the weapon changes hands at 40% of it.
 static void sheathing() {
     std::vector<uint16_t> all;
@@ -670,6 +719,7 @@ int main(int argc, char** argv) {
     jumpVariants();
     sheathing();
     pingSmoothing();
+    actionPriority();
     brokenSequences();
     sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
     std::printf("ANIM: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");

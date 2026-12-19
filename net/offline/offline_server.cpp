@@ -4895,8 +4895,7 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
             const auto* area = data_->areaInfo(world_.areaId);
             const auto* zone = data_->areaInfo(world_.zoneId);
             if (previousArea && p->alive() && !p->flying && area &&
-                (area->flags & 0x200u) && !(area->flags & 0x100u) &&
-                !(zone && (zone->flags & 0x100u)))
+                dialogueSettlement(area->flags, zone ? zone->flags : 0))
                 speakParty(CompanionDialogue::WorldSettlement, nowMs);
             world_.exploreArea(world_.areaId, nowMs);
         }
@@ -5842,8 +5841,7 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     auto it = data_->areaTeleports.find(id);
     if (it == data_->areaTeleports.end()) return;
     const AreaTeleport& t = it->second;
-    if (!ghost_ && p->alive() && !data_->isInstance(mapId_) &&
-        data_->isInstance(t.map) && data_->hasMap(t.map))
+    if (!ghost_ && p->alive() && dialogueDungeonFound(data_->isInstance(mapId_), data_->isInstance(t.map), data_->hasMap(t.map)))
         speakParty(CompanionDialogue::WorldDungeonFound, nowMs);
     auto message = [&](const std::string& text) {
         Writer w;
@@ -6478,8 +6476,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (e.flags == 0xEB && a && a->self) {   // a place explored: its bit, SMSG_EXPLORATION_EXPERIENCE (u32 area, u32 xp)
                     const auto* discovered = data_ ? data_->areaInfo(e.spell) : nullptr;
-                    if (discovered && discovered->zone && e.spell != world_.zoneId &&
-                        !(discovered->flags & 0x300u) && !data_->isInstance(mapId_))
+                    if (discovered && dialogueLandmark(e.spell, world_.zoneId, discovered->zone, discovered->flags, data_->isInstance(mapId_)))
                         speakParty(CompanionDialogue::WorldLandmark, nowMs);
                     const auto& ex = world_.playerProfile().explored;
                     FieldSet f;

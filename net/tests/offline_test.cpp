@@ -138,6 +138,11 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    DialoguePartyGate regional{};
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::WorldNewZone), 0), "generic arrival");
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::RegionElwynn), 0), "specific regional priority");
+    CHECK(!regional.allow(dialoguePartyPriority(CompanionDialogue::WorldInn), 1), "inn does not overlap regional remark");
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::RaceHuman), 1), "racial encounter remains independent");
     DialoguePartyGate party{};
     CHECK(party.allow(1, 0), "first party remark");
     CHECK(!party.allow(1, 0), "simultaneous ordinary party remark suppressed");

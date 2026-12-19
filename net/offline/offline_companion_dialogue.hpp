@@ -72,8 +72,8 @@ struct RacialEncounterState {
     void visit(uint32_t m, uint32_t z) {
         if (map != m || zone != z) { seen.clear(); map = m; zone = z; }
     }
-    bool encounter(uint64_t guid, bool fighting) {
-        return !fighting && seen.insert(guid).second;
+    bool encounter(uint64_t guid, bool fighting, uint8_t race = 1) {
+        return race >= 1 && race <= 8 && !fighting && seen.insert(guid).second;
     }
     bool speak(unsigned roll, uint32_t now) {
         if (!racialEncounterSpeaks(roll, spoken, now, last)) return false;

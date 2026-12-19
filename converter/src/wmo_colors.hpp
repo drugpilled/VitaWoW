@@ -71,8 +71,10 @@ inline std::vector<std::array<uint8_t, 4>> groupVertexColors(const std::vector<u
         if (isGroup) {
             if (len<68) return bad("group header shorter than 68 bytes");
             uint32_t flags; std::memcpy(&flags,&b[p+16],4);
+            // The client queries a group's baked light unless it is EXTERIOR (0x8) or EXTERIOR_LIT (0x40) (wowdev.wiki/WMO/Rendering,
+            // CMapObj::QueryLighting), so a group with neither flag is lit indoors even without the INTERIOR flag (0x2000).
             const uint8_t bit = (flags&0x8) ? ((flags&0x2000)?4:2) :
-                ((flags&0x2000) && !(flags&0x40) ? 1 : 4);
+                (!(flags&0x40) ? 1 : 4);
             size_t end=p+8+len, q=p+76;
             bool found=false;
             std::vector<uint16_t> refs;

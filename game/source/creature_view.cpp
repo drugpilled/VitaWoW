@@ -183,7 +183,7 @@ int creaturePickSeq(const uint8_t* blob, bool dead, float speed, bool swimming, 
         if (s >= 0) { *loop = false; return s; }
         return findSeq(blob, {W3D_ANIM_STAND});
     }
-    if (attacking && speed <= 0.1f) {
+    if (attacking && !swimming && speed <= 0.1f) {
         int s = attackSeq(blob, CreatureWeapon::OneHand, false);
         if (s >= 0) { *loop = false; return s; }
     }
@@ -277,7 +277,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         lastEmote_ = c.emoteMs;
         lastCastGo_ = c.castGoMs;
         lastCasting_ = c.casting;
-        wasAirborne_ = (c.moveFlags & (kJumping | kFallingFar)) != 0;
+        wasAirborne_ = (c.moveFlags & (kJumping | kFallingFar)) != 0 && !c.swimming;
     }
     const bool moving = c.speed > 0.1f;
     const bool airborne = (c.moveFlags & (kJumping | kFallingFar)) != 0 && !c.swimming;
@@ -311,7 +311,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
             jumpLoop_ = w3d_pick_variant(blob, w3d_find_seq(blob, W3D_ANIM_JUMP), roll());
-        } else if (!airborne && wasAirborne_ && !moving && !riding) {
+        } else if (!airborne && wasAirborne_ && !moving && !riding && !c.swimming) {
             int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
         }
@@ -352,6 +352,12 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             pendEmote_ = 0;
         }
     }
+    // Vanilla full-body land combat sequences cannot preserve a swimming pose.
+    // Consume events in water so they cannot replay on reaching shore.
+    if (c.swimming) {
+        oneSeq_ = -1;
+        pendSwing_ = pendHit_ = pendCast_ = pendEmote_ = 0;
+    }
     lastSwing_ = c.swingMs;
     lastCastGo_ = c.castGoMs;
     lastHit_ = c.hitMs;
@@ -367,7 +373,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         drawSwapAt_ = 0;
         int s = -1;
         const bool main = c.equip[W3D_EQ_MAINHAND] != 0, off = c.equip[W3D_EQ_OFFHAND] != 0, rng = c.equip[W3D_EQ_RANGED] != 0;
-        if (c.look && !c.dead && !moving && !riding && (main || off || rng)) {
+        if (c.look && !c.dead && !moving && !riding && !c.swimming && (main || off || rng)) {
             const bool back = (main && c.equipInv[W3D_EQ_MAINHAND] == 17) || (!main && !off);
             s = back ? findSeq(blob, {W3D_ANIM_SHEATHE, W3D_ANIM_HIP_SHEATHE}) : findSeq(blob, {W3D_ANIM_HIP_SHEATHE, W3D_ANIM_SHEATHE});
         }
@@ -389,6 +395,8 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = findSeq(blob, {W3D_ANIM_MOUNT, W3D_ANIM_SIT_GROUND, W3D_ANIM_STAND});
     } else if (c.flying) {   // a taxi mount in the air
         s = findSeq(blob, {W3D_ANIM_FLY, W3D_ANIM_RUN, W3D_ANIM_WALK, W3D_ANIM_STAND});
+    } else if (c.swimming) {
+        s = moving ? moveSeq(blob, c, &a.rate) : findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
     } else if (c.stunned) {
         s = findSeq(blob, {W3D_ANIM_STUN, W3D_ANIM_STAND});
     } else if (oneSeq_ >= 0) {

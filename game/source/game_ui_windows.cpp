@@ -470,7 +470,8 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
         const auto setLines = g.itemSetTooltip(*info);
         lines.insert(lines.begin() + 1, setLines.begin(), setLines.end());
         if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom - You cannot take this item.");
-        int y = kTop + 10;
+        int y = kTop + 10, skipped = 0;
+        bool more = false;
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
             uint32_t c = (i == 0 || (i == 1 && infoItem_.companionHeirloom)) ? (infoItem_.companionHeirloom ? hudRgba(0, 220, 200) : qualityColor(info->quality))
@@ -480,11 +481,14 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
                        : l.rfind("Requires", 0) == 0 && g.selfObject() && info->requiredLevel > g.selfObject()->level() ? kRed : kText;
             Font f = i == 0 ? Font::Normal : Font::Small;
             for (const std::string& w : HudList::wrap(l, kTouchW - 64, f)) {
-                if (y + HudList::lineHeight(f) > kTabY - 30) break;
+                if (skipped++ < itemTipScroll_) continue;
+                if (y + HudList::lineHeight(f) > kTabY - 30) { more = true; break; }
                 list_.text(50, y, w, c, true, f);
                 y += HudList::lineHeight(f);
             }
         }
+        if (itemTipScroll_ > 0) btn(110, kTabY - 28, 40, 24, "^", Act::ItemTipScroll, -1, Style::Normal);
+        if (more) btn(154, kTabY - 28, 40, 24, "v", Act::ItemTipScroll, 1, Style::Normal);
     }
     btn(10, kTabY - 28, 90, 24, tr("Back", "Назад"), Act::InfoBack, 0, Style::Normal);
 }
@@ -529,13 +533,18 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
     itemGlow(infoItem_, x + 8, y + 8, 32);
     iconBox(x + 8, y + 8, 32, itemIcon(g, infoEntry_), info ? info->name : std::string(), info ? qualityColor(info->quality) : kFrame);
     int ty = y + 6;
-    for (const Row& r : rows) {
+    itemTipScroll_ = std::min(itemTipScroll_, std::max(0, (int)rows.size() - 1));
+    bool more = false;
+    for (size_t ri = (size_t)itemTipScroll_; ri < rows.size(); ++ri) {
+        const Row& r = rows[ri];
         const int lh = HudList::lineHeight(r.f);
-        if (ty + lh > y + h - 26) { list_.text(x + 46, ty - 2, "...", kGrey, false, Font::Small); break; }
+        if (ty + lh > y + h - 26) { more = true; break; }
         list_.text(x + 46, ty, r.text, r.color, true, r.f);
         ty += lh;
     }
     region(x, y, cw, h, Act::CardClose, 0);   // last drawn: it wins over what it covers
+    if (itemTipScroll_ > 0) btn(x + 8, y + h - 22, 30, 18, "^", Act::ItemTipScroll, -1, Style::Normal, Font::Small);
+    if (more) btn(x + 42, y + h - 22, 30, 18, "v", Act::ItemTipScroll, 1, Style::Normal, Font::Small);
     if (info && !info->missing) btn(x + cw - 74, y + h - 22, 68, 18, tr("To chat", "В чат"), Act::CardLink, 0, Style::Primary, Font::Small);   // 6.94 (drawn after: it wins over the card's close)
 }
 

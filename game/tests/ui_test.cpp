@@ -1369,6 +1369,27 @@ int main(int argc, char** argv) {
                "spelldesc.bin read on demand, spell window, Use: line with the description (name without the file) (" + std::to_string(loaded) + std::to_string(texts) +
                    std::to_string(opened) + std::to_string(use) + std::to_string(fallback) + ")");
     }
+    {   // Issue #76: additive set metadata, member names and inactive bonus.
+        Rig q;
+        const char* path = "/tmp/w3d_ui/itemsets.txt";
+        FILE* f = fopen(path, "wb");
+        fputs("S\t77\t78\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t0\t0\t0\t0\t0\t0\n", f);
+        fputs("T\t77\t501\t502", f);
+        for (int k = 2; k < 17; ++k) fputs("\t0", f);
+        fputs("\tTest Armor\n", f);
+        fclose(f);
+        bool loaded = q.s.loadTooltipItemSets(path);
+        w3n::ItemInfo it; it.entry = 501; it.itemSet = 77; it.name = "Test Helm";
+        q.s.testSetItemInfo(it);
+        w3n::ItemInfo other; other.entry = 502; other.itemSet = 77; other.name = "Test Boots";
+        q.s.testSetItemInfo(other);
+        auto lines = q.s.itemSetTooltip(it);
+        bool ok = loaded && lines.size() == 4 && lines[0] == "Set: Test Armor (0/2)" &&
+                  lines[1] == "[-] Test Helm" && lines[2] == "[-] Test Boots" &&
+                  lines[3].rfind("[-] (2) Set: ", 0) == 0;
+        it.itemSet = 0;
+        result("item_set_tooltip", ok && q.s.itemSetTooltip(it).empty(), "set metadata, cached names, inactive bonus and non-set item");
+    }
     {   // contact sheet of every screenshot
         const int cols = 4, w = kTouchW + 8, h = kTouchH + 22;
         int rows = ((int)g_shots.size() + cols - 1) / cols;

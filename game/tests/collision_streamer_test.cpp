@@ -91,6 +91,7 @@ static bool start(PackIndex& idx,const std::string& path) {
 }
 static void stop() {
     streamerTestCollisionFaults(0,0,0,0);
+    streamerTestCollisionNormalAllocFail(false);
     streamerShutdown();
     check("all linear buffers freed",stubLinearUsed()==0);
     check("all textures freed",stubTexturesLive()==0);
@@ -219,6 +220,39 @@ int main(int argc,char** argv) {
               streamerSupportBelow(0,3,11,&seamZ,&seamBuilding)&&!seamBuilding&&std::fabs(seamZ)<0.02f);
         check("building floor still valid on its own side of seam",
               streamerSupportBelow(0.01f,3,11,&seamZ,&seamBuilding)&&seamBuilding&&std::fabs(seamZ-10)<0.02f);
+        stop();
+    }
+    // Force every conventional payload allocation to fail, not just a
+    // simulated small heap. Only the four physics-interest tiles may use
+    // the private reserve; a competing visual tile cannot consume it.
+    writePack(path,0,false,false,true);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        const float feet[3]={0.1f,0.1f,10};
+        streamerSetCollisionAnchor(feet);
+        const uint32_t hitsBefore=streamerStats().physicsReserveHits;
+        check("bounded private reserve allocated",streamerStats().physicsReserveBytes>0&&streamerStats().physicsReserveBytes<=(8u<<20));
+        streamerTestCollisionNormalAllocFail(true);
+        auto allReady=[](){
+            return streamerCollisionReadyAt(-1,-1)&&streamerCollisionReadyAt(-1,1)&&
+                   streamerCollisionReadyAt(1,-1)&&streamerCollisionReadyAt(1,1);
+        };
+        auto deadline=steady_clock::now()+seconds(4);
+        while(!allReady()&&steady_clock::now()<deadline) frame(farCam);
+        check("all four protected tiles load despite normal allocation exhaustion",allReady());
+        check("reserve covers ground liquid and collision for each protected tile",streamerStats().physicsReserveHits>=hitsBefore+12);
+        check("competing camera tile denied private reserve",!streamerCollisionReadyAt(farCam[0],farCam[1]));
+        uint32_t used=streamerStats().physicsReserveUsed;
+        check("reserve use stays inside backing capacity",used>0&&used<=streamerStats().physicsReserveBytes);
+        streamerSetCollisionAnchor(farCam);
+        deadline=steady_clock::now()+seconds(4);
+        while(!streamerCollisionReadyAt(farCam[0],farCam[1])&&steady_clock::now()<deadline)frame(cam);
+        check("pin handoff reclaims reserve from visually retained old tiles",streamerCollisionReadyAt(farCam[0],farCam[1]));
+        check("old four-tile allocation returned",streamerStats().physicsReserveUsed<used);
+        // Repeated release and a map shutdown with pending reads must not
+        // free a suballocation through malloc/linearFree.
+        streamerSetCollisionAnchor(feet);
+        frame(cam);
         stop();
     }
     writePack(path,0,false,true);

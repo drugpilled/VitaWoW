@@ -20,6 +20,7 @@
 #include "w3d_collision.h"
 #include "w3d_collision_integrity.h"
 #include "collision_retry.hpp"
+#include "collision_reserve.hpp"
 #include "terrain_guard.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
@@ -39,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <atomic>
+#include <new>
 #include <deque>
 #include <unordered_map>
 
@@ -320,10 +322,9 @@ static u32 heapFreeNow() {
 #endif
 }
 
-void freeColl(uint8_t* p, bool linear) {
-    if (linear) linearFree(p);
-    else free(p);
-}
+terrain_guard::CollisionReserve g_collisionReserve;
+uint8_t* g_collisionReserveBacking = nullptr;
+void freeColl(uint8_t* p, bool linear);
 
 PackIndex* g_index = nullptr;
 // One descriptor per pack file, used by the IO thread only. Stage 6.11: plain open()/lseek()/read(), no stdio. newlib's
@@ -435,6 +436,7 @@ std::unordered_map<uint64_t, terrain_guard::Retry> g_collisionRetry;
 // Atomics allow a worker to consume a read fault without touching main-thread state.
 std::atomic<uint32_t> g_testReadKind{0}, g_testAllocKind{0};
 std::atomic<unsigned> g_testReadCount{0}, g_testAllocCount{0};
+bool g_testNormalAllocFail = false;
 bool takeTestFault(std::atomic<unsigned>& count) {
     unsigned n = count.load();
     while (n && !count.compare_exchange_weak(n,n-1)) {}
@@ -449,6 +451,64 @@ bool collisionTestAllocFault(JobKind kind) {
     return false;
 #endif
 }
+void freeColl(uint8_t* p, bool linear) {
+    if (g_collisionReserve.release(p)) {
+        g_stats.physicsReserveUsed = g_collisionReserve.used();
+        return;
+    }
+    if (linear) linearFree(p);
+    else free(p);
+}
+uint32_t physicsPrimaryTile() {
+    if (!g_havePhysicsFeet || !g_worldWanted) return UINT32_MAX;
+    const int tx=int(floorf(32.0f-g_physicsFeet[1]/kTileSize)), ty=int(floorf(32.0f-g_physicsFeet[0]/kTileSize));
+    return tx>=0 && tx<64 && ty>=0 && ty<64 ? w3d_tile_id(tx,ty) : UINT32_MAX;
+}
+// Prefetch must not eat the reservation for the actual tile underfoot
+// while its TERR is still being read (COLL is requested after publication).
+uint64_t primaryPayloadNeeded() {
+    const uint32_t id=physicsPrimaryTile();
+    if (id==UINT32_MAX || !g_index) return 0;
+    const TileExt* tile=nullptr;
+    for (const TileExt* t:g_tiles) if (!t->doomed && w3d_tile_id(t->tx,t->ty)==id) { tile=t; break; }
+    uint64_t bytes=0;
+    auto need=[&](uint32_t type) {
+        if (const W3dEntry* e=g_index->find(type,id)) bytes+=terrain_guard::CollisionReserve::round(e->size);
+    };
+    if (!tile || (!tile->grnd && !tile->grndRead)) need(W3D_ENTRY_GROUND);
+    if (!tile || (!tile->liq && !tile->liqRead)) need(W3D_ENTRY_LIQUID);
+    if (!tile || (!tile->coll && !tile->collLoad)) need(W3D_ENTRY_COLLISION);
+    return bytes;
+}
+uint8_t* allocateCollisionPayload(JobKind kind, uint32_t bytes, uint32_t tile, bool pinned, bool& linear) {
+    linear = false;
+    if (collisionTestAllocFault(kind)) return nullptr; // test full allocation failure, including reserve
+    uint8_t* buf = nullptr;
+#ifdef W3D_PC_TEST
+    if (!g_testNormalAllocFail)
+#endif
+    {
+        if (kind != JobKind::Collision) buf = (uint8_t*)malloc(bytes);
+        else {
+            const uint32_t freeHeap = heapFreeNow();
+            if (bytes <= freeHeap && freeHeap - bytes > kCollHeapReserve) buf = (uint8_t*)malloc(bytes);
+            if (!buf) { buf = (uint8_t*)linearAlloc(bytes); linear = true; ++g_stats.collHeapMiss; }
+        }
+    }
+    if (!buf && pinned) {
+        const uint64_t protectedBytes=tile==physicsPrimaryTile() ? 0 : primaryPayloadNeeded();
+        if (uint64_t(g_collisionReserve.capacity()-g_collisionReserve.used()) >=
+            protectedBytes + terrain_guard::CollisionReserve::round(bytes))
+            buf = g_collisionReserve.acquire(bytes);
+        if (buf) {
+            linear = true; // backed by the linear heap; freeColl recognizes the suballocation
+            ++g_stats.physicsReserveHits;
+            g_stats.physicsReserveUsed = g_collisionReserve.used();
+        } else ++g_stats.physicsReserveMisses;
+    }
+    return buf;
+}
+
 uint64_t collisionRetryKey(JobKind kind, uint32_t tile) {
     return (uint64_t(kind) << 32) | tile;
 }
@@ -1092,10 +1152,10 @@ void finishTileRelease(TileExt* t) {
     }
     t->sbatches.clear();
     if (t->plcm) free(t->plcm);
-    if (t->liq) { free(t->liq); t->liq = nullptr; }
-    if (t->grnd) { free(t->grnd); t->grnd = nullptr; }
-    free(t->grndRead);
-    free(t->liqRead);
+    if (t->liq) { freeColl(t->liq,false); t->liq = nullptr; }
+    if (t->grnd) { freeColl(t->grnd,false); t->grnd = nullptr; }
+    freeColl(t->grndRead,false);
+    freeColl(t->liqRead,false);
     if (t->grass) { free(t->grass); t->grass = nullptr; }
     if (t->coll) { freeColl(t->coll, t->collLinear); g_stats.collBytes -= t->collSize; t->coll = nullptr; }
     if (t->collLoad) t->collLoad->tile = nullptr;   // freed when the read completes
@@ -1117,7 +1177,8 @@ void requestGround(TileExt* t, const W3dEntry* e) {
         collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::Header);
         return;
     }
-    t->grndRead = collisionTestAllocFault(JobKind::Ground) ? nullptr : (uint8_t*)malloc(e->size);
+    bool linear = false;
+    t->grndRead = allocateCollisionPayload(JobKind::Ground,e->size,e->id,nearPhysics(t->tx,t->ty,kPhysicsKeep),linear);
     if (!t->grndRead) {
         collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::None,true);
         return;
@@ -1132,7 +1193,8 @@ void requestLiquid(TileExt* t,const W3dEntry* e) {
         collisionFailed(JobKind::Liquid,e->id,w3d_integrity::Error::Header);
         return;
     }
-    t->liqRead = collisionTestAllocFault(JobKind::Liquid) ? nullptr : (uint8_t*)malloc(e->size);
+    bool linear = false;
+    t->liqRead = allocateCollisionPayload(JobKind::Liquid,e->size,e->id,nearPhysics(t->tx,t->ty,kPhysicsKeep),linear);
     if (!t->liqRead) {
         collisionFailed(JobKind::Liquid,e->id,w3d_integrity::Error::None,true);
         return;
@@ -1151,7 +1213,11 @@ bool requestTile(int tx, int ty) {
         collisionFailed(JobKind::Terrain,id,w3d_integrity::Error::Header);
         return false;
     }
-    TileExt* t = new TileExt;
+    TileExt* t = new (std::nothrow) TileExt;
+    if (!t) {
+        collisionFailed(JobKind::Terrain,id,w3d_integrity::Error::None,true);
+        return false;
+    }
     t->tx = tx;
     t->ty = ty;
     t->requestTick = svcGetSystemTick();
@@ -1606,8 +1672,8 @@ void onJobDone(Job* j) {
                 }
             }
             if (j->kind == JobKind::Terrain && !j->ok) t->th = nullptr;
-            if (j->kind == JobKind::Liquid) { free(t->liqRead); t->liqRead = nullptr; }
-            if (j->kind == JobKind::Ground) { free(t->grndRead); t->grndRead = nullptr; }
+            if (j->kind == JobKind::Liquid) { freeColl(t->liqRead,false); t->liqRead = nullptr; }
+            if (j->kind == JobKind::Ground) { freeColl(t->grndRead,false); t->grndRead = nullptr; }
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
             if (t->pendingJobs == 0) {
                 if (t->doomed) finishTileRelease(t);
@@ -2208,6 +2274,25 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
     for (int i = g_slotCount - 1; i >= 0; --i) g_freeSlots.push_back(i);
     g_stats.slotsTotal = g_slotCount;
 
+    // A private collision payload reserve sized from the map's largest
+    // twelve critical entries (four protected tiles, three payload types).
+    // Limit it to 8 MiB and one eighth of remaining linear memory; no visual
+    // allocation can consume its backing block. Huge packs can exceed this
+    // budget and still use normal allocation / fail-closed retry.
+    uint32_t largest[12]{};
+    for (const W3dEntry& e : index->entries) {
+        if (e.type!=W3D_ENTRY_GROUND && e.type!=W3D_ENTRY_LIQUID && e.type!=W3D_ENTRY_COLLISION) continue;
+        uint32_t size=terrain_guard::CollisionReserve::round(e.size);
+        for(auto& n:largest) if(size>n) std::swap(size,n);
+    }
+    uint64_t total=0;
+    for(auto n:largest) total+=n;
+    const uint32_t reserveBytes=uint32_t(std::min<uint64_t>(total,std::min<uint32_t>(8u<<20,linearSpaceFree()/8))) & ~127u;
+    g_collisionReserveBacking=reserveBytes ? (uint8_t*)linearAlloc(reserveBytes) : nullptr;
+    g_collisionReserve.reset(g_collisionReserveBacking,reserveBytes);
+    g_stats.physicsReserveBytes=g_collisionReserve.capacity();
+    g_stats.physicsReserveUsed=0;
+
     // IO thread: core 2 on New 3DS, else core 1 with a CPU-time grant, else synchronous.
     LightLock_Init(&g_lock);
     LightEvent_Init(&g_wake, RESET_ONESHOT);
@@ -2495,6 +2580,11 @@ void streamerShutdown() {
     }
     for (auto& d : g_deferred) d.frame = g_frame - 10;
     processDeferred();
+    // All worker jobs and tile buffers have been drained above.
+    if (g_collisionReserveBacking) linearFree(g_collisionReserveBacking);
+    g_collisionReserveBacking=nullptr;
+    g_collisionReserve.reset();
+    g_stats.physicsReserveBytes=g_stats.physicsReserveUsed=0;
     if (g_pool) linearFree(g_pool);
     g_pool = nullptr;
     g_freeSlots.clear();
@@ -2515,6 +2605,7 @@ void streamerShutdown() {
 
 uint32_t streamerNowMs() { return (uint32_t)(uint64_t)ticksToMs(svcGetSystemTick()); }
 #ifdef W3D_PC_TEST
+void streamerTestCollisionNormalAllocFail(bool fail) { g_testNormalAllocFail=fail; }
 void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations) {
     auto kind = [](uint32_t type) {
         return type == W3D_ENTRY_TERRAIN ? JobKind::Terrain : type == W3D_ENTRY_GROUND ? JobKind::Ground :
@@ -2696,12 +2787,24 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
 
     // 3b. Collision around camera and feet. Allocate player-critical collision
     // first; a camera move/look-ahead must not drop support beneath the player.
+    // Return reserve-backed published payloads once they leave the protected
+    // region, even if their visual tile remains wanted by the camera. An
+    // in-flight pointer is never reclaimed until the worker completes.
+    for (TileExt* t:g_tiles) if (!t->doomed && !nearPhysics(t->tx,t->ty,kPhysicsKeep)) {
+        if (g_collisionReserve.owns(t->grnd)) { freeColl(t->grnd,false); t->grnd=nullptr; }
+        if (g_collisionReserve.owns(t->liq)) { freeColl(t->liq,false); t->liq=nullptr; }
+        if (g_collisionReserve.owns(t->coll)) {
+            freeColl(t->coll,t->collLinear); t->coll=nullptr; g_stats.collBytes-=t->collSize;
+        }
+    }
     g_stats.physicsPinnedTiles = 0;
-    for (int priority=0; priority<2; ++priority) for (TileExt* t : g_tiles) {
+    const uint32_t primary=physicsPrimaryTile();
+    for (int priority=0; priority<3; ++priority) for (TileExt* t : g_tiles) {
         if (!g_worldWanted) break;   // 6.37: login screens (the tiles are released below)
         if (t->doomed || !t->th) continue;
         const bool pinned = nearPhysics(t->tx,t->ty,kPhysicsKeep);
-        if ((priority==0) != pinned) continue;
+        const bool underfoot=w3d_tile_id(t->tx,t->ty)==primary;
+        if (priority!=(underfoot ? 0 : pinned ? 1 : 2)) continue;
         if (pinned) ++g_stats.physicsPinnedTiles;
         float x0 = (32.0f - t->ty - 1.0f) * kTileSize, y0 = (32.0f - t->tx - 1.0f) * kTileSize;
         float dx = std::max({x0 - camPos[0], 0.0f, camPos[0] - (x0 + kTileSize)});
@@ -2723,18 +2826,18 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
                 continue;
             }
             bool linear = false;
-            uint8_t* buf = nullptr;
-            if (!collisionTestAllocFault(JobKind::Collision)) {
-                if (ce->size <= heapFreeNow() && heapFreeNow() - ce->size > kCollHeapReserve)
-                    buf = (uint8_t*)malloc(ce->size); // never the heap's last MBs
-                if (!buf) { buf = (uint8_t*)linearAlloc(ce->size); linear = true; ++g_stats.collHeapMiss; }
-            }
+            uint8_t* buf = allocateCollisionPayload(JobKind::Collision,ce->size,id,pinned,linear);
             if (!buf) {
                 noteOom(g_stats.collFailed,ce->size);
                 collisionFailed(JobKind::Collision,id,w3d_integrity::Error::None,true);
                 continue;
             }
-            t->collLoad = new CollLoad{t, buf, ce->size, linear};
+            t->collLoad = new (std::nothrow) CollLoad{t, buf, ce->size, linear};
+            if (!t->collLoad) {
+                freeColl(buf,linear);
+                collisionFailed(JobKind::Collision,id,w3d_integrity::Error::None,true);
+                continue;
+            }
             const float* interest = pinned ? g_physicsFeet : camPos;
             const float near[3] = {std::clamp(interest[0], x0, x0 + kTileSize), std::clamp(interest[1], y0, y0 + kTileSize), interest[2]};
             AnchorScope as(near, kClsColl);

@@ -1,4 +1,5 @@
 #include "../source/terrain_guard.hpp"
+#include "../source/collision_reserve.hpp"
 #include <cstdio>
 #include <limits>
 
@@ -117,6 +118,21 @@ int main() {
     check("liquid arrival allows legitimate plunge",!descent.held&&!descent.landed&&descent.z<20);
     descent=resolveDescent(20,-30,-32,0.1f,21,true,false);
     check("overhead-only column cannot grant descent",descent.held&&descent.z==20);
+    alignas(128) uint8_t reserveBacking[1024]{};
+    terrain_guard::CollisionReserve reserve;
+    reserve.reset(reserveBacking,sizeof reserveBacking);
+    auto* ra=reserve.acquire(129);auto* rb=reserve.acquire(256);auto* rc=reserve.acquire(512);
+    check("reserve aligns and tracks full allocations",ra==reserveBacking&&rb==reserveBacking+256&&rc==reserveBacking+512&&reserve.used()==1024);
+    check("reserve exhaustion is fail closed",reserve.acquire(1)==nullptr&&reserve.used()==1024);
+    check("foreign pointers not treated as reserve",!reserve.release(&checks));
+    check("release returns actual slot without relocation",reserve.release(rb)&&reserve.used()==768);
+    check("fragmented gap can be reused",reserve.acquire(128)==rb&&reserve.used()==896);
+    check("oversized request cannot overflow alignment",reserve.acquire(UINT32_MAX)==nullptr);
+    check("double/interior free does not corrupt usage",reserve.release(rc+1)&&reserve.used()==896);
+    reserve.release(rc);reserve.release(rc);
+    check("duplicate release cannot decrement twice",reserve.used()==384);
+    reserve.reset();
+    check("map teardown clears all reserve ownership",reserve.used()==0&&reserve.capacity()==0&&!reserve.owns(ra));
     std::printf("Terrain readiness: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

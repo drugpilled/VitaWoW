@@ -341,6 +341,7 @@ struct StreamStats {
     u32 integrityRejected = 0, integrityReadFailed = 0, integrityAllocFailed = 0;
     u32 integrityLastTile = 0, integrityLastKind = 0, integrityLastError = 0;
     u32 physicsPinnedTiles = 0;
+    u32 physicsReserveBytes = 0, physicsReserveUsed = 0, physicsReserveHits = 0, physicsReserveMisses = 0;
     int farTiles = 0;                // 6.24: tiles of the far ground (0: the pack has none)
     int farDrawn = 0;                // ... drawn last frame (where the detailed ground was not there)
     int farCached = 0;               // ... with a vertex buffer
@@ -434,6 +435,7 @@ const GtVramStats& streamerGtVramStats();
 // differences are used).
 uint32_t streamerNowMs();
 #ifdef W3D_PC_TEST
+void streamerTestCollisionNormalAllocFail(bool fail);
 void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations);
 #endif
 constexpr uint32_t kFadeMs = 500;        // an object appears over this long (6.12: 0.3 s read as a pop on the console)

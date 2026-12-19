@@ -44,7 +44,7 @@ as a successful prevention test.
    overlong step. Host tests in terrain_guard_test.cpp.
 2. Validate converter output and runtime collision publications; bounded retry
    on I/O and allocation failures; no malformed geometry published (static payload host/CI passed; dynamic and semantic validation pending).
-3. Initial collision readiness independent of visual residency, physics interest, seam prefetch and safe pinned eviction implemented. Dedicated memory reserve and full fault matrix pending.
+3. Initial collision readiness independent of visual residency, physics interest, seam prefetch and safe pinned eviction implemented. Bounded dedicated payload reserve implemented; full metadata-exhaustion and device fault matrix pending.
 4. Initial transactional horizontal candidates, strict vertical crossing,
    seam support and wall-candidate integrity implemented. Full coupled XYZ
    substeps and real-world stair/bridge/underground coverage pending.
@@ -230,5 +230,34 @@ Reconvert needed: no.
   and the existing wall broad-phase may conservatively block densely tessellated
   geometry. Real-device performance, legitimate narrow bridges/steep stairs,
   stacked water, moving-platform faults and packet-level tests remain open.
+
+Reconvert needed: no.
+
+## Phase 6 — collision payload reserve
+
+- A private, main-thread-managed linear-memory backing allocation is sized
+  from the largest twelve critical payloads in the current map index
+  (four protected tiles, three payload kinds). It is capped at 8 MiB and
+  one eighth of linear memory remaining after the terrain slot pool.
+  Visual assets cannot allocate from it. No pack format change.
+- Ordinary GRND, LIQD and COLL allocation paths remain first choice. When
+  these fail, only player-interest tiles can allocate from the reserve.
+  The tile physically under the feet has priority; neighboring prefetch
+  cannot spend the remaining bytes needed for its outstanding payloads.
+- The allocator uses sixteen fixed allocation records and 128-byte
+  alignment. Published and in-flight pointers never move. The reserve
+  reclaims published payloads from tiles leaving the protected region
+  even if their visuals stay loaded. Outstanding reads retain ownership
+  until completion; map shutdown drains jobs before freeing the backing.
+- The new isolated host fixtures force normal collision-payload allocation
+  failure while the camera competes with the four player-interest tiles;
+  verify handoff, capacity accounting, reserve ownership and cleanup.
+- The reserve is intentionally bounded and not a guarantee that every
+  unusually large tile or fragmented allocation fits. A failed reserve
+  allocation still holds movement and retries with existing backoff.
+  General metadata/container allocations and whole-process exhaustion
+  are not covered by this reserve; Vita performance and actual free
+  memory need measurement. Reserve capacity/use/hits/misses are recorded
+  in the rate-limited collision-hold log.
 
 Reconvert needed: no.

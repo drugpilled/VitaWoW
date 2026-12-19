@@ -3016,6 +3016,10 @@ int main() {
                                         (unsigned long)integrity.integrityRejected,(unsigned long)integrity.integrityReadFailed,
                                         (unsigned long)integrity.integrityAllocFailed,(unsigned long)integrity.integrityLastTile,
                                         (unsigned long)integrity.integrityLastKind,(unsigned long)integrity.integrityLastError);
+                        if (integrity.physicsReserveHits || integrity.physicsReserveMisses)
+                            perf::event("terrain reserve: %lu / %lu bytes, %lu hits, %lu misses",
+                                        (unsigned long)integrity.physicsReserveUsed,(unsigned long)integrity.physicsReserveBytes,
+                                        (unsigned long)integrity.physicsReserveHits,(unsigned long)integrity.physicsReserveMisses);
                     }
                 };
                 // Each correction changes the candidate, not the player. A door or slope

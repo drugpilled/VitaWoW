@@ -1142,7 +1142,7 @@ void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Out
                 "Пустая клавиша: удерживайте L2 / R2 на странице приказов, выберите приказ, нажмите кнопку"), in.nowMs);
         return;
     }
-    const std::string cmd = companionCommand(k.cmd, k.filter);
+    const std::string cmd = companionCommand(k.cmd, k.filter, in.offline);
     g.sendChat(0, cmd, "", in.nowMs);   // (say: a dot command is the server's, nobody hears it)
     companionSent_ = cmd;
     dirty_ = true;
@@ -1690,7 +1690,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
                 break;
             }
-            const std::string cmd = companionCommand(arg, compFilter_);
+            const std::string cmd = companionCommand(arg, compFilter_, in.offline);
             g.sendChat(0, cmd, "", now);   // (say: a dot command is the server's, nobody hears it)
             companionSent_ = cmd;
             break;

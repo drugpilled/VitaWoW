@@ -21,7 +21,7 @@ struct CompanionKey {
 };
 
 // The ".z" chat line of an order (the server's / single player's companions read it); "" when out of range.
-std::string companionCommand(int cmd, int filter);
+std::string companionCommand(int cmd, int filter, bool offline = true);
 // Short names for the bars and hints ("Attack", "Come", "Focus it"); filtered orders add the role ("Come: Healer").
 const char* companionCommandName(int cmd);
 std::string companionKeyLabel(const CompanionKey& k);

@@ -15,12 +15,23 @@ const char* const kNames[kCompCmdCount] = {"Attack", "Stop", "Pull", "Who", "Com
                                            "Use target", "Clear focus", "Clear CC", "Focus it", "Leave it", "AoE now"};
 const char* const kFilter[kCompFilterCount] = {"", " tank", " healer", " mdps", " rdps"};
 const char* const kFilterName[kCompFilterCount] = {"", "Tank", "Healer", "Melee", "Ranged"};
+// Microbot's online management commands use focus/cc. The offline server retains its
+// focusmark/ccmark spellings so saved rear-touch assignments work in either mode.
+const char* onlineCommand(int cmd) {
+    switch (cmd) {
+        case 16: return ".z clear focus";
+        case 17: return ".z clear cc";
+        case 18: return ".z focus";
+        case 19: return ".z cc";
+        default: return kCmds[cmd];
+    }
+}
 bool filtered(int cmd) { return cmd >= 4 && cmd <= 9; }   // the orders that take Microbot's role filter
 }  // namespace
 
-std::string companionCommand(int cmd, int filter) {
+std::string companionCommand(int cmd, int filter, bool offline) {
     if (cmd < 0 || cmd >= kCompCmdCount) return std::string();
-    std::string s = kCmds[cmd];
+    std::string s = offline ? kCmds[cmd] : onlineCommand(cmd);
     if (filtered(cmd) && filter > 0 && filter < kCompFilterCount) s += kFilter[filter];
     return s;
 }

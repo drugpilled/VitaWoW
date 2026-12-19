@@ -252,6 +252,15 @@ int main(int argc, char** argv) {
         GameUi::Output o2;
         ui.useCompanionKey(s, in, 1, o2);                  // pressed again: says the order
         require(ui.companionSent_ == ".z come healer" && !o2.compKeysChanged, "a bound key sends its order");
+        CompanionKey focus;
+        focus.cmd = 18;
+        keys.bind(2, focus);
+        in.offline = false;
+        ui.useCompanionKey(s, in, 2, o2);
+        require(ui.companionSent_ == ".z focus", "an online rear-touch key uses Microbot focus syntax");
+        in.offline = true;
+        ui.useCompanionKey(s, in, 2, o2);
+        require(ui.companionSent_ == ".z focusmark", "the same rear-touch key retains offline focus syntax");
         ui.doAction(s, in, GameUi::Act::CompKeyClear, 0, o2);
         require(ui.compBinding(), "clear armed");
         ui.useCompanionKey(s, in, 1, o2);

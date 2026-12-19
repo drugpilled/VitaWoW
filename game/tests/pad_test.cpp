@@ -348,6 +348,12 @@ int main() {
         CHECK(companionCommand(0, 0) == ".z start", "attack");
         CHECK(companionCommand(4, 2) == ".z come healer", "come, healers only");
         CHECK(companionCommand(0, 2) == ".z start", "attack takes no filter");
+        CHECK(companionCommand(18, 0, true) == ".z focusmark", "offline focus command");
+        CHECK(companionCommand(19, 0, true) == ".z ccmark", "offline CC command");
+        CHECK(companionCommand(16, 0, false) == ".z clear focus", "online clear focus command");
+        CHECK(companionCommand(17, 0, false) == ".z clear cc", "online clear CC command");
+        CHECK(companionCommand(18, 0, false) == ".z focus", "online Microbot focus command");
+        CHECK(companionCommand(19, 0, false) == ".z cc", "online Microbot CC command");
         CHECK(companionCommand(21, 0).empty() && companionCommand(-1, 0).empty(), "out of range");
         CHECK(std::string(companionSetName(1)) == "L2" && std::string(companionSetName(2)) == "R2" &&
               std::string(companionSetName(3)) == "L2+R2", "set names");

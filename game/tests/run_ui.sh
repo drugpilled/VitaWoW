@@ -8,9 +8,9 @@ set -e
 P=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OUT:-/tmp/w3d_ui}
 LOG=${1:-/tmp/w3d_stage5/life.w3dl}
-FIGHT=${2:-$(dirname "$LOG")/fight.w3dl}
-TRADE=${3:-$(dirname "$LOG")/trade.w3dl}
-PARTY=${4:-$(dirname "$LOG")/party.w3dl}
+FIGHT=${2:-$(dirname -- "$LOG")/fight.w3dl}
+TRADE=${3:-$(dirname -- "$LOG")/trade.w3dl}
+PARTY=${4:-$(dirname -- "$LOG")/party.w3dl}
 mkdir -p "$OUT"
 N="$P/../net"
 D=${DEPS:-/home/claude/deps}

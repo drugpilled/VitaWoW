@@ -927,6 +927,14 @@ public:
     uint32_t deaths = 0, resurrections = 0;
 
     // ---- spells and the action bar (stage 5.8)
+    struct TooltipItemSet {
+        std::string name;
+        std::array<uint32_t, 17> members{};
+        std::array<uint32_t, 8> spells{}, thresholds{};
+        uint32_t skill = 0, skillRank = 0;
+    };
+    std::unordered_map<uint32_t, TooltipItemSet> tooltipItemSets;
+    bool loadTooltipItemSets(const char* path);
     SpellNames spellNames;
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)

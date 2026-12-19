@@ -1288,7 +1288,11 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     if (!sp) return 28;                                          // ERROR
     const SpellInfo& s = *sp;
     UnitSpellState& st = spellState(caster);
-    if (!caster.alive() && caster.objType != 5) return 19;       // CASTER_DEAD (an object - a trap, a script's source - always may)
+    // CASTER_DEAD (an object - a trap, a script's source - always may). Spell::CheckCast: not for a passive, a CASTABLE_WHILE_DEAD
+    // (0x800000) spell, or a triggered one (here: a creature's - its death scripts) - issue #49: Sneed's Shredder's death script
+    // casts Eject Sneed (5141, CASTABLE_WHILE_DEAD); refused, Sneed never came and the Mast Room Door stayed shut
+    if (!caster.alive() && caster.objType != 5 && !(s.attributes & (0x40u | 0x800000u)) && !(triggered && caster.objType == 3 && !caster.self && !caster.bot))
+        return 19;
     struct CastScope {   // the proc log lives for the outermost cast
         World& w; explicit CastScope(World& ww) : w(ww) { if (w.castDepth_++ == 0) { w.procFiredLog_.clear(); w.healLog_.clear(); } }
         ~CastScope() { --w.castDepth_; }
@@ -1378,7 +1382,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
         cost = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 14, (float)cost));   // SPELLMOD_COST
-        const uint32_t pt = s.powerType == 1 ? 1 : s.powerType == 3 ? 3 : s.powerType == (uint32_t)-2 ? 99 : 0;
+        const uint32_t pt = s.powerType == 1 ? 1 : s.powerType == 2 ? 2 : s.powerType == 3 ? 3 : s.powerType == (uint32_t)-2 ? 99 : 0;   // (2: a hunter pet's focus - issue #51: Growl, Bite, Claw were all NO_POWER)
         if (pt == 99) { if ((uint32_t)std::max(0, caster.hp) <= cost) return 77; }
         else if (cost) {
             if (pt != caster.powerType) return 77;
@@ -1863,7 +1867,8 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         int32_t chainValue = value;
         for (size_t ti = 0; ti < targets.size(); ++ti) {
             Entity* t = targets[ti];
-            if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s))) continue;
+            const bool deadSummoner = t == &caster && (s.effect[k] == 28 || s.effect[k] == 41 || s.effect[k] == 42);   // (issue #49: Eject Sneed from the dead Shredder)
+            if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s) && !deadSummoner)) continue;
             applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
             if (std::find(procTargets.begin(), procTargets.end(), t) == procTargets.end()) procTargets.push_back(t);
             if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
@@ -2096,7 +2101,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         }
         case E_ENERGIZE: {
             const int32_t pt = s.miscValue[k];
-            if ((pt == 0 && t->powerType == 0) || (pt == 1 && t->powerType == 1) || (pt == 3 && t->powerType == 3)) {
+            if (pt >= 0 && pt <= 3 && (int32_t)t->powerType == pt) {
                 const int32_t add = pt == 1 ? value / 10 : value;
                 t->power = std::min<int32_t>((int32_t)t->maxPower, t->power + add);
                 emit(SimEvent::PowerChanged, t->guid, 0, 0, t->power);

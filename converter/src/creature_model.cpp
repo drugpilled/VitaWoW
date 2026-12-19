@@ -487,6 +487,7 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
     // remaining ones are dropped - the order puts what every unit needs first (stand, move, fight, die).
     std::vector<int> chosen;
     std::vector<bool> essential;
+    std::vector<float> variantShare;   // (< 0: the first variation; else a variant's chance)
     for (uint16_t id : creatureAnimIds()) {
         int best = -1;
         for (size_t s = 0; s < m.sequences.size(); ++s)
@@ -495,6 +496,19 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
         if (best >= 0) {
             chosen.push_back(best);
             essential.push_back(creatureAnimEssential(id));
+            variantShare.push_back(-1.0f);
+            // issue #50: the jump's other variations (a night elf's somersault), each with its share of the M2 frequency
+            if (id == 37 || id == 38 || id == 39) {
+                float total = 0.0f;
+                for (const auto& v : m.sequences) if (v.id == id && !(v.flags & 0x40)) total += (float)std::max<int16_t>(0, v.frequency);
+                for (size_t s = 0; s < m.sequences.size() && total > 0.0f; ++s) {
+                    const auto& v = m.sequences[s];
+                    if ((int)s == best || v.id != id || (v.flags & 0x40) || v.frequency <= 0 || !v.duration) continue;   // (0x40: an alias, no keys)
+                    chosen.push_back((int)s);
+                    essential.push_back(false);
+                    variantShare.push_back((float)v.frequency / total);
+                }
+            }
         }
     }
     struct Sampled { std::vector<glm::quat> r; std::vector<glm::vec3> t, s; };
@@ -533,6 +547,7 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
         o.frames = frames[c];
         o.durationMs = sq.duration;
         o.moveSpeed = sq.movingSpeed;
+        if (variantShare[c] >= 0.0f) { o.animId = (uint16_t)(sq.id | W3D_ANIM_VARIANT); o.moveSpeed = variantShare[c]; }
         o.offChannels = (uint32_t)channels.size();   // patched to a byte offset below
         for (size_t b = 0; b < boneCount; ++b) {
             if (b >= m.bones.size()) { channels.insert(channels.end(), {W3D_CHAN_NONE, W3D_CHAN_NONE, W3D_CHAN_NONE}); continue; }

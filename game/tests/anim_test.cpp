@@ -625,9 +625,49 @@ static void sheathing() {
     }
 }
 
+// Issue #50: a night elf's somersault is a variation of the jump (data revision 8: animId | W3D_ANIM_VARIANT, chance in moveSpeed).
+// The take-off rolls it by its chance; a model without variants always plays its first jump.
+static void jumpVariants() {
+    std::vector<uint8_t> m = makeModel({W3D_ANIM_STAND, W3D_ANIM_RUN, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP, W3D_ANIM_JUMP_END,
+                                        (uint16_t)(W3D_ANIM_JUMP_START | W3D_ANIM_VARIANT), (uint16_t)(W3D_ANIM_JUMP | W3D_ANIM_VARIANT)});
+    W3dAnimSeq* sq = (W3dAnimSeq*)(m.data() + w3d_creature(m.data())->offSeqs);
+    sq[5].moveSpeed = 0.25f;   // the somersault: a quarter of the jumps
+    sq[6].moveSpeed = 0.25f;
+    CHECK(w3d_find_seq(m.data(), W3D_ANIM_JUMP_START) == 2, "find_seq still finds the first variation");
+    CHECK(w3d_pick_variant(m.data(), 2, 0.1f) == 5 && w3d_pick_variant(m.data(), 2, 0.3f) == 2, "pick_variant: by its chance");
+    CHECK(w3d_pick_variant(m.data(), -1, 0.1f) == -1 && w3d_pick_variant(m.data(), 0, 0.1f) == 0, "no variants: the sequence itself");
+    Clock k; k.blob = m.data(); k.a.seedRoll(12345);
+    CreatureSeen c{};
+    k.id(c, 1100);
+    int flips = 0, plain = 0, loopFlips = 0;
+    for (int i = 0; i < 400; ++i) {
+        c.moveFlags = 0x2000;
+        const uint16_t start = k.id(c);
+        if (start == (W3D_ANIM_JUMP_START | W3D_ANIM_VARIANT)) ++flips; else if (start == W3D_ANIM_JUMP_START) ++plain;
+        const uint16_t air = k.id(c, 1100);
+        loopFlips += air == (W3D_ANIM_JUMP | W3D_ANIM_VARIANT);
+        CHECK((air & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP, "in the air: one of the jump loops (%u)", air);
+        c.moveFlags = 0;
+        k.id(c); k.id(c, 1100);
+    }
+    CHECK(flips + plain == 400, "every take-off plays a jump start (%d + %d)", flips, plain);
+    CHECK(flips > 60 && flips < 140, "about a quarter of them the somersault (%d of 400)", flips);
+    CHECK(loopFlips > 60 && loopFlips < 140, "and the air loop rolls its own variation (%d of 400)", loopFlips);
+    std::vector<uint8_t> m2 = makeModel({W3D_ANIM_STAND, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP, W3D_ANIM_JUMP_END});
+    Clock k2; k2.blob = m2.data();
+    c.moveFlags = 0; k2.id(c, 1100);
+    int other = 0;
+    for (int i = 0; i < 50; ++i) {
+        c.moveFlags = 0x2000; other += k2.id(c) != W3D_ANIM_JUMP_START; other += k2.id(c, 1100) != W3D_ANIM_JUMP;
+        c.moveFlags = 0; k2.id(c); k2.id(c, 1100);
+    }
+    CHECK(other == 0, "a model with one jump always plays it (%d other)", other);
+}
+
 int main(int argc, char** argv) {
     gameObjects();
     stateMachine();
+    jumpVariants();
     sheathing();
     pingSmoothing();
     brokenSequences();

@@ -3,6 +3,7 @@ WoWVita - game data converter for the PS Vita (Windows)
 convert-test-vita.cmd   Elwynn Forest + Northshire, interface and sound (a few minutes) - start with this
 convert-all-vita.cmd    the whole game (minutes to an hour, depending on your PC; about 5 GB)
                    Both make Vita packs: WoW's own DXT textures at full size and finer models.
+wmo-audit.cmd           scans every building of the game for unreadable lighting data (a minute or two, no output pack); send wmo-audit.txt
 lighting-check.cmd      Undercity lighting check: a minute, throwaway output, writes lighting-check.txt to send back
 update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
@@ -25,3 +26,7 @@ How to use:
 4. Start WoWVita.
 
 The converted files contain data from the game - do not share them.
+
+If your antivirus blocked or deleted one of these programs: they are open source and built by GitHub Actions from
+https://github.com/drugpilled/VitaWoW (no admin rights, no network access). SHA256SUMS.txt lists the checksums of this
+build; docs/WINDOWS_DOWNLOAD.md in the repository explains the false alarm and how to build the converter yourself.

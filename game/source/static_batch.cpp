@@ -110,7 +110,7 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 o.uv[0] = q.u * uvs;
                 o.uv[1] = q.v * uvs;
                 for (int k = 0; k < 3; ++k)
-                    o.rgba[k] = m.authoredLight && !(sm.flags & W3D_SUBF_UNLIT) ? m.authoredLight[k] : 255;
+                    o.rgba[k] = m.authoredLight ? m.authoredLight[k] : 255;   // (batches hold opaque / cut-out parts only: an unlit one takes the tint too, w3d_doodad_fullbright)
                 o.rgba[3] = 255; // placement alpha is not opacity
                 a.v.push_back(o);
             }

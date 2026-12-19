@@ -15,33 +15,38 @@ servers and also has a full single-player world.
 
 - A PS Vita (or PS TV) with custom firmware (HENkaku / h-encore / Enso) and **VitaShell**
 - **Your own WoW 1.12.1 client**: its `Data` folder with `terrain.MPQ`, `model.MPQ`, `texture.MPQ`, ...
-- A **Windows PC** to run the converter (once; a full conversion takes a few hours)
+- A **Windows PC** to run the converter, with roughly 5 GB of free space for the converted files, plus space for your original client
 - For online play: a 1.12.1 private server **without Warden** anticheat (for example Microbot WoW,
   `logon.microbot-wow.net`). Single player needs no server.
 
 ## Download
 
-The latest builds are on the [`builds`](../../tree/builds) branch (each one is numbered, e.g. `VitaWoW-b147.vpk`):
+- **Full game (recommended):** [Download the nightly VPK](../../releases/download/nightly/VitaWoW.vpk), or find the latest numbered `VitaWoW-bN.vpk` on the [builds branch](../../tree/builds).
+- **Lite:** `VitaWoWLite-bN.vpk` on the builds branch, when available. Intended for online play; it includes only a small offline sample, not the full single-player world. Lite is rebuilt separately and may be older than the full build.
+- **Windows converter:** open the [builds-converter branch](../../tree/builds-converter), select **Code → Download ZIP**, and extract the entire archive on your PC. If your browser or antivirus blocks it, see [Windows says the converter is a virus](docs/WINDOWS_DOWNLOAD.md).
 
-- **`VitaWoW-bN.vpk`**: the full game: online play **and** the single-player world
-- **`VitaWoWLite-bN.vpk`**: online play only (a smaller VPK; installs next to the full one and shares its data)
+Nightly builds are development builds and may contain bugs.
 
-The Windows converter is on the [`builds-converter`](../../tree/builds-converter) branch.
+## First-time installation
 
-## Install
+1. Transfer the full game's VPK to your Vita and install it using VitaShell.
+2. On your PC, open **`w3dvita.exe`** from the extracted converter folder. Keep the other executables and accompanying files in that folder.
+3. Drag your own WoW **1.12.1 Data folder** into the converter window, or use **Browse...**. The converter should report **Game data found.**
+4. Choose an output folder (the default is `wowvita` beside the converter).
+5. Select **Whole game** to convert both continents, dungeons, interface, sound and other game assets. Allow roughly 5 GB for the output; conversion time depends on your PC. **Quick test** is optional and converts only Elwynn Forest and Northshire, not the full playable world.
+6. Optionally enable the horizon meshes and city visibility lists before starting **Whole game**. These improve distant scenery and city rendering; visibility generation can take up to an additional hour. Leave the uncapped player model and animation options disabled for a normal installation.
+7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy its contents (except `log_*.txt`) into **`ux0:data/wowvita/`** on the Vita. Do not create a second nested `wowvita` folder.
+8. Launch WoWVita. Choose **Offline** for single-player, or enter your compatible server and account details and choose **Login** for multiplayer.
 
-1. Install **`VitaWoW-bN.vpk`** with VitaShell.
-2. On your PC, unpack the converter and drag **your own** WoW `Data` folder onto one of these:
-   - **`convert-test-vita.cmd`**: Elwynn Forest and Northshire only (a few minutes), to check that everything works
-   - **`convert-all-vita.cmd`**: the whole world (minutes to an hour, depending on your PC; about 5 GB)
-3. Optional, for better frame rates: drag the `wowvita` folder it made onto **`make-horizon-and-pvs.cmd`**. This adds
-   distant buildings and trees, and hides city buildings you can't see. Run it again after every conversion.
-4. Copy everything in the `wowvita` folder (except `log_*.txt`) to **`ux0:data/wowvita/`** on the Vita.
-5. Start **WoWVita**. For online play, use the D-pad to choose the server, account and password fields
-   (✕ opens the keyboard), then **Login**. For single player, choose **Offline**.
+The first time you visit a place, the game compiles shaders and caches them in `ux0:data/wowvita/shaders/`. Later visits should load faster.
 
-The first time you visit a place, the game compiles its shaders and stores them in `ux0:data/wowvita/shaders/`, so
-later visits load faster. To start over, delete that folder.
+## Updating an existing installation
+
+Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `offline/` subfolder, before updating.
+
+You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the updated output into the existing data folder, replacing converted files while preserving your saves and settings. Regenerate optional horizon meshes and city visibility lists if you use them.
+
+The converter also offers targeted updates for texts, grass and sky, map pictures, and horizon meshes. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
 
 ## Single player
 
@@ -53,36 +58,64 @@ later visits load faster. To start over, delete that folder.
 - professions, gathering, fishing, the auction house, the bank and mail
 - travel: flight masters, inns and hearthstones, boats, zeppelins and mage portals
 - dungeons and raids with their bosses' scripts, from Ragefire Chasm to Naxxramas
-- **companions**: hire up to four allies at an innkeeper, as on Microbot WoW (**Social → Allies**)
+- **companions**: hire up to four allies at an innkeeper, manage their equipment and issue orders
 - **bring your online character**: type `/export` in the chat while connected to a server; the next time you start Offline, that character is on the character screen with its gear, bags, spells, skills, reputation, quest log and bar (it keeps its look and level; completed quests, bound hearthstone and flight paths are not known to the client, so those start fresh)
 
 The single-player world data is server-side information (creature, quest and item records from vMaNGOS's database).
 Like online play, it still needs **your own converted client files** to draw and play the world.
 
+For custom offline features, see the [Single-player features guide](docs/SINGLEPLAYER.md).
+
 What is still missing compared with vMaNGOS: [`docs/PARITY_GAPS.md`](docs/PARITY_GAPS.md).
 
 ## Controls
 
-| | |
+These are the standard Vita controls (without a shoulder or rear-touch modifier held).
+
+| Input | Action |
 |---|---|
-| Left stick | move |
-| Right stick | camera |
-| D-pad | action bar |
-| ✕ ○ □ △ | as shown on screen (✕ jump, ○ cancel, □ talk / loot / attack, △ target menu; **hold △ 2 s** to clear the target); with L2 / R2 on: more action bar slots |
-| L / R (held) | target friends / enemies |
-| **Tap a creature or NPC** | select it; tap again to interact |
-| **L2 / R2** | switch the action bar set: on-screen buttons, the rear touchpad or L / R (**Settings → Controls → L2 / R2**) |
-| Menu buttons along the bottom | bags, spells, quests, map, chat, social, settings; each opens as a window like on PC |
-| △ with a window open | move between the window's buttons with the D-pad: ✕ presses, □ shows item / spell info, ○ or △ leaves |
-| START | menu |
+| Left stick | Move; push lightly to walk, further to run |
+| Right stick | Rotate the camera |
+| D-pad | Four basic action-bar slots |
+| ✕ (Cross) | Jump; hold to swim upward |
+| ○ (Circle) | Cancel |
+| □ (Square) | Interact, talk, loot or attack |
+| Hold □ for about 1 second | Toggle auto-run; moving with the left stick cancels it |
+| △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target |
+| SELECT | Open or close the target's context menu |
+| SELECT + D-pad left/right | Previous/next menu tab |
+| START | Main menu |
+| Tap a creature or NPC | Select it; tap again to interact |
+| Tap your own portrait | Target yourself (enabled by default) |
 
-**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default: the world fills the screen), **Panel**,
-**Split** and **Corner** (variations with a touch panel).
+### Action bars
 
-## Reporting bugs
+Hold **L**, **R**, or **L + R** to select one of three additional action-bar sets. Each set uses all four D-pad directions and all four face buttons, including Triangle. Together with the four unmodified D-pad slots, this gives **28 bindable action slots per page**. The HUD highlights the active modifiers.
 
-[Open an issue](../../issues/new/choose) and attach **`perf_events.txt`** from `ux0:data/wowvita/`. Please don't attach
-or link game files. Please also let me know whether you are playing online or in singleplayer.
+### Companion orders (single-player)
+
+Enable **Settings → Interface → Navigation / more → Back touch → L2/R2 companion keys** to use the rear touchpad for companion orders.
+
+- Hold the left half (L2), right half (R2), or both halves to select one of three companion-order sets.
+- While held, the D-pad and face buttons activate companion orders instead of normal actions or spells.
+- To bind an order, open **Companions → Orders**, hold the desired rear-touch modifier(s), tap an order, and press the button to assign it.
+- Companion modifiers are shown in purple; normal shoulder modifiers are gold. Companion bindings are saved per character.
+
+### Menus and interface
+
+Tap the menu buttons along the bottom of the screen to open windows such as bags, spells, quests, map, chat, companions/social and settings. With a window open, Triangle enters button navigation: use the D-pad to move between buttons, Cross to activate, Square for item/spell information, and Circle or Triangle to leave navigation.
+
+**Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default, world fills the screen), **Panel**, **Split** and **Corner**.
+
+## Reporting bugs and requesting features
+
+Please [open an issue](../../issues/new/choose) and keep **bug reports and feature requests separate**. Do not combine requests for new features with reports of broken existing functionality. Open separate issues for unrelated bugs or requests.
+
+For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
+
+For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate.
+
+Do not attach or link Blizzard game files.
 
 ## Building from source
 

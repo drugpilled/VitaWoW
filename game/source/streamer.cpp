@@ -39,6 +39,7 @@
 #include <unordered_map>
 
 #include "objcoll.hpp"
+#include "wmo_portals.hpp"
 
 extern "C" {
 extern u32 __ctru_heap_size;   // (global scope: inside the anonymous namespace GCC took it for a namespace member - 7r link error)
@@ -2161,6 +2162,71 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
+// Lighting phase 5: the colour of the room around p: the authored (MODD) colours of the indoor-rule furniture within `radius`,
+// nearer ones counting more. Returns how many placements counted (0 = no room colour here).
+size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
+    double sum[3] = {0, 0, 0}, wsum = 0;
+    size_t n = 0;
+    const float r2 = radius * radius;
+    for (TileExt* t : g_tiles) {
+        if (t->doomed || t->state != TileState::Ready) continue;
+        for (const Instance& in : t->instances) {
+            if (!in.model || !in.hasAuthoredLight || in.model->vertexColors) continue;
+            const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
+            const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (dd > r2) continue;
+            const double w = 1.0 / (1.0 + sqrtf(dd));
+            for (int k = 0; k < 3; ++k) sum[k] += w * in.authoredLight[k] / 255.0;
+            wsum += w;
+            ++n;
+        }
+    }
+    if (!n) return 0;
+    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
+    return n;
+}
+// Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
+// Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
+// feet's height, nearer ones counting more. `covered`: a roof is over p, so a group not flagged interior counts too (tree and cave
+// rooms that the client does not flag). Returns false when p is in no interior group or no floor vertex is near.
+bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
+    const float reach = 3.0f;
+    double sum[3] = {0, 0, 0}, wsum = 0;
+    for (TileExt* t : g_tiles) {
+        if (t->doomed || t->state != TileState::Ready) continue;
+        for (const Instance& in : t->instances) {
+            const Model* m = in.model;
+            if (!m || !m->building || (!m->interior && !covered) || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
+            const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (in.radius + 2) * (in.radius + 2)) continue;
+            float local[3];
+            wmoportal::unrotate(in.rot, d, local);
+            bool inside = true;
+            for (int k = 0; k < 3; ++k) {
+                local[k] /= in.scale;
+                if (local[k] < m->h->bmin[k] || local[k] > m->h->bmax[k]) inside = false;
+            }
+            if (!inside) continue;
+            const W3dModelHeader* h = m->h;
+            if (!h->offVertices || (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) > m->size) continue;
+            const W3dModelVertex* v = (const W3dModelVertex*)(m->blob + h->offVertices);
+            const float r = reach / in.scale;
+            for (uint32_t i = 0; i < h->vertexCount; ++i) {
+                const float vx = v[i].x * h->posScale[0] + h->posOffset[0] - local[0];
+                const float vy = v[i].y * h->posScale[1] + h->posOffset[1] - local[1];
+                const float vz = v[i].z * h->posScale[2] + h->posOffset[2] - local[2];
+                if (fabsf(vx) > r || fabsf(vy) > r || vz > 0.5f / in.scale || vz < -2.5f / in.scale) continue;   // the floor: at or just under the feet
+                const float w = 1.0f / (1.0f + sqrtf(vx * vx + vy * vy) + 0.5f * fabsf(vz));
+                const uint8_t* c = m->vertexColors + (size_t)i * 4;
+                for (int k = 0; k < 3; ++k) sum[k] += w * c[k] / 255.0;
+                wsum += w;
+            }
+        }
+    }
+    if (wsum <= 0) return false;
+    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
+    return true;
+}
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;
     const float r2 = radius * radius;
@@ -2183,6 +2249,19 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
             v.indoorRule = w3d_doodad_indoor(v.bakedInterior, v.bakedColors, in.hasAuthoredLight);
             v.batched = in.sgroup >= 0;
             v.owner = in.owner;
+            if (in.model->h && in.model->subs) {
+                v.parts = (uint16_t)in.model->h->submeshCount;
+                for (uint32_t k = 0; k < in.model->h->submeshCount; ++k) {
+                    const W3dSubmesh& sm = in.model->subs[k];
+                    if (k < sizeof v.partMap - 1) {
+                        char c = sm.blend == W3D_BLEND_OPAQUE ? 'O' : sm.blend == W3D_BLEND_ALPHAKEY ? 'K' : sm.blend == W3D_BLEND_ALPHA ? 'A' : 'D';
+                        if (sm.flags & W3D_SUBF_UNLIT) c = (char)(c + 32);
+                        v.partMap[k] = c;
+                    }
+                    if (sm.flags & W3D_SUBF_UNLIT) ++v.unlitParts;
+                    if (sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD) ++v.blendedParts;
+                }
+            }
             if (n < max) out[n++] = v;
             else if (v.dist < out[n - 1].dist) out[n - 1] = v;
             else continue;

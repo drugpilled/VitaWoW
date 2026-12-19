@@ -35,4 +35,9 @@ seqCount, offSeqs = h[14 + 5], h[22 + 6]
 ids = [struct.unpack_from("<H", b, off + offSeqs + 16 * k)[0] for k in range(seqCount)]
 ok = ids == exp["wolf_seqs"]; bad += not ok
 print("ok  " if ok else "FAIL", "wolf sequences", ids, "bones", h[14 + 4], "palettes", h[14 + 6])
+if 0x8000 | 37 in ids:   # issue #50: the variant's chance (moveSpeed) is its share of the M2 frequency (8191 of 32767)
+    k = ids.index(0x8000 | 37)
+    share = struct.unpack_from("<f", b, off + offSeqs + 16 * k + 8)[0]
+    ok = abs(share - 8191 / 32767) < 0.001; bad += not ok
+    print("ok  " if ok else "FAIL", "wolf jump start variation chance %.4f" % share)
 print("CREATURE PACK:", "PASS" if not bad else f"{bad} FAILED"); sys.exit(1 if bad else 0)

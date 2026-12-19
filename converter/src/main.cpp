@@ -70,6 +70,7 @@ static void usage() {
         "  --world               every tile of the map (0..63; missing ones are skipped), big packs go through a spill file\n"
         "  --creatures           add creature displays + skinned animated models (all of CreatureDisplayInfo)\n"
         "  --creature-displays L only these display ids (comma list), implies --creatures\n"
+        "  --audit-wmo           read-only scan of every building (WMO) in the game files with the doodad / colour / lamp readers; no -o\n"
         "  --inspect-human-outfits  read-only Vanilla human male outfit and geoset report\n"
         "  --players             player race models + body texture layers (CharSections) for other players\n"
         "  --dungeons            every instance map of Map.dbc that is only a WDT with one building: map<ID>.w3dp into the folder of -o\n"
@@ -121,7 +122,7 @@ int main(int argc, char** argv) {
     Options o;
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
-    bool inspectOutfits = false;
+    bool inspectOutfits = false, auditWmo = false;
     std::vector<uint32_t> explainIds;
     SoundOptions so;
     UiOptions uo;
@@ -214,6 +215,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-terrain-centers") o.terrainCenters = false;
         else if (a == "--creatures") o.creatures = true;
         else if (a == "--inspect-human-outfits") inspectOutfits = true;
+        else if (a == "--audit-wmo") auditWmo = true;
         else if (a == "--players") o.players = true;
         else if (a == "--no-items") o.noItems = true;
         else if (a == "--transports") o.transports = true;
@@ -333,6 +335,7 @@ int main(int argc, char** argv) {
         return cut == std::string::npos ? std::string() : o.out.substr(0, cut + 1);
     };
     if (inspectOutfits) return inspectHumanOutfits(data);
+    if (auditWmo) return auditWmos(data);
     if (!explainIds.empty()) {
         if (o.synthetic) { std::fputs("--explain-spell needs --data\n", stderr); return 1; }
         return explainSpells(data, explainIds);
@@ -557,6 +560,10 @@ int main(int argc, char** argv) {
     if (st.mdRoots)
         std::printf("  WMO doodad lighting: %zu WMO roots, %zu with an unreadable group; doodads: %zu indoor-only, %zu exterior-only, %zu shared / ambiguous / undecided, %zu referenced by no group\n",
                     st.mdRoots, st.mdRootsIncomplete, st.mdIndoor, st.mdExterior, st.mdMixed, st.mdUnreferenced);
+    if (st.mdRoots)
+        std::printf("  WMO group readers: %zu group files read; %zu groups without a file, %zu flagged vertex colours unread, %zu lamp-reference lists unread\n",
+                st.mdGroups, st.mdGroupsNoFile, st.mdColorsLost, st.mdRefsLost);
+        std::printf("  WMO group readers: %zu group files padded to their declared size, %zu groups rejected by the geometry loader\n", st.mdGroupsRepaired, st.mdLoaderRejected);
     if (st.doodadsPosed)
         std::printf("  posed doodads (6.45): %zu models with a skeleton stand in their Stand pose (roosts' gryphons / wind riders)\n", st.doodadsPosed);
     if (st.doodadsFlying)

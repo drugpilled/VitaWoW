@@ -582,9 +582,21 @@ struct DoodadLightView {
     bool indoorRule = false;         // w3d_doodad_indoor: flat authored lighting (else the outdoor 0.55 / 0.6 sun lighting)
     bool batched = false;            // merged into a static batch (sgroup)
     uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
+    char partMap[28] = {0};          // one letter per submesh: O opaque, K cut-out, A alpha, D additive; lower case = the model's unlit flag
+    uint16_t parts = 0, unlitParts = 0, blendedParts = 0;   // submeshes; those with the model's own unlit flag (never tinted: fullbright); alpha / additive ones
 };
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
+// Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
+bool streamerFloorColor(const float p[3], float rgb[3], bool covered);   // phase 5: baked colour of the interior floor under p
+size_t streamerRoomColor(const float p[3], float radius, float rgb[3]);   // authored colour of the furniture around p (0 = none)
+void renderSetFurnGain(float g);
+float renderFurnGain();
+unsigned renderCharLightFloorUnits();   // .dbg charlight: characters lit by the baked floor colour last frame
+void renderCharLightRoom(bool* inside, unsigned* furniture, bool* roomOn);   // .dbg charlight: why the room light is on or off
+void renderSetCharLight(bool on);
+bool renderCharLightOn();
+void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max);   // nearest first (debug: a linear scan)
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.

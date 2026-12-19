@@ -78,8 +78,28 @@ static void testExtraction() {
     CHECK(groupVertexColors(b, 2).empty(), "wrong vertex count");
     b[76] = 'X';
     CHECK(groupVertexColors(b, 1).empty(), "absent MOCV");
-    b[76] = 'V'; b.pop_back();
+    b[76] = 'V'; b.pop_back(); b.pop_back(); b.pop_back(); b.pop_back();
     CHECK(groupVertexColors(b, 1).empty(), "truncated MOCV");
+    b.insert(b.end(), {11, 22, 33, 44});   // whole again (88 bytes)
+    { auto c = b; uint32_t big = 800; std::memcpy(c.data()+4, &big, 4);   // MOGP longer than its file, MOCV complete
+      CHECK(groupVertexColors(c, 1).size() == 1, "MOGP longer than its file is clamped");
+      c.pop_back();   // and the MOCV one byte short: the cut-off colour's missing byte reads 255
+      auto col = groupVertexColors(c, 1);
+      CHECK(col.size() == 1 && col[0][0] == 33 && col[0][1] == 22 && col[0][2] == 11 && col[0][3] == 255, "a MOCV one byte short keeps its colours");
+      auto d = c; d.pop_back(); d.pop_back(); d.pop_back();
+      CHECK(groupVertexColors(d, 1).empty(), "a MOCV four bytes short stays unreadable"); }
+}
+
+static void testRepairCutGroup() {
+    std::vector<uint8_t> b(88, 0);
+    std::memcpy(b.data(), "PGOM", 4);
+    b[4] = 80;
+    auto c = b; c.pop_back();
+    CHECK(repairCutGroup(c) == 1 && c.size() == 88 && c.back() == 255, "one missing byte is padded");
+    auto d = b; d.resize(84);
+    CHECK(repairCutGroup(d) == 0 && d.size() == 84, "four missing bytes are left alone");
+    auto e = b;
+    CHECK(repairCutGroup(e) == 0 && e == b, "a complete file is unchanged");
 }
 
 static void testColorSeam() {
@@ -156,24 +176,32 @@ static void testMembership() {
         }
         return b;
     };
-    std::vector<uint8_t> m(6,0);
+    std::vector<uint8_t> m(7,0);
     CHECK(addDoodadMembership(group(0x2000,{0,2,4}),m),"indoor MODR");
     CHECK(addDoodadMembership(group(8,{1,2}),m),"outdoor MODR");
     CHECK(addDoodadMembership(group(0x2040,{4}),m),"exterior-lit MODR");
     CHECK(addDoodadMembership(group(0x2008,{5}),m),"mixed flags");
+    CHECK(addDoodadMembership(group(0,{6}),m),"group with neither exterior flag nor interior flag");
+    CHECK(indoorDoodad(m[6],true),"neither flag: lit indoors as the client does");
     CHECK(indoorDoodad(m[0],true),"indoor only");
     CHECK(!indoorDoodad(m[1],true),"outdoor only");
-    CHECK(!indoorDoodad(m[2],true),"shared");
+    CHECK(indoorDoodad(m[2],true),"shared with an indoor group");
     CHECK(!indoorDoodad(m[3],true),"unreferenced");
     CHECK(!indoorDoodad(m[4],true),"exterior-lit");
     CHECK(!indoorDoodad(m[5],true),"ambiguous flags");
     CHECK(!indoorDoodad(m[0],false),"missing group fallback");
     auto before=m;
     CHECK(!addDoodadMembership(group(8,{0,99}),m) && m==before,"invalid reference atomic rejection");
-    auto b=group(8,{0}); b.pop_back();
+    auto b=group(0x808,{0}); b.pop_back();
     CHECK(!addDoodadMembership(b,m),"truncated MODR");
+    { // a file cut off after the MODR (inside a later subchunk) keeps the MODR
+      auto c=group(0x2800,{3}); const uint32_t cut=20; c.resize(c.size()+16, 0);
+      std::memcpy(c.data()+c.size()-16,"ABCD",4); std::memcpy(c.data()+c.size()-12,&cut,4);
+      uint32_t big=uint32_t(c.size())-8+500; std::memcpy(c.data()+4,&big,4);
+      std::vector<uint8_t> mm(6,0);
+      CHECK(addDoodadMembership(c,mm) && mm[3]==1,"file cut off after the MODR keeps the MODR"); }
     b=group(0x2000,{1}); { uint32_t big=uint32_t(b.size())+500; std::memcpy(b.data()+4,&big,4); }
-    CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true)==false && (m[1]&1),"MOGP longer than the file is clamped");
+    CHECK(addDoodadMembership(b,m) && indoorDoodad(m[1],true) && (m[1]&1),"MOGP longer than the file is clamped");
     b=group(8,{0}); b[76]='X';
     CHECK(!addDoodadMembership(b,m),"missing advertised MODR");
 }
@@ -215,6 +243,7 @@ static void testDoodadTint() {
     CHECK(w3d_doodad_tint(0x40804020u,light,false)==0x40002020u,"animated tint modulation");
     CHECK(w3d_doodad_tint(0x40804020u,light,true)==0x40804020u,"unlit unchanged");
     CHECK(w3d_doodad_tint(0x40804020u,nullptr,false)==0x40804020u,"legacy unchanged");
+    CHECK(!w3d_doodad_fullbright(false,true)&&!w3d_doodad_fullbright(true,false)&&w3d_doodad_fullbright(true,true),"only unlit glows stay fullbright");
     CHECK(w3d_doodad_indoor(false,false,true),"indoor instance");
     CHECK(!w3d_doodad_indoor(false,false,false),"outdoor instance of same model");
     CHECK(w3d_doodad_indoor(false,false,true),"return to indoor instance");
@@ -266,6 +295,11 @@ static void testRawLights() {
     std::vector<uint16_t> refs;
     CHECK(groupLightRefs(group({0,0,3,0}),4,refs)&&refs.size()==2&&refs[1]==3,"group references");
     CHECK(groupLightRefs(group({3,0}),4,refs)&&refs.size()==1,"shared light in second group");
+    { auto cut=group({0,0,3,0}); cut.resize(cut.size()+12,0); std::memcpy(cut.data()+cut.size()-12,"ABCD",4);
+      uint32_t big=500; std::memcpy(cut.data()+cut.size()-8,&big,4); uint32_t n=uint32_t(cut.size())+300; std::memcpy(cut.data()+4,&n,4);
+      CHECK(groupLightRefs(cut,4,refs)&&refs.size()==2,"file cut off after the MOLR keeps the lamps"); }
+    { auto big=group({0,0,3,0}); uint32_t n=uint32_t(big.size())+500; std::memcpy(big.data()+4,&n,4);
+      CHECK(groupLightRefs(big,4,refs)&&refs.size()==2,"MOGP longer than its file is clamped"); }
     CHECK(!groupLightRefs(group({4,0}),4,refs)&&refs.empty(),"out of range reference");
     CHECK(!groupLightRefs(group({0}),4,refs),"odd MOLR length");
     auto g=group({0,0}); g.pop_back(); CHECK(!groupLightRefs(g,4,refs),"truncated group");
@@ -391,7 +425,7 @@ int main() {
     testPlacementLights();
     testMembership();
     testColorGradient();
-    testExtraction();
+    testExtraction(); testRepairCutGroup();
     testColorSeam();
     testColors();
     for (float span : {1.0f, 7.0f, 75.0f, 300.0f}) {

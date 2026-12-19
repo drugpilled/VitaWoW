@@ -74,8 +74,8 @@ typedef struct {
     uint32_t reserved[2];
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
-#define W3D_DATA_REVISION 3u   // 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 3u
+#define W3D_DATA_REVISION 11u   // 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 11u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
@@ -612,12 +612,17 @@ typedef struct {
 } W3dBone;                        // 16 bytes
 
 typedef struct {
-    uint16_t animId;              // W3dAnimId
+    uint16_t animId;              // W3dAnimId; | W3D_ANIM_VARIANT: another variation of that animation (see below)
     uint16_t frames;              // samples (>= 1), evenly spaced over [0, durationMs] (~W3D_ANIM_FPS)
     uint32_t durationMs;
-    float    moveSpeed;           // yd/s the animation was authored for (walk/run playback rate)
+    float    moveSpeed;           // yd/s the animation was authored for (walk/run playback rate); a variant: its chance (0..1)
     uint32_t offChannels;         // uint32_t[boneCount * 3]: rotation, translation, scale per bone
 } W3dAnimSeq;                     // 16 bytes
+// Data revision 8 (issue #50): the other variations of a few animations (W3D_ANIM_VARIANT_IDS: the jump - a night elf's
+// somersault is a variation of her jump) are kept as extra sequences, animId = id | W3D_ANIM_VARIANT, moveSpeed = the share
+// of the M2 frequency it had among the variations of that id. w3d_find_seq(id) still finds the first variation; the client
+// rolls w3d_pick_variant when it starts one (the original client picks a variation by its frequency).
+#define W3D_ANIM_VARIANT 0x8000u
 
 enum W3dCreatureTexKind { W3D_CTEX_FIXED = 0, W3D_CTEX_SKIN1 = 1, W3D_CTEX_SKIN2 = 2, W3D_CTEX_SKIN3 = 3,
                           W3D_CTEX_BODY = 4, W3D_CTEX_HAIR = 5, W3D_CTEX_CAPE = 6, W3D_CTEX_NONE = 255 };

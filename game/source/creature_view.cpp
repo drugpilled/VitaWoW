@@ -255,6 +255,11 @@ AnimChoice UnitAnimator::updateGo(const uint8_t* blob, const CreatureSeen& c, ui
     return a;
 }
 
+float UnitAnimator::roll() {
+    rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5;
+    return (float)(rng_ >> 8) / 16777216.0f;
+}
+
 AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool riding, uint32_t nowMs) {
     if (c.isGo) return updateGo(blob, c, nowMs);
     AnimChoice a;
@@ -299,11 +304,13 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             }
             lastCasting_ = c.casting;
         }
+        // issue #50: each of the jump's animations plays one of its variations, by the chance it has (a night elf's somersault)
         if (airborne && !wasAirborne_ && !riding) {
-            int s = findSeq(blob, {W3D_ANIM_JUMP_START});
+            int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+            jumpLoop_ = w3d_pick_variant(blob, w3d_find_seq(blob, W3D_ANIM_JUMP), roll());
         } else if (!airborne && wasAirborne_ && !moving && !riding) {
-            int s = findSeq(blob, {W3D_ANIM_JUMP_END});
+            int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
         }
         // 6.64: smoothing under ping. An event is latched until it can play (the unit stands still, nothing of equal rank is
@@ -387,6 +394,10 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         a.loop = false;
     } else if (airborne) {
         s = (c.moveFlags & kFallingFar) ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
+        if (!(c.moveFlags & kFallingFar) && jumpLoop_ >= 0 && (uint32_t)jumpLoop_ < w3d_creature(blob)->seqCount) {   // (the take-off's pick)
+            const W3dAnimSeq* js = seqAt(blob, jumpLoop_);
+            if (js && (js->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) s = jumpLoop_;
+        }
         if (s < 0) s = moving ? moveSeq(blob, c, &a.rate) : idleSeq(blob, c);
     } else if (moving) {
         s = moveSeq(blob, c, &a.rate);
@@ -627,6 +638,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             }
             u.missing = !u.disp;
             u.anim.reset();
+            u.anim.seedRoll((uint32_t)(c.guid ^ (c.guid >> 32)) * 2654435761u ^ nowMs);   // (each unit its own dice)
             u.shownMs = 0;   // (6.12: a new or changed display fades in again)
         } else if (c.look && u.eqKey != eqKey && !(eqKey == u.eqFailedKey && u.eqFails && nowMs < u.eqRetryMs)) {
             // armour changed (or its item info arrived): build the new display while the old one is still drawn

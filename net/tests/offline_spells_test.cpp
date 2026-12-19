@@ -78,6 +78,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_audit_test.hpp"
 #include "offline_ah_test.hpp"
 #include "offline_issue28_test.hpp"
+#include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
 #include "offline_bank_test.hpp"
 int main(int argc, char** argv) {
@@ -368,6 +369,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_AH")) return auctionHouseTests(data);
     if (getenv("ONLY_ISSUE28")) return issue28Tests(data);
+    if (getenv("ONLY_ISSUES49")) return issues49Tests(data);
     if (getenv("ONLY_BANK")) return bankTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
@@ -5888,7 +5890,9 @@ aq:
                     w.setPosition(*p, ou->x + 40, ou->y, ou->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
                     bool under = false;
                     for (int t = 0; t < 60 && !under; ++t) { safe(500); under = w.inst_.aq.ouroUnder; }
-                    CHECK(under && count(15712) >= 5, "no one in reach: Ouro goes under, five mounds (%d)", count(15712));
+                    // (the mounds go after raid members; this test's raid stands hundreds of yards apart, and a mound that far from
+                    // the player whose target changes leaves the pool like any creature: count the five Ouro called up)
+                    CHECK(under && w.inst_.aq.mounds.size() >= 5, "no one in reach: Ouro goes under, five mounds (%zu, %d in the pool)", w.inst_.aq.mounds.size(), count(15712));
                     w.inst_.aq.ouroFollow = p->guid;   // (up by the player: the companions here are far off)
                     for (int t = 0; t < 80 && w.inst_.aq.ouroUnder; ++t) safe(500);
                     CHECK(!w.inst_.aq.ouroUnder && !(ou->unitFlags & 0x02000000u), "30 s later he is up again");

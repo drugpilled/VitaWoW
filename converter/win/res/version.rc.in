@@ -1,0 +1,37 @@
+// Version information and manifest of the Windows programs (configured per program by converter/CMakeLists.txt).
+// Antivirus heuristics treat an unsigned .exe with no version information and no manifest as suspicious;
+// this gives every program a proper name, description, version and an "asInvoker" manifest (no admin rights,
+// Windows 7 to 11; no visual-styles or DPI entries on purpose, so the windows keep the look they had).
+#include <winver.h>
+
+1 24 "w3d.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     @W3D_VER_MAJOR@,@W3D_VER_MINOR@,@W3D_VER_BUILD@,0
+PRODUCTVERSION  @W3D_VER_MAJOR@,@W3D_VER_MINOR@,@W3D_VER_BUILD@,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName",      "WoWVita project (github.com/drugpilled/VitaWoW)\0"
+      VALUE "FileDescription",  "@W3D_FILE_DESCRIPTION@\0"
+      VALUE "FileVersion",      "@W3D_VER_MAJOR@.@W3D_VER_MINOR@.@W3D_VER_BUILD@.0\0"
+      VALUE "InternalName",     "@W3D_INTERNAL_NAME@\0"
+      VALUE "LegalCopyright",   "WoWVita contributors, GNU GPL v3\0"
+      VALUE "OriginalFilename", "@W3D_INTERNAL_NAME@.exe\0"
+      VALUE "ProductName",      "WoWVita converter\0"
+      VALUE "ProductVersion",   "@W3D_VER_MAJOR@.@W3D_VER_MINOR@.@W3D_VER_BUILD@.0\0"
+      VALUE "Comments",         "Open source. Source code and build: https://github.com/drugpilled/VitaWoW\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

@@ -74,7 +74,7 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
     p.maxHp = ls ? ls->hp + (uint32_t)std::max(0.0f, sta - 20.0f) * 10 : (uint32_t)(lvl * 25 + 40);
     p.armor = ls ? ls->armor : (uint32_t)(lvl * 20);
     if (p.powerType == 0) p.maxPower = ls ? ls->mana + (uint32_t)std::max(0.0f, inte - 20.0f) * 15 : (uint32_t)(lvl * 15);
-    if (hunter) { p.powerType = 2; p.maxPower = 100; }   // focus
+    if (hunter) { const bool fresh = p.powerType != 2; p.powerType = 2; p.maxPower = 100; if (fresh) p.power = 100; }   // focus (full when it becomes a pet)
     p.attackMs = 2000;
     const float ap = std::max(0.0f, str * 2.0f - 20.0f);
     float mn = lvl * 1.15f * 1.05f, mx = lvl * 1.45f * 1.05f;   // (vMaNGOS hunter pets; demons: the same scale)
@@ -335,9 +335,12 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                     if (it != data_->spellTargets.end() && it->second.map == currentMap()) { cx = it->second.x; cy = it->second.y; cz = it->second.z; }
                 }
                 const float r = data_ ? std::max(1.0f, data_->radius(s, k)) : 3.0f;
+                // Spell::EffectSummonWild: a timed summon that can die (TEMPSUMMON_TIMED_DEATH_AND_DEAD_DESPAWN) is not timed out while
+                // it lives - only an UNKILLABLE one (static flag 0x8) is (issue #49: Sneed must not vanish mid-fight, his door needs his death)
+                const uint32_t life = eff == 41 && data_ && !(data_->staticFlags1(entry) & 0x8u) ? 0 : dur;
                 for (int i = 0; i < std::min(count, 12); ++i) {
                     const float a = (float)rng_.below(628) / 100.0f, d = (float)rng_.below(1000) / 1000.0f * r;
-                    if (Entity* m = summonCreature(entry, cx + std::cos(a) * d, cy + std::sin(a) * d, cz, a, dur, nowMs)) {
+                    if (Entity* m = summonCreature(entry, cx + std::cos(a) * d, cy + std::sin(a) * d, cz, a, life, nowMs)) {
                         m->faction = caster.faction;
                         m->summoner = caster.guid;
                         if (caster.victim) { if (Entity* v = entity(caster.victim)) sendAt(*m, *v); }

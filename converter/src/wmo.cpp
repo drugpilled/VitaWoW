@@ -33,6 +33,7 @@
 #include <map>
 
 namespace w3d {
+static constexpr float kDoodadDiffuseShare = 0.6f;   // wmo.cpp: the part of a doodad's diffuse (MODD) light an indoor doodad gets on average (an all-zero MOHD ambient is floored at 0.15 as WoWee's wmo.frag does, so rooms never go black)
 
 namespace {
 
@@ -44,7 +45,7 @@ struct WmoAsset {
     std::vector<uint8_t> lightRefsValid;
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
-    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; };
+    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; glm::vec3 ambient; };
     std::vector<std::vector<Doodad>> sets;     // per doodad set
     // Liquids (stage 5.26): wet MLIQ cells of every group, WMO space, corners in order, with their kind.
     struct LiquidCell { glm::vec3 p[4]; uint8_t kind; };
@@ -225,11 +226,17 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
         bool parsed = false;
         const char* why = "group file not found in any archive";
+        std::string groupDesc;
         for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
             std::vector<uint8_t> gb;
             if (!data.read(gp, gb)) continue;
             why = nullptr;
+            if (const size_t added = repairCutGroup(gb)) {
+                ++st.mdGroupsRepaired;
+                std::printf("  WMO group readers: %s group %u: its file lacked %zu byte(s) of its declared size; padded so the group loads\n", path.c_str(), gi, added);
+            }
             parsed = addDoodadMembership(gb, membership, &why);
+            if (!parsed) groupDesc = describeGroupChunks(gb);
             std::vector<uint16_t> refs;
             const bool refsValid=lightsValid && groupLightRefs(gb,a.rawLights.size(),refs);
             if(o.verbose) {
@@ -239,15 +246,29 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             }
             a.lightRefsValid[gi]=refsValid;
             if(refsValid) a.lightRefs[gi]=std::move(refs);
-            wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
+            if (!wowee::pipeline::WMOLoader::loadGroup(gb, w, gi)) {
+                ++st.mdLoaderRejected;
+                std::printf("  WMO group readers: %s group %u: the geometry loader rejected this group (it will not be drawn); %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+            }
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
+            ++st.mdGroups;
+            if ((groupFlagsOf(gb) & 0x4) && (gi >= groupColors.size() || groupColors[gi].empty())) {
+                ++st.mdColorsLost;
+                std::printf("  WMO group readers: %s group %u is flagged with vertex colours but none could be read; %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+            }
+            if (lightsValid && !refsValid) {
+                ++st.mdRefsLost;
+                std::printf("  WMO group readers: %s group %u: its lamp references could not be read (the root has %zu lights); %s\n",
+                            path.c_str(), gi, a.rawLights.size(), describeGroupChunks(gb).c_str());
+            }
             break;
         }
 
+        if (why && !std::strcmp(why, "group file not found in any archive")) ++st.mdGroupsNoFile;
         if (!parsed) {   // lighting audit: which root and why (its doodads cannot be classified indoor)
-            std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light\n",
-                        path.c_str(), gi, why ? why : "unknown");
+            std::printf("  WMO doodad lighting: %s group %u unreadable (%s): no doodad of this building can get authored indoor light%s%s\n",
+                        path.c_str(), gi, why ? why : "unknown", groupDesc.empty() ? "" : "; ", groupDesc.c_str());
         }
         membershipComplete &= parsed;
     }
@@ -619,7 +640,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             local *= glm::mat4_cast(q);
             local = glm::scale(local, glm::vec3(d.scale));
             // Preserve normalized RGBA from MODD; alpha is metadata, not mesh opacity.
-            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete)});
+            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete), w.ambientColor});
         }
     }
     if (w.doodads.size() >= 100) {   // the big buildings (cities, inns, dungeons): how their doodads were classified
@@ -906,7 +927,11 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
             if (lights && d.indoorLight) {
                 W3dPlacementLight l{};
                 l.placementIndex = (uint32_t)out.size();
-                for (int k=0;k<4;++k) l.rgba[k]=(uint8_t)(glm::clamp(d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                // The doodad's MODD colour is its DIFFUSE light (wowdev: "used in place of global diffuse"); inside a building its
+                // ambient is the building's MOHD colour (WoWee interior-light work, atorian/WoWee#48, #53). The client lights an
+                // indoor doodad flat, so the placement colour is that sum with the diffuse taken at its average (about 0.6 of full).
+                for (int k=0;k<3;++k) l.rgba[k]=(uint8_t)(glm::clamp(std::max(d.ambient[k],0.15f)+kDoodadDiffuseShare*d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                l.rgba[3]=(uint8_t)(glm::clamp(d.authoredLight[3],0.f,1.f)*255.f+0.5f);
                 lights->push_back(l);
             }
             out.push_back(p);
@@ -981,6 +1006,107 @@ bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& pa
         return false;
     }
     return true;
+}
+
+// --audit-wmo: every WMO root of the game files, read the way the converter reads it (doodad membership, vertex colours, lamp
+// references), with no conversion. Prints each root whose groups something could not use, then totals.
+int auditWmos(const DataDir& data) {
+    std::vector<std::string> names = data.listFiles(".wmo");
+    std::vector<std::string> roots;
+    for (const std::string& n : names) {   // group files end in _NNN.wmo
+        const size_t dot = n.size() - 4;
+        const bool group = dot >= 4 && n[dot - 4] == '_' && std::isdigit((unsigned char)n[dot - 3]) && std::isdigit((unsigned char)n[dot - 2]) && std::isdigit((unsigned char)n[dot - 1]);
+        if (!group) roots.push_back(n);
+    }
+    std::printf("WMO audit: %zu .wmo names in the archives, %zu of them roots\n", names.size(), roots.size());
+    if (roots.empty()) { std::printf("WMO audit: no (listfile) in these archives, nothing to scan\n"); return 1; }
+    size_t repaired = 0, loaderBad = 0, rootsRead = 0, rootsBad = 0, groupsRead = 0, noFile = 0, memberBad = 0, colorsBad = 0, refsBad = 0, rootsNoGroups = 0;
+    size_t dIndoor = 0, dExterior = 0, dMixed = 0, dUnref = 0, doodads = 0;
+    for (const std::string& path : roots) {
+        std::vector<uint8_t> bytes;
+        if (!data.read(path, bytes)) continue;
+        std::vector<RawWmoLight> rawLights;
+        const bool lightsValid = rootLights(bytes, rawLights);
+        wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
+        if (w.nGroups == 0 || w.nGroups > 4096) { ++rootsNoGroups; continue; }   // not a readable root
+        ++rootsRead;
+        std::vector<uint8_t> membership(w.doodads.size(), 0);
+        bool complete = true, bad = false;
+        std::vector<char> grpColored(w.nGroups, 0);
+        for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
+            bool parsed = false;
+            const char* why = "group file not found in any archive";
+            for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
+                std::vector<uint8_t> gb;
+                if (!data.read(gp, gb)) continue;
+                why = nullptr;
+                ++groupsRead;
+                if (repairCutGroup(gb)) ++repaired;
+                parsed = addDoodadMembership(gb, membership, &why);
+                std::vector<uint16_t> refs;
+                const bool refsValid = lightsValid && groupLightRefs(gb, rawLights.size(), refs);
+                if (!wowee::pipeline::WMOLoader::loadGroup(gb, w, gi)) {
+                    ++loaderBad; bad = true;
+                    std::printf("  AUDIT %s group %u: the geometry loader rejects this group (it would not be drawn); %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+                }
+                const size_t verts = gi < w.groups.size() ? w.groups[gi].vertices.size() : 0;
+                const bool colorsOk = !(groupFlagsOf(gb) & 0x4) || !groupVertexColors(gb, verts).empty();
+                grpColored[gi] = (groupFlagsOf(gb) & 0x4) != 0 && colorsOk;
+                if (!parsed) {
+                    ++memberBad; bad = true;
+                    std::printf("  AUDIT %s group %u: doodad list unreadable (%s); %s\n", path.c_str(), gi, why ? why : "unknown", describeGroupChunks(gb).c_str());
+                }
+                if (!colorsOk) {
+                    ++colorsBad; bad = true;
+                    std::printf("  AUDIT %s group %u: flagged with vertex colours, none readable; %s\n", path.c_str(), gi, describeGroupChunks(gb).c_str());
+                }
+                if (lightsValid && !refsValid) {
+                    ++refsBad; bad = true;
+                    std::printf("  AUDIT %s group %u: lamp references unreadable (root has %zu lights); %s\n", path.c_str(), gi, rawLights.size(), describeGroupChunks(gb).c_str());
+                }
+                break;
+            }
+            if (!parsed && why && !std::strcmp(why, "group file not found in any archive")) {
+                ++noFile; bad = true;
+                std::printf("  AUDIT %s group %u: file not found in any archive\n", path.c_str(), gi);
+            }
+            complete &= parsed;
+        }
+        if (bad) ++rootsBad;
+        if (w.doodads.size() >= 100) {   // the original data behind the lighting: the building's ambient, its walls' baked colours, its doodads' colours
+            double wr = 0, wg = 0, wb = 0, dr = 0, dg = 0, db = 0, ir = 0, ig = 0, ib = 0;
+            size_t wn = 0, in = 0;
+            float dmin = 1e9f, dmax = -1e9f;
+            for (uint32_t gi = 0; gi < w.nGroups && gi < w.groups.size(); ++gi) {
+                if (!grpColored[gi]) continue;
+                for (const auto& v : w.groups[gi].vertices) { wr += v.color.r; wg += v.color.g; wb += v.color.b; ++wn; }
+            }
+            for (size_t di = 0; di < w.doodads.size(); ++di) {
+                const glm::vec4& c = w.doodads[di].color;
+                dr += c.r; dg += c.g; db += c.b;
+                const float m = (c.r + c.g + c.b) / 3.0f;
+                dmin = std::min(dmin, m); dmax = std::max(dmax, m);
+                if (membership[di] == 1) { ir += c.r; ig += c.g; ib += c.b; ++in; }
+            }
+            const double nd = (double)w.doodads.size();
+            std::printf("  LIGHTDATA %s: MOHD ambient %.0f,%.0f,%.0f | walls (MOCV, %zu vertices) mean %.0f,%.0f,%.0f | doodad colours (MODD) mean %.0f,%.0f,%.0f, brightness min %.0f max %.0f | indoor-only doodads (%zu) mean %.0f,%.0f,%.0f\n",
+                        path.c_str(), w.ambientColor.r * 255.0f, w.ambientColor.g * 255.0f, w.ambientColor.b * 255.0f, wn,
+                        wn ? wr / wn * 255 : 0.0, wn ? wg / wn * 255 : 0.0, wn ? wb / wn * 255 : 0.0,
+                        dr / nd * 255, dg / nd * 255, db / nd * 255, dmin * 255.0f, dmax * 255.0f,
+                        in, in ? ir / in * 255 : 0.0, in ? ig / in * 255 : 0.0, in ? ib / in * 255 : 0.0);
+        }
+        size_t ci = 0, ce = 0, cm = 0, cu = 0;
+        for (uint8_t mb : membership) { if (!mb) ++cu; else if (mb == 1 && complete) ++ci; else if (mb == 2) ++ce; else ++cm; }
+        if (!membership.empty())
+            std::printf("  DOODADS %s: %zu: %zu indoor-only, %zu exterior-only, %zu shared/undecided, %zu unreferenced%s\n",
+                        path.c_str(), membership.size(), ci, ce, cm, cu, complete ? "" : " (a group was unreadable)");
+        doodads += membership.size(); dIndoor += ci; dExterior += ce; dMixed += cm; dUnref += cu;
+    }
+    std::printf("WMO audit: %zu roots read (%zu without groups skipped), %zu with a problem group; %zu group files read\n", rootsRead, rootsNoGroups, rootsBad, groupsRead);
+    std::printf("WMO audit: problems: %zu groups without a file, %zu doodad lists unreadable, %zu vertex-colour groups unreadable, %zu lamp-reference lists unreadable\n", noFile, memberBad, colorsBad, refsBad);
+    std::printf("WMO audit: %zu group files padded (a few bytes short of their declared size), %zu groups the geometry loader rejects\n", repaired, loaderBad);
+    std::printf("WMO audit: %zu doodads in all: %zu indoor-only, %zu exterior-only, %zu shared / undecided, %zu referenced by no group\n", doodads, dIndoor, dExterior, dMixed, dUnref);
+    return 0;
 }
 
 }  // namespace w3d

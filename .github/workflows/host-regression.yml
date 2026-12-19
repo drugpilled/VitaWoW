@@ -76,6 +76,11 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_ISSUE28=1 /tmp/offline_spells_test data/offline_ek.w3do
+      - name: Run issues 49 / 51 regressions (Deadmines doors, pet taunts)
+        if: always()
+        run: |
+          mkdir -p /tmp/w3d_offline_spells
+          ONLY_ISSUES49=1 /tmp/offline_spells_test data/offline_ek.w3do
       - name: Run Deeprun Tram data regressions
         if: always()
         run: ONLY_TRAM=1 /tmp/offline_spells_test data/offline_ek.w3do

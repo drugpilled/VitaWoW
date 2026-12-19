@@ -50,14 +50,19 @@ inline bool groupLightRefs(const std::vector<uint8_t>& b,size_t count,std::vecto
     for(size_t p=0;p<b.size();) {
         if(b.size()-p<8) return false;
         uint32_t n=lightU32(&b[p+4]);
-        if(n>b.size()-p-8) return false;
-        if(!std::memcmp(&b[p],"PGOM",4)) {
+        const bool isGroup=!std::memcmp(&b[p],"PGOM",4);
+        bool cutShort=false;
+        if(n>b.size()-p-8) {   // a MOGP longer than its file (Undercity group 144) is clamped
+            if(!isGroup) return false;
+            n=uint32_t(b.size()-p-8); cutShort=true;
+        }
+        if(isGroup) {
             if(group || n<68) return false;
             group=true; const size_t end=p+8+n;
             for(size_t q=p+76;q<end;) {
-                if(end-q<8) return false;
+                if(end-q<8) { if(cutShort) break; return false; }
                 uint32_t m=lightU32(&b[q+4]);
-                if(m>end-q-8) return false;
+                if(m>end-q-8) { if(cutShort) break; return false; }   // truncated tail: keep the lamps read before it
                 if(!std::memcmp(&b[q],"RLOM",4)) {
                     if(found || m%2) return false;
                     found=true;

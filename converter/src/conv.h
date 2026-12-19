@@ -220,6 +220,9 @@ public:
     using FdidReader = std::function<bool(uint32_t, std::vector<uint8_t>&)>;
     void setForever(FdidReader r, std::unordered_map<std::string, uint32_t> wdtIds) { fdid_ = std::move(r); wdtIds_ = std::move(wdtIds); }
     bool forever() const { return (bool)fdid_; }
+    // Every file name of the archives (their (listfile)s) whose lower-case name ends with `suffix`, lower-case, once each.
+    // Loose-file backends list their files. Empty when an archive has no (listfile).
+    std::vector<std::string> listFiles(const std::string& suffix) const;
     size_t archiveCount() const { return archives_.size(); }
     size_t looseCount() const { return files_.size(); }
 
@@ -342,6 +345,8 @@ struct ConvStats {
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;
     size_t wmoPlacements = 0, wmoPlacedGroups = 0, wmoDoodads = 0, duplicatesSkipped = 0;
     // lighting phase 3 audit (distinct WMO roots): doodad classification by MODR membership of the groups that reference them
+    size_t mdGroupsRepaired = 0, mdLoaderRejected = 0;   // group files padded to their declared size; groups WoWee's loader rejected
+    size_t mdGroups = 0, mdGroupsNoFile = 0, mdColorsLost = 0, mdRefsLost = 0;   // group-file readers: groups seen, file missing, MOCV flagged but unread, lamp refs unread
     size_t mdRoots = 0, mdRootsIncomplete = 0, mdIndoor = 0, mdExterior = 0, mdMixed = 0, mdUnreferenced = 0;
     size_t m2SubsFlipped = 0, wmoSubsFlipped = 0, uvAnims = 0;   // uvAnims: 6.41, texture transforms baked
     size_t fxModels = 0, fxEmitters = 0, fxGlows = 0;   // stage 5.32
@@ -535,6 +540,8 @@ uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& 
                       const Options& o, ConvStats& st);
 // ITEM entries for every ItemDisplayInfo row: body layers per sex, geoset groups, cloak, models (items.cpp).
 int inspectHumanOutfits(const DataDir& data);
+// --audit-wmo: reads every building (WMO root + groups) of the game files with the doodad / vertex-colour / lamp readers, no conversion.
+int auditWmos(const DataDir& data);
 bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st);
 
 // Creatures: CMDL/CDSP entries for CreatureDisplayInfo (o.creatures).

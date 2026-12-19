@@ -33,7 +33,7 @@ jobs:
           path: ~/.cache/ccache
           key: host-ccache-${{ runner.os }}-${{ github.sha }}
       - name: Run offline session regressions including dialogue
-        run: /tmp/offline_test data/offline_ek.w3do
+        run: /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do
       - name: Enumerate innkeepers from world packs
         run: |
           for pack in data/offline_*.w3do; do

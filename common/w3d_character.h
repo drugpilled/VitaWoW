@@ -44,6 +44,18 @@ typedef struct {
     int exactFace, haveSkin, haveHair;
 } W3dCharResolved;
 
+// Resolve only unambiguous playable race models; both sexes may share a model.
+static inline uint8_t w3d_model_race(uint32_t model, const W3dCharHeader* chars, uint32_t count) {
+    uint8_t race = 0;
+    if (!model) return 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (chars[i].modelId != model) continue;
+        if (chars[i].race < 1 || chars[i].race > 8 || (race && race != chars[i].race)) return 0;
+        race = (uint8_t)chars[i].race;
+    }
+    return race;
+}
+
 static inline const W3dCharHeader* w3d_char(const uint8_t* blob) { return (const W3dCharHeader*)blob; }
 
 // Bounds checks for entries read from the pack (the 3DS trusts nothing it did not check).

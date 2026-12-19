@@ -58,7 +58,8 @@
 - [ ] D03. Add a per-frame shader compile counter/event to detect late compilation without heavy timing in every draw call.
 - [ ] D04. Distinguish `glBufferData` allocation stalls from `glBufferSubData` dirty updates in profiler output.
 - [ ] D05. Pre-size long-lived model/mesh index and vertex views when their final sizes are known, avoiding GPU storage reallocation mid-frame.
-- [ ] D06. Make upload caching sensitive to actual dirty ranges and never to a mutable address alone.
+- [x] D06a. Prune cache-flush invalidation scans to views starting before the dirty range end; verify unchanged dirty-range semantics through deterministic host cases.
+- [ ] D06b. Benchmark buffer view invalidation on dense-city hardware and review any additional dirty-range churn.
 - [ ] D07. Batch changes to dynamic buffers when the upload cost is less than repeated GL view creation; verify animation output.
 - [ ] D08. Avoid redundant program switches and uniform uploads only when material state and lighting uniforms are identical.
 - [ ] D09. Test behavior after live equipment changes, entering/exiting buildings, teleporting and changing texture quality.

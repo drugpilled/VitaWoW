@@ -2753,6 +2753,22 @@ int main() {
                     rideHoldFrames=0;
                     return false;
                 }
+                // A verified station surface at the passenger's feet permits
+                // departure before the missing-deck hold can consume movement.
+                // Never detach during a pending transfer or on distant ground.
+                float stationZ=0;
+                if (!pendingTransport.active && !rideAwaitingFloor && dk &&
+                    game->mapId()==curMap &&
+                    streamerStationarySupport(w[0],w[1],w[2],&stationZ)) {
+                    pl[0]=w[0]; pl[1]=w[1]; pl[2]=stationZ;
+                    charYaw += tp->o - ride.shipO;
+                    ride.guid=0;
+                    rideAwaitingFloor=false;
+                    destinationPending=false;
+                    rideHoldFrames=0;
+                    game->mover.clearTransport(netMs);
+                    return false;
+                }
                 // A model may disappear after boarding, not only at arrival.
                 // Retain the authoritative local offset; never inherit the
                 // ground far beneath a missing deck.

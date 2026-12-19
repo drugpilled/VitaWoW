@@ -1186,9 +1186,8 @@ void OfflineSession::speakCompanion(int slot, CompanionDialogue event, uint32_t 
     dialogueFrequency_[slot] = frequency;
     auto& last = dialogueLastVariant_[slot][static_cast<unsigned>(event)];
     static std::mt19937 dialogueRng(std::random_device{}());
-    const bool exclude = count > 1 && last > 0 && last <= count;
-    unsigned variant = std::uniform_int_distribution<unsigned>(0, count - 1 - (exclude ? 1 : 0))(dialogueRng);
-    if (exclude && variant >= static_cast<unsigned>(last - 1)) ++variant;
+    const unsigned draw = std::uniform_int_distribution<unsigned>(0, dialogueChoiceCount(count, last) - 1)(dialogueRng);
+    const unsigned variant = dialogueChoice(count, last, draw);
     const char* line = companionDialogue(event, profile.race, variant);
     if (!line) return;
     last = static_cast<uint8_t>(variant + 1);

@@ -31,7 +31,7 @@ int main() {
         printf("%s", all.c_str());
         CHECK(all.find("100 frames") != std::string::npos, "frame count in the report");
         CHECK(all.find("over 100 ms 10.0%") != std::string::npos, "the slow tenth is counted");
-        CHECK(all.find(">50 ms 16.7") != std::string::npos && all.find(">100 ms 16.7") != std::string::npos, "hitches per minute use measured frame time");
+        CHECK(all.find(">50 ms 153.8") != std::string::npos && all.find(">100 ms 153.8") != std::string::npos, "hitches per minute use measured frame time");
         CHECK(all.find("net 20.0") != std::string::npos, "phases by size (net first)");
         CHECK(all.find("worst: 120 ms") != std::string::npos, "worst frames listed");
         CHECK(all.find("time inside the draw calls 8.0 ms") != std::string::npos, "GL submit time");

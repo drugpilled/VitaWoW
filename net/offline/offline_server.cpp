@@ -5157,6 +5157,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 
     // Racial remarks are independent of recruitment and creature AI.
     dialogueEncounters_.visit(mapId_, world_.zoneId);
+    dialogueCreatureEncounters_.visit(mapId_, world_.zoneId);
     const Entity* observer = world_.player();
     int speaker = -1;
     bool partyFighting = fighting;
@@ -5180,8 +5181,13 @@ void OfflineSession::companionTick(uint32_t nowMs) {
                 npc->bot || npc->self || npc->playerLike || npc->petOwner) continue;
             const float dx = npc->x - observer->x, dy = npc->y - observer->y, dz = npc->z - observer->z;
             if (dx*dx + dy*dy + dz*dz > 225.0f) continue;
-            if (world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer) ||
-                world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer)) continue;
+            const bool hostile = world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer);
+            const auto* ct = data_ ? data_->creature(npc->entry) : nullptr;
+            const bool rare = ct && (ct->rank == 2 || ct->rank == 4);
+            if ((rare || hostile) && dialogueCreatureEncounters_.encounter(npc->guid, partyFighting) &&
+                dialogueCreatureEncounters_.speak(std::uniform_int_distribution<unsigned>(0, 9)(encounterRng), nowMs))
+                speakCompanion(speaker, rare ? CompanionDialogue::WorldRareCreature : CompanionDialogue::WorldHostileCreature, nowMs);
+            if (hostile || world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer)) continue;
             // Only unambiguous native racial models; do not infer race from reputation faction.
             uint8_t race = racialEncounterDisplayRace(npc->displayId);
             if (!race && dialogueDisplayRace) race = dialogueDisplayRace(npc->displayId);
@@ -6941,7 +6947,16 @@ void OfflineSession::update(uint32_t nowMs) {
                                 line = CompanionDialogue::WorldMajorCity; break;
                             default: break;
                         }
-                        speakParty(line, nowMs);
+                        int capitalSpeaker = -1;
+                        if (line == CompanionDialogue::WorldMajorCity) {
+                            for (int i = 0; i < kMaxGroup; ++i) {
+                                const Entity* member = world_.bot(i);
+                                if (member && member->alive() && world_.botProfile(i).skinLook[0] == 1 &&
+                                    dialogueRacialCapital(z, world_.botProfile(i).race)) { capitalSpeaker = i; break; }
+                            }
+                        }
+                        if (capitalSpeaker >= 0) speakCompanion(capitalSpeaker, CompanionDialogue::WorldRacialCapital, nowMs);
+                        else speakParty(line, nowMs);
                     }
                 }
                 break;

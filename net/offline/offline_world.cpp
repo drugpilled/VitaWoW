@@ -306,7 +306,12 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
     if ((a.entry == 15369 || b.entry == 15369) && kd_.ayaUp) return false;   // (Ayamiss in the air: out of reach - Kalimdor dungeons)
     // Companion swings must not hit through floors between tactical decisions.
     if (a.bot && (std::fabs(a.z - b.z) > 4.0f || !lineOfSight(a, b))) return false;
-    return dist2d(a.x, a.y, b.x, b.y) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
+    // Large units stop their chase at combatReach + the target radius. Use the same authored reach here,
+    // in either call direction, or a boss can arrive correctly yet never be considered in melee range.
+    const float reach = std::max({kMeleeReach + a.boundingRadius + b.boundingRadius,
+                                  a.combatReach + b.boundingRadius,
+                                  b.combatReach + a.boundingRadius});
+    return dist2d(a.x, a.y, b.x, b.y) <= reach;
 }
 
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {

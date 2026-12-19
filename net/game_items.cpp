@@ -136,7 +136,7 @@ std::vector<std::string> GameSession::itemSetTooltip(const ItemInfo& info) {
     unsigned worn = 0, total = 0;
     for (uint32_t member : set.members) if (member) ++total;
     for (const auto& item : gear) {
-        if (!item.equipped()) continue;
+        if (!item.equipped() || !item.entry) continue;
         const auto* known = itemInfo(item.entry);
         if ((known && known->itemSet == info.itemSet) ||
             std::find(set.members.begin(), set.members.end(), item.entry) != set.members.end()) ++worn;

@@ -14,8 +14,10 @@
 - [ ] A06. Repeat each scenario cold-cache and warm-cache; separate loading stages from gameplay frames.
 - [ ] A07. Run stationary high-density combat/crowd tests in addition to flying the city circuits.
 - [ ] A08. Capture the player/companion count, crowd size, world pack revision, Vita model, CPU/GPU clocks and renderer settings for each run.
-- [ ] A09. Include p50/p90/p99/max, >50/>100 ms hitches/min, shader compile time/count, texture and buffer upload bytes, and transient memory peaks in before/after reports.
-- [ ] A10. Tag each >50 ms frame with the dominant phase and event types (texture upload, buffer upload, shader compile, tile arrival, AI, etc.) without expensive all-frame logging.
+- [x] A09a. Include p50/p90/p99/max, >50/>100 ms hitches/min, buffer upload bytes and streamer timing in profiler reports.
+- [ ] A09b. Include shader compile count/time, model-upload costs and transient memory peaks.
+- [x] A10a. Capture buffer/upload and streamer attribution for each of the five worst frames without extra GPU timer calls.
+- [ ] A10b. Add separate late shader-compile and completed-job/AI event attribution after reviewing platform cost.
 - [ ] A11. Validate that profiler instrumentation does not materially change measured stalls; benchmark with split GL timers on/off.
 - [ ] A12. Persist comparative benchmarks and release-blocking regression thresholds in CI or documented hardware captures.
 

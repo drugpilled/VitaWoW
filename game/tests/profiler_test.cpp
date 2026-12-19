@@ -22,6 +22,11 @@ int main() {
             s.waitMs = 5.0f;
             s.phaseMs[1] = 20.0f; s.phaseMs[3] = 3.0f;
             s.draws = 1000; s.glDrawMs = 8.0f;
+            if (i == 90) {
+                s.bufUploads = 3; s.bufUploadBytes = 4096;
+                s.streamUploads = 2; s.streamUpdMs = 4.0f; s.streamUploadMs = 7.0f;
+                s.glViewMs = 2.0f; s.glDriverMs = 3.0f;
+            }
             s.x = (float)i;
             st.add(s);
         }
@@ -31,8 +36,11 @@ int main() {
         printf("%s", all.c_str());
         CHECK(all.find("100 frames") != std::string::npos, "frame count in the report");
         CHECK(all.find("over 100 ms 10.0%") != std::string::npos, "the slow tenth is counted");
+        CHECK(all.find(">50 ms 153.8") != std::string::npos && all.find(">100 ms 153.8") != std::string::npos, "hitches per minute use measured frame time");
         CHECK(all.find("net 20.0") != std::string::npos, "phases by size (net first)");
         CHECK(all.find("worst: 120 ms") != std::string::npos, "worst frames listed");
+        CHECK(all.find("hitch attribution: buffers 3 (4.0 KB), textures 2, streamer update 4.0 ms/upload 7.0 ms") != std::string::npos,
+              "worst frame reports its own buffer and streaming costs");
         CHECK(all.find("time inside the draw calls 8.0 ms") != std::string::npos, "GL submit time");
         CHECK(all.find("CPU-bound") != std::string::npos, "verdict for a frame that does not wait");
     }
@@ -71,10 +79,10 @@ int main() {
             fin = o.finished;
         }
         CHECK(fin, "the tour finishes (%.0f s)", tt);
-        CHECK(stages.size() == 6, "six stages (%zu)", stages.size());
-        CHECK(stages.size() == 6 && stages[0] == "load Goldshire" && stages[1] == "fly Goldshire" && stages[4] == "load Orgrimmar" && stages[5] == "fly Orgrimmar", "stage order");
+        CHECK(stages.size() == 10, "ten stages (%zu)", stages.size());
+        CHECK(stages.size() == 10 && stages[0] == "load Goldshire" && stages[1] == "fly Goldshire" && stages[2] == "load Stormwind" && stages[3] == "fly Stormwind" && stages[4] == "load Ironforge" && stages[5] == "fly Ironforge" && stages[8] == "load Orgrimmar" && stages[9] == "fly Orgrimmar", "stage order");
         CHECK(maxOff < 1.0, "the flight stays within 30%% of the radius (%.1f yd over)", maxOff);
-        CHECK(tt > 100 && tt < 200, "about 2-3 minutes (%.0f s)", tt);
+        CHECK(tt > 200 && tt < 350, "about 4-5 minutes (%.0f s)", tt);
     }
     {   // no pack for map 1: Orgrimmar is left out, with a note
         prof::Tour t;
@@ -93,7 +101,7 @@ int main() {
             if (loading) { ll -= 1.0 / 30.0; if (ll <= 0) loading = false; }
             fin = o.finished;
         }
-        CHECK(fin && stages.size() == 4, "four stages without map 1 (%zu)", stages.size());
+        CHECK(fin && stages.size() == 8, "eight stages without map 1 (%zu)", stages.size());
         CHECK(notes.find("skipped Orgrimmar") != std::string::npos, "a note about the skipped leg");
     }
     printf(fails ? "PROFILER TEST: %d FAILED\n" : "PROFILER TEST: ok\n", fails);

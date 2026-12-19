@@ -2784,7 +2784,7 @@ int main() {
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
                         prof::request(st, game->profilerFast);
-                        game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 5 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
                 if (game->lightsDbgRequest) {   // lighting phase 4: `.dbg lights [near|markers|radius|off]`

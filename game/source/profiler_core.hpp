@@ -95,6 +95,13 @@ public:
                  label_.c_str(), map_, wall_, seconds_, frames_, avg > 0 ? 1000.0 / avg : 0.0, avg, pct(0.5), pct(0.9), pct(0.99), v.back(),
                  100.0 * over33_ / n, 100.0 * over50_ / n, 100.0 * over100_ / n);
         out.push_back(b);
+        // The project's acceptance metric is the number of visible hitches per minute, not average FPS.
+        // Use measured frame durations rather than wall time (the latter includes loading / pauses).
+        const double minutes = seconds_ / 60.0;
+        snprintf(b, sizeof b, "PROFILE   hitches/minute (gameplay frame time): >33 ms %.1f, >50 ms %.1f, >100 ms %.1f | measured %.1f s",
+                 minutes > 0 ? over33_ / minutes : 0.0, minutes > 0 ? over50_ / minutes : 0.0,
+                 minutes > 0 ? over100_ / minutes : 0.0, seconds_);
+        out.push_back(b);
         snprintf(b, sizeof b, "PROFILE   work (without the wait) %.1f ms, wait %.1f ms (%.0f%% of the frame) -> %s", work, wait, avg > 0 ? 100.0 * wait / avg : 0.0,
                  verdict(avg, wait, work, targetMs).c_str());
         out.push_back(b);
@@ -190,6 +197,8 @@ struct Leg {
 
 constexpr Leg kLegs[] = {
     {"Goldshire", "goldshire", 0, -9464.1f, 62.7f, 90.0f, 6.0f, true, 40.0f},
+    {"Stormwind", "stormwind", 0, -8913.2f, 554.6f, 55.0f, 3.0f, false, 40.0f},
+    {"Ironforge", "ironforge", 0, -4981.3f, -881.5f, 45.0f, 3.0f, false, 40.0f},
     {"Undercity", "undercity", 0, 1584.1f, 242.0f, 40.0f, 2.0f, false, 40.0f},
     {"Orgrimmar", "orgrimmar", 1, 1629.4f, -4373.4f, 60.0f, 3.0f, false, 40.0f},
 };

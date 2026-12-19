@@ -65,6 +65,33 @@ inline bool racialEncounterSpeaks(unsigned roll, bool hasSpoken, uint32_t now, u
     return roll == 0 && (!hasSpoken || uint32_t(now - last) >= 120000u);
 }
 // Session-local visit tracking, shared with the encounter simulation.
+// Independent chatter categories; explicit commands never use this gate.
+struct DialogueFrequency {
+    uint32_t last[3]{};
+    bool spoken[3]{};
+    bool allow(unsigned category, uint32_t now) {
+        if (category >= 3) return true;
+        const uint32_t interval = category == 0 ? 30000u : 15000u;
+        if (spoken[category] && uint32_t(now - last[category]) < interval) return false;
+        spoken[category] = true;
+        last[category] = now;
+        return true;
+    }
+};
+inline unsigned dialogueFrequencyCategory(CompanionDialogue event) {
+    switch (event) {
+        case CompanionDialogue::AbilityHeal: return 0;
+        case CompanionDialogue::CombatEnter:
+        case CompanionDialogue::CombatElite:
+        case CompanionDialogue::CombatBoss:
+        case CompanionDialogue::EnemyMurloc:
+        case CompanionDialogue::EnemyGnoll:
+        case CompanionDialogue::EnemyUndead:
+        case CompanionDialogue::EnemyElemental: return 1;
+        case CompanionDialogue::AbilityPetEngage: return 2;
+        default: return 3;
+    }
+}
 struct RacialEncounterState {
     std::unordered_set<uint64_t> seen;
     uint32_t map = ~uint32_t(0), zone = ~uint32_t(0), last = 0;

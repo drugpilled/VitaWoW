@@ -45,6 +45,9 @@ enum { kSkyTop, kSkyMid, kSkyBand1, kSkyBand2, kSkyFog, kSkyN };
 uint8_t g_skyCol[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};
 inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 8) | ((u32)c[2] << 16) | 0xFF000000u; }
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
+bool g_clRoom = false;   // phase 5: inside a building with furniture colours: characters and unlit-by-authoring doodads take the room (flat) light
+float g_clRoomRgb[3] = {1, 1, 1};
+uint8_t g_clRoomRgba[4] = {255, 255, 255, 255};
 float g_furnGain = 1.0f;   // `.dbg lights gain <0.3-1>`: brightness of authored-colour furniture (tuning)
 float g_ghostFogShare = 0.55f;   // 6.80
 float g_ghost = 0.0f;   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
@@ -1646,7 +1649,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 const Instance* in = m->visible[vi];
                 if (in->fade < 1.0f ? !blendedPass : fadeOnly) continue;   // (fading ones are drawn in the transparent pass only)
                 const bool authored = in->hasAuthoredLight && !colored;
-                const bool indoor = w3d_doodad_indoor(bakedInterior, colored, in->hasAuthoredLight);
+                // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
+                const bool roomLit = g_clRoom && !m->building && !bakedInterior && !colored && !in->hasAuthoredLight;
+                const bool indoor = w3d_doodad_indoor(bakedInterior, colored, in->hasAuthoredLight) || roomLit;
                 if (indoor != indoorEnv) {
                     resetStages(fogStage(2, true, colored, indoor));
                     indoorEnv = indoor;
@@ -1656,7 +1661,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     flatLight = indoor;
                 }
                 auto applyAuthored = [&](u32 rgba) {
-                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : nullptr, w3d_doodad_fullbright(unlit != 0.f, isBlended));
+                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : roomLit ? g_clRoomRgba : nullptr, w3d_doodad_fullbright(unlit != 0.f, isBlended));
                 };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)
@@ -1737,7 +1742,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
         mvsLight(0.30f, 0.40f, 0.866f, 0);   // (world space: the batches are not turned)
         const Tile::StaticGroup* lastG = nullptr;
         float lastUnlit = -1;
-        bool batchIndoor = false;
+        int batchMode = 0;   // 0 outdoor sun, 1 the room's flat light with its colour (phase 5), 2 authored colours per vertex
         for (const ActiveBatch& ab : g_activeBatches) {
             if (ab.batch >= ab.t->sbatches.size() || ab.group >= ab.t->sgroups.size()) continue;   // (never: a guard)
             const Tile::StaticBatch& b = ab.t->sbatches[ab.batch];
@@ -1746,13 +1751,19 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (!b.count[lod] || !b.v || !b.idx) continue;
             if ((g_gtOff & kGtAlphaKey) && b.blend == W3D_BLEND_ALPHAKEY) continue;   // 6.51: the GPU test
             const bool indoor = b.rgba != nullptr;
-            if (indoor != batchIndoor) {
-                batchIndoor = indoor;
+            const int mode = indoor ? 2 : g_clRoom ? 1 : 0;
+            const bool flat = mode != 0;
+            if (mode != batchMode) {
+                batchMode = mode;
+                const u32 roomTint = mode == 1 ? ((u32)g_clRoomRgba[0] | (u32)g_clRoomRgba[1] << 8 | (u32)g_clRoomRgba[2] << 16 | 0xFF000000u) : 0xFFFFFFFFu;
+                C3D_TexEnvColor(tintEnv, roomTint);
+                C3D_DirtyTexEnv(tintEnv);
+                tintNow = roomTint;
                 bindProgram(indoor ? g_modelColorSh : g_modelSh);
                 C3D_SetAttrInfo(indoor ? &g_modelColorAttr : &g_modelAttr);
                 C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, indoor ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
                 C3D_DirtyTexEnv(env);
-                resetStages(fogStage(2,true,indoor,indoor));
+                resetStages(fogStage(2,true,indoor,flat));
                 setFogUniform(*g_boundModelSh,rs.fog,true);
                 setUvIdentity();
                 mvsLight(0.30f,0.40f,0.866f,0);
@@ -1780,7 +1791,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, indoor ? g_furnGain : 0.55f, indoor ? 0.f : 0.6f, 0, unlit);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, flat ? g_furnGain : 0.55f, flat ? 0.f : 0.6f, 0, unlit);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);
@@ -1797,6 +1808,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 ++fc.sbDrawsBl[bi];
             }
         }
+        if (batchMode == 1) { C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu); C3D_DirtyTexEnv(tintEnv); tintNow = 0xFFFFFFFFu; }   // (the room's colour was the constant)
     }
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -2190,8 +2202,6 @@ static u32 g_clFrame = 0, g_clScanFrame = 0;
 struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0; bool inited = false; };
 static std::unordered_map<uint64_t, CharLightState> g_clState;
 static unsigned g_clUnits = 0, g_clLit = 0;
-static bool g_clRoom = false;   // inside a building with furniture colours: characters take the room (flat) light
-static float g_clRoomRgb[3] = {1, 1, 1};
 static u64 g_clTicks = 0;
 static float g_clUsShown = 0;
 static void charLightFrameBegin(const float camPos[3]) {
@@ -2206,7 +2216,7 @@ static void charLightFrameBegin(const float camPos[3]) {
         memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
         float rr[3];
         g_clRoom = rendererCameraInside() && streamerRoomColor(camPos, 14.0f, rr) >= 2;   // (the room: the furniture's own colour)
-        if (g_clRoom) for (int k = 0; k < 3; ++k) g_clRoomRgb[k] = rr[k];
+        if (g_clRoom) for (int k = 0; k < 3; ++k) { g_clRoomRgb[k] = rr[k]; g_clRoomRgba[k] = (uint8_t)(rr[k] * 255.0f + 0.5f); }
         LocalLightView v[48];
         const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
         g_clCands.clear();

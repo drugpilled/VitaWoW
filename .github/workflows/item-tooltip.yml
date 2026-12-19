@@ -1,0 +1,20 @@
+name: Item tooltip regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  item-tooltip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare desktop dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps/rgetc1"
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/richgel999/rg-etc1/master/rg_etc1.cpp -o "$RUNNER_TEMP/deps/rgetc1/rg_etc1.cpp"
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/richgel999/rg-etc1/master/rg_etc1.h -o "$RUNNER_TEMP/deps/rgetc1/rg_etc1.h"
+      - name: Compile and execute isolated item tooltip regressions
+        run: DEPS="$RUNNER_TEMP/deps" OUT="$RUNNER_TEMP/item-tooltip" bash game/tests/run_ui.sh --itemsets

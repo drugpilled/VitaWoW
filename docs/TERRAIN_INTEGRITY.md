@@ -1,0 +1,63 @@
+# Terrain collision integrity
+
+Prevention is the first priority (approximately 75% of engineering effort),
+then detection (15%) and recovery (10%). A successful rescue does not count
+as a successful prevention test.
+
+## Initial source audit (main a8c705cd)
+
+| Path | Finding | Initial change / remaining work |
+| --- | --- | --- |
+| game/source/main.cpp | Walking accepted floorW even if COLL was pending; gravity paused only if no floor was reported | Guard ordinary movement before physics and after wall/slope correction; no fallback-height movement on pending data |
+| game/source/main.cpp | Swim committed its proposed position without a collision readiness test | Gate the stroke and resulting position; restore swim state on rejection |
+| game/source/streamer.cpp | A failed GRND allocation/read could fall back to an approximate heightfield despite an indexed exact ground entry | Treat indexed-but-unavailable GRND as not ready |
+| game/source/streamer.cpp | COLL is streamed within 200 yd of the camera and dropped beyond 320 yd; readiness also depends on terrain texture state | Separate collision and visual readiness; pin feet/corridor and prioritize collision under pressure |
+| game/source/streamer.cpp | COLL read publication checks I/O success but not structural validity; tileAt requires pendingJobs == 0 | Validate sizes, offsets, grid and indices, ground metadata, publication and generation ownership |
+| game/source/main.cpp | Loading screen timeout can release before collision/floor is confirmed | Initial local physics hold still applies after release. Design a destination barrier that handles water, valid airborne arrivals and server-authoritative transport/teleport |
+| common/w3d_collision.h | Walk height is an endpoint query; no swept vertical or full-footprint floor check | Implement bounded swept movement, floor identity and cross-layer checks |
+| game/source/main.cpp | Existing 80-yard fall rescue and manual unstuck may conceal invalid movement | Keep existing behavior for now; test prevention with rescue disabled before changing recovery |
+
+## Initial implementation scope
+- The shared corridor predicate inspects the four corners of the radius-expanded
+  movement box. For a box strictly smaller than a tile in both axes, this
+  conservatively covers each intersected tile, including diagonal crossings.
+  It rejects non-finite coordinates and overlong ordinary steps.
+- Existing collision/terrain floor selection and wall response remain in place.
+  If the attempted diagonal is not ready, a ready axis is attempted instead.
+  Corrected movement is checked again before position commit.
+- Local physics is held during ordinary world loading or missing current collision.
+  Server-driven splines, transport motion and explicit debug flight remain on
+  their existing paths. No new automatic teleport or recovery was added.
+- The existing offline tram trigger remains an exception to floor selection,
+  but cannot bypass the final static collision readiness gate.
+- The readiness rule is intentionally conservative: a failed indexed collision
+  asset may block movement until it is available, and an adjacent unloaded tile
+  may block movement within the walker's radius of a seam. A player standing
+  across a seam with permanently missing adjacent data may need the existing
+  home escape. More precise readiness and failure handling belong in the next phase.
+- This is not a continuous collision detector, a proof of support, or validation
+  of dynamic object collision. A loaded tile may still contain flawed geometry.
+
+## Acceptance gates (pending unless noted)
+1. Initial deterministic corridor tests: ready seam, missing source/destination,
+   diagonal corner, footprint, parallel movement, publication, nonfinite and
+   overlong step. Host tests in terrain_guard_test.cpp.
+2. Validate converter output and runtime collision publications; bounded retry
+   on I/O and allocation failures; no malformed geometry published.
+3. Collision readiness independent of visual residency; predictive prefetch,
+   protected memory, map-generation invalidation, safe eviction.
+4. Transactional swept player movement with bounded substeps, vertical crossing,
+   slope/stair behavior, floors/ceilings/holes, bridges and underground topology.
+5. Explicit destination barrier for login, hearth, death/resurrection, teleport,
+   dungeon transfer and flight/transport arrival; preserve server authority.
+6. Deterministic fault injection (delays, corrupt/missing data, stalls, eviction,
+   low memory) with existing recovery disabled; no invalid position commits.
+7. Add isolated .dbg terraintest diagnostics, prevention/detection/recovery
+   counters and rate-limited logs. No save/player state changes from fixtures.
+8. Refine recovery only after prevention passes independently; distinguish
+   legitimate falling and lethal fall damage; verify no exploitable relocation.
+9. Vita compile, offline/online hardware playthroughs and memory/frame budget
+   comparisons against the same build baseline. Do not mark complete based
+   solely on host unit tests.
+
+No converted-data format changes in the initial slice. Reconvert needed: no.

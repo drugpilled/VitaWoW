@@ -28,6 +28,7 @@
 #include "spell_view.hpp"
 #include "world.h"
 #include "w3d_collision.h"
+#include "terrain_guard.hpp"
 #include "vram_guard.hpp"
 #include "glue_data.hpp"
 #include "login.hpp"
@@ -2874,7 +2875,38 @@ int main() {
                 if (dir && !airborne) game->mover.setWalk(po.walk, netMs);
                 uint32_t other = game->mover.info().flags & ~(uint32_t)w3n::MoveFlag::MaskMoving;
                 float speed = game->mover.speeds.forFlags(dir | other);
-                if (game->mover.swimming() && !ride.guid && !loadingWorld) {
+                // Collision readiness is independent of finding a plausible height: terrain can
+                // exist beneath an unfinished building floor. Never advance local physics on that data.
+                auto collisionCorridor = [&](float x, float y, float nx, float ny) {
+                    return terrain_guard::corridorReady(x, y, nx, ny, kWalkerRadius, kTileSize, streamerCollisionReadyAt);
+                };
+                auto reportCollisionHold = [&]() {
+                    static uint32_t lastHoldLog = 0;
+                    if (netMs - lastHoldLog >= 3000) {
+                        lastHoldLog = netMs;
+                        perf::event("terrain prevention: local movement held for collision readiness at %.2f %.2f %.2f (map %lu)",
+                                    pl[0], pl[1], pl[2], (unsigned long)curMap);
+                    }
+                };
+                if (!ride.guid && !game->dbgFly && (loadingWorld || !streamerCollisionReadyAt(pl[0], pl[1]))) {
+                    // Preserve the vertical/swim state until real collision is available; do not
+                    // integrate gravity, snap to a provisional height, or start a jump/fall.
+                    dir = 0;
+                    groundedFor = 0;
+                    if (!loadingWorld) {
+                        reportCollisionHold();
+                        // A permanently unreadable tile must not prevent the existing
+                        // explicit, server-authorized home escape.
+                        if (g_unstuckHome) {
+                            g_unstuckHome = false;
+                            if (g_login.offlineWorld()) {
+                                if (!g_login.offlineHome()) perf::event("unstuck home: no bind point yet");
+                            } else {
+                                game->castSpell(8690, netMs);
+                            }
+                        }
+                    }
+                } else if (game->mover.swimming() && !ride.guid && !loadingWorld) {
                     // --- swimming (stage 5.26): swim.cpp moves us; the surface, walls and the bottom bound it
                     swim::World sw;
                     sw.floor = [&](float x, float y, float z, float* g) { return floorQ(x, y, z, g); };
@@ -2885,6 +2917,12 @@ int main() {
                         return true;
                     };
                     sw.walls = [&](float fx, float fy, float z, float* tx, float* ty) {
+                        if (!collisionCorridor(fx, fy, *tx, *ty)) {
+                            *tx = fx; *ty = fy;
+                            wallHit = true;
+                            reportCollisionHold();
+                            return;
+                        }
                         u64 w0 = svcGetSystemTick();
                         wallHit |= streamerCollideMove(fx, fy, z, tx, ty);
                         if (!doorBoxes.empty()) wallHit |= w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, tx, ty, kWalkerRadius) != 0;
@@ -2900,8 +2938,14 @@ int main() {
                     si.ascend = po.ascend && !uiOut.blockJump;
                     si.jump = po.jump && !uiOut.blockJump;
                     si.rooted = game->mover.rooted();
+                    const swim::State beforeSwim = swimState;
                     swim::Result sr = swim::step(swimState, sw, si);
-                    if (sr.jumpOut) {   // out of the water with a jump: STOP_SWIM, then JUMP
+                    if (!collisionCorridor(pl[0], pl[1], sr.pos[0], sr.pos[1]) || !std::isfinite(sr.pos[2])) {
+                        swimState = beforeSwim;
+                        dir = 0;
+                        wallHit = true;
+                        reportCollisionHold();
+                    } else if (sr.jumpOut) {   // out of the water with a jump: STOP_SWIM, then JUMP
                         game->mover.stopSwim(netMs);
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                         game->mover.jump(netMs);
@@ -2943,6 +2987,14 @@ int main() {
                     float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
                     float a = charYaw + atan2f(sx, fx);
                     float nx = pl[0] + cosf(a) * speed * dt, ny = pl[1] + sinf(a) * speed * dt;
+                    // Refuse movement before even querying absent collision. A ready axis
+                    // remains usable when the diagonal crosses an unavailable tile.
+                    if (!ride.guid && !collisionCorridor(pl[0], pl[1], nx, ny)) {
+                        if (collisionCorridor(pl[0], pl[1], nx, pl[1])) ny = pl[1];
+                        else if (collisionCorridor(pl[0], pl[1], pl[0], ny)) nx = pl[0];
+                        else { nx = pl[0]; ny = pl[1]; dir = 0; }
+                        reportCollisionHold();
+                    }
                     const float attemptedX = nx, attemptedY = ny;
                     // Walls first (the corrected position is what the server gets), then the floor there.
                     u64 w0 = svcGetSystemTick();
@@ -3021,8 +3073,14 @@ int main() {
                             }
                         }
                     }
-                    if (tramPortalStep || floorW(nx, ny, pl[2], &ground)) { pl[0] = nx; pl[1] = ny; }
-                    else if (!airborne) dir = 0;   // never walk onto an unloaded tile
+                    // Wall/slope correction can change the destination, so prove the final corridor too.
+                    const bool readyStep = ride.guid || collisionCorridor(pl[0], pl[1], nx, ny);
+                    if (readyStep && (tramPortalStep || floorW(nx, ny, pl[2], &ground))) { pl[0] = nx; pl[1] = ny; }
+                    else {
+                        if (!readyStep) { wallHit = true; reportCollisionHold(); }
+                        tramPortalStep = false;
+                        if (!airborne || !readyStep) dir = 0;
+                    }
                     if (tramPortalStep) {
                         // Evaluate at the accepted portal position before floor snapping or falling.
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);

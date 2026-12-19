@@ -1,0 +1,31 @@
+name: Terrain prevention regressions
+on:
+  push:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - '.github/workflows/terrain-regression.yml'
+  pull_request:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - '.github/workflows/terrain-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  terrain-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test movement corridor
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_guard_test.cpp -o /tmp/terrain_guard_test
+          /tmp/terrain_guard_test
+      - name: Existing slope, ceiling and swimming regressions
+        run: |
+          bash game/tests/run_slope.sh
+          bash game/tests/run_ceiling.sh
+          bash game/tests/run_swim.sh

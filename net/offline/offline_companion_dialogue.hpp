@@ -108,6 +108,8 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
     if (event == CompanionDialogue::CombatBoss) return 3;
     if (dialogueFrequencyCategory(event) < 4) return 1;
     switch (event) {
+        case CompanionDialogue::WorldHostileCreature:
+        case CompanionDialogue::WorldRareCreature:
         case CompanionDialogue::WorldInn:
         case CompanionDialogue::WorldNewZone:
         case CompanionDialogue::WorldMajorCity:
@@ -115,6 +117,7 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
         case CompanionDialogue::CombatDefeat:
         case CompanionDialogue::CombatSelfKill:
         case CompanionDialogue::CombatPlayerKill: return 1;
+        case CompanionDialogue::WorldRacialCapital:
         case CompanionDialogue::RegionDunMorogh:
         case CompanionDialogue::RegionDurotar:
         case CompanionDialogue::RegionTirisfal:
@@ -129,6 +132,17 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
         case CompanionDialogue::RegionStranglethorn:
         case CompanionDialogue::WorldDungeonEnter: return 2;
         default: return 0;
+    }
+}
+inline bool dialogueRacialCapital(uint32_t zone, uint8_t race) {
+    switch (zone) {
+        case 1519: return race == 1;
+        case 1637: return race == 2 || race == 8;
+        case 1537: return race == 3 || race == 7;
+        case 1657: return race == 4;
+        case 1497: return race == 5;
+        case 1638: return race == 6;
+        default: return false;
     }
 }
 struct RacialEncounterState {

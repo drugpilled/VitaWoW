@@ -16,7 +16,7 @@ N="$P/../net"
 D=${DEPS:-/home/claude/deps}
 NET="$N/game.cpp $N/game_social.cpp $N/char_export.cpp $N/game_spells.cpp $N/game_items.cpp $N/game_life.cpp $N/factions.cpp $N/game_factions.cpp \
      $N/game_vendor.cpp $N/game_quests.cpp $N/game_group.cpp $N/game_pet.cpp $N/game_friends.cpp $N/game_services.cpp $N/game_mail.cpp \
-     $N/game_auction.cpp $N/game_trade.cpp $N/game_water.cpp $N/tables.cpp $N/result_text.cpp $N/objects.cpp $N/transport.cpp $N/movement.cpp $N/client.cpp \
+     $N/game_auction.cpp $N/game_trade.cpp $N/game_water.cpp $N/offline/offline_options.cpp $N/tables.cpp $N/result_text.cpp $N/objects.cpp $N/transport.cpp $N/movement.cpp $N/client.cpp \
      $N/crypto.cpp $N/socket.cpp $N/inflate.cpp"
 UI="$P/source/game_ui.cpp $P/source/game_ui_widgets.cpp $P/source/game_ui_tabs.cpp $P/source/game_ui_windows.cpp $P/source/game_ui_keyboard.cpp \
     $P/source/ui_style.cpp $P/source/hud.cpp $P/source/buttons.cpp $P/tests/stub/buttons_stub.cpp $P/source/ui_assets.cpp $P/source/pad.cpp $P/source/companion_keys.cpp $P/source/action_layout.cpp \

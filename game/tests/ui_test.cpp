@@ -21,6 +21,9 @@ void uiWriteFileAsync(const char* path, const std::string& data) {
     if (FILE* f = fopen(path, "wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
 }
 
+// The platform performance logger is not part of the host UI test.
+namespace perf { void event(const char*, ...) {} }
+
 using namespace w3n;
 
 // every screenshot also goes onto a contact sheet (ui_sheet.png, 4 per row)

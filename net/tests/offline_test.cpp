@@ -574,6 +574,7 @@ int main(int argc, char** argv) {
         c.gs.sendChat(0, ".z add paladin healer female", "", c.now);
         c.run(300);
         const Entity* pal = w.bot(3);
+        if (!pal) { CHECK(false, "paladin fixture prerequisite failed; aborting dependent assertions"); return 1; }
         CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
               "add paladin healer: hired into the free slot");
         CHECK(w.player()->money == before - companionHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,

@@ -149,11 +149,14 @@ std::vector<std::string> GameSession::itemSetTooltip(const ItemInfo& info) {
         for (const auto& item : gear) if (item.equipped() && item.entry == member) equipped = true;
         out.push_back(std::string(equipped ? "[+] " : "[-] ") + itemName(member));
     }
+    bool skillOk = !set.skill;
+    if (set.skill) for (const auto& skill : playerSkills())
+        if (skill.id == set.skill) skillOk = (int)skill.value + skill.tempBonus + skill.permBonus >= (int)set.skillRank;
     for (size_t k = 0; k < set.spells.size(); ++k) {
         if (!set.spells[k] || !set.thresholds[k]) continue;
         auto what = spellDesc.text(set.spells[k]);
         if (what.empty()) what = spellNames.name(set.spells[k]);
-        out.push_back(std::string(worn >= set.thresholds[k] && !set.skill ? "[+] " : "[-] ") +
+        out.push_back(std::string(worn >= set.thresholds[k] && skillOk ? "[+] " : "[-] ") +
                       "(" + std::to_string(set.thresholds[k]) + ") Set: " + what);
     }
     return out;

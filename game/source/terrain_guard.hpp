@@ -25,11 +25,20 @@ inline bool arrivalFloor(float feet, float floor, bool found, bool held, bool st
     return found && !held && (!standIn || building) && std::isfinite(feet) &&
            std::isfinite(floor) && std::isfinite(step) && step >= 0 && floor - feet <= step;
 }
-inline bool arrivalLiquid(float feet, float surface, bool found) {
-    return found && std::isfinite(feet) && std::isfinite(surface) && surface - feet >= 0.6f;
+inline bool arrivalLiquid(float feet, float surface, bool found, float swimDepth) {
+    return found && std::isfinite(feet) && std::isfinite(surface) &&
+           std::isfinite(swimDepth) && swimDepth >= 0 && surface - feet > swimDepth;
 }
 inline bool arrivalReady(bool mapMatches, bool footprintReady, bool floor, bool liquid) {
     return mapMatches && footprintReady && (floor || liquid);
+}
+// A deck description existing is not evidence that the passenger is on it.
+inline bool arrivalDeck(float x, float y, float z, float x0, float x1, float y0, float y1, float deckZ) {
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+           std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1) &&
+           std::isfinite(deckZ) && x0 <= x1 && y0 <= y1 &&
+           x >= x0 - 1.0f && x <= x1 + 1.0f && y >= y0 - 1.0f && y <= y1 + 1.0f &&
+           z - deckZ >= -2.0f && z - deckZ <= 3.0f;
 }
 inline bool snapArrival(float feet, float floor, bool validFloor, float step) {
     return validFloor && std::isfinite(feet) && std::isfinite(floor) &&

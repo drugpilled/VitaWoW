@@ -163,3 +163,18 @@ performance measurements are still required.
   assets; the loader does not repeatedly reopen missing map packs.
 
 Reconvert needed: no.
+
+### Transport arrival hardening
+
+- A confirmed passenger ride is reconstructed before ordinary local physics.
+  The deck wait no longer expires after 30 seconds: hold the passenger at the
+  server-provided local offset until an actual deck or object floor supports it.
+  A rectangular deck must include the passenger's offset and be within the
+  existing transport height tolerances. The mere existence of a deck record
+  is insufficient. If the transport pose disappears, ordinary world physics
+  remains held until the destination is independently verified.
+- Login resets stale local ride state. A manual home escape is available during
+  the post-timeout deck hold; no automatic relocation or new server messages.
+- Six additional deterministic deck geometry tests (38 total guard checks).
+  Live transport packet tests and moving-object collision fault injection remain
+  required; the existing object-floor query is not a new swept deck detector.

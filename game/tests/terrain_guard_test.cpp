@@ -48,13 +48,20 @@ int main() {
     check("overhead floor rejected", !arrivalFloor(10, 20, true, false, false, true, 1.5));
     check("invalid floor rejected", !arrivalFloor(10, nan, true, false, false, true, 1.5));
     check("missing floor rejected", !arrivalFloor(10, 10, false, false, false, true, 1.5));
-    check("deep water accepted", arrivalLiquid(10, 12, true));
-    check("shallow or above water rejected", !arrivalLiquid(10, 10.1f, true));
-    check("unavailable water rejected", !arrivalLiquid(10, 12, false));
-    check("invalid water rejected", !arrivalLiquid(10, inf, true));
+    check("deep water accepted", arrivalLiquid(10, 12, true, 1.45f));
+    check("shallow or above water rejected", !arrivalLiquid(10, 10.1f, true, 1.45f));
+    check("unavailable water rejected", !arrivalLiquid(10, 12, false, 1.45f));
+    check("invalid water rejected", !arrivalLiquid(10, inf, true, 1.45f));
     check("near spline landing snap", snapArrival(10, 9, true, 1.5));
     check("no snap for airborne landing", !snapArrival(100, 10, true, 1.5));
     check("no snap for provisional floor", !snapArrival(10, 10, false, 1.5));
+    using terrain_guard::arrivalDeck;
+    check("deck supports actual passenger offset", arrivalDeck(2, 3, 4, 0, 5, 0, 5, 4));
+    check("deck rejects outside offset", !arrivalDeck(20, 3, 4, 0, 5, 0, 5, 4));
+    check("deck rejects floor above passenger", !arrivalDeck(2, 3, -20, 0, 5, 0, 5, 4));
+    check("deck rejects floor far below passenger", !arrivalDeck(2, 3, 40, 0, 5, 0, 5, 4));
+    check("deck rejects invalid bounds", !arrivalDeck(2, 3, 4, 5, 0, 0, 5, 4));
+    check("deck rejects invalid offset", !arrivalDeck(nan, 3, 4, 0, 5, 0, 5, 4));
     std::printf("Terrain readiness: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

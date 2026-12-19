@@ -1219,8 +1219,8 @@ int main() {
     // WoWVita: after a zeppelin / ship carried us to another map, the passenger is held at its offset on the transport
     // until the transport's floor (its deck box, or its model's collision streamed in) is under the feet - the loading
     // screen used to let go as soon as the transport had a position, and the walker fell through a zeppelin whose model
-    // had not loaded yet (into the sea below). netMs until which the hold lasts (0: off).
-    uint32_t rideHoldUntil = 0;
+    // had not loaded yet (into the sea below). Never release just because a timer expired.
+    bool rideAwaitingFloor = false;
     uint32_t rideHoldFrames = 0;
     // 7.24: a zeppelin that carries us to another continent sends the position ON the transport in SMSG_NEW_WORLD. The
     // transport object arrives in the new map a little later; until it does, the ride is parked here and the world waits.
@@ -1747,6 +1747,11 @@ int main() {
             compKeys.load(compKeysPath.c_str());
             airborne = false;
             heldDir = 0;
+            ride = Ride();
+            rideSeenStamp = ~uint32_t(0);
+            rideAwaitingFloor = false;
+            rideHoldFrames = 0;
+            pendingTransport = PendingTransport();
             int ttx = (int)floorf(32.0f - p[1] / kTileSize), tty = (int)floorf(32.0f - p[0] / kTileSize);
             char note[96];
             const bool packOk = ensureMap(g_login.mapId(), p);
@@ -2253,11 +2258,12 @@ int main() {
                 ride = Ride{guid, lx, ly, lz, lo, pose->o};
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);   // forgets the old transport and queued packets
                 game->mover.setTransport(guid, lx, ly, lz, lo, netMs);
-                rideHoldUntil = netMs + 30000;   // (held on it until its floor is there)
+                rideAwaitingFloor = true;   // held until a verified deck is there
                 rideHoldFrames = 0;
             } else {
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);
                 ride.guid = 0;
+                rideAwaitingFloor = false;
             }
             memcpy(pl, tp, sizeof pl);
             charYaw = to;
@@ -2309,13 +2315,14 @@ int main() {
                                   collOk && streamerGroundIsStandIn(lp[0], lp[1]), building, kStepHeight);
             LiquidHere lq{};
             const bool liquidFound = collOk && streamerLiquidAt(lp[0], lp[1], lp[2], &lq);
-            const bool waterOk = terrain_guard::arrivalLiquid(lp[2], lq.level, liquidFound);
+            const bool waterOk = terrain_guard::arrivalLiquid(lp[2], lq.level, liquidFound, W3D_SWIM_DEPTH);
             // 7.24: on a zeppelin the deck at the feet is the floor (the terrain may be the sea far below it) - WoWVita: once
             // that floor is really there (its deck box, or its model's collision streamed in), not just its position
             bool onDeck = false;
             if (mapOk && ride.guid && game->objects.transportPose(ride.guid)) {
                 float fz;
-                onDeck = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
+                const auto* dk = transportDeck(*game, game->objects.find(ride.guid));
+                onDeck = (dk && terrain_guard::arrivalDeck(ride.lx, ride.ly, ride.lz, dk->x0, dk->x1, dk->y0, dk->y1, dk->z)) ||
                          streamerObjFloorOf(ride.guid, lp[0], lp[1], lp[2] + 0.5f, 3.0f, &fz);
             }
             if ((tileOk && collOk && (quiet || loadElapsed > 3.0f) && (groundOk || waterOk || onDeck || loadElapsed > 10.0f)) || loadElapsed > 25.0f) {
@@ -2574,17 +2581,22 @@ int main() {
             }
             wasServerMove = serverMoveNow;
             const bool wrongMap = onlineWalk && game->mapId() != curMap;
-            // A login can arrive with ONTRANSPORT before the local Ride is reconstructed.
-            // Do not block that server-authoritative handoff while waiting for a world floor.
-            bool arrivingOnTransport = false;
-            if (onlineWalk && !wrongMap && !ride.guid && !pendingTransport.active) {
+            // Reconstruct a server-provided ride before choosing the local physics path,
+            // including on login. The passenger stays at that offset until its deck is verified.
+            if (onlineWalk && !wrongMap && !ride.guid && !pendingTransport.active && !serverMoveNow) {
                 const auto* me = game->objects.find(game->selfGuid());
                 if (me && (me->mv.flags & w3n::MoveFlag::OnTransport) && me->mv.transportGuid && me->mv.time != rideSeenStamp) {
                     const auto* pose = game->objects.transportPose(me->mv.transportGuid);
-                    arrivingOnTransport = pose && pose->map == game->mapId();
+                    if (pose && pose->map == game->mapId()) {
+                        rideSeenStamp = me->mv.time;
+                        ride = Ride{me->mv.transportGuid, me->mv.tx, me->mv.ty, me->mv.tz, me->mv.to, pose->o};
+                        rideAwaitingFloor = true;
+                        rideHoldFrames = 0;
+                        game->mover.setTransport(ride.guid, ride.lx, ride.ly, ride.lz, ride.lo, netMs);
+                    }
                 }
             }
-            if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active && !arrivingOnTransport) {
+            if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active) {
                 const bool ready = terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
                 float gz = 0;
                 bool building = false, heldHere = false;
@@ -2598,7 +2610,8 @@ int main() {
                 }
                 LiquidHere lq{};
                 const bool liquidFound = ready && streamerLiquidAt(pl[0], pl[1], pl[2], &lq);
-                const bool waterOk = terrain_guard::arrivalLiquid(pl[2], lq.level, liquidFound);
+                const bool waterOk = terrain_guard::arrivalLiquid(pl[2], lq.level, liquidFound && !game->mover.rooted() &&
+                    !(game->mover.info().flags & w3n::MoveFlag::WaterWalking), W3D_SWIM_DEPTH);
                 if (terrain_guard::arrivalReady(true, ready, floorOk, waterOk)) destinationPending = false;
             }
             const w3n::TransportPose* ridePose = onlineWalk && ride.guid ? game->objects.transportPose(ride.guid) : nullptr;
@@ -2632,21 +2645,24 @@ int main() {
                 wasServerMoveSent = false;
             }
             auto rideHeldOnTransport = [&]() -> bool {
-                if (!onlineWalk || serverMoveNow || transportMapWait || !ride.guid || !rideHoldUntil) return false;
+                if (!onlineWalk || serverMoveNow || transportMapWait || !ride.guid || !rideAwaitingFloor) return false;
                 const w3n::TransportPose* tp = game->objects.transportPose(ride.guid);
-                if (!tp || netMs >= rideHoldUntil) {
-                    if (rideHoldUntil) perf::event("ride: hold after the transfer ends (%s) after %u frames", tp ? "timed out" : "no transport pose", (unsigned)rideHoldFrames);
-                    rideHoldUntil = 0;
+                if (!tp) {
+                    // No pose: keep the arrival latch. The ordinary ride-loss path may
+                    // detach, but cannot integrate gravity before world support is proven.
+                    rideAwaitingFloor = false;
+                    destinationPending = true;
                     return false;
                 }
                 float w[3], wo, fz;
                 w3n::transportToWorld(*tp, ride.lx, ride.ly, ride.lz, ride.lo, w, &wo);
-                const bool floor = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
+                const auto* dk = transportDeck(*game, game->objects.find(ride.guid));
+                const bool floor = (dk && terrain_guard::arrivalDeck(ride.lx, ride.ly, ride.lz, dk->x0, dk->x1, dk->y0, dk->y1, dk->z)) ||
                                    streamerObjFloorOf(ride.guid, w[0], w[1], w[2] + 0.5f, 3.0f, &fz);
                 if (floor) {
                     destinationPending = false;
                     perf::event("ride: the transport's floor is there after %u frames - walking on it", (unsigned)rideHoldFrames);
-                    rideHoldUntil = 0;
+                    rideAwaitingFloor = false;
                     return false;
                 }
                 if (rideHoldFrames++ == 0)
@@ -2659,7 +2675,7 @@ int main() {
             };
             if (serverMoveNow) {
                 // handled above
-            } else if (wrongMap || (onlineWalk && destinationPending && !ride.guid && !pendingTransport.active && !arrivingOnTransport)) {
+            } else if (wrongMap || (onlineWalk && destinationPending && !ride.guid && !pendingTransport.active)) {
                 // This is not a fall or recovery. Keep the server's arrival coordinates
                 // and continue servicing UI/network after the screen's time limit.
                 airborne = jumped = false;
@@ -2685,6 +2701,12 @@ int main() {
                 airborne = jumped = false;
                 plVz = 0;
                 heldDir = 0;
+                if (!loadingWorld && g_unstuckHome) {
+                    g_unstuckHome = false;
+                    if (g_login.offlineWorld()) {
+                        if (!g_login.offlineHome()) perf::event("unstuck home: no bind point yet");
+                    } else game->castSpell(8690, netMs);
+                }
             } else if (transportMapWait) {
                 // A path changing continent is NOT permission to relocate the player. Wait for SMSG_NEW_WORLD,
                 // without falling through the now-hidden deck, clearing ONTRANSPORT, or sending remote-map XYZ
@@ -2697,22 +2719,13 @@ int main() {
                 // --- ships: the server may have put us on one (login, a zeppelin transfer); we carry our offset with it.
                 // 7.24: while a transport map change waits for the transport object, the old ride is meaningless.
                 if (!pendingTransport.active) {
-                    if (!ride.guid) {
-                        const w3n::WorldObject* me = game->objects.find(game->selfGuid());
-                        if (me && (me->mv.flags & w3n::MoveFlag::OnTransport) && me->mv.time != rideSeenStamp && me->mv.transportGuid &&
-                            game->objects.transportPose(me->mv.transportGuid)) {
-                            rideSeenStamp = me->mv.time;
-                            ride.guid = me->mv.transportGuid;
-                            ride.lx = me->mv.tx; ride.ly = me->mv.ty; ride.lz = me->mv.tz; ride.lo = me->mv.to;
-                            ride.shipO = game->objects.transportPose(ride.guid)->o;
-                            game->mover.setTransport(ride.guid, ride.lx, ride.ly, ride.lz, ride.lo, netMs);
-                        }
-                    }
                     if (ride.guid) {
                         const w3n::TransportPose* tp = game->objects.transportPose(ride.guid);
                         if (!tp) {   // the ship is gone (out of range, zoned): stay where we are
                             perf::event("ride: transport %llx has no pose any more - off it", (unsigned long long)ride.guid);
                             ride.guid = 0;
+                            rideAwaitingFloor = false;
+                            destinationPending = true;
                             game->mover.clearTransport(netMs);
                         } else {
                             float w[3], wo;
@@ -2962,7 +2975,7 @@ int main() {
                                         (unsigned long)integrity.integrityLastKind,(unsigned long)integrity.integrityLastError);
                     }
                 };
-                if (!ride.guid && !game->dbgFly && (loadingWorld || !streamerCollisionReadyAt(pl[0], pl[1]))) {
+                if (!ride.guid && !game->dbgFly && (loadingWorld || destinationPending || !streamerCollisionReadyAt(pl[0], pl[1]))) {
                     // Preserve the vertical/swim state until real collision is available; do not
                     // integrate gravity, snap to a provisional height, or start a jump/fall.
                     dir = 0;
@@ -3382,7 +3395,7 @@ int main() {
                 }
                 }   // not swimming
                 // Which ship are we on? (standing on a deck, or still in the air above the one we were on)
-                if (!pendingTransport.active) {   // 7.24: while the transport object of the new map is missing, the old ride is stale
+                if (!pendingTransport.active && (ride.guid || !destinationPending)) {   // do not reboard from provisional arrival geometry
                     uint64_t on = 0;
                     const w3n::TransportPose* onPose = nullptr;
                     // 7.08: the ship's own floor holds us (its model's collision, placed where the ship is): we are on it. The deck box of

@@ -5158,8 +5158,8 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     const bool nearInn = nearInnkeeper();
     if (nearInn && !dialogueNearInn_) {
         const auto* zone = data_ ? data_->areaInfo(world_.zoneId) : nullptr;
-        speakParty(dialogueSettlement(nearInn, zone ? zone->flags : 0) ?
-            CompanionDialogue::WorldSettlement : CompanionDialogue::WorldInn, nowMs);
+        if (dialogueSettlement(nearInn, zone ? zone->flags : 0))
+            speakParty(CompanionDialogue::WorldSettlement, nowMs);
     }
     dialogueNearInn_ = nearInn;
 
@@ -5832,6 +5832,8 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     if (r.bad || !p || !data_) return;
     if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); world_.questEventAreaTrigger(id, nowMs); }   // (batch G / I: a C++ script's trigger)
     if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
+        if (p->alive() && world_.restTrigger != id)
+            speakParty(CompanionDialogue::WorldInn, nowMs);
         world_.restTrigger = id;
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
     }

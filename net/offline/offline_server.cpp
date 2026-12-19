@@ -4888,7 +4888,19 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     envLastMs_ = nowMs;
     CharacterProfile& pr = world_.playerProfileMutable();
     // exploration: the place the terrain says we stand in
-    if (world_.areaId != exploredSeen_) { exploredSeen_ = world_.areaId; if (!ghost_) world_.exploreArea(world_.areaId, nowMs); }
+    if (world_.areaId != exploredSeen_) {
+        const uint32_t previousArea = exploredSeen_;
+        exploredSeen_ = world_.areaId;
+        if (!ghost_) {
+            const auto* area = data_->areaInfo(world_.areaId);
+            const auto* zone = data_->areaInfo(world_.zoneId);
+            if (previousArea && p->alive() && !p->flying && area &&
+                (area->flags & 0x200u) && !(area->flags & 0x100u) &&
+                !(zone && (zone->flags & 0x100u)))
+                speakParty(CompanionDialogue::WorldSettlement, nowMs);
+            world_.exploreArea(world_.areaId, nowMs);
+        }
+    }
     // rest: an inn while inside its trigger, a capital of our side (AREA_FLAG_CAPITAL, the zone's team ours)
     if ((envRestCheckMs_ += dt) >= 1000) {
         envRestCheckMs_ = 0;
@@ -5830,6 +5842,9 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     auto it = data_->areaTeleports.find(id);
     if (it == data_->areaTeleports.end()) return;
     const AreaTeleport& t = it->second;
+    if (!ghost_ && p->alive() && !data_->isInstance(mapId_) &&
+        data_->isInstance(t.map) && data_->hasMap(t.map))
+        speakParty(CompanionDialogue::WorldDungeonFound, nowMs);
     auto message = [&](const std::string& text) {
         Writer w;
         w.u32((uint32_t)text.size() + 1);
@@ -6462,6 +6477,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     break;
                 }
                 if (e.flags == 0xEB && a && a->self) {   // a place explored: its bit, SMSG_EXPLORATION_EXPERIENCE (u32 area, u32 xp)
+                    const auto* discovered = data_ ? data_->areaInfo(e.spell) : nullptr;
+                    if (discovered && discovered->zone && e.spell != world_.zoneId &&
+                        !(discovered->flags & 0x300u) && !data_->isInstance(mapId_))
+                        speakParty(CompanionDialogue::WorldLandmark, nowMs);
                     const auto& ex = world_.playerProfile().explored;
                     FieldSet f;
                     for (int k = 0; k < 64; ++k) f.set((uint16_t)(kExploredZones1 + k), ex[(size_t)k]);

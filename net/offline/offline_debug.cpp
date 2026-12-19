@@ -78,8 +78,16 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         auto sandbox = std::make_unique<OfflineSession>();
         unsigned packets = 0;
         bool packetOK = false;
-        const char* sample = companionDialogue(CompanionDialogue::CommandAffirmative, 1);
+        auto fixture = std::make_unique<CharacterProfile>();
+        fixture->name = "Fixture"; fixture->race = 1; fixture->cls = 1; fixture->level = 10;
+        sandbox->world_.setData(data_);
+        sandbox->world_.reset(nowMs, 12345, *fixture, {}, false);
+        const bool hired = sandbox->world_.hireBot(0, *fixture, nowMs);
+        check(hired, "isolated mercenary hire");
+        const Entity* speaker = sandbox->world_.bot(0);
+        std::string previousLine;
         sandbox->setSink([&](uint16_t op, const Bytes& bytes) {
+            if (op != 0x096) return;
             ++packets;
             Reader r(bytes);
             const auto type = r.u8();
@@ -91,18 +99,26 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             const auto textLen = r.u32();
             const auto line = r.cstr();
             const auto tag = r.u8();
+            bool valid = false;
+            for (unsigned v = 0; v < companionDialogueVariantCount(CompanionDialogue::CommandAffirmative, 1); ++v)
+                valid = valid || line == companionDialogue(CompanionDialogue::CommandAffirmative, 1, v);
             packetOK = !r.bad && op == 0x096 && type == 0x0B && lang == 7 &&
-                sender == 123 && nameLen == 8 && name == "Fixture" && target == 0 &&
-                textLen == line.size() + 1 && line == sample && tag == 0;
+                speaker && sender == speaker->guid && nameLen == 8 && name == "Fixture" && target == 0 &&
+                textLen == line.size() + 1 && valid && line != previousLine && tag == 0;
+            previousLine = line;
         });
-        sandbox->sendChat(0x0B, 123, sample, "Fixture");
-        check(packets == 1 && packetOK, "isolated dialogue packet serialization");
+        if (hired) {
+            for (unsigned i = 0; i < 12; ++i) {
+                sandbox->speakCompanion(0, CompanionDialogue::CommandAffirmative, nowMs);
+                check(packets == i + 1 && packetOK, "isolated companion dialogue packet and nonrepetition");
+            }
+        }
         DialoguePartyGate gate{};
         check(gate.allow(1, 0) && !gate.allow(1, 1) && gate.allow(3, 1), "party arbitration");
         RacialEncounterState encounter{};
         check(encounter.encounter(1, false) && !encounter.encounter(1, false), "encounter deduplication");
         check(encounter.speak(0, 0) && !encounter.speak(0, 119999) && encounter.speak(0, 120000), "encounter cooldown");
-        check(dialogueSettlement(0x200, 0) && !dialogueSettlement(0x200, 0x100), "settlement classification");
+        check(dialogueSettlement(true, 0) && !dialogueSettlement(true, 0x100), "settlement classification");
         check(dialogueDungeonFound(false, true, true), "dungeon discovery");
         check(dialogueLandmark(13, 12, 12, 0, false), "landmark discovery");
         say("dialoguetest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed; " + std::to_string(total) + " lines");

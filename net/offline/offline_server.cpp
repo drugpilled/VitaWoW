@@ -5178,7 +5178,8 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             if (world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer) ||
                 world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer)) continue;
             // Only unambiguous native racial models; do not infer race from reputation faction.
-            const uint8_t race = racialEncounterDisplayRace(npc->displayId);
+            uint8_t race = racialEncounterDisplayRace(npc->displayId);
+            if (!race && dialogueDisplayRace) race = dialogueDisplayRace(npc->displayId);
             if (!race || !dialogueEncounters_.encounter(npc->guid, partyFighting)) continue;
             const unsigned roll = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng);
             if (!dialogueEncounters_.speak(roll, nowMs)) continue;

@@ -4,6 +4,7 @@
 #include "../../common/w3d_worldobj.h"
 #include "collision_reserve.hpp"
 #include <limits>
+#include <vector>
 
 namespace terrain_guard {
 struct TestResult { int checks, failures; };
@@ -199,6 +200,47 @@ TestResult runSelfTest(Report report) {
         Coverage saturated;
         for(int i=0;i<129;++i)saturated.add({i/300.0,(i+0.25)/300.0});
         check("coverage saturation fails closed",!saturated.complete&&!saturated.covered());
+    }
+    { // Adjacent packed tile origins are computed separately by the converter.
+        // At large coordinates their floating-point edges can differ by an ULP:
+        // a harmless quantisation gap is not a real hole.
+        using namespace terrain_sweep;
+        auto tile = [](unsigned x, unsigned y, bool hole) {
+            std::vector<uint8_t> bytes(sizeof(W3dGroundHeader) + 256*sizeof(W3dGroundChunk));
+            auto& h = *reinterpret_cast<W3dGroundHeader*>(bytes.data());
+            h.tileX=x; h.tileY=y; h.origin[0]=(31.0f-y)*W3D_GROUND_TILE_SIZE;
+            h.origin[1]=(31.0f-x)*W3D_GROUND_TILE_SIZE; h.zScale=1; h.chunkCount=256;
+            auto* chunks=reinterpret_cast<W3dGroundChunk*>(bytes.data()+sizeof h);
+            for (unsigned i=0;i<256;++i) {
+                chunks[i].flags=W3D_GROUND_CHUNK_PRESENT;
+                chunks[i].holes=hole?0xffff:0;
+            }
+            return bytes;
+        };
+        int gaps=0, blocked=0, falseHoles=0;
+        for (bool alongX : {false,true}) for (unsigned k=1;k<64;++k) {
+            const float low=(31.0f-k)*W3D_GROUND_TILE_SIZE;
+            const float seam=(32.0f-k)*W3D_GROUND_TILE_SIZE;
+            if (low+W3D_GROUND_TILE_SIZE>=seam) continue;
+            ++gaps;
+            const auto aTile=tile(alongX?32:k,alongX?k:32,false);
+            const auto bTile=tile(alongX?32:k-1,alongX?k-1:32,false);
+            const auto holeTile=tile(alongX?32:k-1,alongX?k-1:32,true);
+            Point a=alongX?Point{seam-0.15f,-100,1}:Point{-100,seam-0.15f,1};
+            Point b=alongX?Point{seam+0.15f,-100,1}:Point{-100,seam+0.15f,1};
+            auto covered=[&](const std::vector<uint8_t>& right) {
+                Coverage c; unsigned work=0;
+                auto visit=[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);};
+                return visitGround(aTile.data(),a,b,work,visit)&&visitGround(right.data(),a,b,work,visit)&&c.covered();
+            };
+            if (!covered(bTile)) ++blocked;
+            if (covered(holeTile)) ++falseHoles;
+            std::swap(a,b);
+            if (!covered(bTile)) ++blocked;
+            if (covered(holeTile)) ++falseHoles;
+        }
+        check("independently rounded tile seams remain traversable",gaps>0&&blocked==0);
+        check("tile seam correction never fills actual holes",gaps>0&&falseHoles==0);
     }
     alignas(128) uint8_t reserveBacking[1024]{};
     terrain_guard::CollisionReserve reserve;

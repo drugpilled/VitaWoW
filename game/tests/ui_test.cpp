@@ -1387,8 +1387,36 @@ int main(int argc, char** argv) {
         bool ok = loaded && lines.size() == 4 && lines[0] == "Set: Test Armor (0/2)" &&
                   lines[1] == "[-] Test Helm" && lines[2] == "[-] Test Boots" &&
                   lines[3].rfind("[-] (2) Set: ", 0) == 0;
+        q.replay(fight, [](GameSession&) { return false; });
+        auto* me = const_cast<w3n::WorldObject*>(q.s.selfObject());
+        bool equipped = false, skill = false;
+        if (me) {
+            for (int k = 0; k < 2; ++k) {
+                uint64_t guid = 0x7701 + k;
+                w3n::WorldObject obj;
+                obj.guid = guid; obj.type = w3n::ObjType::Item;
+                obj.fields.assign(w3n::UF::ITEM_FIELD_MAXDURABILITY + 4, 0);
+                obj.fields[w3n::UF::OBJECT_ENTRY] = 501 + k;
+                obj.fields[w3n::UF::ITEM_FIELD_STACK_COUNT] = 1;
+                const_cast<std::unordered_map<uint64_t, w3n::WorldObject>&>(q.s.objects.all())[guid] = obj;
+                int fi = w3n::UF::PLAYER_FIELD_INV_SLOT_HEAD + 2 * (k ? 7 : 0);
+                me->fields.resize(std::max<size_t>(me->fields.size(), fi + 2));
+                me->fields[fi] = (uint32_t)guid; me->fields[fi + 1] = 0;
+            }
+            auto active = q.s.itemSetTooltip(it);
+            equipped = active.size() == 4 && active[0] == "Set: Test Armor (2/2)" && active[3].rfind("[+] ", 0) == 0;
+            auto& set = q.s.tooltipItemSets[77];
+            set.skill = 186; set.skillRank = 100;
+            int fi = w3n::UF::PLAYER_SKILL_INFO_1_1;
+            me->fields.resize(std::max<size_t>(me->fields.size(), fi + 128 * 3));
+            me->fields[fi] = 186; me->fields[fi + 1] = 95 | (150u << 16); me->fields[fi + 2] = 0;
+            auto low = q.s.itemSetTooltip(it);
+            me->fields[fi + 2] = 5u << 16;
+            auto high = q.s.itemSetTooltip(it);
+            skill = low.size() == 4 && high.size() == 4 && low[3].rfind("[-] ", 0) == 0 && high[3].rfind("[+] ", 0) == 0;
+        }
         it.itemSet = 0;
-        result("item_set_tooltip", ok && q.s.itemSetTooltip(it).empty(), "set metadata, cached names, inactive bonus and non-set item");
+        result("item_set_tooltip", ok && equipped && skill && q.s.itemSetTooltip(it).empty(), "set metadata, cached names, inactive bonus and non-set item");
     }
     {   // contact sheet of every screenshot
         const int cols = 4, w = kTouchW + 8, h = kTouchH + 22;

@@ -47,6 +47,8 @@ inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
 bool g_clInside = false;
 unsigned g_clRoomN = 0;
+bool g_clUnitFlat = false;   // phase 5: the character being drawn stands on a baked interior floor (flat light)
+unsigned g_clFloorUnits = 0, g_clFloorShown = 0;
 bool g_clRoom = false;   // phase 5: inside a building with furniture colours: characters and unlit-by-authoring doodads take the room (flat) light
 float g_clRoomRgb[3] = {1, 1, 1};
 uint8_t g_clRoomRgba[4] = {255, 255, 255, 255};
@@ -2201,7 +2203,7 @@ static bool g_charLightOn = true;
 static std::vector<CharLightCandidate> g_clCands;
 static float g_clCandPos[3] = {1e9f, 1e9f, 1e9f};
 static u32 g_clFrame = 0, g_clScanFrame = 0;
-struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0; bool inited = false; };
+struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0, floorFrame = 0; bool inited = false; bool floorOn = false; float floorRgb[3] = {1, 1, 1}; };
 static std::unordered_map<uint64_t, CharLightState> g_clState;
 static unsigned g_clUnits = 0, g_clLit = 0;
 static u64 g_clTicks = 0;
@@ -2210,6 +2212,8 @@ static void charLightFrameBegin(const float camPos[3]) {
     ++g_clFrame;
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
     g_clUnits = g_clLit = 0;
+    g_clFloorShown = g_clFloorUnits;
+    g_clFloorUnits = 0;
     g_clTicks = 0;
     if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; g_clInside = false; g_clRoomN = 0; return; }
     const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
@@ -2249,16 +2253,26 @@ static void charLightFrameBegin(const float camPos[3]) {
 }
 // The multiplier (R low byte) for one character at pos; white when off / no light near.
 static u32 charLightTint(uint64_t key, const float pos[3]) {
-    if (!g_charLightOn || (g_clCands.empty() && !g_clRoom)) return 0x00FFFFFFu;
+    g_clUnitFlat = false;
+    if (!g_charLightOn || (g_clCands.empty() && !g_clRoom && !g_clInside)) return 0x00FFFFFFu;
     const u64 t0 = svcGetSystemTick();
     ++g_clUnits;
     CharLightState& st = g_clState[key];
     st.seen = g_clFrame;
+    if (g_clInside && (!st.inited || g_clFrame - st.floorFrame >= 24 + (u32)(key & 7))) {   // the floor under it: the building's baked colour (the scan is the costly part: staggered)
+        st.floorFrame = g_clFrame;
+        const float feet[3] = {pos[0], pos[1], pos[2] + 0.5f};
+        float fc[3];
+        st.floorOn = streamerFloorColor(feet, fc);
+        if (st.floorOn) for (int k = 0; k < 3; ++k) { const float v = fc[k] + 0.15f; st.floorRgb[k] = v > 1.0f ? 1.0f : v; }
+    }
+    if (!g_clInside) st.floorOn = false;
+    if (st.floorOn) { g_clUnitFlat = true; ++g_clFloorUnits; }
     if (!st.inited || g_clFrame - st.evalFrame >= 6 + (u32)(key & 3)) {   // (5.11: staggered)
         st.evalFrame = g_clFrame;
         float chest[3] = {pos[0], pos[1], pos[2] + 1.0f};
         const CharLightResult r = charLightEvaluate(chest, g_clCands.data(), g_clCands.size(), CharLightConfig());
-        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (g_clRoom ? g_clRoomRgb[k] : 1.0f);
+        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (st.floorOn ? st.floorRgb[k] : g_clRoom ? g_clRoomRgb[k] : 1.0f);
         if (!st.inited) { for (int k = 0; k < 3; ++k) st.shown[k] = st.target[k]; st.inited = true; }
     }
     charLightSmooth(st.shown, st.target, 0.04f);
@@ -2463,7 +2477,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
             bc.bind(0, m.texSlot == W3D_NO_TEXTURE ? streamerWhiteTexture() : creatureTex(d, h, ct, m.texSlot), fc);
             // phase 5: in a furnished room the light is flat (as the furniture's) and the room's colour is in the tint
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, g_clRoom ? 1.0f : 0.55f, g_clRoom ? 0.0f : 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, (g_clRoom || g_clUnitFlat) ? 1.0f : 0.55f, (g_clRoom || g_clUnitFlat) ? 0.0f : 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
             uint32_t first = m.firstIndex, count = m.indexCount;
             const W3dSubLod* lods = subLods;
             const int lod = unitLod;
@@ -2930,6 +2944,7 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 // (outside the anonymous namespace: main.cpp calls these)
 void renderSetFurnGain(float g) { g_furnGain = g < 0.3f ? 0.3f : g > 1.0f ? 1.0f : g; }
 float renderFurnGain() { return g_furnGain; }
+unsigned renderCharLightFloorUnits() { return g_clFloorShown; }
 void renderCharLightRoom(bool* inside, unsigned* furniture, bool* on) { *inside = g_clInside; *furniture = g_clRoomN; *on = g_clRoom; }
 void renderSetCharLight(bool on) { g_charLightOn = on; }
 bool renderCharLightOn() { return g_charLightOn; }

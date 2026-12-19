@@ -587,9 +587,11 @@ struct DoodadLightView {
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
 // Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
+bool streamerFloorColor(const float p[3], float rgb[3]);   // phase 5: baked colour of the interior floor under p
 size_t streamerRoomColor(const float p[3], float radius, float rgb[3]);   // authored colour of the furniture around p (0 = none)
 void renderSetFurnGain(float g);
 float renderFurnGain();
+unsigned renderCharLightFloorUnits();   // .dbg charlight: characters lit by the baked floor colour last frame
 void renderCharLightRoom(bool* inside, unsigned* furniture, bool* roomOn);   // .dbg charlight: why the room light is on or off
 void renderSetCharLight(bool on);
 bool renderCharLightOn();

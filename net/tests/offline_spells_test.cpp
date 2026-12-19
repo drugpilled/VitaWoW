@@ -4073,14 +4073,14 @@ realm:
     {
         printf("\n== the realm's rules (Settings > Realm, offline_realm.conf) ==\n");
         using namespace w3n::offline;
-        // the file: written, read back, unknown keys ignored, any rate in the file
+        // The file: written, read back, unknown keys ignored; beneficial rates are capped at x2.
         realmResetDefaults();
         g_realm.xpKill = 3.0f; g_realm.groupXp = false; g_durability = false;
         CHECK(realmSave("/tmp/w3d_offline_spells/realm.conf"), "offline_realm.conf written");
         realmResetDefaults();
         CHECK(g_realm.xpKill == 1.0f && g_durability, "the defaults are stock vMaNGOS");
         if (FILE* f = fopen("/tmp/w3d_offline_spells/realm.conf", "ab")) { fputs("Rate.Drop.Money = 7.5\nNoSuchKey = 4\n", f); fclose(f); }
-        CHECK(realmLoad("/tmp/w3d_offline_spells/realm.conf") && g_realm.xpKill == 3.0f && !g_realm.groupXp && !g_durability && g_realm.dropMoney == 7.5f,
+        CHECK(realmLoad("/tmp/w3d_offline_spells/realm.conf") && g_realm.xpKill == 2.0f && !g_realm.groupXp && !g_durability && g_realm.dropMoney == 2.0f,
               "read back (x%g kill XP, group XP %d, durability %d, money x%g)", (double)g_realm.xpKill, (int)g_realm.groupXp, (int)g_durability, (double)g_realm.dropMoney);
         realmResetDefaults();
         int idx = -1;

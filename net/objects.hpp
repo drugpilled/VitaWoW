@@ -189,6 +189,8 @@ public:
     // Animation (u8 + u32) / Parabolic (f32 + u32) parts and at times zlib-compressed.
     bool turtle = false;
     void clear();
+    // Creature query replies are realm-specific; preserve them across map changes only.
+    void clearCreatureMetadata() { creatureNames_.clear(); creatureRank_.clear(); creatureTypeFlags_.clear(); }
     void setSelf(uint64_t guid) { self_ = guid; }
     uint64_t self() const { return self_; }
     // Returns true when the opcode belongs to the object layer (consumed).

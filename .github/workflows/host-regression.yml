@@ -35,7 +35,9 @@ jobs:
       - name: Run offline session regressions including dialogue
         run: |
           ulimit -s unlimited
-          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do || { gdb -batch -ex run -ex 'bt full' --args /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do; exit 1; }
+          python3 tools/offline_data/export_offline_data.py --sample /tmp/offline_sample.w3do
+          python3 tools/offline_data/export_offline_data.py --verify /tmp/offline_sample.w3do
+          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden /tmp/offline_sample.w3do data/offline_ek.w3do || { gdb -batch -ex run -ex 'bt full' --args /tmp/offline_test /tmp/nonexistent-golden /tmp/offline_sample.w3do data/offline_ek.w3do; exit 1; }
       - name: Enumerate innkeepers from world packs
         if: always()
         run: |

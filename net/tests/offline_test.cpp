@@ -278,6 +278,16 @@ int main(int argc, char** argv) {
         CHECK(fromPack.validate().empty(), "pack referential integrity");
     }
 
+    // The CI production pack is not the exporter sample: validate it separately.
+    if (argc > 3) {
+        WorldData realPack;
+        std::string perr;
+        CHECK(loadWorldData(argv[3], realPack, perr), "production pack loads: %s", perr.c_str());
+        CHECK(realPack.creatures.size() > data.creatures.size(), "production creature catalog: %zu", realPack.creatures.size());
+        CHECK(realPack.spawns.size() > data.spawns.size(), "production spawn catalog: %zu", realPack.spawns.size());
+        CHECK(realPack.validate().empty(), "production pack referential integrity");
+    }
+
     // A previous realm's creature query must not suppress the offline title override.
     {
         WorldData fixture;
@@ -576,7 +586,7 @@ int main(int argc, char** argv) {
             Entity* e = w.byIndex(i);
             if (e && e->used && e->objType == 3) { e->dead = true; e->respawnAtMs = m.now + 3600u * 1000u; e->moving = false; e->victim = 0; }   // (not 0: a respawn time already past brings them straight back to wander)
         }
-        for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 1, m.now);
+        for (int i = 0; i < kMaxParty; ++i) w.setPartyCommand(i, 2, m.now);
         m.run(1200);
         const uint32_t idleMonster = m.monsterMoves, idlePlayer = m.playerMoves;
         m.run(1500);

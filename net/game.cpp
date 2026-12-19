@@ -49,6 +49,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     transportSpawnPending_ = false;
     now_ = nowMs;
     objects.clear();
+    objects.clearCreatureMetadata();
     objects.setSelf(self_);
     objects.turtle = wc.version().minor >= 13;   // 6.58: a Turtle WoW clone's server (1.18.1 login): its movement layouts
     askedNames_.clear();

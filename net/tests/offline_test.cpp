@@ -308,6 +308,20 @@ int main(int argc, char** argv) {
     Harness h;
     CHECK(h.start(data, savePath, err), "offline start: %s", err.c_str());
     h.run(2000);
+    const auto diagnosticMoney = h.session.world().player()->money;
+    const auto diagnosticBots = h.session.world().botCount();
+    h.gs.sendChat(0, ".dbg dialoguetest", "", h.now);
+    h.run(200);
+    bool diagnosticPassed = false;
+    for (const auto& line : h.gs.chat) {
+        if (line.text.find("dialoguetest: ") != std::string::npos) {
+            std::printf("%s\n", line.text.c_str());
+            diagnosticPassed = line.text.find(", 0 failed; 944 lines") != std::string::npos;
+        }
+    }
+    CHECK(diagnosticPassed, "isolated dialogue diagnostic through client chat");
+    CHECK(h.session.world().player()->money == diagnosticMoney && h.session.world().botCount() == diagnosticBots,
+          "diagnostic leaves live money and party unchanged");
     CHECK(h.gs.mapId() == data.mapId, "map %u", h.gs.mapId());
     const WorldObject* me = h.gs.selfObject();
     CHECK(me != nullptr, "the self object was created");

@@ -2181,15 +2181,16 @@ size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
 }
 // Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
 // Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
-// feet's height, nearer ones counting more. Returns false when p is in no interior group or no floor vertex is near.
-bool streamerFloorColor(const float p[3], float rgb[3]) {
+// feet's height, nearer ones counting more. `covered`: a roof is over p, so a group not flagged interior counts too (tree and cave
+// rooms that the client does not flag). Returns false when p is in no interior group or no floor vertex is near.
+bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
     const float reach = 3.0f;
     double sum[3] = {0, 0, 0}, wsum = 0;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
         for (const Instance& in : t->instances) {
             const Model* m = in.model;
-            if (!m || !m->building || !m->interior || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
+            if (!m || !m->building || (!m->interior && !covered) || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
             const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
             if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (in.radius + 2) * (in.radius + 2)) continue;
             float local[3];

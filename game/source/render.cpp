@@ -2254,19 +2254,19 @@ static void charLightFrameBegin(const float camPos[3]) {
 // The multiplier (R low byte) for one character at pos; white when off / no light near.
 static u32 charLightTint(uint64_t key, const float pos[3]) {
     g_clUnitFlat = false;
-    if (!g_charLightOn || (g_clCands.empty() && !g_clRoom && !g_clInside)) return 0x00FFFFFFu;
+    if (!g_charLightOn) return 0x00FFFFFFu;
     const u64 t0 = svcGetSystemTick();
     ++g_clUnits;
     CharLightState& st = g_clState[key];
     st.seen = g_clFrame;
-    if (g_clInside && (!st.inited || g_clFrame - st.floorFrame >= 24 + (u32)(key & 7))) {   // the floor under it: the building's baked colour (the scan is the costly part: staggered)
+    if (!st.inited || g_clFrame - st.floorFrame >= 24 + (u32)(key & 7)) {   // the floor under it: the building's baked colour (the scan is the costly part: staggered)
         st.floorFrame = g_clFrame;
         const float feet[3] = {pos[0], pos[1], pos[2] + 0.5f};
-        float fc[3];
-        st.floorOn = streamerFloorColor(feet, fc);
+        float fc[3], ceil;
+        const bool covered = streamerCeilingAbove(feet[0], feet[1], pos[2] + 1.0f, &ceil);   // a roof over it: indoors even where the group is not flagged interior
+        st.floorOn = (g_clInside || covered) && streamerFloorColor(feet, fc, covered);
         if (st.floorOn) for (int k = 0; k < 3; ++k) { const float v = fc[k] + 0.15f; st.floorRgb[k] = v > 1.0f ? 1.0f : v; }
     }
-    if (!g_clInside) st.floorOn = false;
     if (st.floorOn) { g_clUnitFlat = true; ++g_clFloorUnits; }
     if (!st.inited || g_clFrame - st.evalFrame >= 6 + (u32)(key & 3)) {   // (5.11: staggered)
         st.evalFrame = g_clFrame;

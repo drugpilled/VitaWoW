@@ -108,6 +108,7 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
     if (event == CompanionDialogue::CombatBoss) return 3;
     if (dialogueFrequencyCategory(event) < 4) return 1;
     switch (event) {
+        case CompanionDialogue::WorldEnemyFaction:
         case CompanionDialogue::WorldHostileCreature:
         case CompanionDialogue::WorldRareCreature:
         case CompanionDialogue::WorldInn:
@@ -133,6 +134,11 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
         case CompanionDialogue::WorldDungeonEnter: return 2;
         default: return 0;
     }
+}
+// FactionTemplate membership bits: Alliance=2, Horde=4 (net/factions.hpp).
+inline bool dialogueOpposingFaction(uint32_t playerMask, uint32_t npcMask) {
+    const uint32_t player = playerMask & 6u, npc = npcMask & 6u;
+    return (player == 2u && npc == 4u) || (player == 4u && npc == 2u);
 }
 inline bool dialogueRacialCapital(uint32_t zone, uint8_t race) {
     switch (zone) {

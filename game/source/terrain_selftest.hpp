@@ -1,5 +1,7 @@
 #pragma once
 #include "terrain_guard.hpp"
+#include "terrain_sweep.hpp"
+#include "../../common/w3d_worldobj.h"
 #include "collision_reserve.hpp"
 #include <limits>
 
@@ -155,6 +157,49 @@ TestResult runSelfTest(Report report) {
     check("valid lower support does not forbid a ledge fall",sampleSupportPath(0,0,2,0,[](float x,float){
         const float floor=x<1?10:-100;return arrivalFloor(10,floor,true,false,false,false,1.5f);
     }));
+    {
+        using namespace terrain_sweep;
+        Point a{0,0,10},b{1,0,0};
+        Point u{0.49f,-0.1f,5},v{0.51f,-0.1f,5},w{0.5f,0.1f,5};
+        Hit h;
+        descending(a,b,u,v,w,true,h);
+        check("thin floor intersected between both endpoints",h.found&&h.building&&std::fabs(h.t-0.5)<1e-6&&h.z==5);
+        Hit reverse;descending(b,a,u,v,w,true,reverse);
+        check("upward crossing not treated as landing",!reverse.found);
+        Hit ceiling;ascending(b,a,u,v,w,true,ceiling);
+        check("thin ceiling hit during upward XYZ sweep",ceiling.found&&std::fabs(ceiling.t-0.5)<1e-6&&ceiling.z==5);
+        W3dBlockBox door{};door.cx=0.5f;door.cy=0;door.hx=0.02f;door.hy=1;door.z0=0;door.z1=3;
+        float tx=1,ty=0;
+        check("closed door cannot tunnel between exterior endpoints",w3d_block_boxes_move(&door,1,0,0,0,&tx,&ty,0.1f)&&tx<0.5f);
+        tx=1;ty=0;
+        check("door above ordinary body does not block",!w3d_block_boxes_move(&door,1,0,0,-3,&tx,&ty,0.1f));
+        tx=1;ty=0;
+        check("expanded airborne body slab detects raised door",w3d_block_boxes_move(&door,1,0,0,-3,&tx,&ty,0.1f,3)&&tx<0.5f);
+
+        Hit miss;descending({0,0.2f,10},{1,0.2f,0},u,v,w,true,miss);
+        check("triangle plane crossing outside shape rejected",!miss.found);
+        Hit layers;
+        descending(a,b,{0,-1,2},{1,-1,2},{1,1,2},true,layers);
+        descending(a,b,{0,-1,8},{1,-1,8},{0,1,8},true,layers);
+        check("earliest actual floor wins independent of visit order",layers.found&&layers.z==8);
+        Coverage c;
+        c.add({0,0.49});c.add({0.51,1});
+        check("continuous union rejects sub-probe gap",!c.covered());
+        c.add({0.48,0.52});
+        check("continuous union joins overlapping supports",c.covered());
+        Coverage exact;
+        support({0,0,1},{1,0,1},{0,-1,0},{0.5f,-1,0},{0.5f,1,0},exact);
+        support({0,0,1},{1,0,1},{0,-1,0},{0.5f,1,0},{0,1,0},exact);
+        support({0,0,1},{1,0,1},{0.5f,-1,0},{1,-1,0},{1,1,0},exact);
+        support({0,0,1},{1,0,1},{0.5f,-1,0},{1,1,0},{0.5f,1,0},exact);
+        check("shared triangle edge covers whole chord",exact.covered());
+        Coverage overhead;
+        support({0,0,1},{1,0,1},{0,-1,2},{2,-1,2},{0,2,2},overhead);
+        check("overhead triangle cannot prove support",!overhead.covered());
+        Coverage saturated;
+        for(int i=0;i<129;++i)saturated.add({i/300.0,(i+0.25)/300.0});
+        check("coverage saturation fails closed",!saturated.complete&&!saturated.covered());
+    }
     alignas(128) uint8_t reserveBacking[1024]{};
     terrain_guard::CollisionReserve reserve;
     reserve.reset(reserveBacking,sizeof reserveBacking);

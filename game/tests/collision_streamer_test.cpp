@@ -32,7 +32,7 @@ template<class Pred> static bool until(Pred pred,int ms=3000) {
     do { frame(); if(pred()) return true; } while(steady_clock::now()<end);
     return false;
 }
-static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false,bool visualTexture=false,bool seams=false,int supportMode=0) {
+static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false,bool visualTexture=false,bool seams=false,int supportMode=0,int objectMode=0) {
     auto t=terrainFixture(legacy),g=groundFixture(),c=collFixture(),l=liquidFixture();
     // The fallback terrain spans the whole tile, while the exact ground
     // and COLL offer independent support surfaces at 0 and 10 yd.
@@ -91,6 +91,18 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
         th.mipCount=1; th.dataSize=128;
         add(W3D_ENTRY_TEXTURE,tex,42);
     }
+    if(objectMode){
+        W3dObjWmoHeader header{};
+        header.radius=2;header.collTriCount=2;
+        header.bmin[0]=header.bmin[1]=-1;header.bmax[0]=header.bmax[1]=1;
+        float tris[]={-1,-1,0, 1,-1,0, 1,1,0, -1,-1,0, 1,1,0,-1,1,0};
+        if(objectMode==2)tris[0]=std::numeric_limits<float>::quiet_NaN();
+        if(objectMode==3)header.collTriCount=UINT32_MAX;
+        if(objectMode==4)header.radius=0.1f;
+        std::vector<uint8_t> obj(sizeof header);
+        append(obj,tris,18);at<W3dObjWmoHeader>(obj)=header;
+        add(W3D_ENTRY_OBJWMO,obj,0x80000001u);
+    }
     uint32_t offset=append(b,index.data(),index.size());
     at<W3dPackHeader>(b)={W3DP_MAGIC,W3DP_VERSION,uint32_t(index.size()),offset};
     std::ofstream f(path,std::ios::binary);
@@ -148,6 +160,10 @@ int main(int argc,char** argv) {
         check("arrival rejects nonfinite feet",!streamerArrivalSupport(3,3,std::numeric_limits<float>::infinity(),&support));
         check("airborne arrival verifies genuine support without snapping",streamerArrivalSupport(3,3,30,&support)&&std::fabs(support-12)<0.02f);
         check("arrival cannot use surface above step tolerance",!streamerArrivalSupport(3,3,-2,&support));
+        check("exact terrain continuous support coverage",streamerSupportCorridor(3,3,4,3,9)==TerrainCoverage::Covered);
+        const float a[3]={3,3,20},b[3]={4,3,0};
+        TerrainSweepHit hit;
+        check("earliest stacked floor crossed by real XYZ sweep",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-12)<0.02f);
         check("nonfinite descent limit rejected",!streamerSupportBelow(3,3,std::numeric_limits<float>::infinity(),&support,&building));
         stop();
     }
@@ -185,8 +201,51 @@ int main(int argc,char** argv) {
         check("actual arrival over disconnected floor void rejected",!streamerArrivalSupport(3,0.5f,10,&z));
         check("real streamer path rejects crossing disconnected floors",
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
+        check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
+        check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);
+        const float a[3]={2.1f,0.5f,12},b[3]={5.5f,0.5f,9};
+        TerrainSweepHit hit;
+        check("actual floor crossed between XYZ endpoints",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-10)<0.02f);
         check("ordinary supported movement on same floor still valid",
               terrain_guard::sampleSupportPath(0.5f,0.5f,1,0.5f,support));
+        stop();
+    }
+    for(int objectMode:{1,2,3,4}) {
+        writePack(path,0,false,false,false,1,objectMode);
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("dynamic fixture terrain publishes",until(ready));
+        constexpr uint32_t did=0x80000001u;
+        float pos[3]={20,20,15};
+        streamerObjWmoTick(1000);
+        const auto* w=streamerObjWmo(did,pos,1000);
+        if(objectMode==1){
+            check("valid OWMO collision loads",w!=nullptr);
+            if(w){
+                streamerObjWmoPlace(w,pos,0,1,25);
+                float z=0;bool building=false;
+                check("placed object supports exact floor",streamerSupportBelow(20,20,16,&z,&building)&&building&&std::fabs(z-15)<0.02f);
+                check("placed object provides continuous support",streamerSupportCorridor(19.5f,20,20.5f,20,16)==TerrainCoverage::Covered);
+                const float a[3]={18.5f,20,18},b[3]={21.5f,20,12};
+                TerrainSweepHit hit;
+                check("continuous XYZ descent hits placed platform",streamerFloorSweep(a,b,&hit)&&hit.found&&std::fabs(hit.z-15)<0.02f);
+                streamerObjWmoTick(1016);pos[0]=25;pos[2]=18;
+                streamerObjWmoPlace(w,pos,1.5707963f,2,25);
+                check("old platform pose no longer supports passenger",!streamerObjFloorOf(25,20,20,15,1,&z));
+                check("current rotated scaled pose supplies floor",streamerObjFloorOf(25,25,20,18,1,&z)&&std::fabs(z-18)<0.02f);
+                const float a2[3]={22,20,21},b2[3]={28,20,15};
+                check("sweep transformed into current platform pose",streamerFloorSweep(a2,b2,&hit)&&hit.found&&std::fabs(hit.z-18)<0.02f);
+                streamerObjWmoTick(1032);
+                check("removed platform cannot supply stale floor",!streamerObjFloorOf(25,25,20,18,1,&z));
+            }
+        }else{
+            check("invalid OWMO never publishes",!w);
+            streamerObjWmoUnavailable(did,pos,1);
+            check("unknown dynamic floor blocks corridor",!streamerDynamicCorridorReady(19,20,21,20,0.35f));
+            check("unknown dynamic floor blocks arrival",!streamerArrivalSupport(20,20,15,pos+2));
+            check("malformed object quarantined",!streamerObjWmo(did,pos,10000));
+            streamerObjWmoTick(10001);
+            check("removed unavailable object clears hold",streamerDynamicCorridorReady(19,20,21,20,0.35f));
+        }
         stop();
     }
     for(uint32_t kind:{W3D_ENTRY_COLLISION,W3D_ENTRY_GROUND,W3D_ENTRY_TERRAIN,W3D_ENTRY_LIQUID}) {

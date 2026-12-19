@@ -367,7 +367,7 @@ static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, f
 #define W3D_WALL_SLAB_LOW 0.75f
 #define W3D_WALL_SLAB_HIGH 2.0f
 static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float fromX, float fromY, float zFeet,
-                                   float* toX, float* toY, float r) {
+                                   float* toX, float* toY, float r, float extraHeight = 0.0f) {
     static W3dWallCand cand[W3D_WALL_MAX_CANDS];
     static uint32_t ids[W3D_WALL_MAX_CANDS];
     if (ncoll <= 0) return 0;
@@ -376,7 +376,7 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
     int steps = (int)ceilf(len / (0.5f * r));
     if (steps < 1) steps = 1;
     if (steps > 256) steps = 256;   // a teleport-sized jump: do not spend the frame on it
-    const float zl = zFeet + W3D_WALL_SLAB_LOW, zh = zFeet + W3D_WALL_SLAB_HIGH;
+    const float zl = zFeet + W3D_WALL_SLAB_LOW, zh = zFeet + W3D_WALL_SLAB_HIGH + extraHeight;
     // Every wall the swept circle can reach (pushes move it at most ~r further).
     float m = 2.0f * r;
     float bx0 = fminf(fromX, *toX) - m, bx1 = fmaxf(fromX, *toX) + m;

@@ -22,6 +22,7 @@
 #include "collision_retry.hpp"
 #include "collision_reserve.hpp"
 #include "terrain_guard.hpp"
+#include "terrain_sweep.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
 #include "w3d_grass.h"
@@ -41,6 +42,7 @@
 #include <cmath>
 #include <atomic>
 #include <new>
+#include <memory>
 #include <deque>
 #include <unordered_map>
 
@@ -3065,24 +3067,62 @@ uint32_t streamerEntrySize(uint32_t type, uint32_t id) {
 // 6.59: buildings as game objects (Turtle WoW's houses, towers, ruins). The entry is small (parts + collision): read at once on
 // the first ask; the parts' models load as any model does and are drawn once ready.
 static std::unordered_map<uint32_t, ObjWmo*> g_objWmo;
-static std::unordered_map<uint32_t, bool> g_objWmoMissing;
+struct ObjWmoFailure { terrain_guard::Retry retry; float radius=4096.0f; };
+static std::unordered_map<uint32_t, ObjWmoFailure> g_objWmoMissing;
+struct UnknownObj { float x,y,radius; };
+static std::vector<UnknownObj> g_objUnknown;
 bool streamerHasObjWmo(uint32_t displayId) { return g_index && g_index->find(W3D_ENTRY_OBJWMO, displayId) != nullptr; }
 const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t nowMs) {
     auto it = g_objWmo.find(displayId);
     if (it != g_objWmo.end()) { it->second->lastUseMs = nowMs; return it->second; }
-    if (g_objWmoMissing.count(displayId)) return nullptr;
-    const uint32_t size = streamerEntrySize(W3D_ENTRY_OBJWMO, displayId);
-    std::vector<uint8_t> b(size);
-    if (!size || !streamerReadEntry(W3D_ENTRY_OBJWMO, displayId, b.data(), size) || !w3d_objwmo_valid(b.data(), size)) {
-        g_objWmoMissing[displayId] = true;
+    if (!streamerHasObjWmo(displayId)) return nullptr;
+    auto& failure=g_objWmoMissing[displayId];
+    if (!failure.retry.allowed(nowMs)) return nullptr;
+    auto fail=[&](bool malformed,bool allocation=false)->const ObjWmo*{
+        failure.retry.fail(nowMs,malformed);
+        if(malformed){failure.radius=4096.0f;++g_stats.integrityRejected;}
+        else if(allocation)++g_stats.integrityAllocFailed;
+        else ++g_stats.integrityReadFailed;
         return nullptr;
+    };
+    const uint32_t size = streamerEntrySize(W3D_ENTRY_OBJWMO, displayId);
+    constexpr uint64_t maxSize=sizeof(W3dObjWmoHeader)+uint64_t(W3D_OBJWMO_MAX_PARTS)*sizeof(W3dPlacement)+uint64_t(W3D_OBJWMO_MAX_COLL)*36;
+    if(size<sizeof(W3dObjWmoHeader)||size>maxSize)return fail(true);
+    W3dObjWmoHeader header{};
+    if(!streamerReadEntry(W3D_ENTRY_OBJWMO,displayId,&header,sizeof header))return fail(false);
+    if(std::isfinite(header.radius)&&header.radius>=0&&header.radius<=4096.0f)failure.radius=header.radius;
+    // Bound scratch before allocation, and never treat a failed read as a
+    // nonexistent deck. Retry transient failures; quarantine malformed assets.
+    std::unique_ptr<uint8_t, decltype(&free)> b(static_cast<uint8_t*>(malloc(size)),&free);
+    if(!b)return fail(false,true);
+    if(!streamerReadEntry(W3D_ENTRY_OBJWMO,displayId,b.get(),size))return fail(false);
+    if(!w3d_objwmo_valid(b.get(),size))return fail(true);
+    const auto* h=reinterpret_cast<const W3dObjWmoHeader*>(b.get());
+    if(!std::isfinite(h->radius)||h->radius<0||h->radius>4096.0f)return fail(true);
+    if(h->collTriCount)for(int k=0;k<3;++k)
+        if(!std::isfinite(h->bmin[k])||!std::isfinite(h->bmax[k])||h->bmin[k]>h->bmax[k]||
+           std::fabs(h->bmin[k])>4096||std::fabs(h->bmax[k])>4096)return fail(true);
+    const auto* parts=reinterpret_cast<const W3dPlacement*>(b.get()+sizeof *h);
+    for(uint32_t i=0;i<h->partCount;++i){
+        if(!std::isfinite(parts[i].scale)||parts[i].scale<=0||parts[i].scale>100)return fail(true);
+        for(int k=0;k<3;++k)if(!std::isfinite(parts[i].pos[k])||!std::isfinite(parts[i].rot[k]))return fail(true);
     }
-    const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b.data();
-    ObjWmo* o = new ObjWmo;
+    const float* c=reinterpret_cast<const float*>(parts+h->partCount);
+    for(uint32_t i=0;i<h->collTriCount*3;++i){
+        const float* v=c+i*3;
+        for(int k=0;k<3;++k)if(!std::isfinite(v[k])||v[k]<h->bmin[k]-0.05f||v[k]>h->bmax[k]+0.05f){
+            failure.radius=4096;return fail(true);
+        }
+        if(std::hypot(v[0],v[1])>h->radius+0.05f){failure.radius=4096;return fail(true);}
+    }
+    std::unique_ptr<ObjWmo> owned(new(std::nothrow) ObjWmo);
+    if(!owned)return fail(false,true);
+    ObjWmo* o=owned.get();
     o->radius = h->radius;
-    memcpy(o->bmin, h->bmin, sizeof o->bmin);
-    memcpy(o->bmax, h->bmax, sizeof o->bmax);
-    const W3dPlacement* p = (const W3dPlacement*)(b.data() + sizeof(W3dObjWmoHeader));
+    memcpy(o->bmin,h->bmin,sizeof o->bmin);
+    memcpy(o->bmax,h->bmax,sizeof o->bmax);
+    if(h->collTriCount&&!objcoll::build(c,h->collTriCount,o->collBlob))return fail(true);
+    const W3dPlacement* p = parts;
     {
         AnchorScope as(at, kClsBuilding);
         for (uint32_t i = 0; i < h->partCount; ++i) {
@@ -3092,11 +3132,9 @@ const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t now
             o->parts.push_back(part);
         }
     }
-    const float* c = (const float*)(p + h->partCount);
-    o->coll.assign(c, c + (size_t)h->collTriCount * 9);
-    objcoll::build(o->coll.data(), h->collTriCount, o->collBlob);
     o->lastUseMs = nowMs;
-    g_objWmo[displayId] = o;
+    g_objWmo[displayId] = owned.release();
+    g_objWmoMissing.erase(displayId);
     return o;
 }
 static void objWmoRelease(ObjWmo* o) {
@@ -3124,7 +3162,8 @@ bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float bel
     return false;
 }
 void streamerObjWmoPlace(const ObjWmo* w, const float pos[3], float yaw, float scale, uint64_t owner) {
-    if (!w || w->collBlob.empty()) return;
+    if (!w || w->collBlob.empty() || !std::isfinite(pos[0]) || !std::isfinite(pos[1]) ||
+        !std::isfinite(pos[2]) || !std::isfinite(yaw) || !std::isfinite(scale) || scale<=0) return;
     objcoll::Placed pl;
     pl.coll = w->collBlob.data();
     memcpy(pl.pos, pos, sizeof pl.pos);
@@ -3134,7 +3173,23 @@ void streamerObjWmoPlace(const ObjWmo* w, const float pos[3], float yaw, float s
     g_objPlaced.push_back(pl);
     g_objOwner.push_back(owner);
 }
+void streamerObjWmoUnavailable(uint32_t displayId,const float pos[3],float scale) {
+    auto it=g_objWmoMissing.find(displayId);
+    const float radius=it==g_objWmoMissing.end()?4096.0f:it->second.radius;
+    if(std::isfinite(pos[0])&&std::isfinite(pos[1])&&std::isfinite(scale)&&scale>0)
+        g_objUnknown.push_back({pos[0],pos[1],radius*scale});
+}
+bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius) {
+    if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(nx)||!std::isfinite(ny)||!std::isfinite(radius)||radius<0)return false;
+    const float dx=nx-x,dy=ny-y,l2=dx*dx+dy*dy;
+    for(const auto& o:g_objUnknown){
+        const float t=l2>0?std::clamp(((o.x-x)*dx+(o.y-y)*dy)/l2,0.0f,1.0f):0;
+        if(std::hypot(x+t*dx-o.x,y+t*dy-o.y)<=radius+o.radius)return false;
+    }
+    return true;
+}
 void streamerObjWmoTick(uint32_t nowMs) {
+    g_objUnknown.clear();
     g_objPlaced.clear();
     g_objOwner.clear();
     for (auto it = g_objWmo.begin(); it != g_objWmo.end();) {
@@ -3143,6 +3198,7 @@ void streamerObjWmoTick(uint32_t nowMs) {
     }
 }
 static void objWmoClear() {
+    g_objUnknown.clear();
     g_objPlaced.clear();
     g_objOwner.clear();
     for (auto& kv : g_objWmo) objWmoRelease(kv.second);
@@ -3596,13 +3652,70 @@ bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFl
 
 bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
     float z=0;
-    if (!std::isfinite(feet) || !streamerSupportBelow(wx, wy, feet + kStepHeight, &z) ||
+    if (!std::isfinite(feet) || !streamerDynamicCorridorReady(wx,wy,wx,wy,kWalkerRadius) || !streamerSupportBelow(wx, wy, feet + kStepHeight, &z) ||
         !terrain_guard::arrivalFloor(feet, z, true, false, false, false, kStepHeight)) return false;
     *out=z;
     return true;
 }
 
-bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY) {
+// Query all intersected terrain tiles and placed object floors. The work
+// budget is shared across assets; an incomplete result is never permission.
+template<class Visit,class Done>
+static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done) {
+    if(!terrain_sweep::finite(a)||!terrain_sweep::finite(b)||std::hypot(b.x-a.x,b.y-a.y)>terrain_guard::maxWalkStep||
+       !streamerDynamicCorridorReady(a.x,a.y,b.x,b.y,kWalkerRadius))return false;
+    const float xs[]={std::min(a.x,b.x)-0.03f,std::max(a.x,b.x)+0.03f};
+    const float ys[]={std::min(a.y,b.y)-0.03f,std::max(a.y,b.y)+0.03f};
+    Tile* tiles[4]{};unsigned n=0,work=0;
+    for(float x:xs)for(float y:ys){
+        if(!streamerCollisionReadyAt(x,y))return false;
+        Tile* t=tileAt(x,y);
+        bool seen=false;for(unsigned i=0;i<n;++i)seen|=tiles[i]==t;
+        if(!seen)tiles[n++]=t;
+    }
+    for(unsigned i=0;i<n;++i){
+        const Tile* t=tiles[i];
+        if(t->grnd){if(!terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
+        else if(t->th->vertexCount>4)legacy=true;
+    }
+    if(done())return true; // ordinary solid terrain needs no additional COLL scan
+    for(unsigned i=0;i<n;++i)if(tiles[i]->coll) {
+        if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit))return false;
+        if(done())return true;
+    }
+    for(const auto& p:g_objPlaced)
+        if(!objcoll::visitFloors(p,a,b,work,&visit,[](void* ctx,terrain_sweep::Point u,terrain_sweep::Point v,terrain_sweep::Point w,bool building){
+            (*static_cast<Visit*>(ctx))(u,v,w,building);
+        }))return false;
+    return true;
+}
+bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+    using namespace terrain_sweep;
+    Point a{from[0],from[1],from[2]},b{to[0],to[1],to[2]};
+    Hit h;bool legacy=false;
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){descending(a,b,u,v,w,building,h);},[]{return false;}))return false;
+    *hit={h.found,h.building,float(h.t),h.z};
+    return true;
+}
+bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+    using namespace terrain_sweep;
+    Point a{from[0],from[1],from[2]},b{to[0],to[1],to[2]};
+    Hit h;bool legacy=false;
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){ascending(a,b,u,v,w,building,h);},[]{return false;}))return false;
+    *hit={h.found,h.building,float(h.t),h.z};
+    return true;
+}
+TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
+    using namespace terrain_sweep;
+    Point a{x,y,upper},b{nx,ny,upper};
+    Coverage c;bool legacy=false;
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},[&]{return c.covered();})||!c.complete)
+        return TerrainCoverage::Unavailable;
+    if(c.covered())return TerrainCoverage::Covered;
+    return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
+}
+
+bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {
     // Walls are clipped per tile: take every ready tile under the move's box (at most 4
     // unless the move is longer than a tile, which only a teleport does).
     const float r = kWalkerRadius;
@@ -3626,10 +3739,10 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
         const float ex = fromX - 935.9f, ey = fromY - 686.4f;
         g_w3dWallSkipM2 = (ex * ex + ey * ey < 14.0f * 14.0f) ? 1 : 0;
     }
-    bool changed = n && w3d_collide_move(colls, n, fromX, fromY, zFeet, toX, toY, r) != 0;
+    bool changed = n && w3d_collide_move(colls, n, fromX, fromY, zFeet, toX, toY, r,extraHeight) != 0;
     g_w3dWallSkipM2 = 0;
     for (const objcoll::Placed& pl : g_objPlaced)   // 6.59: the walls of game objects that are buildings
-        changed = objcoll::collideMove(pl, fromX, fromY, zFeet, r, toX, toY) || changed;
+        changed = objcoll::collideMove(pl, fromX, fromY, zFeet, r, toX, toY,extraHeight) || changed;
     return changed;
 }
 

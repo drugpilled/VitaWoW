@@ -254,9 +254,15 @@ GameSession::ObjectAction GameSession::objectAction(const WorldObject& o) const 
         return a;
     }
     if (type == kGoQuestGiver) { a.verb = "Quest"; return a; }
-    if (type == 0) {   // ordinary doors; scripted/locked doors are not manual interactions
+    if (type == 0) {   // doors: GO_FLAG_NO_INTERACT (0x10) and IN_USE (0x1) are not for players; a lock (data 1) stops only for its key.
+        // issue #70: GO_FLAG_NODESPAWN (0x20, every dungeon door), GO_FLAG_LOCKED (0x2, only the "Locked" tooltip) and a lock
+        // without a key item (the Deadmines doors: lock 85) do not stop the original client or the server (vMaNGOS
+        // HandleGameObjectUseOpcode checks NO_INTERACT, GameObject::PlayerCanUse only a key item): those doors opened from a PC
         const auto* gi = objects.goInfo(o.entry());
-        if (!gi || gi->data[1] || (o.field(UF::GAMEOBJECT_FLAGS) & 0x33u)) return a;
+        if (!gi || (o.field(UF::GAMEOBJECT_FLAGS) & 0x11u)) return a;
+        if (const std::vector<LockCase>* lock = gi->data[1] ? locks.lock(gi->data[1]) : nullptr)
+            for (const LockCase& c : *lock)
+                if (c.type == 1 && c.index && !itemCount(c.index)) return a;   // its key, not carried
         a.verb = o.goState() == 1 ? "Open" : "Close";
         a.weak = true;
         return a;

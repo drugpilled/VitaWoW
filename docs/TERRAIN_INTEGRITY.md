@@ -309,3 +309,37 @@ missing exact chunks, dummy terrain, legitimate building floor and airborne
 arrivals. No new rescue path.
 
 Reconvert needed: no.
+
+## Phase 9 — continuous terrain and dynamic collision
+
+- Exact XY triangle intervals are merged into continuous support coverage, rather
+  than relying on isolated points. The walker's centre chord must have genuine
+  support, with an explicit bounded short-step escape from an unsupported
+  starting point. Grounded movement uses the exact GRND mesh and COLL/OWMO
+  floors; legacy terrain, authored rectangular decks and water walking retain
+  their sampled proof. Traversal stops early on complete exact terrain
+  coverage. The bounded interval set and triangle work limit fail closed.
+- Descending XYZ chords intersect the actual quantized floor triangles and
+  choose the earliest crossing; rising head chords check the centre and four
+  offsets for a crossed ceiling. The existing endpoint/legacy/rectangular
+  support rules still participate. Horizontal wall/door checks use the union
+  of the starting and ending body-height slabs for air and swim movement;
+  closed-door boxes now reject tunneling even when both endpoints are outside.
+- Authoritative object-building collision is refreshed before movement and
+  arrival checks; rendering uses that same pose snapshot. Predicted ships
+  remain visual-only. Rotated/scaled OWMO triangles participate in continuous
+  queries. Invalid or unavailable indexed OWMO geometry cannot silently
+  disappear: transient reads/allocation failures use bounded retry, malformed
+  assets are quarantined, and affected corridors hold. Unknown malformed
+  bounds conservatively hold within the maximum supported local radius.
+- Passenger offsets are retained while a transport pose or deck is missing,
+  including after initial boarding. Passenger-local walking is bounded,
+  wall-checked and independently verifies deck or world support.
+- This is a conservative hybrid, not a mathematically continuous full-body
+  capsule solver on all assets: the exact floor/ceiling intersections use
+  centre/footprint chords, wall collision uses the existing bounded circle
+  sweep with a conservative height union, and legacy/rectangular/liquid
+  surfaces retain existing fallbacks. Real device performance and moving
+  platform gameplay still need testing. No new recovery teleport.
+
+Reconvert needed: no.

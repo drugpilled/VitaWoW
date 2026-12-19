@@ -12,13 +12,13 @@ namespace objcoll {
 
 bool build(const float* tris, uint32_t triCount, std::vector<uint8_t>& out) {
     out.clear();
-    if (!tris || !triCount) return false;
+    if (!tris || !triCount || triCount>W3D_OBJWMO_MAX_COLL) return false;
     const float TS = 533.33333f;
     float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
     for (uint32_t i = 0; i < triCount * 3; ++i)
         for (int k = 0; k < 3; ++k) {
             const float v = tris[i * 3 + k];
-            if (!std::isfinite(v)) return false;
+            if (!std::isfinite(v) || std::fabs(v)>4096.0f) return false;
             mn[k] = std::min(mn[k], v);
             mx[k] = std::max(mx[k], v);
         }
@@ -37,6 +37,7 @@ bool build(const float* tris, uint32_t triCount, std::vector<uint8_t>& out) {
     std::vector<std::vector<uint32_t>> cells((size_t)N * N);
     const float cs = TS / (float)N;
     auto qxy = [](float v) { return (uint16_t)std::clamp((int)std::lround(v / W3D_COLL_XY_SCALE), 0, 65535); };
+    uint64_t refs=0;
     for (uint32_t i = 0; i < triCount; ++i) {
         const float* v = tris + (size_t)i * 9;
         const float ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2], bx = v[6] - v[0], by = v[7] - v[1], bz = v[8] - v[2];
@@ -59,6 +60,8 @@ bool build(const float* tris, uint32_t triCount, std::vector<uint8_t>& out) {
         const int cx1 = std::clamp((int)std::floor(std::max({lx[0], lx[1], lx[2]}) / cs), 0, (int)N - 1);
         const int cy0 = std::clamp((int)std::floor(std::min({ly[0], ly[1], ly[2]}) / cs), 0, (int)N - 1);
         const int cy1 = std::clamp((int)std::floor(std::max({ly[0], ly[1], ly[2]}) / cs), 0, (int)N - 1);
+        refs+=uint64_t(cx1-cx0+1)*(cy1-cy0+1);
+        if(refs>2000000u)return false; // bound pathological grid expansion
         for (int cy = cy0; cy <= cy1; ++cy)
             for (int cx = cx0; cx <= cx1; ++cx) cells[(size_t)cy * N + cx].push_back(ti);
     }
@@ -120,15 +123,30 @@ bool ceilingAbove(const Placed& p, float x, float y, float zFrom, float* ceil) {
     return true;
 }
 
-bool collideMove(const Placed& p, float fromX, float fromY, float zFeet, float r, float* toX, float* toY) {
+bool collideMove(const Placed& p, float fromX, float fromY, float zFeet, float r, float* toX, float* toY, float extraHeight) {
     if (!near(p, fromX, fromY, r + 2.0f + std::hypot(*toX - fromX, *toY - fromY))) return false;
     float fx, fy, tx, ty;
     toLocal(p, fromX, fromY, &fx, &fy);
     toLocal(p, *toX, *toY, &tx, &ty);
     const uint8_t* colls[1] = {p.coll};
-    if (!w3d_collide_move(colls, 1, fx, fy, (zFeet - p.pos[2]) / p.scale, &tx, &ty, r / p.scale)) return false;
+    if (!w3d_collide_move(colls, 1, fx, fy, (zFeet - p.pos[2]) / p.scale, &tx, &ty, r / p.scale,extraHeight/p.scale)) return false;
     toWorld(p, tx, ty, toX, toY);
     return true;
 }
 
+bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b, unsigned& work,
+                 void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool)) {
+    using terrain_sweep::Point;
+    if(!p.coll||!std::isfinite(p.scale)||p.scale<=0||!std::isfinite(p.yaw))return false;
+    if(!near(p,a.x,a.y,std::hypot(b.x-a.x,b.y-a.y)+0.1f))return true;
+    Point la{},lb{};
+    toLocal(p,a.x,a.y,&la.x,&la.y);toLocal(p,b.x,b.y,&lb.x,&lb.y);
+    la.z=(a.z-p.pos[2])/p.scale;lb.z=(b.z-p.pos[2])/p.scale;
+    auto world=[&](Point v){Point w{};toWorld(p,v.x,v.y,&w.x,&w.y);w.z=p.pos[2]+v.z*p.scale;return w;};
+    return terrain_sweep::visitColl(p.coll,la,lb,work,[&](Point u,Point v,Point w,bool){
+        visit(context,world(u),world(v),world(w),true);
+    });
+}
+
 }  // namespace objcoll
+

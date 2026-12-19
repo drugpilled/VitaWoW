@@ -50,20 +50,40 @@ static inline W3dBlockBox w3d_block_from_bounds(const float bmin[3], const float
 // box because the door just closed on it is let out the shortest way only when it moves outward; otherwise it is held.
 // Returns 1 when the destination was changed.
 static inline int w3d_block_boxes_move(const W3dBlockBox* boxes, int n, float fromX, float fromY, float zFeet, float* tx, float* ty,
-                                       float r) {
+                                       float r, float extraHeight = 0.0f) {
     int hit = 0;
     for (int i = 0; i < n; ++i) {
         const W3dBlockBox& b = boxes[i];
-        if (zFeet + 0.75f > b.z1 || zFeet + 1.8f < b.z0) continue;
+        if (zFeet + 0.75f > b.z1 || zFeet + 1.8f + extraHeight < b.z0) continue;
         const float c = cosf(b.yaw), s = sinf(b.yaw);
         // destination in the box's frame
         const float dx = *tx - b.cx, dy = *ty - b.cy;
         float lx = c * dx + s * dy, ly = -s * dx + c * dy;
         const float ex = b.hx + r, ey = b.hy + r;
-        if (fabsf(lx) >= ex || fabsf(ly) >= ey) continue;   // (the grown box is a little generous at its corners)
         // where did it come from, in the same frame
         const float fx0 = fromX - b.cx, fy0 = fromY - b.cy;
         const float flx = c * fx0 + s * fy0, fly = -s * fx0 + c * fy0;
+        if (fabsf(lx) >= ex || fabsf(ly) >= ey) {
+            // A thin closed door can lie entirely between two valid endpoints.
+            // Clip the chord against the expanded oriented box. Existing
+            // penetration may leave the box; do not trap someone inside.
+            if(fabsf(flx)<ex&&fabsf(fly)<ey)continue;
+            float enter=0,leave=1;
+            auto clip=[&](float f,float t,float e){
+                const float d=t-f;
+                if(fabsf(d)<1e-8f)return fabsf(f)<e;
+                float a=(-e-f)/d,b=(e-f)/d;
+                if(a>b){const float tmp=a;a=b;b=tmp;}
+                enter=fmaxf(enter,a);leave=fminf(leave,b);
+                return enter<leave;
+            };
+            if(clip(flx,lx,ex)&&clip(fly,ly,ey)&&enter<1&&leave>0){
+                const float t=fmaxf(0,enter-0.0001f);
+                lx=flx+(lx-flx)*t;ly=fly+(ly-fly)*t;
+                *tx=b.cx+c*lx-s*ly;*ty=b.cy+s*lx+c*ly;hit=1;
+            }
+            continue;
+        }
         float nx, ny;   // corrected destination, box frame
         const bool fromInside = fabsf(flx) < ex && fabsf(fly) < ey;
         if (fromInside) {

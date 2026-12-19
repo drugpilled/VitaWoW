@@ -22,7 +22,7 @@ int main() {
             s.waitMs = 5.0f;
             s.phaseMs[1] = 20.0f; s.phaseMs[3] = 3.0f;
             s.draws = 1000; s.glDrawMs = 8.0f;
-            if (i == 99) {
+            if (i == 90) {
                 s.bufUploads = 3; s.bufUploadBytes = 4096;
                 s.streamUploads = 2; s.streamUpdMs = 4.0f; s.streamUploadMs = 7.0f;
                 s.glViewMs = 2.0f; s.glDriverMs = 3.0f;

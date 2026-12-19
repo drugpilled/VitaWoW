@@ -30,7 +30,9 @@ int main() {
     CHECK(press(p, f, 0, KEY_B).jump, "B jumps");
     CHECK(press(p, f, 0, KEY_A).cancel, "A cancels");
     CHECK(press(p, f, 0, KEY_Y).interact, "Y interacts");
+#if !defined(W3D_COMPAT)
     CHECK(!press(p, f, 0, KEY_X).context && press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X).context, "X context on release");
+#endif
     {   // WoWVita: X held 2 s clears the target (and opens no menu)
         Pad px;
         press(px, f, 0, KEY_X);
@@ -59,7 +61,8 @@ int main() {
     CHECK(press(pt, t, 0, KEY_A).slot == 16 + 5, "toggled ZR: A is slot 21");
     press(pt, t, 0, KEY_ZR);
     CHECK(press(pt, t, 0, KEY_A).cancel, "toggled off again");
-    // targeting modes
+    // Targeting modes use L/R on 3DS. Vita deliberately reserves those shoulders for hotbar sets.
+#if !defined(W3D_COMPAT)
     PadOut o = press(p, f, KEY_R, KEY_B);
     CHECK(o.mode == PadOut::Enemy && o.lastHostile && !o.jump, "R+B last hostile");
     CHECK(press(p, f, KEY_R, KEY_A).assist, "R+A assist");
@@ -83,6 +86,12 @@ int main() {
     CHECK(press(p, f, KEY_L | KEY_R | KEY_DUP, 0).zoom < 0, "L+R+D-up zoom in");
     o = press(p, f, 0, 0);
     CHECK(o.released == PadOut::None, "L+R is not a targeting release");
+#else
+    PadOut o;
+    CHECK(press(p, f, KEY_R, KEY_B).set == 2, "Vita R selects hotbar set 2");
+    CHECK(press(p, f, KEY_L, KEY_B).set == 1, "Vita L selects hotbar set 1");
+    CHECK(press(p, f, KEY_L | KEY_R, KEY_B).set == 3, "Vita L+R selects hotbar set 3");
+#endif
     CHECK(press(p, f, 0, KEY_START).menu, "START menu");
     // UI stage 3: SELECT tapped = free camera (on release); SELECT + D-left/right = tabs, no camera, no hotbar slot
     CHECK(!press(p, f, 0, KEY_SELECT).freeCamera && !press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).freeCamera,
@@ -199,8 +208,13 @@ int main() {
     w.save("/tmp/w3d_pad_test.txt");
     PadConfig r;
     r.load("/tmp/w3d_pad_test.txt");
+#if defined(W3D_COMPAT)
+    CHECK(r.scheme == PadScheme::New3DS && r.l2r2 == 2 && r.layout == 3 && fabsf(r.runThreshold - 0.3f) < 1e-3f &&
+          !r.faceMovement && r.toggleModifiers && r.invertY, "Vita pad.txt round trip keeps supported controls");
+#else
     CHECK(r.scheme == PadScheme::Old3DS && fabsf(r.runThreshold - 0.3f) < 1e-3f && !r.faceMovement && r.toggleModifiers &&
           r.invertY, "pad.txt round trip");
+#endif
     // 6.51: the doodad distance keys (defaults, round trip, out-of-range values ignored)
     {
         PadConfig d;

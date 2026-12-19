@@ -3594,6 +3594,14 @@ bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFl
     return true;
 }
 
+bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
+    float z=0;
+    if (!std::isfinite(feet) || !streamerSupportBelow(wx, wy, feet + kStepHeight, &z) ||
+        !terrain_guard::arrivalFloor(feet, z, true, false, false, false, kStepHeight)) return false;
+    *out=z;
+    return true;
+}
+
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY) {
     // Walls are clipped per tile: take every ready tile under the move's box (at most 4
     // unless the move is longer than a tile, which only a teleport does).

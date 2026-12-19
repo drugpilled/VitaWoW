@@ -294,3 +294,18 @@ Reconvert needed: no.
   continuous/coupled collision proof, dynamic transport faults and Vita testing.
 
 Reconvert needed: no.
+
+
+## Phase 8 — strict arrival proof
+
+The older walk-height query intentionally returns an approximate membrane
+height over some authored terrain holes. The initial arrival latch could
+mistake this for a real floor even when normal walking/descent would reject it.
+All three arrival paths (loading, spline/charge endpoint and destination
+release) now use the same strict support-below query as descent, bounded by
+the existing step allowance. The existing liquid and deck paths remain
+separate. Added real-streamer regression coverage for the legacy membrane,
+missing exact chunks, dummy terrain, legitimate building floor and airborne
+arrivals. No new rescue path.
+
+Reconvert needed: no.

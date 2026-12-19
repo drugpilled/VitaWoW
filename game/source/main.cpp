@@ -2336,11 +2336,7 @@ int main() {
             // feet, water or deck. The presentation timeout only opens the screen;
             // destinationPending still holds ordinary physics until the arrival is verified.
             float gz = 0;
-            bool heldHere = false;   // (6.16: "keep the height" is not a floor to wait for)
-            bool building = false;
-            const bool foundGround = collOk && streamerFloorHeight(lp[0], lp[1], lp[2], &gz, &building, &heldHere);
-            const bool groundOk = terrain_guard::arrivalFloor(lp[2], gz, foundGround, heldHere,
-                                  collOk && streamerGroundIsStandIn(lp[0], lp[1]), building, kStepHeight);
+            const bool groundOk = collOk && streamerArrivalSupport(lp[0], lp[1], lp[2], &gz);
             LiquidHere lq{};
             const bool liquidFound = collOk && streamerLiquidAt(lp[0], lp[1], lp[2], &lq);
             const bool waterOk = terrain_guard::arrivalLiquid(lp[2], lq.level, liquidFound, W3D_SWIM_DEPTH);
@@ -2595,11 +2591,8 @@ int main() {
                 safeValid = false;
                 groundedFor = 0;
                 float gz = 0;
-                bool building = false, heldHere = false;
                 const bool ready = game->mapId() == curMap && terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
-                const bool foundGround = ready && streamerFloorHeight(pl[0], pl[1], pl[2], &gz, &building, &heldHere);
-                const bool floorOk = terrain_guard::arrivalFloor(pl[2], gz, foundGround, heldHere,
-                                     ready && streamerGroundIsStandIn(pl[0], pl[1]), building, kStepHeight);
+                const bool floorOk = ready && streamerArrivalSupport(pl[0], pl[1], pl[2], &gz);
                 if (terrain_guard::snapArrival(pl[2], gz, floorOk, kStepHeight)) pl[2] = gz;
                 game->mover.reset(pl[0], pl[1], pl[2], charYaw, netMs);
                 airborne = jumped = false;
@@ -2627,10 +2620,7 @@ int main() {
             if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active) {
                 const bool ready = terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
                 float gz = 0;
-                bool building = false, heldHere = false;
-                const bool foundGround = ready && streamerFloorHeight(pl[0], pl[1], pl[2], &gz, &building, &heldHere);
-                bool floorOk = terrain_guard::arrivalFloor(pl[2], gz, foundGround, heldHere,
-                                     ready && streamerGroundIsStandIn(pl[0], pl[1]), building, kStepHeight);
+                bool floorOk = ready && streamerArrivalSupport(pl[0], pl[1], pl[2], &gz);
                 if (ready && !floorOk) for (const StaticDeck& sd : staticDecksNear) {
                     float dz;
                     if (w3n::staticDeckAt(*sd.deck, sd.pos, sd.yaw, sd.scale, pl[0], pl[1], &dz) &&

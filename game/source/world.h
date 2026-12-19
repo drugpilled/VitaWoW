@@ -503,6 +503,8 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
 // Highest genuine support at or below zMax. No step-up, held height, stand-in
 // quad, or filled ADT hole; exact ground never falls back to its visual mesh.
 bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor = nullptr);
+// Arrival proof uses genuine support, never the walk-height membrane or fallback.
+bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius
 // kWalkerRadius, feet at zFeet) from (fromX, fromY) towards (*toX, *toY), stopping at walls
 // and sliding along them (w3d_collide_move over every ready tile the move touches).

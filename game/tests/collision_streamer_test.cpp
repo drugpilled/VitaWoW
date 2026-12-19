@@ -145,6 +145,9 @@ int main(int argc,char** argv) {
         check("lower layer selected when below upper floor",streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
         check("exact terrain below both floors selected",streamerSupportBelow(3,3,9,&support,&building)&&!building&&std::fabs(support)<0.02f);
         check("terrain above the descent limit not used",!streamerSupportBelow(3,3,-1,&support,&building));
+        check("arrival rejects nonfinite feet",!streamerArrivalSupport(3,3,std::numeric_limits<float>::infinity(),&support));
+        check("airborne arrival verifies genuine support without snapping",streamerArrivalSupport(3,3,30,&support)&&std::fabs(support-12)<0.02f);
+        check("arrival cannot use surface above step tolerance",!streamerArrivalSupport(3,3,-2,&support));
         check("nonfinite descent limit rejected",!streamerSupportBelow(3,3,std::numeric_limits<float>::infinity(),&support,&building));
         stop();
     }
@@ -157,6 +160,15 @@ int main(int argc,char** argv) {
               !streamerSupportBelow(3,3,9,&support,&building));
         check("real building floor remains valid despite terrain absence",
               streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        check("arrival rejects absent, hole or dummy support below building",
+              !streamerArrivalSupport(3,3,5,&support));
+        check("arrival still accepts real building support",
+              streamerArrivalSupport(3,3,10,&support)&&std::fabs(support-10)<0.02f);
+        if(supportMode==1) {
+            bool floor=false,held=false;
+            check("reproduced legacy walk-height membrane false positive",
+                  streamerFloorHeight(3,3,5,&support,&floor,&held)&&!floor&&!held&&std::fabs(support)<0.02f);
+        }
         stop();
     }
     writePack(path,0,false,false,false,4);
@@ -169,6 +181,8 @@ int main(int argc,char** argv) {
         };
         check("both ends of disconnected floor path supported",support(1,0.5f)&&support(5,0.5f));
         check("real streamer exposes void between floor patches",!support(3,0.5f));
+        float z=0;
+        check("actual arrival over disconnected floor void rejected",!streamerArrivalSupport(3,0.5f,10,&z));
         check("real streamer path rejects crossing disconnected floors",
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
         check("ordinary supported movement on same floor still valid",

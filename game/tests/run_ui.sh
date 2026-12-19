@@ -23,6 +23,11 @@ UI="$P/source/game_ui.cpp $P/source/game_ui_widgets.cpp $P/source/game_ui_tabs.c
     $P/source/questwatch.cpp $P/source/questdb.cpp $P/tests/ui_raster.cpp $D/rgetc1/rg_etc1.cpp"
 INC="-I$P/tests/ui_stub -I$N -I$P/source -I$P/../common -I$P/tests -I$P/../converter/extern/stb -I$D/rgetc1"
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall $INC "$P/tests/ui_test.cpp" $UI $NET -o "$OUT/ui_test"
+if [[ "${1:-}" == "--itemsets" ]]; then
+    "$OUT/ui_test" --itemsets "$OUT"
+    exit 0
+fi
+"$OUT/ui_test" --itemsets "$OUT"
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/tests/ui_stub" -I"$N" -I"$P/source" "$P/tests/pad_test.cpp" \
     "$P/source/pad.cpp" "$P/source/companion_keys.cpp" "$P/source/buttons.cpp" "$P/tests/stub/buttons_stub.cpp" -o "$OUT/pad_test"
 "$OUT/pad_test"

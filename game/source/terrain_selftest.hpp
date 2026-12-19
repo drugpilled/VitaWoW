@@ -70,23 +70,19 @@ TestResult runSelfTest(Report report) {
     check("deck rejects floor far below passenger", !arrivalDeck(2, 3, 40, 0, 5, 0, 5, 4));
     check("deck rejects invalid bounds", !arrivalDeck(2, 3, 4, 5, 0, 0, 5, 4));
     check("deck rejects invalid offset", !arrivalDeck(nan, 3, 4, 0, 5, 0, 5, 4));
-    // Characterize the legacy passenger retention / arrival mismatch.
-    // This is a predicate reproduction, not a live movement-loop fixture.
-    auto legacyRetains = [](float x, float y, float z) {
-        return x >= -4.5f && x <= 4.5f && y >= -4.5f && y <= 4.5f &&
-               z > -2.0f && z < 4.0f;
-    };
-    auto deckValid = [](float x, float y, float z) {
+    auto deckValid = [](float x,float y,float z) {
         return arrivalDeck(x,y,z,-3,3,-3,3,0);
     };
-    check("tram legacy edge retention exceeds arrival support",
-          legacyRetains(4.25f,0,0) && !deckValid(4.25f,0,0));
-    check("tram legacy vertical retention exceeds arrival support",
-          legacyRetains(0,0,3.5f) && !deckValid(0,0,3.5f));
-    check("tram interior accepted by both predicates",
-          legacyRetains(0,0,0) && deckValid(0,0,0));
-    check("tram outside both boundaries",
-          !legacyRetains(4.6f,0,0) && !deckValid(4.6f,0,0));
+    auto retains = [](float x,float y,float z,bool air=false) {
+        return retainDeck(x,y,z,-3,3,-3,3,0,air);
+    };
+    check("tram grounded edge retention matches arrival", !retains(4.25f,0,0) && !deckValid(4.25f,0,0));
+    check("tram grounded vertical retention matches arrival", !retains(0,0,3.5f) && !deckValid(0,0,3.5f));
+    check("tram interior accepted by both predicates", retains(0,0,0) && deckValid(0,0,0));
+    check("tram exact boundary agrees", retains(4,0,3) && deckValid(4,0,3));
+    check("tram jump retains carriage without granting standing support", retains(0,0,8,true) && !deckValid(0,0,8));
+    check("tram jump outside deck rejected", !retains(4.25f,0,8,true));
+    check("tram nonfinite retention rejected", !retains(nan,0,0) && !retains(0,0,inf,true));
     using terrain_guard::chooseStep;
     auto clearClip = [](float&, float&) { return true; };
     auto clearAccept = [](float, float) { return true; };

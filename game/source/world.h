@@ -337,7 +337,11 @@ struct StreamStats {
     int workerCore = -9;             // core the IO thread runs on (-9 = synchronous fallback)
     double uploadMsLastFrame = 0;
     u32 collBytes = 0;               // COLL (floors + walls) resident in the heap
-    u32 collFailed = 0;              // COLL entries dropped because malloc failed (no walls/floors there)
+    u32 collFailed = 0;              // COLL allocation failures (retried with backoff)
+    u32 integrityRejected = 0, integrityReadFailed = 0, integrityAllocFailed = 0;
+    u32 integrityLastTile = 0, integrityLastKind = 0, integrityLastError = 0;
+    u32 physicsPinnedTiles = 0;
+    u32 physicsReserveBytes = 0, physicsReserveUsed = 0, physicsReserveHits = 0, physicsReserveMisses = 0;
     int farTiles = 0;                // 6.24: tiles of the far ground (0: the pack has none)
     int farDrawn = 0;                // ... drawn last frame (where the detailed ground was not there)
     int farCached = 0;               // ... with a vertex buffer
@@ -430,6 +434,10 @@ const GtVramStats& streamerGtVramStats();
 // Stage 6.11: the clock of Model::drawableMs / Tile::readyMs / Tile::Bldg::openMs (milliseconds, wraps after 49 days: only
 // differences are used).
 uint32_t streamerNowMs();
+#ifdef W3D_PC_TEST
+void streamerTestCollisionNormalAllocFail(bool fail);
+void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations);
+#endif
 constexpr uint32_t kFadeMs = 500;        // an object appears over this long (6.12: 0.3 s read as a pop on the console)
 constexpr uint32_t kBldgWaitMs = 2500;   // a building waits for its lagging groups this long
 
@@ -448,6 +456,8 @@ void streamerSetBoost(bool on);
 // 6.37: false on the login screens - no world tiles are read (the ones loaded are released): the glue scene gets the card and
 // the VRAM to itself. ensureMap and the world switch it back on.
 void streamerSetWorldWanted(bool on);
+// Physics interest is independent of the camera. nullptr disables it.
+void streamerSetCollisionAnchor(const float* feet);
 // Ready tiles for rendering.
 const std::vector<Tile*>& streamerReadyTiles();
 // 6.24: the far ground (w3d_farlod.h): the tiles to draw this frame - within maxDist of the camera, without detailed ground.
@@ -464,8 +474,8 @@ bool streamerFarDraws(const float cam[3], float maxDist, float detailDist, std::
                       float* zScale);
 const StreamStats& streamerStats();
 bool streamerTileReadyAt(float wx, float wy);
-// The tile there is ready and so is its COLL (or it has none). COLL is read only for tiles
-// within ~200 yd of the camera, after the tile itself.
+// Validated TERR and any indexed GRND/COLL/LIQD are published, independent
+// of visual texture/placement readiness; collision is retained near the feet.
 bool streamerCollisionReadyAt(float wx, float wy);
 // Ground height (bilinear) at a render-space position; false if no ready tile there.
 bool streamerGroundHeight(float wx, float wy, float* out);
@@ -490,12 +500,25 @@ static constexpr float kStepHeight = 1.5f;
 // zFeet itself - the walker keeps its height instead of being lifted onto the surface above.
 int streamerFloorsAt(float wx, float wy, int max, float* zs, uint16_t* flags);   // 6.19b: every floor triangle over a point (log)
 bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFloor = nullptr, bool* held = nullptr);
+// Highest genuine support at or below zMax. No step-up, held height, stand-in
+// quad, or filled ADT hole; exact ground never falls back to its visual mesh.
+bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor = nullptr);
+// Arrival proof uses genuine support, never the walk-height membrane or fallback.
+bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
+// Exact descending floor intersection, ordered by time along the XYZ chord.
+struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0, x=0, y=0; };
+bool streamerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
+bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
+bool streamerMovingCollision();
+enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };
+TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper);
+bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius
 // kWalkerRadius, feet at zFeet) from (fromX, fromY) towards (*toX, *toY), stopping at walls
 // and sliding along them (w3d_collide_move over every ready tile the move touches).
 // Returns true if a wall changed the target.
 static constexpr float kWalkerRadius = 0.35f;
-bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY);
+bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight=0);
 // 6.42: the walker's head is kHeadHeight over the feet; streamerCeilingAbove() gives the lowest collision face over (wx, wy) higher
 // than zFrom (feet + kCeilingFrom: what is lower belongs to the floor under the feet), so a jump stops under a low roof.
 static constexpr float kHeadHeight = 2.0f;
@@ -544,6 +567,7 @@ bool streamerHasObjWmo(uint32_t displayId);
 void streamerObjWmoTick(uint32_t nowMs);   // (also forgets last frame's placed objects)
 // This frame's object at pos / yaw / scale: its floors, walls and ceilings join the queries below (streamerFloorHeight, ...).
 void streamerObjWmoPlace(const ObjWmo* w, const float pos[3], float yaw, float scale, uint64_t owner = 0);
+void streamerObjWmoUnavailable(uint32_t displayId,const float pos[3],float scale);
 // 7.08: the object (owner given to streamerObjWmoPlace: its guid) whose floor holds feet at (x, y, zFeet) - the highest object floor
 // within a step, if it is the walker's floor (no higher terrain / building floor in the way is checked here); 0: none.
 uint64_t streamerObjFloorOwner(float x, float y, float zFeet);

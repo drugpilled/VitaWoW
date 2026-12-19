@@ -774,7 +774,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.u32(); r.u32();               // language, page material
             i.startQuest = r.u32();
             i.lockId = r.u32();
-            for (int k = 0; k < 5; ++k) r.u32();    // material, sheath, random property, block, item set
+            for (int k = 0; k < 4; ++k) r.u32();    // material, sheath, random property, block
+            i.itemSet = r.u32();
             // (stage 5.15 fix: 10 fields, not 11 - the max durability used to be read from the Area field)
             i.maxDurability = r.u32();
             if (r.bad) {   // shorter than vMaNGOS writes it: keep the head, drop what came after the stats

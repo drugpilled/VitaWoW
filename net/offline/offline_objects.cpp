@@ -265,8 +265,12 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             return GoNothing;
         }
         case kGoDoor:
-            // Door data1 is its lock ID; never bypass scripted or locked doors.
-            if (t->data[1] || (t->flags & 0x33u)) return GoNeedsQuest;
+            // issue #70, as vMaNGOS: HandleGameObjectUseOpcode refuses GO_FLAG_NO_INTERACT (0x10) only - LOCKED (0x2, a tooltip) and
+            // NODESPAWN (0x20, every dungeon door) do not; GameObject::PlayerCanUse checks the lock's (data 1) key items alone
+            if (t->flags & 0x10u) return GoNeedsQuest;
+            if (const std::vector<w3n::LockCase>* lock = t->data[1] ? data_->locks.lock(t->data[1]) : nullptr)
+                for (const w3n::LockCase& c : *lock)
+                    if (c.type == 1 && c.index && !hasItemInBags(c.index)) return GoNeedsQuest;
             [[fallthrough]];
         case kGoButton:
             questUseObject(go.entry);

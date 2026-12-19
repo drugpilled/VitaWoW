@@ -62,6 +62,24 @@ static int issues49Tests(const WorldData& data) {
         goTo(-177.4f + 3, -574.5f, 19.3f);
         fight(find(1763)); safe(500);
         doorCheck(16399, -168.5f, -579.9f, 19.3f, "Gilnid dead");
+        // issue #70: the doors open and close by hand too (GO_FLAG_NODESPAWN / LOCKED do not stop it; vMaNGOS checks NO_INTERACT alone)
+        struct Door { uint32_t e; float x, y, z; };
+        for (const Door& dd : {Door{13965, -191.4f, -457.4f, 54.4f}, Door{16400, -290.3f, -537.0f, 49.4f}, Door{16399, -168.5f, -579.9f, 19.3f}}) {
+            goTo(dd.x + 3, dd.y, dd.z); safe(500);
+            Entity* d = goNear(dd.e, dd.x, dd.y);
+            const GoTemplate* gt = data.gameObject(dd.e);
+            printf("  door %u: flags 0x%x lock %u\n", dd.e, gt ? gt->flags : 0, gt ? gt->data[1] : 0);
+            const WorldObject* o = d ? h.gs.objects.find(d->guid) : nullptr;
+            const char* v = o ? h.gs.objectAction(*o).verb : nullptr;
+            CHECK(v && !strcmp(v, "Close"), "issue 70: door %u open: the client offers Close (%s)", dd.e, v ? v : "nothing");
+            if (!d) continue;
+            h.gs.useGameObject(d->guid, h.now); safe(800);
+            CHECK(d->goState == 1 && clientState(d) == 1, "issue 70: door %u closed by hand (server %d, client %d)", dd.e, d->goState, clientState(d));
+            v = o ? h.gs.objectAction(*o).verb : nullptr;
+            CHECK(v && !strcmp(v, "Open"), "issue 70: door %u closed: the client offers Open (%s)", dd.e, v ? v : "nothing");
+            h.gs.useGameObject(d->guid, h.now); safe(800);
+            CHECK(d->goState == 0 && clientState(d) == 0, "issue 70: door %u opened by hand (server %d, client %d)", dd.e, d->goState, clientState(d));
+        }
     }
     {
         printf("\n== issue 51: a hunter pet's Growl pulls the mob off the hunter ==\n");

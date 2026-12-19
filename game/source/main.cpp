@@ -1521,6 +1521,39 @@ int main() {
     // (sdmc:/3ds/w3dproto/map<N>.w3dp; map 0 is test.w3dp or map0.w3dp). The streamer is shut down and started again on
     // the new pack. Without a pack for the map the old one stays and the HUD note says so.
     uint32_t curMap = 0;
+    // issue #72: a map whose pack is missing or unusable left the camera floating over the old map with no word on screen (the
+    // reason went to the debug console line only): now a notice says which file and why, until A, and the perf log keeps it
+    std::string mapProblem[3];   // headline, what to do, the reader's own error (grey)
+    bool mapProblemReleased = false;
+    auto mapName = [](uint32_t m) { return m == 0 ? "Eastern Kingdoms" : m == 1 ? "Kalimdor" : "this dungeon"; };
+    auto setMapProblem = [&](uint32_t m, bool missing, const char* why) {
+        char a[96], b[96];
+        if (missing) {
+            snprintf(a, sizeof a, "No map%lu.w3dp (%s) in the game folder.", (unsigned long)m, mapName(m));
+            snprintf(b, sizeof b, "Convert the whole game and copy every file.");
+        } else {
+            snprintf(a, sizeof a, "map%lu.w3dp (%s) could not be used.", (unsigned long)m, mapName(m));
+            snprintf(b, sizeof b, "Copy all files of ONE conversion (map*, common*).");
+        }
+        mapProblem[0] = a; mapProblem[1] = b; mapProblem[2] = why ? why : "";
+        mapProblemReleased = false;
+        perf::event("MAP DATA PROBLEM: map %lu: %s - %s (%s)", (unsigned long)m, a, b, why ? why : "");
+    };
+    auto drawMapProblem = [&](int w, int h) {
+        HudList list;
+        const int y = h / 2 - 92;
+        list.rect(0, 0, w, h, ui::kBg);
+        list.rect(12, y, w - 24, 184, ui::kBgLight);
+        list.outline(12, y, w - 24, 184, ui::kFrame);
+        list.textCentered(w / 2, y + 15, "Map Data Missing", ui::kGold, true, ui::Font::Normal);
+        list.textCentered(w / 2, y + 50, mapProblem[0].c_str(), ui::kText, true, ui::Font::Normal);
+        list.textCentered(w / 2, y + 71, mapProblem[1].c_str(), ui::kText, true, ui::Font::Normal);
+        list.textCentered(w / 2, y + 98, mapProblem[2].substr(0, 64).c_str(), ui::kGrey, true, ui::Font::Small);
+        list.rect(w / 2 - 78, y + 128, 156, 32, ui::kRowSel);
+        list.outline(w / 2 - 78, y + 128, 156, 32, ui::kFrame);
+        list.textCentered(w / 2, y + 137, "A: Continue", ui::kGold, true, ui::Font::Normal);
+        uiDraw(list, w, h);
+    };
     auto ensureMap = [&](uint32_t m, const float at[3]) -> bool {
         if (m == curMap) return true;
         char path[128];
@@ -1534,6 +1567,7 @@ int main() {
             char note[96];
             snprintf(note, sizeof note, "no pack for map %lu (%s)", (unsigned long)m, path);
             netNote = note;
+            setMapProblem(m, true, path);
             return false;
         }
         fclose(probe);
@@ -1559,6 +1593,7 @@ int main() {
             pvs::load(index.path, index.buildId);   // 6.54
             hlod::load(index.path, index.buildId);   // 6.57
             netNote = std::string("map pack failed: ") + e;
+            setMapProblem(m, false, e);
             return false;
         }
         revisionReleased = false;
@@ -1709,6 +1744,10 @@ int main() {
                 revisionReleased = false;
             }
             down = held = 0;
+        } else if (!mapProblem[0].empty()) {   // issue #72: the map notice takes A, nothing else reaches the game under it
+            if (!(held & KEY_A)) mapProblemReleased = true;
+            if (mapProblemReleased && (down & KEY_A)) for (std::string& l : mapProblem) l.clear();
+            down = held = 0;
         }
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)
         if ((down & KEY_START) && g_login.phase() == LoginFlow::Phase::Offline) break;   // flying offline: START quits
@@ -1756,6 +1795,7 @@ int main() {
             } else {
                 snprintf(note, sizeof note, "map %lu tile %d_%d not in pack",
                          (unsigned long)g_login.mapId(), ttx, tty);
+                if (curMap == g_login.mapId()) setMapProblem(curMap, false, note);   // (no pack at all: ensureMap said so)
             }
             netNote = note;
             eyeValid = false;
@@ -4622,6 +4662,7 @@ int main() {
                     }
                 }
                 if (revisionWarning()) drawRevisionWarning(kHudW, kHudH);
+                else if (!mapProblem[0].empty()) drawMapProblem(kHudW, kHudH);   // issue #72
                 perf::lap(perf::kHudDraw);
             }
             if (stereo) rendererSetEye(0);

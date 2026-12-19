@@ -110,6 +110,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         if (hired) {
             for (unsigned i = 0; i < 12; ++i) {
                 sandbox->speakCompanion(0, CompanionDialogue::CommandAffirmative, nowMs);
+                sandbox->flush();
                 check(packets == i + 1 && packetOK, "isolated companion dialogue packet and nonrepetition");
             }
         }

@@ -13,7 +13,7 @@ as a successful prevention test.
 | game/source/streamer.cpp | A failed GRND allocation/read could fall back to an approximate heightfield despite an indexed exact ground entry | Treat indexed-but-unavailable GRND as not ready |
 | game/source/streamer.cpp | COLL is streamed within 200 yd of the camera and dropped beyond 320 yd; readiness also depends on terrain texture state | Initial physics anchor, independent publication and queue priority implemented; dedicated resource reserve pending |
 | game/source/streamer.cpp | COLL read publication checks I/O success but not structural validity; tileAt requires pendingJobs == 0 | Static validators, quarantine and retries implemented; full generation/semantic checks pending |
-| game/source/main.cpp | Loading screen timeout can release before collision/floor is confirmed | Initial local physics hold still applies after release. Design a destination barrier that handles water, valid airborne arrivals and server-authoritative transport/teleport |
+| game/source/main.cpp | Loading screen timeout can release before collision/floor is confirmed | Destination latch and map identity check implemented; full transport fault matrix pending |
 | common/w3d_collision.h | Walk height is an endpoint query; no swept vertical or full-footprint floor check | Implement bounded swept movement, floor identity and cross-layer checks |
 | game/source/main.cpp | Existing 80-yard fall rescue and manual unstuck may conceal invalid movement | Keep existing behavior for now; test prevention with rescue disabled before changing recovery |
 
@@ -47,8 +47,9 @@ as a successful prevention test.
 3. Initial collision readiness independent of visual residency, physics interest, seam prefetch and safe pinned eviction implemented. Dedicated memory reserve and full fault matrix pending.
 4. Transactional swept player movement with bounded substeps, vertical crossing,
    slope/stair behavior, floors/ceilings/holes, bridges and underground topology.
-5. Explicit destination barrier for login, hearth, death/resurrection, teleport,
-   dungeon transfer and flight/transport arrival; preserve server authority.
+5. Initial destination barrier for login, hearth, death/resurrection, teleport,
+   dungeon transfer and spline arrival implemented. Verify packet-level arrival,
+   moving transport, dynamic floor and device scenarios before closing.
 6. Deterministic fault injection (delays, corrupt/missing data, stalls, eviction,
    low memory) with existing recovery disabled; no invalid position commits.
 7. Add isolated .dbg terraintest diagnostics, prevention/detection/recovery
@@ -134,3 +135,31 @@ actual streamer 94/94 checks at normal heap budget and 94/94 under the
 2 MB fake-heap setting. Phase 2 CI converter-generated exact and legacy
 packs and terrain regression jobs passed. Phase 3 full CI and Vita
 performance measurements are still required.
+
+## Phase 4 — initial arrival barrier
+
+- The loading screen is presentation; a separate destination latch owns ordinary
+  local physics permission. The latch is set on login, every authoritative
+  teleport (including same-map teleports), and completion of a server spline.
+  A screen timeout cannot grant movement permission. Pack map identity must
+  match the session map even after timeout or a failed pack swap.
+- Non-transport arrivals require the full stationary walker footprint to have
+  collision ready, and a real reachable floor, a verified liquid surface, or
+  a nearby known static object deck. Held/provisional heights, dummy dungeon
+  terrain and overhead surfaces are not proof. Real floors far below the feet
+  permit normal airborne arrivals; do not snap a player to those floors.
+- Spline completion retains the authoritative end point unless a verified floor
+  lies within the existing step-height tolerance. No last-safe point is retained
+  from a previous spline. Transport handoffs retain existing server-driven paths;
+  a wrong-map pack cannot be used for local transport walking either.
+- An explicit home escape remains available after the screen opens; the server
+  still decides online hearthstone behavior. No automatic teleport was added.
+- The host guard tests cover map mismatch, incomplete footprint, missing and
+  provisional support, real dungeon floors, legitimate airborne arrivals, water,
+  and bounded spline snap (32 checks total). This is not yet a packet-level or
+  device-level arrival test; dynamic collision and transport deck timeouts need
+  their own fault coverage. A permanently unavailable destination holds local
+  physics until a valid server relocation or a fresh session with the correct
+  assets; the loader does not repeatedly reopen missing map packs.
+
+Reconvert needed: no.

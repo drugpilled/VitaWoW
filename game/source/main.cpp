@@ -1475,6 +1475,7 @@ int main() {
     // Loading (stage 5.25): after entering the world or any teleport the character is frozen under the map's loading screen
     // until the ground and the collision under it are ready, so nobody falls through floors that are not streamed yet.
     bool loadingWorld = false;
+    bool destinationPending = false; // presentation timeout never grants local physics permission
     float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
     int lightDbgMode = 0;   // lighting phase 4: `.dbg lights markers` (1) / `radius` (2) over the scene
     std::vector<HudLightMarker> lightMarkers;
@@ -1487,6 +1488,7 @@ int main() {
         if (alreadyClosed) portal.startClosed();
         else portal.start();
         loadingWorld = true;
+        destinationPending = true;
         loadElapsed = 0;
         loadShown = 0;
     };
@@ -1747,13 +1749,13 @@ int main() {
             heldDir = 0;
             int ttx = (int)floorf(32.0f - p[1] / kTileSize), tty = (int)floorf(32.0f - p[0] / kTileSize);
             char note[96];
-            if (ensureMap(g_login.mapId(), p) && index.hasTile(ttx, tty)) {
-                cam.pos[0] = p[0];   // server coordinates are render coordinates
-                cam.pos[1] = p[1];
-                cam.pos[2] = p[2] + 1.7f;
-                cam.yaw = g_login.orientation();
-                cam.pitch = -0.1f;
-                walk = true;
+            const bool packOk = ensureMap(g_login.mapId(), p);
+            // The authoritative position is still the player's location if its pack is missing.
+            // Keep the character controller/UI available for an explicit home escape.
+            cam.pos[0] = p[0]; cam.pos[1] = p[1]; cam.pos[2] = p[2] + 1.7f;
+            cam.yaw = g_login.orientation(); cam.pitch = -0.1f;
+            walk = true;
+            if (packOk && index.hasTile(ttx, tty)) {
                 snprintf(note, sizeof note, "%s at tile %d_%d", g_login.characterName().c_str(), ttx, tty);
             } else {
                 snprintf(note, sizeof note, "map %lu tile %d_%d not in pack",
@@ -2243,8 +2245,9 @@ int main() {
                 perf::Scope perfScope(perf::kMapLoad);
                 while (aptMainLoop() && !portal.closed()) drawPortalFrame(portalDt());
             }
-            ensureMap(game->mapId(), tp);   // a new map: its pack and streamer (no-op within the same map)
-            if (mapChange || !(streamerTileReadyAt(tp[0], tp[1]) && streamerCollisionReadyAt(tp[0], tp[1])))
+            const bool packOk = ensureMap(game->mapId(), tp);
+            destinationPending = true;
+            if (!packOk || mapChange || !(streamerTileReadyAt(tp[0], tp[1]) && streamerCollisionReadyAt(tp[0], tp[1])))
                 beginLoading(game->mapId(), false);   // the destination is not streamed yet: wait for it
             if (keepTransport && guid && pose) {   // 7.24: the world position came from the transport's own pose
                 ride = Ride{guid, lx, ly, lz, lo, pose->o};
@@ -2287,28 +2290,35 @@ int main() {
         if (loadingWorld) {   // wait for the ground and its collision under the character
             const float* lp = walk ? pl : cam.pos;
             loadElapsed += dt;
-            const bool tileOk = streamerTileReadyAt(lp[0], lp[1]);
-            const bool collOk = streamerCollisionReadyAt(lp[0], lp[1]);
+            const bool mapOk = game && game->mapId() == curMap;
+            const bool tileOk = mapOk && streamerTileReadyAt(lp[0], lp[1]);
+            const bool collOk = mapOk && terrain_guard::corridorReady(lp[0], lp[1], lp[0], lp[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
             const bool quiet = streamerStats().tilesLoading == 0;
             float target = 0.1f + (tileOk ? 0.45f : 0.0f) + (collOk ? 0.35f : 0.0f) + (quiet ? 0.1f : 0.0f);
             loadShown += (target - loadShown) * std::min(1.0f, dt * 6.0f);
             portal.setProgress(loadShown);
             // Stage 5.28: the tile and its collision being "ready" is not enough (the floor of a building can come from a
             // neighbouring tile's data, or the collision grid of the tile still be empty): there must be a floor under the
-            // feet within reach of where the server put us, or a long wait (10 s) has passed. Never release into the void.
+            // feet, water or deck. The presentation timeout only opens the screen;
+            // destinationPending still holds ordinary physics until the arrival is verified.
             float gz = 0;
             bool heldHere = false;   // (6.16: "keep the height" is not a floor to wait for)
-            const bool groundOk = streamerFloorHeight(lp[0], lp[1], lp[2] + 0.5f, &gz, nullptr, &heldHere) && !heldHere &&
-                                  std::fabs(gz - lp[2]) < 4.0f;
+            bool building = false;
+            const bool foundGround = collOk && streamerFloorHeight(lp[0], lp[1], lp[2], &gz, &building, &heldHere);
+            const bool groundOk = terrain_guard::arrivalFloor(lp[2], gz, foundGround, heldHere,
+                                  collOk && streamerGroundIsStandIn(lp[0], lp[1]), building, kStepHeight);
+            LiquidHere lq{};
+            const bool liquidFound = collOk && streamerLiquidAt(lp[0], lp[1], lp[2], &lq);
+            const bool waterOk = terrain_guard::arrivalLiquid(lp[2], lq.level, liquidFound);
             // 7.24: on a zeppelin the deck at the feet is the floor (the terrain may be the sea far below it) - WoWVita: once
             // that floor is really there (its deck box, or its model's collision streamed in), not just its position
             bool onDeck = false;
-            if (ride.guid && game->objects.transportPose(ride.guid)) {
+            if (mapOk && ride.guid && game->objects.transportPose(ride.guid)) {
                 float fz;
                 onDeck = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
                          streamerObjFloorOf(ride.guid, lp[0], lp[1], lp[2] + 0.5f, 3.0f, &fz);
             }
-            if ((tileOk && collOk && (quiet || loadElapsed > 3.0f) && (groundOk || onDeck || loadElapsed > 10.0f)) || loadElapsed > 25.0f) {
+            if ((tileOk && collOk && (quiet || loadElapsed > 3.0f) && (groundOk || waterOk || onDeck || loadElapsed > 10.0f)) || loadElapsed > 25.0f) {
                 loadingWorld = false;
                 portal.setProgress(1.0f);
                 portal.finish();
@@ -2546,8 +2556,16 @@ int main() {
                 game->endSelfServerMove(pl, charYaw, netMs);   // puts the mover at the exact end of the spline
                 const w3n::MovementInfo& end = game->mover.info();
                 pl[0] = end.x; pl[1] = end.y; pl[2] = end.z; charYaw = end.o;
-                float gz;
-                if (streamerFloorHeight(pl[0], pl[1], pl[2] + 3.0f, &gz)) pl[2] = gz;
+                destinationPending = true;
+                safeValid = false;
+                groundedFor = 0;
+                float gz = 0;
+                bool building = false, heldHere = false;
+                const bool ready = game->mapId() == curMap && terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
+                const bool foundGround = ready && streamerFloorHeight(pl[0], pl[1], pl[2], &gz, &building, &heldHere);
+                const bool floorOk = terrain_guard::arrivalFloor(pl[2], gz, foundGround, heldHere,
+                                     ready && streamerGroundIsStandIn(pl[0], pl[1]), building, kStepHeight);
+                if (terrain_guard::snapArrival(pl[2], gz, floorOk, kStepHeight)) pl[2] = gz;
                 game->mover.reset(pl[0], pl[1], pl[2], charYaw, netMs);
                 airborne = jumped = false;
                 plVz = 0;
@@ -2555,6 +2573,34 @@ int main() {
                 eyeValid = false;
             }
             wasServerMove = serverMoveNow;
+            const bool wrongMap = onlineWalk && game->mapId() != curMap;
+            // A login can arrive with ONTRANSPORT before the local Ride is reconstructed.
+            // Do not block that server-authoritative handoff while waiting for a world floor.
+            bool arrivingOnTransport = false;
+            if (onlineWalk && !wrongMap && !ride.guid && !pendingTransport.active) {
+                const auto* me = game->objects.find(game->selfGuid());
+                if (me && (me->mv.flags & w3n::MoveFlag::OnTransport) && me->mv.transportGuid && me->mv.time != rideSeenStamp) {
+                    const auto* pose = game->objects.transportPose(me->mv.transportGuid);
+                    arrivingOnTransport = pose && pose->map == game->mapId();
+                }
+            }
+            if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active && !arrivingOnTransport) {
+                const bool ready = terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt);
+                float gz = 0;
+                bool building = false, heldHere = false;
+                const bool foundGround = ready && streamerFloorHeight(pl[0], pl[1], pl[2], &gz, &building, &heldHere);
+                bool floorOk = terrain_guard::arrivalFloor(pl[2], gz, foundGround, heldHere,
+                                     ready && streamerGroundIsStandIn(pl[0], pl[1]), building, kStepHeight);
+                if (ready && !floorOk) for (const StaticDeck& sd : staticDecksNear) {
+                    float dz;
+                    if (w3n::staticDeckAt(*sd.deck, sd.pos, sd.yaw, sd.scale, pl[0], pl[1], &dz) &&
+                        terrain_guard::snapArrival(pl[2], dz, true, kStepHeight)) { floorOk = true; break; }
+                }
+                LiquidHere lq{};
+                const bool liquidFound = ready && streamerLiquidAt(pl[0], pl[1], pl[2], &lq);
+                const bool waterOk = terrain_guard::arrivalLiquid(pl[2], lq.level, liquidFound);
+                if (terrain_guard::arrivalReady(true, ready, floorOk, waterOk)) destinationPending = false;
+            }
             const w3n::TransportPose* ridePose = onlineWalk && ride.guid ? game->objects.transportPose(ride.guid) : nullptr;
             const w3n::WorldObject* rideObject = ridePose ? game->objects.find(ride.guid) : nullptr;
             const bool transportMapWait = onlineWalk && (pendingTransport.active ||
@@ -2566,7 +2612,7 @@ int main() {
             wasTransportMapWait = transportMapWait;
             // Stage 5.28: walking into a dungeon door / the tram entrance / any area trigger tells the server (CMSG_AREATRIGGER);
             // not while a map is loading, not on a taxi (the server ignores those anyway), not under the transfer screen.
-            if (game && onlineWalk && !serverMoveNow && !transportMapWait && !loadingWorld && portal.phase() == PortalFx::Phase::Idle) game->checkAreaTriggers(pl, netMs);
+            if (game && onlineWalk && !serverMoveNow && !transportMapWait && !wrongMap && !destinationPending && !loadingWorld && portal.phase() == PortalFx::Phase::Idle) game->checkAreaTriggers(pl, netMs);
             if (serverMoveNow) {
                 if (!wasServerMoveSent) { game->mover.stopAll(netMs); wasServerMoveSent = true; game->stopFollow(netMs, false); }
                 pl[0] = fpos[0]; pl[1] = fpos[1]; pl[2] = fpos[2];
@@ -2598,6 +2644,7 @@ int main() {
                 const bool floor = transportDeck(*game, game->objects.find(ride.guid)) != nullptr ||
                                    streamerObjFloorOf(ride.guid, w[0], w[1], w[2] + 0.5f, 3.0f, &fz);
                 if (floor) {
+                    destinationPending = false;
                     perf::event("ride: the transport's floor is there after %u frames - walking on it", (unsigned)rideHoldFrames);
                     rideHoldUntil = 0;
                     return false;
@@ -2612,6 +2659,26 @@ int main() {
             };
             if (serverMoveNow) {
                 // handled above
+            } else if (wrongMap || (onlineWalk && destinationPending && !ride.guid && !pendingTransport.active && !arrivingOnTransport)) {
+                // This is not a fall or recovery. Keep the server's arrival coordinates
+                // and continue servicing UI/network after the screen's time limit.
+                airborne = jumped = false;
+                plVz = 0;
+                heldDir = 0;
+                groundedFor = 0;
+                safeValid = false;
+                g_unstuckRequest = false; // never reuse a last-safe point from a different arrival
+                static uint32_t lastArrivalLog = 0;
+                if (netMs - lastArrivalLog >= 3000) {
+                    lastArrivalLog = netMs;
+                    perf::event("terrain arrival held: map %u pack %u at %.1f %.1f %.1f", (unsigned)game->mapId(), (unsigned)curMap, pl[0], pl[1], pl[2]);
+                }
+                if (!loadingWorld && g_unstuckHome) {
+                    g_unstuckHome = false;
+                    if (g_login.offlineWorld()) {
+                        if (!g_login.offlineHome()) perf::event("unstuck home: no bind point yet");
+                    } else game->castSpell(8690, netMs);
+                }
             } else if (rideHeldOnTransport()) {
                 // WoWVita: carried to a new map on a zeppelin whose floor is not there yet - stay at the offset on it
                 // (moving with it), no falling, until the deck or the model's collision is under the feet

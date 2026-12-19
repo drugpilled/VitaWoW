@@ -3813,13 +3813,7 @@ int main() {
                         }
                         float l[3];
                         w3n::worldToTransport(pose, pl[0], pl[1], pl[2], 0, l, nullptr);
-                        // 6.95: the ship we ride keeps us while we stay near it (1.5 yd past the deck's edge, up to 4 yd above the plane
-                        // on foot): a cabin, stairs or a rail a little off the flat deck, or a lurch as it casts off, no longer drops us
                         const bool mine = ride.guid == guid;
-                        // 7.03: boarding is as lenient as the floor that holds us (floorQ: within 1.6 yd of the deck, in its rectangle):
-                        // a walker the deck carried but this test did not take on board stood still while the zeppelin left -
-                        // slid across its deck and fell off when it started moving
-                        const float m = mine ? 1.5f : 0.0f;
                         const float above = pl[2] - (pose.z + dk->z);
                         {   // 7.03: perf log - a walker within 30 yd of a moving transport and not on it: where is it on its deck?
                             static uint32_t lastNear = 0;
@@ -3832,13 +3826,25 @@ int main() {
                                             above, (int)airborne, (unsigned long long)ride.guid);
                             }
                         }
-                        if (!(l[0] >= dk->x0 - m && l[0] <= dk->x1 + m && l[1] >= dk->y0 - m && l[1] <= dk->y1 + m)) continue;
-                        if ((!airborne && std::fabs(above) < 1.6f) ||
-                            (mine && !airborne && above > -2.0f && above < 4.0f) ||
-                            (airborne && mine && above > -2.0f && above < 12.0f)) {
+                        const bool retains = mine && terrain_guard::retainDeck(
+                            l[0],l[1],l[2],dk->x0,dk->x1,dk->y0,dk->y1,dk->z,airborne);
+                        const bool boards = !mine && !airborne && dk->contains(l[0],l[1]) &&
+                            std::fabs(above) < 1.6f;
+                        if (retains || boards) {
                             on = guid;
                             onPose = &pose;
                             break;
+                        }
+                    }
+                    // Losing approximate deck ownership is not permission to
+                    // fall through an unloaded carriage. Require real station
+                    // support for a grounded departure; otherwise preserve the
+                    // offset for the existing arrival hold to validate.
+                    if (!on && ride.guid && !airborne) {
+                        float stationZ=0;
+                        if (!streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ)) {
+                            onPose=game->objects.transportPose(ride.guid);
+                            if (onPose) on=ride.guid;
                         }
                     }
                     if (on != ride.guid) {

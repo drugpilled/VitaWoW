@@ -1,0 +1,175 @@
+#pragma once
+#include "terrain_guard.hpp"
+#include "collision_reserve.hpp"
+#include <limits>
+
+namespace terrain_guard {
+struct TestResult { int checks, failures; };
+// Same pure fixtures on the device and desktop. No live world, mover, save or recovery.
+template<class Report>
+TestResult runSelfTest(Report report) {
+    int checks = 0, failures = 0;
+    auto check = [&](const char* name, bool ok) {
+        ++checks;
+        if (!ok) { ++failures; report(name); }
+    };
+    constexpr float R = 0.35f, T = 533.33333f;
+    bool available[2][2] = {{true, true}, {true, true}};
+    auto ready = [&](float x, float y) { return available[x >= 0][y >= 0]; };
+    auto step = [&](float x, float y, float nx, float ny) {
+        return terrain_guard::corridorReady(x, y, nx, ny, R, T, ready);
+    };
+    check("ready interior", step(-5, -5, -4, -4));
+    check("ready seam", step(-1, -5, 1, -5));
+    available[1][0] = false;
+    check("missing destination collision", !step(-1, -5, 1, -5));
+    check("footprint enters unavailable tile", !step(-1, -5, -0.1f, -5));
+    check("parallel movement stays in ready tile", step(-1, -5, -1, -4));
+    check("missing source collision", !step(1, -5, -1, -5));
+    check("missing intermediate corner on diagonal", !step(-1, -1, 1, 1));
+    available[1][0] = true;
+    check("movement resumes when collision published", step(-1, -1, 1, 1));
+    available[0][1] = false;
+    check("other intermediate corner unavailable", !step(-1, -1, 1, 1));
+    check("reject long move outside corner proof", !step(-1, -1, T + 1, -1));
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    check("reject NaN", !step(-1, -1, nan, 1));
+    check("reject infinity", !step(-1, -1, inf, 1));
+    using terrain_guard::arrivalFloor;
+    using terrain_guard::arrivalLiquid;
+    using terrain_guard::arrivalReady;
+    using terrain_guard::snapArrival;
+    check("wrong pack never releases arrival", !arrivalReady(false, true, true, true));
+    check("missing seam never releases arrival", !arrivalReady(true, false, true, true));
+    check("no support never releases arrival", !arrivalReady(true, true, false, false));
+    check("verified floor releases arrival", arrivalReady(true, true, true, false));
+    check("verified liquid releases arrival", arrivalReady(true, true, false, true));
+    check("near floor", arrivalFloor(10, 9, true, false, false, false, 1.5));
+    check("legitimate airborne arrival", arrivalFloor(100, 10, true, false, false, false, 1.5));
+    check("held height rejected", !arrivalFloor(10, 10, true, true, false, true, 1.5));
+    check("dummy floor rejected", !arrivalFloor(10, -300, true, false, true, false, 1.5));
+    check("real dungeon floor accepted", arrivalFloor(10, 10, true, false, true, true, 1.5));
+    check("overhead floor rejected", !arrivalFloor(10, 20, true, false, false, true, 1.5));
+    check("invalid floor rejected", !arrivalFloor(10, nan, true, false, false, true, 1.5));
+    check("missing floor rejected", !arrivalFloor(10, 10, false, false, false, true, 1.5));
+    check("deep water accepted", arrivalLiquid(10, 12, true, 1.45f));
+    check("shallow or above water rejected", !arrivalLiquid(10, 10.1f, true, 1.45f));
+    check("unavailable water rejected", !arrivalLiquid(10, 12, false, 1.45f));
+    check("invalid water rejected", !arrivalLiquid(10, inf, true, 1.45f));
+    check("near spline landing snap", snapArrival(10, 9, true, 1.5));
+    check("no snap for airborne landing", !snapArrival(100, 10, true, 1.5));
+    check("no snap for provisional floor", !snapArrival(10, 10, false, 1.5));
+    using terrain_guard::arrivalDeck;
+    check("deck supports actual passenger offset", arrivalDeck(2, 3, 4, 0, 5, 0, 5, 4));
+    check("deck rejects outside offset", !arrivalDeck(20, 3, 4, 0, 5, 0, 5, 4));
+    check("deck rejects floor above passenger", !arrivalDeck(2, 3, -20, 0, 5, 0, 5, 4));
+    check("deck rejects floor far below passenger", !arrivalDeck(2, 3, 40, 0, 5, 0, 5, 4));
+    check("deck rejects invalid bounds", !arrivalDeck(2, 3, 4, 5, 0, 0, 5, 4));
+    check("deck rejects invalid offset", !arrivalDeck(nan, 3, 4, 0, 5, 0, 5, 4));
+    using terrain_guard::chooseStep;
+    auto clearClip = [](float&, float&) { return true; };
+    auto clearAccept = [](float, float) { return true; };
+    auto direct = chooseStep(0,0,1,1,8,clearClip,clearAccept);
+    check("transaction commits direct candidate", direct.accepted && direct.x==1 && direct.y==1);
+    int clipCalls=0;
+    auto alternate = chooseStep(0,0,1,1,8,[&](float& x,float& y) {
+        ++clipCalls;
+        if(x==1&&y==1) { x=2; y=2; return true; }
+        if(x==1&&y==0) return false; // an independent wall blocks the X path
+        return true;
+    },[](float x,float y){return x!=2&&y!=2;});
+    check("rejected corrected diagonal does not leak coordinates", alternate.accepted&&alternate.x==0&&alternate.y==1);
+    check("alternate axes independently swept", clipCalls==3);
+    auto blocked = chooseStep(0,0,1,1,8,clearClip,[](float,float){return false;});
+    check("all rejected paths leave player unchanged", !blocked.accepted&&blocked.x==0&&blocked.y==0);
+    auto invalid = chooseStep(0,0,nan,1,8,clearClip,clearAccept);
+    check("reject nonfinite source request", !invalid.accepted);
+    invalid=chooseStep(0,0,9,1,8,clearClip,clearAccept);
+    check("reject overlong local movement before clipping",!invalid.accepted);
+    invalid=chooseStep(0,0,1,0,8,[&](float& x,float&){x=nan;return true;},clearAccept);
+    check("reject nonfinite corrected coordinate",!invalid.accepted);
+    invalid=chooseStep(0,0,1,0,8,[](float& x,float&){x=90;return true;},clearAccept);
+    check("reject overlong corrected coordinate",!invalid.accepted);
+    using terrain_guard::addSupport;
+    using terrain_guard::crossedSupport;
+    bool found=false; float best=0;
+    addSupport(10,11,found,best); addSupport(12,11,found,best); addSupport(6,11,found,best);
+    check("highest support below limit",found&&best==10);
+    check("downward sweep crosses real support",crossedSupport(11,8,10,true));
+    check("descending above upper layer never lands on it",!crossedSupport(11,8,12,true));
+    check("not landing until floor crossed",!crossedSupport(11,10.5f,10,true));
+    check("missing surface never lands",!crossedSupport(11,8,10,false));
+    check("rising movement never lands",!crossedSupport(8,11,10,true));
+    check("nonfinite landing rejected",!crossedSupport(11,nan,10,true));
+    check("quantisation contact tolerance",crossedSupport(10,9,10.02f,true));
+    check("step-up does not apply to descent",!crossedSupport(10,9,10.2f,true));
+    float seamZ=0;
+    check("opposing matching seam support",terrain_guard::seamSupport(10,10.1f,true,true,true,seamZ)&&seamZ==10);
+    check("one-sided cliff not bridged",!terrain_guard::seamSupport(10,10,true,false,true,seamZ));
+    check("cross-layer seam not bridged",!terrain_guard::seamSupport(10,10,true,true,false,seamZ));
+    check("height discontinuity not bridged",!terrain_guard::seamSupport(10,11,true,true,true,seamZ));
+    using terrain_guard::resolveDescent;
+    auto descent=resolveDescent(20,-30,-32,0.1f,18,true,false);
+    check("descent clamps before observable packet position",descent.landed&&!descent.held&&descent.z==18);
+    descent=resolveDescent(20,-30,-32,0.1f,10,true,false);
+    check("legitimate long fall continues",!descent.landed&&!descent.held&&descent.z<20&&descent.z>10);
+    descent=resolveDescent(20,-30,-32,0.1f,0,false,false);
+    check("unsupported column holds height and velocity",descent.held&&descent.z==20&&descent.velocity==-30);
+    for(int i=0;i<100;++i)descent=resolveDescent(descent.z,descent.velocity,descent.velocity-2,0.1f,0,false,false);
+    check("held column cannot accumulate gravity",descent.z==20&&descent.velocity==-30);
+    descent=resolveDescent(20,-30,-32,0.1f,0,false,true);
+    check("liquid arrival allows legitimate plunge",!descent.held&&!descent.landed&&descent.z<20);
+    descent=resolveDescent(20,-30,-32,0.1f,21,true,false);
+    check("overhead-only column cannot grant descent",descent.held&&descent.z==20);
+    using terrain_guard::sampleSupportPath;
+    int probes=0;
+    check("ordinary short step probes endpoint once", sampleSupportPath(0,0,0.2f,0,[&](float x,float y){
+        ++probes; return x==0.2f&&y==0;
+    })&&probes==1);
+    probes=0;
+    check("stationary candidate still verifies support",sampleSupportPath(2,3,2,3,[&](float x,float y){
+        ++probes;return x==2&&y==3;
+    })&&probes==1);
+    auto voidStrip=[](float x,float){return x<0.35f||x>0.8f;};
+    check("intermediate void rejected despite valid endpoints",!sampleSupportPath(0,0,1.4f,0,voidStrip));
+    check("reverse path detects same void",!sampleSupportPath(1.4f,0,0,0,voidStrip));
+    check("diagonal intermediate void rejected",!sampleSupportPath(0,0,1.4f,1.4f,voidStrip));
+    probes=0;
+    check("oversized and nonfinite paths never query floor",
+        !sampleSupportPath(0,0,9,0,[&](float,float){++probes;return true;})&&
+        !sampleSupportPath(0,0,nan,0,[&](float,float){++probes;return true;})&&probes==0);
+    probes=0;
+    check("maximum path has bounded probes and exact endpoint",sampleSupportPath(0,0,8,0,[&](float x,float y){
+        ++probes;return y==0&&x>0&&(probes!=23||x==8);
+    })&&probes==23);
+    // Prove that a rejected chord cannot commit even without any rescue path.
+    auto pathStep=chooseStep(0,0,1.4f,0,maxWalkStep,clearClip,[&](float x,float y){
+        return sampleSupportPath(0,0,x,y,voidStrip);
+    });
+    check("no position commit over void with rescue absent",!pathStep.accepted&&pathStep.x==0&&pathStep.y==0);
+    pathStep=chooseStep(0,0,1.4f,1.4f,maxWalkStep,clearClip,[&](float x,float y){
+        return sampleSupportPath(0,0,x,y,voidStrip);
+    });
+    check("independent safe alternative survives failed chord",pathStep.accepted&&pathStep.x==0&&pathStep.y==1.4f);
+    check("valid lower support does not forbid a ledge fall",sampleSupportPath(0,0,2,0,[](float x,float){
+        const float floor=x<1?10:-100;return arrivalFloor(10,floor,true,false,false,false,1.5f);
+    }));
+    alignas(128) uint8_t reserveBacking[1024]{};
+    terrain_guard::CollisionReserve reserve;
+    reserve.reset(reserveBacking,sizeof reserveBacking);
+    auto* ra=reserve.acquire(129);auto* rb=reserve.acquire(256);auto* rc=reserve.acquire(512);
+    check("reserve aligns and tracks full allocations",ra==reserveBacking&&rb==reserveBacking+256&&rc==reserveBacking+512&&reserve.used()==1024);
+    check("reserve exhaustion is fail closed",reserve.acquire(1)==nullptr&&reserve.used()==1024);
+    check("foreign pointers not treated as reserve",!reserve.release(&checks));
+    check("release returns actual slot without relocation",reserve.release(rb)&&reserve.used()==768);
+    check("fragmented gap can be reused",reserve.acquire(128)==rb&&reserve.used()==896);
+    check("oversized request cannot overflow alignment",reserve.acquire(UINT32_MAX)==nullptr);
+    check("double/interior free does not corrupt usage",reserve.release(rc+1)&&reserve.used()==896);
+    reserve.release(rc);reserve.release(rc);
+    check("duplicate release cannot decrement twice",reserve.used()==384);
+    reserve.reset();
+    check("map teardown clears all reserve ownership",reserve.used()==0&&reserve.capacity()==0&&!reserve.owns(ra));
+    return {checks, failures};
+}
+} // namespace terrain_guard

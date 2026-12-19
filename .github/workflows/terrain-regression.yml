@@ -5,12 +5,14 @@ on:
       - 'game/source/**'
       - 'game/tests/**'
       - 'common/**'
+      - 'net/movement.*'
       - '.github/workflows/terrain-regression.yml'
   pull_request:
     paths:
       - 'game/source/**'
       - 'game/tests/**'
       - 'common/**'
+      - 'net/movement.*'
       - '.github/workflows/terrain-regression.yml'
   workflow_dispatch:
 permissions:
@@ -24,6 +26,10 @@ jobs:
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_guard_test.cpp -o /tmp/terrain_guard_test
           /tmp/terrain_guard_test
+      - name: Test actual movement packet contract
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_packet_test.cpp net/movement.cpp -o /tmp/terrain_packet_test
+          /tmp/terrain_packet_test
       - name: Test collision data integrity and retry policy
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/collision_integrity_test.cpp -o /tmp/collision_integrity_test

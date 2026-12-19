@@ -53,8 +53,8 @@ as a successful prevention test.
    moving transport, dynamic floor and device scenarios before closing.
 6. Deterministic fault injection (delays, corrupt/missing data, stalls, eviction,
    low memory) with existing recovery disabled; no invalid position commits.
-7. Add isolated .dbg terraintest diagnostics, prevention/detection/recovery
-   counters and rate-limited logs. No save/player state changes from fixtures.
+7. Initial isolated .dbg terraintest and .dbg terrainstats, prevention/detection/recovery
+   counters and rate-limited logs implemented. Device execution and packet routing regression pending.
 8. Refine recovery only after prevention passes independently; distinguish
    legitimate falling and lethal fall damage; verify no exploitable relocation.
 9. Vita compile, offline/online hardware playthroughs and memory/frame budget
@@ -259,5 +259,37 @@ Reconvert needed: no.
   are not covered by this reserve; Vita performance and actual free
   memory need measurement. Reserve capacity/use/hits/misses are recorded
   in the rate-limited collision-hold log.
+
+Reconvert needed: no.
+
+
+## Phase 7 — intermediate support and diagnostics
+
+- Walking candidates sample verified support along the final swept chord at
+  intervals no greater than 0.35 yd, up to 23 probes for the existing eight-yard
+  limit. Short ordinary steps still perform just the endpoint check. All samples
+  use the unchanged starting feet height, so steps cannot accumulate fictitious
+  lift during a single frame. A rejected path never publishes its scratch floor.
+- The sample check is conservative and discrete; a narrow hole between samples
+  is not guaranteed to be detected, and genuine lower support still permits a
+  fall. This is not a complete coupled XYZ or continuous footprint proof.
+- `.dbg terraintest` runs the same pure guard/reserve fixtures as the desktop
+  executable and prints failures and totals into local system chat and the perf
+  log. The fixtures do not touch the live player, save, streamer or transport
+  state, and do not use recovery. `.dbg terrainstats` prints the counters alone.
+  Both exact commands are consumed locally, not forwarded to the realm.
+- Local counters reset on world entry: hold events (may occur multiple times
+  per frame), rejected walk frames, descent holds, arrival holds and automatic
+  fall rescues. Streamer counters follow streamer lifetime, not character
+  lifetime. A rescue is not a prevention success.
+- Host self-test: 84 assertions, including a rejected intermediate void with
+  valid endpoints and a separately tested safe axis alternative.
+- Real streamer fixture: disconnected building floors over a terrain hole
+  distinguish actual geometric support from a plausible endpoint.
+- Eight isolated guard-to-real-Mover wire assertions verify stop/heartbeat and
+  actual FALL_LAND payloads without a rescue or a live save. This tests the wire
+  contract, not full main-loop/realm integration.
+- Still needed: packet-level validation of the live movement integration,
+  continuous/coupled collision proof, dynamic transport faults and Vita testing.
 
 Reconvert needed: no.

@@ -29,6 +29,7 @@
 #include "world.h"
 #include "w3d_collision.h"
 #include "terrain_guard.hpp"
+#include "terrain_selftest.hpp"
 #include "vram_guard.hpp"
 #include "glue_data.hpp"
 #include "login.hpp"
@@ -1205,6 +1206,7 @@ int main() {
     bool safeValid = false;
     float groundedFor = 0;
     uint32_t fallRescues = 0;
+    uint32_t terrainHoldEvents = 0, rejectedWalkFrames = 0, verticalHoldFrames = 0, arrivalHoldFrames = 0;
     bool floorHeldLogged = false;   // 6.16
     float wallUs = 0, wallUsShown = 0;   // wall test time accumulated per HUD refresh
     uint32_t heldDir = 0;
@@ -1734,6 +1736,7 @@ int main() {
             glueView.clear();
         }
         if (g_login.justEnteredWorld()) {
+            fallRescues = terrainHoldEvents = rejectedWalkFrames = verticalHoldFrames = arrivalHoldFrames = 0;
             const float* p = g_login.worldPosition();
             memcpy(pl, p, sizeof pl);   // the character, whether or not its tile is in the pack
             charYaw = g_login.orientation();
@@ -2162,6 +2165,31 @@ int main() {
         const bool online = g_login.online();
         w3n::GameSession* game = online ? &g_login.game() : nullptr;
         const uint32_t netMs = online ? g_login.sessionMs() : 0;
+
+        if (game && game->terrainDbgRequest) {
+            const uint8_t request = game->terrainDbgRequest;
+            game->terrainDbgRequest = 0;
+            char message[240];
+            if (request & 1) {
+                const auto test = terrain_guard::runSelfTest([&](const char* failure) {
+                    game->addSystem(std::string("Terrain test FAIL: ") + failure, netMs);
+                    perf::event("terrain test FAIL: %s", failure);
+                });
+                snprintf(message, sizeof message, "Terrain self-test: %d checks, %d failures (isolated; no rescue)", test.checks, test.failures);
+                game->addSystem(message, netMs);
+                perf::event("%s", message);
+            }
+            const auto& st = streamerStats();
+            snprintf(message, sizeof message, "Terrain session: %u hold events, %u rejected walk frames, %u descent holds, %u arrival holds, %u automatic rescues",
+                     (unsigned)terrainHoldEvents, (unsigned)rejectedWalkFrames, (unsigned)verticalHoldFrames, (unsigned)arrivalHoldFrames, (unsigned)fallRescues);
+            game->addSystem(message, netMs);
+            perf::event("%s", message);
+            snprintf(message, sizeof message, "Collision streamer: %u rejected, %u read failures, %u allocation failures; reserve %u/%u bytes (%u hits, %u misses)",
+                     (unsigned)st.integrityRejected, (unsigned)st.integrityReadFailed, (unsigned)st.integrityAllocFailed,
+                     (unsigned)st.physicsReserveUsed, (unsigned)st.physicsReserveBytes, (unsigned)st.physicsReserveHits, (unsigned)st.physicsReserveMisses);
+            game->addSystem(message, netMs);
+            perf::event("%s", message);
+        }
 
         if (online) {   // 7.04: an intro the server started, and the one playing
             w3n::WorldClient& wcm = g_login.worldClientMut();
@@ -2665,6 +2693,7 @@ int main() {
                     rideAwaitingFloor = false;
                     return false;
                 }
+                ++arrivalHoldFrames;
                 if (rideHoldFrames++ == 0)
                     perf::event("ride: transport %llx has no floor here yet (model loading) - holding the passenger at %.1f %.1f %.1f on it",
                                 (unsigned long long)ride.guid, ride.lx, ride.ly, ride.lz);
@@ -2676,6 +2705,7 @@ int main() {
             if (serverMoveNow) {
                 // handled above
             } else if (wrongMap || (onlineWalk && destinationPending && !ride.guid && !pendingTransport.active)) {
+                ++arrivalHoldFrames;
                 // This is not a fall or recovery. Keep the server's arrival coordinates
                 // and continue servicing UI/network after the screen's time limit.
                 airborne = jumped = false;
@@ -2708,6 +2738,7 @@ int main() {
                     } else game->castSpell(8690, netMs);
                 }
             } else if (transportMapWait) {
+                ++arrivalHoldFrames;
                 // A path changing continent is NOT permission to relocate the player. Wait for SMSG_NEW_WORLD,
                 // without falling through the now-hidden deck, clearing ONTRANSPORT, or sending remote-map XYZ
                 // as movement in the old world. The network/UI keep running.
@@ -3005,6 +3036,7 @@ int main() {
                     return terrain_guard::corridorReady(x, y, nx, ny, 2.0f * kWalkerRadius, kTileSize, streamerCollisionReadyAt);
                 };
                 auto reportCollisionHold = [&]() {
+                    ++terrainHoldEvents;
                     static uint32_t lastHoldLog = 0;
                     if (netMs - lastHoldLog >= 3000) {
                         lastHoldLog = netMs;
@@ -3195,15 +3227,21 @@ int main() {
                         const float liftMax = kStepHeight + 1.0f;
                         auto acceptable = [&](float x, float y) {
                             if (!collisionCorridor(pl[0], pl[1], x, y)) return false;
-                            if (!floorW(x, y, pl[2], &ground) || !std::isfinite(ground) ||
-                                ground > pl[2] + liftMax || (airborne && ground > pl[2] + terrain_guard::landingTolerance)) return false;
-                            return verifiedWalkSupport(x, y, ground);
+                            float candidateGround = 0;
+                            const bool supported = terrain_guard::sampleSupportPath(pl[0], pl[1], x, y, [&](float px, float py) {
+                                return floorW(px, py, pl[2], &candidateGround) && std::isfinite(candidateGround) &&
+                                    candidateGround <= pl[2] + liftMax && (!airborne || candidateGround <= pl[2] + terrain_guard::landingTolerance) &&
+                                    verifiedWalkSupport(px, py, candidateGround);
+                            });
+                            if (supported) ground = candidateGround;
+                            return supported;
                         };
                         const auto step = terrain_guard::chooseStep(pl[0], pl[1], nx, ny, 8.0f,
                             [&](float& x, float& y) { return clipLocal(pl[0], pl[1], pl[2], x, y, true); },
                             acceptable);
                         nx = step.x; ny = step.y; acceptedStep = step.accepted;
                         if (!acceptedStep) {
+                            ++rejectedWalkFrames;
                             wallHit = true;
                             static uint32_t lastLiftLog = 0;
                             if (netMs - lastLiftLog > 3000) {
@@ -3397,7 +3435,7 @@ int main() {
                         plVz = descent.velocity;
                         landed = descent.landed;
                         heldVertical = descent.held;
-                        if (heldVertical) reportCollisionHold();
+                        if (heldVertical) { ++verticalHoldFrames; reportCollisionHold(); }
                     } else {
                         // A rising player also has a body footprint, not just one
                         // point at its centre. Use the lowest verified ceiling.

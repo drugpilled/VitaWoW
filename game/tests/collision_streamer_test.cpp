@@ -1,5 +1,6 @@
 // Real streamer worker/publication test: no player save or external assets.
 #include "../source/world.h"
+#include "../source/terrain_guard.hpp"
 #include "collision_fixtures.hpp"
 #include <chrono>
 #include <thread>
@@ -46,7 +47,20 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     // a small area near (3,3) and is two yards above the larger triangle.
     auto& upper=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris);
     upper.z[0]=upper.z[1]=upper.z[2]=200;
-    if(supportMode==1) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
+    if(supportMode==1 || supportMode==4) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
+    if(supportMode==4) {
+        // Two genuine disconnected floor patches about 4 yd apart,
+        // above an authored terrain hole; both endpoint heights are valid.
+        auto& second=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris+sizeof(W3dCollTri));
+        upper={}; second={};
+        upper.x[1]=246; upper.y[2]=246;
+        second.x[0]=492; second.x[1]=738; second.x[2]=492; second.y[2]=246;
+        // Both patches only overlap the first grid cell.
+        auto& h=at<W3dCollHeader>(c);
+        h.indexCount=2;
+        auto* starts=&at<uint32_t>(c,h.offCells);
+        for(int i=1;i<=4;++i) starts[i]=2;
+    }
     if(supportMode==2) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+255*sizeof(W3dGroundChunk)).flags=0;
     if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
     if(corrupt==W3D_ENTRY_GROUND) at<W3dGroundHeader>(g).zScale=std::numeric_limits<float>::infinity();
@@ -143,6 +157,22 @@ int main(int argc,char** argv) {
               !streamerSupportBelow(3,3,9,&support,&building));
         check("real building floor remains valid despite terrain absence",
               streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        stop();
+    }
+    writePack(path,0,false,false,false,4);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("disconnected real floor fixture publishes",until(ready));
+        auto support=[](float x,float y) {
+            float z=0;bool building=false;
+            return streamerSupportBelow(x,y,11,&z,&building)&&building&&std::fabs(z-10)<0.02f;
+        };
+        check("both ends of disconnected floor path supported",support(1,0.5f)&&support(5,0.5f));
+        check("real streamer exposes void between floor patches",!support(3,0.5f));
+        check("real streamer path rejects crossing disconnected floors",
+              !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
+        check("ordinary supported movement on same floor still valid",
+              terrain_guard::sampleSupportPath(0.5f,0.5f,1,0.5f,support));
         stop();
     }
     for(uint32_t kind:{W3D_ENTRY_COLLISION,W3D_ENTRY_GROUND,W3D_ENTRY_TERRAIN,W3D_ENTRY_LIQUID}) {

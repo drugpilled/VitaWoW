@@ -45,6 +45,25 @@ Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, 
     return {x, y, false};
 }
 
+// Bound extra floor queries to longer moves (ordinary short walking frames
+// still make one endpoint query). This samples the chord, not a continuous
+// capsule proof: cracks smaller than the spacing require geometric checks.
+constexpr float supportSpacing = 0.35f;
+constexpr float maxWalkStep = 8.0f;
+template<class Probe>
+bool sampleSupportPath(float x, float y, float nx, float ny, Probe probe) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(nx) || !std::isfinite(ny)) return false;
+    const float length = std::hypot(nx-x, ny-y);
+    if (!std::isfinite(length) || length > maxWalkStep) return false;
+    const int count = std::max(1, static_cast<int>(std::ceil(length/supportSpacing)));
+    for (int i=1; i<=count; ++i) {
+        const float t = static_cast<float>(i)/count;
+        // Use the exact requested endpoint, not a rounded reconstruction.
+        if (!probe(i==count ? nx : x+(nx-x)*t, i==count ? ny : y+(ny-y)*t)) return false;
+    }
+    return true;
+}
+
 // Downward sweeps may only land on a real surface crossed from above.
 // The small shared tolerance accommodates quantisation at existing contact,
 // not the ordinary walker's step-up allowance.

@@ -139,6 +139,15 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
     }
 }
 // FactionTemplate membership bits: Alliance=2, Horde=4 (net/factions.hpp).
+inline bool dialogueSettlement(uint32_t flags, uint32_t zoneFlags) {
+    return (flags & 0x200u) && !((flags | zoneFlags) & 0x100u);
+}
+inline bool dialogueLandmark(uint32_t area, uint32_t zone, uint32_t parent, uint32_t flags, bool instance) {
+    return area && parent && area != zone && !(flags & 0x300u) && !instance;
+}
+inline bool dialogueDungeonFound(bool sourceInstance, bool destinationInstance, bool available) {
+    return !sourceInstance && destinationInstance && available;
+}
 inline bool dialogueOpposingFaction(uint32_t playerMask, uint32_t npcMask) {
     const uint32_t player = playerMask & 6u, npc = npcMask & 6u;
     return (player == 2u && npc == 4u) || (player == 4u && npc == 2u);

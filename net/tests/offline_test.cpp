@@ -138,6 +138,22 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    DialogueFrequency frequency{};
+    CHECK(frequency.allow(0, 0), "first heal remark");
+    CHECK(!frequency.allow(0, 29999), "heal cooldown");
+    CHECK(frequency.allow(0, 30000), "heal cooldown expires");
+    CHECK(frequency.allow(1, 30000), "combat independent of healing");
+    CHECK(!frequency.allow(1, 44999), "combat cooldown");
+    CHECK(frequency.allow(1, 45000), "combat cooldown expires");
+    CHECK(frequency.allow(2, 45000), "pet independent of combat");
+    CHECK(!frequency.allow(2, 59999), "pet cooldown");
+    CHECK(frequency.allow(2, 60000), "pet cooldown expires");
+    CHECK(frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CombatBoss), 45000), "boss remark bypasses generic combat cooldown");
+    CHECK(!frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CombatBoss), 45001), "boss remark cannot spam");
+    CHECK(frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CommandAffirmative), 45001) &&
+          frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CommandAffirmative), 45001), "orders unrestricted");
+    DialogueFrequency wrap{};
+    CHECK(wrap.allow(1, 0xfffffff0u) && !wrap.allow(1, 10u) && wrap.allow(1, 15000u), "frequency timer wrap");
     W3dCharHeader racialModels[3]{};
     racialModels[0].race = 1; racialModels[0].modelId = 123;
     racialModels[1].race = 1; racialModels[1].modelId = 123;

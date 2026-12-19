@@ -3,7 +3,7 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Safer terrain movement", "Walking and swimming now wait for the world collision data before moving through an unfinished tile. This helps prevent falling through floors while terrain streams in."},
+    {"Safer terrain movement", "Walking and swimming now wait for the world collision data before moving through an unfinished tile. Corrupt terrain and collision data are rejected before use, and temporary read or allocation failures are retried without flooding the loader."},
     {"Indoor rule matches the game", "Furniture in building rooms that the game lights indoors but does not label as interior, such as Teldrassil's tree rooms, now gets the room light instead of outdoor sun."},
     {"Floor light in tree and cave rooms", "Characters and creatures under a roof now take their floor's baked colour even in rooms the game does not mark as interior, such as the tree interiors of Aldrassil in Teldrassil, not only in Undercity-style halls."},
     {"Characters take the floor's colour", "Inside Undercity and other buildings, you, companions and creatures are now lit by the colour of the floor they stand on, taken from the building's own baked lighting, so they match the walls and furniture around them as you walk from room to room. Lamps near them still add their glow. .dbg charlight shows how many characters use it."},

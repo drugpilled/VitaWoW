@@ -61,3 +61,40 @@ as a successful prevention test.
    solely on host unit tests.
 
 No converted-data format changes in the initial slice. Reconvert needed: no.
+
+## Phase 2 — collision payload validation and retry policy
+
+- Worker validates static TERR, GRND and COLL after either ordinary or glued
+  reads, before heightfield construction, cache publication or floor/wall queries.
+  Checked tile ownership/origin, finite and bounded transforms, section alignment
+  and ranges, offset overflow/overlap, terrain vertex and batch index bounds,
+  collision grid offsets, monotonic cell ranges, sorted references and spatial
+  coverage (with tolerance for the existing writer's quantisation seams).
+  Exact-ground chunk count/flags and authored holes are validated.
+- Pack index header/entry ranges are checked before allocation or use. An
+  impossible TERR slot size is rejected before multiplying by the slot count.
+  Legacy terrain fallback refuses unfilled heightfield samples.
+- Read and allocation failures use bounded exponential retry (250 ms up to 8 s);
+  structurally invalid assets are quarantined for the open map-pack lifetime.
+  Tile eviction does not clear quarantine. A new map pack resets retry state
+  after the previous streamer's jobs drain. GRND and TERR failures now recover
+  from transient faults instead of silently staying unavailable.
+- Worker validation allocates no scratch memory. The retry ledger lives on the
+  streamer main thread. It records only failed entries and removes successful
+  entries. Debug fault hooks are compiled only into the host PC harness.
+- New counters distinguish rejected payloads, read faults and allocation faults.
+  Existing rate-limited terrain-hold diagnostics include the latest fault code.
+- Host regression covers exhaustive fixture truncation, invalid ranges, wrong
+  tile IDs, nonfinite transforms, missing grid references, valid holes and
+  legacy headers, and deterministic mutations. Real streamer test checks actual
+  publication, quarantine through eviction, resource frees, bounded retry and
+  map reopen; CI additionally generates WMO/terrain assets using the converter
+  and validates both exact-ground and legacy output with the runtime validator.
+- This does not validate arbitrary semantic edits to otherwise sound data,
+  all possible collision degeneracies, CRCs, source parity, dynamic object
+  meshes or cross-tile surface continuity. The current format has no per-entry
+  checksum. The old writer may quantise a degenerate triangle near a seam, so
+  rejecting every quantised degenerate triangle would risk rejecting valid packs.
+  Audit those defects separately rather than hiding them with automatic recovery.
+
+Reconvert needed: no (read-side changes; format and converter writes unchanged).

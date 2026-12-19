@@ -1,0 +1,143 @@
+// Real streamer worker/publication test: no player save or external assets.
+#include "../source/world.h"
+#include "collision_fixtures.hpp"
+#include <chrono>
+#include <thread>
+#include <fstream>
+#include <string>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+
+void pcTestIoDelay(int, uint32_t, uint32_t) {}
+size_t stubLinearUsed();
+size_t stubTexturesLive();
+
+using namespace std::chrono;
+static int checks=0,failures=0;
+static void check(const char* label,bool ok) {
+    ++checks;
+    if (!ok) { ++failures; std::printf("FAIL %s\n",label); }
+}
+static const float cam[3]={100,100,10}, farCam[3]={2000,2000,10};
+static bool ready() { return streamerCollisionReadyAt(cam[0],cam[1]); }
+static void frame(const float* p=cam) {
+    streamerUpdate(p,300);
+    streamerEndFrame();
+    std::this_thread::sleep_for(milliseconds(2));
+}
+template<class Pred> static bool until(Pred pred,int ms=3000) {
+    auto end=steady_clock::now()+milliseconds(ms);
+    do { frame(); if(pred()) return true; } while(steady_clock::now()<end);
+    return false;
+}
+static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false) {
+    auto t=terrainFixture(legacy),g=groundFixture(),c=collFixture();
+    // The fallback terrain spans the whole tile, while the exact ground
+    // and COLL offer independent support surfaces at 0 and 10 yd.
+    auto& h=at<W3dTerrainHeader>(t);
+    h.origin[2]=0;
+    h.posScale[0]=h.posScale[1]=kTileSize/32767.0f;
+    auto* v=&at<W3dTerrainVertex>(t,h.offVertices);
+    v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
+    at<W3dGroundHeader>(g).origin[2]=0;
+    for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).flags=W3D_GROUND_CHUNK_PRESENT;
+    if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
+    if(corrupt==W3D_ENTRY_GROUND) at<W3dGroundHeader>(g).zScale=std::numeric_limits<float>::infinity();
+    if(corrupt==W3D_ENTRY_TERRAIN) at<uint16_t>(t,h.offIndices)=65535;
+    std::vector<uint8_t> b(sizeof(W3dPackHeader));
+    std::vector<W3dEntry> index;
+    auto add=[&](uint32_t type,const std::vector<uint8_t>& data) {
+        while(b.size()%4)b.push_back(0);
+        index.push_back({type,id,uint32_t(b.size()),uint32_t(data.size())});
+        b.insert(b.end(),data.begin(),data.end());
+    };
+    add(W3D_ENTRY_TERRAIN,t);add(W3D_ENTRY_GROUND,g);add(W3D_ENTRY_COLLISION,c);
+    uint32_t offset=append(b,index.data(),index.size());
+    at<W3dPackHeader>(b)={W3DP_MAGIC,W3DP_VERSION,uint32_t(index.size()),offset};
+    std::ofstream f(path,std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()),b.size());
+}
+static bool start(PackIndex& idx,const std::string& path) {
+    char err[256]{};
+    if(!idx.open(path.c_str(),err,sizeof err)||!streamerInit(&idx,err,sizeof err)) {
+        std::fprintf(stderr,"init %s\n",err); return false;
+    }
+    return true;
+}
+static void stop() {
+    streamerTestCollisionFaults(0,0,0,0);
+    streamerShutdown();
+    check("all linear buffers freed",stubLinearUsed()==0);
+    check("all textures freed",stubTexturesLive()==0);
+}
+
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;
+    std::string path=std::string(argv[1])+"/collision-fixture.w3dp";
+    for(int mutation=0;mutation<3;++mutation) {
+        writePack(path);
+        std::fstream file(path,std::ios::binary|std::ios::in|std::ios::out);
+        W3dPackHeader header{};
+        file.read(reinterpret_cast<char*>(&header),sizeof header);
+        if(mutation==0) {
+            header.entryCount=UINT32_MAX;
+            file.seekp(0); file.write(reinterpret_cast<char*>(&header),sizeof header);
+        } else {
+            W3dEntry entry{};
+            file.seekg(header.indexOffset); file.read(reinterpret_cast<char*>(&entry),sizeof entry);
+            if(mutation==1)entry.offset=UINT32_MAX; else entry.id=4096;
+            file.seekp(header.indexOffset); file.write(reinterpret_cast<char*>(&entry),sizeof entry);
+        }
+        file.close();
+        PackIndex invalid;char err[128]{};
+        check("malformed pack index rejected before streaming",!invalid.open(path.c_str(),err,sizeof err));
+    }
+    writePack(path);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("unpublished tile not ready",!ready());
+        check("valid pack publishes collision",until(ready));
+        float z[8];uint16_t flags[8];
+        check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
+        stop();
+    }
+    for(uint32_t kind:{W3D_ENTRY_COLLISION,W3D_ENTRY_GROUND,W3D_ENTRY_TERRAIN}) {
+        writePack(path,kind);
+        PackIndex idx;if(!start(idx,path))return 2;
+        uint32_t before=streamerStats().integrityRejected;
+        check("corruption reaches actual asynchronous rejection",until([&]{return streamerStats().integrityRejected>before;}));
+        check("malformed asset cannot grant readiness",!ready());
+        if(kind==W3D_ENTRY_COLLISION) {
+            float z[8];uint16_t flags[8];
+            check("bad COLL never published for query",streamerFloorsAt(cam[0],cam[1],8,z,flags)==0);
+        }
+        if(kind==W3D_ENTRY_TERRAIN) {
+            float z=0;check("bad TERR never builds queryable heightfield",!streamerGroundHeight(cam[0],cam[1],&z));
+        }
+        for(int i=0;i<20;++i)frame(farCam);
+        for(int i=0;i<120;++i)frame();
+        check("quarantine survives tile eviction and reload",streamerStats().integrityRejected==before+1&&!ready());
+        stop();
+    }
+    struct Fault { uint32_t read, alloc; };
+    for(Fault fault: {Fault{W3D_ENTRY_TERRAIN,0},Fault{W3D_ENTRY_GROUND,0},Fault{W3D_ENTRY_COLLISION,0},
+                      Fault{0,W3D_ENTRY_GROUND},Fault{0,W3D_ENTRY_COLLISION}}) {
+        writePack(path);
+        PackIndex idx;if(!start(idx,path))return 2;
+        const uint32_t beforeRead=streamerStats().integrityReadFailed,beforeAlloc=streamerStats().integrityAllocFailed;
+        streamerTestCollisionFaults(fault.read,fault.read?2:0,fault.alloc,fault.alloc?2:0);
+        auto failed=[&](){return streamerStats().integrityReadFailed>beforeRead||streamerStats().integrityAllocFailed>beforeAlloc;};
+        check("fault injected in real load path",until(failed));
+        check("transient failure never grants readiness",!ready());
+        auto then=steady_clock::now();
+        check("loader retries and publishes without relocation",until(ready,4000));
+        check("retry rate bounded by backoff",duration_cast<milliseconds>(steady_clock::now()-then).count()>=700);
+        check("exactly two faults consumed",streamerStats().integrityReadFailed==beforeRead+(fault.read?2:0)&&
+                                             streamerStats().integrityAllocFailed==beforeAlloc+(fault.alloc?2:0));
+        stop();
+    }
+    std::remove(path.c_str());
+    std::printf("Collision streamer: %d checks, %d failures\n",checks,failures);
+    return failures!=0;
+}

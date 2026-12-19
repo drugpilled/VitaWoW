@@ -18,6 +18,8 @@
 #include "hlod.hpp"
 #include "vram_guard.hpp"
 #include "w3d_collision.h"
+#include "w3d_collision_integrity.h"
+#include "collision_retry.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
 #include "w3d_grass.h"
@@ -198,6 +200,9 @@ struct Job {
     float key = 0;
     // perf log (stage 6): the IO thread's time on it - the read from the SD card, then the cache flush / height field
     uint32_t readUs = 0, cpuUs = 0;
+    uint32_t tileId = 0;
+    bool attempted = false;
+    w3d_integrity::Error integrity = w3d_integrity::Error::None;
 };
 
 // Stage 5.30: the read order. Every queued read carries the spot it is needed at and a class; each frame the queue is
@@ -403,6 +408,52 @@ u32 g_frame = 0;
 
 GpuTex g_white;
 StreamStats g_stats;
+// Fault state is indexed by entry kind and tile, not the lifetime of a
+// resident TileExt. Eviction cannot accidentally reset a malformed entry.
+std::unordered_map<uint64_t, terrain_guard::Retry> g_collisionRetry;
+#ifdef W3D_PC_TEST
+// Only the PC regression harness can schedule these deterministic faults.
+// Atomics allow a worker to consume a read fault without touching main-thread state.
+std::atomic<uint32_t> g_testReadKind{0}, g_testAllocKind{0};
+std::atomic<unsigned> g_testReadCount{0}, g_testAllocCount{0};
+bool takeTestFault(std::atomic<unsigned>& count) {
+    unsigned n = count.load();
+    while (n && !count.compare_exchange_weak(n,n-1)) {}
+    return n != 0;
+}
+#endif
+bool collisionTestAllocFault(JobKind kind) {
+#ifdef W3D_PC_TEST
+    return g_testAllocKind.load() == uint32_t(kind) && takeTestFault(g_testAllocCount);
+#else
+    (void)kind;
+    return false;
+#endif
+}
+uint64_t collisionRetryKey(JobKind kind, uint32_t tile) {
+    return (uint64_t(kind) << 32) | tile;
+}
+bool collisionRetryAllowed(JobKind kind, uint32_t tile, uint32_t now) {
+    const auto it = g_collisionRetry.find(collisionRetryKey(kind, tile));
+    return it == g_collisionRetry.end() || it->second.allowed(now);
+}
+void collisionFailed(JobKind kind, uint32_t tile, w3d_integrity::Error error, bool allocation = false) {
+    const bool malformed = error != w3d_integrity::Error::None;
+    g_collisionRetry[collisionRetryKey(kind, tile)].fail(streamerNowMs(), malformed);
+    if (malformed) ++g_stats.integrityRejected;
+    else if (allocation) ++g_stats.integrityAllocFailed;
+    else ++g_stats.integrityReadFailed;
+    g_stats.integrityLastTile = tile;
+    g_stats.integrityLastKind = static_cast<uint32_t>(kind);
+    g_stats.integrityLastError = static_cast<uint32_t>(error);
+}
+void collisionPublished(JobKind kind, uint32_t tile) {
+    g_collisionRetry.erase(collisionRetryKey(kind, tile));
+}
+void collisionComplete(const Job* j) {
+    if (j->ok) collisionPublished(j->kind, j->tileId);
+    else if (j->attempted) collisionFailed(j->kind, j->tileId, j->integrity);
+}
 
 // ------------------------------------------------------------------ IO side
 void buildHeightField(Tile* t) {
@@ -496,6 +547,18 @@ void runJob(Job* j, int worker = 0) {
 
 // The part of a job after its read: cache flush, the terrain's height field.
 void finishJob(Job* j, u64 t1) {
+    j->attempted = true;
+#ifdef W3D_PC_TEST
+    if (j->ok && g_testReadKind.load() == uint32_t(j->kind) && takeTestFault(g_testReadCount)) j->ok = false;
+#endif
+    // Both individual and glued reads take this path, before any consumer
+    // can dereference the blob. Worker only uses immutable job metadata.
+    if (j->ok) {
+        if (j->kind == JobKind::Terrain) j->integrity = w3d_integrity::terrain(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Ground) j->integrity = w3d_integrity::ground(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Collision) j->integrity = w3d_integrity::collision(j->dst,j->size,j->tileId);
+        if (j->integrity != w3d_integrity::Error::None) j->ok = false;
+    }
     if (j->ok && j->kind != JobKind::Placement && j->kind != JobKind::Collision && j->kind != JobKind::Display &&
         j->kind != JobKind::CharInfo && j->kind != JobKind::CharImg && j->kind != JobKind::Item &&
         j->kind != JobKind::Liquid && j->kind != JobKind::Ground && j->kind != JobKind::Grass) {   // CPU-only data needs no flush
@@ -597,6 +660,7 @@ void workerMain2(void*) { workerLoop(1, &g_wake2); }
 // 'e' must be an entry of g_index (its file comes from its position there); sizeOverride reads less than the entry holds.
 void submit(JobKind kind, const W3dEntry* e, uint8_t* dst, void* owner, uint32_t sizeOverride = 0) {
     Job* j = new Job{kind, (uint8_t)g_index->fileIndex(e), e->offset, sizeOverride ? sizeOverride : e->size, dst, owner};
+    j->tileId = e->id;
     memcpy(j->anchor, g_anchor.p, sizeof j->anchor);
     j->cls = g_anchor.cls;
     j->key = readKey(j->anchor, j->cls);
@@ -1024,11 +1088,32 @@ void releaseTile(TileExt* t) {
     if (t->pendingJobs == 0) finishTileRelease(t);
 }
 
+void requestGround(TileExt* t, const W3dEntry* e) {
+    if (!e || t->grnd || !collisionRetryAllowed(JobKind::Ground,e->id,streamerNowMs())) return;
+    // GRND is fixed-size; reject an invalid index size before allocating.
+    if (e->size != w3d_integrity::groundSize) {
+        collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::Header);
+        return;
+    }
+    t->grnd = collisionTestAllocFault(JobKind::Ground) ? nullptr : (uint8_t*)malloc(e->size);
+    if (!t->grnd) {
+        collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::None,true);
+        return;
+    }
+    t->grndSize = e->size;
+    ++t->pendingJobs;
+    submit(JobKind::Ground,e,t->grnd,t);
+}
+
 bool requestTile(int tx, int ty) {
     if (g_freeSlots.empty()) return false;
     const uint32_t id = w3d_tile_id(tx, ty);
     const W3dEntry* te = g_index->find(W3D_ENTRY_TERRAIN, id);
-    if (!te) return false;
+    if (!te || !collisionRetryAllowed(JobKind::Terrain,id,streamerNowMs())) return false;
+    if (te->size < offsetof(W3dTerrainHeader,offTex2)) {
+        collisionFailed(JobKind::Terrain,id,w3d_integrity::Error::Header);
+        return false;
+    }
     TileExt* t = new TileExt;
     t->tx = tx;
     t->ty = ty;
@@ -1059,14 +1144,8 @@ bool requestTile(int tx, int ty) {
             t->pendingJobs++;
         }
     }
-    if (const W3dEntry* ge = g_index->find(W3D_ENTRY_GROUND, id)) {   // 6.18a: the exact ground (74 KB), read with the terrain
-        t->grnd = (uint8_t*)malloc(ge->size);
-        if (t->grnd) {
-            t->grndSize = ge->size;
-            submit(JobKind::Ground, ge, t->grnd, t);
-            t->pendingJobs++;
-        }
-    }
+    // Exact ground is read with terrain; a transient failure retries near the player.
+    requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
     if (const W3dEntry* gre = g_index->find(W3D_ENTRY_GRASS, id)) {   // WoWVita: the ground effects (grass), CPU-only
         t->grass = (uint8_t*)malloc(gre->size);
         if (t->grass) {
@@ -1381,6 +1460,7 @@ void onJobDone(Job* j) {
         case JobKind::Collision: {
             CollLoad* c = (CollLoad*)j->owner;
             TileExt* t = c->tile;
+            if (t && !t->doomed) collisionComplete(j);
             if (!t || t->doomed || !j->ok) {
                 freeColl(c->buf, c->linear);
             } else {
@@ -1401,6 +1481,7 @@ void onJobDone(Job* j) {
         case JobKind::Placement: {
             TileExt* t = (TileExt*)j->owner;
             t->pendingJobs--;
+            if (!t->doomed && (j->kind == JobKind::Terrain || j->kind == JobKind::Ground)) collisionComplete(j);
             if (!t->doomed && j->ok) {
                 if (j->kind == JobKind::Terrain) {
                     GSPGPU_FlushDataCache(t->terr, j->size);
@@ -1428,7 +1509,7 @@ void onJobDone(Job* j) {
                                 }
                     }
                 } else if (j->kind == JobKind::Ground) {
-                    if (!w3d_ground_valid(t->grnd, t->grndSize)) { free(t->grnd); t->grnd = nullptr; }
+                    // Worker validated the completed GRND before marking it successful.
                 } else if (j->kind == JobKind::Liquid) {
                     if (!w3d_liquid_valid(t->liq, t->liqSize)) { free(t->liq); t->liq = nullptr; }
                 } else if (j->kind == JobKind::Water) {
@@ -1498,7 +1579,10 @@ void onJobDone(Job* j) {
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
             if (t->pendingJobs == 0) {
                 if (t->doomed) finishTileRelease(t);
-                else t->state = TileState::WaitingDeps;
+                else if (!t->th) releaseTile(t); // failed TERR: free the slot; retry only after backoff
+                else if (t->state == TileState::Loading) t->state = TileState::WaitingDeps;
+                // A GRND retry on an already drawable tile must not reattach lighting
+                // or reset its progressive loading state.
             }
             break;
         }
@@ -2040,7 +2124,15 @@ bool g_packHasPortals = false;   // 6.57g: a model with a portal table was loade
 
 static void localLightsLoad();   // lighting phase 4 (below)
 bool streamerInit(PackIndex* index, char* err, size_t errLen) {
+    // Reject impossible slot allocations before multiplying size by the
+    // minimum slot count (size_t is 32-bit on Vita).
+    if (!index || !index->maxTerrainSize || index->maxTerrainSize > UINT32_MAX - 127u ||
+        ((index->maxTerrainSize + 127u) & ~127u) > linearSpaceFree() / 9) {
+        snprintf(err, errLen, "terrain slot exceeds streaming memory budget");
+        return false;
+    }
     g_index = index;
+    g_collisionRetry.clear(); // after previous map shutdown/drain, not on ordinary tile eviction
     g_quit = false;   // a map change shuts the streamer down and starts it again on the next pack
     g_freeSlots.clear();
     g_pool = nullptr;
@@ -2381,10 +2473,22 @@ void streamerShutdown() {
     g_localLightStatus = LocalLightLoad::Absent;
     g_localLightSerialized = g_localLightPeak = 0;
     g_index = nullptr;
+    g_collisionRetry.clear();
     C3D_TexDelete(&g_white.tex);
 }
 
 uint32_t streamerNowMs() { return (uint32_t)(uint64_t)ticksToMs(svcGetSystemTick()); }
+#ifdef W3D_PC_TEST
+void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations) {
+    auto kind = [](uint32_t type) {
+        return type == W3D_ENTRY_TERRAIN ? JobKind::Terrain : type == W3D_ENTRY_GROUND ? JobKind::Ground : JobKind::Collision;
+    };
+    g_testReadKind = uint32_t(kind(readType));
+    g_testAllocKind = uint32_t(kind(allocType));
+    g_testReadCount = reads;
+    g_testAllocCount = allocations;
+}
+#endif
 
 bool streamerHasDisplay(uint32_t displayId) { return g_index && g_index->find(W3D_ENTRY_DISPLAY, displayId); }
 
@@ -2556,14 +2660,31 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
         float dx = std::max({x0 - camPos[0], 0.0f, camPos[0] - (x0 + kTileSize)});
         float dy = std::max({y0 - camPos[1], 0.0f, camPos[1] - (y0 + kTileSize)});
         float d = sqrtf(dx * dx + dy * dy);
+        const uint32_t id = w3d_tile_id(t->tx,t->ty);
+        if (d <= kCollLoadDist && !t->grnd && t->pendingJobs == 0) {
+            const float centre[3] = {x0+kTileSize*0.5f,y0+kTileSize*0.5f,camPos[2]};
+            AnchorScope as(centre,kClsColl);
+            requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
+        }
         if (d <= kCollLoadDist && !t->coll && !t->collLoad) {
-            const W3dEntry* ce = g_index->find(W3D_ENTRY_COLLISION, w3d_tile_id(t->tx, t->ty));
-            if (!ce) continue;
+            const W3dEntry* ce = g_index->find(W3D_ENTRY_COLLISION, id);
+            if (!ce || !collisionRetryAllowed(JobKind::Collision,id,nowMs)) continue;
+            if (ce->size < sizeof(W3dCollHeader)) {
+                collisionFailed(JobKind::Collision,id,w3d_integrity::Error::Header);
+                continue;
+            }
             bool linear = false;
             uint8_t* buf = nullptr;
-            if (heapFreeNow() > ce->size + kCollHeapReserve) buf = (uint8_t*)malloc(ce->size);   // 6.31: never the heap's last MBs
-            if (!buf) { buf = (uint8_t*)linearAlloc(ce->size); linear = true; ++g_stats.collHeapMiss; }
-            if (!buf) { ++g_stats.collFailed; g_stats.oomLastSize = ce->size; g_stats.oomLastFree = linearSpaceFree(); continue; }
+            if (!collisionTestAllocFault(JobKind::Collision)) {
+                if (ce->size <= heapFreeNow() && heapFreeNow() - ce->size > kCollHeapReserve)
+                    buf = (uint8_t*)malloc(ce->size); // never the heap's last MBs
+                if (!buf) { buf = (uint8_t*)linearAlloc(ce->size); linear = true; ++g_stats.collHeapMiss; }
+            }
+            if (!buf) {
+                noteOom(g_stats.collFailed,ce->size);
+                collisionFailed(JobKind::Collision,id,w3d_integrity::Error::None,true);
+                continue;
+            }
             t->collLoad = new CollLoad{t, buf, ce->size, linear};
             const float near[3] = {std::clamp(camPos[0], x0, x0 + kTileSize), std::clamp(camPos[1], y0, y0 + kTileSize), camPos[2]};
             AnchorScope as(near, kClsColl);
@@ -2599,7 +2720,8 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
     for (int dx = -r; dx <= r; ++dx)
         for (int dy = -r; dy <= r; ++dy) {
             int tx = ctx + dx, ty = cty + dy;
-            if (!g_index->hasTile(tx, ty) || findTile(tx, ty)) continue;
+            if (!g_index->hasTile(tx, ty) || findTile(tx, ty) ||
+                !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
             float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
             float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
             want.push_back({tx, ty, ddx * ddx + ddy * ddy, false});
@@ -2614,7 +2736,8 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             for (int dy = -1; dy <= 1; ++dy) {
                 const int tx = ptx + dx, ty = pty + dy;
                 if (std::max(abs(tx - ctx), abs(ty - cty)) != r + 1) continue;   // only the next ring
-                if (!g_index->hasTile(tx, ty) || findTile(tx, ty)) continue;
+                if (!g_index->hasTile(tx, ty) || findTile(tx, ty) ||
+                !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
                 const float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
                 const float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
                 want.push_back({tx, ty, ddx * ddx + ddy * ddy, true});
@@ -3354,6 +3477,8 @@ bool streamerGroundHeightEx(float wx, float wy, float* out, bool* inHole) {
     const float* H = t->height.data();
     float h00 = H[y0 * kHeightN + x0], h10 = H[y0 * kHeightN + x0 + 1];
     float h01 = H[(y0 + 1) * kHeightN + x0], h11 = H[(y0 + 1) * kHeightN + x0 + 1];
+    if (!std::isfinite(h00) || !std::isfinite(h10) || !std::isfinite(h01) || !std::isfinite(h11) ||
+        std::min({h00,h10,h01,h11}) <= -1e8f) return false; // unfilled fallback samples are not a floor
     float h = (h00 * (1 - ax) + h10 * ax) * (1 - ay) + (h01 * (1 - ax) + h11 * ax) * ay;
     *out = h + t->th->origin[2];
     if (inHole && t->covered.size() == (size_t)kHeightN * kHeightN) {

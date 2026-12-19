@@ -2886,6 +2886,12 @@ int main() {
                         lastHoldLog = netMs;
                         perf::event("terrain prevention: local movement held for collision readiness at %.2f %.2f %.2f (map %lu)",
                                     pl[0], pl[1], pl[2], (unsigned long)curMap);
+                        const auto& integrity = streamerStats();
+                        if (integrity.integrityRejected || integrity.integrityReadFailed || integrity.integrityAllocFailed)
+                            perf::event("terrain integrity: rejected %lu read failures %lu allocation failures %lu, last tile %lu kind %lu error %lu",
+                                        (unsigned long)integrity.integrityRejected,(unsigned long)integrity.integrityReadFailed,
+                                        (unsigned long)integrity.integrityAllocFailed,(unsigned long)integrity.integrityLastTile,
+                                        (unsigned long)integrity.integrityLastKind,(unsigned long)integrity.integrityLastError);
                     }
                 };
                 if (!ride.guid && !game->dbgFly && (loadingWorld || !streamerCollisionReadyAt(pl[0], pl[1]))) {

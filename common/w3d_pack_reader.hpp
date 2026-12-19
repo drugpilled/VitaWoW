@@ -14,9 +14,26 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
         ok = false;
     }
     if (ok) {
-        out.resize(h.entryCount);
-        ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
-        if (!ok) snprintf(err, errLen, "%s: bad pack index", p);
+        // Validate the on-disk index before using its untrusted count to
+        // allocate memory. All writer payloads precede the index.
+        const bool endOk = fseek(f, 0, SEEK_END) == 0;
+        const long length = endOk ? ftell(f) : -1;
+        const uint64_t indexEnd = uint64_t(h.indexOffset) + uint64_t(h.entryCount) * sizeof(W3dEntry);
+        constexpr uint32_t maxEntries = 2000000; // 32 MB of index alone; beyond Vita's practical budget
+        ok = length >= 0 && h.indexOffset >= sizeof(W3dPackHeader) &&
+             h.entryCount <= maxEntries && indexEnd <= uint64_t(length);
+        if (ok) {
+            out.resize(h.entryCount);
+            ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
+        }
+        if (ok) for (const auto& e : out) {
+            if (e.offset < sizeof(W3dPackHeader) || uint64_t(e.offset) + e.size > h.indexOffset ||
+                ((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION) && e.id >= 4096)) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) { out.clear(); snprintf(err, errLen, "%s: bad pack index or entry range", p); }
     }
     *info = W3dPackInfo{};
     bool seenInfo = false;

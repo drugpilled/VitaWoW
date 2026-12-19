@@ -337,7 +337,9 @@ struct StreamStats {
     int workerCore = -9;             // core the IO thread runs on (-9 = synchronous fallback)
     double uploadMsLastFrame = 0;
     u32 collBytes = 0;               // COLL (floors + walls) resident in the heap
-    u32 collFailed = 0;              // COLL entries dropped because malloc failed (no walls/floors there)
+    u32 collFailed = 0;              // COLL allocation failures (retried with backoff)
+    u32 integrityRejected = 0, integrityReadFailed = 0, integrityAllocFailed = 0;
+    u32 integrityLastTile = 0, integrityLastKind = 0, integrityLastError = 0;
     int farTiles = 0;                // 6.24: tiles of the far ground (0: the pack has none)
     int farDrawn = 0;                // ... drawn last frame (where the detailed ground was not there)
     int farCached = 0;               // ... with a vertex buffer
@@ -430,6 +432,9 @@ const GtVramStats& streamerGtVramStats();
 // Stage 6.11: the clock of Model::drawableMs / Tile::readyMs / Tile::Bldg::openMs (milliseconds, wraps after 49 days: only
 // differences are used).
 uint32_t streamerNowMs();
+#ifdef W3D_PC_TEST
+void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations);
+#endif
 constexpr uint32_t kFadeMs = 500;        // an object appears over this long (6.12: 0.3 s read as a pop on the console)
 constexpr uint32_t kBldgWaitMs = 2500;   // a building waits for its lagging groups this long
 

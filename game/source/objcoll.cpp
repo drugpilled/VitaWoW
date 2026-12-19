@@ -148,5 +148,41 @@ bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b
     });
 }
 
+bool motionSweep(const Placed& prev,const Placed& cur,terrain_sweep::Point a,terrain_sweep::Point b,
+                 bool rising,unsigned& work,terrain_sweep::Hit& best,terrain_sweep::Point& contact) {
+    using namespace terrain_sweep;
+    if(!cur.coll||!std::isfinite(prev.scale)||!std::isfinite(cur.scale)||prev.scale<=0||cur.scale<=0)return false;
+    // Relative horizontal chord broad phase, including objects that move
+    // fully through the walker between snapshots.
+    const float ax=a.x-prev.pos[0],ay=a.y-prev.pos[1],bx=b.x-cur.pos[0],by=b.y-cur.pos[1];
+    const float dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+    const float t=l2>0?std::clamp(-(ax*dx+ay*dy)/l2,0.0f,1.0f):0;
+    if(std::hypot(ax+t*dx,ay+t*dy)>std::max(prev.radius,cur.radius)+0.05f)return true;
+    Point la{},lb{};
+    toLocal(prev,a.x,a.y,&la.x,&la.y);toLocal(cur,b.x,b.y,&lb.x,&lb.y);
+    la.z=(a.z-prev.pos[2])/prev.scale;lb.z=(b.z-cur.pos[2])/cur.scale;
+    if(std::max(la.z,lb.z)<cur.zmin-0.03f||std::min(la.z,lb.z)>cur.zmax+0.03f)return true;
+    // Rotation makes the relative path a curve, not a chord. Until it can
+    // be proven clear, refuse the potentially intersecting frame.
+    if(std::fabs(std::remainder(cur.yaw-prev.yaw,6.2831853f))>1e-6f||cur.scale!=prev.scale)return false;
+    Hit local;
+    if(!visitColl(cur.coll,la,lb,work,[&](Point u,Point v,Point w,bool){
+        if(rising)ascending(la,lb,u,v,w,true,local);
+        else descending(la,lb,u,v,w,true,local);
+    }))return false;
+    if(!local.found||(best.found&&local.t>=best.t))return true;
+    best=local;
+    const Point rel{la.x+(lb.x-la.x)*float(local.t),la.y+(lb.y-la.y)*float(local.t),local.z};
+    // Landing on a translating platform carries the remaining frame's
+    // transform, so the committed feet are not left under its new surface.
+    if(!rising){
+        toWorld(cur,rel.x,rel.y,&contact.x,&contact.y);contact.z=cur.pos[2]+rel.z*cur.scale;
+    }else{
+        contact={a.x+(b.x-a.x)*float(local.t),a.y+(b.y-a.y)*float(local.t),a.z+(b.z-a.z)*float(local.t)};
+    }
+    best.z=contact.z;
+    return true;
+}
+
 }  // namespace objcoll
 

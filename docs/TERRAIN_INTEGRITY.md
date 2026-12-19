@@ -343,3 +343,15 @@ Reconvert needed: no.
   platform gameplay still need testing. No new recovery teleport.
 
 Reconvert needed: no.
+
+
+### Moving platform relative sweeps
+The previous authoritative placement is retained for the next frame, keyed by
+owner and collision identity, and never supplies standalone support. A pure
+translation is swept exactly in relative object space, including a platform
+crossing a stationary foot. The contact is carried to the current deck pose
+and the remaining displacement is checked before commit. A potential
+intersection during changing rotation or scale fails closed, since its curved
+relative trajectory cannot be certified by a straight chord. Once the pose
+stabilizes, exact sweeps resume. This deliberately favors prevention over
+smooth airborne contact with turning/scaling objects.

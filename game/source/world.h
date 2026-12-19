@@ -506,9 +506,10 @@ bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFl
 // Arrival proof uses genuine support, never the walk-height membrane or fallback.
 bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
 // Exact descending floor intersection, ordered by time along the XYZ chord.
-struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0; };
+struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0, x=0, y=0; };
 bool streamerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
 bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
+bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper);
 bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius);

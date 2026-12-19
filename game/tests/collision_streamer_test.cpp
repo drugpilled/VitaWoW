@@ -233,9 +233,23 @@ int main(int argc,char** argv) {
                 check("old platform pose no longer supports passenger",!streamerObjFloorOf(25,20,20,15,1,&z));
                 check("current rotated scaled pose supplies floor",streamerObjFloorOf(25,25,20,18,1,&z)&&std::fabs(z-18)<0.02f);
                 const float a2[3]={22,20,21},b2[3]={28,20,15};
-                check("sweep transformed into current platform pose",streamerFloorSweep(a2,b2,&hit)&&hit.found&&std::fabs(hit.z-18)<0.02f);
-                streamerObjWmoTick(1032);
+                check("uncertain rotation or scale crossing conservatively held",!streamerFloorSweep(a2,b2,&hit));
+                streamerObjWmoTick(1032);streamerObjWmoPlace(w,pos,1.5707963f,2,25);
+                check("unchanged rotated pose permits exact sweep",streamerFloorSweep(a2,b2,&hit)&&hit.found&&std::fabs(hit.z-18)<0.02f);
+                streamerObjWmoTick(1048);
                 check("removed platform cannot supply stale floor",!streamerObjFloorOf(25,25,20,18,1,&z));
+                float oldPos[3]={18,20,14},newPos[3]={22,20,16};
+                streamerObjWmoPlace(w,oldPos,0,1,26);
+                streamerObjWmoTick(1064);streamerObjWmoPlace(w,newPos,0,1,26);
+                const float a3[3]={20,20,18},b3[3]={20,20,12};
+                check("authoritative translation recognized",streamerMovingCollision());
+                check("relative XYZ sweep catches translating floor crossed between poses",
+                      streamerFloorSweep(a3,b3,&hit)&&hit.found&&std::fabs(hit.t-0.5f)<0.02f&&std::fabs(hit.x-22)<0.02f&&std::fabs(hit.z-16)<0.02f);
+                const float a4[3]={20,20,15},b4[3]={20,20,15};
+                check("moving platform catches stationary foot crossed by platform",
+                      streamerFloorSweep(a4,b4,&hit)&&hit.found&&std::fabs(hit.z-16)<0.02f);
+                streamerObjWmoTick(1080);
+                check("removed moving platform cannot sweep from stale pose",!streamerMovingCollision()&&streamerFloorSweep(a3,b3,&hit)&&!hit.found);
             }
         }else{
             check("invalid OWMO never publishes",!w);

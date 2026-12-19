@@ -3142,6 +3142,9 @@ static void objWmoRelease(ObjWmo* o) {
     delete o;
 }
 static std::vector<objcoll::Placed> g_objPlaced;   // this frame's (streamerObjWmoPlace)
+static std::vector<objcoll::Placed> g_objPrevious;
+static std::vector<uint64_t> g_objPrevOwner;
+static bool g_movingCollision=false;
 static std::vector<uint64_t> g_objOwner;           // 7.08: whose each one is (parallel to g_objPlaced)
 uint64_t streamerObjFloorOwner(float x, float y, float zFeet) {
     uint64_t best = 0;
@@ -3170,6 +3173,12 @@ void streamerObjWmoPlace(const ObjWmo* w, const float pos[3], float yaw, float s
     pl.yaw = yaw;
     pl.scale = scale;
     pl.radius = w->radius * scale;
+    pl.zmin=w->bmin[2];pl.zmax=w->bmax[2];
+    if(owner)for(size_t i=0;i<g_objPrevOwner.size();++i)if(g_objPrevOwner[i]==owner&&g_objPrevious[i].coll==pl.coll){
+        const auto& p=g_objPrevious[i];
+        g_movingCollision|=p.pos[0]!=pl.pos[0]||p.pos[1]!=pl.pos[1]||p.pos[2]!=pl.pos[2]||p.yaw!=pl.yaw||p.scale!=pl.scale;
+        break;
+    }
     g_objPlaced.push_back(pl);
     g_objOwner.push_back(owner);
 }
@@ -3190,14 +3199,16 @@ bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius
 }
 void streamerObjWmoTick(uint32_t nowMs) {
     g_objUnknown.clear();
-    g_objPlaced.clear();
-    g_objOwner.clear();
+    g_objPrevious.swap(g_objPlaced);g_objPlaced.clear();
+    g_objPrevOwner.swap(g_objOwner);g_objOwner.clear();
+    g_movingCollision=false;
     for (auto it = g_objWmo.begin(); it != g_objWmo.end();) {
         if (nowMs - it->second->lastUseMs > 30000) { objWmoRelease(it->second); it = g_objWmo.erase(it); }
         else ++it;
     }
 }
 static void objWmoClear() {
+    g_objPrevious.clear();g_objPrevOwner.clear();g_movingCollision=false;
     g_objUnknown.clear();
     g_objPlaced.clear();
     g_objOwner.clear();
@@ -3661,7 +3672,7 @@ bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
 // Query all intersected terrain tiles and placed object floors. The work
 // budget is shared across assets; an incomplete result is never permission.
 template<class Visit,class Done>
-static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done) {
+static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true) {
     if(!terrain_sweep::finite(a)||!terrain_sweep::finite(b)||std::hypot(b.x-a.x,b.y-a.y)>terrain_guard::maxWalkStep||
        !streamerDynamicCorridorReady(a.x,a.y,b.x,b.y,kWalkerRadius))return false;
     const float xs[]={std::min(a.x,b.x)-0.03f,std::max(a.x,b.x)+0.03f};
@@ -3683,27 +3694,36 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
         if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit))return false;
         if(done())return true;
     }
-    for(const auto& p:g_objPlaced)
+    if(objects)for(const auto& p:g_objPlaced)
         if(!objcoll::visitFloors(p,a,b,work,&visit,[](void* ctx,terrain_sweep::Point u,terrain_sweep::Point v,terrain_sweep::Point w,bool building){
             (*static_cast<Visit*>(ctx))(u,v,w,building);
         }))return false;
     return true;
 }
-bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+bool streamerMovingCollision(){return g_movingCollision;}
+static bool sweepTerrainAndObjects(const float from[3],const float to[3],TerrainSweepHit* hit,bool rising) {
     using namespace terrain_sweep;
     Point a{from[0],from[1],from[2]},b{to[0],to[1],to[2]};
     Hit h;bool legacy=false;
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){descending(a,b,u,v,w,building,h);},[]{return false;}))return false;
-    *hit={h.found,h.building,float(h.t),h.z};
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
+        if(rising)ascending(a,b,u,v,w,building,h);else descending(a,b,u,v,w,building,h);
+    },[]{return false;},false))return false;
+    Point contact{a.x+(b.x-a.x)*float(h.t),a.y+(b.y-a.y)*float(h.t),h.z};
+    unsigned work=0;
+    for(size_t i=0;i<g_objPlaced.size();++i){
+        const auto& p=g_objPlaced[i];const objcoll::Placed* prev=&p;
+        if(g_objOwner[i])for(size_t j=0;j<g_objPrevOwner.size();++j)
+            if(g_objPrevOwner[j]==g_objOwner[i]&&g_objPrevious[j].coll==p.coll){prev=&g_objPrevious[j];break;}
+        if(!objcoll::motionSweep(*prev,p,a,b,rising,work,h,contact))return false;
+    }
+    *hit={h.found,h.building,float(h.t),h.z,contact.x,contact.y};
     return true;
 }
+bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+    return sweepTerrainAndObjects(from,to,hit,false);
+}
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
-    using namespace terrain_sweep;
-    Point a{from[0],from[1],from[2]},b{to[0],to[1],to[2]};
-    Hit h;bool legacy=false;
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){ascending(a,b,u,v,w,building,h);},[]{return false;}))return false;
-    *hit={h.found,h.building,float(h.t),h.z};
-    return true;
+    return sweepTerrainAndObjects(from,to,hit,true);
 }
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
     using namespace terrain_sweep;

@@ -22,6 +22,7 @@ struct Placed {
     float pos[3] = {0, 0, 0};
     float yaw = 0, scale = 1;
     float radius = 0;               // in the world (scale applied)
+    float zmin=0,zmax=0;             // collision bounds in object coordinates
 };
 
 // Highest floor of the object at (x, y) not higher than zFeet + step: true and *z (world).
@@ -35,4 +36,9 @@ bool collideMove(const Placed& p, float fromX, float fromY, float zFeet, float r
 // rotated/scaled platform. The caller shares the bounded work counter.
 bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b, unsigned& work,
                  void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool));
+// Sweep in relative object space between authoritative frame poses. Pure
+// translation is exact. Rotation/scale changes with a possible contact
+// conservatively return incomplete, rather than claim an unchecked crossing.
+bool motionSweep(const Placed& previous,const Placed& current,terrain_sweep::Point a,terrain_sweep::Point b,
+                 bool rising,unsigned& work,terrain_sweep::Hit& hit,terrain_sweep::Point& contact);
 }  // namespace objcoll

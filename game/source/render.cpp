@@ -2221,9 +2221,13 @@ static void charLightFrameBegin(const float camPos[3]) {
         g_clScanFrame = g_clFrame;
         memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
         float rr[3];
-        // inside: the portal walk says so, or well under the terrain (Undercity: some of its halls are outdoor-flagged groups)
-        float gnd;
-        const bool inside = rendererCameraInside() || (streamerGroundHeight(camPos[0], camPos[1], &gnd) && camPos[2] < gnd - 6.0f);
+        // inside: well under the terrain (Undercity: some of its halls are outdoor-flagged groups), or the portal walk says so AND
+        // there is a roof over the camera. Issue #71: the portal walk alone also answered "inside" in Stormwind's streets (its canal
+        // walls and halls are interior groups) and flipped as the camera moved; every tree, sign and the fountain then switched
+        // between the room's flat light and the night-darkened sun every few frames - a flicker that only showed at night
+        float gnd, ceil;
+        const bool underground = streamerGroundHeight(camPos[0], camPos[1], &gnd) && camPos[2] < gnd - 6.0f;
+        const bool inside = underground || (rendererCameraInside() && streamerCeilingAbove(camPos[0], camPos[1], camPos[2], &ceil));
         g_clInside = inside;
         g_clRoomN = inside ? (unsigned)streamerRoomColor(camPos, 16.0f, rr) : 0;
         g_clRoom = g_clRoomN >= 1;   // (the room: the furniture's own colour)

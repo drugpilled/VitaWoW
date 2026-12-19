@@ -12,11 +12,13 @@
 // Nothing here duplicates the login protocol: the session only produces the packets a 1.12.1 world
 // server would have produced after LOGIN_VERIFY_WORLD.
 #pragma once
+#include "offline_companion_dialogue.hpp"
 
 #include <array>
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../client.hpp"
@@ -71,6 +73,7 @@ public:
     const World& world() const { return world_; }
     const OfflineSaveData& saveData() const { return save_; }
     const std::string& lastError() const { return lastError_; }    void setGroundQuery(bool (*fn)(float, float, float, float*)) { world_.setGroundQuery(fn); }
+    uint8_t (*dialogueDisplayRace)(uint32_t) = nullptr;
     void setSink(PacketSink s) { sink_ = std::move(s); }
     void setCharacterName(const std::string& name) { save_.player.name = name; }
 
@@ -244,6 +247,21 @@ private:
     void handleRepair(const Bytes& data, uint32_t nowMs);
     void durabilityTick();
     void companionTick(uint32_t nowMs);
+    void speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs);
+    void speakParty(CompanionDialogue event, uint32_t nowMs);
+    std::array<uint64_t, kMaxGroup> dialogueManaGuid_{};
+    std::array<bool, kMaxGroup> dialogueLowMana_{};
+    // Last spoken variant plus one (zero means no previous line), per speaker and event.
+    std::array<uint64_t, kMaxGroup> dialogueVariantGuid_{};
+    std::array<std::array<uint8_t, static_cast<unsigned>(CompanionDialogue::Count)>, kMaxGroup> dialogueLastVariant_{};
+    RacialEncounterState dialogueEncounters_;
+    RacialEncounterState dialogueCreatureEncounters_;
+    DialogueFrequency dialogueFrequency_[kMaxGroup]{};
+    DialoguePartyGate dialoguePartyGate_;
+    bool dialogueNearInn_ = false;
+    bool dialogueCombat_ = false;
+    std::array<uint64_t, kMaxGroup> dialoguePetGuid_{};
+    std::array<bool, kMaxGroup> dialoguePetAlive_{};
     void petTick(uint32_t nowMs);
     // parity sweep 4: exploration, rest, falls, mirror timers
     void environmentTick(uint32_t nowMs);

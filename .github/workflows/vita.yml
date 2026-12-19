@@ -132,3 +132,7 @@ jobs:
             build-net/netcheck.vpk
             build-vita.log
           if-no-files-found: warn
+
+# Verify dialogue integration on Vita SDK (test-only commits do not trigger this workflow).
+
+# Verify asynchronous dialogue metadata on current branch head.

@@ -432,6 +432,7 @@ bool LoginFlow::startOffline() {
         return false;
     }
     offlineSession_.setup(&offlineData_, kOfflineSavePath);
+    offlineSession_.dialogueDisplayRace = streamerDisplayRace;
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
     offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {
         LiquidHere lq;

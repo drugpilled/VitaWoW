@@ -301,6 +301,9 @@ void freeColl(uint8_t* p, bool linear) {
 }
 
 PackIndex* g_index = nullptr;
+static std::unordered_map<uint32_t, uint8_t> g_displayRaces;
+static std::vector<W3dCharHeader> g_raceModels;
+static bool g_raceModelsLoaded = false;
 // One descriptor per pack file, used by the IO thread only. Stage 6.11: plain open()/lseek()/read(), no stdio. newlib's
 // buffered fread after an fseek refills its whole buffer from an aligned offset (a 10 KB texture cost a 64-128 KB read
 // from the card); the sdmc device's read() is one FSFILE_Read of exactly the size asked.
@@ -2039,6 +2042,9 @@ bool g_packHasPortals = false;   // 6.57g: a model with a portal table was loade
 
 static void localLightsLoad();   // lighting phase 4 (below)
 bool streamerInit(PackIndex* index, char* err, size_t errLen) {
+    g_displayRaces.clear();
+    g_raceModels.clear();
+    g_raceModelsLoaded = false;
     g_index = index;
     g_quit = false;   // a map change shuts the streamer down and starts it again on the next pack
     g_freeSlots.clear();
@@ -2726,6 +2732,36 @@ const char* streamerIoStatus() {
              g_ioGlue ? "on" : "off", g_ioWorkers < kWorkers ? " (io_safe.txt)" : "", (unsigned)g_ioReads.load(),
              (unsigned)g_ioGluedJobs.load());
     return b;
+}
+
+uint8_t streamerDisplayRace(uint32_t displayId) {
+    // Zero is unknown or not ready. Neither consumes an encounter roll.
+    if (!g_index || !displayId) return 0;
+    auto it = g_displayRaces.find(displayId);
+    if (it != g_displayRaces.end()) return it->second;
+    if (!g_raceModelsLoaded) {
+        bool pending = false;
+        g_raceModels.clear();
+        for (const auto& e : g_index->entries) {
+            if (e.type != W3D_ENTRY_CHARACTER) continue;
+            CharInfo* c = acquireCharInfo(e.id);
+            if (!c || c->state != AssetState::Ready) { pending = true; continue; }
+            if (c->ok) g_raceModels.push_back(*w3d_char(c->blob));
+        }
+        if (pending) return 0;
+        g_raceModelsLoaded = true;
+    }
+    if (!g_index->find(W3D_ENTRY_DISPLAY, displayId)) {
+        g_displayRaces.emplace(displayId, 0);
+        return 0;
+    }
+    // The renderer owns display references. Wait for its existing asynchronous job.
+    auto d = g_displays.find(displayId);
+    if (d == g_displays.end() || d->second->state != AssetState::Ready) return 0;
+    const uint8_t race = d->second->failed ? 0 :
+        w3d_model_race(d->second->d.modelId, g_raceModels.data(), (uint32_t)g_raceModels.size());
+    g_displayRaces.emplace(displayId, race);
+    return race;
 }
 
 uint32_t streamerEntrySize(uint32_t type, uint32_t id) {

@@ -1167,6 +1167,44 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     send(SMSG_MESSAGECHAT, w.b);
 }
 
+void OfflineSession::speakCompanion(int slot, CompanionDialogue event, uint32_t nowMs) {
+    if (slot < 0 || slot >= kMaxGroup) return;
+    const Entity* bot = world_.bot(slot);
+    if (!bot || !bot->alive()) return;
+    const auto& profile = world_.botProfile(slot);
+    if (profile.skinLook[0] != 1) return;
+    const unsigned count = companionDialogueVariantCount(event, profile.race);
+    if (!count) return;
+    if (dialogueVariantGuid_[slot] != bot->guid) {
+        dialogueVariantGuid_[slot] = bot->guid;
+        dialogueLastVariant_[slot].fill(0);
+        dialogueFrequency_[slot] = DialogueFrequency{};
+    }
+    auto frequency = dialogueFrequency_[slot];
+    if (!frequency.allow(dialogueFrequencyCategory(event), nowMs)) return;
+    if (!dialoguePartyGate_.allow(dialoguePartyPriority(event), nowMs)) return;
+    dialogueFrequency_[slot] = frequency;
+    auto& last = dialogueLastVariant_[slot][static_cast<unsigned>(event)];
+    static std::mt19937 dialogueRng(std::random_device{}());
+    const unsigned draw = std::uniform_int_distribution<unsigned>(0, dialogueChoiceCount(count, last) - 1)(dialogueRng);
+    const unsigned variant = dialogueChoice(count, last, draw);
+    const char* line = companionDialogue(event, profile.race, variant);
+    if (!line) return;
+    last = static_cast<uint8_t>(variant + 1);
+    (void)nowMs;
+    sendChat(0x0B, bot->guid, line, profile.name);
+}
+
+void OfflineSession::speakParty(CompanionDialogue event, uint32_t nowMs) {
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* bot = world_.bot(i);
+        if (bot && bot->alive() && world_.botProfile(i).skinLook[0] == 1) {
+            speakCompanion(i, event, nowMs);
+            return;
+        }
+    }
+}
+
 void OfflineSession::errorLine(const std::string& text, uint32_t nowMs) { (void)nowMs; sendChat(0x0A, 0, text); }
 
 // batch K: Player::SendEquipError - SMSG_INVENTORY_CHANGE_FAILURE: u8 InventoryResult (CANT_EQUIP_LEVEL_I: u32 the level
@@ -4444,6 +4482,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendTransmogState(0);
     say("Companions: " + name + " the " + companionSpecName(cls, p.skinLook[1]) + " " + companionClassName(cls) + " (" +
         roleWord((uint8_t)r) + ") joins you for " + money(cost) + ".");
+    speakCompanion(slot, CompanionDialogue::HireAccepted, nowMs);
     basicsEvent(1, nowMs);   // The Basics I: hire a companion
     saveSoon_ = true;
     if (trace) trace(("companion hired: slot " + std::to_string(slot) + " " + companionLine(slot)).c_str());
@@ -4557,6 +4596,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
         p.role = (uint8_t)want;
         b->botRole = (uint8_t)want;
         say(p.name + " is now your " + roleWord((uint8_t)want) + ".");
+        speakCompanion(targetSlot, CompanionDialogue::CommandAffirmative, nowMs);
         saveSoon_ = true;
         return;
     }
@@ -4602,7 +4642,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
     auto each = [&](auto fn) {
         for (int i = 0; i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i))
-                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); ++n; }
+                if (who.match(*b, world_.botProfile(i).cls)) { fn(i, *b); if (!n) speakCompanion(i, CompanionDialogue::CommandAffirmative, nowMs); ++n; }
     };
     const bool hostileTarget = tgt && tgt->alive() && tgt->objType == 3 && pl && world_.canAttack(*pl, *tgt);
     if (c == "start" || c == "attack") {
@@ -4629,6 +4669,7 @@ void OfflineSession::companionCommand(const std::string& args, uint32_t nowMs) {
             }
         say(world_.botProfile(world_.botSlotOf(tank->guid)).name + " pulls " + creatureName(*tgt) + "; the others wait " +
             std::to_string(hold / 1000) + " s.");
+        speakCompanion(world_.botSlotOf(tank->guid), CompanionDialogue::CommandAffirmative, nowMs);
         return;
     } else if (c == "come") {
         each([&](int i, Entity& b) { b.pausedUntilMs = 0; b.comeStay = false; if (b.victim) world_.stopAttack(b, nowMs); world_.setPartyCommand(i, 0, nowMs); });
@@ -4846,7 +4887,12 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     envLastMs_ = nowMs;
     CharacterProfile& pr = world_.playerProfileMutable();
     // exploration: the place the terrain says we stand in
-    if (world_.areaId != exploredSeen_) { exploredSeen_ = world_.areaId; if (!ghost_) world_.exploreArea(world_.areaId, nowMs); }
+    if (world_.areaId != exploredSeen_) {
+        exploredSeen_ = world_.areaId;
+        if (!ghost_) {
+            world_.exploreArea(world_.areaId, nowMs);
+        }
+    }
     // rest: an inn while inside its trigger, a capital of our side (AREA_FLAG_CAPITAL, the zone's team ours)
     if ((envRestCheckMs_ += dt) >= 1000) {
         envRestCheckMs_ = 0;
@@ -5079,6 +5125,91 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 // ---- WoWVita step 8: companions
 void OfflineSession::companionTick(uint32_t nowMs) {
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* bot = world_.bot(i);
+        const uint64_t guid = bot ? bot->guid : 0;
+        if (dialogueManaGuid_[i] != guid) {
+            dialogueManaGuid_[i] = guid;
+            dialogueLowMana_[i] = false;
+        }
+        const bool low = bot && bot->alive() && bot->powerType == 0 && bot->maxPower &&
+            bot->power >= 0 && static_cast<uint64_t>(bot->power) * 5 <= bot->maxPower;
+        if (low && !dialogueLowMana_[i]) speakCompanion(i, CompanionDialogue::AbilityLowMana, nowMs);
+        dialogueLowMana_[i] = low;
+    }
+    bool fighting = false;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        Entity* bot = world_.bot(i);
+        if (!bot || !bot->alive() || world_.botProfile(i).skinLook[0] != 1) {
+            dialoguePetGuid_[i] = 0;
+            dialoguePetAlive_[i] = false;
+            continue;
+        }
+        fighting = fighting || bot->inCombat();
+        const Entity* pet = world_.petOf(*bot);
+        if (!pet && dialoguePetGuid_[i] && dialoguePetAlive_[i])
+            speakCompanion(i, CompanionDialogue::AbilityPetDismiss, nowMs);
+        dialoguePetGuid_[i] = pet ? pet->guid : 0;
+        dialoguePetAlive_[i] = pet && pet->alive();
+    }
+    if (const Entity* player = world_.player()) fighting = fighting || player->inCombat();
+    if (dialogueCombat_ && !fighting) speakParty(CompanionDialogue::CombatEnd, nowMs);
+    dialogueCombat_ = fighting;
+    const bool nearInn = nearInnkeeper();
+    if (nearInn && !dialogueNearInn_) {
+        const auto* zone = data_ ? data_->areaInfo(world_.zoneId) : nullptr;
+        if (dialogueSettlement(nearInn, zone ? zone->flags : 0))
+            speakParty(CompanionDialogue::WorldSettlement, nowMs);
+    }
+    dialogueNearInn_ = nearInn;
+
+    // Racial remarks are independent of recruitment and creature AI.
+    dialogueEncounters_.visit(mapId_, world_.zoneId);
+    dialogueCreatureEncounters_.visit(mapId_, world_.zoneId);
+    const Entity* observer = world_.player();
+    int speaker = -1;
+    bool partyFighting = fighting;
+    for (int i = 0; i < kMaxGroup; ++i) {
+        const Entity* member = world_.bot(i);
+        if (!member || !member->alive()) continue;
+        partyFighting = partyFighting || member->inCombat();
+        if (speaker < 0 && world_.botProfile(i).skinLook[0] == 1) speaker = i;
+    }
+    if (observer && observer->alive() && speaker >= 0 && racialEncounterEligible(partyFighting, false)) {
+        static std::mt19937 encounterRng(std::random_device{}());
+        static const CompanionDialogue raceEvents[] = {
+            CompanionDialogue::RaceHuman, CompanionDialogue::RaceOrc,
+            CompanionDialogue::RaceDwarf, CompanionDialogue::RaceNightElf,
+            CompanionDialogue::RaceUndead, CompanionDialogue::RaceTauren,
+            CompanionDialogue::RaceGnome, CompanionDialogue::RaceTroll
+        };
+        for (int i = 0; i < kMaxEntities; ++i) {
+            const Entity* npc = world_.byIndex(i);
+            if (!npc || !npc->used || !npc->alive() || npc->objType != 3 ||
+                npc->bot || npc->self || npc->playerLike || npc->petOwner) continue;
+            const float dx = npc->x - observer->x, dy = npc->y - observer->y, dz = npc->z - observer->z;
+            if (dx*dx + dy*dy + dz*dz > 225.0f) continue;
+            const bool hostile = world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer);
+            const auto* ct = data_ ? data_->creature(npc->entry) : nullptr;
+            const bool rare = ct && (ct->rank == 2 || ct->rank == 4);
+            const auto* playerFaction = data_ ? data_->factionTpl(observer->faction) : nullptr;
+            const auto* npcFaction = data_ ? data_->factionTpl(npc->faction) : nullptr;
+            const bool opposing = playerFaction && npcFaction &&
+                dialogueOpposingFaction(playerFaction->ourMask, npcFaction->ourMask);
+            if ((rare || hostile || opposing) && dialogueCreatureEncounters_.encounter(npc->guid, partyFighting) &&
+                dialogueCreatureEncounters_.speak(std::uniform_int_distribution<unsigned>(0, 9)(encounterRng), nowMs))
+                speakCompanion(speaker, rare ? CompanionDialogue::WorldRareCreature : opposing ? CompanionDialogue::WorldEnemyFaction : CompanionDialogue::WorldHostileCreature, nowMs);
+            if (opposing || hostile || world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer)) continue;
+            // Only unambiguous native racial models; do not infer race from reputation faction.
+            uint8_t race = racialEncounterDisplayRace(npc->displayId);
+            if (!race && dialogueDisplayRace) race = dialogueDisplayRace(npc->displayId);
+            if (!dialogueEncounters_.encounter(npc->guid, partyFighting, race)) continue;
+            const unsigned roll = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng);
+            if (!dialogueEncounters_.speak(roll, nowMs)) continue;
+            speakCompanion(speaker, raceEvents[race - 1], nowMs);
+        }
+    }
+
     // a companion resurrected the player: SMSG_RESURRECT_REQUEST (u64, u32 name length, name, u8 sickness)
     if (world_.playerResOffer.from && !resOfferSent_) {
         const Entity* b = world_.entity(world_.playerResOffer.from);
@@ -5701,12 +5832,16 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     if (r.bad || !p || !data_) return;
     if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); world_.questEventAreaTrigger(id, nowMs); }   // (batch G / I: a C++ script's trigger)
     if (data_->taverns.count(id) && !ghost_) {   // (parity sweep 4: an inn - resting, REST_TYPE_IN_TAVERN)
+        if (p->alive() && world_.restTrigger != id)
+            speakParty(CompanionDialogue::WorldInn, nowMs);
         world_.restTrigger = id;
         if (world_.playerProfileMutable().restType != 1) { world_.playerProfileMutable().restType = 1; world_.restDirty_ = true; }
     }
     auto it = data_->areaTeleports.find(id);
     if (it == data_->areaTeleports.end()) return;
     const AreaTeleport& t = it->second;
+    if (!ghost_ && p->alive() && dialogueDungeonFound(data_->isInstance(mapId_), data_->isInstance(t.map), data_->hasMap(t.map)))
+        speakParty(CompanionDialogue::WorldDungeonFound, nowMs);
     auto message = [&](const std::string& text) {
         Writer w;
         w.u32((uint32_t)text.size() + 1);
@@ -5873,6 +6008,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
             }
             case SimEvent::Heal: {
                 if (!a || !b) break;
+                if (a->bot && !(e.flags & 4) && e.value > 0) speakCompanion(world_.botSlotOf(a->guid), CompanionDialogue::AbilityHeal, nowMs);
                 Writer w;
                 w.packedGuid(b->guid);
                 w.packedGuid(a->guid);
@@ -5912,6 +6048,14 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
+                if (a->petOwner) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetDeath, nowMs);
+                // One kill remark per enemy death; never celebrate the player's death.
+                if (a->objType == 3 && !a->petOwner && b) {
+                    if (b->bot) speakCompanion(world_.botSlotOf(b->guid), CompanionDialogue::CombatSelfKill, nowMs);
+                    else if (b->self) speakParty(CompanionDialogue::CombatPlayerKill, nowMs);
+                    else if (b->petOwner && ((world_.player() && b->petOwner == world_.player()->guid) || world_.botSlotOf(b->petOwner) >= 0))
+                        speakParty(CompanionDialogue::CombatDefeat, nowMs);
+                }
                 // The attacker's auto-attack stops when the victim dies.
                 if (b && b->self) {
                     Writer w;
@@ -6071,6 +6215,20 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u64(a->guid);
                 w.u64(b->guid);
                 send(SMSG_ATTACKSTART, w.b);
+                if (a->petOwner && b->objType == 3) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetEngage, nowMs);
+                if (a->bot && b->objType == 3) {
+                    const auto* ct = data_ ? data_->creature(b->entry) : nullptr;
+                    CompanionDialogue line = CompanionDialogue::CombatEnter;
+                    if (ct) {
+                        if (ct->rank == 3) line = CompanionDialogue::CombatBoss;
+                        else if (ct->rank == 1 || ct->rank == 2) line = CompanionDialogue::CombatElite;
+                        else if (ct->creatureType == 6) line = CompanionDialogue::EnemyUndead;
+                        else if (ct->creatureType == 4) line = CompanionDialogue::EnemyElemental;
+                        else if (ct->name.find("Murloc") != std::string::npos) line = CompanionDialogue::EnemyMurloc;
+                        else if (ct->name.find("Gnoll") != std::string::npos) line = CompanionDialogue::EnemyGnoll;
+                    }
+                    speakCompanion(world_.botSlotOf(a->guid), line, nowMs);
+                }
                 break;
             }
             case SimEvent::AttackStopped: {
@@ -6237,6 +6395,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     Writer w;
                     w.u32(e.spell);
                     send(SMSG_QUESTUPDATE_COMPLETE, w.b);
+                    speakParty(CompanionDialogue::QuestComplete, nowMs);
                 } else if (e.value == 2 && e.spell) {   // batch B: failed (an escort)
                     Writer w;
                     w.u32(e.spell);
@@ -6315,6 +6474,9 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     break;
                 }
                 if (e.flags == 0xEB && a && a->self) {   // a place explored: its bit, SMSG_EXPLORATION_EXPERIENCE (u32 area, u32 xp)
+                    const auto* discovered = data_ ? data_->areaInfo(e.spell) : nullptr;
+                    if (discovered && dialogueLandmark(e.spell, world_.zoneId, discovered->zone, discovered->flags, data_->isInstance(mapId_)))
+                        speakParty(CompanionDialogue::WorldLandmark, nowMs);
                     const auto& ex = world_.playerProfile().explored;
                     FieldSet f;
                     for (int k = 0; k < 64; ++k) f.set((uint16_t)(kExploredZones1 + k), ex[(size_t)k]);
@@ -6782,7 +6944,40 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x1F4: {   // CMSG_ZONEUPDATE: u32 zone
                 Reader r(p.second);
                 const uint32_t z = r.u32();
-                if (!r.bad) world_.zoneId = z;
+                if (!r.bad) {
+                    const uint32_t previous = world_.zoneId;
+                    world_.zoneId = z;
+                    if (previous && z && previous != z) {
+                        CompanionDialogue line = CompanionDialogue::WorldNewZone;
+                        switch (z) {
+                            case 1: line = CompanionDialogue::RegionDunMorogh; break;
+                            case 14: line = CompanionDialogue::RegionDurotar; break;
+                            case 85: line = CompanionDialogue::RegionTirisfal; break;
+                            case 331: line = CompanionDialogue::RegionAshenvale; break;
+                            case 12: line = CompanionDialogue::RegionElwynn; break;
+                            case 40: line = CompanionDialogue::RegionWestfall; break;
+                            case 10: line = CompanionDialogue::RegionDuskwood; break;
+                            case 38: line = CompanionDialogue::RegionLochModan; break;
+                            case 17: line = CompanionDialogue::RegionBarrens; break;
+                            case 215: line = CompanionDialogue::RegionMulgore; break;
+                            case 130: line = CompanionDialogue::RegionSilverpine; break;
+                            case 33: line = CompanionDialogue::RegionStranglethorn; break;
+                            case 1537: case 1519: case 1657: case 1637: case 1638: case 1497:
+                                line = CompanionDialogue::WorldMajorCity; break;
+                            default: break;
+                        }
+                        int capitalSpeaker = -1;
+                        if (line == CompanionDialogue::WorldMajorCity) {
+                            for (int i = 0; i < kMaxGroup; ++i) {
+                                const Entity* member = world_.bot(i);
+                                if (member && member->alive() && world_.botProfile(i).skinLook[0] == 1 &&
+                                    dialogueRacialCapital(z, world_.botProfile(i).race)) { capitalSpeaker = i; break; }
+                            }
+                        }
+                        if (capitalSpeaker >= 0) speakCompanion(capitalSpeaker, CompanionDialogue::WorldRacialCapital, nowMs);
+                        else speakParty(line, nowMs);
+                    }
+                }
                 break;
             }
             case 0x1E0: {   // CMSG_SETSHEATHED: u32 state (vMaNGOS HandleSetSheathedOpcode: SHEATHING_CANCELS)
@@ -7410,6 +7605,9 @@ void OfflineSession::sendWorldAfterTransfer(uint32_t nowMs) {
 void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry,
                                 const float* shipOffset) {
     const uint32_t oldMap = mapId_;
+    dialogueCombat_ = false;
+    dialoguePetGuid_.fill(0);
+    dialoguePetAlive_.fill(false);
     {
         Writer w;
         w.u32(map);
@@ -7432,6 +7630,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
         world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
     raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);
+    if (data_ && oldMap != map && data_->isInstance(map)) speakParty(CompanionDialogue::WorldDungeonEnter, nowMs);
     saveSoon_ = true;
     if (trace) {
         char b[192];

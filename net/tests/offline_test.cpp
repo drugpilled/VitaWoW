@@ -142,6 +142,12 @@ int main(int argc, char** argv) {
     CHECK(!dialogueOpposingFaction(2, 2) && !dialogueOpposingFaction(4, 4), "same faction excluded");
     CHECK(!dialogueOpposingFaction(2, 8) && !dialogueOpposingFaction(4, 0), "monsters and neutral excluded");
     CHECK(!dialogueOpposingFaction(2, 6) && !dialogueOpposingFaction(6, 4), "ambiguous membership excluded");
+    CHECK(dialogueSettlement(0x200, 0), "city settlement");
+    CHECK(!dialogueSettlement(0, 0) && !dialogueSettlement(0x300, 0) && !dialogueSettlement(0x200, 0x100), "exclude wilderness and capitals");
+    CHECK(dialogueLandmark(13, 12, 12, 0, false), "outdoor subarea discovery");
+    CHECK(!dialogueLandmark(12, 12, 0, 0, false) && !dialogueLandmark(13, 12, 12, 0x200, false) && !dialogueLandmark(13, 12, 12, 0, true), "exclude zones cities and instances");
+    CHECK(dialogueDungeonFound(false, true, true), "available dungeon entrance");
+    CHECK(!dialogueDungeonFound(true, true, true) && !dialogueDungeonFound(false, false, true) && !dialogueDungeonFound(false, true, false), "exclude internal unavailable and non-instance destinations");
     const uint32_t capitals[] = {1519, 1637, 1537, 1657, 1497, 1638, 1537, 1637};
     for (uint8_t race = 1; race <= 8; ++race) {
         CHECK(dialogueRacialCapital(capitals[race - 1], race), "native capital race %u", race);

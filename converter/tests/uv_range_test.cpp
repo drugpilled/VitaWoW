@@ -176,11 +176,13 @@ static void testMembership() {
         }
         return b;
     };
-    std::vector<uint8_t> m(6,0);
+    std::vector<uint8_t> m(7,0);
     CHECK(addDoodadMembership(group(0x2000,{0,2,4}),m),"indoor MODR");
     CHECK(addDoodadMembership(group(8,{1,2}),m),"outdoor MODR");
     CHECK(addDoodadMembership(group(0x2040,{4}),m),"exterior-lit MODR");
     CHECK(addDoodadMembership(group(0x2008,{5}),m),"mixed flags");
+    CHECK(addDoodadMembership(group(0,{6}),m),"group with neither exterior flag nor interior flag");
+    CHECK(indoorDoodad(m[6],true),"neither flag: lit indoors as the client does");
     CHECK(indoorDoodad(m[0],true),"indoor only");
     CHECK(!indoorDoodad(m[1],true),"outdoor only");
     CHECK(indoorDoodad(m[2],true),"shared with an indoor group");

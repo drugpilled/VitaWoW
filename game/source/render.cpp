@@ -2223,7 +2223,14 @@ static void charLightFrameBegin(const float camPos[3]) {
         g_clInside = inside;
         g_clRoomN = inside ? (unsigned)streamerRoomColor(camPos, 16.0f, rr) : 0;
         g_clRoom = g_clRoomN >= 1;   // (the room: the furniture's own colour)
-        if (g_clRoom) for (int k = 0; k < 3; ++k) { g_clRoomRgb[k] = rr[k]; g_clRoomRgba[k] = (uint8_t)(rr[k] * 255.0f + 0.5f); }
+        if (g_clRoom) {   // the room's hue at full brightness, half-way to white: the authored colours are dark (38,35,72 ...), a character multiplied by them went black
+            float mx = rr[0] > rr[1] ? rr[0] : rr[1]; if (rr[2] > mx) mx = rr[2];
+            for (int k = 0; k < 3; ++k) {
+                const float c = mx > 0.01f ? rr[k] / mx : 1.0f;
+                g_clRoomRgb[k] = 0.5f + 0.5f * c;
+                g_clRoomRgba[k] = (uint8_t)(g_clRoomRgb[k] * 255.0f + 0.5f);
+            }
+        }
         LocalLightView v[48];
         const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
         g_clCands.clear();

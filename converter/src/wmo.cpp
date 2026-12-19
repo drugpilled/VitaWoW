@@ -33,6 +33,7 @@
 #include <map>
 
 namespace w3d {
+static constexpr float kDoodadDiffuseShare = 0.6f;   // wmo.cpp: the part of a doodad's diffuse (MODD) light an indoor doodad gets on average (an all-zero MOHD ambient is floored at 0.15 as WoWee's wmo.frag does, so rooms never go black)
 
 namespace {
 
@@ -44,7 +45,7 @@ struct WmoAsset {
     std::vector<uint8_t> lightRefsValid;
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
-    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; };
+    struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; glm::vec3 ambient; };
     std::vector<std::vector<Doodad>> sets;     // per doodad set
     // Liquids (stage 5.26): wet MLIQ cells of every group, WMO space, corners in order, with their kind.
     struct LiquidCell { glm::vec3 p[4]; uint8_t kind; };
@@ -639,7 +640,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             local *= glm::mat4_cast(q);
             local = glm::scale(local, glm::vec3(d.scale));
             // Preserve normalized RGBA from MODD; alpha is metadata, not mesh opacity.
-            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete)});
+            a.sets[si].push_back({wowee::pipeline::modelPathToM2(nm->second), local, d.color, di, indoorDoodad(membership[di], membershipComplete), w.ambientColor});
         }
     }
     if (w.doodads.size() >= 100) {   // the big buildings (cities, inns, dungeons): how their doodads were classified
@@ -926,7 +927,11 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
             if (lights && d.indoorLight) {
                 W3dPlacementLight l{};
                 l.placementIndex = (uint32_t)out.size();
-                for (int k=0;k<4;++k) l.rgba[k]=(uint8_t)(glm::clamp(d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                // The doodad's MODD colour is its DIFFUSE light (wowdev: "used in place of global diffuse"); inside a building its
+                // ambient is the building's MOHD colour (WoWee interior-light work, atorian/WoWee#48, #53). The client lights an
+                // indoor doodad flat, so the placement colour is that sum with the diffuse taken at its average (about 0.6 of full).
+                for (int k=0;k<3;++k) l.rgba[k]=(uint8_t)(glm::clamp(std::max(d.ambient[k],0.15f)+kDoodadDiffuseShare*d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                l.rgba[3]=(uint8_t)(glm::clamp(d.authoredLight[3],0.f,1.f)*255.f+0.5f);
                 lights->push_back(l);
             }
             out.push_back(p);
@@ -1027,6 +1032,7 @@ int auditWmos(const DataDir& data) {
         ++rootsRead;
         std::vector<uint8_t> membership(w.doodads.size(), 0);
         bool complete = true, bad = false;
+        std::vector<char> grpColored(w.nGroups, 0);
         for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
             bool parsed = false;
             const char* why = "group file not found in any archive";
@@ -1045,6 +1051,7 @@ int auditWmos(const DataDir& data) {
                 }
                 const size_t verts = gi < w.groups.size() ? w.groups[gi].vertices.size() : 0;
                 const bool colorsOk = !(groupFlagsOf(gb) & 0x4) || !groupVertexColors(gb, verts).empty();
+                grpColored[gi] = (groupFlagsOf(gb) & 0x4) != 0 && colorsOk;
                 if (!parsed) {
                     ++memberBad; bad = true;
                     std::printf("  AUDIT %s group %u: doodad list unreadable (%s); %s\n", path.c_str(), gi, why ? why : "unknown", describeGroupChunks(gb).c_str());
@@ -1066,6 +1073,28 @@ int auditWmos(const DataDir& data) {
             complete &= parsed;
         }
         if (bad) ++rootsBad;
+        if (w.doodads.size() >= 100) {   // the original data behind the lighting: the building's ambient, its walls' baked colours, its doodads' colours
+            double wr = 0, wg = 0, wb = 0, dr = 0, dg = 0, db = 0, ir = 0, ig = 0, ib = 0;
+            size_t wn = 0, in = 0;
+            float dmin = 1e9f, dmax = -1e9f;
+            for (uint32_t gi = 0; gi < w.nGroups && gi < w.groups.size(); ++gi) {
+                if (!grpColored[gi]) continue;
+                for (const auto& v : w.groups[gi].vertices) { wr += v.color.r; wg += v.color.g; wb += v.color.b; ++wn; }
+            }
+            for (size_t di = 0; di < w.doodads.size(); ++di) {
+                const glm::vec4& c = w.doodads[di].color;
+                dr += c.r; dg += c.g; db += c.b;
+                const float m = (c.r + c.g + c.b) / 3.0f;
+                dmin = std::min(dmin, m); dmax = std::max(dmax, m);
+                if (membership[di] == 1) { ir += c.r; ig += c.g; ib += c.b; ++in; }
+            }
+            const double nd = (double)w.doodads.size();
+            std::printf("  LIGHTDATA %s: MOHD ambient %.0f,%.0f,%.0f | walls (MOCV, %zu vertices) mean %.0f,%.0f,%.0f | doodad colours (MODD) mean %.0f,%.0f,%.0f, brightness min %.0f max %.0f | indoor-only doodads (%zu) mean %.0f,%.0f,%.0f\n",
+                        path.c_str(), w.ambientColor.r * 255.0f, w.ambientColor.g * 255.0f, w.ambientColor.b * 255.0f, wn,
+                        wn ? wr / wn * 255 : 0.0, wn ? wg / wn * 255 : 0.0, wn ? wb / wn * 255 : 0.0,
+                        dr / nd * 255, dg / nd * 255, db / nd * 255, dmin * 255.0f, dmax * 255.0f,
+                        in, in ? ir / in * 255 : 0.0, in ? ig / in * 255 : 0.0, in ? ib / in * 255 : 0.0);
+        }
         size_t ci = 0, ce = 0, cm = 0, cu = 0;
         for (uint8_t mb : membership) { if (!mb) ++cu; else if (mb == 1 && complete) ++ci; else if (mb == 2) ++ce; else ++cm; }
         if (!membership.empty())

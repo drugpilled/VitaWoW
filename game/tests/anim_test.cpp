@@ -129,7 +129,7 @@ static void stateMachine() {
     CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "release around");
     k.id(c, 1100);
     c.castGoMs = 9900; c.castGoLook = CastLook::Bow;
-    CHECK(k.id(c) == W3D_ANIM_FIRE_BOW, "auto shot with a bow");
+    CHECK(k.id(c) == W3D_ANIM_ATTACK_BOW, "auto shot with a bow: drawn and loosed (issue #69)");
     k.id(c, 1100);
     // 6.87: between the shots of Auto Shot / aiming: the ranged ready stance, not the melee one; a gun / crossbow fires as a rifle
     c.inCombat = true; c.weapon = CreatureWeapon::OneHand; c.rangedStance = CastLook::Rifle;

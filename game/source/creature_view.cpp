@@ -83,7 +83,9 @@ int reactSeq(const uint8_t* blob, uint8_t react, CreatureWeapon w) {
 
 int castGoSeq(const uint8_t* blob, CastLook look, bool directed) {
     switch (look) {
-        case CastLook::Bow: return findSeq(blob, {W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW, W3D_ANIM_ATTACK_RIFLE});
+        // issue #69: AttackBow (46) is the whole shot - the string drawn back to the cheek, then loosed. FireBow (47) alone is
+        // only the loosing: played first, nobody ever saw the bow drawn (the shots of Auto Shot have no aiming phase to show it)
+        case CastLook::Bow: return findSeq(blob, {W3D_ANIM_ATTACK_BOW, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_RIFLE});
         case CastLook::Rifle: return findSeq(blob, {W3D_ANIM_ATTACK_RIFLE, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW});
         case CastLook::Thrown: return findSeq(blob, {W3D_ANIM_ATTACK_THROWN, W3D_ANIM_ATTACK_1H});
         default:

@@ -126,6 +126,39 @@ bool GameSession::loadTooltipItemSets(const char* path) {
     return true;
 }
 
+std::vector<std::string> GameSession::itemSetTooltip(const ItemInfo& info) {
+    std::vector<std::string> out;
+    if (!info.itemSet) return out;
+    auto found = tooltipItemSets.find(info.itemSet);
+    if (found == tooltipItemSets.end()) return out;
+    const auto& set = found->second;
+    const auto gear = inventory();
+    unsigned worn = 0, total = 0;
+    for (uint32_t member : set.members) if (member) ++total;
+    for (const auto& item : gear) {
+        if (!item.equipped()) continue;
+        const auto* known = itemInfo(item.entry);
+        if ((known && known->itemSet == info.itemSet) ||
+            std::find(set.members.begin(), set.members.end(), item.entry) != set.members.end()) ++worn;
+    }
+    out.push_back("Set: " + (set.name.empty() ? std::to_string(info.itemSet) : set.name) +
+                  " (" + std::to_string(worn) + (total ? "/" + std::to_string(total) : "") + ")");
+    for (uint32_t member : set.members) {
+        if (!member) continue;
+        bool equipped = false;
+        for (const auto& item : gear) if (item.equipped() && item.entry == member) equipped = true;
+        out.push_back(std::string(equipped ? "[+] " : "[-] ") + itemName(member));
+    }
+    for (size_t k = 0; k < set.spells.size(); ++k) {
+        if (!set.spells[k] || !set.thresholds[k]) continue;
+        auto what = spellDesc.text(set.spells[k]);
+        if (what.empty()) what = spellNames.name(set.spells[k]);
+        out.push_back(std::string(worn >= set.thresholds[k] && !set.skill ? "[+] " : "[-] ") +
+                      "(" + std::to_string(set.thresholds[k]) + ") Set: " + what);
+    }
+    return out;
+}
+
 std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const SpellNames& spells, const SpellDescTable* desc) {
     std::vector<std::string> out;
     char b[96];

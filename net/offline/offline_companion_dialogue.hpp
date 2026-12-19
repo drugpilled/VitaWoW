@@ -139,6 +139,12 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
     }
 }
 // FactionTemplate membership bits: Alliance=2, Horde=4 (net/factions.hpp).
+inline unsigned dialogueChoiceCount(unsigned count, unsigned last) {
+    return count - (count > 1 && last > 0 && last <= count ? 1u : 0u);
+}
+inline unsigned dialogueChoice(unsigned count, unsigned last, unsigned draw) {
+    return draw + (count > 1 && last > 0 && last <= count && draw >= last - 1 ? 1u : 0u);
+}
 inline bool dialogueSettlement(uint32_t flags, uint32_t zoneFlags) {
     return (flags & 0x200u) && !((flags | zoneFlags) & 0x100u);
 }

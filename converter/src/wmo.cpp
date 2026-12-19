@@ -33,7 +33,7 @@
 #include <map>
 
 namespace w3d {
-static constexpr float kDoodadDiffuseShare = 0.6f;   // wmo.cpp: the part of a doodad's diffuse (MODD) light an indoor doodad gets on average
+static constexpr float kDoodadDiffuseShare = 0.6f;   // wmo.cpp: the part of a doodad's diffuse (MODD) light an indoor doodad gets on average (an all-zero MOHD ambient is floored at 0.15 as WoWee's wmo.frag does, so rooms never go black)
 
 namespace {
 
@@ -930,7 +930,7 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
                 // The doodad's MODD colour is its DIFFUSE light (wowdev: "used in place of global diffuse"); inside a building its
                 // ambient is the building's MOHD colour (WoWee interior-light work, atorian/WoWee#48, #53). The client lights an
                 // indoor doodad flat, so the placement colour is that sum with the diffuse taken at its average (about 0.6 of full).
-                for (int k=0;k<3;++k) l.rgba[k]=(uint8_t)(glm::clamp(d.ambient[k]+kDoodadDiffuseShare*d.authoredLight[k],0.f,1.f)*255.f+0.5f);
+                for (int k=0;k<3;++k) l.rgba[k]=(uint8_t)(glm::clamp(std::max(d.ambient[k],0.15f)+kDoodadDiffuseShare*d.authoredLight[k],0.f,1.f)*255.f+0.5f);
                 l.rgba[3]=(uint8_t)(glm::clamp(d.authoredLight[3],0.f,1.f)*255.f+0.5f);
                 lights->push_back(l);
             }

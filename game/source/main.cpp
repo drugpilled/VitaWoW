@@ -2771,6 +2771,12 @@ int main() {
                         snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u characters last frame, %u tinted by a local light, %u lights near the camera, %.0f us a frame",
                                  renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
                         game->addSystem(ln, netMs);
+                        bool ins = false, ron = false;
+                        unsigned fn = 0;
+                        renderCharLightRoom(&ins, &fn, &ron);
+                        snprintf(ln, sizeof ln, ".dbg: room light %s: camera %s a building, %u coloured furniture pieces within 16 yd (needs inside and at least 1)",
+                                 ron ? "ON" : "OFF", ins ? "inside" : "not inside", fn);
+                        game->addSystem(ln, netMs);
                     } else if (arg.empty() || arg == "stats") {
                         const LocalLightStats st = streamerLocalLightStats();
                         snprintf(ln, sizeof ln, ".dbg: lights: %s; %lu total, %lu active; %lu groups, %lu tile refs; LLIT %.1f KB, resident %.1f KB, load peak %.1f KB, tile lists %.1f KB",

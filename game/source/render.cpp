@@ -45,6 +45,8 @@ enum { kSkyTop, kSkyMid, kSkyBand1, kSkyBand2, kSkyFog, kSkyN };
 uint8_t g_skyCol[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};
 inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 8) | ((u32)c[2] << 16) | 0xFF000000u; }
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
+bool g_clInside = false;
+unsigned g_clRoomN = 0;
 bool g_clRoom = false;   // phase 5: inside a building with furniture colours: characters and unlit-by-authoring doodads take the room (flat) light
 float g_clRoomRgb[3] = {1, 1, 1};
 uint8_t g_clRoomRgba[4] = {255, 255, 255, 255};
@@ -2209,13 +2211,18 @@ static void charLightFrameBegin(const float camPos[3]) {
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
     g_clUnits = g_clLit = 0;
     g_clTicks = 0;
-    if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; return; }
+    if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; g_clInside = false; g_clRoomN = 0; return; }
     const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
     if (g_clFrame - g_clScanFrame >= 12 || dx * dx + dy * dy + dz * dz > 100.0f) {   // (5.10: the catalog scan is the costly part)
         g_clScanFrame = g_clFrame;
         memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
         float rr[3];
-        g_clRoom = rendererCameraInside() && streamerRoomColor(camPos, 14.0f, rr) >= 2;   // (the room: the furniture's own colour)
+        // inside: the portal walk says so, or well under the terrain (Undercity: some of its halls are outdoor-flagged groups)
+        float gnd;
+        const bool inside = rendererCameraInside() || (streamerGroundHeight(camPos[0], camPos[1], &gnd) && camPos[2] < gnd - 6.0f);
+        g_clInside = inside;
+        g_clRoomN = inside ? (unsigned)streamerRoomColor(camPos, 16.0f, rr) : 0;
+        g_clRoom = g_clRoomN >= 1;   // (the room: the furniture's own colour)
         if (g_clRoom) for (int k = 0; k < 3; ++k) { g_clRoomRgb[k] = rr[k]; g_clRoomRgba[k] = (uint8_t)(rr[k] * 255.0f + 0.5f); }
         LocalLightView v[48];
         const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
@@ -2916,6 +2923,7 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 // (outside the anonymous namespace: main.cpp calls these)
 void renderSetFurnGain(float g) { g_furnGain = g < 0.3f ? 0.3f : g > 1.0f ? 1.0f : g; }
 float renderFurnGain() { return g_furnGain; }
+void renderCharLightRoom(bool* inside, unsigned* furniture, bool* on) { *inside = g_clInside; *furniture = g_clRoomN; *on = g_clRoom; }
 void renderSetCharLight(bool on) { g_charLightOn = on; }
 bool renderCharLightOn() { return g_charLightOn; }
 void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {

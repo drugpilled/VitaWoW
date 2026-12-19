@@ -24,12 +24,16 @@ jobs:
           mkdir -p /tmp/host-objects
           printf '%s\n' net/tests/offline_spells_test.cpp net/*.cpp net/offline/*.cpp | xargs -P 2 -I '{}' sh -c 'ccache g++ -std=c++20 -O1 -Wall -Inet -c "$1" -o "/tmp/host-objects/$(echo "$1" | tr / _).o"' _ '{}'
           g++ /tmp/host-objects/*.o -lz -o /tmp/offline_spells_test
+          ccache g++ -std=c++20 -O1 -Wall -Inet -c net/tests/offline_test.cpp -o /tmp/offline_test.o
+          g++ /tmp/offline_test.o $(find /tmp/host-objects -name '*.o' ! -name 'net_tests_offline_spells_test.cpp.o') -lz -o /tmp/offline_test
           ccache -s
       - name: Save compiler cache before running tests
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ccache
           key: host-ccache-${{ runner.os }}-${{ github.sha }}
+      - name: Run offline session regressions including dialogue
+        run: /tmp/offline_test data/offline_ek.w3do
       - name: Enumerate innkeepers from world packs
         run: |
           for pack in data/offline_*.w3do; do

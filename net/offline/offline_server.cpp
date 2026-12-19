@@ -5184,10 +5184,14 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             const bool hostile = world_.hostileTowards(*observer, *npc) || world_.hostileTowards(*npc, *observer);
             const auto* ct = data_ ? data_->creature(npc->entry) : nullptr;
             const bool rare = ct && (ct->rank == 2 || ct->rank == 4);
-            if ((rare || hostile) && dialogueCreatureEncounters_.encounter(npc->guid, partyFighting) &&
+            const auto* playerFaction = data_ ? data_->factionTpl(observer->faction) : nullptr;
+            const auto* npcFaction = data_ ? data_->factionTpl(npc->faction) : nullptr;
+            const bool opposing = playerFaction && npcFaction &&
+                dialogueOpposingFaction(playerFaction->ourMask, npcFaction->ourMask);
+            if ((rare || hostile || opposing) && dialogueCreatureEncounters_.encounter(npc->guid, partyFighting) &&
                 dialogueCreatureEncounters_.speak(std::uniform_int_distribution<unsigned>(0, 9)(encounterRng), nowMs))
-                speakCompanion(speaker, rare ? CompanionDialogue::WorldRareCreature : CompanionDialogue::WorldHostileCreature, nowMs);
-            if (hostile || world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer)) continue;
+                speakCompanion(speaker, rare ? CompanionDialogue::WorldRareCreature : opposing ? CompanionDialogue::WorldEnemyFaction : CompanionDialogue::WorldHostileCreature, nowMs);
+            if (opposing || hostile || world_.canAttack(*observer, *npc) || world_.canAttack(*npc, *observer)) continue;
             // Only unambiguous native racial models; do not infer race from reputation faction.
             uint8_t race = racialEncounterDisplayRace(npc->displayId);
             if (!race && dialogueDisplayRace) race = dialogueDisplayRace(npc->displayId);

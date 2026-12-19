@@ -7078,7 +7078,14 @@ kdungeons:
                     if (w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a)) break;
                     safe(250);
                 }
-                { Entity* vv = w.entity(a->victim); CHECK(w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a), "at 70 %% she lands, in reach of her victim"); } (void)z0;
+                {
+                    Entity* vv = w.entity(a->victim);
+                    const float d = vv ? std::hypot(vv->x - a->x, vv->y - a->y) : -1.0f;
+                    CHECK(w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a),
+                          "at 70 %% she lands, in reach of her victim (ground %d, victim %llu, distance %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
+                          (int)w.kd_.ayaGround, (unsigned long long)a->victim, (double)d, (double)a->x, (double)a->y,
+                          vv ? (double)vv->x : 0.0, vv ? (double)vv->y : 0.0, (int)a->moving);
+                } (void)z0;
                 kill(a); killAll(15546); killAll(15555);
             } else CHECK(false, "Ayamiss");
             if (Entity* o = bossAt(15339)) {

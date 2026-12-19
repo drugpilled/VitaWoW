@@ -109,6 +109,8 @@ Tap the menu buttons along the bottom of the screen to open windows such as bags
 
 ## Reporting bugs and requesting features
 
+**All bug reports must be written in English**, including the issue title, description and steps to reproduce. If English is not your first language, please use a translation tool before submitting your report.
+
 Please [open an issue](../../issues/new/choose) and keep **bug reports and feature requests separate**. Do not combine requests for new features with reports of broken existing functionality. Open separate issues for unrelated bugs or requests.
 
 For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.

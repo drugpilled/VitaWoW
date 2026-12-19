@@ -1842,7 +1842,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::CompMark: {   // 0..7 focus, 8..15 crowd control: Microbot's raid mark names
             static const char* kMarks[8] = {"star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull"};
             if (arg < 0 || arg >= 16) break;
-            const std::string cmd = std::string(arg < 8 ? ".z focusmark " : ".z ccmark ") + kMarks[arg & 7];
+            // Microbot Basics II requires focus/cc; offline retains its own mark commands.
+            const std::string cmd = std::string(in.offline ? (arg < 8 ? ".z focusmark " : ".z ccmark ")
+                                                          : (arg < 8 ? ".z focus " : ".z cc ")) + kMarks[arg & 7];
             g.sendChat(0, cmd, "", now);
             companionSent_ = cmd;
             break;

@@ -118,10 +118,19 @@ bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit) {
 template<class Visit>
 bool visitGround(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit) {
     const auto& h=*reinterpret_cast<const W3dGroundHeader*>(blob);
-    constexpr float q=W3D_GROUND_TILE_SIZE/128;
+    // Adjacent exporter tiles derive their origins independently. At large
+    // coordinates origin + TS can round short of the next tile origin.
+    // Canonicalize only the shared outer edge of correctly placed tiles.
+    auto coord = [](float origin, float grid, uint32_t tile) {
+        constexpr float size = W3D_GROUND_TILE_SIZE;
+        if (grid == 0 && tile < 64 &&
+            origin == (31.0f - float(tile)) * size)
+            return (32.0f - float(tile)) * size;
+        return origin + (128-grid)*(size/128);
+    };
     const float minX=std::min(a.x,b.x),maxX=std::max(a.x,b.x);
     const float minY=std::min(a.y,b.y),maxY=std::max(a.y,b.y);
-    if(maxX<h.origin[0]||maxY<h.origin[1]||minX>h.origin[0]+W3D_GROUND_TILE_SIZE||minY>h.origin[1]+W3D_GROUND_TILE_SIZE)return true;
+    if(maxX<h.origin[0]||maxY<h.origin[1]||minX>coord(h.origin[0],0,h.tileY)||minY>coord(h.origin[1],0,h.tileX))return true;
     auto cell=[&](float v,float o){return std::clamp(int((1-std::clamp((v-o)/W3D_GROUND_TILE_SIZE,0.0f,1.0f))*128),0,127);};
     const auto* chunks=reinterpret_cast<const W3dGroundChunk*>(blob+sizeof h);
     for(int r=cell(maxX,h.origin[0]);r<=cell(minX,h.origin[0]);++r)
@@ -129,7 +138,7 @@ bool visitGround(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit)
             if((work+=4)>8192)return false;
             const auto& ch=chunks[(r/8)*16+c/8];int rr=r%8,cc=c%8;
             if(!(ch.flags&W3D_GROUND_CHUNK_PRESENT)||(ch.holes&(1u<<((rr/2)*4+cc/2))))continue;
-            auto p=[&](float row,float col,int index){return Point{h.origin[0]+(128-row)*q,h.origin[1]+(128-col)*q,h.origin[2]+ch.h[index]*h.zScale};};
+            auto p=[&](float row,float col,int index){return Point{coord(h.origin[0],row,h.tileY),coord(h.origin[1],col,h.tileX),h.origin[2]+ch.h[index]*h.zScale};};
             Point m=p(r+0.5f,c+0.5f,rr*17+9+cc),
                 u=p(r,c,rr*17+cc),v=p(r,c+1,rr*17+cc+1),
                 w=p(r+1,c+1,(rr+1)*17+cc+1),z=p(r+1,c,(rr+1)*17+cc);

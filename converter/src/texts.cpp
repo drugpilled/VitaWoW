@@ -466,6 +466,9 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             std::string l = "S\t" + std::to_string(is.u32(r, 0));
             for (uint32_t k = 27; k < 45; ++k) l += "\t" + std::to_string(is.u32(r, k));
             out += l + "\n";
+            std::string m = "T\t" + std::to_string(is.u32(r, 0));
+            for (uint32_t k = 10; k < 27; ++k) m += "\t" + std::to_string(is.u32(r, k));
+            out += m + "\t" + firstLocale(is, r, 1, 9) + "\n";
             ++ns;
         }
     // parity sweep 4: areas, "A id map zone exploreBit flags level" (AreaTable.dbc 1.12: ID 0, MapID 1, ParentArea 2,

@@ -94,6 +94,74 @@ const char* itemSubclassName(uint32_t cls, uint32_t sub) {
     return "";
 }
 
+bool GameSession::loadTooltipItemSets(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    tooltipItemSets.clear();
+    char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        if ((line[0] != 'S' && line[0] != 'T') || line[1] != '\t') continue;
+        char* p = line + 2;
+        auto number = [&p]() -> uint32_t {
+            char* end = p;
+            unsigned long v = std::strtoul(p, &end, 10);
+            p = end;
+            if (*p == '\t') ++p;
+            return (uint32_t)v;
+        };
+        uint32_t id = number();
+        if (!id) continue;
+        auto& set = tooltipItemSets[id];
+        if (line[0] == 'S') {
+            for (auto& v : set.spells) v = number();
+            for (auto& v : set.thresholds) v = number();
+            set.skill = number(); set.skillRank = number();
+        } else {
+            for (auto& v : set.members) v = number();
+            set.name = p;
+            while (!set.name.empty() && (set.name.back() == '\n' || set.name.back() == '\r')) set.name.pop_back();
+        }
+    }
+    fclose(f);
+    return true;
+}
+
+std::vector<std::string> GameSession::itemSetTooltip(const ItemInfo& info) {
+    std::vector<std::string> out;
+    if (!info.itemSet) return out;
+    auto found = tooltipItemSets.find(info.itemSet);
+    if (found == tooltipItemSets.end()) return out;
+    const auto& set = found->second;
+    const auto gear = inventory();
+    unsigned worn = 0, total = 0;
+    for (uint32_t member : set.members) if (member) ++total;
+    for (const auto& item : gear) {
+        if (!item.equipped() || !item.entry) continue;
+        const auto* known = itemInfo(item.entry);
+        if ((known && known->itemSet == info.itemSet) ||
+            std::find(set.members.begin(), set.members.end(), item.entry) != set.members.end()) ++worn;
+    }
+    out.push_back("Set: " + (set.name.empty() ? std::to_string(info.itemSet) : set.name) +
+                  " (" + std::to_string(worn) + (total ? "/" + std::to_string(total) : "") + ")");
+    for (uint32_t member : set.members) {
+        if (!member) continue;
+        bool equipped = false;
+        for (const auto& item : gear) if (item.equipped() && item.entry == member) equipped = true;
+        out.push_back(std::string(equipped ? "[+] " : "[-] ") + itemName(member));
+    }
+    bool skillOk = !set.skill;
+    if (set.skill) for (const auto& skill : playerSkills())
+        if (skill.id == set.skill) skillOk = (int)skill.value + skill.tempBonus + skill.permBonus >= (int)set.skillRank;
+    for (size_t k = 0; k < set.spells.size(); ++k) {
+        if (!set.spells[k] || !set.thresholds[k]) continue;
+        auto what = spellDesc.text(set.spells[k]);
+        if (what.empty()) what = spellNames.name(set.spells[k]);
+        out.push_back(std::string(worn >= set.thresholds[k] && skillOk ? "[+] " : "[-] ") +
+                      "(" + std::to_string(set.thresholds[k]) + ") Set: " + what);
+    }
+    return out;
+}
+
 std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const SpellNames& spells, const SpellDescTable* desc) {
     std::vector<std::string> out;
     char b[96];
@@ -774,7 +842,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.u32(); r.u32();               // language, page material
             i.startQuest = r.u32();
             i.lockId = r.u32();
-            for (int k = 0; k < 5; ++k) r.u32();    // material, sheath, random property, block, item set
+            for (int k = 0; k < 4; ++k) r.u32();    // material, sheath, random property, block
+            i.itemSet = r.u32();
             // (stage 5.15 fix: 10 fields, not 11 - the max durability used to be read from the Area field)
             i.maxDurability = r.u32();
             if (r.bad) {   // shorter than vMaNGOS writes it: keep the head, drop what came after the stats

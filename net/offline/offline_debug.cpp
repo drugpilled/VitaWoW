@@ -65,6 +65,38 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
             }
         }
         check(total == 944, "catalog total 944");
+        for (unsigned count = 1; count <= kMaxDialogueVariants; ++count) {
+            for (unsigned last = 0; last <= count; ++last) {
+                unsigned seen = 0;
+                for (unsigned draw = 0; draw < dialogueChoiceCount(count, last); ++draw) {
+                    const unsigned v = dialogueChoice(count, last, draw);
+                    check(v < count && !(seen & (1u << v)) && (count == 1 || v + 1 != last), "variant mapping");
+                    seen |= 1u << v;
+                }
+            }
+        }
+        auto sandbox = std::make_unique<OfflineSession>();
+        unsigned packets = 0;
+        bool packetOK = false;
+        const char* sample = companionDialogue(CompanionDialogue::CommandAffirmative, 1);
+        sandbox->setSink([&](uint16_t op, const Bytes& bytes) {
+            ++packets;
+            Reader r(bytes);
+            const auto type = r.u8();
+            const auto lang = r.u32();
+            const auto sender = r.u64();
+            const auto nameLen = r.u32();
+            const auto name = r.cstr();
+            const auto target = r.u64();
+            const auto textLen = r.u32();
+            const auto line = r.cstr();
+            const auto tag = r.u8();
+            packetOK = !r.bad && op == 0x096 && type == 0x0B && lang == 7 &&
+                sender == 123 && nameLen == 8 && name == "Fixture" && target == 0 &&
+                textLen == line.size() + 1 && line == sample && tag == 0;
+        });
+        sandbox->sendChat(0x0B, 123, sample, "Fixture");
+        check(packets == 1 && packetOK, "isolated dialogue packet serialization");
         DialoguePartyGate gate{};
         check(gate.allow(1, 0) && !gate.allow(1, 1) && gate.allow(3, 1), "party arbitration");
         RacialEncounterState encounter{};

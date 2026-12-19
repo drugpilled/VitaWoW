@@ -44,8 +44,36 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | ammotest | ahtest | jobtest <profession>|all");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | dialoguetest | ammotest | ahtest | jobtest <profession>|all");
         say("lights (local light catalog: counts, memory, load status) | lights near (nearest active light: type, RGB, intensity, attenuation, groups) | lights furniture (how the 5 nearest placements are lit) | lights markers | lights radius | lights off");
+    } else if (cmd == "dialoguetest") {
+        unsigned passed = 0, failed = 0, total = 0;
+        auto check = [&](bool ok, const std::string& name) {
+            if (ok) ++passed; else { ++failed; say("FAIL: " + name); }
+            if (trace) trace(std::string("dialoguetest: ") + (ok ? "PASS: " : "FAIL: ") + name);
+        };
+        for (unsigned e = 0; e < static_cast<unsigned>(CompanionDialogue::Count); ++e) {
+            for (uint8_t race = 1; race <= 8; ++race) {
+                const auto event = static_cast<CompanionDialogue>(e);
+                const unsigned count = companionDialogueVariantCount(event, race);
+                check(count > 0 && count <= kMaxDialogueVariants, "pool " + std::to_string(e) + "/" + std::to_string(race));
+                for (unsigned v = 0; v < count; ++v) {
+                    const char* line = companionDialogue(event, race, v);
+                    check(line && *line, "nonempty variant");
+                    ++total;
+                }
+            }
+        }
+        check(total == 944, "catalog total 944");
+        DialoguePartyGate gate{};
+        check(gate.allow(1, 0) && !gate.allow(1, 1) && gate.allow(3, 1), "party arbitration");
+        RacialEncounterState encounter{};
+        check(encounter.encounter(1, false) && !encounter.encounter(1, false), "encounter deduplication");
+        check(encounter.speak(0, 0) && !encounter.speak(0, 119999) && encounter.speak(0, 120000), "encounter cooldown");
+        check(dialogueSettlement(0x200, 0) && !dialogueSettlement(0x200, 0x100), "settlement classification");
+        check(dialogueDungeonFound(false, true, true), "dungeon discovery");
+        check(dialogueLandmark(13, 12, 12, 0, false), "landmark discovery");
+        say("dialoguetest: " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed; " + std::to_string(total) + " lines");
     } else if (cmd == "ammotest") {
         unsigned passed = 0, failed = 0;
         auto check = [&](bool ok, const std::string& name) {

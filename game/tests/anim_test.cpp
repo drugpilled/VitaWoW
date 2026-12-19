@@ -690,7 +690,8 @@ int main(int argc, char** argv) {
     sheathing();
     pingSmoothing();
     brokenSequences();
-    sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
+    if (!(argc > 1 && std::string(argv[1]) == "--synthetic"))
+        sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
     std::printf("ANIM: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }

@@ -138,6 +138,14 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    DialoguePartyGate party{};
+    CHECK(party.allow(1, 0), "first party remark");
+    CHECK(!party.allow(1, 0), "simultaneous ordinary party remark suppressed");
+    CHECK(party.allow(3, 0), "boss priority bypasses ordinary remark");
+    CHECK(!party.allow(3, 1), "simultaneous boss duplicate suppressed");
+    CHECK(party.allow(0, 1), "explicit orders bypass party gate");
+    CHECK(!party.allow(1, 1999), "party overlap window");
+    CHECK(party.allow(1, 2000), "party overlap window expires");
     DialogueFrequency frequency{};
     CHECK(frequency.allow(0, 0), "first heal remark");
     CHECK(!frequency.allow(0, 29999), "heal cooldown");

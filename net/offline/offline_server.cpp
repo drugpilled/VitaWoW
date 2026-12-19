@@ -5180,7 +5180,7 @@ void OfflineSession::companionTick(uint32_t nowMs) {
             // Only unambiguous native racial models; do not infer race from reputation faction.
             uint8_t race = racialEncounterDisplayRace(npc->displayId);
             if (!race && dialogueDisplayRace) race = dialogueDisplayRace(npc->displayId);
-            if (!race || !dialogueEncounters_.encounter(npc->guid, partyFighting)) continue;
+            if (!dialogueEncounters_.encounter(npc->guid, partyFighting, race)) continue;
             const unsigned roll = std::uniform_int_distribution<unsigned>(0, 9)(encounterRng);
             if (!dialogueEncounters_.speak(roll, nowMs)) continue;
             speakCompanion(speaker, raceEvents[race - 1], nowMs);

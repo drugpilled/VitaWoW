@@ -504,6 +504,7 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
 // quad, or filled ADT hole; exact ground never falls back to its visual mesh.
 bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor = nullptr);
 // Arrival proof uses genuine support, never the walk-height membrane or fallback.
+bool streamerStationarySupport(float wx, float wy, float feet, float* out);
 bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
 // Exact descending floor intersection, ordered by time along the XYZ chord.
 struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0, x=0, y=0; };

@@ -67,10 +67,10 @@ inline bool racialEncounterSpeaks(unsigned roll, bool hasSpoken, uint32_t now, u
 // Session-local visit tracking, shared with the encounter simulation.
 // Independent chatter categories; explicit commands never use this gate.
 struct DialogueFrequency {
-    uint32_t last[3]{};
-    bool spoken[3]{};
+    uint32_t last[4]{};
+    bool spoken[4]{};
     bool allow(unsigned category, uint32_t now) {
-        if (category >= 3) return true;
+        if (category >= 4) return true;
         const uint32_t interval = category == 0 ? 30000u : 15000u;
         if (spoken[category] && uint32_t(now - last[category]) < interval) return false;
         spoken[category] = true;
@@ -83,13 +83,13 @@ inline unsigned dialogueFrequencyCategory(CompanionDialogue event) {
         case CompanionDialogue::AbilityHeal: return 0;
         case CompanionDialogue::CombatEnter:
         case CompanionDialogue::CombatElite:
-        case CompanionDialogue::CombatBoss:
         case CompanionDialogue::EnemyMurloc:
         case CompanionDialogue::EnemyGnoll:
         case CompanionDialogue::EnemyUndead:
         case CompanionDialogue::EnemyElemental: return 1;
         case CompanionDialogue::AbilityPetEngage: return 2;
-        default: return 3;
+        case CompanionDialogue::CombatBoss: return 3;
+        default: return 4;
     }
 }
 struct RacialEncounterState {

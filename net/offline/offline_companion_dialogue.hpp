@@ -92,6 +92,33 @@ inline unsigned dialogueFrequencyCategory(CompanionDialogue event) {
         default: return 4;
     }
 }
+// Suppress simultaneous unsolicited remarks across the party.
+struct DialoguePartyGate {
+    uint32_t last = 0;
+    unsigned priority = 0;
+    bool spoken = false;
+    bool allow(unsigned p, uint32_t now) {
+        if (!p) return true;
+        if (spoken && uint32_t(now - last) < 2000u && p <= priority) return false;
+        spoken = true; last = now; priority = p;
+        return true;
+    }
+};
+inline unsigned dialoguePartyPriority(CompanionDialogue event) {
+    if (event == CompanionDialogue::CombatBoss) return 3;
+    if (dialogueFrequencyCategory(event) < 4) return 1;
+    switch (event) {
+        case CompanionDialogue::WorldInn:
+        case CompanionDialogue::WorldNewZone:
+        case CompanionDialogue::WorldMajorCity:
+        case CompanionDialogue::CombatEnd:
+        case CompanionDialogue::CombatDefeat:
+        case CompanionDialogue::CombatSelfKill:
+        case CompanionDialogue::CombatPlayerKill: return 1;
+        case CompanionDialogue::WorldDungeonEnter: return 2;
+        default: return 0;
+    }
+}
 struct RacialEncounterState {
     std::unordered_set<uint64_t> seen;
     uint32_t map = ~uint32_t(0), zone = ~uint32_t(0), last = 0;

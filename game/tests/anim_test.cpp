@@ -93,6 +93,25 @@ static void stateMachine() {
     c.speed = 0; c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_SWIM_IDLE, "swim idle");
     c.swimming = false;
+    // Issue #74: water posture wins over full-body land combat animations.
+    {
+        Clock water{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Bow;
+        CHECK(water.id(u) == W3D_ANIM_READY_BOW, "land bow ready");
+        u.castGoLook = CastLook::Bow; u.castGoMs = 1100;
+        CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land bow shot");
+        u.swimming = true;
+        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "enter water during shot");
+        u.castGoMs = 1200;
+        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "stationary underwater shot");
+        u.speed = 4; u.moveFlags = 1; u.castGoMs = 1250;
+        CHECK(water.id(u) == W3D_ANIM_SWIM, "moving underwater shot");
+        u.speed = 0; u.moveFlags = 0; u.swimming = false;
+        CHECK(water.id(u) == W3D_ANIM_READY_BOW, "shore does not replay underwater shot");
+        u.castGoMs = 1400;
+        CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land shooting restored");
+    }
     // combat: ready stance by weapon, swings, off hand, reactions
     c.inCombat = true; c.weapon = CreatureWeapon::OneHand;
     CHECK(k.id(c) == W3D_ANIM_READY_1H, "ready 1H");
@@ -671,7 +690,8 @@ int main(int argc, char** argv) {
     sheathing();
     pingSmoothing();
     brokenSequences();
-    sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
+    if (!(argc > 1 && std::string(argv[1]) == "--synthetic"))
+        sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
     std::printf("ANIM: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }

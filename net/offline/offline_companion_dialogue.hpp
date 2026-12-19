@@ -145,8 +145,8 @@ inline unsigned dialogueChoiceCount(unsigned count, unsigned last) {
 inline unsigned dialogueChoice(unsigned count, unsigned last, unsigned draw) {
     return draw + (count > 1 && last > 0 && last <= count && draw >= last - 1 ? 1u : 0u);
 }
-inline bool dialogueSettlement(uint32_t flags, uint32_t zoneFlags) {
-    return (flags & 0x200u) && !((flags | zoneFlags) & 0x100u);
+inline bool dialogueSettlement(bool nearInn, uint32_t zoneFlags) {
+    return nearInn && !(zoneFlags & 0x100u);
 }
 inline bool dialogueLandmark(uint32_t area, uint32_t zone, uint32_t parent, uint32_t flags, bool instance) {
     return area && parent && area != zone && !(flags & 0x300u) && !instance;

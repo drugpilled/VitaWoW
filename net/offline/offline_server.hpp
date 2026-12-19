@@ -73,6 +73,7 @@ public:
     const World& world() const { return world_; }
     const OfflineSaveData& saveData() const { return save_; }
     const std::string& lastError() const { return lastError_; }    void setGroundQuery(bool (*fn)(float, float, float, float*)) { world_.setGroundQuery(fn); }
+    uint8_t (*dialogueDisplayRace)(uint32_t) = nullptr;
     void setSink(PacketSink s) { sink_ = std::move(s); }
     void setCharacterName(const std::string& name) { save_.player.name = name; }
 

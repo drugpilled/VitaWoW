@@ -7076,6 +7076,9 @@ kdungeons:
                 for (int q = 0; q < 80; ++q) {
                     Entity* vv = w.entity(a->victim);
                     if (w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a)) break;
+                    // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
+                    // post-wipe victim alive long enough for a distant approach to complete.
+                    if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }
                     safe(250);
                 }
                 {

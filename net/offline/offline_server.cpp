@@ -4888,14 +4888,8 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     CharacterProfile& pr = world_.playerProfileMutable();
     // exploration: the place the terrain says we stand in
     if (world_.areaId != exploredSeen_) {
-        const uint32_t previousArea = exploredSeen_;
         exploredSeen_ = world_.areaId;
         if (!ghost_) {
-            const auto* area = data_->areaInfo(world_.areaId);
-            const auto* zone = data_->areaInfo(world_.zoneId);
-            if (previousArea && p->alive() && !p->flying && area &&
-                dialogueSettlement(area->flags, zone ? zone->flags : 0))
-                speakParty(CompanionDialogue::WorldSettlement, nowMs);
             world_.exploreArea(world_.areaId, nowMs);
         }
     }
@@ -5162,7 +5156,11 @@ void OfflineSession::companionTick(uint32_t nowMs) {
     if (dialogueCombat_ && !fighting) speakParty(CompanionDialogue::CombatEnd, nowMs);
     dialogueCombat_ = fighting;
     const bool nearInn = nearInnkeeper();
-    if (nearInn && !dialogueNearInn_) speakParty(CompanionDialogue::WorldInn, nowMs);
+    if (nearInn && !dialogueNearInn_) {
+        const auto* zone = data_ ? data_->areaInfo(world_.zoneId) : nullptr;
+        speakParty(dialogueSettlement(nearInn, zone ? zone->flags : 0) ?
+            CompanionDialogue::WorldSettlement : CompanionDialogue::WorldInn, nowMs);
+    }
     dialogueNearInn_ = nearInn;
 
     // Racial remarks are independent of recruitment and creature AI.

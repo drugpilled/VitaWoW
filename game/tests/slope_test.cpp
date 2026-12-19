@@ -144,6 +144,46 @@ int main() {
     CHECK(fabsf(W3D_WALK_MIN_NZ - cosf(W3D_WALK_MAX_SLOPE_DEG * 3.14159265f / 180.0f)) < 1e-4f, "constants disagree");
     std::printf("   walkable up to %.0f degrees (normal z >= %.4f), the same number in the converter (wall flag) and the client\n",
                 W3D_WALK_MAX_SLOPE_DEG, W3D_WALK_MIN_NZ);
+    std::puts("-- collision wall identity and capacity");
+    // 4 KB alignment deliberately produces identical old eight-bit address tags.
+    struct alignas(4096) WallBlob { uint8_t bytes[16384]{}; };
+    WallBlob first{}, second{}, dense{};
+    auto walls = [&](WallBlob& storage, float x, unsigned n) {
+        W3dCollHeader h{};
+        h.gridN = 1; h.zScale = ZS; h.triCount = h.indexCount = n;
+        h.offCells = sizeof h; h.offIndex = h.offCells + 8; h.offTris = h.offIndex + 4 * n;
+        memcpy(storage.bytes, &h, sizeof h);
+        uint32_t ranges[2] = {0,n};
+        memcpy(storage.bytes + h.offCells, ranges, sizeof ranges);
+        for (unsigned k=0;k<n;++k) {
+            memcpy(storage.bytes + h.offIndex + k*4, &k, 4);
+            W3dCollTri t{};
+            t.flags = W3D_COLL_WALL;
+            for (auto& tx : t.x) tx = q(x);
+            t.y[0]=q(3.0f); t.y[1]=q(7.0f); t.y[2]=q(5.0f);
+            t.z[0]=t.z[1]=0; t.z[2]=400;
+            memcpy(storage.bytes + h.offTris + k*sizeof t, &t, sizeof t);
+        }
+    };
+    walls(first, 9.5f, 1); // behind the start, inside broad-phase margin but not touching
+    walls(second, 11.0f, 1);
+    const uint8_t* seam[2]={first.bytes,second.bytes};
+    float wx=12.0f, wy=5.0f;
+    CHECK(w3d_collide_move(seam,2,10.0f,5.0f,0.0f,&wx,&wy,0.35f) && wx<11.0f,
+          "distinct wall in second aligned buffer was skipped: x %.3f",wx);
+    walls(dense,9.5f,W3D_WALL_MAX_CANDS+1);
+    // The only blocking wall comes last. A truncated candidate list is not a safe sweep.
+    auto* dh=reinterpret_cast<W3dCollHeader*>(dense.bytes);
+    auto* dt=reinterpret_cast<W3dCollTri*>(dense.bytes+dh->offTris);
+    for(auto& x : dt[W3D_WALL_MAX_CANDS].x)x=q(11.0f);
+    const uint8_t* dc[]={dense.bytes};
+    wx=12.0f;wy=5.0f;
+    CHECK(w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f) && wx<=10.0f,
+          "saturated wall broad phase let an unchecked move through: x %.3f",wx);
+    walls(dense,9.5f,W3D_WALL_MAX_CANDS);
+    wx=12.0f;wy=5.0f;
+    CHECK(!w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f) && wx==12.0f,
+          "exact capacity without overflow should not block a clear path");
     std::puts(g_fail ? "SLOPE TESTS: FAIL" : "SLOPE TESTS: PASS");
     return g_fail ? 1 : 0;
 }

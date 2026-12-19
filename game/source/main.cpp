@@ -2789,6 +2789,49 @@ int main() {
                     }
                     return ok;
                 };
+                // Unlike floorW (walking steps), a descending foot cannot land on a
+                // nearby upper floor or a synthetic held height. Include independently
+                // authored decks at the same vertical limit as world/object collision.
+                auto supportBelow = [&](float x, float y, float upper, float* out, bool* onF) {
+                    bool building = false;
+                    float best = 0;
+                    bool found = streamerSupportBelow(x, y, upper, &best, &building);
+                    auto add = [&](float z, bool isBuilding) {
+                        const bool better = !found || z > best;
+                        terrain_guard::addSupport(z, upper, found, best);
+                        if (better && found && best == z) building = isBuilding;
+                    };
+                    for (auto& [guid, pose] : game->objects.transportPoses()) {
+                        const auto* go = game->objects.find(guid);
+                        if (!go || go->predicted || (go->isPathTransport() && pose.map != game->mapId())) continue;
+                        const auto* dk = transportDeck(*game, go);
+                        if (!dk) continue;
+                        float l[3];
+                        w3n::worldToTransport(pose, x, y, upper, 0, l, nullptr);
+                        if (l[0] >= dk->x0 && l[0] <= dk->x1 && l[1] >= dk->y0 && l[1] <= dk->y1)
+                            add(pose.z + dk->z, true);
+                    }
+                    for (const StaticDeck& sd : staticDecksNear) {
+                        float dz;
+                        if (w3n::staticDeckAt(*sd.deck, sd.pos, sd.yaw, sd.scale, x, y, &dz)) add(dz, true);
+                    }
+                    if (waterWalker) {
+                        LiquidHere lq{};
+                        if (streamerLiquidAt(x, y, upper, &lq)) add(lq.level, false);
+                    }
+                    if (found) { *out = best; *onF = building; }
+                    return found;
+                };
+                // A walking height is only acceptable if a genuine support query
+                // independently agrees. This refuses held values and authored
+                // holes without suppressing normal steps, decks or water walking.
+                auto verifiedWalkSupport = [&](float x, float y, float floor) {
+                    float z = 0;
+                    bool building = false;
+                    return std::isfinite(floor) &&
+                           supportBelow(x, y, floor + terrain_guard::landingTolerance, &z, &building) &&
+                           std::fabs(z-floor) <= 0.1f;
+                };
                 // UI stage 9: following another unit (the target menu's Follow): the client runs after it; any move,
                 // jump or turn of our own, death, a taxi or a loading screen ends it (like the original's auto-follow)
                 if (game->following) {
@@ -2959,7 +3002,7 @@ int main() {
                 // Collision readiness is independent of finding a plausible height: terrain can
                 // exist beneath an unfinished building floor. Never advance local physics on that data.
                 auto collisionCorridor = [&](float x, float y, float nx, float ny) {
-                    return terrain_guard::corridorReady(x, y, nx, ny, kWalkerRadius, kTileSize, streamerCollisionReadyAt);
+                    return terrain_guard::corridorReady(x, y, nx, ny, 2.0f * kWalkerRadius, kTileSize, streamerCollisionReadyAt);
                 };
                 auto reportCollisionHold = [&]() {
                     static uint32_t lastHoldLog = 0;
@@ -2975,7 +3018,50 @@ int main() {
                                         (unsigned long)integrity.integrityLastKind,(unsigned long)integrity.integrityLastError);
                     }
                 };
-                if (!ride.guid && !game->dbgFly && (loadingWorld || destinationPending || !streamerCollisionReadyAt(pl[0], pl[1]))) {
+                // Each correction changes the candidate, not the player. A door or slope
+                // can project it onto a different chord; that chord needs a fresh wall
+                // sweep. Reject conflicting constraints rather than commit an unchecked
+                // axis or alternate path. No extra geometry query on an unchanged path.
+                auto clipLocal = [&](float fx, float fy, float z, float& tx, float& ty, bool slope) {
+                    float checkedX = 0, checkedY = 0;
+                    bool checked = false, available = false;
+                    auto ready = [&]() {
+                        if (!checked || tx != checkedX || ty != checkedY) {
+                            checked = true; checkedX = tx; checkedY = ty;
+                            available = collisionCorridor(fx, fy, tx, ty);
+                        }
+                        return available;
+                    };
+                    if (!ready()) { reportCollisionHold(); return false; }
+                    const u64 w0 = svcGetSystemTick();
+                    auto clip = [&]() {
+                        wallHit |= streamerCollideMove(fx, fy, z, &tx, &ty);
+                        if (!ready()) return false;
+                        const float wx = tx, wy = ty;
+                        if (!doorBoxes.empty())
+                            wallHit |= w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, &tx, &ty, kWalkerRadius) != 0;
+                        if (!ready()) return false;
+                        if (slope) wallHit |= streamerSlopeMove(fx, fy, z, &tx, &ty, airborne ? 2.4f : -1.0f);
+                        if (!ready()) return false;
+                        if (wx == tx && wy == ty) return true;
+                        // Validate the changed path without adopting another projection,
+                        // which would need yet another round of constraint solving.
+                        float vx = tx, vy = ty;
+                        streamerCollideMove(fx, fy, z, &vx, &vy);
+                        if (!std::isfinite(vx) || !std::isfinite(vy) || std::hypot(vx - tx, vy - ty) > 0.005f) return false;
+                        if (!doorBoxes.empty()) {
+                            vx = tx; vy = ty;
+                            w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, &vx, &vy, kWalkerRadius);
+                            if (!std::isfinite(vx) || !std::isfinite(vy) || std::hypot(vx - tx, vy - ty) > 0.005f) return false;
+                        }
+                        return true;
+                    };
+                    const bool ok = clip();
+                    wallUs += (float)(ticksToMs(svcGetSystemTick() - w0) * 1000.0);
+                    if (!ok) { wallHit = true; reportCollisionHold(); }
+                    return ok;
+                };
+                if (!ride.guid && !game->dbgFly && (loadingWorld || destinationPending || !terrain_guard::corridorReady(pl[0], pl[1], pl[0], pl[1], kWalkerRadius, kTileSize, streamerCollisionReadyAt))) {
                     // Preserve the vertical/swim state until real collision is available; do not
                     // integrate gravity, snap to a provisional height, or start a jump/fall.
                     dir = 0;
@@ -2996,7 +3082,9 @@ int main() {
                 } else if (game->mover.swimming() && !ride.guid && !loadingWorld) {
                     // --- swimming (stage 5.26): swim.cpp moves us; the surface, walls and the bottom bound it
                     swim::World sw;
-                    sw.floor = [&](float x, float y, float z, float* g) { return floorQ(x, y, z, g); };
+                    sw.floor = [&](float x, float y, float z, float* g) {
+                        return collisionCorridor(x, y, x, y) && floorQ(x, y, z, g) && verifiedWalkSupport(x, y, *g);
+                    };
                     sw.liquid = [&](float x, float y, float z, float* lv, uint8_t* fl) {
                         LiquidHere lq;
                         if (!streamerLiquidAt(x, y, z, &lq)) return false;
@@ -3004,16 +3092,11 @@ int main() {
                         return true;
                     };
                     sw.walls = [&](float fx, float fy, float z, float* tx, float* ty) {
-                        if (!collisionCorridor(fx, fy, *tx, *ty)) {
-                            *tx = fx; *ty = fy;
-                            wallHit = true;
-                            reportCollisionHold();
-                            return;
-                        }
-                        u64 w0 = svcGetSystemTick();
-                        wallHit |= streamerCollideMove(fx, fy, z, tx, ty);
-                        if (!doorBoxes.empty()) wallHit |= w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, tx, ty, kWalkerRadius) != 0;
-                        wallUs += (float)(ticksToMs(svcGetSystemTick() - w0) * 1000.0);
+                        const auto step = terrain_guard::chooseStep(fx, fy, *tx, *ty, 8.0f,
+                            [&](float& x, float& y) { return clipLocal(fx, fy, z, x, y, false); },
+                            [&](float x, float y) { return collisionCorridor(fx, fy, x, y); });
+                        *tx = step.x; *ty = step.y;
+                        wallHit |= !step.accepted;
                     };
                     swim::Input si;
                     si.dt = dt;
@@ -3027,11 +3110,33 @@ int main() {
                     si.rooted = game->mover.rooted();
                     const swim::State beforeSwim = swimState;
                     swim::Result sr = swim::step(swimState, sw, si);
-                    if (!collisionCorridor(pl[0], pl[1], sr.pos[0], sr.pos[1]) || !std::isfinite(sr.pos[2])) {
+                    float exitFloor = 0;
+                    bool exitBuilding = false;
+                    const bool readySwim = collisionCorridor(pl[0], pl[1], sr.pos[0], sr.pos[1]) && std::isfinite(sr.pos[2]);
+                    bool diveSupported = true;
+                    if (readySwim && !sr.stop && !sr.jumpOut && sr.pos[2] < pl[2]) {
+                        // A liquid surface alone cannot prove a bottom. Refuse
+                        // downward swimming into an unbounded or unknown column.
+                        float bottom=0; bool bottomBuilding=false;
+                        diveSupported = supportBelow(sr.pos[0], sr.pos[1], pl[2] + terrain_guard::landingTolerance, &bottom, &bottomBuilding);
+                        if (terrain_guard::crossedSupport(pl[2], sr.pos[2], bottom, diveSupported)) {
+                            sr.pos[2] = bottom;
+                            if (swimState.vz < 0) swimState.vz = 0;
+                        }
+                    }
+                    const bool exitSupported = !sr.stop || (readySwim && supportBelow(sr.pos[0], sr.pos[1],
+                        sr.pos[2] + terrain_guard::landingTolerance, &exitFloor, &exitBuilding));
+                    if (!readySwim || !exitSupported || !diveSupported) {
                         swimState = beforeSwim;
                         dir = 0;
                         wallHit = true;
                         reportCollisionHold();
+                        if (g_unstuckHome) {
+                            g_unstuckHome = false;
+                            if (g_login.offlineWorld()) {
+                                if (!g_login.offlineHome()) perf::event("unstuck home: no bind point yet");
+                            } else game->castSpell(8690, netMs);
+                        }
                     } else if (sr.jumpOut) {   // out of the water with a jump: STOP_SWIM, then JUMP
                         game->mover.stopSwim(netMs);
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
@@ -3043,12 +3148,13 @@ int main() {
                         memcpy(pl, sr.pos, sizeof pl);
                         if (sr.stop) {
                             game->mover.stopSwim(netMs);
-                            if (floorQ(pl[0], pl[1], pl[2], &ground) && ground < pl[2] - 1.0f) {
+                            ground = exitFloor;
+                            if (ground < pl[2] - 1.0f) {
                                 airborne = true; jumped = false; plVz = 0;
                                 game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                                 game->mover.fall(netMs);
                             }
-                            else if (floorQ(pl[0], pl[1], pl[2], &ground)) pl[2] = ground;
+                            else pl[2] = ground;
                             swimState = swim::State();
                         } else {
                             game->mover.setSwimPitch(sr.pitch, netMs);
@@ -3069,57 +3175,37 @@ int main() {
                     if (profSpeed > 0) pl[2] += (profZ - pl[2]) * std::min(1.0f, 4.0f * dt);
                     airborne = jumped = false; plVz = 0;
                 } else {
+                bool endpointVerified = false;
+                float endpointGround = 0;
                 if (dir) {
                     float fx = (dir & w3n::MoveFlag::Forward) ? 1.f : (dir & w3n::MoveFlag::Backward) ? -1.f : 0.f;
                     float sx = (dir & w3n::MoveFlag::StrafeLeft) ? 1.f : (dir & w3n::MoveFlag::StrafeRight) ? -1.f : 0.f;
                     float a = charYaw + atan2f(sx, fx);
                     float nx = pl[0] + cosf(a) * speed * dt, ny = pl[1] + sinf(a) * speed * dt;
-                    // Refuse movement before even querying absent collision. A ready axis
-                    // remains usable when the diagonal crosses an unavailable tile.
-                    if (!ride.guid && !collisionCorridor(pl[0], pl[1], nx, ny)) {
-                        if (collisionCorridor(pl[0], pl[1], nx, pl[1])) ny = pl[1];
-                        else if (collisionCorridor(pl[0], pl[1], pl[0], ny)) nx = pl[0];
-                        else { nx = pl[0]; ny = pl[1]; dir = 0; }
-                        reportCollisionHold();
-                    }
                     const float attemptedX = nx, attemptedY = ny;
-                    // Walls first (the corrected position is what the server gets), then the floor there.
-                    u64 w0 = svcGetSystemTick();
-                    wallHit = ride.guid ? false : streamerCollideMove(pl[0], pl[1], pl[2], &nx, &ny);   // no walls on a ship (yet)
-                    if (!ride.guid && !doorBoxes.empty())
-                        wallHit |= w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), pl[0], pl[1], pl[2], &nx, &ny, kWalkerRadius) != 0;
-                    // 6.18c: no climbing a 50+ degree slope; 6.95: not by jumping either - in the air the same limit holds while the feet are within a
-                    // jump's height (2.4 yd) of the ground ahead (bunny-hopping up a cliff): the walker slides along the slope
-                    if (!ride.guid) wallHit |= streamerSlopeMove(pl[0], pl[1], pl[2], &nx, &ny, airborne ? 2.4f : -1.0f);
-                    wallUs += (float)(ticksToMs(svcGetSystemTick() - w0) * 1000.0);
-                    // 7.12c: a step whose ground is far ABOVE the feet (more than a step + 1 yd) has nothing to stand on at the feet's height:
-                    // only a cave's roof or the hill over it (a gap in a cave's wall: the walker slipped through it along the wall and was
-                    // lifted onto the hillside). Such a point is a wall: the move slides along it (x or y alone) or stops. Only from a
-                    // place with proper ground under the feet - a walker already under everything (fallen through) still gets lifted.
-                    // 7.12d: nor a step onto a point where the height is only HELD (7.12b: nothing under the feet, a building's floor
-                    // near): through a gap in a cave's wall that held the walker inside the rock - out of the server's line of sight,
-                    // nobody could hit anybody (melee, ranged), the mobs could not reach it. A walker already held may step out.
-                    const float liftMax = kStepHeight + 1.0f;
-                    auto badStep = [&](float x, float y, float* g) {
-                        if (!floorW(x, y, pl[2], g)) return false;   // (an unloaded tile: the old rule below)
-                        if (*g > pl[2] + liftMax) return true;
-                        bool held = false;
-                        float gs = 0;
-                        streamerFloorHeight(x, y, pl[2], &gs, nullptr, &held);
-                        return held && fabsf(*g - pl[2]) < 1e-3f;   // (an object's platform there is a real floor)
-                    };
-                    float gHere = 0;
-                    if (!ride.guid && badStep(nx, ny, &ground) && !badStep(pl[0], pl[1], &gHere)) {
-                        float g1 = 0;
-                        if (!badStep(nx, pl[1], &g1)) ny = pl[1];
-                        else if (!badStep(pl[0], ny, &g1)) nx = pl[0];
-                        else { nx = pl[0]; ny = pl[1]; }
-                        wallHit = true;
-                        static uint32_t lastLiftLog = 0;
-                        if (netMs - lastLiftLog > 3000) {
-                            lastLiftLog = netMs;
-                            perf::event("step refused: nothing to stand on at the feet's height there (ground %.1f yd above the feet, 0 = height only held), z %.1f at %.1f %.1f",
-                                        ground - pl[2], pl[2], pl[0], pl[1]);
+                    bool acceptedStep = false;
+                    if (ride.guid) {
+                        // Preserve the existing server transport movement path.
+                        acceptedStep = floorW(nx, ny, pl[2], &ground);
+                    } else {
+                        const float liftMax = kStepHeight + 1.0f;
+                        auto acceptable = [&](float x, float y) {
+                            if (!collisionCorridor(pl[0], pl[1], x, y)) return false;
+                            if (!floorW(x, y, pl[2], &ground) || !std::isfinite(ground) ||
+                                ground > pl[2] + liftMax || (airborne && ground > pl[2] + terrain_guard::landingTolerance)) return false;
+                            return verifiedWalkSupport(x, y, ground);
+                        };
+                        const auto step = terrain_guard::chooseStep(pl[0], pl[1], nx, ny, 8.0f,
+                            [&](float& x, float& y) { return clipLocal(pl[0], pl[1], pl[2], x, y, true); },
+                            acceptable);
+                        nx = step.x; ny = step.y; acceptedStep = step.accepted;
+                        if (!acceptedStep) {
+                            wallHit = true;
+                            static uint32_t lastLiftLog = 0;
+                            if (netMs - lastLiftLog > 3000) {
+                                lastLiftLog = netMs;
+                                perf::event("terrain prevention: rejected all swept step candidates near %.1f %.1f %.1f", pl[0], pl[1], pl[2]);
+                            }
                         }
                     }
                     // Tram entrance diagnostics: distinguish a blocked approach from missing trigger data.
@@ -3152,7 +3238,8 @@ int main() {
                         for (const auto& trigger : game->areaTriggers.all()) {
                             if (trigger.map != curMap || (trigger.id != 2173 && trigger.id != 2175 &&
                                 trigger.id != 2166 && trigger.id != 2171)) continue;
-                            if (!w3n::AreaTriggerTable::inside(trigger, pl) &&
+                            if (std::hypot(attemptedX - pl[0], attemptedY - pl[1]) <= 8.0f &&
+                                !w3n::AreaTriggerTable::inside(trigger, pl) &&
                                 w3n::AreaTriggerTable::inside(trigger, attempted)) {
                                 nx = attemptedX; ny = attemptedY;
                                 tramPortalStep = true;
@@ -3162,7 +3249,11 @@ int main() {
                     }
                     // Wall/slope correction can change the destination, so prove the final corridor too.
                     const bool readyStep = ride.guid || collisionCorridor(pl[0], pl[1], nx, ny);
-                    if (readyStep && (tramPortalStep || floorW(nx, ny, pl[2], &ground))) { pl[0] = nx; pl[1] = ny; }
+                    if (readyStep && (tramPortalStep || acceptedStep)) {
+                        pl[0] = nx; pl[1] = ny;
+                        endpointVerified = !ride.guid && !tramPortalStep && acceptedStep;
+                        endpointGround = ground;
+                    }
                     else {
                         if (!readyStep) { wallHit = true; reportCollisionHold(); }
                         tramPortalStep = false;
@@ -3176,6 +3267,9 @@ int main() {
                 }
                 // Ground = terrain or a building floor within a step of the feet (stairs, upper floors).
                 bool haveGround = floorW(pl[0], pl[1], pl[2], &ground, &onFloor);
+                if (!ride.guid && !airborne && haveGround)
+                    haveGround = ground <= pl[2] + kStepHeight + 1.0f &&
+                        ((endpointVerified && ground == endpointGround) || verifiedWalkSupport(pl[0], pl[1], ground));
                 {   // 6.19b: what the feet stand on, every 3 s in the perf log (the sinking-into-the-ground reports)
                     static uint32_t lastGroundLog = 0;
                     if (!ride.guid && !loadingWorld && netMs - lastGroundLog > 3000) {
@@ -3231,7 +3325,7 @@ int main() {
                     floorHeldLogged = heldNow;
                 }
                 if (loadingWorld) { haveGround = false; airborne = false; plVz = 0; }   // frozen until the ground is there
-                if (po.jump && !uiOut.blockJump && !airborne && !game->mover.rooted() && !loadingWorld) {
+                if (po.jump && !uiOut.blockJump && !airborne && (ride.guid || haveGround) && !game->mover.rooted() && !loadingWorld) {
                     game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                     game->mover.jump(netMs);
                     airborne = jumped = true;
@@ -3279,15 +3373,49 @@ int main() {
                 if (airborne && !streamerCollisionReadyAt(pl[0], pl[1]) && !haveGround) {
                     plVz = 0;   // stage 5.28: the data under us is not loaded (yet): hang here instead of dropping through the world
                 } else if (airborne) {
+                    const float oldVz = plVz;
                     plVz -= 19.291105f * dt;   // the client's gravity
-                    {   // 6.42: a jump stops under a ceiling (a low roof, a bridge's deck): the head does not pass through it
+                    const float oldZ = pl[2];
+                    bool landed = false, heldVertical = false;
+                    if (plVz < 0 && !ride.guid) {
+                        // Select the highest actual floor below the *start* of the
+                        // descent, not a step-up surface above the feet. Clamp before
+                        // any packet can observe a position past the first crossing.
+                        haveGround = supportBelow(pl[0], pl[1], oldZ + terrain_guard::landingTolerance, &ground, &onFloor);
+                        LiquidHere landingLiquid{};
+                        const bool canEnterWater = !haveGround && !waterWalker && !game->mover.rooted() &&
+                            streamerLiquidAt(pl[0], pl[1], oldZ, &landingLiquid);
+                        // A ready tile can still contain a geometric void. Do
+                        // not integrate an unproven column or accumulate velocity
+                        // while held. A verified adjacent step or home can exit.
+                        const auto descent = terrain_guard::resolveDescent(oldZ, oldVz, plVz, dt, ground, haveGround, canEnterWater);
+                        pl[2] = descent.z;
+                        plVz = descent.velocity;
+                        landed = descent.landed;
+                        heldVertical = descent.held;
+                        if (heldVertical) reportCollisionHold();
+                    } else {
+                        // A rising player also has a body footprint, not just one
+                        // point at its centre. Use the lowest verified ceiling.
                         float ceilZ = 0;
-                        const bool haveCeil = plVz > 0 && !ride.guid && streamerCeilingAbove(pl[0], pl[1], pl[2] + kCeilingFrom, &ceilZ);
+                        bool haveCeil = false;
+                        if (plVz > 0 && !ride.guid) {
+                            constexpr float r = kWalkerRadius * 0.75f;
+                            const float offsets[5][2]={{0,0},{r,0},{-r,0},{0,r},{0,-r}};
+                            for (const auto& off : offsets) {
+                                float c;
+                                if (streamerCeilingAbove(pl[0]+off[0], pl[1]+off[1], oldZ+kCeilingFrom, &c) &&
+                                    std::isfinite(c) && (!haveCeil || c < ceilZ)) { ceilZ=c; haveCeil=true; }
+                            }
+                        }
                         int hitCeil = 0;
-                        pl[2] = w3d_rise_under_ceiling(pl[2], plVz * dt, kHeadHeight, haveCeil, ceilZ, &hitCeil);
-                        if (hitCeil) plVz = 0;   // (the next frame falls)
+                        pl[2] = w3d_rise_under_ceiling(oldZ, plVz * dt, kHeadHeight, haveCeil, ceilZ, &hitCeil);
+                        if (hitCeil) plVz = 0;
+                        // Server transport movement retains its existing deck rules.
+                        landed = ride.guid && haveGround && plVz < 0 && pl[2] <= ground;
+                        if (landed) pl[2] = ground;
                     }
-                    if (plVz < 0 && !ride.guid && game->mover.airborne()) {   // 6.19b: falling: FALLINGFAR for the server's fall damage
+                    if (!heldVertical && plVz < 0 && !ride.guid && game->mover.airborne()) {   // 6.19b: falling: FALLINGFAR for the server's fall damage
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                         game->mover.descend(netMs);
                     }
@@ -3300,7 +3428,7 @@ int main() {
                         soundWorld.splash(pl, -plVz, netMs, soundReqs);
                         airborne = jumped = false;
                         plVz = 0;
-                    } else if (haveGround && plVz < 0 && pl[2] <= ground) {
+                    } else if (landed) {
                         pl[2] = ground;
                         airborne = false;
                         const bool sendLand = jumped || game->mover.airborne();
@@ -3331,7 +3459,16 @@ int main() {
                 // object under us, 80 yards below the safe place) puts the character back there instead of dropping for ever.
                 if (!airborne && haveGround && !holdLedge && !ride.guid && !loadingWorld) {
                     groundedFor += dt;
-                    if (groundedFor >= 0.4f) { memcpy(safePos, pl, sizeof safePos); safeValid = true; }
+                    if (groundedFor >= 0.4f) {
+                        // Verify the recovery point at a bounded cadence, not every frame.
+                        float verifiedSafe = 0;
+                        bool verifiedBuilding = false;
+                        if (supportBelow(pl[0], pl[1], pl[2] + terrain_guard::landingTolerance, &verifiedSafe, &verifiedBuilding) &&
+                            std::fabs(verifiedSafe - pl[2]) <= 0.1f) {
+                            memcpy(safePos, pl, sizeof safePos); safeValid = true;
+                        }
+                        groundedFor = 0;
+                    }
                 } else {
                     groundedFor = 0;
                 }

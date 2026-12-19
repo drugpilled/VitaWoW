@@ -45,8 +45,9 @@ as a successful prevention test.
 2. Validate converter output and runtime collision publications; bounded retry
    on I/O and allocation failures; no malformed geometry published (static payload host/CI passed; dynamic and semantic validation pending).
 3. Initial collision readiness independent of visual residency, physics interest, seam prefetch and safe pinned eviction implemented. Dedicated memory reserve and full fault matrix pending.
-4. Transactional swept player movement with bounded substeps, vertical crossing,
-   slope/stair behavior, floors/ceilings/holes, bridges and underground topology.
+4. Initial transactional horizontal candidates, strict vertical crossing,
+   seam support and wall-candidate integrity implemented. Full coupled XYZ
+   substeps and real-world stair/bridge/underground coverage pending.
 5. Initial destination barrier for login, hearth, death/resurrection, teleport,
    dungeon transfer and spline arrival implemented. Verify packet-level arrival,
    moving transport, dynamic floor and device scenarios before closing.
@@ -178,3 +179,56 @@ Reconvert needed: no.
 - Six additional deterministic deck geometry tests (38 total guard checks).
   Live transport packet tests and moving-object collision fault injection remain
   required; the existing object-floor query is not a new swept deck detector.
+
+
+## Phase 5 — transactional movement and strict support
+
+- Reproduced two wall solver failures before modifying it: equal eight-bit
+  pointer tags caused triangles in different aligned collision blobs to be
+  treated as duplicates, and an overflowed 256-entry candidate list silently
+  omitted the blocking wall. Both fixtures now pass. Deduplication is scoped
+  to each blob (duplicate input pointers are skipped); a genuinely truncated
+  list refuses the sweep instead of certifying partial geometry. Exactly full,
+  non-overflowing candidate lists remain usable. Wall tile gathering matches
+  the actual broad-phase margin (two walker radii).
+- Walking and swimming use bounded, local candidate coordinates; independent
+  axis alternatives are swept from the unchanged source. Door/slope
+  projections that change the path require an independent wall/door check.
+  The original terrain readiness check is repeated after a correction changes
+  its footprint. A conflicting projection is rejected, not committed.
+  The eight-yard per-frame ceiling is deliberately well above ordinary local
+  run/mount movement, not a server teleport/spline limit. Existing offline
+  tram trigger exception remains separately bounded and readiness-gated.
+- Introduced a strict support-below query distinct from the existing walk-height
+  query. It uses real exact-ground triangles, verified legacy terrain, static
+  COLL and placed object collision; authored holes, absent exact chunks, dummy
+  dungeon terrain, provisional held heights and overhead layers do not prove
+  support. Known rectangular transport/static decks and water-walking surfaces
+  participate at the same vertical upper limit. At a microscopic tile seam,
+  matching opposing supports within 0.15 yd may bridge a quantisation gap;
+  one-sided cliffs or different surface kinds cannot. Walking heights and
+  swimming bottoms are independently checked against real support.
+- Descent clamps to the highest crossed support before a movement packet can
+  observe penetration; it cannot step upward onto another layer. A 0.03 yd
+  tolerance is for quantised contact only. A column with neither real support
+  nor valid liquid holds height and velocity instead of accumulating gravity;
+  bounded horizontal steps to genuine support remain possible. Legitimate
+  falling onto lower floors and plunging into liquid still use normal gravity.
+  Swimming downward requires a real bottom; an unsupported exit is rejected.
+  Upward jumps test the centre and four nearby ceiling points.
+- Verified recovery positions at the existing 0.4-second cadence; no new
+  teleport/recovery was added. Ordinary server transport walking retains its
+  existing physics path. The wall kernel is shared with camera/object queries;
+  saturated broad-phase queries now conservatively hold in those paths too.
+- Host checkpoints: 65 movement/arrival/support assertions; 117 real streamer
+  assertions each under normal and 2 MB simulated heap pressure. Added actual
+  streamer tests for stacked floors, authored holes, absent exact chunks,
+  dummy quad and one-sided ledge at tile seam. The existing slope suite now
+  tests both reproduced wall failures and exactly-full non-overflow capacity.
+- This is still not a complete coupled XYZ swept capsule solver. Directional
+  horizontal and vertical work remain separate, the seam check is point-based,
+  and the existing wall broad-phase may conservatively block densely tessellated
+  geometry. Real-device performance, legitimate narrow bridges/steep stairs,
+  stacked water, moving-platform faults and packet-level tests remain open.
+
+Reconvert needed: no.

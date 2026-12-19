@@ -20,6 +20,7 @@
 #include "w3d_collision.h"
 #include "w3d_collision_integrity.h"
 #include "collision_retry.hpp"
+#include "terrain_guard.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
 #include "w3d_grass.h"
@@ -3398,12 +3399,69 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
     return true;
 }
 
+static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* onFloor) {
+    if (!std::isfinite(zMax) || !streamerCollisionReadyAt(wx, wy)) return false;
+    Tile* t = tileAt(wx, wy);
+    bool found = false, building = false;
+    float best = 0, z = 0;
+    auto add = [&](float candidate, bool isBuilding) {
+        const bool better = !found || candidate > best;
+        terrain_guard::addSupport(candidate, zMax, found, best);
+        if (better && found && best == candidate) building = isBuilding;
+    };
+    if (t->grnd) {
+        W3dGroundHit hit{};
+        if (w3d_ground_at(t->grnd, wx, wy, &hit) && !hit.hole) add(hit.z, false);
+    } else if (t->th->vertexCount > 4) { // genuine legacy terrain only
+        bool hole = false;
+        if (streamerGroundHeightEx(wx, wy, &z, &hole) && !hole) add(z, false);
+    }
+    float above = 0;
+    if (t->coll && (w3d_coll_query(t->coll, wx, wy, zMax, &z, &above) & 1)) add(z, true);
+    for (const objcoll::Placed& obj : g_objPlaced)
+        if (objcoll::floorAt(obj, wx, wy, zMax, 0.0f, &z)) add(z, true);
+    if (!found) return false;
+    *out = best;
+    if (onFloor) *onFloor = building;
+    return true;
+}
+
+bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor) {
+    if (!std::isfinite(wx) || !std::isfinite(wy) || !std::isfinite(zMax) ||
+        !streamerCollisionReadyAt(wx, wy)) return false;
+    float best = 0;
+    bool building = false;
+    bool found = supportBelowPoint(wx, wy, zMax, &best, &building);
+    // Keep the normal case to one point query. Only bridge a microscopic
+    // gap at an actual tile boundary with opposing, independently verified
+    // support; a unilateral ledge does not become a floor.
+    if (!found || zMax - best > 0.15f) {
+        constexpr float seam = 0.03f, probe = 0.06f;
+        auto pair = [&](float dx, float dy) {
+            float a=0,b=0,z=0;
+            bool af=false,bf=false;
+            const bool haveA=supportBelowPoint(wx-dx,wy-dy,zMax,&a,&af);
+            const bool haveB=supportBelowPoint(wx+dx,wy+dy,zMax,&b,&bf);
+            if (terrain_guard::seamSupport(a,b,haveA,haveB,af==bf,z) && (!found || z>best)) {
+                found=true; best=z; building=af;
+            }
+        };
+        if (std::fabs(wx - std::round(wx/kTileSize)*kTileSize) <= seam) pair(probe,0);
+        if (std::fabs(wy - std::round(wy/kTileSize)*kTileSize) <= seam) pair(0,probe);
+    }
+    if (!found) return false;
+    *out=best;
+    if (onFloor) *onFloor=building;
+    return true;
+}
+
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY) {
     // Walls are clipped per tile: take every ready tile under the move's box (at most 4
     // unless the move is longer than a tile, which only a teleport does).
     const float r = kWalkerRadius;
-    float x0 = std::min(fromX, *toX) - r, x1 = std::max(fromX, *toX) + r;
-    float y0 = std::min(fromY, *toY) - r, y1 = std::max(fromY, *toY) + r;
+    // Match the wall broad-phase margin, including a push near the seam.
+    float x0 = std::min(fromX, *toX) - 2*r, x1 = std::max(fromX, *toX) + 2*r;
+    float y0 = std::min(fromY, *toY) - 2*r, y1 = std::max(fromY, *toY) + 2*r;
     const uint8_t* colls[4];
     int n = 0;
     const float xs[2] = {x0, x1}, ys[2] = {y0, y1};

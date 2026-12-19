@@ -31,7 +31,7 @@ template<class Pred> static bool until(Pred pred,int ms=3000) {
     do { frame(); if(pred()) return true; } while(steady_clock::now()<end);
     return false;
 }
-static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false,bool visualTexture=false,bool seams=false) {
+static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false,bool visualTexture=false,bool seams=false,int supportMode=0) {
     auto t=terrainFixture(legacy),g=groundFixture(),c=collFixture(),l=liquidFixture();
     // The fallback terrain spans the whole tile, while the exact ground
     // and COLL offer independent support surfaces at 0 and 10 yd.
@@ -42,6 +42,12 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
     at<W3dGroundHeader>(g).origin[2]=0;
     for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).flags=W3D_GROUND_CHUNK_PRESENT;
+    // Overlapping lower and upper building floors: the first triangle covers
+    // a small area near (3,3) and is two yards above the larger triangle.
+    auto& upper=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris);
+    upper.z[0]=upper.z[1]=upper.z[2]=200;
+    if(supportMode==1) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
+    if(supportMode==2) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+255*sizeof(W3dGroundChunk)).flags=0;
     if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
     if(corrupt==W3D_ENTRY_GROUND) at<W3dGroundHeader>(g).zScale=std::numeric_limits<float>::infinity();
     if(corrupt==W3D_ENTRY_TERRAIN) at<uint16_t>(t,h.offIndices)=65535;
@@ -61,7 +67,7 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
         auto& ch=at<W3dCollHeader>(cb);ch.tileX=tx;ch.tileY=ty;ch.origin[0]=x;ch.origin[1]=y;
         auto& lh=at<W3dLiquidHeader>(lb);lh.tileX=tx;lh.tileY=ty;lh.maxX=x+kTileSize;lh.maxY=y+kTileSize;
         const uint32_t tile=w3d_tile_id(tx,ty);
-        add(W3D_ENTRY_TERRAIN,tb,tile);add(W3D_ENTRY_GROUND,gb,tile);add(W3D_ENTRY_COLLISION,cb,tile);add(W3D_ENTRY_LIQUID,lb,tile);
+        add(W3D_ENTRY_TERRAIN,tb,tile);if(supportMode!=3)add(W3D_ENTRY_GROUND,gb,tile);add(W3D_ENTRY_COLLISION,cb,tile);add(W3D_ENTRY_LIQUID,lb,tile);
     };
     addTile(31,31);
     if(seams){addTile(31,32);addTile(32,31);addTile(32,32);addTile(28,28);}
@@ -115,9 +121,27 @@ int main(int argc,char** argv) {
     {
         PackIndex idx;if(!start(idx,path))return 2;
         check("unpublished tile not ready",!ready());
+        float support=0;bool building=false;
+        check("unpublished floor never used for landing",!streamerSupportBelow(3,3,20,&support,&building));
         check("valid pack publishes collision",until(ready));
         float z[8];uint16_t flags[8];
         check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
+        check("upper layer selected when descending from above",streamerSupportBelow(3,3,13,&support,&building)&&building&&std::fabs(support-12)<0.02f);
+        check("lower layer selected when below upper floor",streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        check("exact terrain below both floors selected",streamerSupportBelow(3,3,9,&support,&building)&&!building&&std::fabs(support)<0.02f);
+        check("terrain above the descent limit not used",!streamerSupportBelow(3,3,-1,&support,&building));
+        check("nonfinite descent limit rejected",!streamerSupportBelow(3,3,std::numeric_limits<float>::infinity(),&support,&building));
+        stop();
+    }
+    for(int supportMode : {1,2,3}) {
+        writePack(path,0,false,false,false,supportMode);
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("damaged support topology can still have valid static payload",until(ready));
+        float support=0;bool building=false;
+        check("hole, missing exact chunk or dummy terrain is never a landing floor",
+              !streamerSupportBelow(3,3,9,&support,&building));
+        check("real building floor remains valid despite terrain absence",
+              streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
         stop();
     }
     for(uint32_t kind:{W3D_ENTRY_COLLISION,W3D_ENTRY_GROUND,W3D_ENTRY_TERRAIN,W3D_ENTRY_LIQUID}) {
@@ -190,6 +214,11 @@ int main(int argc,char** argv) {
         check("four-way seam prefetched while competing camera elsewhere",fourReady());
         for(int i=0;i<80;++i)frame(farCam);
         check("all four support/corridor tiles protected",fourReady()&&streamerStats().physicsPinnedTiles==4);
+        float seamZ=0; bool seamBuilding=false;
+        check("one-sided building ledge not extrapolated across tile boundary",
+              streamerSupportBelow(0,3,11,&seamZ,&seamBuilding)&&!seamBuilding&&std::fabs(seamZ)<0.02f);
+        check("building floor still valid on its own side of seam",
+              streamerSupportBelow(0.01f,3,11,&seamZ,&seamBuilding)&&seamBuilding&&std::fabs(seamZ-10)<0.02f);
         stop();
     }
     writePack(path,0,false,true);

@@ -18,6 +18,69 @@ bool corridorReady(float x, float y, float nx, float ny, float radius, float til
     return ready(loX, loY) && ready(loX, hiY) && ready(hiX, loY) && ready(hiX, hiY);
 }
 
+// Try the original input, then independent axis alternatives. Never reuse a
+// coordinate from a rejected/corrected path as though it had been swept on a
+// different path. Callbacks see local candidate coordinates, never player state.
+struct Step { float x, y; bool accepted; };
+template<class Clip, class Accept>
+Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, Accept accept) {
+    auto bounded = [&](float tx, float ty) {
+        return std::isfinite(x) && std::isfinite(y) && std::isfinite(tx) && std::isfinite(ty) &&
+               std::isfinite(maxStep) && maxStep > 0 && std::hypot(tx - x, ty - y) <= maxStep;
+    };
+    if (!bounded(nx, ny)) return {x, y, false};
+    auto attempt = [&](float tx, float ty) -> Step {
+        if (!bounded(tx, ty) || !clip(tx, ty) || !bounded(tx, ty) || !accept(tx, ty))
+            return {x, y, false};
+        return {tx, ty, true};
+    };
+    Step s = attempt(nx, ny);
+    if (s.accepted) return s;
+    if (nx != x && ny != y) {
+        s = attempt(nx, y);
+        if (s.accepted) return s;
+        s = attempt(x, ny);
+        if (s.accepted) return s;
+    }
+    return {x, y, false};
+}
+
+// Downward sweeps may only land on a real surface crossed from above.
+// The small shared tolerance accommodates quantisation at existing contact,
+// not the ordinary walker's step-up allowance.
+constexpr float landingTolerance = 0.03f;
+inline void addSupport(float candidate, float upper, bool& found, float& best) {
+    if (std::isfinite(candidate) && std::isfinite(upper) && candidate <= upper &&
+        (!found || candidate > best)) { found = true; best = candidate; }
+}
+inline bool crossedSupport(float from, float to, float support, bool found) {
+    return found && std::isfinite(from) && std::isfinite(to) && std::isfinite(support) &&
+           to < from && support <= from + landingTolerance && to <= support;
+}
+
+struct Descent { float z, velocity; bool landed, held; };
+inline Descent resolveDescent(float z, float oldVelocity, float nextVelocity, float dt,
+                              float support, bool supported, bool liquid) {
+    const bool realSupport = supported && std::isfinite(support) && std::isfinite(z) &&
+                             support <= z + landingTolerance;
+    const float next = z + nextVelocity * dt;
+    if ((!realSupport && !liquid) || !std::isfinite(z) || !std::isfinite(next) ||
+        !std::isfinite(nextVelocity) || nextVelocity >= 0 || !std::isfinite(dt) || dt <= 0)
+        return {z, oldVelocity, false, true};
+    const bool landed = crossedSupport(z,next,support,realSupport);
+    return {landed ? support : next, nextVelocity, landed, false};
+}
+
+// A quantisation-sized crack at a tile seam may be spanned only if both
+// sides supply the same kind of real support at almost the same height.
+// Never extrapolate from one side of a cliff or across different floor layers.
+inline bool seamSupport(float a, float b, bool haveA, bool haveB, bool sameKind, float& out) {
+    if (!haveA || !haveB || !sameKind || !std::isfinite(a) || !std::isfinite(b) ||
+        std::fabs(a-b) > 0.15f) return false;
+    out = std::min(a,b);
+    return true;
+}
+
 // A real floor below the arrival is also valid for an airborne arrival: do
 // not teleport the player down to it. A provisional height, a dungeon's
 // dummy terrain or an overhead surface is not proof of a safe destination.

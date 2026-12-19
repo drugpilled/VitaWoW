@@ -498,6 +498,9 @@ static constexpr float kStepHeight = 1.5f;
 // zFeet itself - the walker keeps its height instead of being lifted onto the surface above.
 int streamerFloorsAt(float wx, float wy, int max, float* zs, uint16_t* flags);   // 6.19b: every floor triangle over a point (log)
 bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFloor = nullptr, bool* held = nullptr);
+// Highest genuine support at or below zMax. No step-up, held height, stand-in
+// quad, or filled ADT hole; exact ground never falls back to its visual mesh.
+bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor = nullptr);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius
 // kWalkerRadius, feet at zFeet) from (fromX, fromY) towards (*toX, *toY), stopping at walls
 // and sliding along them (w3d_collide_move over every ready tile the move touches).

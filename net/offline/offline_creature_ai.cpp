@@ -809,16 +809,19 @@ void World::aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs) {
         const SpellInfo* si = data_->spellInfo(a.spell);
         Entity* t = aiTarget(e, &e, a.target, a.param1, a.param2, si);
         const uint8_t r = aiTryCast(e, t, a.spell, a.flags, a.chance, nowMs);
+        // Ayamiss uses a main-ranged spell while airborne, but phase two explicitly restores melee movement.
+        // The generic ranged-spell latch must not immediately undo that scripted transition after she lands.
+        const bool holdForMainRanged = (a.flags & CF_MAIN_RANGED_SPELL) && !(e.entry == 15369 && kd_.ayaGround);
         if (r == 0) {
             dontCast = !(a.flags & CF_TRIGGERED);
             sp.cooldown = randRange(rng_, a.repeatMin, a.repeatMax);
-            if (a.flags & CF_MAIN_RANGED_SPELL) { e.moving = false; b.combatMovement = false; b.meleeAttack = false; }
+            if (holdForMainRanged) { e.moving = false; b.combatMovement = false; b.meleeAttack = false; }
         } else if (r == 30 || r == 97) {
             // tries again on the next update
         } else if (r == 11) {
             sp.cooldown = randRange(rng_, a.repeatMin, a.repeatMax);
-            if (a.flags & CF_MAIN_RANGED_SPELL) { b.combatMovement = true; b.meleeAttack = true; }
-        } else if (a.flags & CF_MAIN_RANGED_SPELL) {
+            if (holdForMainRanged) { b.combatMovement = true; b.meleeAttack = true; }
+        } else if (holdForMainRanged) {
             b.combatMovement = true;
             b.meleeAttack = true;
         }

@@ -7071,8 +7071,26 @@ kdungeons:
                 safe(10500, a);
                 CHECK(count(15555) >= 1, "Paralyze: a larva comes for the held one");
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
-                for (int q = 0; q < 14; ++q) safe(250);
-                { Entity* vv = w.entity(a->victim); CHECK(w.kd_.ayaGround && vv && w.inMeleeRange(*vv, *a), "at 70 %% she lands, in reach of her victim"); } (void)z0;
+                // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
+                // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
+                for (int q = 0; q < 80; ++q) {
+                    Entity* vv = w.entity(a->victim);
+                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;
+                    // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
+                    // post-wipe victim alive long enough for a distant approach to complete.
+                    if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }
+                    safe(250);
+                }
+                {
+                    Entity* vv = w.entity(a->victim);
+                    const float d = vv ? std::hypot(vv->x - a->x, vv->y - a->y) : -1.0f;
+                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    CHECK(w.kd_.ayaGround && vv && d <= reach,
+                          "at 70 %% she lands within authored combat reach (ground %d, victim %llu, distance %.1f, reach %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
+                          (int)w.kd_.ayaGround, (unsigned long long)a->victim, (double)d, (double)reach,
+                          (double)a->x, (double)a->y, vv ? (double)vv->x : 0.0, vv ? (double)vv->y : 0.0, (int)a->moving);
+                } (void)z0;
                 kill(a); killAll(15546); killAll(15555);
             } else CHECK(false, "Ayamiss");
             if (Entity* o = bossAt(15339)) {

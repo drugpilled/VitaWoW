@@ -75,3 +75,5 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_AH=1 /tmp/offline_spells_test data/offline_ek.w3do
+
+# Baseline verification: rerun unmodified pre-dialogue gameplay tests.

@@ -1,0 +1,15 @@
+name: Animation regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  animation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and execute synthetic animation regressions
+        run: OUT="$RUNNER_TEMP/anim" bash game/tests/run_anim.sh --synthetic

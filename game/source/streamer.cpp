@@ -1479,7 +1479,7 @@ void onJobDone(Job* j) {
                         in.radius = 0;   // filled once the model header is known
                         lightToModel(in.rot, in.lightModel);
                         in.pl = i;
-                        if (light) { w3d_doodad_lift(light->rgba, in.authoredLight); in.hasAuthoredLight = true; }
+                        if (light) { memcpy(in.authoredLight, light->rgba, 4); in.hasAuthoredLight = true; }
                         t->instances.push_back(in);
                     }
                     free(t->plcm);

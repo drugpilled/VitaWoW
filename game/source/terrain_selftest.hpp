@@ -70,6 +70,23 @@ TestResult runSelfTest(Report report) {
     check("deck rejects floor far below passenger", !arrivalDeck(2, 3, 40, 0, 5, 0, 5, 4));
     check("deck rejects invalid bounds", !arrivalDeck(2, 3, 4, 5, 0, 0, 5, 4));
     check("deck rejects invalid offset", !arrivalDeck(nan, 3, 4, 0, 5, 0, 5, 4));
+    // Characterize the legacy passenger retention / arrival mismatch.
+    // This is a predicate reproduction, not a live movement-loop fixture.
+    auto legacyRetains = [](float x, float y, float z) {
+        return x >= -4.5f && x <= 4.5f && y >= -4.5f && y <= 4.5f &&
+               z > -2.0f && z < 4.0f;
+    };
+    auto deckValid = [](float x, float y, float z) {
+        return arrivalDeck(x,y,z,-3,3,-3,3,0);
+    };
+    check("tram legacy edge retention exceeds arrival support",
+          legacyRetains(4.25f,0,0) && !deckValid(4.25f,0,0));
+    check("tram legacy vertical retention exceeds arrival support",
+          legacyRetains(0,0,3.5f) && !deckValid(0,0,3.5f));
+    check("tram interior accepted by both predicates",
+          legacyRetains(0,0,0) && deckValid(0,0,0));
+    check("tram outside both boundaries",
+          !legacyRetains(4.6f,0,0) && !deckValid(4.6f,0,0));
     using terrain_guard::chooseStep;
     auto clearClip = [](float&, float&) { return true; };
     auto clearAccept = [](float, float) { return true; };

@@ -33,16 +33,21 @@ jobs:
           path: ~/.cache/ccache
           key: host-ccache-${{ runner.os }}-${{ github.sha }}
       - name: Run offline session regressions including dialogue
-        run: /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do
+        run: |
+          ulimit -s unlimited
+          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do
       - name: Enumerate innkeepers from world packs
+        if: always()
         run: |
           for pack in data/offline_*.w3do; do
             echo "PACK $pack"
             ONLY_INNKEEPERS=1 /tmp/offline_spells_test "$pack"
           done
       - name: Run isolated regional recruitment regressions
+        if: always()
         run: ONLY_RECRUITMENT=1 /tmp/offline_spells_test data/offline_ek.w3do
       - name: Run isolated Riding regressions
+        if: always()
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_RIDING=1 /tmp/offline_spells_test data/offline_ek.w3do

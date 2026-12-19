@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <deque>
 #include <unordered_map>
@@ -3113,6 +3114,8 @@ void streamerMemory(StreamMemory* o) {
 GpuTex* streamerWhiteTexture() { return &g_white; }
 
 static Tile* tileAt(float wx, float wy) {
+    if (!std::isfinite(wx) || !std::isfinite(wy) ||
+        std::fabs(wx) > 64.0f * kTileSize || std::fabs(wy) > 64.0f * kTileSize) return nullptr;
     int tx = (int)floorf(32.0f - wy / kTileSize), ty = (int)floorf(32.0f - wx / kTileSize);
     for (TileExt* t : g_tiles)
         if (!t->doomed && t->tx == tx && t->ty == ty && t->th && t->pendingJobs == 0) return t;
@@ -3121,8 +3124,12 @@ static Tile* tileAt(float wx, float wy) {
 
 bool streamerCollisionReadyAt(float wx, float wy) {
     Tile* t = tileAt(wx, wy);
-    if (!t || t->state != TileState::Ready) return false;
-    return t->coll || !g_index->find(W3D_ENTRY_COLLISION, w3d_tile_id(t->tx, t->ty));
+    if (!t || t->state != TileState::Ready || !g_index) return false;
+    const uint32_t id = w3d_tile_id(t->tx, t->ty);
+    // A present-but-unavailable exact ground entry is not the same as a legacy
+    // pack with no exact ground. Do not silently walk on the fallback heightfield.
+    if (!t->grnd && g_index->find(W3D_ENTRY_GROUND, id)) return false;
+    return t->coll || !g_index->find(W3D_ENTRY_COLLISION, id);
 }
 
 bool streamerTileReadyAt(float wx, float wy) {

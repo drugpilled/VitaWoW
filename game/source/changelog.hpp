@@ -3,7 +3,7 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Ayamiss landing movement", "Ayamiss now resumes melee approach movement after landing, and large-creature combat reach is recognized when she arrives. No reconvert needed."},
+    {"Ayamiss landing movement", "Ayamiss now resumes melee approach movement after landing instead of remaining held in her airborne ranged stance. No reconvert needed."},
     {"Correct NPC titles after reconnecting", "Creature details are queried again when joining a new session, so stale titles from another realm do not hide the offline Transmogrifier. No reconvert needed."},
     {"More reliable action animations", "Action release animations now take precedence over ordinary swings and survive brief animation conflicts. No reconvert needed."},
     {"Armor set tooltips", "Set items now show their set name, equipped pieces (excluding unresolved slots) and bonus requirements. Long tooltips can be scrolled. Reconvert needed for complete set information."},

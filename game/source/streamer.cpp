@@ -389,6 +389,8 @@ uint8_t g_charRgb[W3D_CHAR_ATLAS * W3D_CHAR_ATLAS * 3];   // composite scratch
 std::vector<TileExt*> g_tiles;
 std::vector<Tile*> g_ready;
 std::deque<GpuTex*> g_uploads;
+bool g_uploadOrderDirty = true;     // new arrivals require immediate near-first reprioritization
+u32 g_uploadLastSort = 0;           // camera movement still refreshes a pending queue every four frames
 std::vector<GpuTex*> g_retry;   // textures that found no memory: white now, loaded when some frees
 
 uint8_t* g_pool = nullptr;
@@ -1264,6 +1266,7 @@ void onJobDone(Job* j) {
             }
             t->state = AssetState::Uploading;
             g_uploads.push_back(t);
+            g_uploadOrderDirty = true;
             break;
         }
         case JobKind::Model: {
@@ -1629,10 +1632,17 @@ void uploadTextures(double budgetMs, int maxCopies) {
     u64 t0 = svcGetSystemTick();
     g_gxCopies = 0;
     retryTextures();
-    if (g_uploads.size() > 1)   // the nearest first (stage 5.30)
+    // Avoid resorting a backlog on every frame as uploads drain. Popping from
+    // the front and removing a released texture preserve the remaining order.
+    // Re-sort immediately for new arrivals, and every four frames to follow
+    // camera movement while keeping near-first priority current.
+    if (g_uploads.size() > 1 && (g_uploadOrderDirty || (u32)(g_frame - g_uploadLastSort) >= 4)) {
         std::stable_sort(g_uploads.begin(), g_uploads.end(), [](const GpuTex* a, const GpuTex* b) {
             return readKey(a->anchor, a->cls) < readKey(b->anchor, b->cls);
         });
+        g_uploadLastSort = g_frame;
+        g_uploadOrderDirty = false;
+    }
     while (!g_uploads.empty() && ticksToMs(svcGetSystemTick() - t0) < budgetMs && g_gxCopies < maxCopies) {
         GpuTex* t = g_uploads.front();
         g_uploads.pop_front();

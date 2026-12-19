@@ -1,0 +1,40 @@
+name: Performance regression
+on:
+  push:
+    paths:
+      - 'game/source/profiler*'
+      - 'game/source/static_batch*'
+      - 'game/source/pacer.hpp'
+      - 'game/source/autodetail.hpp'
+      - 'game/tests/profiler_test.cpp'
+      - 'game/tests/static_batch_test.cpp'
+      - '.github/workflows/performance-regression.yml'
+  pull_request:
+    paths:
+      - 'game/source/profiler*'
+      - 'game/source/static_batch*'
+      - 'game/source/pacer.hpp'
+      - 'game/source/autodetail.hpp'
+      - 'game/tests/profiler_test.cpp'
+      - 'game/tests/static_batch_test.cpp'
+      - '.github/workflows/performance-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run profiler, pacing, and static-batch regressions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/perf"
+          g++ -std=c++17 -O1 -Wall -Wextra -Igame/source game/tests/profiler_test.cpp -o "$RUNNER_TEMP/perf/profiler_test"
+          "$RUNNER_TEMP/perf/profiler_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Igame/source game/tests/pacer_test.cpp -o "$RUNNER_TEMP/perf/pacer_test"
+          "$RUNNER_TEMP/perf/pacer_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Igame/source game/tests/autodetail_test.cpp -o "$RUNNER_TEMP/perf/autodetail_test"
+          "$RUNNER_TEMP/perf/autodetail_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Igame/source -Icommon game/tests/static_batch_test.cpp game/source/static_batch.cpp -o "$RUNNER_TEMP/perf/static_batch_test"
+          "$RUNNER_TEMP/perf/static_batch_test"

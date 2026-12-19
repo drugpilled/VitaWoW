@@ -1,5 +1,5 @@
 // profiler_core.hpp - the platform-free half of the profiler (`.dbg profiler test`): per-stage frame statistics with a plain-text
-// report, and the scripted tour (Goldshire, Undercity, Orgrimmar) that makes the character fly a loop in each place while the
+// report, and the scripted tour (Goldshire, Stormwind, Ironforge, Undercity, Orgrimmar) that makes the character fly a loop in each place while the
 // frames are measured. No 3DS / Vita code here: game/tests/profiler_test.cpp checks it on the PC.
 //
 // Stats: every frame of a stage is a Sample (the frame time, the wait, the phases, the renderer's counters, the GL layer's counters).
@@ -69,7 +69,8 @@ public:
         if (s.totalMs > 50.0f) ++over50_;
         if (s.totalMs > 100.0f) ++over100_;
         // the five worst frames
-        Worst w{s.totalMs, seconds_, s.x, s.y, s.z, 0};
+        Worst w{s.totalMs, seconds_, s.x, s.y, s.z, 0, s.bufUploads, s.bufUploadBytes, s.streamUploads,
+                s.streamUpdMs, s.streamUploadMs, s.glViewMs, s.glDrawMs, s.glDriverMs};
         float best = -1;
         for (int p = 0; p < kPh; ++p) if (s.phaseMs[p] > best) { best = s.phaseMs[p]; w.phase = p; }
         worst_.push_back(w);
@@ -94,6 +95,13 @@ public:
         snprintf(b, sizeof b, "PROFILE stage \"%s\" (map %d): %.1f s by the clock, frames covering %.1f s, %u frames, %.1f fps | frame ms avg %.1f p50 %.1f p90 %.1f p99 %.1f max %.1f | over 33 ms %.0f%%, over 50 ms %.0f%%, over 100 ms %.1f%%",
                  label_.c_str(), map_, wall_, seconds_, frames_, avg > 0 ? 1000.0 / avg : 0.0, avg, pct(0.5), pct(0.9), pct(0.99), v.back(),
                  100.0 * over33_ / n, 100.0 * over50_ / n, 100.0 * over100_ / n);
+        out.push_back(b);
+        // The project's acceptance metric is the number of visible hitches per minute, not average FPS.
+        // Use measured frame durations rather than wall time (the latter includes loading / pauses).
+        const double minutes = seconds_ / 60.0;
+        snprintf(b, sizeof b, "PROFILE   hitches/minute (gameplay frame time): >33 ms %.1f, >50 ms %.1f, >100 ms %.1f | measured %.1f s",
+                 minutes > 0 ? over33_ / minutes : 0.0, minutes > 0 ? over50_ / minutes : 0.0,
+                 minutes > 0 ? over100_ / minutes : 0.0, seconds_);
         out.push_back(b);
         snprintf(b, sizeof b, "PROFILE   work (without the wait) %.1f ms, wait %.1f ms (%.0f%% of the frame) -> %s", work, wait, avg > 0 ? 100.0 * wait / avg : 0.0,
                  verdict(avg, wait, work, targetMs).c_str());
@@ -144,12 +152,22 @@ public:
             snprintf(b, sizeof b, "PROFILE   worst: %.0f ms at %.1f s in the stage (%.0f %.0f %.0f), mostly %s", w.ms, w.t, w.x, w.y, w.z,
                      names ? names(w.phase) : "?");
             out.push_back(b);
+            // Attribution for this actual slow frame, not the unrelated stage average.
+            // These counters are already in Sample; no extra GPU timing queries.
+            snprintf(b, sizeof b, "PROFILE     hitch attribution: buffers %u (%.1f KB), textures %u, streamer update %.1f ms/upload %.1f ms, GL views %.1f ms/draw %.1f ms/driver %.1f ms",
+                     w.bufferUploads, w.bufferUploadBytes / 1024.0, w.streamUploads, w.streamUpdMs, w.streamUploadMs,
+                     w.glViewMs, w.glDrawMs, w.glDriverMs);
+            out.push_back(b);
         }
         return out;
     }
 
 private:
-    struct Worst { float ms; double t; float x, y, z; int phase; };
+    struct Worst {
+        float ms; double t; float x, y, z; int phase;
+        uint32_t bufferUploads; uint64_t bufferUploadBytes; uint32_t streamUploads;
+        float streamUpdMs, streamUploadMs, glViewMs, glDrawMs, glDriverMs;
+    };
     static std::string verdict(double avg, double wait, double work, double targetMs) {
         char b[200];
         if (avg <= 0) return "";
@@ -190,6 +208,8 @@ struct Leg {
 
 constexpr Leg kLegs[] = {
     {"Goldshire", "goldshire", 0, -9464.1f, 62.7f, 90.0f, 6.0f, true, 40.0f},
+    {"Stormwind", "stormwind", 0, -8913.2f, 554.6f, 55.0f, 3.0f, false, 40.0f},
+    {"Ironforge", "ironforge", 0, -4981.3f, -881.5f, 45.0f, 3.0f, false, 40.0f},
     {"Undercity", "undercity", 0, 1584.1f, 242.0f, 40.0f, 2.0f, false, 40.0f},
     {"Orgrimmar", "orgrimmar", 1, 1629.4f, -4373.4f, 60.0f, 3.0f, false, 40.0f},
 };

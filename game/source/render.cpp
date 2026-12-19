@@ -1158,6 +1158,10 @@ static bool staticPlan(Tile* t) {
         }
     };
     std::map<Key, uint32_t> byKey;
+    // The same doodad model appears many times in a city. Eligibility depends only
+    // on the model blob, not on the placement; inspect each model at most once
+    // while rebuilding this tile's grouping plan.
+    std::map<const Model*, bool> modelEligible;
     std::vector<Tile::StaticGroup> groups;
     for (uint32_t i = 0; i < t->instances.size(); ++i) {
         const Instance& in = t->instances[i];
@@ -1165,7 +1169,11 @@ static bool staticPlan(Tile* t) {
         if (!m->h || m->building || m->fx || m->meshHidden || m->fxAnim.a || m->uva || in.bldg || !(in.scale > 0)) continue;
         const float r = m->h->radius * in.scale;
         const int b = sbatch::bucketOf(r);
-        if (b < 0 || !sbatch::eligibleModel(m->blob, m->size)) continue;
+        if (b < 0) continue;
+        auto eligible = modelEligible.find(m);
+        if (eligible == modelEligible.end())
+            eligible = modelEligible.emplace(m, sbatch::eligibleModel(m->blob, m->size)).first;
+        if (!eligible->second) continue;
         const Key k{(int)floorf(in.pos[0] / sbatch::kCell), (int)floorf(in.pos[1] / sbatch::kCell), b, in.owner};
         auto it = byKey.find(k);
         if (it == byKey.end()) {

@@ -22,6 +22,11 @@ int main() {
             s.waitMs = 5.0f;
             s.phaseMs[1] = 20.0f; s.phaseMs[3] = 3.0f;
             s.draws = 1000; s.glDrawMs = 8.0f;
+            if (i == 99) {
+                s.bufUploads = 3; s.bufUploadBytes = 4096;
+                s.streamUploads = 2; s.streamUpdMs = 4.0f; s.streamUploadMs = 7.0f;
+                s.glViewMs = 2.0f; s.glDriverMs = 3.0f;
+            }
             s.x = (float)i;
             st.add(s);
         }
@@ -34,6 +39,8 @@ int main() {
         CHECK(all.find(">50 ms 153.8") != std::string::npos && all.find(">100 ms 153.8") != std::string::npos, "hitches per minute use measured frame time");
         CHECK(all.find("net 20.0") != std::string::npos, "phases by size (net first)");
         CHECK(all.find("worst: 120 ms") != std::string::npos, "worst frames listed");
+        CHECK(all.find("hitch attribution: buffers 3 (4.0 KB), textures 2, streamer update 4.0 ms/upload 7.0 ms") != std::string::npos,
+              "worst frame reports its own buffer and streaming costs");
         CHECK(all.find("time inside the draw calls 8.0 ms") != std::string::npos, "GL submit time");
         CHECK(all.find("CPU-bound") != std::string::npos, "verdict for a frame that does not wait");
     }

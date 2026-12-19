@@ -43,7 +43,7 @@ void request(const char* settings, bool fast) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
-    perf::event("PROFILER RUN START (`.dbg profiler test`): a flight over Goldshire, Undercity and Orgrimmar at %.0f yd/s, auto-detail off", (double)kTourSpeed);
+    perf::event("PROFILER RUN START (`.dbg profiler test`): a flight over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar at %.0f yd/s, auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
     g_fast = fast;
     if (fast) perf::event("PROFILER fast mode: the GL layer's split timers are off (their clock reads cost frame time); the frame numbers are the true ones");

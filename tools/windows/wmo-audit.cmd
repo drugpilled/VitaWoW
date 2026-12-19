@@ -26,7 +26,7 @@ echo Scanning every building (a minute or two)...
 w3dconv.exe --audit-wmo --data "%DATA%" > "%~dp0wmo-audit-full.txt" 2>&1
 set "RC=%ERRORLEVEL%"
 > "%~dp0wmo-audit.txt" echo converter exit code %RC%
-findstr /b /c:"WMO audit:" /c:"  AUDIT" "%~dp0wmo-audit-full.txt" >> "%~dp0wmo-audit.txt"
+findstr /b /c:"WMO audit:" /c:"  AUDIT" /c:"  LIGHTDATA" "%~dp0wmo-audit-full.txt" >> "%~dp0wmo-audit.txt"
 findstr /b /c:"  DOODADS" "%~dp0wmo-audit-full.txt" > "%~dp0wmo-audit-doodads.txt"
 findstr /b /c:"WMO audit:" "%~dp0wmo-audit-full.txt" >nul
 if errorlevel 1 (

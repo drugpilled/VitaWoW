@@ -138,6 +138,20 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    const uint32_t capitals[] = {1519, 1637, 1537, 1657, 1497, 1638, 1537, 1637};
+    for (uint8_t race = 1; race <= 8; ++race) {
+        CHECK(dialogueRacialCapital(capitals[race - 1], race), "native capital race %u", race);
+        CHECK(!dialogueRacialCapital(12, race), "ordinary zone not racial capital");
+    }
+    CHECK(!dialogueRacialCapital(1519, 2), "foreign capital not native");
+    RacialEncounterState creatureRemarks{};
+    creatureRemarks.visit(0, 12);
+    CHECK(!creatureRemarks.encounter(900, true), "combat does not consume creature encounter");
+    CHECK(creatureRemarks.encounter(900, false), "first peaceful creature encounter");
+    CHECK(!creatureRemarks.encounter(900, false), "creature encounter deduplicated");
+    CHECK(creatureRemarks.speak(0, 0), "successful creature roll");
+    CHECK(!creatureRemarks.speak(0, 119999), "creature cooldown");
+    CHECK(creatureRemarks.speak(0, 120000), "creature cooldown expires");
     DialoguePartyGate regional{};
     CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::WorldNewZone), 0), "generic arrival");
     CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::RegionElwynn), 0), "specific regional priority");

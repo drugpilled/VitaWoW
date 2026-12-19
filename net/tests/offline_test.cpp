@@ -167,6 +167,10 @@ int main(int argc, char** argv) {
 
     RacialEncounterState encounters;
     encounters.visit(0, 12);
+    CHECK(!encounters.encounter(100, false, 0), "pending metadata does not consume encounter");
+    CHECK(!encounters.encounter(100, false, 0), "repeated unresolved lookup does not consume encounter");
+    CHECK(encounters.encounter(100, false, 4), "resolved metadata permits first encounter");
+    CHECK(!encounters.encounter(100, false, 4), "resolved encounter cannot repeat");
     CHECK(!encounters.encounter(101, true), "combat does not consume encounter");
     CHECK(encounters.encounter(101, false), "first peaceful encounter");
     CHECK(!encounters.speak(9, 1000), "failed roll");

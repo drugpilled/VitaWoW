@@ -935,6 +935,7 @@ public:
     };
     std::unordered_map<uint32_t, TooltipItemSet> tooltipItemSets;
     bool loadTooltipItemSets(const char* path);
+    std::vector<std::string> itemSetTooltip(const ItemInfo& info);
     SpellNames spellNames;
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)

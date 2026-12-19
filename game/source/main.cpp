@@ -2771,6 +2771,8 @@ int main() {
                         snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u characters last frame, %u tinted by a local light, %u lights near the camera, %.0f us a frame",
                                  renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
                         game->addSystem(ln, netMs);
+                        snprintf(ln, sizeof ln, ".dbg: floor colour: %u characters stand on a baked building floor and take its colour", renderCharLightFloorUnits());
+                        game->addSystem(ln, netMs);
                         bool ins = false, ron = false;
                         unsigned fn = 0;
                         renderCharLightRoom(&ins, &fn, &ron);

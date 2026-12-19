@@ -39,6 +39,7 @@
 #include <unordered_map>
 
 #include "objcoll.hpp"
+#include "wmo_portals.hpp"
 
 extern "C" {
 extern u32 __ctru_heap_size;   // (global scope: inside the anonymous namespace GCC took it for a namespace member - 7r link error)
@@ -2177,6 +2178,47 @@ size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
     if (!n) return 0;
     for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
     return n;
+}
+// Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
+// Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
+// feet's height, nearer ones counting more. Returns false when p is in no interior group or no floor vertex is near.
+bool streamerFloorColor(const float p[3], float rgb[3]) {
+    const float reach = 3.0f;
+    double sum[3] = {0, 0, 0}, wsum = 0;
+    for (TileExt* t : g_tiles) {
+        if (t->doomed || t->state != TileState::Ready) continue;
+        for (const Instance& in : t->instances) {
+            const Model* m = in.model;
+            if (!m || !m->building || !m->interior || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
+            const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (in.radius + 2) * (in.radius + 2)) continue;
+            float local[3];
+            wmoportal::unrotate(in.rot, d, local);
+            bool inside = true;
+            for (int k = 0; k < 3; ++k) {
+                local[k] /= in.scale;
+                if (local[k] < m->h->bmin[k] || local[k] > m->h->bmax[k]) inside = false;
+            }
+            if (!inside) continue;
+            const W3dModelHeader* h = m->h;
+            if (!h->offVertices || (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) > m->size) continue;
+            const W3dModelVertex* v = (const W3dModelVertex*)(m->blob + h->offVertices);
+            const float r = reach / in.scale;
+            for (uint32_t i = 0; i < h->vertexCount; ++i) {
+                const float vx = v[i].x * h->posScale[0] + h->posOffset[0] - local[0];
+                const float vy = v[i].y * h->posScale[1] + h->posOffset[1] - local[1];
+                const float vz = v[i].z * h->posScale[2] + h->posOffset[2] - local[2];
+                if (fabsf(vx) > r || fabsf(vy) > r || vz > 0.5f / in.scale || vz < -2.5f / in.scale) continue;   // the floor: at or just under the feet
+                const float w = 1.0f / (1.0f + sqrtf(vx * vx + vy * vy) + 0.5f * fabsf(vz));
+                const uint8_t* c = m->vertexColors + (size_t)i * 4;
+                for (int k = 0; k < 3; ++k) sum[k] += w * c[k] / 255.0;
+                wsum += w;
+            }
+        }
+    }
+    if (wsum <= 0) return false;
+    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
+    return true;
 }
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;

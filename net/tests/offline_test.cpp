@@ -18,6 +18,7 @@
 #include <string>
 
 #include "../game.hpp"
+#include "../../common/w3d_character.h"
 #include "../offline/offline_data.hpp"
 #include "../offline/offline_nn.hpp"
 #include "../offline/offline_server.hpp"
@@ -36,6 +37,15 @@ struct Harness {
     GameSession gs;
     uint32_t now = 10000;
     uint32_t monsterMoves = 0, playerMoves = 0;
+    std::vector<Bytes> dialoguePackets;
+    bool receivedDialogue(const char* line) const {
+        if (!line) return false;
+        for (const auto& packet : dialoguePackets) {
+            const std::string bytes(packet.begin(), packet.end());
+            if (bytes.find(std::string(line) + '\0') != std::string::npos) return true;
+        }
+        return false;
+    }
 
     bool start(const WorldData& data, const char* savePath, std::string& err) {
         session.setup(&data, savePath);
@@ -47,6 +57,7 @@ struct Harness {
         if (!session.enterWorld(guid, now, pos, &o)) { err = "enterWorld failed"; return false; }
         wc.packetSink = [this](uint16_t op, const Bytes& b) { session.onClientPacket(op, b, now); };
         session.setSink([this](uint16_t op, const Bytes& b) {
+            if (op == 0x096 && !b.empty() && b[0] == 0x0B) dialoguePackets.push_back(b);
             if (op == 0x0DD) ++monsterMoves;
             if (op == 0x0DA || op == 0x0EE) ++playerMoves;
             gs.handle(op, b, now);
@@ -110,6 +121,130 @@ int main(int argc, char** argv) {
     remove(savePath);
     remove("offline_test_save.w3d.bak");
     remove("offline_test_save.w3d.tmp");
+
+    // Verbatim mercenary dialogue catalog: all events and Vanilla races.
+    const unsigned expectedPools[] = {5, 1, 1, 5, 5, 5, 4, 4, 3, 3, 1, 1, 5, 1, 1, 2, 3, 3, 1, 1, 1, 3, 1, 1, 1, 1, 3, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+    static_assert(sizeof(expectedPools)/sizeof(expectedPools[0]) == static_cast<unsigned>(CompanionDialogue::Count), "pool coverage");
+    unsigned dialogueTotal = 0;
+    for (unsigned event = 0; event < static_cast<unsigned>(CompanionDialogue::Count); ++event) {
+        const auto kind = static_cast<CompanionDialogue>(event);
+        for (uint8_t race = 1; race <= 8; ++race) {
+            CHECK(companionDialogueVariantCount(kind, race) == expectedPools[event], "dialogue pool %u race %u", event, race);
+            for (unsigned variant = 0; variant < expectedPools[event]; ++variant) {
+                const char* line = companionDialogue(kind, race, variant);
+                CHECK(line && *line, "dialogue event %u race %u variant %u", event, race, variant);
+                if (line && *line) ++dialogueTotal;
+            }
+            CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
+        }
+    }
+    CHECK(dialogueOpposingFaction(3, 4) && dialogueOpposingFaction(5, 2), "opposing faction both directions");
+    CHECK(!dialogueOpposingFaction(2, 2) && !dialogueOpposingFaction(4, 4), "same faction excluded");
+    CHECK(!dialogueOpposingFaction(2, 8) && !dialogueOpposingFaction(4, 0), "monsters and neutral excluded");
+    CHECK(!dialogueOpposingFaction(2, 6) && !dialogueOpposingFaction(6, 4), "ambiguous membership excluded");
+    CHECK(dialogueSettlement(true, 0), "city settlement");
+    CHECK(!dialogueSettlement(false, 0) && !dialogueSettlement(true, 0x100), "exclude wilderness and capitals");
+    CHECK(dialogueLandmark(13, 12, 12, 0, false), "outdoor subarea discovery");
+    CHECK(!dialogueLandmark(12, 12, 0, 0, false) && !dialogueLandmark(13, 12, 12, 0x200, false) && !dialogueLandmark(13, 12, 12, 0, true), "exclude zones cities and instances");
+    CHECK(dialogueDungeonFound(false, true, true), "available dungeon entrance");
+    CHECK(!dialogueDungeonFound(true, true, true) && !dialogueDungeonFound(false, false, true) && !dialogueDungeonFound(false, true, false), "exclude internal unavailable and non-instance destinations");
+    const uint32_t capitals[] = {1519, 1637, 1537, 1657, 1497, 1638, 1537, 1637};
+    for (uint8_t race = 1; race <= 8; ++race) {
+        CHECK(dialogueRacialCapital(capitals[race - 1], race), "native capital race %u", race);
+        CHECK(!dialogueRacialCapital(12, race), "ordinary zone not racial capital");
+    }
+    CHECK(!dialogueRacialCapital(1519, 2), "foreign capital not native");
+    RacialEncounterState creatureRemarks{};
+    creatureRemarks.visit(0, 12);
+    CHECK(!creatureRemarks.encounter(900, true), "combat does not consume creature encounter");
+    CHECK(creatureRemarks.encounter(900, false), "first peaceful creature encounter");
+    CHECK(!creatureRemarks.encounter(900, false), "creature encounter deduplicated");
+    CHECK(creatureRemarks.speak(0, 0), "successful creature roll");
+    CHECK(!creatureRemarks.speak(0, 119999), "creature cooldown");
+    CHECK(creatureRemarks.speak(0, 120000), "creature cooldown expires");
+    DialoguePartyGate regional{};
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::WorldNewZone), 0), "generic arrival");
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::RegionElwynn), 0), "specific regional priority");
+    CHECK(!regional.allow(dialoguePartyPriority(CompanionDialogue::WorldInn), 1), "inn does not overlap regional remark");
+    CHECK(regional.allow(dialoguePartyPriority(CompanionDialogue::RaceHuman), 1), "racial encounter remains independent");
+    DialoguePartyGate party{};
+    CHECK(party.allow(1, 0), "first party remark");
+    CHECK(!party.allow(1, 0), "simultaneous ordinary party remark suppressed");
+    CHECK(party.allow(3, 0), "boss priority bypasses ordinary remark");
+    CHECK(!party.allow(3, 1), "simultaneous boss duplicate suppressed");
+    CHECK(party.allow(0, 1), "explicit orders bypass party gate");
+    CHECK(!party.allow(1, 1999), "party overlap window");
+    CHECK(party.allow(1, 2000), "party overlap window expires");
+    DialogueFrequency frequency{};
+    CHECK(frequency.allow(0, 0), "first heal remark");
+    CHECK(!frequency.allow(0, 29999), "heal cooldown");
+    CHECK(frequency.allow(0, 30000), "heal cooldown expires");
+    CHECK(frequency.allow(1, 30000), "combat independent of healing");
+    CHECK(!frequency.allow(1, 44999), "combat cooldown");
+    CHECK(frequency.allow(1, 45000), "combat cooldown expires");
+    CHECK(frequency.allow(2, 45000), "pet independent of combat");
+    CHECK(!frequency.allow(2, 59999), "pet cooldown");
+    CHECK(frequency.allow(2, 60000), "pet cooldown expires");
+    CHECK(frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CombatBoss), 45000), "boss remark bypasses generic combat cooldown");
+    CHECK(!frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CombatBoss), 45001), "boss remark cannot spam");
+    CHECK(frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CommandAffirmative), 45001) &&
+          frequency.allow(dialogueFrequencyCategory(CompanionDialogue::CommandAffirmative), 45001), "orders unrestricted");
+    DialogueFrequency wrap{};
+    CHECK(wrap.allow(1, 0xfffffff0u) && !wrap.allow(1, 10u) && wrap.allow(1, 15000u), "frequency timer wrap");
+    W3dCharHeader racialModels[3]{};
+    racialModels[0].race = 1; racialModels[0].modelId = 123;
+    racialModels[1].race = 1; racialModels[1].modelId = 123;
+    racialModels[2].race = 4; racialModels[2].modelId = 456;
+    W3dDisplay alternate{}; alternate.modelId = 123;
+    CHECK(w3d_model_race(alternate.modelId, racialModels, 3) == 1, "alternative display identifies shared racial model");
+    CHECK(w3d_model_race(999, racialModels, 3) == 0, "unknown model excluded");
+    racialModels[2].modelId = 123;
+    CHECK(w3d_model_race(123, racialModels, 3) == 0, "ambiguous model excluded");
+    CHECK(w3d_model_race(0, racialModels, 3) == 0, "missing model excluded");
+    CHECK(dialogueTotal == 944, "dialogue total %u", dialogueTotal);
+
+    for (uint8_t race = 1; race <= 8; ++race)
+        for (uint8_t gender = 0; gender < 2; ++gender)
+            CHECK(racialEncounterDisplayRace(nativeDisplayOf(race, gender)) == race, "racial model %u gender %u", race, gender);
+    CHECK(racialEncounterDisplayRace(0) == 0 && racialEncounterDisplayRace(999999) == 0, "unknown models excluded");
+    unsigned successes = 0;
+    for (unsigned roll = 0; roll < 10; ++roll)
+        successes += racialEncounterSpeaks(roll, false, 0, 0) ? 1 : 0;
+    CHECK(successes == 1, "one successful outcome in ten");
+    CHECK(!racialEncounterSpeaks(0, true, 119999, 0), "cooldown before expiry");
+    CHECK(racialEncounterSpeaks(0, true, 120000, 0), "cooldown exact expiry");
+    CHECK(racialEncounterSpeaks(0, true, 119999, 0xffffffffu), "cooldown across clock wrap");
+    CHECK(!racialEncounterEligible(true, false), "combat exclusion");
+    CHECK(!racialEncounterEligible(false, true), "duplicate exclusion");
+    CHECK(racialEncounterEligible(false, false), "new peaceful encounter");
+
+    RacialEncounterState encounters;
+    encounters.visit(0, 12);
+    CHECK(!encounters.encounter(100, false, 0), "pending metadata does not consume encounter");
+    CHECK(!encounters.encounter(100, false, 0), "repeated unresolved lookup does not consume encounter");
+    CHECK(encounters.encounter(100, false, 4), "resolved metadata permits first encounter");
+    CHECK(!encounters.encounter(100, false, 4), "resolved encounter cannot repeat");
+    CHECK(!encounters.encounter(101, true), "combat does not consume encounter");
+    CHECK(encounters.encounter(101, false), "first peaceful encounter");
+    CHECK(!encounters.speak(9, 1000), "failed roll");
+    CHECK(!encounters.encounter(101, false), "failed roll cannot be repeated");
+    CHECK(encounters.encounter(102, false) && encounters.speak(0, 2000), "second NPC speaks");
+    CHECK(encounters.encounter(103, false) && !encounters.speak(0, 121999), "party cooldown suppresses another NPC");
+    CHECK(!encounters.encounter(103, false), "suppressed encounter cannot reroll");
+    CHECK(encounters.encounter(104, false) && encounters.speak(0, 122000), "new NPC speaks at expiry");
+    encounters.visit(0, 12);
+    CHECK(!encounters.encounter(101, false), "same zone preserves visit");
+    encounters.visit(0, 40);
+    CHECK(encounters.encounter(101, false) && !encounters.speak(0, 122001), "zone transition resets visits but not cooldown");
+    encounters.visit(1, 40);
+    CHECK(encounters.encounter(101, false), "map transition resets visits");
+
+
+    CHECK(!companionDialogue(CompanionDialogue::Count, 1), "invalid dialogue event");
+    CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 0), "invalid dialogue race zero");
+    CHECK(!companionDialogue(CompanionDialogue::HireAccepted, 9), "invalid dialogue race nine");
+    CHECK(std::strcmp(companionDialogue(CompanionDialogue::CombatEnter, 2), "Face me!") == 0, "orc race mapping");
+    CHECK(std::strcmp(companionDialogue(CompanionDialogue::CombatEnter, 7), "Bit late for negotiations.") == 0, "gnome race mapping");
 
     // ---------------------------------------------------------------- 1. data
     WorldData data;
@@ -484,7 +619,7 @@ int main(int argc, char** argv) {
         }
         CHECK(inn != nullptr, "a creature to be the innkeeper");
         if (!inn) return 1;
-        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z; };
+        auto keepInn = [&] { inn->displayId = nativeDisplayOf(1, 0); inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z; };
         keepInn();
         c.gs.sendChat(0, ".z add mage rdps", "", c.now);
         c.run(300);
@@ -507,6 +642,7 @@ int main(int argc, char** argv) {
         c.gs.sendChat(0, ".z add paladin healer female", "", c.now);
         c.run(300);
         const Entity* pal = w.bot(3);
+        if (!pal) { CHECK(false, "paladin fixture prerequisite failed; aborting dependent assertions"); return 1; }
         CHECK(pal && w.botProfile(3).cls == 2 && pal->botRole == (uint8_t)Role::Healer && w.botProfile(3).gender == 1,
               "add paladin healer: hired into the free slot");
         CHECK(w.player()->money == before - companionHireCost(3, w.player()->level), "the hiring fee is paid (%u -> %u)", before,
@@ -608,7 +744,7 @@ int main(int argc, char** argv) {
             if (e && e->used && e->objType == 3 && e->alive() && e->entry != 197) inn = e;   // (197 gives a quest of its own)
         }
         if (!inn) return 1;
-        inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
+        inn->displayId = nativeDisplayOf(4, 0); inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
         inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z;
         // (the client asks only units spawned with the quest giver flag: the world adds it to innkeepers' templates)
         CHECK(w.questMarkFor(inn->entry, true) == 5, "the innkeeper's mark: a yellow ! (%u)", w.questMarkFor(inn->entry, true));
@@ -645,7 +781,7 @@ int main(int argc, char** argv) {
             if (c.gs.gossip.options[k].text.find("Druid") != std::string::npos) druid = k;
         bool noShaman = true;
         for (const auto& o : c.gs.gossip.options) noShaman = noShaman && o.text.find("Shaman") == std::string::npos;
-        CHECK(noShaman && c.gs.gossip.options.size() == 9, "eight Alliance classes and back (%d)", (int)c.gs.gossip.options.size());
+        CHECK(noShaman && c.gs.gossip.options.size() == 6, "five Night Elf classes and back (%d)", (int)c.gs.gossip.options.size());
         c.gs.selectGossip(druid, c.now);
         c.run(200);
         CHECK(c.gs.gossip.options.size() == 5 && c.gs.gossip.options[0].text.find(" - ") != std::string::npos,
@@ -654,6 +790,32 @@ int main(int argc, char** argv) {
         c.run(300);
         CHECK(w.bot(0) && w.botProfile(0).cls == 11 && w.bot(0)->botRole == (uint8_t)Role::Tank, "the innkeeper hired a druid tank");
         CHECK(c.gs.questLog().size() == 1 && c.gs.questLog()[0].complete, "The Basics I is complete in the log");
+        if (w.bot(0)) {
+            const uint8_t race = w.botProfile(0).race;
+            CHECK(c.receivedDialogue(companionDialogue(CompanionDialogue::HireAccepted, race)), "hiring delivers original racial dialogue packet");
+            c.dialoguePackets.clear();
+            c.gs.sendChat(0, ".z stay", "", c.now);
+            c.run(200);
+            int previous = -1;
+            for (unsigned attempt = 0; attempt < 12; ++attempt) {
+                if (attempt) {
+                    c.dialoguePackets.clear();
+                    c.gs.sendChat(0, ".z stay", "", c.now);
+                    c.run(200);
+                }
+                int selected = -1;
+                for (unsigned v = 0; v < companionDialogueVariantCount(CompanionDialogue::CommandAffirmative, race); ++v)
+                    if (c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race, v))) selected = static_cast<int>(v);
+                CHECK(selected >= 0, "accepted order delivers racial dialogue packet");
+                CHECK(selected != previous, "consecutive order variants differ");
+                previous = selected;
+            }
+            c.dialoguePackets.clear();
+            c.gs.sendChat(0, ".z invalidorder", "", c.now);
+            c.run(200);
+            for (unsigned v = 0; v < companionDialogueVariantCount(CompanionDialogue::CommandAffirmative, race); ++v)
+                CHECK(!c.receivedDialogue(companionDialogue(CompanionDialogue::CommandAffirmative, race, v)), "invalid order does not acknowledge");
+        }
         c.gs.sendChat(0, ".z add priest", "", c.now);
         c.run(200);
         CHECK(w.botCount() == 1, "the second needs The Basics");
@@ -773,5 +935,30 @@ int main(int argc, char** argv) {
     remove("offline_test_save.w3d.bak");
 
     std::printf("OFFLINE CORE: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
+    {
+        Harness diagnostic;
+        std::string diagnosticError;
+        const bool started = diagnostic.start(data, "offline_dialogue_diagnostic.w3d", diagnosticError);
+        CHECK(started, "dialogue diagnostic fixture login");
+        if (started) {
+            const auto diagnosticMoney = diagnostic.session.world().player()->money;
+            const auto diagnosticBots = diagnostic.session.world().botCount();
+            diagnostic.gs.sendChat(0, ".dbg dialoguetest", "", diagnostic.now);
+            diagnostic.run(200);
+            bool diagnosticPassed = false;
+            for (const auto& line : diagnostic.gs.chat) {
+                if (line.text.find("dialoguetest: ") != std::string::npos) {
+                    std::printf("%s\n", line.text.c_str());
+                    diagnosticPassed = line.text.find(", 0 failed; 944 lines") != std::string::npos;
+                }
+            }
+            CHECK(diagnosticPassed, "isolated dialogue diagnostic through client chat");
+            CHECK(diagnostic.session.world().player()->money == diagnosticMoney && diagnostic.session.world().botCount() == diagnosticBots,
+                  "diagnostic leaves live money and party unchanged");
+        
+        }
+        remove("offline_dialogue_diagnostic.w3d");
+        remove("offline_dialogue_diagnostic.w3d.bak");
+    }
     return g_fail != 0;
 }

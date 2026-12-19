@@ -285,7 +285,8 @@ Reconvert needed: no.
 - Host self-test: 84 assertions, including a rejected intermediate void with
   valid endpoints and a separately tested safe axis alternative.
 - Real streamer fixture: disconnected building floors over a terrain hole
-  distinguish actual geometric support from a plausible endpoint.
+  distinguish actual geometric support from a plausible endpoint. Both normal
+  and simulated 2 MB heap real-streamer runs passed 133 assertions.
 - Eight isolated guard-to-real-Mover wire assertions verify stop/heartbeat and
   actual FALL_LAND payloads without a rescue or a live save. This tests the wire
   contract, not full main-loop/realm integration.

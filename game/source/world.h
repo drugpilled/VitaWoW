@@ -529,7 +529,8 @@ struct LiquidHere {
 };
 bool streamerLiquidAt(float wx, float wy, float zRef, LiquidHere* out);
 // Creature displays (nullptr if the pack has no such display). Release every acquired display.
-bool streamerHasDisplay(uint32_t displayId);   // the pack has a CDSP entry with this id (ids 0x80000000|n: game objects)
+bool streamerHasDisplay(uint32_t displayId);
+uint8_t streamerDisplayRace(uint32_t displayId);   // the pack has a CDSP entry with this id (ids 0x80000000|n: game objects)
 CreatureDisplay* streamerAcquireDisplay(uint32_t displayId);
 // Players: race model + body texture composited from CharSections layers for this look
 // (nullptr if the pack has no CHRS for the race/sex). Release with streamerReleaseDisplay.

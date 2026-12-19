@@ -111,6 +111,9 @@ inline unsigned dialoguePartyPriority(CompanionDialogue event) {
         case CompanionDialogue::WorldEnemyFaction:
         case CompanionDialogue::WorldHostileCreature:
         case CompanionDialogue::WorldRareCreature:
+        case CompanionDialogue::WorldSettlement:
+        case CompanionDialogue::WorldLandmark:
+        case CompanionDialogue::WorldDungeonFound:
         case CompanionDialogue::WorldInn:
         case CompanionDialogue::WorldNewZone:
         case CompanionDialogue::WorldMajorCity:

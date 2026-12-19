@@ -676,7 +676,7 @@ int main(int argc, char** argv) {
             if (e && e->used && e->objType == 3 && e->alive() && e->entry != 197) inn = e;   // (197 gives a quest of its own)
         }
         if (!inn) return 1;
-        inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
+        inn->displayId = nativeDisplayOf(4, 0); inn->npcFlags = 0x80 | 0x2; inn->victim = 0; inn->moving = false;
         inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z;
         // (the client asks only units spawned with the quest giver flag: the world adds it to innkeepers' templates)
         CHECK(w.questMarkFor(inn->entry, true) == 5, "the innkeeper's mark: a yellow ! (%u)", w.questMarkFor(inn->entry, true));
@@ -713,7 +713,7 @@ int main(int argc, char** argv) {
             if (c.gs.gossip.options[k].text.find("Druid") != std::string::npos) druid = k;
         bool noShaman = true;
         for (const auto& o : c.gs.gossip.options) noShaman = noShaman && o.text.find("Shaman") == std::string::npos;
-        CHECK(noShaman && c.gs.gossip.options.size() == 9, "eight Alliance classes and back (%d)", (int)c.gs.gossip.options.size());
+        CHECK(noShaman && c.gs.gossip.options.size() == 6, "five Night Elf classes and back (%d)", (int)c.gs.gossip.options.size());
         c.gs.selectGossip(druid, c.now);
         c.run(200);
         CHECK(c.gs.gossip.options.size() == 5 && c.gs.gossip.options[0].text.find(" - ") != std::string::npos,

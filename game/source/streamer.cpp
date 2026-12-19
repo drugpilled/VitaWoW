@@ -1649,6 +1649,11 @@ void uploadTextures(double budgetMs, int maxCopies) {
         g_uploadLastSort = g_frame;
         g_uploadOrderDirty = false;
     }
+    // Preserve the original recovery priority on its periodic retry frame, but
+    // charge all retries against the shared deadline and GPU copy allowance.
+    // This also prevents a sustained stream of new textures from starving an
+    // already-visible white fallback indefinitely.
+    retryTextures(t0, budgetMs, maxCopies);
     while (!g_uploads.empty() && ticksToMs(svcGetSystemTick() - t0) < budgetMs && g_gxCopies < maxCopies) {
         GpuTex* t = g_uploads.front();
         g_uploads.pop_front();
@@ -1666,9 +1671,6 @@ void uploadTextures(double budgetMs, int maxCopies) {
         }
         t->state = AssetState::Ready;
     }
-    // Only idle upload slack may be used for retries. First-time near-player
-    // textures retain priority; OOM recovery can never exceed the GX queue cap.
-    retryTextures(t0, budgetMs, maxCopies);
 }
 
 // A queued read nobody needs any more (its tile was let go, its model / texture released): dropped unread.

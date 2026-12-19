@@ -2656,21 +2656,31 @@ const char* streamerIoStatus() {
 }
 
 uint8_t streamerDisplayRace(uint32_t displayId) {
+    // Zero is unknown or not ready. Neither consumes an encounter roll.
     if (!g_index || !displayId) return 0;
     auto it = g_displayRaces.find(displayId);
     if (it != g_displayRaces.end()) return it->second;
     if (!g_raceModelsLoaded) {
+        bool pending = false;
+        g_raceModels.clear();
         for (const auto& e : g_index->entries) {
             if (e.type != W3D_ENTRY_CHARACTER) continue;
-            W3dCharHeader h{};
-            if (streamerReadEntry(e.type, e.id, &h, sizeof h)) g_raceModels.push_back(h);
+            CharInfo* c = acquireCharInfo(e.id);
+            if (!c || c->state != AssetState::Ready) { pending = true; continue; }
+            if (c->ok) g_raceModels.push_back(*w3d_char(c->blob));
         }
+        if (pending) return 0;
         g_raceModelsLoaded = true;
     }
-    W3dDisplay d{};
-    uint8_t race = 0;
-    if (streamerReadEntry(W3D_ENTRY_DISPLAY, displayId, &d, sizeof d))
-        race = w3d_model_race(d.modelId, g_raceModels.data(), (uint32_t)g_raceModels.size());
+    if (!g_index->find(W3D_ENTRY_DISPLAY, displayId)) {
+        g_displayRaces.emplace(displayId, 0);
+        return 0;
+    }
+    // The renderer owns display references. Wait for its existing asynchronous job.
+    auto d = g_displays.find(displayId);
+    if (d == g_displays.end() || d->second->state != AssetState::Ready) return 0;
+    const uint8_t race = d->second->failed ? 0 :
+        w3d_model_race(d->second->d.modelId, g_raceModels.data(), (uint32_t)g_raceModels.size());
     g_displayRaces.emplace(displayId, race);
     return race;
 }

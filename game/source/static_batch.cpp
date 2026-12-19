@@ -72,6 +72,19 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
         const W3dSubLod* lods = w3d_lods_check(m.blob, 0xFFFFFFFFu, h->offTexIds >= W3D_MODEL_HDR_LOD_END ? h->lodCount : 0,
                                                h->offTexIds >= W3D_MODEL_HDR_LOD_END ? h->offLods : 0, h->submeshCount, h->indexCount);
         const float uvs = w3d_model_uv_scale(h);
+        // A placement's rotation is constant for all its vertices and normals. Computing
+        // these six trig values per vertex was particularly expensive while building a
+        // dense city's static batches on the main thread.
+        const float cx = cosf(m.rot[0]), sx = sinf(m.rot[0]);
+        const float cy = cosf(m.rot[1]), sy = sinf(m.rot[1]);
+        const float cz = cosf(m.rot[2]), sz = sinf(m.rot[2]);
+        const auto rotate = [&](const float v[3], float o[3]) {
+            const float y1 = cx * v[1] - sx * v[2], z1 = sx * v[1] + cx * v[2];
+            const float x2 = cy * v[0] + sy * z1, z2 = -sy * v[0] + cy * z1;
+            o[0] = cz * x2 - sz * y1;
+            o[1] = sz * x2 + cz * y1;
+            o[2] = z2;
+        };
         for (uint32_t s = 0; s < h->submeshCount; ++s) {
             const W3dSubmesh& sm = subs[s];
             if (!sm.indexCount) continue;
@@ -104,8 +117,8 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                               (q.z * h->posScale[2] + h->posOffset[2]) * m.scale};
                 float n[3] = {q.nx / 127.0f, q.ny / 127.0f, q.nz / 127.0f};
                 Vtx o;
-                turn(m.rot, p, o.p);
-                turn(m.rot, n, o.n);
+                rotate(p, o.p);
+                rotate(n, o.n);
                 for (int k = 0; k < 3; ++k) o.p[k] += m.pos[k] - origin[k];
                 o.uv[0] = q.u * uvs;
                 o.uv[1] = q.v * uvs;

@@ -1799,19 +1799,35 @@ int main() {
             pendingTransport = PendingTransport();
             int ttx = (int)floorf(32.0f - p[1] / kTileSize), tty = (int)floorf(32.0f - p[0] / kTileSize);
             char note[96];
-            const bool packOk = ensureMap(g_login.mapId(), p);
-            // The authoritative position is still the player's location if its pack is missing.
-            // Keep the character controller/UI available for an explicit home escape.
-            cam.pos[0] = p[0]; cam.pos[1] = p[1]; cam.pos[2] = p[2] + 1.7f;
-            cam.yaw = g_login.orientation(); cam.pitch = -0.1f;
+            // A valid character login must *always* leave the developer free camera. The previous
+            // condition coupled player control/camera attachment to the presence of a terrain tile:
+            // a missing or misindexed tile left walk=false, the previous camera position intact,
+            // and A toggling doodads. That is a client state bug independent of why the tile failed.
+            cam.pos[0] = p[0];   // server coordinates are render coordinates
+            cam.pos[1] = p[1];
+            cam.pos[2] = p[2] + 1.7f;
+            cam.yaw = g_login.orientation();
+            cam.pitch = -0.1f;
             walk = true;
-            if (packOk && index.hasTile(ttx, tty)) {
+            const bool mapOk = ensureMap(g_login.mapId(), p);
+            const bool tileInPack = mapOk && index.hasTile(ttx, tty);
+            if (tileInPack) {
                 snprintf(note, sizeof note, "%s at tile %d_%d", g_login.characterName().c_str(), ttx, tty);
             } else {
                 snprintf(note, sizeof note, "map %lu tile %d_%d not in pack",
                          (unsigned long)g_login.mapId(), ttx, tty);
-                if (curMap == g_login.mapId()) setMapProblem(curMap, false, note);   // (no pack at all: ensureMap said so)
+                // A failed pack open has its own precise error from ensureMap. Do not replace it
+                // with a guessed diagnosis; an absent tile in a successfully opened pack is distinct.
+                if (mapOk) {
+                    char detail[128];
+                    snprintf(detail, sizeof detail, "spawn %.1f %.1f %.1f -> tile %d_%d absent in %s",
+                             p[0], p[1], p[2], ttx, tty, index.path);
+                    setMapProblem(g_login.mapId(), false, detail);
+                }
             }
+            perf::event("login map check: requested %lu active %lu, pack %s, tile %d_%d %s, walking %d",
+                        (unsigned long)g_login.mapId(), (unsigned long)curMap, index.path, ttx, tty,
+                        tileInPack ? "present" : "ABSENT", walk ? 1 : 0);
             netNote = note;
             eyeValid = false;
             gameUi.reset();
@@ -2949,7 +2965,7 @@ int main() {
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
                         prof::request(st, game->profilerFast);
-                        game->addSystem(".dbg: profiler: flying over Goldshire, Undercity and Orgrimmar (about 3 minutes, the loading screens included); the report goes into perf_events.txt", netMs);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 5 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
                 if (game->lightsDbgRequest) {   // lighting phase 4: `.dbg lights [near|markers|radius|off]`

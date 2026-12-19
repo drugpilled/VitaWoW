@@ -120,6 +120,33 @@ inline Error ground(const uint8_t* b, size_t size, uint32_t tile) {
     return any ? Error::None : Error::Grid;
 }
 
+// LIQD participates in swimming, water walking and fall termination, so
+// it must also publish independently of its visual water mesh.
+inline Error liquid(const uint8_t* b, size_t size, uint32_t tile) {
+    if (!aligned(b) || size < sizeof(W3dLiquidHeader)) return Error::Header;
+    const auto& h = *reinterpret_cast<const W3dLiquidHeader*>(b);
+    const float origin[3] = {h.maxX - W3D_GROUND_TILE_SIZE,h.maxY - W3D_GROUND_TILE_SIZE,0};
+    if (!tileOrigin(h.tileX,h.tileY,origin,tile)) return Error::Tile;
+    if (!h.chunkCount || h.chunkCount > 256) return Error::Grid;
+    Range indices,chunks;
+    if (!section(h.offChunkIndex,256,sizeof(uint16_t),alignof(uint16_t),sizeof h,size,indices) ||
+        !section(h.offChunks,h.chunkCount,sizeof(W3dLiquidChunk),alignof(W3dLiquidChunk),sizeof h,size,chunks) ||
+        overlaps(indices,chunks)) return Error::Layout;
+    const auto* ix=reinterpret_cast<const uint16_t*>(b+h.offChunkIndex);
+    const auto* ch=reinterpret_cast<const W3dLiquidChunk*>(b+h.offChunks);
+    for (unsigned i=0;i<256;++i) if (ix[i]!=0xffff && ix[i]>=h.chunkCount) return Error::Index;
+    for (unsigned i=0;i<h.chunkCount;++i) {
+        if (!finiteHeight(ch[i].base-1024.0) || !finiteHeight(ch[i].base+1024.0)) return Error::Transform;
+        for (auto flags:ch[i].cell) if (flags!=W3D_LIQ_DRY && (flags & ~(W3D_LIQ_KIND|W3D_LIQ_DEEP|W3D_LIQ_WMO))) return Error::Flags;
+        if (ch[i].offHeights==W3D_LIQ_FLAT) continue;
+        Range heights;
+        if (!section(ch[i].offHeights & ~W3D_LIQ_PERCELL,
+                     (ch[i].offHeights & W3D_LIQ_PERCELL)?256:81,sizeof(int16_t),alignof(int16_t),sizeof h,size,heights) ||
+            overlaps(heights,indices) || overlaps(heights,chunks)) return Error::Layout;
+    }
+    return Error::None;
+}
+
 // TERR drives the legacy fallback heightfield even if GRND is present.
 // Validate before buildHeightField and terrainLodCaps consume its arrays.
 // Older TERR headers ended before offTex2 or shadowKeys.

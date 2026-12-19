@@ -9,10 +9,11 @@
 int main() {
     int n=0,bad=0;
     auto check=[&](const char* label,bool ok){++n;if(!ok){++bad;std::printf("FAIL %s\n",label);}};
-    const auto c=collFixture(),g=groundFixture(),t=terrainFixture();
+    const auto c=collFixture(),g=groundFixture(),t=terrainFixture(),l=liquidFixture();
     auto C=[&](auto& b){return collision(b.data(),b.size(),id);};
     auto G=[&](auto& b){return ground(b.data(),b.size(),id);};
     auto T=[&](auto& b){return terrain(b.data(),b.size(),id);};
+    auto L=[&](auto& b){return liquid(b.data(),b.size(),id);};
     auto corrupt=[&](const char* label,auto fixture,auto validate,auto mutate) {
         mutate(fixture); check(label,validate(fixture)!=Error::None);
     };
@@ -50,6 +51,13 @@ int main() {
     corrupt("GRND unknown flags",g,G,[](auto& b){at<W3dGroundChunk>(b,sizeof(W3dGroundHeader)).flags=2;});
     auto hole=g; at<W3dGroundChunk>(hole,sizeof(W3dGroundHeader)).holes=0xffff;
     check("GRND authored holes accepted",G(hole)==Error::None);
+    check("valid LIQD",L(l)==Error::None);
+    corrupt("LIQD wrong tile",l,L,[](auto& b){at<W3dLiquidHeader>(b).tileY=30;});
+    corrupt("LIQD corrupt chunk offset",l,L,[](auto& b){at<W3dLiquidHeader>(b).offChunks=UINT32_MAX;});
+    corrupt("LIQD invalid chunk reference",l,L,[](auto& b){at<uint16_t>(b,at<W3dLiquidHeader>(b).offChunkIndex)=2;});
+    corrupt("LIQD nonfinite surface",l,L,[&](auto& b){at<W3dLiquidChunk>(b,at<W3dLiquidHeader>(b).offChunks).base=inf;});
+    corrupt("LIQD bogus height range",l,L,[](auto& b){at<W3dLiquidChunk>(b,at<W3dLiquidHeader>(b).offChunks).offHeights=0x7ffffffe;});
+    corrupt("LIQD overlapping height range",l,L,[](auto& b){auto& h=at<W3dLiquidHeader>(b);at<W3dLiquidChunk>(b,h.offChunks).offHeights=h.offChunkIndex;});
     auto before=g; at<W3dGroundHeader>(before).zScale=inf;
     check("reproduced old GRND validator false acceptance",w3d_ground_valid(before.data(),before.size()) && G(before)!=Error::None);
     corrupt("TERR NaN scale",t,T,[&](auto& b){at<W3dTerrainHeader>(b).posScale[0]=nan;});
@@ -79,10 +87,10 @@ int main() {
     // reads over any validator. Some flips are valid geometry and rightly pass.
     uint32_t rng=0x90217u;
     for (int i=0;i<1500;++i) {
-        auto b=(i%3==0?c:i%3==1?g:t);
+        auto b=(i%4==0?c:i%4==1?g:i%4==2?t:l);
         rng=rng*1664525u+1013904223u;
         b[rng%b.size()]^=uint8_t(1u<<(rng>>29));
-        if(i%3==0) (void)C(b); else if(i%3==1) (void)G(b); else (void)T(b);
+        if(i%4==0) (void)C(b); else if(i%4==1) (void)G(b); else if(i%4==2) (void)T(b); else (void)L(b);
     }
     std::printf("Collision integrity: %d checks, %d failures, 1500 deterministic mutations\n",n,bad);
     return bad!=0;

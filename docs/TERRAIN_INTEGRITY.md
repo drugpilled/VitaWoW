@@ -11,8 +11,8 @@ as a successful prevention test.
 | game/source/main.cpp | Walking accepted floorW even if COLL was pending; gravity paused only if no floor was reported | Guard ordinary movement before physics and after wall/slope correction; no fallback-height movement on pending data |
 | game/source/main.cpp | Swim committed its proposed position without a collision readiness test | Gate the stroke and resulting position; restore swim state on rejection |
 | game/source/streamer.cpp | A failed GRND allocation/read could fall back to an approximate heightfield despite an indexed exact ground entry | Treat indexed-but-unavailable GRND as not ready |
-| game/source/streamer.cpp | COLL is streamed within 200 yd of the camera and dropped beyond 320 yd; readiness also depends on terrain texture state | Separate collision and visual readiness; pin feet/corridor and prioritize collision under pressure |
-| game/source/streamer.cpp | COLL read publication checks I/O success but not structural validity; tileAt requires pendingJobs == 0 | Validate sizes, offsets, grid and indices, ground metadata, publication and generation ownership |
+| game/source/streamer.cpp | COLL is streamed within 200 yd of the camera and dropped beyond 320 yd; readiness also depends on terrain texture state | Initial physics anchor, independent publication and queue priority implemented; dedicated resource reserve pending |
+| game/source/streamer.cpp | COLL read publication checks I/O success but not structural validity; tileAt requires pendingJobs == 0 | Static validators, quarantine and retries implemented; full generation/semantic checks pending |
 | game/source/main.cpp | Loading screen timeout can release before collision/floor is confirmed | Initial local physics hold still applies after release. Design a destination barrier that handles water, valid airborne arrivals and server-authoritative transport/teleport |
 | common/w3d_collision.h | Walk height is an endpoint query; no swept vertical or full-footprint floor check | Implement bounded swept movement, floor identity and cross-layer checks |
 | game/source/main.cpp | Existing 80-yard fall rescue and manual unstuck may conceal invalid movement | Keep existing behavior for now; test prevention with rescue disabled before changing recovery |
@@ -39,13 +39,12 @@ as a successful prevention test.
   of dynamic object collision. A loaded tile may still contain flawed geometry.
 
 ## Acceptance gates (pending unless noted)
-1. Initial deterministic corridor tests: ready seam, missing source/destination,
+1. Initial deterministic corridor tests (host and CI passed): ready seam, missing source/destination,
    diagonal corner, footprint, parallel movement, publication, nonfinite and
    overlong step. Host tests in terrain_guard_test.cpp.
 2. Validate converter output and runtime collision publications; bounded retry
-   on I/O and allocation failures; no malformed geometry published.
-3. Collision readiness independent of visual residency; predictive prefetch,
-   protected memory, map-generation invalidation, safe eviction.
+   on I/O and allocation failures; no malformed geometry published (static payload host/CI passed; dynamic and semantic validation pending).
+3. Initial collision readiness independent of visual residency, physics interest, seam prefetch and safe pinned eviction implemented. Dedicated memory reserve and full fault matrix pending.
 4. Transactional swept player movement with bounded substeps, vertical crossing,
    slope/stair behavior, floors/ceilings/holes, bridges and underground topology.
 5. Explicit destination barrier for login, hearth, death/resurrection, teleport,
@@ -98,3 +97,40 @@ No converted-data format changes in the initial slice. Reconvert needed: no.
   Audit those defects separately rather than hiding them with automatic recovery.
 
 Reconvert needed: no (read-side changes; format and converter writes unchanged).
+
+## Phase 3 — protected physics streaming (initial)
+
+- TERR is published only after the worker has validated and built its
+  heightfield. GRND, COLL and now LIQD have separate unpublished read buffers
+  and validated publication pointers. Movement readiness no longer waits for
+  unrelated visual textures or placement jobs. Indexed liquid data is required
+  when present, because missing water changes swimming and fall behavior.
+- The local player's feet are an independent streaming interest; 48-yard
+  prefetch and 72-yard retention margins cover the approaching seam and
+  provide hysteresis. A maximum of four tiles intersect these margins.
+  The normal visual streaming ring can shrink or move away without evicting
+  a pinned tile or its collision buffer. New map initialization and explicit
+  world unload reset the interest; debug flight uses the camera as before.
+- Player-interest TERR, GRND, COLL and LIQD jobs are prioritized in the read
+  queue over camera/visual jobs. Pinned collision allocations run first.
+  Missing protected terrain slots are requested before camera tiles, with
+  bounded allowance for up to four protected tiles and eviction of unpinned
+  tiles if the slot pool is full.
+- Actual streamer fixtures include competing camera/feet interests, four-way
+  seams, texture upload withheld while movement collision is ready, liquid
+  publication and read/allocation faults. Repeat the suite with the existing
+  2 MB heap-pressure setting to exercise the visual ring shrink and linear
+  COLL fallback. This does not yet guarantee a dedicated collision memory
+  reserve under total memory exhaustion; resource-pressure allocation and
+  eviction fault cases remain an explicit acceptance gate.
+- Static collision readiness is not dynamic object readiness, line-of-sight
+  integrity or proof that a valid floor exists at any particular Z. Those
+  remain separate movement and transition phases.
+
+Reconvert needed: no.
+
+Host checkpoint: Phase 3 integrity suite 403 checks plus 1,500 mutations;
+actual streamer 94/94 checks at normal heap budget and 94/94 under the
+2 MB fake-heap setting. Phase 2 CI converter-generated exact and legacy
+packs and terrain regression jobs passed. Phase 3 full CI and Vita
+performance measurements are still required.

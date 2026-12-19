@@ -340,6 +340,7 @@ struct StreamStats {
     u32 collFailed = 0;              // COLL allocation failures (retried with backoff)
     u32 integrityRejected = 0, integrityReadFailed = 0, integrityAllocFailed = 0;
     u32 integrityLastTile = 0, integrityLastKind = 0, integrityLastError = 0;
+    u32 physicsPinnedTiles = 0;
     int farTiles = 0;                // 6.24: tiles of the far ground (0: the pack has none)
     int farDrawn = 0;                // ... drawn last frame (where the detailed ground was not there)
     int farCached = 0;               // ... with a vertex buffer
@@ -453,6 +454,8 @@ void streamerSetBoost(bool on);
 // 6.37: false on the login screens - no world tiles are read (the ones loaded are released): the glue scene gets the card and
 // the VRAM to itself. ensureMap and the world switch it back on.
 void streamerSetWorldWanted(bool on);
+// Physics interest is independent of the camera. nullptr disables it.
+void streamerSetCollisionAnchor(const float* feet);
 // Ready tiles for rendering.
 const std::vector<Tile*>& streamerReadyTiles();
 // 6.24: the far ground (w3d_farlod.h): the tiles to draw this frame - within maxDist of the camera, without detailed ground.
@@ -469,8 +472,8 @@ bool streamerFarDraws(const float cam[3], float maxDist, float detailDist, std::
                       float* zScale);
 const StreamStats& streamerStats();
 bool streamerTileReadyAt(float wx, float wy);
-// The tile there is ready and so is its COLL (or it has none). COLL is read only for tiles
-// within ~200 yd of the camera, after the tile itself.
+// Validated TERR and any indexed GRND/COLL/LIQD are published, independent
+// of visual texture/placement readiness; collision is retained near the feet.
 bool streamerCollisionReadyAt(float wx, float wy);
 // Ground height (bilinear) at a render-space position; false if no ready tile there.
 bool streamerGroundHeight(float wx, float wy, float* out);

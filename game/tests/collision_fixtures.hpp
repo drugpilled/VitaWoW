@@ -35,6 +35,18 @@ std::vector<uint8_t> groundFixture() {
     at<W3dGroundChunk>(b,sizeof h).flags=W3D_GROUND_CHUNK_PRESENT;
     return b;
 }
+std::vector<uint8_t> liquidFixture() {
+    W3dLiquidHeader h{};
+    h.tileX=h.tileY=31; h.maxX=h.maxY=W3D_GROUND_TILE_SIZE; h.chunkCount=1;
+    uint16_t ix[256]; for(auto& v:ix)v=0xffff;
+    ix[13*16+13]=0;
+    W3dLiquidChunk chunk{};
+    chunk.base=20; chunk.offHeights=W3D_LIQ_FLAT;
+    std::vector<uint8_t> b(sizeof h);
+    h.offChunkIndex=append(b,ix,256); h.offChunks=append(b,&chunk,1);
+    at<W3dLiquidHeader>(b)=h;
+    return b;
+}
 std::vector<uint8_t> terrainFixture(bool legacy=false) {
     W3dTerrainHeader h{};
     h.tileX=h.tileY=31; h.origin[2]=10; h.gridSize=9;

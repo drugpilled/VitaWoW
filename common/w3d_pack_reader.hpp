@@ -28,7 +28,7 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
         }
         if (ok) for (const auto& e : out) {
             if (e.offset < sizeof(W3dPackHeader) || uint64_t(e.offset) + e.size > h.indexOffset ||
-                ((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION) && e.id >= 4096)) {
+                ((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION || e.type == W3D_ENTRY_LIQUID) && e.id >= 4096)) {
                 ok = false;
                 break;
             }

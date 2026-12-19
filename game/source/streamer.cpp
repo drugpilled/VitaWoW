@@ -238,6 +238,22 @@ float g_cam[3] = {0, 0, 0};
 float g_fwd[2] = {0, 0};
 bool g_haveFwd = false, g_boost = false;
 bool g_worldWanted = true;   // 6.37: streamerSetWorldWanted
+// Independent physics interest, bounded to at most four touching tiles.
+// Load before feet reach a seam, retain a wider band to avoid thrashing.
+constexpr float kPhysicsLoad = 48.0f, kPhysicsKeep = 72.0f;
+float g_physicsFeet[3]{};
+bool g_havePhysicsFeet = false;
+bool nearPhysics(int tx, int ty, float radius) {
+    if (!g_havePhysicsFeet || !g_worldWanted) return false;
+    const float x0 = (32.0f - ty - 1.0f) * kTileSize, y0 = (32.0f - tx - 1.0f) * kTileSize;
+    return g_physicsFeet[0] >= x0-radius && g_physicsFeet[0] <= x0+kTileSize+radius &&
+           g_physicsFeet[1] >= y0-radius && g_physicsFeet[1] <= y0+kTileSize+radius;
+}
+bool physicsJob(const Job* j) {
+    return (j->kind==JobKind::Terrain || j->kind==JobKind::Ground ||
+            j->kind==JobKind::Collision || j->kind==JobKind::Liquid) &&
+            nearPhysics(j->tileId/64,j->tileId%64,kPhysicsLoad);
+}
 bool groundClass(uint8_t cls) { return cls == kClsTile || cls == kClsColl || cls == kClsTerrainTex; }
 float readKey(const float a[3], uint8_t cls) {
     if (cls == kClsUnit) return 0.0f;
@@ -278,6 +294,8 @@ struct TileExt : Tile {
     // can hold 5 MB of it (Stormwind), and only the ground under the walker needs it.
     CollLoad* collLoad = nullptr;    // read in flight
     bool collLinear = false;         // t->coll came from the linear heap (the normal heap was full)
+    uint8_t* grndRead = nullptr;     // unpublished worker buffer; never exposed by tile queries
+    uint8_t* liqRead = nullptr;
 };
 // One COLL read; outlives a tile released while it is in flight (tile = nullptr then).
 struct CollLoad {
@@ -556,6 +574,7 @@ void finishJob(Job* j, u64 t1) {
     if (j->ok) {
         if (j->kind == JobKind::Terrain) j->integrity = w3d_integrity::terrain(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Ground) j->integrity = w3d_integrity::ground(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Liquid) j->integrity = w3d_integrity::liquid(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Collision) j->integrity = w3d_integrity::collision(j->dst,j->size,j->tileId);
         if (j->integrity != w3d_integrity::Error::None) j->ok = false;
     }
@@ -1074,6 +1093,8 @@ void finishTileRelease(TileExt* t) {
     if (t->plcm) free(t->plcm);
     if (t->liq) { free(t->liq); t->liq = nullptr; }
     if (t->grnd) { free(t->grnd); t->grnd = nullptr; }
+    free(t->grndRead);
+    free(t->liqRead);
     if (t->grass) { free(t->grass); t->grass = nullptr; }
     if (t->coll) { freeColl(t->coll, t->collLinear); g_stats.collBytes -= t->collSize; t->coll = nullptr; }
     if (t->collLoad) t->collLoad->tile = nullptr;   // freed when the read completes
@@ -1089,20 +1110,35 @@ void releaseTile(TileExt* t) {
 }
 
 void requestGround(TileExt* t, const W3dEntry* e) {
-    if (!e || t->grnd || !collisionRetryAllowed(JobKind::Ground,e->id,streamerNowMs())) return;
+    if (!e || t->grnd || t->grndRead || !collisionRetryAllowed(JobKind::Ground,e->id,streamerNowMs())) return;
     // GRND is fixed-size; reject an invalid index size before allocating.
     if (e->size != w3d_integrity::groundSize) {
         collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::Header);
         return;
     }
-    t->grnd = collisionTestAllocFault(JobKind::Ground) ? nullptr : (uint8_t*)malloc(e->size);
-    if (!t->grnd) {
+    t->grndRead = collisionTestAllocFault(JobKind::Ground) ? nullptr : (uint8_t*)malloc(e->size);
+    if (!t->grndRead) {
         collisionFailed(JobKind::Ground,e->id,w3d_integrity::Error::None,true);
         return;
     }
     t->grndSize = e->size;
     ++t->pendingJobs;
-    submit(JobKind::Ground,e,t->grnd,t);
+    submit(JobKind::Ground,e,t->grndRead,t);
+}
+void requestLiquid(TileExt* t,const W3dEntry* e) {
+    if (!e || t->liq || t->liqRead || !collisionRetryAllowed(JobKind::Liquid,e->id,streamerNowMs())) return;
+    if (e->size < sizeof(W3dLiquidHeader)) {
+        collisionFailed(JobKind::Liquid,e->id,w3d_integrity::Error::Header);
+        return;
+    }
+    t->liqRead = collisionTestAllocFault(JobKind::Liquid) ? nullptr : (uint8_t*)malloc(e->size);
+    if (!t->liqRead) {
+        collisionFailed(JobKind::Liquid,e->id,w3d_integrity::Error::None,true);
+        return;
+    }
+    t->liqSize = e->size;
+    ++t->pendingJobs;
+    submit(JobKind::Liquid,e,t->liqRead,t);
 }
 
 bool requestTile(int tx, int ty) {
@@ -1136,14 +1172,7 @@ bool requestTile(int tx, int ty) {
             t->pendingJobs++;
         }
     }
-    if (const W3dEntry* le = g_index->find(W3D_ENTRY_LIQUID, id)) {   // stage 5.26: small (a few KB, ~20 KB of open sea)
-        t->liq = (uint8_t*)malloc(le->size);
-        if (t->liq) {
-            t->liqSize = le->size;
-            submit(JobKind::Liquid, le, t->liq, t);
-            t->pendingJobs++;
-        }
-    }
+    requestLiquid(t,g_index->find(W3D_ENTRY_LIQUID,id));
     // Exact ground is read with terrain; a transient failure retries near the player.
     requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
     if (const W3dEntry* gre = g_index->find(W3D_ENTRY_GRASS, id)) {   // WoWVita: the ground effects (grass), CPU-only
@@ -1481,7 +1510,7 @@ void onJobDone(Job* j) {
         case JobKind::Placement: {
             TileExt* t = (TileExt*)j->owner;
             t->pendingJobs--;
-            if (!t->doomed && (j->kind == JobKind::Terrain || j->kind == JobKind::Ground)) collisionComplete(j);
+            if (!t->doomed && (j->kind == JobKind::Terrain || j->kind == JobKind::Ground || j->kind == JobKind::Liquid)) collisionComplete(j);
             if (!t->doomed && j->ok) {
                 if (j->kind == JobKind::Terrain) {
                     GSPGPU_FlushDataCache(t->terr, j->size);
@@ -1509,9 +1538,11 @@ void onJobDone(Job* j) {
                                 }
                     }
                 } else if (j->kind == JobKind::Ground) {
-                    // Worker validated the completed GRND before marking it successful.
+                    t->grnd = t->grndRead;
+                    t->grndRead = nullptr;
                 } else if (j->kind == JobKind::Liquid) {
-                    if (!w3d_liquid_valid(t->liq, t->liqSize)) { free(t->liq); t->liq = nullptr; }
+                    t->liq = t->liqRead;
+                    t->liqRead = nullptr;
                 } else if (j->kind == JobKind::Water) {
                     GSPGPU_FlushDataCache(t->water, j->size);
                     t->wh = (const W3dWaterHeader*)t->water;
@@ -1574,8 +1605,8 @@ void onJobDone(Job* j) {
                 }
             }
             if (j->kind == JobKind::Terrain && !j->ok) t->th = nullptr;
-            if (j->kind == JobKind::Liquid && !j->ok && t->liq) { free(t->liq); t->liq = nullptr; }
-            if (j->kind == JobKind::Ground && !j->ok && t->grnd) { free(t->grnd); t->grnd = nullptr; }
+            if (j->kind == JobKind::Liquid) { free(t->liqRead); t->liqRead = nullptr; }
+            if (j->kind == JobKind::Ground) { free(t->grndRead); t->grndRead = nullptr; }
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
             if (t->pendingJobs == 0) {
                 if (t->doomed) finishTileRelease(t);
@@ -1787,6 +1818,8 @@ void scheduleJobs() {
         static const int kTier = (int)tunable("W3D_GTIER", 1.0f);
         for (Job* j : g_requests) j->key = (float)(kTier ? band(j->key) * 2 + (groundClass(j->cls) ? 0 : 1) : band(j->key));
         std::sort(g_requests.begin(), g_requests.end(), [](const Job* a, const Job* b) {
+            const bool pa = physicsJob(a), pb = physicsJob(b);
+            if (pa != pb) return !pa; // collision-critical jobs at the back, before visual work
             const int ba = (int)a->key, bb = (int)b->key;
             if (ba != bb) return ba > bb;                 // the most wanted last
             if (a->file != b->file) return a->file > b->file;
@@ -2133,6 +2166,7 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
     }
     g_index = index;
     g_collisionRetry.clear(); // after previous map shutdown/drain, not on ordinary tile eviction
+    g_havePhysicsFeet = false;
     g_quit = false;   // a map change shuts the streamer down and starts it again on the next pack
     g_freeSlots.clear();
     g_pool = nullptr;
@@ -2474,6 +2508,7 @@ void streamerShutdown() {
     g_localLightSerialized = g_localLightPeak = 0;
     g_index = nullptr;
     g_collisionRetry.clear();
+    g_havePhysicsFeet = false;
     C3D_TexDelete(&g_white.tex);
 }
 
@@ -2481,7 +2516,8 @@ uint32_t streamerNowMs() { return (uint32_t)(uint64_t)ticksToMs(svcGetSystemTick
 #ifdef W3D_PC_TEST
 void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations) {
     auto kind = [](uint32_t type) {
-        return type == W3D_ENTRY_TERRAIN ? JobKind::Terrain : type == W3D_ENTRY_GROUND ? JobKind::Ground : JobKind::Collision;
+        return type == W3D_ENTRY_TERRAIN ? JobKind::Terrain : type == W3D_ENTRY_GROUND ? JobKind::Ground :
+            type == W3D_ENTRY_LIQUID ? JobKind::Liquid : JobKind::Collision;
     };
     g_testReadKind = uint32_t(kind(readType));
     g_testAllocKind = uint32_t(kind(allocType));
@@ -2500,6 +2536,11 @@ void streamerSetView(float yaw) {
 
 void streamerSetBoost(bool on) { g_boost = on; }
 void streamerSetWorldWanted(bool on) { g_worldWanted = on; }
+void streamerSetCollisionAnchor(const float* feet) {
+    g_havePhysicsFeet = feet && std::isfinite(feet[0]) && std::isfinite(feet[1]) && std::isfinite(feet[2]) &&
+                       std::abs(feet[0]) <= 64.0f*kTileSize && std::abs(feet[1]) <= 64.0f*kTileSize;
+    if (g_havePhysicsFeet) memcpy(g_physicsFeet,feet,sizeof g_physicsFeet);
+}
 
 // The texture side of the frame: player bodies and texture uploads. Inside a frame the GX copies are queued with the
 // frame's GPU work (no wait); outside one each waits for the GPU (loading loops, where it is idle anyway).
@@ -2652,21 +2693,28 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
         }
     }
 
-    // 3b. Collision near the camera only (load within kCollLoadDist of a tile, drop beyond kCollDropDist).
-    for (TileExt* t : g_tiles) {
+    // 3b. Collision around camera and feet. Allocate player-critical collision
+    // first; a camera move/look-ahead must not drop support beneath the player.
+    g_stats.physicsPinnedTiles = 0;
+    for (int priority=0; priority<2; ++priority) for (TileExt* t : g_tiles) {
         if (!g_worldWanted) break;   // 6.37: login screens (the tiles are released below)
         if (t->doomed || !t->th) continue;
+        const bool pinned = nearPhysics(t->tx,t->ty,kPhysicsKeep);
+        if ((priority==0) != pinned) continue;
+        if (pinned) ++g_stats.physicsPinnedTiles;
         float x0 = (32.0f - t->ty - 1.0f) * kTileSize, y0 = (32.0f - t->tx - 1.0f) * kTileSize;
         float dx = std::max({x0 - camPos[0], 0.0f, camPos[0] - (x0 + kTileSize)});
         float dy = std::max({y0 - camPos[1], 0.0f, camPos[1] - (y0 + kTileSize)});
         float d = sqrtf(dx * dx + dy * dy);
         const uint32_t id = w3d_tile_id(t->tx,t->ty);
-        if (d <= kCollLoadDist && !t->grnd && t->pendingJobs == 0) {
+        const bool need = d <= kCollLoadDist || nearPhysics(t->tx,t->ty,kPhysicsLoad);
+        if (need) {
             const float centre[3] = {x0+kTileSize*0.5f,y0+kTileSize*0.5f,camPos[2]};
             AnchorScope as(centre,kClsColl);
             requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
+            requestLiquid(t,g_index->find(W3D_ENTRY_LIQUID,id));
         }
-        if (d <= kCollLoadDist && !t->coll && !t->collLoad) {
+        if (need && !t->coll && !t->collLoad) {
             const W3dEntry* ce = g_index->find(W3D_ENTRY_COLLISION, id);
             if (!ce || !collisionRetryAllowed(JobKind::Collision,id,nowMs)) continue;
             if (ce->size < sizeof(W3dCollHeader)) {
@@ -2686,10 +2734,11 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
                 continue;
             }
             t->collLoad = new CollLoad{t, buf, ce->size, linear};
-            const float near[3] = {std::clamp(camPos[0], x0, x0 + kTileSize), std::clamp(camPos[1], y0, y0 + kTileSize), camPos[2]};
+            const float* interest = pinned ? g_physicsFeet : camPos;
+            const float near[3] = {std::clamp(interest[0], x0, x0 + kTileSize), std::clamp(interest[1], y0, y0 + kTileSize), interest[2]};
             AnchorScope as(near, kClsColl);
             submit(JobKind::Collision, ce, buf, t->collLoad);
-        } else if (d > kCollDropDist && t->coll) {
+        } else if (!pinned && d > kCollDropDist && t->coll) {
             freeColl(t->coll, t->collLinear);
             g_stats.collBytes -= t->collSize;
             t->coll = nullptr;
@@ -2711,20 +2760,33 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
 
     for (TileExt* t : std::vector<TileExt*>(g_tiles)) {
         if (t->doomed) continue;
-        if (!g_worldWanted || abs(t->tx - ctx) > keep || abs(t->ty - cty) > keep) releaseTile(t);
+        if (!g_worldWanted || (!nearPhysics(t->tx,t->ty,kPhysicsKeep) &&
+                              (abs(t->tx - ctx) > keep || abs(t->ty - cty) > keep))) releaseTile(t);
     }
     if (!g_worldWanted) r = -1;   // 6.37: nothing wanted on the login screens
 
-    struct Want { int tx, ty; float d2; bool ahead; };
+    struct Want { int tx, ty; float d2; bool ahead; bool physics; };
     std::vector<Want> want;
+    if (g_worldWanted && g_havePhysicsFeet) {
+        const int px = (int)floorf(32.0f-g_physicsFeet[1]/kTileSize);
+        const int py = (int)floorf(32.0f-g_physicsFeet[0]/kTileSize);
+        for (int tx=px-1; tx<=px+1; ++tx) for (int ty=py-1; ty<=py+1; ++ty) {
+            if (tx<0 || tx>=64 || ty<0 || ty>=64 || !nearPhysics(tx,ty,kPhysicsLoad) ||
+                !g_index->hasTile(tx,ty) || findTile(tx,ty) ||
+                !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
+            const float dx=(32.0f-ty-0.5f)*kTileSize-g_physicsFeet[0];
+            const float dy=(32.0f-tx-0.5f)*kTileSize-g_physicsFeet[1];
+            want.push_back({tx,ty,dx*dx+dy*dy,false,true});
+        }
+    }
     for (int dx = -r; dx <= r; ++dx)
         for (int dy = -r; dy <= r; ++dy) {
             int tx = ctx + dx, ty = cty + dy;
-            if (!g_index->hasTile(tx, ty) || findTile(tx, ty) ||
+            if (!g_index->hasTile(tx, ty) || findTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
                 !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
             float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
             float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
-            want.push_back({tx, ty, ddx * ddx + ddy * ddy, false});
+            want.push_back({tx, ty, ddx * ddx + ddy * ddy, false, false});
         }
     // 6.24: read ahead - the tiles around the point 300 yards in front of the camera that lie beyond the wanted ring (still
     // within 'keep', so they are not released again): by the time the walker gets there their ground is in. Only into free
@@ -2736,27 +2798,30 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             for (int dy = -1; dy <= 1; ++dy) {
                 const int tx = ptx + dx, ty = pty + dy;
                 if (std::max(abs(tx - ctx), abs(ty - cty)) != r + 1) continue;   // only the next ring
-                if (!g_index->hasTile(tx, ty) || findTile(tx, ty) ||
+                if (!g_index->hasTile(tx, ty) || findTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
                 !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
                 const float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
                 const float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
-                want.push_back({tx, ty, ddx * ddx + ddy * ddy, true});
+                want.push_back({tx, ty, ddx * ddx + ddy * ddy, true, false});
             }
     }
-    std::sort(want.begin(), want.end(), [](const Want& a, const Want& b) { return a.ahead != b.ahead ? !a.ahead : a.d2 < b.d2; });
+    std::sort(want.begin(), want.end(), [](const Want& a, const Want& b) {
+        if (a.physics != b.physics) return a.physics;
+        return a.ahead != b.ahead ? !a.ahead : a.d2 < b.d2;
+    });
 
     int loading = 0;
     for (TileExt* t : g_tiles) if (!t->doomed && t->state != TileState::Ready) ++loading;
     for (const Want& w : want) {
         static const int kMaxLoading = (int)tunable("W3D_TILES", 4.0f);
-        if (loading >= kMaxLoading) break;   // the read queue puts the nearest tile's contents first (stage 5.30)
+        if (!w.physics && loading >= kMaxLoading) break;   // protected tiles have a bounded (at most four) independent allowance (stage 5.30)
         if (w.ahead && (g_freeSlots.empty() || loading > 0)) break;   // read-ahead: only when the ring is in and a slot is free
         if (g_freeSlots.empty()) {
             // Evict the farthest tile outside the wanted radius.
             TileExt* victim = nullptr;
-            int worst = r;
+            int worst = w.physics ? -1 : r;
             for (TileExt* t : g_tiles) {
-                if (t->doomed) continue;
+                if (t->doomed || nearPhysics(t->tx,t->ty,kPhysicsKeep)) continue;
                 int d = std::max(abs(t->tx - ctx), abs(t->ty - cty));
                 if (d > worst) { worst = d; victim = t; }
             }
@@ -3241,17 +3306,21 @@ static Tile* tileAt(float wx, float wy) {
         std::fabs(wx) > 64.0f * kTileSize || std::fabs(wy) > 64.0f * kTileSize) return nullptr;
     int tx = (int)floorf(32.0f - wy / kTileSize), ty = (int)floorf(32.0f - wx / kTileSize);
     for (TileExt* t : g_tiles)
-        if (!t->doomed && t->tx == tx && t->ty == ty && t->th && t->pendingJobs == 0) return t;
+        // TERR and its worker-built heightfield are published together.
+        // GRND/LIQD/COLL have their own publication pointers; unrelated
+        // textures/placements do not make already published collision unsafe.
+        if (!t->doomed && t->tx == tx && t->ty == ty && t->th) return t;
     return nullptr;
 }
 
 bool streamerCollisionReadyAt(float wx, float wy) {
     Tile* t = tileAt(wx, wy);
-    if (!t || t->state != TileState::Ready || !g_index) return false;
+    if (!t || !g_index) return false;
     const uint32_t id = w3d_tile_id(t->tx, t->ty);
     // A present-but-unavailable exact ground entry is not the same as a legacy
     // pack with no exact ground. Do not silently walk on the fallback heightfield.
     if (!t->grnd && g_index->find(W3D_ENTRY_GROUND, id)) return false;
+    if (!t->liq && g_index->find(W3D_ENTRY_LIQUID, id)) return false;
     return t->coll || !g_index->find(W3D_ENTRY_COLLISION, id);
 }
 

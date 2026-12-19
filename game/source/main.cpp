@@ -1578,6 +1578,7 @@ int main() {
         // the tile and its collision (a dungeon floor is only collision: without it the character would fall through)
         portalTick = svcGetSystemTick();
         streamerSetBoost(true);
+        streamerSetCollisionAnchor(wp);
         while (aptMainLoop() && !(streamerTileReadyAt(wp[0], wp[1]) && streamerCollisionReadyAt(wp[0], wp[1])) &&
                ticksToMs(svcGetSystemTick() - w0) < 10000) {
             streamerUpdate(wp, cam.drawDist);
@@ -4169,6 +4170,8 @@ int main() {
         perf::mark("streamerUpdate");
         streamerSetView(cam.yaw);
         streamerSetBoost(loadingWorld || portal.active() || (cinPlay.s && netMs - cinPlay.startMs < 4000));   // 7.10: the intro's first place
+        if (loadingWorld) streamerSetCollisionAnchor(walk ? pl : cam.pos);
+        else streamerSetCollisionAnchor(online && walk && !loginUi && game && !game->dbgFly ? pl : nullptr);
         streamerSetWorldWanted(!loginUi || loadingWorld);   // 6.37: the login screens read nothing of the world
         float streamDist = cam.drawDist;
         {   // 6.72: the automatic draw distance (autodetail.hpp): aims at the pacer's frame time (30 FPS with the pacer off); the

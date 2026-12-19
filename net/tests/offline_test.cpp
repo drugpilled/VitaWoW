@@ -18,6 +18,7 @@
 #include <string>
 
 #include "../game.hpp"
+#include "../../common/w3d_character.h"
 #include "../offline/offline_data.hpp"
 #include "../offline/offline_nn.hpp"
 #include "../offline/offline_server.hpp"
@@ -137,6 +138,16 @@ int main(int argc, char** argv) {
             CHECK(!companionDialogue(kind, race, expectedPools[event]), "dialogue pool boundary");
         }
     }
+    W3dCharHeader racialModels[3]{};
+    racialModels[0].race = 1; racialModels[0].modelId = 123;
+    racialModels[1].race = 1; racialModels[1].modelId = 123;
+    racialModels[2].race = 4; racialModels[2].modelId = 456;
+    W3dDisplay alternate{}; alternate.modelId = 123;
+    CHECK(w3d_model_race(alternate.modelId, racialModels, 3) == 1, "alternative display identifies shared racial model");
+    CHECK(w3d_model_race(999, racialModels, 3) == 0, "unknown model excluded");
+    racialModels[2].modelId = 123;
+    CHECK(w3d_model_race(123, racialModels, 3) == 0, "ambiguous model excluded");
+    CHECK(w3d_model_race(0, racialModels, 3) == 0, "missing model excluded");
     CHECK(dialogueTotal == 944, "dialogue total %u", dialogueTotal);
 
     for (uint8_t race = 1; race <= 8; ++race)

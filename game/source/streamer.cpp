@@ -1597,41 +1597,47 @@ bool tryUpload(GpuTex* t) {
 
 // Textures that found no memory are drawn white meanwhile; every ~half second a couple of them try again
 // (no staging buffer yet: allocate it and read the entry; filled staging: upload).
-void retryTextures() {
+// A retry is still a GPU upload, so it must share the exact same per-frame
+// deadline and GX copy allowance as first-time uploads. Previously two retry
+// attempts ran *before* the queue budget began, producing unaccounted stalls.
+void retryTextures(u64 startTick, double budgetMs, int maxCopies) {
     g_stats.texOom = (int)g_retry.size();
     if (g_retry.empty() || (g_frame & 31) != 0) return;
-    int budget = 2;
-    for (size_t i = 0; i < g_retry.size() && budget > 0;) {
+    int attempts = 2;
+    for (size_t i = 0; i < g_retry.size() && attempts > 0;) {
+        if (ticksToMs(svcGetSystemTick() - startTick) >= budgetMs || g_gxCopies >= maxCopies)
+            break;
         GpuTex* t = g_retry[i];
-        --budget;
+        --attempts;
         if (!t->staging) {
             const W3dEntry* e = g_index->find(W3D_ENTRY_TEXTURE, t->id);
             t->staging = e ? (uint8_t*)linearAlloc(e->size) : nullptr;
-            if (!e) { t->retry = false; g_retry.erase(g_retry.begin() + i); continue; }   // not in this pack: white for good
+            if (!e) { t->retry = false; g_retry.erase(g_retry.begin() + i); continue; }
             if (t->staging) {
                 t->retry = false;
                 g_retry.erase(g_retry.begin() + i);
-                t->state = AssetState::Loading;   // the normal path: read job -> upload
+                t->state = AssetState::Loading;
                 submit(JobKind::Texture, e, t->staging, t);
                 continue;
             }
         } else if (tryUpload(t)) {
-            deferFree(FreeKind::Linear, t->staging);   // (the GX copy may not have run yet)
+            deferFree(FreeKind::Linear, t->staging);   // GX transfer may still be pending
             t->staging = nullptr;
             t->retry = false;
             g_retry.erase(g_retry.begin() + i);
+            ++g_stats.uploadsLastFrame;
+            g_stats.uploadBytesLastFrame += t->bytes;
             continue;
         }
         ++i;
     }
 }
 
-// maxCopies: GX copies this pass may queue (inside a frame citro3d's queue takes 32 entries in all, the frame's own
-// clears / splits / display transfers included)
+// maxCopies: GX copies this pass may queue (inside a frame citro3d's queue takes 32 entries in all,
+// including the frame's own clears / splits / display transfers).
 void uploadTextures(double budgetMs, int maxCopies) {
-    u64 t0 = svcGetSystemTick();
+    const u64 t0 = svcGetSystemTick();
     g_gxCopies = 0;
-    retryTextures();
     // Avoid resorting a backlog on every frame as uploads drain. Popping from
     // the front and removing a released texture preserve the remaining order.
     // Re-sort immediately for new arrivals, and every four frames to follow
@@ -1660,6 +1666,9 @@ void uploadTextures(double budgetMs, int maxCopies) {
         }
         t->state = AssetState::Ready;
     }
+    // Only idle upload slack may be used for retries. First-time near-player
+    // textures retain priority; OOM recovery can never exceed the GX queue cap.
+    retryTextures(t0, budgetMs, maxCopies);
 }
 
 // A queued read nobody needs any more (its tile was let go, its model / texture released): dropped unread.

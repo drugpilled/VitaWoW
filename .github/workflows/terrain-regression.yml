@@ -1,0 +1,60 @@
+name: Terrain prevention regressions
+on:
+  push:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - 'net/movement.*'
+      - '.github/workflows/terrain-regression.yml'
+  pull_request:
+    paths:
+      - 'game/source/**'
+      - 'game/tests/**'
+      - 'common/**'
+      - 'net/movement.*'
+      - '.github/workflows/terrain-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  terrain-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test movement corridor
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_guard_test.cpp -o /tmp/terrain_guard_test
+          /tmp/terrain_guard_test
+      - name: Test actual movement packet contract
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_packet_test.cpp net/movement.cpp -o /tmp/terrain_packet_test
+          /tmp/terrain_packet_test
+      - name: Test collision data integrity and retry policy
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/collision_integrity_test.cpp -o /tmp/collision_integrity_test
+          /tmp/collision_integrity_test
+      - name: Test real streamer publication and fault injection
+        run: bash game/tests/run_collision_streamer.sh
+      - name: Existing slope, ceiling and swimming regressions
+        run: |
+          bash game/tests/run_slope.sh
+          bash game/tests/run_ceiling.sh
+          bash game/tests/run_swim.sh
+  converted-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native converter (synthetic data only)
+        run: |
+          cmake -S converter -B /tmp/terrain-converter -DW3D_STORMLIB=OFF -DW3D_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/terrain-converter --target w3dconv -j2
+      - name: Verify writer output using runtime integrity validators
+        run: |
+          mkdir -p /tmp/terrain-synthetic
+          python3 converter/tests/gen_wmo_data.py /tmp/terrain-synthetic/Data /tmp/terrain-synthetic/expect.json
+          /tmp/terrain-converter/w3dconv --data /tmp/terrain-synthetic/Data --map Test --tiles 32 48 33 48 -o /tmp/terrain-synthetic/wmo.w3dp
+          /tmp/terrain-converter/w3dconv --data /tmp/terrain-synthetic/Data --map Test --tiles 32 48 33 48 --no-exact-ground -o /tmp/terrain-synthetic/legacy.w3dp
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/collision_pack_test.cpp -o /tmp/collision_pack_test
+          /tmp/collision_pack_test /tmp/terrain-synthetic/wmo.w3dp
+          /tmp/collision_pack_test /tmp/terrain-synthetic/legacy.w3dp --no-ground

@@ -243,7 +243,9 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
     // bounds in quantised XY for the cheap reject
     const float qx0 = lx0 / S, qx1 = lx1 / S, qy0 = ly0 / S, qy1 = ly1 / S;
     const float dx = h->origin[0] - ox, dy = h->origin[1] - oy;
-    const uint32_t tag = (uint32_t)(((uintptr_t)blob >> 4) & 0xFFu) << 24;   // tells tiles apart in ids[]
+    // The caller gathers each distinct blob once. Triangle indices are local
+    // to that blob; compare only the candidates appended by this invocation.
+    const int first = count;
     for (int cy = cy0; cy <= cy1; ++cy)
         for (int cx = cx0; cx <= cx1; ++cx)
             for (uint32_t k = cells[cy * n + cx]; k < cells[cy * n + cx + 1]; ++k) {
@@ -261,11 +263,11 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
                 }
                 if (zmax < qzLow || zmin > qzHigh) continue;
                 if (xmin > qx1 || xmax < qx0 || ymin > qy1 || ymax < qy0) continue;
-                uint32_t id = tag ^ index[k];
+                uint32_t id = index[k];
                 int dup = 0;
-                for (int i = 0; i < count && !dup; ++i) dup = ids[i] == id;
+                for (int i = first; i < count && !dup; ++i) dup = ids[i] == id;
                 if (dup) continue;
-                if (count >= cap) return count;
+                if (count >= cap) return -1; // distinct candidate omitted: sweep is not proven
                 W3dWallCand* c = &out[count];
                 for (int i = 0; i < 3; ++i) {
                     c->x[i] = t->x[i] * S + dx;
@@ -365,7 +367,7 @@ static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, f
 #define W3D_WALL_SLAB_LOW 0.75f
 #define W3D_WALL_SLAB_HIGH 2.0f
 static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float fromX, float fromY, float zFeet,
-                                   float* toX, float* toY, float r) {
+                                   float* toX, float* toY, float r, float extraHeight = 0.0f) {
     static W3dWallCand cand[W3D_WALL_MAX_CANDS];
     static uint32_t ids[W3D_WALL_MAX_CANDS];
     if (ncoll <= 0) return 0;
@@ -374,15 +376,20 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
     int steps = (int)ceilf(len / (0.5f * r));
     if (steps < 1) steps = 1;
     if (steps > 256) steps = 256;   // a teleport-sized jump: do not spend the frame on it
-    const float zl = zFeet + W3D_WALL_SLAB_LOW, zh = zFeet + W3D_WALL_SLAB_HIGH;
+    const float zl = zFeet + W3D_WALL_SLAB_LOW, zh = zFeet + W3D_WALL_SLAB_HIGH + extraHeight;
     // Every wall the swept circle can reach (pushes move it at most ~r further).
     float m = 2.0f * r;
     float bx0 = fminf(fromX, *toX) - m, bx1 = fmaxf(fromX, *toX) + m;
     float by0 = fminf(fromY, *toY) - m, by1 = fmaxf(fromY, *toY) + m;
     int count = 0;
-    for (int c = 0; c < ncoll; ++c)
-        if (colls[c]) count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY, cand, ids, count,
-                                               W3D_WALL_MAX_CANDS);
+    for (int c = 0; c < ncoll; ++c) {
+        if (!colls[c]) continue;
+        bool seen = false;
+        for (int i = 0; i < c; ++i) if (colls[i] == colls[c]) { seen = true; break; }
+        if (seen) continue;
+        count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY, cand, ids, count, W3D_WALL_MAX_CANDS);
+        if (count < 0) { *toX = fromX; *toY = fromY; return 1; } // no truncated collision authority
+    }
     if (!count) return 0;
     float x = 0, y = 0;   // relative to (fromX, fromY)
     int hit = 0;
@@ -457,3 +464,4 @@ static inline int w3d_coll_segment_hits(const uint8_t* blob, const float a[3], c
     }
     return 0;
 }
+

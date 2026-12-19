@@ -1,0 +1,392 @@
+// Real streamer worker/publication test: no player save or external assets.
+#include "../source/world.h"
+#include "../source/terrain_guard.hpp"
+#include "collision_fixtures.hpp"
+#include <chrono>
+#include <thread>
+#include <fstream>
+#include <string>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+
+void pcTestIoDelay(int, uint32_t, uint32_t) {}
+size_t stubLinearUsed();
+size_t stubTexturesLive();
+
+using namespace std::chrono;
+static int checks=0,failures=0;
+static void check(const char* label,bool ok) {
+    ++checks;
+    if (!ok) { ++failures; std::printf("FAIL %s\n",label); }
+}
+static const float cam[3]={100,100,10}, farCam[3]={2000,2000,10};
+static bool ready() { return streamerCollisionReadyAt(cam[0],cam[1]); }
+static void frame(const float* p=cam) {
+    streamerUpdate(p,300);
+    streamerEndFrame();
+    std::this_thread::sleep_for(milliseconds(2));
+}
+template<class Pred> static bool until(Pred pred,int ms=3000) {
+    auto end=steady_clock::now()+milliseconds(ms);
+    do { frame(); if(pred()) return true; } while(steady_clock::now()<end);
+    return false;
+}
+static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=false,bool visualTexture=false,bool seams=false,int supportMode=0,int objectMode=0) {
+    auto t=terrainFixture(legacy),g=groundFixture(),c=collFixture(),l=liquidFixture();
+    // The fallback terrain spans the whole tile, while the exact ground
+    // and COLL offer independent support surfaces at 0 and 10 yd.
+    auto& h=at<W3dTerrainHeader>(t);
+    h.origin[2]=0;
+    h.posScale[0]=h.posScale[1]=kTileSize/32767.0f;
+    auto* v=&at<W3dTerrainVertex>(t,h.offVertices);
+    v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
+    at<W3dGroundHeader>(g).origin[2]=0;
+    for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).flags=W3D_GROUND_CHUNK_PRESENT;
+    // Overlapping lower and upper building floors: the first triangle covers
+    // a small area near (3,3) and is two yards above the larger triangle.
+    auto& upper=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris);
+    upper.z[0]=upper.z[1]=upper.z[2]=200;
+    if(supportMode==1 || supportMode==4) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
+    if(supportMode==4) {
+        // Two genuine disconnected floor patches about 4 yd apart,
+        // above an authored terrain hole; both endpoint heights are valid.
+        auto& second=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris+sizeof(W3dCollTri));
+        upper={}; second={};
+        upper.x[1]=246; upper.y[2]=246;
+        second.x[0]=492; second.x[1]=738; second.x[2]=492; second.y[2]=246;
+        // Both patches only overlap the first grid cell.
+        auto& h=at<W3dCollHeader>(c);
+        h.indexCount=2;
+        auto* starts=&at<uint32_t>(c,h.offCells);
+        for(int i=1;i<=4;++i) starts[i]=2;
+    }
+    if(supportMode==2) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+255*sizeof(W3dGroundChunk)).flags=0;
+    if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
+    if(corrupt==W3D_ENTRY_GROUND) at<W3dGroundHeader>(g).zScale=std::numeric_limits<float>::infinity();
+    if(corrupt==W3D_ENTRY_TERRAIN) at<uint16_t>(t,h.offIndices)=65535;
+    if(corrupt==W3D_ENTRY_LIQUID) at<W3dLiquidChunk>(l,at<W3dLiquidHeader>(l).offChunks).base=std::numeric_limits<float>::infinity();
+    std::vector<uint8_t> b(sizeof(W3dPackHeader));
+    std::vector<W3dEntry> index;
+    auto add=[&](uint32_t type,const std::vector<uint8_t>& data,uint32_t entryId=id) {
+        while(b.size()%4)b.push_back(0);
+        index.push_back({type,entryId,uint32_t(b.size()),uint32_t(data.size())});
+        b.insert(b.end(),data.begin(),data.end());
+    };
+    auto addTile=[&](uint32_t tx,uint32_t ty){
+        auto tb=t,gb=g,cb=c,lb=l;
+        const float x=(32.0f-ty-1.0f)*kTileSize,y=(32.0f-tx-1.0f)*kTileSize;
+        auto& th=at<W3dTerrainHeader>(tb);th.tileX=tx;th.tileY=ty;th.origin[0]=x;th.origin[1]=y;
+        auto& gh=at<W3dGroundHeader>(gb);gh.tileX=tx;gh.tileY=ty;gh.origin[0]=x;gh.origin[1]=y;
+        auto& ch=at<W3dCollHeader>(cb);ch.tileX=tx;ch.tileY=ty;ch.origin[0]=x;ch.origin[1]=y;
+        auto& lh=at<W3dLiquidHeader>(lb);lh.tileX=tx;lh.tileY=ty;lh.maxX=x+kTileSize;lh.maxY=y+kTileSize;
+        const uint32_t tile=w3d_tile_id(tx,ty);
+        add(W3D_ENTRY_TERRAIN,tb,tile);if(supportMode!=3)add(W3D_ENTRY_GROUND,gb,tile);add(W3D_ENTRY_COLLISION,cb,tile);add(W3D_ENTRY_LIQUID,lb,tile);
+    };
+    addTile(31,31);
+    if(seams){addTile(31,32);addTile(32,31);addTile(32,32);addTile(28,28);}
+    if(visualTexture) {
+        std::vector<uint8_t> tex(W3D_TEX_DATA_OFFSET+128);
+        auto& th=at<W3dTexHeader>(tex); th.width=th.height=8; th.format=W3D_TEX_RGB565;
+        th.mipCount=1; th.dataSize=128;
+        add(W3D_ENTRY_TEXTURE,tex,42);
+    }
+    if(objectMode){
+        W3dObjWmoHeader header{};
+        header.radius=2;header.collTriCount=2;
+        header.bmin[0]=header.bmin[1]=-1;header.bmax[0]=header.bmax[1]=1;
+        float tris[]={-1,-1,0, 1,-1,0, 1,1,0, -1,-1,0, 1,1,0,-1,1,0};
+        if(objectMode==2)tris[0]=std::numeric_limits<float>::quiet_NaN();
+        if(objectMode==3)header.collTriCount=UINT32_MAX;
+        if(objectMode==4)header.radius=0.1f;
+        std::vector<uint8_t> obj(sizeof header);
+        append(obj,tris,18);at<W3dObjWmoHeader>(obj)=header;
+        add(W3D_ENTRY_OBJWMO,obj,0x80000001u);
+    }
+    uint32_t offset=append(b,index.data(),index.size());
+    at<W3dPackHeader>(b)={W3DP_MAGIC,W3DP_VERSION,uint32_t(index.size()),offset};
+    std::ofstream f(path,std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()),b.size());
+}
+static bool start(PackIndex& idx,const std::string& path) {
+    char err[256]{};
+    if(!idx.open(path.c_str(),err,sizeof err)||!streamerInit(&idx,err,sizeof err)) {
+        std::fprintf(stderr,"init %s\n",err); return false;
+    }
+    return true;
+}
+static void stop() {
+    streamerTestCollisionFaults(0,0,0,0);
+    streamerTestCollisionNormalAllocFail(false);
+    streamerShutdown();
+    check("all linear buffers freed",stubLinearUsed()==0);
+    check("all textures freed",stubTexturesLive()==0);
+}
+
+int main(int argc,char** argv) {
+    if(argc!=2)return 2;
+    std::string path=std::string(argv[1])+"/collision-fixture.w3dp";
+    for(int mutation=0;mutation<3;++mutation) {
+        writePack(path);
+        std::fstream file(path,std::ios::binary|std::ios::in|std::ios::out);
+        W3dPackHeader header{};
+        file.read(reinterpret_cast<char*>(&header),sizeof header);
+        if(mutation==0) {
+            header.entryCount=UINT32_MAX;
+            file.seekp(0); file.write(reinterpret_cast<char*>(&header),sizeof header);
+        } else {
+            W3dEntry entry{};
+            file.seekg(header.indexOffset); file.read(reinterpret_cast<char*>(&entry),sizeof entry);
+            if(mutation==1)entry.offset=UINT32_MAX; else entry.id=4096;
+            file.seekp(header.indexOffset); file.write(reinterpret_cast<char*>(&entry),sizeof entry);
+        }
+        file.close();
+        PackIndex invalid;char err[128]{};
+        check("malformed pack index rejected before streaming",!invalid.open(path.c_str(),err,sizeof err));
+    }
+    writePack(path);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("unpublished tile not ready",!ready());
+        float support=0;bool building=false;
+        check("unpublished floor never used for landing",!streamerSupportBelow(3,3,20,&support,&building));
+        check("valid pack publishes collision",until(ready));
+        float z[8];uint16_t flags[8];
+        check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
+        check("upper layer selected when descending from above",streamerSupportBelow(3,3,13,&support,&building)&&building&&std::fabs(support-12)<0.02f);
+        check("lower layer selected when below upper floor",streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        check("exact terrain below both floors selected",streamerSupportBelow(3,3,9,&support,&building)&&!building&&std::fabs(support)<0.02f);
+        check("terrain above the descent limit not used",!streamerSupportBelow(3,3,-1,&support,&building));
+        check("arrival rejects nonfinite feet",!streamerArrivalSupport(3,3,std::numeric_limits<float>::infinity(),&support));
+        check("airborne arrival verifies genuine support without snapping",streamerArrivalSupport(3,3,30,&support)&&std::fabs(support-12)<0.02f);
+        check("arrival cannot use surface above step tolerance",!streamerArrivalSupport(3,3,-2,&support));
+        check("exact terrain continuous support coverage",streamerSupportCorridor(3,3,4,3,9)==TerrainCoverage::Covered);
+        const float a[3]={3,3,20},b[3]={4,3,0};
+        TerrainSweepHit hit;
+        check("earliest stacked floor crossed by real XYZ sweep",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-12)<0.02f);
+        check("nonfinite descent limit rejected",!streamerSupportBelow(3,3,std::numeric_limits<float>::infinity(),&support,&building));
+        stop();
+    }
+    for(int supportMode : {1,2,3}) {
+        writePack(path,0,false,false,false,supportMode);
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("damaged support topology can still have valid static payload",until(ready));
+        float support=0;bool building=false;
+        check("hole, missing exact chunk or dummy terrain is never a landing floor",
+              !streamerSupportBelow(3,3,9,&support,&building));
+        check("real building floor remains valid despite terrain absence",
+              streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        check("arrival rejects absent, hole or dummy support below building",
+              !streamerArrivalSupport(3,3,5,&support));
+        check("arrival still accepts real building support",
+              streamerArrivalSupport(3,3,10,&support)&&std::fabs(support-10)<0.02f);
+        if(supportMode==1) {
+            bool floor=false,held=false;
+            check("reproduced legacy walk-height membrane false positive",
+                  streamerFloorHeight(3,3,5,&support,&floor,&held)&&!floor&&!held&&std::fabs(support)<0.02f);
+        }
+        stop();
+    }
+    writePack(path,0,false,false,false,4);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("disconnected real floor fixture publishes",until(ready));
+        auto support=[](float x,float y) {
+            float z=0;bool building=false;
+            return streamerSupportBelow(x,y,11,&z,&building)&&building&&std::fabs(z-10)<0.02f;
+        };
+        check("both ends of disconnected floor path supported",support(1,0.5f)&&support(5,0.5f));
+        check("real streamer exposes void between floor patches",!support(3,0.5f));
+        float z=0;
+        check("actual arrival over disconnected floor void rejected",!streamerArrivalSupport(3,0.5f,10,&z));
+        check("real streamer path rejects crossing disconnected floors",
+              !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
+        check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
+        check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);
+        const float a[3]={2.1f,0.5f,12},b[3]={5.5f,0.5f,9};
+        TerrainSweepHit hit;
+        check("actual floor crossed between XYZ endpoints",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-10)<0.02f);
+        check("ordinary supported movement on same floor still valid",
+              terrain_guard::sampleSupportPath(0.5f,0.5f,1,0.5f,support));
+        stop();
+    }
+    for(int objectMode:{1,2,3,4}) {
+        writePack(path,0,false,false,false,1,objectMode);
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("dynamic fixture terrain publishes",until(ready));
+        constexpr uint32_t did=0x80000001u;
+        float pos[3]={20,20,15};
+        streamerObjWmoTick(1000);
+        const auto* w=streamerObjWmo(did,pos,1000);
+        if(objectMode==1){
+            check("valid OWMO collision loads",w!=nullptr);
+            if(w){
+                streamerObjWmoPlace(w,pos,0,1,25);
+                float z=0;bool building=false;
+                check("placed object supports exact floor",streamerSupportBelow(20,20,16,&z,&building)&&building&&std::fabs(z-15)<0.02f);
+                check("placed object provides continuous support",streamerSupportCorridor(19.5f,20,20.5f,20,16)==TerrainCoverage::Covered);
+                const float a[3]={18.5f,20,18},b[3]={21.5f,20,12};
+                TerrainSweepHit hit;
+                check("continuous XYZ descent hits placed platform",streamerFloorSweep(a,b,&hit)&&hit.found&&std::fabs(hit.z-15)<0.02f);
+                streamerObjWmoTick(1016);pos[0]=25;pos[2]=18;
+                streamerObjWmoPlace(w,pos,1.5707963f,2,25);
+                check("old platform pose no longer supports passenger",!streamerObjFloorOf(25,20,20,15,1,&z));
+                check("current rotated scaled pose supplies floor",streamerObjFloorOf(25,25,20,18,1,&z)&&std::fabs(z-18)<0.02f);
+                const float a2[3]={22,20,21},b2[3]={28,20,15};
+                check("uncertain rotation or scale crossing conservatively held",!streamerFloorSweep(a2,b2,&hit));
+                streamerObjWmoTick(1032);streamerObjWmoPlace(w,pos,1.5707963f,2,25);
+                check("unchanged rotated pose permits exact sweep",streamerFloorSweep(a2,b2,&hit)&&hit.found&&std::fabs(hit.z-18)<0.02f);
+                streamerObjWmoTick(1048);
+                check("removed platform cannot supply stale floor",!streamerObjFloorOf(25,25,20,18,1,&z));
+                float oldPos[3]={18,20,14},newPos[3]={22,20,16};
+                streamerObjWmoPlace(w,oldPos,0,1,26);
+                streamerObjWmoTick(1064);streamerObjWmoPlace(w,newPos,0,1,26);
+                const float a3[3]={20,20,18},b3[3]={20,20,12};
+                check("authoritative translation recognized",streamerMovingCollision());
+                check("relative XYZ sweep catches translating floor crossed between poses",
+                      streamerFloorSweep(a3,b3,&hit)&&hit.found&&std::fabs(hit.t-0.5f)<0.02f&&std::fabs(hit.x-22)<0.02f&&std::fabs(hit.z-16)<0.02f);
+                const float a4[3]={20,20,15},b4[3]={20,20,15};
+                check("moving platform catches stationary foot crossed by platform",
+                      streamerFloorSweep(a4,b4,&hit)&&hit.found&&std::fabs(hit.z-16)<0.02f);
+                streamerObjWmoTick(1080);
+                check("removed moving platform cannot sweep from stale pose",!streamerMovingCollision()&&streamerFloorSweep(a3,b3,&hit)&&!hit.found);
+            }
+        }else{
+            check("invalid OWMO never publishes",!w);
+            streamerObjWmoUnavailable(did,pos,1);
+            check("unknown dynamic floor blocks corridor",!streamerDynamicCorridorReady(19,20,21,20,0.35f));
+            check("unknown dynamic floor blocks arrival",!streamerArrivalSupport(20,20,15,pos+2));
+            check("malformed object quarantined",!streamerObjWmo(did,pos,10000));
+            streamerObjWmoTick(10001);
+            check("removed unavailable object clears hold",streamerDynamicCorridorReady(19,20,21,20,0.35f));
+        }
+        stop();
+    }
+    for(uint32_t kind:{W3D_ENTRY_COLLISION,W3D_ENTRY_GROUND,W3D_ENTRY_TERRAIN,W3D_ENTRY_LIQUID}) {
+        writePack(path,kind);
+        PackIndex idx;if(!start(idx,path))return 2;
+        uint32_t before=streamerStats().integrityRejected;
+        check("corruption reaches actual asynchronous rejection",until([&]{return streamerStats().integrityRejected>before;}));
+        check("malformed asset cannot grant readiness",!ready());
+        if(kind==W3D_ENTRY_COLLISION) {
+            float z[8];uint16_t flags[8];
+            check("bad COLL never published for query",streamerFloorsAt(cam[0],cam[1],8,z,flags)==0);
+        }
+        if(kind==W3D_ENTRY_LIQUID) {
+            LiquidHere water{};
+            check("bad LIQD never published for query",!streamerLiquidAt(cam[0],cam[1],cam[2],&water));
+        }
+        if(kind==W3D_ENTRY_TERRAIN) {
+            float z=0;check("bad TERR never builds queryable heightfield",!streamerGroundHeight(cam[0],cam[1],&z));
+        }
+        for(int i=0;i<20;++i)frame(farCam);
+        for(int i=0;i<120;++i)frame();
+        check("quarantine survives tile eviction and reload",streamerStats().integrityRejected==before+1&&!ready());
+        stop();
+    }
+    struct Fault { uint32_t read, alloc; };
+    for(Fault fault: {Fault{W3D_ENTRY_TERRAIN,0},Fault{W3D_ENTRY_GROUND,0},Fault{W3D_ENTRY_COLLISION,0},
+                      Fault{W3D_ENTRY_LIQUID,0},Fault{0,W3D_ENTRY_GROUND},Fault{0,W3D_ENTRY_COLLISION},Fault{0,W3D_ENTRY_LIQUID}}) {
+        writePack(path);
+        PackIndex idx;if(!start(idx,path))return 2;
+        const uint32_t beforeRead=streamerStats().integrityReadFailed,beforeAlloc=streamerStats().integrityAllocFailed;
+        streamerTestCollisionFaults(fault.read,fault.read?2:0,fault.alloc,fault.alloc?2:0);
+        auto failed=[&](){return streamerStats().integrityReadFailed>beforeRead||streamerStats().integrityAllocFailed>beforeAlloc;};
+        check("fault injected in real load path",until(failed));
+        check("transient failure never grants readiness",!ready());
+        auto then=steady_clock::now();
+        check("loader retries and publishes without relocation",until(ready,4000));
+        check("retry rate bounded by backoff",duration_cast<milliseconds>(steady_clock::now()-then).count()>=700);
+        check("exactly two faults consumed",streamerStats().integrityReadFailed==beforeRead+(fault.read?2:0)&&
+                                             streamerStats().integrityAllocFailed==beforeAlloc+(fault.alloc?2:0));
+        stop();
+    }
+    // A far or stationary camera must never evict the player's protected tile,
+    // and the same physics anchor can demand an initially absent tile.
+    writePack(path);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        streamerSetCollisionAnchor(cam);
+        auto deadline=steady_clock::now()+seconds(3);
+        while(!ready()&&steady_clock::now()<deadline)frame(farCam);
+        check("feet request collision independently of camera",ready());
+        check("player tile pinned",streamerStats().physicsPinnedTiles>=1);
+        for(int i=0;i<80;++i)frame(farCam);
+        check("camera displacement cannot evict pinned floor",ready());
+        streamerSetCollisionAnchor(nullptr);
+        for(int i=0;i<30;++i)frame(farCam);
+        check("released anchor permits normal eviction",!ready());
+        stop();
+    }
+    writePack(path,0,false,false,true);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        const float feet[3]={0.1f,0.1f,10};
+        streamerSetCollisionAnchor(feet);
+        auto fourReady=[](){
+            return streamerCollisionReadyAt(-1,-1)&&streamerCollisionReadyAt(-1,1)&&
+                   streamerCollisionReadyAt(1,-1)&&streamerCollisionReadyAt(1,1);
+        };
+        auto deadline=steady_clock::now()+seconds(3);
+        while(!fourReady()&&steady_clock::now()<deadline)frame(farCam);
+        check("four-way seam prefetched while competing camera elsewhere",fourReady());
+        for(int i=0;i<80;++i)frame(farCam);
+        check("all four support/corridor tiles protected",fourReady()&&streamerStats().physicsPinnedTiles==4);
+        float seamZ=0; bool seamBuilding=false;
+        check("one-sided building ledge not extrapolated across tile boundary",
+              streamerSupportBelow(0,3,11,&seamZ,&seamBuilding)&&!seamBuilding&&std::fabs(seamZ)<0.02f);
+        check("building floor still valid on its own side of seam",
+              streamerSupportBelow(0.01f,3,11,&seamZ,&seamBuilding)&&seamBuilding&&std::fabs(seamZ-10)<0.02f);
+        stop();
+    }
+    // Force every conventional payload allocation to fail, not just a
+    // simulated small heap. Only the four physics-interest tiles may use
+    // the private reserve; a competing visual tile cannot consume it.
+    writePack(path,0,false,false,true);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        const float feet[3]={0.1f,0.1f,10};
+        streamerSetCollisionAnchor(feet);
+        const uint32_t hitsBefore=streamerStats().physicsReserveHits;
+        check("bounded private reserve allocated",streamerStats().physicsReserveBytes>0&&streamerStats().physicsReserveBytes<=(8u<<20));
+        streamerTestCollisionNormalAllocFail(true);
+        auto allReady=[](){
+            return streamerCollisionReadyAt(-1,-1)&&streamerCollisionReadyAt(-1,1)&&
+                   streamerCollisionReadyAt(1,-1)&&streamerCollisionReadyAt(1,1);
+        };
+        auto deadline=steady_clock::now()+seconds(4);
+        while(!allReady()&&steady_clock::now()<deadline) frame(farCam);
+        check("all four protected tiles load despite normal allocation exhaustion",allReady());
+        check("reserve covers ground liquid and collision for each protected tile",streamerStats().physicsReserveHits>=hitsBefore+12);
+        check("competing camera tile denied private reserve",!streamerCollisionReadyAt(farCam[0],farCam[1]));
+        uint32_t used=streamerStats().physicsReserveUsed;
+        check("reserve use stays inside backing capacity",used>0&&used<=streamerStats().physicsReserveBytes);
+        streamerSetCollisionAnchor(farCam);
+        deadline=steady_clock::now()+seconds(4);
+        while(!streamerCollisionReadyAt(farCam[0],farCam[1])&&steady_clock::now()<deadline)frame(cam);
+        check("pin handoff reclaims reserve from visually retained old tiles",streamerCollisionReadyAt(farCam[0],farCam[1]));
+        check("old four-tile allocation returned",streamerStats().physicsReserveUsed<used);
+        // Repeated release and a map shutdown with pending reads must not
+        // free a suballocation through malloc/linearFree.
+        streamerSetCollisionAnchor(feet);
+        frame(cam);
+        stop();
+    }
+    writePack(path,0,false,true);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        streamerSetCollisionAnchor(cam);
+        auto deadline=steady_clock::now()+seconds(3);
+        while(!ready()&&steady_clock::now()<deadline) {
+            streamerUpdate(cam,300,true); // deliberately withhold GPU texture uploads
+            streamerEndFrame();
+            std::this_thread::sleep_for(milliseconds(2));
+        }
+        check("physics ready before visuals",ready()&&!streamerTileReadyAt(cam[0],cam[1]));
+        check("visual uploads can complete independently",until([&]{return streamerTileReadyAt(cam[0],cam[1]);}));
+        stop();
+    }
+    std::remove(path.c_str());
+    std::printf("Collision streamer: %d checks, %d failures\n",checks,failures);
+    return failures!=0;
+}

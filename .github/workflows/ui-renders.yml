@@ -11,6 +11,8 @@ on:
       - 'game/tests/pad_test.cpp'
       - 'game/source/pad.cpp'
       - 'game/source/pad.hpp'
+      - 'game/source/buttons.*'
+      - 'game/tests/stub/buttons_stub.cpp'
       - 'game/source/companion_keys.*'
       - 'net/game.hpp'
       - 'net/offline/offline_options.*'
@@ -43,7 +45,7 @@ jobs:
           g++ -std=c++20 -O1 -w -DW3D_COMPAT $INC $P/tests/companion_ui_render.cpp $UI $NET -lz -o /tmp/companion_ui_render
           g++ -std=c++20 -O1 -w $INC $P/tests/auction_ui_render.cpp $UI $NET -lz -o /tmp/auction_ui_render
           g++ -std=c++20 -O1 -w $INC $P/tests/bank_ui_render.cpp $UI $NET -lz -o /tmp/bank_ui_render
-          g++ -std=c++20 -O1 -w -DW3D_COMPAT $INC $P/tests/pad_test.cpp $P/source/pad.cpp $P/source/companion_keys.cpp -o /tmp/vita_pad_test
+          g++ -std=c++20 -O1 -w -DW3D_COMPAT $INC $P/tests/pad_test.cpp $P/source/pad.cpp $P/source/companion_keys.cpp $P/source/buttons.cpp $P/tests/stub/buttons_stub.cpp -o /tmp/vita_pad_test
           g++ -std=c++20 -O1 $N/tests/realm_options_test.cpp $N/offline/offline_options.cpp -o /tmp/realm_options_test
           /tmp/realm_options_test
       - name: Render

@@ -278,6 +278,16 @@ int main(int argc, char** argv) {
         CHECK(fromPack.validate().empty(), "pack referential integrity");
     }
 
+    // The CI production pack is not the exporter sample: validate it separately.
+    if (argc > 3) {
+        WorldData realPack;
+        std::string perr;
+        CHECK(loadWorldData(argv[3], realPack, perr), "production pack loads: %s", perr.c_str());
+        CHECK(realPack.creatures.size() > data.creatures.size(), "production creature catalog: %zu", realPack.creatures.size());
+        CHECK(realPack.spawns.size() > data.spawns.size(), "production spawn catalog: %zu", realPack.spawns.size());
+        CHECK(realPack.validate().empty(), "production pack referential integrity");
+    }
+
     // A previous realm's creature query must not suppress the offline title override.
     {
         WorldData fixture;

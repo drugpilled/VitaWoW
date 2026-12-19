@@ -25,6 +25,13 @@ jobs:
           printf '%s\n' net/tests/offline_spells_test.cpp net/*.cpp net/offline/*.cpp | xargs -P 2 -I '{}' sh -c 'ccache g++ -std=c++20 -O1 -Wall -Inet -c "$1" -o "/tmp/host-objects/$(echo "$1" | tr / _).o"' _ '{}'
           g++ /tmp/host-objects/*.o -lz -o /tmp/offline_spells_test
           ccache -s
+      - name: Compile and run baseline session harness
+        run: |
+          ulimit -s unlimited
+          ccache g++ -std=c++20 -O1 -g -Wall -Inet -c net/tests/offline_test.cpp -o /tmp/offline_test.o
+          g++ /tmp/offline_test.o $(find /tmp/host-objects -name '*.o' ! -name 'net_tests_offline_spells_test.cpp.o') -lz -o /tmp/offline_test
+          stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden data/offline_ek.w3do
+        continue-on-error: true
       - name: Save compiler cache before running tests
         uses: actions/cache/save@v4
         with:

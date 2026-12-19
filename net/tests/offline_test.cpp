@@ -551,7 +551,7 @@ int main(int argc, char** argv) {
         }
         CHECK(inn != nullptr, "a creature to be the innkeeper");
         if (!inn) return 1;
-        auto keepInn = [&] { inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z; };
+        auto keepInn = [&] { inn->displayId = nativeDisplayOf(1, 0); inn->npcFlags = 0x80; inn->victim = 0; inn->moving = false; inn->x = w.player()->x + 2.0f; inn->y = w.player()->y; inn->z = w.player()->z; };
         keepInn();
         c.gs.sendChat(0, ".z add mage rdps", "", c.now);
         c.run(300);

@@ -256,6 +256,7 @@ private:
     std::array<std::array<uint8_t, static_cast<unsigned>(CompanionDialogue::Count)>, kMaxGroup> dialogueLastVariant_{};
     RacialEncounterState dialogueEncounters_;
     DialogueFrequency dialogueFrequency_[kMaxGroup]{};
+    DialoguePartyGate dialoguePartyGate_;
     bool dialogueNearInn_ = false;
     bool dialogueCombat_ = false;
     std::array<uint64_t, kMaxGroup> dialoguePetGuid_{};

@@ -124,6 +124,7 @@ void glBindRenderbuffer(GLenum, GLuint);
 void glBindTexture(GLenum, GLuint);
 void glBlendColor(GLfloat, GLfloat, GLfloat, GLfloat);
 void glBlendEquationSeparate(GLenum, GLenum);
+void glBlendFunc(GLenum, GLenum);
 void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum);
 GLenum glCheckFramebufferStatus(GLenum);
 void glClear(GLbitfield);

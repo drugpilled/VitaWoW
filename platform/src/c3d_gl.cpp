@@ -32,6 +32,7 @@
 #include "platform.h"
 #include "w3d_dxt.h"
 #include "dirty_view_range.hpp"
+#include "geometry_view.hpp"
 
 // ------------------------------------------------------------------ citro3d's uniform globals
 C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
@@ -113,10 +114,13 @@ struct View {
     u32 dirtyLo = 0xFFFFFFFF, dirtyHi = 0;   // flushed since the last upload (offsets in the view)
     int maxCount = -1;                        // index views: the count maxIndex belongs to (-1: not known)
     u32 maxIndex = 0;
+    bool maxU16 = false;
+    std::unordered_map<uint64_t, u32> indexRanges; // maxima for slices of a shared index buffer
 };
 struct BufRec {
     u32 size = 0;
-    std::map<uintptr_t, View> views;          // by start address
+    std::map<uintptr_t, View> views;          // by canonical start address
+    compat::GeometrySpans geometry;
 };
 // (never destroyed: linear memory is still freed by other static destructors at exit)
 std::mutex& g_bufLock = *new std::mutex;    // allocations come and go on the streamer's threads too
@@ -162,6 +166,7 @@ void markDirtyRange(const void* p, u32 size) {
             v.dirtyLo = std::min(v.dirtyLo, (u32)(lo - viewStart));
             v.dirtyHi = std::max(v.dirtyHi, (u32)(hi - viewStart));
             v.maxCount = -1;
+            v.indexRanges.clear();
         });
     }
 }
@@ -198,58 +203,80 @@ struct PartTimer {
 
 // the last views looked up (render thread): the allocation and the view of an address, valid until an allocation changes
 u32 g_bufGen = 1;   // (g_bufLock held to change it)
-struct ViewCache { uintptr_t key = 0; u32 gen = 0; View* v = nullptr; uintptr_t allocEnd = 0; };
-ViewCache g_viewCache[128];
+struct ViewCache {
+    uintptr_t key = 0, base = 0, allocEnd = 0;
+    u32 gen = 0;
+    View* v = nullptr;
+    compat::GeometrySpan span{};
+    bool shared = false;
+};
+ViewCache g_viewCache[512];
 
-GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16idx = false, u32* maxIndex = nullptr) {
-    if (!g_useVbo || !p) return 0;
+GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16idx = false,
+               u32* maxIndex = nullptr, uintptr_t* byteOffset = nullptr) {
+    if (byteOffset) *byteOffset = 0;
+    if (!g_useVbo || !p || !need) return 0;
     const uintptr_t a = (uintptr_t)p;
+    const uint8_t width = maxIndex ? (u16idx ? 2 : 1) : 0;
     ++g_gl.bufferViews;
     std::lock_guard<std::mutex> g(g_bufLock);
-    ViewCache& vc = g_viewCache[((a >> 4) ^ (a >> 11)) & 127];
-    View* vp;
-    u32 room;
-    if (vc.key == a && vc.gen == g_bufGen) {
-        vp = vc.v;
-        room = (u32)(vc.allocEnd - a);
-    } else {
+    ViewCache& vc = g_viewCache[((a >> 2) ^ (a >> 11) ^ (a >> 19)) & 511];
+    if (vc.key != a || vc.gen != g_bufGen ||
+        (vc.shared && !compat::matchesSpan(vc.base, vc.span, a, need, width))) {
         auto al = allocOf(a);
         if (al == g_bufs.end()) return 0;
-        vp = &al->second.views[a];
-        room = (u32)(al->first + al->second.size - a);
-        vc.key = a; vc.gen = g_bufGen; vc.v = vp; vc.allocEnd = al->first + al->second.size;
+        auto sp = compat::findSpan(al->second.geometry, a, need, width);
+        const bool shared = sp != al->second.geometry.end();
+        const uintptr_t base = shared ? sp->first : a;
+        vc = {a, base, al->first + al->second.size, g_bufGen,
+              &al->second.views[base], shared ? sp->second : compat::GeometrySpan{}, shared};
     }
-    if (need > room) need = room;
-    if (!need) return 0;
-    View& v = *vp;
+    const uintptr_t base = vc.base;
+    const u32 room = (u32)(vc.allocEnd - base);
+    if (need > vc.allocEnd - a) return 0; // never scan past the owning allocation
+    if (vc.shared) need = vc.span.bytes; // one upload, no growth as LOD/visibility changes
+    if (!need || need > room) return 0;
+    View& v = *vc.v;
     if (!v.gl || v.len < need) {
         if (!v.gl) glGenBuffers(1, &v.gl);
         bindBuf(target, v.gl);
         v.len = std::max(need, v.len);
-        if (v.len > room) v.len = room;
-        glBufferData(target, v.len, p, GL_STATIC_DRAW);
+        glBufferData(target, v.len, (const void*)base, GL_STATIC_DRAW);
         ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.len;
         v.dirtyLo = 0xFFFFFFFF;
         v.dirtyHi = 0;
         v.maxCount = -1;
+        v.indexRanges.clear();
     } else {
         bindBuf(target, v.gl);
         if (v.dirtyLo < v.dirtyHi) {
-            glBufferSubData(target, v.dirtyLo, v.dirtyHi - v.dirtyLo, (const u8*)p + v.dirtyLo);
+            glBufferSubData(target, v.dirtyLo, v.dirtyHi - v.dirtyLo, (const u8*)base + v.dirtyLo);
             ++g_gl.bufferUploads; g_gl.bufferUploadBytes += v.dirtyHi - v.dirtyLo;
             v.dirtyLo = 0xFFFFFFFF;
             v.dirtyHi = 0;
         }
     }
+    if (byteOffset) *byteOffset = a - base;
     if (maxIndex) {
-        if (v.maxCount != count) {
+        const auto scan = [&]() {
             u32 m = 0;
             if (u16idx) { const u16* q = (const u16*)p; for (int i = 0; i < count; ++i) m = std::max<u32>(m, q[i]); }
             else { const u8* q = (const u8*)p; for (int i = 0; i < count; ++i) m = std::max<u32>(m, q[i]); }
-            v.maxIndex = m;
-            v.maxCount = count;
+            return m;
+        };
+        if (vc.shared) {
+            const uint64_t key = compat::indexRangeKey((u32)(a - base), (u32)count);
+            auto it = v.indexRanges.find(key);
+            if (it == v.indexRanges.end()) it = v.indexRanges.emplace(key, scan()).first;
+            *maxIndex = it->second;
+        } else {
+            if (v.maxCount != count || v.maxU16 != u16idx) {
+                v.maxIndex = scan();
+                v.maxCount = count;
+                v.maxU16 = u16idx;
+            }
+            *maxIndex = v.maxIndex;
         }
-        *maxIndex = v.maxIndex;
     }
     return v.gl;
 }
@@ -1834,9 +1861,10 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
     // the index list first: its largest index says how much of the vertex buffers the draw reads
     u32 maxIndex = 0;
     GLuint ibo;
+    uintptr_t indexOffset = 0;
     {
         PartTimer pt(&g_gl.viewMs);
-        ibo = viewFor(indices, (u32)count * (u16idx ? 2 : 1), GL_ELEMENT_ARRAY_BUFFER, count, u16idx, &maxIndex);
+        ibo = viewFor(indices, (u32)count * (u16idx ? 2 : 1), GL_ELEMENT_ARRAY_BUFFER, count, u16idx, &maxIndex, &indexOffset);
     }
     if (!ibo) {
         bindBuf(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -1848,7 +1876,7 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
         PartTimer pt(&g_gl.driverMs);
         if (ibo) {
             bindBuf(GL_ELEMENT_ARRAY_BUFFER, ibo);
-            glDrawElements(glPrim(primitive), count, t, nullptr);
+            glDrawElements(glPrim(primitive), count, t, (const void*)indexOffset);
         } else {
             glDrawElements(glPrim(primitive), count, t, indices);
         }
@@ -2356,6 +2384,37 @@ s8 shaderInstanceGetUniformLocation(shaderInstance_s* si, const char* name) {
     return -1;
 }
 
+// Called after a static asset's CPU data is complete, before publishing it to draws.
+void compatDeclareGeometry(const void* p, u32 bytes, u8 indexWidth) {
+    if (!p || !bytes) return;
+    const uintptr_t a = (uintptr_t)p;
+    std::lock_guard<std::mutex> g(g_bufLock);
+    auto al = allocOf(a);
+    if (al == g_bufs.end() || !compat::fitsRange(al->first, al->second.size, a, bytes)) return;
+    if (al->second.geometry.count(a)) return;
+    if (compat::declareSpan(al->second.geometry, a, {bytes, indexWidth})) ++g_bufGen;
+}
+
+// A pooled terrain slot can be recycled without freeing the allocation.
+// Retire its old views at the same deferred-free boundary as the slot.
+void compatRetireGeometry(const void* p, u32 bytes) {
+    if (!p || !bytes) return;
+    const uintptr_t a = (uintptr_t)p;
+    std::lock_guard<std::mutex> g(g_bufLock);
+    auto al = allocOf(a);
+    if (al == g_bufs.end() || !compat::fitsRange(al->first, al->second.size, a, bytes)) return;
+    auto& views = al->second.views;
+    auto it = views.lower_bound(a);
+    while (it != views.end() && it->first - a < bytes) {
+        if (it->second.gl) g_glBufToDelete.push_back(it->second.gl);
+        it = views.erase(it);
+    }
+    auto& spans = al->second.geometry;
+    auto sp = spans.lower_bound(a);
+    while (sp != spans.end() && sp->first - a < bytes) sp = spans.erase(sp);
+    ++g_bufGen;
+}
+
 Result GSPGPU_FlushDataCache(const void* adr, u32 size) {
     markDirtyRange(adr, size);
     return 0;
@@ -2380,6 +2439,7 @@ void gpuMemAdded(void* p, size_t size) {
     BufRec& r = g_bufs[(uintptr_t)p];
     r.size = (u32)size;
     r.views.clear();
+    r.geometry.clear();
     ++g_bufGen;
 }
 void gpuMemRemoved(void* p) {

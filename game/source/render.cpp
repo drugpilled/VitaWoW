@@ -8,6 +8,7 @@
 #include "w3d_farlod.h"
 #include "w3d_farobj.h"
 #include "world.h"
+#include "geometry_upload.hpp"
 #include "shadows.hpp"
 #include "hlod.hpp"
 #include "w3d_hlod.h"
@@ -1273,6 +1274,9 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         if (b.rgba) { memcpy(b.rgba,o.rgba.data(),o.rgba.size()); GSPGPU_FlushDataCache(b.rgba,o.rgba.size()); }
         GSPGPU_FlushDataCache(b.v, vb);
         GSPGPU_FlushDataCache(b.idx, ib);
+        declareGeometry(b.v, vb);
+        declareGeometry(b.idx, ib, 2);
+        if (b.rgba) declareGeometry(b.rgba, o.rgba.size());
         memcpy(b.first, o.first, sizeof b.first);
         memcpy(b.count, o.count, sizeof b.count);
         memcpy(b.scale, o.scale, sizeof b.scale);

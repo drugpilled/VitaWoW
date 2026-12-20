@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""questdb.bin (version 2, world coordinates) from the TrinityCore Forever database (the world SQL of advocaite/TrinityCore, release
-forever-tdb-*). Same record layout as questie_import.py (version 1), but a point is {u16 map id, i16 x, i16 y} and a blob
-{u16 map id, i16 x, i16 y, u16 radius}, x / y being the server's position_x / position_y in yards (the client needs no zone maps).
+"""questdb.bin (version 2, world coordinates) from a classic TrinityCore-style world SQL.
+Same record layout as questie_import.py (version 1), but a point is {u16 map id, i16 x, i16 y}
+and a blob {u16 map id, i16 x, i16 y, u16 radius}, x / y being the server's position_x / position_y
+in yards (the client needs no zone maps).
 
-    tdb_import.py <TDB_full_world_forever_*.sql> <out questdb.bin>
+    tdb_import.py <classic_world.sql> <out questdb.bin>
 
-Per quest of quest_template_classic_level: where it is given / handed in (creature_queststarter / _questender and the gameobject ones,
-at the spawns of those), and per objective of quest_objectives: monsters (their spawns, with KillCredit1/2 creatures), game objects (their
-spawns), items (the spawns of the creatures whose loot has the item, references followed, and of the game objects whose chest loot has it).
-Spawns are thinned on a grid to at most 60 dots an objective. TrinityCore data is GPL-2.
+Per quest of quest_template_classic_level: where it is given / handed in (creature_queststarter /
+_questender and the gameobject ones, at the spawns of those), and per objective of quest_objectives:
+monsters (their spawns, with KillCredit1/2 creatures), game objects (their spawns), items (the spawns
+of the creatures whose loot has the item, references followed, and of the game objects whose chest
+loot has it). Also pulls quest_poi / quest_poi_points when present. Spawns are thinned on a grid to
+at most 60 dots an objective. Use only a classic dump. TrinityCore data is GPL-2.
 """
 import struct, sys, collections
 from sqlrows import rows, columns

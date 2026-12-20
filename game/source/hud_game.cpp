@@ -1551,7 +1551,7 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
                     {"dur_legs", -14.5f, 32, 29, 20},  {"dur_feet", -20.5f, 44, 41, 32},  {"dur_weapon", -42, 15.5f, 20, 45},
                     {"dur_shield", 22, 6.5f, 25, 31},  {"dur_ranged", 20.5f, 32.5f, 28, 38}};
                 static const int kOrder[11] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-                const float k = 0.5f;                                   // the figure is 90 x 76 in the original; half of that here
+                const float k = 0.5f * hudScale() / hudTouchScale();       // scale with the HUD, independent of the touch-button canvas
                 const float right = (float)(kHudW - 2);
                 const float cx = right - 48.5f * k;
                 const float top = (float)(in.l2r2 == 0 ? y - 2 : y + 15) - 76.0f * k;

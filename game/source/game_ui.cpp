@@ -860,43 +860,61 @@ void GameUi::mapTap(const Input& in) {
 bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing) {
     if (watch_.ids().empty()) return false;
     if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
-    const uint32_t id = watch_.ids().front();
-    const auto* q = questAreas(id);
-    const auto* qi = g.questInfoIfKnown(id);
-    if (!q || !qi) return false;
     const auto log = g.questLog();
-    const w3n::QuestLogEntry* le = nullptr;
-    for (const auto& e : log) if (e.id == id) { le = &e; break; }
-    if (!le || le->complete) return false;
-    // Server objective order is authoritative. Do not skip an incomplete objective just because it lacks coordinates.
-    for (int j = 0; j < 4; ++j) {
-        const auto& so = qi->obj[j];
-        for (int kind : {0, 1, 2}) {
-            const bool item = kind == questdb::kItem;
-            const bool go = (so.creatureOrGo & 0x80000000u) != 0;
-            if (item ? (!so.item || !so.itemCount || g.itemCount(so.item) >= so.itemCount)
-                     : (!so.creatureOrGo || !so.count || le->kills[j] >= so.count || go != (kind == questdb::kObject))) continue;
-            const uint32_t target = item ? so.item : (so.creatureOrGo & 0x7FFFFFFFu);
-            float best = 1e30f;
-            for (const auto& ob : q->obj) {
-                if (ob.kind != kind || ob.id != target) continue;
-                for (const auto& b : ob.blobs) {
-                    float x = b.x, y = b.y;
-                    if (q->world) { if (b.area != map) continue; }
-                    else {
-                        const auto z = ui::assets().zoneByArea(b.area);
-                        if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
-                        y = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
-                        x = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
+    float best = 1e30f;
+    bool found = false;
+    for (uint32_t id : watch_.ids()) {
+        const auto* q = questAreas(id);
+        if (!q) continue;
+        const auto* qi = g.questInfoIfKnown(id);
+        const w3n::QuestLogEntry* le = nullptr;
+        for (const auto& e : log) if (e.id == id) { le = &e; break; }
+        if (!le) continue;
+        // Completed quests: point at the nearest turn-in
+        if (le->complete) {
+            for (const auto& p : q->end) {
+                float x = p.x, y = p.y;
+                if (q->world) { if (p.area != map) continue; }
+                else {
+                    const auto z = ui::assets().zoneByArea(p.area);
+                    if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
+                    y = z.m->left - p.x / 10000.0f * (z.m->left - z.m->right);
+                    x = z.m->top - p.y / 10000.0f * (z.m->top - z.m->bottom);
+                }
+                const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
+                if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
+            }
+            continue;
+        }
+        if (!qi) continue;
+        // Incomplete: nearest incomplete objective location
+        for (int j = 0; j < 4; ++j) {
+            const auto& so = qi->obj[j];
+            for (int kind : {0, 1, 2}) {
+                const bool item = kind == questdb::kItem;
+                const bool go = (so.creatureOrGo & 0x80000000u) != 0;
+                if (item ? (!so.item || !so.itemCount || g.itemCount(so.item) >= so.itemCount)
+                         : (!so.creatureOrGo || !so.count || le->kills[j] >= so.count || go != (kind == questdb::kObject))) continue;
+                const uint32_t target = item ? so.item : (so.creatureOrGo & 0x7FFFFFFFu);
+                for (const auto& ob : q->obj) {
+                    if (ob.kind != kind || ob.id != target) continue;
+                    for (const auto& b : ob.blobs) {
+                        float x = b.x, y = b.y;
+                        if (q->world) { if (b.area != map) continue; }
+                        else {
+                            const auto z = ui::assets().zoneByArea(b.area);
+                            if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
+                            y = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
+                            x = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
+                        }
+                        const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
+                        if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
                     }
-                    const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
-                    if (d < best) { best = d; *bearing = atan2f(dy, dx); }
                 }
             }
-            return best < 1e30f && best > 1.0f;
         }
     }
-    return false;
+    return found;
 }
 
 const questdb::Quest* GameUi::questAreas(uint32_t id) {

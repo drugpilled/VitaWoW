@@ -111,6 +111,14 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                     const std::string raw = n->second[(size_t)k];
                     size_t cut = raw.find_last_of("\\/");
                     const std::string base = cut == std::string::npos ? raw : raw.substr(cut + 1);
+                    // Silverpine Forest (Azeroth tiles roughly 33-42 x 19-28): the original client does not use
+                    // Elwynn-style bright grass there. Skip those models so the zone keeps its own darker cover.
+                    auto lower = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+                    const std::string lb = lower(base);
+                    const bool silverpine = (o.map == "Azeroth" || o.map.empty()) &&
+                                            o.tileX >= 33 && o.tileX <= 42 && o.tileY >= 19 && o.tileY <= 28;
+                    if (silverpine && (lb.find("elwynn") != std::string::npos || lb.find("westfall") != std::string::npos))
+                        continue;
                     const std::string tries[3] = {raw, "World\\NoDXT\\Detail\\" + base, "World\\Detail\\" + base};
                     std::vector<uint8_t> probe;
                     std::string use = raw;

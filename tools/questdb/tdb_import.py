@@ -121,6 +121,26 @@ def main(src, dst):
             bl = thin(pts, MAXDOTS)
             nobj[(kind, bool(bl))] += 1
             objs.append((kind, oid, bl))
+        # Explore / POI points from quest_poi if the table exists (TrinityCore style)
+        try:
+            pc = col(src, 'quest_poi')
+            pp = col(src, 'quest_poi_points')
+            poi_pts = []
+            for r in rows(src, 'quest_poi'):
+                if r[pc.get('QuestID', pc.get('questId', 0))] != q: continue
+                idx = r[pc.get('Idx1', pc.get('idx1', 1))]
+                for rp in rows(src, 'quest_poi_points'):
+                    if rp[pp.get('QuestID', pp.get('questId', 0))] == q and rp[pp.get('Idx1', pp.get('idx1', 1))] == idx:
+                        m = rp[pp.get('MapID', pp.get('mapId', 2))]
+                        x = rp[pp.get('X', pp.get('x', 3))]
+                        y = rp[pp.get('Y', pp.get('y', 4))]
+                        if m and x and y: poi_pts.append((m, x, y))
+            if poi_pts:
+                bl = thin(poi_pts, 20)
+                nobj[(EXPLORE, bool(bl))] += 1
+                objs.append((EXPLORE, 0, bl))
+        except Exception:
+            pass
         if not (sp or ep or any(o[2] for o in objs)): continue
         b = bytearray(struct.pack('<BBBB', len(sp), len(ep), len(objs), 0))
         for m, x, y in sp + ep: b += struct.pack('<Hhh', m, max(-32767, min(32767, int(round(x)))), max(-32767, min(32767, int(round(y)))))

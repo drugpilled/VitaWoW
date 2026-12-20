@@ -3291,15 +3291,11 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (builds <= 0) continue;
                 --builds;
                 t->grassBuilt[(size_t)ci] = 1;
-                t->grassBuiltMs[(size_t)ci] = g_nowMs;
                 grassBuildChunk(t, ci);
             }
-            // Grass fades in over kGrassFadeMs (longer than a doodad's kFadeMs: close underfoot detail needs a slower,
-            // clearly visible fade, not the half-second meant for a building popping in far away) and dissolves over
-            // the last 45% of the render distance rather than popping out at the edge - also wider than a doodad's,
-            // since the whole distance here is already short.
-            constexpr uint32_t kGrassFadeMs = 1200;
-            const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kGrassFadeMs)) : 1.0f;
+            // Fade clock starts the first time a clump of this chunk is actually in draw range,
+            // not when the chunk was built (which is often far enough that the fade finishes first).
+            constexpr uint32_t kGrassFadeMs = 4000;
             for (const Tile::GClump& g : t->grassChunks[(size_t)ci]) {
                 if (g.keep >= keep) continue;
                 Model* m = g.m;
@@ -3308,9 +3304,11 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (px * px + py * py > range * range) continue;
                 const float r = m->h->radius * g.scale;
                 if (!fr.sphere(g.pos, std::max(r, 0.5f))) continue;
+                if (g_fadeOn && !t->grassBuiltMs[(size_t)ci]) t->grassBuiltMs[(size_t)ci] = g_nowMs;
+                const float chunkFade = g_fadeOn ? std::min(1.0f, (float)(g_nowMs - t->grassBuiltMs[(size_t)ci]) * (1.0f / (float)kGrassFadeMs)) : 1.0f;
                 float gf = chunkFade;
                 if (g_fadeOn) {
-                    const float d = sqrtf(px * px + py * py), lim = range * 0.55f;
+                    const float d = sqrtf(px * px + py * py), lim = range * 0.35f;
                     if (d > lim) gf = std::min(gf, (range - d) / (range - lim));
                 }
                 if (gf < 0.03f) continue;

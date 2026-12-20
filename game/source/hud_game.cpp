@@ -419,6 +419,25 @@ void partyStack(HudList& l, const HudInput& in, int x, int y) {
             rows.push_back(d);
         }
     int shown = 0;
+    // Quest objective locations and kill-mob highlights
+    if (in.questBlips)
+        for (const auto& bp : *in.questBlips) {
+            float sx, sy;
+            if (!toMini(bp.x, bp.y, &sx, &sy)) continue;
+            l.quadF(sx - 2.5f, sy - 2.5f, sx + 2.5f, sy + 2.5f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+            l.quadF(sx - 1.75f, sy - 1.75f, sx + 1.75f, sy + 1.75f, 0, 0, 0, 0, bp.color, ui::kTexNone, kHudFlat);
+        }
+    if (in.questKillEntries)
+        for (auto& [guid, o] : g.objects.all()) {
+            if (!o.hasPos || o.self || o.dead() || o.type != w3n::ObjType::Unit) continue;
+            const uint32_t ent = o.entry();
+            if (!ent || std::find(in.questKillEntries->begin(), in.questKillEntries->end(), ent) == in.questKillEntries->end()) continue;
+            float p[3]; o.positionAt(in.nowMs, p);
+            float sx, sy;
+            if (!toMini(p[0], p[1], &sx, &sy)) continue;
+            l.quadF(sx - 3.0f, sy - 3.0f, sx + 3.0f, sy + 3.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+            l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, hudRgba(255, 60, 60), ui::kTexNone, kHudFlat);
+        }
     for (const w3n::PartyMember& pm : g.party.members) {
         if (shown++ >= 4) break;   // (a raid: the groups page has the rest)
         const w3n::PartyMember v = g.memberView(pm);

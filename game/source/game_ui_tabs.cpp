@@ -1549,6 +1549,9 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         btn(2, by, 58, 22, tr("Back", "Назад"), Act::LogBack, 0, Style::Normal, Font::Small);
         btn(62, by, 82, 22, watch_.tracked(e.id) ? tr("Untrack", "Не следить") : tr("Track", "Следить"), Act::TrackQuest, 0,
             watch_.tracked(e.id) ? Style::ToggleOn : Style::Normal, Font::Small);
+        // Small compass button in the top-right of the quest page
+        btn(kTouchW - 28, kTop + 2, 24, 18, "◎", Act::TrackQuest, 0,
+            watch_.tracked(e.id) ? Style::ToggleOn : Style::Normal, Font::Small);
         btn(146, by, 66, 22, tr("Abandon", "Отказ"), Act::LogAbandon, 0, Style::Danger, Font::Small);
         if (maxScroll) {
             btn(220, by, 46, 22, "▲", Act::QuestScroll, -3, questScroll_ ? Style::Normal : Style::Disabled);

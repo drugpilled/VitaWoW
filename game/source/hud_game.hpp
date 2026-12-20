@@ -69,6 +69,10 @@ struct HudInput {
     const char* interactKey = "Y";        // the interact button's name ("Y" on the New 3DS, "A" on the Old 3DS)
     const std::vector<uint32_t>* followed = nullptr;   // 6.63: the followed quests (up to five), in the order they were followed
     bool questTracker = false;            // stage 5.14: objectives of the quest log (UI stage 2: right, under the buffs)
+    // Quest objective blips for the minimap (world coords, current map only). kind: 0=location, 1=kill mob marker.
+    struct QuestBlip { float x = 0, y = 0; uint32_t color = 0; uint8_t kind = 0; uint32_t entry = 0; };
+    const std::vector<QuestBlip>* questBlips = nullptr;
+    const std::vector<uint32_t>* questKillEntries = nullptr;   // creature entries that satisfy a tracked kill objective
     bool chatBubbles = true;              // 6.67: say / yell / party lines in a bubble over the speaker
     bool dim = true;                      // UI stage 2: frames fade out of combat
     bool showStats = false;               // 5.35e: FPS and ping at the bottom centre

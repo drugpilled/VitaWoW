@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "static_batch.hpp"
+#include "spatial_visits.hpp"
+#include <random>
 
 static int bad = 0;
 static void check(bool ok, const char* what) { if (!ok) { std::printf("FAIL %s\n", what); ++bad; } }
@@ -59,7 +61,60 @@ static std::vector<uint8_t> model(int n, bool lod, uint8_t blend1 = W3D_BLEND_OP
     return b;
 }
 
+
+static void testVisits() {
+    struct Point { float x, y; int id; };
+    struct Chunk { size_t begin, end; float center[2], half; };
+    struct Tile { std::vector<Point> instances; std::vector<Chunk> chunks; } tile;
+    std::mt19937 rng(1692);
+    constexpr float size = 533.33333f;
+    for (int i = 0; i < 16; ++i) {
+        const float x = (i % 4) * 128.f + 64, y = (i / 4) * 128.f + 64;
+        const size_t begin = tile.instances.size();
+        for (int j = 0; j < 100; ++j)
+            tile.instances.push_back({x + (int)(rng() % 129) - 64, y + (int)(rng() % 129) - 64, i * 100 + j});
+        tile.chunks.push_back({begin, tile.instances.size(), {x, y}, std::sqrt(8192.f)});
+    }
+    size_t tested = 0;
+    for (int trial = 0; trial < 4096; ++trial) {
+        const float x = (int)(rng() % 800) - 128, y = (int)(rng() % 800) - 128;
+        const float radius = trial % 2 ? 90 : 120;
+        std::vector<int> full, grid;
+        auto near = [&](const Point& p) { return std::fabs(x-p.x) <= radius && std::fabs(y-p.y) <= radius; };
+        for (auto p : tile.instances) if (near(p)) full.push_back(p.id);
+        spatial::shadowCandidates(tile, x, y, radius, [&](const Point& p) {
+            ++tested;
+            if (near(p)) grid.push_back(p.id);
+            return true;
+        });
+        check(full == grid, "shadow selection and original order");
+        full.clear(); grid.clear();
+        const float ranges[] = {24, 40, 56, 72};
+        const float range = ranges[trial % 4], reach = range + size / 16;
+        const float minX = ((int)(rng() % 64) - 32) * size;
+        const float minY = ((int)(rng() % 64) - 32) * size;
+        const float cx = minX + x, cy = minY + y;
+        for (int ci = 0; ci < 256; ++ci) {
+            const float dx = minX + (1.f - (ci / 16 + 0.5f) / 16.f) * size - cx;
+            const float dy = minY + (1.f - (ci % 16 + 0.5f) / 16.f) * size - cy;
+            if (dx * dx + dy * dy <= reach * reach) full.push_back(ci);
+        }
+        spatial::grassCells(minX, minY, size, cx, cy, range, [&](int ci) { grid.push_back(ci); });
+        check(full == grid, "grass selection and build order");
+    }
+    std::printf("shadow candidates visited %zu of %zu\n", tested, 4096 * tile.instances.size());
+    check(tested < 4096 * tile.instances.size() / 2, "reject distant chunks");
+    int n = 0;
+    spatial::shadowCandidates(tile, 200, 200, 1000, [&](const Point&) { return ++n < 5; });
+    check(n == 5, "stop at caster limit");
+    tile.chunks.clear();
+    n = 0;
+    spatial::shadowCandidates(tile, 200, 200, 1, [&](const Point&) { ++n; return true; });
+    check(n == 1600, "unpartitioned tile fallback");
+}
+
 int main() {
+    testVisits();
     check(sbatch::bucketOf(0.5f) == 0 && sbatch::bucketOf(2.0f) == 1 && sbatch::bucketOf(8.0f) == 2 && sbatch::bucketOf(20.0f) == -1, "size classes");
     std::vector<uint8_t> m = model(4, true);
     check(sbatch::eligibleModel(m.data(), (uint32_t)m.size()), "an opaque model takes part");

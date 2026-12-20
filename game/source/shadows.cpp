@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "world.h"
+#include "spatial_visits.hpp"
 #include "fsr_blit_shbin.h"
 
 namespace shadows {
@@ -183,7 +184,8 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
     Vert* o = base;
     int nDisc = 0, nCanopy = 0;
     // pass A: discs (units and trunks) - one texture; pass B: the crowns
-    std::vector<Vert> crowns;
+    static std::vector<Vert> crowns;
+    crowns.clear();
     crowns.reserve(6 * 300);
     auto room = [&](int extra) { return (o - base) / 6 + (int)crowns.size() / 6 + extra <= kMaxQuads; };
     // units: a round dark disc straight under the feet (a blob shadow, as the original had) - not moved by the sun, there by
@@ -206,14 +208,14 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
     if (level >= 2 && sunUp) {
         for (Tile* t : streamerReadyTiles()) {
             if (!room(2)) break;
-            for (const Instance& in : t->instances) {
-                if (!room(2)) break;
+            spatial::shadowCandidates(*t, cx, cy, half + 10.0f, [&](const Instance& in) {
+                if (!room(2)) return false;
                 const float x = in.pos[0], y = in.pos[1];
-                if (std::fabs(x - cx) > half + 10.0f || std::fabs(y - cy) > half + 10.0f) continue;
+                if (std::fabs(x - cx) > half + 10.0f || std::fabs(y - cy) > half + 10.0f) return true;
                 float h, r, cz;
-                if (!isTree(in.model, in.scale, &h, &r, &cz)) continue;
+                if (!isTree(in.model, in.scale, &h, &r, &cz)) return true;
                 const float f = edgeFade(x, y) * std::min(1.0f, sun.k);   // (as strong as the sun)
-                if (f < 0.02f) continue;
+                if (f < 0.02f) return true;
                 const float mx = x - s_origin[0], my = y - s_origin[1];
                 const float off = reach * cz;
                 float q[4][2];
@@ -240,7 +242,8 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
                     ++nDisc;
                 }
                 ++s_stats.trees;
-            }
+                return true;
+            });
         }
     }
     const int crownStart = (int)(o - base);

@@ -9,6 +9,7 @@
 #include "w3d_farobj.h"
 #include "world.h"
 #include "geometry_upload.hpp"
+#include "spatial_visits.hpp"
 #include "shadows.hpp"
 #include "hlod.hpp"
 #include "w3d_hlod.h"
@@ -3278,15 +3279,9 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 for (int k = 0; k < 4; ++k) if (ge0[e].model[k] && ge0[e].weight[k]) { ++want; if (t->grassModels[(size_t)e * 4 + (size_t)k]) ++got; }
             perf::event("grass tile %d,%d near the camera: %u effects, %u models asked for, %u loaded", (int)t->tx, (int)t->ty, (unsigned)gh0->effectCount, want, got);
         }
-        const float cs = kTileSize / 16.0f;
-        for (int ci = 0; ci < 256; ++ci) {
-            const int cy = ci / 16, cx = ci % 16;
-            const float ccx = minX + (1.0f - ((float)cy + 0.5f) / 16.0f) * kTileSize, ccy = minY + (1.0f - ((float)cx + 0.5f) / 16.0f) * kTileSize;
-            const float dx = ccx - fr.cam[0], dy = ccy - fr.cam[1];
-            const float reach = range + cs;
-            if (dx * dx + dy * dy > reach * reach) continue;
+        spatial::grassCells(minX, minY, kTileSize, fr.cam[0], fr.cam[1], range, [&](int ci) {
             if (!t->grassBuilt[(size_t)ci]) {
-                if (builds <= 0) continue;
+                if (builds <= 0) return;
                 --builds;
                 t->grassBuilt[(size_t)ci] = 1;
                 grassBuildChunk(t, ci);
@@ -3312,7 +3307,7 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (gf < 0.03f) continue;
                 cands.push_back({px * px + py * py, &g, std::min(gf, 1.0f)});
             }
-        }
+        });
     }
     if (cands.size() > cap) {
         std::nth_element(cands.begin(), cands.begin() + (std::ptrdiff_t)cap, cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });

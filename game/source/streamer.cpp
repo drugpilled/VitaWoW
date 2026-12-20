@@ -14,6 +14,7 @@
 // models, water and texture staging use the linear heap; textures go to VRAM
 // first and fall back to linear memory.
 #include "world.h"
+#include "read_queue.hpp"
 #include "geometry_upload.hpp"
 #include "local_lights.hpp"
 #include "hlod.hpp"
@@ -204,6 +205,7 @@ struct Job {
     float anchor[3] = {0, 0, 0};
     uint8_t cls = 0;
     float key = 0;
+    bool critical = false;
     // perf log (stage 6): the IO thread's time on it - the read from the SD card, then the cache flush / height field
     uint32_t readUs = 0, cpuUs = 0;
     uint32_t tileId = 0;
@@ -684,24 +686,7 @@ void takeNeighbours(Job* j, std::vector<Job*>& batch) {
     batch.push_back(j);
 #if defined(W3D_COMPAT) && defined(W3D_IO_FAST)
     if (!g_ioGlue) return;
-    uint32_t lo = j->offset, hi = j->offset + j->size;
-    for (bool grew = true; grew;) {   // grow the span by any queued job of the file within kGlueGap of it
-        grew = false;
-        for (size_t i = 0; i < g_requests.size(); ++i) {
-            Job* k = g_requests[i];
-            if (k->file != j->file || !k->size) continue;
-            const uint32_t a = k->offset, b = k->offset + k->size;
-            if (b + kGlueGap < lo || a > hi + kGlueGap) continue;
-            const uint32_t nlo = std::min(lo, a), nhi = std::max(hi, b);
-            if (nhi - nlo > kGlueSpan) continue;
-            lo = nlo;
-            hi = nhi;
-            batch.push_back(k);
-            g_requests.erase(g_requests.begin() + (ptrdiff_t)i);
-            --i;
-            grew = true;
-        }
-    }
+    reads::neighbours(j,g_requests,batch,kGlueGap,kGlueSpan);
 #endif
 }
 
@@ -1571,6 +1556,8 @@ void onJobDone(Job* j) {
                 break;
             }
             m->h = (const W3dCreatureHeader*)m->blob;
+            if (m->h->offAttach && uint64_t(m->h->offAttach) + uint64_t(m->h->attachCount)*sizeof(W3dAttach) <= m->size)
+                m->points.build((const W3dAttach*)(m->blob+m->h->offAttach), m->h->attachCount, m->h->boneCount);
             declareMeshGeometry<W3dSkinVertex>(m->blob, m->size, m->h);
             m->lods = w3d_creature_lods(m->blob, m->size);   // stage 6.12
             const W3dCreatureTex* ct = (const W3dCreatureTex*)(m->blob + m->h->offTex);
@@ -1925,6 +1912,7 @@ void scheduleJobs() {
                 continue;
             }
             j->key = readKey(j->anchor, j->cls);
+            j->critical = physicsJob(j);
             g_requests[w++] = j;
         }
         g_requests.resize(w);
@@ -1934,14 +1922,8 @@ void scheduleJobs() {
         // the ground (terrain, its textures, collision) before the models of the same band: a district shows its streets first
         static const int kTier = (int)tunable("W3D_GTIER", 1.0f);
         for (Job* j : g_requests) j->key = (float)(kTier ? band(j->key) * 2 + (groundClass(j->cls) ? 0 : 1) : band(j->key));
-        std::sort(g_requests.begin(), g_requests.end(), [](const Job* a, const Job* b) {
-            const bool pa = physicsJob(a), pb = physicsJob(b);
-            if (pa != pb) return !pa; // collision-critical jobs at the back, before visual work
-            const int ba = (int)a->key, bb = (int)b->key;
-            if (ba != bb) return ba > bb;                 // the most wanted last
-            if (a->file != b->file) return a->file > b->file;
-            return a->offset > b->offset;                 // forwards through the file, from the back
-        });
+        static reads::Queue<Job> queue;
+        queue.order(g_requests);
     }
     g_stats.maxQueued = std::max(g_stats.maxQueued, (int)g_requests.size());
     const bool any = !g_requests.empty();

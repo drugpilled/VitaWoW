@@ -2016,17 +2016,18 @@ void recordUnitPoints(const CreatureInstance& ci, const W3dCreatureHeader* h, co
     u.frame = g_ptsFrame;
     u.has = 1u << W3D_SLOT_BASE;
     memcpy(u.p[W3D_SLOT_BASE], ci.pos, sizeof ci.pos);
-    if (!h->attachCount || !h->offAttach) return;
+    const auto& points = ci.disp->model->points;
+    if (!h->attachCount || !h->offAttach || h->offAttach >= ci.disp->model->size) return;
     const W3dAttach* at = (const W3dAttach*)(blob + h->offAttach);
     const float cy = cosf(ci.yaw), sy = sinf(ci.yaw);
     float sh[2][3];
     int shoulders = 0;
-    for (u32 k = 0; k < h->attachCount; ++k) {
-        const W3dAttach& a = at[k];
-        int slot = a.id == W3D_ATT_RHAND ? W3D_SLOT_RHAND : a.id == W3D_ATT_LHAND ? W3D_SLOT_LHAND : a.id == W3D_ATT_HELM ? W3D_SLOT_HEAD : -1;
-        const bool shoulder = a.id == W3D_ATT_RSHOULDER || a.id == W3D_ATT_LSHOULDER;
-        if (slot < 0 && !shoulder) continue;
-        if (a.bone < 0 || (u32)a.bone >= h->boneCount) continue;
+    constexpr int slots[] = {W3D_SLOT_RHAND,W3D_SLOT_LHAND,W3D_SLOT_HEAD,-1,-1};
+    for (unsigned k=0; k<skin::Points::Count; ++k) {
+        if (!points.index[k]) continue;
+        const W3dAttach& a = at[points.index[k]-1];
+        const int slot = slots[k];
+        const bool shoulder = slot < 0;
         const float* M = pose[a.bone].m;
         float m[3];
         for (int r = 0; r < 3; ++r) m[r] = (M[r * 4] * a.pos[0] + M[r * 4 + 1] * a.pos[1] + M[r * 4 + 2] * a.pos[2] + M[r * 4 + 3]) * s;
@@ -2394,6 +2395,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
     bool tintAlphaConst = false;
     resetStages(fogStage(tintStage + 1, false));
     setFogUniform(g_skinSh, rs.fog, true);
+    skin::Palette palette;
     BindCache bc;
     for (size_t ci_i = 0; ci_i < list.size(); ++ci_i) {
         const CreatureInstance& ci = list[ci_i];
@@ -2413,6 +2415,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             w3d_anim_pose(d->model->blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, g_pose.data());
             if (ci.guid) recordUnitPoints(ci, h, d->model->blob, s, g_pose.data());
             fc.poseMs += ticksToMs(svcGetSystemTick() - t0);
+            palette.count = 0;   // scratch poses overwrite the same memory
             P = g_pose.data();
         }
         if (d->model->meshHidden) continue;   // 6.17: an emitter volume - its particles only (fxSimulate takes them from the list)
@@ -2457,21 +2460,18 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             if (!wi.model || !wi.model->h || wi.model->state != AssetState::Ready || !wi.model->texturesReady()) continue;
             if (wi.bone < 0 || (u32)wi.bone >= h->boneCount) continue;
             const float* M = P[wi.bone].m;   // 3x4 row-major, bind pose -> animated pose
-            C3D_Mtx bone;
-            for (int r = 0; r < 3; ++r) { bone.r[r].x = M[r * 4]; bone.r[r].y = M[r * 4 + 1]; bone.r[r].z = M[r * 4 + 2]; bone.r[r].w = M[r * 4 + 3]; }
-            bone.r[3].x = 0; bone.r[3].y = 0; bone.r[3].z = 0; bone.r[3].w = 1;
             WornDraw wd;
-            Mtx_Multiply(&wd.mv, &mv, &bone);
-            Mtx_Translate(&wd.mv, wi.pos[0], wi.pos[1], wi.pos[2], true);
-            // 6.92: a two-hander, bow or gun on the back (attachment 12) takes WoWee's turn (a shield there does not: backFix is off)
+            skin::attach(wd.mv,mv,M,wi.pos);
+            ++fc.attachmentTransforms;
             if (wi.backFix) {
-                float f[12];
-                w3d_back_weapon_xform(f);
-                C3D_Mtx fx;
-                for (int r = 0; r < 3; ++r) { fx.r[r].x = f[r * 4]; fx.r[r].y = f[r * 4 + 1]; fx.r[r].z = f[r * 4 + 2]; fx.r[r].w = f[r * 4 + 3]; }
-                fx.r[3].x = 0; fx.r[3].y = 0; fx.r[3].z = 0; fx.r[3].w = 1;
+                static const auto back = [] {
+                    std::array<float,12> m{};
+                    w3d_back_weapon_xform(m.data());
+                    return m;
+                }();
+                const float zero[3]{};
                 C3D_Mtx t;
-                Mtx_Multiply(&t, &wd.mv, &fx);
+                skin::attach(t,wd.mv,back.data(),zero);
                 wd.mv = t;
             }
             wd.model = wi.model;
@@ -2512,16 +2512,17 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
                 // 6.35: never more than the shader's bones[] (W3D_PALETTE_BONES * 3 registers) - past it citro3d's
                 // uniform array ends and libctru's allocators and the GPU command buffer pointer follow in memory
                 const int nb = p.count < W3D_PALETTE_BONES ? p.count : W3D_PALETTE_BONES;
-                C3D_FVec* u = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, g_skinSh.uBones, nb * 3);
-                for (int b = 0; b < nb; ++b) {
-                    const float* M = P[p.bones[b] < h->boneCount ? p.bones[b] : 0].m;
-                    for (int r = 0; r < 3; ++r) {
-                        C3D_FVec& v = u[b * 3 + r];
-                        v.x = M[r * 4]; v.y = M[r * 4 + 1]; v.z = M[r * 4 + 2]; v.w = M[r * 4 + 3];
+                const unsigned written = palette.update(P,p,h->boneCount,[&](unsigned first,unsigned end) {
+                    auto* u = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER,g_skinSh.uBones+first*3,(end-first)*3);
+                    for (unsigned b=first; b<end; ++b) {
+                        const float* M = P[p.bones[b] < h->boneCount ? p.bones[b] : 0].m;
+                        skin::pack(u,M);
+                        u += 3;
                     }
-                }
+                });
+                fc.boneSlotsSaved += nb-written;
                 curPal = wantPal;
-                ++fc.boneUploads;
+                if (written) ++fc.boneUploads;
             }
             setModelBlend(m.blend, m.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             // stage 6.12: a unit that is appearing / at the far edge is alpha-blended (depth still written)

@@ -662,6 +662,8 @@ struct FrameCounters {
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
     u32 creatures = 0, boneUploads = 0, grassDrawn = 0;
     double poseMs = 0;
+    double groundWorkerMs = 0, groundWaitMs = 0;
+    u32 groundThreaded = 0;
     double poseWaitMs = 0;
     double gameSplitMs[4] = {0, 0, 0, 0};   // 7.05: the game phase - GameSession::update, collectCreatures, CreatureView::update, markers           // 7.05: rendererPrepare waiting for the pose thread (core 2); 0 when it was done in time
     u32 posesThreaded = 0;           // 7.05: 1 when this frame's poses came from core 2

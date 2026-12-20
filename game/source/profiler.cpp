@@ -111,6 +111,9 @@ void onFrame(float totalMs, float waitMs, const float phaseMs[], int phases, con
     for (int p = 0; p < phases && p < kPh; ++p) s.phaseMs[p] = phaseMs[p];
     s.farPoseHits = fc.farPoseHits; s.planBuilds = fc.planBuilds;
     s.joinedDraws = fc.joinedDraws; s.emptyPasses = fc.emptyPasses;
+    s.groundThreaded = fc.groundThreaded;
+    s.groundWorkerMs = fc.groundWorkerMs; s.groundWaitMs = fc.groundWaitMs;
+    s.poseMs = fc.poseMs; s.poseWaitMs = fc.poseWaitMs;
     s.draws = fc.drawCalls; s.tris = fc.tris; s.texBinds = fc.texBinds; s.instances = fc.visibleInstances; s.creatures = fc.creatures;
     s.buildings = fc.buildings;
     Gl now;

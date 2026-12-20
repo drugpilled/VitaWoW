@@ -24,6 +24,8 @@ struct Sample {
     // the renderer's own counters (FrameCounters)
     uint32_t draws = 0, tris = 0, texBinds = 0, instances = 0, creatures = 0, buildings = 0;
     uint32_t farPoseHits = 0, planBuilds = 0;
+    uint32_t groundThreaded = 0;
+    double groundWorkerMs = 0, groundWaitMs = 0, poseMs = 0, poseWaitMs = 0;
     uint32_t joinedDraws = 0, emptyPasses = 0;
     // the GL layer (c3d_gl.cpp), this frame
     uint32_t glDraws = 0, glTris = 0, progSwitches = 0, uniformCalls = 0, bufViews = 0, bufUploads = 0, texBindCalls = 0;
@@ -64,6 +66,9 @@ public:
         sum_[6] += s.glDraws; sum_[7] += s.glTris; sum_[8] += s.progSwitches; sum_[9] += s.uniformCalls; sum_[10] += s.bufViews;
         sum_[11] += s.bufUploads; sum_[12] += s.texBindCalls;
         sum_[13] += s.farPoseHits; sum_[14] += s.planBuilds;
+        groundFrames_ += s.groundThreaded;
+        groundMs_ += s.groundWorkerMs; groundWait_ += s.groundWaitMs;
+        poseMs_ += s.poseMs; poseWait_ += s.poseWaitMs;
         sum_[15] += s.joinedDraws; sum_[16] += s.emptyPasses;
         sumBufBytes_ += (double)s.bufUploadBytes;
         sumGlDrawMs_ += s.glDrawMs; sumTimer_ += s.glTimerMs; sumGlView_ += s.glViewMs; sumGlTex_ += s.glTexMs; sumGlDriver_ += s.glDriverMs;
@@ -127,6 +132,9 @@ public:
         snprintf(b, sizeof b, "PROFILE   crowd per frame: %.2f distant poses reused, %.2f outfit plans built", sum_[13] / n, sum_[14] / n);
         out.push_back(b);
         snprintf(b, sizeof b, "PROFILE   submission per frame: %.2f draws combined, %.2f empty model passes skipped", sum_[15] / n, sum_[16] / n);
+        out.push_back(b);
+        snprintf(b, sizeof b, "PROFILE   avg ms/frame: poses %.3f (wait %.3f), terrain worker %.3f (wait %.3f), %.1f%% frames threaded terrain",
+                 poseMs_/n, poseWait_/n, groundMs_/n, groundWait_/n, 100.0*groundFrames_/n);
         out.push_back(b);
         const double submit = sumGlDrawMs_ / n;
         snprintf(b, sizeof b, "PROFILE   GL layer (avg per frame): draws %.0f, tris %.0f, program switches %.0f, uniform uploads %.0f, texture bind calls %.0f, buffer lookups %.0f, buffer uploads %.1f (%.0f KB) | time inside the draw calls %.1f ms (%.0f%% of the work)",
@@ -194,6 +202,7 @@ private:
     uint32_t frames_ = 0;
     double wall_ = 0;
     double seconds_ = 0, sumTotal_ = 0, sumWait_ = 0, sumPhase_[kPh] = {};
+    double groundFrames_ = 0, groundMs_ = 0, groundWait_ = 0, poseMs_ = 0, poseWait_ = 0;
     double sum_[17] = {};
     double sumTimer_ = 0;
     double sumGlView_ = 0, sumGlTex_ = 0, sumGlDriver_ = 0, sumPassMs_[9] = {}, sumPassDraws_[9] = {};

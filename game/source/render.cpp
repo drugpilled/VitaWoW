@@ -8,6 +8,7 @@
 #include "w3d_farlod.h"
 #include "w3d_farobj.h"
 #include "world.h"
+#include "terrain_visibility.hpp"
 #include "geometry_upload.hpp"
 #include "spatial_visits.hpp"
 #include "shadows.hpp"
@@ -697,13 +698,10 @@ void drawCelestial(const C3D_Mtx& view, FrameCounters& fc) {
     }
 }
 
-// 6.54d: the PVS says nothing past rs.pvsFarR can be seen from the camera's cell: a sphere wholly past it is skipped
-static inline bool pvsFarSkip(const RenderSettings& rs, const float cam[3], const float c[3], float rad) {
-    if (!rs.pvsOn || !rs.pvsFarHidden) return false;
-    const float dx = c[0] - cam[0], dy = c[1] - cam[1], dz = c[2] - cam[2];
-    const float lim = rs.pvsFarR + rad;
-    return dx * dx + dy * dy + dz * dz >= lim * lim;
-}
+using visibility::pvsFarSkip;
+using visibility::Jobs;
+visibility::Ground<Frustum> g_ground;
+bool g_groundReady = false;
 
 void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     bindProgram(g_terrainSh);
@@ -888,8 +886,15 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
     float shO[2] = {0, 0}, shS = 0;
     const bool shadowOn = shadows::active() && !g_ghostPass && !rs.underwater;
     if (shadowOn) shadows::square(shO, &shS);
-    for (Tile* t : streamerReadyTiles()) {
-        if (tileBeyond(t->tx, t->ty, cam.pos, fr.maxDist)) continue;   // 6.34c: its far ground mesh is drawn instead (above)
+    if (!g_groundReady) {   // rendererDraw without rendererPrepare
+        g_ground.snapshot(fr, rs, streamerReadyTiles());
+        g_ground.run();
+    }
+    fc.pvsFar += g_ground.farSkipped;
+    fc.pvsTerr += g_ground.pvsSkipped;
+    for (const auto& span : g_ground.tiles) {
+        if (span.first == span.end) continue;
+        const Tile* t = span.tile;
         const W3dTerrainHeader* h = t->th;
         const uint16_t* tex2 = (g_gtOff & kGtTerrainLayers) ? nullptr : w3d_terrain_tex2(h, t->terr);
         setTerrainEnv((g_gtOff & kGtTerrainLayers) ? 1 : tex2 ? 3 : 2);
@@ -907,11 +912,6 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, h->posScale[0], h->posScale[1], h->posScale[2], W3D_TERRAIN_UV_SCALE);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uOffset, h->posOffset[0], h->posOffset[1], h->posOffset[2], 0);
         const uint16_t* idx = (const uint16_t*)(t->terr + h->offIndices);
-        // 6.30: the LOD of each region (all its batches alike: skirts are only on region borders)
-        int8_t regLod[W3D_TERRAIN_REGIONS];
-        const bool byRegion = t->batchRegion.size() == h->batchCount;
-        for (int r = 0; r < W3D_TERRAIN_REGIONS; ++r)
-            regLod[r] = byRegion && t->regions[r].used ? (int8_t)w3d_terrain_region_lod(&t->regions[r], h->origin, cam.pos) : 0;
         draws::Range pending{};
         unsigned material = 0;
         auto flushTerrain = [&]() {
@@ -924,27 +924,13 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             C3D_DrawElements(GPU_TRIANGLES, pending.count, C3D_UNSIGNED_SHORT, idx + pending.first);
             ++fc.drawCalls;
         };
-        for (u32 i = 0; i < h->batchCount; ++i) {
+        for (size_t j = span.first; j < span.end; ++j) {
+            const auto& item = g_ground.batches[j];
+            const u32 i = item.index;
+            const int lod = item.lod;
             const W3dTerrainBatch& b = t->batches[i];
             const float* c = t->bounds[i].center;
             const float rad = t->bounds[i].radius;
-            if (!fr.sphereFar(c, rad)) continue;   // (6.34: the loaded tiles' ground to the horizon, LOD 2 out there)
-            if (pvsFarSkip(rs, cam.pos, c, rad)) { ++fc.pvsFar; continue; }   // 6.54d: past what can be seen from here
-            if (rs.pvsOn && t->pvsStamp == rs.pvsStamp && i < t->pvsTerr.size() && t->pvsTerr[i] != rs.pvsStamp) {   // 6.54: the PVS
-                const float ex = c[0] - cam.pos[0], ey = c[1] - cam.pos[1], ez = c[2] - cam.pos[2];
-                const float dc = sqrtf(ex * ex + ey * ey + ez * ez);
-                if (dc - rad > rs.pvsNear && dc - rad < rs.pvsMaxDist) { ++fc.pvsTerr; continue; }   // (past its distance: the horizon, drawn)
-            }
-            int lod;
-            if (byRegion) {
-                lod = regLod[t->batchRegion[i]];   // (capped by the coarsest level all the region's batches keep their ground at, 6.13)
-            } else {   // (no caps yet: the batch's own sphere)
-                float dx = c[0] - cam.pos[0], dy = c[1] - cam.pos[1], dz = c[2] - cam.pos[2];
-                float d = sqrtf(dx * dx + dy * dy + dz * dz) - rad;
-                lod = d < W3D_TERRAIN_LOD1_DIST ? 0 : d < W3D_TERRAIN_LOD2_DIST ? 1 : 2;
-            }
-            if (rs.forceLod >= 0) lod = rs.forceLod;
-            if (i < t->batchMaxLod.size() && lod > t->batchMaxLod[i]) lod = t->batchMaxLod[i];   // stage 6.13: no ground lost at holes
             const draws::Range range{b.firstIndex[lod], b.indexCount[lod]};
             const auto& old = t->batches[material];
             if (pending.count && old.tex0 == b.tex0 && old.tex1 == b.tex1 &&
@@ -2175,17 +2161,32 @@ struct PoseJob {
 };
 PoseJob g_job;
 Thread g_poseThread = nullptr;
-LightEvent g_poseGo, g_poseDone;
-volatile bool g_poseQuit = false;
+LightEvent g_poseGo, g_poseDone, g_groundDone;
+Jobs g_jobs;
+double g_groundMs = 0;
+
+void dispatch(unsigned mask) {
+    g_jobs.post(mask);
+    LightEvent_Signal(&g_poseGo);
+}
 bool g_poseTried = false;
 
 void poseMain(void*) {
     for (;;) {
         LightEvent_Wait(&g_poseGo);
-        if (g_poseQuit) break;
-        g_job.fc = FrameCounters();
-        prepareCreatures(g_job.fr, *g_job.list, g_job.fc, g_job.ready.data(), false, g_job.nowMs);
-        LightEvent_Signal(&g_poseDone);
+        const unsigned jobs = g_jobs.take();
+        if (jobs & Jobs::Quit) break;
+        if (jobs & Jobs::Pose) {
+            g_job.fc = FrameCounters();
+            prepareCreatures(g_job.fr, *g_job.list, g_job.fc, g_job.ready.data(), false, g_job.nowMs);
+            LightEvent_Signal(&g_poseDone);
+        }
+        if (jobs & Jobs::Terrain) {
+            const u64 start = svcGetSystemTick();
+            g_ground.run();
+            g_groundMs = ticksToMs(svcGetSystemTick()-start);
+            LightEvent_Signal(&g_groundDone);
+        }
     }
 }
 
@@ -2196,8 +2197,7 @@ void poseWait() {
 }
 }  // namespace
 
-bool posesStartImpl(const Frustum& fr, const RenderSettings& rs, const std::vector<CreatureInstance>* list) {
-    poseWait();   // (a job nobody joined: the login screen came in between)
+void ensureSceneWorker() {
     if (!g_poseTried) {
         g_poseTried = true;
         bool n3ds = false;
@@ -2206,9 +2206,18 @@ bool posesStartImpl(const Frustum& fr, const RenderSettings& rs, const std::vect
         svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
         LightEvent_Init(&g_poseGo, RESET_ONESHOT);
         LightEvent_Init(&g_poseDone, RESET_ONESHOT);
+        LightEvent_Init(&g_groundDone, RESET_ONESHOT);
         if (n3ds) g_poseThread = threadCreate(poseMain, nullptr, 32 * 1024, prio, 2, false);   // (the same priority: core 2 is its own)
-        perf::event("unit poses: %s", g_poseThread ? "on core 2 (7.05)" : "on the main thread (no core 2)");
+        perf::event("poses and terrain visibility: %s", g_poseThread ? "worker available" : "main thread fallback");
+#ifdef W3D_VECTOR_POSE
+        perf::event("skeletal animation: four-lane vector poses");
+#endif
     }
+}
+
+bool posesStartImpl(const Frustum& fr, const RenderSettings& rs, const std::vector<CreatureInstance>* list) {
+    poseWait();   // (a job nobody joined: the login screen came in between)
+    ensureSceneWorker();
     if (!g_poseThread || !list || list->empty() || !rs.creatures) return false;
     g_job.list = list;
     g_job.fr = fr;
@@ -2216,7 +2225,7 @@ bool posesStartImpl(const Frustum& fr, const RenderSettings& rs, const std::vect
     for (size_t i = 0; i < list->size(); ++i) g_job.ready[i] = (*list)[i].disp && (*list)[i].disp->ready() ? 1 : 0;
     g_job.nowMs = rs.nowMs;
     g_job.pending = true;
-    LightEvent_Signal(&g_poseGo);
+    dispatch(Jobs::Pose);
     return true;
 }
 
@@ -2246,8 +2255,7 @@ static bool posesJoin(const std::vector<CreatureInstance>* list, FrameCounters& 
 void posesShutdownImpl() {
     if (!g_poseThread) return;
     poseWait();
-    g_poseQuit = true;
-    LightEvent_Signal(&g_poseGo);
+    dispatch(Jobs::Quit);
     threadJoin(g_poseThread, U64_MAX);
     threadFree(g_poseThread);
     g_poseThread = nullptr;
@@ -3452,6 +3460,23 @@ void rendererPrepare(const Camera& cam, const RenderSettings& rsIn, FrameCounter
     Frustum fr;
     frameFrustum(cam, rs, fr);
     const u64 t0 = svcGetSystemTick();
+    // Queue behind any outstanding poses. While the worker reads the frozen
+    // ground data we collect models/grass and prepare matrices and effects.
+    g_groundReady = false;
+    bool threaded = false;
+    if (!(g_gtOff & kGtTerrain)) {
+        g_ground.snapshot(fr, rs, streamerReadyTiles());
+        // A small tile set rarely pays for the extra wake and join.
+        if (g_ground.candidates >= 256) {
+            ensureSceneWorker();   // also in offline and benchmark frames without pose jobs
+            threaded = g_poseThread != nullptr;
+        }
+        if (threaded) dispatch(Jobs::Terrain);
+        else {
+            g_ground.run();
+            g_groundReady = true;
+        }
+    }
     perf::mark("prepare: visibility");
     collectAll(fr, rs, fc, effects);
     const u64 t1 = svcGetSystemTick();
@@ -3471,6 +3496,14 @@ void rendererPrepare(const Camera& cam, const RenderSettings& rsIn, FrameCounter
     perf::mark("prepare: particles");
     fxSimulate(cam, view, rs, effects);
     fc.fxMs += ticksToMs(svcGetSystemTick() - t2);
+    if (threaded) {
+        const u64 wait = svcGetSystemTick();
+        LightEvent_Wait(&g_groundDone);
+        fc.groundWaitMs += ticksToMs(svcGetSystemTick()-wait);
+        fc.groundWorkerMs += g_groundMs;
+        ++fc.groundThreaded;
+        g_groundReady = true;
+    }
     fc.prepareMs += ticksToMs(svcGetSystemTick() - t1);
     g_prepared = true;
 }
@@ -3478,6 +3511,8 @@ void rendererEndFrame() {
     clearVisible();
     g_fxCreatures = nullptr;
     g_prepared = false;
+    g_groundReady = false;
+    g_ground.tiles.clear();
     g_posedList = nullptr;
 }
 

@@ -87,6 +87,27 @@ static inline void w3d_quat_to_mat(float x, float y, float z, float w, float r[9
     r[6] = 2 * (xz - wy);     r[7] = 2 * (yz + wx);     r[8] = 1 - 2 * (xx + yy);
 }
 
+// Four matrix columns at once on Vita (Cortex-A9 NEON). The host regression
+// builds this same vector code and the scalar reference in separate TUs.
+// Packed model blobs and pose pools guarantee only float alignment.
+#if (defined(__vita__) && defined(__ARM_NEON)) || defined(W3D_TEST_VECTOR_POSE)
+#define W3D_VECTOR_POSE 1
+typedef float W3dPose4 __attribute__((vector_size(16)));
+static inline void w3d_pose_compose(const float* parent, const float* local, float* dst) {
+    W3dPose4 x, y, z;
+    memcpy(&x, local, 16);
+    memcpy(&y, local+4, 16);
+    memcpy(&z, local+8, 16);
+    for (int r = 0; r < 3; ++r) {
+        const float* p = parent + r*4;
+        W3dPose4 row = p[0]*x + p[1]*y + p[2]*z;
+        const W3dPose4 offset = {0, 0, 0, p[3]};
+        row += offset;
+        memcpy(dst + r*4, &row, 16);
+    }
+}
+#endif
+
 // Pose of every bone (out[boneCount]). seq < 0 = bind pose. loop: wrap time,
 // else clamp to the last frame (death).
 static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int loop, W3dMat34* out) {
@@ -109,6 +130,15 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
         else { i1 = i0 + 1; fr = pos - (float)i0; }
     }
     for (uint32_t b = 0; b < h->boneCount; ++b) {
+#ifdef W3D_VECTOR_POSE
+        // No channels means an identity local transform, even at a nonzero pivot.
+        if (!ch || (ch[b*3] == W3D_CHAN_NONE && ch[b*3+1] == W3D_CHAN_NONE && ch[b*3+2] == W3D_CHAN_NONE)) {
+            const int parent = bones[b].parent;
+            static const W3dMat34 identity = {{1,0,0,0, 0,1,0,0, 0,0,1,0}};
+            out[b] = parent >= 0 && (uint32_t)parent < b ? out[parent] : identity;
+            continue;
+        }
+#endif
         float q[4] = {0, 0, 0, 1}, t[3] = {0, 0, 0}, s[3] = {1, 1, 1};
         if (ch) {
             uint32_t c = ch[b * 3 + 0];
@@ -116,9 +146,19 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
                 const int16_t* k = keys + (c & ~W3D_CHAN_ANIM);
                 if (c & W3D_CHAN_ANIM) {
                     const int16_t *a = k + i0 * 4, *bq = k + i1 * 4;
+#ifdef W3D_VECTOR_POSE
+                    const W3dPose4 a4 = {(float)a[0], (float)a[1], (float)a[2], (float)a[3]};
+                    const W3dPose4 b4 = {(float)bq[0], (float)bq[1], (float)bq[2], (float)bq[3]};
+                    const W3dPose4 dots = a4*b4;
+                    const float d = dots[0] + dots[1] + dots[2] + dots[3];
+                    const W3dPose4 target = d < 0 ? -b4 : b4;
+                    const W3dPose4 blend = (a4 + (target-a4)*fr) * (1.0f / 32767.0f);
+                    memcpy(q, &blend, sizeof blend);
+#else
                     float d = (float)a[0] * bq[0] + (float)a[1] * bq[1] + (float)a[2] * bq[2] + (float)a[3] * bq[3];
                     float sgn = d < 0 ? -1.0f : 1.0f;
                     for (int j = 0; j < 4; ++j) q[j] = (a[j] + (sgn * bq[j] - a[j]) * fr) * (1.0f / 32767.0f);
+#endif
                 } else {
                     for (int j = 0; j < 4; ++j) q[j] = k[j] * (1.0f / 32767.0f);
                 }
@@ -158,11 +198,15 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
         if (par >= 0 && (uint32_t)par < b) {
             const float* P = out[par].m;
             float* M = out[b].m;
+#ifdef W3D_VECTOR_POSE
+            w3d_pose_compose(P, L, M);
+#else
             for (int row = 0; row < 3; ++row) {
                 for (int col = 0; col < 4; ++col)
                     M[row * 4 + col] = P[row * 4 + 0] * L[0 * 4 + col] + P[row * 4 + 1] * L[1 * 4 + col] + P[row * 4 + 2] * L[2 * 4 + col];
                 M[row * 4 + 3] += P[row * 4 + 3];
             }
+#endif
         } else {
             memcpy(out[b].m, L, sizeof L);
         }

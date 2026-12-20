@@ -16,3 +16,15 @@ g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/tests/stub" -I"
 g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/source" -I"$P/../common" \
     "$P/tests/crowd_render_test.cpp" -o "$OUT/crowd_render_test"
 "$OUT/crowd_render_test"
+
+pose_flags=(-std=gnu++20 -O3 -ffp-contract=off -Wall -I"$P/../common")
+g++ "${pose_flags[@]}" -DW3D_TEST_VECTOR_POSE -c "$P/tests/vector_pose_test.cpp" -o "$OUT/vector_pose.o"
+g++ "${pose_flags[@]}" "$P/tests/vector_pose_test.cpp" "$OUT/vector_pose.o" -o "$OUT/vector_pose_test"
+"$OUT/vector_pose_test"
+
+# Poses and terrain share a worker. Exercise both with the live event implementation.
+platform="$P/../platform"
+g++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$platform/include" -I"$platform/tools/khr/include" -I"$P/source" -I"$P/../common" \
+    "$P/tests/terrain_visibility_test.cpp" "$platform/src/ctru_common.cpp" -o "$OUT/terrain_visibility_test"
+timeout 45 "$OUT/terrain_visibility_test"

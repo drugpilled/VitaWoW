@@ -33,6 +33,12 @@ std::string companionCommand(int cmd, int filter, bool offline) {
     if (cmd < 0 || cmd >= kCompCmdCount) return std::string();
     std::string s = offline ? kCmds[cmd] : onlineCommand(cmd);
     if (filtered(cmd) && filter > 0 && filter < kCompFilterCount) s += kFilter[filter];
+    // Online marks: filter holds the mark index (0-7) for focus/cc so specific marks can be hotkeyed
+    else if (!offline && (cmd == 18 || cmd == 19) && filter > 0 && filter <= 8) {
+        static const char* kMarks[8] = {"star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull"};
+        s += " ";
+        s += kMarks[filter - 1];
+    }
     return s;
 }
 
@@ -42,6 +48,10 @@ std::string companionKeyLabel(const CompanionKey& k) {
     if (k.empty()) return std::string();
     std::string s = companionCommandName(k.cmd);
     if (filtered(k.cmd) && k.filter > 0 && k.filter < kCompFilterCount) s = s + ": " + kFilterName[k.filter];
+    else if ((k.cmd == 18 || k.cmd == 19) && k.filter > 0 && k.filter <= 8) {
+        static const char* kMarks[8] = {"star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull"};
+        s = s + " " + kMarks[k.filter - 1];
+    }
     return s;
 }
 
@@ -68,7 +78,7 @@ const CompanionKey& CompanionKeys::at(int slot) const {
 void CompanionKeys::bind(int slot, CompanionKey k) {
     if (slot < 0 || slot >= kCompKeySlots) return;
     if (k.cmd < 0 || k.cmd >= kCompCmdCount) k = CompanionKey();
-    if (k.filter >= kCompFilterCount || !filtered(k.cmd)) k.filter = 0;
+    if (!(filtered(k.cmd) || k.cmd == 18 || k.cmd == 19) || k.filter > 8) k.filter = 0;
     slots_[slot] = k;
 }
 
@@ -102,7 +112,7 @@ bool CompanionKeys::load(const char* path) {
         if (slot < 0 || slot >= kCompKeySlots || cmd < 0 || cmd >= kCompCmdCount) continue;
         CompanionKey k;
         k.cmd = (int8_t)cmd;
-        k.filter = (uint8_t)(filter >= 0 && filter < kCompFilterCount ? filter : 0);
+        k.filter = (uint8_t)(filter >= 0 && filter <= 8 ? filter : 0);
         bind(slot, k);
     }
     fclose(f);

@@ -1854,11 +1854,22 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::CompMark: {   // 0..7 focus, 8..15 crowd control: Microbot's raid mark names
             static const char* kMarks[8] = {"star", "circle", "diamond", "triangle", "moon", "square", "cross", "skull"};
             if (arg < 0 || arg >= 16) break;
+            const int cmd = arg < 8 ? 18 : 19;
+            const int mark = arg & 7;
+            if (in.pad && in.pad->compSet && in.compKeys) {   // rear touchpad held: bind this specific mark
+                compBindCmd_ = cmd;
+                compBindFilter_ = mark + 1;   // 1-8: mark index + 1 (0 = generic, no mark name)
+                CompanionKey k;
+                k.cmd = (int8_t)cmd;
+                k.filter = (uint8_t)mark;
+                hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+                break;
+            }
             // Microbot Basics II requires focus/cc; offline retains its own mark commands.
-            const std::string cmd = std::string(in.offline ? (arg < 8 ? ".z focusmark " : ".z ccmark ")
-                                                          : (arg < 8 ? ".z focus " : ".z cc ")) + kMarks[arg & 7];
-            g.sendChat(0, cmd, "", now);
-            companionSent_ = cmd;
+            const std::string cmdstr = std::string(in.offline ? (arg < 8 ? ".z focusmark " : ".z ccmark ")
+                                                              : (arg < 8 ? ".z focus " : ".z cc ")) + kMarks[mark];
+            g.sendChat(0, cmdstr, "", now);
+            companionSent_ = cmdstr;
             break;
         }
         case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)

@@ -1920,6 +1920,8 @@ struct WornDraw {
     C3D_Mtx mv;
     Model* model;
     float light[3];
+    u32 tint = 0xFFFFFFFFu;   // phase 5: same local-light / room tint as the unit
+    float lightParams[2] = {0.55f, 0.6f};   // flat room light or sun
 };
 std::vector<WornDraw> g_worn;
 
@@ -1936,8 +1938,14 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-    resetStages(fogStage(1));
+    resetStages(fogStage(2));
     setFogUniform(g_modelSh, rs.fog, true);
+    C3D_TexEnv* tintEnv = C3D_GetTexEnv(1);
+    C3D_TexEnvInit(tintEnv);
+    C3D_TexEnvSrc(tintEnv, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+    C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
+    C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu);
+    u32 tintNow = 0xFFFFFFFFu;
     BindCache bc;
     for (int pass = 0; pass < 2; ++pass) {   // opaque, then blended
         for (const WornDraw& w : g_worn) {
@@ -1957,7 +1965,8 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
                 if (blended != (pass == 1)) continue;
                 setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
                 bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 0.55f, 0.6f, 0, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+                if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, w.lightParams[0], w.lightParams[1], 0, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
                 drawFlush();
                 C3D_DrawElements(GPU_TRIANGLES, sm.indexCount, C3D_UNSIGNED_SHORT, idx + sm.firstIndex);
                 ++fc.drawCalls;
@@ -2403,6 +2412,16 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             }
             wd.model = wi.model;
             wd.light[0] = lightObj[0]; wd.light[1] = lightObj[1]; wd.light[2] = lightObj[2];
+            // share the unit's lighting (local lamps + room flat light)
+            u32 base = ci.tint & 0x00FFFFFFu;
+            if (lampTint != 0x00FFFFFFu)
+                for (int k = 0; k < 3; ++k) base = (base & ~(0xFFu << (8 * k))) | (((((base >> (8 * k)) & 255u) * ((lampTint >> (8 * k)) & 255u) + 127u) / 255u) << (8 * k));
+            const bool lamp = lampTint != 0x00FFFFFFu;
+            const bool fading = ci.fade < 1.0f;
+            wd.tint = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
+            const bool flat = g_clRoom || g_clUnitFlat;
+            wd.lightParams[0] = flat ? 1.0f : 0.55f;
+            wd.lightParams[1] = flat ? 0.0f : 0.6f;
             g_worn.push_back(wd);
         }
 

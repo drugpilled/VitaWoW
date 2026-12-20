@@ -159,6 +159,25 @@ static void testDrawRanges() {
             }
             passes.add(i,sm[i]);
         }
+        draws::CityPlan plan;
+        for (bool reduced : {false,true}) {
+            const auto* table = reduced ? lods : nullptr;
+            plan.build(sm,table,n);
+            for (unsigned level=0; level<=(reduced ? W3D_MODEL_LODS : 0); ++level)
+                for (bool alpha : {false,true}) {
+                    auto slice = plan.slice(level,alpha);
+                    unsigned cursor = slice.first;
+                    for (uint32_t i=0; i<n; ++i) {
+                        if (draws::blended(sm[i].blend)!=alpha) continue;
+                        const auto& cmd=plan.commands.at(cursor++);
+                        unsigned start=i;
+                        auto ref=alpha ? draws::select(sm[i],table,i,level) : draws::combine(sm,table,i,n,level);
+                        check(cmd.part==start && cmd.joined==i-start && cmd.range.first==ref.first &&
+                              cmd.range.count==ref.count,"cached city commands preserve material, LOD and order");
+                    }
+                    check(cursor==slice.first+slice.count,"exact city command count");
+                }
+        }
         for (int alpha=0; alpha<2; ++alpha) {
             const auto span = passes.span(alpha,fading,visible,n);
             skipped += !span.count;

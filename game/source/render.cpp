@@ -1621,8 +1621,13 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
         }
         g_foldedLast = nullptr;   // (the arrays are reused by every model: the same address is another model's matrix now)
         const bool join = !blendedPass && !m->uva && !m->fxAnim.a && m->visible.size() == 1;
-        const u32 stop = span.first + span.count;
-        for (u32 s = span.first; s < stop; ++s) {
+        const bool planned = !m->city.commands.empty() && !m->fadeCount && m->visible.size() == 1;
+        const auto slice = planned ? m->city.slice(m->lods ? m->visible[0]->lod : 0, blendedPass)
+                                   : draws::CityPlan::Slice{span.first,span.count};
+        const u32 stop = slice.first + slice.count;
+        for (u32 cursor = slice.first; cursor < stop; ++cursor) {
+            const auto* command = planned ? &m->city.commands[cursor] : nullptr;
+            const u32 s = command ? command->part : cursor;
             const W3dSubmesh& sm = m->subs[s];
             bool isBlended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
             // stage 6.11: the opaque and cut-out parts of the instances that are fading are drawn alpha-blended, in the
@@ -1717,10 +1722,16 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
                     lastLight = in->lightModel;
                 }
-                const u32 start = s;
-                const auto range = join ? draws::combine(m->subs, m->lods, s, stop, in->lod)
-                                        : draws::select(sm, m->lods, s, in->lod);
-                fc.joinedDraws += s - start;
+                draws::Range range;
+                if (command) {
+                    range = command->range;
+                    fc.joinedDraws += command->joined;
+                    ++fc.cityCommands;
+                } else {
+                    range = join ? draws::combine(m->subs, m->lods, cursor, stop, in->lod)
+                                 : draws::select(sm, m->lods, s, in->lod);
+                    fc.joinedDraws += cursor - s;
+                }
                 const uint32_t first = range.first, count = range.count;
                 drawFlush();
                 C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);

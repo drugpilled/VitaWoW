@@ -25,6 +25,7 @@ int main() {
             s.poseMs = 2; s.poseWaitMs = 0.5;
             if (i%2) { s.groundThreaded = 1; s.groundWorkerMs = 1; s.groundWaitMs = 0.25; }
             s.joinedDraws = i % 2; s.emptyPasses = 7;
+            s.cityCommands = 5;
             s.draws = 1000; s.glDrawMs = 8.0f;
             if (i == 90) {
                 s.bufUploads = 3; s.bufUploadBytes = 4096;
@@ -42,6 +43,7 @@ int main() {
         CHECK(all.find("3.00 distant poses reused, 0.05 outfit plans built") != std::string::npos, "per-frame crowd measurements");
         CHECK(all.find("poses 2.000 (wait 0.500), terrain worker 0.500 (wait 0.125), 50.0%") != std::string::npos, "worker timings and coverage");
         CHECK(all.find("0.50 draws combined, 7.00 empty model passes skipped") != std::string::npos, "submission averages");
+        CHECK(all.find("5.00 cached building draws") != std::string::npos, "building command reuse");
         CHECK(all.find("over 100 ms 10.0%") != std::string::npos, "the slow tenth is counted");
         CHECK(all.find(">50 ms 153.8") != std::string::npos && all.find(">100 ms 153.8") != std::string::npos, "hitches per minute use measured frame time");
         CHECK(all.find("net 20.0") != std::string::npos, "phases by size (net first)");

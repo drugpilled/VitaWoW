@@ -5,6 +5,64 @@
 #include <vector>
 
 namespace crowd {
+// Rank compact indices instead of repeatedly moving full characters and
+// their attachments. Reuse both the ranking and output buffers each frame.
+struct Ranking {
+    struct Rank { float distance; size_t index; };
+    std::vector<Rank> nearUnits, farUnits, scratch;
+
+    static bool less(const Rank& a, const Rank& b) { return a.distance < b.distance; }
+    static bool select(std::vector<Rank>& group, size_t cap) {
+        const size_t n = std::min(cap,group.size());
+        if (!n) return true;
+        if (n == group.size()) std::sort(group.begin(),group.end(),less);
+        else std::partial_sort(group.begin(),group.begin()+n,group.end(),less);
+        // Equal distances can put a rider and its mount at the cutoff.
+        for (size_t i=1; i<n; ++i) if (group[i-1].distance == group[i].distance) return false;
+        for (size_t i=n; i<group.size(); ++i) if (group[i].distance == group[n-1].distance) return false;
+        return true;
+    }
+
+    // Collection historically sorted the whole list. The settings cap
+    // sorted each partition separately, and only when a cap was exceeded.
+    template<class Distance>
+    bool build(size_t count, Distance distance, float range, size_t cap, size_t farCap, bool collection) {
+        nearUnits.clear();
+        farUnits.clear();
+        bool interleaved = false;
+        const float limit = range*range;
+        for (size_t i=0; i<count; ++i) {
+            const float d = distance(i);
+            if (d <= limit) {
+                interleaved |= !farUnits.empty();
+                nearUnits.push_back({d,i});
+            } else farUnits.push_back({d,i});
+        }
+        if (!collection && nearUnits.size()<=cap && farUnits.size()<=farCap) return interleaved;
+        // Replay the original sort on lightweight indices if ties affect output.
+        if (!select(nearUnits,cap) || !select(farUnits,farCap)) {
+            scratch.clear();
+            nearUnits.clear();
+            farUnits.clear();
+            for (size_t i=0; i<count; ++i) scratch.push_back({distance(i),i});
+            if (collection) std::sort(scratch.begin(),scratch.end(),less);
+            for (auto r : scratch) (r.distance <= limit ? nearUnits : farUnits).push_back(r);
+            if (!collection) {
+                std::sort(nearUnits.begin(),nearUnits.end(),less);
+                std::sort(farUnits.begin(),farUnits.end(),less);
+            }
+        }
+        if (nearUnits.size()>cap) nearUnits.resize(cap);
+        if (farUnits.size()>farCap) farUnits.resize(farCap);
+        return true;
+    }
+    template<class Emit> void emit(Emit add) const {
+        for (auto r : nearUnits) add(r.index);
+        for (auto r : farUnits) add(r.index);
+    }
+};
+
+
 // A ready display owns an immutable model, outfit and set of geosets.
 // Keep source indices in draw order so palette, transparency and LOD stay live.
 struct DrawPlan {

@@ -18,7 +18,41 @@ static bool visible(unsigned i, const W3dSkinSubmesh* sm, uint32_t model, const 
     return on;
 }
 
+static void testRanking() {
+    std::mt19937 rng(26);
+    crowd::Ranking ranking;
+    struct Unit { float d; size_t id; char payload[256]; };
+    for (int trial=0; trial<4096; ++trial) {
+        std::vector<Unit> input(rng()%300);
+        for (size_t i=0; i<input.size(); ++i)
+            input[i] = {float(trial%2 ? rng()%25000 : (rng()%21)*1210),i,{}};
+        const size_t caps[] = {0,10,20,40,1000};
+        const size_t cap=caps[rng()%5], farCap=std::min<size_t>(cap,30);
+        for (bool collection : {false,true}) {
+            auto original=input;
+            auto less=[](const Unit& a,const Unit& b) { return a.d<b.d; };
+            auto near=[](const Unit& u) { return u.d<=110*110; };
+            if (collection) std::sort(original.begin(),original.end(),less);
+            auto mid=std::stable_partition(original.begin(),original.end(),near);
+            if (!collection && (size_t(mid-original.begin())>cap || size_t(original.end()-mid)>farCap)) {
+                std::sort(original.begin(),mid,less);
+                std::sort(mid,original.end(),less);
+            }
+            std::vector<size_t> expected,actual;
+            size_t a=0,b=0;
+            for (const auto& u:original)
+                if (near(u) ? a++<cap : b++<farCap) expected.push_back(u.id);
+            if (ranking.build(input.size(),[&](size_t i){return input[i].d;},110,cap,farCap,collection))
+                ranking.emit([&](size_t i){actual.push_back(i);});
+            else for (const auto& u:input) actual.push_back(u.id);
+            assert(actual==expected);
+        }
+    }
+    puts("8192 crowd rankings matched original limits and order");
+}
+
 int main() {
+    testRanking();
     std::mt19937 rand(1683);
     W3dCreatureTex tex[4]{};
     tex[2].kind = W3D_CTEX_CAPE;

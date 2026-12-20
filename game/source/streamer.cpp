@@ -1511,6 +1511,8 @@ void onJobDone(Job* j) {
                 m->fx = w3d_model_fx(m->blob, m->size);   // stage 5.32
                 m->meshHidden = w3d_emitter_volume(m->fx, m->h->vertexCount, m->h->indexCount, m->h->bmin, m->h->bmax);
                 m->fxAnim = w3d_fx_anim(m->blob, m->size, m->fx);   // stage 5.35
+                if (m->building && !m->uva && !m->fxAnim.a && m->h->submeshCount > 1)
+                    m->city.build(m->subs, m->lods, m->h->submeshCount);
                 if (m->fx) {
                     m->fxTexBase = (uint16_t)m->tex.size();
                     const uint32_t* fids = (const uint32_t*)(m->blob + m->fx->offTexIds);

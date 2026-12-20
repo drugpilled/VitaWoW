@@ -86,6 +86,7 @@ struct Model {
     const W3dModelHeader* h = nullptr;
     const W3dSubmesh* subs = nullptr;
     draws::Passes passes;
+    draws::CityPlan city;
     const GpuTex* sortTexture = nullptr;
     std::vector<GpuTex*> tex;
     bool building = false;           // WMO group (W3D_SUBF_BUILDING)
@@ -658,6 +659,7 @@ struct Camera {
 };
 
 struct FrameCounters {
+    u32 cityCommands = 0;
     u32 joinedDraws = 0, emptyPasses = 0;
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
     u32 creatures = 0, boneUploads = 0, grassDrawn = 0;

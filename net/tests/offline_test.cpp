@@ -940,6 +940,30 @@ int main(int argc, char** argv) {
         wd.weather.erase(12);
     }
 
+    {   // Character selection reflects the saved ghost state after logout and resurrection.
+        const char* path = "offline_selection_ghost.w3d";
+        remove(path); remove("offline_selection_ghost.w3d.bak");
+        Harness ghost;
+        std::string error;
+        const bool started = ghost.start(data, path, error);
+        CHECK(started, "ghost selection: login (%s)", error.c_str());
+        if (started) {
+            CHECK(!ghost.session.characters()[0].ghost(), "living character has no ghost flag");
+            Entity* player = ghost.session.world().player();
+            player->hp = 0; player->dead = true;
+            ghost.session.sendSelfFieldsForTest(); ghost.run(300);
+            ghost.gs.releaseSpirit(ghost.now); ghost.run(500);
+            CHECK(ghost.session.ghostForTest(), "spirit released");
+            ghost.session.leaveWorld();
+            CHECK(ghost.session.characters()[0].ghost(), "logout lists the released spirit");
+            float pos[3] = {}; float orient = 0;
+            CHECK(ghost.session.enterWorld(ghost.session.characters()[0].guid, ghost.now, pos, &orient), "ghost can re-enter");
+            CHECK(ghost.session.ghostForTest(), "ghost state restored");
+            ghost.session.leaveWorld();
+        }
+        remove(path); remove("offline_selection_ghost.w3d.bak");
+    }
+
     h.session.leaveWorld();
     remove(savePath);
     remove("offline_test_save.w3d.bak");

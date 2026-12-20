@@ -114,13 +114,32 @@ inline bool arrivalLiquid(float feet, float surface, bool found, float swimDepth
 inline bool arrivalReady(bool mapMatches, bool footprintReady, bool floor, bool liquid) {
     return mapMatches && footprintReady && (floor || liquid);
 }
-// A deck description existing is not evidence that the passenger is on it.
+// The footprint is physical support, not a retention halo. Arrival,
+// walking and ownership must agree at the actual edge of a rectangle.
+inline bool deckFootprint(float x,float y,float x0,float x1,float y0,float y1) {
+    return std::isfinite(x) && std::isfinite(y) && std::isfinite(x0) &&
+           std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1) &&
+           x0 <= x1 && y0 <= y1 && x >= x0 && x <= x1 && y >= y0 && y <= y1;
+}
 inline bool arrivalDeck(float x, float y, float z, float x0, float x1, float y0, float y1, float deckZ) {
-    return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
-           std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0) && std::isfinite(y1) &&
-           std::isfinite(deckZ) && x0 <= x1 && y0 <= y1 &&
-           x >= x0 - 1.0f && x <= x1 + 1.0f && y >= y0 - 1.0f && y <= y1 + 1.0f &&
-           z - deckZ >= -2.0f && z - deckZ <= 3.0f;
+    return deckFootprint(x,y,x0,x1,y0,y1) && std::isfinite(z) && std::isfinite(deckZ) &&
+           z-deckZ >= -2.0f && z-deckZ <= 3.0f;
+}
+inline bool retainDeck(float x,float y,float z,float x0,float x1,float y0,float y1,float deckZ,bool airborne) {
+    if (!airborne) return arrivalDeck(x,y,z,x0,x1,y0,y1,deckZ);
+    return std::isfinite(z) && std::isfinite(deckZ) && z-deckZ >= -2.0f &&
+           z-deckZ < 12.0f && deckFootprint(x,y,x0,x1,y0,y1);
+}
+// Never interpret loss of collision as a disembarkation. A previously
+// verified passenger may leave only with independent stationary support;
+// a server arrival still requires its own deck, even at a station.
+enum class RideSupport { Hold, Carriage, Station };
+inline RideSupport selectRideSupport(bool authoritative,bool transfer,bool established,bool deck,
+                                     bool station,bool airborne) {
+    if (!authoritative || transfer) return RideSupport::Hold;
+    if (deck) return RideSupport::Carriage;
+    if (established && station && !airborne) return RideSupport::Station;
+    return RideSupport::Hold;
 }
 inline bool snapArrival(float feet, float floor, bool validFloor, float step) {
     return validFloor && std::isfinite(feet) && std::isfinite(floor) &&

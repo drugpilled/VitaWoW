@@ -52,6 +52,17 @@ int main() {
     // Releasing an arrival barrier is a permission check, not a position change.
     check("unverified destination remains latched",!arrivalReady(true,false,true,false));
     check("verified destination releases latch",arrivalReady(true,true,true,false));
+    mover.reset(10,20,3,0,2000);
+    mover.setTransport(123,2.9f,0,0,0,2001);
+    mover.queue().clear();
+    mover.setPosition(10.2f,20,3.4f,0);
+    check("held world-pose update emits no speculative packet",mover.queue().empty());
+    mover.clearTransport(2002);
+    check("disembark heartbeat publishes verified station XYZ",packetsAt(10.2f,20,3.4f));
+    if (!mover.queue().empty()) {
+        Reader reader(mover.queue().back().data);MovementInfo m;
+        check("disembark heartbeat removes transport flag and GUID",readMovementInfo(reader,m)&&!(m.flags&MoveFlag::OnTransport)&&m.transportGuid==0);
+    }
     std::printf("Terrain packet contract: %d checks, %d failures\n",checks,failures);
     return failures!=0;
 }

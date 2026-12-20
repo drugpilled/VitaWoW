@@ -18,6 +18,13 @@ inline bool clipPositive(double a,double b,Span& s) {
     if(b<0)s.hi=std::min(s.hi,a/(a-b));
     return s.lo<=s.hi;
 }
+// Exact interval covered by a flat model-space deck. No safety halo.
+inline bool rectangleSpan(float ax,float ay,float bx,float by,float x0,float y0,float x1,float y1,Span& s) {
+    if (!std::isfinite(ax)||!std::isfinite(ay)||!std::isfinite(bx)||!std::isfinite(by)||
+        !std::isfinite(x0)||!std::isfinite(x1)||!std::isfinite(y0)||!std::isfinite(y1)||x0>x1||y0>y1) return false;
+    return clipPositive(double(ax)-x0,double(bx)-x0,s)&&clipPositive(double(x1)-ax,double(x1)-bx,s)&&
+           clipPositive(double(ay)-y0,double(by)-y0,s)&&clipPositive(double(y1)-ay,double(y1)-by,s);
+}
 // Barycentric coordinates along the XY chord are linear. Intersect the
 // three half-planes, then compute the height on the triangle's plane.
 // Double intermediates keep tile/world-coordinate cancellation bounded.
@@ -87,6 +94,13 @@ public:
 inline void support(Point a,Point b,Point u,Point v,Point w,Coverage& c) {
     Span s;double za,zb;
     if(span(a,b,u,v,w,s,za,zb)&&clipPositive(a.z-za,b.z-zb,s))c.add(s);
+}
+// A station transfer must be continuously supported at a reachable height,
+// not merely above some distant terrain or lower building storey.
+inline void supportBand(Point a,Point b,Point u,Point v,Point w,float lower,Coverage& c) {
+    Span s;double za,zb;
+    if(span(a,b,u,v,w,s,za,zb)&&clipPositive(a.z-za,b.z-zb,s)&&
+       clipPositive(za-lower,zb-lower,s))c.add(s);
 }
 // Bounding cells of the segment, not only the endpoint cell. Saturation is
 // explicit and fail-closed; duplicate references do not change earliest hit.

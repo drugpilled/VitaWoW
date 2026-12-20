@@ -3168,16 +3168,16 @@ uint64_t streamerObjFloorOwner(float x, float y, float zFeet) {
     float bestZ = 0;
     for (size_t i = 0; i < g_objPlaced.size(); ++i) {
         float z;
-        if (!objcoll::floorAt(g_objPlaced[i], x, y, zFeet, kStepHeight, &z) || zFeet - z > 0.6f) continue;   // (under the feet: standing on it)
+        if (!objcoll::floorAt(g_objPlaced[i], x, y, zFeet, 0.1f, &z) || zFeet - z > 0.1f) continue;   // (under the feet: standing on it)
         if (!best || z > bestZ) { best = g_objOwner[i]; bestZ = z; }
     }
     return best;
 }
-bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z) {
+bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z, float step) {
     for (size_t i = 0; i < g_objPlaced.size(); ++i) {
         if (g_objOwner[i] != owner) continue;
         float fz;
-        if (objcoll::floorAt(g_objPlaced[i], x, y, zFeet, kStepHeight, &fz) && zFeet - fz <= below) { *z = fz; return true; }
+        if (objcoll::floorAt(g_objPlaced[i], x, y, zFeet, step, &fz) && zFeet - fz <= below) { *z = fz; return true; }
     }
     return false;
 }
@@ -3622,7 +3622,7 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
     return true;
 }
 
-static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* onFloor) {
+static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* onFloor, bool includeObjects = true) {
     if (!std::isfinite(zMax) || !streamerCollisionReadyAt(wx, wy)) return false;
     Tile* t = tileAt(wx, wy);
     bool found = false, building = false;
@@ -3641,11 +3641,22 @@ static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* 
     }
     float above = 0;
     if (t->coll && (w3d_coll_query(t->coll, wx, wy, zMax, &z, &above) & 1)) add(z, true);
-    for (const objcoll::Placed& obj : g_objPlaced)
+    if (includeObjects) for (const objcoll::Placed& obj : g_objPlaced)
         if (objcoll::floorAt(obj, wx, wy, zMax, 0.0f, &z)) add(z, true);
     if (!found) return false;
     *out = best;
     if (onFloor) *onFloor = building;
+    return true;
+}
+
+// Only packed terrain and WMO collision: no moving or unclassified placed objects.
+bool streamerStationarySupport(float wx, float wy, float feet, float* out) {
+    if (!std::isfinite(wx) || !std::isfinite(wy) || !std::isfinite(feet) ||
+        !terrain_guard::corridorReady(wx,wy,wx,wy,kWalkerRadius,W3D_GROUND_TILE_SIZE,streamerCollisionReadyAt) ||
+        !streamerDynamicCorridorReady(wx,wy,wx,wy,kWalkerRadius)) return false;
+    float z=0;
+    if (!supportBelowPoint(wx,wy,feet+kStepHeight,&z,nullptr,false) || z<feet-0.6f) return false;
+    *out=z;
     return true;
 }
 
@@ -3742,14 +3753,19 @@ bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* h
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,true);
 }
-TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
+TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper,double deckFrom,double deckTo,bool stationaryOnly,float lower) {
     using namespace terrain_sweep;
     Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},[&]{return c.covered();})||!c.complete)
+    if(deckFrom>=0 && deckTo<=1 && deckFrom<=deckTo)c.add({deckFrom,deckTo});
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){if(stationaryOnly)supportBand(a,b,u,v,w,lower,c);else support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
         return TerrainCoverage::Unavailable;
     if(c.covered())return TerrainCoverage::Covered;
     return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
+}
+
+TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
+    return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false,0);
 }
 
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {

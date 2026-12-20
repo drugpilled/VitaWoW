@@ -4351,6 +4351,11 @@ int main() {
             if (game && hi.compass && padCfg.compassQuest)
                 hi.compassHasQuest = gameUi.questCompassBearing(*game, hi.mapId, pl, &hi.compassBearing);
             hi.followed = &gameUi.followedQuests();   // 6.63
+            static std::vector<HudInput::QuestBlip> qBlips;
+            static std::vector<uint32_t> qKills;
+            if (game) gameUi.collectQuestBlips(*game, hi.mapId, qBlips, qKills);
+            hi.questBlips = &qBlips;
+            hi.questKillEntries = &qKills;
             hi.dim = padCfg.dimHud;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
             hi.selfVisible = !walk || camDist >= 0.8f;   // 6.89: our own bubble over our head, or at the top in first person

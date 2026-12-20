@@ -909,6 +909,60 @@ const questdb::Quest* GameUi::questAreas(uint32_t id) {
     return qareas_.back().ok ? &qareas_.back().q : nullptr;
 }
 
+void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
+                               std::vector<HudInput::QuestBlip>& blips, std::vector<uint32_t>& kills) {
+    blips.clear(); kills.clear();
+    if (watch_.ids().empty()) return;
+    if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+    const auto log = g.questLog();
+    for (uint32_t qid : watch_.ids()) {
+        const auto* qd = questAreas(qid);
+        if (!qd) continue;
+        const auto* qi = g.questInfoIfKnown(qid);
+        const w3n::QuestLogEntry* le = nullptr;
+        for (const auto& e : log) if (e.id == qid) { le = &e; break; }
+        if (!le || le->complete) continue;
+        const int slot = watch_.slot(qid);
+        const uint32_t col = questSlotColor(slot);
+        // Collect incomplete kill objectives' creature entries
+        for (int j = 0; j < 4 && qi; ++j) {
+            const auto& so = qi->obj[j];
+            if (!so.creatureOrGo || !so.count || le->kills[j] >= so.count) continue;
+            if (so.creatureOrGo & 0x80000000u) continue;   // game object
+            const uint32_t ent = so.creatureOrGo & 0x7FFFFFFFu;
+            if (ent && std::find(kills.begin(), kills.end(), ent) == kills.end()) kills.push_back(ent);
+        }
+        // Objective location blobs on this map
+        for (const auto& ob : qd->obj) {
+            bool done = false;
+            if (qi) {
+                for (int j = 0; j < 4; ++j) {
+                    const auto& so = qi->obj[j];
+                    const bool item = ob.kind == questdb::kItem;
+                    const bool go = (so.creatureOrGo & 0x80000000u) != 0;
+                    if (item ? (!so.item || so.item != ob.id || g.itemCount(so.item) >= so.itemCount)
+                             : (!so.creatureOrGo || (so.creatureOrGo & 0x7FFFFFFFu) != ob.id || le->kills[j] >= so.count || go != (ob.kind == questdb::kObject))) continue;
+                    done = true; break;
+                }
+            }
+            if (done) continue;
+            for (const auto& b : ob.blobs) {
+                float wx = b.x, wy = b.y;
+                if (qd->world) { if (b.area != mapId) continue; }
+                else {
+                    const auto z = ui::assets().zoneByArea(b.area);
+                    if (!z.ok() || z.m->mapId != mapId || z.m->left == z.m->right) continue;
+                    wy = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
+                    wx = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
+                }
+                HudInput::QuestBlip bp; bp.x = wx; bp.y = wy; bp.color = col; bp.kind = (ob.kind == questdb::kKill) ? 1 : 0; bp.entry = ob.id;
+                blips.push_back(bp);
+                if (blips.size() > 80) return;
+            }
+        }
+    }
+}
+
 // Sounds of the frame: the session's events (loot money, quests, whispers, mail, invites), a level gained, a new
 // target (hostile / friendly / neutral / lost) and the touch screen itself: a window opening or closing (NPC windows,
 // the auction house, the menu), the tab turned (bags, spell book, quest log have their own), else a button's click.

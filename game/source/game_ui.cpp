@@ -858,36 +858,34 @@ void GameUi::mapTap(const Input& in) {
 }
 
 bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing) {
-    if (watch_.ids().empty()) return false;
+    if (!compassQuest_) return false;
     if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+    const auto* q = questAreas(compassQuest_);
+    if (!q) return false;
     const auto log = g.questLog();
+    const w3n::QuestLogEntry* le = nullptr;
+    for (const auto& e : log) if (e.id == compassQuest_) { le = &e; break; }
+    if (!le) { compassQuest_ = 0; return false; }
+    const auto* qi = g.questInfoIfKnown(compassQuest_);
     float best = 1e30f;
     bool found = false;
-    for (uint32_t id : watch_.ids()) {
-        const auto* q = questAreas(id);
-        if (!q) continue;
-        const auto* qi = g.questInfoIfKnown(id);
-        const w3n::QuestLogEntry* le = nullptr;
-        for (const auto& e : log) if (e.id == id) { le = &e; break; }
-        if (!le) continue;
-        // Completed quests: point at the nearest turn-in
-        if (le->complete) {
-            for (const auto& p : q->end) {
-                float x = p.x, y = p.y;
-                if (q->world) { if (p.area != map) continue; }
-                else {
-                    const auto z = ui::assets().zoneByArea(p.area);
-                    if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
-                    y = z.m->left - p.x / 10000.0f * (z.m->left - z.m->right);
-                    x = z.m->top - p.y / 10000.0f * (z.m->top - z.m->bottom);
-                }
-                const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
-                if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
+    auto consider = [&](float x, float y) {
+        const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
+        if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
+    };
+    if (le->complete) {
+        for (const auto& p : q->end) {
+            float x = p.x, y = p.y;
+            if (q->world) { if (p.area != map) continue; }
+            else {
+                const auto z = ui::assets().zoneByArea(p.area);
+                if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
+                y = z.m->left - p.x / 10000.0f * (z.m->left - z.m->right);
+                x = z.m->top - p.y / 10000.0f * (z.m->top - z.m->bottom);
             }
-            continue;
+            consider(x, y);
         }
-        if (!qi) continue;
-        // Incomplete: nearest incomplete objective location
+    } else if (qi) {
         for (int j = 0; j < 4; ++j) {
             const auto& so = qi->obj[j];
             for (int kind : {0, 1, 2}) {
@@ -907,8 +905,7 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
                             y = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
                             x = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
                         }
-                        const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
-                        if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
+                        consider(x, y);
                     }
                 }
             }
@@ -1517,7 +1514,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::TrackQuest: {
             std::vector<w3n::QuestLogEntry> log = g.questLog();
             if (logSel_ >= 0 && logSel_ < (int)log.size()) {
-                if (!watch_.toggle(log[logSel_].id)) hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
+                const uint32_t id = log[logSel_].id;
+                // Compass button sets the single quest the compass follows; also keep the multi-quest watch for map/minimap.
+                if (compassQuest_ == id) compassQuest_ = 0;
+                else compassQuest_ = id;
+                if (!watch_.tracked(id) && !watch_.toggle(id))
+                    hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
             }
             break;
         }
@@ -1531,6 +1533,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             g.abandonQuest(e.slot, now);
             watch_.remove(e.id);
+            if (compassQuest_ == e.id) compassQuest_ = 0;
             logView_ = 0;
             break;
         }

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "static_batch.hpp"
+#include "draw_ranges.hpp"
 #include "spatial_visits.hpp"
 #include <random>
 
@@ -113,7 +114,87 @@ static void testVisits() {
     check(n == 1600, "unpartitioned tile fallback");
 }
 
+static void testDrawRanges() {
+    for (int i=0; i<256; ++i) {
+        struct Row { float x, y; };
+        struct Matrix { Row r[4]; } m{{{1,0},{0,1},{1,1},{0,0}}};
+        const auto& yaw = draws::grassYaw(i);
+        yaw.rotate(m);
+        const float angle = i*(6.2831853f/256.0f);
+        const float c = cosf(-angle), s = sinf(-angle);
+        check(yaw.angle == angle && m.r[0].x == c && m.r[0].y == s && m.r[1].x == -s &&
+              m.r[1].y == c && m.r[2].x == c-s && m.r[2].y == c+s &&
+              fabsf(yaw.light[0] - (c*0.30f - s*0.40f)) < 1e-6f &&
+              fabsf(yaw.light[1] - (s*0.30f + c*0.40f)) < 1e-6f && yaw.light[2] == 0.866f,
+              "grass matrix and lighting");
+    }
+    draws::Range full{5,65532};
+    check(full.append({65537,3}) && !full.append({65540,3}), "submission cap");
+    check(!draws::Range{0,2}.append({2,3}) && !draws::Range{1,3}.append({5,3}), "partial triangle and gap");
+    W3dTerrainBatch batch{};
+    batch.bmin[0] = -3; batch.bmax[0] = 3; batch.bmax[1] = 8;
+    const float origin[3]{5,6,7};
+    draws::Bounds bounds(origin,batch);
+    check(bounds.radius == 5 && bounds.center[0] == 5 && bounds.center[1] == 10 && bounds.center[2] == 7, "terrain sphere");
+    std::mt19937 rng(90210);
+    unsigned joins = 0, skipped = 0;
+    for (unsigned trial=0; trial<4096; ++trial) {
+        W3dSubmesh sm[20]{};
+        W3dSubLod lods[20]{};
+        draws::Passes passes;
+        const unsigned n = rng()%21, visible = 1+rng()%4, fading = rng()%(visible+1);
+        for (unsigned i=0; i<n; ++i) {
+            if (i && rng()%2) sm[i] = sm[i-1];
+            else {
+                sm[i].tex = rng()%3;
+                sm[i].flags = rng()%4;
+                const uint8_t blends[]{W3D_BLEND_OPAQUE,W3D_BLEND_ALPHAKEY,W3D_BLEND_ALPHA,W3D_BLEND_ADD};
+                sm[i].blend = blends[rng()%4];
+            }
+            sm[i].firstIndex = 9*i;
+            sm[i].indexCount = rng()%4 ? 9 : 6;
+            for (unsigned l=0; l<W3D_MODEL_LODS; ++l) {
+                lods[i].firstIndex[l] = 200*(l+1)+3*i;
+                lods[i].indexCount[l] = rng()%3 ? 3 : 0;
+            }
+            passes.add(i,sm[i]);
+        }
+        for (int alpha=0; alpha<2; ++alpha) {
+            const auto span = passes.span(alpha,fading,visible,n);
+            skipped += !span.count;
+            std::vector<unsigned> old, now;
+            for (int fast=0; fast<2; ++fast) {
+                const unsigned end = fast ? span.first+span.count : n;
+                for (unsigned i=fast ? span.first : 0; i<end; ++i) {
+                    const auto& s = sm[i];
+                    for (unsigned v=0; v<visible; ++v) {
+                        const bool transparent = s.blend==W3D_BLEND_ALPHA || s.blend==W3D_BLEND_ADD;
+                        if ((transparent || v<fading) != bool(alpha)) continue;
+                        const unsigned level = (trial+v)%(W3D_MODEL_LODS+1);
+                        draws::Range r{s.firstIndex,s.indexCount};
+                        if (fast) {
+                            unsigned start = i;
+                            r = visible==1 && !alpha ? draws::combine(sm,lods,i,end,level) : draws::select(s,lods,i,level);
+                            joins += i-start;
+                        } else for (unsigned l=level; l>0; --l) {
+                            if (!lods[i].indexCount[l-1]) continue;
+                            r = {lods[i].firstIndex[l-1],lods[i].indexCount[l-1]};
+                            break;
+                        }
+                        for (unsigned k=0; k<r.count; k+=3)
+                            (fast ? now : old).push_back((v<<28)|(s.tex<<24)|(s.flags<<16)|(s.blend<<12)|(r.first+k));
+                    }
+                }
+            }
+            check(old == now, "same ordered triangles, instance and material in each pass");
+        }
+    }
+    check(joins && skipped, "exercise both rendering shortcuts");
+    std::printf("4096 synthetic groups: %u joins, %u empty passes\n", joins, skipped);
+}
+
 int main() {
+    testDrawRanges();
     testVisits();
     check(sbatch::bucketOf(0.5f) == 0 && sbatch::bucketOf(2.0f) == 1 && sbatch::bucketOf(8.0f) == 2 && sbatch::bucketOf(20.0f) == -1, "size classes");
     std::vector<uint8_t> m = model(4, true);

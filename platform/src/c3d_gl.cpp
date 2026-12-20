@@ -38,7 +38,7 @@
 C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
 C3D_IVec C3D_IVUnif[2][C3D_IVUNIF_COUNT];
 u16 C3D_BoolUnifs[2];
-bool C3D_FVUnifDirty[2][C3D_FVUNIF_COUNT];
+int C3D_FVFirst[2] = {C3D_FVUNIF_COUNT, C3D_FVUNIF_COUNT}, C3D_FVEnd[2] = {};
 bool C3D_IVUnifDirty[2][C3D_IVUNIF_COUNT];
 bool C3D_BoolUnifsDirty[2];
 
@@ -1429,26 +1429,42 @@ inline u32 bindLayout(const C3D_AttrInfo& ai, const C3D_BufCfg& bc, GLuint vbo, 
     return g_layout.mask;
 }
 
+// Keep one packed register file across draws. On a program change its range
+// can differ, so rebuild the complete packed prefix before any later reuse.
+// Always upload the complete array: VitaGL uniform locations need not be adjacent.
+static Program* packedOwner = nullptr;
+static void submitVertexConstants(Program& p) {
+    constexpr int vs = GPU_VERTEX_SHADER;
+    static float packed[C3D_FVUNIF_COUNT * 4];
+    const int n = std::min(p.numRegs, C3D_FVUNIF_COUNT);
+    const bool same = packedOwner == &p && p.cValid;
+    const int first = same ? C3D_FVFirst[vs] : 0;
+    const int end = same ? std::min(n, C3D_FVEnd[vs]) : n;
+    C3D_FVFirst[vs] = C3D_FVUNIF_COUNT;
+    C3D_FVEnd[vs] = 0;
+    packedOwner = &p;
+    if (first >= end) return;
+    const auto* src = C3D_FVUnif[vs];
+    const size_t bytes = sizeof(C3D_FVec) * (end - first);
+    const bool changed = !p.cValid || memcmp(p.lastC + first, src + first, bytes);
+    if (same && !changed) return;
+    for (int i = first; i < end; ++i) {
+        const auto& v = src[i];
+        packed[i*4] = v.x; packed[i*4+1] = v.y;
+        packed[i*4+2] = v.z; packed[i*4+3] = v.w;
+    }
+    if (!changed) return;
+    if (p.uC >= 0) { glUniform4fv(p.uC, n, packed); ++g_gl.uniformCalls; }
+    memcpy(p.lastC + first, src + first, bytes);
+    p.cValid = true;
+}
+
 bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
     Program* p = currentProgram();
     if (!p) return false;
     if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; ++g_gl.programSwitches; }
-    // vertex uniforms c[0..numRegs-1] (PICA vectors are stored w z y x)
-    static float c[C3D_FVUNIF_COUNT * 4];
-    const int n = std::min(p->numRegs, C3D_FVUNIF_COUNT);
-    if (!p->cValid || memcmp(p->lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec) * n)) {
-        for (int i = 0; i < n; ++i) {
-            const C3D_FVec& v = C3D_FVUnif[GPU_VERTEX_SHADER][i];
-            c[i * 4] = v.x;
-            c[i * 4 + 1] = v.y;
-            c[i * 4 + 2] = v.z;
-            c[i * 4 + 3] = v.w;
-        }
-        if (p->uC >= 0) { glUniform4fv(p->uC, n, c); ++g_gl.uniformCalls; }
-        memcpy(p->lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec) * n);
-        p->cValid = true;
-    }
+    submitVertexConstants(*p);
     // fragment uniforms
     u32 consts[6];
     for (int i = 0; i < 6; ++i) consts[i] = S.env[i].color;
@@ -1891,6 +1907,7 @@ void C3D_Fini(void) {
     for (auto& kv : g_programs)
         if (kv.second.prog) glDeleteProgram(kv.second.prog);
     for (auto& recent : g_recentPrograms) recent.program = nullptr;
+    packedOwner = nullptr;
     g_programs.clear();
     g_lastProg = nullptr;
     for (auto& kv : g_vs)

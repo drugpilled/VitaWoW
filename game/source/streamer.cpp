@@ -293,6 +293,8 @@ float readKey(const float a[3], uint8_t cls) {
 struct CollLoad;
 static LocalLightCatalog g_localLights;
 struct TileExt : Tile {
+    // The pack index stays immutable until all tile jobs are drained.
+    const W3dEntry *groundEntry = nullptr, *liquidEntry = nullptr, *collisionEntry = nullptr;
     std::vector<uint32_t> localLightIds;
     bool doomed = false;             // released while jobs were in flight
     uint32_t waterSize = 0;
@@ -416,6 +418,18 @@ std::unordered_map<uint64_t, CreatureDisplay*> g_playerDisplays;
 std::vector<CreatureDisplay*> g_pendingPlayers;
 uint8_t g_charRgb[W3D_CHAR_ATLAS * W3D_CHAR_ATLAS * 3];   // composite scratch
 std::vector<TileExt*> g_tiles;
+// Main-thread index only. A slot follows the live request, never an older
+// tile still awaiting worker completion. Unpublished heights stay private.
+TileExt* g_liveTiles[64 * 64]{};
+uint64_t g_terrainRows[64]{};
+bool missingTile(int x, int y) {
+    return unsigned(x) < 64 && unsigned(y) < 64 &&
+           (g_terrainRows[x] & (uint64_t(1) << y)) && !g_liveTiles[w3d_tile_id(x,y)];
+}
+void unindexTile(TileExt* t) {
+    auto& slot = g_liveTiles[w3d_tile_id(t->tx,t->ty)];
+    if (slot == t) slot = nullptr;
+}
 std::vector<Tile*> g_ready;
 std::deque<GpuTex*> g_uploads;
 bool g_uploadOrderDirty = true;     // new arrivals require immediate near-first reprioritization
@@ -477,8 +491,7 @@ uint32_t physicsPrimaryTile() {
 uint64_t primaryPayloadNeeded() {
     const uint32_t id=physicsPrimaryTile();
     if (id==UINT32_MAX || !g_index) return 0;
-    const TileExt* tile=nullptr;
-    for (const TileExt* t:g_tiles) if (!t->doomed && w3d_tile_id(t->tx,t->ty)==id) { tile=t; break; }
+    const TileExt* tile = g_liveTiles[id];
     uint64_t bytes=0;
     auto need=[&](uint32_t type) {
         if (const W3dEntry* e=g_index->find(type,id)) bytes+=terrain_guard::CollisionReserve::round(e->size);
@@ -1133,13 +1146,8 @@ void pumpPlayers() {
 }
 
 // ------------------------------------------------------------------ tiles
-TileExt* findTile(int tx, int ty) {
-    for (TileExt* t : g_tiles)
-        if (t->tx == tx && t->ty == ty && !t->doomed) return t;
-    return nullptr;
-}
-
 void finishTileRelease(TileExt* t) {
+    unindexTile(t);
     g_localLights.detach(t->localLightIds);
     g_stats.bldgClosed -= t->bldgsClosed;   // (stage 6.11)
     for (GpuTex* x : t->ttex) releaseTex(x);
@@ -1174,6 +1182,7 @@ void finishTileRelease(TileExt* t) {
 }
 
 void releaseTile(TileExt* t) {
+    unindexTile(t);
     g_localLights.detach(t->localLightIds);
     t->doomed = true;
     t->state = TileState::Loading;   // drop out of the render list right away
@@ -1215,7 +1224,7 @@ void requestLiquid(TileExt* t,const W3dEntry* e) {
 }
 
 bool requestTile(int tx, int ty) {
-    if (g_freeSlots.empty()) return false;
+    if (g_freeSlots.empty() || !missingTile(tx,ty)) return false;
     const uint32_t id = w3d_tile_id(tx, ty);
     const W3dEntry* te = g_index->find(W3D_ENTRY_TERRAIN, id);
     if (!te || !collisionRetryAllowed(JobKind::Terrain,id,streamerNowMs())) return false;
@@ -1230,6 +1239,9 @@ bool requestTile(int tx, int ty) {
     }
     t->tx = tx;
     t->ty = ty;
+    t->groundEntry = g_index->find(W3D_ENTRY_GROUND, id);
+    t->liquidEntry = g_index->find(W3D_ENTRY_LIQUID, id);
+    t->collisionEntry = g_index->find(W3D_ENTRY_COLLISION, id);
     t->requestTick = svcGetSystemTick();
     t->slot = g_freeSlots.back();
     g_freeSlots.pop_back();
@@ -1249,9 +1261,9 @@ bool requestTile(int tx, int ty) {
             t->pendingJobs++;
         }
     }
-    requestLiquid(t,g_index->find(W3D_ENTRY_LIQUID,id));
+    requestLiquid(t,t->liquidEntry);
     // Exact ground is read with terrain; a transient failure retries near the player.
-    requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
+    requestGround(t,t->groundEntry);
     if (const W3dEntry* gre = g_index->find(W3D_ENTRY_GRASS, id)) {   // WoWVita: the ground effects (grass), CPU-only
         t->grass = (uint8_t*)malloc(gre->size);
         if (t->grass) {
@@ -1268,6 +1280,7 @@ bool requestTile(int tx, int ty) {
         }
     }
     g_tiles.push_back(t);
+    g_liveTiles[id] = t;
     return true;
 }
 
@@ -2269,6 +2282,10 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
     g_raceModels.clear();
     g_raceModelsLoaded = false;
     g_index = index;
+    for (auto& row : g_terrainRows) row = 0;
+    for (const auto& e : index->entries)
+        if (e.type == W3D_ENTRY_TERRAIN && e.id < 4096)
+            g_terrainRows[e.id / 64] |= uint64_t(1) << (e.id % 64);
     g_collisionRetry.clear(); // after previous map shutdown/drain, not on ordinary tile eviction
     g_havePhysicsFeet = false;
     g_quit = false;   // a map change shuts the streamer down and starts it again on the next pack
@@ -2852,11 +2869,11 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
         if (need) {
             const float centre[3] = {x0+kTileSize*0.5f,y0+kTileSize*0.5f,camPos[2]};
             AnchorScope as(centre,kClsColl);
-            requestGround(t,g_index->find(W3D_ENTRY_GROUND,id));
-            requestLiquid(t,g_index->find(W3D_ENTRY_LIQUID,id));
+            requestGround(t,t->groundEntry);
+            requestLiquid(t,t->liquidEntry);
         }
         if (need && !t->coll && !t->collLoad) {
-            const W3dEntry* ce = g_index->find(W3D_ENTRY_COLLISION, id);
+            const W3dEntry* ce = t->collisionEntry;
             if (!ce || !collisionRetryAllowed(JobKind::Collision,id,nowMs)) continue;
             if (ce->size < sizeof(W3dCollHeader)) {
                 collisionFailed(JobKind::Collision,id,w3d_integrity::Error::Header);
@@ -2899,21 +2916,27 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
     if (g_stats.heapShrunk) r = 1;
     const int keep = g_stats.heapShrunk ? 1 : r + 1;
 
-    for (TileExt* t : std::vector<TileExt*>(g_tiles)) {
+    // Defer removals until traversal finishes. No snapshot allocation on steady frames.
+    static std::vector<TileExt*> retiring;
+    retiring.clear();
+    for (TileExt* t : g_tiles) {
         if (t->doomed) continue;
         if (!g_worldWanted || (!nearPhysics(t->tx,t->ty,kPhysicsKeep) &&
-                              (abs(t->tx - ctx) > keep || abs(t->ty - cty) > keep))) releaseTile(t);
+                              (abs(t->tx - ctx) > keep || abs(t->ty - cty) > keep))) retiring.push_back(t);
     }
+    for (TileExt* t : retiring) releaseTile(t);
+    retiring.clear();
     if (!g_worldWanted) r = -1;   // 6.37: nothing wanted on the login screens
 
     struct Want { int tx, ty; float d2; bool ahead; bool physics; };
-    std::vector<Want> want;
+    static std::vector<Want> want;
+    want.clear();
     if (g_worldWanted && g_havePhysicsFeet) {
         const int px = (int)floorf(32.0f-g_physicsFeet[1]/kTileSize);
         const int py = (int)floorf(32.0f-g_physicsFeet[0]/kTileSize);
         for (int tx=px-1; tx<=px+1; ++tx) for (int ty=py-1; ty<=py+1; ++ty) {
             if (tx<0 || tx>=64 || ty<0 || ty>=64 || !nearPhysics(tx,ty,kPhysicsLoad) ||
-                !g_index->hasTile(tx,ty) || findTile(tx,ty) ||
+                !missingTile(tx,ty) ||
                 !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
             const float dx=(32.0f-ty-0.5f)*kTileSize-g_physicsFeet[0];
             const float dy=(32.0f-tx-0.5f)*kTileSize-g_physicsFeet[1];
@@ -2923,7 +2946,7 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
     for (int dx = -r; dx <= r; ++dx)
         for (int dy = -r; dy <= r; ++dy) {
             int tx = ctx + dx, ty = cty + dy;
-            if (!g_index->hasTile(tx, ty) || findTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
+            if (!missingTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
                 !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
             float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
             float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
@@ -2939,7 +2962,7 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             for (int dy = -1; dy <= 1; ++dy) {
                 const int tx = ptx + dx, ty = pty + dy;
                 if (std::max(abs(tx - ctx), abs(ty - cty)) != r + 1) continue;   // only the next ring
-                if (!g_index->hasTile(tx, ty) || findTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
+                if (!missingTile(tx, ty) || nearPhysics(tx,ty,kPhysicsLoad) ||
                 !collisionRetryAllowed(JobKind::Terrain,w3d_tile_id(tx,ty),nowMs)) continue;
                 const float cxw = (32.0f - ty - 0.5f) * kTileSize, cyw = (32.0f - tx - 0.5f) * kTileSize;
                 const float ddx = cxw - camPos[0], ddy = cyw - camPos[1];
@@ -3537,27 +3560,23 @@ void streamerMemory(StreamMemory* o) {
 }
 GpuTex* streamerWhiteTexture() { return &g_white; }
 
-static Tile* tileAt(float wx, float wy) {
+static TileExt* tileAt(float wx, float wy) {
     if (!std::isfinite(wx) || !std::isfinite(wy) ||
         std::fabs(wx) > 64.0f * kTileSize || std::fabs(wy) > 64.0f * kTileSize) return nullptr;
     int tx = (int)floorf(32.0f - wy / kTileSize), ty = (int)floorf(32.0f - wx / kTileSize);
-    for (TileExt* t : g_tiles)
-        // TERR and its worker-built heightfield are published together.
-        // GRND/LIQD/COLL have their own publication pointers; unrelated
-        // textures/placements do not make already published collision unsafe.
-        if (!t->doomed && t->tx == tx && t->ty == ty && t->th) return t;
-    return nullptr;
+    if (unsigned(tx) >= 64 || unsigned(ty) >= 64) return nullptr;
+    TileExt* t = g_liveTiles[w3d_tile_id(tx, ty)];
+    return t && t->th ? t : nullptr;
 }
 
 bool streamerCollisionReadyAt(float wx, float wy) {
-    Tile* t = tileAt(wx, wy);
+    TileExt* t = tileAt(wx, wy);
     if (!t || !g_index) return false;
-    const uint32_t id = w3d_tile_id(t->tx, t->ty);
     // A present-but-unavailable exact ground entry is not the same as a legacy
     // pack with no exact ground. Do not silently walk on the fallback heightfield.
-    if (!t->grnd && g_index->find(W3D_ENTRY_GROUND, id)) return false;
-    if (!t->liq && g_index->find(W3D_ENTRY_LIQUID, id)) return false;
-    return t->coll || !g_index->find(W3D_ENTRY_COLLISION, id);
+    if (!t->grnd && t->groundEntry) return false;
+    if (!t->liq && t->liquidEntry) return false;
+    return t->coll || !t->collisionEntry;
 }
 
 bool streamerTileReadyAt(float wx, float wy) {
@@ -3590,7 +3609,7 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
     bool haveT = streamerGroundHeightEx(wx, wy, &terrain, &hole);
     // 6.17: in an ADT hole the "terrain" is a membrane filled in over the building's opening (Ironforge's gate): never a floor
     // above the feet - walking in through the gate climbed it step by step and carried the character up the mountain.
-    Tile* t = tileAt(wx, wy);
+    TileExt* t = tileAt(wx, wy);
     const uint8_t* coll = t ? t->coll : nullptr;
     // 6.21: nor where a building's floor lies under the membrane: the opening is open, the walker goes down onto that floor
     if (haveT && hole && !w3d_hole_terrain_usable(coll, wx, wy, zFeet, kStepHeight, terrain)) haveT = false;
@@ -3619,7 +3638,7 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
     // tile's collision is not loaded yet, or when the surface above is a building's (a ceiling) more than 6 yards up.
     // (Only for those cases: under the open world's ground with nothing of a building around - fallen through - the old lift
     // onto the terrain is the right way back; so is a short lift onto a floor just above, sunk through it.)
-    const bool collPending = !coll && t && g_index->find(W3D_ENTRY_COLLISION, w3d_tile_id(t->tx, t->ty));
+    const bool collPending = !coll && t && t->collisionEntry;
     // 7.12b: in a cave, a crypt, a building: a gap in its floor (no floor triangle under this one point) lifted the walker onto the
     // lowest surface above - the cave's roof or the hill over it (Teldrassil: thrown up onto the hillside over the Webwood cave,
     // out only by the hearthstone). With a building's floor around at the feet's height the height is kept: the gap is walked over.

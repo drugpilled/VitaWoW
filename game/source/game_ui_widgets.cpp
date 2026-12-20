@@ -45,7 +45,7 @@ uint32_t nameTint(const std::string& s) {
 
 }  // namespace
 
-ui::Font GameUi::listFont() const { return bigText_ ? Font::Normal : Font::Small; }
+ui::Font GameUi::listFont() const { return (bigText_ || windowEnlarged()) ? Font::Normal : Font::Small; }
 
 ui::Image GameUi::spellIcon(uint32_t spell) const {
     // 6.99: the weapon in hand first, as the game does - Attack and Shoot have icons of their own in SpellIcon.dbc (a generic

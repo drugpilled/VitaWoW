@@ -555,7 +555,6 @@ void OfflineSession::refreshCharacters() {
         c.map = p.mapId;
         c.x = p.x; c.y = p.y; c.z = p.z;
         c.firstLogin = false;
-        if (p.ghost) c.flags |= Character::kFlagGhost;
         for (int k = 0; k < 20; ++k) {
             const uint32_t entry = k < 19 ? p.equipment[(size_t)k] : 0;
             c.equipDisplay[k] = 0;
@@ -1124,7 +1123,6 @@ bool OfflineSession::saveAsync(std::string* errOut) {
 void OfflineSession::leaveWorld() {
     if (!inWorld_) return;
     save();
-    refreshCharacters();  // the character list must reflect the just-saved ghost state
     inWorld_ = false;
     world_.clearEvents();
 }

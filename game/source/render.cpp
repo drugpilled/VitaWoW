@@ -3323,6 +3323,7 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         in.radius = g.m->h->radius * g.scale;
         in.fade = c.fade;
         sunInModel(in.rot, in.lightModel);
+        if (in.fade < 1.0f) ++g.m->fadeCount;   // Grass uses the same transparent fade pass as ordinary doodads.
         g_grassInst.push_back(in);
     }
     for (const Instance& in : g_grassInst) {

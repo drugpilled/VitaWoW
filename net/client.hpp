@@ -81,8 +81,6 @@ struct Character {
     uint32_t zone = 0, map = 0;
     float x = 0, y = 0, z = 0;
     uint32_t guild = 0, flags = 0;
-    static constexpr uint32_t kFlagGhost = 0x00002000u; // CHARACTER_FLAG_GHOST in SMSG_CHAR_ENUM
-    bool ghost() const { return (flags & kFlagGhost) != 0; }
     bool firstLogin = false;
     // what the character wears, per equipment slot 0..18 (+ the first bag): ItemDisplayInfo id and inventory type
     uint32_t equipDisplay[20] = {};

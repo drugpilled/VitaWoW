@@ -914,7 +914,6 @@ LoginFlow::Scene LoginFlow::scene() const {
             const w3n::Character& c = cs[(size_t)ui_.character];
             s.id = c.race;
             s.character = true;
-            s.ghost = c.ghost();
             s.look = W3dLook{c.race, c.gender, c.skin, c.face, c.hairStyle, c.hairColor, c.facialHair};
             for (int k = 0; k < W3D_EQ_SLOTS; ++k) { s.equip[k] = c.equipDisplay[k]; s.equipInv[k] = c.equipInv[k]; }
             s.yaw = ui_.modelYaw;

@@ -87,7 +87,7 @@ std::mutex g_texLock;                         // the streamer's threads flush th
 std::map<uintptr_t, TexRec> g_texByData;      // keyed by the start of tex->data
 std::atomic<u32> g_texGen{1};                 // up with every record erased (g_texLock held): the render thread's cache below is then stale
 struct TexCache { uintptr_t key = 0; u32 gen = 0; TexRec* rec = nullptr; };
-TexCache g_texCache[64];
+TexCache g_texCache[512];
 std::vector<uintptr_t> g_eagerQ;              // WoWVita: textures flushed since, to upload ahead of their first draw
 std::vector<GLuint> g_glTexToDelete;          // GL work happens on the render thread only
 
@@ -136,6 +136,30 @@ std::map<uintptr_t, BufRec>::iterator allocOf(uintptr_t a) {
     return a < it->first + it->second.size ? it : g_bufs.end();
 }
 
+// Render-thread snapshots contain only GL names and numeric draw metadata.
+// No pointer into a map survives on the unlocked path. Workers invalidate
+// the canonical view before changing it. GL deletion still runs on the
+// render thread at FrameBegin. Bucket collisions only cause extra misses.
+std::atomic<u32> g_viewEpoch[4096]{};
+inline std::atomic<u32>& viewEpoch(uintptr_t base) {
+    return g_viewEpoch[((base >> 7) ^ (base >> 19)) & 4095];
+}
+inline void invalidateView(uintptr_t base) {
+    viewEpoch(base).fetch_add(1, std::memory_order_release);
+}
+struct CleanView {
+    uintptr_t address;
+    u32 epoch, bytes, offset, maximum;
+    GLuint gl;
+    uint8_t width;
+};
+struct CleanSet { CleanView entry[4]; unsigned replace; };
+CleanSet g_cleanViews[1024]{};
+inline CleanSet& cleanSet(uintptr_t address) {
+    const u32 h = (u32)(address >> 1) * 2654435769u;
+    return g_cleanViews[(h ^ (h >> 16)) & 1023];
+}
+
 void markDirtyRange(const void* p, u32 size) {
     if (!p || !size) return;
     uintptr_t a = (uintptr_t)p, e = a + size;
@@ -163,6 +187,7 @@ void markDirtyRange(const void* p, u32 size) {
         compat::visitViewsBefore(it->second.views, e, [&](uintptr_t viewStart, View& v) {
             const uintptr_t lo = std::max(a, viewStart), hi = std::min(e, viewStart + v.len);
             if (lo >= hi) return;
+            invalidateView(viewStart);
             v.dirtyLo = std::min(v.dirtyLo, (u32)(lo - viewStart));
             v.dirtyHi = std::max(v.dirtyHi, (u32)(hi - viewStart));
             v.maxCount = -1;
@@ -202,6 +227,7 @@ struct PartTimer {
 };
 
 // the last views looked up (render thread): the allocation and the view of an address, valid until an allocation changes
+u32 g_cleanHits = 0;
 u32 g_bufGen = 1;   // (g_bufLock held to change it)
 struct ViewCache {
     uintptr_t key = 0, base = 0, allocEnd = 0;
@@ -209,6 +235,8 @@ struct ViewCache {
     View* v = nullptr;
     compat::GeometrySpan span{};
     bool shared = false;
+    uint8_t width = 0;
+    u32 requested = 0;
 };
 ViewCache g_viewCache[512];
 
@@ -219,9 +247,23 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
     const uintptr_t a = (uintptr_t)p;
     const uint8_t width = maxIndex ? (u16idx ? 2 : 1) : 0;
     ++g_gl.bufferViews;
+    const u32 requested = need;
+    auto& bucket = cleanSet(a);
+    const bool cacheable = width ? (byteOffset && count > 0 && (u32)count == (need >> (width - 1)) && !(need & (width - 1)) &&
+                                     target == GL_ELEMENT_ARRAY_BUFFER) : target == GL_ARRAY_BUFFER;
+    if (cacheable) {
+        for (const CleanView& hit : bucket.entry) {
+            if (hit.address != a || hit.width != width || (width ? hit.bytes != need : hit.bytes < need)) continue;
+            if (hit.epoch != viewEpoch(a - hit.offset).load(std::memory_order_acquire)) continue;
+            if (width) { *byteOffset = hit.offset; *maxIndex = hit.maximum; }
+            ++g_cleanHits;
+            bindBuf(target, hit.gl);
+            return hit.gl;
+        }
+    }
     std::lock_guard<std::mutex> g(g_bufLock);
     ViewCache& vc = g_viewCache[((a >> 2) ^ (a >> 11) ^ (a >> 19)) & 511];
-    if (vc.key != a || vc.gen != g_bufGen ||
+    if (vc.key != a || vc.gen != g_bufGen || (!vc.shared && (vc.width != width || vc.requested != need)) ||
         (vc.shared && !compat::matchesSpan(vc.base, vc.span, a, need, width))) {
         auto al = allocOf(a);
         if (al == g_bufs.end()) return 0;
@@ -229,7 +271,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
         const bool shared = sp != al->second.geometry.end();
         const uintptr_t base = shared ? sp->first : a;
         vc = {a, base, al->first + al->second.size, g_bufGen,
-              &al->second.views[base], shared ? sp->second : compat::GeometrySpan{}, shared};
+              &al->second.views[base], shared ? sp->second : compat::GeometrySpan{}, shared, width, need};
     }
     const uintptr_t base = vc.base;
     const u32 room = (u32)(vc.allocEnd - base);
@@ -277,6 +319,13 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
             }
             *maxIndex = v.maxIndex;
         }
+    }
+    if (cacheable && vc.shared && v.gl) {
+        auto* slot = &bucket.entry[bucket.replace++ & 3];
+        for (auto& old : bucket.entry)
+            if (old.address == a && old.width == width) { slot = &old; break; }
+        *slot = {a, viewEpoch(base).load(std::memory_order_relaxed), width ? requested : vc.span.bytes,
+                 (u32)(a - base), width ? *maxIndex : 0, v.gl, width};
     }
     return v.gl;
 }
@@ -1020,6 +1069,12 @@ TevKey g_lastKey;
 u32 g_lastVs = 0;
 Program* g_lastProg = nullptr;   // (reset when the programs are all deleted)
 
+// Alternating opaque / cutout / colored draws often return to a recent
+// program. Pointers to unordered_map elements remain valid across rehashes.
+struct RecentProgram { TevKey key; u32 vs; Program* program; };
+RecentProgram g_recentPrograms[8]{};
+unsigned g_nextProgram = 0;
+
 Program* currentProgram() {
     if (!S.program || !S.program->vertexShader || !S.program->vertexShader->dvle) return nullptr;
     DVLE_s* dv = S.program->vertexShader->dvle;
@@ -1027,7 +1082,14 @@ Program* currentProgram() {
     TevKey k;
     fillTevKey(k);
     if (g_lastProg && g_lastVs == dv->id && !memcmp(&k, &g_lastKey, sizeof k)) return g_lastProg;
-    const std::string key = tevKeyString(dv->id);
+    for (const auto& recent : g_recentPrograms) {
+        if (recent.program && recent.vs == dv->id && !memcmp(&recent.key, &k, sizeof k)) {
+            g_lastKey = k; g_lastVs = dv->id; g_lastProg = recent.program;
+            return g_lastProg;
+        }
+    }
+    std::string key((const char*)&k, sizeof k);
+    key.append((const char*)&dv->id, 4);
     auto it = g_programs.find(key);
     Program* p;
     if (it != g_programs.end()) p = it->second.failed ? nullptr : &it->second;
@@ -1035,7 +1097,10 @@ Program* currentProgram() {
         p = buildProgram(key, dv);
         if (p) rememberProgram(key);
     }
-    if (p) { g_lastKey = k; g_lastVs = dv->id; g_lastProg = p; }
+    if (p) {
+        g_recentPrograms[g_nextProgram++ & 7] = {k, dv->id, p};
+        g_lastKey = k; g_lastVs = dv->id; g_lastProg = p;
+    }
     return p;
 }
 
@@ -1225,7 +1290,7 @@ void bindTextures(Program& p, float flip[6]) {
         if (data) {
             // the textures drawn lately: a record stays where it is until the texture is deleted (g_texGen)
             const uintptr_t a = (uintptr_t)data;
-            TexCache& tc = g_texCache[((a >> 4) ^ (a >> 10)) & 63];
+            TexCache& tc = g_texCache[((a >> 7) ^ (a >> 16)) & 511];
             if (tc.key == a && tc.gen == g_texGen.load(std::memory_order_acquire)) {
                 rec = tc.rec;
             } else {
@@ -1237,6 +1302,14 @@ void bindTextures(Program& p, float flip[6]) {
                 }
             }
         }
+        // Repeated materials need no GL state change, even if another unit is active.
+        if (rec && rec->gl && G.boundTex[u] == rec->gl && !rec->dirty &&
+            rec->appliedParam == S.texParam[u]) {
+            ++g_gl.texBindCalls;
+            if (rec->target) { flip[u * 2] = 0.0f; flip[u * 2 + 1] = 1.0f; }
+            continue;
+        }
+        if (!rec && !G.boundTex[u]) continue;
         if (G.activeUnit != u) { glActiveTexture(GL_TEXTURE0 + u); G.activeUnit = u; }
         if (rec) {
             if (!rec->gl) glGenTextures(1, &rec->gl);
@@ -1387,7 +1460,8 @@ bool prepareDraw(u32 vertices) {
             off += attrSize(fmt, cnt);
         }
     }
-    for (int r = 0; r < 16; ++r) {
+    for (u32 changed = (enabled ^ G.attribEnabled) & 0xffff; changed; changed &= changed - 1) {
+        const unsigned r = __builtin_ctz(changed);
         const u32 bit = 1u << r;
         if ((enabled & bit) && !(G.attribEnabled & bit)) glEnableVertexAttribArray(r);
         else if (!(enabled & bit) && (G.attribEnabled & bit)) {
@@ -1780,6 +1854,7 @@ void C3D_Fini(void) {
     if (!S.inited) return;
     for (auto& kv : g_programs)
         if (kv.second.prog) glDeleteProgram(kv.second.prog);
+    for (auto& recent : g_recentPrograms) recent.program = nullptr;
     g_programs.clear();
     g_lastProg = nullptr;
     for (auto& kv : g_vs)
@@ -1893,6 +1968,7 @@ extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* program
     *texBindCalls = g_gl.texBindCalls; *drawMs = g_gl.drawMs; *viewMs = g_gl.viewMs; *texMs = g_gl.texMs; *driverMs = g_gl.driverMs;
 }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
+extern "C" uint32_t compatCleanViewHits() { return g_cleanHits; }
 extern "C" uint32_t compatGlTimerCalls() { return g_gl.timerCalls; }
 // what one clock read costs (us): the timers' own price, which the profile takes off
 extern "C" double compatGlTimerCostUs() {
@@ -2406,6 +2482,7 @@ void compatRetireGeometry(const void* p, u32 bytes) {
     auto& views = al->second.views;
     auto it = views.lower_bound(a);
     while (it != views.end() && it->first - a < bytes) {
+        invalidateView(it->first);
         if (it->second.gl) g_glBufToDelete.push_back(it->second.gl);
         it = views.erase(it);
     }
@@ -2438,6 +2515,10 @@ void gpuMemAdded(void* p, size_t size) {
     std::lock_guard<std::mutex> g(g_bufLock);
     BufRec& r = g_bufs[(uintptr_t)p];
     r.size = (u32)size;
+    for (auto& kv : r.views) {
+        invalidateView(kv.first);
+        if (kv.second.gl) g_glBufToDelete.push_back(kv.second.gl);
+    }
     r.views.clear();
     r.geometry.clear();
     ++g_bufGen;
@@ -2446,8 +2527,10 @@ void gpuMemRemoved(void* p) {
     std::lock_guard<std::mutex> g(g_bufLock);
     auto it = g_bufs.find((uintptr_t)p);
     if (it == g_bufs.end()) return;
-    for (auto& kv : it->second.views)
+    for (auto& kv : it->second.views) {
+        invalidateView(kv.first);
         if (kv.second.gl) g_glBufToDelete.push_back(kv.second.gl);
+    }
     g_bufs.erase(it);
     ++g_bufGen;
 }

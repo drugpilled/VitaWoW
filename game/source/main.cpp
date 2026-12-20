@@ -491,11 +491,11 @@ static bool transportDeckAt(w3n::GameSession& g, const w3n::WorldObject* go,
 }
 static bool transportDeckSpan(w3n::GameSession& g,const w3n::WorldObject* go,
                               const w3n::TransportPose& pose,float x,float y,float nx,float ny,
-                              float upper,terrain_sweep::Span& span) {
+                              float upper,terrain_sweep::Span& span,float lower) {
     const auto* dk=transportDeck(g,go);
     if (!dk || !pose.valid || go->predicted) return false;
     const float scale=transportScale(go);
-    if (pose.z+dk->z*scale>upper) return false;
+    if (pose.z+dk->z*scale>upper || pose.z+dk->z*scale<lower) return false;
     float a[3],b[3];
     w3n::worldToTransport(pose,x,y,upper,0,a,nullptr);
     w3n::worldToTransport(pose,nx,ny,upper,0,b,nullptr);
@@ -3404,9 +3404,9 @@ int main() {
                             if (!aboard) {
                                 float station=0;
                                 terrain_sweep::Span deckSpan;
-                                const bool haveSpan=pose && transportDeckSpan(*game,go,*pose,pl[0],pl[1],x,y,pl[2]+kStepHeight,deckSpan);
+                                const bool haveSpan=pose && transportDeckSpan(*game,go,*pose,pl[0],pl[1],x,y,pl[2]+kStepHeight,deckSpan,pl[2]-0.6f);
                                 const auto coverage=streamerTransportSupportCorridor(pl[0],pl[1],x,y,pl[2]+kStepHeight,
-                                    haveSpan?deckSpan.lo:1,haveSpan?deckSpan.hi:0,true);
+                                    haveSpan?deckSpan.lo:1,haveSpan?deckSpan.hi:0,true,pl[2]-0.6f);
                                 if (coverage!=TerrainCoverage::Covered) return false;
                                 if (!collisionCorridor(pl[0],pl[1],x,y) ||
                                     !streamerStationarySupport(x,y,pl[2],&station) ||
@@ -3467,8 +3467,8 @@ int main() {
                                     const auto* go=game->objects.find(guid);
                                     if (!go || go->predicted || (go->isPathTransport() && pose.map!=game->mapId())) continue;
                                     terrain_sweep::Span ds;
-                                    if (transportDeckSpan(*game,go,pose,pl[0],pl[1],x,y,upper,ds) &&
-                                        streamerTransportSupportCorridor(pl[0],pl[1],x,y,upper,ds.lo,ds.hi,true)==TerrainCoverage::Covered)
+                                    if (transportDeckSpan(*game,go,pose,pl[0],pl[1],x,y,upper,ds,pl[2]-0.6f) &&
+                                        streamerTransportSupportCorridor(pl[0],pl[1],x,y,upper,ds.lo,ds.hi,true,pl[2]-0.6f)==TerrainCoverage::Covered)
                                         alternate=true;
                                 }
                                 if(!alternate&&!escaping)return false;

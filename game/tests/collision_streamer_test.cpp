@@ -204,8 +204,8 @@ int main(int argc,char** argv) {
         check("real streamer path rejects crossing disconnected floors",
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
         check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
-        check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true)==TerrainCoverage::Covered);
-        check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true)==TerrainCoverage::Gap);
+        check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true,9.4f)==TerrainCoverage::Covered);
+        check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true,9.4f)==TerrainCoverage::Gap);
         check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);
         const float a[3]={2.1f,0.5f,12},b[3]={5.5f,0.5f,9};
         TerrainSweepHit hit;
@@ -229,7 +229,7 @@ int main(int argc,char** argv) {
                 float z=0;bool building=false;
                 check("placed object supports exact floor",streamerSupportBelow(20,20,16,&z,&building)&&building&&std::fabs(z-15)<0.02f);
                 check("moving carriage cannot masquerade as stationary support",!streamerStationarySupport(20,20,15,&z));
-                check("stationary chord ignores moving object collision",streamerTransportSupportCorridor(19.5f,20,20.5f,20,16,1,0,true)==TerrainCoverage::Gap);
+                check("stationary chord ignores moving object collision",streamerTransportSupportCorridor(19.5f,20,20.5f,20,16,1,0,true,14.4f)==TerrainCoverage::Gap);
                 check("placed object provides continuous support",streamerSupportCorridor(19.5f,20,20.5f,20,16)==TerrainCoverage::Covered);
                 const float a[3]={18.5f,20,18},b[3]={21.5f,20,12};
                 TerrainSweepHit hit;

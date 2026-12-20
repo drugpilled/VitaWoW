@@ -3753,19 +3753,19 @@ bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* h
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,true);
 }
-TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper,double deckFrom,double deckTo,bool stationaryOnly) {
+TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper,double deckFrom,double deckTo,bool stationaryOnly,float lower) {
     using namespace terrain_sweep;
     Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
     if(deckFrom>=0 && deckTo<=1 && deckFrom<=deckTo)c.add({deckFrom,deckTo});
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){if(stationaryOnly)supportBand(a,b,u,v,w,lower,c);else support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
         return TerrainCoverage::Unavailable;
     if(c.covered())return TerrainCoverage::Covered;
     return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
 }
 
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
-    return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false);
+    return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false,0);
 }
 
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {

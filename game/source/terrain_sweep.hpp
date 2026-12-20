@@ -95,6 +95,13 @@ inline void support(Point a,Point b,Point u,Point v,Point w,Coverage& c) {
     Span s;double za,zb;
     if(span(a,b,u,v,w,s,za,zb)&&clipPositive(a.z-za,b.z-zb,s))c.add(s);
 }
+// A station transfer must be continuously supported at a reachable height,
+// not merely above some distant terrain or lower building storey.
+inline void supportBand(Point a,Point b,Point u,Point v,Point w,float lower,Coverage& c) {
+    Span s;double za,zb;
+    if(span(a,b,u,v,w,s,za,zb)&&clipPositive(a.z-za,b.z-zb,s)&&
+       clipPositive(za-lower,zb-lower,s))c.add(s);
+}
 // Bounding cells of the segment, not only the endpoint cell. Saturation is
 // explicit and fail-closed; duplicate references do not change earliest hit.
 template<class Visit>

@@ -513,7 +513,7 @@ bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHi
 bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper);
-TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper, double deckFrom,double deckTo,bool stationaryOnly);
+TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper, double deckFrom,double deckTo,bool stationaryOnly,float lower);
 bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius
 // kWalkerRadius, feet at zFeet) from (fromX, fromY) towards (*toX, *toY), stopping at walls

@@ -9,6 +9,7 @@
 #include "w3d_farobj.h"
 #include "world.h"
 #include "geometry_upload.hpp"
+#include "spatial_visits.hpp"
 #include "shadows.hpp"
 #include "hlod.hpp"
 #include "w3d_hlod.h"
@@ -2052,10 +2053,13 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
     g_posedList = &list;
     g_poseOff.assign(list.size(), -1);
     g_unitLod.assign(list.size(), 0);
-    struct Shared { const uint8_t* blob; int seq; bool loop; int off; };
+    const uint32_t tick = (clockMs != ~0u ? clockMs : g_nowMs6) / 100u;
+    struct Shared { const uint8_t* blob; crowd::PoseKey key; };
+    static std::vector<crowd::PoseKey> previous;
     static std::vector<Shared> shared;
     shared.clear();
-    std::vector<uint8_t> isFar(list.size(), 0);
+    static std::vector<uint8_t> isFar;
+    isFar.assign(list.size(), 0);
     size_t total = 0;
     for (size_t i = 0; i < list.size(); ++i) {
         const W3dCreatureHeader* h;
@@ -2071,16 +2075,24 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
             const uint8_t* blob = ci.disp->model->blob;
             int found = -1;
             for (const Shared& x : shared)
-                if (x.blob == blob && x.seq == ci.seq && x.loop == ci.loop) { found = x.off; break; }
+                if (x.blob == blob && x.key.seq == ci.seq && x.key.loop == ci.loop) { found = x.key.offset; break; }
             if (found >= 0) { g_poseOff[i] = found; ++fc.sharedPoses; continue; }
-            shared.push_back({blob, ci.seq, ci.loop, (int)total});
+            shared.push_back({blob, {ci.disp->model->loadSerial, tick, h->boneCount, ci.seq, (int)total, ci.loop}});
         }
         g_poseOff[i] = (int)total;
         total += h->boneCount;
     }
     if (g_posePool.size() < total) g_posePool.resize(total);
-    const float sharedMs = (float)((clockMs != ~0u ? clockMs : g_nowMs6) / 100u * 100u);
-    for (const Shared& x : shared) w3d_anim_pose(x.blob, x.seq, sharedMs, x.loop ? 1 : 0, g_posePool.data() + x.off);
+    // Evaluate before near units write their disjoint ranges. Changed order or
+    // offsets simply cause misses. Truncating removes all abandoned slots.
+    previous.resize(shared.size());
+    for (size_t i = 0; i < shared.size(); ++i) {
+        const auto& x = shared[i];
+        if (x.key.matches(previous[i])) ++fc.farPoseHits;
+        else w3d_anim_pose(x.blob, x.key.seq, (float)(tick * 100u), x.key.loop ? 1 : 0,
+                           g_posePool.data() + x.key.offset);
+        previous[i] = x.key;
+    }
     // 6.99: the units between the near ring and the far ones are posed less often - every 2nd frame from 22 yd, every 3rd from
     // 45 yd (the frames staggered by the unit, so the work spreads); between those frames the last pose is drawn again. A camp
     // of 25 Turtle WoW refugees (88-162 bones each) cost ~3 ms of posing a frame. A new sequence or model is posed at once.
@@ -2194,6 +2206,7 @@ static bool posesJoin(const std::vector<CreatureInstance>* list, FrameCounters& 
     if (g_job.list != list || g_poseOff.size() != list->size()) return false;
     fc.farUnits += g_job.fc.farUnits;
     fc.sharedPoses += g_job.fc.sharedPoses;
+    fc.farPoseHits += g_job.fc.farPoseHits;
     fc.posesFresh += g_job.fc.posesFresh;
     fc.posesReused += g_job.fc.posesReused;
     fc.poseMs += g_job.fc.poseMs;
@@ -2443,31 +2456,13 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         const int unitLod = posed ? g_unitLod[ci_i] : 0;
         const W3dSubLod* subLods = d->model->lods;
         const bool farSkel = unitLod >= W3D_MODEL_LODS && subLods && h->farPalette && h->farPalette <= h->paletteCount;
-        for (u32 i = 0; i < h->submeshCount; ++i) {
+        if (!d->drawPlan.built) {
+            d->drawPlan.build(d->model->id, sm, h->submeshCount, ct, h->texCount, d->d,
+                              d->look != 0, d->tex[W3D_CTEX_CAPE - 1] != nullptr);
+            ++fc.planBuilds;
+        }
+        for (uint32_t i : d->drawPlan.pieces) {
             const W3dSkinSubmesh& m = sm[i];
-            // WoWVita: the Voidwalker's model (display 1132 / 1130) carries a second pair of bracers
-            // that the game never shows - they float behind/above it. The original skip required a
-            // 153-index count that no longer matches after re-conversion, so the pair came back.
-            // Skip the later pair for this model regardless of index count, and by shape for any pack.
-            if (d->model && d->model->id == 2362184539u && (i == 3 || i == 4)) continue;
-            if (i >= 2) {
-                bool dup = false;
-                for (u32 j = 0; j < i && !dup; ++j)
-                    dup = sm[j].geoset == m.geoset && sm[j].texSlot == m.texSlot && sm[j].indexCount == m.indexCount && m.indexCount > 0;
-                if (dup) continue;
-            }
-            if (d->d.geosetCount) {
-                bool on = false;
-                for (int k = 0; k < d->d.geosetCount && !on; ++k) on = d->d.geosets[k] == m.geoset;
-                if (!on) continue;
-            }
-            // 7.03: a player's piece with no texture to wear (the model's own art is not a type the converter knows) or a cloak
-            // with no cloak worn was drawn in the white stand-in texture - Turtle WoW's Goblin showed a pale ragged flap sticking
-            // out of its side. Such pieces are skipped (only for players: a monster's untextured part stays as it was).
-            if (d->look) {
-                if (m.texSlot == W3D_NO_TEXTURE) continue;
-                if (m.texSlot < h->texCount && ct[m.texSlot].kind == W3D_CTEX_CAPE && !d->tex[W3D_CTEX_CAPE - 1]) continue;
-            }
             const bool farHere = farSkel && subLods[i].indexCount[W3D_MODEL_LODS - 1];
             const int wantPal = farHere ? h->farPalette - 1 : m.palette;
             if (wantPal != curPal && wantPal < (int)h->paletteCount) {
@@ -3284,15 +3279,9 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 for (int k = 0; k < 4; ++k) if (ge0[e].model[k] && ge0[e].weight[k]) { ++want; if (t->grassModels[(size_t)e * 4 + (size_t)k]) ++got; }
             perf::event("grass tile %d,%d near the camera: %u effects, %u models asked for, %u loaded", (int)t->tx, (int)t->ty, (unsigned)gh0->effectCount, want, got);
         }
-        const float cs = kTileSize / 16.0f;
-        for (int ci = 0; ci < 256; ++ci) {
-            const int cy = ci / 16, cx = ci % 16;
-            const float ccx = minX + (1.0f - ((float)cy + 0.5f) / 16.0f) * kTileSize, ccy = minY + (1.0f - ((float)cx + 0.5f) / 16.0f) * kTileSize;
-            const float dx = ccx - fr.cam[0], dy = ccy - fr.cam[1];
-            const float reach = range + cs;
-            if (dx * dx + dy * dy > reach * reach) continue;
+        spatial::grassCells(minX, minY, kTileSize, fr.cam[0], fr.cam[1], range, [&](int ci) {
             if (!t->grassBuilt[(size_t)ci]) {
-                if (builds <= 0) continue;
+                if (builds <= 0) return;
                 --builds;
                 t->grassBuilt[(size_t)ci] = 1;
                 grassBuildChunk(t, ci);
@@ -3318,7 +3307,7 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                 if (gf < 0.03f) continue;
                 cands.push_back({px * px + py * py, &g, std::min(gf, 1.0f)});
             }
-        }
+        });
     }
     if (cands.size() > cap) {
         std::nth_element(cands.begin(), cands.begin() + (std::ptrdiff_t)cap, cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });

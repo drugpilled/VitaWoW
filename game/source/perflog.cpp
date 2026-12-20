@@ -166,7 +166,7 @@ struct Window {
     Acc phase[kPhases];
     Acc passMs[FrameCounters::kPasses], passDraws[FrameCounters::kPasses], passTris[FrameCounters::kPasses];
     Acc draws, tris, binds, batches, lod[3], water, inst, bld, markers, units, bones, pose, fxMs, fxQuads, fxParticles, fxGlows,
-        fxSources, eyes, kicks, kickLead, kickMs, mtxMs, chCull, chTest, fading, mlod0, mlod1, mlod2, blod0, blod1, blod2, farUnits, sharedPoses, posesFresh, posesReused, poseWait, posesThr, gSplit[4], sbGroups, sbMembers, sbDraws, sbBuilt;
+        fxSources, eyes, kicks, kickLead, kickMs, mtxMs, chCull, chTest, fading, mlod0, mlod1, mlod2, blod0, blod1, blod2, farUnits, sharedPoses, farPoseHits, planBuilds, posesFresh, posesReused, poseWait, posesThr, gSplit[4], sbGroups, sbMembers, sbDraws, sbBuilt;
     Acc dTris[3][4], dDraws[3][4], sbTris[3], sbDrawsBl[3];   // 6.51
     Acc pvsOn, pvsDood, pvsTerr, pvsRead, pvsBldg, pvsFar;   // 6.54
     Acc hlodBlocks, hlodHidden, hlodSkip, hlodTris, hlodTiles, hlodKB;   // 6.57
@@ -496,6 +496,7 @@ void endFrame(const FrameCounters& fc) {
     w.mtxMs.add(fc.matrixMs); w.chCull.add(fc.chunksCulled); w.chTest.add(fc.chunksTested); w.fading.add(fc.fading);
     w.mlod0.add(fc.lodDraws[0]); w.mlod1.add(fc.lodDraws[1]); w.mlod2.add(fc.lodDraws[2]);
     w.blod0.add(fc.bldgLod[0]); w.blod1.add(fc.bldgLod[1]); w.blod2.add(fc.bldgLod[2]);   // 6.47
+    w.farPoseHits.add(fc.farPoseHits); w.planBuilds.add(fc.planBuilds);
     w.farUnits.add(fc.farUnits); w.sharedPoses.add(fc.sharedPoses); w.posesFresh.add(fc.posesFresh); w.posesReused.add(fc.posesReused);
     w.pvsOn.add(fc.pvsOn); w.pvsDood.add(fc.pvsDood); w.pvsTerr.add(fc.pvsTerr); w.pvsRead.add(fc.pvsRead);   // 6.54
     w.pvsBldg.add(fc.pvsBldg); w.pvsFar.add(fc.pvsFar);   // 6.54d
@@ -713,6 +714,7 @@ void second(const Context& c) {
     // stage 6.12: draws of models and units by mesh level (0 = full), far units and how many of them reused a pose
     r.num("r_mlod0", w.mlod0.avg(), 0); r.num("r_mlod1", w.mlod1.avg(), 0); r.num("r_mlod2", w.mlod2.avg(), 0);
     r.num("r_blod0", w.blod0.avg(), 0); r.num("r_blod1", w.blod1.avg(), 0); r.num("r_blod2", w.blod2.avg(), 0);   // 6.47
+    r.num("r_far_pose_hits", w.farPoseHits.avg(), 2); r.num("r_plan_builds", w.planBuilds.avg(), 2);
     r.num("r_far_units", w.farUnits.avg(), 1); r.num("r_shared_poses", w.sharedPoses.avg(), 1); r.num("r_poses_fresh", w.posesFresh.avg(), 1); r.num("r_poses_reused", w.posesReused.avg(), 1);   // stage 6.11: instances drawn alpha-blended (appearing / edge of the distance)
     r.num("r_markers", w.markers.avg(), 0);
     r.num("r_units", w.units.avg(), 1);

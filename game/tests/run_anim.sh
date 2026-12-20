@@ -13,3 +13,6 @@ g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/tests/stub" -I"
     "$N/game_services.cpp" "$N/game_mail.cpp" "$N/game_auction.cpp" "$N/game_trade.cpp" "$N/game_water.cpp" "$N/tables.cpp" "$N/result_text.cpp" \
     "$N/objects.cpp" "$N/transport.cpp" "$N/movement.cpp" "$N/client.cpp" "$N/crypto.cpp" "$N/socket.cpp" "$N/inflate.cpp" -o "$OUT/anim_test"
 "$OUT/anim_test" "${1:-/tmp/w3d_stage5/fight.w3dl}"
+g++ -std=gnu++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/source" -I"$P/../common" \
+    "$P/tests/crowd_render_test.cpp" -o "$OUT/crowd_render_test"
+"$OUT/crowd_render_test"

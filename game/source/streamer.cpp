@@ -886,6 +886,8 @@ CreatureModel* acquireCreatureModel(uint32_t id) {
     const W3dEntry* e = g_index->find(W3D_ENTRY_CREATURE, id);
     if (!e) return nullptr;
     CreatureModel* m = new CreatureModel;
+    static uint64_t serial = 0;  // model acquisition is on the main thread
+    m->loadSerial = ++serial;
     m->id = id;
     m->refs = 1;
     m->size = e->size;

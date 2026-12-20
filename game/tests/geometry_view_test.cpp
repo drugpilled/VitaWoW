@@ -27,7 +27,55 @@ void glBufferSubData(GLenum t, GLintptr offset, GLsizeiptr n, const void* p) {
     ++partials;
 }
 }
+namespace {
+struct Pointer { int n; GLenum type; int stride; uintptr_t offset; } pointers[16]{};
+unsigned pointerCalls = 0;
+}
+extern "C" void glVertexAttribPointer(GLuint reg, GLint n, GLenum type, GLboolean, GLsizei stride, const void* p) {
+    pointers[reg] = {n, type, stride, (uintptr_t)p};
+    ++pointerCalls;
+}
+
+static void checkLayout() {
+    C3D_AttrInfo ai{};
+    ai.flags[0] = (GPU_BYTE | (2u << 2)) | ((GPU_FLOAT | (1u << 2)) << 4);
+    ai.permutation = 0x31;
+    C3D_BufCfg bc{};
+    bc.flags[0] = 0x1c0; // byte3, four bytes of padding, float2
+    bc.flags[1] = (3u << 28) | (16u << 16);
+    assert(bindLayout(ai, bc, 9, 16) == 10);
+    assert(pointerCalls == 2 && pointers[1].n == 3 && pointers[1].type == GL_BYTE);
+    assert(pointers[3].offset == 8 && pointers[3].type == GL_FLOAT && pointers[3].n == 2);
+    for (int i = 0; i < 10000; ++i) assert(bindLayout(ai, bc, 9, 16) == 10);
+    assert(pointerCalls == 2);
+    bindLayout(ai, bc, 10, 16);
+    assert(pointerCalls == 4);
+    forgetAttribPtrs();
+    bindLayout(ai, bc, 10, 16);
+    assert(pointerCalls == 6);
+    unsigned char client[32]{};
+    bc.ptr = client;
+    bindLayout(ai, bc, 0, 16);
+    assert(pointers[3].offset == (uintptr_t)(client + 8));
+    bc.ptr = client + 4;
+    bindLayout(ai, bc, 0, 16);
+    assert(pointers[3].offset == (uintptr_t)(client + 12));
+    bindLayout(ai, bc, 10, 16);
+    assert(pointerCalls == 12 && pointers[3].offset == 8);
+    ai.permutation = 0x42;
+    assert(bindLayout(ai, bc, 10, 16) == 20 && pointers[4].offset == 8);
+    bc.flags[0] = 0x10;
+    bc.flags[1] = (2u << 28) | (12u << 16);
+    bindLayout(ai, bc, 10, 12);
+    assert(pointers[4].offset == 4 && pointers[4].stride == 12);
+    ai.flags[0] = GPU_SHORT;
+    bindLayout(ai, bc, 10, 12);
+    assert(pointers[2].type == GL_SHORT && pointers[2].n == 1);
+    forgetAttribPtrs();
+}
+
 int main() {
+    checkLayout();
     alignas(16) std::array<uint8_t, 1024> pool{};
     compat::gpuMemAdded(pool.data(), pool.size());
     auto* verts = pool.data() + 16;

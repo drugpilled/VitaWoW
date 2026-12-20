@@ -609,31 +609,24 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
         const float dx = *sx - cx, dy = *sy - cy;
         return dx * dx + dy * dy <= (R - 3) * (R - 3);
     };
+    // Project once. Queue painted dots separately to retain the original
+    // layering of quest givers, tracked resources, objectives and kills.
+    struct Dot { float x, y; uint32_t color; };
+    static std::vector<Dot> tracked, kills;
+    tracked.clear();
+    kills.clear();
+    const auto* self = g.selfObject();
+    const uint32_t trackC = self ? self->field(w3n::UF::PLAYER_TRACK_CREATURES) : 0;
+    const uint32_t trackR = self ? self->field(w3n::UF::PLAYER_TRACK_RESOURCES) : 0;
+    const bool showKills = in.questKillEntries && !in.questKillEntries->empty();
     for (auto& [guid, o] : g.objects.all()) {
-        if (!o.hasPos || o.self || !o.isUnitLike()) continue;
-        float p[3];
+        if (!o.hasPos || o.self) continue;
+        const bool unit = o.isUnitLike();
+        if (!unit && !(trackR && o.type == w3n::ObjType::GameObject)) continue;
+        float p[3], sx, sy;
         o.positionAt(in.nowMs, p);
-        float sx, sy;
         if (!toMini(p[0], p[1], &sx, &sy)) continue;
-        const uint32_t st = g.questGiverStatus(guid);
-        const char* mark = st && !o.dead() ? w3n::questMarkGlyph(st) : "";
-        if (mark[0] && !w3n::questMarkGrey(st)) {
-            ui::Image qi = ui::assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
-            if (qi.ok()) l.imagePartF(sx - 4, sy - 4, 8, 8, qi, 0, 0, 1, 1);
-            else l.textCentered((int)sx, (int)sy - 5, mark, kGold, true);
-        } else if (guid == g.target()) {
-            l.quadF(sx - 1.5f, sy - 1.5f, sx + 1.5f, sy + 1.5f, 0, 0, 0, 0, selectionColor(g, o), ui::kTexNone, kHudFlat);
-        }
-        if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGold);
-    }
-    // batch L: tracking (PLAYER_TRACK_CREATURES / RESOURCES): tracked creatures as yellow dots, herbs green, ore and the
-    // other lock kinds (treasure ...) gold, like the original's minimap blips
-    uint32_t trackC = 0, trackR = 0;
-    for (auto& [guid, o] : g.objects.all())
-        if (o.self) { trackC = o.field(w3n::UF::PLAYER_TRACK_CREATURES); trackR = o.field(w3n::UF::PLAYER_TRACK_RESOURCES); break; }
-    if (trackC || trackR)
-        for (auto& [guid, o] : g.objects.all()) {
-            if (!o.hasPos || o.self) continue;
+        if (trackC || trackR) {
             uint32_t color = 0;
             if (trackC && o.type == w3n::ObjType::Unit && !o.dead() && o.creatureType >= 1 && o.creatureType <= 32 && (trackC & (1u << (o.creatureType - 1))))
                 color = hudRgba(255, 220, 40);
@@ -645,14 +638,30 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
                         if (c.type == 2 && c.index >= 1 && c.index <= 32 && (trackR & (1u << (c.index - 1))))
                             color = c.index == 2 ? hudRgba(90, 230, 90) : hudRgba(255, 200, 60);
             }
-            if (!color) continue;
-            float p[3];
-            o.positionAt(in.nowMs, p);
-            float sx, sy;
-            if (!toMini(p[0], p[1], &sx, &sy)) continue;
-            l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
-            l.quadF(sx - 1.25f, sy - 1.25f, sx + 1.25f, sy + 1.25f, 0, 0, 0, 0, color, ui::kTexNone, kHudFlat);
+            if (color) tracked.push_back({sx, sy, color});
         }
+        if (!unit) continue;
+        if (showKills && o.type == w3n::ObjType::Unit && !o.dead()) {
+            const uint32_t ent = o.entry();
+            if (ent && std::find(in.questKillEntries->begin(), in.questKillEntries->end(), ent) != in.questKillEntries->end())
+                kills.push_back({sx, sy, hudRgba(255, 60, 60)});
+        }
+        const uint32_t st = g.questGiverStatus(guid);
+        const char* mark = st && !o.dead() ? w3n::questMarkGlyph(st) : "";
+        if (mark[0] && !w3n::questMarkGrey(st)) {
+            ui::Image qi = ui::assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
+            if (qi.ok()) l.imagePartF(sx - 4, sy - 4, 8, 8, qi, 0, 0, 1, 1);
+            else l.textCentered((int)sx, (int)sy - 5, mark, kGold, true);
+        } else if (guid == g.target()) {
+            l.quadF(sx - 1.5f, sy - 1.5f, sx + 1.5f, sy + 1.5f, 0, 0, 0, 0, selectionColor(g, o), ui::kTexNone, kHudFlat);
+        }
+        if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGold);
+    }
+    for (const Dot& dot : tracked) {
+        const float sx = dot.x, sy = dot.y;
+        l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+        l.quadF(sx - 1.25f, sy - 1.25f, sx + 1.25f, sy + 1.25f, 0, 0, 0, 0, dot.color, ui::kTexNone, kHudFlat);
+    }
     // Quest objective locations and kill-mob highlights
     if (in.questBlips)
         for (const auto& bp : *in.questBlips) {
@@ -661,17 +670,11 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
             l.quadF(sx - 2.5f, sy - 2.5f, sx + 2.5f, sy + 2.5f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
             l.quadF(sx - 1.75f, sy - 1.75f, sx + 1.75f, sy + 1.75f, 0, 0, 0, 0, bp.color, ui::kTexNone, kHudFlat);
         }
-    if (in.questKillEntries)
-        for (auto& [guid, o] : g.objects.all()) {
-            if (!o.hasPos || o.self || o.dead() || o.type != w3n::ObjType::Unit) continue;
-            const uint32_t ent = o.entry();
-            if (!ent || std::find(in.questKillEntries->begin(), in.questKillEntries->end(), ent) == in.questKillEntries->end()) continue;
-            float p[3]; o.positionAt(in.nowMs, p);
-            float sx, sy;
-            if (!toMini(p[0], p[1], &sx, &sy)) continue;
-            l.quadF(sx - 3.0f, sy - 3.0f, sx + 3.0f, sy + 3.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
-            l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, hudRgba(255, 60, 60), ui::kTexNone, kHudFlat);
-        }
+    for (const Dot& dot : kills) {
+        const float sx = dot.x, sy = dot.y;
+        l.quadF(sx - 3.0f, sy - 3.0f, sx + 3.0f, sy + 3.0f, 0, 0, 0, 0, hudRgba(0, 0, 0), ui::kTexNone, kHudFlat);
+        l.quadF(sx - 2.0f, sy - 2.0f, sx + 2.0f, sy + 2.0f, 0, 0, 0, 0, dot.color, ui::kTexNone, kHudFlat);
+    }
     for (const w3n::PartyMember& pm : g.party.members) {
         float wx = 0, wy = 0;
         const WorldObject* o = g.objects.find(pm.guid);

@@ -6628,7 +6628,12 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             // little behind (stutter): the next spline now starts where the client has drawn the last one got to, and ends where
             // the unit will be, so a unit that keeps going is never pulled back (it only speeds up a hair to catch up).
             const float durationMs = 450.0f;
-            const float ahead = std::max(0.5f, e->speed * durationMs / 1000.0f);
+            // AI may temporarily override Entity::speed for a walk waypoint and restore it after
+            // moveToward. Use the speed that actually advanced the authoritative position, or
+            // the client gets a longer run spline and is corrected back on the next packet.
+            const float moveSpeed = e->netMoveSpeed > 0.1f ? e->netMoveSpeed : e->speed;
+            const bool moveRun = e->netMoveSpeed > 0.1f ? e->netMoveRun : true;
+            const float ahead = std::max(0.5f, moveSpeed * durationMs / 1000.0f);
             float sx = e->x, sy = e->y, sz = e->z;
             if (e->netMoveState == 1 && e->netSplDur && nowMs - e->netSplMs < e->netSplDur + 250) {
                 const float t = std::min(1.0f, (float)(nowMs - e->netSplMs) / (float)e->netSplDur);
@@ -6642,7 +6647,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             w.f32(sx); w.f32(sy); w.f32(sz);
             w.u32(nowMs);
             w.u8(0);                 // normal move
-            w.u32(0x100);            // run
+            w.u32(moveRun ? 0x100u : 0u); // SPLINE_RUNMODE; zero is the walk mode
             w.u32((uint32_t)durationMs);
             w.u32(1);
             w.f32(ex);

@@ -821,6 +821,8 @@ struct Entity {
     uint32_t pathRunUntilMs = 0;   // running along a waypoint path (patrolling guards): not thinned out when far (it would jump 5 times a second)
     uint32_t lastMoveSendMs = 0;
     uint8_t netMoveState = 0;          // 0 idle/unknown, 1 "moving" sent, 2 "stopped" sent
+    float netMoveSpeed = 0;             // speed actually used by the latest authoritative movement step
+    bool netMoveRun = true;              // whether that movement step used run mode (false = walk mode)
     float netO = 0;                    // the orientation the client was last told
     float netSpl[6] = {};              // the last spline sent: start and end (the client's own position along it is what the next one starts from)
     uint32_t netSplMs = 0, netSplDur = 0;

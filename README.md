@@ -113,7 +113,7 @@ Tap the menu buttons along the bottom of the screen to open windows such as bags
 
 Please [open an issue](../../issues/new/choose) and keep **bug reports and feature requests separate**. Do not combine requests for new features with reports of broken existing functionality. Open separate issues for unrelated bugs or requests.
 
-For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
+For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. **Specify where your game data is stored and what storage device you use** (SD2Vita with microSD, official PS Vita memory card, internal storage, or another setup), including the mount point (e.g. `ux0:`). If using SD2Vita, include the microSD capacity and model if known. Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
 
 For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate.
 

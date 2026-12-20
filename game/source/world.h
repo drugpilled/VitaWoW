@@ -12,6 +12,7 @@
 
 #include "w3d_format.h"
 #include "crowd_render.hpp"
+#include "skin_work.hpp"
 #include "draw_ranges.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
@@ -139,6 +140,7 @@ struct Instance {
 // Creature (stage 5.3): a CDSP display references a CMDL skinned model plus per-display
 // textures. Both are refcounted; the main loop acquires a display per visible unit.
 struct CreatureModel {
+    skin::Points points;
     uint64_t loadSerial = 0;  // distinguishes reused blob addresses
     uint32_t id = 0;
     int refs = 0;
@@ -662,6 +664,7 @@ struct FrameCounters {
     u32 cityCommands = 0;
     u32 joinedDraws = 0, emptyPasses = 0;
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
+    u32 boneSlotsSaved = 0, attachmentTransforms = 0;
     u32 creatures = 0, boneUploads = 0, grassDrawn = 0;
     double poseMs = 0;
     double groundWorkerMs = 0, groundWaitMs = 0;

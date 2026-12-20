@@ -28,3 +28,11 @@ g++ -std=gnu++20 -O2 -pthread -ffunction-sections -fdata-sections -Wl,--gc-secti
     -I"$platform/include" -I"$platform/tools/khr/include" -I"$P/source" -I"$P/../common" \
     "$P/tests/terrain_visibility_test.cpp" "$platform/src/ctru_common.cpp" -o "$OUT/terrain_visibility_test"
 timeout 45 "$OUT/terrain_visibility_test"
+
+for op in multiply translate; do
+    gcc -O2 -ffp-contract=off -I"$platform/include" -c "$platform/src/maths/mtx_$op.c" -o "$OUT/mtx_$op.o"
+done
+g++ -std=gnu++20 -O2 -ffp-contract=off -DW3D_TEST_VECTOR_POSE -I"$platform/include" -I"$P/source" -I"$P/../common" \
+    "$P/tests/skin_stream_test.cpp" "$OUT/mtx_multiply.o" "$OUT/mtx_translate.o" \
+    -o "$OUT/skin_stream_test"
+"$OUT/skin_stream_test"

@@ -3,7 +3,7 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Terrain and shader updates", "Faster terrain lookups and fewer repeated shader calculations while moving and drawing crowds. No reconvert needed."},
+    {"Grass fade parity", "Grass now uses the renderer's normal fade pass instead of appearing at full opacity when it enters range. No reconvert needed."},
     {"Outdoor rendering", "Skip distant terrain cells when drawing grass and tree shadows. Share minimap positions across marker layers. No reconvert needed."},
     {"Crowd rendering", "Reuse visible outfit pieces and distant animation poses in busy areas. No reconvert needed."},
     {"Nightly installation", "Repacked the LiveArea artwork as smaller indexed PNGs for Vita installation. No reconvert needed."},

@@ -125,6 +125,7 @@ if(VITA)
     NAME ${VITA_APP_NAME}
     # a small synthetic test region (built by converter: w3dconv --synthetic)
     FILE ${ROOT}/data/synth.w3dp synth.w3dp
+    FILE ${ROOT}/tools/questdb/questdb.bin questdb.bin
     ${W3D_PACK_FILES}
     FILE ${ROOT}/data/lang_deDE.txt lang_deDE.txt
     FILE ${ROOT}/data/lang_esES.txt lang_esES.txt

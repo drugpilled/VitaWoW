@@ -859,7 +859,9 @@ void GameUi::mapTap(const Input& in) {
 
 bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing) {
     if (!compassQuest_) return false;
-    if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+    if (!qdbTried_) { qdbTried_ = true;
+        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
+            qdb_.open("romfs:/questdb.bin"); }
     const auto* q = questAreas(compassQuest_);
     if (!q) return false;
     const auto log = g.questLog();
@@ -936,10 +938,15 @@ const questdb::Quest* GameUi::questAreas(uint32_t id) {
 void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
                                std::vector<QuestBlip>& blips, std::vector<uint32_t>& kills) {
     blips.clear(); kills.clear();
-    if (watch_.ids().empty()) return;
-    if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+    std::vector<uint32_t> ids = watch_.ids();
+    if (compassQuest_ && std::find(ids.begin(), ids.end(), compassQuest_) == ids.end())
+        ids.push_back(compassQuest_);
+    if (ids.empty()) return;
+    if (!qdbTried_) { qdbTried_ = true;
+        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
+            qdb_.open("romfs:/questdb.bin"); }
     const auto log = g.questLog();
-    for (uint32_t qid : watch_.ids()) {
+    for (uint32_t qid : ids) {
         const auto* qd = questAreas(qid);
         if (!qd) continue;
         const auto* qi = g.questInfoIfKnown(qid);
@@ -1527,8 +1534,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 // Compass button sets the single quest the compass follows; also keep the multi-quest watch for map/minimap.
                 if (compassQuest_ == id) compassQuest_ = 0;
                 else compassQuest_ = id;
-                if (!watch_.tracked(id) && !watch_.toggle(id))
-                    hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
+                if (!watch_.tracked(id)) {
+                    if (!watch_.toggle(id))
+                        hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
+                }
             }
             break;
         }

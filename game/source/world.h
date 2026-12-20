@@ -12,6 +12,7 @@
 
 #include "w3d_format.h"
 #include "crowd_render.hpp"
+#include "draw_ranges.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
@@ -84,6 +85,8 @@ struct Model {
     uint32_t size = 0;
     const W3dModelHeader* h = nullptr;
     const W3dSubmesh* subs = nullptr;
+    draws::Passes passes;
+    const GpuTex* sortTexture = nullptr;
     std::vector<GpuTex*> tex;
     bool building = false;           // WMO group (W3D_SUBF_BUILDING)
     bool drawable = false;           // stage 5.30: the blob and every texture are in: drawn on its own, not with its tile
@@ -119,6 +122,7 @@ struct Instance {
     float lightModel[3];
     uint32_t animMs = 0;             // stage 5.35: age of an animated effect (Model::fxAnim)
     uint8_t lod = 0;                 // stage 6.12: the level drawn this frame (renderer; 0 = full)
+    int16_t grassYaw = -1;           // 0..255 for generated grass, otherwise use rot directly
     int32_t sgroup = -1;             // 6.44: index in Tile::sgroups (a small static doodad merged with its neighbours), -1: drawn alone
     int32_t pnode = -1;              // 6.42: index in Tile::pnodes (a building group of a tile with portals), -1: none
     uint16_t bldg = 0;               // stage 6.11: 1 + index in Tile::bldgs of the building (WMO groups sharing one transform), 0 = none
@@ -219,6 +223,7 @@ struct Tile {
     uint8_t* terr = nullptr;
     const W3dTerrainHeader* th = nullptr;
     const W3dTerrainBatch* batches = nullptr;
+    std::vector<draws::Bounds> bounds;
     std::vector<GpuTex*> ttex;
     std::vector<float> height;       // kHeightN^2, tile-local z (+ th->origin[2])
     // 6.17: 1 where a sample point lies on drawn ground, 0 inside an ADT hole (a building's door into the mountain: Ironforge's
@@ -249,7 +254,7 @@ struct Tile {
     uint8_t* grass = nullptr;        // WoWVita: GRAS entry (the ground effects: w3d_grass.h), malloc'd with the tile; null: none
     u32 grassSize = 0;
     std::vector<Model*> grassModels;   // WoWVita: per effect x 4 (nullptr: none), acquired when the GRAS entry is read (also in 'models')
-    struct GClump { Model* m; float pos[3]; float rotZ, scale; uint8_t keep; };   // keep: 0..255, shown when < the density
+    struct GClump { Model* m; float pos[3]; float scale; uint8_t yaw, keep; };   // keep: 0..255, shown when < the density
     std::vector<std::vector<GClump>> grassChunks;   // per chunk (256), built on first use near the camera
     std::vector<uint8_t> grassBuilt;
     std::vector<uint32_t> grassBuiltMs;   // streamerNowMs() the chunk was built (fade-in start, like a doodad's drawableMs)
@@ -653,6 +658,7 @@ struct Camera {
 };
 
 struct FrameCounters {
+    u32 joinedDraws = 0, emptyPasses = 0;
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
     u32 creatures = 0, boneUploads = 0, grassDrawn = 0;
     double poseMs = 0;

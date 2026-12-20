@@ -241,15 +241,15 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
         if (!o.hasPos || guid == me) continue;
         const float dx = o.mv.x - pos[0], dy = o.mv.y - pos[1];
         if (dx * dx + dy * dy > kHearRange * kHearRange) continue;
-        const bool known = units_.count(guid) != 0;
-        UnitState& u = units_[guid];
+        const auto [it, inserted] = units_.try_emplace(guid);
+        UnitState& u = it->second;
         const bool dead = o.field(UF::UNIT_MAXHEALTH) && o.field(UF::UNIT_HEALTH) == 0;
         const uint64_t tgt = (uint64_t)o.field(UF::UNIT_TARGET) | ((uint64_t)o.field(UF::UNIT_TARGET + 1) << 32);
-        if (known) {
-            const snd::CreatureSounds* cs = soundsOf(o);
-            if (dead && !u.dead && cs) at(g, guid, cs->death, "death", out);
-            if (!dead && tgt == me && u.target != me && o.type == ObjType::Unit && g.enemyLike(o) && cs &&
-                (!u.aggroMs || nowMs - u.aggroMs > kAggroRepeatMs)) {
+        if (!inserted && dead && !u.dead) {
+            if (const auto* cs = soundsOf(o)) at(g, guid, cs->death, "death", out);
+        } else if (!inserted && !dead && tgt == me && u.target != me && o.type == ObjType::Unit &&
+                   (!u.aggroMs || nowMs - u.aggroMs > kAggroRepeatMs) && g.enemyLike(o)) {
+            if (const auto* cs = soundsOf(o)) {
                 at(g, guid, cs->aggro, "aggro", out);
                 u.aggroMs = nowMs | 1;
             }

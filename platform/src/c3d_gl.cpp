@@ -1075,13 +1075,30 @@ struct RecentProgram { TevKey key; u32 vs; Program* program; };
 RecentProgram g_recentPrograms[8]{};
 unsigned g_nextProgram = 0;
 
+// Callers can edit stages through retained pointers. Compare the live bytes
+// before reusing a key, including edits that bypass C3D_SetTexEnv.
+struct StageCache {
+    C3D_TexEnv env[6]{};
+    TevKey key{};
+    bool valid = false;
+    bool refresh() {
+        const u8 alpha = S.alphaTest ? (u8)S.alphaFunc : (u8)GPU_ALWAYS;
+        if (valid && alpha == key.alphaFunc && !memcmp(env, S.env, sizeof env)) return false;
+        memcpy(env, S.env, sizeof env);
+        fillTevKey(key);
+        valid = true;
+        return true;
+    }
+};
+
 Program* currentProgram() {
     if (!S.program || !S.program->vertexShader || !S.program->vertexShader->dvle) return nullptr;
     DVLE_s* dv = S.program->vertexShader->dvle;
     // the draw before's program again (nearly always): no key string, no hashing - this ran for every draw
-    TevKey k;
-    fillTevKey(k);
-    if (g_lastProg && g_lastVs == dv->id && !memcmp(&k, &g_lastKey, sizeof k)) return g_lastProg;
+    static StageCache stages;
+    const bool changed = stages.refresh();
+    const TevKey& k = stages.key;
+    if (g_lastProg && g_lastVs == dv->id && (!changed || !memcmp(&k, &g_lastKey, sizeof k))) return g_lastProg;
     for (const auto& recent : g_recentPrograms) {
         if (recent.program && recent.vs == dv->id && !memcmp(&recent.key, &k, sizeof k)) {
             g_lastKey = k; g_lastVs = dv->id; g_lastProg = recent.program;
@@ -1100,7 +1117,7 @@ Program* currentProgram() {
     if (p) {
         g_recentPrograms[g_nextProgram++ & 7] = {k, dv->id, p};
         g_lastKey = k; g_lastVs = dv->id; g_lastProg = p;
-    }
+    } else stages.valid = false;   // a failed lookup must retry, never reuse the previous program
     return p;
 }
 
@@ -2073,7 +2090,11 @@ void C3D_SetAttrInfo(C3D_AttrInfo* info) {
 }
 
 void BufInfo_Init(C3D_BufInfo* info) {
-    memset(info, 0, sizeof(*info));
+    // The live draw loop only reads [0, bufCount). Add overwrites every field.
+    if (info == &S.buf) {
+        info->base_paddr = 0;
+        info->bufCount = 0;
+    } else memset(info, 0, sizeof(*info));
 }
 
 int BufInfo_Add(C3D_BufInfo* info, const void* data, ptrdiff_t stride, int attribCount, u64 permutation) {

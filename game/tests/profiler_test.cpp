@@ -22,6 +22,7 @@ int main() {
             s.waitMs = 5.0f;
             s.phaseMs[1] = 20.0f; s.phaseMs[3] = 3.0f;
             s.farPoseHits = 3; s.planBuilds = i == 0 ? 5 : 0;
+            s.joinedDraws = i % 2; s.emptyPasses = 7;
             s.draws = 1000; s.glDrawMs = 8.0f;
             if (i == 90) {
                 s.bufUploads = 3; s.bufUploadBytes = 4096;
@@ -37,6 +38,7 @@ int main() {
         printf("%s", all.c_str());
         CHECK(all.find("100 frames") != std::string::npos, "frame count in the report");
         CHECK(all.find("3.00 distant poses reused, 0.05 outfit plans built") != std::string::npos, "per-frame crowd measurements");
+        CHECK(all.find("0.50 draws combined, 7.00 empty model passes skipped") != std::string::npos, "submission averages");
         CHECK(all.find("over 100 ms 10.0%") != std::string::npos, "the slow tenth is counted");
         CHECK(all.find(">50 ms 153.8") != std::string::npos && all.find(">100 ms 153.8") != std::string::npos, "hitches per minute use measured frame time");
         CHECK(all.find("net 20.0") != std::string::npos, "phases by size (net first)");

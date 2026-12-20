@@ -112,7 +112,39 @@ static void checkUniforms() {
     puts("20000 uniform submissions matched full register reference");
 }
 
+static void checkStageCache() {
+    StageCache cache;
+    for (int i=0; i<6; ++i) {
+        auto* env = C3D_GetTexEnv(i);
+        env->srcRgb ^= 1;
+        assert(cache.refresh());
+        TevKey reference;
+        fillTevKey(reference);
+        assert(!memcmp(&reference, &cache.key, sizeof reference));
+        assert(!cache.refresh());
+        env->color ^= 1;
+        cache.refresh();
+        assert(!memcmp(&reference, &cache.key, sizeof reference));
+        env->srcRgb ^= 1;
+        env->color ^= 1;
+    }
+    cache.refresh();
+    S.alphaTest = true;
+    S.alphaFunc = GPU_GREATER;
+    assert(cache.refresh() && cache.key.alphaFunc == GPU_GREATER);
+    S.alphaTest = false;
+    assert(cache.refresh() && cache.key.alphaFunc == GPU_ALWAYS);
+    auto* info = C3D_GetBufInfo();
+    BufInfo_Init(info);
+    for (int i=0; i<12; ++i) assert(BufInfo_Add(info, &cache, 16, 2, 123) == i);
+    BufInfo_Init(info);
+    assert(BufInfo_Add(info, info, 8, 1, 0) == 0);
+    assert(info->bufCount == 1 && info->buffers[0].ptr == info && !info->buffers[0].flags[0]);
+    BufInfo_Init(info);
+}
+
 int main() {
+    checkStageCache();
     checkUniforms();
     checkLayout();
     alignas(16) std::array<uint8_t, 1024> pool{};

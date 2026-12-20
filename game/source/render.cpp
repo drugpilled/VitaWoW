@@ -882,7 +882,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         }
     }
     // WoWVita: the ground batches under the shadow mask, drawn again with it after the ground (shadows.cpp)
-    struct ShadowDraw { const Tile* t; u32 batch; int lod; };
+    struct ShadowDraw { const Tile* t; draws::Range range; };
     static std::vector<ShadowDraw> shadowDraws;
     shadowDraws.clear();
     float shO[2] = {0, 0}, shS = 0;
@@ -912,15 +912,22 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         const bool byRegion = t->batchRegion.size() == h->batchCount;
         for (int r = 0; r < W3D_TERRAIN_REGIONS; ++r)
             regLod[r] = byRegion && t->regions[r].used ? (int8_t)w3d_terrain_region_lod(&t->regions[r], h->origin, cam.pos) : 0;
+        draws::Range pending{};
+        unsigned material = 0;
+        auto flushTerrain = [&]() {
+            if (!pending.count) return;
+            const auto& b = t->batches[material];
+            bc.bind(0, t->ttex[b.tex0], fc);
+            if (!(g_gtOff & kGtTerrainLayers)) bc.bind(1, t->ttex[b.tex1], fc);
+            if (tex2) bc.bind(2, t->ttex[tex2[material]], fc);
+            drawFlush();
+            C3D_DrawElements(GPU_TRIANGLES, pending.count, C3D_UNSIGNED_SHORT, idx + pending.first);
+            ++fc.drawCalls;
+        };
         for (u32 i = 0; i < h->batchCount; ++i) {
             const W3dTerrainBatch& b = t->batches[i];
-            float c[3], r2 = 0;
-            for (int k = 0; k < 3; ++k) {
-                c[k] = h->origin[k] + 0.5f * (b.bmin[k] + b.bmax[k]);
-                float e = 0.5f * (b.bmax[k] - b.bmin[k]);
-                r2 += e * e;
-            }
-            float rad = sqrtf(r2);
+            const float* c = t->bounds[i].center;
+            const float rad = t->bounds[i].radius;
             if (!fr.sphereFar(c, rad)) continue;   // (6.34: the loaded tiles' ground to the horizon, LOD 2 out there)
             if (pvsFarSkip(rs, cam.pos, c, rad)) { ++fc.pvsFar; continue; }   // 6.54d: past what can be seen from here
             if (rs.pvsOn && t->pvsStamp == rs.pvsStamp && i < t->pvsTerr.size() && t->pvsTerr[i] != rs.pvsStamp) {   // 6.54: the PVS
@@ -938,18 +945,27 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             }
             if (rs.forceLod >= 0) lod = rs.forceLod;
             if (i < t->batchMaxLod.size() && lod > t->batchMaxLod[i]) lod = t->batchMaxLod[i];   // stage 6.13: no ground lost at holes
-            bc.bind(0, t->ttex[b.tex0], fc);
-            if (!(g_gtOff & kGtTerrainLayers)) bc.bind(1, t->ttex[b.tex1], fc);
-            if (tex2) bc.bind(2, t->ttex[tex2[i]], fc);
-            drawFlush();
-            C3D_DrawElements(GPU_TRIANGLES, b.indexCount[lod], C3D_UNSIGNED_SHORT, idx + b.firstIndex[lod]);
-            ++fc.drawCalls;
+            const draws::Range range{b.firstIndex[lod], b.indexCount[lod]};
+            const auto& old = t->batches[material];
+            if (pending.count && old.tex0 == b.tex0 && old.tex1 == b.tex1 &&
+                (!tex2 || tex2[material] == tex2[i]) && pending.append(range)) {
+                ++fc.joinedDraws;
+            } else {
+                flushTerrain();
+                pending = range;
+                material = i;
+            }
             ++fc.visibleBatches;
             ++fc.lodBatches[lod];
             fc.tris += b.indexCount[lod] / 3;
             if (shadowOn && c[0] + rad > shO[0] && c[0] - rad < shO[0] + shS && c[1] + rad > shO[1] && c[1] - rad < shO[1] + shS)
-                shadowDraws.push_back({t, i, lod});
+            {
+                if (!shadowDraws.empty() && shadowDraws.back().t == t && shadowDraws.back().range.append(range))
+                    ++fc.joinedDraws;
+                else shadowDraws.push_back({t, range});
+            }
         }
+        flushTerrain();
     }
     // WoWVita: the shadows - the same ground once more (shadow.v.pica: the same positions, a hair nearer), multiplied by
     // 1 - k * (1 - mask); the depth test keeps it on the ground that was drawn, it writes no depth
@@ -996,12 +1012,11 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 C3D_FVUnifSet(GPU_VERTEX_SHADER, g_shadowSh.uOffset, h->posOffset[0], h->posOffset[1], h->posOffset[2], 0);
                 C3D_FVUnifSet(GPU_VERTEX_SHADER, g_uShadowUV, inv, inv, (h->origin[0] - shO[0]) * inv, (h->origin[1] - shO[1]) * inv);
             }
-            const W3dTerrainBatch& b = d.t->batches[d.batch];
             const uint16_t* idx = (const uint16_t*)(d.t->terr + h->offIndices);
             drawFlush();
-            C3D_DrawElements(GPU_TRIANGLES, b.indexCount[d.lod], C3D_UNSIGNED_SHORT, idx + b.firstIndex[d.lod]);
+            C3D_DrawElements(GPU_TRIANGLES, d.range.count, C3D_UNSIGNED_SHORT, idx + d.range.first);
             ++fc.drawCalls;
-            fc.tris += b.indexCount[d.lod] / 3;
+            fc.tris += d.range.count / 3;
         }
         shadows::stats().batches = (int)shadowDraws.size();
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
@@ -1521,13 +1536,14 @@ static std::vector<C3D_Mtx> g_instMv;
 static bool g_mvReady = false;
 static void buildMatrices(const Camera& cam, const C3D_Mtx& view) {
     // 6.44: models in the order of their first part's texture - neighbours that share one skip the bind (BindCache)
-    std::sort(g_activeModels.begin(), g_activeModels.end(), [](const Model* a, const Model* b) {
-        const GpuTex* ta = a->h && a->h->submeshCount && a->subs[0].tex < a->tex.size() ? a->tex[a->subs[0].tex] : nullptr;
-        const GpuTex* tb = b->h && b->h->submeshCount && b->subs[0].tex < b->tex.size() ? b->tex[b->subs[0].tex] : nullptr;
-        return ta != tb ? ta < tb : a < b;
-    });
     size_t n = 0;
-    for (Model* m : g_activeModels) n += m->visible.size();
+    for (Model* m : g_activeModels) {
+        n += m->visible.size();
+        m->sortTexture = m->h && m->h->submeshCount && m->subs[0].tex < m->tex.size() ? m->tex[m->subs[0].tex] : nullptr;
+    }
+    std::sort(g_activeModels.begin(), g_activeModels.end(), [](const Model* a, const Model* b) {
+        return a->sortTexture != b->sortTexture ? a->sortTexture < b->sortTexture : a < b;
+    });
     g_instMv.resize(n);
     uint32_t k = 0;
     for (Model* m : g_activeModels) {
@@ -1535,7 +1551,8 @@ static void buildMatrices(const Camera& cam, const C3D_Mtx& view) {
         for (const Instance* in : m->visible) {
             C3D_Mtx& mv = g_instMv[k++];
             camRelative(&mv, view, in->pos, cam.pos);
-            if (in->rot[2] != 0) Mtx_RotateZ(&mv, in->rot[2], true);   // (a turn by 0 changes nothing)
+            if (in->grassYaw >= 0) draws::grassYaw((uint8_t)in->grassYaw).rotate(mv);
+            else if (in->rot[2] != 0) Mtx_RotateZ(&mv, in->rot[2], true);   // (a turn by 0 changes nothing)
             if (in->rot[1] != 0) Mtx_RotateY(&mv, in->rot[1], true);
             if (in->rot[0] != 0) Mtx_RotateX(&mv, in->rot[0], true);
             if (in->scale != 1.0f) Mtx_Scale(&mv, in->scale, in->scale, in->scale);
@@ -1576,6 +1593,8 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
         const W3dModelHeader* h = m->h;
+        const auto span = m->passes.span(blendedPass, m->fadeCount, m->visible.size(), h->submeshCount);
+        if (!span.count) { ++fc.emptyPasses; continue; }
         const bool colored = m->vertexColors != nullptr;
         const bool bakedInterior = colored && m->interior;
         if (colored != coloredPath || bakedInterior != bakedInteriorPath) {
@@ -1608,13 +1627,16 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (foldMv.size() < nv) { foldMv.resize(nv); foldMvp.resize(nv); }
             const vsfold::M4 P = toM4(g_mvs.proj);
             for (size_t vi = 0; vi < nv; ++vi) {
+                if ((!blendedPass || !m->passes.end[1]) && (m->visible[vi]->fade < 1.0f) != blendedPass) continue;
                 const vsfold::M4 f = vsfold::foldScaleOffset(toM4(mvs0[vi]), g_mvs.scale, g_mvs.off);
                 foldMv[vi] = fromM4(f);
                 foldMvp[vi] = fromM4(vsfold::mul(P, f));
             }
         }
         g_foldedLast = nullptr;   // (the arrays are reused by every model: the same address is another model's matrix now)
-        for (u32 s = 0; s < h->submeshCount; ++s) {
+        const bool join = !blendedPass && !m->uva && !m->fxAnim.a && m->visible.size() == 1;
+        const u32 stop = span.first + span.count;
+        for (u32 s = span.first; s < stop; ++s) {
             const W3dSubmesh& sm = m->subs[s];
             bool isBlended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
             // stage 6.11: the opaque and cut-out parts of the instances that are fading are drawn alpha-blended, in the
@@ -1709,10 +1731,11 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
                     lastLight = in->lightModel;
                 }
-                uint32_t first = sm.firstIndex, count = sm.indexCount;
-                if (in->lod && m->lods)   // stage 6.12: the lightest level there is, up to the one asked for
-                    for (int k = in->lod; k >= 1; --k)
-                        if (m->lods[s].indexCount[k - 1]) { first = m->lods[s].firstIndex[k - 1]; count = m->lods[s].indexCount[k - 1]; break; }
+                const u32 start = s;
+                const auto range = join ? draws::combine(m->subs, m->lods, s, stop, in->lod)
+                                        : draws::select(sm, m->lods, s, in->lod);
+                fc.joinedDraws += s - start;
+                const uint32_t first = range.first, count = range.count;
                 drawFlush();
                 C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);
                 ++fc.drawCalls;
@@ -3239,7 +3262,7 @@ static void grassBuildChunk(Tile* t, int ci) {
             g.pos[1] = minY + (1.0f - gY / 128.0f) * kTileSize;
             if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) { ++g_gdNoGround; continue; }
             ++g_gdPlaced;
-            g.rotZ = (float)(h & 255) * (6.2831853f / 256.0f);
+            g.yaw = (uint8_t)(h & 255);
             g.scale = 0.8f + (float)((h >> 4) & 15) * (0.5f / 15.0f);
             g.keep = (uint8_t)(g_grassHash(h, 7, (uint32_t)i) & 255);
             out.push_back(g);
@@ -3318,11 +3341,13 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         Instance in{};
         in.model = g.m;
         memcpy(in.pos, g.pos, sizeof in.pos);
-        in.rot[2] = g.rotZ;
+        const auto& yaw = draws::grassYaw(g.yaw);
+        in.grassYaw = g.yaw;
+        in.rot[2] = yaw.angle;
         in.scale = g.scale;
         in.radius = g.m->h->radius * g.scale;
         in.fade = c.fade;
-        sunInModel(in.rot, in.lightModel);
+        memcpy(in.lightModel, yaw.light, sizeof in.lightModel);
         if (in.fade < 1.0f) ++g.m->fadeCount;   // Grass uses the same transparent fade pass as ordinary doodads.
         g_grassInst.push_back(in);
     }

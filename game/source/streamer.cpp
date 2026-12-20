@@ -1484,6 +1484,7 @@ void onJobDone(Job* j) {
             // untextured; the blob is ours (linear memory), so the index is fixed in place once.
             for (uint32_t k = 0; k < m->h->submeshCount; ++k) {
                 W3dSubmesh& sm = const_cast<W3dSubmesh&>(m->subs[k]);
+                m->passes.add(k, sm);
                 if (sm.tex != W3D_NO_TEXTURE && sm.tex >= m->h->texCount) {
                     sm.tex = W3D_NO_TEXTURE;
                     ++g_stats.badModelTex;
@@ -1612,6 +1613,9 @@ void onJobDone(Job* j) {
                     t->th = (const W3dTerrainHeader*)t->terr;
                     declareMeshGeometry<W3dTerrainVertex>(t->terr, j->size, t->th);
                     t->batches = (const W3dTerrainBatch*)(t->terr + t->th->offBatches);
+                    t->bounds.reserve(t->th->batchCount);
+                    for (uint32_t k = 0; k < t->th->batchCount; ++k)
+                        t->bounds.emplace_back(t->th->origin, t->batches[k]);
                     const uint32_t* ids = (const uint32_t*)(t->terr + t->th->offTexIds);
                     const float c[3] = {(32.0f - t->ty - 0.5f) * kTileSize, (32.0f - t->tx - 0.5f) * kTileSize, g_cam[2]};
                     AnchorScope as(c, kClsTerrainTex);

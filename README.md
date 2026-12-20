@@ -113,7 +113,7 @@ Tap the menu buttons along the bottom of the screen to open windows such as bags
 
 Please [open an issue](../../issues/new/choose) and keep **bug reports and feature requests separate**. Do not combine requests for new features with reports of broken existing functionality. Open separate issues for unrelated bugs or requests.
 
-For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. **State whether your game data is stored on SD2Vita (yes or no).** Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
+For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. State whether your game data is stored on SD2Vita (yes or no). Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
 
 For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate.
 

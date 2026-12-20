@@ -322,6 +322,9 @@ int main(int argc,char** argv) {
         streamerSetCollisionAnchor(nullptr);
         for(int i=0;i<30;++i)frame(farCam);
         check("released anchor permits normal eviction",!ready());
+        check("evicted tile can be republished",until(ready));
+        check("invalid column cannot alias live tile",!streamerCollisionReadyAt(cam[0]-64*kTileSize,cam[1]+kTileSize));
+        check("invalid row cannot alias live tile",!streamerCollisionReadyAt(cam[0],cam[1]+64*kTileSize));
         stop();
     }
     writePack(path,0,false,false,true);

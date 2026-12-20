@@ -74,7 +74,46 @@ static void checkLayout() {
     forgetAttribPtrs();
 }
 
+static float captured[3][4*C3D_FVUNIF_COUNT];
+static unsigned writes;
+extern "C" void glUniform4fv(GLint loc, GLsizei n, const GLfloat* data) {
+    assert(loc >= 0 && loc < 3 && n <= C3D_FVUNIF_COUNT);
+    memcpy(captured[loc], data, n * 4 * sizeof(float));
+    ++writes;
+}
+
+static void checkUniforms() {
+    Program programs[3]{};
+    unsigned seed = 1695;
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+    for (int i = 0; i < 3; ++i) {
+        programs[i].numRegs = i == 0 ? 96 : i == 1 ? 12 : 52;
+        programs[i].uC = i;
+    }
+    for (int draw = 0; draw < 20000; ++draw) {
+        auto& p = programs[(draw / 13) % 3];
+        const unsigned before = writes;
+        if (draw % 4) {
+            const int start = rnd() % 96;
+            const int count = std::min(96-start, draw % 11 ? 1 : 72);
+            auto* dest = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, start, count);
+            for (int k = 0; k < count; ++k)
+                for (int c = 0; c < 4; ++c) dest[k].c[c] = float(rnd());
+        }
+        if (draw % 7 == 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, 0, 1, 2, 3, float(draw));
+        const bool changed = !p.cValid || memcmp(p.lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec)*p.numRegs);
+        submitVertexConstants(p);
+        assert(writes == before + unsigned(changed));
+        for (int i = 0; i < p.numRegs; ++i)
+            for (int j = 0; j < 4; ++j)
+                assert(captured[p.uC][4*i+j] == C3D_FVUnif[GPU_VERTEX_SHADER][i].c[3-j]);
+    }
+    packedOwner = nullptr;
+    puts("20000 uniform submissions matched full register reference");
+}
+
 int main() {
+    checkUniforms();
     checkLayout();
     alignas(16) std::array<uint8_t, 1024> pool{};
     compat::gpuMemAdded(pool.data(), pool.size());

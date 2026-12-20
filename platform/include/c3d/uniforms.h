@@ -8,15 +8,15 @@ extern C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
 extern C3D_IVec C3D_IVUnif[2][C3D_IVUNIF_COUNT];
 extern u16      C3D_BoolUnifs[2];
 
-extern bool C3D_FVUnifDirty[2][C3D_FVUNIF_COUNT];
+extern int C3D_FVFirst[2], C3D_FVEnd[2];
 extern bool C3D_IVUnifDirty[2][C3D_IVUNIF_COUNT];
 extern bool C3D_BoolUnifsDirty[2];
 
 static inline C3D_FVec* C3D_FVUnifWritePtr(GPU_SHADER_TYPE type, int id, int size)
 {
-	int i;
-	for (i = 0; i < size; i ++)
-		C3D_FVUnifDirty[type][id+i] = true;
+	// Every float write goes through this helper, including bone palettes.
+	if (id < C3D_FVFirst[type]) C3D_FVFirst[type] = id;
+	if (id + size > C3D_FVEnd[type]) C3D_FVEnd[type] = id + size;
 	return &C3D_FVUnif[type][id];
 }
 

@@ -48,6 +48,9 @@ struct HudLightMarker {
     uint32_t id = 0;
 };
 
+// Quest objective blip for the minimap. kind: 0 = location, 1 = kill-mob marker.
+struct QuestBlip { float x = 0, y = 0; uint32_t color = 0; uint8_t kind = 0; uint32_t entry = 0; };
+
 struct HudInput {
     const w3n::GameSession* game = nullptr;
     bool companionClassIcons = false;
@@ -70,7 +73,6 @@ struct HudInput {
     const std::vector<uint32_t>* followed = nullptr;   // 6.63: the followed quests (up to five), in the order they were followed
     bool questTracker = false;            // stage 5.14: objectives of the quest log (UI stage 2: right, under the buffs)
     // Quest objective blips for the minimap (world coords, current map only). kind: 0=location, 1=kill mob marker.
-    struct QuestBlip { float x = 0, y = 0; uint32_t color = 0; uint8_t kind = 0; uint32_t entry = 0; };
     const std::vector<QuestBlip>* questBlips = nullptr;
     const std::vector<uint32_t>* questKillEntries = nullptr;   // creature entries that satisfy a tracked kill objective
     bool chatBubbles = true;              // 6.67: say / yell / party lines in a bubble over the speaker

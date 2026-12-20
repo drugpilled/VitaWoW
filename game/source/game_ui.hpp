@@ -28,6 +28,7 @@
 #include "companion_keys.hpp"
 #include "game.hpp"
 #include "hud.hpp"
+#include "hud_game.hpp"
 #include "pad.hpp"
 #include "questdb.hpp"
 
@@ -463,7 +464,7 @@ private:
     const questdb::Quest* questAreas(uint32_t id);
     // Collects objective location blips and kill creature entries for tracked quests on the given map.
     void collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
-                           std::vector<HudInput::QuestBlip>& blips, std::vector<uint32_t>& kills);
+                           std::vector<QuestBlip>& blips, std::vector<uint32_t>& kills);
     // 7.04: the zone map under a world point of a continent: by the terrain's areas (its shape) when the client knows them,
     // else the smallest WorldMapArea rectangle; *shape = the zone id the terrain gave (0: the rectangle decided)
     ui::MapView zoneUnder(const Input& in, uint32_t mapId, float wx, float wy, uint32_t* shape) const;   // the quest's places from qdb_ (cached); nullptr: not in the database

@@ -4351,7 +4351,7 @@ int main() {
             if (game && hi.compass && padCfg.compassQuest)
                 hi.compassHasQuest = gameUi.questCompassBearing(*game, hi.mapId, pl, &hi.compassBearing);
             hi.followed = &gameUi.followedQuests();   // 6.63
-            static std::vector<HudInput::QuestBlip> qBlips;
+            static std::vector<QuestBlip> qBlips;
             static std::vector<uint32_t> qKills;
             if (game) gameUi.collectQuestBlips(*game, hi.mapId, qBlips, qKills);
             hi.questBlips = &qBlips;

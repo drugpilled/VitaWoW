@@ -925,7 +925,7 @@ const questdb::Quest* GameUi::questAreas(uint32_t id) {
 }
 
 void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
-                               std::vector<HudInput::QuestBlip>& blips, std::vector<uint32_t>& kills) {
+                               std::vector<QuestBlip>& blips, std::vector<uint32_t>& kills) {
     blips.clear(); kills.clear();
     if (watch_.ids().empty()) return;
     if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
@@ -970,7 +970,7 @@ void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
                     wy = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
                     wx = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
                 }
-                HudInput::QuestBlip bp; bp.x = wx; bp.y = wy; bp.color = col; bp.kind = (ob.kind == questdb::kKill) ? 1 : 0; bp.entry = ob.id;
+                QuestBlip bp; bp.x = wx; bp.y = wy; bp.color = col; bp.kind = (ob.kind == questdb::kKill) ? 1 : 0; bp.entry = ob.id;
                 blips.push_back(bp);
                 if (blips.size() > 80) return;
             }

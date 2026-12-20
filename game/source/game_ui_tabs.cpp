@@ -1556,9 +1556,14 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         btn(2, by, 58, 22, tr("Back", "Назад"), Act::LogBack, 0, Style::Normal, Font::Small);
         btn(62, by, 82, 22, watch_.tracked(e.id) ? tr("Untrack", "Не следить") : tr("Track", "Следить"), Act::TrackQuest, 0,
             watch_.tracked(e.id) ? Style::ToggleOn : Style::Normal, Font::Small);
-        // Compass button: sets this quest as the one the compass points at
-        btn(kTouchW - 28, kTop + 2, 24, 18, "◎", Act::TrackQuest, 0,
+        // Compass button: sets this quest as the one the compass points at.
+        const int compassX = kTouchW - 28, compassY = kTop + 2;
+        btn(compassX, compassY, 24, 18, "", Act::TrackQuest, 0,
             compassQuest_ == e.id ? Style::ToggleOn : Style::Normal, Font::Small);
+        const uint32_t compassCol = compassQuest_ == e.id ? kGold : kGrey;
+        list_.outline(compassX + 7, compassY + 3, 10, 12, compassCol);
+        list_.rect(compassX + 11, compassY + 4, 2, 10, compassCol);
+        list_.rect(compassX + 8, compassY + 8, 8, 2, compassCol);
         btn(146, by, 66, 22, tr("Abandon", "Отказ"), Act::LogAbandon, 0, Style::Danger, Font::Small);
         if (maxScroll) {
             btn(220, by, 46, 22, "▲", Act::QuestScroll, -3, questScroll_ ? Style::Normal : Style::Disabled);

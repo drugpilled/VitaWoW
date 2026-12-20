@@ -2383,10 +2383,11 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             lightObj[2] = R[2] * kSun[0] + R[5] * kSun[1] + R[8] * kSun[2];
         } else {
             Mtx_RotateZ(&mv, ci.yaw, true);
-            // Gnarlpine Ursa and other furbolg.m2 users: bind pose is authored sideways.
+            // Gnarlpine Ursa and other furbolg.m2 users: bind pose is authored lying on its side.
             // Model ID is FNV-1a of "creature/furbolg/furbolg.m2" (see pack.keyId / w3d_fnv1a).
+            // Rx rolled them in place; Ry stands them upright.
             if (d && d->model && d->model->id == 4150306629u)
-                Mtx_RotateX(&mv, 1.5707963f, true);
+                Mtx_RotateY(&mv, 1.5707963f, true);
         }
         Mtx_Scale(&mv, s, s, s);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_skinSh.uMV, &mv);

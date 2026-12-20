@@ -1364,7 +1364,70 @@ AttribPtr g_attribPtr[16] = {{0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
                              {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
                              {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0},
                              {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}, {0xFFFFFFFF, 0, 0, 0, 0}};
-inline void forgetAttribPtrs() { for (AttribPtr& a : g_attribPtr) a.vbo = 0xFFFFFFFF; }
+// Buffer addresses change much more often than the packed PICA layout.
+// Decode only on a layout change. Any other buffer or client array still
+// checks each pointer, and external GL draws invalidate the whole binding.
+struct Layout {
+    struct Field { int reg, cnt, off; GLenum type; };
+    Field fields[15]; // four-bit loader count, including padding
+    int used = 0;
+    u32 attr[2] = {}, buf[2] = {}, mask = 0;
+    u64 permutation = 0;
+    GLuint bound = 0;
+    bool valid = false;
+
+    bool matches(const C3D_AttrInfo& ai, const C3D_BufCfg& bc) const {
+        return valid && attr[0] == ai.flags[0] && attr[1] == ai.flags[1] &&
+               permutation == ai.permutation && buf[0] == bc.flags[0] && buf[1] == bc.flags[1];
+    }
+    void decode(const C3D_AttrInfo& ai, const C3D_BufCfg& bc) {
+        valid = true;
+        attr[0] = ai.flags[0]; attr[1] = ai.flags[1]; permutation = ai.permutation;
+        buf[0] = bc.flags[0]; buf[1] = bc.flags[1];
+        used = 0; mask = 0; bound = 0;
+        const int count = (int)(bc.flags[1] >> 28);
+        const u64 perm = (u64)bc.flags[0] | ((u64)(bc.flags[1] & 0xFFFF) << 32);
+        int off = 0;
+        for (int k = 0; k < count; ++k) {
+            const int loader = (int)((perm >> (4 * k)) & 0xF);
+            if (loader >= 12) {   // padding entries (0xC..0xF): 4/8/12/16 bytes
+                off += 4 * (loader - 11);
+                continue;
+            }
+            const u32 f = loader < 8 ? (ai.flags[0] >> (loader * 4)) & 0xF : (ai.flags[1] >> ((loader - 8) * 4)) & 0xF;
+            const int fmt = (int)(f & 3), cnt = (int)(f >> 2) + 1;
+            const int csz = fmt == GPU_FLOAT ? 4 : fmt == GPU_SHORT ? 2 : 1;
+            off = (off + csz - 1) / csz * csz;
+            const int reg = (int)((ai.permutation >> (loader * 4)) & 0xF);
+            fields[used++] = {reg, cnt, off, attrType(fmt)};
+            mask |= 1u << reg;
+            off += attrSize(fmt, cnt);
+        }
+    }
+} g_layout;
+
+inline void forgetAttribPtrs() {
+    g_layout.bound = 0;
+    for (AttribPtr& a : g_attribPtr) a.vbo = 0xFFFFFFFF;
+}
+
+inline u32 bindLayout(const C3D_AttrInfo& ai, const C3D_BufCfg& bc, GLuint vbo, int stride) {
+    if (!g_layout.matches(ai, bc)) g_layout.decode(ai, bc);
+    if (vbo && g_layout.bound == vbo) return g_layout.mask;
+    for (int i = 0; i < g_layout.used; ++i) {
+        const auto& f = g_layout.fields[i];
+        AttribPtr& ap = g_attribPtr[f.reg];
+        if (!vbo) {
+            glVertexAttribPointer(f.reg, f.cnt, f.type, GL_FALSE, stride, (const u8*)bc.ptr + f.off);
+            ap.vbo = 0xFFFFFFFF;
+        } else if (ap.vbo != vbo || ap.cnt != f.cnt || ap.type != f.type || ap.stride != stride || ap.off != f.off) {
+            glVertexAttribPointer(f.reg, f.cnt, f.type, GL_FALSE, stride, (const void*)(uintptr_t)f.off);
+            ap = {vbo, f.cnt, f.type, stride, f.off};
+        }
+    }
+    g_layout.bound = vbo;
+    return g_layout.mask;
+}
 
 bool prepareDraw(u32 vertices) {
     if (!S.drawOn) return false;
@@ -1423,9 +1486,7 @@ bool prepareDraw(u32 vertices) {
     const C3D_AttrInfo& ai = S.attr;
     for (int b = 0; b < S.buf.bufCount; ++b) {
         const C3D_BufCfg& bc = S.buf.buffers[b];
-        const int count = (int)(bc.flags[1] >> 28);
         const int stride = (int)((bc.flags[1] >> 16) & 0xFFF);
-        const u64 perm = (u64)bc.flags[0] | ((u64)(bc.flags[1] & 0xFFFF) << 32);
         // one GL buffer for this vertex buffer: every vertex the draw can reach (its attributes are inside a stride)
         GLuint vbo;
         {
@@ -1433,32 +1494,7 @@ bool prepareDraw(u32 vertices) {
             vbo = viewFor(bc.ptr, vertices * (u32)std::max(stride, 1), GL_ARRAY_BUFFER);
         }
         if (!vbo) bindBuf(GL_ARRAY_BUFFER, 0);
-        int off = 0;
-        for (int k = 0; k < count; ++k) {
-            const int loader = (int)((perm >> (4 * k)) & 0xF);
-            if (loader >= 12) {   // padding entries (0xC..0xF): 4/8/12/16 bytes
-                off += 4 * (loader - 11);
-                continue;
-            }
-            const u32 f = loader < 8 ? (ai.flags[0] >> (loader * 4)) & 0xF : (ai.flags[1] >> ((loader - 8) * 4)) & 0xF;
-            const int fmt = (int)(f & 3), cnt = (int)(f >> 2) + 1;
-            const int csz = fmt == GPU_FLOAT ? 4 : fmt == GPU_SHORT ? 2 : 1;
-            off = (off + csz - 1) / csz * csz;
-            const int reg = (int)((ai.permutation >> (loader * 4)) & 0xF);
-            if (vbo) {
-                // (the same pointer as this register's last one - a model's instances share a buffer: nothing to send)
-                AttribPtr& ap = g_attribPtr[reg & 15];
-                if (ap.vbo != vbo || ap.cnt != cnt || ap.type != attrType(fmt) || ap.stride != stride || ap.off != off) {
-                    glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const void*)(uintptr_t)off);
-                    ap = {vbo, cnt, attrType(fmt), stride, off};
-                }
-            } else {
-                glVertexAttribPointer(reg, cnt, attrType(fmt), GL_FALSE, stride, (const u8*)bc.ptr + off);
-                g_attribPtr[reg & 15].vbo = 0xFFFFFFFF;
-            }
-            enabled |= 1u << reg;
-            off += attrSize(fmt, cnt);
-        }
+        enabled |= bindLayout(ai, bc, vbo, stride);
     }
     for (u32 changed = (enabled ^ G.attribEnabled) & 0xffff; changed; changed &= changed - 1) {
         const unsigned r = __builtin_ctz(changed);

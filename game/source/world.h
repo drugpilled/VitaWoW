@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "w3d_format.h"
+#include "crowd_render.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
@@ -133,6 +134,7 @@ struct Instance {
 // Creature (stage 5.3): a CDSP display references a CMDL skinned model plus per-display
 // textures. Both are refcounted; the main loop acquires a display per visible unit.
 struct CreatureModel {
+    uint64_t loadSerial = 0;  // distinguishes reused blob addresses
     uint32_t id = 0;
     int refs = 0;
     AssetState state = AssetState::Loading;
@@ -150,6 +152,7 @@ struct CreatureModel {
 
 struct PlayerBuild;
 struct CreatureDisplay {
+    mutable crowd::DrawPlan drawPlan;  // written only by the draw thread
     uint32_t id = 0;
     uint64_t look = 0;               // player (stage 5.5): key of look + body equipment, 0 = a CDSP display
     uint32_t eq[W3D_BODY_EQ] = {};   // player: ItemDisplayInfo ids of the body-relevant slots (W3D_BODY_EQ_SLOTS)
@@ -684,6 +687,7 @@ struct FrameCounters {
     u32 hlodBlocks = 0, hlodHidden = 0, hlodSkip = 0, hlodTris = 0, hlodTiles = 0, hlodKB = 0;   // 6.57: the horizon's meshes drawn / hidden by the PVS, members skipped
     u32 pvsOn = 0, pvsDood = 0, pvsTerr = 0, pvsRead = 0, pvsBldg = 0, pvsFar = 0;   // (6.54d: WMO groups skipped, far things skipped)   // 6.54: the PVS used this frame / doodads and ground batches it skipped
     u32 sharedPoses = 0, farUnits = 0;
+    u32 farPoseHits = 0, planBuilds = 0;
     u32 posesFresh = 0, posesReused = 0;   // 6.99: mid-distance units posed this frame / drawn with their last pose   // stage 6.12: far units posed together / their number
     u32 fading = 0;                  // stage 6.11: instances drawn alpha-blended this frame (appearing / dissolving at the edge)
 };

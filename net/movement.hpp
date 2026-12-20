@@ -78,6 +78,9 @@ class Mover {
 public:
     void reset(float x, float y, float z, float o, uint32_t nowMs);
     // dirFlags: any of Forward/Backward/StrafeLeft/StrafeRight (others ignored).
+    // Synchronize the authoritative world pose without emitting a packet.
+    // Set before a transport ownership heartbeat, or while carrying a held passenger.
+    void setPosition(float x, float y, float z, float o);
     void update(uint32_t dirFlags, float x, float y, float z, float o, uint32_t nowMs);
     void jump(uint32_t nowMs);              // MSG_MOVE_JUMP (caller simulates the arc)
     // 6.18d: walked off a ledge (or came out of the water over nothing): the falling flag goes out with a heartbeat, like the

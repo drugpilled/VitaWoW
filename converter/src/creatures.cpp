@@ -1,3 +1,4 @@
+#include "../../common/w3d_transport_deck.h"
 // Creatures: CreatureDisplayInfo -> CDSP entries, their M2 models -> CMDL entries.
 //
 // DBC columns are the vanilla 1.12 ones from WoWee Data/expansions/classic/dbc_layouts.json:
@@ -68,6 +69,8 @@ struct ModelInfo {
     CreatureBuildInfo info;
     bool deckOk = false;      // stage 5.21: a walkable deck found in the collision mesh (transports)
     TransportDeck deck;
+    TransportDeck tramDeck;
+    bool tramDeckCorrected = false;
 };
 
 // The deck of a ship: the horizontal level with the most flat area (the main deck), and the extent of the triangles on
@@ -77,9 +80,9 @@ struct ModelInfo {
 // from the collision mesh only (a flat drawn thing without collision - a ground glow, a rug in the air - is not solid).
 struct FlatTri { float z, area, x0, y0, x1, y1; bool up; };
 
-static bool deckFromTris(const std::vector<FlatTri>& tris, double minArea, TransportDeck& out) {
+static bool deckFromTris(const std::vector<FlatTri>& tris, double minArea, TransportDeck& out, bool upwardOnly = false) {
     // up-facing pieces first (a floor), else either side of a flat piece (winding is not trusted)
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < (upwardOnly ? 1 : 2); ++pass) {
         std::map<int, double> bins;   // z in 0.25 steps -> area
         for (const FlatTri& t : tris)
             if (pass == 1 || t.up) bins[(int)std::lround(t.z * 4.0f)] += t.area;
@@ -149,6 +152,26 @@ bool findDeck(const wowee::pipeline::M2Model& m, TransportDeck& out) {
         }
     }
     return false;
+}
+
+// The tram collision can be a coarse box. Measure the matching visible floor
+// in the same model coordinates used by the renderer. Do not promote a roof
+// or broaden the physical footprint merely because the mesh is larger.
+static bool measureTramDeck(const wowee::pipeline::M2Model& m,const TransportDeck& collision,TransportDeck& out) {
+    if (collision.fromMesh) return false;
+    std::vector<FlatTri> tris;
+    const auto& V=m.vertices; const auto& I=m.indices;
+    for (size_t k=0;k+2<I.size();k+=3)
+        if (I[k]<V.size()&&I[k+1]<V.size()&&I[k+2]<V.size())
+            flatTri(tris,V[I[k]].position,V[I[k+1]].position,V[I[k+2]].position);
+    tris.erase(std::remove_if(tris.begin(),tris.end(),[&](const FlatTri& t){
+        return !t.up || t.z<collision.z-0.03f || t.z>collision.z+1.5f ||
+               t.x1<collision.x0 || t.x0>collision.x1 || t.y1<collision.y0 || t.y0>collision.y1;
+    }),tris.end());
+    TransportDeck visible{};
+    if (!deckFromTris(tris,12.0,visible,true)) return false;
+    visible.fromMesh=true;
+    return w3d_visible_deck_correction(collision,visible,out);
 }
 
 // ------------------------------------------------------------------ players (stage 5.5)
@@ -502,14 +525,17 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             ++st.defaultObjectDisplays;
             st.defaultObjectBytes += (size_t)(stored() - bytesBefore);
         }
-        if (gdi.u32(r, 0) == 3831u && isT) {
-            if (mi.deckOk) std::printf("  Deeprun Tram deck: z %.3f x %.3f..%.3f y %.3f..%.3f area %.3f (%s)\n", mi.deck.z, mi.deck.x0, mi.deck.x1, mi.deck.y0, mi.deck.y1, mi.deck.area, mi.deck.fromMesh ? "render mesh" : "collision mesh");
+        const bool tram=gdi.u32(r,0)==3831u && isT;
+        const auto& selectedDeck=tram&&mi.tramDeckCorrected?mi.tramDeck:mi.deck;
+        if (tram) {
+            if (mi.tramDeckCorrected) std::printf("  Deeprun Tram: collision z %.3f, matching visible floor z %.3f\n",mi.deck.z,selectedDeck.z);
+            if (mi.deckOk) std::printf("  Deeprun Tram deck: z %.3f x %.3f..%.3f y %.3f..%.3f area %.3f (%s)\n", selectedDeck.z, selectedDeck.x0, selectedDeck.x1, selectedDeck.y0, selectedDeck.y1, selectedDeck.area, selectedDeck.fromMesh ? "render mesh" : "collision mesh");
             else std::fprintf(stderr, "  Deeprun Tram: display 3831 has no usable boarding deck\n");
         }
         if (mi.deckOk && isT) {
-            transportDecks()[gdi.u32(r, 0)] = mi.deck;
+            transportDecks()[gdi.u32(r, 0)] = selectedDeck;
             ++st.transportDecks;
-            if (mi.deck.fromMesh) ++st.transportDecksFromMesh;
+            if (selectedDeck.fromMesh) ++st.transportDecksFromMesh;
         } else if (isT) {
             transportsWithoutDeck().push_back(mdx);
         } else if (mi.deckOk && !mi.deck.fromMesh && mi.deck.area >= 12.0f && mi.deck.fill >= 0.5f) {
@@ -605,7 +631,10 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             std::vector<uint8_t> skin;
             if (data.read(wowee::pipeline::skinPathForM2(m2), skin)) wowee::pipeline::M2Loader::loadSkin(skin, m);
         }
-        if (o.transports) mi.deckOk = findDeck(m, mi.deck);
+        if (o.transports) {
+            mi.deckOk = findDeck(m, mi.deck);
+            if (mi.deckOk) mi.tramDeckCorrected=measureTramDeck(m,mi.deck,mi.tramDeck);
+        }
         auto fixedTex = [&](const std::string& f, bool alpha) {
             uint32_t id = addTextureFromGame(pack, data, f, o.creatureTex, o.texFormat, alpha, o.verbose);
             if (id) ++st.texturesOk; else ++st.texturesFailed;

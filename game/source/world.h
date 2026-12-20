@@ -513,6 +513,7 @@ bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHi
 bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper);
+TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper, double deckFrom,double deckTo,bool stationaryOnly);
 bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius
 // kWalkerRadius, feet at zFeet) from (fromX, fromY) towards (*toX, *toY), stopping at walls
@@ -573,7 +574,7 @@ void streamerObjWmoUnavailable(uint32_t displayId,const float pos[3],float scale
 // within a step, if it is the walker's floor (no higher terrain / building floor in the way is checked here); 0: none.
 uint64_t streamerObjFloorOwner(float x, float y, float zFeet);
 // 7.08: a floor of that object under (x, y) at most 'below' yards under the feet (or a step above them): true and *z.
-bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z);
+bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z, float step = kStepHeight);
 uint32_t streamerEntrySize(uint32_t type, uint32_t id);   // 0 = not in the pack (stage 5.33)
 // Lighting phase 4: the map's optional LLIT local light catalog (diagnostics only: no renderer reads it yet).
 enum class LocalLightLoad : uint8_t { Absent, Loaded, TooLarge, ReadFailed, Invalid };

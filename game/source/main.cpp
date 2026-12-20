@@ -354,7 +354,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     }
     // Ordinary game objects (stage 5.23: event decorations, chests, lamps ...) whose model is in the pack; the others stay markers.
     for (auto& [guid, o] : g.objects.all()) {
-        if (o.type != w3n::ObjType::GameObject || !o.hasPos || !o.displayId() || o.hasTransportProgress) continue;
+        if (o.type != w3n::ObjType::GameObject || !o.hasPos || !o.displayId() || o.hasTransportProgress || g.objects.transportPose(guid)) continue;
         const uint32_t did = 0x80000000u | o.displayId();
         float p[3], yaw;
         o.positionAt(nowMs, p, &yaw);
@@ -433,7 +433,7 @@ static const CreatureView* g_deckView = nullptr;
 static const w3n::DeckInfo* transportDeck(w3n::GameSession& g, const w3n::WorldObject* go) {
     if (!go) return nullptr;
     if (const w3n::DeckInfo* d = g.objects.transports.deck(go->displayId())) return d;
-    if (go->goType() != 11) return nullptr;
+    if (go->goType() != 11 || go->displayId() == 3831u) return nullptr;
     static std::map<uint32_t, w3n::DeckInfo> measured;   // display -> its deck from its own model
     auto m = measured.find(go->displayId());
     if (m != measured.end()) return &m->second;
@@ -474,6 +474,41 @@ static const w3n::DeckInfo* transportDeck(w3n::GameSession& g, const w3n::WorldO
         perf::event("ride: (display %u: deck x %.1f..%.1f y %.1f..%.1f z %.2f, box x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f)",
                     (unsigned)sibObj->displayId(), sib->x0, sib->x1, sib->y0, sib->y1, sib->z, smin[0], smax[0], smin[1], smax[1], smin[2], smax[2]);
     return &measured[go->displayId()];
+}
+
+// Authored deck coordinates are model space; transport offsets are world
+// yards in the moving frame. Use the same object scale as the renderer.
+static float transportScale(const w3n::WorldObject* go) {
+    const float scale = go->fieldF(w3n::UF::OBJECT_SCALE_X);
+    return scale > 0.05f && scale < 20.0f ? scale : 1.0f;
+}
+static bool transportDeckAt(w3n::GameSession& g, const w3n::WorldObject* go,
+                            const w3n::TransportPose& pose, float x, float y, float* z) {
+    const auto* dk = transportDeck(g, go);
+    if (!dk) return false;
+    const float at[3] = {pose.x,pose.y,pose.z};
+    return w3n::staticDeckAt(*dk, at, pose.o, transportScale(go), x,y,z) && std::isfinite(*z);
+}
+static bool transportDeckSpan(w3n::GameSession& g,const w3n::WorldObject* go,
+                              const w3n::TransportPose& pose,float x,float y,float nx,float ny,
+                              float upper,terrain_sweep::Span& span) {
+    const auto* dk=transportDeck(g,go);
+    if (!dk || !pose.valid || go->predicted) return false;
+    const float scale=transportScale(go);
+    if (pose.z+dk->z*scale>upper) return false;
+    float a[3],b[3];
+    w3n::worldToTransport(pose,x,y,upper,0,a,nullptr);
+    w3n::worldToTransport(pose,nx,ny,upper,0,b,nullptr);
+    return terrain_sweep::rectangleSpan(a[0]/scale,a[1]/scale,b[0]/scale,b[1]/scale,
+                                        dk->x0,dk->y0,dk->x1,dk->y1,span);
+}
+static bool transportDeckContact(w3n::GameSession& g,const w3n::WorldObject* go,
+                                 const w3n::TransportPose& pose,float x,float y,float feet,bool air) {
+    float z=0;
+    if (!go || go->predicted || !pose.valid) return false;
+    if (streamerObjFloorOf(go->guid,x,y,feet,air?12.0f:0.1f,&z,air?0.0f:0.1f)) return true;
+    return transportDeckAt(g,go,pose,x,y,&z) &&
+           (air ? feet>=z-0.1f && feet-z<12.0f : std::fabs(feet-z)<=0.1f);
 }
 
 // WoWVita: the camera is in a building - the portal walk found it inside one last frame, or it is well under the terrain (Undercity's
@@ -1226,6 +1261,7 @@ int main() {
     // screen used to let go as soon as the transport had a position, and the walker fell through a zeppelin whose model
     // had not loaded yet (into the sea below). Never release just because a timer expired.
     bool rideAwaitingFloor = false;
+    bool rideEstablished = false; // distinct from a server-provided arrival awaiting its first deck
     uint32_t rideHoldFrames = 0;
     // 7.24: a zeppelin that carries us to another continent sends the position ON the transport in SMSG_NEW_WORLD. The
     // transport object arrives in the new map a little later; until it does, the ride is parked here and the world waits.
@@ -1795,6 +1831,7 @@ int main() {
             ride = Ride();
             rideSeenStamp = ~uint32_t(0);
             rideAwaitingFloor = false;
+            rideEstablished = false;
             rideHoldFrames = 0;
             pendingTransport = PendingTransport();
             int ttx = (int)floorf(32.0f - p[1] / kTileSize), tty = (int)floorf(32.0f - p[0] / kTileSize);
@@ -2346,11 +2383,13 @@ int main() {
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);   // forgets the old transport and queued packets
                 game->mover.setTransport(guid, lx, ly, lz, lo, netMs);
                 rideAwaitingFloor = true;   // held until a verified deck is there
+                rideEstablished = false;
                 rideHoldFrames = 0;
             } else {
                 game->mover.reset(tp[0], tp[1], tp[2], to, netMs);
                 ride.guid = 0;
                 rideAwaitingFloor = false;
+                rideEstablished = false;
             }
             memcpy(pl, tp, sizeof pl);
             charYaw = to;
@@ -2404,9 +2443,13 @@ int main() {
             bool onDeck = false;
             if (mapOk && ride.guid && game->objects.transportPose(ride.guid)) {
                 float fz;
-                const auto* dk = transportDeck(*game, game->objects.find(ride.guid));
-                onDeck = (dk && terrain_guard::arrivalDeck(ride.lx, ride.ly, ride.lz, dk->x0, dk->x1, dk->y0, dk->y1, dk->z)) ||
-                         streamerObjFloorOf(ride.guid, lp[0], lp[1], lp[2] + 0.5f, 3.0f, &fz);
+                const auto* go=game->objects.find(ride.guid);
+                const auto* pose=game->objects.transportPose(ride.guid);
+                float w[3];
+                w3n::transportToWorld(*pose,ride.lx,ride.ly,ride.lz,ride.lo,w,nullptr);
+                onDeck = go && !go->predicted && pose->valid &&
+                    ((transportDeckAt(*game,go,*pose,w[0],w[1],&fz) && w[2]-fz>=-2.0f && w[2]-fz<=3.0f) ||
+                    streamerObjFloorOf(ride.guid,w[0],w[1],w[2],3.0f,&fz,0.5f));
             }
             if ((tileOk && collOk && (quiet || loadElapsed > 3.0f) && (groundOk || waterOk || onDeck || loadElapsed > 10.0f)) || loadElapsed > 25.0f) {
                 loadingWorld = false;
@@ -2677,6 +2720,7 @@ int main() {
                         rideSeenStamp = me->mv.time;
                         ride = Ride{me->mv.transportGuid, me->mv.tx, me->mv.ty, me->mv.tz, me->mv.to, pose->o};
                         rideAwaitingFloor = true;
+                        rideEstablished = false;
                         rideHoldFrames = 0;
                         game->mover.setTransport(ride.guid, ride.lx, ride.ly, ride.lz, ride.lo, netMs);
                     }
@@ -2727,11 +2771,20 @@ int main() {
             } else {
                 wasServerMoveSent = false;
             }
+            auto detachRide = [&]() {
+                if (const auto* me = game->objects.find(game->selfGuid())) rideSeenStamp = me->mv.time;
+                ride.guid = 0;
+                rideEstablished = rideAwaitingFloor = false;
+                rideHoldFrames = 0;
+                destinationPending = false;
+                game->mover.setPosition(pl[0],pl[1],pl[2],charYaw);
+                game->mover.clearTransport(netMs);
+            };
             auto rideHeldOnTransport = [&]() -> bool {
                 if (!onlineWalk || serverMoveNow || transportMapWait || !ride.guid) return false;
                 const w3n::TransportPose* tp = game->objects.transportPose(ride.guid);
                 const auto* owner=game->objects.find(ride.guid);
-                if (!tp||!owner||owner->predicted) {
+                if (!tp||!tp->valid||!owner||owner->predicted) {
                     // An absent or merely predicted pose is not a disembark
                     // event. Keep the last world point and passenger offset
                     // until authority returns or an explicit transfer arrives.
@@ -2741,32 +2794,29 @@ int main() {
                 if(!rideAwaitingFloor&&airborne)return false;
                 float w[3], wo, fz;
                 w3n::transportToWorld(*tp, ride.lx, ride.ly, ride.lz, ride.lo, w, &wo);
-                const auto* dk = transportDeck(*game, game->objects.find(ride.guid));
-                const bool floor = (dk && terrain_guard::arrivalDeck(ride.lx, ride.ly, ride.lz, dk->x0, dk->x1, dk->y0, dk->y1, dk->z)) ||
-                                   streamerObjFloorOf(ride.guid, w[0], w[1], w[2] + 0.5f, 3.0f, &fz);
-                if (floor) {
-                    if(rideAwaitingFloor) {
+                float deckZ = 0;
+                const bool authored = transportDeckAt(*game,owner,*tp,w[0],w[1],&deckZ);
+                const bool floor = (authored && w[2]-deckZ>=-2.0f && w[2]-deckZ<=3.0f) ||
+                                   streamerObjFloorOf(ride.guid,w[0],w[1],w[2],3.0f,&fz,0.5f);
+                float stationZ=0;
+                const bool station = !floor && rideEstablished && !airborne && game->mapId()==curMap &&
+                    streamerStationarySupport(w[0],w[1],w[2],&stationZ);
+                const auto support = terrain_guard::selectRideSupport(true,pendingTransport.active,
+                    rideEstablished,floor,station,airborne);
+                if (support == terrain_guard::RideSupport::Carriage) {
+                    if (rideAwaitingFloor) {
                         destinationPending = false;
-                        perf::event("ride: the transport's floor is there after %u frames - walking on it", (unsigned)rideHoldFrames);
+                        perf::event("ride: verified deck after %u frames", (unsigned)rideHoldFrames);
                     }
+                    rideEstablished = true;
                     rideAwaitingFloor = false;
                     rideHoldFrames=0;
                     return false;
                 }
-                // A verified station surface at the passenger's feet permits
-                // departure before the missing-deck hold can consume movement.
-                // Never detach during a pending transfer or on distant ground.
-                float stationZ=0;
-                if (!pendingTransport.active && !rideAwaitingFloor && dk &&
-                    game->mapId()==curMap &&
-                    streamerStationarySupport(w[0],w[1],w[2],&stationZ)) {
+                if (support == terrain_guard::RideSupport::Station) {
                     pl[0]=w[0]; pl[1]=w[1]; pl[2]=stationZ;
                     charYaw += tp->o - ride.shipO;
-                    ride.guid=0;
-                    rideAwaitingFloor=false;
-                    destinationPending=false;
-                    rideHoldFrames=0;
-                    game->mover.clearTransport(netMs);
+                    detachRide();
                     return false;
                 }
                 // A model may disappear after boarding, not only at arrival.
@@ -2781,6 +2831,9 @@ int main() {
                 pl[0] = w[0]; pl[1] = w[1]; pl[2] = w[2];
                 charYaw += tp->o - ride.shipO;
                 ride.shipO = tp->o;
+                // Self rendering reads mover.info(), not pl. Keep it at the
+                // carried world pose without publishing unverified movement.
+                game->mover.setPosition(pl[0],pl[1],pl[2],charYaw);
                 return true;
             };
             if (serverMoveNow) {
@@ -2833,12 +2886,9 @@ int main() {
                 if (!pendingTransport.active) {
                     if (ride.guid) {
                         const w3n::TransportPose* tp = game->objects.transportPose(ride.guid);
-                        if (!tp) {   // the ship is gone (out of range, zoned): stay where we are
-                            perf::event("ride: transport %llx has no pose any more - off it", (unsigned long long)ride.guid);
-                            ride.guid = 0;
-                            rideAwaitingFloor = false;
+                        if (!tp) {   // preserve transport ownership until authoritative geometry returns
+                            rideAwaitingFloor = true;
                             destinationPending = true;
-                            game->mover.clearTransport(netMs);
                         } else {
                             float w[3], wo;
                             w3n::transportToWorld(*tp, ride.lx, ride.ly, ride.lz, ride.lo, w, &wo);
@@ -2853,22 +2903,34 @@ int main() {
                 // distance fallen this frame below the usual window.
                 const float fallDrop = airborne && plVz < 0 ? -plVz * dt + 0.5f : 0.0f;
                 auto floorQ = [&](float x, float y, float zref, float* g, bool* onF = nullptr) -> bool {
-                    float deckFloor=0;
-                    bool haveDeck=false;
-                    for (auto& [guid, pose] : game->objects.transportPoses()) {
-                        const w3n::WorldObject* go = game->objects.find(guid);
-                        if (!go || go->predicted) continue;   // 7.28: a guess is drawn, not walked on
-                        if (go->isPathTransport() && pose.map != game->mapId()) continue;
-                        const w3n::DeckInfo* dk = transportDeck(*game, go);
-                        if (!dk) continue;
-                        float l[3];
-                        w3n::worldToTransport(pose, x, y, zref, 0, l, nullptr);
-                        const float mg = ride.guid == guid ? 1.0f : 0.0f;   // 6.95: the deck we ride on is 1 yd wider (no slipping off its edge)
-                        if (!(l[0] >= dk->x0 - mg && l[0] <= dk->x1 + mg && l[1] >= dk->y0 - mg && l[1] <= dk->y1 + mg)) continue;
-                        const float dz = pose.z + dk->z;
-                        if (w3n::deckReaches(dz, zref, ride.guid == guid ? 3.0f : 1.6f, fallDrop)) {
-                            if (!haveDeck || dz>deckFloor) { deckFloor=dz; haveDeck=true; }
+                    float deckZ = 0;
+                    bool haveDeck = false;
+                    if (ride.guid) {
+                        const auto* pose=game->objects.transportPose(ride.guid);
+                        const auto* go=game->objects.find(ride.guid);
+                        float modelZ=0;
+                        if (!pose || !pose->valid || !go || go->predicted) return false;
+                        if (streamerObjFloorOf(ride.guid,x,y,zref,3.0f+fallDrop,&modelZ,airborne?0.0f:kStepHeight)) {
+                            *g=modelZ; if (onF) *onF=true; return true;
                         }
+                        if (transportDeckAt(*game,go,*pose,x,y,&deckZ) &&
+                            w3n::deckReaches(deckZ,zref,3.0f,fallDrop)) {
+                            *g=deckZ; if (onF) *onF=true; return true;
+                        }
+                        // Outside the physical deck the only admissible standing
+                        // floor is independently verified stationary geometry.
+                        if (!streamerStationarySupport(x,y,zref,g)) return false;
+                        if (onF) *onF=true;
+                        return true;
+                    }
+                    for (auto& [guid, pose] : game->objects.transportPoses()) {
+                        const auto* go=game->objects.find(guid);
+                        if (!go || go->predicted || !pose.valid ||
+                            (go->isPathTransport() && pose.map != game->mapId())) continue;
+                        float dz=0;
+                        if (transportDeckAt(*game,go,pose,x,y,&dz) &&
+                            w3n::deckReaches(dz,zref,kStepHeight,fallDrop) &&
+                            (!haveDeck || dz>deckZ)) { deckZ=dz; haveDeck=true; }
                     }
                     // platforms among the objects: the highest one the feet can reach, unless the world's own floor is higher
                     float sg = 0;
@@ -2881,16 +2943,14 @@ int main() {
                     }
                     bool held=false;
                     bool w = streamerFloorHeight(x, y, zref, g, onF, &held);
-                    // A real reachable floor wins over a rectangular estimate.
-                    // Preserve the estimate when the only world floor is far below.
-                    if (haveDeck && (!w || held || *g < deckFloor-0.6f || *g > zref+kStepHeight)) {
-                        *g=deckFloor;
-                        if (onF) *onF=true;
-                        w=true;
-                    }
-                    if (haveS && (!w || sg > *g)) {
+                    if (haveS && (!w || held || sg > *g)) {
                         *g = sg;
                         if (onF) *onF = true;
+                        w=true; held=false;
+                    }
+                    if (haveDeck && (!w || held || *g>zref+kStepHeight || deckZ>*g+0.03f)) {
+                        *g=deckZ;
+                        if (onF) *onF=true;
                         return true;
                     }
                     return w;
@@ -2924,12 +2984,8 @@ int main() {
                     for (auto& [guid, pose] : game->objects.transportPoses()) {
                         const auto* go = game->objects.find(guid);
                         if (!go || go->predicted || (go->isPathTransport() && pose.map != game->mapId())) continue;
-                        const auto* dk = transportDeck(*game, go);
-                        if (!dk) continue;
-                        float l[3];
-                        w3n::worldToTransport(pose, x, y, upper, 0, l, nullptr);
-                        if (l[0] >= dk->x0 && l[0] <= dk->x1 && l[1] >= dk->y0 && l[1] <= dk->y1)
-                            add(pose.z + dk->z, true);
+                        float dz=0;
+                        if (pose.valid && transportDeckAt(*game,go,pose,x,y,&dz)) add(dz,true);
                     }
                     for (const StaticDeck& sd : staticDecksNear) {
                         float dz;
@@ -3330,19 +3386,28 @@ int main() {
                         // walking on it still needs a swept wall path and real
                         // deck (or verified world support for disembarkation).
                         auto acceptRide=[&](float x,float y){
-                            float g=0,own=0;
+                            float g=0;
                             if(!streamerDynamicCorridorReady(pl[0],pl[1],x,y,kWalkerRadius)||
                                !floorW(x,y,pl[2],&g)||!std::isfinite(g))return false;
                             const auto* pose=game->objects.transportPose(ride.guid);
-                            const auto* dk=transportDeck(*game,game->objects.find(ride.guid));
-                            bool authored=false;
-                            if(pose&&dk){
-                                float local[3];
-                                w3n::worldToTransport(*pose,x,y,g,0,local,nullptr);
-                                authored=local[0]>=dk->x0&&local[0]<=dk->x1&&local[1]>=dk->y0&&local[1]<=dk->y1&&std::fabs(local[2]-dk->z)<0.1f;
+                            const auto* go=game->objects.find(ride.guid);
+                            const bool aboard=pose && transportDeckContact(*game,go,*pose,x,y,g,false);
+                            if (!aboard) {
+                                float station=0;
+                                terrain_sweep::Span deckSpan;
+                                const bool haveSpan=pose && transportDeckSpan(*game,go,*pose,pl[0],pl[1],x,y,pl[2]+kStepHeight,deckSpan);
+                                const auto coverage=streamerTransportSupportCorridor(pl[0],pl[1],x,y,pl[2]+kStepHeight,
+                                    haveSpan?deckSpan.lo:1,haveSpan?deckSpan.hi:0,true);
+                                if (coverage!=TerrainCoverage::Covered) return false;
+                                if (!collisionCorridor(pl[0],pl[1],x,y) ||
+                                    !streamerStationarySupport(x,y,pl[2],&station) ||
+                                    std::fabs(station-g)>0.1f ||
+                                    !terrain_guard::sampleSupportPath(pl[0],pl[1],x,y,[&](float px,float py) {
+                                        float hz=0;
+                                        return (pose && transportDeckContact(*game,go,*pose,px,py,pl[2],airborne)) ||
+                                            streamerStationarySupport(px,py,pl[2],&hz);
+                                    })) return false;
                             }
-                            const bool model=streamerObjFloorOf(ride.guid,x,y,g,0.1f,&own)&&std::fabs(own-g)<0.1f;
-                            if(!authored&&!model&&(!collisionCorridor(pl[0],pl[1],x,y)||!verifiedWalkSupport(x,y,g)))return false;
                             ground=g;return true;
                         };
                         const auto step=terrain_guard::chooseStep(pl[0],pl[1],nx,ny,terrain_guard::maxWalkStep,
@@ -3389,6 +3454,14 @@ int main() {
                                 float start=0;bool building=false;
                                 const bool escaping=!supportBelow(pl[0],pl[1],upper,&start,&building)&&
                                     std::hypot(x-pl[0],y-pl[1])<=terrain_guard::supportSpacing;
+                                for (const auto& [guid,pose]:game->objects.transportPoses()) {
+                                    const auto* go=game->objects.find(guid);
+                                    if (!go || go->predicted || (go->isPathTransport() && pose.map!=game->mapId())) continue;
+                                    terrain_sweep::Span ds;
+                                    if (transportDeckSpan(*game,go,pose,pl[0],pl[1],x,y,upper,ds) &&
+                                        streamerTransportSupportCorridor(pl[0],pl[1],x,y,upper,ds.lo,ds.hi,true)==TerrainCoverage::Covered)
+                                        alternate=true;
+                                }
                                 if(!alternate&&!escaping)return false;
                             }
                             ground = candidateGround;
@@ -3470,6 +3543,17 @@ int main() {
                 if (!ride.guid && !airborne && haveGround)
                     haveGround = ground <= pl[2] + kStepHeight + 1.0f &&
                         ((endpointVerified && ground == endpointGround) || verifiedWalkSupport(pl[0], pl[1], ground));
+                if (ride.guid && !airborne && haveGround && rideEstablished) {
+                    const auto* pose=game->objects.transportPose(ride.guid);
+                    const auto* go=game->objects.find(ride.guid);
+                    float station=0;
+                    if (pose && !transportDeckContact(*game,go,*pose,pl[0],pl[1],ground,false) &&
+                        streamerStationarySupport(pl[0],pl[1],pl[2],&station) &&
+                        std::fabs(station-ground)<=0.1f) {
+                        pl[2]=ground=station;
+                        detachRide();
+                    }
+                }
                 {   // 6.19b: what the feet stand on, every 3 s in the perf log (the sinking-into-the-ground reports)
                     static uint32_t lastGroundLog = 0;
                     if (!ride.guid && !loadingWorld && netMs - lastGroundLog > 3000) {
@@ -3526,6 +3610,11 @@ int main() {
                 }
                 if (loadingWorld) { haveGround = false; airborne = false; plVz = 0; }   // frozen until the ground is there
                 if (po.jump && !uiOut.blockJump && !airborne && (ride.guid || haveGround) && !game->mover.rooted() && !loadingWorld) {
+                    if (ride.guid) if (const auto* pose=game->objects.transportPose(ride.guid)) {
+                        float l[3],lo;
+                        w3n::worldToTransport(*pose,pl[0],pl[1],pl[2],charYaw,l,&lo);
+                        game->mover.setTransportOffset(l[0],l[1],l[2],lo);
+                    }
                     game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                     game->mover.jump(netMs);
                     airborne = jumped = true;
@@ -3684,7 +3773,15 @@ int main() {
                         pl[2] = ground;
                         airborne = false;
                         const bool sendLand = jumped || game->mover.airborne();
-                        if (sendLand) game->mover.land(ground, netMs);   // (6.18d: a fall off a ledge too)
+                        if (sendLand) {
+                            if (ride.guid) if (const auto* pose=game->objects.transportPose(ride.guid)) {
+                                float l[3],lo;
+                                w3n::worldToTransport(*pose,pl[0],pl[1],pl[2],charYaw,l,&lo);
+                                game->mover.setTransportOffset(l[0],l[1],l[2],lo);
+                            }
+                            game->mover.setPosition(pl[0],pl[1],pl[2],charYaw);
+                            game->mover.land(ground,netMs);
+                        }   // (6.18d: a fall off a ledge too)
                         if (sendLand && fallFromZ - ground > 8.0f)
                             perf::event("land: fell %.1f yd (z %.1f -> %.1f), FALL_LAND sent", fallFromZ - ground, fallFromZ, ground);
                         if (fallFromZ - ground > 8.0f) {   // WoWVita: where a long fall ended - on a floor or on the terrain, and what floors were there (the fell-through-the-floor reports)
@@ -3787,81 +3884,42 @@ int main() {
                 if (!pendingTransport.active && (ride.guid || !destinationPending)) {   // do not reboard from provisional arrival geometry
                     uint64_t on = 0;
                     const w3n::TransportPose* onPose = nullptr;
-                    // 7.08: the ship's own floor holds us (its model's collision, placed where the ship is): we are on it. The deck box of
-                    // transports.txt was the only test before - a zeppelin without one, or whose real floor is not where its box says,
-                    // carried nobody: the walker stood on the moving floor bound to the world ("floor"), slid back across it and fell
-                    // off unless it walked along with the ship.
-                    {
-                        uint64_t owner = !airborne ? streamerObjFloorOwner(pl[0], pl[1], pl[2]) : 0;
-                        float fz;
-                        // in the air (a jump, a lurch): still ours while its floor is under us within 12 yd
-                        if (!owner && airborne && ride.guid && streamerObjFloorOf(ride.guid, pl[0], pl[1], pl[2], 12.0f, &fz)) owner = ride.guid;
-                        // standing still on the floor we ride: the carried position may be a hair above it this frame
-                        if (!owner && ride.guid && streamerObjFloorOf(ride.guid, pl[0], pl[1], pl[2], 2.0f, &fz)) {
-                            float stationZ=0;
-                            if (airborne || !streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ) ||
-                                fz >= stationZ-0.1f) owner=ride.guid;
-                        }
-                        if (owner)
-                            if (const w3n::TransportPose* tp = game->objects.transportPose(owner)) { on = owner; onPose = tp; }
-                    }
-                    if (!on)
-                    for (auto& [guid, pose] : game->objects.transportPoses()) {
-                        const w3n::WorldObject* go = game->objects.find(guid);
-                        if (!go || go->predicted) continue;   // 7.28: a guess is drawn, but nobody stands on it
-                        if (go->isPathTransport() && pose.map != game->mapId()) continue;
-                        const w3n::DeckInfo* dk = transportDeck(*game, go);
-                        if (!dk) {   // no rectangular deck; WMO floor ownership above may still allow boarding
-                            static std::vector<uint32_t> told;
-                            const float ddx = pose.x - pl[0], ddy = pose.y - pl[1];
-                            if (go && ddx * ddx + ddy * ddy < 900.0f &&
-                                std::find(told.begin(), told.end(), go->displayId()) == told.end()) {
-                                told.push_back(go->displayId());
-                                perf::event("ride: transport %llx display %u entry %u has no rectangular deck (WMO collision may provide floor; pose %.1f %.1f %.1f, %.0f yd)",
-                                            (unsigned long long)guid, (unsigned)go->displayId(), (unsigned)go->entry(),
-                                            pose.x, pose.y, pose.z, sqrtf(ddx * ddx + ddy * ddy));
-                            }
-                            continue;
-                        }
-                        float l[3];
-                        w3n::worldToTransport(pose, pl[0], pl[1], pl[2], 0, l, nullptr);
-                        const bool mine = ride.guid == guid;
-                        const float above = pl[2] - (pose.z + dk->z);
-                        {   // 7.03: perf log - a walker within 30 yd of a moving transport and not on it: where is it on its deck?
-                            static uint32_t lastNear = 0;
-                            const float ddx = pose.x - pl[0], ddy = pose.y - pl[1];
-                            if (!mine && pose.moving && ddx * ddx + ddy * ddy < 900.0f && netMs - lastNear > 1000) {
-                                lastNear = netMs;
-                                perf::event("ride: transport %llx display %u moving, not on it: local %.1f %.1f, deck x %.1f..%.1f y %.1f..%.1f, "
-                                            "feet %.2f above the deck, airborne %d, riding %llx",
-                                            (unsigned long long)guid, (unsigned)go->displayId(), l[0], l[1], dk->x0, dk->x1, dk->y0, dk->y1,
-                                            above, (int)airborne, (unsigned long long)ride.guid);
+                    // Retain the current carriage only if the very same floor
+                    // that supports the feet belongs to it. Do not use a larger
+                    // rectangle or a different floor layer to infer ownership.
+                    if (ride.guid) {
+                        const auto* pose=game->objects.transportPose(ride.guid);
+                        const auto* go=game->objects.find(ride.guid);
+                        if (pose && transportDeckContact(*game,go,*pose,pl[0],pl[1],pl[2],airborne)) {
+                            on=ride.guid; onPose=pose;
+                        } else {
+                            float station=0;
+                            const bool supported=!airborne && streamerStationarySupport(pl[0],pl[1],pl[2],&station);
+                            const auto action=terrain_guard::selectRideSupport(pose && pose->valid && go && !go->predicted,
+                                pendingTransport.active,rideEstablished,false,supported,airborne);
+                            if (action==terrain_guard::RideSupport::Station) {
+                                pl[2]=station;
+                                detachRide();
+                            } else if (pose) {
+                                // Preserve the last proven offset, not an
+                                // unsupported newly sampled position.
+                                w3n::transportToWorld(*pose,ride.lx,ride.ly,ride.lz,ride.lo,pl,nullptr);
+                                on=ride.guid; onPose=pose;
+                            } else {
+                                on=ride.guid;
                             }
                         }
-                        const bool retains = mine && terrain_guard::retainDeck(
-                            l[0],l[1],l[2],dk->x0,dk->x1,dk->y0,dk->y1,dk->z,airborne);
-                        const bool boards = !mine && !airborne && dk->contains(l[0],l[1]) &&
-                            std::fabs(above) < 1.6f;
-                        float stationZ=0;
-                        // Outside the actual deck rectangle, a verified station
-                        // surface wins over the approximate retention margin.
-                        if (!airborne && !dk->contains(l[0],l[1]) &&
-                            streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ)) continue;
-                        if (retains || boards) {
-                            on = guid;
-                            onPose = &pose;
-                            break;
-                        }
                     }
-                    // Losing approximate deck ownership is not permission to
-                    // fall through an unloaded carriage. Require real station
-                    // support for a grounded departure; otherwise preserve the
-                    // offset for the existing arrival hold to validate.
-                    if (!on && ride.guid && !airborne) {
-                        float stationZ=0;
-                        if (!streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ)) {
-                            onPose=game->objects.transportPose(ride.guid);
-                            if (onPose) on=ride.guid;
+                    if (!ride.guid && !airborne && !loadingWorld) {
+                        for (auto& [guid, pose] : game->objects.transportPoses()) {
+                            const auto* go=game->objects.find(guid);
+                            if (!go || go->predicted || !pose.valid ||
+                                (go->isPathTransport() && pose.map!=game->mapId())) continue;
+                            if (!transportDeckContact(*game,go,pose,pl[0],pl[1],pl[2],false)) continue;
+                            float station=0;
+                            if (streamerStationarySupport(pl[0],pl[1],pl[2],&station) &&
+                                std::fabs(station-pl[2])<=0.03f) continue;
+                            on=guid; onPose=&pose; break;
                         }
                     }
                     if (on != ride.guid) {
@@ -3871,12 +3929,13 @@ int main() {
                             perf::event("ride: on transport %llx (moving %d) at local %.1f %.1f %.1f", (unsigned long long)on,
                                         (int)onPose->moving, l[0], l[1], l[2]);
                             ride = Ride{on, l[0], l[1], l[2], lo, onPose->o};
+                            rideEstablished=true;
+                            game->mover.setPosition(pl[0],pl[1],pl[2],charYaw);
                             game->mover.setTransport(on, l[0], l[1], l[2], lo, netMs);
                         } else {
                             perf::event("ride: off transport %llx at %.1f %.1f %.1f (local %.1f %.1f %.1f), airborne %d",
                                         (unsigned long long)ride.guid, pl[0], pl[1], pl[2], ride.lx, ride.ly, ride.lz, (int)airborne);
-                            ride.guid = 0;
-                            game->mover.clearTransport(netMs);
+                            detachRide();
                         }
                     }
                     if (ride.guid && onPose) {

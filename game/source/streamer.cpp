@@ -3168,16 +3168,16 @@ uint64_t streamerObjFloorOwner(float x, float y, float zFeet) {
     float bestZ = 0;
     for (size_t i = 0; i < g_objPlaced.size(); ++i) {
         float z;
-        if (!objcoll::floorAt(g_objPlaced[i], x, y, zFeet, kStepHeight, &z) || zFeet - z > 0.6f) continue;   // (under the feet: standing on it)
+        if (!objcoll::floorAt(g_objPlaced[i], x, y, zFeet, 0.1f, &z) || zFeet - z > 0.1f) continue;   // (under the feet: standing on it)
         if (!best || z > bestZ) { best = g_objOwner[i]; bestZ = z; }
     }
     return best;
 }
-bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z) {
+bool streamerObjFloorOf(uint64_t owner, float x, float y, float zFeet, float below, float* z, float step) {
     for (size_t i = 0; i < g_objPlaced.size(); ++i) {
         if (g_objOwner[i] != owner) continue;
         float fz;
-        if (objcoll::floorAt(g_objPlaced[i], x, y, zFeet, kStepHeight, &fz) && zFeet - fz <= below) { *z = fz; return true; }
+        if (objcoll::floorAt(g_objPlaced[i], x, y, zFeet, step, &fz) && zFeet - fz <= below) { *z = fz; return true; }
     }
     return false;
 }
@@ -3632,10 +3632,10 @@ static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* 
         terrain_guard::addSupport(candidate, zMax, found, best);
         if (better && found && best == candidate) building = isBuilding;
     };
-    if (t->grnd) {
+    if (t->grnd && !streamerGroundIsStandIn(wx, wy)) {
         W3dGroundHit hit{};
         if (w3d_ground_at(t->grnd, wx, wy, &hit) && !hit.hole) add(hit.z, false);
-    } else if (t->th->vertexCount > 4) { // genuine legacy terrain only
+    } else if (!t->grnd && t->th->vertexCount > 4) { // genuine legacy terrain only
         bool hole = false;
         if (streamerGroundHeightEx(wx, wy, &z, &hole) && !hole) add(z, false);
     }
@@ -3655,7 +3655,7 @@ bool streamerStationarySupport(float wx, float wy, float feet, float* out) {
         !terrain_guard::corridorReady(wx,wy,wx,wy,kWalkerRadius,W3D_GROUND_TILE_SIZE,streamerCollisionReadyAt) ||
         !streamerDynamicCorridorReady(wx,wy,wx,wy,kWalkerRadius)) return false;
     float z=0;
-    if (!supportBelowPoint(wx,wy,feet+0.6f,&z,nullptr,false) || std::fabs(z-feet)>0.6f) return false;
+    if (!supportBelowPoint(wx,wy,feet+kStepHeight,&z,nullptr,false) || z<feet-0.6f) return false;
     *out=z;
     return true;
 }
@@ -3714,7 +3714,7 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
     }
     for(unsigned i=0;i<n;++i){
         const Tile* t=tiles[i];
-        if(t->grnd){if(!terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
+        if(t->grnd){if(t->th->vertexCount>4 && !terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
         else if(t->th->vertexCount>4)legacy=true;
     }
     if(done())return true; // ordinary solid terrain needs no additional COLL scan
@@ -3753,14 +3753,19 @@ bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* h
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,true);
 }
-TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
+TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper,double deckFrom,double deckTo,bool stationaryOnly) {
     using namespace terrain_sweep;
     Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},[&]{return c.covered();})||!c.complete)
+    if(deckFrom>=0 && deckTo<=1 && deckFrom<=deckTo)c.add({deckFrom,deckTo});
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
         return TerrainCoverage::Unavailable;
     if(c.covered())return TerrainCoverage::Covered;
     return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
+}
+
+TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
+    return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false);
 }
 
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {

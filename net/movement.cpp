@@ -115,6 +115,10 @@ void Mover::emit(uint16_t op, uint32_t nowMs) {
     ++packetsSent;
 }
 
+void Mover::setPosition(float x, float y, float z, float o) {
+    m_.x = x; m_.y = y; m_.z = z; m_.o = normalizeAngle(o);
+}
+
 void Mover::update(uint32_t dir, float x, float y, float z, float o, uint32_t nowMs) {
     dir &= MoveFlag::MaskMoving;
     if (rooted()) dir = 0;
@@ -124,8 +128,7 @@ void Mover::update(uint32_t dir, float x, float y, float z, float o, uint32_t no
 
     const uint32_t fb = MoveFlag::Forward | MoveFlag::Backward, lr = MoveFlag::StrafeLeft | MoveFlag::StrafeRight;
     uint32_t prev = m_.flags & MoveFlag::MaskMoving;
-    m_.x = x; m_.y = y; m_.z = z;
-    m_.o = normalizeAngle(o);
+    setPosition(x, y, z, o);
 
     bool sent = false;
     if ((prev & fb) != (dir & fb)) {

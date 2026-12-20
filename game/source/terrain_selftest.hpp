@@ -2,6 +2,7 @@
 #include "terrain_guard.hpp"
 #include "terrain_sweep.hpp"
 #include "../../common/w3d_worldobj.h"
+#include "../../common/w3d_transport_deck.h"
 #include "collision_reserve.hpp"
 #include <limits>
 #include <vector>
@@ -79,10 +80,29 @@ TestResult runSelfTest(Report report) {
     check("tram grounded edge retention matches arrival", !retains(4.25f,0,0) && !deckValid(4.25f,0,0));
     check("tram grounded vertical retention matches arrival", !retains(0,0,3.5f) && !deckValid(0,0,3.5f));
     check("tram interior accepted by both predicates", retains(0,0,0) && deckValid(0,0,0));
-    check("tram exact boundary agrees", retains(4,0,3) && deckValid(4,0,3));
+    check("tram exact boundary agrees", retains(3,0,3) && deckValid(3,0,3) && !retains(3.01f,0,0));
     check("tram jump retains carriage without granting standing support", retains(0,0,8,true) && !deckValid(0,0,8));
     check("tram jump outside deck rejected", !retains(4.25f,0,8,true));
     check("tram nonfinite retention rejected", !retains(nan,0,0) && !retains(0,0,inf,true));
+    check("established ride detaches on verified station before hold",selectRideSupport(true,false,true,false,true,false)==RideSupport::Station);
+    check("missing support holds rider",selectRideSupport(true,false,true,false,false,false)==RideSupport::Hold);
+    check("server arrival cannot inherit station",selectRideSupport(true,false,false,false,true,false)==RideSupport::Hold);
+    check("map transfer cannot detach",selectRideSupport(true,true,true,false,true,false)==RideSupport::Hold);
+    check("predicted pose cannot detach",selectRideSupport(false,false,true,false,true,false)==RideSupport::Hold);
+    check("airborne rider cannot detach to stationary floor",selectRideSupport(true,false,true,false,true,true)==RideSupport::Hold);
+    check("confirmed carriage takes ownership",selectRideSupport(true,false,true,true,true,false)==RideSupport::Carriage);
+    terrain_sweep::Span deckSpan;
+    check("tram exit interval terminates on exact deck edge",terrain_sweep::rectangleSpan(2.5f,0,3.5f,0,-3,-3,3,3,deckSpan)&&deckSpan.lo==0&&deckSpan.hi==0.5);
+    terrain_sweep::Coverage joined; joined.add(deckSpan); joined.add({0.5,1});
+    check("station and deck form continuous exit",joined.covered());
+    terrain_sweep::Coverage cracked; cracked.add(deckSpan); cracked.add({0.51,1});
+    check("sub-sample gap between carriage and station remains blocked",!cracked.covered());
+    struct TestDeck {float z,x0,y0,x1,y1,fill;};
+    const TestDeck collision{0,-3,-2,3,2,1},visual{0.4f,-3,-2,3,2,1},roof{2.5f,-3,-2,3,2,1},ledge{0.4f,-3,-2,3,-1,1};
+    TestDeck corrected{};
+    check("matching visible tram floor corrects proxy height",w3d_visible_deck_correction(collision,visual,corrected)&&corrected.z==0.4f);
+    check("roof is not a deck correction",!w3d_visible_deck_correction(collision,roof,corrected));
+    check("narrow ledge is not a deck correction",!w3d_visible_deck_correction(collision,ledge,corrected));
     using terrain_guard::chooseStep;
     auto clearClip = [](float&, float&) { return true; };
     auto clearAccept = [](float, float) { return true; };

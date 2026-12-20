@@ -1,3 +1,4 @@
+#include <chrono>
 // Exercise the actual GL compatibility view manager against a recording GL
 // backend: no GPU or proprietary game data needed.
 #include "../../platform/src/c3d_gl.cpp"
@@ -124,4 +125,39 @@ int main() {
     std::printf("256-batch burst: %u -> %u uploads, %llu -> %llu bytes\n",
                 legacy.first, shared.first, (unsigned long long)legacy.second, (unsigned long long)shared.second);
     std::puts("geometry views: shared ranges, 300 draws, dirty maxima, fallback, slot recycling and bounds passed");
+    // Dense frame replay: 400 meshes, 4 index slices each, with unrelated
+    // streaming allocations and one dirty mesh every frame.
+    constexpr unsigned meshes=400, frames=500;
+    std::vector<uint16_t> slots(meshes*1024);
+    for (unsigned j=0;j<meshes;++j) {
+        auto* p=slots.data()+j*1024;
+        compat::gpuMemAdded(p,2048);
+        compatDeclareGeometry(p,1536,0);
+        compatDeclareGeometry(p+768,512,2);
+        for (unsigned k=0;k<256;++k) p[768+k]=k%96;
+    }
+    const auto initialHits = compatCleanViewHits();
+    auto start=std::chrono::steady_clock::now();
+    for (unsigned f=0;f<frames;++f) {
+        compat::gpuMemAdded(pool.data(),pool.size());
+        compat::gpuMemRemoved(pool.data());
+        auto* changed=slots.data()+(f%meshes)*1024+768;
+        changed[0]=uint16_t(64+f%32);
+        GSPGPU_FlushDataCache(changed,2);
+        for(unsigned j=0;j<meshes;++j){
+            auto* p=slots.data()+j*1024;
+            for(unsigned k=0;k<4;++k){
+                auto* slice=p+768+k*60;
+                assert(viewFor(slice,120,GL_ELEMENT_ARRAY_BUFFER,60,true,&maxIndex,&offset));
+                assert(offset==k*120);
+                assert(maxIndex==(k==0 ? std::max(59u,unsigned(p[768])) : k==2 ? 83u : 95u));
+                assert(viewFor(p,(maxIndex+1)*16,GL_ARRAY_BUFFER));
+            }
+        }
+    }
+    std::printf("800000 draws in %.2f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+    const auto hits = compatCleanViewHits() - initialHits;
+    std::printf("clean hits: %u of 1600000\n", hits);
+    assert(hits > 1200000);
+    for(unsigned j=0;j<meshes;++j) compat::gpuMemRemoved(slots.data()+j*1024);
 }

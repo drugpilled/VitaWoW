@@ -14,6 +14,7 @@ extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* program
                               uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs);
 extern "C" void compatGlTiming(int on);
 extern "C" uint32_t compatGlTimerCalls();
+extern "C" uint32_t compatCleanViewHits();
 extern "C" double compatGlTimerCostUs();
 
 namespace prof {
@@ -23,6 +24,7 @@ Stats g_stats;
 bool g_fast = false;           // the GL layer's split timers off
 double g_timerCostUs = 0;      // what one clock read costs
 uint32_t g_timerCalls = 0;
+uint32_t stageHits = 0, stageViews = 0;
 bool g_on = false;
 float g_pos[3] = {0, 0, 0};
 std::chrono::steady_clock::time_point g_stageT0;
@@ -34,6 +36,10 @@ void flushStage() {
     if (!g_stats.on()) return;
     g_stats.setWall(std::chrono::duration<double>(std::chrono::steady_clock::now() - g_stageT0).count());
     for (const std::string& l : g_stats.finish(perf::phaseName)) perf::event("%s", l.c_str());
+    const uint32_t hits = compatCleanViewHits() - stageHits;
+    const uint32_t views = g_gl.views - stageViews;
+    perf::event("PROFILE   clean buffer views: %u / %u (%.1f%%) bypassed lookup and lock",
+                (unsigned)hits, (unsigned)views, views ? 100.0 * hits / views : 0.0);
 }
 }  // namespace
 
@@ -79,6 +85,7 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
     if (!o.note.empty()) perf::event("PROFILER %s", o.note.c_str());
     if (o.stageBegan) {
         flushStage();
+        stageHits = compatCleanViewHits(); stageViews = g_gl.views;
         g_stats.begin(o.stageLabel, o.stageMap);
         g_stageT0 = std::chrono::steady_clock::now();
         perf::event("PROFILER stage: %s", o.stageLabel.c_str());

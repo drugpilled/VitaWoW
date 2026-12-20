@@ -873,43 +873,52 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
         const float dx = x - pos[0], dy = y - pos[1], d = dx*dx + dy*dy;
         if (d < best && d > 1.0f) { best = d; *bearing = atan2f(dy, dx); found = true; }
     };
-    if (le->complete) {
-        for (const auto& p : q->end) {
-            float x = p.x, y = p.y;
-            if (q->world) { if (p.area != map) continue; }
-            else {
-                const auto z = ui::assets().zoneByArea(p.area);
-                if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
-                y = z.m->left - p.x / 10000.0f * (z.m->left - z.m->right);
-                x = z.m->top - p.y / 10000.0f * (z.m->top - z.m->bottom);
-            }
-            consider(x, y);
+    auto considerPt = [&](uint16_t area, int16_t px, int16_t py) {
+        float x = px, y = py;
+        if (q->world) { if (area != map) return; }
+        else {
+            const auto z = ui::assets().zoneByArea(area);
+            if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) return;
+            y = z.m->left - px / 10000.0f * (z.m->left - z.m->right);
+            x = z.m->top - py / 10000.0f * (z.m->top - z.m->bottom);
         }
-    } else if (qi) {
+        consider(x, y);
+    };
+    // Prefer incomplete objective blobs on this map
+    bool specific = false;
+    if (!le->complete && qi) {
         for (int j = 0; j < 4; ++j) {
             const auto& so = qi->obj[j];
-            for (int kind : {0, 1, 2}) {
+            for (int kind : {0, 1, 2, 3}) {
                 const bool item = kind == questdb::kItem;
                 const bool go = (so.creatureOrGo & 0x80000000u) != 0;
+                if (kind == questdb::kExplore) {
+                    // explore: any explore blobs
+                    for (const auto& ob : q->obj) if (ob.kind == questdb::kExplore)
+                        for (const auto& b : ob.blobs) considerPt(b.area, b.x, b.y);
+                    continue;
+                }
                 if (item ? (!so.item || !so.itemCount || g.itemCount(so.item) >= so.itemCount)
                          : (!so.creatureOrGo || !so.count || le->kills[j] >= so.count || go != (kind == questdb::kObject))) continue;
                 const uint32_t target = item ? so.item : (so.creatureOrGo & 0x7FFFFFFFu);
                 for (const auto& ob : q->obj) {
                     if (ob.kind != kind || ob.id != target) continue;
-                    for (const auto& b : ob.blobs) {
-                        float x = b.x, y = b.y;
-                        if (q->world) { if (b.area != map) continue; }
-                        else {
-                            const auto z = ui::assets().zoneByArea(b.area);
-                            if (!z.ok() || z.m->mapId != map || z.m->left == z.m->right || z.m->top == z.m->bottom) continue;
-                            y = z.m->left - b.x / 10000.0f * (z.m->left - z.m->right);
-                            x = z.m->top - b.y / 10000.0f * (z.m->top - z.m->bottom);
-                        }
-                        consider(x, y);
-                    }
+                    for (const auto& b : ob.blobs) considerPt(b.area, b.x, b.y);
                 }
             }
         }
+        specific = found;
+    }
+    // Fallback: any objective blob, then end, then start, on this map
+    if (!found) {
+        for (const auto& ob : q->obj)
+            for (const auto& b : ob.blobs) considerPt(b.area, b.x, b.y);
+    }
+    if (!found) {
+        const auto& pts = le->complete ? q->end : (q->end.empty() ? q->start : q->end);
+        for (const auto& p : pts) considerPt(p.area, p.x, p.y);
+        if (!found)
+            for (const auto& p : (le->complete ? q->start : q->end)) considerPt(p.area, p.x, p.y);
     }
     return found;
 }

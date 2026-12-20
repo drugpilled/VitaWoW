@@ -592,6 +592,8 @@ void World::applyGround(Entity& e) {
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {
     e.x = x; e.y = y; e.z = z; e.o = o;
+    e.netMoveSpeed = 0;
+    e.netMoveState = 0;
     if (!e.self && !e.bot) { e.homeX = x; e.homeY = y; e.homeZ = z; e.homeO = o; }
 }
 
@@ -607,13 +609,15 @@ void World::moveEntity(Entity& e, float tx, float ty, uint32_t nowMs, float stop
 void World::placeEntity(Entity& e, float x, float y, float z) {
     e.x = x; e.y = y; e.z = z;
     e.moving = false;
+    e.netMoveSpeed = 0;
+    e.netMoveState = 0;
     applyGround(e);
 }
 
 void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
     const float dx = tx - e.x, dy = ty - e.y;
     const float d = std::sqrt(dx * dx + dy * dy);
-    if (d <= stopAt || d < 0.01f) { e.moving = false; return; }
+    if (d <= stopAt || d < 0.01f) { e.moving = false; e.netMoveSpeed = 0; return; }
     float speed = e.speed;
     // Unit::UpdateSpeed(MOVE_RUN): a hurt creature slows down (not a pet, a world boss or NO_WOUNDED_SLOWDOWN 0x40)
     if (e.objType == 3 && !e.bot && !e.self && !e.petOwner && e.rank != 3 && e.maxHp && useSpellEngine() &&
@@ -625,6 +629,8 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    e.netMoveSpeed = speed;
+    e.netMoveRun = speed >= 4.5f;
     e.x = nx;
     e.y = ny;
     e.o = angleTo(e.x, e.y, tx, ty);

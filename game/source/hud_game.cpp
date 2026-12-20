@@ -1589,7 +1589,11 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             if (in.compassHasQuest) {
                 const float a = remainderf(in.compassBearing - in.camYaw, 6.2831853f);
                 const int x = cx - (int)lroundf(std::clamp(a, -1.48f, 1.48f) * 52);
-                l.textCentered(x, y - 9, fabsf(a) > 1.48f ? (a > 0 ? "<" : ">") : "!", kGold, true, ui::Font::Normal);
+                // Distinct quest marker: a filled diamond with a bright outline
+                const int s = 5;
+                l.rect(x - s - 1, y - 10 - 1, s * 2 + 3, s * 2 + 3, hudRgba(0, 0, 0, 180));
+                l.rect(x - s, y - 10, s * 2 + 1, s * 2 + 1, kGold);
+                l.textCentered(x, y - 12, fabsf(a) > 1.48f ? (a > 0 ? "<" : ">") : "!", hudRgba(40, 20, 0), true, ui::Font::Small);
             }
         }
     }

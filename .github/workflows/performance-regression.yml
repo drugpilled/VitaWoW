@@ -7,6 +7,11 @@ on:
       - 'game/source/streamer.cpp'
       - 'platform/src/c3d_gl.cpp'
       - 'platform/src/dirty_view_range.hpp'
+      - 'platform/src/geometry_view.hpp'
+      - 'platform/tools/khr/include/GLES2/gl2.h'
+      - 'game/source/geometry_upload.hpp'
+      - 'game/source/render.cpp'
+      - 'game/tests/geometry_view_test.cpp'
       - 'game/tests/dirty_view_range_test.cpp'
       - 'game/source/pacer.hpp'
       - 'game/source/autodetail.hpp'
@@ -15,6 +20,15 @@ on:
       - '.github/workflows/performance-regression.yml'
   pull_request:
     paths:
+      - 'platform/src/c3d_gl.cpp'
+      - 'platform/src/geometry_view.hpp'
+      - 'platform/src/dirty_view_range.hpp'
+      - 'platform/tools/khr/include/GLES2/gl2.h'
+      - 'game/source/streamer.cpp'
+      - 'game/source/render.cpp'
+      - 'game/source/geometry_upload.hpp'
+      - 'game/tests/geometry_view_test.cpp'
+      - 'game/tests/dirty_view_range_test.cpp'
       - 'game/source/profiler*'
       - 'game/source/static_batch*'
       - 'game/source/pacer.hpp'
@@ -44,4 +58,6 @@ jobs:
           "$RUNNER_TEMP/perf/static_batch_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Iplatform/src game/tests/dirty_view_range_test.cpp -o "$RUNNER_TEMP/perf/dirty_view_range_test"
           "$RUNNER_TEMP/perf/dirty_view_range_test"
+          g++ -std=gnu++20 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Iplatform/include -Iplatform/tools/khr/include -Icommon game/tests/geometry_view_test.cpp -o "$RUNNER_TEMP/perf/geometry_view_test"
+          "$RUNNER_TEMP/perf/geometry_view_test"
           g++ -std=gnu++20 -O1 -Wall -Wextra -DW3D_PC_TEST -Igame/tests/stub -Igame/source -Icommon -fsyntax-only game/source/streamer.cpp

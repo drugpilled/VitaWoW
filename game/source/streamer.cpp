@@ -14,6 +14,7 @@
 // models, water and texture staging use the linear heap; textures go to VRAM
 // first and fall back to linear memory.
 #include "world.h"
+#include "geometry_upload.hpp"
 #include "local_lights.hpp"
 #include "hlod.hpp"
 #include "vram_guard.hpp"
@@ -1459,6 +1460,9 @@ void onJobDone(Job* j) {
             if (!j->ok) { m->h = nullptr; break; }
             GSPGPU_FlushDataCache(m->blob, m->size);
             m->h = (const W3dModelHeader*)m->blob;
+            declareMeshGeometry<W3dModelVertex>(m->blob, m->size, m->h);
+            if (const uint8_t* colors = w3d_model_colors(m->blob, m->size))
+                declareGeometry(colors, uint64_t(m->h->vertexCount) * 4);
             m->subs = (const W3dSubmesh*)(m->blob + m->h->offSubmeshes);
             // 6.99: a submesh whose texture index is past the model's list read whatever lay after the list's end as a texture
             // pointer - a data abort in C3Di_SetTex (crash on the character screen, render.cpp drawModels). Such a part is drawn
@@ -1549,6 +1553,7 @@ void onJobDone(Job* j) {
                 break;
             }
             m->h = (const W3dCreatureHeader*)m->blob;
+            declareMeshGeometry<W3dSkinVertex>(m->blob, m->size, m->h);
             m->lods = w3d_creature_lods(m->blob, m->size);   // stage 6.12
             const W3dCreatureTex* ct = (const W3dCreatureTex*)(m->blob + m->h->offTex);
             for (u32 i = 0; i < m->h->texCount; ++i)
@@ -1590,6 +1595,7 @@ void onJobDone(Job* j) {
                 if (j->kind == JobKind::Terrain) {
                     GSPGPU_FlushDataCache(t->terr, j->size);
                     t->th = (const W3dTerrainHeader*)t->terr;
+                    declareMeshGeometry<W3dTerrainVertex>(t->terr, j->size, t->th);
                     t->batches = (const W3dTerrainBatch*)(t->terr + t->th->offBatches);
                     const uint32_t* ids = (const uint32_t*)(t->terr + t->th->offTexIds);
                     const float c[3] = {(32.0f - t->ty - 0.5f) * kTileSize, (32.0f - t->tx - 0.5f) * kTileSize, g_cam[2]};
@@ -1621,6 +1627,7 @@ void onJobDone(Job* j) {
                 } else if (j->kind == JobKind::Water) {
                     GSPGPU_FlushDataCache(t->water, j->size);
                     t->wh = (const W3dWaterHeader*)t->water;
+                    declareMeshGeometry<W3dTerrainVertex>(t->water, j->size, t->wh);
                     t->wbatches = (const W3dWaterBatch*)(t->water + t->wh->offBatches);
                     const uint32_t* ids = (const uint32_t*)(t->water + t->wh->offTexIds);
                     const float c[3] = {(32.0f - t->ty - 0.5f) * kTileSize, (32.0f - t->tx - 0.5f) * kTileSize, g_cam[2]};
@@ -1928,7 +1935,10 @@ void processDeferred() {
         if (g_frame - d.frame < 2) { g_deferred[w++] = d; continue; }
         switch (d.kind) {
             case FreeKind::Linear: linearFree(d.p); break;
-            case FreeKind::Slot: g_freeSlots.push_back(d.slot); break;
+            case FreeKind::Slot:
+                retireGeometry(g_pool + (size_t)d.slot * g_slotSize, g_slotSize);
+                g_freeSlots.push_back(d.slot);
+                break;
             case FreeKind::Texture: {
                 GpuTex* t = (GpuTex*)d.p;
                 if (t->bytes) C3D_TexDelete(&t->tex);

@@ -91,7 +91,8 @@ void GameUi::drawKeyboard(w3n::GameSession& g, const Input& in) {
     (void)g;
     (void)in;
     // the text field with a cursor, the placeholder when empty, the count of characters
-    const int fy = kTop + 2, fh = 22, fw = 252;
+    const bool roomy = windowEnlarged();
+    const int fy = kTop + 2, fh = roomy ? 26 : 22, fw = 252;
     list_.rect(2, fy, fw, fh, kBgLight);
     list_.outline(2, fy, fw, fh, kFrame);
     if (kb_.text.empty()) list_.text(7, fy + 5, kb_.hint, kGrey, true, Font::Small);
@@ -113,17 +114,18 @@ void GameUi::drawKeyboard(w3n::GameSession& g, const Input& in) {
         static const int kPad[4][3] = {{'1', '2', '3'}, {'4', '5', '6'}, {'7', '8', '9'}, {kKbBack, '0', kKbOk}};
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 3; ++c) {
-                const int code = kPad[r][c], x = 86 + c * 52, y = kTop + 30 + r * 34;
-                if (code == kKbBack) btn(x, y, 50, 30, "<-", Act::KeyboardKey, code, Style::Normal, Font::Normal);
-                else if (code == kKbOk) btn(x, y, 50, 30, "OK", Act::KeyboardKey, code, Style::Primary, Font::Normal);
-                else key(x, y, 50, 30, code);
+                const int cellH = roomy ? 33 : 30, step = roomy ? 36 : 34;
+                const int code = kPad[r][c], x = 86 + c * 52, y = kTop + (roomy ? 28 : 30) + r * step;
+                if (code == kKbBack) btn(x, y, 50, cellH, "<-", Act::KeyboardKey, code, Style::Normal, Font::Normal);
+                else if (code == kKbOk) btn(x, y, 50, cellH, "OK", Act::KeyboardKey, code, Style::Primary, Font::Normal);
+                else key(x, y, 50, cellH, code);
             }
         return;
     }
     static const char* kMain[3] = {"1234567890", "qwertyuiop", "asdfghjkl'"};
     static const char* kSym[3] = {"1234567890", "!@#$%^&*()", "-_=+[]{}:;"};
     const char* const* rows = kb_.symbols ? kSym : kMain;
-    const int top = kTop + 28, step = 29, kh = 27;
+    const int top = kTop + (roomy ? 26 : 28), step = roomy ? 30 : 29, kh = roomy ? 29 : 27;
     for (int r = 0; r < 3; ++r)
         for (int i = 0; i < 10; ++i) key(1 + i * 32, top + r * step, 30, kh, (unsigned char)rows[r][i]);
     // row 4: Shift, seven keys, Backspace

@@ -99,7 +99,7 @@ bool World::inTavern(uint32_t trigger) const {
 // ---- falls and the world's own damage
 void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
     Entity* p = player_;
-    if (!p || !p->alive() || !damage) return;
+    if (!p || !p->alive() || !damage || playerInvulnerable_) return;
     if (type == 3 || type == 5) {   // lava, fire: fire resistance takes some (CalculateDamageAbsorbAndResist)
         const float res = spellResistChance(*p, *p, 2, false);
         damage = (uint32_t)((float)damage * (1.0f - rollPartialResist(res * 100.0f, rng_)));
@@ -118,7 +118,7 @@ void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
 
 bool World::fallDamage(float zDiff, uint32_t nowMs) {
     Entity* p = player_;
-    if (!g_realm.fallDamage || !p || !p->alive() || p->flying || zDiff < 14.57f) return false;
+    if (!g_realm.fallDamage || !p || !p->alive() || playerInvulnerable_ || p->flying || zDiff < 14.57f) return false;
     const UnitSpellState* st = spellStateIf(*p);
     if (hasAuraType(st, 105) || hasAuraType(st, 106)) return false;   // SPELL_AURA_FEATHER_FALL (Slow Fall, Levitate), HOVER (Player::HandleFall)
     const float safe = auraSum(st, 144);                              // SPELL_AURA_SAFE_FALL (yards: Safe Fall, Feline Grace)

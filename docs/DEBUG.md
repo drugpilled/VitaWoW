@@ -33,7 +33,7 @@ Type these in the chat box. Offline only. `.dbg help` lists them in game.
 | `.dbg jobtest <name>` / `.dbg jobtest all` | fully automatic audit in an isolated world (your character, bags and save are untouched; the last line says so). Names: mining, riding, herbalism, skinning, blacksmithing, engineering, alchemy, leatherworking, tailoring, enchanting, fishing, cooking, firstaid, lockpicking, weaponskills, poisons, smelting. Each covers its ranks, trainer data, cap, save round trip and unlearning, then its own rules (tools, foci, reagents, full pack, interruption, failure and skill-up rates, item use). Failures are listed in chat; each suite ends with "<Name> data and runtime audit: N passed, M failed. Live character unchanged." `all` runs every suite in turn and keeps the game busy until the last line. See docs/PROFESSIONS_CHECKLIST.md |
 | `.dbg cd` | clear spell cooldowns |
 | `.dbg heal` | full health and power |
-| `.dbg god` | toggle: health refilled every step |
+| `.dbg god` | toggle true invulnerability: melee, spells, periodic effects, redirected damage, falls and environmental damage cannot reduce your health |
 | `.dbg spellname <id>` | name of a spell |
 
 ## last_run.txt (written at start, before anything else)

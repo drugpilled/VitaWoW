@@ -874,7 +874,7 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
 }
 
 void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs) {
-    if (!dst.alive() || amount <= 0) return;
+    if (!dst.alive() || amount <= 0 || (dst.self && playerInvulnerable_)) return;
     if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
     if (school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75 %, rounded down;
@@ -890,7 +890,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
                 EAura& a = ss->auras[i];
                 if (!(a.effMask & (1 << k)) || a.type[k] != 153 || !(a.misc[k] & (1 << std::min<uint8_t>(school, 6))) || a.amount[k] <= 0) continue;
                 Entity* cs = entity(a.caster);
-                if (!cs || cs == &dst || !cs->alive()) continue;
+                if (!cs || cs == &dst || !cs->alive() || (cs->self && playerInvulnerable_)) continue;
                 const int32_t sp = std::min(dmg, a.amount[k]);
                 a.amount[k] -= sp;
                 dmg -= sp;

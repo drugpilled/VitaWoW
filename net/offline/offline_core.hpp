@@ -1206,6 +1206,8 @@ public:
     void placeEntity(Entity& e, float x, float y, float z);   // WoWVita: put it there (a stuck companion brought to the player)
     void setPosition(Entity& e, float x, float y, float z, float o);
     void applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs);
+    void setPlayerInvulnerable(bool on) { playerInvulnerable_ = on; }
+    bool playerInvulnerable() const { return playerInvulnerable_; }
     void applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint32_t nowMs);
     bool addThreat(Entity& target, uint64_t who, int32_t amount);
     void tauntApply(Entity& target, Entity& taunter);        // SPELL_AURA_MOD_TAUNT applied (Unit::TauntApply + ThreatManager::tauntApply)
@@ -1639,6 +1641,7 @@ public:
     bool ekEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // (EK audit: an escort script's summons)
     void ekAreaTriggerWorld(uint32_t id, uint32_t nowMs);
     bool testUnkillable_ = false;   // (the tests only)
+    bool playerInvulnerable_ = false;   // .dbg god: reject damage before any health/death/durability side effects
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru

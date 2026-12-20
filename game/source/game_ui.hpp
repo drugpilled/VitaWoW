@@ -451,6 +451,7 @@ private:
     // Quests tab: 0 log, 1 one quest, 2 reputation
     int logView_ = 0, logSel_ = 0;
     questwatch::Watch watch_;          // 6.63: the followed quests (up to five): the Map tab's areas, the top screen's tracker
+    uint32_t compassQuest_ = 0;        // the single quest the compass points at (set by the compass button on the quest page)
     questdb::Db qdb_;                  // 6.63: where the objectives are (questdb.bin), opened on first use
     bool qdbTried_ = false, watchLoaded_ = false;
     uint32_t watchReadyMs_ = 0, watchEmptyMs_ = 0;

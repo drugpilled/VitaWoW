@@ -759,7 +759,8 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         list_.textFit(6, kTop + 26, (useOnSpell_ ? g.spellNames.name(useOnSpell_) : g.itemName(useOnFrom_.entry)) + " - " + tr("pick an item", "выберите вещь"),
                       kTouchW - 12, kGold, true, Font::Small);
         std::vector<w3n::InvItem> items = useOnSpell_ ? g.spellItemTargets(useOnSpell_) : g.itemOnItemTargets(useOnFrom_);
-        const int cols = 7, per = cols * 2, cell = 42;
+        const bool roomy = windowEnlarged();
+        const int cols = roomy ? 6 : 7, per = cols * 2, cell = roomy ? 50 : 42;
         const int pages = std::max(1, ((int)items.size() + per - 1) / per);
         page_ = std::min(page_, pages - 1);
         if (items.empty())
@@ -789,7 +790,8 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     btn(2, kTop + 2, 72, 18, tr("Bags", "Сумки"), Act::SubView, 0, Style::ToggleOn, Font::Small);
     btn(76, kTop + 2, 84, 18, tr("Equipment", "Экипировка"), Act::SubView, 1, Style::Toggle, Font::Small);
     std::vector<w3n::InvItem> items = listed(g);
-    const int cols = 7, rowsN = 3, per = cols * rowsN, cell = 42;
+    const bool roomy = windowEnlarged();
+    const int cols = roomy ? 6 : 7, rowsN = 3, per = cols * rowsN, cell = roomy ? 50 : 42;
     const int pages = std::max(1, ((int)items.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     if (selected_ >= (int)items.size()) selected_ = std::max(0, (int)items.size() - 1);
@@ -912,7 +914,8 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
         }
     };
     static const int left[8] = {0, 1, 2, 14, 4, 3, 18, 8}, right[8] = {9, 5, 6, 7, 10, 11, 12, 13};
-    const int cs = 32, step = 38, y0 = kTop + 26;
+    const bool roomy = windowEnlarged();
+    const int cs = roomy ? 36 : 32, step = roomy ? 42 : 38, y0 = kTop + 26;
     for (int i = 0; i < 8; ++i) {
         cellAt(left[i], 4 + (i % 2) * step, y0 + (i / 2) * step, cs);
         cellAt(right[i], kTouchW - 4 - cs - (1 - i % 2) * step, y0 + (i / 2) * step, cs);
@@ -977,7 +980,8 @@ void GameUi::spellTabs(int active) {
 void GameUi::drawSpells(w3n::GameSession& g, const Input& in) {
     spellTabs(0);   // (7.03: the bar page is written on the bottom row - up here the Crafting tab covered it)
     std::vector<uint32_t> sp = bookSpells(g);
-    const int per = 10, rowH = 25, top = kTop + 22;
+    const bool roomy = windowEnlarged();
+    const int per = 10, rowH = roomy ? 29 : 25, top = kTop + 22;
     const int pages = std::max(1, ((int)sp.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     const Font f = listFont();
@@ -1038,7 +1042,8 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
     uint32_t spent = 0;
     for (const w3n::Talent* t : ts) spent += (uint32_t)g.talentRank(*t);
     // tiers 0-3 or 4-6 (page_), 4 columns of 30 px
-    const int tiersPer = 4, cell = 28, step = 31, gx = 4, gy = kTop + 44;
+    const bool roomy = windowEnlarged();
+    const int tiersPer = 4, cell = roomy ? 32 : 28, step = roomy ? 36 : 31, gx = 4, gy = kTop + 44;
     int maxRow = 0;
     for (const w3n::Talent* t : ts) maxRow = std::max<int>(maxRow, (int)t->row);
     const int pages = maxRow / tiersPer + 1;
@@ -1144,7 +1149,8 @@ void GameUi::drawSkills(w3n::GameSession& g, const Input& in) {
         list_.text(8, kTop + 30, tr("No skills yet.", "Навыков пока нет."), kGrey);
         return;
     }
-    const int per = 6, rowH = 14, top = kTop + 22;
+    const bool roomy = windowEnlarged();
+    const int per = 6, rowH = roomy ? 18 : 14, top = kTop + 22;
     const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     const w3n::GameSession::SkillState* sel = nullptr;
@@ -1333,7 +1339,8 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
         const w3n::Recipe* r = g.recipes.find(craftSel_);
         list_.textFit(6, kTop + 44, (r ? g.spellNames.name(r->spell) : std::string()) + " - " + tr("pick an item", "выберите вещь"), kTouchW - 12, kGold, true, Font::Small);
         std::vector<w3n::InvItem> items = enchantTargets(g, r);
-        const int cols = 7, per = cols * 2, cell = 42;
+        const bool roomy = windowEnlarged();
+        const int cols = roomy ? 6 : 7, per = cols * 2, cell = roomy ? 50 : 42;
         const int pages = std::max(1, ((int)items.size() + per - 1) / per);
         page_ = std::min(page_, pages - 1);
         if (items.empty()) list_.text(10, kTop + 70, tr("Nothing this enchant fits.", "Нет вещей, подходящих для этого чара."), kGrey, true, Font::Normal);
@@ -1359,7 +1366,8 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
         return;
     }
     // left: the recipes, right: the chosen one
-    const int per = 5, rowH = 21, top = kTop + 43, lw = 152;
+    const bool roomy = windowEnlarged();
+    const int per = 5, rowH = roomy ? 25 : 21, top = kTop + 43, lw = 152;
     const int pages = std::max(1, ((int)rs.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     const w3n::Recipe* sel = nullptr;
@@ -1603,7 +1611,8 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
         if (subSocial_ == 4) { drawCompanions(g, in); return; }
     }
     const bool raidPages = subSocial_ == 0 && g.party.members.size() > 5;   // (batch H: a raid - shorter rows, page buttons under)
-    const int top = kTop + 24, rowH = raidPages ? 20 : 24, per = 5, by = kTabY - 24;
+    const bool roomy = windowEnlarged();
+    const int top = kTop + 24, rowH = raidPages ? (roomy ? 24 : 20) : (roomy ? 28 : 24), per = roomy ? 4 : 5, by = kTabY - 24;
     auto row = [&](int k, bool sel) {
         const int y = top + k * rowH;
         list_.rect(2, y, kTouchW - 4, rowH - 2, sel ? kRowSel : k % 2 ? kRowAlt : kRow);

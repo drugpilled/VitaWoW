@@ -2853,6 +2853,8 @@ int main() {
                 // distance fallen this frame below the usual window.
                 const float fallDrop = airborne && plVz < 0 ? -plVz * dt + 0.5f : 0.0f;
                 auto floorQ = [&](float x, float y, float zref, float* g, bool* onF = nullptr) -> bool {
+                    float deckFloor=0;
+                    bool haveDeck=false;
                     for (auto& [guid, pose] : game->objects.transportPoses()) {
                         const w3n::WorldObject* go = game->objects.find(guid);
                         if (!go || go->predicted) continue;   // 7.28: a guess is drawn, not walked on
@@ -2865,9 +2867,7 @@ int main() {
                         if (!(l[0] >= dk->x0 - mg && l[0] <= dk->x1 + mg && l[1] >= dk->y0 - mg && l[1] <= dk->y1 + mg)) continue;
                         const float dz = pose.z + dk->z;
                         if (w3n::deckReaches(dz, zref, ride.guid == guid ? 3.0f : 1.6f, fallDrop)) {
-                            *g = dz;
-                            if (onF) *onF = true;
-                            return true;
+                            if (!haveDeck || dz>deckFloor) { deckFloor=dz; haveDeck=true; }
                         }
                     }
                     // platforms among the objects: the highest one the feet can reach, unless the world's own floor is higher
@@ -2879,7 +2879,15 @@ int main() {
                         if (!w3n::deckReaches(dz, zref, kStepHeight, fallDrop)) continue;
                         if (!haveS || dz > sg) { sg = dz; haveS = true; }
                     }
-                    bool w = streamerFloorHeight(x, y, zref, g, onF);
+                    bool held=false;
+                    bool w = streamerFloorHeight(x, y, zref, g, onF, &held);
+                    // A real reachable floor wins over a rectangular estimate.
+                    // Preserve the estimate when the only world floor is far below.
+                    if (haveDeck && (!w || held || *g < deckFloor-0.6f || *g > zref+kStepHeight)) {
+                        *g=deckFloor;
+                        if (onF) *onF=true;
+                        w=true;
+                    }
                     if (haveS && (!w || sg > *g)) {
                         *g = sg;
                         if (onF) *onF = true;
@@ -3789,7 +3797,11 @@ int main() {
                         // in the air (a jump, a lurch): still ours while its floor is under us within 12 yd
                         if (!owner && airborne && ride.guid && streamerObjFloorOf(ride.guid, pl[0], pl[1], pl[2], 12.0f, &fz)) owner = ride.guid;
                         // standing still on the floor we ride: the carried position may be a hair above it this frame
-                        if (!owner && ride.guid && streamerObjFloorOf(ride.guid, pl[0], pl[1], pl[2], 2.0f, &fz)) owner = ride.guid;
+                        if (!owner && ride.guid && streamerObjFloorOf(ride.guid, pl[0], pl[1], pl[2], 2.0f, &fz)) {
+                            float stationZ=0;
+                            if (airborne || !streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ) ||
+                                fz >= stationZ-0.1f) owner=ride.guid;
+                        }
                         if (owner)
                             if (const w3n::TransportPose* tp = game->objects.transportPose(owner)) { on = owner; onPose = tp; }
                     }
@@ -3830,6 +3842,11 @@ int main() {
                             l[0],l[1],l[2],dk->x0,dk->x1,dk->y0,dk->y1,dk->z,airborne);
                         const bool boards = !mine && !airborne && dk->contains(l[0],l[1]) &&
                             std::fabs(above) < 1.6f;
+                        float stationZ=0;
+                        // Outside the actual deck rectangle, a verified station
+                        // surface wins over the approximate retention margin.
+                        if (!airborne && !dk->contains(l[0],l[1]) &&
+                            streamerStationarySupport(pl[0],pl[1],pl[2],&stationZ)) continue;
                         if (retains || boards) {
                             on = guid;
                             onPose = &pose;

@@ -390,15 +390,9 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     if (++g_groundFrame % 120 == 0)   // 6.83: forget units that have not been seen for a while
         for (auto it = g_groundMemo.begin(); it != g_groundMemo.end();) it = g_groundFrame - it->second.frame > 60 ? g_groundMemo.erase(it) : std::next(it);
     // the nearest kMaxCreatures within kCreatureRange, then the nearest kMaxFar beyond it (ourselves always: withSelf)
-    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    size_t nearN = 0, farN = 0;
-    for (const Cand& x : cand) {
-        if (x.d2 <= kCreatureRange * kCreatureRange) {
-            if (nearN++ < kMaxCreatures) out.push_back(x.c);
-        } else if (farN++ < kMaxFar) {
-            out.push_back(x.c);
-        }
-    }
+    static crowd::Ranking ranking;
+    ranking.build(cand.size(), [&](size_t i) { return cand[i].d2; }, kCreatureRange, kMaxCreatures, kMaxFar, true);
+    ranking.emit([&](size_t i) { out.push_back(cand[i].c); });
 }
 
 // Closed doors and gates near the walker (stage 5.41): GAMEOBJECT_TYPE_DOOR in state READY (closed) whose model is drawn; each is an
@@ -4150,22 +4144,17 @@ int main() {
                 size_t cap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
                 // stage 6.12: the cap counts the units animated on their own (within kCreatureRange); the far ones, posed
                 // together and lighter, have a cap of their own (the same, at most kMaxFar)
-                auto d2 = [&](const CreatureInstance& c) {
-                    float dx = c.pos[0] - cam.pos[0], dy = c.pos[1] - cam.pos[1];
-                    return dx * dx + dy * dy;
+                static crowd::Ranking ranking;
+                static std::vector<CreatureInstance> keep;
+                auto distance = [&](size_t i) {
+                    const float x = creatures[i].pos[0]-cam.pos[0], y = creatures[i].pos[1]-cam.pos[1];
+                    return x*x + y*y;
                 };
-                const auto mid = std::stable_partition(creatures.begin(), creatures.end(), [&](const CreatureInstance& c) {
-                    return d2(c) <= kCreatureRange * kCreatureRange;
-                });
-                size_t nNear = (size_t)(mid - creatures.begin()), nFar = creatures.size() - nNear;
-                const size_t farCap = std::min(cap, kMaxFar);
-                if (nNear > cap || nFar > farCap) {
-                    std::vector<CreatureInstance> keep;
-                    std::sort(creatures.begin(), mid, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    std::sort(mid, creatures.end(), [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    keep.assign(creatures.begin(), creatures.begin() + (long)std::min(nNear, cap));
-                    keep.insert(keep.end(), mid, mid + (long)std::min(nFar, farCap));
+                if (ranking.build(creatures.size(), distance, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
+                    keep.clear();
+                    ranking.emit([&](size_t i) { keep.push_back(creatures[i]); });
                     creatures.swap(keep);
+                    keep.clear();
                 }
             }
             buildMarkers(*game, netMs, cam.pos, selfVisible, std::min(cam.drawDist, 200.0f), creatureView, markers);

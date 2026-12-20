@@ -1,6 +1,7 @@
 #pragma once
 #include "w3d_format.h"
 #include <cmath>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -56,6 +57,37 @@ inline Range combine(const W3dSubmesh* sm, const W3dSubLod* lods, uint32_t& i,
     }
     return r;
 }
+
+// Static buildings have immutable geometry. Keep indices, never texture
+// pointers: streaming can release textures while a model is still referenced.
+struct CityPlan {
+    struct Command { uint32_t part, joined; Range range; };
+    struct Slice { uint32_t first, count; };
+    std::vector<Command> commands;
+    uint32_t ends[2*(W3D_MODEL_LODS+1)]{};
+    void build(const W3dSubmesh* parts, const W3dSubLod* lods, uint32_t n) {
+        commands.clear();
+        const unsigned levels = lods ? W3D_MODEL_LODS+1 : 1;
+        commands.reserve(size_t(n)*levels);
+        for (unsigned level=0; level<levels; ++level) {
+            for (unsigned alpha=0; alpha<2; ++alpha) {
+                for (uint32_t i=0; i<n; ++i) {
+                    if (blended(parts[i].blend) != bool(alpha)) continue;
+                    const uint32_t start = i;
+                    const Range range = alpha ? select(parts[i],lods,i,level)
+                                              : combine(parts,lods,i,n,level);
+                    commands.push_back({start,i-start,range});
+                }
+                ends[2*level+alpha] = uint32_t(commands.size());
+            }
+        }
+    }
+    Slice slice(unsigned level, bool alpha) const {
+        const unsigned k = level*2 + alpha;
+        const uint32_t first = k ? ends[k-1] : 0;
+        return {first,ends[k]-first};
+    }
+};
 
 // Grass already uses exactly 256 yaw angles. Keep their original values
 // for effects as well as the matrix coefficients and inverse-rotated sun.

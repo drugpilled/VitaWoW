@@ -223,8 +223,11 @@ void GameUi::header(w3n::GameSession& g, const std::string& title) {
     list_.outline(kTouchW - 22, 2, 20, kTop - 5, pinned_ ? kGold : kFrameDim);
     list_.textCentered(kTouchW - 12, 3, "◆", pinned_ ? kGold : kGrey);
     region(kTouchW - 26, 0, 26, kTop, Act::Pin, 0);
-    const bool resizeAvailable = kb_.on || compResizeAvailable_;
-    const bool enlarged = kb_.on ? keyboardEnlarged_ : compEnlarged_;
+    const Panel current = panel(g);
+    const bool hotbarWindow = current == Panel::Tabs || current == Panel::Keyboard ||
+                              current == Panel::ItemInfo || current == Panel::SpellInfo;
+    const bool resizeAvailable = hotbarWindow || compResizeAvailable_;
+    const bool enlarged = windowEnlarged_;
     const int resizeWidth = resizeAvailable ? 24 : 0;
     if (resizeAvailable) {
         const int x = kTouchW - 48;

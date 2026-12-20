@@ -4689,6 +4689,7 @@ int main() {
                     c.guid = 0xFFFF000000000001ull;
                     c.look = w3d_look_key(&sc.look);
                     c.lookParts = sc.look;
+                    c.ghost = sc.ghost;
                     memcpy(c.pos, g.stand, sizeof c.pos);
                     c.yaw = yaw;
                     memcpy(c.equip, sc.equip, sizeof c.equip);

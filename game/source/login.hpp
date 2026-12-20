@@ -37,6 +37,7 @@ public:
     struct Scene {
         uint32_t id = W3D_GLUE_MAINMENU;
         bool character = false;
+        bool ghost = false;
         W3dLook look{};
         uint32_t equip[W3D_EQ_SLOTS] = {};
         uint8_t equipInv[W3D_EQ_SLOTS] = {};

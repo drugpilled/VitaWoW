@@ -544,3 +544,6 @@ private:
 
 // 6.46: true once after the player typed /gputest in the chat (the GPU test in main.cpp)
 bool gameUiTakeGpuTest();
+// .clearhud is local-only: hide every top-screen overlay until Select restores it.
+bool gameUiHandleLocalCommand(const std::string& text);
+bool gameUiTakeClearHud();
